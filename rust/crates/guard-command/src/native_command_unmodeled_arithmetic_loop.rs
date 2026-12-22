@@ -63,13 +63,24 @@ fn digits(word: &str) -> bool {
 /// Where the `done` that closes the loop starts. A loop keyword opens a loop
 /// only where a command starts, and any unquoted word `done` closes one unless
 /// [`printed`] says a plain `echo` prints it, so a misread ends the body early
-/// and keeps the refusal.
+/// and keeps the refusal. A comment, a here-document, an array or a `case` can
+/// hold a loose keyword, so a body with one of them is not read.
 fn body_end(chars: &[char], from: usize) -> Option<usize> {
     let mut depth = 1usize;
     let mut quotes = Quotes::default();
     for at in from..chars.len() {
-        if quotes.step(chars[at]) || !word_starts(chars, at) {
+        if quotes.step(chars[at]) {
             continue;
+        }
+        let next = chars.get(at + 1).copied();
+        if matches!((chars[at], next), ('<', Some('<')) | ('=', Some('('))) {
+            return None;
+        }
+        if !word_starts(chars, at) {
+            continue;
+        }
+        if chars[at] == '#' {
+            return None;
         }
         let word: String = chars[at..]
             .iter()
@@ -82,7 +93,14 @@ fn body_end(chars: &[char], from: usize) -> Option<usize> {
                     return Some(at);
                 }
             }
-            "for" | "while" | "until" | "select" if in_command_position(chars, at) => depth += 1,
+            "case" => return None,
+            "for" | "while" | "until" | "select" if in_command_position(chars, at) => {
+                // `[[ a || for ]]` compares the word.
+                if in_test(chars, at) {
+                    return None;
+                }
+                depth += 1;
+            }
             _ => {}
         }
     }
@@ -106,22 +124,99 @@ fn printed(chars: &[char], at: usize) -> bool {
         .is_some_and(|word| matches!(word, "echo" | "printf"))
 }
 
+fn in_test(chars: &[char], at: usize) -> bool {
+    let from = chars[..at]
+        .iter()
+        .rposition(|character| matches!(character, ';' | '\n'))
+        .map_or(0, |index| index + 1);
+    chars[from..at].windows(2).any(|pair| pair == ['[', '['])
+}
+
 /// Whether a command starts at `at`: after an operator, a line break or a
-/// keyword that opens a body.
+/// keyword that opens a body and itself stands where a command starts, so the
+/// words of `echo then for` open nothing.
 fn in_command_position(chars: &[char], at: usize) -> bool {
-    let mut before = at;
-    while before > 0 && matches!(chars[before - 1], ' ' | '\t') {
-        before -= 1;
+    let mut at = at;
+    loop {
+        let mut before = at;
+        while before > 0 && matches!(chars[before - 1], ' ' | '\t') {
+            before -= 1;
+        }
+        let Some(last) = before.checked_sub(1) else {
+            return true;
+        };
+        if matches!(chars[last], ';' | '\n' | '&' | '|' | '(') {
+            // An escaped operator is text, and `>&` or `>|` names a file.
+            return last
+                .checked_sub(1)
+                .is_none_or(|index| !matches!(chars[index], '\\' | '<' | '>' | '='));
+        }
+        let from = chars[..before]
+            .iter()
+            .rposition(|character| {
+                character.is_whitespace() || matches!(character, ';' | '&' | '|' | '(')
+            })
+            .map_or(0, |index| index + 1);
+        let word: String = chars[from..before].iter().collect();
+        if before == at || !matches!(word.as_str(), "do" | "then" | "else" | "{" | "!") {
+            return false;
+        }
+        at = from;
     }
-    if before == 0 || matches!(chars[before - 1], ';' | '\n' | '&' | '|' | '(') {
+}
+
+/// Whether the text may write a variable whose name it does not spell, as
+/// `printf -v "$name"`, `read "$name"` or `${!name:=…}` do, or run text it
+/// does not show. `arithmetic` holds the arithmetic spans, which store only
+/// numbers.
+pub(super) fn may_write_unnamed(chars: &[char], arithmetic: &[(usize, usize)]) -> bool {
+    let text: String = chars
+        .iter()
+        .enumerate()
+        .filter(|(at, character)| {
+            !matches!(character, '\'' | '"' | '\\')
+                && !arithmetic
+                    .iter()
+                    .any(|&(open, close)| (open..=close).contains(at))
+        })
+        .map(|(_, character)| *character)
+        .collect();
+    text.contains("${!")
+        || text
+            .split([';', '\n', '&', '|', '(', ')', '`'])
+            .any(statement_writes_unnamed)
+}
+
+fn statement_writes_unnamed(statement: &str) -> bool {
+    let words: Vec<&str> = statement.split_whitespace().collect();
+    let command = words.iter().find(|word| {
+        let keyword = matches!(
+            **word,
+            "do" | "then" | "else" | "elif" | "if" | "while" | "until" | "{" | "!" | "time"
+        );
+        !keyword && (word.starts_with('$') || !word.contains('='))
+    });
+    // A command named by an expansion could be any of the writers below.
+    if command.is_some_and(|word| {
+        *word == "." || (word.contains(['$', '*', '?', '[', '{']) && !matches!(*word, "[" | "[["))
+    }) {
         return true;
     }
-    let from = chars[..before]
-        .iter()
-        .rposition(|character| character.is_whitespace() || matches!(character, ';' | '&' | '|'))
-        .map_or(0, |index| index + 1);
-    let word: String = chars[from..before].iter().collect();
-    before < at && matches!(word.as_str(), "do" | "then" | "else" | "{" | "!")
+    words.iter().enumerate().any(|(at, word)| match *word {
+        "printf" => {
+            let rest = &words[at + 1..];
+            rest.iter().any(|word| word.starts_with("-v"))
+                || rest
+                    .first()
+                    .is_some_and(|word| word.contains(['<', '>']) || word.starts_with('$'))
+        }
+        // Each can write a name an operand computes, and `command .` runs a
+        // file. A loop beside one of them keeps its refusal.
+        "." => at > 0 && matches!(words[at - 1], "command" | "builtin"),
+        "eval" | "source" | "read" | "mapfile" | "readarray" | "declare" | "typeset" | "local"
+        | "export" | "readonly" | "getopts" | "let" | "wait" => true,
+        _ => false,
+    })
 }
 
 fn quoted_at(chars: &[char], at: usize) -> bool {

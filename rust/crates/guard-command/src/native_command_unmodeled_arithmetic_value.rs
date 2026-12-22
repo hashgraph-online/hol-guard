@@ -195,7 +195,9 @@ fn bound_only_to_numbers(chars: &[char], spans: &[(usize, usize)], name: &str) -
     }
     // A read outside both a binding and a loop over numbers has already
     // refused, so a name only such loops cover held a number at every read.
-    bound || read_in_loop
+    // A write through a name the text does not spell could still replace it
+    // inside the loop.
+    bound || (read_in_loop && !number_loop::may_write_unnamed(chars, spans))
 }
 
 /// Where the value that starts at `at` ends, when it is digits, arithmetic

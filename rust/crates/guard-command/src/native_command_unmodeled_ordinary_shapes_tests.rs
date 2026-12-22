@@ -88,6 +88,8 @@ fn a_counter_stepped_inside_a_loop_reaches_review() {
         "for i in $(seq 1 5); do echo $((i*2)); done",
         "for i in 1 2; do echo done; echo $((i)); done; echo end",
         "for i in 1 2; do if true; then echo not done; fi; echo $((i)); done",
+        "for i in 1 2; do for j in 3 4; do echo a; done; echo $((i)); done",
+        "x=$(cat id); for i in 1 2; do printf '%s\\n' \"$i\"; echo $((i*2)); done",
     ]);
 }
 
@@ -105,6 +107,19 @@ fn a_counter_over_unread_text_keeps_its_block() {
         "for i in 1 2; do echo done; done; echo $((i*2))",
         "for i in 1 2; do if true; then echo a; fi done; echo $((i*2))",
         "for i in 1 2; do read i; echo $((i*2)); done",
+        // Words that only print or compare `for` open no loop.
+        "for i in 1 2; do echo then for; done; echo $((i)); true done",
+        "for i in 1 2; do echo a \\; for; done; echo $((i)); true done",
+        "for i in 1 2; do [[ a || for ]]; done; echo $((i)); true done",
+        "for i in 1 2; do a=(\nfor\n); done; echo $((i)); true done",
+        "for i in 1 2; do cat <<E\nfor\nE\ndone; echo $((i)); true done",
+        // A write through a computed name can replace the number.
+        "p=$(cat d.txt); for i in 1; do printf -v \"$m\" '%s' \"$p\"; echo $((i)); done",
+        "p=$(cat d.txt); for i in 1; do printf \"$o\" \"$m\" \"$p\"; echo $((i)); done",
+        "p=$(cat d.txt); for i in 1; do x=1 $c -v \"$m\" \"$p\"; echo $((i)); done",
+        "p=$(cat d.txt); for i in 1; do read -d ';' \"$m\" < d.txt; echo $((i)); done",
+        "p=$(cat d.txt); for i in 1; do declare \"$m=$p\"; echo $((i)); done",
+        "p=$(cat d.txt); for i in 1; do : ${!m:=$p}; echo $((i)); done",
         "t=$(cat id); command t=$t; gh pr view $t",
         "t=$(cat id); nohup t=$t; gh pr view $t",
         "echo \"for i in 1 2; do\" $((i)); done",
