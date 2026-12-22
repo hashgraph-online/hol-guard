@@ -71,11 +71,6 @@ const FILES: &[&str] = &[
     "/etc/resolv.conf",
     "/etc/services",
 ];
-/// Entries one discovery walk may visit.
-const ENTRY_LIMIT: usize = 240_000;
-/// The most entries one subtree of a system folder may hold and still be granted. Vendor trees
-/// such as an SDK or a language toolkit are far past it; the libraries a program loads are not.
-const SYSTEM_SUBTREE_LIMIT: usize = 40_000;
 const PROFILES: &[&str] = &[
     "pytest-readonly-v2",
     "node-test-readonly-v1",
@@ -101,33 +96,17 @@ fn native(operation: &str, input: &Value, deadline: Instant) -> Result<Value> {
         .ok_or("Linux runtime evidence could not be admitted.")
 }
 
-fn index(
-    root: &Path,
+fn admit(
+    (grants, discovered): (Vec<super::paths::Grant>, super::paths::Candidates),
     indexed: &mut BTreeMap<PathBuf, (u64, u64)>,
     candidates: &mut super::paths::Candidates,
-    lenient_depth: usize,
-    required: &[PathBuf],
-    deadline: Instant,
-) -> Result<()> {
-    let (grants, discovered) = if lenient_depth > 0 {
-        super::paths::collect_system_with_candidates(
-            root,
-            ENTRY_LIMIT,
-            deadline,
-            lenient_depth,
-            SYSTEM_SUBTREE_LIMIT,
-            required,
-        )?
-    } else {
-        super::paths::collect_with_candidates(root, ENTRY_LIMIT, deadline)?
-    };
+) {
     for (name, parents) in discovered {
         candidates.entry(name).or_default().extend(parents);
     }
     for (path, device, inode) in grants {
         indexed.insert(path, (device, inode));
     }
-    Ok(())
 }
 
 pub(super) fn argv(value: &Value, deadline: Instant) -> Result<Value> {
@@ -216,14 +195,12 @@ pub(super) fn argv_with_system(
         .collect();
     let mut indexed = BTreeMap::new();
     let mut candidates = super::paths::Candidates::new();
-    index(
+    let workspace_files = super::paths::collect_with_candidates(
         &input.workspace,
-        &mut indexed,
-        &mut candidates,
-        0,
-        &[],
+        super::discovery::ENTRY_LIMIT,
         deadline,
     )?;
+    admit(workspace_files, &mut indexed, &mut candidates);
     phase(3);
     // What the run cannot start without: the executables with their loaders, and the runtime
     // folders. A system folder is never partly granted over one of these.
@@ -233,7 +210,7 @@ pub(super) fn argv_with_system(
         .map(|p| canonical(p))
         .collect::<Result<_>>()?;
     let mut list_roots = vec![input.workspace.clone()];
-    let mut discovery: Vec<_> = system_roots
+    let roots = system_roots
         .iter()
         .chain(&runtime_roots)
         .chain(&input.read_only_roots)
@@ -241,32 +218,13 @@ pub(super) fn argv_with_system(
         .collect::<Result<BTreeSet<_>>>()?
         .into_iter()
         .collect();
-    discovery.sort_by_key(|p| (p.components().count(), p.clone()));
-    let mut discovered: Vec<PathBuf> = Vec::new();
-    for root in discovery {
-        if root.starts_with(&input.workspace) || discovered.iter().any(|p| root.starts_with(p)) {
-            continue;
-        }
-        // A system folder drops an oversize subtree. So does a runtime folder that only
-        // holds system folders (`/usr/local` above `/usr/local/lib`), one level further down.
-        let lenient_depth = if system_roots.contains(&root) {
-            1
-        } else if system_roots.iter().any(|p| p.starts_with(&root)) {
-            2
-        } else {
-            0
-        };
-        index(
-            &root,
-            &mut indexed,
-            &mut candidates,
-            lenient_depth,
-            &required,
-            deadline,
-        )?;
-        list_roots.push(root.clone());
-        mounts.push(root.clone());
-        discovered.push(root);
+    let walks = super::discovery::walks(roots, &input.workspace, &system_roots);
+    for found in super::discovery::collect(&walks, &required, deadline)? {
+        admit(found, &mut indexed, &mut candidates);
+    }
+    for walk in walks {
+        list_roots.push(walk.root.clone());
+        mounts.push(walk.root);
     }
     phase(4);
     let mut files: Vec<_> = fixed_files
@@ -318,7 +276,7 @@ pub(super) fn argv_with_system(
     let mut records = guard_command::restricted_pytest::mapping_evidence(
         images.clone(),
         indexed.keys().cloned().collect(),
-        runtime_roots.clone(),
+        super::discovery::module_roots(&runtime_roots, &system_roots),
         input.workspace.clone(),
         candidates,
         deadline,

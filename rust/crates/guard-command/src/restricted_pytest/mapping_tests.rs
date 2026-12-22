@@ -248,6 +248,33 @@ fn the_mapping_budget_fails_closed() {
 }
 
 #[test]
+fn a_spent_budget_leaves_later_optional_modules_unmapped() {
+    let (_directory, root) = root();
+    let runner = image(&root.join("runner"), Image::default());
+    let library = |name: &str| {
+        image(
+            &root.join(name),
+            Image {
+                library: true,
+                ..Image::default()
+            },
+        )
+    };
+    let (first, second, third) = (library("a.so"), library("b.so"), library("c.so"));
+    let size = |path: &Path| fs::metadata(path).unwrap().len();
+    let result = evidence(
+        &root,
+        &[&runner],
+        &[&first, &second, &third],
+        json!({"max_mapping_bytes": size(&runner) + size(&first)}),
+    );
+    assert_eq!(
+        mapped(&result),
+        [first.to_str().unwrap(), runner.to_str().unwrap()]
+    );
+}
+
+#[test]
 fn an_unresolved_symlink_cannot_be_admitted_as_a_program() {
     let (_directory, root) = root();
     let runner = image(&root.join("runner"), Image::default());
