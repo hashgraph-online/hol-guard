@@ -4,6 +4,72 @@ import { S as SUPPORTED_APP_SLUGS } from "./app-catalog-QY0PYv0B.js";
 import { C as ConnectGuardCloudButton } from "./connect-guard-cloud-button-BX0XeV-7.js";
 import { r as readSwarm, e as enrollmentRef } from "./api-Cg5mW65z.js";
 import { Q as QRCode } from "./index-so4A_ymv.js";
+function sectionCopy(tab, inNetwork) {
+  if (tab === "activity") return ["Encrypted activity, at a glance", "Accepted, delivered, decrypted, displayed, and acknowledged remain separate states."];
+  if (tab === "agents") return ["Your agents", "Choose an app or manage the agents you’ve added."];
+  if (tab === "context") return ["Shared context", "Review what others shared before saving it on this device."];
+  if (tab === "work") {
+    let detail = "Work across this device. Check the executor before assuming a running task has stopped.";
+    if (inNetwork) detail = "You decide which requests can run on this device.";
+    return ["Work requests", detail];
+  }
+  if (tab === "policies") return ["Admission policy", "Choose who may join, what may be shared, and which actions require approval."];
+  return ["Decisions on this device", "History covers all your Clusters on this device. Use references to match decisions about the same agent or shared note. Message contents stay private."];
+}
+function ambiguousLabels(labels2) {
+  const key = (label2) => label2.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
+  const counts = /* @__PURE__ */ new Map();
+  for (const label2 of labels2) {
+    const value = key(label2);
+    counts.set(value, (counts.get(value) ?? 0) + 1);
+  }
+  const repeated = (value) => (counts.get(value) ?? 0) > 1;
+  return (label2) => {
+    const value = key(label2);
+    for (let i = value.indexOf(" · "); i >= 0; i = value.indexOf(" · ", i + 1)) {
+      if (repeated(value.slice(0, i))) return true;
+    }
+    return repeated(value);
+  };
+}
+function profileLabels(profiles = []) {
+  const ambiguous = ambiguousLabels(profiles.map((p) => p.name));
+  const sharedPrefix = ambiguousLabels(profiles.map((p) => p.id.slice(0, 8)));
+  return (profile) => {
+    const short = profile.id.slice(0, 8);
+    return ambiguous(profile.name) ? profile.name + " · " + (sharedPrefix(short) ? profile.id : short) : profile.name;
+  };
+}
+function networkLabels(networks) {
+  const ambiguous = ambiguousLabels(networks.map((n) => n.display_name));
+  const code2 = (id) => /^network-[a-f0-9]{32}$/.test(id) ? id.slice(-6) : id;
+  const sharedCode = ambiguousLabels(networks.map((n) => code2(n.network_id)));
+  return ({ display_name, network_id }) => {
+    if (!ambiguous(display_name)) return display_name;
+    const short = code2(network_id);
+    return display_name + " · " + (sharedCode(short) ? network_id : short);
+  };
+}
+function AgentDestinations({ status, open }) {
+  if (!status?.enabled || status.recovery_required || status.enrollment_auth !== "cloud_dpop_v1") return null;
+  const networks = status.local_networks ?? [];
+  const label2 = networkLabels(networks);
+  const destinations = networks.filter((n) => !n.mls_epoch_update_required && /^device:[a-f0-9]{64}$/.test(n.device_enrollment_ref ?? ""));
+  if (!destinations.length) return null;
+  return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-4 flex flex-wrap gap-2", children: destinations.map((n) => /* @__PURE__ */ jsxRuntimeExports.jsx(
+    ActionButton,
+    {
+      type: "button",
+      onClick: () => open(`/clusters/${encodeURIComponent(n.network_id)}`),
+      variant: destinations.length === 1 ? "primary" : "outline",
+      children: /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "whitespace-normal break-all text-left", children: [
+        "Add an agent to ",
+        /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { children: label2(n) })
+      ] })
+    },
+    n.network_id
+  )) });
+}
 function focusNetworkName(node) {
   if (!node) return;
   const timer = window.setTimeout(() => {
@@ -108,52 +174,6 @@ function ClusterHistory({ items }) {
     ] }, key)) }),
     items.length > limit && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: () => setLimit(limit + 25), children: "Show older decisions" })
   ] });
-}
-function sectionCopy(tab, inNetwork) {
-  if (tab === "activity") return ["Encrypted activity, at a glance", "Accepted, delivered, decrypted, displayed, and acknowledged remain separate states."];
-  if (tab === "agents") return ["Your agents", "Choose an app or manage the agents you’ve added."];
-  if (tab === "context") return ["Shared context", "Review what others shared before saving it on this device."];
-  if (tab === "work") {
-    let detail = "Work across this device. Check the executor before assuming a running task has stopped.";
-    if (inNetwork) detail = "You decide which requests can run on this device.";
-    return ["Work requests", detail];
-  }
-  if (tab === "policies") return ["Admission policy", "Choose who may join, what may be shared, and which actions require approval."];
-  return ["Decisions on this device", "History covers all your Clusters on this device. Use references to match decisions about the same agent or shared note. Message contents stay private."];
-}
-function ambiguousLabels(labels2) {
-  const key = (label2) => label2.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
-  const counts = /* @__PURE__ */ new Map();
-  for (const label2 of labels2) {
-    const value = key(label2);
-    counts.set(value, (counts.get(value) ?? 0) + 1);
-  }
-  const repeated = (value) => (counts.get(value) ?? 0) > 1;
-  return (label2) => {
-    const value = key(label2);
-    for (let i = value.indexOf(" · "); i >= 0; i = value.indexOf(" · ", i + 1)) {
-      if (repeated(value.slice(0, i))) return true;
-    }
-    return repeated(value);
-  };
-}
-function profileLabels(profiles = []) {
-  const ambiguous = ambiguousLabels(profiles.map((p) => p.name));
-  const sharedPrefix = ambiguousLabels(profiles.map((p) => p.id.slice(0, 8)));
-  return (profile) => {
-    const short = profile.id.slice(0, 8);
-    return ambiguous(profile.name) ? profile.name + " · " + (sharedPrefix(short) ? profile.id : short) : profile.name;
-  };
-}
-function networkLabels(networks) {
-  const ambiguous = ambiguousLabels(networks.map((n) => n.display_name));
-  const code2 = (id) => /^network-[a-f0-9]{32}$/.test(id) ? id.slice(-6) : id;
-  const sharedCode = ambiguousLabels(networks.map((n) => code2(n.network_id)));
-  return ({ display_name, network_id }) => {
-    if (!ambiguous(display_name)) return display_name;
-    const short = code2(network_id);
-    return display_name + " · " + (sharedCode(short) ? network_id : short);
-  };
 }
 function sessionCount(count) {
   if (!count) return "No managed session";
@@ -4210,6 +4230,11 @@ function NetworkWorkspace(props) {
   const [sectionTitle, sectionDescription] = sectionCopy(activeTab, !!routeNetworkId);
   const sendEpoch = selectedNetwork?.mls_epoch;
   const canAdd = status?.enrollment_auth === "cloud_dpop_v1" && !!selectedNetwork && !selectedNetwork.mls_epoch_update_required;
+  function openAgentPicker(target) {
+    setSection({ route: target, tab: "agents" });
+    if (target !== route) props.onNavigate(target);
+    requestAnimationFrame(() => document.querySelector("[data-local-agent-title], [data-enrollment-title]")?.focus());
+  }
   const contextNetwork = activeTab === "context" ? savedNetwork : void 0;
   const contextUnavailable = !!contextNetwork && statusUnavailable;
   const [destination, setDestination] = reactExports.useState("");
@@ -4298,7 +4323,7 @@ function NetworkWorkspace(props) {
   }
   reactExports.useEffect(() => {
     if (!props.alphaEligible || !props.enabled) return;
-    setSection(void 0);
+    setSection((current) => current?.route === route && current.tab === "agents" ? current : void 0);
     setDestination("");
     setRegistering(false);
     setAgentForm(emptyAgentForm);
@@ -4527,7 +4552,7 @@ function NetworkWorkspace(props) {
     /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkDiagnostics, { status, unavailable: statusUnavailable, scoped: !!routeNetworkId, network: selectedNetwork })
   ] });
   if (setup) return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { ref: workspace, className: "py-4 pb-12", children: membership });
-  const showMembershipFirst = !firstUse && !routeNetworkId && activeTab === "activity";
+  const showMembershipFirst = !firstUse && !routeNetworkId && (activeTab === "activity" || activeTab === "agents" && !localNetworks.length && status?.enrollment_provisioned === false);
   const profiles = status?.enabled && !status.recovery_required && status.enrollment_provisioned !== false && status.enrollment_auth === "cloud_dpop_v1" && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { hidden: statusUnavailable, inert: statusUnavailable, children: /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkProfiles, { cloudProfile: props.cloudProfile }, enrollmentScope) });
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { ref: workspace, className: routeNetworkId ? "space-y-3 pb-12 sm:space-y-8" : "space-y-8 pb-12", children: [
     firstUse ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
@@ -4576,10 +4601,7 @@ function NetworkWorkspace(props) {
         selectedNetwork.network_id
       ),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-3", children: [
-        canAdd && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", onClick: () => {
-          setSection({ route, tab: "agents" });
-          requestAnimationFrame(() => document.querySelector("[data-local-agent-title], [data-enrollment-title]")?.focus());
-        }, className: "bg-blue-700! hover:bg-blue-800!", children: "Add an agent" }),
+        canAdd && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", onClick: () => openAgentPicker(route), className: "bg-blue-700! hover:bg-blue-800!", children: "Add an agent" }),
         selectedNetwork.can_invite && /* @__PURE__ */ jsxRuntimeExports.jsx(InviteShortcut, {}, selectedNetwork.network_id)
       ] }),
       selectedNetwork.mls_epoch_update_required && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: keyStatus(selectedNetwork) })
@@ -4588,6 +4610,7 @@ function NetworkWorkspace(props) {
       /* @__PURE__ */ jsxRuntimeExports.jsx(SectionLabel, { children: tabs.find(([value]) => value === activeTab)?.[1] ?? "Activity" }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { className: "mt-2 text-xl font-semibold text-brand-dark", children: sectionTitle }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 max-w-2xl text-sm leading-6 text-slate-500", children: sectionDescription }),
+      activeTab === "agents" && !routeNetworkId && !statusUnavailable && props.enrollmentAgent === void 0 && /* @__PURE__ */ jsxRuntimeExports.jsx(AgentDestinations, { status, open: openAgentPicker }),
       contextNetwork && /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkContextPanel, { initialProject: section?.owner === enrollmentScope ? section.project : void 0, epoch: sendEpoch, rekeyRequired: contextNetwork.mls_epoch_update_required, proposals, networkId: contextNetwork.network_id, recipients: selectedNetwork?.context_recipients ?? [], pendingSends: contextNetwork.pending_context_sends, onOutboxChange: refreshNetworkStatus, onRefresh: refreshAfterContextReview, onUpdate: confirmContextReview }, `${enrollmentScope}:${contextNetwork.network_id}`),
       /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkWorkPanel, { networkId: routeNetworkId, onNavigate: props.onNavigate, active: activeTab === "work" && (!routeNetworkId || !!selectedNetwork) }, routeNetworkId ?? "")
     ] }),
