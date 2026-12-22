@@ -59,9 +59,11 @@ def _literal_python_body(body: ast.Module) -> bool:
     statements = body.body
     if len(statements) == 1 and isinstance(statements[0], ast.Pass):
         return True
-    if len(statements) != 2 or not isinstance(statements[0], ast.Import):
+    if len(statements) != 2:
         return False
     source, statement = statements
+    if not isinstance(source, ast.Import):
+        return False
     if len(source.names) != 1 or source.names[0].name != "sys" or source.names[0].asname is not None:
         return False
     if not isinstance(statement, ast.Expr) or not isinstance(statement.value, ast.Call):
