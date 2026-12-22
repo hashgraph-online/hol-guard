@@ -80,12 +80,13 @@ pub(in super::super) fn restricted_environment(
 }
 
 /// Point a run at what its session shares: one temporary directory, and the
-/// tool caches the run would otherwise keep in its private directory. The
-/// session's first run seeds those caches from the host's by copy-on-write,
+/// tool caches the run would otherwise keep in its private directory. A run
+/// that fetches packages seeds those caches from the host's by copy-on-write,
 /// so a package the host already fetched installs without the network.
 pub(in super::super) fn session_environment(
     tmp: &Path,
     home: &Path,
+    argv: &[String],
     environment: &mut BTreeMap<String, String>,
 ) {
     let text = tmp.to_string_lossy().into_owned();
@@ -97,7 +98,7 @@ pub(in super::super) fn session_environment(
     if !caches.iter().any(|(key, _)| environment.contains_key(*key)) {
         return;
     }
-    guard_command::contained_cache_seed::seed(tmp, home);
+    guard_command::contained_cache_seed::seed(tmp, home, argv);
     for (key, path) in caches {
         if let Some(value) = environment.get_mut(key) {
             *value = path.to_string_lossy().into_owned();

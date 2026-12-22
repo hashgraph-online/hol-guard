@@ -3,8 +3,10 @@
 //! A contained run has no network, so a package manager that starts from an
 //! empty cache cannot install a package the host already fetched. With
 //! contained entry on, a session's runs keep their tool caches in the
-//! session's shared temporary directory, and the first run of a session gets
-//! a copy-on-write clone of each host content cache there. The clone shares
+//! session's shared temporary directory, and the session's first run that
+//! fetches with a package manager gets a copy-on-write clone of that
+//! manager's host content cache there. A run that fetches nothing clones
+//! nothing, because the clone takes seconds on a large cache. The clone shares
 //! blocks with the host cache until one side writes, so seeding costs no
 //! space, and a write in the box never reaches a cache a host tool reads or
 //! executes from.
@@ -49,18 +51,83 @@ pub const SEEDS: &[(&str, &str)] = &[
     ("deno", "Library/Caches/deno"),
 ];
 
-/// Seed the caches of the session whose shared temporary directory is
-/// `session_tmp` from the host caches below `home`, and name the ones seeded
-/// now. A cache the session already has is left alone, so only a session's
-/// first run pays for the clone. Any failure leaves that cache empty.
+/// The seeds a run of `argv` may fetch from: those of each package manager a
+/// command in it calls with a word that fetches. A script that fetches without
+/// the command saying so starts from an empty cache.
+pub fn wanted(argv: &[String]) -> Vec<(&'static str, &'static str)> {
+    let text = argv.join(" ");
+    let managers: Vec<&str> = text
+        .split([';', '&', '|', '(', ')', '\n', '`'])
+        .flat_map(fetching_managers)
+        .collect();
+    SEEDS
+        .iter()
+        .filter(|(relative, _)| managers.iter().any(|name| relative.starts_with(name)))
+        .copied()
+        .collect()
+}
+
+/// The managers one simple command fetches with, each named as its seed is.
+fn fetching_managers(command: &str) -> Vec<&'static str> {
+    let words: Vec<&str> = command
+        .split([' ', '\t', '\'', '"'])
+        .filter(|word| !word.is_empty())
+        .collect();
+    words
+        .iter()
+        .enumerate()
+        .filter_map(|(index, word)| {
+            let name = word.rsplit('/').next().unwrap_or(word);
+            let next: Vec<&str> = words[index + 1..]
+                .iter()
+                .filter(|word| !word.starts_with('-'))
+                .take(3)
+                .copied()
+                .collect();
+            let calls = |verbs: &[&str]| next.iter().any(|word| verbs.contains(word));
+            match name {
+                "npx" => Some("npm"),
+                "npm" => calls(&[
+                    "install", "i", "ci", "add", "update", "up", "rebuild", "create", "init",
+                ])
+                .then_some("npm"),
+                // A bare `yarn` installs.
+                "yarn" => (next.is_empty()
+                    || calls(&["install", "add", "up", "upgrade", "dlx", "create"]))
+                .then_some("yarn"),
+                "pnpm" => calls(&[
+                    "install", "i", "add", "update", "up", "fetch", "rebuild", "dlx", "create",
+                ])
+                .then_some("pnpm"),
+                "bunx" => Some("bun"),
+                "bun" => calls(&["install", "i", "add", "update", "x", "create"]).then_some("bun"),
+                "uvx" => Some("uv"),
+                "uv" => {
+                    calls(&["sync", "add", "run", "pip", "tool", "lock", "venv"]).then_some("uv")
+                }
+                "deno" => Some("deno"),
+                _ if name == "pip" || name.starts_with("pip3") => {
+                    calls(&["install", "download", "wheel"]).then_some("pip")
+                }
+                _ => None,
+            }
+        })
+        .collect()
+}
+
+/// Seed the caches a run of `argv` may fetch from, in the session whose shared
+/// temporary directory is `session_tmp`, from the host caches below `home`,
+/// and name the ones seeded now. A cache the session already has is left
+/// alone, so only the first such run pays for the clone. Any failure leaves
+/// that cache empty.
 #[cfg(target_os = "macos")]
-pub fn seed(session_tmp: &Path, home: &Path) -> Vec<&'static str> {
-    seed_from(session_tmp, home, SEEDS)
+pub fn seed(session_tmp: &Path, home: &Path, argv: &[String]) -> Vec<&'static str> {
+    seed_from(session_tmp, home, &wanted(argv))
 }
 
 /// Seeding needs copy-on-write clones, which only macOS provides here.
 #[cfg(not(target_os = "macos"))]
-pub fn seed(_session_tmp: &Path, _home: &Path) -> Vec<&'static str> {
+pub fn seed(_session_tmp: &Path, _home: &Path, _argv: &[String]) -> Vec<&'static str> {
     Vec::new()
 }
 
@@ -92,7 +159,7 @@ fn seed_from(session_tmp: &Path, home: &Path, seeds: &[(&'static str, &str)]) ->
             let host = home.join(host);
             !present(&cache_fd, Path::new(relative))
                 && source(&host, device, home)
-                && place(&parent_fd, parent, &cache_fd, Path::new(relative), &host)
+                && place(&parent_fd, &cache_fd, Path::new(relative), &host)
         })
         .map(|(relative, _)| *relative)
         .collect()
@@ -196,7 +263,6 @@ fn within_entries(root: &Path, limit: usize) -> bool {
 #[cfg(target_os = "macos")]
 fn place(
     parent_fd: &std::os::fd::OwnedFd,
-    parent: &Path,
     cache_fd: &std::os::fd::OwnedFd,
     relative: &Path,
     host: &Path,
@@ -230,25 +296,22 @@ fn place(
             .map(|byte| format!("{byte:02x}"))
             .collect::<String>()
     );
-    let staging = parent.join(&staging_name);
-    // `cp -c` clones with clonefile(2); `-R` without `-L` copies links as
-    // links. A fixed path, so no `PATH` lookup picks the program.
-    let cloned = std::process::Command::new("/bin/cp")
-        .arg("-c")
-        .arg("-R")
-        .arg(host)
-        .arg(&staging)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .env_clear()
-        .status()
-        .is_ok_and(|status| status.success());
-    let placed = cloned && nix::fcntl::renameat(parent_fd, staging_name.as_str(), at, leaf).is_ok();
-    if !placed {
-        let _ = std::fs::remove_dir_all(&staging);
-    }
-    placed
+    // One `clonefile` of the whole directory, many times faster than a clone
+    // per file. Links are cloned as links. A filesystem without clones fails
+    // here rather than copying the cache byte by byte.
+    let Some(source) = directory(None, host) else {
+        return false;
+    };
+    let cloned = rustix::fs::fclonefileat(
+        &source,
+        parent_fd,
+        staging_name.as_str(),
+        rustix::fs::CloneFlags::NOFOLLOW,
+    )
+    .is_ok();
+    // A run killed in between leaves the clone under its staging name, which
+    // the session prune removes.
+    cloned && nix::fcntl::renameat(parent_fd, staging_name.as_str(), at, leaf).is_ok()
 }
 
 #[cfg(test)]

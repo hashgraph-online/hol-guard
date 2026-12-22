@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use super::{session_caches, CACHE_DIRECTORY, SEEDS};
+use super::{session_caches, wanted, CACHE_DIRECTORY, SEEDS};
 
 #[test]
 fn every_seeded_cache_is_one_a_session_run_selects() {
@@ -23,6 +23,34 @@ fn every_seeded_cache_is_one_a_session_run_selects() {
         // Gradle's home keeps credentials beside its caches.
         assert!(!host.contains("gradle"), "{host}");
     }
+}
+
+#[test]
+fn only_a_command_that_fetches_asks_for_a_cache() {
+    let names = |command: &str| -> Vec<&str> {
+        wanted(&["/bin/sh".into(), "-c".into(), command.into()])
+            .into_iter()
+            .map(|(relative, _)| relative)
+            .collect()
+    };
+    for command in [
+        "npm test",
+        "npm run build && git add .",
+        "make",
+        "node scripts/build.js",
+        "bash build.sh",
+        "yarn test",
+        "cat pip.conf",
+    ] {
+        assert!(names(command).is_empty(), "{command}");
+    }
+    assert_eq!(names("npm ci"), ["npm/_cacache"]);
+    assert_eq!(names("cd web && npm --silent install"), ["npm/_cacache"]);
+    assert_eq!(names("npx prettier --check ."), ["npm/_cacache"]);
+    assert_eq!(names("yarn"), ["yarn"]);
+    assert_eq!(names("pnpm install"), ["pnpm-store"]);
+    assert_eq!(names(".venv/bin/python -m pip install -e ."), ["pip"]);
+    assert_eq!(names("uv sync"), ["uv"]);
 }
 
 #[cfg(target_os = "macos")]
@@ -99,7 +127,6 @@ mod clones {
         };
         assert!(place(
             &parent_fd,
-            &parent,
             &cache_fd,
             Path::new("pip"),
             &home.join("pip-cache")
@@ -107,7 +134,6 @@ mod clones {
         assert_eq!(staged(), 0);
         assert!(!place(
             &parent_fd,
-            &parent,
             &cache_fd,
             Path::new("gone"),
             &home.join("missing")

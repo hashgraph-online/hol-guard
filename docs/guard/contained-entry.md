@@ -127,11 +127,13 @@ data in one table (`contained_path_classes.rs`), which each backend compiles int
   pip, uv, Go, Cargo, Maven, Gradle, Deno, Ruff, Python bytecode and the XDG cache) is selected in
   the run's private directory through the tool's own variable, so a contained run never writes a
   cache that host tools later execute from. With contained entry on, these caches move to the
-  session's temporary directory and last for the session. On macOS, the session's first run seeds
-  the npm, Yarn, pnpm, Bun, pip, uv and Deno caches with a copy-on-write clone of the host's, so a
-  package the host already fetched installs without the network, and a write in the box never
-  changes the host cache. A host cache on another volume, with more than 100,000 entries, or
-  reached through a link is not seeded. Gradle's home is never seeded because it keeps
+  session's temporary directory and last for the session. On macOS, the session's first run that
+  fetches with npm, Yarn, pnpm, Bun, pip, uv or Deno (an install, or `npx`, `uvx` or `bunx`) gets
+  a copy-on-write clone of that manager's host cache, so a package the host already fetched
+  installs without the network, and a write in the box never changes the host cache. Other runs
+  clone nothing. A script that installs without the command saying so starts from an empty cache.
+  The clone takes seconds on a large cache. A host cache on another volume, with more than 100,000
+  entries, or reached through a link is not seeded. Gradle's home is never seeded because it keeps
   credentials. On Linux the session's caches start empty.
 
 Contained entry does screen the names a command touches. The box withholds only a fixed class of
