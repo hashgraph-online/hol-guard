@@ -22,10 +22,10 @@ from codex_plugin_scanner.guard.native_execution import _resident_request
 from codex_plugin_scanner.guard.native_store_policy import _payload
 from codex_plugin_scanner.guard.runtime.trust_attestation import (
     GuardTrustAttestationSigningConfig,
-    GuardTrustAttestationVerificationKey,
     _normalize_pem,
 )
 from tests.python_oracles.evidence_hash import guard_evidence_hash
+from tests.trust_attestation_payload_support import GuardTrustAttestationVerificationKey
 
 TRUST_ATTESTATION_VERIFY_FEATURE = "trust-attestation-verify-v1"
 _REQUEST_SCHEMA = "guard-trust-attestation-verify-request.v1"
