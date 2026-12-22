@@ -503,7 +503,12 @@ impl CompiledNativeCommandControls {
                 // yet, which is all that made it look unopened.
                 None if written::runs_only_scripts_it_wrote(text, context) => {}
                 None => {
-                    let listed = compound::listed_inline_sources(&bare, sourced_bounded, context)?;
+                    let listed = compound::listed_inline_sources(
+                        &bare,
+                        Some(shell),
+                        sourced_bounded,
+                        context,
+                    )?;
                     startup_unproven |= listed.startup_unproven;
                     named.extend(
                         listed
@@ -1196,6 +1201,7 @@ fn moves_data(literal: &str) -> bool {
                 .filter(|piece| {
                     !declares_substituted_output(piece)
                         && !export_settings::exports_literal_settings(piece)
+                        && !shown_settings::shows_its_settings(piece)
                 })
                 .collect(),
         )
@@ -1340,7 +1346,7 @@ fn local_listing_only(bounded: &substitution::BoundedSubstitutions) -> bool {
 /// file, keeps the refusal.
 fn inline_programs_only(text: &str, context: crate::pretool::PathContext<'_>) -> bool {
     let bare = without_redirections(&shell_text(text));
-    compound::listed_inline_sources(&bare, false, context).is_some()
+    compound::listed_inline_sources(&bare, None, false, context).is_some()
 }
 
 /// Every word the shell could read as a program name or keyword token, with
@@ -2025,6 +2031,9 @@ mod env_here_string_tests;
 
 #[path = "native_command_unmodeled_export_settings.rs"]
 mod export_settings;
+
+#[path = "native_command_unmodeled_shown_settings.rs"]
+mod shown_settings;
 
 #[cfg(test)]
 #[path = "native_command_unmodeled_heredoc_lead_tests.rs"]

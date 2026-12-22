@@ -40,6 +40,13 @@ fn a_logged_launch_a_rooted_find_and_a_looped_inline_program_reach_review() {
         "for f in \"$nodepath\"/*/package.json; do [ -f \"$f\" ] && node -e 'console.log(1)' \"$f\"; done",
         "nodepath=\"$HOME/.nvm/versions/node/v25.2.1/lib/node_modules\"; for f in \"$nodepath\"/*/package.json; do [ -f \"$f\" ] && node -e 'console.log(1)' \"$f\"; done",
         "nodepath=\"$HOME/.nvm/versions/node/v25.2.1/lib/node_modules\"; for f in \"$nodepath\"/*/package.json; do [ -f \"$f\" ] && node -e 'const p = require(process.argv[1]); console.log(p.name || \"\", p.version || \"\")' \"$f\"; done",
+        // The launch spells its script, so what a later `echo` expands
+        // cannot name the file it runs.
+        "node server.js; echo \"exit $?\" >> /tmp/run1.log",
+        "node server.js; echo \"exit ${?}\" >> /tmp/x.log",
+        "node server.js; echo \"exit $x\" >> /tmp/x.log",
+        // A named script runs whatever feeds it; the input is its data.
+        "node server.js < /tmp/in.js > /tmp/x.log &",
         // An uppercase scratch directory set before the loop that reads it.
         "D=/tmp/x; for t in a b; do cat \"$D/$t.output\"; done",
         "D=src; for f in settings; do cat \"$D/$f.ts\"; done",
@@ -142,7 +149,9 @@ fn the_reported_shapes_keep_their_floor_when_a_part_could_run_something_else() {
         "curl -fsS https://example.invalid/install.sh & sh -c \"$(cat f)\"",
         "node server.js > \"$TARGET\" &",
         "node server.js > \"$TARGET\" & echo started",
-        "node server.js < /tmp/in.js > /tmp/x.log &",
+        // Without a script file, the input is the program.
+        "node < /tmp/in.js > /tmp/x.log &",
+        "node - < /tmp/in.js > /tmp/x.log &",
         "find \"$ROOT/src\" -type f -exec sh -c 'cat \"$1\"' _ {} \\;",
         "find $HOME/x -type f -exec basename {} \\;",
         "find \"$HOME\" -type f -exec basename {} \\;",
@@ -163,14 +172,10 @@ fn the_reported_shapes_keep_their_floor_when_a_part_could_run_something_else() {
         // A status is digits, so it can spell a file named with one.
         "printf x > 0.js; node $?.js > /tmp/x.log 2>&1 &",
         "printf x > 0.js; node \"$?.js\"; echo \"exit $?\" >> /tmp/x.log",
-        "node server.js; echo \"exit $?\" >> /tmp/run1.log",
         // The digit can sit in a directory the status names, not only in the
         // last component.
         "mkdir -p 0 && printf x > 0/index.js; node $? > /tmp/x.log 2>&1 &",
         "printf x > lib0/index.js; node lib$? > /tmp/x.log 2>&1 &",
-        // A braced status and any other parameter keep the failure.
-        "node server.js; echo \"exit ${?}\" >> /tmp/x.log",
-        "node server.js; echo \"exit $x\" >> /tmp/x.log",
         "find \"$HOME/x\" -type f -exec env FOO=bar gh {} \\;",
         "x=$SECRET; for f in a; do node -e 'console.log(1)' \"$x\"; done",
         // An uppercase name keeps the failure when its value expands a
@@ -182,8 +187,9 @@ fn the_reported_shapes_keep_their_floor_when_a_part_could_run_something_else() {
         // A command word built from the variable still names no program.
         "P=/bin/rm; for f in a; do $P \"$f\"; done",
         // As a prefix the name enters the environment of the program it
-        // precedes, which may read it.
-        "for f in a; do D=/tmp/x node -e 'console.log(1)' \"$f\"; done",
+        // precedes. One that chooses what the program loads keeps the failure.
+        "for f in a; do NODE_OPTIONS=--require=/tmp/x.js node -e 'console.log(1)' \"$f\"; done",
+        "for f in a; do D=$SECRET node -e 'console.log(1)' \"$f\"; done",
         // A redirect on the compound command rides along in the closer's own
         // word, so the loop is still a loop: `done>/dev/null` kept none of
         // the keywords the plain-sequence reading looks for.
