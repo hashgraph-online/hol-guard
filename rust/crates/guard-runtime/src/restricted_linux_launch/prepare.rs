@@ -203,7 +203,6 @@ pub(super) fn argv_with_system(
         super::discovery::ENTRY_LIMIT,
         &[],
         &records_read,
-        deadline,
     )?;
     admit(workspace_files, &mut indexed, &mut candidates);
     phase(3);
