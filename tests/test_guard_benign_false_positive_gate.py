@@ -32,7 +32,7 @@ from ci.gauntlet.input_evidence import redact_value
 from codex_plugin_scanner.guard.hook_execution_environment import collect_hook_execution_environment
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 from codex_plugin_scanner.guard.store import GuardStore
-from tests.benign_fp_gate_case import GateCase
+from tests.benign_fp_gate_case import GateCase, contained_entry
 from tests.benign_fp_gate_claude_outputs import GATE_SESSION
 from tests.benign_fp_gate_connectors import allow_ready_cli, assert_connector_setup, connector_groups
 from tests.benign_fp_gate_fixture import BenignFixture, build_fixture, route_codex
@@ -216,6 +216,7 @@ def _expand() -> list[GateCase]:
                     sandbox_does_not_protect=bool(entry.get("sandbox_does_not_protect", False)),
                     mcp_server=entry.get("mcp_server"),
                     skill_context=entry.get("skill_context"),
+                    contained_entry=bool(entry.get("contained_entry", False)),
                 )
             )
     return expanded
@@ -421,7 +422,11 @@ def _review(case: GateCase, fixture: BenignFixture, worker: HookWorker) -> tuple
         )
 
     # Hooks answer from local state: a review that reaches for a remote host fails the case.
-    with outbound_network_attempts() as attempts, pytest.MonkeyPatch.context() as patch:
+    with (
+        outbound_network_attempts() as attempts,
+        pytest.MonkeyPatch.context() as patch,
+        contained_entry(case, fixture.guard_home),
+    ):
         patch.setattr(worker, "_record_native_decision_receipt", capture_receipt)
         directory = TemporaryDirectory(prefix="hol-guard-hook-payload-") if case.encrypted_result else nullcontext()
         with directory as root:

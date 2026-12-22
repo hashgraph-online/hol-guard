@@ -15,6 +15,8 @@ use crate::shell_structure::{extract_heredocs, mask_heredoc_bodies};
 use crate::CanonicalCommandV1;
 use std::path::{Component, Path, PathBuf};
 
+#[path = "workspace_contained_entry_reach_groups.rs"]
+mod groups;
 #[path = "workspace_contained_entry_reach_launch.rs"]
 mod launch;
 
@@ -70,45 +72,7 @@ pub(super) fn follow(
             .contains("cdpath"),
         reach: Reach::default(),
     };
-    // Where the shell may stand after the last part succeeded, and after it
-    // failed. A `cd` moves only the first.
-    let mut succeeded = vec![workspace.to_path_buf()];
-    let mut failed: Vec<PathBuf> = Vec::new();
-    let mut end = 0;
-    for part in parts(model)? {
-        let connector: String = model
-            .normalized_text
-            .chars()
-            .skip(end)
-            .take(part.start.saturating_sub(end))
-            .collect();
-        end = part.end;
-        let (from, mut kept) = match connector.trim() {
-            "&&" => (std::mem::take(&mut succeeded), std::mem::take(&mut failed)),
-            "||" => (std::mem::take(&mut failed), std::mem::take(&mut succeeded)),
-            _ => {
-                let mut all = std::mem::take(&mut succeeded);
-                merge(&mut all, &std::mem::take(&mut failed));
-                (all, Vec::new())
-            }
-        };
-        let moved = walk.segment(&part.words, &from)?;
-        match connector.trim() {
-            "||" => {
-                succeeded = kept;
-                merge(&mut succeeded, moved.as_deref().unwrap_or(&from));
-                failed = from;
-            }
-            _ => {
-                succeeded = moved.unwrap_or_else(|| from.clone());
-                merge(&mut kept, &from);
-                failed = kept;
-            }
-        }
-        if walk.visited.len() > MAX_FOLDERS {
-            return None;
-        }
-    }
+    walk.run(model, workspace, 0)?;
     Some(walk.reach)
 }
 
@@ -130,9 +94,7 @@ fn parts(model: &CanonicalCommandV1) -> Option<Vec<Part>> {
         };
         return Some(model.segments.iter().map(part).collect());
     }
-    let read = unredirected(&crate::shell_comment_lines::mask_comments(
-        &without_data_heredocs(&model.normalized_text),
-    ));
+    let read = unredirected(&readable(&model.normalized_text));
     let chars: Vec<char> = read.chars().collect();
     split_execution_segments(&read, false)
         .ok()?
@@ -146,6 +108,30 @@ fn parts(model: &CanonicalCommandV1) -> Option<Vec<Part>> {
             })
         })
         .collect()
+}
+
+/// `text` without what the shell does not run: comments and data heredocs.
+fn readable(text: &str) -> String {
+    crate::shell_comment_lines::mask_comments(&without_data_heredocs(text))
+}
+
+/// The characters of `part` ahead of the command that runs in it: everything
+/// up to its last `(` that only opens subshells or substitutions.
+fn lead(text: &[char], part: &Part) -> usize {
+    let own = text.get(part.start..part.end).unwrap_or_default();
+    let mut lead = 0;
+    for word in &part.words {
+        if matches!(
+            word.trim_start_matches(['(', '\\']),
+            "cd" | "pushd" | "popd"
+        ) {
+            let spelled: Vec<char> = word.trim_start_matches('(').chars().collect();
+            let found = own.windows(spelled.len()).position(|seen| seen == spelled);
+            lead = found.unwrap_or_default();
+            break;
+        }
+    }
+    lead
 }
 
 /// `text` with the body of each heredoc blanked, unless a shell reads it: the
@@ -211,9 +197,101 @@ fn merge(into: &mut Vec<PathBuf>, more: &[PathBuf]) {
 }
 
 impl Walk<'_> {
+    /// Follow the parts of `model`, run by a shell that starts in `start`.
+    fn run(&mut self, model: &CanonicalCommandV1, start: &Path, depth: usize) -> Option<()> {
+        // Where the shell may stand after the last part succeeded, and after
+        // it failed. A `cd` moves only the first.
+        let mut succeeded = vec![start.to_path_buf()];
+        let mut failed: Vec<PathBuf> = Vec::new();
+        let mut end = 0;
+        let parts = parts(model)?;
+        let text: Vec<char> = model.normalized_text.chars().collect();
+        let between = |from: usize, to: usize| -> String {
+            text.iter()
+                .skip(from)
+                .take(to.saturating_sub(from))
+                .filter(|c| !matches!(c, '(' | ')'))
+                .collect()
+        };
+        let mut groups = groups::Groups::read(&readable(&model.normalized_text));
+        // A function moves the shell from wherever it is called.
+        if groups.defines_function
+            && parts.iter().any(|part| {
+                let words: Vec<&str> = part.words.iter().map(String::as_str).collect();
+                words
+                    .iter()
+                    .any(|word| matches!(*word, "cd" | "pushd" | "popd"))
+            })
+        {
+            return None;
+        }
+        // Where each open subshell, and the current list, started.
+        let mut subshells: Vec<Vec<PathBuf>> = Vec::new();
+        let mut list_start = succeeded.clone();
+        for (index, part) in parts.iter().enumerate() {
+            let connector = between(end, part.start);
+            end = part.end;
+            let next = between(end, parts.get(index + 1).map_or(end, |part| part.start));
+            // A `cd` may follow a `(` inside its own part.
+            for open in groups.before(part.start + lead(&text, part)) {
+                if open {
+                    let mut here = succeeded.clone();
+                    merge(&mut here, &failed);
+                    subshells.push(here);
+                } else if let Some(left) = subshells.pop() {
+                    failed = left.clone();
+                    succeeded = left;
+                }
+            }
+            let (from, mut kept) = match connector.trim() {
+                "&&" => (std::mem::take(&mut succeeded), std::mem::take(&mut failed)),
+                "||" => (std::mem::take(&mut failed), std::mem::take(&mut succeeded)),
+                _ => {
+                    let mut all = std::mem::take(&mut succeeded);
+                    merge(&mut all, &std::mem::take(&mut failed));
+                    list_start = all.clone();
+                    (all, Vec::new())
+                }
+            };
+            let mut moved = self.segment(&part.words, &from, depth)?;
+            // A pipe stage and a background job move only their own shell.
+            let apart = |sign: &str| matches!(sign.trim(), "|" | "|&" | "&");
+            if apart(&connector) || apart(&next) {
+                if let Some(moved) = moved.as_mut() {
+                    merge(moved, &from);
+                }
+            }
+            match connector.trim() {
+                "||" => {
+                    succeeded = kept;
+                    merge(&mut succeeded, moved.as_deref().unwrap_or(&from));
+                    failed = from;
+                }
+                _ => {
+                    succeeded = moved.unwrap_or_else(|| from.clone());
+                    merge(&mut kept, &from);
+                    failed = kept;
+                }
+            }
+            // A background list runs apart from what follows it.
+            if next.trim() == "&" {
+                merge(&mut succeeded, &list_start);
+            }
+            if self.visited.len() > MAX_FOLDERS {
+                return None;
+            }
+        }
+        Some(())
+    }
+
     /// Read one segment run from `from`, and the folders it leaves the shell
     /// in when it moves the shell.
-    fn segment(&mut self, words: &[String], from: &[PathBuf]) -> Option<Option<Vec<PathBuf>>> {
+    fn segment(
+        &mut self,
+        words: &[String],
+        from: &[PathBuf],
+        depth: usize,
+    ) -> Option<Option<Vec<PathBuf>>> {
         let words: Vec<&str> = words.iter().map(String::as_str).collect();
         let mut at = 0;
         while words.get(at).is_some_and(|word| {
@@ -225,15 +303,16 @@ impl Walk<'_> {
         for folder in from {
             self.note(folder);
         }
-        let Some(first) = words.first() else {
+        if words.is_empty() {
             return Some(None);
-        };
-        let first = first.trim_start_matches('(');
-        if matches!(first, "cd" | "pushd" | "popd") {
-            return self.moved(first, &words[1..], from).map(Some);
+        }
+        let mover = shell_move(words);
+        if let Some(at) = mover {
+            let verb = words[at].trim_start_matches(['(', '\\']);
+            return self.moved(verb, &words[at + 1..], from).map(Some);
         }
         for folder in from {
-            self.command(words, folder, 0)?;
+            self.command(words, folder, depth)?;
         }
         Some(None)
     }
@@ -345,6 +424,26 @@ impl Walk<'_> {
         };
         user_owned(folder) || folder.canonicalize().is_ok_and(|real| user_owned(&real))
     }
+}
+
+/// Where `words` names a `cd`, `pushd` or `popd` that moves this shell, also
+/// behind `builtin`, `command` or `time`.
+fn shell_move(words: &[&str]) -> Option<usize> {
+    let mut at = 0;
+    while words
+        .get(at)
+        .is_some_and(|word| matches!(*word, "builtin" | "command" | "noglob" | "time"))
+    {
+        at += 1;
+        while words
+            .get(at)
+            .is_some_and(|word| matches!(*word, "-p" | "--"))
+        {
+            at += 1;
+        }
+    }
+    let verb = words.get(at)?.trim_start_matches(['(', '\\']);
+    matches!(verb, "cd" | "pushd" | "popd").then_some(at)
 }
 
 fn assignment(word: &str) -> bool {

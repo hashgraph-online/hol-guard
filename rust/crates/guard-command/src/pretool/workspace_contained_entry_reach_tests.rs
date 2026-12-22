@@ -85,6 +85,55 @@ fn a_launched_command_is_judged_like_a_written_one() {
 }
 
 #[test]
+fn a_move_is_followed_however_it_is_spelled() {
+    assert_kept(
+        "reach-moves",
+        &[
+            "(cd src) && cd .. && ls",
+            "(cd src && true); cd .. && ls",
+            "true | cd src && cd .. && ls",
+            "cd src | cat && cd .. && ls",
+            "cd src & cd .. && ls",
+            "cd src && true & cd .. && ls",
+            "f() { cd ..; }; cd sub && f && ls",
+            "function f { cd ..; }; f && ls",
+            "builtin cd /Users/nobody/.aws && ls",
+            "command cd /Users/nobody/.aws && ls",
+            "git --git-dir=/Users/nobody/x/.git --work-tree=/Users/nobody/x status",
+            "git --git-dir /Users/nobody/x/.git log",
+            "env -C/Users/nobody/.aws cat credentials",
+            "env -iC /Users/nobody/.aws cat credentials",
+        ],
+    );
+}
+
+#[test]
+fn a_launcher_is_read_with_its_own_options() {
+    assert_kept(
+        "reach-options",
+        &[
+            "parallel -j 4 kubectl delete pod ::: a",
+            "parallel 'kubectl delete pod {}' ::: a",
+            "echo x | xargs -J % aws s3 rm %",
+            "echo x | xargs -R 2 -I % aws s3 rm %",
+            "echo x | xargs --max-chars 100 kubectl delete pod",
+            "echo x | xargs --unknown-option aws s3 ls",
+            "bash -ce 'cd /Users/nobody/.aws && ls'",
+            "bash -cx 'aws s3 ls'",
+            "env -S'aws s3 ls'",
+            "env -iS 'aws s3 ls'",
+            "env --split-string='aws s3 ls'",
+            "fd --exec=rm x",
+            "fd -xrm x",
+            "bash -c 'echo x | xargs aws s3 ls'",
+            "bash -c \"bash -c 'echo x | xargs cdk deploy'\"",
+            "find . -exec sh -c 'rm -rf \"$1\"' _ {} ;",
+            "git ls-files | xargs sh -c 'rm \"$@\"' _",
+        ],
+    );
+}
+
+#[test]
 fn work_that_stays_in_the_workspace_still_runs_in_the_box() {
     if !(cfg!(unix) && host()) {
         return;
@@ -98,6 +147,11 @@ fn work_that_stays_in_the_workspace_still_runs_in_the_box() {
         "cd sub && python3 ../../shared/tool.py",
         "cd src && rg --no-ignore TODO",
         "cd sub && make -C ../lib",
+        "bash -c 'cd src && cd .. && npm test'",
+        "(cd sub && ls) && (cd src && ls)",
+        "cd sub && ls && cd .. && ls",
+        "git ls-files | xargs -0 -n 50 -P 4 grep -l needle",
+        "timeout 60 env -u A ls",
         "make -C ../lib",
         "cd sub; cd - ; python3 ../shared/tool.py",
         "git ls-files | xargs wc -l ~/datasets/run-1/summary.csv",

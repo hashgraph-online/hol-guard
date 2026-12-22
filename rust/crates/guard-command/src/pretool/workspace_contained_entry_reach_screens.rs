@@ -5,6 +5,7 @@ use super::{brace_edit, made_links, protected, Call};
 use crate::pretool::PathContext;
 use crate::CanonicalCommandV1;
 use guard_contracts::PreToolResultV1;
+use std::cell::Cell;
 use std::path::Path;
 
 #[path = "workspace_contained_entry_reach.rs"]
@@ -13,6 +14,10 @@ mod reach;
 #[path = "workspace_contained_entry_reach_tests.rs"]
 mod tests;
 
+thread_local! {
+    static JUDGING_LAUNCHED: Cell<bool> = const { Cell::new(false) };
+}
+
 /// The screens that read only the text and the workspace.
 pub(super) fn text_keeps_review(
     model: &CanonicalCommandV1,
@@ -20,6 +25,11 @@ pub(super) fn text_keeps_review(
     workspace: &Path,
     home: Option<&Path>,
 ) -> bool {
+    // A launched command goes through the screens again. Its own folders and
+    // launches were already followed from the folder it starts in.
+    if JUDGING_LAUNCHED.get() {
+        return false;
+    }
     let Some(reach) = reach::follow(model, workspace, home) else {
         return true;
     };
@@ -37,8 +47,10 @@ pub(super) fn text_keeps_review(
         .any(|folder| judged(model, text, folder))
         || reach.launched.iter().any(|launched| {
             parsed(&launched.text).is_none_or(|inner| {
-                super::text_keeps_review(&inner, Some(&launched.text), workspace, home)
-                    || judged(&inner, &launched.text, &launched.folder)
+                JUDGING_LAUNCHED.set(true);
+                let keeps = super::text_keeps_review(&inner, Some(&launched.text), workspace, home);
+                JUDGING_LAUNCHED.set(false);
+                keeps || judged(&inner, &launched.text, &launched.folder)
             })
         })
 }

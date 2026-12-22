@@ -104641,6 +104641,98 @@
       "cwd": "worktree",
       "expect": "allow",
       "harnesses": ["codex", "claude-code", "omp"]
+    },
+    {
+      "id": "neg-entry-on-subshell-cd-back",
+      "fix_area": "negative",
+      "tool": "shell",
+      "tool_input": {"command": "(cd src/deep) && cd ../.. && ls"},
+      "cwd": "worktree",
+      "expect": "review",
+      "contained_entry": true,
+      "harnesses": ["claude-code", "omp"]
+    },
+    {
+      "id": "neg-entry-on-pipe-cd",
+      "fix_area": "negative",
+      "tool": "shell",
+      "tool_input": {"command": "true | cd src/deep && cd ../.. && ls"},
+      "cwd": "worktree",
+      "expect": "review",
+      "contained_entry": true,
+      "harnesses": ["claude-code", "omp"]
+    },
+    {
+      "id": "neg-entry-on-function-cd",
+      "fix_area": "negative",
+      "tool": "shell",
+      "tool_input": {"command": "cd src/deep; f() { cd ..; }; f; f; f && ls"},
+      "cwd": "worktree",
+      "expect": "review",
+      "contained_entry": true,
+      "harnesses": ["claude-code", "omp"]
+    },
+    {
+      "id": "neg-entry-on-git-dir-outside",
+      "fix_area": "negative",
+      "tool": "shell",
+      "tool_input": {"command": "git --git-dir=../other-project/.git log"},
+      "cwd": "worktree",
+      "expect": "review",
+      "contained_entry": true,
+      "harnesses": ["claude-code", "omp"]
+    },
+    {
+      "id": "neg-entry-on-xargs-long-option",
+      "fix_area": "negative",
+      "tool": "shell",
+      "tool_input": {"command": "echo x | xargs --max-chars 100 kubectl delete pod"},
+      "cwd": "worktree",
+      "expect": "review",
+      "contained_entry": true,
+      "harnesses": ["claude-code", "omp"]
+    },
+    {
+      "id": "neg-entry-on-xargs-replace-option",
+      "fix_area": "negative",
+      "tool": "shell",
+      "tool_input": {"command": "echo x | xargs -J % aws s3 rm %"},
+      "cwd": "worktree",
+      "expect": "review",
+      "contained_entry": true,
+      "harnesses": ["claude-code", "omp"]
+    },
+    {
+      "id": "neg-entry-on-nested-launch",
+      "fix_area": "negative",
+      "tool": "shell",
+      "tool_input": {"command": "bash -c 'echo x | xargs aws s3 ls'"},
+      "cwd": "worktree",
+      "expect": "not_allow",
+      "contained_entry": true,
+      "harnesses": ["claude-code", "omp"]
+    },
+    {
+      "id": "entry-on-launched-cd-back-quiet",
+      "fix_area": "contained-entry",
+      "tool": "shell",
+      "tool_input": {"command": "bash -c 'cd src && cd .. && npm test'"},
+      "cwd": "worktree",
+      "expect": "allow",
+      "contained_entry": true,
+      "requires_sandbox": true,
+      "harnesses": ["claude-code", "omp"]
+    },
+    {
+      "id": "entry-on-subshell-cd-quiet",
+      "fix_area": "contained-entry",
+      "tool": "shell",
+      "tool_input": {"command": "(cd src && ls) && (cd docs && ls)"},
+      "cwd": "worktree",
+      "expect": "allow",
+      "contained_entry": true,
+      "requires_sandbox": true,
+      "harnesses": ["claude-code", "omp"]
     }
   ],
   "mcp_cases": [

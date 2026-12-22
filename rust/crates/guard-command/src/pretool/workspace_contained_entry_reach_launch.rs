@@ -2,39 +2,12 @@
 //! `find -exec`, `fd -x` and shell text.
 
 use super::{assignment, redirection, Launched, Walk};
+use options::{EnvStep, Options};
 use std::path::Path;
 
-/// Programs that run the program their operands name, with the options of
-/// each that take the next word as a value.
-const WRAPPERS: [(&str, &[&str]); 10] = [
-    ("builtin", &[]),
-    ("command", &[]),
-    ("env", &["-C", "--chdir", "-u", "--unset", "-S"]),
-    ("exec", &["-a"]),
-    ("nice", &["-n", "--adjustment"]),
-    ("nohup", &[]),
-    ("setsid", &[]),
-    ("stdbuf", &["-i", "-o", "-e"]),
-    ("time", &["-o", "-f"]),
-    ("timeout", &["-s", "--signal", "-k", "--kill-after"]),
-];
-/// `xargs` options that take the next word as their value.
-const XARGS_VALUES: [&str; 14] = [
-    "-a",
-    "-d",
-    "-E",
-    "-I",
-    "-L",
-    "-n",
-    "-P",
-    "-s",
-    "-S",
-    "--arg-file",
-    "--delimiter",
-    "--max-args",
-    "--max-procs",
-    "--max-lines",
-];
+#[path = "workspace_contained_entry_reach_options.rs"]
+mod options;
+
 const SHELLS: [&str; 5] = ["ash", "bash", "dash", "sh", "zsh"];
 /// Programs that lose work on names the command does not spell.
 const DESTROYERS: [&str; 6] = ["dd", "mv", "rm", "shred", "srm", "truncate"];
@@ -52,99 +25,123 @@ impl Walk<'_> {
         if depth > MAX_LAUNCHES {
             return None;
         }
-        if let Some((_, values)) = WRAPPERS.iter().find(|(name, _)| *name == program) {
-            return self.wrapped(program, values, rest, folder, depth);
+        let without = without_redirections(rest);
+        let rest = &without[..];
+        if program == "env" {
+            return self.env(rest, folder, depth);
+        }
+        if let Some(spec) = options::wrapper(program) {
+            return self.wrapped(program, &spec, rest, folder, depth);
         }
         match program {
             "git" | "make" | "gmake" | "tar" => self.folder_option(program, rest, folder),
-            "xargs" | "parallel" => {
-                let mut at = 0;
-                while let Some(word) = rest.get(at) {
-                    if XARGS_VALUES.contains(word) {
-                        at += 2;
-                    } else if word.starts_with('-') {
-                        at += 1;
-                    } else {
-                        break;
-                    }
-                }
-                let inner = rest.get(at..).unwrap_or_default();
-                if inner
-                    .first()
-                    .is_some_and(|word| DESTROYERS.contains(&crate::executable_basename(word)))
-                {
+            "xargs" => {
+                let inner = &rest[options::operands(rest, &options::XARGS)?..];
+                if destroys(inner) {
                     return None;
                 }
                 self.launch(inner, folder, depth)
             }
+            "parallel" => self.parallel(rest, folder, depth),
             "find" => self.find(rest, folder, depth),
             "fd" | "fdfind" => {
-                match rest
-                    .iter()
-                    .position(|word| matches!(*word, "-x" | "-X" | "--exec" | "--exec-batch"))
-                {
-                    Some(at) => {
-                        let inner = until_terminator(&rest[at + 1..]);
-                        if inner.first().is_some_and(|word| {
-                            DESTROYERS.contains(&crate::executable_basename(word))
-                        }) {
-                            return None;
-                        }
-                        self.launch(inner, folder, depth)
-                    }
-                    None => Some(()),
+                let Some((head, after)) = exec_of_fd(rest) else {
+                    return Some(());
+                };
+                let mut inner: Vec<&str> = head.into_iter().collect();
+                inner.extend_from_slice(until_terminator(&rest[after..]));
+                if destroys(&inner) {
+                    return None;
                 }
+                self.launch(&inner, folder, depth)
             }
-            "eval" => self.script(&rest.join(" "), folder),
-            shell if SHELLS.contains(&shell) => {
-                let flag = rest.iter().position(|word| {
-                    word.starts_with('-') && !word.starts_with("--") && word.ends_with('c')
-                });
-                match flag {
-                    Some(at) => self.script(rest.get(at + 1)?, folder),
-                    None => Some(()),
+            "eval" => {
+                // `eval` runs in this shell, so a move inside it cannot be followed.
+                let text = rest.join(" ");
+                let moves = text
+                    .split(|c: char| !c.is_ascii_alphanumeric())
+                    .any(|word| matches!(word, "cd" | "pushd" | "popd"));
+                if moves {
+                    return None;
                 }
+                self.script(&text, folder, depth)
             }
+            shell if SHELLS.contains(&shell) => match options::shell_text(rest)? {
+                Some(text) => self.script(text, folder, depth),
+                None => Some(()),
+            },
             _ => Some(()),
         }
     }
 
-    /// Step past `env`, `timeout` and the like to the program they run.
+    /// Step past `timeout`, `nice` and the like to the program they run.
     fn wrapped(
         &mut self,
         program: &str,
-        values: &[&str],
+        spec: &Options,
         rest: &[&str],
         folder: &Path,
         depth: usize,
     ) -> Option<()> {
-        let mut folder = folder.to_path_buf();
-        let mut at = 0;
-        let mut duration = program == "timeout";
-        while let Some(word) = rest.get(at) {
-            let chdir = (program == "env")
-                .then(|| word.strip_prefix("--chdir="))
-                .flatten();
-            if let Some(target) = chdir {
-                folder = self.resolve(&folder, target)?;
-                self.note(&folder);
-            } else if program == "env" && matches!(*word, "-C" | "--chdir") {
-                folder = self.resolve(&folder, rest.get(at + 1)?)?;
-                self.note(&folder);
-                at += 1;
-            } else if program == "env" && *word == "-S" {
-                return self.script(rest.get(at + 1)?, &folder);
-            } else if values.contains(word) {
-                at += 1;
-            } else if word.starts_with('-') || assignment(word) {
-            } else if duration {
-                duration = false;
-            } else {
-                break;
-            }
+        let mut at = options::operands(rest, spec)?;
+        // `command -v` and `-V` only look a name up.
+        if program == "command" && rest[..at].iter().any(|word| word.contains(['v', 'V'])) {
+            return Some(());
+        }
+        if program == "timeout" {
             at += 1;
         }
+        self.launch(rest.get(at..).unwrap_or_default(), folder, depth)
+    }
+
+    /// `env` options and assignments, then the command.
+    fn env(&mut self, rest: &[&str], folder: &Path, depth: usize) -> Option<()> {
+        let mut folder = folder.to_path_buf();
+        let mut at = 0;
+        while let Some(word) = rest.get(at) {
+            if assignment(word) {
+                at += 1;
+                continue;
+            }
+            if !word.starts_with('-') {
+                break;
+            }
+            let (step, after) = options::env_word(rest, at)?;
+            match step {
+                Some(EnvStep::Chdir(target)) => {
+                    folder = self.resolve(&folder, target)?;
+                    self.note(&folder);
+                }
+                Some(EnvStep::Split(text, from)) => {
+                    let mut text = text.to_owned();
+                    for word in rest.get(from..).unwrap_or_default() {
+                        text.push(' ');
+                        text.push_str(&quoted(word));
+                    }
+                    return self.script(&text, &folder, depth);
+                }
+                None => {}
+            }
+            at = after;
+        }
         self.launch(rest.get(at..).unwrap_or_default(), &folder, depth)
+    }
+
+    /// `parallel` hands its command to a shell, with the arguments after `:::`.
+    /// Without a command, the arguments or the input are the commands.
+    fn parallel(&mut self, rest: &[&str], folder: &Path, depth: usize) -> Option<()> {
+        let inner = &rest[options::operands(rest, &options::PARALLEL)?..];
+        let end = inner
+            .iter()
+            .position(|word| word.starts_with(":::"))
+            .unwrap_or(inner.len());
+        let inner = &inner[..end];
+        let text = inner.join(" ");
+        let words: Vec<&str> = text.split_whitespace().collect();
+        if words.is_empty() || destroys(&words) {
+            return None;
+        }
+        self.script(&text, folder, depth)
     }
 
     /// `git -C`, `make -C` and `tar -C`. Git's folder has to be in the
@@ -165,6 +162,10 @@ impl Walk<'_> {
                     words.next();
                     None
                 }
+                "--git-dir" | "--work-tree" if git => words.next().copied(),
+                _ if git => word
+                    .strip_prefix("--git-dir=")
+                    .or_else(|| word.strip_prefix("--work-tree=")),
                 _ if !git => word
                     .strip_prefix("--directory=")
                     .or_else(|| word.strip_prefix("-C")),
@@ -225,17 +226,46 @@ impl Walk<'_> {
         self.command(words, folder, depth + 1)
     }
 
-    /// Record a command text that a shell is handed.
-    fn script(&mut self, text: &str, folder: &Path) -> Option<()> {
-        if text.contains(['$', '`']) || text.trim().is_empty() {
+    /// Record a command text that a shell is handed, and follow it from the
+    /// folder that shell starts in.
+    fn script(&mut self, text: &str, folder: &Path, depth: usize) -> Option<()> {
+        if depth >= MAX_LAUNCHES || text.contains(['$', '`']) || text.trim().is_empty() {
             return None;
         }
         self.reach.launched.push(Launched {
             text: text.to_owned(),
             folder: folder.to_path_buf(),
         });
-        Some(())
+        self.run(&super::super::parsed(text)?, folder, depth + 1)
     }
+}
+
+fn destroys(words: &[&str]) -> bool {
+    words
+        .first()
+        .is_some_and(|word| DESTROYERS.contains(&crate::executable_basename(word)))
+}
+
+/// The program `fd` runs when it is in the word of `-x` or `--exec` itself,
+/// and where the rest of the command starts.
+fn exec_of_fd<'a>(rest: &[&'a str]) -> Option<(Option<&'a str>, usize)> {
+    rest.iter().enumerate().find_map(|(at, word)| {
+        if let Some(long) = word.strip_prefix("--") {
+            let (name, value) = match long.split_once('=') {
+                Some((name, value)) => (name, Some(value)),
+                None => (long, None),
+            };
+            return matches!(name, "exec" | "exec-batch").then_some((value, at + 1));
+        }
+        let cluster = word.strip_prefix('-')?;
+        let found = cluster.find(['x', 'X'])?;
+        // A letter that takes a value owns the rest of the word.
+        if cluster[..found].contains(['c', 'd', 'e', 'E', 'j', 'o', 'S', 't']) {
+            return None;
+        }
+        let value = &cluster[found + 1..];
+        Some(((!value.is_empty()).then_some(value), at + 1))
+    })
 }
 
 /// `words` without the launcher's own redirections, which the launched
