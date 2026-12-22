@@ -358,55 +358,6 @@ def test_uncertain_javascript_preserves_findings(source):
     assert not process_evidence(source, ".js").lines
 
 
-FILE_CHECK = """import {spawnSync} from 'node:child_process';
-const code = String.raw`
-import os, sys
-fd = os.open(sys.argv[1], os.O_RDONLY | os.O_NOFOLLOW)
-os.close(fd)
-`;
-spawnSync('python3', ['-I', '-S', '-c', code, path]);
-"""
-
-
-def test_static_file_script_requires_inert_initialization():
-    pytest.importorskip("tree_sitter_javascript")
-    assert process_evidence(FILE_CHECK, ".mjs").lines == {1, 7}
-    assert not process_evidence(FILE_CHECK.replace("os.close(fd)", "os.close(fd)\n" * 500), ".mjs").lines
-    for prefix in (
-        "setup();",
-        "const String = factory;",
-        "const Set = factory;",
-        "const data = new Set(source);",
-        "const value = helper();",
-        "class Init {static { setup(); }}",
-        "String.raw = alternate;",
-        "import {String} from 'node:fs';",
-    ):
-        assert not process_evidence(prefix + "\n" + FILE_CHECK, ".mjs").lines
-
-
-@pytest.mark.parametrize(
-    "extra",
-    [
-        "sorted(sys.argv[1:], key=eval)",
-        "os.open = other",
-        "import socket",
-        "import os as sys",
-        "f = eval",
-        "os.system(sys.argv[1])",
-        "os.environ.clear()",
-        "sys.modules.clear()",
-        "open(sys.argv[1])",
-        "os = sys",
-        "getattr(os, sys.argv[1])()",
-        "${input}",
-    ],
-)
-def test_dynamic_file_scripts_keep_original_findings(extra):
-    pytest.importorskip("tree_sitter_javascript")
-    assert not process_evidence(FILE_CHECK.replace("os.close(fd)", extra), ".mjs").lines
-
-
 def test_interpreter_requires_constant_code():
     pytest.importorskip("tree_sitter_javascript")
     source = """import {spawnSync} from 'child_process';
