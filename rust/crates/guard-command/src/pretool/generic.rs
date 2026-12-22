@@ -389,6 +389,7 @@ pub fn evaluate_pre_tool_envelope_with_execution_context(
             execution_environment,
         )
     };
+    let _entry = super::workspace_contained::entry::budget::open_call();
     let expired = || deadline.is_some_and(|limit| Instant::now() >= limit);
     let refused = |job: &str| crate::native_command_controls::refused_in_foreground(job, context);
     redirect_free::keep_blocks(evaluate(payload), payload, expired, refused, evaluate)
