@@ -1154,6 +1154,7 @@
       "src/pretool/workspace_contained_entry_worktree_hooks.rs",
       "src/pretool/workspace_contained_entry_redirect.rs",
       "src/pretool/workspace_contained_entry_reach.rs",
+      "src/pretool/workspace_contained_entry_reach_folders.rs",
       "src/pretool/workspace_contained_entry_reach_groups.rs",
       "src/pretool/workspace_contained_entry_reach_launch.rs",
       "src/pretool/workspace_contained_entry_reach_options.rs",

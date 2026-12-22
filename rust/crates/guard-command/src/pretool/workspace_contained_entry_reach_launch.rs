@@ -7,6 +7,8 @@ use std::path::Path;
 
 #[path = "workspace_contained_entry_reach_options.rs"]
 mod options;
+#[path = "workspace_contained_entry_reach_folders.rs"]
+mod folders;
 
 const SHELLS: [&str; 6] = ["ash", "bash", "dash", "ksh", "sh", "zsh"];
 /// Programs that lose work on names the command does not spell.
@@ -156,14 +158,16 @@ impl Walk<'_> {
     /// workspace. The others may name a folder beside it, which the screens
     /// then judge, but not one of the user's own.
     fn folder_option(&mut self, program: &str, rest: &[&str], folder: &Path) -> Option<()> {
-        let mut at_folder = folder.to_path_buf();
-        for target in options::folders(program, rest)? {
-            let next = self.spelled(&at_folder, target)?;
-            if !self.inside(&next)? && (program == "git" || self.private(&next)) {
-                return None;
+        for chain in folders::folders(program, rest)? {
+            let mut at_folder = folder.to_path_buf();
+            for target in chain {
+                let next = self.spelled(&at_folder, target)?;
+                if !self.inside(&next)? && (program == "git" || self.private(&next)) {
+                    return None;
+                }
+                at_folder = next;
+                self.note(&at_folder);
             }
-            at_folder = next;
-            self.note(&at_folder);
         }
         Some(())
     }
@@ -180,7 +184,7 @@ impl Walk<'_> {
         if actions.is_empty() {
             return Some(());
         }
-        for start in options::find_starts(rest)? {
+        for start in folders::find_starts(rest)? {
             self.resolve(folder, start)?;
         }
         for at in actions {

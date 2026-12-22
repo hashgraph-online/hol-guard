@@ -41,7 +41,10 @@ const PLACEHOLDER_ROOT: &str = "/w";
 
 /// The digest and size each row of a site-packages folder's `RECORD` files
 /// lists, by path there.
-type Listed = HashMap<PathBuf, (Vec<u8>, Option<u64>)>;
+type Listed = HashMap<PathBuf, Row>;
+
+/// What a `RECORD` says of one file: its digest and, when listed, its size.
+type Row = (Vec<u8>, Option<u64>);
 
 /// One launch's bounds, the `RECORD` files it has read and the files it has
 /// verified.
@@ -95,7 +98,7 @@ impl VenvRecords {
 
     /// The row of a real environment's `RECORD` for `path`, without reading
     /// the file, and whether the name screens refuse to read it.
-    fn row(&mut self, path: &Path) -> Option<(&(Vec<u8>, Option<u64>), bool)> {
+    fn row(&mut self, path: &Path) -> Option<(&Row, bool)> {
         let site = site_packages(path)?;
         // Only a folder of a real environment counts.
         let environment = site.ancestors().nth(3)?;
@@ -224,7 +227,7 @@ fn read_records(site: &Path, budget: &mut u64) -> Listed {
 /// The rows that name a file in site-packages, or `None` when one row names a
 /// path outside the environment. Console scripts are listed as `../../../bin`,
 /// so a row may climb as far as the environment; it admits nothing there.
-fn rows(text: &str) -> Option<Vec<(PathBuf, (Vec<u8>, Option<u64>))>> {
+fn rows(text: &str) -> Option<Vec<(PathBuf, Row)>> {
     let mut found = Vec::new();
     for line in text.lines().filter(|line| !line.is_empty()) {
         // path,hash,size: the path alone may hold a comma, quoted.
