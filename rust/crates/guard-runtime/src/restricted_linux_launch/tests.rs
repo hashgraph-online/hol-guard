@@ -141,6 +141,7 @@ fn original_python_kernel_plan_and_mount_contracts() {
                     identity,
                     input["device"].as_bool().unwrap(),
                     &evidence,
+                    false,
                 )
                 .map(|v| json!([v]))
             }
@@ -448,4 +449,22 @@ fn linked_metadata_is_listed_without_parent_checkout_or_secret_read_grants() {
         assert_eq!(argv.last().unwrap(), &digest);
         assert_eq!(argv[argv.len() - 2], "restricted-linux-launch");
     }
+}
+
+/// A runtime folder inside the workspace has no mount of its own: the
+/// workspace bind shows it, so the workspace search decides what it may read.
+#[test]
+fn a_runtime_folder_inside_the_workspace_keeps_its_secrets_ungranted() {
+    use std::time::{Duration, Instant};
+    let fixture = fixture("guard-inner-environment");
+    let environment = fixture.0.join("environment");
+    std::fs::create_dir(&environment).unwrap();
+    std::fs::write(environment.join("pyvenv.cfg"), "home = /usr/bin\n").unwrap();
+    std::fs::write(environment.join(".env"), "synthetic fixture").unwrap();
+    std::fs::write(environment.join(".netrc"), "synthetic fixture").unwrap();
+    let (grants, _) =
+        paths::collect_with_candidates(&fixture.0, 100, Instant::now() + Duration::from_secs(5))
+            .unwrap();
+    let grants: BTreeSet<_> = grants.into_iter().map(|(path, _, _)| path).collect();
+    assert_eq!(grants, BTreeSet::from([environment.join("pyvenv.cfg")]));
 }

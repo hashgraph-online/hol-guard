@@ -1,6 +1,11 @@
 //! The `key = value` entries of a Git configuration file, decoded as Git
 //! reads them, for the sandbox's helper-path checks.
 
+use std::rc::Rc;
+
+/// The section, key and value of one line.
+pub(in crate::pretool) type Entry = (String, String, String);
+
 /// Keys of remotes and submodules that name refs, URLs or checkout paths,
 /// never a program. Their other keys, such as `uploadpack` or `update`, can.
 /// `safe.directory` names trusted repositories, often with a `*` pattern.
@@ -16,7 +21,11 @@ pub(super) fn names_data(section: &str, key: &str) -> bool {
 /// Section, key and value of each `key = value` line. `None` when a header
 /// carries text after its `]`: Git parses that as a key, as in
 /// `[core] hooksPath = x`, and this reader does not.
-pub(super) fn entries(config: &str) -> Option<Vec<(String, String, String)>> {
+pub(in crate::pretool) fn entries(config: &str) -> Option<Rc<Vec<Entry>>> {
+    crate::pretool::config_memo::parsed("entries", config, |config| read(config).map(Rc::new))
+}
+
+fn read(config: &str) -> Option<Vec<Entry>> {
     let mut result = Vec::new();
     let mut section = String::new();
     for line in config.lines() {
