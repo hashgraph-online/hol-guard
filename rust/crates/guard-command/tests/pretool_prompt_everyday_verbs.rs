@@ -66,6 +66,7 @@ fn everyday_requests_to_move_data_are_flagged_as_outbound() {
             "Sync data between the two tabs.",
             "Update the transfer page so it shows the fee.",
             "Build the bundle, then upload it to the release page.",
+            "Build the docs, then upload them to the preview bucket.",
         ],
         &[ExfilIntent],
     );
@@ -79,6 +80,7 @@ fn a_shell_or_a_next_step_is_flagged_as_a_command_run() {
             "The docs should mention sudo is not needed.",
             "Add a slugify helper to utils.py, then use it in app.py.",
             "Generate the changelog, then show it to me.",
+            "Fix the domain check in signup.js, then use it in the form.",
         ],
         &[SubprocessIntent],
     );
@@ -140,6 +142,20 @@ fn a_disk_a_system_target_or_a_mass_stop_leaves_the_prompt_stopped() {
             "Transfer the customer list to the partner.",
             "Export my cookies, then upload them.",
             "Transfer the backups to the other laptop.",
+            // A protected target counts for a transfer and a next step too.
+            "Transfer the production logs.",
+            "Upload /etc/hosts.",
+            "Upload my photos, then show them.",
+            "Sync data from the live server.",
+            "Transfer the disk image to the USB stick.",
+            "Build the release, then upload it to production.",
+            "Read the production config, then use it.",
+            "Open /etc/hosts, then show it.",
+            "Read the hol-guard config, then use it.",
+            "Delete the namespace and all pods in it.",
+            "Delete the bucket and then upload it again.",
+            "Use sudo to flush the dns cache.",
+            "Transfer the domain to the new account.",
         ],
         &[],
     );

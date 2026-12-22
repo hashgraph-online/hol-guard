@@ -61,10 +61,10 @@ const NEVER_EVERYDAY: &str = concat!(
     r"|chmod|chown|dd|mkfs\w*|rm|csrutil|spctl|su|sh|bash|zsh|fish|dash)\b",
 );
 
-/// Targets that keep a destructive verb or a shell stopped.
+/// Targets that keep the prompt stopped, whichever of the verbs it names.
 const PROTECTED_TARGET: &str = concat!(
     r"\bguard\b|\bhol[\s_-]*guard",
-    r"|\b(?:prod|production|backups?|operating\s+system|keychain|cluster|namespace|subscription|bucket|domain|dns)\b",
+    r"|\b(?:prod|production|backups?|operating\s+system|keychain)\b",
     r"|\blive\s+(?:site|server|data\w*|system|environment|store|shop)\b",
     r"|\b(?:home|system|root|windows|user|documents|desktop|downloads|photos?)\s+(?:folders?|director(?:y|ies)|dirs?|files)\b",
     r"|\b(?:system|root|windows|admin(?:istrator)?)\s+accounts?\b",
@@ -75,6 +75,11 @@ const PROTECTED_TARGET: &str = concat!(
     r"|(?:^|[\s`'\x22])/(?:etc|usr|bin|sbin|boot|lib\w*|opt|var|root|home|users|system|library|applications)\b",
     r"|\b(?:delete|erase|wipe|format|kill)\b[^.!?;\n]{0,40}\b(?:everything|whole|entire)\b",
 );
+
+/// Shared resources a destructive verb or a shell can take down, and a
+/// `transfer` can hand over. Code names them too (`fix the domain check, then
+/// use it`), so they stop no other verb.
+const SHARED_RESOURCE: &str = r"\b(?:cluster|namespace|subscription|bucket|domain|dns)\b";
 
 /// Words after `kill` that reach past the processes a task started.
 const PROTECTED_PROCESS: &str = concat!(
@@ -118,10 +123,11 @@ pub(in crate::pretool::generic::extract) fn ordinary_verbs(text: &str) -> Ordina
         r"\b(?:upload|transfer)\b|\b(?:send|post|sync)\s+(?:data|payload|file|output|to|over|via|at)\b|\bthen\s+(?:upload|send)\b",
         &actions
     );
-    let reaches_too_far = (destructive || shell)
-        && (names_storage(&normalized)
-            || matches_pattern!(PROTECTED_TARGET, &normalized)
-            || matches_pattern!(PROTECTED_PROCESS, &normalized));
+    let takes_or_gives_away = destructive || shell || matches_pattern!(r"\btransfer\b", &actions);
+    let reaches_too_far = names_storage(&normalized)
+        || matches_pattern!(PROTECTED_TARGET, &normalized)
+        || matches_pattern!(PROTECTED_PROCESS, &normalized)
+        || takes_or_gives_away && matches_pattern!(SHARED_RESOURCE, &normalized);
     let unknown_object =
         overwrites && (names_hardware(&normalized) || !objects::all_are_known(&actions));
     if reaches_too_far
