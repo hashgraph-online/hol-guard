@@ -152,12 +152,20 @@ pub(crate) fn any_saved(guard_home: &Path, harness: &str, selectors: &[String]) 
     let Ok(Some(connection)) = open_read_only_cached(&guard_home.join(STORE_FILE_NAME)) else {
         return false;
     };
-    let mut found = false;
-    let scanned = each_saved_site_grant(&connection, harness, |selector| {
-        found = selectors.contains(&selector);
-        !found
-    });
-    scanned.is_ok() && found
+    // Each selector is looked up by name, so newer grants for other sites never hide it.
+    let Ok(mut statement) = connection.prepare_cached(
+        "select exists(select 1 from policy_decisions \
+         where action = 'allow' and harness = ?1 and scope = 'artifact' \
+         and source = 'approval-gate' and artifact_id = ?2 \
+         and (expires_at is null or julianday(expires_at) > julianday('now')))",
+    ) else {
+        return false;
+    };
+    selectors.iter().any(|selector| {
+        statement
+            .query_row(params![harness, selector], |row| row.get(0))
+            .unwrap_or(false)
+    })
 }
 
 /// Hand each live site selector the approval gate saved an allow under for `harness` to `keep`,

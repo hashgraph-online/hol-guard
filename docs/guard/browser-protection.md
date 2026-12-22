@@ -100,10 +100,14 @@ own remote-debugging prompt, or through a browser extension. There Guard asks in
 1. The first call asks whether the agent may use your own browser. You can answer for this session or
    for good, or allow only the site on the card.
 2. After that, each site asks once. "Always allow" for a routine action on that site keeps it quiet in
-   later sessions too.
+   later sessions too, for as long as the agent may use your own browser. If you allowed the browser for
+   one session only, the site choice counts again once you allow the browser again.
 
-Actions that matter most, such as paying, publishing, deleting, typing a password or running a script,
-ask every time. Guard cannot see you close a browser it did not start, so the session answer ends with
+Listing the open pages shows the address of every one of them, so neither answer covers it. It asks on
+its own card.
+
+No site choice covers the actions that matter most, such as paying, publishing, deleting, typing a
+password or running a script. They ask, unless you chose "Always allow" for that exact action. Guard cannot see you close a browser it did not start, so the session answer ends with
 the agent's session or after 8 hours, whichever comes first.
 
 Some setups carry a token that skips the browser's own permission prompt. The card then says "This
@@ -113,7 +117,8 @@ never reads or keeps the token.
 ### What you asked for
 
 Where the AI tool tells Guard about your last request, the card shows one line of it after "You
-asked:". The line is shortened, passwords and keys are hidden, and it stays on this device. Guard
+asked:". The line is shortened and stays on this device. Guard hides what it recognizes as a password or
+key, but it can miss one, so do not rely on it to clean a request. Guard
 stops showing it after seven days. Tools that do not pass the request show no line. A call that only Guard's MCP relay sees
 has none either.
 

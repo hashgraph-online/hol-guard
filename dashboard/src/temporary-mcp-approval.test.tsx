@@ -5,12 +5,12 @@ import {
 } from "./temporary-mcp-approval-controls";
 import {
   buildTemporaryMcpResolutionFields,
-  defaultTemporaryMcpDuration,
   defaultTemporaryMcpTarget,
   durableSiteGrantFields,
   parseTemporaryMcpApproval,
   temporaryMcpAllowButtonLabel,
   temporaryMcpApprovalOptions,
+  temporaryMcpDurationForPick,
   temporaryMcpDurationsFor,
   temporaryMcpExpiryLabel,
   temporaryMcpSummary,
@@ -41,7 +41,7 @@ const options = temporaryMcpApprovalOptions(request);
 assert(options !== null, "eligible backend metadata produces temporary approval options");
 if (options === null) throw new Error("options unexpectedly unavailable");
 assert(defaultTemporaryMcpTarget(options) === "category", "capability is the bounded default target");
-assert(defaultTemporaryMcpDuration(options) === "once", "the card starts on Allow once");
+assert(temporaryMcpDurationForPick(options, "category", "session") === "once", "a target that takes once is picked for once");
 assert(temporaryMcpAllowButtonLabel("5h") === "Allow for 5 hours", "CTA mirrors selected duration");
 assert(
   temporaryMcpSummary(options, "category", "5h") === "Allow · chrome-devtools · Inspect · hol.org · 5 hours",
@@ -71,7 +71,7 @@ const refreshedOptions = {
 };
 const refreshedSelection = validTemporaryMcpSelection(refreshedOptions, "server", "5h");
 assert(refreshedSelection.target === "exact", "refreshed options replace a stale target");
-assert(refreshedSelection.duration === "15m", "refreshed options replace a stale duration");
+assert(refreshedSelection.duration === "once", "a stale duration falls back to this call only, never to another grant");
 
 const siteRequest = {
   request_id: "site-request",
@@ -91,7 +91,6 @@ if (siteOptions === null) throw new Error("site options unexpectedly unavailable
 assert(siteOptions.allowed_targets.length === 7, "site targets survive parsing");
 assert(siteOptions.allowed_durations.includes("session"), "session duration survives parsing");
 assert(defaultTemporaryMcpTarget(siteOptions) === "site-category", "a site card defaults to the capability on the site");
-assert(defaultTemporaryMcpDuration(siteOptions) === "once", "a site card starts on Allow once");
 assert(
   !temporaryMcpDurationsFor(siteOptions, "site-category").includes("session"),
   "session pairs only with the session-site target",
@@ -142,6 +141,47 @@ assert(temporaryMcpExpiryLabel("session", new Date("2026-07-21T12:00:00Z")) !== 
     "the gate shows its own upper bound",
   );
   assert(durableSiteGrantFields(gate) === null, "the Always button never files the standing gate");
+  for (const gateTarget of ["own-browser-session", "own-browser"] as const) {
+    const gateOnly = {
+      ...siteRequest,
+      temporary_mcp_approval: { ...siteRequest.temporary_mcp_approval, ...gate, allowed_targets: [gateTarget] },
+    } as GuardApprovalRequest;
+    const seen: { current: ReturnType<typeof useTemporaryMcpGrant> | null } = { current: null };
+    const Probe = () => {
+      const grant = useTemporaryMcpGrant(gateOnly, "gate-only", false);
+      seen.current = grant;
+      return grant.options === null ? null : (
+        <TemporaryMcpApprovalControls
+          options={grant.options}
+          target={grant.target}
+          duration={grant.duration}
+          onTargetChange={grant.setTarget}
+          onDurationChange={grant.setDuration}
+        />
+      );
+    };
+    const markup = renderToStaticMarkup(<Probe />);
+    assert(seen.current?.target === gateTarget, "a card with one gate shows that gate");
+    assert(Object.keys(seen.current?.fields ?? { filed: true }).length === 0, "the gate is never filed before it is picked");
+    assert(seen.current?.allowLabel === null, "the Allow button stays on this call only");
+    assert(markup.includes("This call only"), "the summary says the choice covers this call only");
+    assert(markup.includes('value="once"'), "once can be picked again");
+    const picked = temporaryMcpDurationForPick(gate, gateTarget, "once");
+    assert(
+      Object.keys(buildTemporaryMcpResolutionFields(gate, gateTarget, picked)).length === 2,
+      "picking the gate files it",
+    );
+  }
+  const sessionNote = renderToStaticMarkup(
+    <TemporaryMcpApprovalControls
+      options={gate}
+      target="own-browser-session"
+      duration="session"
+      onTargetChange={() => undefined}
+      onDurationChange={() => undefined}
+    />,
+  );
+  assert(sessionNote.includes("Covers this agent session only"), "the gate names the agent session, not a browser session");
 }
 const siteFields = buildTemporaryMcpResolutionFields(siteOptions, "session-site", "session");
 assert(siteFields.mcp_grant_target === "session-site", "resolution binds a site target");
@@ -192,7 +232,7 @@ const durableRequest = {
 const durableOptions = temporaryMcpApprovalOptions(durableRequest);
 if (durableOptions === null) throw new Error("durable options unexpectedly unavailable");
 assert(durableOptions.verb === "click", "the offered verb survives parsing");
-assert(defaultTemporaryMcpDuration(durableOptions) === "once", "a durable-capable card still starts on Allow once");
+assert(temporaryMcpDurationForPick(durableOptions, "site-verb", "once") === "always", "picking the durable target picks always");
 assert(
   JSON.stringify(temporaryMcpDurationsFor(durableOptions, "site-verb")) === JSON.stringify(["always"]),
   "site-verb takes only always",
@@ -200,7 +240,10 @@ assert(
 for (const target of ["exact", "session-site", "site-category", "site"] as const) {
   assert(!temporaryMcpDurationsFor(durableOptions, target).includes("always"), `${target} never takes always`);
 }
-assert(validTemporaryMcpSelection(durableOptions, "site-verb", "once").duration === "always", "site-verb snaps to always");
+assert(
+  validTemporaryMcpSelection(durableOptions, "site-verb", "once").duration === "once",
+  "site-verb stays on this call only until the reviewer picks it",
+);
 assert(
   Object.keys(buildTemporaryMcpResolutionFields(durableOptions, "site", "always")).length === 0,
   "always is never submitted with another target",

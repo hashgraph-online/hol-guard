@@ -181,6 +181,30 @@ fn a_named_secret_is_hidden_and_plain_words_stay() {
 }
 
 #[test]
+fn a_quoted_tabbed_or_assigned_secret_is_hidden_whole() {
+    for (text, shown) in [
+        (
+            "Use password is \"blue bird\" to sign in",
+            "Use [hidden] to sign in",
+        ),
+        (
+            "Sign in with pin \u{201c}blue green bird\u{201d} now",
+            "Sign in with pin [hidden] now",
+        ),
+        ("The password is 'don't tell bird'.", "The [hidden]"),
+        ("The pin is 'blue bird", "The pin is [hidden]"),
+        ("Use PIN=4821 to sign in", "Use PIN=[hidden] to sign in"),
+        ("Use pin:\"blue bird\" here", "Use pin:[hidden] here"),
+    ] {
+        assert_eq!(shown_line(text).as_deref(), Some(shown), "{text}");
+    }
+    for text in ["Use password\tbluebird", "Use pwd=bluebird to sign in"] {
+        let shown = shown_line(text).expect("line");
+        assert!(!shown.contains("bluebird"), "{shown}");
+    }
+}
+
+#[test]
 fn a_long_request_is_masked_before_it_is_cut() {
     let long = format!("{} password is bluebird", "word ".repeat(27).trim_end());
     let shown = shown_line(&long).expect("line");
