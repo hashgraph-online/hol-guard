@@ -1,0 +1,218 @@
+//! The directory a list enters before it launches anything, and a launch in
+//! it that names its script file.
+//!
+//! `cd app && for n in 1 2; do python3 tool.py $n; done > out.txt` runs the
+//! script `python3 tool.py 1` runs from `app`. On its own that launch reaches
+//! review, and so does the same list without the redirect. With it the
+//! launches had no segments, so the script looked like one nobody opened and
+//! the command blocked outright with no approval left to give it.
+
+use super::inline_sources::shell_word;
+use super::{file_name, loadable, split_unquoted, writes_a_named_file};
+use crate::pretool::PathContext;
+use std::path::PathBuf;
+
+/// What a launch that names a script file hands the owner scan.
+pub(super) struct ListedScript {
+    /// The script's text, empty when this scan did not read it.
+    pub sources: Vec<String>,
+    /// The script was not read, so a program the user turned off cannot be
+    /// ruled out as one it starts.
+    pub unread: bool,
+}
+
+/// Whether an unquoted `&` sends part of a list to the background. A job runs
+/// beside the commands after it, so their order proves nothing about what a
+/// script holds when it starts.
+pub(super) fn has_a_background_job(shell: &str) -> bool {
+    let Some(pieces) = split_unquoted(shell, |character| character == '&') else {
+        return true;
+    };
+    // `&&` splits off an empty piece; a lone `&` does not.
+    let mut index = 0;
+    while index + 1 < pieces.len() {
+        if index + 2 >= pieces.len() || !pieces[index + 1].is_empty() {
+            return true;
+        }
+        index += 2;
+    }
+    false
+}
+
+/// The launch when it is an interpreter naming a literal script file that is
+/// modelled exactly standing alone, and no redirect in `text`, the whole
+/// command, writes that file. A program that arrives on standard input
+/// (`curl ... | bash`), a script path an expansion builds and a script the
+/// same command writes are none of these.
+pub(super) fn listed_script(
+    launch: &str,
+    commands: &[&str],
+    text: &str,
+    context: PathContext<'_>,
+) -> Option<ListedScript> {
+    let words: Vec<&str> = split_unquoted(launch, char::is_whitespace)?
+        .into_iter()
+        .filter(|word| !word.is_empty())
+        .skip_while(|word| super::inline_sources::sets_a_variable(word))
+        .collect();
+    let named = loadable::loadable_prefix(&words)?;
+    let [_, .., script] = named else {
+        return None;
+    };
+    literal_path(script)?;
+    let script = file_name(script);
+    if writes_a_named_file(text, &named.join(" "))
+        || commands.iter().any(|peer| may_write(peer, &script))
+        || !crate::pretool::models_exactly(launch, context)
+    {
+        return None;
+    }
+    let request = serde_json::from_value(serde_json::json!({ "command": launch })).ok()?;
+    let model = crate::parse_command(&request).ok()?;
+    // The launch reader reports no programs at all for a shell script it did
+    // not open, so a shell is asked only through the reader that opened one.
+    let shell = matches!(
+        file_name(named[0]).as_str(),
+        "sh" | "bash" | "dash" | "zsh" | "ksh"
+    );
+    let sources = if shell {
+        crate::pretool::sole_shell_script_source(&model, context).map(|text| vec![text])
+    } else {
+        crate::pretool::sole_launch_sources(&model, context).filter(|read| !read.is_empty())
+    };
+    Some(ListedScript {
+        unread: sources.is_none(),
+        sources: sources.unwrap_or_default(),
+    })
+}
+
+/// Whether another command of the list names the script and is not known to
+/// leave it alone, as `tee run.sh`, `cp new.sh run.sh` and `curl -o run.sh`
+/// are not.
+///
+/// A substitution runs before the command that holds it, so
+/// `bash run.sh "$(cp new.sh run.sh)"` replaces what it launches.
+fn may_write(peer: &str, script: &str) -> bool {
+    if peer
+        .find("$(")
+        .or_else(|| peer.find('`'))
+        .is_some_and(|start| peer[start..].contains(script))
+    {
+        return true;
+    }
+    let Some(words) = split_unquoted(peer, char::is_whitespace) else {
+        return true;
+    };
+    let words: Vec<&str> = words
+        .into_iter()
+        .filter(|word| !word.is_empty())
+        .skip_while(|word| super::inline_sources::sets_a_variable(word))
+        .collect();
+    let body = crate::native_command_controls::behind_launcher_prefix(peer);
+    let reads = matches!(words.first(), None | Some(&("chmod" | "test" | "[" | "[[")))
+        || loadable::loadable_prefix(&words).is_some()
+        || body.is_some_and(|body| {
+            split_unquoted(body, char::is_whitespace).is_some_and(|words| {
+                let words: Vec<&str> = words.into_iter().filter(|word| !word.is_empty()).collect();
+                loadable::loadable_prefix(&words).is_some()
+            })
+        });
+    !reads
+        && words
+            .iter()
+            .any(|word| word.split('=').any(|part| file_name(part) == script))
+}
+
+/// The directory a list enters before it runs anything else, `Some(None)`
+/// for a list that never leaves the one it starts in. `None` when the text
+/// does not settle where a launch runs: a directory this scan cannot name or
+/// find, or one entered later, in a group, in a pipe or in the background.
+pub(super) fn entered_first(
+    shell: &str,
+    commands: &[&str],
+    context: PathContext<'_>,
+) -> Option<Option<String>> {
+    let mut directory: Option<PathBuf> = None;
+    let mut count = 0;
+    for command in commands {
+        let words: Vec<&str> = split_unquoted(command, char::is_whitespace)?
+            .into_iter()
+            .filter(|word| !word.is_empty())
+            .collect();
+        match words.as_slice() {
+            ["cd", target] => {
+                let from = directory.clone().or_else(|| context.cwd.map(PathBuf::from));
+                directory = Some(entered(target, from, context)?);
+            }
+            ["export" | "unset", ..] => {}
+            words
+                if words
+                    .iter()
+                    .all(|word| super::inline_sources::sets_a_variable(word)) => {}
+            _ => break,
+        }
+        count += 1;
+    }
+    if commands[count..]
+        .iter()
+        .any(|command| super::inline_sources::changes_directory(command))
+    {
+        return None;
+    }
+    if directory.is_none() {
+        return Some(None);
+    }
+    // `(cd app && ...); python3 tool.py` leaves `app` again, and `cd app |
+    // ...` or `cd app & ...` never enters it.
+    let last = commands[count - 1];
+    let end = last.as_ptr() as usize - shell.as_ptr() as usize + last.len();
+    let (setup, rest) = shell.split_at_checked(end)?;
+    let rest = rest.trim_start_matches([' ', '\t']);
+    let sequenced = rest.is_empty()
+        || rest.starts_with("&&")
+        || rest.starts_with("||")
+        || rest.starts_with([';', '\n']);
+    let grouped = setup.contains(['(', '{', '`']);
+    let detached = setup
+        .replace("&&", "")
+        .replace("||", "")
+        .contains(['&', '|']);
+    (sequenced && !grouped && !detached)
+        .then(|| directory.and_then(|path| path.to_str().map(str::to_owned)))
+        .flatten()
+        .map(Some)
+}
+
+/// The existing directory `cd target` enters from `from`. A bare relative
+/// name can be looked up through `CDPATH` when the environment sets one.
+fn entered(target: &str, from: Option<PathBuf>, context: PathContext<'_>) -> Option<PathBuf> {
+    let target = literal_path(target)?;
+    let path = if let Some(rest) = target.strip_prefix("~/") {
+        PathBuf::from(context.home_dir?).join(rest)
+    } else if target.starts_with('/') {
+        PathBuf::from(&target)
+    } else {
+        let dotted = target.starts_with("./") || target.starts_with("../");
+        if !dotted && !context.cdpath_unset {
+            return None;
+        }
+        from?.join(&target)
+    };
+    let path = std::fs::canonicalize(path).ok()?;
+    path.is_dir().then_some(path)
+}
+
+/// The path a word spells, when nothing in it but a leading `~/` expands.
+fn literal_path(word: &str) -> Option<String> {
+    let (home, rest) = match word.strip_prefix("~/") {
+        Some(rest) => ("~/", rest),
+        None => ("", word),
+    };
+    let (spelled, expanded) = shell_word(rest)?;
+    (!expanded && !spelled.is_empty() && !spelled.starts_with(['-', '+']))
+        .then(|| format!("{home}{spelled}"))
+}
+
+#[cfg(test)]
+#[path = "native_command_unmodeled_listed_script_tests.rs"]
+mod tests;

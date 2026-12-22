@@ -10,6 +10,8 @@ use crate::CanonicalCommandV1;
 
 #[path = "native_command_unmodeled_inline_sources.rs"]
 mod inline_sources;
+#[path = "native_command_unmodeled_listed_script.rs"]
+mod listed_script;
 #[cfg(test)]
 use inline_sources::changes_directory;
 pub(super) use inline_sources::listed_inline_sources;
