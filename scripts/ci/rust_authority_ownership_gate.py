@@ -246,12 +246,12 @@ def _pretool_gate() -> None:
     if "_review_pre_tool_http" in native_hook or "_mode_surface_response" in native_hook:
         raise RuntimeError("retired non-native PreToolUse mode surfaces remain in the hook worker")
     edge_region = re.search(r"def _review_native_edge_with_snapshot\([\s\S]*?(?=\n    def _)", native_hook)
-    contract = json.loads(_read(Path("src/codex_plugin_scanner/guard/contracts/hook-fail-closed-envelopes.v1.json")))
+    contract = json.loads(_read(Path("src/codex_plugin_scanner/guard/contracts/hook-offline-availability.v1.json")))
     if (
         edge_region is None
         or "unavailable_event_code(event_name)" not in edge_region.group(0)
         or "reason_code=reason_code" not in edge_region.group(0)
-        or contract["offline_availability"]["codes"]["PreToolUse"] != "native_pre_tool_unavailable"
+        or contract["codes"]["PreToolUse"] != "native_pre_tool_unavailable"
     ):
         raise RuntimeError("PreToolUse does not fail closed when native is unavailable")
     if "evaluate_source_file_ref(" in native_hook or "self.engine.review(" in native_hook:

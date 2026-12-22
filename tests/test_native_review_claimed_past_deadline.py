@@ -12,12 +12,10 @@ import threading
 import time
 from pathlib import Path
 
-from codex_plugin_scanner.guard.native_hook_review_binding import native_review_settle
 from codex_plugin_scanner.guard.store import GuardStore
 from tests.test_native_review_reuse_fail_closed import (
-    _ARTIFACT,
-    _IDENTITY,
     _effects,
+    _legacy_claim,
     _record_once,
     _resolved_allow,
 )
@@ -26,19 +24,8 @@ _PAST_MS = 1
 _FUTURE_MS = 2**62
 
 
-def _claim(store: GuardStore, tmp_path: Path, spend_before_ms: int) -> str | None:
-    return native_review_settle(
-        store,
-        harness="claude-code",
-        artifact_id=_ARTIFACT,
-        tool_name="Bash",
-        launch_target="cat .env",
-        workspace=tmp_path,
-        identity=_IDENTITY,
-        spend=True,
-        claimed_saved_allow_hash=_IDENTITY,
-        spend_before_ms=spend_before_ms,
-    )
+def _claim(store: GuardStore, tmp_path: Path, spend_before_ms: int) -> object:
+    return _legacy_claim(store, tmp_path, True, spend_before_ms)
 
 
 def test_a_late_claim_keeps_the_exact_once_approval(tmp_path: Path) -> None:
@@ -71,7 +58,7 @@ def test_a_late_claim_still_reports_keep_blocked(tmp_path: Path) -> None:
     assert _effects(store) == 0
 
 
-def _claim_behind_a_held_write_lock(store: GuardStore, tmp_path: Path) -> str | None:
+def _claim_behind_a_held_write_lock(store: GuardStore, tmp_path: Path) -> object:
     """Claim in time while another writer holds the store past the deadline.
 
     A late claim first starts the resident, so the timed claim reaches the store

@@ -15,11 +15,6 @@ from codex_plugin_scanner.cli import main
 from codex_plugin_scanner.guard.approvals import queue_blocked_approvals
 from codex_plugin_scanner.guard.config import GuardConfig
 from codex_plugin_scanner.guard.consumer import artifact_hash, evaluate_detection
-from codex_plugin_scanner.guard.mcp_tool_calls import (
-    build_tool_call_artifact,
-    build_tool_call_hash,
-    evaluate_tool_call,
-)
 from codex_plugin_scanner.guard.models import GuardArtifact, HarnessDetection
 from codex_plugin_scanner.guard.risk import (
     artifact_risk_signals_v2,
@@ -33,6 +28,11 @@ from codex_plugin_scanner.guard.runtime.secret_file_requests import (
 from codex_plugin_scanner.guard.store import GuardStore
 from tests.artifact_risk_support import artifact_risk_signals, artifact_risk_signals_typed
 from tests.incident_context_support import build_incident_context
+from tests.legacy_mcp_driver.legacy_tool_calls import (
+    build_tool_call_artifact,
+    build_tool_call_hash,
+    evaluate_tool_call,
+)
 
 LOCAL_COMPOSE_SAFE_CASES = (
     "docker compose up -d postgres",

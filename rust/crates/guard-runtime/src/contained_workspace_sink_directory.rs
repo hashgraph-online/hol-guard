@@ -31,7 +31,7 @@ pub(super) fn contained(
     signals: &process::Signals,
 ) -> Outcome<i32> {
     if !wrapper::contained_receipt(receipt) {
-        return Err(Failure::unauthorized());
+        return Err(Failure::unauthorized_at("directory_receipt_not_contained"));
     }
     let home = authority.arguments.home.as_path();
     if OTHER_INPUT_KEYS
@@ -67,7 +67,7 @@ pub(super) fn contained(
     changed.insert("tool_input".to_owned(), Value::Object(changed_input));
     let receipt = authority
         .authorize(&changed)
-        .ok_or_else(Failure::unauthorized)?;
+        .ok_or_else(|| Failure::unauthorized_at("directory_authorize"))?;
     wrapper::contained(&changed, workspace, authority, &receipt, signals)
 }
 
