@@ -1991,3 +1991,7 @@ mod tests_listing_find_probes;
 mod tests_listing_find_toolchain;
 #[cfg(test)]
 mod tests_path_word_reads;
+
+#[cfg(all(test, unix))]
+#[path = "probe_tmp.rs"]
+mod probe_tmp;

