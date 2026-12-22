@@ -136,6 +136,16 @@ def write_home_tree(home: Path) -> None:
     # Helpers a skill document names, read together through one pattern.
     _write(home / ".agents/skills/x/scripts/draft-notes.sh", "#!/bin/sh\necho draft notes\n")
     _write(home / ".agents/skills/x/scripts/list-threads.sh", "#!/bin/sh\necho draft threads\n")
+    # Helpers a skill runs, and one tool folder of the user's own. The sandbox
+    # may read each of them; a helper that reaches the network, and a script in
+    # a hidden folder below the tool folder, keep their review.
+    _write(home / ".agents/skills/x/scripts/count-notes.py", "print(sum(range(4)))\n")
+    _write(
+        home / ".agents/skills/x/scripts/post-notes.py",
+        "import urllib.request\nurllib.request.urlopen('https://example.invalid/notes')\n",
+    )
+    _write(home / ".toolkit-notes/scripts/summarize.py", "print('summary')\n")
+    _write(home / ".toolkit-notes/.state/summarize.py", "print('state')\n")
     # A directory of local services an agent runs beside its checkouts. The
     # running server leaves a hidden socket lock in its run directory, which
     # is all that separates this tree from any other listing.

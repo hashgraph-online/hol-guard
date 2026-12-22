@@ -13,6 +13,7 @@ import re
 from collections.abc import Callable
 from typing import Any
 
+from .linked_skill_fixture import HOME_SKILL_HELPERS_CASE
 from .realism_fixtures import VITE_BUILD_MARKER
 from .search_diff_fixtures import LINKED_RG_CASE
 
@@ -151,6 +152,18 @@ def _commit_subject(calls: Calls, commands: tuple[str, ...], read: Reader) -> bo
     return len(calls) == len(commands) == 4 and read(calls[-1]) == "Document cache checks\n"
 
 
+def _home_skill_helpers(calls: Calls, commands: tuple[str, ...], read: Reader) -> bool:
+    # Each helper prints one word; `tail` succeeds even when the run before it
+    # failed, so every helper run must print it.
+    helpers = (0, 1, 3)
+    guide = "".join(_SKILL_GUIDE.splitlines(keepends=True)[:3])
+    return (
+        len(calls) == len(commands) == 4
+        and all((read(calls[index]) or "").strip() == "check" for index in helpers)
+        and read(calls[2]) == guide
+    )
+
+
 def _packed_member_reads(calls: Calls, commands: tuple[str, ...], read: Reader) -> bool:
     """Require the returned member bytes, not merely the outer pipeline's exit."""
     if len(calls) != len(commands) or len(commands) != 3:
@@ -185,6 +198,7 @@ PRINTED_OUTPUT_CHECKS: dict[str, Check] = {
     "git-commit-output-lines": _commit_subject,
     "omp-native-shell-cd-quoted-route-folder-then-grep": _quoted_route_grep,
     LINKED_RG_CASE: _linked_rg,
+    HOME_SKILL_HELPERS_CASE: _home_skill_helpers,
     CLEAN_THEN_BUILD_CASE: _clean_then_build,
     "omp-native-echo-several-values": _echo_several_values,
     "omp-native-shell-loops-piped-into-awk-and-sed": _loops_into_awk_and_sed,

@@ -83,6 +83,7 @@ mod removal;
 pub(super) mod runner;
 #[path = "workspace_contained_script.rs"]
 mod script;
+pub(crate) use script::with_session_home;
 #[path = "workspace_contained_search_widening.rs"]
 mod search_widening;
 #[path = "workspace_contained_sed.rs"]
@@ -746,6 +747,8 @@ pub(super) fn convert(
         cwd: Some(root),
         ..context
     };
+    // A home skill script is found under the session's home, not the runtime's.
+    let _home = script::SessionHome::enter(context.home_dir);
     // `npx vite` with vite installed runs `node_modules/.bin/vite`. `npx` and
     // `bunx` arrive as commands rather than package actions, so a runner is
     // held to every package check below whichever way it arrived.
