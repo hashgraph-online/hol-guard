@@ -1359,6 +1359,9 @@ function isReviewable(proposal) {
   return proposal?.state === "quarantined" && !!proposal.verified_source && Date.parse(proposal.package.expires_at) > Date.now();
 }
 const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-JpIFJPuN.js"), true ? __vite__mapDeps([9,1,2,10]) : void 0));
+function confirmsLocalApp(roster, network, receipt) {
+  return !!roster?.some((a) => a.network_id === network && a.state === "local" && a.provider === receipt.app && a.agent_id === receipt.id);
+}
 function LocalAgentProjects({ choose, setup, refresh, apps, roster, failed, network, device, detected }) {
   const [projects, setProjects] = reactExports.useState();
   const [expanded, setExpanded] = reactExports.useState(false);
@@ -1366,12 +1369,24 @@ function LocalAgentProjects({ choose, setup, refresh, apps, roster, failed, netw
   const focusProject = reactExports.useRef("");
   const [pending, setPending] = reactExports.useState("");
   const [receipt, setReceipt] = reactExports.useState();
+  const [confirming, setConfirming] = reactExports.useState(() => /* @__PURE__ */ new Map());
   const lastReady = reactExports.useRef([]);
   reactExports.useEffect(() => {
     if (roster) lastReady.current = roster;
   }, [roster]);
   const attached = new Set((roster ?? lastReady.current).filter((a) => a.network_id === network && a.state === "local").map((a) => a.provider));
-  const confirmed = receipt && roster?.some((a) => a.network_id === network && a.state === "local" && a.provider === receipt.app && a.agent_id === receipt.id);
+  const confirmed = receipt?.id ? confirmsLocalApp(roster, network, { ...receipt, id: receipt.id }) : false;
+  const waiting = [...confirming.values()].filter((saved) => !confirmsLocalApp(roster, network, saved));
+  reactExports.useEffect(() => {
+    if (!roster) return;
+    setConfirming((current) => {
+      const found = [...current.values()].filter((saved) => confirmsLocalApp(roster, network, saved));
+      if (!found.length) return current;
+      const next = new Map(current);
+      found.forEach((saved) => next.delete(saved.app));
+      return next;
+    });
+  }, [network, roster]);
   const shortcuts = new Set([
     ...SUPPORTED_APP_SLUGS.slice(0, 2),
     ...apps?.map((a) => a.harness) ?? [],
@@ -1381,7 +1396,7 @@ function LocalAgentProjects({ choose, setup, refresh, apps, roster, failed, netw
   const others = SUPPORTED_APP_SLUGS.filter((app) => !shortcuts.has(app) && !attached.has(app));
   const choices = /* @__PURE__ */ new Set([...attached, ...expanded ? SUPPORTED_APP_SLUGS : [], ...shortcuts]);
   async function add(app, name) {
-    if (pending || !roster) return;
+    if (pending || !roster || confirming.has(app)) return;
     added.current = "";
     setPending(app);
     setReceipt(void 0);
@@ -1389,7 +1404,9 @@ function LocalAgentProjects({ choose, setup, refresh, apps, roster, failed, netw
       const result = await registerAgentNetworkAgent({ network_id: network, device_ref: device, local_app: app });
       if (result.state !== "local" || result.network_id !== network || !result.agent_id) throw new Error();
       added.current = app;
-      setReceipt({ app, name, id: result.agent_id });
+      const saved = { app, name, id: result.agent_id };
+      setConfirming((current) => new Map(current).set(app, saved));
+      setReceipt(saved);
     } catch {
       setReceipt({ app, name });
     } finally {
@@ -1425,6 +1442,14 @@ function LocalAgentProjects({ choose, setup, refresh, apps, roster, failed, netw
       "Guard couldn’t load your apps. ",
       /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "outline", onClick: refresh, children: "Retry app list" })
     ] }) : !roster && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Waiting for the app list before you can add an app." }),
+    waiting.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "status", children: [
+        "Waiting for the app list to confirm ",
+        waiting.map((saved) => saved.name).join(", "),
+        "."
+      ] }),
+      roster && !failed && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "outline", onClick: refresh, children: "Retry app list" })
+    ] }),
     receipt && roster && (confirmed || !receipt.id) && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: confirmed ? receipt.name + " added on this device. No files were shared." : attached.has(receipt.app) ? receipt.name + " is already on your app list." : "Couldn’t confirm the change. Check the app list before trying again." }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "grid gap-2 sm:grid-cols-2 lg:grid-cols-3", children: [...choices].map((app) => {
       const name = localName(app, harnessDisplayName(app));
@@ -1433,12 +1458,12 @@ function LocalAgentProjects({ choose, setup, refresh, apps, roster, failed, netw
         {
           type: "button",
           "aria-label": "Add " + name,
-          disabled: !roster || !!pending,
+          disabled: !roster || !!pending || confirming.has(app),
           onClick: () => void add(app, name),
           className: "flex min-h-12 items-center justify-between gap-2 rounded-xl border border-blue-200 bg-white px-4 py-2 text-left font-semibold hover:border-blue-500 focus-visible:outline-2 focus-visible:outline-blue-700 disabled:opacity-60",
           children: [
             name,
-            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-medium text-blue-700", children: pending === app ? "Adding…" : "+ Add" })
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-medium text-blue-700", children: pending === app ? "Adding…" : confirming.has(app) ? "Confirming…" : "+ Add" })
           ]
         },
         app
@@ -2624,7 +2649,7 @@ function Enrollment({ selection, networks, initialAgent, scope, suggestion, prov
       reload();
       document.getElementById(id)?.focus();
     } }) }),
-    selection && isDeviceRef(ref) && /* @__PURE__ */ reactExports.createElement(LocalAgentProjects, { ...selection, key: ref, network, device: ref, detected: local?.localApps }),
+    selection && isDeviceRef(ref) && /* @__PURE__ */ reactExports.createElement(LocalAgentProjects, { ...selection, key: network + ":" + ref, network, device: ref, detected: local?.localApps }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "rounded-2xl border border-slate-200 bg-white p-5", "aria-labelledby": id, children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { "data-enrollment-title": true, tabIndex: -1, id, className: "font-semibold text-brand-dark", children: provisioned === false ? "Guard Cloud" : "Add an agent to a Cluster" }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(EarlierReceipt, {}),

@@ -412,7 +412,7 @@ function Enrollment({ selection, networks, initialAgent, scope, suggestion, prov
         document.getElementById(id)?.focus();
       }} />
     </Suspense>}
-    {selection && isDeviceRef(ref) && <LocalAgentProjects {...selection} key={ref} network={network} device={ref} detected={local?.localApps} />}
+    {selection && isDeviceRef(ref) && <LocalAgentProjects {...selection} key={network + ":" + ref} network={network} device={ref} detected={local?.localApps} />}
     <section className="rounded-2xl border border-slate-200 bg-white p-5" aria-labelledby={id}>
     <h3 data-enrollment-title tabIndex={-1} id={id} className="font-semibold text-brand-dark">{provisioned === false ? "Guard Cloud" : "Add an agent to a Cluster"}</h3>
     <EarlierReceipt />

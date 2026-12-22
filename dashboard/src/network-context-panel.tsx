@@ -52,6 +52,12 @@ export type LocalSelection = {
   roster?: AgentNetworkAgent[]; apps?: LocalApps; failed?: boolean;
 };
 
+type LocalAppReceipt = { app: string; name: string; id: string };
+function confirmsLocalApp(roster: AgentNetworkAgent[] | undefined, network: string, receipt: LocalAppReceipt) {
+  return !!roster?.some(a => a.network_id === network && a.state === "local"
+    && a.provider === receipt.app && a.agent_id === receipt.id);
+}
+
 export function LocalAgentProjects({ choose, setup, refresh, apps, roster, failed, network, device, detected }: LocalSelection & {
   network: string; device: string; detected?: string[];
 }) {
@@ -61,20 +67,31 @@ export function LocalAgentProjects({ choose, setup, refresh, apps, roster, faile
   const focusProject = useRef("");
   const [pending, setPending] = useState("");
   const [receipt, setReceipt] = useState<{ app: string; name: string; id?: string }>();
+  const [confirming, setConfirming] = useState<ReadonlyMap<string, LocalAppReceipt>>(() => new Map());
   // A focus refresh may happen while the user is approving a project.
   const lastReady = useRef<AgentNetworkAgent[]>([]);
   useEffect(() => { if (roster) lastReady.current = roster; }, [roster]);
   const attached = new Set((roster ?? lastReady.current)
     .filter(a => a.network_id === network && a.state === "local").map(a => a.provider));
-  const confirmed = receipt && roster?.some(a => a.network_id === network && a.state === "local"
-    && a.provider === receipt.app && a.agent_id === receipt.id);
+  const confirmed = receipt?.id ? confirmsLocalApp(roster, network, { ...receipt, id: receipt.id }) : false;
+  const waiting = [...confirming.values()].filter(saved => !confirmsLocalApp(roster, network, saved));
+  useEffect(() => {
+    if (!roster) return;
+    setConfirming(current => {
+      const found = [...current.values()].filter(saved => confirmsLocalApp(roster, network, saved));
+      if (!found.length) return current;
+      const next = new Map(current);
+      found.forEach(saved => next.delete(saved.app));
+      return next;
+    });
+  }, [network, roster]);
   // Keep the first shortcuts stable while discovery catches up.
   const shortcuts = new Set([...SUPPORTED_APP_SLUGS.slice(0, 2), ...apps?.map(a => a.harness) ?? [],
     ...detected ?? [], ...projects?.map(p => p.app) ?? []].map(normalizeHarnessSlug).filter(isConnectableAppHarness));
   const others = SUPPORTED_APP_SLUGS.filter(app => !shortcuts.has(app) && !attached.has(app));
   const choices = new Set([...attached, ...(expanded ? SUPPORTED_APP_SLUGS : []), ...shortcuts]);
   async function add(app: string, name: string) {
-    if (pending || !roster) return;
+    if (pending || !roster || confirming.has(app)) return;
     added.current = "";
     setPending(app);
     setReceipt(undefined);
@@ -82,7 +99,9 @@ export function LocalAgentProjects({ choose, setup, refresh, apps, roster, faile
       const result = await registerAgentNetworkAgent({ network_id: network, device_ref: device, local_app: app });
       if (result.state !== "local" || result.network_id !== network || !result.agent_id) throw new Error();
       added.current = app;
-      setReceipt({ app, name, id: result.agent_id });
+      const saved = { app, name, id: result.agent_id };
+      setConfirming(current => new Map(current).set(app, saved));
+      setReceipt(saved);
     } catch {
       setReceipt({ app, name });
     } finally {
@@ -108,6 +127,10 @@ export function LocalAgentProjects({ choose, setup, refresh, apps, roster, faile
     {failed ? <div role="status">
       Guard couldn’t load your apps. <ActionButton type="button" variant="outline" onClick={refresh}>Retry app list</ActionButton>
     </div> : !roster && <p role="status">Waiting for the app list before you can add an app.</p>}
+    {waiting.length > 0 && <div>
+      <p role="status">Waiting for the app list to confirm {waiting.map(saved => saved.name).join(", ")}.</p>
+      {roster && !failed && <ActionButton type="button" variant="outline" onClick={refresh}>Retry app list</ActionButton>}
+    </div>}
     {receipt && roster && (confirmed || !receipt.id) && <p role="status">{confirmed
       ? receipt.name + " added on this device. No files were shared."
       : attached.has(receipt.app) ? receipt.name + " is already on your app list."
@@ -116,9 +139,9 @@ export function LocalAgentProjects({ choose, setup, refresh, apps, roster, faile
     {[...choices].map(app => {
       const name = localName(app, harnessDisplayName(app));
       if (!attached.has(app)) return <button key={app} type="button" aria-label={"Add " + name}
-        disabled={!roster || !!pending} onClick={() => void add(app, name)}
+        disabled={!roster || !!pending || confirming.has(app)} onClick={() => void add(app, name)}
         className="flex min-h-12 items-center justify-between gap-2 rounded-xl border border-blue-200 bg-white px-4 py-2 text-left font-semibold hover:border-blue-500 focus-visible:outline-2 focus-visible:outline-blue-700 disabled:opacity-60">
-        {name}<span className="font-medium text-blue-700">{pending === app ? "Adding…" : "+ Add"}</span>
+        {name}<span className="font-medium text-blue-700">{pending === app ? "Adding…" : confirming.has(app) ? "Confirming…" : "+ Add"}</span>
       </button>;
       const folders = projects?.filter(p => normalizeHarnessSlug(p.app) === app);
       return <div key={app} className="col-span-full min-w-0 rounded-xl border border-blue-100 bg-white px-4 py-2">

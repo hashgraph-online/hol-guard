@@ -153,6 +153,40 @@ async function openPicker(page: Page, pauseOnLoad = false) {
   return { add, release };
 }
 
+test("a successful save waits for an app-list match without posting again", async ({ page }) => {
+  const { add, release } = await openPicker(page);
+  release();
+  const saves: unknown[] = [];
+  let readbacks = 0;
+  let visibleInRoster = false;
+  const item = { network_id: "alpha", agent_id: "local-test", state: "local", provider: "codex",
+    display_name: "This device", fingerprint_prefix: "" };
+  await page.route("**/v1/agent-network/agents", route => {
+    if (route.request().method() === "POST") {
+      saves.push(route.request().postDataJSON());
+      return route.fulfill({ status: 201, json: item });
+    }
+    if (saves.length) readbacks++;
+    return route.fulfill({ json: { items: visibleInRoster ? [item] : [], recovery_required: false } });
+  });
+
+  await add.press("Enter");
+  await expect.poll(() => readbacks).toBe(1);
+  await expect(page.getByText(/Waiting for the app list to confirm Codex/)).toBeVisible();
+  await expect(add).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Add Cursor", exact: true })).toBeEnabled();
+  await expect(page.getByText(/Codex added on this device/)).toHaveCount(0);
+  const retry = page.getByRole("button", { name: "Retry app list" });
+  await expect(retry).toBeEnabled();
+  visibleInRoster = true;
+  await retry.press("Enter");
+  await expect(page.getByText(/Codex added on this device/)).toBeVisible();
+  await expect(page.getByText("Added here", { exact: true })).toBeVisible();
+  await expect(retry).toHaveCount(0);
+  expect(readbacks).toBe(2);
+  expect(saves).toEqual([{ network_id: "alpha", device_ref: device, local_app: "codex" }]);
+});
+
 test("joining cannot pull focus back to Overview during an app save", async ({ page }) => {
   await page.clock.install({ time: new Date("2026-01-01T00:00:00Z") });
   const { add, release } = await openPicker(page, true);
