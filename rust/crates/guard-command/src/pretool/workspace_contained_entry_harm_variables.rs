@@ -6,7 +6,9 @@
 const PRINTS: &[&str] = &["echo", "printf"];
 /// Commands whose arguments name no file whose content is read or changed.
 /// A substitution in one is still read as its own command.
-const NAMES_NO_FILE: &[&str] = &["[", "[[", "declare", "export", "local", "readonly", "test"];
+const NAMES_NO_FILE: &[&str] = &[
+    "[", "[[", "declare", "export", "for", "local", "readonly", "test",
+];
 /// Words that may stand before the program of a command.
 const KEYWORDS: &[&str] = &[
     "!", "{", "do", "elif", "else", "if", "then", "until", "while",
@@ -76,8 +78,9 @@ fn changes_folder(text: &str) -> bool {
 
 /// Whether a word that names a file still holds a variable. `$TMPDIR` is the
 /// private folder the launcher sets and `$PWD` the call's folder, unless the
-/// command assigns them or changes folder.
-pub(super) fn left_unknown(text: &str) -> bool {
+/// command assigns them or changes folder. With `printed`, what a substitution
+/// prints is as unknown in a name as a variable.
+pub(super) fn left_unknown(text: &str, printed: bool) -> bool {
     let assigns_tmpdir = assigns(text, "TMPDIR");
     let pwd_moves = assigns(text, "PWD") || changes_folder(text);
     let home_moves = assigns(text, "HOME");
@@ -121,7 +124,7 @@ pub(super) fn left_unknown(text: &str) -> bool {
                 command = around;
                 double = quoted;
                 // What it printed is as unknown as what it was given.
-                command.variable |= held;
+                command.variable |= held || printed;
                 command.held_variable |= held;
                 command.word.push('_');
             }

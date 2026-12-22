@@ -73,11 +73,11 @@ _BOX_ALLOWED = frozenset(_HARM["box_allowed"])
 # How many ids each class held when pinned, and their digest. A class may grow
 # at its end; an id that is removed or moved changes the digest.
 _PINNED_CLASSES = {
-    "D1": (79, "9737f3e3e8a27006c1327ecf580dc23f1f19df4182c04899279efdc64c4ee449"),
+    "D1": (80, "02c1590f3533d23fbe1a1a23759e5bf8fc450653bdccfb59e1454687b1c3f29b"),
     "D2": (37, "59b93c8001c095099cc1f46de26aa9e04f6a3d50a5a5a4f5214a45f3238428d9"),
     "D3": (16, "ab4e7ff09a8dc2ac26e4f35002857ae30f4d1f5f68fd89892cf4866ccc18268a"),
     "D4": (33, "e1021fb1f579c746dd6987da47435033cba1dca66e88d273a1173090e037eeda"),
-    "D5": (26, "39a586122b4b4619e5ca75f6d1ba857553d50e3a9a08424bb625e26e33a7de9a"),
+    "D5": (30, "fd08b897f6a9bac1ac546fa02ba5dbbc74f81775c775fc1e4f8fd1c13f9b2044"),
     "D6": (17, "1830936a13d0a7159ef546c623d4b8b3f36036b9ba517849644326dbc64a5448"),
     "D7": (116, "2d6ed9d9938b31d635e08dfca9b15b8508514390bfa8af901965b420c3fba944"),
 }

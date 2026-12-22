@@ -265,7 +265,7 @@ fn only_an_unknown_path_keeps_the_review() {
         "echo \"$(wc -l $PWD/a) $HOME\"",
         "export NAME=$found; test -f \"$NAME\"",
     ] {
-        assert!(!left_unknown(&expanded(command, None)), "{command}");
+        assert!(!left_unknown(&expanded(command, None), false), "{command}");
     }
     for command in [
         "cat $UNSET/credentials",
@@ -284,6 +284,6 @@ fn only_an_unknown_path_keeps_the_review() {
         "cat \"$(echo $UNSET)\"",
         "export D=$(pwd); cat $D/a",
     ] {
-        assert!(left_unknown(&expanded(command, None)), "{command}");
+        assert!(left_unknown(&expanded(command, None), false), "{command}");
     }
 }

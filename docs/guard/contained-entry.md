@@ -45,7 +45,9 @@ With contained entry on for the harness, a review Guard raises only because it c
 command (`native_command_review_required`, or an extension review whose rules carry only risks the
 sandbox bounds) runs in the sandbox instead. The sandbox is the boundary:
 
-- no network, except per-run loopback grants Guard issues itself;
+- no network, except per-run loopback grants Guard issues itself. On macOS a program may also
+  reserve a TCP port, because a common pytest plugin does so at startup, but it cannot listen on it
+  or connect anywhere;
 - no access to your home folder, the session's secret environment, a PTY or the Docker socket;
 - credential files denied by path class, in the workspace too;
 - writes only to the workspace, a private temporary root and a private scratch home;
