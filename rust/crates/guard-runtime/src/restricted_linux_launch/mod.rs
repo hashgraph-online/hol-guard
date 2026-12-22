@@ -21,6 +21,8 @@ mod boundary_tests;
 mod capabilities;
 #[cfg(target_os = "linux")]
 mod device_tree;
+#[cfg(any(target_os = "linux", all(test, unix)))]
+mod discovery;
 #[cfg(unix)]
 mod elf;
 #[cfg(unix)]
