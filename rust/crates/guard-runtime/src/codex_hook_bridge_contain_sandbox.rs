@@ -57,7 +57,8 @@ use std::path::{Path, PathBuf};
 
 use super::{first, resolved_workspace, routed_response, shell_join, text, Contained};
 use crate::codex_sandbox_check::{
-    home_paths, CHECK_COMMAND, PYTEST_PROFILE, REFUSED, SHARED_TMP_CHECK, WORKSPACE_PROFILE,
+    complete_home_paths, CHECK_COMMAND, PYTEST_PROFILE, REFUSED, SHARED_TMP_CHECK,
+    WORKSPACE_PROFILE,
 };
 use crate::pyjson::{PyVal, SurrogateMapped};
 
@@ -228,7 +229,8 @@ fn turn_policy(line: &str, turn_id: &str) -> Option<(Turn, Option<String>)> {
 /// The folder the check asks about for a call in `cwd`: the turn's own
 /// folder `root` when the call runs below it. A turn that started in the
 /// home directory, or above it, may write home, so the check keeps asking
-/// about the call's folder there and refuses.
+/// about the call's folder there and refuses. An empty `homes` means the
+/// home could not be fully named, which is treated the same way.
 fn sandbox_workspace(cwd: String, root: Option<&str>, homes: &[PathBuf]) -> String {
     let Some(root) = root
         .filter(|root| Path::new(root).is_absolute())
@@ -271,7 +273,7 @@ fn check_line<'a>(
 ) -> Option<(String, &'a str)> {
     let command = original.get("command")?.as_str()?;
     let workspace = resolved_workspace(first(payload, &["cwd", "workspace"])?.as_str()?)?;
-    let workspace = sandbox_workspace(workspace, root, &home_paths());
+    let workspace = sandbox_workspace(workspace, root, &complete_home_paths().unwrap_or_default());
     let executable = std::env::current_exe().ok()?;
     executable.is_file().then_some(())?;
     let check = [
