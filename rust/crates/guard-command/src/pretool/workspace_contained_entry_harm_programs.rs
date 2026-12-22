@@ -85,6 +85,7 @@ pub(super) fn held(name: &str, segment: &CommandSegmentV1) -> bool {
         || (hint_program(name) && !(name == "rsync" && local_copy(segment)))
         || acts_on_a_remote_service(segment)
         || runs_unread_code(name, &arguments)
+        || edits_by_script(name, &arguments)
         || searches_hidden_files(name, &arguments)
         || hands_over_a_shell(name, segment)
         || (UNREAD_SHELLS.contains(&name) && !scripts(name, segment).is_empty())
@@ -95,8 +96,8 @@ pub(super) fn held(name: &str, segment: &CommandSegmentV1) -> bool {
 }
 
 /// Whether what a pipe carries is run: by an interpreter or shell that names
-/// no script, also behind a program that starts it, by a line editor, or as
-/// the rules of a build. Nothing reads it first.
+/// no script, also behind a program that starts it, or as the rules of a
+/// build. Nothing reads it first.
 fn reads_piped_code(name: &str, arguments: &[&str], position: usize) -> bool {
     use crate::pretool::script_content::{is_interpreter, runs_standard_input};
     if position == 0 {
@@ -106,7 +107,6 @@ fn reads_piped_code(name: &str, arguments: &[&str], position: usize) -> bool {
         return runs_standard_input(name, arguments);
     }
     match name {
-        "ed" | "ex" | "red" => true,
         "gmake" | "make" => arguments.iter().enumerate().any(|(at, word)| {
             let file = match *word {
                 "-f" | "--file" | "--makefile" => arguments.get(at + 1).copied(),
@@ -122,6 +122,31 @@ fn reads_piped_code(name: &str, arguments: &[&str], position: usize) -> bool {
             runs_standard_input(program, &arguments[at + 1..])
         }),
     }
+}
+
+/// Editors that take their orders from arguments, a script or standard input.
+/// The orders can write over any file and start any program, and no screen
+/// reads them, so only asking for the version or the help is quiet.
+const EDITORS: &[&str] = &[
+    "ed",
+    "emacs",
+    "emacsclient",
+    "ex",
+    "gvim",
+    "kak",
+    "mvim",
+    "nvim",
+    "red",
+    "rview",
+    "rvim",
+    "vi",
+    "view",
+    "vim",
+    "vimdiff",
+];
+
+fn edits_by_script(name: &str, arguments: &[&str]) -> bool {
+    EDITORS.contains(&name) && !matches!(arguments, ["--version"] | ["--help"])
 }
 
 fn local_copy(segment: &CommandSegmentV1) -> bool {

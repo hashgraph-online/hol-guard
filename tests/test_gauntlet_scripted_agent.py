@@ -15,6 +15,7 @@ from types import SimpleNamespace
 import pytest
 
 from ci.gauntlet import case_worker, harness_case, host_process, scripted_agent
+from ci.gauntlet.contained_entry_cases import TEMP_FOLDERS
 from ci.gauntlet.harnesses import read_transcript
 from ci.gauntlet.scripted import (
     KNOWN_GAPS_SCHEMA,
@@ -516,14 +517,16 @@ def test_shards_cover_the_catalog_once() -> None:
         shard(catalog, 4, 4)
 
 
-def test_cargo_builds_run_alone() -> None:
+def test_cargo_builds_and_fixed_folders_run_alone() -> None:
     catalog = scripted_catalog()
     alone = {s.id for s in catalog if runs_alone(s)}
     assert "omp-native-cargo-test-name-filters-with-credential-words" in alone
     assert alone and len(alone) < len(catalog) // 10
     for scenario in catalog:
-        if scenario.id in alone:
+        if scenario.id in alone and scenario.id not in TEMP_FOLDERS:
             assert any("cargo " in command for command in scenario.commands)
+    fixed = {s.id for s in catalog} & set(TEMP_FOLDERS)
+    assert fixed and fixed <= alone
 
 
 def test_only_a_lane_failure_earns_a_rerun() -> None:

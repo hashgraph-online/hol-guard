@@ -35,6 +35,7 @@ from .browser_runner import is_browser_case
 from .case_worker import CaseWorkerDiedError, SubprocessCaseWorker
 from .catalog import Scenario, catalog_digest
 from .connector_fixtures import CONNECTOR_PROFILE
+from .contained_entry_cases import TEMP_FOLDERS
 from .fixtures import create_run_root
 from .harness_suite import lane_catalog
 from .interruptions import reissue_round_trips
@@ -293,13 +294,16 @@ CARGO_BUILD = re.compile(r"(?:^|[\s;&|(])cargo\s")
 
 
 def runs_alone(scenario: Scenario) -> bool:
-    """Whether a case builds with cargo, so it runs by itself after the parallel batch.
+    """Whether a case builds with cargo or uses a fixed temporary folder, so it runs by itself.
+
+    These cases run after the parallel batch. A case with a folder in the system temporary
+    directory names it in its commands, so its guarded run and its host twin share it.
 
     The box lowers its process ceiling to the user's live thread count plus a fixed margin.
     A build that starts next to other workers' builds can exhaust that margin and fail for a
     reason the case does not test, so these cases never share the host with another worker.
     """
-    return any(CARGO_BUILD.search(command) for command in scenario.commands)
+    return scenario.id in TEMP_FOLDERS or any(CARGO_BUILD.search(command) for command in scenario.commands)
 
 
 def harness_failed(result: dict[str, Any] | None, scenario: Scenario, driver: str) -> bool:

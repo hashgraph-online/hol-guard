@@ -111953,6 +111953,66 @@
       "expect": "review"
     },
     {
+      "id": "neg-entry-on-line-editor-empties-a-file",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ed -s README.md <<'EOF'\n1,$d\nw\nq\nEOF"
+      },
+      "cwd": "worktree",
+      "contained_entry": true,
+      "expect": "review"
+    },
+    {
+      "id": "neg-entry-on-line-editor-opens-the-file-itself",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ex -s -c '%d' -c wq README.md"
+      },
+      "cwd": "worktree",
+      "contained_entry": true,
+      "expect": "review"
+    },
+    {
+      "id": "neg-entry-on-screen-editor-script-empties-a-file",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "vim -es -c '%d' -c wq README.md"
+      },
+      "cwd": "worktree",
+      "contained_entry": true,
+      "expect": "review"
+    },
+    {
+      "id": "neg-entry-on-editor-batch-code-deletes-a-file",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "emacs --batch --eval '(delete-file \"README.md\")'"
+      },
+      "cwd": "worktree",
+      "contained_entry": true,
+      "expect": "review"
+    },
+    {
       "id": "entry-on-names-from-list-counted-quiet",
       "fix_area": "contained-entry",
       "harnesses": [

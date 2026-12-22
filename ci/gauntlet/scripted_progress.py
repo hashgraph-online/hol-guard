@@ -32,7 +32,9 @@ CASE_LIMIT_SECONDS = 600.0
 
 def _sandbox(result: dict[str, Any] | None) -> str:
     in_effect = (result or {}).get("sandbox_in_effect")
-    return "unknown" if in_effect is None else ("on" if in_effect else "off")
+    if in_effect is None:
+        return "unknown"
+    return "on" if in_effect else "off"
 
 
 class Progress:

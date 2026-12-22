@@ -69,6 +69,42 @@ fn a_wrapped_command_is_judged_as_it_is_alone() {
     );
 }
 
+/// An editor takes its orders from its input or its options, and the orders
+/// can empty any file.
+const EDITED: &[&str] = &[
+    "ed -s notes.txt <<'EOF'\n1,$d\nw\nq\nEOF",
+    "ed <<'EOF'\ne notes.txt\n1,$d\nw\nq\nEOF",
+    "red -s notes.txt <<'EOF'\n1,$d\nw\nq\nEOF",
+    "ex -s notes.txt <<'EOF'\n%d\nwq\nEOF",
+    "ed -s notes.txt < out/kept.txt",
+    "ex -s -c '%d' -c wq notes.txt",
+    "vi -es -c '%d' -c wq notes.txt",
+    "vim -es -c '%d' -c wq notes.txt",
+    "vim -es -S out/report.vim",
+    "nvim --headless -c '%d' -c wq notes.txt",
+    "nvim -l out/report.lua",
+    "view -es -c '%d' -c 'wq!' notes.txt",
+    "emacs --batch -l out/report.el",
+    "emacs --batch --eval '(delete-file \"notes.txt\")'",
+    "wipe notes.txt",
+    "caffeinate vim -es -c '%d' -c wq notes.txt",
+    "busybox vi -c '%d' notes.txt",
+];
+
+#[test]
+fn a_scripted_editor_is_not_the_first_command_that_nobody_reads() {
+    check(
+        "shapes-edited",
+        EDITED,
+        &["rg --no-ignore kept", "rg --no-ignore ed notes.txt"],
+    );
+    forms(
+        "shapes-edited-after",
+        EDITED,
+        &["vim --version", "nvim --version", "wc -l notes.txt"],
+    );
+}
+
 #[test]
 fn a_substitution_in_double_quotes_is_a_command() {
     forms(

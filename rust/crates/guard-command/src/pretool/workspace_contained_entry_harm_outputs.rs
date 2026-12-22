@@ -28,7 +28,7 @@ pub(super) fn lost(name: &str, arguments: &[&str], folders: &[PathBuf]) -> Optio
     };
     let mut lost: Vec<&str> = Vec::new();
     match name {
-        "rm" | "rmdir" | "unlink" | "shred" | "srm" | "truncate" => lost = operands,
+        "rm" | "rmdir" | "unlink" | "shred" | "srm" | "truncate" | "wipe" => lost = operands,
         "tee" if !flag('a', "--append") => lost = operands,
         "sed" => {
             lost = edited_in_place(name, arguments).unwrap_or_default();
