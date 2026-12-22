@@ -53,7 +53,7 @@ fn checkout(label: &str) -> (PathBuf, FixtureCleanup) {
 
 /// `path` as one word of a command, whatever the build directory is called.
 fn quoted(path: &Path) -> String {
-    format!("'{}'", fixture::shell_word(path))
+    format!("'{}'", fixture::shell_word(path).replace('\'', r"'\''"))
 }
 
 fn outcome(root: &Path, command: &str) -> (String, String) {
