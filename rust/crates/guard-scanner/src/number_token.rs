@@ -25,9 +25,6 @@ const MAX_DIGITS: usize = 5;
 /// How a test runner starts the line that names a failing test.
 const REPORTS: [&str; 3] = ["ERROR:", "FAIL:", "FAILED"];
 
-/// How a test runner starts the line that names a failing test.
-const REPORTS: [&str; 3] = ["ERROR:", "FAIL:", "FAILED"];
-
 /// Whether the match assigns a quoted float to a name that is only `token`,
 /// among the parameters of a failing test. `preceding` is the line before the
 /// match and `rest` the line after it.
@@ -113,11 +110,24 @@ mod tests {
             (REPORT, "'1.5'", ", strict=True)"),
             ("12:ERROR: test_float (tests.TestMisc) ", "'1.5'", ")"),
             ("logs/a.log:12:FAIL: test_float ", "'+0.25'", ")"),
-            ("FAILED tests/test_misc.py::test_float[", "\"-nan\"", "] - E"),
+            (
+                "FAILED tests/test_misc.py::test_float[",
+                "\"-nan\"",
+                "] - E",
+            ),
         ] {
             let text = format!("{before}({}{after}\n", assigned("token", value));
             assert!(!flagged(&text), "{text}");
         }
+    }
+
+    #[test]
+    fn the_report_is_found_below_other_lines_of_the_log() {
+        let report = format!("{REPORT}({})\n", assigned("token", "'inf'"));
+        assert!(!flagged(&format!("=====\nRan 2 tests\n\n{report}-----\n")));
+        // A report on an earlier line says nothing about this one.
+        let call = format!("call({})\n", assigned("token", "'inf'"));
+        assert!(flagged(&format!("{REPORT}\n{call}")));
     }
 
     #[test]

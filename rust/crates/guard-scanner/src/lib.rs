@@ -446,7 +446,8 @@ fn is_sample(
             || typed_parameter::is_typed_parameter(matched, rest_of_line)
             || self_named_value::is_self_named(matched, rest_of_line)
             || (!continued && status_value::is_status_value(matched))
-            || (!continued && number_token::is_number_token(matched, preceding, rest_of_line))
+            || (!continued
+                && number_token::is_number_token(matched, line.line_before(), rest_of_line))
             || result_pass::is_result_pass(matched)
             || finding_location::is_finding_location(matched, preceding, rest_of_line)
             || search_hit_location::is_search_hit_prefix(matched, preceding, rest_of_line)
