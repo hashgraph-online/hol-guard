@@ -90,3 +90,47 @@ fn always_allow_binds_the_step_kind() {
     assert_eq!(saved_plain, plain);
     assert_eq!(saved_delete, delete);
 }
+
+/// BPN-T075: typing a secret is never covered by a grant, and an Always allow on it is bound to
+/// that kind of secret. An earlier answer for plain typing does not match it.
+#[test]
+fn a_typed_secret_has_its_own_always_allow_and_no_grant() {
+    assert!(!risks_allow_grant(
+        "browser_interaction",
+        &["browser_interaction", "browser_typed_secret"]
+    ));
+    let context = |secret: Option<&str>| {
+        let mut intent = filed(None);
+        if let Some(kind) = secret {
+            intent["secret_kind"] = json!(kind);
+        }
+        let read: BrowserAutomationIntentV1 =
+            serde_json::from_value(intent.clone()).expect("intent");
+        let stored = intent.as_object_mut().expect("object");
+        for unread in [
+            "version",
+            "target_url",
+            "target_domain",
+            "method",
+            "mcp_server_name",
+            "mcp_tool_name",
+            "volatile_fields_dropped",
+        ] {
+            stored.remove(unread);
+        }
+        let stored: ApprovalResolutionPlanBrowserIntentV1 =
+            serde_json::from_value(intent).expect("stored intent");
+        let looked_up = exact_match_context(Some(&read)).expect("lookup context");
+        let saved = saved_browser_context(&stored).expect("saved context");
+        assert_eq!(
+            serde_json::from_str::<Value>(&looked_up).expect("lookup json"),
+            serde_json::from_str::<Value>(&saved).expect("saved json"),
+        );
+        looked_up
+    };
+    let plain = context(None);
+    assert!(!plain.contains("secret_kind"));
+    let password = context(Some("password"));
+    let code = context(Some("one_time_code"));
+    assert!(plain != password && password != code && plain != code);
+}

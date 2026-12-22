@@ -69,25 +69,43 @@ show that one was tried), and the time the Rust relay adds. The relay bench cove
 
 ## 2. Where a site-bound secret is swapped in (BPN-T007)
 
-Read in code:
+Decided from protocol traces of both pinned drivers (Playwright MCP 0.0.86 and Chrome DevTools MCP
+1.14.0) typing into text, password, `textarea` and `contenteditable` fields of a synthetic page in
+headless Chrome.
 
-- `guard-contracts/src/browser_secret_input.rs` defines the request: it names the approved secret
-  reference, the session and the field by digest, and the origin as a plain field. It must carry
-  `one_use: true` and lives at most fifteen minutes. The secret value never enters the request or a
-  card.
-- `one_use` is a flag the validator requires, not replay protection. Nothing records a spent
-  request yet, so the slice that wires the swap must also refuse a second use of the same request.
-- No driver is wired to it yet. There is no code that types a secret into a page for any driver.
+The agent types the placeholder `{{guard:<name>}}`. The value goes in at the protocol relay, on the
+last hop to the browser, so neither the driver process nor the agent ever holds it.
 
-Proposed swap points, unverified against a running driver:
-
-| Driver | Where the value is typed | How it stays out of returned text |
+| Driver and tool | What it sends to the browser | What it answers |
 | --- | --- | --- |
-| Playwright MCP | The relay rewrites the driver's `Input.insertText` for the approved field, after the origin check on the frame. | The value is typed into a password field, which the accessibility snapshot does not echo; returned text is screened for the value before it reaches the agent. |
-| Chrome DevTools MCP | Same relay rewrite. Its `fill` tool sends `Input.insertText` too. | Same screen. Network log tools must drop request bodies to the bound origin. |
+| Playwright MCP `browser_type`, `browser_fill_form` | One `Runtime.callFunctionOn` with the text in its arguments, then one `Input.insertText` with the whole text. | Echoes the text it was given. |
+| Playwright MCP `browser_type` with `slowly` | One key press per character, no `Input.insertText`. | Echoes the text it was given. |
+| Chrome DevTools MCP `fill` | Two `Runtime.callFunctionOn` with the text in their arguments, and one key press per character. | Does not echo it. |
+| Chrome DevTools MCP `type_text` | One key press per character. | Echoes the text it was given. |
 
-Unverified: that each driver types through `Input.insertText` for every field kind, and that no
-driver log keeps the typed value. BPN-T007 stays open until a driver trace confirms both.
+So the first proposal, to rewrite `Input.insertText` alone, was not enough. The relay
+(`guard-browser-relay/src/fills.rs`) handles both forms: a whole placeholder in `Input.insertText`,
+and a placeholder that arrives one key press at a time, which it holds back until it is complete.
+
+What keeps the value out of returned text and logs:
+
+- The driver only knows the placeholder, so its answers, its log and its trace files hold the
+  placeholder.
+- The relay reads the page's origin again at the moment of the swap and compares it exactly with
+  the site the secret is bound to. On any other site it types nothing.
+- What the browser sends back while the secret is in use is screened for the value, and the tool's
+  answer is screened once more before it reaches the agent.
+- The value is read from the system keychain in the relay process after the call was allowed. It is
+  never written to Guard's store, an approval card or a receipt.
+
+- The value goes only into a password field, so a screenshot shows dots. Once the page shows the
+  value as plain text, screenshots and page prints are held.
+
+Limits: a script on the bound page can read the field, as it can when a person types there. A
+browser Guard did not start has no relay on its connection, so a fill there is refused.
+
+`guard-contracts/src/browser_secret_input.rs` describes an older request shape for the same purpose.
+Nothing uses it for this path.
 
 ## 3. Contract tolerance and versioning (BPN-T008)
 
