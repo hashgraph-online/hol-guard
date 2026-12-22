@@ -6,12 +6,10 @@
 //! the card the call would have raised.
 
 use super::*;
-use crate::browser_live::call::{Call, MCP_ROUTE};
+use crate::browser_live::call::{AskPlace, Call, Refusal, MCP_ROUTE};
 use crate::browser_live::{control, now_unix};
 use guard_contracts::McpToolPolicySubjectV1;
 use rusqlite::Connection;
-
-type Refusal = (&'static str, &'static str);
 
 /// The facts of a browser call, or `None` for any other call.
 pub(super) fn call(
@@ -60,12 +58,17 @@ pub(super) fn refusal(
     refusal.map_err(|_| store::STORE_UNREADABLE)
 }
 
-/// The refusal that replaces the card of an ask past the cap.
-pub(super) fn over_cap(request: &McpRelayDecideRequestV1, resolved: &Resolved) -> Option<Refusal> {
-    let call = resolved.live.as_ref()?;
-    call.over_cap(crate::guard_config_load::browser_ask_cap(Path::new(
-        &request.guard_home,
-    )))
+/// The place this call's ask takes in its session, kept once its card is the call's answer, or the
+/// refusal that replaces the card of an ask past the cap. `None` for a call that is not counted.
+pub(super) fn over_cap(
+    request: &McpRelayDecideRequestV1,
+    resolved: &Resolved,
+) -> Result<Option<AskPlace>, Refusal> {
+    let Some(call) = resolved.live.as_ref() else {
+        return Ok(None);
+    };
+    let cap = crate::guard_config_load::browser_ask_cap(Path::new(&request.guard_home));
+    call.over_cap(cap).map(Some)
 }
 
 /// Blocks the call with the refusal's plain line and records the block.

@@ -108,9 +108,14 @@ impl Call {
     ) -> Option<Self> {
         let named = |field: &str| intent.get(field).and_then(Value::as_str);
         let tool = named("mcp_tool_name").unwrap_or_default();
+        let site = site(intent).or_else(|| page_url.and_then(guard_browser_relay::targets::origin));
+        // The same step on another site, or through another driver, needs an approval of its own,
+        // so it is another ask.
         let bytes = guard_policy_snapshot::canonical_json_bytes(&json!({
             "tool": tool,
             "arguments": arguments,
+            "server": named("mcp_server_name"),
+            "site": site,
         }))
         .ok()?;
         let hosted = named("mcp_server_name").and_then(first_party_server_driver)
@@ -126,7 +131,7 @@ impl Call {
             harness: harness.to_owned(),
             route,
             browser: browser.to_owned(),
-            site: site(intent).or_else(|| page_url.and_then(guard_browser_relay::targets::origin)),
+            site,
             verb: verb(intent),
             digest: guard_policy_snapshot::digest_bytes(&bytes),
         })
@@ -151,7 +156,11 @@ impl Call {
     /// `asked` for a review the daemon's own queue filed. That queue has already stored the card,
     /// so an ask past the cap pauses the session behind its card and the next call is refused.
     pub(crate) fn asked_by_daemon(&self) {
-        self.over_cap(crate::guard_config_load::browser_ask_cap(&self.guard_home));
+        if let Ok(place) =
+            self.over_cap(crate::guard_config_load::browser_ask_cap(&self.guard_home))
+        {
+            place.keep();
+        }
         self.asked();
     }
 
@@ -198,28 +207,43 @@ impl Call {
         )
     }
 
-    /// Counts this ask before its card is raised. One past the cap pauses the session instead, and
-    /// the refusal that replaces its card is returned. The check and the count are one write, so
-    /// two calls at once cannot both take the last place. The refusal stands even when the pause
-    /// cannot be written: the asks still in the window refuse the next one too.
-    pub(crate) fn over_cap(&self, cap: usize) -> Option<(&'static str, &'static str)> {
-        let now = super::now_unix();
-        let store = super::open(&self.guard_home)?;
-        self.over_cap_in(&store.connection, cap, now).ok()?
+    /// Counts this ask before its card is raised, and returns its place, which the caller keeps
+    /// once the card is written. One past the cap pauses the session instead, and the refusal that
+    /// replaces its card is returned. The check and the count are one write, so two calls at once
+    /// cannot both take the last place. The refusal stands even when the pause cannot be written:
+    /// the asks still in the window refuse the next one too.
+    pub(crate) fn over_cap(&self, cap: usize) -> Result<AskPlace, Refusal> {
+        let row = super::open(&self.guard_home)
+            .and_then(|store| {
+                self.over_cap_in(&store.connection, cap, super::now_unix())
+                    .ok()
+            })
+            .transpose()?
+            .flatten();
+        Ok(AskPlace {
+            guard_home: self.guard_home.clone(),
+            row,
+        })
     }
 
+    /// The ledger row this ask added, or `None` when the same ask already stands in the window. A
+    /// stop or a pause that landed first refuses the ask in the same write.
     pub(crate) fn over_cap_in(
         &self,
         connection: &Connection,
         cap: usize,
         now_unix: i64,
-    ) -> rusqlite::Result<Option<(&'static str, &'static str)>> {
+    ) -> rusqlite::Result<Result<Option<i64>, Refusal>> {
         let write = Transaction::new_unchecked(connection, TransactionBehavior::Immediate)?;
+        if let Some(refusal) = control::refusal(&write, &self.key, now_unix)? {
+            return Ok(Err(refusal));
+        }
         let Some(site) = control::over_cap(&write, &self.key, &self.digest, cap, now_unix)? else {
             self.seen(&write, now_unix)?;
-            self.asked_in(&write, now_unix)?;
+            let added = self.asked_in(&write, now_unix)?;
+            let row = added.then(|| write.last_insert_rowid());
             write.commit()?;
-            return Ok(None);
+            return Ok(Ok(row));
         };
         let change = Change::Pause {
             cause: Cause::AskCap,
@@ -228,6 +252,37 @@ impl Call {
         let _ = self.seen(&write, now_unix);
         let _ = control::apply(&write, &self.key, &self.harness, change, now_unix);
         let _ = write.commit();
-        Ok(Some((control::PAUSED_REASON, control::CAP_LINE)))
+        Ok(Err((control::PAUSED_REASON, control::CAP_LINE)))
+    }
+}
+
+/// The reason code and plain line that replace a card.
+pub(crate) type Refusal = (&'static str, &'static str);
+
+/// The place an ask took in its session's window. Dropped before its card is written, it gives the
+/// place back, so a card nobody saw does not count towards the cap. An ask that was already in the
+/// window took no place of its own and gives none back.
+#[must_use = "a place that is not kept is given back"]
+#[derive(Debug)]
+pub(crate) struct AskPlace {
+    guard_home: PathBuf,
+    row: Option<i64>,
+}
+
+impl AskPlace {
+    /// The card is the call's answer, so its ask stays counted.
+    pub(crate) fn keep(mut self) {
+        self.row = None;
+    }
+}
+
+impl Drop for AskPlace {
+    fn drop(&mut self) {
+        let Some(row) = self.row else {
+            return;
+        };
+        if let Some(store) = super::open(&self.guard_home) {
+            let _ = ledger::release(&store.connection, row);
+        }
     }
 }

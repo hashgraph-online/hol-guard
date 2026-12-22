@@ -4,7 +4,7 @@
 //! | ------------ | ------------------------------------------------------------------------- |
 //! | `browser`    | the profile the driver launched, or `provider` for a hosted browser        |
 //! | `read_sites` | sites a let-through navigation opened, and session grants for reading      |
-//! | `act_sites`  | session grants for acting                                                  |
+//! | `act_sites`  | session grants for acting, without the sites the user blocked since       |
 //! | `actions`    | the last [`MAX_ACTIONS`] steps Guard let through: verb, site and time      |
 //! | `asks`       | pending approvals filed for the session: verb, site and time               |
 //!
@@ -17,6 +17,8 @@ use rusqlite::{params, Connection};
 use serde_json::{json, Value};
 
 use super::control::{self, State};
+use crate::browser_routes::is_live;
+use crate::browser_site_deny::{deny_selectors, SELECTOR_PREFIX};
 
 /// The actions kept and shown per session.
 pub(crate) const MAX_ACTIONS: usize = 20;
@@ -185,11 +187,17 @@ pub(crate) fn rows(
         let actions = actions(connection, &live)?;
         let opened = opened(connection, &live.names)?;
         let asks = asks(connection, &live.names)?;
-        let (read_sites, act_sites) = if state == State::Stopped {
+        let (read_sites, mut act_sites) = if state == State::Stopped {
             (BTreeSet::new(), BTreeSet::new())
         } else {
             lists(&live.names, grants, opened, &actions, &asks)
         };
+        let blocks = blocks(connection, &live.harness, now_unix)?;
+        act_sites.retain(|site| {
+            !deny_selectors(Some(site))
+                .iter()
+                .any(|selector| blocks.contains(selector))
+        });
         shown.push(json!({
             "session": live.key,
             "harness": live.harness,
@@ -303,6 +311,35 @@ fn asks(connection: &Connection, names: &BTreeSet<String>) -> rusqlite::Result<V
         }
     }
     Ok(asks)
+}
+
+/// The site blocks that hold for `harness`. A block outranks a grant, so a site it covers is not
+/// one the session can act on.
+fn blocks(
+    connection: &Connection,
+    harness: &str,
+    now_unix: i64,
+) -> rusqlite::Result<BTreeSet<String>> {
+    if !super::has_table(connection, "policy_decisions")? {
+        return Ok(BTreeSet::new());
+    }
+    let mut statement = connection.prepare(
+        "select artifact_id, expires_at from policy_decisions \
+         where action = 'block' and scope = 'artifact' and harness in ('*', ?1) \
+         and substr(artifact_id, 1, length(?2)) = ?2",
+    )?;
+    let rows = statement.query_map(params![harness, SELECTOR_PREFIX], |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
+    })?;
+    let now_micros = i128::from(now_unix) * 1_000_000;
+    let mut blocks = BTreeSet::new();
+    for row in rows {
+        let (selector, expires_at) = row?;
+        if is_live(expires_at.as_deref(), now_micros) {
+            blocks.insert(selector);
+        }
+    }
+    Ok(blocks)
 }
 
 /// The read list and the act list. A session grant names its site by digest, so it is listed

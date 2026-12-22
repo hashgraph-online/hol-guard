@@ -223,8 +223,13 @@ pub(crate) fn apply(
 /// How many times `stop --all` was given. A relay keeps the count it started at, so a stop given
 /// in the second it started is told apart from one given just before.
 pub(crate) fn stops_of_all(connection: &Connection) -> rusqlite::Result<i64> {
+    stops_of_all_since(connection).map(|(stops, _)| stops)
+}
+
+/// The count of [`stops_of_all`], and when the last one was given.
+pub(super) fn stops_of_all_since(connection: &Connection) -> rusqlite::Result<(i64, i64)> {
     let names = BTreeSet::from([EVERY_SESSION.to_owned()]);
-    Ok(read(connection, &names)?.map_or(0, |held| held.stops))
+    Ok(read(connection, &names)?.map_or((0, 0), |held| (held.stops, held.changed_unix)))
 }
 
 /// Whether `call_digest` would be one more different ask than `cap` allows, and then the site that

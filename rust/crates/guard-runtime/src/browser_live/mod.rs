@@ -196,3 +196,7 @@ pub(crate) fn now_unix() -> i64 {
 #[cfg(test)]
 #[path = "../browser_live_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "../browser_live_ask_place_tests.rs"]
+mod ask_place_tests;

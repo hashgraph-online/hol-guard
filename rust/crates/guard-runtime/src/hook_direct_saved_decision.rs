@@ -212,21 +212,15 @@ pub(super) fn answer(edge: &[u8], context: &Context<'_>) -> Result<Value, HookDi
         None => {
             // Past the ask cap the session is paused, and no card is filed (BPN-T069).
             let call = live::call(context);
-            if let Some(paused) = live::over_cap(context, &result, call.as_ref())? {
-                parsed["harness_response"] = paused;
-                return Ok(parsed);
-            }
+            let place = match live::over_cap(context, &result, call.as_ref())? {
+                Ok(place) => place,
+                Err(paused) => {
+                    parsed["harness_response"] = paused;
+                    return Ok(parsed);
+                }
+            };
             let queued = review_queue::answer(context, &result, receipt, &exact, &token)?;
-            // The review is shown, so its provider caution counts against the session (BP-T127).
-            use crate::mcp_tool_policy_provider::hook;
-            hook::count_shown(
-                hook::session_id_of(context.harness, context.payload).as_deref(),
-                hook::call_id_of(context.payload).as_deref(),
-                result.get("reason_code").and_then(Value::as_str),
-            );
-            if let Some(call) = call {
-                call.asked();
-            }
+            live::shown(context, &result, call.as_ref(), place);
             queued
         }
     };

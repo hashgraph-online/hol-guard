@@ -180,13 +180,20 @@ fn spend(
                 append,
             } = *requeue;
             // BPN-T069: an ask past the cap pauses the session, and its card is never written.
-            if let Some(refusal) = live::over_cap(&context.request, &fresh) {
-                return live::refuse(&context.request, &mut fresh, refusal, policy_store);
-            }
+            // The ask's place is given back when the card cannot be written.
+            let place = match live::over_cap(&context.request, &fresh) {
+                Ok(place) => place,
+                Err(refusal) => {
+                    return live::refuse(&context.request, &mut fresh, refusal, policy_store)
+                }
+            };
             let routed = prepared.write(&context.request)?;
             let answer = settle(&context.request, &fresh, routed, Some(append), policy_store);
             if let (Ok(_), Some(live)) = (&answer, fresh.live.as_ref()) {
                 live.asked();
+                if let Some(place) = place {
+                    place.keep();
+                }
             }
             answer
         }
