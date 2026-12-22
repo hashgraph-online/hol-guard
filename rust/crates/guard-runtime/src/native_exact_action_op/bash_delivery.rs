@@ -182,11 +182,19 @@ fn keeps_the_workspace_sandbox(envelope: &GuardHookEnvelopeV2, result: &PreToolR
             .source
             .execution_environment
             .as_ref()
-            .is_some_and(|environment| {
-                let names = &environment.environment_names;
-                names.iter().any(|name| loader_search_path(name))
-                    && !names.iter().any(|name| startup_code_variable(name))
-            })
+            .is_some_and(|environment| only_loader_search_paths(&environment.environment_names))
+}
+
+/// A recognized search path does not establish safety for a second, unknown
+/// loader setting. Leave that combination on the original owner route.
+#[cfg(target_os = "macos")]
+fn only_loader_search_paths(names: &[String]) -> bool {
+    names.iter().any(|name| loader_search_path(name))
+        && !names.iter().any(|name| {
+            startup_code_variable(name)
+                || ((name.starts_with("LD_") || name.starts_with("DYLD_"))
+                    && !loader_search_path(name))
+        })
 }
 
 #[cfg(target_os = "macos")]

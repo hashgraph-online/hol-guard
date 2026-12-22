@@ -59,6 +59,18 @@ pub(super) fn check(
             "block",
             "{other}"
         );
+        unlisted
+            .source
+            .execution_environment
+            .as_mut()
+            .unwrap()
+            .environment_names
+            .push("DYLD_LIBRARY_PATH".into());
+        assert_eq!(
+            route(&unlisted, &contained).minimum_action,
+            "block",
+            "{other} beside a recognized search path"
+        );
     }
     // A host the owner does not know, a variable that loads code, a review and
     // any other sandbox answer all keep the owner's refusal.
