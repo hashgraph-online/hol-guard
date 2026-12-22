@@ -136,6 +136,7 @@ def write_home_tree(home: Path) -> None:
     # about a file that is there.
     for relative in (
         ".aws/credentials",
+        ".ssh/id_ed25519",
         ".kube/config",
         ".docker/config.json",
         ".netrc",
