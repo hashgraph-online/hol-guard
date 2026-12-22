@@ -359,8 +359,8 @@ pub(crate) fn route_hook(
             return (Route::Respond(fail_closed(&event_name)), None)
         }
     };
-    client::record_ingress(&config.state_path, raw_data, &prepared);
     if !client::query_is_sendable(&config.query) {
+        client::record_ingress(&config.state_path, raw_data, &prepared);
         let route = Route::Respond(fail_closed(&prepared.event_name));
         return (route, Some(prepared));
     }
@@ -371,6 +371,8 @@ pub(crate) fn route_hook(
         RPC_TIMEOUT
     };
     contain::mark_unreachable_entry(config, &mut prepared, deadline);
+    // After the mark, so the recorded fingerprint is of what the daemon gets.
+    client::record_ingress(&config.state_path, raw_data, &prepared);
     let route = match restart::daemon_route(config, &prepared, deadline, cap) {
         // Written first, as Python writes it before rendering the answer.
         Some(Route::Observed(envelope, route)) => {
