@@ -47,6 +47,11 @@ fn is_dot_git(name: &str) -> bool {
     name.eq_ignore_ascii_case(".git")
 }
 
+/// Whether the `HEAD` at `head` makes its folder one Git would take.
+pub fn is_git_folder_head(head: &Path) -> bool {
+    marks_git_folder(head)
+}
+
 /// Whether Git would take `head` for a repository's `HEAD`. A remote's
 /// `HEAD`, which points under `refs/remotes`, and a reflog, which is longer
 /// than one object name, are neither, unless Git's `objects` is beside them:

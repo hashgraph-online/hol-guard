@@ -904,6 +904,8 @@ pub(super) fn convert(
             Path::new(cwd),
             &workspace,
         )
+        // Nor would the box see links carried into Git's data in a folder.
+        || super::git_data_moves::keeps_review(issued, Path::new(cwd), &workspace)
         // Nor does a box run where it would skip a gating hook.
         || !super::post_merge_hook::box_serves_hooks(&workspace)
         || removal::destroys_workspace(result, issued, &workspace)
