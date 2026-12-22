@@ -17,14 +17,10 @@ pub(super) fn with_bound_programs(text: &str) -> Option<String> {
     if !text.contains('$') || !text.contains('=') {
         return None;
     }
-    // A comment binds nothing. When its extent is unclear the text is read as
-    // it stands, which can only add a match.
-    let code = super::functions::without_comments(text);
-    let text = code.as_deref().unwrap_or(text);
     let mut bound: HashMap<String, String> = HashMap::new();
     let mut out = String::with_capacity(text.len());
     let mut replaced = false;
-    let mut in_double = false;
+    let mut open = Open::new(text);
     let mut at = 0;
     while at < text.len() {
         let rest = &text[at..];
@@ -32,7 +28,7 @@ pub(super) fn with_bound_programs(text: &str) -> Option<String> {
         // so a long run of spaces is not looked back over at every step.
         let opens =
             rest.starts_with(|c: char| c.is_ascii_alphabetic() || matches!(c, '_' | '$' | '"'));
-        if opens && starts_a_command(&text[..at]) {
+        if opens && open.at_a_command(&text[..at]) {
             if let Some((name, value, length)) = binding(rest) {
                 match value {
                     Some(value) => bound.insert(name.to_owned(), value.to_owned()),
@@ -55,44 +51,138 @@ pub(super) fn with_bound_programs(text: &str) -> Option<String> {
                 continue;
             }
         }
-        let length = if in_double {
-            None
-        } else {
-            quoted_data(rest, &text[..at])
-        };
-        if let Some(length) = length {
-            out.push_str(&rest[..length]);
-            at += length;
-            continue;
-        }
-        let next = rest.chars().next()?;
-        out.push(next);
-        at += next.len_utf8();
-        if next == '\\' {
-            if let Some(escaped) = text[at..].chars().next() {
-                out.push(escaped);
-                at += escaped.len_utf8();
-            }
-        }
-        in_double ^= next == '"';
+        let length = open.step(rest, &text[..at]);
+        out.push_str(&rest[..length]);
+        at += length;
     }
     replaced.then_some(out)
 }
 
-/// The length of the quoted string that starts `text` when it is only data.
-/// A string that holds a substitution, or that the word before it runs as a
-/// script, may bind and run a variable. A text with a heredoc is read
-/// throughout, since an apostrophe in its body opens no string.
-fn quoted_data(text: &str, before: &str) -> Option<usize> {
-    let quote = text.chars().next().filter(|c| matches!(c, '"' | '\''))?;
-    let runs = ["-c", "eval", "trap", "--"];
-    let word = before.split_whitespace().next_back().unwrap_or_default();
-    if runs.contains(&word) || before.contains("<<") || text.contains("<<") {
-        return None;
+/// What is open at one point of a text.
+#[derive(Clone, Copy, PartialEq)]
+enum Opened {
+    /// A double-quoted string of data, where only a substitution runs.
+    Data,
+    /// A string the word before it runs as a script, with its quote.
+    Script(char),
+    /// `$(`, or a parenthesis inside one.
+    Parenthesis,
+    Backtick,
+}
+
+/// Everything open at one point of a text, innermost last.
+struct Open {
+    stack: Vec<Opened>,
+    /// A text with a heredoc is read throughout, since an apostrophe in its
+    /// body opens no string.
+    heredoc: bool,
+}
+
+impl Open {
+    fn new(text: &str) -> Self {
+        Self {
+            stack: Vec::new(),
+            heredoc: text.contains("<<"),
+        }
     }
-    let close = closing_quote(&text[1..], quote)?;
-    let inside = &text[1..=close];
-    (quote == '\'' || !(inside.contains("$(") || inside.contains('`'))).then_some(close + 2)
+
+    fn reads_code(&self) -> bool {
+        self.stack.last() != Some(&Opened::Data)
+    }
+
+    /// Whether a program is named right after `before`, which the first word
+    /// of a string run as a script does too.
+    fn at_a_command(&self, before: &str) -> bool {
+        match self.stack.last() {
+            Some(Opened::Data) => false,
+            Some(Opened::Script(quote)) if before.ends_with(*quote) => true,
+            _ => starts_a_command(before),
+        }
+    }
+
+    /// Reads what starts `rest`, and returns the length that holds no
+    /// variable to look at: one character, or a whole comment or string.
+    fn step(&mut self, rest: &str, before: &str) -> usize {
+        let Some(next) = rest.chars().next() else {
+            return 0;
+        };
+        let one = next.len_utf8();
+        if next == '\\' {
+            return one + rest[one..].chars().next().map_or(0, char::len_utf8);
+        }
+        if next == '#' && self.reads_code() && starts_a_word(before) {
+            return self.comment(rest);
+        }
+        let top = self.stack.last().copied();
+        match next {
+            '"' if top == Some(Opened::Data) => {
+                self.stack.pop();
+            }
+            '"' | '\'' if top == Some(Opened::Script(next)) => {
+                self.stack.pop();
+            }
+            '"' | '\'' if self.reads_code() && !self.heredoc => {
+                if runs_its_text(before) {
+                    self.stack.push(Opened::Script(next));
+                } else if let Some(close) = closing_quote(&rest[1..], next) {
+                    let inside = &rest[1..=close];
+                    if next == '\'' || !substitutes(inside) {
+                        return close + 2;
+                    }
+                    self.stack.push(Opened::Data);
+                }
+            }
+            '`' if top == Some(Opened::Backtick) => {
+                self.stack.pop();
+            }
+            '`' => self.stack.push(Opened::Backtick),
+            '$' if rest[1..].starts_with('(') => {
+                self.stack.push(Opened::Parenthesis);
+                return 2;
+            }
+            '(' if top == Some(Opened::Parenthesis) => self.stack.push(Opened::Parenthesis),
+            ')' if top == Some(Opened::Parenthesis) => {
+                self.stack.pop();
+            }
+            _ => {}
+        }
+        one
+    }
+
+    /// The length of the comment that starts `rest`. It ends with the line,
+    /// or with the string or backtick it is written in.
+    fn comment(&self, rest: &str) -> usize {
+        rest.find(|c: char| {
+            c == '\n'
+                || self.stack.iter().any(|opened| match opened {
+                    Opened::Script(quote) => c == *quote,
+                    Opened::Backtick => c == '`',
+                    Opened::Data => c == '"',
+                    Opened::Parenthesis => false,
+                })
+        })
+        .unwrap_or(rest.len())
+    }
+}
+
+/// Whether a string written after `before` is run as a script: by `eval`,
+/// `trap`, or an option such as the `-c` of a shell.
+fn runs_its_text(before: &str) -> bool {
+    let word = before.split_whitespace().next_back().unwrap_or_default();
+    matches!(word, "eval" | "trap" | "--")
+        || (word.starts_with('-') && !word.starts_with("--") && word.ends_with('c'))
+}
+
+/// Whether the shell runs a command inside `text` to expand it.
+fn substitutes(text: &str) -> bool {
+    text.contains("$(") || text.contains('`')
+}
+
+fn starts_a_word(before: &str) -> bool {
+    before
+        .chars()
+        .next_back()
+        .is_none_or(|c| c.is_whitespace() || matches!(c, ';' | '&' | '|' | '('))
 }
 
 /// Where the string opened by `quote` just before `text` closes.
@@ -159,6 +249,11 @@ fn binding(text: &str) -> Option<(&str, Option<&str>, usize)> {
         .chars()
         .next()
         .is_none_or(|c| c.is_whitespace() || matches!(c, ';' | '&' | '|' | ')'));
+    if substitutes(inner) {
+        // The command inside may run a variable too, so only the name is
+        // stepped over.
+        return Some((name, None, start));
+    }
     let plain = ends
         && !inner.trim().is_empty()
         && (array || !inner.contains(['"', '\'']))

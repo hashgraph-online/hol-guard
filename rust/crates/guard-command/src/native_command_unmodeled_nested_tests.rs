@@ -294,3 +294,51 @@ fn an_expired_deadline_covers_nothing() {
     assert!(own(None).is_some());
     assert!(own(Some(std::time::Instant::now())).is_none());
 }
+
+/// Quotes, comments and heredocs around a variable do not hide the login it
+/// names, and a login spelled only in them is not one.
+#[test]
+fn a_named_program_is_followed_through_quotes_and_comments() {
+    use super::bound::with_bound_programs;
+    for text in [
+        "S='ssh web-1'; cat <<'#END'\n#END\n$S uptime",
+        "S='ssh web-1'; echo \"$(printf \"%s\" x; $S uptime)\"",
+        "S='ssh web-1'; echo \"$(printf '%s' \"(\"; $S uptime)\"",
+        "trap 'echo hi' EXIT; S='ssh web-1'; $S uptime",
+        "bash -c \"echo hi\"; S='ssh web-1'; $S uptime",
+        "bash -lc 'S=\"ssh web-1\"; $S uptime'",
+        "S='ssh web-1'; # it's a note\n$S uptime",
+        "S='ssh web-1'; bash -c 'ls # note'; $S uptime",
+        "S='ssh web-1'; n=$($S uptime)",
+        "S='ssh web-1'; n=\"$($S uptime)\"",
+        "S='ssh web-1'; n=`$S uptime`",
+        "S='ssh web-1'; n=$((1 + (2))); $S uptime",
+    ] {
+        let written = with_bound_programs(text).unwrap_or_default();
+        assert!(written.contains("ssh web-1 uptime"), "{text}: {written}");
+    }
+    for text in [
+        "S='ssh web-1'; ls # ; $S uptime",
+        "S='ssh web-1'; echo 'a; $S uptime'",
+        "S='ssh web-1'; echo \"a; $S uptime\"",
+        "S='ssh web-1'; echo \"$(date); $S uptime\"",
+        "# S='ssh web-1'\n$S uptime",
+    ] {
+        assert_eq!(with_bound_programs(text), None, "{text}");
+    }
+    for text in [
+        "echo ok # <(ssh web-1 uptime)",
+        "echo ok # $(ssh web-1 uptime)",
+    ] {
+        assert!(nested_commands(text).is_empty(), "{text}");
+    }
+    // What follows a handler does not hide it.
+    assert!(
+        nested_commands("trap 'ssh web-1 uptime' EXIT >\"$(echo case)\"")
+            .contains(&"ssh web-1 uptime".to_owned())
+    );
+    assert_eq!(
+        nested_commands("diff a#b # <(sort x)\n<(sort a)"),
+        ["sort a"]
+    );
+}

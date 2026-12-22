@@ -26,6 +26,12 @@ const COMPOUND_WORDS: &[&str] = &["while", "until", "if", "for", "case", "{"];
 pub(super) fn nested_commands(text: &str) -> Vec<String> {
     let written = without_quoted_body(text);
     let text = written.as_deref().unwrap_or(text);
+    // A comment runs nothing. A text that still has a heredoc keeps its own,
+    // since a `#` in the body or the delimiter starts no comment.
+    let code = (!text.contains("<<"))
+        .then(|| super::functions::without_comments(text))
+        .flatten();
+    let text = code.as_deref().unwrap_or(text);
     let mut found: Vec<String> = crate::data_flow::extract_command_substitution_spans(text)
         .into_iter()
         .map(|span| span.body)
@@ -114,9 +120,15 @@ fn trap_action(text: &str) -> Option<String> {
     if !text.contains("trap") {
         return None;
     }
-    // An apostrophe in a trailing comment opens no quote.
-    let code = super::functions::without_comments(text)?;
-    let words = crate::codex_output_py::shlex_split(&code)?;
+    // Each word is read alone, so what follows the handler cannot hide it.
+    let words: Vec<String> = spelled_words(text)
+        .into_iter()
+        .map_while(|word| {
+            crate::codex_output_py::shlex_split(word)?
+                .into_iter()
+                .next()
+        })
+        .collect();
     let spelled: Vec<&str> = words.iter().map(String::as_str).collect();
     let mut operands = words.iter().skip(command_index(&spelled)?);
     if operands.next()? != "trap" {
