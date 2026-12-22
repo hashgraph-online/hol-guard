@@ -114,3 +114,41 @@ fn a_bound_socket_can_neither_listen_nor_connect_in_either_box() {
     }
     std::fs::remove_dir_all(&root).unwrap();
 }
+
+/// The limit of a served port, kept here so a change in macOS is noticed: the
+/// rule names loopback, and a server that binds every address is still
+/// reached through the machine's own address.
+#[test]
+fn a_served_port_also_answers_the_machines_own_address() {
+    let Some(own) = own_address() else {
+        return;
+    };
+    let port = TcpListener::bind(("127.0.0.1", 0))
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let rules = workspace_profile::loopback_rules(&[port]).join("\n");
+    let mut profile = String::from("(version 1)\n(deny default)\n(import \"system.sb\")\n");
+    profile.push_str("(allow process*)\n(allow file-read*)\n(allow sysctl-read)\n");
+    profile.push_str(&rules);
+    for (bound, reached) in [("127.0.0.1", "127.0.0.1"), ("0.0.0.0", own.as_str())] {
+        let mut server = Command::new("/usr/bin/sandbox-exec")
+            .args(["-p", &profile, "/usr/bin/perl", "-MSocket", "-e"])
+            .arg(
+                "$SIG{ALRM} = sub { exit 1 }; alarm 20; socket(S, AF_INET, SOCK_STREAM, 0) or die; \
+                 setsockopt(S, SOL_SOCKET, SO_REUSEADDR, 1); \
+                 bind(S, pack_sockaddr_in($ARGV[1], inet_aton($ARGV[0]))) or die $!; \
+                 listen(S, 1) or die $!; accept(C, S) or die $!; exit 0;",
+            )
+            .args([bound, &port.to_string()])
+            .spawn()
+            .unwrap();
+        let connected = (0..100).any(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            std::net::TcpStream::connect((reached, port)).is_ok()
+        });
+        assert!(connected, "{bound}");
+        assert!(server.wait().unwrap().success(), "{bound}");
+    }
+}
