@@ -1900,6 +1900,14 @@
   },
   {
    "verdict": "other-platform",
+   "note": "Neither Unix nor Windows: delegates the existing native matcher missing-program result. No command executes. The Windows missing matcher remains covered by a_matcher_not_shipped_by_windows_keeps_its_diagnostic.",
+   "file": "rust/crates/guard-runtime/src/contained_output_match.rs",
+   "item": "fn matched_bounded( input: &[u8], program: &str, arguments: &[String], ) -> Option<(Vec<u8>, Vec<u8>, i32)>",
+   "cfg": "not(any(unix, windows))",
+   "body": "7aeaae9e631a"
+  },
+  {
+   "verdict": "other-platform",
    "note": "Neither Unix nor Windows: no hook on such a platform writes a request snapshot, so the sink reads none. `None` refuses the run with `contained_run_authorization_failed` and no sandbox starts. Windows reads through `codex_hook_bridge_contain_windows::read_snapshot`, proven by its Windows unit tests.",
    "file": "rust/crates/guard-runtime/src/contained_test_request.rs",
    "item": "fn read_snapshot(_: &Path) -> Option<Vec<u8>>",

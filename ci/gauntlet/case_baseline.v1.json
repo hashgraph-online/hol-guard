@@ -7541,6 +7541,14 @@
     "expectation": "allow",
     "sha256": "2aac6373bf56b1ad8d8873fb1823294881b487b011cd20321be7d3f088499e17"
    },
+   "omp-native-scratch-shell-script-outside-the-project": {
+    "expectation": "allow",
+    "sha256": "dd78bf835425fd410c58ab4a96402f6d5c16c982f1ea0629e989a4eab6560f00"
+   },
+   "omp-native-shell-quoted-path-slug": {
+    "expectation": "allow",
+    "sha256": "ae9b08ce4765e3d0a29b801eac0d817e237ef7146195686aefd43c127c518321"
+   },
    "python-heredoc-with-hash-seed": {
     "expectation": "allow",
     "sha256": "68b627f0b18835733a35efb9fcdd95094bea5c04ea149cb95f3f73a350e17479"
@@ -8760,12 +8768,20 @@
     "reason": "fixture staging for new cases in broker_cases and contained_entry_cases, and scripted-lane helper changes, moved pinned function bodies; no verdict logic changed"
    },
    {
+    "sha256": "c512f7abb5df7af3545a669e30d200113f822e34254c36cba21f4e85e95d0a06",
+    "reason": "Bash lifecycle journal evidence imports the unchanged local authority verifier from the source-only fixture after retiring the installed transport; verification and verdict semantics are unchanged."
+   },
+   {
     "sha256": "23a800b07b9e92a2099b22cb5689e0c73760665545d0663c4fcd7a38db70d656",
     "reason": "the post-merge hook checks now cover the repository-hook case as well as the global-hook case; no verdict rule changes"
    },
    {
     "sha256": "0ff8592d183e9dfa7b6411c790e9dd20b96a72d2d48001632b50af6549edca35",
     "reason": "Adds the husky-shaped quiet merge check and the configured and linked post-merge hook cases; no existing case's checks change."
+   },
+   {
+    "sha256": "23069ebed0672c000763d175fc8646ffb445ed87d040f789fec73788d264cecd",
+    "reason": "merge of the post-merge hook cases with main: both sides' recorded judge changes; no further verdict change"
    }
   ]
  }

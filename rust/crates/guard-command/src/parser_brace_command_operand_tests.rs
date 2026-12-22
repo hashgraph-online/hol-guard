@@ -21,6 +21,12 @@ fn an_operand_with_quotes_of_its_own_refuses_the_command() {
         r#"echo "${x:-$'a}" '}"; touch f #'"#,
         r#"echo "${x:+$'a}" '}"; rm -rf src #'"#,
         r#"echo "${x:-$'a'}" && rm -rf src"#,
+        r#"echo "${x//\"/y}"; rm -rf src; echo ""#,
+        r#"echo "${x//\'/y}"; rm -rf src; echo "'"#,
+        r#"echo "${x//\\/y}"; rm -rf src"#,
+        r#"echo "${x//\$/y}"; rm -rf src"#,
+        r#"echo "${x//\{/y}"; rm -rf src"#,
+        r#"echo "${x//a/\`}"; rm -rf src"#,
     ] {
         assert_eq!(
             split_execution_segments(command, false).err(),
@@ -28,6 +34,15 @@ fn an_operand_with_quotes_of_its_own_refuses_the_command() {
             "{command}"
         );
     }
+}
+
+#[test]
+fn an_isolated_escaped_quote_in_a_quoted_operand_is_refused() {
+    let command = r#"echo "${x//\"/y}""#;
+    assert_eq!(
+        split_execution_segments(command, false).err(),
+        Some("parameter_expansion_not_yet_supported")
+    );
 }
 
 #[test]
@@ -46,5 +61,43 @@ fn a_plain_double_quoted_parameter_still_splits() {
             split_execution_segments(command, false).is_ok(),
             "{command}"
         );
+    }
+}
+
+/// An escaped ordinary character inside a quoted pattern opens nothing, so
+/// the quoted word reads as it does without the escape.
+#[test]
+fn an_escaped_ordinary_character_in_a_quoted_operand_still_splits() {
+    let cases: &[(&str, &[&str])] = &[
+        (
+            r#"echo "${PWD//\//_}" && ls"#,
+            &[r#"echo "${PWD//\//_}""#, "ls"],
+        ),
+        (r#"echo "${b//\//-}""#, &[r#"echo "${b//\//-}""#]),
+        (
+            r#"echo "${f%\.md}.txt" && ls"#,
+            &[r#"echo "${f%\.md}.txt""#, "ls"],
+        ),
+        (
+            r#"echo "${x//\ /_}" && ls"#,
+            &[r#"echo "${x//\ /_}""#, "ls"],
+        ),
+        (r#"echo "${x#\-}" && ls"#, &[r#"echo "${x#\-}""#, "ls"]),
+    ];
+    for (command, expected) in cases {
+        let segments = split_execution_segments(command, false).unwrap();
+        let chars: Vec<char> = command.chars().collect();
+        let actual: Vec<String> = segments
+            .iter()
+            .map(|segment| {
+                chars[segment.start..segment.end]
+                    .iter()
+                    .collect::<String>()
+                    .trim()
+                    .to_owned()
+            })
+            .collect();
+        let actual: Vec<&str> = actual.iter().map(String::as_str).collect();
+        assert_eq!(actual.as_slice(), *expected, "{command}");
     }
 }
