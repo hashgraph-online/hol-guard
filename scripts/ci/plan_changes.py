@@ -155,9 +155,17 @@ def focused_tests_for_source(path: str, *, root: Path) -> list[str]:
     return sorted(candidate.relative_to(root).as_posix() for candidate in (root / "tests").glob(f"test_*{stem}*.py"))
 
 
+def _uses_native_runtime(test: Path) -> bool:
+    """Whether a test file asks for the compiled runtime, which the focused job does not build."""
+    try:
+        return "native_hook_force" in test.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return True
+
+
 def _python_change_requires_platform(path: str, *, root: Path) -> bool:
     if path.startswith("tests/"):
-        return not Path(path).name.startswith("test_")
+        return not Path(path).name.startswith("test_") or _uses_native_runtime(root / path)
     if not path.startswith("src/"):
         return False
     targets = focused_tests_for_source(path, root=root)

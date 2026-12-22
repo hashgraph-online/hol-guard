@@ -143,6 +143,21 @@ def test_python_plan_requires_platform_when_a_matched_test_uses_native_runtime(h
     assert result.platform_required is (native_test is not None)
 
 
+@pytest.mark.parametrize("native", [True, False])
+def test_python_plan_requires_platform_when_a_changed_test_needs_the_native_runtime(history, native):
+    origin, *_ = history
+    path = "tests/test_sample_report.py"
+    body = "from .native_runtime_fixtures import native_hook_force\n" if native else "VALUE = 1\n"
+    commit(origin, path, body)
+    base = git(origin, "rev-parse", "HEAD")
+    head = commit(origin, path, body + "EXTRA = 1\n")
+
+    result = plan(base, head, root=origin)
+
+    assert result.changed == [path]
+    assert result.platform_required is native
+
+
 @pytest.mark.parametrize("sha", ["main", "--all", "A" * 40, "a" * 39, "a" * 40 + "\n", "f" * 40])
 def test_analysis_fetch_rejects_invalid_or_mismatched_source(history, sha):
     origin, _, base, _, _ = history
