@@ -68,6 +68,99 @@ pub fn wanted(argv: &[String]) -> Vec<(&'static str, &'static str)> {
         .collect()
 }
 
+/// Programs that fetch no package whatever they are given.
+const PLAIN: &[&str] = &[
+    "[", "basename", "cat", "cd", "chmod", "cmp", "column", "comm", "cp", "cut", "date", "df",
+    "diff", "dirname", "du", "echo", "egrep", "exit", "export", "false", "fgrep", "file", "find",
+    "git", "grep", "head", "join", "jq", "ln", "ls", "mkdir", "mv", "nl", "paste", "printf", "pwd",
+    "readlink", "realpath", "rev", "rg", "rm", "rmdir", "sed", "seq", "set", "sleep", "sort",
+    "stat", "tac", "tail", "tee", "test", "touch", "tr", "true", "uniq", "wc", "which",
+];
+
+/// The directories a plain program may be named from.
+const SYSTEM_BINS: &[&str] = &["/bin", "/usr/bin", "/usr/local/bin", "/opt/homebrew/bin"];
+
+/// Whether a run of `argv` could install a package: unless every program it
+/// names is a [`PLAIN`] one, it could. A package manager, a script, a task
+/// runner, an interpreter and a program not known here all count.
+pub fn could_install(argv: &[String]) -> bool {
+    let text = match argv {
+        [shell, flag, text]
+            if matches!(flag.as_str(), "-c" | "-lc")
+                && ["sh", "bash", "zsh"]
+                    .iter()
+                    .any(|name| shell.rsplit('/').next() == Some(name)) =>
+        {
+            text.clone()
+        }
+        _ => argv.join(" "),
+    };
+    simple_commands(&text).iter().any(|command| !plain(command))
+}
+
+/// `text` cut where the shell starts another command, leaving quoted text
+/// whole except for the substitutions the shell still runs inside it.
+fn simple_commands(text: &str) -> Vec<String> {
+    let mut commands = vec![String::new()];
+    let (mut quote, mut escaped, mut previous) = (None, false, ' ');
+    let mut characters = text.chars().peekable();
+    while let Some(character) = characters.next() {
+        let substitution = quote != Some('\'')
+            && !escaped
+            && (character == '`' || (character == '$' && characters.peek() == Some(&'(')));
+        // The `&` of `2>&1` and `&>` redirects, it does not separate.
+        let separator = quote.is_none()
+            && !escaped
+            && (matches!(character, ';' | '|' | '(' | ')' | '\n')
+                || (character == '&'
+                    && !matches!(previous, '>' | '<')
+                    && characters.peek() != Some(&'>')));
+        if substitution || separator {
+            commands.push(String::new());
+        } else {
+            if !escaped && matches!(character, '\'' | '"') {
+                match quote {
+                    None => quote = Some(character),
+                    Some(open) if open == character => quote = None,
+                    Some(_) => {}
+                }
+            }
+            if let Some(command) = commands.last_mut() {
+                command.push(character);
+            }
+        }
+        escaped = !escaped && character == '\\' && quote != Some('\'');
+        previous = character;
+    }
+    commands
+}
+
+/// Whether one simple command runs nothing but a [`PLAIN`] program.
+fn plain(command: &str) -> bool {
+    let mut words = command.split_whitespace().skip_while(|word| {
+        matches!(
+            *word,
+            "if" | "then" | "elif" | "else" | "while" | "until" | "do" | "!" | "{" | "time" | "$"
+        ) || word
+            .split_once('=')
+            .is_some_and(|(name, _)| name.chars().all(|c| c == '_' || c.is_ascii_alphanumeric()))
+    });
+    let Some(word) = words.next() else {
+        return true;
+    };
+    if matches!(word, "for" | "done" | "fi" | "esac" | "}") || word.starts_with(['>', '<', '#']) {
+        return true;
+    }
+    let word = word.trim_matches(['\'', '"']);
+    let name = match word.rsplit_once('/') {
+        Some((directory, name)) if SYSTEM_BINS.contains(&directory) => name,
+        Some(_) => return false,
+        None => word,
+    };
+    PLAIN.contains(&name)
+        && !(name == "find" && words.any(|word| matches!(word, "-exec" | "-execdir" | "-ok")))
+}
+
 /// The managers one simple command fetches with, each named as its seed is.
 fn fetching_managers(command: &str) -> Vec<&'static str> {
     let words: Vec<&str> = command
@@ -117,9 +210,10 @@ fn fetching_managers(command: &str) -> Vec<&'static str> {
 }
 
 /// Give the session whose shared temporary directory is `session_tmp` the
-/// caches it lacks, and name the ones seeded now. Each takes the spare kept in
-/// `guard_home` when one is ready, whatever `argv` is; without a spare, only a
-/// cache `argv` fetches with is cloned from the host's below `home`. A cache
+/// caches it lacks, and name the ones seeded now. When `argv`
+/// [could install](could_install), each takes the spare kept in `guard_home`
+/// if one is ready; without a spare, only a cache `argv` names a fetch for is
+/// cloned from the host's below `home`. A cache
 /// the session already has is left alone. Any failure leaves that cache empty.
 #[cfg(target_os = "macos")]
 pub fn seed(
@@ -128,7 +222,9 @@ pub fn seed(
     guard_home: &Path,
     argv: &[String],
 ) -> Vec<&'static str> {
-    seed_from(session_tmp, home, guard_home, SEEDS, &wanted(argv))
+    let fetching = wanted(argv);
+    let take = could_install(argv);
+    seed_from(session_tmp, home, guard_home, SEEDS, (take, &fetching))
 }
 
 /// Seeding needs copy-on-write clones, which only macOS provides here.
@@ -148,7 +244,7 @@ pub(crate) fn seed_from(
     home: &Path,
     guard_home: &Path,
     seeds: &[(&'static str, &str)],
-    fetching: &[(&str, &str)],
+    (take_spares, fetching): (bool, &[(&str, &str)]),
 ) -> Vec<&'static str> {
     use std::os::unix::fs::MetadataExt;
     let Some(session) = crate::contained_session_tmp::checked(session_tmp) else {
@@ -168,7 +264,9 @@ pub(crate) fn seed_from(
     else {
         return Vec::new();
     };
-    let spares = crate::contained_cache_spare::open_root(guard_home);
+    let spares = take_spares
+        .then(|| crate::contained_cache_spare::open_root(guard_home))
+        .flatten();
     seeds
         .iter()
         .filter(|(relative, host)| {

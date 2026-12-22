@@ -30,6 +30,10 @@ pub const REFRESH_AFTER: Duration = Duration::from_secs(24 * 60 * 60);
 /// content, so an older clone only lacks what the host fetched since.
 pub const MAX_AGE: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
+/// After a refill that could not make a spare for lack of room or a failed
+/// clone, the next is tried no sooner than this.
+pub const RETRY_AFTER: Duration = Duration::from_secs(10 * 60);
+
 /// A refill stops itself after this long.
 pub const REFILL_LIMIT: Duration = Duration::from_secs(120);
 
@@ -41,12 +45,12 @@ pub fn root(guard_home: &Path) -> PathBuf {
     guard_home.join(DIRECTORY)
 }
 
+#[cfg(all(test, target_os = "macos"))]
+use macos::{needs, ready, ready_name, refill_seeds};
 #[cfg(target_os = "macos")]
 pub use macos::{needs_refill, refill};
 #[cfg(target_os = "macos")]
 pub(crate) use macos::{open_root, take};
-#[cfg(all(test, target_os = "macos"))]
-use macos::{ready, ready_name, refill_seeds};
 
 /// Spares are copy-on-write clones, which only macOS provides here.
 #[cfg(not(target_os = "macos"))]
@@ -68,7 +72,7 @@ mod macos {
 
     use sha2::{Digest, Sha256};
 
-    use super::{root, FREE_FLOOR_BYTES, MAX_AGE, REFRESH_AFTER};
+    use super::{root, FREE_FLOOR_BYTES, MAX_AGE, REFRESH_AFTER, RETRY_AFTER};
     use crate::contained_cache_seed::{clone_directory, directory, source, SEEDS};
 
     /// One spare in the spare directory, read from its name.
@@ -156,31 +160,44 @@ mod macos {
         })
     }
 
-    /// Where a host cache that cannot be cloned is noted, so that it is not
-    /// walked again after every run.
-    fn skip_mark(spares: &Path, relative: &str) -> std::path::PathBuf {
-        spares.join(format!("{}.skip", slug(relative)))
+    /// A mark that keeps refills of `relative` from starting for a while:
+    /// `skip` for a host cache that cannot be cloned, `wait` for an attempt
+    /// that may soon succeed.
+    fn mark(spares: &Path, relative: &str, kind: &str) -> std::path::PathBuf {
+        spares.join(format!("{}.{kind}", slug(relative)))
     }
 
-    fn recent(path: &Path) -> bool {
+    fn set_mark(spares: &Path, relative: &str, kind: &str) {
+        // Truncating an empty file need not move its time, so it is set.
+        if let Ok(file) = File::create(mark(spares, relative, kind)) {
+            let _ = file.set_modified(SystemTime::now());
+        }
+    }
+
+    fn recent(path: &Path, within: Duration) -> bool {
         fs::symlink_metadata(path)
             .and_then(|metadata| metadata.modified())
             .ok()
             .and_then(|modified| modified.elapsed().ok())
-            .is_some_and(|age| age < REFRESH_AFTER)
+            .is_some_and(|age| age < within)
     }
 
     fn wants(spares: &Path, relative: &str, host: &Path) -> bool {
         fs::symlink_metadata(host).is_ok_and(|metadata| metadata.file_type().is_dir())
-            && !recent(&skip_mark(spares, relative))
+            && !recent(&mark(spares, relative, "skip"), REFRESH_AFTER)
+            && !recent(&mark(spares, relative, "wait"), RETRY_AFTER)
             && !ready(spares, relative, host).is_some_and(|spare| spare.age < REFRESH_AFTER)
     }
 
     /// Whether some host cache below `home` has no fresh spare. It reads only
     /// names and a few attributes, so a run can ask as it starts.
     pub fn needs_refill(guard_home: &Path, home: &Path) -> bool {
+        needs(guard_home, home, SEEDS)
+    }
+
+    pub(super) fn needs(guard_home: &Path, home: &Path, seeds: &[(&str, &str)]) -> bool {
         let spares = root(guard_home);
-        SEEDS
+        seeds
             .iter()
             .any(|(relative, host)| wants(&spares, relative, &home.join(host)))
     }
@@ -263,21 +280,22 @@ mod macos {
         if !wants(spares, relative, host) {
             return;
         }
-        let Ok(volume) = rustix::fs::statvfs(spares) else {
-            return;
-        };
-        if volume.f_bavail.saturating_mul(volume.f_frsize) < floor {
+        let room = rustix::fs::statvfs(spares)
+            .is_ok_and(|volume| volume.f_bavail.saturating_mul(volume.f_frsize) >= floor);
+        if !room {
+            set_mark(spares, relative, "wait");
             return;
         }
         let Ok(device) = fs::symlink_metadata(spares).map(|metadata| metadata.dev()) else {
             return;
         };
         if !source(host, device, home) {
-            let _ = File::create(skip_mark(spares, relative));
+            set_mark(spares, relative, "skip");
             return;
         }
         let building = format!("{}.building-{}", slug(relative), std::process::id());
         if !clone_directory(host, spares_fd, &building) {
+            set_mark(spares, relative, "wait");
             return;
         }
         let Ok(inode) = fs::symlink_metadata(spares.join(&building)).map(|made| made.ino()) else {

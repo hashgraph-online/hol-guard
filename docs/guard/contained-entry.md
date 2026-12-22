@@ -133,11 +133,13 @@ data in one table (`contained_path_classes.rs`), which each backend compiles int
   cache.
   - A background process keeps one spare clone of each host cache in Guard's home, which no
     contained run can read or write. A session's run that lacks a cache takes the spare by
-    renaming it, whatever the command is. A spare is used once and never returned.
+    renaming it, unless every program the command names is a plain tool such as `git`, `ls`,
+    `cat`, `grep`, `find` or `sed`. A spare is used once and never returned.
   - A spare more than a day old is replaced after the next run. One more than seven days old is
     never taken, so a taken cache can lack packages the host fetched in the last seven days.
   - A refill runs at low priority, one at a time for each cache, stops after two minutes, and
-    makes nothing while the volume has less than 10 GiB free. No run waits for it.
+    makes nothing while the volume has less than 10 GiB free. After too little room or a failed
+    clone it tries again no sooner than ten minutes later. No run waits for it.
   - With no spare, only a run that names a fetch (an install, or `npx`, `uvx` or `bunx`) clones
     the cache as it starts, which takes seconds on a large cache. A script that installs without
     the command saying so then starts from an empty cache.

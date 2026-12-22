@@ -3,8 +3,8 @@ use std::os::unix::fs::{symlink, MetadataExt};
 use std::path::{Path, PathBuf};
 use std::sync::Barrier;
 
-use super::{ready, ready_name, refill_seeds, root, MAX_AGE};
-use crate::contained_cache_seed::{seed_from, CACHE_DIRECTORY};
+use super::{needs, ready, ready_name, refill_seeds, root, MAX_AGE, RETRY_AFTER};
+use crate::contained_cache_seed::{could_install, seed_from, CACHE_DIRECTORY};
 
 const SEEDS: &[(&str, &str)] = &[("pip", "pip-cache")];
 
@@ -61,7 +61,12 @@ impl Fixture {
 
     /// A run that installs nothing, so only a spare can seed it.
     fn run(&self, session: &Path) -> Vec<&'static str> {
-        seed_from(session, &self.home, &self.guard_home, SEEDS, &[])
+        self.run_command(session, "python3 build.py")
+    }
+
+    fn run_command(&self, session: &Path, command: &str) -> Vec<&'static str> {
+        let take = could_install(&["/bin/sh".into(), "-c".into(), command.into()]);
+        seed_from(session, &self.home, &self.guard_home, SEEDS, (take, &[]))
     }
 
     fn entries(&self, part: &str) -> Vec<PathBuf> {
@@ -210,6 +215,16 @@ fn a_refill_waits_its_turn_keeps_the_free_floor_and_stays_uninstalled() {
     let fixture = Fixture::new("limits");
     refill_seeds(&fixture.guard_home, &fixture.home, SEEDS, u64::MAX);
     assert!(fixture.entries(".ready-").is_empty());
+    assert!(!needs(&fixture.guard_home, &fixture.home, SEEDS), "waits");
+    // The short mark expires.
+    let past = std::time::SystemTime::now() - RETRY_AFTER - std::time::Duration::from_secs(60);
+    fs::File::options()
+        .write(true)
+        .open(fixture.spares().join("pip.wait"))
+        .unwrap()
+        .set_modified(past)
+        .unwrap();
+    assert!(needs(&fixture.guard_home, &fixture.home, SEEDS));
     let lock = fs::File::create(fixture.spares().join("pip.lock")).unwrap();
     lock.lock().unwrap();
     fixture.refill();
@@ -220,4 +235,15 @@ fn a_refill_waits_its_turn_keeps_the_free_floor_and_stays_uninstalled() {
     fs::remove_dir_all(&fixture.guard_home).unwrap();
     fixture.refill();
     assert!(!fixture.guard_home.exists());
+}
+
+#[test]
+fn a_plain_tool_leaves_the_spare_for_a_later_install() {
+    let mut fixture = Fixture::new("plain");
+    fixture.refill();
+    let session = fixture.session();
+    assert!(fixture.run_command(&session, "git status && ls").is_empty());
+    assert_eq!(fixture.entries(".ready-").len(), 1);
+    assert!(!needs(&fixture.guard_home, &fixture.home, SEEDS));
+    assert_eq!(fixture.run_command(&session, "bash setup.sh"), ["pip"]);
 }

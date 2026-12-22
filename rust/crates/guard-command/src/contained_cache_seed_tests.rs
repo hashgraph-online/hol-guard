@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use super::{session_caches, wanted, CACHE_DIRECTORY, SEEDS};
+use super::{could_install, session_caches, wanted, CACHE_DIRECTORY, SEEDS};
 
 #[test]
 fn every_seeded_cache_is_one_a_session_run_selects() {
@@ -53,6 +53,39 @@ fn only_a_command_that_fetches_asks_for_a_cache() {
     assert_eq!(names("uv sync"), ["uv"]);
 }
 
+#[test]
+fn only_a_run_of_plain_tools_could_not_install() {
+    let could = |command: &str| could_install(&["/bin/sh".into(), "-c".into(), command.into()]);
+    for command in [
+        "ls",
+        "git status && git log --oneline -3 2>&1 | head -5",
+        "grep -rn 'a|b;c' src | sort | uniq -c",
+        "cd web && cat package.json",
+        "for f in *.rs; do wc -l \"$f\"; done",
+        "LANG=C /usr/bin/find . -name '*.py' &>/dev/null",
+        "sed -n 1,20p notes.txt > out.txt",
+    ] {
+        assert!(!could(command), "{command}");
+    }
+    for command in [
+        "npm test",
+        "make",
+        "just build",
+        "bash build.sh",
+        "./ls",
+        "scripts/setup",
+        "python3 -c 'print(1)'",
+        "node build.js",
+        "ls && ./install.sh",
+        "echo \"$(pip install x)\"",
+        "find . -name '*.sh' -exec sh {} ;",
+        "some-unknown-tool",
+        "xargs npm ci < list",
+    ] {
+        assert!(could(command), "{command}");
+    }
+}
+
 #[cfg(target_os = "macos")]
 mod clones {
     use std::fs;
@@ -86,7 +119,7 @@ mod clones {
 
     /// A run that fetches with every manager, with no spare ready.
     fn clone(tmp: &Path, home: &Path) -> Vec<&'static str> {
-        seed_from(tmp, home, &home.join("no-guard-home"), SEEDS, SEEDS)
+        seed_from(tmp, home, &home.join("no-guard-home"), SEEDS, (true, SEEDS))
     }
 
     #[test]
