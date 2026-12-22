@@ -77,8 +77,12 @@ pub(super) fn queue_startup_modules(
 ) {
     for directory in directories {
         for name in ["sitecustomize", "usercustomize"] {
-            for file in super::python_module_files(directory, name) {
-                let file = super::linked_modules::target(file);
+            // A linked startup module's relative imports resolve beside the
+            // link, as they do for any other module.
+            for file in super::python_module_files(directory, name)
+                .into_iter()
+                .flat_map(super::linked_modules::locations)
+            {
                 if seen.insert(file.clone()) {
                     queue.push_back(file);
                 }

@@ -141,3 +141,38 @@ fn a_check_whose_module_links_to_a_data_file_keeps_its_review() {
     );
     assert_eq!((action.as_str(), reason.as_str()), CONTAINED);
 }
+
+/// Python runs a `sitecustomize` package on the search path first, and its
+/// relative imports resolve beside the link, not beside the file it leads to.
+#[cfg(unix)]
+#[test]
+fn a_check_whose_startup_module_imports_the_written_file_keeps_its_review() {
+    const COMMAND: &str = "cat > notes/a.md <<'EOF'\nX = 2\nEOF\nPYTHONPATH=src python3 - <<'PY'\nimport pkg\nprint(pkg.X)\nPY";
+    for (label, helper_is_written) in [("startup-plain", false), ("startup-linked", true)] {
+        let (root, _cleanup) = checkout(label);
+        let project = root.join("project");
+        std::fs::create_dir_all(project.join("other")).unwrap();
+        std::fs::create_dir_all(project.join("src/sitecustomize")).unwrap();
+        std::fs::write(project.join("other/real.py"), "from . import helper\n").unwrap();
+        std::os::unix::fs::symlink(
+            "../../other/real.py",
+            project.join("src/sitecustomize/__init__.py"),
+        )
+        .unwrap();
+        let helper = project.join("src/sitecustomize/helper.py");
+        if helper_is_written {
+            std::os::unix::fs::symlink("../../notes/a.md", helper).unwrap();
+        } else {
+            std::fs::write(helper, "X = 1\n").unwrap();
+        }
+        let (action, reason) = outcome(&root, COMMAND);
+        if helper_is_written {
+            assert!(
+                action != "allow" && action != "sandbox-required",
+                "{label}: {action}"
+            );
+        } else {
+            assert_eq!((action.as_str(), reason.as_str()), CONTAINED, "{label}");
+        }
+    }
+}
