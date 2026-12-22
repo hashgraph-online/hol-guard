@@ -143,7 +143,8 @@ session (`own-browser-session`, at most 8 hours) or for good (`own-browser`).
 They name no site and allow no call by themselves, so the next call asks once
 for its site. `site-verb` is offered there only once one of them holds, and a
 durable site allow saved there stops covering calls when the browser choice ends
-or is removed. An exact-action Always allow keeps answering its own call either
+or is removed. A call that lists the open pages shows every site, so no site or
+browser choice answers it. An exact-action Always allow keeps answering its own call either
 way.
 
 ## Effect-bound reviews

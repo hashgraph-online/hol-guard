@@ -119,12 +119,15 @@ function fallbackDuration(durations: GuardTemporaryMcpGrantDuration[]): GuardTem
   return durations.includes("once") ? "once" : (durations[0] ?? "once");
 }
 
-/**
- * The card starts on Allow once: a timed grant is sent only after the reviewer picks a longer
- * duration, so the primary Allow button and its shortcut never widen a single approval.
- */
-export function defaultTemporaryMcpDuration(options: TemporaryMcpApprovalOptions): GuardTemporaryMcpGrantDuration {
-  return fallbackDuration(temporaryMcpDurationsFor(options, defaultTemporaryMcpTarget(options)));
+/** The duration that goes with a target the reviewer picks: the one they had when it still fits. */
+export function temporaryMcpDurationForPick(
+  options: TemporaryMcpApprovalOptions | null,
+  target: GuardTemporaryMcpGrantTarget,
+  duration: GuardTemporaryMcpGrantDuration,
+): GuardTemporaryMcpGrantDuration {
+  if (options === null) return "once";
+  const durations = temporaryMcpDurationsFor(options, target);
+  return durations.includes(duration) ? duration : fallbackDuration(durations);
 }
 
 /**
@@ -147,7 +150,7 @@ export function validTemporaryMcpSelection(
   if (options === null) return { target: "exact", duration: "once" };
   const pickedTarget = options.allowed_targets.includes(target) ? target : defaultTemporaryMcpTarget(options);
   const durations = temporaryMcpDurationsFor(options, pickedTarget);
-  return { target: pickedTarget, duration: durations.includes(duration) ? duration : fallbackDuration(durations) };
+  return { target: pickedTarget, duration: durations.includes(duration) ? duration : "once" };
 }
 
 export function temporaryMcpTargetLabel(
@@ -250,6 +253,8 @@ export function temporaryMcpSummary(
   duration: GuardTemporaryMcpGrantDuration,
 ): string {
   if (target === GATE_SESSION_TARGET || target === GATE_ALWAYS_TARGET) {
+    // Neither gate takes "once", so with it the button allows this call and files no grant.
+    if (duration === "once") return ["Allow", options.server_name, "This call only"].join(" · ");
     return ["Allow", options.server_name, "Use your own browser", temporaryMcpDurationLabel(duration)].join(" · ");
   }
   return ["Allow", options.server_name, summaryCoverage(options, target), options.target_label, temporaryMcpDurationLabel(duration)]

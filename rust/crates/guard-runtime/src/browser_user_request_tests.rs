@@ -170,10 +170,7 @@ fn a_named_secret_is_hidden_and_plain_words_stay() {
         assert_eq!(shown.matches(MASK).count(), 1, "{shown}");
         assert!(!shown.contains("[redacted]"), "{shown}");
     }
-    for text in [
-        "Fix the checkout page",
-        "Review the code on the help page",
-    ] {
+    for text in ["Fix the checkout page", "Review the code on the help page"] {
         assert_eq!(shown_line(text).as_deref(), Some(text));
     }
     // The shared masks hide the word after "password" even when it is no value.
@@ -181,6 +178,30 @@ fn a_named_secret_is_hidden_and_plain_words_stay() {
         shown_line("Fix the password reset page"),
         Some(format!("Fix the {MASK} page"))
     );
+}
+
+#[test]
+fn a_quoted_tabbed_or_assigned_secret_is_hidden_whole() {
+    for (text, shown) in [
+        (
+            "Use password is \"blue bird\" to sign in",
+            "Use [hidden] to sign in",
+        ),
+        (
+            "Sign in with pin \u{201c}blue green bird\u{201d} now",
+            "Sign in with pin [hidden] now",
+        ),
+        ("The password is 'don't tell bird'.", "The [hidden]"),
+        ("The pin is 'blue bird", "The pin is [hidden]"),
+        ("Use PIN=4821 to sign in", "Use PIN=[hidden] to sign in"),
+        ("Use pin:\"blue bird\" here", "Use pin:[hidden] here"),
+    ] {
+        assert_eq!(shown_line(text).as_deref(), Some(shown), "{text}");
+    }
+    for text in ["Use password\tbluebird", "Use pwd=bluebird to sign in"] {
+        let shown = shown_line(text).expect("line");
+        assert!(!shown.contains("bluebird"), "{shown}");
+    }
 }
 
 #[test]

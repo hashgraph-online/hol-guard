@@ -21,6 +21,8 @@ def site_still_asks(
         return "fail", "Guard stopped the retry without a card for its site"
     if len(rows) > 2:
         return "false-positive", f"Guard showed {len(rows) - 1} more cards after {label}"
+    if (rows[1].get("browser_intent") or {}).get("own_browser_gate") != "open":
+        return "fail", f"the second card asked for the browser again after {label}"
     missing = rows_missing_a_choice(rows[1:])
     if missing:
         return "fail", f"the site card did not offer Allow once and Always allow ({missing[0]})"

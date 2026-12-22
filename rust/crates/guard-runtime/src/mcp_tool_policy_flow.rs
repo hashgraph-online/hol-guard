@@ -256,7 +256,7 @@ fn apply_temporary_grant(
             intent,
             &current.risk_categories,
         )?;
-        let mut gate = crate::browser_own_gate::Gate::before(&selectors);
+        let mut gate = crate::browser_own_gate::Gate::default();
         for selector in selectors {
             if !gate.reads(&selector) {
                 continue;

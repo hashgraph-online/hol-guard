@@ -52,9 +52,16 @@ function targetDescription(target: GuardTemporaryMcpGrantTarget, category: strin
   }
 }
 
-function expiryNote(duration: GuardTemporaryMcpGrantDuration, expiry: string | null): string | null {
+function expiryNote(
+  target: GuardTemporaryMcpGrantTarget,
+  duration: GuardTemporaryMcpGrantDuration,
+  expiry: string | null,
+): string | null {
   if (duration === "always") return "Stays until you remove it in Guard. A new driver version asks again.";
   if (expiry === null) return null;
+  if (duration === "session" && target === "own-browser-session") {
+    return `Covers this agent session only and ends by ${expiry} at the latest. The Guard service sets the final expiry.`;
+  }
   if (duration === "session") {
     return `Covers this browser session only and ends by ${expiry} at the latest. The Guard service sets the final expiry.`;
   }
@@ -62,8 +69,12 @@ function expiryNote(duration: GuardTemporaryMcpGrantDuration, expiry: string | n
 }
 
 export function TemporaryMcpApprovalControls(props: Props) {
-  const expiry = expiryNote(props.duration, temporaryMcpExpiryLabel(props.duration, undefined, props.target));
-  const durations = temporaryMcpDurationsFor(props.options, props.target);
+  const expiry = expiryNote(props.target, props.duration, temporaryMcpExpiryLabel(props.duration, undefined, props.target));
+  const lasting = temporaryMcpDurationsFor(props.options, props.target);
+  // "Once" stays on the card for a target that has only a longer choice: it files no grant.
+  const durations = lasting.includes("once") || !props.options.allowed_durations.includes("once")
+    ? lasting
+    : (["once", ...lasting] as const);
   const durationColumns = durations.length > 4 ? "sm:grid-cols-5" : "sm:grid-cols-4";
   const descriptionId = "temporary-mcp-boundary";
   return (
