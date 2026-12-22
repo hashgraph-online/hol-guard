@@ -204,6 +204,8 @@ pub mod pretool_git_history_reads;
 pub mod pretool_git_init_chain;
 pub mod pretool_git_inline_config_reads;
 pub mod pretool_git_large_listing;
+#[cfg(unix)]
+pub mod pretool_git_library_path_session;
 pub mod pretool_git_listing_reads;
 pub mod pretool_git_merge_file_reads;
 pub mod pretool_git_merge_integration;
@@ -418,7 +420,6 @@ pub mod pretool_pytest_contained_route;
 pub mod pretool_python_environment_write;
 pub mod pretool_python_heredoc_comments;
 pub mod pretool_python_heredoc_data_writes;
-pub mod pretool_python_heredoc_in_subfolder;
 pub mod pretool_python_heredoc_large_package;
 pub mod pretool_python_heredoc_local_pythonpath;
 pub mod pretool_python_heredoc_programs;
