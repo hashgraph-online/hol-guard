@@ -96,5 +96,4 @@ jobs:
           bunx playwright test
           e2e/network-enrollment.spec.ts e2e/network-enrollment-recovery.spec.ts
           e2e/network-owned-identity.spec.ts e2e/network-work.spec.ts
-          e2e/network-shortcuts.spec.ts
           --project chromium

@@ -1,23 +1,25 @@
 use super::ENTRY_REASON_TEXT;
-use crate::contained_entry::{write, Gate};
+use crate::contained_entry::write;
 use crate::pretool::workspace_contained_tests::{controls, host, workspace, CONTAINED};
 use guard_contracts::PreToolResultV1;
 use std::path::{Path, PathBuf};
 
 const REVIEW: &str = "native_command_review_required";
 
-fn guard_home(name: &str, harnesses: &[&str]) -> PathBuf {
+pub(super) fn guard_home(name: &str, harnesses: &[&str]) -> PathBuf {
     let root = std::env::temp_dir().join(format!("guard-entry-home-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
-    if !harnesses.is_empty() {
-        let gate = Gate::new(harnesses.iter().map(|name| (*name).to_owned()).collect()).unwrap();
-        write(&root, &gate).unwrap();
-    }
+    // Off is the user's recorded choice: a missing file is the default.
+    write(
+        &root,
+        &crate::contained_entry_tests_support::only(harnesses),
+    )
+    .unwrap();
     root
 }
 
-fn decide(harness: &str, command: &str, cwd: &Path, home: &Path) -> PreToolResultV1 {
+pub(super) fn decide(harness: &str, command: &str, cwd: &Path, home: &Path) -> PreToolResultV1 {
     let controls = controls();
     let context = crate::pretool::PathContext {
         guard_home: home.to_str(),
@@ -38,7 +40,7 @@ fn decide(harness: &str, command: &str, cwd: &Path, home: &Path) -> PreToolResul
 /// command's shape: a path outside the workspace, a search past ignore
 /// rules. Inside the sandbox each one either works or fails with an
 /// ordinary error.
-const UNPROVEN: [&str; 12] = [
+pub(super) const UNPROVEN: [&str; 12] = [
     "python3 ../shared/tool.py",
     "rg --no-ignore TODO",
     "rg --no-ignore -n retry-window-marker client generated",
@@ -373,4 +375,29 @@ fn in_a_sandboxed_session_only_the_four_classes_ask_or_stop() {
             after.reason_code
         );
     }
+}
+
+#[test]
+fn a_call_its_hook_cannot_route_into_the_sink_keeps_its_review() {
+    let ws = workspace("entry-unreachable", true);
+    let on = guard_home("unreachable-on", &["codex"]);
+    let controls = controls();
+    let context = crate::pretool::PathContext {
+        guard_home: on.to_str(),
+        ..crate::pretool::PathContext::for_session(Some("/Users/nobody"), ws.to_str(), None)
+    };
+    let mut payload =
+        serde_json::json!({"tool_name": "Bash", "tool_input": {"command": UNPROVEN[1]}});
+    payload[crate::contained_entry::UNREACHABLE_FIELD] = true.into();
+    let result = crate::pretool::evaluate_pre_tool_envelope_with_execution_context(
+        "codex",
+        "PreToolUse",
+        &payload,
+        Some(&controls),
+        None,
+        context,
+        None,
+    );
+    assert_eq!(result.minimum_action, "review");
+    assert_eq!(result.reason_code, REVIEW);
 }

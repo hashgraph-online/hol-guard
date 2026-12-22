@@ -1,7 +1,6 @@
 //! Prove which heredocs supply literal data rather than executable input.
 
 use super::super::stdin_python::heredoc_python;
-use super::fed_program::{fed_program, Fed};
 use super::{python_reads_as_spelled, shell_pieces};
 
 /// Every heredoc in the text feeds data, and the text without them. A heredoc
@@ -9,8 +8,7 @@ use super::{python_reads_as_spelled, shell_pieces};
 /// closed. A `python` or `python3` that reads its program from one Python
 /// reads as spelled is replaced by `true`: the program's words stay in the
 /// command text, which names the owners, so the launch adds none of its own.
-/// `None` for a heredoc that feeds anything but `cat`, such a program or one
-/// `fed_program` knows.
+/// `None` for a heredoc that feeds anything but `cat` or such a program.
 /// The flag says whether text had any.
 pub(crate) fn data_heredocs(text: &str) -> Option<(String, bool)> {
     if !text.contains("<<") {
@@ -28,9 +26,9 @@ pub(crate) fn data_heredocs(text: &str) -> Option<(String, bool)> {
             return None;
         }
         let earlier = out.join("\n");
-        // The command may quote a word or a substitution of its own, which the
-        // plain split refuses. That split only says where the command starts;
-        // which programs may take a heredoc this way is decided below.
+        // A commit message heredoc may follow a command whose own words quote
+        // a substitution, which the plain split refuses. That split is only
+        // used for `git commit -F -`, checked below.
         let (split, nested) = match super::super::heredoc_lead::command_start(&earlier, before) {
             Some(split) => (split, false),
             None => (
@@ -89,22 +87,14 @@ pub(crate) fn data_heredocs(text: &str) -> Option<(String, bool)> {
         // reads a commit message, never a program, from a body the shell
         // leaves literal behind a quoted delimiter.
         let message = quoted && git_commit_reads_message(command);
-        if read && !nested {
-            out.push(format!("{lead}true{rest}"));
-            continue;
+        if nested && !message {
+            return None;
         }
-        let plain_cat = !nested && command.split_whitespace().next() == Some("cat");
-        if plain_cat || message {
-            out.push(format!("{lead}{command}{rest}"));
-            continue;
+        if !read && command.split_whitespace().next() != Some("cat") && !message {
+            return None;
         }
-        match fed_program(command)? {
-            Fed::Python(operands) if python_reads_as_spelled(&body) => {
-                out.push(format!("{lead} {operands}{rest}"));
-            }
-            Fed::Python(_) => return None,
-            Fed::Data => out.push(format!("{lead} {command}{rest}")),
-        }
+        let command = if read { "true" } else { command };
+        out.push(format!("{lead}{command}{rest}"));
     }
     Some((out.join("\n"), true))
 }

@@ -42,6 +42,10 @@ struct Input {
     /// manifests depend on by path, read-only. Off, nothing is derived.
     #[serde(default)]
     derive_roots: bool,
+    /// Contained entry only: the temporary folder the command moves into,
+    /// read-only; checked again before it reaches the profile.
+    #[serde(default)]
+    scratch_root: Option<PathBuf>,
     /// `workspace-contained-v1` only: the egress broker's loopback port, the
     /// one network route a run with a broker session gets.
     broker_port: Option<u16>,
@@ -57,6 +61,12 @@ struct Input {
 
 #[path = "collection_links.rs"]
 mod collection_links;
+#[cfg(all(test, target_os = "macos"))]
+#[path = "git_folders_box_tests.rs"]
+mod git_folders_box_tests;
+#[cfg(all(test, target_os = "macos"))]
+#[path = "mac_box_git_tests.rs"]
+mod mac_box_git_tests;
 #[path = "workspace_box_marks.rs"]
 mod workspace_box_marks;
 #[cfg(test)]
@@ -64,6 +74,9 @@ mod workspace_box_marks;
 mod workspace_grant_profile_tests;
 #[path = "workspace_profile.rs"]
 pub(super) mod workspace_profile;
+#[cfg(all(test, target_os = "macos"))]
+#[path = "workspace_profile_app_rg_tests.rs"]
+mod workspace_profile_app_rg_tests;
 #[cfg(test)]
 #[path = "workspace_profile_approval_escape_tests.rs"]
 mod workspace_profile_approval_escape_tests;
@@ -76,6 +89,9 @@ mod workspace_profile_denial_tag_tests;
 #[cfg(test)]
 #[path = "workspace_profile_git_seal_tests.rs"]
 mod workspace_profile_git_seal_tests;
+#[cfg(all(test, target_os = "macos"))]
+#[path = "workspace_profile_hook_tests.rs"]
+mod workspace_profile_hook_tests;
 #[cfg(test)]
 #[path = "workspace_profile_ipc_tests.rs"]
 mod workspace_profile_ipc_tests;
@@ -85,6 +101,9 @@ mod workspace_profile_loopback_tests;
 #[cfg(test)]
 #[path = "workspace_profile_session_tests.rs"]
 mod workspace_profile_session_tests;
+#[cfg(all(test, target_os = "macos"))]
+#[path = "workspace_profile_signal_tests.rs"]
+mod workspace_profile_signal_tests;
 #[cfg(test)]
 #[path = "workspace_profile_tests.rs"]
 mod workspace_profile_tests;

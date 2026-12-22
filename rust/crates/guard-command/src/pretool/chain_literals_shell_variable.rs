@@ -18,7 +18,7 @@
 #[path = "author_names.rs"]
 pub(crate) mod author_names;
 
-use super::{listed, ordinary_name, CREDENTIAL_MARKERS, REMOTE_LOGIN_NAMES, SPECIAL_NAMES};
+use super::{listed, ordinary_name, CREDENTIAL_MARKERS, SPECIAL_NAMES};
 use crate::command_compatibility::environment;
 
 /// Families that stay refused in lower case: the shell's own parameters,
@@ -43,13 +43,10 @@ pub(crate) fn ordinary_shell_variable(name: &str) -> bool {
 }
 
 /// The name of a standalone assignment, such as `node_major=1`, that steers
-/// nothing: [`environment::ordinary_setting_name`], a lowercase name
-/// [`ordinary_shell_variable`] accepts, or one of the names scripts give the
-/// parts of a remote login, which no program reads.
+/// nothing: [`environment::ordinary_setting_name`], or a lowercase name
+/// [`ordinary_shell_variable`] accepts.
 pub(crate) fn ordinary_variable_setting(name: &str) -> bool {
-    environment::ordinary_setting_name(name)
-        || lowercase_ordinary_name(name)
-        || listed(REMOTE_LOGIN_NAMES, name)
+    environment::ordinary_setting_name(name) || lowercase_ordinary_name(name)
 }
 
 /// `status=$?`, `rc="$?"` or `rc=${PIPESTATUS[0]}`: one assignment that keeps the previous step's

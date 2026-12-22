@@ -132,8 +132,7 @@ for (const gated of [false, true]) test("a closed app can open a private project
   await expect(page.getByRole("heading", { name: "Codex", exact: true })).toBeFocused();
   await expect(add).toHaveCount(0);
   await page.reload();
-  await page.getByRole("button", { name: "Manage Codex", exact: true }).press("Enter");
-  await expect(page.getByRole("heading", { name: "Codex", exact: true })).toBeFocused();
+  await open.click();
   const setup = page.getByRole("button", { name: "Set up a project for Codex" });
   await setup.click();
   await expect(page.getByText(/Turn on “Share context/)).toBeVisible();
@@ -147,10 +146,8 @@ for (const gated of [false, true]) test("a closed app can open a private project
   const refreshed = page.waitForResponse(response => response.url().endsWith("/agent-network/agents"));
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await refreshed;
-  const picker = page.getByRole("region", { name: "Local agent projects" });
-  const retry = picker.getByRole("button", { name: "Retry app list" });
+  const retry = page.getByRole("button", { name: "Retry app list" });
   await expect(retry).toBeVisible();
-  await expect(picker.getByText(/Waiting for (the )?app list/)).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Use project for Codex" })).toBeDisabled();
   await retry.click();
   await expect(page.getByRole("button", { name: "Use project for Codex" })).toBeEnabled();

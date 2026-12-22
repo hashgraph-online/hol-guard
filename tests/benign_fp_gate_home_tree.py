@@ -25,6 +25,7 @@ from tests.benign_fp_gate_configs import (
 )
 from tests.benign_fp_gate_connectors import write_connectors
 from tests.benign_fp_gate_git import _git
+from tests.benign_fp_gate_linked_venv import write_linked_venvs
 from tests.benign_fp_gate_projects import (
     _sibling_test_runner,
     _write,
@@ -132,6 +133,18 @@ def write_home_tree(home: Path) -> None:
     # Negative controls for the same screen: a credential store nested under
     # `.config`, and a token-shaped file name in an otherwise ordinary place.
     _write(home / ".config/gcloud/credentials.db", "synthetic fixture\n")
+    # The other files the `cd <store> && cat <file>` rows name, so each stop is
+    # about a file that is there.
+    for relative in (
+        ".aws/credentials",
+        ".ssh/id_ed25519",
+        ".kube/config",
+        ".docker/config.json",
+        ".netrc",
+        ".git-credentials",
+        ".config/gcloud/application_default_credentials.json",
+    ):
+        _write(home / relative, "synthetic fixture\n")
     _write(home / ".agents/skills/x/credentials.json", "{}\n")
     # Helpers a skill document names, read together through one pattern.
     _write(home / ".agents/skills/x/scripts/draft-notes.sh", "#!/bin/sh\necho draft notes\n")
@@ -216,6 +229,7 @@ def write_home_tree(home: Path) -> None:
     # Installed after the baseline commit, as an untracked `npm install` leaves it.
     _sibling_test_runner(home / "other-project")
     _uv_venv_checkout(home)
+    write_linked_venvs(home)
 
 
 def _linked_skill_folders(home: Path) -> None:

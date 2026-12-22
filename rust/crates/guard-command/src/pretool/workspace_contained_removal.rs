@@ -262,6 +262,15 @@ pub(super) fn accepted_uncertainty(
         .count()
 }
 
+/// Whether Git ignores `operand` and tracks nothing beneath it.
+pub(super) fn ignored(
+    context: PathContext<'_>,
+    execution_environment: Option<&GuardExecutionEnvironmentV1>,
+    operand: &str,
+) -> bool {
+    IgnoreProbe::new(context, execution_environment).ignores(operand)
+}
+
 /// Whether a recursive removal could take work Git does not already ignore.
 pub(super) fn loses_work(
     result: &PreToolResultV1,

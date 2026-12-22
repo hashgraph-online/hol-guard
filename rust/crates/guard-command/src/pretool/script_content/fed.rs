@@ -2,10 +2,7 @@
 //! store, however it reached the interpreter: a script file, or text fed on
 //! standard input.
 
-use super::{
-    code_lines, constant_import, python_network, Language, CREDENTIAL_STORE, NODE_NETWORK,
-    PYTHON_IMPORT,
-};
+use super::{code_lines, python_network, Language, CREDENTIAL_STORE, NODE_NETWORK};
 use regex::Regex;
 use std::path::Path;
 use std::sync::LazyLock;
@@ -19,17 +16,6 @@ pub(in crate::pretool) fn source_clean(language: Language, source: &str) -> bool
         Language::Node => NODE_NETWORK.is_match(&code),
     };
     !network && !CREDENTIAL_STORE.is_match(&code)
-}
-
-/// Whether the Python program that is the first of `sources` imports a module,
-/// with a statement or a call that names it (`__import__('helper')`).
-/// After a directory change the scan has no folder to look for it in, so what
-/// that module does is unread.
-pub(super) fn imports(sources: &[String]) -> bool {
-    sources.first().is_some_and(|source| {
-        let code = code_lines(Language::Python, source);
-        PYTHON_IMPORT.is_match(&code) || constant_import::names(&code).next().is_some()
-    })
 }
 
 /// Whether the projected command is only the Python interpreter, or that
@@ -102,39 +88,18 @@ pub(in crate::pretool) fn text_reaches_host_only_by_computed_import_or_library_t
     })
 }
 
-/// Whether `command` is Python fed on standard input that reaches nothing
-/// past the workspace, itself or through a local module it imports. A command
-/// that cannot be read as such a program does not pass.
-pub(in crate::pretool) fn stays_in_workspace(
-    command: &str,
-    context: crate::pretool::PathContext<'_>,
-) -> bool {
-    findings(command, context)
-        .is_some_and(|found| !found.is_empty() && found.iter().all(|found| !found.host_reach))
-}
-
 fn assessed(
     command: &str,
     context: crate::pretool::PathContext<'_>,
     needs: impl Fn(&super::Findings) -> bool,
 ) -> bool {
-    findings(command, context).is_some_and(|found| found.iter().any(needs))
-}
-
-/// What each program `command` launches does, or `None` when the command
-/// cannot be parsed.
-fn findings(
-    command: &str,
-    context: crate::pretool::PathContext<'_>,
-) -> Option<Vec<super::Findings>> {
     crate::parse_command(&crate::CommandModelRequestV1 {
         command: command.to_owned(),
         dialect: "posix".to_owned(),
         transport: "shell_string".to_owned(),
         extraction_provenance: "guard-shell".to_owned(),
     })
-    .ok()
-    .map(|model| super::assess(&model, context))
+    .is_ok_and(|model| super::assess(&model, context).iter().any(needs))
 }
 
 /// Whether a shell script's `text` names none of `network_clients` anywhere
