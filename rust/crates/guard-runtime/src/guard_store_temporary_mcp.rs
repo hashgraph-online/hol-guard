@@ -13,8 +13,10 @@ use serde_json::{json, Value};
 
 use crate::browser_grant_eligibility::{grant_tier, surface_clean, GrantTier};
 use crate::browser_grant_scope::is_current_driver;
-use crate::browser_own_gate::{gate_selector, GATE_FIELD, OPEN};
-use crate::browser_site_grant::{is_site_target, site_covers, site_scope, SiteScope};
+use crate::browser_own_gate::{gate_selector, in_own_browser, GATE_FIELD, OPEN};
+use crate::browser_site_grant::{
+    is_site_target, site_covers, site_scope, SiteScope, DURABLE_TARGET,
+};
 use crate::context_digest::python_strip;
 use crate::guard_store_approval_page_reads::ORDER;
 use crate::guard_store_approval_queue_result::{
@@ -190,8 +192,7 @@ fn covered_request_ids(
     owner: Option<&PolicySnapshotStore>,
 ) -> StoreResult<Vec<String>> {
     let target = args.str("grant_target")?;
-    // The gate on the user's own browser answers no site's request: each keeps its own card.
-    if target == "exact" || crate::browser_own_gate::GATE_TARGETS.contains(&target) {
+    if !allows_bulk_settlement(target, &source["browser_intent"]) {
         return Ok(Vec::new());
     }
     let server = args.str("grant_server_identity_hash")?;
@@ -240,6 +241,15 @@ fn covered_request_ids(
         covered.push(candidate_id.to_owned());
     }
     Ok(covered)
+}
+
+/// A browser-wide gate answers no separate site request. Own-browser durable
+/// site grants also wait for the normal live decision, which checks each
+/// candidate's browser gate. A pending row's filed gate value is not authority.
+fn allows_bulk_settlement(target: &str, intent: &Value) -> bool {
+    target != "exact"
+        && !crate::browser_own_gate::GATE_TARGETS.contains(&target)
+        && (target != DURABLE_TARGET || !intent.as_object().is_some_and(in_own_browser))
 }
 
 /// What a broad grant was filed for.
