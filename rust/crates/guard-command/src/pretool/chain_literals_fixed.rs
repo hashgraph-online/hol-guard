@@ -136,9 +136,12 @@ impl Scan {
     /// The settings a top-level assignment that always runs fixes to literal
     /// text. Reading stops at the first word that could open a construct:
     /// whether a later assignment stands inside it is not this reader's to
-    /// tell, since an argument may be spelled `done` as well.
+    /// tell, since an argument may be spelled `done` as well. In
+    /// `Y=1 && true & echo $Y` the closing `&` sends the whole list to a child
+    /// shell, so what the list sets counts only once it is known not to end so.
     fn settings(&self) -> Vec<Setting> {
         let mut settings = Vec::new();
+        let mut listed = Vec::new();
         let mut start = 0;
         let mut always = true;
         while start < self.chars.len() {
@@ -165,6 +168,9 @@ impl Scan {
                 )
             };
             if words.iter().any(opens) {
+                if self.backgrounds_after(start) {
+                    listed.clear();
+                }
                 break;
             }
             start = after.max(start + 1);
@@ -180,11 +186,28 @@ impl Scan {
             }
             let operator = separator.trim_matches([' ', '\n']);
             if always && matches!(operator, "" | ";" | "&&") {
-                settings.extend(self.assigned(&words));
+                listed.extend(self.assigned(&words));
             }
             always = matches!(operator, "" | ";");
+            if always {
+                settings.append(&mut listed);
+            } else if !matches!(operator, "&&" | "||" | "|" | "|&") {
+                listed.clear();
+            }
         }
+        settings.append(&mut listed);
         settings
+    }
+
+    /// Whether a lone `&` ends a top-level statement at or after `from`.
+    fn backgrounds_after(&self, from: usize) -> bool {
+        let ampersand = |at: usize| at < self.chars.len() && self.chars[at] == '&';
+        (from..self.chars.len()).any(|at| {
+            ampersand(at)
+                && self.separates(at)
+                && !ampersand(at + 1)
+                && !(at > 0 && matches!(self.chars[at - 1], '&' | '|'))
+        })
     }
 
     /// Whether a top-level statement ends at `at`. The `&` of `2>&1` and

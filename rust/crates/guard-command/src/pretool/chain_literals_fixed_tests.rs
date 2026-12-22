@@ -98,6 +98,10 @@ fn a_fixed_setting_is_written_where_it_is_used() {
             "T=/opt/rig; for f in a; do /opt/rig $f <<< /opt/rig; done; mkdir {/opt/rig,b}/{1..3}",
         ),
         (
+            "T=/opt/rig && true; sleep 1 & $T a",
+            "T=/opt/rig && true; sleep 1 & /opt/rig a",
+        ),
+        (
             "set -euo pipefail; T=/opt/rig; for f in a; do $T $f; done",
             "set -euo pipefail; T=/opt/rig; for f in a; do /opt/rig $f; done",
         ),
@@ -117,6 +121,11 @@ fn a_fixed_setting_is_written_where_it_is_used() {
 #[test]
 fn a_setting_something_else_could_change_is_left() {
     for command in [
+        // The closing `&` runs the whole list, setting included, in a child.
+        "Y=1 && true & H=${Y}; for f in a; do cp $f $H/; done",
+        "Y=1 && true | cat & echo $Y",
+        "Y=1 &&\n# note\ntrue & echo $Y",
+        "T=/opt/rig && for f in a; do $T $f; done & $T b",
         // Set twice, by a loop, by a reader, or in another shell.
         "T=ls; T=rm; for f in a; do $T $f; done",
         "T=ls; for T in rm; do $T a; done",
@@ -274,6 +283,34 @@ fn a_program_named_by_a_setting_is_reviewed_in_a_loop_or_substitution() {
 }
 
 /// A name must hide nothing the typed-out command would be stopped for.
+/// A program or file a literal setting names gets the answer its typed-out
+/// spelling gets, and never a quieter one than a review.
+#[test]
+fn a_literal_setting_is_judged_as_the_text_it_holds() {
+    for (named, plain) in [
+        (
+            "X=rm; for f in a b; do $X $f; done",
+            "for f in a b; do rm $f; done",
+        ),
+        (
+            "P=/bin/rm; for f in a; do $P \"$f\"; done",
+            "for f in a; do /bin/rm \"$f\"; done",
+        ),
+        (
+            "f=src/main.rs; n=$(grep -n main $f | cut -d: -f1); echo $((n))",
+            "n=$(grep -n main src/main.rs | cut -d: -f1); echo $((n))",
+        ),
+    ] {
+        let (action, reason) = verdict(named);
+        let (typed, _) = verdict(plain);
+        assert_eq!(action, "review", "{named}: {reason}");
+        assert!(
+            matches!(typed.as_str(), "review" | "sandbox-required"),
+            "{plain}: {typed}"
+        );
+    }
+}
+
 #[test]
 fn a_setting_keeps_the_stop_of_the_program_it_names() {
     for (set, body) in [
