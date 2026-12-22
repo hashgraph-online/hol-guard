@@ -146,7 +146,6 @@ mod browser_hold_text;
 mod browser_live;
 mod browser_live_routes;
 mod browser_open;
-mod browser_own_gate;
 mod browser_page_scope;
 mod browser_prompt_counts;
 mod browser_prompt_stats;
@@ -168,7 +167,6 @@ mod browser_site_deny;
 mod browser_site_grant;
 mod browser_sites_routes;
 mod browser_state_cli;
-mod browser_user_request;
 mod browser_why_command;
 mod browser_why_text;
 #[cfg(test)]
@@ -286,6 +284,7 @@ mod codex_hook_bridge_direct;
 mod codex_hook_bridge_direct_resident;
 mod codex_hook_bridge_transport;
 mod codex_hook_bridge_trust_files;
+mod codex_hook_fail_closed;
 mod codex_hook_file_identity_op;
 mod codex_hook_file_integrity_op;
 mod codex_hook_identity;
@@ -397,6 +396,9 @@ mod contained_op;
 mod contained_output_match;
 #[cfg(windows)]
 mod contained_output_match_windows;
+#[cfg(unix)]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+mod contained_pin_check;
 #[cfg(unix)]
 mod contained_prompt_grants;
 mod contained_quiet_pytest;
@@ -540,7 +542,6 @@ mod decision_authority_op;
 #[cfg(test)]
 mod decision_authority_vectors_tests;
 mod delivery_object;
-mod desktop_bootstrap_projection;
 mod desktop_core_onedir;
 mod desktop_foreign_installs;
 mod desktop_foreign_remove;
@@ -1801,6 +1802,11 @@ pub fn launch() {
     #[cfg(unix)]
     if contained_egress_forward::is_command(&arguments) {
         std::process::exit(contained_egress_forward::main(&arguments));
+    }
+    // So does the check of what a Linux box was granted, before its command.
+    #[cfg(unix)]
+    if contained_pin_check::is_command(&arguments) {
+        std::process::exit(contained_pin_check::main(&arguments));
     }
     // The session envelope's conformance probe runs the same way, as the
     // harness of the envelope it checks.

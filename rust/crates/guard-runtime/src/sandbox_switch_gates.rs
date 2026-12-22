@@ -100,13 +100,9 @@ pub(super) fn withdraw(home: &Path, harness: &str) -> Result<(), Piece> {
 }
 
 /// Contained entry off with a recorded decline, and the broker off, for each
-/// harness. A Guard home that is not there has nothing to change.
+/// harness. A Guard home that is not there is created to record the decline.
 pub(super) fn turn_off(home: &Path, harnesses: &[String]) -> Result<(), Piece> {
-    if std::fs::symlink_metadata(home)
-        .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
-    {
-        return Ok(());
-    }
+    crate::contained_entry_cli::ensure_guard_home(home).map_err(|_| Piece::ContainedEntry)?;
     let named: BTreeSet<&str> = harnesses.iter().map(String::as_str).collect();
     if let Some(mut gate) = existing_broker_gate(home)? {
         let before = gate.harnesses.len();

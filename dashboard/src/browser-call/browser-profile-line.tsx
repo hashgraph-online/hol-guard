@@ -13,14 +13,7 @@ const REACH: Record<GuardBrowserProfileLineV1, string | null> = {
 };
 
 /** Which browser the step runs in. A profile that holds your sign-ins is flagged. */
-export function BrowserProfileLine({
-  profile,
-  skipsPrompt = false,
-}: {
-  profile: GuardBrowserProfileLineV1;
-  /** The agent's setup turns off the browser's own permission prompt. */
-  skipsPrompt?: boolean;
-}) {
+export function BrowserProfileLine({ profile }: { profile: GuardBrowserProfileLineV1 }) {
   const reach = REACH[profile];
   return (
     <CardRow icon={HiMiniWindow} label="Browser">
@@ -28,11 +21,6 @@ export function BrowserProfileLine({
       {reach !== null && (
         <span className="mt-1.5">
           <Flag tone="attention">{reach}</Flag>
-        </span>
-      )}
-      {skipsPrompt && (
-        <span data-browser-skips-prompt className="mt-1.5">
-          <Flag tone="attention">This setup skips the browser's own permission prompt</Flag>
         </span>
       )}
     </CardRow>

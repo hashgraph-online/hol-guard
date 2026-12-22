@@ -150,6 +150,13 @@ fn prepare(input: &Input) -> Result<Value, RestrictedPytestError> {
         "grant_identity_hash": null,
         "capabilities": [],
     });
+    // The temporary folder a contained-entry command moves into, read-only.
+    // Named only when there is one, so other plans keep their fields.
+    if input.contained_entry && native_suffix.is_none() && input.grant.is_none() {
+        if let Some(root) = workspace_scratch_root(&input.text, &workspace, input.home.as_deref()) {
+            plan["scratch_root"] = json!(root);
+        }
+    }
     if let Some(grant) = &input.grant {
         // A grant widens only a command that runs whole and is one plain
         // invocation of the granted program: another program in the same
@@ -210,6 +217,16 @@ pub fn workspace_script_reads(
 ) -> Option<Vec<PathBuf>> {
     crate::pretool::workspace_session_home(home, || exact_shape(text, workspace))
         .map(|shape| shape.read_files)
+}
+
+/// The temporary folder `text` moves into that a contained-entry run reads.
+/// A sink compares a plan's folder with this one, so a plan can add no other.
+pub fn workspace_scratch_root(
+    text: &str,
+    workspace: &Path,
+    home: Option<&Path>,
+) -> Option<PathBuf> {
+    crate::pretool::workspace_scratch_root(text, workspace, home)
 }
 
 /// Whether this run has a reason to read the Go module cache.
@@ -302,33 +319,7 @@ const PROGRAM_PREFIXES: &[&str] = &[
     "exec", "nice", "ionice", "stdbuf",
 ];
 
-/// `workspace_script_reads` for the Python sink, which compares a plan's read
-/// grants with this answer. `null` is a command the sandbox cannot bound.
-fn script_reads(input: &Value) -> Value {
-    #[derive(serde::Deserialize)]
-    struct Request {
-        command_text: String,
-        workspace: PathBuf,
-        home: Option<PathBuf>,
-    }
-    match serde_json::from_value::<Request>(input.clone()) {
-        Ok(request) => json!({
-            "value": workspace_script_reads(
-                &request.command_text,
-                &request.workspace,
-                request.home.as_deref(),
-            )
-        }),
-        Err(_) => {
-            crate::restricted_command::error_reply(invalid("Invalid restricted execution request."))
-        }
-    }
-}
-
 pub(super) fn evaluate(operation: &str, input: &Value) -> Option<Value> {
-    if operation == "workspace_script_reads" {
-        return Some(script_reads(input));
-    }
     if operation != "prepare_workspace_contained" {
         return None;
     }

@@ -16,9 +16,8 @@
 //! - The site part names the site, and where it applies the session, category and verb; only a
 //!   durable `site-verb` part names the profile mode. All of it must be equal.
 //! - The site part of a `session-site` grant names no profile. A call that drives the user's own
-//!   browser takes from another driver only a durable grant, which names that profile: a grant
-//!   given in a separate profile never answers a call in the signed-in one. The gate on the user's
-//!   own browser (`browser_own_gate.rs`) opens for one driver and never crosses.
+//!   browser is offered only those, so it takes no grant from another driver: a grant given in a
+//!   separate profile never answers a call in the signed-in one.
 //! - The grant must be for this harness. Another agent's grant is never found.
 //! - A grant filed under a driver identity that a schema change retired is never found.
 //! - Site blocks and provider answers are checked as they are for any other grant.
@@ -32,7 +31,6 @@ use serde_json::{json, Value};
 
 use crate::browser_driver_ledger::driver_identity_hash;
 use crate::browser_grant_shape::SITE_GRANT_PREFIX;
-use crate::browser_own_gate::{is_gate, needs_gate};
 use crate::local_store_read::{open_read_only_cached, STORE_FILE_NAME};
 
 pub(crate) const NEED_KIND: &str = "browser_agent_site_grants";
@@ -107,12 +105,8 @@ pub(crate) fn elsewhere(
     harness: &str,
     selectors: &[String],
 ) -> Vec<String> {
-    // In the user's own browser only a part that names that profile crosses drivers. A gate opens
-    // for the driver it was given to, and a session part names no profile.
-    let own_browser = selectors.iter().any(|selector| is_gate(selector));
     let parts: HashSet<&str> = selectors
         .iter()
-        .filter(|selector| !own_browser || needs_gate(selector))
         .filter_map(|selector| site_part(selector).map(|(_, part)| part))
         .collect();
     // A call offered only grants for this session runs in a shared or remote-debugging profile
@@ -141,31 +135,6 @@ pub(crate) fn elsewhere(
         return Vec::new();
     }
     found
-}
-
-/// Whether the approval gate saved a live allow under any of `selectors`. A store that cannot be
-/// read holds none.
-pub(crate) fn any_saved(guard_home: &Path, harness: &str, selectors: &[String]) -> bool {
-    if selectors.is_empty() {
-        return false;
-    }
-    let Ok(Some(connection)) = open_read_only_cached(&guard_home.join(STORE_FILE_NAME)) else {
-        return false;
-    };
-    // Each selector is looked up by name, so newer grants for other sites never hide it.
-    let Ok(mut statement) = connection.prepare_cached(
-        "select exists(select 1 from policy_decisions \
-         where action = 'allow' and harness = ?1 and scope = 'artifact' \
-         and source = 'approval-gate' and artifact_id = ?2 \
-         and (expires_at is null or julianday(expires_at) > julianday('now')))",
-    ) else {
-        return false;
-    };
-    selectors.iter().any(|selector| {
-        statement
-            .query_row(params![harness, selector], |row| row.get(0))
-            .unwrap_or(false)
-    })
 }
 
 /// Hand each live site selector the approval gate saved an allow under for `harness` to `keep`,

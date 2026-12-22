@@ -73,13 +73,7 @@ def _checks(command: str, suffix: object) -> str | None:
 
 
 def _validated_plan(
-    plan: object,
-    command: str,
-    workspace: Path,
-    *,
-    publish: bool = False,
-    grant: ExpectedGrant | None = None,
-    home: Path | None = None,
+    plan: object, command: str, workspace: Path, *, publish: bool = False, grant: ExpectedGrant | None = None
 ) -> dict[str, object]:
     # A base plan without a decided grant; with one, a plan widened by exactly it.
     if not isinstance(plan, dict) or set(plan) != PLAN_FIELDS:
@@ -115,7 +109,7 @@ def _validated_plan(
         )
         or Path(str(plan["workspace"])) != workspace.resolve(strict=True)
         or plan["allowed_executables"] != []
-        or not read_grants_valid(scripts, command, workspace=workspace.resolve(strict=True), home=home)
+        or not read_grants_valid(scripts, command)
         or not (plan["linked_git"] is None or _linked_git(plan["linked_git"]))
     ):
         raise _reject("The workspace sandbox plan does not match the authorized command.")
@@ -254,7 +248,6 @@ def run_workspace_contained(
         workspace,
         publish=publish,
         grant=expected,
-        home=home,
     )
     # A second receipt taken after planning must still bind the same evidence.
     second = settled_authority(authorize, payload)

@@ -12,11 +12,11 @@
 //! * effects the sandbox cannot undo: removing the workspace, losing work
 //!   Git does not hold, a destructive Git verb, a rule whose risk the
 //!   sandbox does not bound;
-//! * Guard's own state, programs and controls, which stay a review so an
-//!   agent never reaches them silently;
+//! * Guard's own state, programs and controls, never reached silently;
 //! * text that is already disclosure: a literal secret or a printed
 //!   identification number lands in the transcript whether or not it runs;
-//! * a hook switched off or a commit that needs the user's keyring;
+//! * a hook switched off, a commit that needs the user's keyring or a program
+//!   outside the roots the box executes from;
 //! * a lookup such as `which NAME` that may print a session function or
 //!   alias the sandbox's fresh shell does not have, and an in-place edit whose
 //!   words the shell rewrites by brace expansion;
@@ -27,16 +27,14 @@
 //!   `brand-github-token.txt`. The sandbox withholds only the fixed secret
 //!   class by path, so it would hand such a file's contents back where the
 //!   read review holds it;
-//! * package installs and one-shot executions, which supply-chain admission
-//!   owns;
+//! * package installs and one-shot executions (supply-chain admission's);
 //! * network clients and privilege escalation. Both would only fail in the
 //!   sandbox, so the review is the better answer for now. This is a routing
 //!   hint, not a boundary: a command that hides either one fails inside the
 //!   sandbox and never escapes it.
 //!
-//! Every other generic review becomes the same `sandbox-required` receipt
-//! the classifier route produces, and the sink re-derives it from the exact
-//! bytes before launch.
+//! Every other generic review becomes the classifier route's own
+//! `sandbox-required` receipt, which the sink re-derives before launch.
 //!
 //! A review Guard raised because its check against the user's command rules
 //! ran out of time takes the same route. The screens above still run, on a
@@ -48,7 +46,7 @@
 
 use super::{
     extensions_contain, find_delete, host_eligible, mark_contained, removal, workspace_admissible,
-    EXTENSION_REVIEW, NETWORK_CLIENTS,
+    EXTENSION_REVIEW,
 };
 use crate::native_command_controls::CompiledNativeCommandControls;
 use crate::pretool::PathContext;
@@ -64,8 +62,6 @@ const GENERIC_REVIEW: &str = "native_command_review_required";
 const TIMED_OUT_REVIEW: &str = "native_command_extension_evaluation_timed_out";
 /// How long the entry screens may run once the decision's own budget is spent.
 const UNFINISHED_SCREEN_BUDGET: Duration = Duration::from_millis(250);
-/// Programs whose only purpose is a privilege the sandbox never grants.
-const PRIVILEGE_PROGRAMS: [&str; 5] = ["sudo", "doas", "su", "login", "pkexec"];
 /// The receipt's reason sentence for a command that entered as issued.
 pub(crate) const ENTRY_REASON_TEXT: &str = concat!(
     "HOL Guard runs this command as issued in its workspace sandbox, ",
@@ -83,11 +79,25 @@ pub(in crate::pretool) struct Call<'a> {
     pub event: &'a str,
     pub payload: &'a Value,
     pub command_text: Option<&'a str>,
+    pub deadline: Option<Instant>,
 }
 
 /// Send a generic review into the sandbox when contained entry is on for
 /// this harness and nothing above keeps it.
 pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
+    // The first hook in a folder starts the search its launch will run, so
+    // the answer is usually there before a command needs the box.
+    #[cfg(unix)]
+    if crate::contained_entry::enabled(call.context.guard_home.map(Path::new), call.harness) {
+        let home = call.context.home_dir.map(Path::new);
+        if let Some(workspace) = call
+            .context
+            .cwd
+            .and_then(|cwd| workspace_admissible(Path::new(cwd), home))
+        {
+            crate::contained_box_fit::prime(&workspace, home);
+        }
+    }
     if !cfg!(unix)
         || result.minimum_action != "review"
         || !matches!(
@@ -97,7 +107,11 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
         || result.action.action_type != PreToolActionTypeV1::Command
         || result.action.sensitive_target
         || !crate::contained_entry::enabled(call.context.guard_home.map(Path::new), call.harness)
+        || call.payload.get(crate::contained_entry::UNREACHABLE_FIELD) == Some(&Value::Bool(true))
         || !host_eligible(call.harness, call.event, call.payload)
+        || crate::contained_entry::runtime_sink_off(
+            std::env::var_os(crate::contained_entry::RUNTIME_SINK_SWITCH).as_deref(),
+        )
     {
         return;
     }
@@ -112,6 +126,14 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
     else {
         return;
     };
+    let session = crate::contained_box_view::session_of(call.harness, call.payload);
+    let _view = crate::contained_box_view::open(
+        call.context.guard_home.map(Path::new),
+        call.harness,
+        session,
+        &workspace,
+        call.context.home_dir.map(Path::new),
+    );
     // A check that finished must find only risks the sandbox bounds. One that
     // ran out of time found nothing either way; the sink's second check
     // settles it before launch.
@@ -125,6 +147,7 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
             call.context.home_dir.map(Path::new),
         )
         || super::credential_names::names_credential_path(model, Path::new(cwd))
+        || super::scratch::over_guard_home(model, &workspace, call.context)
         // The sandbox would deny these too, but it is a second wall, never a
         // stand-in for the stop Guard gives them with the sandbox off.
         || protected::names_protected_object(
@@ -150,6 +173,8 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
             }),
             &workspace,
         )
+        // A program the box cannot execute would only fail inside it.
+        || super::launch::outside(model, &workspace, call.context, call.execution_environment)
         // The sandbox's fresh shell has none of the session's definitions.
         || super::lookups::looks_up_session_definitions(
             model,
@@ -163,6 +188,25 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
                     .pointer("/tool_input/command")
                     .and_then(serde_json::Value::as_str)
             }),
+        )
+        || super::super::post_merge_hook::keeps_review(model, &workspace)
+        || super::super::post_merge_hook::shared_commit_keeps_review(model, Path::new(cwd), &workspace)
+        || super::super::post_merge_hook::unnameable_hook_keeps_review(
+            model,
+            Path::new(cwd),
+            &workspace,
+        )
+        || super::super::git_data_moves::keeps_review(model, Path::new(cwd), &workspace)
+        || !super::super::post_merge_hook::box_serves_hooks(&workspace)
+        || worktree_hooks::keeps_review(
+            model,
+            call.command_text.or_else(|| {
+                call.payload
+                    .pointer("/tool_input/command")
+                    .and_then(serde_json::Value::as_str)
+            }),
+            call.context,
+            call.execution_environment,
         )
         || removal::destroys_workspace(result, model, &workspace)
         || removal::loses_work(result, model, call.context, call.execution_environment)
@@ -189,7 +233,13 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
             )
         })
         .is_none()
+        || reach_screens::keeps_review(result, call, model, &workspace)
+        // A command not read in full is also judged by its words.
+        || unread_parts::keeps_review(result, call, model, controls, Path::new(cwd))
+        // Last, since it may ask Git what a command would replace.
+        || harm::keeps_review(call, model, &workspace)
     {
+        redirect::suggest(result, call, model, Path::new(cwd));
         return;
     }
     // Last, so a check above that keeps the review keeps its own reason.
@@ -208,6 +258,17 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
         model,
         call.command_text,
         call.context,
+    ) || !box_probe::starts()
+    {
+        return;
+    }
+    // The launch searches the whole folder and its refusal has no buttons, so
+    // a folder not known to pass keeps the review.
+    #[cfg(unix)]
+    if !crate::contained_box_fit::fits(
+        call.context.guard_home.map(Path::new),
+        &box_root(call, &workspace),
+        call.context.home_dir.map(Path::new),
     ) {
         return;
     }
@@ -220,84 +281,20 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
     .into();
 }
 
-/// Whether the review stands only because the check against the command
-/// rules did not finish, and the part that ran found nothing. A rule the
-/// partial check already matched keeps the review: the sandbox receipt
-/// carries no finding from a check that did not finish.
-fn unfinished(result: &PreToolResultV1) -> bool {
-    result.reason_code == TIMED_OUT_REVIEW
-        && result
-            .command_extensions
-            .as_ref()
-            .is_some_and(|extensions| {
-                extensions.evaluation_error.is_some()
-                    && extensions.observations.is_empty()
-                    && extensions.permission_observations.is_empty()
-                    // The error is the only uncertainty the producer counts
-                    // when both observation lists are empty.
-                    && extensions.binding.uncertainty_count == 1
-            })
-}
-
-/// Programs whose removal, overwrite or in-place edit the screens below find
-/// only through the check's own findings. A check that did not finish found
-/// none, so a command that names one keeps its review.
-const MUTATING_PROGRAMS: [&str; 25] = [
-    "cp", "dd", "ed", "ex", "find", "git", "install", "ln", "mv", "nvim", "patch", "perl", "rm",
-    "rmdir", "rsync", "sed", "shred", "srm", "tee", "truncate", "unlink", "vi", "vim", "wipe",
-    "xargs",
-];
-/// Programs that only write a file when given an output option, so their
-/// ordinary use stays admitted and only `-o`/`--output` keeps the review.
-const OUTPUT_OPTION_PROGRAMS: [&str; 2] = ["shuf", "sort"];
-/// Redirections that write nothing a user could lose.
-const DISCARDING_REDIRECTIONS: [&str; 6] = [
-    ">/dev/null",
-    "2>/dev/null",
-    "&>/dev/null",
-    "2>&1",
-    "1>&2",
-    ">&2",
-];
-
-/// Whether the command names a mutating program, or redirects output into a
-/// file, anywhere a check that did not finish could have missed it.
-fn visibly_mutates(model: &CanonicalCommandV1) -> bool {
-    let mutating =
-        |word: &String| MUTATING_PROGRAMS.contains(&super::super::executable_basename(word));
-    model.wrapper_chain.iter().any(mutating)
-        || model.segments.iter().any(|segment| {
-            segment
-                .executable
-                .iter()
-                .chain(&segment.wrapper_chain)
-                .chain(segment.tokens.first())
-                .any(mutating)
-                || segment.tokens.iter().any(|token| {
-                    token.contains('>') && !DISCARDING_REDIRECTIONS.contains(&token.as_str())
-                })
-                || writes_through_output_option(segment)
-        })
-        || model.normalized_text.contains(">>")
-}
-
-/// Whether a `sort` or `shuf` segment names an output file. A short-option
-/// cluster holding `o` counts, so `-ro FILE` and `-oFILE` are caught; a
-/// cluster that only looks like one keeps a review it may not need.
-fn writes_through_output_option(segment: &crate::CommandSegmentV1) -> bool {
-    let program = segment
-        .executable
-        .as_deref()
-        .or(segment.tokens.first().map(String::as_str))
-        .map(super::super::executable_basename);
-    if !program.is_some_and(|name| OUTPUT_OPTION_PROGRAMS.contains(&name)) {
-        return false;
+/// The folder the launch of this call roots its box in.
+#[cfg(unix)]
+fn box_root(call: &Call<'_>, workspace: &Path) -> std::path::PathBuf {
+    let command = call
+        .payload
+        .pointer("/tool_input/command")
+        .and_then(serde_json::Value::as_str)
+        .or(call.command_text);
+    match (command, call.context.home_dir) {
+        (Some(command), Some(home)) => {
+            crate::contained_box_fit::box_root(command, workspace, Path::new(home))
+        }
+        _ => workspace.to_path_buf(),
     }
-    segment.arguments.iter().any(|token| {
-        token == "--output"
-            || token.starts_with("--output=")
-            || (token.starts_with('-') && !token.starts_with("--") && token.contains('o'))
-    })
 }
 
 /// The deadline the entry screens run under. A review that stands because
@@ -329,6 +326,14 @@ pub(crate) fn text_keeps_review(
     // Guard's own state and controls keep their review: an agent must never
     // reach them silently, even where the sandbox would deny the write.
     super::super::reaches_guard(model)
+        // A `cd` the box cannot follow would fail inside it.
+        || super::scratch::entered(model, text, workspace, home).is_err()
+        // The box has no stored login to give, and reading one is a review.
+        || super::login::reads_a_stored_login(text)
+        // Each part again, from the folder and the program it really runs.
+        || reach_screens::text_keeps_review(model, text, workspace, home)
+        // The screens over segments find nothing in a command not read in full.
+        || unread_text_keeps_review(model, text, workspace, home)
         || super::super::literal_secrets::holds_literal_secret(&model.normalized_text)
         || super::super::literal_secrets::holds_literal_secret(text)
         || super::super::literal_ssn_echo::echoes_ssn(&model.normalized_text)
@@ -352,6 +357,7 @@ pub(crate) fn text_keeps_review(
                 .chain(segment.tokens.first())
                 .map(|word| super::super::executable_basename(word))
                 .any(|name| hint_program(name) && !(name == "rsync" && local_rsync))
+                || acts_on_a_remote_service(segment)
                 || segment.executable.as_deref().is_some_and(|executable| {
                     super::super::executable_basename(executable) == "go"
                         && super::super::go_toolchain::env_requires_approval_even_when_contained(
@@ -369,25 +375,52 @@ pub(crate) fn text_keeps_review(
         .is_some()
 }
 
-/// The shape the sink runs a command that entered as issued: the exact
-/// bytes, whole, with no script read outside the workspace. `None` when the
-/// text no longer parses or one of the text screens keeps its review, so a
-/// command edited after its decision cannot reach the sandbox this way.
-/// A network client or a privilege program: either would only fail in the
-/// sandbox, so the review is the better answer.
-fn hint_program(name: &str) -> bool {
-    NETWORK_CLIENTS.contains(&name) || PRIVILEGE_PROGRAMS.contains(&name)
+/// The screen over the words of a command. The parts it can write out again
+/// are read like a command of their own; one the parser still does not read
+/// in full keeps the decision when a shared list names something in it.
+pub(super) fn unread_text_keeps_review(
+    model: &CanonicalCommandV1,
+    text: &str,
+    workspace: &Path,
+    home: Option<&Path>,
+) -> bool {
+    let reading = unread::read(text);
+    if unread::read_in_full(model) {
+        return reading.keeps == Some(unread::Finding::Hidden);
+    }
+    if reading.keeps.is_some() {
+        return true;
+    }
+    match reading.parts.as_deref().and_then(parsed_in_full) {
+        // Read in full, so this does not come back here.
+        Some((parts, model)) => text_keeps_review(&model, Some(parts), workspace, home),
+        None => reading.named,
+    }
 }
 
-#[cfg(unix)]
-pub(crate) fn raw_shape(text: &str, workspace: &Path, home: Option<&Path>) -> Option<super::Shape> {
-    let model = crate::parse_command(&crate::CommandModelRequestV1 {
+/// The model of `text`, when the parser reads all of it.
+fn parsed_in_full(text: &str) -> Option<(&str, CanonicalCommandV1)> {
+    let model = parse(text)?;
+    unread::read_in_full(&model).then_some((text, model))
+}
+
+fn parse(text: &str) -> Option<CanonicalCommandV1> {
+    crate::parse_command(&crate::CommandModelRequestV1 {
         command: text.to_owned(),
         dialect: "posix".into(),
         transport: "shell_string".into(),
         extraction_provenance: "pre-tool-generic".into(),
     })
-    .ok()?;
+    .ok()
+}
+
+/// The shape the sink runs a command that entered as issued: the exact
+/// bytes, whole, with no script read outside the workspace. `None` when the
+/// text no longer parses or one of the text screens keeps its review, so a
+/// command edited after its decision cannot reach the sandbox this way.
+#[cfg(unix)]
+pub(crate) fn raw_shape(text: &str, workspace: &Path, home: Option<&Path>) -> Option<super::Shape> {
+    let model = parse(text)?;
     if text_keeps_review(&model, Some(text), workspace, home) {
         return None;
     }
@@ -400,16 +433,53 @@ pub(crate) fn raw_shape(text: &str, workspace: &Path, home: Option<&Path>) -> Op
     })
 }
 
+#[path = "workspace_contained_entry_box.rs"]
+mod box_probe;
+
 #[path = "workspace_contained_entry_brace_edit.rs"]
 mod brace_edit;
 
+#[path = "workspace_contained_entry_harm.rs"]
+mod harm;
 #[path = "workspace_contained_entry_made_links.rs"]
 mod made_links;
 
+#[path = "workspace_contained_entry_reach_screens.rs"]
+mod reach_screens;
+#[path = "workspace_contained_entry_unread.rs"]
+pub(super) mod unread;
+
+#[path = "workspace_contained_entry_unread_judged.rs"]
+mod unread_parts;
+
+#[path = "workspace_contained_entry_worktree_hooks.rs"]
+mod worktree_hooks;
+
 #[path = "workspace_contained_entry_protected.rs"]
 mod protected;
-pub(in crate::pretool) use protected::searches_a_linked_secret;
 
+#[path = "workspace_contained_entry_mutation.rs"]
+mod mutation;
+use mutation::{
+    unfinished, visibly_mutates, DISCARDING_REDIRECTIONS, GUARD_PROGRAMS, MUTATING_PROGRAMS,
+    OUTPUT_OPTION_PROGRAMS,
+};
+#[path = "workspace_contained_entry_redirect.rs"]
+mod redirect;
+#[path = "workspace_contained_entry_remote.rs"]
+mod remote;
+pub(in crate::pretool) use protected::searches_a_linked_secret;
+use remote::{acts_on_a_remote_service, hint_program};
+
+#[cfg(test)]
+#[path = "workspace_contained_entry_fit_tests.rs"]
+mod fit_tests;
+#[cfg(test)]
+#[path = "workspace_contained_entry_scratch_tests.rs"]
+mod scratch_tests;
+#[cfg(test)]
+#[path = "workspace_contained_entry_shapes_tests.rs"]
+mod shapes_tests;
 #[cfg(test)]
 #[path = "workspace_contained_entry_tests.rs"]
 mod tests;
