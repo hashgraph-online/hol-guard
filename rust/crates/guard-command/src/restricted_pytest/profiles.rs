@@ -42,6 +42,10 @@ struct Input {
     /// manifests depend on by path, read-only. Off, nothing is derived.
     #[serde(default)]
     derive_roots: bool,
+    /// Contained entry only: the temporary folder the command moves into,
+    /// read-only; checked again before it reaches the profile.
+    #[serde(default)]
+    scratch_root: Option<PathBuf>,
     /// `workspace-contained-v1` only: the egress broker's loopback port, the
     /// one network route a run with a broker session gets.
     broker_port: Option<u16>,
@@ -57,6 +61,14 @@ struct Input {
 
 #[path = "collection_links.rs"]
 mod collection_links;
+#[cfg(all(test, target_os = "macos"))]
+#[path = "git_folders_box_tests.rs"]
+mod git_folders_box_tests;
+#[cfg(all(test, target_os = "macos"))]
+#[path = "mac_box_git_tests.rs"]
+mod mac_box_git_tests;
+#[path = "pytest_git_data.rs"]
+mod pytest_git_data;
 #[path = "workspace_box_marks.rs"]
 mod workspace_box_marks;
 #[cfg(test)]
@@ -64,9 +76,15 @@ mod workspace_box_marks;
 mod workspace_grant_profile_tests;
 #[path = "workspace_profile.rs"]
 pub(super) mod workspace_profile;
+#[cfg(all(test, target_os = "macos"))]
+#[path = "workspace_profile_app_rg_tests.rs"]
+mod workspace_profile_app_rg_tests;
 #[cfg(test)]
 #[path = "workspace_profile_approval_escape_tests.rs"]
 mod workspace_profile_approval_escape_tests;
+#[cfg(all(test, target_os = "macos"))]
+#[path = "workspace_profile_bind_tests.rs"]
+mod workspace_profile_bind_tests;
 #[cfg(test)]
 #[path = "workspace_profile_credential_escape_tests.rs"]
 mod workspace_profile_credential_escape_tests;
@@ -76,6 +94,9 @@ mod workspace_profile_denial_tag_tests;
 #[cfg(test)]
 #[path = "workspace_profile_git_seal_tests.rs"]
 mod workspace_profile_git_seal_tests;
+#[cfg(all(test, target_os = "macos"))]
+#[path = "workspace_profile_hook_tests.rs"]
+mod workspace_profile_hook_tests;
 #[cfg(test)]
 #[path = "workspace_profile_ipc_tests.rs"]
 mod workspace_profile_ipc_tests;
@@ -85,6 +106,9 @@ mod workspace_profile_loopback_tests;
 #[cfg(test)]
 #[path = "workspace_profile_session_tests.rs"]
 mod workspace_profile_session_tests;
+#[cfg(all(test, target_os = "macos"))]
+#[path = "workspace_profile_signal_tests.rs"]
+mod workspace_profile_signal_tests;
 #[cfg(test)]
 #[path = "workspace_profile_tests.rs"]
 mod workspace_profile_tests;
@@ -350,12 +374,17 @@ fn compose_macos_profile(
     }
     if input.profile_version == "pytest-readonly-v2" {
         lines.extend(PYTEST_LOOPBACK_BIND.iter().map(|line| (*line).to_owned()));
+    } else if input.profile_version == "pytest-restricted-v1" {
+        lines.push(super::workspace_grant::TCP_BIND_ONLY.to_owned());
     }
     if readonly {
         lines.extend(denials(matches!(
             input.profile_version.as_str(),
             "vitest-readonly-v1" | "node-build-output-v1"
         )));
+    } else {
+        lines.extend(pytest_git_data::macos_rules(&input.workspace)?);
+        lines.extend(workspace_box_marks::rules(input)?);
     }
     Ok(lines.join("\n"))
 }
@@ -418,10 +447,12 @@ fn bubblewrap_argv(input: &Input) -> Result<Vec<String>, RestrictedPytestError> 
     );
     let workspace = input.workspace.to_string_lossy().into_owned();
     let private = input.private_root.to_string_lossy().into_owned();
+    argv.extend(["--bind".to_owned(), workspace.clone(), workspace]);
+    for path in pytest_git_data::linux_read_only(&input.workspace)? {
+        let path = path.to_string_lossy().into_owned();
+        argv.extend(["--ro-bind".to_owned(), path.clone(), path]);
+    }
     argv.extend([
-        "--bind".to_owned(),
-        workspace.clone(),
-        workspace,
         "--dir".to_owned(),
         private.clone(),
         "--bind".to_owned(),
