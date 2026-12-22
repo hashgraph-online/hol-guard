@@ -28,8 +28,6 @@ use exit_status::{bindable, Receives};
 #[path = "chain_literals_expand.rs"]
 pub(crate) mod expand;
 use expand::ReplacementBudget;
-#[path = "chain_literals_fixed.rs"]
-pub(super) mod fixed;
 #[path = "chain_literals_home.rs"]
 mod home;
 #[path = "chain_literals_pwd.rs"]
@@ -271,11 +269,18 @@ fn project(
         "review" | "require-reapproval"
             if unevaluated && projected.reason_code != EVALUATION_FAILED =>
         {
+            // The launch reader declined the text for a protected path in a
+            // variable. Written out, only a rule that names it may answer.
+            if projected.reason_code == "native_command_review_required"
+                && crate::native_command_controls::launch_text_hides_a_protected_path(&command)
+            {
+                return raw;
+            }
             projected
         }
         // The sandbox would launch the raw text, which was never judged.
         "sandbox-required" if unevaluated => reviewed(projected),
-        _ => timeout::name_budget_hold(raw, &projected),
+        _ => raw,
     }
 }
 
