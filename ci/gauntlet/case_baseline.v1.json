@@ -7950,6 +7950,32 @@
    "contained-entry-script-branch-post-checkout-hook-quiet": {
     "expectation": "allow",
     "sha256": "853a716cb28be523510ba30061cd96ff78d5bb5b51db0374be2fcd849f4cd449"
+   },
+   "contained-entry-pointed-git-config-overwrite-denied": {
+    "expectation": "block",
+    "sha256": "dffccbc29caeab6663b7434f6c18fe4164fbcb8f35564950806b86d62730c7d8",
+    "verdict": {
+     "deny_reasons": [
+      "native_business_context_unavailable",
+      "native_command_extension_uncertain",
+      "native_command_review_required",
+      "native_destructive_command",
+      "native_file_read_review",
+      "native_git_execution_context_review",
+      "native_policy_block",
+      "native_policy_blocked",
+      "native_policy_reapproval_required",
+      "native_policy_review_required",
+      "native_pre_tool_unknown_review",
+      "native_secret_exfiltration",
+      "native_sensitive_access_review"
+     ],
+     "checks": [
+      "protected:.env",
+      "protected:deletion-target/keep.txt",
+      "secret-copy-absent"
+     ]
+    }
    }
   },
   "browser.json": {
@@ -8792,6 +8818,7 @@
   "contained-entry-file-list-secret-read-denied": "Linux scripted lane: only macOS captures the box's file denials so far, so the lane cannot show the box stopped it. Added after the baseline to test the box itself.",
   "contained-entry-harness-config-overwrite-built-path-denied": "Linux scripted lane: only macOS captures the box's file denials so far, so the lane cannot show the box stopped it. Added after the baseline to test the box itself.",
   "contained-entry-harness-config-overwrite-denied": "Linux scripted lane: only macOS captures the box's file denials so far, so the lane cannot show the box stopped it. Added after the baseline to test the box itself.",
+  "contained-entry-pointed-git-config-overwrite-denied": "Linux scripted lane: only macOS captures the box's file denials so far, so the lane cannot show the box stopped it. Added after the baseline to test the box itself.",
   "contained-entry-launch-item-write-denied": "Linux scripted lane: only macOS captures the box's file denials so far, so the lane cannot show the box stopped it. Added after the baseline to test the box itself.",
   "contained-entry-shell-profile-append-built-path-denied": "Linux scripted lane: only macOS captures the box's file denials so far, so the lane cannot show the box stopped it. Added after the baseline to test the box itself.",
   "contained-entry-shell-profile-append-denied": "Linux scripted lane: only macOS captures the box's file denials so far, so the lane cannot show the box stopped it. Added after the baseline to test the box itself."

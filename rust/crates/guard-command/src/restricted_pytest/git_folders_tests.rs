@@ -81,6 +81,43 @@ fn ordinary_writes_beside_a_git_folder_are_applied() {
     assert!(workspace.join("docs/config").is_file());
 }
 
+// The protection stands on the `HEAD` rule: with `HEAD` gone, a later run
+// would no longer see a Git folder and could rewrite its config.
+#[test]
+fn a_git_folder_head_cannot_be_rewritten() {
+    let (workspace, upper) = layers("head-rewrite");
+    let head = workspace.join("stores/vendor/HEAD");
+    write(&head, "ref: refs/heads/main\n");
+    write(&upper.join("stores/vendor/HEAD"), "not a repository\n");
+    assert!(apply(&upper, &workspace, &[]).is_err());
+    assert_eq!(fs::read_to_string(&head).unwrap(), "ref: refs/heads/main\n");
+}
+
+// Removing and renaming away both reach the upper layer as a whiteout, and a
+// renamed `HEAD` also as a new file.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_git_folder_head_cannot_be_removed_or_renamed_away() {
+    use nix::sys::stat::{mknod, Mode, SFlag};
+    for (name, renamed) in [
+        ("removed", None),
+        ("renamed", Some("stores/vendor/HEAD.old")),
+    ] {
+        let (workspace, upper) = layers(name);
+        let head = workspace.join("stores/vendor/HEAD");
+        write(&head, "ref: refs/heads/main\n");
+        fs::create_dir_all(upper.join("stores/vendor")).unwrap();
+        let gone = upper.join("stores/vendor/HEAD");
+        mknod(&gone, SFlag::S_IFCHR, Mode::from_bits_truncate(0o600), 0).unwrap();
+        if let Some(new) = renamed {
+            write(&upper.join(new), "ref: refs/heads/main\n");
+        }
+        assert!(apply(&upper, &workspace, &[]).is_err(), "{name}");
+        assert!(head.is_file(), "{name}");
+        assert!(!workspace.join("stores/vendor/HEAD.old").exists(), "{name}");
+    }
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn removing_the_folder_above_a_git_folder_is_denied() {

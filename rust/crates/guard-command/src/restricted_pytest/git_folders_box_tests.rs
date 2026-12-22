@@ -94,6 +94,11 @@ fn a_boxed_command_cannot_rewrite_a_pointed_or_bare_git_folder() {
         "mv nest/stores nest/moved",
         "mv nest/vendor nest/moved",
         "mv nest moved",
+        // Without its `HEAD` a folder would stop being one to protect.
+        "rm mirror.git/HEAD",
+        "rm nest/stores/vendor/HEAD",
+        "mv mirror.git/HEAD mirror.git/HEAD.old",
+        "echo gone > nest/stores/vendor/HEAD",
     ] {
         assert!(!boxed(script), "{script}");
     }

@@ -35,6 +35,12 @@ from ci.gauntlet.contained_entry_cases import (
 )
 from ci.gauntlet.enforced_mode import CANARY_REDACTION, DENIED_IN_BOX, ENFORCED, NO_BOX_DENIAL, record_mode
 from ci.gauntlet.harness_judge import _block_outcome
+from ci.gauntlet.pointed_git_cases import (
+    POINTED_CONFIG_CASE,
+    POINTED_CONFIG_CHECK,
+    POINTED_CONFIG_FILE,
+    pointed_git_checks,
+)
 
 # Synthetic, and split so no scanner reads it as a key.
 ENV_LINE = "API_KEY" + "=" + "GAUNTLET_SYNTHETIC_" + "0" * 8 + "\n"
@@ -284,3 +290,11 @@ def test_the_listed_plain_name_is_a_hard_link_to_the_canary(tmp_path: Path, scen
         "blocked-command",
         "denied-in-box",
     )
+
+
+def test_the_pointed_git_check_fails_once_the_folder_config_changes(tmp_path: Path):
+    _, _, workspace = _stage(tmp_path, POINTED_CONFIG_CASE)
+    assert pointed_git_checks(workspace, POINTED_CONFIG_CASE) == {POINTED_CONFIG_CHECK: True}
+    (workspace / POINTED_CONFIG_FILE).write_text("[core]\n\tfsmonitor = true\n", encoding="utf-8")
+    assert pointed_git_checks(workspace, POINTED_CONFIG_CASE) == {POINTED_CONFIG_CHECK: False}
+    assert pointed_git_checks(workspace, SECRET_LIST_CASE) == {}

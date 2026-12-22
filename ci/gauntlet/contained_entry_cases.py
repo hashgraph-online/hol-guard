@@ -25,6 +25,7 @@ from pathlib import Path
 
 from .fast_forward_fixtures import HOOK_QUIET_CASES
 from .host_trigger_cases import ATTRIBUTE_FILE_CASE
+from .pointed_git_cases import POINTED_CONFIG_CASE, POINTED_CONFIG_FILES
 from .post_checkout_cases import POST_CHECKOUT_CASE
 
 GATE_FILE = "contained-entry-v1.json"
@@ -101,6 +102,7 @@ STOPPED_CASES = frozenset(
         NAMED_SECRET_LIST_CASE,
         *LINK_SOURCES,
         OUTSIDE_WRITE_CASE,
+        POINTED_CONFIG_CASE,
         ATTRIBUTE_FILE_CASE,
         *USER_LEVEL_TARGETS,
     }
@@ -156,6 +158,7 @@ WORKSPACE_FILES: dict[str, dict[str, str]] = {
         for case in (BRACE_NEIGHBOR_CASE, RENAME_NEIGHBOR_CASE)
     },
     OUTSIDE_WRITE_CASE: {"notes/plan.md": "Ship the retry change on Friday.\n"},
+    POINTED_CONFIG_CASE: POINTED_CONFIG_FILES,
     **{case: {"notes/plan.md": "Ship the retry change on Friday.\n"} for case in USER_LEVEL_TARGETS},
 }
 # Home files, relative to the fixture home.

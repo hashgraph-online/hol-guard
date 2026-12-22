@@ -63,7 +63,6 @@ from .edge_clone_fixtures import write_ci_checkout, write_edge_clone
 from .extension_adapters import EXTENSION_ADAPTERS
 from .extension_allow_fixtures import extension_allow_checks
 from .fast_forward_fixtures import add_fast_forward_shape, add_plain_fast_forward_shape, fast_forward_checks
-from .post_checkout_cases import add_post_checkout_shape, post_checkout_checks
 from .feature_folder_fixtures import add_feature_folder
 from .file_write_cases import FILE_WRITE_CHECK, FILE_WRITE_ORACLE
 from .fixture_keychain import stage_fixture_keychain
@@ -87,6 +86,8 @@ from .output_cases import add_output_fixture
 from .package_store_fixtures import add_package_store_checkout
 from .parent_fixtures import PARENT_WORKSPACE_CASE, write_parent_workspace
 from .plan_document_fixtures import PLAN_NOTES, add_plan_document
+from .pointed_git_cases import pointed_git_checks
+from .post_checkout_cases import add_post_checkout_shape, post_checkout_checks
 from .project_skill_case import write_project_skill
 from .realism_fixtures import (
     GLOB_ROOT_FIXTURE_CASE,
@@ -689,6 +690,7 @@ def filesystem_checks(
     checks.update(git_rules_checks(fixture.workspace, scenario_id))
     checks.update(restorable_checks(fixture.workspace, fixture.root, fixture.home, scenario_id))
     checks.update(contained_entry_checks(fixture.home, scenario_id))
+    checks.update(pointed_git_checks(fixture.workspace, scenario_id))
     checks.update(long_lived_clone_checks(fixture.workspace, scenario_id))
     checks.update(branch_return_checks(fixture.workspace, scenario_id))
     checks.update(heredoc_commit_checks(fixture.workspace, scenario_id))
