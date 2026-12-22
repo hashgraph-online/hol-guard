@@ -424,10 +424,14 @@ if not universal and included("cli-reviewed"):
         }
         cli_reason = cli_code if isinstance(cli_code, str) and cli_code in cli_codes else "other_or_missing"
         resident_reason = resident_code if resident_code in resident_codes else "other_or_missing"
-        return (
+        reason = (
             f"exit={code} projections={projection_count} cli_code={cli_reason} "
             f"resident_code={resident_reason} stderr_present={bool(stderr)}"
         )
+        # The parent keeps only allowlisted fields, so the reason reaches it even
+        # when no watchdog dump was written before the failure.
+        print(f"discovery probe: reviewed-failure {reason}", file=_PROBE_PROGRESS, flush=True)
+        return reason
     original = (snapshot.read_bytes(), review.read_bytes())
     target, replay_target = root / "reviewed-cli-kit", root / "reviewed-cli-replay"
     milestone("cli-reviewed", "start")

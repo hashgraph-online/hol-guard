@@ -37,16 +37,41 @@ def _environment(home: Path) -> dict[str, str]:
     return environment
 
 
+_REVIEWED_FAILURE_PREFIX = "discovery probe: reviewed-failure "
+_REVIEWED_FAILURE_KEYS = frozenset({"exit", "projections", "cli_code", "resident_code", "stderr_present"})
+
+
+def _reviewed_failure(line: str) -> str | None:
+    """Keep the probe's allowlisted reviewed-failure reason, and nothing else."""
+
+    if not line.startswith(_REVIEWED_FAILURE_PREFIX):
+        return None
+    fields = set()
+    for field in line[len(_REVIEWED_FAILURE_PREFIX) :].split(" "):
+        key, separator, value = field.partition("=")
+        if not separator or key not in _REVIEWED_FAILURE_KEYS or key in fields:
+            return None
+        if re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", value) is None:
+            return None
+        fields.add(key)
+    return line if fields == _REVIEWED_FAILURE_KEYS else None
+
+
 def _timeout_progress(stderr: str | bytes | None) -> str:
     """Retain bounded, privacy-safe milestones and watchdog stack frames."""
 
     if isinstance(stderr, bytes):
         stderr = stderr.decode("ascii", errors="replace")
     progress = []
+    failures = []
     frames = []
     for line in (stderr or "").splitlines():
         if re.fullmatch(r"discovery probe: [a-z0-9-]{1,32} (start|done)", line):
             progress.append(line)
+            continue
+        failure = _reviewed_failure(line)
+        if failure is not None:
+            failures.append(failure)
             continue
         frame = re.fullmatch(
             r'\s*File "([^"\r\n]+)", line ([0-9]{1,7}) in ([a-zA-Z_][a-zA-Z_0-9]{0,79}|<module>)', line
@@ -57,7 +82,7 @@ def _timeout_progress(stderr: str | bytes | None) -> str:
         filename = re.split(r"[/\\]", frame[1])[-1]
         if filename in _WATCHDOG_MODULES:
             frames.append(f"discovery stack: {filename}:{frame[2]} {frame[3]}")
-    return "\n".join([*progress[-12:], *frames[-48:]])
+    return "\n".join([*progress[-12:], *failures[-4:], *frames[-48:]])
 
 
 _WATCHDOG_MODULES = frozenset(

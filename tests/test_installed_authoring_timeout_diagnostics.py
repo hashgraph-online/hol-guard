@@ -75,12 +75,12 @@ def test_real_watchdog_timeout_reports_the_blocked_frame(tmp_path):
 
 def test_completed_discovery_failure_reports_only_safe_diagnostics(tmp_path):
     code = (
-        "import faulthandler,sys,time;"
+        "import faulthandler,sys;"
         "print('discovery probe: reviewed-generate start',file=sys.stderr,flush=True);"
         "print('private stdout',flush=True);"
         "print('private stderr',file=sys.stderr,flush=True);"
-        "faulthandler.dump_traceback_later(0.05);time.sleep(0.2);"
-        "faulthandler.cancel_dump_traceback_later();raise AssertionError('private assertion')"
+        "faulthandler.dump_traceback(file=sys.stderr,all_threads=True);"
+        "raise AssertionError('private assertion')"
     )
     command = [
         sys.executable,
@@ -93,6 +93,49 @@ def test_completed_discovery_failure_reports_only_safe_diagnostics(tmp_path):
     message = str(failure.value)
     assert "reviewed-generate start" in message
     assert "discovery stack: native_source_compiler.py:" in message
+    assert "private" not in message
+
+
+def test_reviewed_failure_reason_survives_the_probe_filter():
+    reason = (
+        "discovery probe: reviewed-failure exit=1 projections=0 cli_code=native_source "
+        "resident_code=other_or_missing stderr_present=True"
+    )
+    stderr = "\n".join(
+        (
+            "discovery probe: reviewed-generate start",
+            reason,
+            "private stdout",
+            '  File "/private/account/secret-token.py", line 1 in dump_secret',
+        )
+    )
+    assert install._timeout_progress(stderr).splitlines() == [
+        "discovery probe: reviewed-generate start",
+        reason,
+    ]
+
+
+def test_reviewed_failure_reason_refuses_unlisted_fields():
+    stderr = (
+        "discovery probe: reviewed-failure exit=1 projections=0 cli_code=native_source "
+        "resident_code=other_or_missing stderr_present=True token=private"
+    )
+    assert install._timeout_progress(stderr) == ""
+
+
+def test_completed_discovery_failure_keeps_the_reviewed_reason(tmp_path):
+    code = (
+        "import sys;"
+        "print('discovery probe: reviewed-generate start',file=sys.stderr,flush=True);"
+        "print('discovery probe: reviewed-failure exit=1 projections=0 cli_code=native_source "
+        "resident_code=other_or_missing stderr_present=True',file=sys.stderr,flush=True);"
+        "print('private stdout',flush=True);"
+        "raise SystemExit(1)"
+    )
+    with pytest.raises(RuntimeError, match="exited 1, expected 0") as failure:
+        install._run([sys.executable, "-I", "-c", code], tmp_path, os.environ.copy(), discovery_probe=True)
+    message = str(failure.value)
+    assert "reviewed-failure exit=1 projections=0 cli_code=native_source" in message
     assert "private" not in message
 
 

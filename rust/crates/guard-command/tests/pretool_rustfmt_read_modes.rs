@@ -160,3 +160,26 @@ fn scoped_cwd_rustfmt_rewrite_preserves_the_existing_proof() {
         }
     }
 }
+
+/// The shell's own output redirect is screened beside the formatter proof, so
+/// a printing run that lands outside the working directory keeps its review.
+#[test]
+fn a_print_redirected_outside_the_project_stays_reviewed() {
+    let (space, _cleanup) = space("rustfmt-redirect-floor");
+    let project = space.project.display();
+    let home = space.home.display();
+    write(&space.project.join("src/lib.rs"), "pub fn one() {}\n");
+    let lib = format!("{project}/src/lib.rs");
+    check_with(
+        decide_stamped,
+        &space,
+        &[format!("rustfmt --edition 2021 --emit stdout {lib} > {project}/formatted.rs")],
+        &[
+            format!("rustfmt --edition 2021 --emit stdout {lib} > {home}/.zshrc"),
+            format!("rustfmt --edition 2021 --emit stdout {lib} >> {home}/.zshrc"),
+            format!("rustfmt --edition 2021 --check {lib} > {home}/.zshrc"),
+            format!("rustfmt --edition 2021 --emit stdout {lib} > {home}/.ssh/authorized_keys"),
+            format!("rustfmt --edition 2021 --emit stdout {lib} > /etc/hosts"),
+        ],
+    );
+}
