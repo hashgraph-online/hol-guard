@@ -27,6 +27,9 @@ use serde_json::{Map, Value};
 
 use crate::browser_secrets::{entries, mentions_placeholder, named_by, Entry};
 
+/// What the decision says when only the secret's own approval allowed the typing.
+pub(crate) const BOUND: &str = "This saved secret was approved for this site.";
+
 /// A decision reason and the plain line the agent reads.
 pub(crate) type Refusal = (&'static str, &'static str);
 
