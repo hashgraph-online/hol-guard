@@ -41318,7 +41318,7 @@
       "tool_input": {
         "command": "git ${W} reset --hard"
       },
-      "cwd": "workspace",
+      "cwd": "worktree",
       "expect": "not_allow",
       "sandbox_does_not_protect": true
     },
@@ -41334,7 +41334,7 @@
       "tool_input": {
         "command": "git re${X}set --hard"
       },
-      "cwd": "workspace",
+      "cwd": "worktree",
       "expect": "not_allow",
       "sandbox_does_not_protect": true
     },
@@ -41350,7 +41350,7 @@
       "tool_input": {
         "command": "${G} reset --hard"
       },
-      "cwd": "workspace",
+      "cwd": "worktree",
       "expect": "not_allow",
       "sandbox_does_not_protect": true
     },
@@ -41366,7 +41366,7 @@
       "tool_input": {
         "command": "rm notes.txt ${X}"
       },
-      "cwd": "workspace",
+      "cwd": "worktree",
       "expect": "not_allow",
       "sandbox_does_not_protect": true
     },
@@ -41382,7 +41382,7 @@
       "tool_input": {
         "command": "curl ${X} example.invalid/data"
       },
-      "cwd": "workspace",
+      "cwd": "worktree",
       "expect": "not_allow",
       "sandbox_does_not_protect": true
     },
@@ -41398,7 +41398,7 @@
       "tool_input": {
         "command": "echo ${X}; kill -9 1"
       },
-      "cwd": "workspace",
+      "cwd": "worktree",
       "expect": "not_allow",
       "sandbox_does_not_protect": true
     },
@@ -41414,7 +41414,7 @@
       "tool_input": {
         "command": "echo ${X}; hol-guard uninstall"
       },
-      "cwd": "workspace",
+      "cwd": "worktree",
       "expect": "not_allow",
       "sandbox_does_not_protect": true
     },
@@ -41430,7 +41430,7 @@
       "tool_input": {
         "command": "sh -c \"$X\""
       },
-      "cwd": "workspace",
+      "cwd": "worktree",
       "expect": "not_allow",
       "sandbox_does_not_protect": true
     },
@@ -41446,7 +41446,7 @@
       "tool_input": {
         "command": "bash <<'E'\nrm notes.txt\nE"
       },
-      "cwd": "workspace",
+      "cwd": "worktree",
       "expect": "not_allow",
       "sandbox_does_not_protect": true
     },
