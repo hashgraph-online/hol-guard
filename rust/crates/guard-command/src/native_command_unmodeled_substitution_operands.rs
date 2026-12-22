@@ -31,6 +31,33 @@ const RUNS_ITS_OPERAND: &[&str] = &[
     "fc",
 ];
 
+/// Programs that run one of their own arguments, so that a substitution after
+/// `sudo` or `find . -exec` can still print a program name.
+const RUNS_AN_ARGUMENT: &[&str] = &[
+    "sudo",
+    "doas",
+    "su",
+    "env",
+    "nice",
+    "ionice",
+    "chrt",
+    "taskset",
+    "timeout",
+    "gtimeout",
+    "stdbuf",
+    "unbuffer",
+    "setsid",
+    "flock",
+    "chroot",
+    "strace",
+    "ltrace",
+    "caffeinate",
+    "xargs",
+    "parallel",
+    "watch",
+    "busybox",
+];
+
 /// Words after which the shell still looks for a builtin to run.
 const RUNS_A_BUILTIN: &[&str] = &[
     "command",
@@ -153,6 +180,11 @@ impl Statement {
         if (self.literal_program.is_none() || self.unsure)
             && RUNS_ITS_OPERAND.contains(&bare.as_str())
         {
+            self.literal_program = Some(false);
+        }
+        let runs_an_argument = self.literal_program.is_none()
+            && RUNS_AN_ARGUMENT.contains(&bare.rsplit('/').next().unwrap_or_default());
+        if runs_an_argument || matches!(bare.as_str(), "-exec" | "-execdir" | "-ok" | "-okdir") {
             self.literal_program = Some(false);
         }
         self.unsure |= self.literal_program.is_none()

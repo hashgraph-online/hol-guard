@@ -81,6 +81,23 @@ fn a_program_the_text_does_not_spell_stays_refused() {
 }
 
 #[test]
+fn a_substitution_a_runner_may_run_is_not_an_operand() {
+    for text in [
+        "sudo $(echo rm) x",
+        "sudo -u me $(echo rm) x",
+        "/usr/bin/sudo $(echo rm) x",
+        r#"su""do $(echo rm) x"#,
+        "timeout 5 $(echo rm) x",
+        "xargs $(echo rm)",
+        r"find . -exec $(echo rm) x \;",
+        r"find . -name x -okdir $(echo rm) x \;",
+    ] {
+        assert!(as_operands(text).is_none(), "{text}");
+        assert!(!super::super::bounds_its_owners(text, ""), "{text}");
+    }
+}
+
+#[test]
 fn the_reader_moves_each_inner_command_to_its_own_statement() {
     assert_eq!(
         as_operands(r#"echo "$(cat a) $(gh b)" $X"#).as_deref(),
