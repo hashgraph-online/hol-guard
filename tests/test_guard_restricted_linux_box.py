@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from codex_plugin_scanner.guard.runtime.restricted_pytest import run_restricted_pytest
+from codex_plugin_scanner.guard.runtime.restricted_pytest_model import RestrictedPytestError
 
 _INSIDE = r"""
 import ctypes
@@ -136,30 +137,86 @@ def test_inside_the_real_box() -> None:
         assert result == 0
 
 
+def _run_pytest_in(venv: Path, project: Path, body: str) -> int:
+    """Run one test through `venv`, giving it pytest without going online."""
+    packages = venv / "lib" / f"python{sys.version_info.major}.{sys.version_info.minor}" / "site-packages"
+    if not packages.is_dir():
+        packages = next((venv / "lib").iterdir()) / "site-packages"
+    for name in ("_pytest", "pytest", "pluggy", "iniconfig", "packaging", "pygments"):
+        origin = Path(importlib.import_module(name).__file__ or "")
+        shutil.copytree(origin.parent, packages / name, ignore=shutil.ignore_patterns("*.so", "__pycache__"))
+    (project / "pytest.ini").write_text("[pytest]\n", encoding="utf-8")
+    (project / "test_it.py").write_text(body, encoding="utf-8")
+    return run_restricted_pytest(
+        [str(venv / "bin" / "python"), "-m", "pytest", "-c", "pytest.ini", "test_it.py", "-q"],
+        workspace=Path.cwd().resolve(),
+        cwd=project,
+        timeout_seconds=60,
+        read_only_workspace=True,
+    )
+
+
 def test_the_distribution_python_loads_its_own_compiled_modules(capfd: pytest.CaptureFixture[str]) -> None:
     _require_the_box()
     system_python = Path("/usr/bin/python3").resolve()
-    workspace = Path.cwd().resolve()
-    with tempfile.TemporaryDirectory(prefix=".guard-box-", dir=workspace) as project_text:
-        project = Path(project_text)
+    with tempfile.TemporaryDirectory(prefix=".guard-box-", dir=Path.cwd()) as project_text:
+        project = Path(project_text).resolve()
         venv = project / ".venv"
         subprocess.run([str(system_python), "-m", "venv", "--without-pip", str(venv)], check=True)
-        # The distribution interpreter has no pytest of its own, and the test stays offline.
-        packages = next((venv / "lib").iterdir()) / "site-packages"
-        for name in ("_pytest", "pytest", "pluggy", "iniconfig", "packaging", "pygments"):
-            origin = Path(importlib.import_module(name).__file__ or "")
-            shutil.copytree(origin.parent, packages / name, ignore=shutil.ignore_patterns("*.so", "__pycache__"))
-        (project / "pytest.ini").write_text("[pytest]\n", encoding="utf-8")
-        (project / "test_modules.py").write_text(
-            "def test_compiled_modules_load():\n    import _contextvars, _decimal\n",
-            encoding="utf-8",
-        )
-        result = run_restricted_pytest(
-            [str(venv / "bin" / "python"), "-m", "pytest", "-c", "pytest.ini", "test_modules.py", "-q"],
-            workspace=workspace,
-            cwd=project,
-            timeout_seconds=60,
-            read_only_workspace=True,
-        )
+        result = _run_pytest_in(venv, project, "def test_modules():\n    import _contextvars, _decimal\n")
         output = capfd.readouterr()
         assert result == 0 and "1 passed" in output.out, output.out + output.err
+
+
+def test_an_interpreter_behind_a_linked_folder_runs(capfd: pytest.CaptureFixture[str]) -> None:
+    """uv names its interpreters through a linked version folder."""
+    _require_the_box()
+    version = f"python{sys.version_info.major}.{sys.version_info.minor}"
+    managed = Path.home() / ".local" / "share" / "uv" / "python"
+    managed.mkdir(parents=True, exist_ok=True)
+    with (
+        tempfile.TemporaryDirectory(prefix="guard-box-", dir=managed) as links,
+        tempfile.TemporaryDirectory(prefix=".guard-box-", dir=Path.cwd()) as project_text,
+    ):
+        linked = Path(links) / "linked"
+        linked.symlink_to(Path(sys.base_prefix).resolve(), target_is_directory=True)
+        project = Path(project_text).resolve()
+        venv = project / ".venv"
+        (venv / "bin").mkdir(parents=True)
+        (venv / "lib" / version / "site-packages").mkdir(parents=True)
+        (venv / "pyvenv.cfg").write_text(
+            f"home = {linked / 'bin'}\ninclude-system-site-packages = false\n", encoding="utf-8"
+        )
+        (venv / "bin" / "python").symlink_to(linked / "bin" / version)
+        result = _run_pytest_in(venv, project, "def test_linked():\n    assert True\n")
+        output = capfd.readouterr()
+        assert result == 0 and "1 passed" in output.out, output.out + output.err
+
+
+@pytest.mark.parametrize("problem", ["writable by others", "outside approved folders", "link loop"])
+def test_an_interpreter_the_box_must_not_run_is_refused(problem: str) -> None:
+    _require_the_box()
+    name = f"python{sys.version_info.major}.{sys.version_info.minor}"
+    with (
+        tempfile.TemporaryDirectory(prefix=".guard-box-", dir=Path.cwd()) as project_text,
+        tempfile.TemporaryDirectory(prefix="guard-box-") as elsewhere,
+    ):
+        project = Path(project_text).resolve()
+        launcher = project / "bin" / "python"
+        launcher.parent.mkdir()
+        if problem == "link loop":
+            launcher.symlink_to(launcher)
+        else:
+            folder = project if problem == "writable by others" else Path(elsewhere)
+            image = folder / name
+            shutil.copy2(Path(sys.executable).resolve(), image)
+            image.chmod(0o757 if problem == "writable by others" else 0o755)
+            launcher.symlink_to(image)
+        with pytest.raises(RestrictedPytestError):
+            run_restricted_pytest(
+                [str(launcher), "-m", "pytest"],
+                workspace=Path.cwd().resolve(),
+                cwd=project,
+                timeout_seconds=60,
+                read_only_workspace=True,
+            )

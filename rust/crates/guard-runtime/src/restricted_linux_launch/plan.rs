@@ -85,6 +85,22 @@ pub(super) fn locator(digest: &str) -> Result<()> {
     Ok(())
 }
 
+/// A linked folder on the host is mounted as a real one, so an approved image
+/// keeps its spelled path in the box. The mapping step binds the inspected image
+/// there, which is what makes that spelling the approved program.
+fn bound_spelling(records: &Value, executables: &[PathBuf], image: &Path) -> bool {
+    records.as_array().into_iter().flatten().any(|record| {
+        record["path"]
+            .as_str()
+            .is_some_and(|path| executables.iter().any(|known| known == Path::new(path)))
+            && record["targets"].as_array().is_some_and(|targets| {
+                targets
+                    .iter()
+                    .any(|target| target.as_str().map(Path::new) == Some(image))
+            })
+    })
+}
+
 pub(super) fn parse(value: Value) -> Result<Plan> {
     let object = value
         .as_object()
@@ -126,7 +142,9 @@ pub(super) fn parse(value: Value) -> Result<Plan> {
     let image = Path::new(&command[0])
         .canonicalize()
         .map_err(|_| "The command does not resolve to an approved image.")?;
-    if !executables.contains(&image) {
+    if !executables.contains(&image)
+        && !bound_spelling(&value["mapping_records"], &executables, &image)
+    {
         return Err("The command does not resolve to an approved image.");
     }
     Ok(Plan {
@@ -143,3 +161,7 @@ pub(super) fn parse(value: Value) -> Result<Plan> {
         shared_memory: None,
     })
 }
+
+#[cfg(test)]
+#[path = "plan_tests.rs"]
+mod tests;

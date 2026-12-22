@@ -214,6 +214,8 @@ mod environment;
 mod executables;
 mod framework_grants;
 mod git_plan;
+#[cfg(target_os = "linux")]
+mod image_owner;
 mod inline_git;
 #[cfg(test)]
 mod inline_git_tests;

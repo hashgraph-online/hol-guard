@@ -59,6 +59,16 @@ pub(super) fn allowed_executables(
             "Contained executable has an unapproved path in its interpreter symlink chain.",
         ));
     }
+    #[cfg(target_os = "linux")]
+    if allowed
+        .iter()
+        .any(|path| super::image_owner::others_can_write(path))
+    {
+        return Err(RestrictedPytestError::new(
+            PYTEST_INVALID_COMMAND_REASON_CODE,
+            "Contained executable can be changed by another user.",
+        ));
+    }
     let mut seen = HashSet::new();
     let mut deduped = Vec::new();
     for path in allowed {
