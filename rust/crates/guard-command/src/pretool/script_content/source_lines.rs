@@ -7,9 +7,9 @@ use super::Language;
 /// The source without ordinary comments, so a path in a note is not
 /// mistaken for one the script opens. Python comment markers inside quoted
 /// strings are not comments: truncating there would hide later statements.
-/// When the simple quote scan cannot establish the boundary (triple-quoted
-/// strings, f-string fields or line continuations), retain the full Python
-/// line and split semicolons conservatively, erring toward review.
+/// `python_comments` pairs the quotes of the whole source. When it cannot
+/// settle where a string ends, every line it kept stays whole and splits at
+/// every semicolon, erring toward review.
 pub(super) fn code_lines(language: Language, source: &str) -> String {
     code_line_views(language, source).join("\n")
 }
@@ -32,8 +32,19 @@ pub(super) fn code_line_views(language: Language, source: &str) -> Vec<String> {
     } else {
         std::borrow::Cow::Borrowed(source)
     };
+    // Whatever comment is left after this follows a string whose end is
+    // uncertain. The comments that went may have held the only triple quote,
+    // so the scan itself has to say that the rest is not settled.
+    let (normalized, settled) = match language {
+        Language::Python => {
+            let read = super::python_comments::without(&normalized);
+            (read.code, read.settled)
+        }
+        Language::Node => (std::borrow::Cow::Borrowed(&*normalized), true),
+    };
     let opaque_python = language == Language::Python
-        && (normalized.contains("\"\"\"")
+        && (!settled
+            || normalized.contains("\"\"\"")
             || normalized.contains("'''")
             || normalized.contains("\\\n"));
     let mut code = String::with_capacity(normalized.len());
@@ -67,9 +78,11 @@ pub(super) fn code_line_views(language: Language, source: &str) -> Vec<String> {
             // Splitting it would turn the rest of a licence line such as
             // `SERVICES; LOSS OF USE ... )` into code whose stray bracket
             // hides later docstrings. A triple quote on the line can close a
-            // string and start code, so that line still splits.
+            // string and start code, so that line still splits, and so does
+            // every line of a source whose strings are not settled.
             Language::Python
                 if opaque_python
+                    && settled
                     && trimmed.starts_with('#')
                     && !line.contains("\"\"\"")
                     && !line.contains("'''") =>
@@ -92,21 +105,23 @@ pub(super) fn code_line_views(language: Language, source: &str) -> Vec<String> {
         // Keep comments and split semicolons in the extra scan so no
         // apparent quote boundary can hide a sensitive operation.
         let joined = normalized.replace("\\\n", "");
-        return vec![code, split_joined(&joined)];
+        return vec![code, split_joined(&joined, settled)];
     }
     vec![code]
 }
 
 /// The joined copy with every `;` starting a new line, except on a line that
-/// starts with `#` and holds no triple quote. As in the physical lines, such
-/// a line is a comment or text inside a string, never code, and splitting a
-/// licence line such as `PROFITS; OR BUSINESS INTERRUPTION) HOWEVER` turns
-/// its rest into code whose stray bracket hides every later docstring.
-fn split_joined(joined: &str) -> String {
+/// starts with `#` and holds no triple quote. As in the physical lines, in a
+/// settled source such a line is a comment or text inside a string, never
+/// code, and splitting a licence line such as `PROFITS; OR BUSINESS
+/// INTERRUPTION) HOWEVER` turns its rest into code whose stray bracket hides
+/// every later docstring.
+fn split_joined(joined: &str, settled: bool) -> String {
     joined
         .split('\n')
         .map(|line| {
-            let note = line.trim_start().starts_with('#')
+            let note = settled
+                && line.trim_start().starts_with('#')
                 && !line.contains("\"\"\"")
                 && !line.contains("'''");
             if note {
