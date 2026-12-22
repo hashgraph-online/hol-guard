@@ -49,9 +49,16 @@ fn is_dot_git(name: &str) -> bool {
 
 /// Whether Git would take `head` for a repository's `HEAD`. A remote's
 /// `HEAD`, which points under `refs/remotes`, and a reflog, which is longer
-/// than one object name, are neither. A file that cannot be read counts.
+/// than one object name, are neither, unless Git's `objects` is beside them:
+/// Git itself takes both. A file that cannot be read counts.
 fn marks_git_folder(head: &Path) -> bool {
-    let own = |target: &str| target.starts_with("refs/") && !target.starts_with("refs/remotes/");
+    let beside_objects = || {
+        head.parent()
+            .is_some_and(|folder| folder.join("objects").symlink_metadata().is_ok())
+    };
+    let own = |target: &str| {
+        target.starts_with("refs/") && (!target.starts_with("refs/remotes/") || beside_objects())
+    };
     let metadata = match head.symlink_metadata() {
         Ok(metadata) => metadata,
         Err(error) => return error.kind() != std::io::ErrorKind::NotFound,
@@ -71,7 +78,11 @@ fn marks_git_folder(head: &Path) -> bool {
     let text = text.trim_end();
     match text.strip_prefix("ref:") {
         Some(target) => own(target.trim_start()),
-        None => matches!(text.len(), 40 | 64) && text.bytes().all(|byte| byte.is_ascii_hexdigit()),
+        None => {
+            let digits = text.bytes().take_while(u8::is_ascii_hexdigit).count();
+            (matches!(text.len(), 40 | 64) && digits == text.len())
+                || (digits >= 40 && beside_objects())
+        }
     }
 }
 
