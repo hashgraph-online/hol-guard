@@ -80,12 +80,15 @@ pub(in super::super) fn restricted_environment(
 }
 
 /// Point a run at what its session shares: one temporary directory, and the
-/// tool caches the run would otherwise keep in its private directory. The
-/// session's first run seeds those caches from the host's by copy-on-write,
+/// tool caches the run would otherwise keep in its private directory. A run
+/// that fetches packages seeds those caches from the host's by copy-on-write,
 /// so a package the host already fetched installs without the network.
 pub(in super::super) fn session_environment(
     tmp: &Path,
     home: &Path,
+    guard_home: &Path,
+    argv: &[String],
+    workspace: &Path,
     environment: &mut BTreeMap<String, String>,
 ) {
     let text = tmp.to_string_lossy().into_owned();
@@ -97,12 +100,48 @@ pub(in super::super) fn session_environment(
     if !caches.iter().any(|(key, _)| environment.contains_key(*key)) {
         return;
     }
-    guard_command::contained_cache_seed::seed(tmp, home);
+    guard_command::contained_cache_seed::seed(tmp, home, guard_home, argv, workspace);
+    #[cfg(unix)]
+    refill_spares(guard_home, home);
     for (key, path) in caches {
         if let Some(value) = environment.get_mut(key) {
             *value = path.to_string_lossy().into_owned();
         }
     }
+}
+
+/// Start a background refill of the spare caches when one is missing or old.
+/// The run never waits for it: it has its own process group and no streams,
+/// runs at low priority, and ends itself after its time limit.
+#[cfg(unix)]
+fn refill_spares(guard_home: &Path, home: &Path) {
+    use std::os::unix::process::CommandExt;
+    use std::process::{Command, Stdio};
+
+    if !guard_command::contained_cache_spare::needs_refill(guard_home, home) {
+        return;
+    }
+    let Ok(runtime) = std::env::current_exe() else {
+        return;
+    };
+    // Only the runtime knows the command; a test binary does not.
+    let named = runtime.file_name().and_then(|name| name.to_str());
+    if !named.is_some_and(|name| name.starts_with("hol-guard-runtime")) {
+        return;
+    }
+    // A refill that cannot start only leaves the next session without a spare.
+    let _ = Command::new("/usr/bin/nice")
+        .args(["-n", "19"])
+        .arg(runtime)
+        .arg(guard_command::contained_cache_spare::COMMAND)
+        .args([guard_home, home])
+        .env_clear()
+        .current_dir("/")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .process_group(0)
+        .spawn();
 }
 
 #[cfg(test)]

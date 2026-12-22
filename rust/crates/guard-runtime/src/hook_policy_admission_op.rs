@@ -26,7 +26,7 @@ const PREFIX: &str = "HOL Guard could not prepare the native policy safely.";
 
 // Keep the publication retry posture beside the daemon's policy-admission
 // explanation. The Python worker only transports the publisher state here.
-pub(crate) const TRANSIENT_PUBLICATION_ERRORS: [&str; 11] = [
+pub(crate) const TRANSIENT_PUBLICATION_ERRORS: [&str; 12] = [
     "native_policy_snapshot_resident_changed",
     "native_approval_authority_busy",
     "native_resident_restart_budget_busy",
@@ -38,6 +38,9 @@ pub(crate) const TRANSIENT_PUBLICATION_ERRORS: [&str; 11] = [
     "native_business_source_binding_changed",
     "native_local_cli_revision_changed",
     "native_provider_catalog_changed",
+    // Another publisher of this home holds the generation lock. The publisher
+    // retries; a hook that runs out of time first still stops the call.
+    "native_policy_snapshot_generation_lock_timeout",
 ];
 const SNAPSHOT_EXPIRY_ERROR: &str = "native_policy_snapshot_expired";
 

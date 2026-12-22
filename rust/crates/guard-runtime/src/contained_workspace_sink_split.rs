@@ -179,7 +179,7 @@ fn run_host(
 ) -> Outcome<i32> {
     let _ = std::io::stdout().flush();
     let _ = std::io::stderr().flush();
-    let launcher = std::env::current_exe().map_err(|error| host_not_started(label, &error))?;
+    let launcher = super::launcher::path().map_err(|error| host_not_started(label, &error))?;
     let mut command = Command::new(launcher);
     command.args([LAUNCH_COMMAND, process::HOST_STEP]);
     run_launched(

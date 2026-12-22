@@ -6,8 +6,13 @@ use super::*;
 use crate::contained_path_classes::TOOLCHAIN_READ;
 use std::os::unix::fs::MetadataExt;
 
+#[path = "app_bundle_rg.rs"]
+mod app_bundle_rg;
 #[path = "user_tools.rs"]
 mod user_tools;
+pub(in crate::restricted_pytest) use app_bundle_rg::box_path;
+#[cfg(all(test, target_os = "macos"))]
+pub(in crate::restricted_pytest) use app_bundle_rg::TEST_APPLICATIONS;
 pub(in crate::restricted_pytest) use user_tools::{absolute_words, named_release_roots};
 pub(super) use user_tools::{
     host_cargo_caches, host_corepack_home, host_go_module_cache, host_maven_repository,
@@ -301,6 +306,11 @@ pub(super) fn workspace_exec_roots(
         let Some(accepted) = accept_entry(path, home, workspace) else {
             if let Some(system) = super::launch_roots::system_program_directory(path) {
                 keep_entry(&mut entries, &system);
+            } else if let Ok(canonical) = path.canonicalize() {
+                if let Some(grants) = app_bundle_rg::bundled_rg(&canonical, workspace) {
+                    keep_entry(&mut entries, &canonical);
+                    roots.extend(grants);
+                }
             }
             continue;
         };
