@@ -28,6 +28,19 @@ fn assert_kept(name: &str, commands: &[&str]) {
 }
 
 #[test]
+fn an_escaped_quote_does_not_hide_the_folder_that_follows_it() {
+    assert_kept(
+        "reach-ansi-quote",
+        &[
+            r"echo $'it\'s'; (cd .. && ls)",
+            r"echo $'it\'s'; (cd .. && make build)",
+            r"echo $'\''; (cd ../other && npm test)",
+            r#"bash -c "echo \$'it\\'s'; (cd .. && make build)""#,
+        ],
+    );
+}
+
+#[test]
 fn a_folder_outside_the_workspace_keeps_the_decision() {
     assert_kept(
         "reach-folders",

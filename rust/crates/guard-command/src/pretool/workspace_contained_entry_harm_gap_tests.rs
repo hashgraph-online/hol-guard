@@ -198,6 +198,33 @@ fn moving_the_hooks_folder_keeps_its_review() {
     }
 }
 
+/// A long configuration is parsed once, and its last line still counts.
+#[test]
+fn a_long_configuration_still_names_its_hooks_folder() {
+    if !super::host() {
+        return;
+    }
+    let ws = repository("gaps-long-config");
+    std::fs::create_dir_all(ws.join("checks")).unwrap();
+    let branches: String = (0..4000)
+        .map(|n| {
+            format!("[branch \"topic-{n}\"]\n\tremote = origin\n\tmerge = refs/heads/topic-{n}\n")
+        })
+        .collect();
+    let on = super::guard_home("harm-on-long-config", &["omp"]);
+    let set = |hooks: &str| {
+        let text = format!("[core]\n\tbare = false\n{branches}{hooks}");
+        std::fs::write(ws.join(".git/config"), text).unwrap();
+    };
+    set("");
+    let command = "rg --no-ignore kept; mv checks spare";
+    let without = decide(command, &ws, &on);
+    assert_eq!(without.reason_code, CONTAINED, "{command}");
+    set("[core]\n\thooksPath = checks\n");
+    let with = decide(command, &ws, &on);
+    assert_eq!(with.minimum_action, "review", "{command}");
+}
+
 #[test]
 fn a_program_nobody_reads_from_a_pipe_keeps_its_review() {
     check(
@@ -220,6 +247,21 @@ fn a_program_nobody_reads_from_a_pipe_keeps_its_review() {
             r##"rg --no-ignore kept; cat notes.txt | python3 -m json.tool"##,
             r##"rg --no-ignore kept; cat notes.txt | grep -c kept"##,
             r##"rg --no-ignore kept; python3 --version | head -1"##,
+        ],
+    );
+}
+
+/// Every function's constructor builds a new one from text.
+#[test]
+fn a_constructor_reached_from_a_value_keeps_its_review() {
+    check(
+        "gaps-constructor",
+        &[
+            r##"rg --no-ignore kept; node -e '[].constructor.constructor("return this")()'"##,
+            r##"rg --no-ignore kept; node -e '[]["constructor"]["constructor"]("return this")()'"##,
+        ],
+        &[
+            r##"rg --no-ignore kept; node -e 'class A { constructor() { this.x = 1 } } console.log(new A().x)'"##,
         ],
     );
 }

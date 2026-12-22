@@ -29,7 +29,7 @@ mod paths;
 #[path = "workspace_contained_entry_harm_programs.rs"]
 mod programs;
 #[path = "workspace_contained_entry_harm_quotes.rs"]
-mod quotes;
+pub(super) mod quotes;
 #[cfg(all(test, unix))]
 #[path = "workspace_contained_entry_harm_tests.rs"]
 mod tests;
