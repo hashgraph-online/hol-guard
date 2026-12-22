@@ -49,7 +49,7 @@ fn a_fixed_setting_is_written_where_it_is_used() {
         ),
         (
             "cd app; export T=~/bin/rig && while read -r l; do $T \"$l\" > \"$T.log\"; done",
-            "cd app; export T=~/bin/rig && while read -r l; do ~/bin/rig \"$l\" > \"$HOME/bin/rig.log\"; done",
+            "cd app; export T=~/bin/rig && while read -r l; do $HOME/bin/rig \"$l\" > \"$HOME/bin/rig.log\"; done",
         ),
         (
             "T='docker exec web' # note\nfor f in a; do $T ls $f; done",
@@ -66,6 +66,14 @@ fn a_fixed_setting_is_written_where_it_is_used() {
         (
             "T=/opt/rig \\\n  U=/tmp/out\nfor f in a; do $T $f \\\n  > $U; done",
             "T=/opt/rig \\\n  U=/tmp/out\nfor f in a; do /opt/rig $f \\\n  > /tmp/out; done",
+        ),
+        (
+            "T=/opt/rig; for f in a; do $T $f; done; echo \\${T} $${T} \"\\${T}\"",
+            "T=/opt/rig; for f in a; do /opt/rig $f; done; echo \\${T} $${T} \"\\${T}\"",
+        ),
+        (
+            "D=~/x; T=$D/rig; for f in a; do $T/bin/go $f; done",
+            "D=~/x; T=$HOME/x/rig; for f in a; do $HOME/x/rig/bin/go $f; done",
         ),
         (
             "T=/opt/rig; export M=1; while read -r l; do printf '%s\\n' \"$l\"; $T $l; done",
@@ -116,6 +124,10 @@ fn a_setting_something_else_could_change_is_left() {
         "T=ls; $T[1] a",
         "T=ls; $T:h a",
         "T=ls; $T=3 a",
+        "T=FOO; for i in 1; do ${T}_BAR=x; done",
+        "T=FOO; for i in 1; do A_$T=x; done",
+        "T=FOO; for i in 1; do $T+=x; done",
+        "T=FOO; for i in 1; do ${T}[1]=x; done",
         "T='a b'; x > $T",
         "T='a b'; x$T",
         // A background or piped assignment whose operator ends its line.
@@ -148,6 +160,14 @@ fn a_setting_something_else_could_change_is_left() {
         "T=ls; (( $N = 1 )); $T a",
         "T=ls; echo $((  $N = 1 )); $T a",
         "T=read; $T N; $T a",
+        // A builtin only a later pass spells.
+        "N=; T=ls; E=re; ${E}ad \"${N:-T}\" <<<x; for i in 1; do $T a; done",
+        "T=ls; E=ev; ${E}al \"$X\"; $T a",
+        // A `#` that opens no comment, and a blank the shell does not split at.
+        "T=ls; echo x\\ #; T=cat\nfor i in 1; do $T a; done",
+        "T=ls; echo x\\\n#; T=cat\nfor i in 1; do $T a; done",
+        "T=ls; (true)# '\nT=cat; $T a # '",
+        "T=ls\u{a0}X=cat; printf '%s\\n' \"$T\"",
         // One word that a joined line break runs through.
         "T=ls\\\nX=rm; $T a",
         "T=ls\\\nx; $T a",

@@ -74,22 +74,28 @@ pub(in crate::pretool) fn rejudge(
 }
 
 /// The command with every fixed setting written out where it is used, or
-/// `None` when nothing is.
+/// `None` when nothing is. What one pass writes can spell a builtin the next
+/// one refuses (`E=re; ${E}ad "$N"`), so a refusal in any pass, or one still
+/// writing after the last, drops what the earlier ones wrote.
 pub(super) fn written_out(command: &str) -> Option<String> {
     let mut text = command.to_owned();
-    for _ in 0..MAX_PASSES {
-        let Some(next) = one_pass(&text) else { break };
+    for _ in 0..=MAX_PASSES {
+        let Some(next) = one_pass(&text)? else {
+            return (text != command).then_some(text);
+        };
         text = next;
     }
-    (text != command).then_some(text)
+    None
 }
 
-fn one_pass(command: &str) -> Option<String> {
-    if command.len() > MAX_COMMAND_CHARS
-        || !command.contains('$')
-        || !command.contains('=')
-        || names_variable(command, |name| name == "IFS")
-    {
+/// The text with the settings it fixes written out, the inner `None` when it
+/// holds nothing to write, and the outer one when it is not to be followed.
+#[allow(clippy::option_option)]
+fn one_pass(command: &str) -> Option<Option<String>> {
+    if !command.contains('$') || !command.contains('=') {
+        return Some(None);
+    }
+    if command.len() > MAX_COMMAND_CHARS || names_variable(command, |name| name == "IFS") {
         return None;
     }
     let scan = Scan::read(command)?;
@@ -103,7 +109,7 @@ fn one_pass(command: &str) -> Option<String> {
         .flatten()
         .collect();
     if edits.is_empty() {
-        return None;
+        return Some(None);
     }
     edits.sort_by_key(|edit| edit.0);
     let mut out = String::with_capacity(command.len());
@@ -114,7 +120,7 @@ fn one_pass(command: &str) -> Option<String> {
         from = end;
     }
     out.extend(&scan.chars[from..]);
-    (out.len() <= MAX_COMMAND_CHARS).then_some(out)
+    (out.len() <= MAX_COMMAND_CHARS).then_some(Some(out))
 }
 
 impl Scan {
@@ -276,9 +282,11 @@ impl Scan {
             }
             let braced = before == Some('{') && at > 1 && self.chars[at - 2] == '$';
             let kind = self.kinds[at];
-            let escaped = before == Some('$') && self.kinds[at - 1] == Kind::Closed;
+            let dollar = at.checked_sub(if braced { 2 } else { 1 });
+            let escaped = dollar
+                .is_some_and(|index| self.chars[index] == '$' && self.kinds[index] == Kind::Closed);
             if at == setting.start || escaped {
-                // The assignment itself, or the plain text `\$T`.
+                // The assignment itself, or the plain text `\$T` or `\${T}`.
             } else if kind == Kind::Closed {
                 // Quoted text and heredoc bodies set nothing here, unless the
                 // quotes hold the name alone, as in `read 'T'`.
@@ -338,8 +346,7 @@ impl Scan {
                 || (self.bare(index)
                     && (ends_statement(self.chars[index]) || self.chars[index] == '('))
         });
-        // `$T=3` runs a program named `x=3`; written out it would assign.
-        if leads && self.chars.get(end) == Some(&'=') {
+        if self.would_assign(start, end) {
             return None;
         }
         let split = !quoted && setting.value.contains(' ');
@@ -351,13 +358,37 @@ impl Scan {
         if split && (!leads || target) {
             return None;
         }
-        let value = match (setting.home, quoted) {
-            (false, _) => setting.value.clone(),
-            (true, true) => format!("$HOME/{}", setting.value),
-            (true, false) if leads => format!("~/{}", setting.value),
-            (true, false) => return None,
+        // Unquoted, `$HOME` splits where the value does and `~` does not.
+        let value = if setting.home {
+            format!("$HOME/{}", setting.value)
+        } else {
+            setting.value.clone()
         };
         Some(Some((start, end, value)))
+    }
+
+    /// Whether the word around the use at `start..end` would read as an
+    /// assignment once written out. `$T=3`, `${T}_X=3` and `$T+=3` run a
+    /// program of that name; `x=3` in their place would set a variable.
+    fn would_assign(&self, start: usize, end: usize) -> bool {
+        let leads = (0..start)
+            .rev()
+            .find(|&index| !(self.bare(index) && name_char(self.chars[index])))
+            .is_none_or(|index| {
+                self.blank(index)
+                    || (self.bare(index)
+                        && (ends_statement(self.chars[index]) || self.chars[index] == '('))
+            });
+        let mut rest = (end..self.chars.len())
+            .filter(|&index| self.kinds[index] != Kind::Joined)
+            .map(|index| self.chars[index])
+            .skip_while(|&c| name_char(c));
+        leads
+            && match rest.next() {
+                Some('=' | '[') => true,
+                Some('+') => rest.next() == Some('='),
+                _ => false,
+            }
     }
 }
 

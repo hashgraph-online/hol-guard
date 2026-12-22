@@ -49,6 +49,19 @@ pub(super) fn ends_statement(character: char) -> bool {
     matches!(character, ';' | '&' | '|' | '\n')
 }
 
+/// Whether a word starts after the characters read so far. An escaped blank
+/// is part of its word, so `x\ #` opens no comment.
+fn starts_word(chars: &[char], kinds: &[Kind]) -> bool {
+    (0..kinds.len())
+        .rev()
+        .find(|&at| kinds[at] != Kind::Joined)
+        .is_none_or(|at| {
+            kinds[at] == Kind::Bare
+                && (ends_statement(chars[at])
+                    || matches!(chars[at], ' ' | '\t' | '(' | ')' | '<' | '>'))
+        })
+}
+
 impl Scan {
     pub(super) fn read(command: &str) -> Option<Self> {
         let heredocs = extract_heredocs(command);
@@ -62,16 +75,18 @@ impl Scan {
         // An open double quote or parenthesis, innermost last.
         let mut open: Vec<char> = Vec::new();
         let mut at = 0;
+        // A heredoc body ends its line, so a word starts after it.
+        let mut after_heredoc = false;
         while at < chars.len() {
             let depth = open.iter().filter(|&&c| c == '(').count();
             let quoted = open.last() == Some(&'"');
             let next = chars.get(at + 1).copied();
             let mut width = 1;
             let mut kind = if quoted { Kind::Double } else { Kind::Bare };
-            if let Some(body) = heredocs
+            let body = heredocs
                 .iter()
-                .find(|heredoc| heredoc.body_start == at && heredoc.end > at)
-            {
+                .find(|heredoc| heredoc.body_start == at && heredoc.end > at);
+            if let Some(body) = body {
                 kind = Kind::Closed;
                 width = body.end - at;
             } else {
@@ -116,12 +131,7 @@ impl Scan {
                     ')' if open.last() == Some(&'(') => {
                         open.pop();
                     }
-                    '#' if !quoted
-                        && (at == 0
-                            || chars[at - 1].is_whitespace()
-                            || ends_statement(chars[at - 1])
-                            || chars[at - 1] == '(') =>
-                    {
+                    '#' if !quoted && (after_heredoc || starts_word(&chars, &kinds)) => {
                         kind = Kind::Closed;
                         width = chars[at..]
                             .iter()
@@ -137,6 +147,7 @@ impl Scan {
                 nested.push(depth);
             }
             at = end;
+            after_heredoc = body.is_some();
         }
         open.is_empty().then_some(Self {
             chars,
@@ -152,8 +163,7 @@ impl Scan {
     /// Whether a blank separates words at `at`. A joined line break is only as
     /// much of a gap as the blanks beside it: `T=ls\` before `X=rm` is one word.
     pub(super) fn blank(&self, at: usize) -> bool {
-        let space =
-            |at: usize| self.bare(at) && self.chars[at].is_whitespace() && self.chars[at] != '\n';
+        let space = |at: usize| self.bare(at) && matches!(self.chars[at], ' ' | '\t');
         let joined = |at: &usize| self.kinds[*at] == Kind::Joined;
         if !joined(&at) {
             return space(at);
