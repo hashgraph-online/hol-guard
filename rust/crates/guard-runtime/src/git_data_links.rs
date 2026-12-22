@@ -1,4 +1,5 @@
-//! Links that arrive in Git's data while a macOS box runs.
+//! Links that arrive in Git's data while a macOS box runs, and repositories
+//! that arrive in a workspace a pytest box may write.
 //!
 //! The box refuses creating or moving a link into Git's data, but Seatbelt
 //! cannot tell a folder being renamed there from a folder being made there. So
@@ -22,6 +23,8 @@ use serde_json::{json, Value};
 mod quarantine;
 #[path = "git_data_links_record.rs"]
 mod record;
+#[path = "git_data_links_startup.rs"]
+mod startup;
 #[path = "git_data_links_walk.rs"]
 mod walk;
 
@@ -63,6 +66,8 @@ pub(crate) struct Roots<'a> {
     pub(crate) searched: &'a [PathBuf],
     /// Searched only once the run has ended: a Git folder may be moved there.
     pub(crate) later: &'a [PathBuf],
+    /// The box may leave a whole new repository in what is searched.
+    pub(crate) new_repositories: bool,
 }
 
 /// Written down before one box starts.
@@ -90,11 +95,18 @@ pub(crate) fn begin(
             let Some(found) = walk::links(&folder, &mut budget, false)? else {
                 continue;
             };
-            folders.push(Folder {
-                path: folder.into_os_string().into_vec(),
-                dev: found.dev,
-                ino: found.ino,
-            });
+            // One without a `HEAD` is no repository yet, so what it holds after
+            // the run is judged as new, unless its owner already keeps hooks there.
+            let unborn = roots.new_repositories
+                && folder.join("HEAD").symlink_metadata().is_err()
+                && !startup::starts_a_program(&folder, &mut budget)?;
+            if !unborn {
+                folders.push(Folder {
+                    path: folder.into_os_string().into_vec(),
+                    dev: found.dev,
+                    ino: found.ino,
+                });
+            }
             links.extend(found.links.into_iter().map(|link| Link {
                 dev: link.dev,
                 ino: link.ino,
@@ -102,7 +114,7 @@ pub(crate) fn begin(
             }));
         }
     }
-    if folders.is_empty() {
+    if folders.is_empty() && links.is_empty() && !roots.new_repositories {
         return Ok(Begun {
             record: None,
             notes,
@@ -124,6 +136,7 @@ pub(crate) fn begin(
         marks: marks.map(|(marker, sentinel)| {
             [marker, sentinel].map(|path| path.as_os_str().as_bytes().to_vec())
         }),
+        new_repositories: roots.new_repositories,
     };
     let directory = guard_home.join(RECORDS);
     let path = private_directory(&directory)
@@ -205,9 +218,6 @@ pub(crate) fn settle_earlier(
 
 /// Before Guard starts its own Git in `cwd`: settle what killed runs left.
 pub(crate) fn settle_before_host_git(cwd: &Path) {
-    if !cfg!(target_os = "macos") {
-        return;
-    }
     let Some(guard_home) = guard_command::browser_guard_origin::answering_guard_home() else {
         return;
     };
@@ -231,6 +241,11 @@ fn settle(
 ) -> Result<Vec<String>, Unchecked> {
     let mut budget = Budget::new(bound);
     let path = |bytes: &Vec<u8>| PathBuf::from(OsString::from_vec(bytes.clone()));
+    let mut quarantine = quarantine::Quarantine::new(guard_home);
+    if written.new_repositories {
+        let roots: Vec<PathBuf> = written.roots.iter().map(path).collect();
+        startup::take_new_repositories(&roots, written, &mut budget, &mut quarantine)?;
+    }
     // The whole tree again, since a run can move a Git folder or make one.
     let mut folders = Vec::new();
     for root in written.roots.iter().chain(&written.later).map(path) {
@@ -248,7 +263,6 @@ fn settle(
         .iter()
         .map(|link| (link.dev, link.ino, link.at.as_slice()))
         .collect();
-    let mut quarantine = quarantine::Quarantine::new(guard_home);
     for folder in folders {
         let Some(found) = walk::links(&folder, &mut budget, true)? else {
             continue;
@@ -259,7 +273,7 @@ fn settle(
             }
         }
     }
-    Ok(quarantine.report().into_iter().collect())
+    Ok(quarantine.report())
 }
 
 fn private_directory(directory: &Path) -> std::io::Result<()> {
@@ -400,6 +414,7 @@ fn begin_operation(input: &Value) -> Result<Value, String> {
     let roots = Roots {
         searched: &searched,
         later: &[],
+        new_repositories: input.get("new_repositories") == Some(&Value::Bool(true)),
     };
     let begun = begin(&guard_home, &roots, pair, owner).map_err(|unchecked| {
         if let Some((marker, sentinel)) = pair {

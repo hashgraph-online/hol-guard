@@ -38,6 +38,10 @@ pub(super) struct Record {
     pub(super) folders: Vec<Folder>,
     pub(super) links: Vec<Link>,
     pub(super) marks: Option<[Vec<u8>; 2]>,
+    /// The box could write a new repository: check any that is not in
+    /// `folders` for hooks and settings that start a program.
+    #[serde(default)]
+    pub(super) new_repositories: bool,
 }
 
 fn plain(bytes: &[u8]) -> Option<&Path> {

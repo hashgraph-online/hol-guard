@@ -42,6 +42,7 @@ impl Fixture {
         let roots = Roots {
             searched,
             later: &[],
+            new_repositories: false,
         };
         begin(&self.home, &roots, None, owner).unwrap()
     }

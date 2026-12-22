@@ -33,7 +33,7 @@ impl Budget {
         }
     }
 
-    fn spend(&mut self) -> Result<(), Unchecked> {
+    pub(super) fn spend(&mut self) -> Result<(), Unchecked> {
         self.left = self.left.saturating_sub(1);
         if self.left == 0 || Instant::now() > self.deadline {
             return Err(Unchecked {
@@ -45,7 +45,7 @@ impl Budget {
     }
 }
 
-fn unreadable(path: &Path) -> Unchecked {
+pub(super) fn unreadable(path: &Path) -> Unchecked {
     Unchecked::new(format!("{} could not be read", super::shown(path)))
 }
 

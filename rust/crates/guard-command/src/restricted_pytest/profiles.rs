@@ -67,6 +67,8 @@ mod git_folders_box_tests;
 #[cfg(all(test, target_os = "macos"))]
 #[path = "mac_box_git_tests.rs"]
 mod mac_box_git_tests;
+#[path = "pytest_git_data.rs"]
+mod pytest_git_data;
 #[path = "workspace_box_marks.rs"]
 mod workspace_box_marks;
 #[cfg(test)]
@@ -375,6 +377,9 @@ fn compose_macos_profile(
             input.profile_version.as_str(),
             "vitest-readonly-v1" | "node-build-output-v1"
         )));
+    } else {
+        lines.extend(pytest_git_data::macos_rules(&input.workspace)?);
+        lines.extend(workspace_box_marks::rules(input)?);
     }
     Ok(lines.join("\n"))
 }
@@ -437,10 +442,12 @@ fn bubblewrap_argv(input: &Input) -> Result<Vec<String>, RestrictedPytestError> 
     );
     let workspace = input.workspace.to_string_lossy().into_owned();
     let private = input.private_root.to_string_lossy().into_owned();
+    argv.extend(["--bind".to_owned(), workspace.clone(), workspace]);
+    for path in pytest_git_data::linux_read_only(&input.workspace)? {
+        let path = path.to_string_lossy().into_owned();
+        argv.extend(["--ro-bind".to_owned(), path.clone(), path]);
+    }
     argv.extend([
-        "--bind".to_owned(),
-        workspace.clone(),
-        workspace,
         "--dir".to_owned(),
         private.clone(),
         "--bind".to_owned(),

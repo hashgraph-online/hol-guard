@@ -496,3 +496,4 @@ mod race;
 mod tests;
 #[path = "workspace_profile_links_walk.rs"]
 mod walker;
+pub(in crate::restricted_pytest) use walker::visit_files;

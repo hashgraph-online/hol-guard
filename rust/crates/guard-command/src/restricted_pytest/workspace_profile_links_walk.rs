@@ -134,6 +134,22 @@ pub(super) fn walk(
     Ok(stable)
 }
 
+/// [`walk`] within the launch bounds, giving each file's path, its path
+/// relative to `root` and whether it is a symbolic link.
+pub(in crate::restricted_pytest) fn visit_files(
+    root: &Path,
+    mut visit: impl FnMut(&Path, &str, bool),
+) -> Result<bool, RestrictedPytestError> {
+    walk(
+        root,
+        super::BOUNDS,
+        &|_, _| false,
+        |path, relative, entry| {
+            visit(path, relative, entry.link);
+        },
+    )
+}
+
 /// An entry removed after its directory was listed.
 pub(super) fn gone(error: &std::io::Error) -> bool {
     error.kind() == std::io::ErrorKind::NotFound

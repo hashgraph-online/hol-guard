@@ -1,5 +1,5 @@
 //! Seatbelt composition for `workspace-contained-v1`, kept apart from
-//! `compose_macos_profile` so the existing profile bytes stay fixed.
+//! `compose_macos_profile`, which the read-only runs and pytest use.
 use super::super::workspace_grant::GrantRules;
 use super::*;
 use crate::harness_config_names::{
