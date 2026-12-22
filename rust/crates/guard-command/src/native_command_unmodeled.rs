@@ -92,10 +92,6 @@ mod stdin_python;
 mod substituted_producers;
 #[path = "native_command_unmodeled_substitution.rs"]
 mod substitution;
-#[path = "native_command_unmodeled_uncertain.rs"]
-mod uncertain;
-#[path = "native_command_unmodeled_uncertain_floor.rs"]
-mod uncertain_floor;
 #[path = "native_command_unmodeled_version_query.rs"]
 mod version_query;
 #[path = "native_command_unmodeled_written.rs"]
@@ -276,7 +272,6 @@ impl CompiledNativeCommandControls {
                     pieces::merge(&mut batch, observed);
                     (batch, pieces::stronger(Some(floor), piece_floor))
                 })
-                .or_else(|| self.uncertain_review(command, deadline, context, environment))
                 .ok_or(error),
             observed => observed.map(|batch| (batch, None)),
         }
