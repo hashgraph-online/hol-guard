@@ -175,26 +175,56 @@ def _inherited_env(
 
 
 def _proved_process_scope(
-    tree: ast.Module, nodes: list[ast.AST], calls: list[ast.Call],
-    filters: set[ast.DictComp], edits: dict[ast.expr, str],
+    tree: ast.Module,
+    nodes: list[ast.AST],
+    calls: list[ast.Call],
+    filters: set[ast.DictComp],
+    edits: dict[ast.expr, str],
 ) -> bool:
     """Only inspect scopes whose syntax cannot replace the checked bindings."""
     wrappers = {
-        fn.name for fn in tree.body if isinstance(fn, ast.FunctionDef)
+        fn.name
+        for fn in tree.body
+        if isinstance(fn, ast.FunctionDef)
         and any(isinstance(stmt, ast.Return) and stmt.value in calls for stmt in fn.body)
     }
     shapes = (
-        ast.Module, ast.FunctionDef, ast.arguments, ast.arg, ast.Import, ast.alias,
-        ast.Assign, ast.Return, ast.Expr, ast.Call, ast.Attribute, ast.Name, ast.Constant,
-        ast.List, ast.Tuple, ast.Dict, ast.BinOp, ast.Add, ast.Subscript, ast.DictComp,
-        ast.comprehension, ast.Compare, ast.In, ast.keyword, ast.Load, ast.Store,
+        ast.Module,
+        ast.FunctionDef,
+        ast.arguments,
+        ast.arg,
+        ast.Import,
+        ast.alias,
+        ast.Assign,
+        ast.Return,
+        ast.Expr,
+        ast.Call,
+        ast.Attribute,
+        ast.Name,
+        ast.Constant,
+        ast.List,
+        ast.Tuple,
+        ast.Dict,
+        ast.BinOp,
+        ast.Add,
+        ast.Subscript,
+        ast.DictComp,
+        ast.comprehension,
+        ast.Compare,
+        ast.In,
+        ast.keyword,
+        ast.Load,
+        ast.Store,
     )
     for node in nodes:
         if not isinstance(node, shapes):
             return False
         if isinstance(node, ast.FunctionDef) and (
-            node not in tree.body or node.decorator_list or node.returns is not None
-            or node.args.defaults or any(value is not None for value in node.args.kw_defaults)
+            node not in tree.body
+            or node.decorator_list
+            or node.returns is not None
+            or node.args.defaults
+            or any(value is not None for value in node.args.kw_defaults)
         ):
             return False
         if isinstance(node, ast.arg) and node.annotation is not None:
@@ -207,8 +237,13 @@ def _proved_process_scope(
             return False
         if isinstance(node, ast.Attribute) and (
             not isinstance(node.ctx, ast.Load)
-            or ast.unparse(node) not in {
-                "subprocess.run", "subprocess.PIPE", "subprocess.DEVNULL", "os.environ", "os.environ.get",
+            or ast.unparse(node)
+            not in {
+                "subprocess.run",
+                "subprocess.PIPE",
+                "subprocess.DEVNULL",
+                "os.environ",
+                "os.environ.get",
             }
         ):
             return False
@@ -219,7 +254,8 @@ def _proved_process_scope(
         if isinstance(node, ast.DictComp) and node not in filters:
             return False
         if isinstance(node, ast.Call) and not (
-            node in calls or edits.get(node.func) == "local_setting"
+            node in calls
+            or edits.get(node.func) == "local_setting"
             or (isinstance(node.func, ast.Name) and node.func.id in wrappers)
         ):
             return False

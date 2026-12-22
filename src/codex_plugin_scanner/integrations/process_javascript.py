@@ -379,8 +379,7 @@ def javascript_evidence(content: str) -> ProcessEvidence:
             if len(args) not in (2, 3):
                 return ProcessEvidence()
             if not (
-                (_checked_env(args, nodes, edits) and _fixed_args(args, nodes))
-                or _forwarded(call, args, nodes, edits)
+                (_checked_env(args, nodes, edits) and _fixed_args(args, nodes)) or _forwarded(call, args, nodes, edits)
             ):
                 return ProcessEvidence()
             if len(args) == 3:
