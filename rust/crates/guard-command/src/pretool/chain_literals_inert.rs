@@ -479,6 +479,8 @@ mod process_id;
 
 #[path = "chain_literals_read_value.rs"]
 mod read_value;
+#[path = "chain_literals_shell_pid.rs"]
+pub(super) mod shell_pid;
 
 #[path = "chain_literals_temp_cd.rs"]
 pub(crate) mod temp_cd;

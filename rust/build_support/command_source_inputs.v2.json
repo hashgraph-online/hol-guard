@@ -475,6 +475,7 @@
       "src/pretool/chain_literals_quoted.rs",
       "src/pretool/chain_literals_read_value.rs",
       "src/pretool/chain_literals_replace.rs",
+      "src/pretool/chain_literals_shell_pid.rs",
       "src/pretool/chain_literals_shell_variable.rs",
       "src/pretool/chain_literals_start.rs",
       "src/pretool/chain_literals_temp_cd.rs",
