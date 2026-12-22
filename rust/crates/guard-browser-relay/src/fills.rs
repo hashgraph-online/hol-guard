@@ -1,0 +1,326 @@
+//! Site-bound fill (BPN-T074): the swap of a placeholder for a saved secret, at the protocol.
+//!
+//! The agent types a placeholder and the driver types it into the page. The driver never holds the
+//! value: this module recognises the driver's own typing commands and replaces them with one
+//! `Input.insertText` that carries the value. Playwright MCP types the placeholder with a single
+//! `Input.insertText`, or one key event per character when asked to type slowly; Chrome DevTools
+//! MCP always sends key events (BPN-T007).
+//!
+//! A swap needs an order: the runtime opens one for an allowed tool call as the call is written to
+//! the driver and closes it when the call is answered. Right before the swap the page itself is
+//! asked where it is and what has the focus. The value is typed only on the bound site, and only
+//! into a password field, so a screenshot shows dots. From then on the value is removed from every
+//! message the browser sends the driver, and a screenshot of a page that shows it is held.
+
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+use serde_json::{json, Value};
+use zeroize::Zeroizing;
+
+use crate::command::{hold_reply, Command};
+use crate::scrub::{clean_message, clean_value, Scrub};
+
+pub use crate::scrub::MIN_SECRET_CHARS;
+
+const TYPE_TEXT: &str = "Input.insertText";
+const KEY_EVENT: &str = "Input.dispatchKeyEvent";
+/// Commands whose answer shows the page as a picture, which cannot be searched for the value.
+const PICTURES: [&str; 3] = [
+    "Page.captureScreenshot",
+    "Page.printToPDF",
+    "Page.startScreencast",
+];
+
+const OTHER_SITE: &str = "this saved secret belongs to another site, so it was not typed";
+const NOT_MASKED: &str = "a saved secret is typed only into a password field of the page itself";
+const UNKNOWN_PAGE: &str = "the page did not say which field has the focus, so nothing was typed";
+const SHOWN: &str = "the page shows a saved secret, so it cannot be captured";
+const UNCHECKED: &str = "Guard could not check the page for a saved secret";
+
+/// The page's own site and whether the focused element is an editable password field.
+const FOCUSED: &str = "(()=>{let e=document.activeElement;\
+while(e&&e.shadowRoot&&e.shadowRoot.activeElement)e=e.shadowRoot.activeElement;\
+return JSON.stringify([location.origin,!!e&&e.localName==='input'&&e.type==='password'\
+&&!e.disabled&&!e.readOnly])})()";
+
+/// The text and unmasked field values the page shows, with those of the frames it can read.
+const SHOWN_TEXT: &str = "(()=>{const out=[];const walk=(root)=>{\
+for(const e of root.querySelectorAll('*')){\
+if((e.localName==='input'&&e.type!=='password')||e.localName==='textarea')out.push(e.value);\
+if(e.shadowRoot){out.push(e.shadowRoot.textContent);walk(e.shadowRoot)}\
+if(e.localName==='iframe'||e.localName==='frame'){let d=null;\
+try{d=e.contentDocument}catch{}if(d&&d.body){out.push(d.body.innerText);walk(d)}}}};\
+if(document.body){out.push(document.body.innerText);walk(document)}return out.join('\\n')})()";
+
+/// One saved secret an allowed call may type.
+pub struct FillOrder {
+    /// What the agent typed, whole: `{{guard:<name>}}`.
+    pub placeholder: String,
+    /// The origin the secret is bound to.
+    pub site: String,
+    pub value: Zeroizing<String>,
+    /// How many fields of the call name it.
+    pub uses: usize,
+}
+
+/// What became of one order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Filled {
+    pub placeholder: String,
+    /// How many fields received the value.
+    pub times: usize,
+}
+
+struct Open {
+    call: String,
+    orders: Vec<(FillOrder, usize)>,
+}
+
+#[derive(Default)]
+struct State {
+    open: Vec<Open>,
+    /// The start of a placeholder typed so far, kept from the page.
+    typed: String,
+    /// Keys whose press was kept from the page and whose release must be too.
+    held_keys: Vec<String>,
+    /// Every secret typed so far, or about to be.
+    scrubs: Vec<Scrub>,
+}
+
+/// The orders and typed secrets of one relay.
+#[derive(Default)]
+pub struct Fills {
+    state: Mutex<State>,
+}
+
+/// What to do with a command the decider forwards.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Step {
+    /// Not a fill's: forward it as it is.
+    Pass,
+    /// Answer the driver with this and send the browser nothing.
+    Answer(String),
+    /// Send the browser this instead. Never log it: it carries the value.
+    Send(String),
+}
+
+/// Asks the page of a session to evaluate an expression; `None` when it gives no text in time.
+pub(crate) type Ask<'a> = dyn Fn(Option<&str>, &str) -> Option<String> + 'a;
+
+impl Fills {
+    /// Opens the orders of the allowed call `call`, which is being written to the driver now.
+    pub fn open(&self, call: &str, orders: Vec<FillOrder>) {
+        let mut state = self.lock();
+        state.open.retain(|open| open.call != call);
+        state.open.push(Open {
+            call: call.to_owned(),
+            orders: orders.into_iter().map(|order| (order, 0)).collect(),
+        });
+    }
+
+    /// Closes the call's orders; what became of each.
+    pub fn close(&self, call: &str) -> Vec<Filled> {
+        let mut state = self.lock();
+        let Some(index) = state.open.iter().position(|open| open.call == call) else {
+            return Vec::new();
+        };
+        let open = state.open.remove(index);
+        if state.open.is_empty() {
+            state.typed.clear();
+            state.held_keys.clear();
+        }
+        open.orders
+            .into_iter()
+            .map(|(order, times)| Filled {
+                placeholder: order.placeholder,
+                times,
+            })
+            .collect()
+    }
+
+    /// Replaces every typed secret in `value`, a message on its way to the agent.
+    pub fn clean(&self, value: &mut Value) {
+        let state = self.lock();
+        clean_value(&state.scrubs.iter().collect::<Vec<_>>(), value);
+    }
+
+    /// `message` from the browser without any typed secret; `None` when it holds none.
+    pub(crate) fn clean_message(&self, message: &str) -> Option<String> {
+        clean_message(&self.lock().scrubs, message)
+    }
+
+    /// Decides what the browser gets for a command the decider forwards.
+    pub(crate) fn step(&self, command: &Command, page_site: Option<&str>, ask: &Ask<'_>) -> Step {
+        if PICTURES.contains(&command.method.as_str()) {
+            return self.picture(command, ask);
+        }
+        let order = {
+            let mut state = self.lock();
+            if state.open.is_empty() {
+                return Step::Pass;
+            }
+            match state.type_on(command) {
+                Typed::Other => return Step::Pass,
+                Typed::Part => return done(command),
+                Typed::Kept(text) => return Step::Send(typing(command, &text)),
+                Typed::Whole(order) => order,
+            }
+        };
+        // The lock is not held here: the page's answer arrives through `clean_message`.
+        self.swap(command, order, page_site, ask)
+    }
+
+    fn swap(
+        &self,
+        command: &Command,
+        order: Whole,
+        page_site: Option<&str>,
+        ask: &Ask<'_>,
+    ) -> Step {
+        let refuse = |reason: &str| Step::Answer(hold_reply(command, reason));
+        if page_site != Some(order.site.as_str()) {
+            return refuse(OTHER_SITE);
+        }
+        let focus = ask(command.session_id.as_deref(), FOCUSED)
+            .and_then(|answer| serde_json::from_str::<(String, bool)>(&answer).ok());
+        match focus {
+            None => return refuse(UNKNOWN_PAGE),
+            Some((site, _)) if site != order.site => return refuse(OTHER_SITE),
+            Some((_, false)) => return refuse(NOT_MASKED),
+            Some((_, true)) => {}
+        }
+        let mut state = self.lock();
+        // Before the value leaves Guard, so no answer to it can pass unscrubbed.
+        state
+            .scrubs
+            .retain(|scrub| scrub.placeholder() != order.placeholder);
+        state
+            .scrubs
+            .push(Scrub::new(&order.placeholder, &order.value));
+        let left = state
+            .open
+            .iter_mut()
+            .flat_map(|open| open.orders.iter_mut())
+            .find(|(known, times)| known.placeholder == order.placeholder && *times < known.uses);
+        let Some((_, times)) = left else {
+            return refuse(UNKNOWN_PAGE);
+        };
+        *times += 1;
+        Step::Send(typing(command, &order.value))
+    }
+
+    /// Holds a picture of a page that shows a typed secret.
+    fn picture(&self, command: &Command, ask: &Ask<'_>) -> Step {
+        if self.lock().scrubs.is_empty() {
+            return Step::Pass;
+        }
+        let hold = |reason: &str| Step::Answer(hold_reply(command, reason));
+        match ask(command.session_id.as_deref(), SHOWN_TEXT) {
+            None => hold(UNCHECKED),
+            Some(shown) if self.lock().scrubs.iter().any(|scrub| scrub.holds(&shown)) => {
+                hold(SHOWN)
+            }
+            Some(_) => Step::Pass,
+        }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// A placeholder typed to its end, with a copy of its order.
+struct Whole {
+    placeholder: String,
+    site: String,
+    value: Zeroizing<String>,
+}
+
+enum Typed {
+    /// Nothing to do with a placeholder.
+    Other,
+    /// Part of one, kept from the page.
+    Part,
+    /// Typing that began like a placeholder and is not one: all of it goes to the page.
+    Kept(String),
+    Whole(Whole),
+}
+
+impl State {
+    /// Reads one typing command against the placeholders still to be filled.
+    fn type_on(&mut self, command: &Command) -> Typed {
+        let text = |field: &str| command.params.get(field).and_then(Value::as_str);
+        let key = text("key").unwrap_or_default();
+        let press = match command.method.as_str() {
+            TYPE_TEXT => false,
+            KEY_EVENT if text("type") == Some("keyUp") => {
+                let held = self.held_keys.iter().position(|held| held == key);
+                return held.map_or(Typed::Other, |index| {
+                    self.held_keys.remove(index);
+                    Typed::Part
+                });
+            }
+            KEY_EVENT => true,
+            _ => return Typed::Other,
+        };
+        let Some(text) = text("text").filter(|text| !text.is_empty()) else {
+            return Typed::Other;
+        };
+        let typed = format!("{}{text}", self.typed);
+        let next = self
+            .open
+            .iter()
+            .flat_map(|open| &open.orders)
+            .filter(|(order, times)| *times < order.uses)
+            .find(|(order, _)| order.placeholder.starts_with(&typed));
+        let Some((order, _)) = next else {
+            let kept = !self.typed.is_empty();
+            self.typed.clear();
+            return if kept {
+                Typed::Kept(typed)
+            } else {
+                Typed::Other
+            };
+        };
+        let whole = (order.placeholder == typed).then(|| Whole {
+            placeholder: order.placeholder.clone(),
+            site: order.site.clone(),
+            value: order.value.clone(),
+        });
+        if press {
+            self.held_keys.push(key.to_owned());
+        }
+        match whole {
+            Some(whole) => {
+                self.typed.clear();
+                Typed::Whole(whole)
+            }
+            None => {
+                self.typed = typed;
+                Typed::Part
+            }
+        }
+    }
+}
+
+/// The command that types `text` in place of `command`, under its id.
+fn typing(command: &Command, text: &str) -> String {
+    let mut typed = json!({
+        "id": command.id,
+        "method": TYPE_TEXT,
+        "params": {"text": text},
+    });
+    if let Some(session) = &command.session_id {
+        typed["sessionId"] = Value::from(session.as_str());
+    }
+    typed.to_string()
+}
+
+/// The answer a typing command gets when it did what it should.
+fn done(command: &Command) -> Step {
+    let mut reply = json!({"id": command.id, "result": {}});
+    if let Some(session) = &command.session_id {
+        reply["sessionId"] = Value::from(session.as_str());
+    }
+    Step::Answer(reply.to_string())
+}

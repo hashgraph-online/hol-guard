@@ -13,11 +13,13 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use serde_json::Value;
 
+use crate::asker::Asker;
 use crate::caps::{COMMANDS_AWAITING_REPLY, CONNECTION_BUFFER_BYTES, MESSAGE_BYTES};
 use crate::command::{
     facts, hold_reply, note_forwarded, parse_command, RelayDecider, RelayDecision,
 };
 use crate::downloads::{Downloads, Seen};
+use crate::fills::{Fills, Step};
 use crate::frame::{decode, encode, new_mask, Sender};
 use crate::message::{to_frame, Message, Reassembler};
 use crate::targets::Tracker;
@@ -39,6 +41,8 @@ pub(crate) struct Pump {
     pub(crate) tracker: Tracker,
     /// The holding folder of a browser Guard started (BPN-T062).
     pub(crate) downloads: Option<Arc<Downloads>>,
+    /// The saved secrets the driver's calls may type (BPN-T074).
+    pub(crate) fills: Option<Arc<Fills>>,
 }
 
 #[derive(Debug)]
@@ -179,6 +183,9 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// The secrets a connection may type and Guard's questions to its pages.
+type Filling = (Arc<Fills>, Arc<Asker>);
+
 /// Commands forwarded and not yet answered, by id.
 pub(crate) type Pending = Arc<Mutex<HashMap<u64, u32>>>;
 
@@ -190,6 +197,7 @@ impl Pump {
         let to_browser = Writer::new(self.upstream.try_clone()?, true);
         let tracker = Arc::new(Mutex::new(self.tracker));
         let pending: Pending = Arc::default();
+        let filling = self.fills.map(|fills| (fills, Arc::new(Asker::default())));
         let mut from_client = Reader::new(
             self.client,
             self.client_leftover,
@@ -206,7 +214,7 @@ impl Pump {
         let browser_side = {
             let (to_client, to_browser) = (to_client.clone(), to_browser.clone());
             let (tracker, pending) = (tracker.clone(), pending.clone());
-            let downloads = self.downloads.clone();
+            let (downloads, filling) = (self.downloads.clone(), filling.clone());
             std::thread::Builder::new()
                 .name("guard-browser-relay-upstream".to_owned())
                 .spawn(move || {
@@ -217,6 +225,7 @@ impl Pump {
                         &tracker,
                         &pending,
                         downloads.as_ref(),
+                        filling.as_ref(),
                     )
                 })?
         };
@@ -227,6 +236,7 @@ impl Pump {
             &tracker,
             &pending,
             self.downloads.as_deref(),
+            filling.as_ref(),
             decider,
         );
         if let Stop::Protocol(code) = stop {
@@ -246,6 +256,7 @@ fn client_loop(
     tracker: &Mutex<Tracker>,
     pending: &Pending,
     downloads: Option<&Downloads>,
+    filling: Option<&Filling>,
     decider: &mut dyn RelayDecider,
 ) -> Stop {
     loop {
@@ -281,15 +292,29 @@ fn client_loop(
                                 }
                                 same
                             };
-                            if still {
-                                *lock(pending).entry(command.id).or_insert(0) += 1;
+                            let step = match filling {
+                                _ if !still => Step::Answer(hold_reply(&command, PAGE_MOVED)),
+                                Some((fills, asker)) => fills.step(
+                                    &command,
+                                    command_facts.page_site.as_deref(),
+                                    &|session, asked| asker.ask(to_browser, session, asked),
+                                ),
+                                None => Step::Pass,
+                            };
+                            let text = match step {
+                                Step::Answer(reply) => Err(reply),
+                                Step::Send(typed) => Ok(typed),
                                 // A driver's download folder becomes the holding folder.
-                                let text = downloads
+                                Step::Pass => Ok(downloads
                                     .and_then(|downloads| downloads.rewrite(&command))
-                                    .unwrap_or(text);
-                                to_browser.send(&Message::Text(text))
-                            } else {
-                                to_client.send(&Message::Text(hold_reply(&command, PAGE_MOVED)))
+                                    .unwrap_or(text)),
+                            };
+                            match text {
+                                Ok(text) => {
+                                    *lock(pending).entry(command.id).or_insert(0) += 1;
+                                    to_browser.send(&Message::Text(text))
+                                }
+                                Err(reply) => to_client.send(&Message::Text(reply)),
                             }
                         }
                         RelayDecision::Hold { reason } => {
@@ -319,10 +344,14 @@ fn browser_loop(
     tracker: &Mutex<Tracker>,
     pending: &Pending,
     downloads: Option<&Arc<Downloads>>,
+    filling: Option<&Filling>,
 ) {
     loop {
         let sent = match reader.next() {
             Ok(Message::Text(text)) => {
+                if filling.is_some_and(|(_, asker)| asker.take(&text)) {
+                    continue;
+                }
                 observe(&text, tracker, pending);
                 match downloads.map(|downloads| (downloads, downloads.observe(&text))) {
                     // The driver hears a download finished only once Guard decided it.
@@ -333,7 +362,10 @@ fn browser_loop(
                         });
                         Ok(())
                     }
-                    _ => to_client.send(&Message::Text(text)),
+                    _ => {
+                        let cleaned = filling.and_then(|(fills, _)| fills.clean_message(&text));
+                        to_client.send(&Message::Text(cleaned.unwrap_or(text)))
+                    }
                 }
             }
             Ok(Message::Binary(bytes)) => to_client.send(&Message::Binary(bytes)),

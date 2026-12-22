@@ -11,6 +11,7 @@ use crate::capability::{Capability, Route};
 use crate::command::RelayDecider;
 use crate::discovery::{rewrite, DiscoveryKind};
 use crate::downloads::Downloads;
+use crate::fills::Fills;
 use crate::handshake::{
     check_upgrade_response, client_request, new_client_key, parse_request, upgrade_response,
     HandshakeError, Request,
@@ -92,6 +93,7 @@ struct Shared {
     active: AtomicBool,
     handlers: AtomicUsize,
     stop: OnceLock<Arc<StopCheck>>,
+    fills: OnceLock<Arc<Fills>>,
 }
 
 impl Shared {
@@ -128,6 +130,7 @@ impl Relay {
             active: AtomicBool::new(false),
             handlers: AtomicUsize::new(0),
             stop: OnceLock::new(),
+            fills: OnceLock::new(),
         };
         Ok(Self {
             listener,
@@ -139,6 +142,12 @@ impl Relay {
     /// first does.
     pub fn stopped_when(self, stopped: Arc<StopCheck>) -> Self {
         let _ = self.shared.stop.set(stopped);
+        self
+    }
+
+    /// Types the saved secrets `fills` holds orders for in place of their placeholders.
+    pub fn filling(self, fills: Arc<Fills>) -> Self {
+        let _ = self.shared.fills.set(fills);
         self
     }
 
@@ -318,6 +327,7 @@ fn relay(
         upstream_leftover,
         tracker,
         downloads,
+        fills: shared.fills.get().cloned(),
     };
     // Held until the connection ends. Without its watch, a stop could not close the connection.
     let _watch = match shared.stop.get() {

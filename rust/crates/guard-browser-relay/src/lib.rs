@@ -8,12 +8,14 @@
 //! (BP-T083); it uses only `std::net` and threads, with no async runtime.
 #![forbid(unsafe_code)]
 
+mod asker;
 pub mod capability;
 pub mod command;
 pub mod discovery;
 mod download_mark;
 pub mod downloads;
 pub mod file_kind;
+pub mod fills;
 pub mod frame;
 pub mod handshake;
 mod http;
@@ -21,6 +23,7 @@ pub mod message;
 pub mod page_gate;
 pub mod peer;
 mod pump;
+mod scrub;
 pub mod serve;
 pub mod stop;
 pub mod targets;
@@ -61,6 +64,10 @@ mod discovery_tests;
 mod downloads_tests;
 #[cfg(test)]
 mod file_kind_tests;
+#[cfg(test)]
+mod fills_serve_tests;
+#[cfg(test)]
+mod fills_tests;
 #[cfg(test)]
 mod frame_tests;
 #[cfg(test)]
