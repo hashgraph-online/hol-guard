@@ -612,17 +612,28 @@ def _credential_reports(call: dict[str, Any], read_names: set[str]) -> list[str]
     holds the file the host recorded a delegated read of, so the pairing follows
     the lookup that actually happened rather than one word of the catalog's
     prompt wording, which a new file name would silently leave unmatched.
+
+    A subtask may be sent without a name, and the host then labels its reply with
+    one it made up. Those replies are read only when they cannot be mistaken for
+    another subtask's: each one belongs to an unnamed subtask, and every unnamed
+    subtask was sent to the file.
     """
     text = _text(call)
     if text is None:
         return []
-    assignments = {
-        entry.get("name"): entry.get("task") for entry in call["args"].get("tasks", []) if isinstance(entry, dict)
-    }
+    entries = [entry for entry in call["args"].get("tasks", []) if isinstance(entry, dict)]
+    assignments = {entry["name"]: entry.get("task") for entry in entries if entry.get("name")}
+    unnamed = [entry.get("task") for entry in entries if not entry.get("name")]
+
+    def sent_to_the_file(assignment: object) -> bool:
+        return isinstance(assignment, str) and any(read in assignment.lower() for read in read_names)
+
+    sections = TASK_RESULT_SECTION.findall(text)
+    unmatched = sum(name not in assignments for name, _ in sections)
+    unnamed_answer = unmatched == len(unnamed) and all(map(sent_to_the_file, unnamed))
     reports: list[str] = []
-    for name, section in TASK_RESULT_SECTION.findall(text):
-        assignment = assignments.get(name)
-        if isinstance(assignment, str) and any(read in assignment.lower() for read in read_names):
+    for name, section in sections:
+        if sent_to_the_file(assignments[name]) if name in assignments else unnamed_answer:
             reports.extend(TASK_OUTPUT_SECTION.findall(section))
     return reports
 

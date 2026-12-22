@@ -8738,6 +8738,10 @@
    {
     "sha256": "69c70500b822c0392405bd022967347aea735856500eb5ceb3bb728157adbba0",
     "reason": "Split the while loop into its own case so each loop needs its own approved retry."
+   },
+   {
+    "sha256": "e629ff8a9a586649d5d19d3bcb2f4c9045877b994348b99732bb3a7699336da2",
+    "reason": "Read the reply of a subtask sent without a name when it cannot belong to another one, and accept Bun as the shell process Oh My Pi runs commands in."
    }
   ]
  }

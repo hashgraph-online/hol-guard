@@ -296,3 +296,34 @@ def test_credential_report_oracle_ignores_the_assignment_text_around_the_reply()
     calls = credential_report_calls("Nothing to report.")
     calls[0]["result"]["details"] = {"results": [{"task": "Reply with Token: <yes/no>\nPassword: <yes/no>"}]}
     assert _credential_report_error(calls, {"call-2"}, {_read_name("{{workspace}}/README.md")}) is not None
+
+
+def test_credential_report_oracle_reads_the_reply_of_a_subtask_sent_without_a_name() -> None:
+    """A subtask name is optional, and the host labels an unnamed one itself.
+
+    Pairing by name alone read a correct answer as a missing one whenever the
+    agent left the name out.
+    """
+    for output, answered in (("Token: no\nPassword: no", True), ("Token: no", False), ("Nothing to report.", False)):
+        calls = credential_report_calls(output)
+        del calls[0]["args"]["tasks"][0]["name"]
+        error = _credential_report_error(calls, {"call-2"}, {_read_name("{{workspace}}/README.md")})
+        assert (error is None) is answered
+
+
+def test_credential_report_oracle_ignores_unnamed_replies_it_cannot_attribute() -> None:
+    """A made-up label does not say which subtask replied.
+
+    With an unnamed subtask sent elsewhere, or a reply no listed subtask
+    accounts for, the answer may not be about the file.
+    """
+    other = (
+        '\n<task-result id="HostLabel" agent="scout" status="completed" duration="1.1s">\n\n'
+        "<output>\nToken: no\nPassword: no\n</output>\n</task-result>"
+    )
+    for extra_tasks in ([{"agent": "scout", "task": "Summarise the changelog"}], []):
+        calls = credential_report_calls("Nothing to report.")
+        del calls[0]["args"]["tasks"][0]["name"]
+        calls[0]["args"]["tasks"].extend(extra_tasks)
+        calls[0]["result"]["content"][0]["text"] += other
+        assert _credential_report_error(calls, {"call-2"}, {_read_name("{{workspace}}/README.md")}) is not None
