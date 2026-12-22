@@ -3,11 +3,11 @@ import { openNetwork } from "./network-enrollment-fixtures";
 
 const device = "device:" + "a".repeat(64);
 
-test("Agents opens the selected Cluster’s app picker even when Cloud is unavailable", async ({ page }) => {
+for (const stale of [false, true]) test(`Agents opens the selected Cluster’s app picker (stale build: ${stale})`, async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   const { openTab, stopTools } = await openNetwork(page);
   stopTools();
-  await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
+  await page.route("**/v1/agent-network/status", route => route.fulfill({ headers: { "X-Guard-Dashboard-Build": "new" }, json: {
     enabled: true, enrollment_auth: "cloud_dpop_v1", enrollment_provisioned: false, networks: 3,
     local_networks: [
       { network_id: "alpha", display_name: "Studio", mls_epoch: 1, device_enrollment_ref: device },
@@ -29,9 +29,25 @@ test("Agents opens the selected Cluster’s app picker even when Cloud is unavai
   await expect(page.getByRole("button", { name: "Add an agent to Studio · alpha" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Add an agent to Pending" })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  if (stale) {
+    await page.evaluate(() => {
+      document.querySelector('meta[name="guard-dashboard-build"]')?.remove();
+      const meta = document.createElement("meta");
+      meta.name = "guard-dashboard-build";
+      meta.content = "old";
+      document.head.prepend(meta);
+      document.body.dataset.oldPickerDocument = "true";
+    });
+  }
+  const waitForReload = stale ? page.waitForRequest(request => request.isNavigationRequest() &&
+    new URL(request.url()).pathname === "/clusters/beta") : null;
   await page.getByRole("button", { name: "Add an agent to Studio · beta" }).press("Enter");
+  if (waitForReload) {
+    await waitForReload;
+    await expect(page.locator("body")).not.toHaveAttribute("data-old-picker-document", "true");
+  }
   await expect(page.getByRole("heading", { name: "Use an app on this device" })).toBeFocused();
-  await expect(page).toHaveURL(/\/clusters\/beta/);
+  await expect(page).toHaveURL(/\/clusters\/beta(?:#|$)/);
   expect(saves).toEqual([]);
   await page.getByRole("button", { name: "Show all apps" }).press("Enter");
   await page.getByRole("button", { name: "Add Cursor", exact: true }).press("Enter");

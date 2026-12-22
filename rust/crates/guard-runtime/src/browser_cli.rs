@@ -1,12 +1,13 @@
 //! `hol-guard browser`: explain a browser tool call, report a review that should not have asked,
-//! say why a stored browser review asked (`why`), and the `status`, `sites` and `grants`
-//! commands of `browser-state`. `why` reads one stored approval read-only, like `report-prompt`.
+//! say why a stored browser review asked (`why`), and the `status`, `sites`, `grants`
+//! and `stop` commands of `browser-state`. `why` reads one stored approval read-only, like `report-prompt`.
 //!
 //! The Python CLI finds this runtime, resolves the Guard home and hands every word here. `explain`
 //! and `report-prompt` run in this process: `explain` projects the call through the named shipped
 //! driver profile and evaluates it under the default policy, `report-prompt` reads one stored
 //! approval and prints an anonymized case skeleton. Neither writes anything or reads a saved
-//! approval, grant or setting as a decision. `status`, `sites` and `grants` go to `browser-state`.
+//! approval, grant or setting as a decision. `status`, `sites`, `grants` and
+//! `stop` go to `browser-state`.
 
 use std::io::Write;
 
@@ -37,7 +38,7 @@ use args::{Action, Parsed};
 pub(crate) const COMMAND: &str = "browser";
 
 /// The words that belong to `browser-state`.
-const STATE_COMMANDS: [&str; 3] = ["status", "sites", "grants"];
+const STATE_COMMANDS: [&str; 4] = ["status", "sites", "grants", "stop"];
 
 /// A refusal shown as `code: message`, or as the JSON error object.
 #[derive(Debug, PartialEq)]

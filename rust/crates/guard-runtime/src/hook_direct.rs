@@ -315,6 +315,15 @@ fn answer(
         Some(posture) => posture == "watch",
         None => snapshot.mode == "observe",
     };
+    // A stop or a pause is the user's own order, so Watch holds the call too.
+    let recording_only = recording_only
+        && !(pre_tool
+            && crate::browser_live::hook::held(
+                Path::new(&request.guard_home),
+                &request.harness,
+                &payload,
+            )
+            .is_some());
     // A saved or Guard Cloud block on this exact command is the daemon's to
     // apply, ahead of the edge's allow and any saved allow; Watch only
     // records it.

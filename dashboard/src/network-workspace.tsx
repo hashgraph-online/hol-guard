@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExter
 import type { GuardCloudUserProfile } from "./guard-types";
 import { HiMiniBeaker } from "react-icons/hi2";
 import { AgentDestinations, NetworkStart, focusNetworkName, focusSetupError } from "./network-start";
+import { useClusterAgentPicker } from "./network-agent-picker-intent";
 import { ClusterHistory } from "./network-history";
 import { networkLabels, sectionCopy } from "./network-choice-labels";
 import { NetworkAgentRecord } from "./network-agent-record";
@@ -36,6 +37,7 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
   const enrollmentScope = useEnrollmentScope(props.cloudProfile, props.cloudWorkspace);
   const currentScope = useRef(enrollmentScope);
   const contextTab = useRef<HTMLButtonElement>(null);
+  const workspaceNode = useRef<HTMLDivElement | null>(null);
   function openContext(project?: ContextWorkspaceScope) {
     setSection({ route, tab: "context", project, owner: enrollmentScope });
     refreshNetworkStatus();
@@ -87,11 +89,8 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
   const [sectionTitle, sectionDescription] = sectionCopy(activeTab, !!routeNetworkId);
   const sendEpoch = selectedNetwork?.mls_epoch;
   const canAdd = status?.enrollment_auth === "cloud_dpop_v1" && !!selectedNetwork && !selectedNetwork.mls_epoch_update_required;
-  function openAgentPicker(target: string) {
-    setSection({ route: target, tab: "agents" });
-    if (target !== route) props.onNavigate(target);
-    requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-local-agent-title], [data-enrollment-title]")?.focus());
-  }
+  const showAgents = useCallback((target: string) => setSection({ route: target, tab: "agents" }), []);
+  const openAgentPicker = useClusterAgentPicker(route, !!routeNetworkId && props.alphaEligible && props.enabled, activeTab === "agents" && canAdd, workspaceNode, props.onNavigate, showAgents);
   // Keep the draft mounted through a failed refresh. Only live status supplies
   // recipients and the epoch, so a stale review cannot start delivery.
   const contextNetwork = activeTab === "context" ? savedNetwork : undefined;
@@ -130,6 +129,7 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
       "Guard couldn’t confirm the last request. Check your saved Clusters before trying again.");
   }, [refreshNetworkStatus, route, props.enabled, props.alphaEligible]);
   const workspace = useCallback((node: HTMLDivElement | null) => {
+    workspaceNode.current = node;
     if (node) notifyNetworkSaved = refreshSaved;
     else if (notifyNetworkSaved === refreshSaved) notifyNetworkSaved = undefined;
   }, [refreshSaved]);

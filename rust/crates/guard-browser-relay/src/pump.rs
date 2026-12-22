@@ -7,7 +7,7 @@
 
 use std::collections::HashMap;
 use std::io::{self, Read, Write};
-use std::net::{Shutdown, TcpStream};
+use std::net::TcpStream;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -19,6 +19,7 @@ use crate::command::{
 };
 use crate::downloads::{Downloads, Seen};
 use crate::frame::{decode, encode, new_mask, Sender};
+use crate::hang_up::hang_up;
 use crate::message::{to_frame, Message, Reassembler};
 use crate::targets::Tracker;
 
@@ -169,7 +170,7 @@ impl Writer {
     }
 
     pub(crate) fn shutdown(&self) {
-        let _ = lock(&self.stream).shutdown(Shutdown::Both);
+        hang_up(&lock(&self.stream));
     }
 }
 
