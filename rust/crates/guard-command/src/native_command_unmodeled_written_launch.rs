@@ -158,8 +158,7 @@ pub(super) fn changes_nothing(step: &Step) -> bool {
             "done" | "fi" => true,
             "for" => matches!(rest, [name, within, ..]
                 if within == "in" && ordinary_shell_variable(name)),
-            // `printf -v PATH` sets a variable.
-            "printf" => rest.first().is_some_and(|first| !first.starts_with('-')),
+            "printf" => only_prints(&rest.join(" ")),
             // `date 01010000` sets the clock.
             "date" => rest
                 .iter()
@@ -177,6 +176,29 @@ pub(super) fn changes_nothing(step: &Step) -> bool {
             }
             program => REPORTS.contains(&program),
         }
+}
+
+/// Whether a `printf` with these operands only prints. `printf -v PATH`, with
+/// or without quotes around the option, and a `%n` in the format set a
+/// variable, and a format taken from a variable could hold either.
+fn only_prints(operands: &str) -> bool {
+    static COUNTS: OnceLock<Regex> = OnceLock::new();
+    let counts =
+        COUNTS.get_or_init(|| Regex::new(r"%[^A-Za-z%]*[hlLjzt]*n").expect("static regex"));
+    let mut quote = None;
+    let mut format = String::new();
+    for character in operands.chars() {
+        match quote {
+            Some(open) if character == open => quote = None,
+            None if matches!(character, '"' | '\'') => quote = Some(character),
+            None if character == ' ' => break,
+            _ => format.push(character),
+        }
+    }
+    !format.is_empty()
+        && !format.starts_with('-')
+        && !format.contains('$')
+        && !counts.is_match(operands)
 }
 
 /// `D=/tmp/w` or `n="3"`: a setting no program reads, with a plain value.
