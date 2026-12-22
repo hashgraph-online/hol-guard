@@ -71,9 +71,21 @@ pub(crate) struct Shell<'a> {
 pub(crate) struct Launchers(Vec<PathBuf>);
 
 impl Launchers {
-    /// From the daemon-start command the install recorded: a Python install
-    /// names its interpreter and package root, a frozen one its executable.
-    pub(crate) fn from_start_command(start: &[String]) -> Self {
+    /// Every launcher recorded for this install: the ones the daemon-start
+    /// command names, then the ones found beside this runtime.
+    pub(crate) fn for_install(start: &[String], runtime: Option<&Path>) -> Self {
+        let mut found = Self::from_start_command(start).0;
+        found.extend(
+            runtime
+                .into_iter()
+                .flat_map(|path| Self::from_runtime(path).0),
+        );
+        Self(found)
+    }
+
+    /// From the daemon-start command: a Python install names its interpreter
+    /// and package root, a frozen one its own executable.
+    fn from_start_command(start: &[String]) -> Self {
         let Some(program) = start
             .first()
             .map(Path::new)
@@ -81,14 +93,6 @@ impl Launchers {
         else {
             return Self(Vec::new());
         };
-        let python = program
-            .file_name()
-            .and_then(|name| name.to_str())
-            .is_some_and(|name| name.to_ascii_lowercase().starts_with("python"));
-        if !python {
-            return Self(vec![program.to_path_buf()]);
-        }
-        let mut found: Vec<PathBuf> = program.parent().map(launcher_in).into_iter().collect();
         // `sys.path.insert(0, '<package root>')` in the recorded bootstrap.
         let root = start.iter().find_map(|argument| {
             let quoted = argument.split_once("sys.path.insert(0, ")?.1;
@@ -96,12 +100,25 @@ impl Launchers {
             let inner = quoted[1..].split_once(quote)?.0;
             Some(PathBuf::from(inner.replace("\\\\", "\\")))
         });
-        found.extend(root.as_deref().and_then(script_of_package_root));
+        let Some(root) = root else {
+            return Self(vec![program.to_path_buf()]);
+        };
+        // The package's own script comes first: the interpreter may be a
+        // system or framework Python, outside the environment it serves.
+        let mut found: Vec<PathBuf> = script_of_package_root(&root).into_iter().collect();
+        // A Windows user install keeps `Scripts` beside `site-packages`.
+        if cfg!(windows) {
+            found.extend(
+                root.parent()
+                    .map(|folder| launcher_in(&folder.join("Scripts"))),
+            );
+        }
+        found.extend(program.parent().map(launcher_in));
         Self(found)
     }
 
-    /// From where this runtime is installed, for the daemon, which holds no
-    /// hook command.
+    /// From where this runtime is installed. The daemon, which holds no hook
+    /// command, has only this.
     pub(crate) fn from_runtime(executable: &Path) -> Self {
         let mut found: Vec<PathBuf> = executable
             .ancestors()

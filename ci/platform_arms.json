@@ -1692,6 +1692,14 @@
   },
   {
    "verdict": "windows-equivalent",
+   "note": "Windows has no execute bit: a file runs by its extension, and the only names looked for there are executable extensions. Compiled off Unix in CI; no Windows test runs this arm.",
+   "file": "rust/crates/guard-runtime/src/codex_hook_bridge_recovery_launcher.rs",
+   "item": "fn runs -- non-Unix block",
+   "cfg": "not(unix)",
+   "body": "54c65c591d93"
+  },
+  {
+   "verdict": "windows-equivalent",
    "note": "Windows has no POSIX owner or mode bits. The Python launcher this replaces skipped the same check off POSIX; the manifest still has to carry a valid HMAC from the owner-only key in the private Guard home.",
    "file": "rust/crates/guard-runtime/src/codex_hook_bridge_trust_files.rs",
    "item": "pub(crate) fn private_to_owner(_metadata: &fs::Metadata) -> Result<(), Private>",

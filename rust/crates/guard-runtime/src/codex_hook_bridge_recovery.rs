@@ -349,7 +349,8 @@ pub(super) fn bootstrap_route(config: &BridgeConfig, prepared: &Prepared) -> Opt
         return None;
     }
     let (found, workdir) = recovery_call(&prepared.data)?;
-    let launchers = Launchers::from_start_command(&config.start_command);
+    let runtime = runtime_executable();
+    let launchers = Launchers::for_install(&config.start_command, runtime.as_deref());
     Some(match judged(&launchers, &found, workdir.as_deref()) {
         Launch::Installed => Route::Respond(allow_recovery()),
         Launch::Other(installed) => Route::Respond(super::supervisor::unless_watch(

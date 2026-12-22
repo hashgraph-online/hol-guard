@@ -23,8 +23,24 @@ fn tool_install(base: &Path, venv: &str) -> (Launchers, PathBuf) {
     let shared = base.join("local/bin");
     std::fs::create_dir_all(&shared).unwrap();
     symlink(venv.join("bin/hol-guard"), shared.join("hol-guard")).unwrap();
-    let python = venv.join("bin/python").to_string_lossy().into_owned();
-    (Launchers::from_start_command(&[python]), shared)
+    let start = python_start(base, &venv.join("bin/python"), &site_packages(&venv));
+    (Launchers::for_install(&start, None), shared)
+}
+
+fn site_packages(prefix: &Path) -> PathBuf {
+    let root = prefix.join("lib/python3.12/site-packages");
+    std::fs::create_dir_all(&root).unwrap();
+    root
+}
+
+/// The daemon-start command an install records, spelled as the adapter does.
+fn python_start(base: &Path, python: &Path, root: &Path) -> Vec<String> {
+    crate::hook_process_spawn::isolated_daemon_start_command(
+        python.to_str().unwrap(),
+        root,
+        &base.join("guard-home"),
+        Some(base),
+    )
 }
 
 fn judge(launchers: &Launchers, program: &str, base: &Path, search: &[&Path]) -> Launch {
@@ -48,6 +64,56 @@ fn a_pipx_and_a_uv_install_run_by_name() {
         let found = judge(&launchers, "hol-guard", &base, &[&shared]);
         assert_eq!(found, Launch::Installed, "{name}");
     }
+}
+
+#[test]
+fn a_pipx_install_on_a_framework_python_runs_by_name() {
+    let base = scratch("framework");
+    let venv = base.join("share/pipx/venvs/hol-guard");
+    let real = venv.join("bin/hol-guard");
+    program(&real, "#!/bin/sh\n");
+    let shared = base.join("local/bin");
+    std::fs::create_dir_all(&shared).unwrap();
+    symlink(&real, shared.join("hol-guard")).unwrap();
+    // The recorded interpreter lives outside the environment, beside a
+    // launcher that belongs to some other install.
+    let framework = base.join("Framework/bin");
+    program(&framework.join("python3"), "#!/bin/sh\n");
+    program(&framework.join("hol-guard"), "#!/bin/sh\n");
+    let start = python_start(&base, &framework.join("python3"), &site_packages(&venv));
+    let launchers = Launchers::for_install(&start, None);
+    assert_eq!(
+        judge(&launchers, "hol-guard", &base, &[&shared, &framework]),
+        Launch::Installed
+    );
+    assert_eq!(
+        launchers.spelled(),
+        Some(real.to_string_lossy().into_owned())
+    );
+}
+
+#[test]
+fn a_desktop_wrapper_is_recognized_from_the_runtime_location() {
+    let base = scratch("desktop");
+    let stable = base.join("core/current-hol-guard");
+    program(&stable, "#!/bin/sh\n");
+    let core = base.join("core/versions/1.0.0/hol-guard");
+    program(&core, "#!/bin/sh\necho versioned\n");
+    let frozen = [core.to_string_lossy().into_owned(), "--recover".to_owned()];
+    let runtime = base.join("core/versions/1.0.0/_internal/hol-guard-runtime");
+    let launchers = Launchers::for_install(&frozen, Some(&runtime));
+    let shim = base.join("shim");
+    program(
+        &shim.join("hol-guard"),
+        &format!(
+            "#!/bin/sh\n# {DESKTOP_WRAPPER_MARKER}\nset -eu\nexec '{}' \"$@\"\n",
+            stable.display()
+        ),
+    );
+    assert_eq!(
+        judge(&launchers, "hol-guard", &base, &[&shim]),
+        Launch::Installed
+    );
 }
 
 #[test]
@@ -117,15 +183,12 @@ fn a_user_install_and_the_desktop_wrapper_are_recognized() {
     let base = scratch("user");
     program(&base.join("system/python3"), "#!/bin/sh\n");
     program(&base.join(".local/bin/hol-guard"), "#!/bin/sh\n");
-    let start = [
-        base.join("system/python3").to_string_lossy().into_owned(),
-        "-c".to_owned(),
-        format!(
-            "import sys;sys.path.insert(0, '{}');",
-            base.join(".local/lib/python3.12/site-packages").display()
-        ),
-    ];
-    let launchers = Launchers::from_start_command(&start);
+    let start = python_start(
+        &base,
+        &base.join("system/python3"),
+        &site_packages(&base.join(".local")),
+    );
+    let launchers = Launchers::for_install(&start, None);
     let bin = base.join(".local/bin");
     assert_eq!(
         judge(&launchers, "hol-guard", &base, &[&bin]),
@@ -134,7 +197,12 @@ fn a_user_install_and_the_desktop_wrapper_are_recognized() {
 
     let core = base.join("core/current-hol-guard");
     program(&core, "#!/bin/sh\n");
-    let launchers = Launchers::from_start_command(&[core.to_string_lossy().into_owned()]);
+    let frozen = [
+        core.to_string_lossy().into_owned(),
+        "--recover".to_owned(),
+        "{}".to_owned(),
+    ];
+    let launchers = Launchers::for_install(&frozen, None);
     let wrapper = base.join("shim/hol-guard");
     let text = format!(
         "#!/bin/sh\n# {DESKTOP_WRAPPER_MARKER}\nset -eu\nexec '{}' \"$@\"\n",
