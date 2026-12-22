@@ -181,3 +181,89 @@ fn an_untracked_post_checkout_is_hidden_and_the_gating_hooks_are_not() {
         .into_owned();
     assert_eq!(argv, ["--ro-bind", "/dev/null", &hidden]);
 }
+
+/// Run one Git command in a real box holding the hook mounts.
+fn boxed_git(workspace: &Path, argv: &[String], args: &[&str]) -> bool {
+    let (_, bwrap) = super::super::select_backend("linux", None, "/usr/bin:/bin").unwrap();
+    Command::new(bwrap)
+        .args(["--dev-bind", "/", "/"])
+        .args(argv)
+        .args(["git", "-C"])
+        .arg(workspace)
+        .args([
+            "-c",
+            "user.name=Fixture",
+            "-c",
+            "user.email=f@example.invalid",
+        ])
+        .args(args)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .status()
+        .unwrap()
+        .success()
+}
+
+/// One script every hook runs: it records its name and fails as `pre-commit`.
+fn dispatcher(path: &Path, workspace: &Path) {
+    hook(path, "unused");
+    let log = workspace.join("ran");
+    std::fs::write(
+        path,
+        format!(
+            "#!/bin/sh\nname=$(basename \"$0\")\necho \"$name\" >>'{}'\n[ \"$name\" != pre-commit ]\n",
+            log.display()
+        ),
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_shared_dispatcher_still_gates_a_commit_in_the_box() {
+    if !super::super::available() {
+        return;
+    }
+    for (name, shape) in [
+        ("shared", "dispatcher"),
+        ("sibling", "sibling"),
+        ("copies", "copies"),
+    ] {
+        let (workspace, private) = repository(name);
+        git(&workspace, &["commit", "-q", "--allow-empty", "-m", "base"]);
+        let hooks = workspace.join(".git/hooks");
+        let withheld = ["post-checkout", "post-merge"];
+        match shape {
+            "dispatcher" => {
+                dispatcher(&hooks.join("run-hook"), &workspace);
+                for link in ["pre-commit", "post-checkout", "post-merge"] {
+                    symlink("run-hook", hooks.join(link)).unwrap();
+                }
+            }
+            "sibling" => {
+                dispatcher(&hooks.join("post-checkout"), &workspace);
+                symlink("post-checkout", hooks.join("pre-commit")).unwrap();
+                symlink("post-checkout", hooks.join("post-merge")).unwrap();
+            }
+            _ => {
+                for copy in withheld.iter().chain(&["pre-commit"]) {
+                    dispatcher(&hooks.join(copy), &workspace);
+                }
+            }
+        }
+        let argv = hook_argv(&workspace, &[], &private, &[]).unwrap();
+        assert!(
+            !boxed_git(
+                &workspace,
+                &argv,
+                &["commit", "-q", "--allow-empty", "-m", "x"]
+            ),
+            "{name}"
+        );
+        assert!(
+            boxed_git(&workspace, &argv, &["checkout", "-q", "-b", "next"]),
+            "{name}"
+        );
+        let ran = std::fs::read_to_string(workspace.join("ran")).unwrap();
+        assert_eq!(ran, "pre-commit\n", "{name}");
+    }
+}

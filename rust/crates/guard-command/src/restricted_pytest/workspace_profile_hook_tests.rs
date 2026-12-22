@@ -1,0 +1,165 @@
+//! The hooks a macOS box withholds, run through Git in the real sandbox.
+
+use super::*;
+use std::os::unix::fs::{symlink, PermissionsExt};
+use std::process::Command;
+
+fn output(program: &str, args: &[&str]) -> String {
+    let found = Command::new(program).args(args).output().unwrap();
+    assert!(found.status.success(), "{program}");
+    String::from_utf8(found.stdout).unwrap().trim().to_owned()
+}
+
+fn scratch(name: &str) -> (PathBuf, PathBuf) {
+    let root = std::env::temp_dir().join(format!("guard-wp-hook-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("workspace")).unwrap();
+    std::fs::create_dir_all(root.join("private/home")).unwrap();
+    let root = root.canonicalize().unwrap();
+    (root.join("workspace"), root.join("private"))
+}
+
+/// One script every hook runs: it records its name and fails as `pre-commit`.
+fn dispatcher(path: &Path, workspace: &Path) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let log = workspace.join("ran");
+    std::fs::write(
+        path,
+        format!(
+            "#!/bin/sh\nname=$(basename \"$0\")\necho \"$name\" >>'{}'\n[ \"$name\" != pre-commit ]\n",
+            log.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+/// Whether `git` succeeds for `args` in `repository` inside the box.
+fn boxed_git(workspace: &Path, private: &Path, repository: &Path, args: &[&str]) -> bool {
+    let developer = PathBuf::from(output("/usr/bin/xcode-select", &["-p"]));
+    let git = output("/usr/bin/xcrun", &["-f", "git"]);
+    let input = Input {
+        profile_version: WORKSPACE_CONTAINED_PROFILE.into(),
+        workspace: workspace.to_path_buf(),
+        cwd: workspace.to_path_buf(),
+        private_root: private.to_path_buf(),
+        ..Input::default()
+    };
+    let mut roots = existing(MAC_ROOTS);
+    roots.push(developer);
+    let profile = workspace_profile::compose(&input, &roots, &existing(MAC_FILES)).unwrap();
+    Command::new("/usr/bin/sandbox-exec")
+        .arg("-p")
+        .arg(&profile)
+        .arg(git)
+        .arg("-C")
+        .arg(repository)
+        .args(args)
+        .current_dir(workspace)
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .env("HOME", private.join("home"))
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .status()
+        .unwrap()
+        .success()
+}
+
+fn repository(at: &Path) {
+    std::fs::create_dir_all(at).unwrap();
+    let at = at.to_str().unwrap();
+    output("/usr/bin/git", &["init", "-q", at]);
+    for (key, value) in [
+        ("user.name", "Fixture"),
+        ("user.email", "f@example.invalid"),
+        ("commit.gpgsign", "false"),
+    ] {
+        output("/usr/bin/git", &["-C", at, "config", key, value]);
+    }
+    output(
+        "/usr/bin/git",
+        &["-C", at, "commit", "-q", "--allow-empty", "-m", "base"],
+    );
+}
+
+#[test]
+fn a_shared_dispatcher_still_gates_a_commit_in_the_box() {
+    for shape in ["dispatcher", "sibling", "copies"] {
+        for nested in [false, true] {
+            let (workspace, private) = scratch(&format!("{shape}-{nested}"));
+            repository(&workspace);
+            let at = if nested {
+                workspace.join("vendor/lib")
+            } else {
+                workspace.clone()
+            };
+            if nested {
+                repository(&at);
+            }
+            let hooks = at.join(".git/hooks");
+            match shape {
+                "dispatcher" => {
+                    dispatcher(&hooks.join("run-hook"), &workspace);
+                    symlink("run-hook", hooks.join("pre-commit")).unwrap();
+                    symlink("run-hook", hooks.join("post-checkout")).unwrap();
+                }
+                "sibling" => {
+                    dispatcher(&hooks.join("post-checkout"), &workspace);
+                    symlink("post-checkout", hooks.join("pre-commit")).unwrap();
+                }
+                _ => {
+                    dispatcher(&hooks.join("pre-commit"), &workspace);
+                    dispatcher(&hooks.join("post-checkout"), &workspace);
+                }
+            }
+            let commit = ["commit", "-q", "--allow-empty", "-m", "x"];
+            assert!(
+                !boxed_git(&workspace, &private, &at, &commit),
+                "{shape} {nested}"
+            );
+            let ran = std::fs::read_to_string(workspace.join("ran")).unwrap();
+            assert_eq!(ran, "pre-commit\n", "{shape} {nested}");
+            // A copy is its own file, so it is still withheld. A nested
+            // repository's `HEAD` cannot be rewritten in the box.
+            if shape == "copies" && !nested {
+                assert!(boxed_git(
+                    &workspace,
+                    &private,
+                    &at,
+                    &["checkout", "-q", "-b", "next"]
+                ));
+                let ran = std::fs::read_to_string(workspace.join("ran")).unwrap();
+                assert_eq!(ran, "pre-commit\n", "{shape} {nested}");
+            }
+            let _ = std::fs::remove_dir_all(workspace.parent().unwrap());
+        }
+    }
+}
+
+#[test]
+fn a_post_merge_shared_with_a_gating_hook_keeps_the_review() {
+    for shape in ["dispatcher", "sibling", "copies"] {
+        let (workspace, _) = scratch(&format!("merge-{shape}"));
+        repository(&workspace);
+        let hooks = workspace.join(".git/hooks");
+        match shape {
+            "dispatcher" => {
+                dispatcher(&hooks.join("run-hook"), &workspace);
+                symlink("run-hook", hooks.join("pre-commit")).unwrap();
+                symlink("run-hook", hooks.join("post-merge")).unwrap();
+            }
+            "sibling" => {
+                dispatcher(&hooks.join("post-merge"), &workspace);
+                symlink("post-merge", hooks.join("pre-commit")).unwrap();
+            }
+            _ => {
+                dispatcher(&hooks.join("pre-commit"), &workspace);
+                dispatcher(&hooks.join("post-merge"), &workspace);
+            }
+        }
+        let found = crate::pretool::post_merge_hook::resolve(&workspace);
+        assert_eq!(found.sandbox_safe, shape == "copies", "{shape}");
+        assert_eq!(found.refused.is_empty(), shape != "copies", "{shape}");
+        let _ = std::fs::remove_dir_all(workspace.parent().unwrap());
+    }
+}

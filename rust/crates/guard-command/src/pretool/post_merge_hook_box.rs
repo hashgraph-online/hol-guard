@@ -12,6 +12,44 @@ use std::path::{Path, PathBuf};
 /// The hooks no box runs.
 pub(crate) const WITHHELD_HOOKS: [&str; 2] = ["post-merge", "post-checkout"];
 
+/// Every other hook Git may start, each of which must still run.
+pub(crate) const GATING_HOOKS: &[&str] = &[
+    "applypatch-msg",
+    "pre-applypatch",
+    "post-applypatch",
+    "pre-commit",
+    "pre-merge-commit",
+    "prepare-commit-msg",
+    "commit-msg",
+    "post-commit",
+    "pre-rebase",
+    "pre-push",
+    "pre-auto-gc",
+    "post-rewrite",
+    "reference-transaction",
+    "post-index-change",
+    "sendemail-validate",
+    "fsmonitor-watchman",
+    "push-to-checkout",
+    "pre-receive",
+    "update",
+    "proc-receive",
+    "post-receive",
+    "post-update",
+];
+
+/// Whether a gating hook of `folder` is the same file as `target`, a resolved
+/// path. Hiding or refusing that file would skip the gating hook too, and Git
+/// says nothing when it skips one.
+pub(crate) fn shares_a_gating_hook(folder: &Path, target: &Path) -> bool {
+    GATING_HOOKS.iter().any(|name| {
+        folder
+            .join(name)
+            .canonicalize()
+            .is_ok_and(|real| real == target)
+    })
+}
+
 /// A repository configuration larger than this is not read.
 pub(crate) const MAX_BOX_CONFIG_BYTES: u64 = 4 * 1024 * 1024;
 
@@ -148,7 +186,9 @@ fn inspect_box(root: &Path, workspace: &Path, git: &Path, configs: &[PathBuf]) -
         };
         match named.canonicalize() {
             Ok(target)
-                if kept && (!metadata.file_type().is_symlink() || target.starts_with(&git)) =>
+                if kept
+                    && (!metadata.file_type().is_symlink() || target.starts_with(&git))
+                    && !shares_a_gating_hook(&folder, &target) =>
             {
                 if target.is_file() && !hidden.contains(&target) {
                     hidden.push(target);

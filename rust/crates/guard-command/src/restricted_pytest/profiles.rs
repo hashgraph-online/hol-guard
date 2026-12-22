@@ -76,6 +76,9 @@ mod workspace_profile_denial_tag_tests;
 #[cfg(test)]
 #[path = "workspace_profile_git_seal_tests.rs"]
 mod workspace_profile_git_seal_tests;
+#[cfg(all(test, target_os = "macos"))]
+#[path = "workspace_profile_hook_tests.rs"]
+mod workspace_profile_hook_tests;
 #[cfg(test)]
 #[path = "workspace_profile_ipc_tests.rs"]
 mod workspace_profile_ipc_tests;

@@ -298,7 +298,7 @@
       "box_held": "no",
       "cases": [],
       "status": "open",
-      "owed": "Refuse these forms too, with a case for each. Unmeasured: read from how the hook is located"
+      "owed": "Refuse these forms too, with a case for each. Unmeasured: read from how the hook is located. Notes: macOS also refuses to run any file named post-merge or post-checkout below the workspace folder; a post-checkout that is the same file as a gating hook still runs there, because refusing it would skip the gating hook; a hook shared across two repositories in one workspace is judged per repository when a merge is routed"
     }
   ]
 }

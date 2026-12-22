@@ -6,6 +6,7 @@ use crate::harness_config_names::{
     GITHUB_AGENT_DIRECTORIES, HARNESS_CONFIG_FILES, HARNESS_DIRECTORIES, HARNESS_INSTRUCTION_FILES,
 };
 use crate::host_trigger_catalog;
+use crate::pretool::post_merge_hook::WITHHELD_HOOKS;
 
 #[path = "workspace_profile_control.rs"]
 mod control;
@@ -163,6 +164,26 @@ pub(super) fn withheld_hook_pattern(workspace: &Path) -> Result<String, Restrict
         ci("post-merge")?,
         ci("post-checkout")?
     ))
+}
+
+/// The files behind `hooks` that the rules for `withheld` hooks would refuse.
+fn shared_with_gating_hooks(
+    hooks: &std::collections::BTreeSet<PathBuf>,
+    withheld: &[PathBuf],
+) -> Vec<PathBuf> {
+    let named = |path: &Path| {
+        path.file_name().is_some_and(|name| {
+            WITHHELD_HOOKS
+                .iter()
+                .any(|hook| name.eq_ignore_ascii_case(hook))
+        })
+    };
+    let targets: std::collections::BTreeSet<PathBuf> = hooks
+        .iter()
+        .filter_map(|hook| hook.canonicalize().ok())
+        .filter(|target| named(target) || withheld.contains(target))
+        .collect();
+    targets.into_iter().collect()
 }
 
 /// A file named `HEAD` lets a later host Git take its directory for a bare
@@ -359,7 +380,8 @@ pub(super) fn compose_with(
     // its other names are withheld by their own paths at the end.
     let mut link_roots = vec![workspace.as_path()];
     link_roots.extend(linked.as_ref().map(|linked| linked.checkout()));
-    let aliases = links::linked_protected_aliases(&link_roots)?;
+    let mut gating_hooks = std::collections::BTreeSet::new();
+    let aliases = links::protected_names(&link_roots, &mut gating_hooks)?;
     // The only read grants a workspace run takes beyond the system and its
     // toolchain are scripts the command launches, each one regular file.
     let mut scripts = input
@@ -587,6 +609,15 @@ pub(super) fn compose_with(
         "process-exec*",
         &withheld_hook_pattern(workspace)?,
     ));
+    // A gating hook that is the same file as a withheld one must still start:
+    // Git would skip it without a word.
+    let shared = shared_with_gating_hooks(&gating_hooks, &withheld);
+    if !shared.is_empty() {
+        lines.push(format!(
+            "(allow process-exec* {})",
+            filter(&shared, "literal")
+        ));
+    }
     for pattern in denial_patterns(workspace, &input.write_denials)? {
         lines.push(regex_rule("file-write*", &pattern));
     }

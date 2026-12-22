@@ -13,7 +13,8 @@ use std::path::{Path, PathBuf};
 
 #[path = "post_merge_hook_box.rs"]
 mod linux_box;
-pub(crate) use linux_box::{box_config, box_hooks, BoxHooks};
+use linux_box::shares_a_gating_hook;
+pub(crate) use linux_box::{box_config, box_hooks, BoxHooks, GATING_HOOKS, WITHHELD_HOOKS};
 
 /// What the sandbox can do about the hook of the repository at one root.
 #[derive(Default)]
@@ -83,13 +84,19 @@ fn hooks_folder(root: &Path) -> Option<HooksFolder> {
 /// or not, and a file of the repository it links to. Git skips a hook it may
 /// not execute, so the checkout still succeeds. Nothing is named for a hook
 /// linked to a program outside the repository: refusing that program would
-/// refuse it everywhere in the box.
+/// refuse it everywhere in the box. Nor, on macOS, for a file a gating hook
+/// shares: Seatbelt judges the file a link leads to, so refusing the link
+/// alone would not stop the hook.
 pub(crate) fn refused_checkout(root: &Path) -> Vec<PathBuf> {
     let Some(HooksFolder::At { folder, root, git }) = hooks_folder(root) else {
         return Vec::new();
     };
     let named = folder.join("post-checkout");
     match named.canonicalize() {
+        // Linux leaves the hook out of a stand-in folder instead.
+        Ok(target) if cfg!(target_os = "macos") && shares_a_gating_hook(&folder, &target) => {
+            Vec::new()
+        }
         Ok(target) if target == named => vec![named],
         Ok(target) if target.starts_with(&root) || target.starts_with(&git) => {
             vec![named, target]
@@ -132,6 +139,11 @@ fn inspect(root: &Path) -> Option<PostMergeHook> {
     // Refusing a program outside the repository would refuse it everywhere.
     if !inside(&target) {
         return None;
+    }
+    // Seatbelt cannot stop this hook without stopping the gating one, so the
+    // merge keeps its review.
+    if cfg!(target_os = "macos") && shares_a_gating_hook(&folder, &target) {
+        return Some(PostMergeHook::default());
     }
     let hideable = !metadata.file_type().is_symlink() || target.starts_with(&git);
     let mut refused = vec![named];

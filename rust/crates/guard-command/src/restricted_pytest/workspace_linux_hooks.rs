@@ -3,30 +3,9 @@
 //! otherwise a stand-in hooks folder the box's Git configuration names.
 
 use super::*;
-use crate::pretool::post_merge_hook::{self, BoxHooks};
+use crate::pretool::post_merge_hook::{self, BoxHooks, GATING_HOOKS};
 use std::io::Write;
 use std::os::unix::fs::OpenOptionsExt;
-
-/// The hooks Git starts in a work tree, without the withheld ones.
-const HOOKS: &[&str] = &[
-    "applypatch-msg",
-    "pre-applypatch",
-    "post-applypatch",
-    "pre-commit",
-    "pre-merge-commit",
-    "prepare-commit-msg",
-    "commit-msg",
-    "post-commit",
-    "pre-rebase",
-    "pre-push",
-    "pre-auto-gc",
-    "post-rewrite",
-    "reference-transaction",
-    "post-index-change",
-    "sendemail-validate",
-    "fsmonitor-watchman",
-    "push-to-checkout",
-];
 
 fn failed() -> RestrictedPytestError {
     unavailable("The workspace sandbox could not withhold this repository's post-merge and post-checkout hooks.")
@@ -92,7 +71,7 @@ fn stand_in(
         .create(view)
         .map_err(|_| failed())?;
     if let Some(folder) = folder {
-        for name in HOOKS {
+        for name in GATING_HOOKS {
             let hook = folder.join(name);
             let runs = std::fs::metadata(&hook)
                 .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0);
