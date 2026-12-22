@@ -300,6 +300,26 @@ fn a_temporary_folder_opens_no_key_and_takes_no_write() {
     );
 }
 
+/// A launch that cannot search the folder notes it, so the retry is reviewed.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_launch_that_cannot_search_the_folder_notes_it() {
+    let fixture = Fixture::new("entry-run-unsearched", Some("omp"));
+    if !fixture.sandboxed() {
+        return;
+    }
+    for index in 0..300 {
+        std::fs::write(
+            fixture.workspace.join(format!("part{index}-token.txt")),
+            "x",
+        )
+        .unwrap();
+    }
+    let run = fixture.run("ls");
+    assert!(run.is_err(), "{run:?}");
+    assert!(fixture.guard.home.join("contained-box-refused-v1").is_dir());
+}
+
 #[test]
 fn entry_off_or_declined_runs_none_of_it() {
     for (label, harness) in [("off", None), ("declined", Some("codex"))] {

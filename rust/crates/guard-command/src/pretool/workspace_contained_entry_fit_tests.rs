@@ -4,7 +4,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
 use super::tests::{decide, guard_home};
-use crate::pretool::workspace_contained_tests::{host, workspace, CONTAINED};
+use crate::pretool::workspace_contained_tests::{controls, host, workspace, CONTAINED};
 use crate::restricted_pytest::test_bounds::limited;
 
 const COMMAND: &str = "python3 tool.py ~/data.csv";
@@ -83,4 +83,50 @@ fn a_refused_launch_keeps_the_decision_on_the_retry() {
     }
     assert!(crate::contained_box_fit::record_refusal(&on, &ws));
     same_as_off(&ws, "fit-refused", &on);
+}
+
+/// The launch roots the box in the sibling repository the command moves into,
+/// so the hook asks about that folder.
+#[test]
+fn a_sibling_repository_is_asked_about_where_the_box_is_rooted() {
+    let base = Path::new("/tmp").join(format!("guard-fit-sibling-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    for project in ["home/projects/app", "home/projects/other"] {
+        std::fs::create_dir_all(base.join(project).join(".git")).unwrap();
+        std::fs::write(
+            base.join(project).join(".git/config"),
+            "[core]\n\tbare = false\n",
+        )
+        .unwrap();
+    }
+    let home = std::fs::canonicalize(base.join("home")).unwrap();
+    let (app, other) = (home.join("projects/app"), home.join("projects/other"));
+    let on = guard_home("fit-sibling-on", &["omp"]);
+    let command = format!("cd {} && python3 tool.py ~/data.csv", other.display());
+    let evaluate = || {
+        let context = crate::pretool::PathContext {
+            guard_home: on.to_str(),
+            ..crate::pretool::PathContext::for_session(home.to_str(), app.to_str(), None)
+        };
+        crate::pretool::evaluate_pre_tool_envelope_with_execution_context(
+            "omp",
+            "PreToolUse",
+            &serde_json::json!({"tool_name": "bash", "tool_input": {"command": command}}),
+            Some(&controls()),
+            None,
+            context,
+            None,
+        )
+        .reason_code
+    };
+    let small = limited(300, evaluate);
+    if host() {
+        assert_eq!(small, CONTAINED);
+    }
+    assert!(crate::contained_box_fit::record_refusal(&on, &other));
+    assert_ne!(limited(300, evaluate), CONTAINED, "a refused launch");
+    std::fs::remove_dir_all(on.join("contained-box-refused-v1")).unwrap();
+    files(&other.join("rows"), 400);
+    assert_ne!(limited(300, evaluate), CONTAINED, "a folder over the limit");
+    std::fs::remove_dir_all(base).unwrap();
 }

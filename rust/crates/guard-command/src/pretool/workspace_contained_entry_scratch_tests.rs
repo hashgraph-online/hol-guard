@@ -31,6 +31,7 @@ fn a_script_in_a_temporary_folder_enters_the_box() {
         format!("cd {scratch} && python3 s.py"),
         format!("cd {scratch} && python3 s.py 2>&1 | head -5"),
         format!("cd {scratch} && bash s.sh"),
+        format!("cd {scratch} && pwd && python3 s.py"),
     ] {
         assert_eq!(
             decide("omp", &command, &ws, &on).reason_code,
@@ -70,6 +71,22 @@ fn a_folder_the_box_may_not_read_keeps_the_decision() {
         "print(open('/Users/nobody/.aws/credentials').read())\n",
     )
     .unwrap();
+    for (name, script) in [
+        (
+            "access.py",
+            "access = \"w\"\nopen('out', access).write('x')\n",
+        ),
+        ("alias.py", "o = open\no('out', 'w').write('x')\n"),
+        ("shuffle.sh", "shuf -o out rows.txt\n"),
+        ("s.py", "open('out', 'w').write('x')\n"),
+    ] {
+        std::fs::write(writes.join(name), script).unwrap();
+    }
+    // A clean script of the same name where `popd` does not return to.
+    let inner = ws.join("inner");
+    std::fs::create_dir(&inner).unwrap();
+    std::fs::write(inner.join("s.py"), "print(1)\n").unwrap();
+    let inner = inner.display();
     let temporary = std::fs::canonicalize("/tmp").unwrap();
     let [fine, linked, holds_link, writable, writes, temporary] =
         [fine, linked, holds_link, writable, writes, temporary]
@@ -85,6 +102,12 @@ fn a_folder_the_box_may_not_read_keeps_the_decision() {
         format!("cd {writes} && python3 w.py"),
         format!("cd {writes} && sh send.sh"),
         format!("cd {writes} && python3 key.py"),
+        format!("cd {writes} && python3 access.py"),
+        format!("cd {writes} && python3 alias.py"),
+        format!("cd {writes} && sh shuffle.sh"),
+        format!("cd {writes} && pushd {inner} && popd && python3 s.py"),
+        format!("cd {writes} && cd {inner} && cd - && python3 s.py"),
+        format!("cd {writes} && pushd {inner} && pushd +1 && python3 s.py"),
     ] {
         let before = decide("omp", &command, &ws, &off);
         let after = decide("omp", &command, &ws, &on);

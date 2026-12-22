@@ -16,28 +16,6 @@ const READERS: &[&str] = &[
     "grep", "head", "jq", "ls", "nl", "printf", "pwd", "rg", "sleep", "sort", "stat", "tail",
     "test", "tr", "true", "uniq", "wc",
 ];
-/// Words with which a shell script changes files.
-const SHELL_WRITERS: &[&str] = &[
-    "chmod", "cp", "dd", "install", "ln", "mkdir", "mktemp", "mv", "rm", "rmdir", "rsync", "tar",
-    "tee", "touch", "truncate", "unzip",
-];
-/// Calls with which a Python or Node script changes files.
-const CODE_WRITERS: &[&str] = &[
-    "appendFile",
-    "createWriteStream",
-    "makedirs",
-    "mkdir",
-    "os.remove",
-    "os.rename",
-    "rmtree",
-    "shutil.",
-    "touch(",
-    "unlink",
-    "writeFile",
-    "write_bytes",
-    "write_text",
-];
-
 /// Whether `text` redirects anywhere but a file descriptor, `/dev/null` or a
 /// file of the workspace. The granted folder is the working directory and is
 /// read-only, so a relative target would fail there.
@@ -78,26 +56,9 @@ pub(super) fn only(segment: &CommandSegmentV1, cwd: &Path, root: &Path, workspac
     {
         return false;
     }
-    let has = |flags: &[&str]| {
-        segment
-            .arguments
-            .iter()
-            .any(|argument| flags.iter().any(|flag| argument.starts_with(flag)))
-    };
     match program {
         "cd" | "pushd" | "popd" => true,
-        "find" => !has(&["-delete", "-exec", "-ok", "-fprint", "-fls"]),
-        "sort" => !has(&["-o", "--output", "--compress-program"]),
-        "rg" => !has(&["--pre", "--hostname-bin"]),
-        "uniq" => {
-            segment
-                .arguments
-                .iter()
-                .filter(|argument| !argument.starts_with('-'))
-                .count()
-                <= 1
-        }
-        name if READERS.contains(&name) => true,
+        name if READERS.contains(&name) => listed_reader(segment, name),
         _ => clean_script(segment, cwd, root, workspace),
     }
 }
@@ -148,24 +109,85 @@ fn clean_script(segment: &CommandSegmentV1, cwd: &Path, root: &Path, workspace: 
             script_content::fed::shell_source_clean(text, NETWORK_CLIENTS)
                 && !credential_names::script_patterns_reach_credential(text, root)
                 && !redirects_elsewhere(text, workspace)
-                && !text.contains("sed -i")
-                && !text
-                    .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '-'))
-                    .any(|word| SHELL_WRITERS.contains(&word))
+                && shell_reads_only(text)
         }
         Some(language) => {
             script_content::clean_within(language, &canonical, workspace)
-                && !CODE_WRITERS.iter().any(|call| text.contains(call))
-                && !text.lines().any(opens_for_writing)
+                && proven::reads_only(language, text)
         }
     }
 }
 
-fn opens_for_writing(line: &str) -> bool {
-    line.contains("open(")
-        && [
-            "'w", "\"w", "'a", "\"a", "'x", "\"x", "'r+", "\"r+", "mode=",
-        ]
+/// Whether every command of a shell script is one known to only read.
+fn shell_reads_only(text: &str) -> bool {
+    if ["$(", "`", "<<", "<(", ">("]
         .iter()
-        .any(|mode| line.contains(mode))
+        .any(|form| text.contains(form))
+    {
+        return false;
+    }
+    let body: Vec<&str> = text
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .collect();
+    body.iter().all(|line| {
+        super::parsed(line).is_some_and(|model| {
+            model.confidence == "exact"
+                && !model.path_overridden
+                && model.segments.iter().all(reader)
+        })
+    })
 }
+
+/// Whether one command of a script only reads.
+fn reader(segment: &CommandSegmentV1) -> bool {
+    let Some(program) = segment.executable.as_deref() else {
+        return false;
+    };
+    if !segment.environment_names.is_empty() || !segment.wrapper_chain.is_empty() {
+        return false;
+    }
+    match program {
+        "cd" | "set" | "exit" | ":" => true,
+        // Printing a line range, the one use of `sed` that is plainly a read.
+        "sed" => {
+            matches!(segment.arguments.as_slice(), [quiet, range, ..]
+            if quiet == "-n" && range.strip_suffix('p').is_some_and(|lines| {
+                lines.bytes().all(|byte| byte.is_ascii_digit() || byte == b',')
+            })) && segment
+                .arguments
+                .iter()
+                .skip(2)
+                .all(|file| !file.starts_with('-'))
+        }
+        _ => listed_reader(segment, program),
+    }
+}
+
+/// Whether `program` is in [`READERS`] and given no option that writes or runs.
+fn listed_reader(segment: &CommandSegmentV1, program: &str) -> bool {
+    let has = |flags: &[&str]| {
+        segment
+            .arguments
+            .iter()
+            .any(|argument| flags.iter().any(|flag| argument.starts_with(flag)))
+    };
+    match program {
+        "find" => !has(&["-delete", "-exec", "-ok", "-fprint", "-fls"]),
+        "sort" => !has(&["-o", "--output", "--compress-program"]),
+        "rg" => !has(&["--pre", "--hostname-bin"]),
+        "uniq" => {
+            segment
+                .arguments
+                .iter()
+                .filter(|argument| !argument.starts_with('-'))
+                .count()
+                <= 1
+        }
+        name => READERS.contains(&name),
+    }
+}
+
+#[path = "workspace_contained_scratch_proven.rs"]
+mod proven;

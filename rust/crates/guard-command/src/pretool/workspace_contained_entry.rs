@@ -239,7 +239,7 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
     #[cfg(unix)]
     if !crate::contained_box_fit::fits(
         call.context.guard_home.map(Path::new),
-        &workspace,
+        &box_root(call, &workspace),
         call.context.home_dir.map(Path::new),
     ) {
         return;
@@ -251,6 +251,22 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
         ENTRY_REASON_TEXT
     }
     .into();
+}
+
+/// The folder the launch of this call roots its box in.
+#[cfg(unix)]
+fn box_root(call: &Call<'_>, workspace: &Path) -> std::path::PathBuf {
+    let command = call
+        .payload
+        .pointer("/tool_input/command")
+        .and_then(serde_json::Value::as_str)
+        .or(call.command_text);
+    match (command, call.context.home_dir) {
+        (Some(command), Some(home)) => {
+            crate::contained_box_fit::box_root(command, workspace, Path::new(home))
+        }
+        _ => workspace.to_path_buf(),
+    }
 }
 
 /// Whether the review stands only because the check against the command

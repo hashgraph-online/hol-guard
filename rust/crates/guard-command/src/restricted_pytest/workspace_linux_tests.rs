@@ -32,6 +32,7 @@ fn input(root: &Path, command: &[&str]) -> Input {
         session_tmp: None,
         scratch_root: None,
         derive_roots: false,
+        pinned_sources: Default::default(),
     }
 }
 

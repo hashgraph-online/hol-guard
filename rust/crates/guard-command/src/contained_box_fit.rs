@@ -63,6 +63,39 @@ fn folder(workspace: &Path) -> Option<Folder> {
     Some((real, metadata.dev(), metadata.ino()))
 }
 
+/// Bytes of granted files outside the workspace one run copies for its box.
+pub const MAX_PINNED_BYTES: u64 = 64 * 1024 * 1024;
+
+/// The folder the box for `command`, run in `workspace`, is rooted in: the
+/// sibling repository the call is anchored in, else the workspace. The hook
+/// and the launch both ask here, so they search and note the same folder.
+pub fn box_root(command: &str, workspace: &Path, home: &Path) -> PathBuf {
+    let (Some(at), Some(home)) = (workspace.to_str(), home.to_str()) else {
+        return workspace.to_path_buf();
+    };
+    let plan = crate::pretool::contained_wrapper_plan(command, at, None, Some(home), None);
+    plan.anchored_sibling_root
+        .or_else(|| entered_sibling(&plan.plan?.directory, at, home))
+        .filter(|root| root.is_dir())
+        .unwrap_or_else(|| workspace.to_path_buf())
+}
+
+/// The sibling repository a peeled `cd` enters, when the directory lies
+/// below that repository's root. A `cd` to the root itself is authorized
+/// again for the command after it, which only Guard's sink does, so it has
+/// none here, as does a directory inside the workspace or in no repository.
+pub fn entered_sibling(directory: &Path, workspace: &str, home: &str) -> Option<PathBuf> {
+    let directory = std::fs::canonicalize(directory).ok()?;
+    if directory.starts_with(std::fs::canonicalize(workspace).ok()?) {
+        return None;
+    }
+    let query = directory.to_str()?;
+    let root = crate::pretool::contained_wrapper_plan("", workspace, None, Some(home), Some(query))
+        .project_root?;
+    let root = std::fs::canonicalize(root).ok()?;
+    (root != directory && directory.starts_with(&root)).then_some(root)
+}
+
 /// Start the search for `workspace` if it has no current answer, without
 /// waiting for it.
 pub(crate) fn prime(workspace: &Path, home: Option<&Path>) {

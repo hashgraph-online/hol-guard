@@ -153,8 +153,13 @@ pub(super) struct Pinned {
 /// of them. Writes into the same file do not: a live log stays readable, and
 /// whoever can rewrite it can already read what it is given to read.
 fn identity(path: &Path) -> Option<[u64; 4]> {
-    use std::os::unix::fs::MetadataExt;
     let metadata = std::fs::symlink_metadata(path).ok()?;
+    Some(identity_of(&metadata))
+}
+
+/// [`identity`] of what `metadata` describes.
+pub(super) fn identity_of(metadata: &std::fs::Metadata) -> [u64; 4] {
+    use std::os::unix::fs::MetadataExt;
     // A directory grant gains names as ordinary work goes on.
     let names = if metadata.is_file() {
         metadata.nlink()
@@ -162,7 +167,15 @@ fn identity(path: &Path) -> Option<[u64; 4]> {
         0
     };
     let kind = u64::from(metadata.mode()) & 0o170_000;
-    Some([metadata.dev(), metadata.ino(), kind, names])
+    [metadata.dev(), metadata.ino(), kind, names]
+}
+
+#[cfg(target_os = "linux")]
+impl Pinned {
+    /// The granted path and what stood there when the plan was checked.
+    pub(super) fn parts(&self) -> (&Path, Option<[u64; 4]>) {
+        (&self.path, self.identity)
+    }
 }
 
 fn pin(roots: &Value) -> Vec<Pinned> {
@@ -273,14 +286,9 @@ pub(super) fn sibling_root(
     home: &Path,
 ) -> Option<PathBuf> {
     let command = payload.get("tool_input")?.get("command")?.as_str()?;
-    let home = home.to_str()?;
-    let plan =
-        guard_command::pretool::contained_wrapper_plan(command, workspace, None, Some(home), None);
-    let root = match plan.anchored_sibling_root {
-        Some(root) => root,
-        None => entered_sibling_root(&plan.plan?.directory, workspace, home)?,
-    };
-    root.is_dir().then_some(root)
+    let at = Path::new(workspace);
+    let root = guard_command::contained_box_fit::box_root(command, at, home);
+    (root != at).then_some(root)
 }
 
 /// The sibling repository a call's leading `cd` enters below its root, which
@@ -291,29 +299,7 @@ pub(crate) fn entered_sibling(command: &str, workspace: &str, home: &str) -> Opt
     if plan.anchored_sibling_root.is_some() {
         return None;
     }
-    entered_sibling_root(&plan.plan?.directory, workspace, home)
-}
-
-/// The sibling repository a peeled `cd` enters, when the directory lies
-/// below that repository's root. A `cd` to the root itself is authorized
-/// again for the command after it, which only Guard's sink does, so it has
-/// none here, as does a directory inside the workspace or in no repository.
-fn entered_sibling_root(directory: &Path, workspace: &str, home: &str) -> Option<PathBuf> {
-    let directory = std::fs::canonicalize(directory).ok()?;
-    if directory.starts_with(std::fs::canonicalize(workspace).ok()?) {
-        return None;
-    }
-    let query = directory.to_str()?;
-    let root = guard_command::pretool::contained_wrapper_plan(
-        "",
-        workspace,
-        None,
-        Some(home),
-        Some(query),
-    )
-    .project_root?;
-    let root = std::fs::canonicalize(root).ok()?;
-    (root != directory && directory.starts_with(&root)).then_some(root)
+    guard_command::contained_box_fit::entered_sibling(&plan.plan?.directory, workspace, home)
 }
 
 #[cfg(test)]

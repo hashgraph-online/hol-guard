@@ -1729,10 +1729,17 @@ fn evaluate_envelope(
         // A launch that refused this folder left a note: review, do not box.
         #[cfg(unix)]
         let refused = cwd.is_some_and(|cwd| {
-            crate::contained_box_fit::refused(
-                context.guard_home.map(std::path::Path::new),
-                std::path::Path::new(cwd),
-            )
+            let cwd = std::path::Path::new(cwd);
+            let command = payload
+                .pointer("/tool_input/command")
+                .and_then(serde_json::Value::as_str);
+            let root = match (command, context.home_dir) {
+                (Some(command), Some(home)) => {
+                    crate::contained_box_fit::box_root(command, cwd, std::path::Path::new(home))
+                }
+                _ => cwd.to_path_buf(),
+            };
+            crate::contained_box_fit::refused(context.guard_home.map(std::path::Path::new), &root)
         });
         #[cfg(not(unix))]
         let refused = false;

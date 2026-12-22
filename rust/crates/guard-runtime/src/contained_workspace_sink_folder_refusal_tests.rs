@@ -1,5 +1,4 @@
 use super::{remember, Failure, MESSAGE};
-use serde_json::json;
 
 #[test]
 fn a_folder_refusal_is_noted_and_says_a_retry_asks() {
@@ -7,15 +6,16 @@ fn a_folder_refusal_is_noted_and_says_a_retry_asks() {
     let (workspace, guard) = (root.join("ws"), root.join("guard"));
     std::fs::create_dir_all(&workspace).unwrap();
     std::fs::create_dir_all(&guard).unwrap();
-    let input = json!({"workspace": workspace, "guard_home": guard});
     let other = remember(
         Failure::new("workspace_contained_write_denied", "x"),
-        &input,
+        &guard,
+        &workspace,
     );
     assert_eq!(other.message, "x");
     let failure = remember(
         Failure::new("workspace_contained_link_check_budget", "too large"),
-        &input,
+        &guard,
+        &workspace,
     );
     assert_eq!(failure.message, MESSAGE);
     assert!(guard.join("contained-box-refused-v1").is_dir());

@@ -3,6 +3,7 @@
 //! its review: a routing hint, not a boundary.
 
 use super::super::NETWORK_CLIENTS;
+use crate::sfrs_patterns::{GIT_GLOBAL_FLAG_OPTIONS, GIT_GLOBAL_OPTIONS_WITH_VALUE};
 
 /// Programs whose only purpose is a privilege the sandbox never grants.
 const PRIVILEGE_PROGRAMS: [&str; 5] = ["sudo", "doas", "su", "login", "pkexec"];
@@ -52,8 +53,10 @@ const REMOTE_SUBCOMMANDS: [(&[&str], &[&str]); 2] = [
     ),
 ];
 
-/// Whether `segment` is a remote, publish or deploy call. The first two
-/// operands are read, so `npm run deploy` and `git -C ../lib pull` count.
+/// Whether `segment` is a remote, publish or deploy call: a remote service
+/// program, or a program whose subcommand reaches one. The first two operands
+/// are read, so `npm run deploy` counts. Global options and their values can
+/// stand before the subcommand, so it is also located past them.
 pub(super) fn acts_on_a_remote_service(segment: &crate::CommandSegmentV1) -> bool {
     let words = || {
         segment
@@ -65,14 +68,58 @@ pub(super) fn acts_on_a_remote_service(segment: &crate::CommandSegmentV1) -> boo
     };
     words().any(|name| REMOTE_SERVICE_PROGRAMS.contains(&name))
         || REMOTE_SUBCOMMANDS.iter().any(|(programs, subcommands)| {
-            words().any(|name| programs.contains(&name))
-                && segment
+            let Some(program) = words().find(|name| programs.contains(name)) else {
+                return false;
+            };
+            let named = |argument: &String| subcommands.contains(&argument.as_str());
+            let operands = || {
+                segment
                     .arguments
                     .iter()
                     .filter(|argument| !argument.starts_with('-'))
-                    .take(2)
-                    .any(|argument| subcommands.contains(&argument.as_str()))
+            };
+            if operands().take(2).any(named) {
+                return true;
+            }
+            if program == "git" {
+                return git_subcommand_reaches_a_remote(&segment.arguments, subcommands);
+            }
+            // Which word an unknown tool's option takes is not known, so with
+            // one present, or a workspace selector, any operand may be it.
+            let hidden = segment.arguments.iter().any(|argument| {
+                argument.starts_with('-') || matches!(argument.as_str(), "workspace" | "workspaces")
+            });
+            hidden && operands().any(named)
         })
+}
+
+/// Whether the subcommand after Git's global options is one of `remote`. An
+/// option not known here, or an alias defined on the line, counts as one.
+fn git_subcommand_reaches_a_remote(arguments: &[String], remote: &[&str]) -> bool {
+    let mut words = arguments.iter().map(String::as_str);
+    while let Some(word) = words.next() {
+        if !word.starts_with('-') {
+            return remote.contains(&word);
+        }
+        if GIT_GLOBAL_FLAG_OPTIONS.contains(&word) {
+            continue;
+        }
+        let (name, attached) = match word.split_once('=') {
+            Some((name, value)) => (name, Some(value)),
+            None => (word, None),
+        };
+        if !GIT_GLOBAL_OPTIONS_WITH_VALUE.contains(&name) {
+            return true;
+        }
+        let Some(value) = attached.or_else(|| words.next()) else {
+            return true;
+        };
+        let value = value.trim_matches(['"', '\'']).to_ascii_lowercase();
+        if matches!(name, "-c" | "--config-env") && value.starts_with("alias.") {
+            return true;
+        }
+    }
+    false
 }
 
 /// A network client or a privilege program: either would only fail in the
@@ -80,3 +127,7 @@ pub(super) fn acts_on_a_remote_service(segment: &crate::CommandSegmentV1) -> boo
 pub(super) fn hint_program(name: &str) -> bool {
     NETWORK_CLIENTS.contains(&name) || PRIVILEGE_PROGRAMS.contains(&name)
 }
+
+#[cfg(test)]
+#[path = "workspace_contained_entry_remote_tests.rs"]
+mod tests;

@@ -382,7 +382,21 @@ impl Authority<'_> {
 
 use guard_command::contained_expectation::workspace_receipt as receipt_matches;
 
+/// Run the command in the box rooted at `workspace`, noting a folder the
+/// launch could not search so the next hook reviews it.
 fn run_workspace_contained(
+    payload: &Map<String, Value>,
+    workspace: &Path,
+    authority: &Authority<'_>,
+    first_receipt: &Map<String, Value>,
+    signals: &process::Signals,
+) -> Outcome<i32> {
+    run_in_box(payload, workspace, authority, first_receipt, signals).map_err(|failure| {
+        folder_refusal::remember(failure, &authority.arguments.guard_home, workspace)
+    })
+}
+
+fn run_in_box(
     payload: &Map<String, Value>,
     workspace: &Path,
     authority: &Authority<'_>,
@@ -615,7 +629,6 @@ fn native(operation: &str, mut input: Value) -> Outcome<Value> {
         Ok(reply) => envelope(reply),
         Err(code) => Err(unavailable(code)),
     }
-    .map_err(|failure| folder_refusal::remember(failure, &input))
 }
 
 fn native_budget() -> crate::request_context_op::Budget {

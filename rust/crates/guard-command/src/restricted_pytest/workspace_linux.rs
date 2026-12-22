@@ -103,6 +103,10 @@ struct Input {
     /// Contained entry is on: grant the declared sibling checkouts read-only.
     #[serde(default)]
     derive_roots: bool,
+    /// The private copy to bind at a granted path, so a path swapped after it
+    /// was checked brings nothing else in.
+    #[serde(default)]
+    pinned_sources: sources::Sources,
 }
 
 /// Whether `root` is one of the folders the user allowed.
@@ -260,6 +264,8 @@ fn overlay_argv(lower: &str, upper: &Path, work: &Path) -> Vec<String> {
 
 #[path = "workspace_linux_masks.rs"]
 mod masks;
+#[path = "workspace_linux_sources.rs"]
+mod sources;
 use super::profiles::workspace_profile::links::linked_protected_aliases;
 use masks::{credential_masks, Unreadable};
 
@@ -328,7 +334,8 @@ fn workspace_argv(input: &Input) -> Result<Vec<String>, RestrictedPytestError> {
     }) {
         return Err(invalid());
     }
-    link_roots.extend(scratch);
+    // A copy gives every file one name, so it holds no alias to look for.
+    link_roots.extend(scratch.filter(|root| !input.pinned_sources.copied(root)));
     let aliases = linked_protected_aliases(&link_roots)?;
     let mut masks =
         credential_masks(&input.workspace, Unreadable::Refuse).ok_or_else(uninspected)?;
@@ -371,7 +378,7 @@ fn workspace_argv(input: &Input) -> Result<Vec<String>, RestrictedPytestError> {
         })?);
     }
     if let Some(root) = scratch {
-        masks.extend(credential_masks(root, Unreadable::Hide).ok_or_else(|| {
+        masks.extend(input.pinned_sources.masks(root).ok_or_else(|| {
             unavailable("The workspace sandbox could not inspect all of a temporary folder.")
         })?);
     }
@@ -404,20 +411,21 @@ fn workspace_argv(input: &Input) -> Result<Vec<String>, RestrictedPytestError> {
     let (masks, documents) = masks::settle(masks, &input.workspace, input.guard_home.as_deref());
     let mut argv = base_argv(&backend, &exec_roots);
     for file in &input.read_files {
-        let regular = std::fs::symlink_metadata(file).is_ok_and(|meta| meta.file_type().is_file());
+        let source = input.pinned_sources.source(file);
+        let regular =
+            std::fs::symlink_metadata(source).is_ok_and(|meta| meta.file_type().is_file());
         if !file.is_absolute()
             || file.starts_with(&input.workspace)
             || file.starts_with(&input.private_root)
             || !regular
-            || file.canonicalize().ok().as_deref() != Some(file.as_path())
+            || source.canonicalize().ok().as_deref() != Some(source)
             || file.to_str().is_none_or(|text| {
                 crate::secret_path_probe::is_request_secret_path(text, None, None)
             })
         {
             return Err(invalid());
         }
-        let file = file.to_string_lossy().into_owned();
-        argv.extend(["--ro-bind".to_owned(), file.clone(), file]);
+        argv.extend(input.pinned_sources.bind(file));
     }
     for root in derived
         .iter()
@@ -425,8 +433,7 @@ fn workspace_argv(input: &Input) -> Result<Vec<String>, RestrictedPytestError> {
         .chain(scratch)
         .chain(prompted.iter().map(PathBuf::as_path))
     {
-        let root = root.to_string_lossy().into_owned();
-        argv.extend(["--ro-bind".to_owned(), root.clone(), root]);
+        argv.extend(input.pinned_sources.bind(root));
     }
     let private = input.private_root.to_string_lossy().into_owned();
     argv.extend(["--bind".to_owned(), private.clone(), private]);

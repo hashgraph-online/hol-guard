@@ -32,6 +32,8 @@ struct Walk<'a> {
     cwd: PathBuf,
     scratch: Option<PathBuf>,
     sibling: Option<PathBuf>,
+    /// A move this walk cannot follow, after which `cwd` may be wrong.
+    lost: bool,
 }
 
 /// The folder `text` moves into that the box must be given, `None` when it
@@ -49,6 +51,7 @@ pub(crate) fn entered(
         cwd: workspace.to_path_buf(),
         scratch: None,
         sibling: None,
+        lost: false,
     };
     let mut places = Vec::with_capacity(model.segments.len());
     for (index, segment) in model.segments.iter().enumerate() {
@@ -58,6 +61,10 @@ pub(crate) fn entered(
     let Some(root) = walk.scratch else {
         return Ok(None);
     };
+    // The script a later segment names cannot be told from the folder.
+    if walk.lost {
+        return Err(Unseen);
+    }
     let bounded = model.confidence == "exact"
         && !text.contains(['$', '`', '~'])
         && !text.contains("<<")
@@ -113,6 +120,27 @@ impl Walk<'_> {
             return Ok(());
         };
         let program = program.trim_start_matches(['(', '{']);
+        // `popd`, `cd -` and a rotation of the directory stack go back to a
+        // folder this walk does not keep.
+        let bare: Vec<&str> = arguments
+            .iter()
+            .map(|word| word.trim_end_matches([')', '}']))
+            .collect();
+        let program = program
+            .trim_start_matches('\\')
+            .trim_end_matches([')', '}']);
+        let rotates = |word: &&str| {
+            word.strip_prefix(['+', '-'])
+                .is_some_and(|rest| rest.bytes().all(|byte| byte.is_ascii_digit()))
+        };
+        if program == "popd"
+            || (matches!(program, "dirs" | "pushd") && bare.iter().any(rotates))
+            || (program == "cd" && bare.contains(&"-"))
+            || (program == "pushd" && bare.iter().all(|word| word.starts_with('-')))
+        {
+            self.lost = true;
+            return Ok(());
+        }
         if matches!(program, "cd" | "pushd") {
             let target = arguments
                 .iter()
@@ -126,7 +154,8 @@ impl Walk<'_> {
             "sh" | "bash" | "dash" | "zsh" | "eval"
         );
         if shell && depth < 2 {
-            for inner in arguments.iter().filter(|word| word.contains("cd ")) {
+            let moves = |word: &&&str| ["cd ", "pushd", "popd"].iter().any(|m| word.contains(m));
+            for inner in arguments.iter().filter(moves) {
                 let model = parsed(inner).ok_or(Unseen)?;
                 let outer = self.cwd.clone();
                 for segment in &model.segments {
@@ -311,6 +340,8 @@ fn clear_of(root: &Path, guard_home: Option<&Path>) -> bool {
 fn holds_only_own_files(root: &Path) -> bool {
     let mut pending = vec![(root.to_path_buf(), 0usize)];
     let mut seen = 0usize;
+    // The launch copies the folder, so one past its allowance is not granted.
+    let mut bytes = 0u64;
     while let Some((directory, depth)) = pending.pop() {
         let Ok(listing) = std::fs::read_dir(&directory) else {
             return false;
@@ -332,7 +363,10 @@ fn holds_only_own_files(root: &Path) -> bool {
             } else {
                 kind.is_file() && owned(&metadata) && single_name(&metadata)
             };
-            if !fine || seen > MAX_ENTRIES {
+            if kind.is_file() {
+                bytes = bytes.saturating_add(metadata.len());
+            }
+            if !fine || seen > MAX_ENTRIES || bytes > crate::contained_box_fit::MAX_PINNED_BYTES {
                 return false;
             }
         }
