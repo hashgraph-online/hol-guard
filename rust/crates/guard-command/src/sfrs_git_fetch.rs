@@ -3,21 +3,10 @@
 // Consumed by the later classifier slices.
 #![allow(dead_code)]
 
+use crate::sfrs_patterns::GIT_GLOBAL_FLAG_OPTIONS;
 use crate::sfrs_shell_tokens::shell_segment_primary_command;
 
 const ORIGIN_REFRESH_FLAGS: [&str; 5] = ["-q", "--quiet", "--no-tags", "--prune", "-p"];
-const GIT_GLOBAL_FLAG_OPTIONS: [&str; 10] = [
-    "--bare",
-    "--literal-pathspecs",
-    "--no-advice",
-    "--no-lazy-fetch",
-    "--no-optional-locks",
-    "--no-pager",
-    "--no-replace-objects",
-    "--paginate",
-    "-P",
-    "-p",
-];
 const GIT_GLOBAL_VALUE_OPTIONS: [&str; 5] = [
     "-C",
     "--git-dir",
