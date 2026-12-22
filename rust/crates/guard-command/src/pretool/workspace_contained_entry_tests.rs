@@ -418,10 +418,12 @@ fn a_kept_discard_names_only_commands_that_run_without_review() {
         if !(cfg!(unix) && host()) {
             continue;
         }
-        // The command and its undo, taken from the message itself.
+        // The command and its undo, taken from the message itself. A stash
+        // entry is older than the newest once the user stashes something else.
         let named: Vec<&str> = after.reason.split('`').skip(1).step_by(2).collect();
-        assert_eq!(named.len(), 2, "{command}: {}", after.reason);
+        assert!(named.len() >= 2, "{command}: {}", after.reason);
         for suggestion in named {
+            let suggestion = &suggestion.replace("{N}", "{1}");
             let decided = decide("omp", suggestion, &ws, &on);
             assert!(
                 matches!(

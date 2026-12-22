@@ -340,12 +340,6 @@ pub(super) use crate::pretool::git_stash_reads::{list as stash_list, show as sta
 /// (`stash@{N}` or `N`). Git refuses to apply an entry over a modified file,
 /// and `pop` keeps the entry when the apply conflicts.
 pub(super) fn stash_restore(rest: &[&str]) -> bool {
-    // The one message search: the restore Guard's safer command names.
-    if let ["--index", entry] = rest {
-        if crate::pretool::git_stash_reads::kept_entry(entry) {
-            return true;
-        }
-    }
     let mut entries = 0;
     rest.iter().all(|option| match *option {
         "-q" | "--quiet" | "--index" => true,
@@ -524,23 +518,6 @@ mod tests {
     /// well as the write proof, so they stay quiet even if these forms stop
     /// being recognised. This reads the form directly, with no fixture and no
     /// fallback, so the recognition itself is what fails.
-    #[test]
-    fn only_the_guard_kept_name_restores_by_message() {
-        let kept = "stash^{/guard-kept-0123456789}";
-        assert!(stash_restore(&["--index", kept]));
-        for refused in [
-            &[kept] as &[&str],
-            &["--index", "stash^{/wip}"],
-            &["--index", "stash^{/guard-kept-012345678}"],
-            &["--index", "stash^{/guard-kept-0123456789|wip}"],
-            &["--index", "stash^{/guard-kept-012345678A}"],
-            &["--index", kept, "stash@{0}"],
-            &["--index", "HEAD^{/guard-kept-0123456789}"],
-        ] {
-            assert!(!stash_restore(refused), "{refused:?}");
-        }
-    }
-
     #[test]
     fn a_message_read_from_standard_input_is_an_accepted_commit_form() {
         for rest in [

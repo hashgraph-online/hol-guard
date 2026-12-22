@@ -11,26 +11,76 @@ fn suggested(command: &str) -> Option<(String, String)> {
     safer(model.segments.first()?, "0a1b2c")
 }
 
+/// The commands a sentence quotes in backticks.
+fn quoted(text: &str) -> Vec<&str> {
+    text.split('`').skip(1).step_by(2).collect()
+}
+
 #[test]
 fn a_plain_discard_names_the_command_that_keeps_a_copy() {
-    for (command, instead, restore) in [
-        (
-            "git reset --hard",
-            "git stash push -m guard-kept-0a1b2c",
-            "git stash apply --index 'stash^{/guard-kept-0a1b2c}'",
-        ),
-        (
-            "rm -rf drafts/",
-            "mv -- drafts drafts.removed-0a1b2c",
-            "test ! -e drafts && mv -- drafts.removed-0a1b2c drafts",
-        ),
-    ] {
-        assert_eq!(
-            suggested(command),
-            Some((instead.to_owned(), restore.to_owned())),
-            "{command}"
-        );
-    }
+    let (instead, back) = suggested("git reset --hard").unwrap();
+    assert_eq!(instead, "git stash push -m guard-kept-0a1b2c");
+    assert_eq!(
+        quoted(&back),
+        ["git stash list", "git stash apply --index 'stash@{N}'"]
+    );
+    assert!(
+        back.ends_with("the line that says guard-kept-0a1b2c."),
+        "{back}"
+    );
+    let (instead, back) = suggested("rm -rf drafts/").unwrap();
+    assert_eq!(instead, "mv -- drafts drafts.removed-0a1b2c");
+    assert_eq!(
+        quoted(&back),
+        ["test ! -e drafts && mv -- drafts.removed-0a1b2c drafts"]
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn the_kept_copy_comes_back_after_a_later_stash() {
+    let repo = tempfile::tempdir().unwrap();
+    let git = |arguments: &[&str]| {
+        let output = std::process::Command::new("git")
+            .args([
+                "-c",
+                "commit.gpgsign=false",
+                "-c",
+                "core.hooksPath=/dev/null",
+            ])
+            .args(arguments)
+            .current_dir(repo.path())
+            .env("HOME", repo.path())
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_AUTHOR_NAME", "example")
+            .env("GIT_AUTHOR_EMAIL", "example@example.org")
+            .env("GIT_COMMITTER_NAME", "example")
+            .env("GIT_COMMITTER_EMAIL", "example@example.org")
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{arguments:?}: {output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let write = |name: &str, text: &str| std::fs::write(repo.path().join(name), text).unwrap();
+    git(&["init", "-q"]);
+    write("kept.txt", "base\n");
+    write("other.txt", "base\n");
+    git(&["add", "."]);
+    git(&["commit", "-qm", "base"]);
+    write("kept.txt", "work\n");
+    git(&["stash", "push", "-q", "-m", "guard-kept-0a1b2c"]);
+    write("other.txt", "later\n");
+    git(&["stash", "push", "-q", "-m", "later"]);
+    let listed = git(&["stash", "list"]);
+    let entry = listed
+        .lines()
+        .find(|line| line.ends_with("guard-kept-0a1b2c"))
+        .and_then(|line| line.split(':').next())
+        .unwrap();
+    git(&["stash", "apply", "-q", "--index", entry]);
+    let kept = std::fs::read_to_string(repo.path().join("kept.txt")).unwrap();
+    assert_eq!(kept, "work\n");
 }
 
 #[test]

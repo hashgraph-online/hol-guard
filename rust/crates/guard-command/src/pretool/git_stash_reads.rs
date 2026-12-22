@@ -140,21 +140,6 @@ pub(super) fn entry_name(value: &str) -> bool {
     !index.is_empty() && index.len() <= 4 && index.bytes().all(|byte| byte.is_ascii_digit())
 }
 
-/// The entry Guard's own safer command keeps and names:
-/// `stash^{/guard-kept-<ten hex digits>}`, found by its message. No other
-/// message search is an entry, since Git would search history with it.
-pub(super) fn kept_entry(value: &str) -> bool {
-    value
-        .strip_prefix("stash^{/guard-kept-")
-        .and_then(|rest| rest.strip_suffix('}'))
-        .is_some_and(|tag| {
-            tag.len() == 10
-                && tag
-                    .bytes()
-                    .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
-        })
-}
-
 fn count(value: &str) -> bool {
     !value.is_empty() && value.len() <= 6 && value.bytes().all(|byte| byte.is_ascii_digit())
 }

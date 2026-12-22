@@ -37,10 +37,9 @@ pub(super) fn suggest(
     {
         return;
     }
-    if let Some((instead, restore)) = safer(segment, &tag(&model.normalized_text, payload)) {
+    if let Some((instead, back)) = safer(segment, &tag(&model.normalized_text, payload)) {
         result.reason = format!(
-            "{} To go on without waiting, run `{instead}` instead: it keeps a copy, \
-             and `{restore}` brings it back.",
+            "{} To go on without waiting, run `{instead}` instead: it keeps a copy{back}",
             result.reason
         );
     }
@@ -69,19 +68,24 @@ fn tag(command: &str, payload: &Value) -> String {
         .collect()
 }
 
-/// The command to run instead, and the one that undoes it. `git clean` and a
+/// The command to run instead, and how the copy comes back, as the rest of
+/// that sentence. Every command in it is quoted in backticks. `git clean` and a
 /// discard of one path have none: nothing keeps only untracked files, and a
 /// stash of one path cannot be restored over what is staged beside it.
 fn safer(segment: &CommandSegmentV1, tag: &str) -> Option<(String, String)> {
     let program = segment.executable.as_deref()?;
     let arguments: Vec<&str> = segment.arguments.iter().map(String::as_str).collect();
     match (program, arguments.as_slice()) {
-        // Untracked files stay, as `reset --hard` leaves them. The restore
-        // names the newest entry by its message, so it fails when nothing was
-        // saved instead of applying an older entry.
+        // Untracked files stay, as `reset --hard` leaves them. The entry is
+        // found by its message in the list, so a later stash does not hide it,
+        // and nothing is applied when nothing was saved.
         ("git", ["reset", "--hard"]) => Some((
             format!("git stash push -m guard-kept-{tag}"),
-            format!("git stash apply --index 'stash^{{/guard-kept-{tag}}}'"),
+            format!(
+                ". To bring it back, run `git stash list`, then \
+                 `git stash apply --index 'stash@{{N}}'` with N from the line \
+                 that says guard-kept-{tag}."
+            ),
         )),
         ("rm", ["-r" | "-rf" | "-fr" | "-R", path]) if plain_path(path) => {
             let path = path.trim_end_matches('/');
@@ -90,7 +94,7 @@ fn safer(segment: &CommandSegmentV1, tag: &str) -> Option<(String, String)> {
             // copy inside it.
             Some((
                 format!("mv -- {path} {kept}"),
-                format!("test ! -e {path} && mv -- {kept} {path}"),
+                format!(", and `test ! -e {path} && mv -- {kept} {path}` brings it back."),
             ))
         }
         _ => None,
