@@ -143,3 +143,20 @@ fn admission_reviews_only_the_commit_the_box_cannot_run() {
     assert_eq!(decide("pytest -q").minimum_action, "sandbox-required");
     let _ = fs::remove_dir_all(home);
 }
+
+/// A long command over a repository with many branches once read its whole
+/// configuration again for every word, which outlasted the hook.
+#[test]
+fn a_repository_is_read_once_however_many_words_follow() {
+    use crate::pretool::post_merge_hook::memo;
+    let root = workspace("read-once");
+    let words = "word ".repeat(200);
+    let before = memo::reads();
+    assert!(!meets(&format!("bash -c 'git {words}'"), &root, &root));
+    // Its aliases, and its hooks folder where a word asks for it.
+    assert!(memo::reads() - before <= 2);
+    // The next pass sees what changed on disk.
+    assert!(!meets("git brandnew -m x", &root, &root));
+    fs::write(root.join(".git/config"), "[alias]\n\tbrandnew = commit\n").unwrap();
+    assert!(meets("git brandnew -m x", &root, &root));
+}

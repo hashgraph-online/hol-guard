@@ -17,6 +17,8 @@ use linux_box::shares_a_gating_hook;
 #[path = "post_merge_hook_configs.rs"]
 mod configs;
 use configs::{counted_configs, Counted};
+#[path = "post_merge_hook_memo.rs"]
+pub(in crate::pretool) mod memo;
 #[path = "post_merge_hook_shared.rs"]
 mod shared;
 pub(crate) use linux_box::WITHHELD_HOOKS;
@@ -48,6 +50,7 @@ pub(crate) fn resolve(root: &Path) -> PostMergeHook {
 }
 
 /// Where the repository's own configuration has Git look for hooks.
+#[derive(Clone)]
 enum HooksFolder {
     /// `core.hooksPath = /dev/null`.
     Off,
@@ -331,6 +334,7 @@ fn names_a_merging_alias(root: &Path, setting: &str) -> bool {
 /// because the sandbox could not keep the `post-merge` hook from running. A
 /// script file or build target that merges is not seen here.
 pub(crate) fn keeps_review(model: &CanonicalCommandV1, root: &Path) -> bool {
+    let _pass = memo::begin();
     // The parser leaves a command it cannot take apart with no segments, such
     // as one behind `env`, `nohup` or a redirect: its words are read instead.
     let merges: Vec<bool> = if model.segments.is_empty() {

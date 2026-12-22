@@ -93,7 +93,7 @@ fn runs_alone(
         call.event,
         &payload,
         Some(controls),
-        call.deadline,
+        super::budget::within(call.deadline),
         call.context,
         call.execution_environment,
     );

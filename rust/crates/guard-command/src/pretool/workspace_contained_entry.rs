@@ -127,6 +127,7 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
     else {
         return;
     };
+    let _screens = budget::begin();
     let issued = call;
     let text = launch_folder::issued_text(call);
     let text = text.as_deref();
@@ -188,6 +189,7 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
             text,
             &workspace,
         )
+        || budget::spent()
         // A program the box cannot execute would only fail inside it.
         || super::launch::outside(model, &workspace, call.context, call.execution_environment)
         // The sandbox's fresh shell has none of the session's definitions.
@@ -200,6 +202,7 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
             model,
             text,
         )
+        || budget::spent()
         || super::super::post_merge_hook::keeps_review(model, &workspace)
         || super::super::post_merge_hook::shared_commit_keeps_review(model, Path::new(cwd), &workspace)
         || super::super::post_merge_hook::unnameable_hook_keeps_review(
@@ -207,8 +210,10 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
             Path::new(cwd),
             &workspace,
         )
+        || budget::spent()
         || super::super::git_data_moves::keeps_review(model, Path::new(cwd), &workspace)
         || !super::super::post_merge_hook::box_serves_hooks(&workspace)
+        || budget::spent()
         || worktree_hooks::keeps_review(
             model,
             text,
@@ -216,6 +221,7 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
             call.execution_environment,
         )
         || removal::destroys_workspace(result, model, &workspace)
+        || budget::spent()
         || removal::loses_work(result, model, call.context, call.execution_environment)
         || find_delete::leaves_workspace(model, Path::new(cwd), &workspace)
         || removal::rsync_replaces_work(
@@ -224,6 +230,7 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
             call.context,
             call.execution_environment,
         )
+        || budget::spent()
         || super::super::git_local_writes::forms::commit_needs_keyring(
             model,
             call.context,
@@ -240,9 +247,12 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
             )
         })
         .is_none()
+        || budget::spent()
         || reach_screens::keeps_review(result, call, model, &workspace)
+        || budget::spent()
         // A command not read in full is also judged by its words.
         || unread_parts::keeps_review(result, call, model, controls, Path::new(cwd))
+        || budget::spent()
         // Last, since it may ask Git what a command would replace.
         || harm::keeps_review(call, model, &workspace)
     {
@@ -271,6 +281,8 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
         call.command_text,
         call.context,
     ) || !box_probe::starts()
+        // A screen cut short may have answered from less than it needs.
+        || budget::spent()
     {
         return;
     }
@@ -434,6 +446,9 @@ mod box_probe;
 
 #[path = "workspace_contained_entry_brace_edit.rs"]
 mod brace_edit;
+
+#[path = "workspace_contained_entry_budget.rs"]
+pub(in crate::pretool) mod budget;
 
 #[path = "workspace_contained_entry_harm.rs"]
 mod harm;
