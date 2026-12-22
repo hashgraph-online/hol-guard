@@ -127,7 +127,7 @@ fn program_name(word: &str) -> &str {
 }
 
 /// The words an argument list spells, including those inside a quoted script.
-fn spelled<'a>(arguments: &'a [String]) -> impl Iterator<Item = &'a str> {
+fn spelled(arguments: &[String]) -> impl Iterator<Item = &str> {
     arguments
         .iter()
         .flat_map(|argument| {
