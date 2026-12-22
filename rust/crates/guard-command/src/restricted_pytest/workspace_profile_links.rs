@@ -64,10 +64,9 @@ use regex::RegexSet;
 
 use super::{invalid, protected_patterns};
 use crate::contained_stage_clock::{self as clock, Stage};
-use crate::pretool::post_merge_hook::GATING_HOOKS;
 use crate::restricted_command::RestrictedPytestError;
 use names::credential_named;
-use walker::{gone, unfound, walk, Stat};
+use walker::{gone, nested_repository, unfound, walk, Stat};
 
 /// Reason code for a protected file whose other names could not all be found.
 pub(super) const LINKED_PROTECTED_REASON_CODE: &str = "workspace_contained_protected_file_linked";
@@ -119,11 +118,10 @@ pub(in crate::restricted_pytest) fn linked_protected_aliases(
     protected_names(roots, &mut BTreeSet::new())
 }
 
-/// [`linked_protected_aliases`], also naming every file or link under `roots`
-/// that is called like a gating Git hook.
+/// [`linked_protected_aliases`], also naming every repository below `roots`.
 pub(super) fn protected_names(
     roots: &[&Path],
-    hooks: &mut BTreeSet<PathBuf>,
+    repositories: &mut BTreeSet<PathBuf>,
 ) -> Result<Vec<PathBuf>, RestrictedPytestError> {
     let _timer = clock::start(Stage::ProtectedNames);
     let mut patterns = protected_patterns(Path::new(PLACEHOLDER_ROOT))?;
@@ -132,7 +130,7 @@ pub(super) fn protected_names(
     patterns.push(super::git_exec_pattern(Path::new(PLACEHOLDER_ROOT))?);
     patterns.extend(crate::credential_patterns::patterns());
     let set = RegexSet::new(&patterns).map_err(|_| invalid())?;
-    withheld(roots, &set, BOUNDS, true, hooks)
+    withheld(roots, &set, BOUNDS, true, repositories)
 }
 
 #[cfg(test)]
@@ -152,7 +150,7 @@ fn withheld(
     set: &RegexSet,
     bounds: Bounds,
     credentials: bool,
-    hooks: &mut BTreeSet<PathBuf>,
+    repositories: &mut BTreeSet<PathBuf>,
 ) -> Result<Vec<PathBuf>, RestrictedPytestError> {
     let roots: Vec<PathBuf> = roots
         .iter()
@@ -206,10 +204,7 @@ fn withheld(
                         ))
             };
             stable = walk(root, bounds, &sensitive, |path, relative, entry| {
-                let file_name = relative.rsplit('/').next().unwrap_or(relative);
-                if GATING_HOOKS.contains(&file_name) {
-                    hooks.insert(path.to_path_buf());
-                }
+                repositories.extend(nested_repository(path, relative));
                 if !set.is_match(&format!("{PLACEHOLDER_ROOT}/{relative}")) {
                     // In a package tree only the file's own name is screened:
                     // a package named for a secrets service holds its code,

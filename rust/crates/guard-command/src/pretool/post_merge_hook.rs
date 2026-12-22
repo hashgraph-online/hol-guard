@@ -14,7 +14,10 @@ use std::path::{Path, PathBuf};
 #[path = "post_merge_hook_box.rs"]
 mod linux_box;
 use linux_box::shares_a_gating_hook;
-pub(crate) use linux_box::{box_config, box_hooks, BoxHooks, GATING_HOOKS, WITHHELD_HOOKS};
+#[path = "post_merge_hook_shared.rs"]
+mod shared;
+pub(crate) use linux_box::{box_config, box_hooks, BoxHooks, GATING_HOOKS};
+pub(crate) use shared::{box_serves_hooks, shared_hooks, unservable_hooks, SharedHooks};
 
 /// What the sandbox can do about the hook of the repository at one root.
 #[derive(Default)]
@@ -44,8 +47,15 @@ enum HooksFolder {
 /// `None` when an include, a `hook.` section or an unreadable path leaves the
 /// hooks unknown.
 fn hooks_folder(root: &Path) -> Option<HooksFolder> {
+    let git = linked_worktree_dirs(root).map_or_else(|| root.join(".git"), |(common, _)| common);
+    hooks_folder_in(root, git, repository_configs(root).ok()??)
+}
+
+/// [`hooks_folder`] for a repository whose Git directory and configuration
+/// are already read.
+fn hooks_folder_in(root: &Path, git: PathBuf, configs: Vec<String>) -> Option<HooksFolder> {
     let mut configured = None;
-    for text in repository_configs(root).ok()?? {
+    for text in configs {
         for (section, key, value) in entries(&text)? {
             // An include can name the hooks folder; a `hook.` section can
             // name a hook command without any file.
@@ -60,7 +70,6 @@ fn hooks_folder(root: &Path) -> Option<HooksFolder> {
     if configured.as_deref() == Some("/dev/null") {
         return Some(HooksFolder::Off);
     }
-    let git = linked_worktree_dirs(root).map_or_else(|| root.join(".git"), |(common, _)| common);
     let git = git.canonicalize().ok()?;
     let root = root.canonicalize().ok()?;
     let folder = match configured {

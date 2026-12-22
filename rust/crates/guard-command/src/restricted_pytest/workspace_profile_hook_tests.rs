@@ -47,7 +47,9 @@ fn boxed_git(workspace: &Path, private: &Path, repository: &Path, args: &[&str])
     };
     let mut roots = existing(MAC_ROOTS);
     roots.push(developer);
-    let profile = workspace_profile::compose(&input, &roots, &existing(MAC_FILES)).unwrap();
+    let Ok(profile) = workspace_profile::compose(&input, &roots, &existing(MAC_FILES)) else {
+        return false;
+    };
     Command::new("/usr/bin/sandbox-exec")
         .arg("-p")
         .arg(&profile)
@@ -63,6 +65,29 @@ fn boxed_git(workspace: &Path, private: &Path, repository: &Path, args: &[&str])
         .status()
         .unwrap()
         .success()
+}
+
+fn composes(workspace: &Path, private: &Path) -> bool {
+    let input = Input {
+        profile_version: WORKSPACE_CONTAINED_PROFILE.into(),
+        workspace: workspace.to_path_buf(),
+        cwd: workspace.to_path_buf(),
+        private_root: private.to_path_buf(),
+        ..Input::default()
+    };
+    workspace_profile::compose(&input, &existing(MAC_ROOTS), &existing(MAC_FILES)).is_ok()
+}
+
+/// A commit ahead of the current branch, for a merge inside the box.
+fn branch_ahead(workspace: &Path) {
+    let at = workspace.to_str().unwrap();
+    for args in [
+        &["checkout", "-q", "-b", "ahead"][..],
+        &["commit", "-q", "--allow-empty", "-m", "ahead"],
+        &["checkout", "-q", "-"],
+    ] {
+        output("/usr/bin/git", &[&["-C", at][..], args].concat());
+    }
 }
 
 fn repository(at: &Path) {
@@ -112,6 +137,7 @@ fn a_shared_dispatcher_still_gates_a_commit_in_the_box() {
                     dispatcher(&hooks.join("post-checkout"), &workspace);
                 }
             }
+            assert!(composes(&workspace, &private), "{shape} {nested}");
             let commit = ["commit", "-q", "--allow-empty", "-m", "x"];
             assert!(
                 !boxed_git(&workspace, &private, &at, &commit),
@@ -160,6 +186,73 @@ fn a_post_merge_shared_with_a_gating_hook_keeps_the_review() {
         let found = crate::pretool::post_merge_hook::resolve(&workspace);
         assert_eq!(found.sandbox_safe, shape == "copies", "{shape}");
         assert_eq!(found.refused.is_empty(), shape != "copies", "{shape}");
+        let _ = std::fs::remove_dir_all(workspace.parent().unwrap());
+    }
+}
+
+#[test]
+fn a_decoy_link_or_folder_never_reopens_post_merge() {
+    for shape in ["link", "folder", "nested-name"] {
+        let (workspace, private) = scratch(&format!("decoy-{shape}"));
+        repository(&workspace);
+        branch_ahead(&workspace);
+        let real = workspace.join(".git/hooks/post-merge");
+        dispatcher(&real, &workspace);
+        let decoy = workspace.join(if shape == "folder" { "x/hooks" } else { "x" });
+        std::fs::create_dir_all(&decoy).unwrap();
+        if shape == "nested-name" {
+            dispatcher(&decoy.join("post-merge"), &workspace);
+            symlink("post-merge", decoy.join("pre-commit")).unwrap();
+        } else {
+            symlink(&real, decoy.join("pre-commit")).unwrap();
+        }
+        if shape == "folder" {
+            dispatcher(&decoy.join("post-merge"), &workspace);
+        }
+        assert!(
+            boxed_git(
+                &workspace,
+                &private,
+                &workspace,
+                &["merge", "-q", "--ff-only", "ahead"]
+            ),
+            "{shape}"
+        );
+        assert!(!workspace.join("ran").exists(), "{shape}");
+        let _ = std::fs::remove_dir_all(workspace.parent().unwrap());
+    }
+}
+
+#[test]
+fn a_link_planted_in_a_writable_hooks_folder_stops_the_box() {
+    for through in ["hook", "script"] {
+        let (workspace, private) = scratch(&format!("planted-{through}"));
+        repository(&workspace);
+        let at = workspace.to_str().unwrap();
+        output(
+            "/usr/bin/git",
+            &["-C", at, "config", "core.hooksPath", ".githooks"],
+        );
+        let hooks = workspace.join(".githooks");
+        std::fs::create_dir_all(&hooks).unwrap();
+        // The withheld hook itself, or the script it links to.
+        let program = if through == "hook" {
+            hooks.join("post-merge")
+        } else {
+            workspace.join("scripts/merged")
+        };
+        dispatcher(&program, &workspace);
+        if through == "script" {
+            symlink(&program, hooks.join("post-merge")).unwrap();
+        }
+        assert!(composes(&workspace, &private), "{through}");
+        // Planted after the command was judged.
+        symlink(&program, hooks.join("pre-commit")).unwrap();
+        assert!(!composes(&workspace, &private), "{through}");
+        assert!(!crate::pretool::post_merge_hook::box_serves_hooks(
+            &workspace
+        ));
+        assert!(!crate::pretool::post_merge_hook::resolve(&workspace).sandbox_safe);
         let _ = std::fs::remove_dir_all(workspace.parent().unwrap());
     }
 }

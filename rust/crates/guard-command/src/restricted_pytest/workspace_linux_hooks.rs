@@ -47,6 +47,12 @@ pub(super) fn hook_argv(
                     argv.extend(bound(Path::new("/dev/null"), &hook));
                 }
             }
+            // A nested repository whose hooks are unknown would have its
+            // gating hooks skipped without a word. The workspace's own is
+            // judged before the command is sent to the box.
+            BoxHooks::Replaced { folder: None, .. } if index > 0 => {
+                return Err(post_merge_hook::unservable_hooks())
+            }
             BoxHooks::Replaced { folder, configs } => argv.extend(stand_in(
                 &private_root.join(format!("hooks-{index}")),
                 folder.as_deref(),

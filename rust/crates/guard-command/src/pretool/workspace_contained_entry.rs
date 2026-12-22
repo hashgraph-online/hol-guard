@@ -165,6 +165,7 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
             }),
         )
         || super::super::post_merge_hook::keeps_review(model, &workspace)
+        || !super::super::post_merge_hook::box_serves_hooks(&workspace)
         || worktree_hooks::keeps_review(
             model,
             call.command_text.or_else(|| {

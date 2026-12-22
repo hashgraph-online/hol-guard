@@ -267,3 +267,56 @@ fn a_shared_dispatcher_still_gates_a_commit_in_the_box() {
         assert_eq!(ran, "pre-commit\n", "{name}");
     }
 }
+
+/// A commit ahead of the current branch, for a merge inside the box.
+fn branch_ahead(workspace: &Path) {
+    git(workspace, &["commit", "-q", "--allow-empty", "-m", "base"]);
+    git(workspace, &["checkout", "-q", "-b", "ahead"]);
+    git(workspace, &["commit", "-q", "--allow-empty", "-m", "ahead"]);
+    git(workspace, &["checkout", "-q", "-"]);
+}
+
+#[test]
+fn a_planted_link_or_decoy_folder_does_not_start_post_merge() {
+    if !super::super::available() {
+        return;
+    }
+    for shape in ["writable", "decoy"] {
+        let (workspace, private) = repository(&format!("planted-{shape}"));
+        branch_ahead(&workspace);
+        let hooks = if shape == "writable" {
+            git(&workspace, &["config", "core.hooksPath", ".githooks"]);
+            workspace.join(".githooks")
+        } else {
+            workspace.join(".git/hooks")
+        };
+        hook(
+            &hooks.join("post-merge"),
+            &format!("'{}'", workspace.join("merged").display()),
+        );
+        let decoy = workspace.join("x/hooks");
+        std::fs::create_dir_all(&decoy).unwrap();
+        let link = if shape == "writable" {
+            hooks.join("pre-commit")
+        } else {
+            decoy.join("pre-commit")
+        };
+        symlink(hooks.join("post-merge"), link).unwrap();
+        let argv = hook_argv(&workspace, &[], &private, &[]).unwrap();
+        assert!(
+            boxed_git(&workspace, &argv, &["merge", "-q", "--ff-only", "ahead"]),
+            "{shape}"
+        );
+        assert!(!workspace.join("merged").exists(), "{shape}");
+    }
+}
+
+#[test]
+fn a_nested_repository_with_unknown_hooks_gets_no_box() {
+    let (workspace, private) = repository("nested-unknown");
+    let nested = workspace.join("vendor");
+    std::fs::create_dir_all(&nested).unwrap();
+    git(&nested, &["init", "-q"]);
+    git(&nested, &["config", "include.path", "../shared"]);
+    assert!(hook_argv(&workspace, &[nested], &private, &[]).is_err());
+}

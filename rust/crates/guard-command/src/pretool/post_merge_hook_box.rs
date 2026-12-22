@@ -87,7 +87,7 @@ pub(crate) fn box_config(path: &Path) -> Result<Option<Vec<u8>>, ()> {
 }
 
 /// The Git directories of the repository at `root`, its shared one first.
-fn git_directories(root: &Path) -> Option<Vec<PathBuf>> {
+pub(super) fn git_directories(root: &Path) -> Option<Vec<PathBuf>> {
     let git = root.join(".git");
     if fs::metadata(&git).ok()?.is_dir() {
         return Some(vec![git]);
