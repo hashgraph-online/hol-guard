@@ -70,7 +70,8 @@ if(document.body){out.push(document.body.innerText);walk(document)}return out.jo
 /// Whether a filled password field shares the page with something only a picture shows: a canvas,
 /// a video, or an image a script made. An image inside its own address counts when it is wide
 /// enough to read text in. A drawing (SVG) counts only when it could show words: when it has a text,
-/// style, script or image part, a character reference or a declaration. `SHOWN_TEXT` reads its
+/// style, script or image element, another image inside its own address, a character reference or
+/// a declaration. The names of its ids and classes do not count. `SHOWN_TEXT` reads its
 /// address as written, so a password spelled another way in it would be missed. An icon made of
 /// shapes has none of these. `no` when there is none.
 ///
@@ -82,7 +83,8 @@ if(document.body){out.push(document.body.innerText);walk(document)}return out.jo
 const DRAWS: &str = "(()=>{let held=false,drawn=false;\
 const words=(u)=>{if(!/^data:image\\/svg/i.test(u))return /^(blob|data):/i.test(u);\
 try{const at=u.indexOf(',');const body=decodeURIComponent(u.slice(at+1));\
-return /[&]|<[!?]|text|style|script|object|image|use/i.test(\
+return /[&]|<[!?]|data:|<(?:[^\\s<>\\/:]+:)?(?:text|style|script|foreignobject|image|feimage|use)/i\
+.test(\
 (/;\\s*base64\\s*$/i.test(u.slice(0,at))?atob(body):body).replace(/^\\s*<\\?xml[^>]*>/i,''))}\
 catch{return true}};\
 const pictures=(v)=>[...v.matchAll(/url\\(\\s*(?:\"((?:[^\"\\\\]|\\\\.)*)\"|([^)]*))/gi)]\
