@@ -1,7 +1,7 @@
 import { HiMiniLockClosed } from "react-icons/hi2";
 import { ActionButton } from "./approval-center-primitives";
 import type { AgentNetworkLocalStatus } from "./guard-api";
-import { networkLabels } from "./network-choice-labels";
+import { isDeviceRef, networkLabels } from "./network-choice-labels";
 import { useEffect } from "react";
 
 export function pickerRequested() {
@@ -29,7 +29,7 @@ export function AgentDestinations({ status, open }: {
   const networks = status.local_networks ?? [];
   const label = networkLabels(networks);
   const destinations = networks.filter(n =>
-    !n.mls_epoch_update_required && /^device:[a-f0-9]{64}$/.test(n.device_enrollment_ref ?? ""));
+    !n.mls_epoch_update_required && isDeviceRef(n.device_enrollment_ref));
   if (!destinations.length) return null;
   return <div className="mt-4 flex flex-wrap gap-2">
     {destinations.map(n => <ActionButton key={n.network_id} type="button"

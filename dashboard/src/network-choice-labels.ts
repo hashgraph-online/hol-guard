@@ -1,3 +1,7 @@
+export function isDeviceRef(ref?: string | null): ref is string {
+  return typeof ref === "string" && /^device:[a-f0-9]{64}$/.test(ref);
+}
+
 export function sectionCopy(tab: string, inNetwork: boolean) {
   if (tab === "activity") return ["Encrypted activity, at a glance", "Accepted, delivered, decrypted, displayed, and acknowledged remain separate states."];
   if (tab === "agents") return ["Your agents", "Choose an app or manage the agents you’ve added."];

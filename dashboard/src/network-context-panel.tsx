@@ -49,10 +49,10 @@ const ProjectSetup = lazy(() => import("./network-project-setup"));
 
 export type LocalSelection = {
   choose: (scope: ContextWorkspaceScope) => void; setup: () => void; refresh: () => void;
-  roster?: AgentNetworkAgent[]; apps?: LocalApps;
+  roster?: AgentNetworkAgent[]; apps?: LocalApps; failed?: boolean;
 };
 
-export function LocalAgentProjects({ choose, setup, refresh, apps, roster, network, device, detected }: LocalSelection & {
+export function LocalAgentProjects({ choose, setup, refresh, apps, roster, failed, network, device, detected }: LocalSelection & {
   network: string; device: string; detected?: string[];
 }) {
   const [projects, setProjects] = useState<ContextWorkspaceScope[] | null>();
@@ -103,7 +103,9 @@ export function LocalAgentProjects({ choose, setup, refresh, apps, roster, netwo
         onClick={() => setExpanded(value => !value)}>{expanded ? "Show fewer apps" : "Show all apps"}</button>}
     </div>
     <p>Choose an app, even if it’s closed. Adding it here won’t install it, start it or share files.</p>
-    {!roster && <p role="status">Waiting for the app list before you can add an app.</p>}
+    {failed ? <div role="status">
+      Guard couldn’t load your apps. <ActionButton type="button" variant="outline" onClick={refresh}>Retry app list</ActionButton>
+    </div> : !roster && <p role="status">Waiting for the app list before you can add an app.</p>}
     {notice && <p role="status">{notice}</p>}
     <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
     {[...choices].map(app => {
@@ -122,7 +124,7 @@ export function LocalAgentProjects({ choose, setup, refresh, apps, roster, netwo
               if (document.activeElement === document.body) node.focus();
             }
           }}>{name}</h4>
-          {roster ? <Badge tone="success">Added here</Badge> : <span>Waiting for app list…</span>}
+          {roster ? <Badge tone="success">Added here</Badge> : !failed && <span>Waiting for app list…</span>}
         </div>
         {folders?.length ? folders.map(scope =>
           <button key={scope.scope_id} type="button" disabled={!roster} className="block min-h-11 break-all text-left font-medium text-blue-700 underline"
