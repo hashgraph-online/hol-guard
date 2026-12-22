@@ -2921,6 +2921,10 @@
     "sha256": "be9e98308e4873bdae4daebae4520d07b96fddb5138bb9fca99dae2858fc618a",
     "original": true
    },
+   "omp-native-run-report-script-from-sibling-tools-checkout": {
+    "expectation": "allow",
+    "sha256": "ca1bf9927747344ae9a7f30dde88e5b391ad36ab439ce6cd5f444e13a7888b54"
+   },
    "omp-native-read-committed-files-of-home-tool-checkouts": {
     "expectation": "allow",
     "sha256": "add155e2b3fc72c58722e5ec30c6bd0840b7a3f0b1337179198a2d52a0819778",
@@ -8491,6 +8495,10 @@
    "browser-approval-read-site-asks-to-type": {
     "expectation": "allow",
     "sha256": "84f88c287f9d8df8b578f2ad3359c6df3d6f62236e6713254ac91193b3fe558b"
+   },
+   "approved-retry-loop-reads-through-input-redirect": {
+    "expectation": "allow",
+    "sha256": "fefb94339fb9adede6ccd0bafba546a481020e9dfdfdad234249dc5ae5bf3268"
    }
   },
   "connector_setup.json": {

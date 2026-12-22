@@ -110,6 +110,7 @@ BACKFILLED_CASES = (
     "python-heredoc-accented-text-in-strings-and-comments",
     "omp-native-rg-system-header-tree",
     "omp-native-cat-hidden-project-script-in-sibling-checkout",
+    "omp-native-run-report-script-from-sibling-tools-checkout",
     "omp-native-read-committed-files-of-home-tool-checkouts",
     "omp-native-grep-recursive-committed-design-dot-folder",
     "omp-native-grep-and-read-committed-hidden-folders",

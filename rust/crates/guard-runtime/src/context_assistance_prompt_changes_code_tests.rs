@@ -169,3 +169,29 @@ fn a_definition_inside_one_too_long_to_show_is_shown_alone() {
     assert!(note.ends_with(shown), "{note}");
     assert!(!note.contains("note = 'x"), "{note}");
 }
+
+/// A definition that holds its own fences stays inside the block that shows
+/// it, so text after them cannot read as part of the note.
+#[test]
+fn a_definition_cannot_close_the_block_that_shows_it() {
+    let text =
+        "def help():\n    \"\"\"Usage:\n    ```\n    run\n    ```\n    \"\"\"\n    return 2\n";
+    let changed = vec![Hunk {
+        path: "src/help.py".into(),
+        start: 7,
+        body: "-    return 1\n+    return 2\n".into(),
+    }];
+    let texts = vec![("src/help.py".to_owned(), text.to_owned())];
+    let base = "0123456789abcdef0123456789abcdef01234567";
+    let note = render(
+        Since::Newest(base, 1),
+        &changed,
+        &texts,
+        &[],
+        [None; 2],
+        None,
+    )
+    .unwrap();
+    let shown = format!("src/help.py:1-7\n````\n{}\n````", text.trim_end());
+    assert!(note.ends_with(&shown), "{note}");
+}

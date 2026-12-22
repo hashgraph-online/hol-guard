@@ -15,9 +15,8 @@ use super::Language;
 /// the scan never read.
 pub(in crate::pretool) fn clean_within(language: Language, path: &Path, workspace: &Path) -> bool {
     if language == Language::Python
-        && !super::read_text(path).is_some_and(|source| {
-            super::python_path_entries::only_absolute(&super::code_lines(language, &source))
-        })
+        && !super::read_text(path)
+            .is_some_and(|source| super::python_path_entries::only_absolute(&source))
     {
         return false;
     }
@@ -41,8 +40,6 @@ pub(in crate::pretool) fn clean_within(language: Language, path: &Path, workspac
         && sources.iter().all(|source| {
             super::fed::source_clean(language, source)
                 && (language != Language::Python
-                    || super::python_path_entries::only_absolute(&super::code_lines(
-                        language, source,
-                    )))
+                    || super::python_path_entries::only_absolute(source))
         })
 }
