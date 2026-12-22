@@ -1,6 +1,6 @@
 """Pin the claim gate and the names it hands out for both runtimes.
 
-The test client and
+``runtime/trust_attestation.py`` and
 ``rust/crates/guard-command/src/trust_claim.rs`` decide which claims are
 locally derived and name the survivors by the SHA-256 of their canonical
 payload. A verifier recognizes an attestation it has already seen by that
@@ -21,7 +21,9 @@ from pathlib import Path
 
 import pytest
 
-from tests.trust_attestation_payload_support import trust_claim_hash
+from codex_plugin_scanner.guard.runtime.trust_attestation import (
+    trust_claim_hash,
+)
 from tests.trust_attestation_verify_support import (
     trust_attestation_replay_key,
 )
