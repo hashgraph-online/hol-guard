@@ -268,6 +268,52 @@ fn an_older_session_is_refused_a_file_the_update_did_not_sign() {
 }
 
 #[test]
+fn an_older_session_is_refused_one_changed_byte() {
+    let install = install();
+    let (unsigned, older) = updated_in_place(&install);
+    write_signed(&install, &unsigned);
+    assert_eq!(registration_failure(&older), None);
+    // Same path, mode and length as the signed file.
+    executable(&install.bridge, "runtime of the next releasf");
+    let changed = Some("codex_hook_bridge_hash_mismatch".to_owned());
+    assert_eq!(registration_failure(&older), changed);
+    assert_eq!(registration_failure(&install.config.to_string()), changed);
+}
+
+#[test]
+fn an_older_session_needs_the_same_role_in_the_same_signed_record() {
+    let install = install();
+    let (unsigned, older) = updated_in_place(&install);
+    // The current entry signs the file at this path for another role only.
+    let mut other_role = unsigned.clone();
+    let mut bridge = executable(&install.bridge.with_file_name("elsewhere"), "bridge");
+    bridge["role"] = json!("bridge");
+    let mut packaged = executable(&install.bridge, "runtime of the next release");
+    packaged["role"] = json!("fallback");
+    other_role["packaged_files"] = json!([bridge, packaged]);
+    write_signed(&install, &other_role);
+    assert_eq!(
+        registration_failure(&older).as_deref(),
+        Some("codex_hook_bridge_hash_mismatch")
+    );
+
+    // The record is edited after signing to name the file that is there.
+    let mut edited = unsigned.clone();
+    let mut packaged = executable(&install.bridge, "unsigned");
+    packaged["role"] = json!("bridge");
+    write_signed(&install, &unsigned);
+    let text = fs::read_to_string(&install.manifest).expect("manifest");
+    let signed: Value = serde_json::from_str(&text).expect("json");
+    edited["packaged_files"] = json!([packaged]);
+    edited["authentication"] = signed["authentication"].clone();
+    fs::write(&install.manifest, edited.to_string()).expect("manifest");
+    assert_eq!(
+        registration_failure(&older).as_deref(),
+        Some("codex_hook_manifest_mac_invalid")
+    );
+}
+
+#[test]
 fn an_older_session_keeps_its_own_start_command() {
     let install = install();
     let (unsigned, older) = updated_in_place(&install);
