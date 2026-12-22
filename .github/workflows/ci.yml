@@ -1694,6 +1694,46 @@ jobs:
           set -euo pipefail
           sudo chmod -R go-w /usr/local/bin /usr/local/lib/node_modules
           stat -c '%U:%G %a %n' /usr/local/bin /usr/local/lib/node_modules
+      # Some hosted runners' DNS answers the code host's API name, and only that
+      # name, with an internal address. The broker refuses such an answer by
+      # design, so the API read case could never pass there. This gives the job
+      # the public address every other machine gets. The broker still resolves
+      # and checks the name itself. It is a fixture fix for this job only.
+      - name: Give the code host's API name its public address
+        run: |
+          set -euo pipefail
+          address="$(python3 - <<'PY'
+          import ipaddress
+          import socket
+          import subprocess
+          import sys
+
+          HOST = "api.github.com"
+
+          def public(answers):
+              try:
+                  return bool(answers) and all(ipaddress.ip_address(answer).is_global for answer in answers)
+              except ValueError:
+                  return False
+
+          def system():
+              return sorted({found[4][0] for found in socket.getaddrinfo(HOST, 443, socket.AF_INET, socket.SOCK_STREAM)})
+
+          def asked(server):
+              command = ["dig", "+short", "+time=5", "+tries=2", f"@{server}", HOST, "A"]
+              lines = subprocess.run(command, capture_output=True, text=True, timeout=30).stdout.split()
+              return [line for line in lines if not line.endswith(".")]
+
+          answers = system()
+          if not public(answers):
+              print("The runner's DNS gave the API name an internal address.", file=sys.stderr)
+              answers = next(filter(public, map(asked, ("dns.google", "one.one.one.one"))), [])
+          if not answers:
+              sys.exit("No public address was found for the API name.")
+          print(answers[0])
+          PY
+          )"
+          echo "$address api.github.com" | sudo tee -a /etc/hosts > /dev/null
       - name: Scripted Gauntlet gate and box compatibility corpus
         env:
           SHARD: ${{ matrix.shard-index }}/6
