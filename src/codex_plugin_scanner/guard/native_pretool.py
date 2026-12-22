@@ -8,6 +8,7 @@ the Rust command model into the Python type and is not a PreToolUse authority.
 from __future__ import annotations
 
 import json
+import re
 import shlex
 import time
 from collections.abc import Mapping
@@ -107,6 +108,11 @@ _COMMAND_REVIEW_ACTIONS = {"allow", "review", "require-reapproval", "sandbox-req
 REVIEW_TIER_ACTIONS = frozenset({"require-reapproval", "sandbox-required"})
 # The shells whose ``-c`` script the runtime models in place of the shell.
 _INLINE_SCRIPT_SHELLS = frozenset({"sh", "bash", "dash", "ash"})
+# Long options come first, `o`/`O` ends its group and takes one name, and the
+# first group holding `c` must be the last word before the script.
+_INLINE_SCRIPT_OPTIONS = re.compile(
+    r"(?:--(?:norc|noprofile) )*(?:[-+][euxvfCET]+ |[-+][euxvfCET]*[oO] [a-z_]+ )*-[euxvfCET]*c[euxvfCET]*"
+)
 
 
 def _valid_generic_result_fields(payload: dict[str, Any]) -> bool:
@@ -191,29 +197,23 @@ def _model_answers_command(model: dict[str, Any], command: str) -> bool:
 def _inline_script(command: str) -> str | None:
     """The script of ``sh [options] -c script``, or None for any other shape.
 
-    The first ``-c`` names the script and later words are its operands, so the
-    script must be the last word and nothing but options may come before it.
+    Reads only the options the runtime reads in ``shell_options::carries_script``.
+    An expansion, a newline or an operator outside the quotes means the shell
+    runs more than the script, so none of them is a match.
     """
+    if any(character in command for character in "$`\n\r"):
+        return None
+    lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
+    lexer.whitespace_split = True
+    lexer.commenters = ""
     try:
-        words = shlex.split(command)
+        words = list(lexer)
     except ValueError:
         return None
-    if not words or words[0].rsplit("/", 1)[-1] not in _INLINE_SCRIPT_SHELLS:
+    if len(words) < 3 or words[0] not in _INLINE_SCRIPT_SHELLS:
         return None
-    options = iter(words[1:])
-    for option in options:
-        if not option.startswith(("-", "+")) or option in {"-", "--"}:
-            return None
-        if option.startswith("--"):
-            continue
-        if "c" in option:
-            # An ``o`` in the same group takes the next word as its own operand.
-            rest = list(options)
-            carries_script = option.startswith("-") and not set(option) & {"o", "O"}
-            return rest[0] if carries_script and len(rest) == 1 else None
-        if option[-1] in "oO":
-            next(options, None)
-    return None
+    *options, script = words[1:]
+    return script if _INLINE_SCRIPT_OPTIONS.fullmatch(" ".join(options)) else None
 
 
 def _decode_pre_tool(payload: object, *, command: str) -> dict[str, Any] | None:
