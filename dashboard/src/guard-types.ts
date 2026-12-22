@@ -1466,6 +1466,8 @@ export type GuardBrowserCallFactsV1 = {
   script_touches?: GuardBrowserScriptTouchV1[];
   /** Core named something this dashboard has no word for. */
   script_unlisted?: boolean;
+  /** Core stored only part of the script, so its scan did not read the rest. */
+  script_partial?: boolean;
   permissions?: GuardBrowserPermissionV1[];
   sign_in_file?: { use: "save" | "load"; file?: GuardBrowserCardFileV1; sites?: number };
 };

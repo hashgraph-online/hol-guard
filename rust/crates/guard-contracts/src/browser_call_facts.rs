@@ -66,6 +66,9 @@ pub struct BrowserCallFactsV1 {
     /// Present for every script. Empty when the scan found no name it knows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub script_touches: Option<Vec<BrowserScriptTouchV1>>,
+    /// The stored script was cut short or redacted, so the scan did not read all of it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub script_partial: bool,
     /// The permissions the call grants.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub permissions: Vec<BrowserPermissionV1>,

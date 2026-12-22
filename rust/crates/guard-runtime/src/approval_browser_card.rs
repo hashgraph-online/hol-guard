@@ -185,6 +185,7 @@ pub(crate) fn approval_browser_card(
             workspace,
             home: home.as_deref(),
             secret: &|name| holds_redaction(&Value::String(name.to_owned())),
+            open_files: true,
         },
     );
     // A redacted value was a secret when the hook saw it. Its stored stand-in has neither the

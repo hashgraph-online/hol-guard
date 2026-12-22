@@ -10,7 +10,8 @@
 //!   `document.title` is not on it: a page can put its own getter there, and reading the title
 //!   would then run the page's code.
 //! - **A mocked request to a development server.** The rule names one loopback development
-//!   address, so nothing it does reaches another site, whichever page is open later.
+//!   address, so nothing it does reaches another site, whichever page is open later. Its reply
+//!   is plain data: a script or a page in the reply would run as the development site.
 //!
 //! The match is on the whole text. Anything longer, or spelled another way, keeps its card.
 
@@ -160,12 +161,32 @@ pub(crate) fn mocks_dev_server<'a>(
             named = true;
         } else if !MOCK_REPLY_KEYS.contains(&key)
             || value.as_str().is_some_and(|text| text.contains("//"))
+            || (key == "body" && !inert_body(value))
+            || (key == "contentType" && !value.as_str().is_some_and(is_json_type))
         {
             // A reply that names an address could send the page somewhere else.
             return false;
         }
     }
     named
+}
+
+/// Whether a mocked reply is data and nothing a page would run: empty, or JSON that holds no
+/// markup and no address. Text that is not JSON can be a script whatever type it is sent as.
+fn inert_body(body: &Value) -> bool {
+    let plain = |text: &str| !text.contains('<') && !text.contains("//");
+    let Some(text) = body.as_str() else {
+        return plain(&body.to_string());
+    };
+    // The parsed copy shows what an escape such as `\u003c` stands for.
+    text.trim().is_empty()
+        || plain(text)
+            && serde_json::from_str::<Value>(text).is_ok_and(|parsed| plain(&parsed.to_string()))
+}
+
+fn is_json_type(content_type: &str) -> bool {
+    let kind = content_type.split(';').next().unwrap_or_default();
+    kind.trim().eq_ignore_ascii_case("application/json")
 }
 
 /// Whether a request pattern names one loopback development server outright. A pattern with a

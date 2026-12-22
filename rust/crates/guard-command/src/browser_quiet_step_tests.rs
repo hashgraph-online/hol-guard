@@ -154,6 +154,30 @@ fn a_mock_of_the_dev_server_is_quiet_and_a_mock_of_anything_else_is_not() {
         arguments[extra] = json!("x");
         assert!(!quiet_mock(&arguments, page), "{extra}");
     }
+    for (key, value) in [
+        ("body", json!("alert(1)")),
+        ("body", json!("fetch('/api/session')")),
+        ("body", json!("<b>hello</b>")),
+        ("body", json!(r#"{"next": "\u003cscript\u003e"}"#)),
+        ("body", json!(r#"{"next": "https:\/\/evil.example.test"}"#)),
+        ("body", json!({"next": "//evil.example.test"})),
+        ("contentType", json!("text/javascript")),
+        ("contentType", json!("text/html; charset=utf-8")),
+    ] {
+        let mut arguments = quiet.clone();
+        arguments[key] = value.clone();
+        assert!(!quiet_mock(&arguments, page), "{key}: {value}");
+    }
+    for (key, value) in [
+        ("body", json!("")),
+        ("body", json!(r#"{"items": [1, "two"]}"#)),
+        ("body", json!({"items": []})),
+        ("contentType", json!("application/json; charset=utf-8")),
+    ] {
+        let mut arguments = quiet.clone();
+        arguments[key] = value.clone();
+        assert!(quiet_mock(&arguments, page), "{key}: {value}");
+    }
     let two = json!({"pattern": "http://localhost:5173/a", "url": "http://localhost:5173/b"});
     assert!(!quiet_mock(&two, page));
     assert!(!quiet_mock(&json!({}), page));

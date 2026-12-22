@@ -32,7 +32,10 @@ const SCRIPT_COMMANDS: [(&str, &str); 5] = [
 pub struct CallPlaces<'a> {
     pub workspace: Option<&'a Path>,
     pub home: Option<&'a Path>,
+    /// Whether a text was redacted or cut short before it was stored.
     pub secret: &'a dyn Fn(&str) -> bool,
+    /// Whether a sign-in file may be looked up on disk. A preview shows only the name it was given.
+    pub open_files: bool,
 }
 
 fn operation<'a>(
@@ -68,11 +71,12 @@ pub fn call_facts(
         let params = find(params);
         facts.permissions =
             crate::browser_permission::granted_permissions(method, params).unwrap_or_default();
-        facts.script_touches = SCRIPT_COMMANDS
+        let script = SCRIPT_COMMANDS
             .iter()
             .find(|(command, _)| *command == method)
-            .and_then(|(_, key)| params?.get(key)?.as_str())
-            .map(script_touches);
+            .and_then(|(_, key)| params?.get(key)?.as_str());
+        facts.script_touches = script.map(script_touches);
+        facts.script_partial = script.is_some_and(places.secret);
         return facts;
     }
     let Some(operation) = operation(tool, arguments) else {
@@ -86,6 +90,7 @@ pub fn call_facts(
         .collect();
     if !scripts.is_empty() {
         facts.script_touches = Some(script_touches(&scripts.join("\n")));
+        facts.script_partial = scripts.iter().any(|script| (places.secret)(script));
     }
     facts.sign_in_file = file_use(operation).map(|direction| {
         let name = operation
@@ -105,6 +110,17 @@ fn sign_in_file(
     name: Option<&str>,
     places: &CallPlaces<'_>,
 ) -> BrowserSignInFileV1 {
+    if !places.open_files {
+        return BrowserSignInFileV1 {
+            direction,
+            file: name.map(|name| guard_contracts::BrowserCardFileV1 {
+                name: name.to_owned(),
+                size: None,
+                strict: None,
+            }),
+            sites: None,
+        };
+    }
     let found =
         name.map(|name| crate::browser_upload_files::one_file(name, places.workspace, places.home));
     let hidden = name.is_some_and(places.secret);

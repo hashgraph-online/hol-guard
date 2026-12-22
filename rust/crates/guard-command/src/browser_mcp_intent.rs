@@ -693,16 +693,22 @@ fn reads_address_only(
     values: &ArgumentValues<'_>,
 ) -> bool {
     crate::browser_quiet_step::reads_address_only(
-        step_browser(artifact),
+        step_browser(artifact, server),
         server,
         operation,
         values.entries(),
     )
 }
 
-fn step_browser(artifact: &BrowserMcpArtifactV1) -> crate::browser_quiet_step::StepBrowser {
+fn step_browser(
+    artifact: &BrowserMcpArtifactV1,
+    server: &str,
+) -> crate::browser_quiet_step::StepBrowser {
     crate::browser_quiet_step::StepBrowser {
-        profile: profile_mode(&artifact.metadata),
+        profile: crate::browser_first_party_drivers::first_party_isolation(
+            server,
+            profile_mode(&artifact.metadata),
+        ),
         debugging_or_shared_launch: crate::browser_launch_args::debugging_or_shared_launch(
             crate::browser_launch_args::launch_args(&artifact.metadata),
         ),
@@ -1050,7 +1056,7 @@ pub(crate) fn browser_risk_facts(
     };
     let mocks_dev_server = !relayed
         && crate::browser_quiet_step::mocks_dev_server(
-            step_browser(artifact),
+            step_browser(artifact, &server),
             &server,
             operation,
             current_page,

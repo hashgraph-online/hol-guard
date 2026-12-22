@@ -35,6 +35,7 @@ fn a_secret_shaped_file_name_is_marked_and_never_opened() {
             workspace: Some(folder.path()),
             home: None,
             secret: &secret,
+            open_files: true,
         };
         sign_in_file(BrowserSignInFileUseV1::Load, Some("state.json"), &places)
     };
@@ -48,6 +49,15 @@ fn a_secret_shaped_file_name_is_marked_and_never_opened() {
 }
 
 fn facts_of(server: &str, tool: &str, arguments: Value) -> BrowserCallFactsV1 {
+    facts_with(server, tool, arguments, &|_| false)
+}
+
+fn facts_with(
+    server: &str,
+    tool: &str,
+    arguments: Value,
+    secret: &dyn Fn(&str) -> bool,
+) -> BrowserCallFactsV1 {
     let drivers = first_party_browser_drivers();
     let name = format!("mcp__{server}__{tool}");
     let call = BrowserToolCallIdentity::named(&name, Some(server), Some(tool));
@@ -55,7 +65,8 @@ fn facts_of(server: &str, tool: &str, arguments: Value) -> BrowserCallFactsV1 {
     let places = CallPlaces {
         workspace: None,
         home: None,
-        secret: &|_| false,
+        secret,
+        open_files: true,
     };
     call_facts(&matched, arguments.as_object().expect("object"), &places)
 }
@@ -91,4 +102,21 @@ fn a_saved_sign_in_names_its_file_and_no_count() {
     assert_eq!(saved.direction, BrowserSignInFileUseV1::Save);
     assert!(saved.file.is_some());
     assert_eq!(saved.sites, None);
+}
+
+#[test]
+fn a_script_cut_before_it_was_stored_is_marked_as_partly_read() {
+    let cut = |text: &str| text.ends_with('\u{2026}');
+    let facts = |script: &str| {
+        facts_with(
+            "playwright",
+            "browser_evaluate",
+            json!({ "function": script }),
+            &cut,
+        )
+    };
+    let shortened = facts("() => { const rows = []; \u{2026}");
+    assert_eq!(shortened.script_touches, Some(Vec::new()));
+    assert!(shortened.script_partial);
+    assert!(!facts("() => document.title").script_partial);
 }

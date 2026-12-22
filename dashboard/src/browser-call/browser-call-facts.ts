@@ -1,4 +1,5 @@
 import type { GuardBrowserCallFactsV1, GuardBrowserCardV1, GuardBrowserPermissionV1, GuardBrowserScriptTouchV1 } from "../guard-types";
+import { recordOf } from "../mcp-call/mcp-input";
 
 export const SCRIPT_TOUCHES: Record<GuardBrowserScriptTouchV1, string> = {
   cookies: "Cookies",
@@ -25,10 +26,6 @@ export const PERMISSIONS: Record<GuardBrowserPermissionV1, { label: string; stri
   other: { label: "A permission Guard can't name", strict: true },
 };
 
-function recordOf(value: unknown): Record<string, unknown> | null {
-  return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
-}
-
 function known<T extends string>(value: unknown, names: Record<T, unknown>): T[] {
   if (!Array.isArray(value)) return [];
   return value.filter((entry): entry is T => typeof entry === "string" && Object.hasOwn(names, entry));
@@ -45,6 +42,7 @@ export function parseCallFacts(detail: Record<string, unknown>): Pick<GuardBrows
   if (Array.isArray(facts.script_touches)) {
     parsed.script_touches = known(facts.script_touches, SCRIPT_TOUCHES);
     if (parsed.script_touches.length < facts.script_touches.length) parsed.script_unlisted = true;
+    if (facts.script_partial === true) parsed.script_partial = true;
   }
   if (Array.isArray(facts.permissions) && facts.permissions.length > 0) {
     const permissions = known(facts.permissions, PERMISSIONS);
