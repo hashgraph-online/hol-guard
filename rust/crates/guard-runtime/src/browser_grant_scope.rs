@@ -28,7 +28,7 @@ use guard_command::browser_driver_match::{match_browser_driver, BrowserToolCallI
 use guard_command::browser_first_party_drivers::{
     first_party_browser_drivers, first_party_profile_digest,
 };
-use guard_command::mcp_arguments::mcp_safe_arguments;
+use guard_command::mcp_arguments::mcp_safe_intent;
 use guard_contracts::{BrowserAutomationIntentV1, McpToolArgumentsV1, McpToolPolicySubjectV1};
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 use serde_json::{json, Map, Value};
@@ -429,7 +429,7 @@ pub(crate) fn site_grant_selectors<S: AsRef<str>>(scoped: &Value, risks: &[S]) -
 /// The filed form of a normalized intent: the masked projection the relay
 /// stores on a queued call.
 pub(crate) fn filed_intent(intent: &BrowserAutomationIntentV1) -> Option<Value> {
-    mcp_safe_arguments(&serde_json::to_value(intent).ok()?).ok()
+    mcp_safe_intent(&serde_json::to_value(intent).ok()?).ok()
 }
 
 /// Every grant selector the policy flow tries for a held call, in PRD 5.5
