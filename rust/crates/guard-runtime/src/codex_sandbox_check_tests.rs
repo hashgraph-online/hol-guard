@@ -258,3 +258,23 @@ fn the_shared_tmp_check_still_denies_the_workspace_parent() {
         REFUSED
     );
 }
+
+#[test]
+fn a_home_that_does_not_resolve_leaves_the_list_incomplete() {
+    let account = std::path::PathBuf::from("/home/someone");
+    let variable = std::path::PathBuf::from("/home/other");
+    let complete = |account, variable| complete_homes([account, variable]);
+    assert_eq!(
+        complete(Some(Some(account.clone())), Some(Some(variable.clone()))),
+        Some(vec![account.clone(), variable.clone()])
+    );
+    assert_eq!(
+        complete(Some(Some(account.clone())), None),
+        Some(vec![account.clone()])
+    );
+    // An account home that is unknown or missing, or a missing `$HOME`, is
+    // never read as "every home is outside the turn's folder".
+    assert_eq!(complete(Some(None), Some(Some(variable.clone()))), None);
+    assert_eq!(complete(None, Some(Some(variable))), None);
+    assert_eq!(complete(Some(Some(account)), Some(None)), None);
+}

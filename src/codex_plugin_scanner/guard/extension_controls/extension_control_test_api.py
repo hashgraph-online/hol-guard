@@ -124,7 +124,6 @@ def evaluate_extension_control_test(
     else:
         explanation = "No command protection rule matched under the current local protection state."
 
-    snapshot = runtime.current()
     return {
         "schema_version": _TEST_SCHEMA,
         "decision": _decision(evaluation.minimum_action),

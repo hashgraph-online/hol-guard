@@ -143,6 +143,32 @@ def test_python_plan_requires_platform_when_a_matched_test_uses_native_runtime(h
     assert result.platform_required is (native_test is not None)
 
 
+@pytest.mark.parametrize("changed", ["tests/test_sample_report.py", "src/codex_plugin_scanner/sample_report.py"])
+@pytest.mark.parametrize(
+    ("test_body", "native"),
+    [
+        ("from .native_runtime_fixtures import native_hook_force\n", True),
+        ("from .native_runtime_fixtures import (\n    native_hook_force,\n)\n", True),
+        ('import pytest\n\npytestmark = pytest.mark.usefixtures("native_hook_force")\n', True),
+        ("def test_report(native_hook_force):\n    pass\n", True),
+        ('SOURCE = "from .native_runtime_fixtures import native_hook_force"\n', False),
+        ("VALUE = 1  # native_hook_force\n", False),
+    ],
+)
+def test_python_plan_requires_platform_when_a_test_to_run_needs_the_native_runtime(history, changed, test_body, native):
+    origin, *_ = history
+    commit(origin, "tests/test_sample_report.py", test_body)
+    if changed.startswith("src/"):
+        commit(origin, changed, "VALUE = 1\n")
+    base = git(origin, "rev-parse", "HEAD")
+    head = commit(origin, changed, (origin / changed).read_text(encoding="utf-8") + "EXTRA = 1\n")
+
+    result = plan(base, head, root=origin)
+
+    assert result.changed == [changed]
+    assert result.platform_required is native
+
+
 @pytest.mark.parametrize("sha", ["main", "--all", "A" * 40, "a" * 39, "a" * 40 + "\n", "f" * 40])
 def test_analysis_fetch_rejects_invalid_or_mismatched_source(history, sha):
     origin, _, base, _, _ = history

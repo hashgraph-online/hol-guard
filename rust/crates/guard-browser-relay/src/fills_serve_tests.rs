@@ -19,8 +19,7 @@ use crate::upstream::Upstream;
 const NAME: &str = "{{guard:demo}}";
 const VALUE: &str = "Synthetic-word-42";
 
-/// A browser whose page has a password field with the focus and shows whatever was typed in the
-/// request it then sends. Records every command it gets.
+/// A browser whose page has a password field with the focus and sends what was typed. Records every command it gets.
 fn page(seen: Arc<Mutex<Vec<Value>>>) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap().to_string();
@@ -52,13 +51,17 @@ fn serve(mut stream: TcpStream, seen: &Mutex<Vec<Value>>) {
                 )
             }
             "Runtime.evaluate" => {
-                let focus = json!([site, true]).to_string();
-                answer["result"] = json!({"result": {"type": "string", "value": focus}});
-                None
+                // The page types what the script carries and sends it, as a login form would.
+                let script = command["params"]["expression"].as_str().unwrap();
+                let (_, carried) = script.rsplit_once("})(").unwrap();
+                let carried = format!("[{}]", carried.trim_end_matches(')'));
+                let carried: Vec<String> = serde_json::from_str(&carried).unwrap();
+                assert_eq!(carried[0], site);
+                answer["result"] = json!({"result": {"type": "string", "value": "typed"}});
+                Some(
+                    json!({"method": "Network.requestWillBeSent", "params": {"request": {"postData": format!("p={}", carried[1])}}}),
+                )
             }
-            "Input.insertText" => Some(
-                json!({"method": "Network.requestWillBeSent", "params": {"request": {"postData": format!("p={}", command["params"]["text"].as_str().unwrap())}}}),
-            ),
             _ => None,
         };
         for message in event.into_iter().chain([answer]) {
@@ -146,10 +149,13 @@ fn the_browser_gets_the_value_and_the_driver_never_does() {
     assert_eq!(typed[1..], [json!({"id": 4, "result": {}})]);
 
     let seen = seen.lock().unwrap();
-    let texts: Vec<&Value> = seen
+    let carrying: Vec<&Value> = seen
         .iter()
-        .filter(|command| command["method"] == "Input.insertText")
-        .map(|command| &command["params"]["text"])
+        .filter(|command| command.to_string().contains(VALUE))
+        .map(|command| &command["method"])
         .collect();
-    assert_eq!(texts, [VALUE]);
+    assert_eq!(carrying, ["Runtime.evaluate"]);
+    assert!(!seen
+        .iter()
+        .any(|command| command["method"] == "Input.insertText"));
 }

@@ -102,6 +102,32 @@ pub(super) fn release(connection: &Connection, row: i64) -> rusqlite::Result<()>
     Ok(())
 }
 
+/// Gives the ask a new row, now that a card shows it. Another call with the same digest may still
+/// hold the old row as its place, and giving that place back must not take a shown card's count.
+pub(super) fn carded(
+    connection: &Connection,
+    ask: &Ask<'_>,
+    now_unix: i64,
+) -> rusqlite::Result<()> {
+    for name in super::aliases(connection, ask.session_key, now_unix)? {
+        let last: Option<i64> = connection.query_row(
+            "select max(id) from browser_ask_ledger where session_key = ?1 and call_digest = ?2",
+            params![name, ask.call_digest],
+            |row| row.get(0),
+        )?;
+        let Some(last) = last else { continue };
+        connection.execute(
+            "insert into browser_ask_ledger \
+             (session_key, harness, route, site, verb, call_digest, asked_unix) \
+             select session_key, harness, route, site, verb, call_digest, asked_unix \
+             from browser_ask_ledger where id = ?1",
+            params![last],
+        )?;
+        release(connection, last)?;
+    }
+    Ok(())
+}
+
 /// Writes the ask, unless the same call already stands in the window, and drops old rows.
 pub(crate) fn record_in(
     connection: &Connection,

@@ -5,26 +5,34 @@
 //! takes in protocol messages and puts the placeholder in their place. A message that cannot hold
 //! the value is passed on without being parsed.
 
+use std::ops::Range;
+
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use serde_json::Value;
 use zeroize::Zeroizing;
+
+use crate::scrub_escape::{apart, escaped_ranges, percent_hides_a_word};
 
 /// The shortest secret Guard fills. A shorter one would match ordinary text, and replacing that
 /// would break the messages a driver depends on.
 pub const MIN_SECRET_CHARS: usize = 8;
 /// The shortest run of letters and digits worth searching for before parsing a message.
 const MIN_PROBE: usize = 4;
+/// How JSON writes a letter, a digit or an ASCII sign it did not have to escape.
+const ESCAPED_ASCII: &str = "\\u00";
 
 /// One secret's forms and the placeholder that replaces them.
 pub(crate) struct Scrub {
     placeholder: String,
-    /// The value as text: raw, URL-encoded, and escaped inside JSON or HTML. Longest first.
+    /// The value as text: raw, as a form submits it, and escaped inside JSON or HTML. Longest first.
     texts: Vec<Zeroizing<String>>,
     /// The value's core inside base64 text, one per alignment.
     encoded: Vec<Zeroizing<String>>,
     /// A run of letters and digits every text form holds; `None` when the value has none.
     probe: Option<Zeroizing<String>>,
+    /// The value as a number, when it reads as one: a script may answer with `Number(value)`.
+    number: Option<Zeroizing<f64>>,
 }
 
 impl Scrub {
@@ -32,14 +40,14 @@ impl Scrub {
         let mut texts: Vec<Zeroizing<String>> = Vec::new();
         let quoted = Zeroizing::new(Value::from(value).to_string());
         let once = Zeroizing::new(quoted[1..quoted.len() - 1].to_owned());
-        for form in [
+        let forms = [
             Zeroizing::new(value.to_owned()),
-            percent(value, "-_.!~*'()", false),
-            percent(value, "-_.*", true),
-            percent(value, "-_.~", false),
             once,
             html(value),
-        ] {
+            // A submitted form writes a space as `+`. Percent escapes are read when looking.
+            Zeroizing::new(value.replace(' ', "+")),
+        ];
+        for form in forms {
             if !texts.iter().any(|known| **known == *form) {
                 texts.push(form);
             }
@@ -50,11 +58,13 @@ impl Scrub {
             texts,
             encoded: base64_cores(value.as_bytes()),
             probe: longest_run(value).map(|run| Zeroizing::new(run.to_owned())),
+            number: number(value).map(Zeroizing::new),
         }
     }
 
-    pub(crate) fn placeholder(&self) -> &str {
-        &self.placeholder
+    /// Whether this removes `value` and names it `placeholder`.
+    pub(crate) fn is_for(&self, placeholder: &str, value: &str) -> bool {
+        self.placeholder == placeholder && self.texts.iter().any(|form| **form == value)
     }
 
     /// Whether `text`, raw message text, may hold the value.
@@ -62,13 +72,39 @@ impl Scrub {
         let Some(probe) = &self.probe else {
             return true;
         };
-        text.contains(probe.as_str()) || self.encoded.iter().any(|core| text.contains(&**core))
+        // A number may be written another way, and an escape may hide the probe.
+        self.number.is_some()
+            || text.contains(probe.as_str())
+            || text.contains(ESCAPED_ASCII)
+            || percent_hides_a_word(text)
+            // An escaped `/` or `+` splits the core, so its longest unbroken run is looked for.
+            || self
+                .encoded
+                .iter()
+                .any(|core| text.contains(longest_run(core).unwrap_or_default()))
     }
 
     /// Whether `text`, a decoded string, holds the value.
     pub(crate) fn holds(&self, text: &str) -> bool {
-        self.texts.iter().any(|form| text.contains(form.as_str()))
-            || self.encoded.iter().any(|core| text.contains(&**core))
+        self.clean(text).is_some()
+    }
+
+    /// Whether `text` is the value written as a number.
+    fn is_number(&self, text: &str) -> bool {
+        self.number
+            .as_ref()
+            .is_some_and(|own| number(text) == Some(**own))
+    }
+
+    /// Where `text` holds the value in one of its text forms, in order. Overlapping places are one.
+    fn found(&self, text: &str) -> Vec<Range<usize>> {
+        let found = self
+            .texts
+            .iter()
+            .flat_map(|form| text.match_indices(form.as_str()))
+            .map(|(start, form)| start..start + form.len())
+            .collect();
+        apart(found)
     }
 
     /// `text` with the value replaced, or `None` when it does not hold it.
@@ -77,6 +113,9 @@ impl Scrub {
             // The neighbours of an encoded value share its characters, so the whole text goes.
             return Some(STANDARD.encode(&self.placeholder));
         }
+        if self.is_number(text) {
+            return Some(self.placeholder.clone());
+        }
         let mut cleaned: Option<String> = None;
         for form in &self.texts {
             let now = cleaned.as_deref().unwrap_or(text);
@@ -84,7 +123,27 @@ impl Scrub {
                 cleaned = Some(now.replace(form.as_str(), &self.placeholder));
             }
         }
-        cleaned
+        // An escaped `/` splits a base64 text. Its neighbours go with it, as above.
+        let whole = |plain: &str| {
+            let held = self.encoded.iter().any(|core| plain.contains(&**core));
+            held.then_some(0..plain.len()).into_iter().collect()
+        };
+        let now = cleaned.as_deref().unwrap_or(text);
+        if escaped_ranges(now, &whole).is_some() {
+            return Some(STANDARD.encode(&self.placeholder));
+        }
+        let Some(ranges) = escaped_ranges(now, &|plain| self.found(plain)) else {
+            return cleaned;
+        };
+        let mut out = String::with_capacity(now.len());
+        let mut copied = 0;
+        for range in ranges {
+            out.push_str(&now[copied..range.start]);
+            out.push_str(&self.placeholder);
+            copied = range.end;
+        }
+        out.push_str(&now[copied..]);
+        Some(out)
     }
 }
 
@@ -103,7 +162,21 @@ pub(crate) fn clean_message(scrubs: &[Scrub], message: &str) -> Option<String> {
             scrub.clean(done.as_deref().unwrap_or(message)).or(done)
         });
     };
-    clean_value(&suspects, &mut value).then(|| value.to_string())
+    keeping_id(&mut value, |value| clean_value(&suspects, value)).then(|| value.to_string())
+}
+
+/// Runs `clean` on a message without its number id. The sender of the request chose that number
+/// and finds its answer by it, and it may equal a secret made of digits.
+pub(crate) fn keeping_id(message: &mut Value, clean: impl FnOnce(&mut Value) -> bool) -> bool {
+    let id = message
+        .as_object_mut()
+        .filter(|fields| fields.get("id").is_some_and(Value::is_number))
+        .and_then(|fields| fields.remove("id"));
+    let changed = clean(message);
+    if let (Some(id), Some(fields)) = (id, message.as_object_mut()) {
+        fields.insert("id".to_owned(), id);
+    }
+    changed
 }
 
 /// Replaces the secrets in every string and key of `value`. Whether it changed any.
@@ -131,7 +204,15 @@ pub(crate) fn clean_value(scrubs: &[&Scrub], value: &mut Value) -> bool {
             }
             changed
         }
-        Value::Null | Value::Bool(_) | Value::Number(_) => false,
+        Value::Number(number) => {
+            let written = Zeroizing::new(number.to_string());
+            let Some(scrub) = scrubs.iter().find(|scrub| scrub.is_number(&written)) else {
+                return false;
+            };
+            *value = Value::from(scrub.placeholder.as_str());
+            true
+        }
+        Value::Null | Value::Bool(_) => false,
     }
 }
 
@@ -146,21 +227,14 @@ fn clean_text(scrubs: &[&Scrub], text: &mut String) -> bool {
     changed
 }
 
-/// `value` percent-encoded, keeping letters, digits and `keep`; `plus` writes a space as `+`, as
-/// a submitted form does.
-fn percent(value: &str, keep: &str, plus: bool) -> Zeroizing<String> {
-    let mut out = String::with_capacity(value.len() * 3);
-    for byte in value.bytes() {
-        let character = char::from(byte);
-        if byte.is_ascii_alphanumeric() || (byte.is_ascii() && keep.contains(character)) {
-            out.push(character);
-        } else if plus && byte == b' ' {
-            out.push('+');
-        } else {
-            out.push_str(&format!("%{byte:02X}"));
-        }
+/// The number `text` reads as, for a text that is digits with at most a sign and a point, or a
+/// number as JSON writes it.
+fn number(text: &str) -> Option<f64> {
+    let text = text.trim();
+    if !text.bytes().any(|byte| byte.is_ascii_digit()) {
+        return None;
     }
-    Zeroizing::new(out)
+    text.parse::<f64>().ok().filter(|number| number.is_finite())
 }
 
 fn html(value: &str) -> Zeroizing<String> {

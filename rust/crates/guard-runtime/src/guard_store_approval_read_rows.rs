@@ -37,7 +37,7 @@ const RAW_TAIL: [&str; 7] = [
     "artifact_label",
 ];
 
-/// Whether no other request among the newest ones was allowed for this kind of secret on this
+/// Whether no other kept request was allowed for this kind of secret on this
 /// origin (BPN-T075, "First time on this site"). A store that cannot answer names no first time,
 /// because the card must not claim what Guard did not check.
 fn first_secret_on_site(
@@ -52,11 +52,9 @@ fn first_secret_on_site(
     store
         .query_row(
             "SELECT NOT EXISTS (
-                SELECT 1 FROM (
-                    SELECT request_id, status, resolution_action, browser_intent_json
-                    FROM approval_requests ORDER BY rowid DESC LIMIT 1000
-                )
+                SELECT 1 FROM approval_requests
                 WHERE request_id != ?1 AND status = 'resolved' AND resolution_action = 'allow'
+                    AND instr(browser_intent_json, '\"secret_kind\"') > 0
                     AND json_valid(browser_intent_json)
                     AND json_extract(browser_intent_json, '$.secret_kind') = ?2
                     AND json_extract(browser_intent_json, '$.target_origin') = ?3

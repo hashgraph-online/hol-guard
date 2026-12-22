@@ -16,9 +16,7 @@ use guard_contracts::{BrowserIntentV1, BrowserSecretKindV1, BrowserSiteAddressFl
 use serde_json::Value;
 
 use crate::browser_action_target::looks_like_card_number;
-use crate::browser_step_kind::{
-    words, words_match, FIELDS_MAX, PAYMENT_FIELD_WORDS, POINTING_OPERATIONS,
-};
+use crate::browser_step_kind::{words, words_match, PAYMENT_FIELD_WORDS, POINTING_OPERATIONS};
 
 /// The risk category typing a secret adds. No site, category or server grant covers it.
 pub const TYPED_SECRET_CATEGORY: &str = "browser_typed_secret";
@@ -77,7 +75,8 @@ pub fn secret_kind_label(kind: BrowserSecretKindV1) -> &'static str {
 
 /// The secret a driver tool's call moves. `operation` is the tool name, `argument` reads one
 /// top-level argument, and `url` is the address the call itself names. A form that asks for more
-/// than one kind reports payment details first, then a one-time code.
+/// than one kind reports payment details first, then a one-time code. Every field is read, however
+/// long the form: a secret left out here would be typed without its own card.
 pub fn browser_secret_kind<'a>(
     intent: BrowserIntentV1,
     operation: &str,
@@ -103,7 +102,7 @@ pub fn browser_secret_kind<'a>(
     for field in FORM_KEYS
         .iter()
         .filter_map(|key| argument(key).and_then(Value::as_array))
-        .flat_map(|fields| fields.iter().take(FIELDS_MAX))
+        .flat_map(|fields| fields.iter())
     {
         kinds.extend(names_kind(&|key: &str| field.get(key)));
         kinds.extend(
@@ -158,7 +157,7 @@ fn text_kind(value: &Value) -> Option<BrowserSecretKindV1> {
         Value::String(text) if text.contains(SAVED_SECRET_PREFIX) => {
             Some(BrowserSecretKindV1::Password)
         }
-        Value::Array(items) => items.iter().take(FIELDS_MAX).find_map(text_kind),
+        Value::Array(items) => items.iter().find_map(text_kind),
         _ => None,
     }
 }

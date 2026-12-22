@@ -12,7 +12,7 @@ export function BrowserSecretRow({ secret }: { secret: GuardBrowserCardSecretV1 
       </span>
       {secret.saved.length > 0 && (
         <span className="mt-0.5 text-xs text-muted-foreground">
-          Guard types it from this device. The agent sees only the name.
+          Guard types it from this device, in a browser Guard started. The agent sees only the name.
         </span>
       )}
     </CardRow>
