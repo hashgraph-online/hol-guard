@@ -3,8 +3,8 @@
 //! standard input.
 
 use super::{
-    code_lines, constant_import, python_network, Language, CREDENTIAL_STORE, NODE_NETWORK,
-    PYTHON_IMPORT,
+    code_lines, constant_import, python_imports, python_network, Language, CREDENTIAL_STORE,
+    NODE_NETWORK, PYTHON_IMPORT,
 };
 use regex::Regex;
 use std::path::Path;
@@ -30,6 +30,23 @@ pub(super) fn imports(sources: &[String]) -> bool {
         let code = code_lines(Language::Python, source);
         PYTHON_IMPORT.is_match(&code) || constant_import::names(&code).next().is_some()
     })
+}
+
+/// Whether the Python text in `command` imports a module that `root` has and
+/// `folder` lacks. A program that runs in `folder` then gets that module from
+/// a place neither folder shows, such as an installed copy. The shell text
+/// around the program is read too, which can only find more imports.
+pub(in crate::pretool) fn imports_only_from(command: &str, root: &Path, folder: &Path) -> bool {
+    [command, &code_lines(Language::Python, command)]
+        .into_iter()
+        .any(|text| {
+            let inside = python_imports(text, folder, folder);
+            python_imports(text, root, root).iter().any(|module| {
+                module
+                    .strip_prefix(root)
+                    .map_or(true, |name| !inside.contains(&folder.join(name)))
+            })
+        })
 }
 
 /// Whether the projected command is only the Python interpreter, or that

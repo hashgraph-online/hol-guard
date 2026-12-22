@@ -24,7 +24,6 @@ fn only_a_real_folder_of_the_workspace_is_entered() {
         ("./api", &api),
         ("api/", &api),
         (api.to_str().unwrap(), &api),
-        (".", &root),
         (root.to_str().unwrap(), &root),
     ] {
         assert_eq!(folder_below(word, &root).as_ref(), Some(folder), "{word}");
@@ -32,6 +31,8 @@ fn only_a_real_folder_of_the_workspace_is_entered() {
     let outside = root.parent().unwrap().join("elsewhere");
     for word in [
         "",
+        ".",
+        "./",
         "..",
         "api/..",
         "../elsewhere",
@@ -95,4 +96,32 @@ fn the_sandbox_takes_the_lead_the_command_really_runs() {
         &format!("cd api && ls src > json.py && python3 - {body}"),
         &root
     ));
+}
+
+/// `shared` is a module of the root alone, `both` one of the root and of `api`.
+#[test]
+fn a_module_only_the_root_has_is_not_taken_from_a_folder() {
+    let root = workspace("modules");
+    for module in ["shared", "both", "api/both"] {
+        std::fs::create_dir_all(root.join(module)).unwrap();
+        std::fs::write(root.join(module).join("__init__.py"), "X = 1\n").unwrap();
+    }
+    let runs = |line: &str| {
+        let command = format!("cd api && python3 - <<'EOF'\n{line}\nEOF");
+        runs_in("cd api && python3 -", &command, &root)
+    };
+    for line in ["import json", "import both", "from both import X", "X = 1"] {
+        assert!(runs(line), "{line}");
+    }
+    for line in [
+        "import shared",
+        "from shared import X",
+        "import json, shared",
+        "x = 1; import shared",
+        "import both\nimport shared",
+        "import \\\n    shared",
+        "__import__('shared')",
+    ] {
+        assert!(!runs(line), "{line}");
+    }
 }

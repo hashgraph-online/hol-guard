@@ -269,18 +269,11 @@ fn a_python_heredoc_after_another_lead_does_not_plan() {
     for command in [
         format!("sed -i 's/X = 1/X = 2/' pkg/__init__.py; python3 - {local}"),
         format!("ls > pkg/__init__.py; python3 - {local}"),
-        format!("cd pkg; python3 - {local}"),
-        format!("cd .. && python3 - {local}"),
-    ] {
-        assert!(!shaped(&command, &ws), "{command}");
-    }
-    // A folder of the workspace is where the decision judged the program.
-    for command in [
         format!("cd pkg && python3 - {local}"),
         format!("cd {} && python3 - {local}", root.join("pkg").display()),
         format!("cd . && python3 - {local}"),
     ] {
-        assert!(shaped(&command, &ws), "{command}");
+        assert!(!shaped(&command, &ws), "{command}");
     }
     // A logical `cd` drops `link` before `..` and lands in `other`, while
     // canonicalizing follows the link into `pkg` and climbs to the root.

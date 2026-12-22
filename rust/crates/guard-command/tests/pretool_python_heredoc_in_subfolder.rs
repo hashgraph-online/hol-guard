@@ -39,6 +39,7 @@ fn checkout(label: &str) -> (PathBuf, FixtureCleanup) {
         ),
         ("worker/remote/__init__.py", "import requests\n"),
         ("tool/__init__.py", "SEEN = open('/etc/passwd').read()\n"),
+        ("shared/__init__.py", "X = 3\n"),
     ] {
         let path = project.join(file);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -138,6 +139,8 @@ fn a_check_is_judged_from_the_folder_it_runs_in() {
         format!("cd {api} && python3 - <<'EOF'\nprint(open('/etc/passwd').read())\nEOF"),
         format!("cd {api} && python3 - <<'EOF'\nimport requests\nprint(requests.get('https://example.com'))\nEOF"),
         format!("cd {api} && python3 - <<'EOF'\nimport sys\nsys.path.insert(0, '..')\nimport tool\nEOF"),
+        // The root has the harmless module it names, the folder does not.
+        format!("cd {api} && python3 - <<'EOF'\nimport shared\nprint(shared.X)\nEOF"),
         // A write before it replaces the module it imports.
         format!("cd {api} && cat > pkg/__init__.py <<'EOF'\nX = 2\nEOF\n{CHECK}"),
         format!("cd {api} && ls > pkg/__init__.py && {CHECK}"),

@@ -10,7 +10,9 @@
 //! if the hook had reported that folder, and has to earn the sandbox by
 //! itself. The whole command has to earn it from the workspace root as well,
 //! where the sandbox runs it, so entering a folder never admits what either
-//! reading would hold. One `cd` is read, joined with `&&`: after a `;` the
+//! reading would hold. The two readings also have to agree on the modules the
+//! program imports: one the root has and the folder lacks comes from somewhere
+//! neither reading looked. One `cd` is read, joined with `&&`: after a `;` the
 //! program would also run where a failed `cd` left the shell.
 
 use std::path::{Path, PathBuf};
@@ -23,6 +25,7 @@ use super::super::command_rewrite::payload_with_command;
 use super::super::evaluate_envelope;
 use super::{cd, readers};
 use crate::native_command_controls::CompiledNativeCommandControls;
+use crate::pretool::script_content::fed;
 use crate::pretool::{workspace_contained, PathContext};
 
 /// The workspace sandbox verdict for `command`, from the folder the hook
@@ -63,7 +66,9 @@ pub(in crate::pretool) fn contained(
     }
     let (word, program) = cd::split_cd(command)?;
     let folder = folder_below(word, &root)?;
-    if cd::verified_target(&projected, context)? != folder {
+    if cd::verified_target(&projected, context)? != folder
+        || fed::imports_only_from(program, &root, &folder)
+    {
         return None;
     }
     let evaluate = |payload: &Value, controls, context, redirects| {
@@ -132,15 +137,17 @@ pub(super) fn runs_in(projected: &str, command: &str, workspace: &Path) -> bool 
     };
     program_after_cd(projected, workspace)
         && folder_below(word, workspace).is_some_and(|folder| {
-            crate::pretool::script_content::fed::python_alone(rest, Some(&folder))
-                || readers::lead_runs_in(rest, program, &folder)
+            !fed::imports_only_from(program, workspace, &folder)
+                && (fed::python_alone(rest, Some(&folder))
+                    || readers::lead_runs_in(rest, program, &folder))
         })
 }
 
-/// The real folder `word` names when that is `workspace` or below it. A
-/// relative word is read from the workspace root, where the sandbox starts
-/// without a `CDPATH`. A word with `..` is not taken, because the shell's
-/// `cd` drops the name before it even when that name is a link.
+/// The real folder `word` names when that is below `workspace`, or `workspace`
+/// itself by its absolute path. A relative word is read from the workspace
+/// root, where the sandbox starts without a `CDPATH`. A word with `..` is not
+/// taken, because the shell's `cd` drops the name before it even when that
+/// name is a link.
 fn folder_below(word: &str, workspace: &Path) -> Option<PathBuf> {
     let path = Path::new(word);
     if word.is_empty()
@@ -153,7 +160,8 @@ fn folder_below(word: &str, workspace: &Path) -> Option<PathBuf> {
     }
     let root = std::fs::canonicalize(workspace).ok()?;
     let folder = std::fs::canonicalize(workspace.join(path)).ok()?;
-    (folder.starts_with(root) && folder.is_dir()).then_some(folder)
+    let taken = folder.starts_with(&root) && (folder != root || path.is_absolute());
+    (taken && folder.is_dir()).then_some(folder)
 }
 
 #[cfg(test)]
