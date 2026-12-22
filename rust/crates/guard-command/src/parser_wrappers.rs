@@ -410,6 +410,20 @@ pub(super) fn inline_shell_script(raw: &str) -> Option<String> {
     Some(script.clone())
 }
 
+/// The script these words hand a shell that reads nothing else, by the same
+/// options [`inline_shell_script`] reads. The caller has to know that each
+/// word is literal.
+pub(crate) fn literal_shell_script(words: &[String]) -> Option<String> {
+    let (shell, rest) = words.split_first()?;
+    if !INLINE_SHELLS.contains(&shell.as_str()) {
+        return None;
+    }
+    match shell_options::carries_script(rest)? {
+        [script] if !script.trim().is_empty() => Some(script.clone()),
+        _ => None,
+    }
+}
+
 /// The plain `bash -c` spelling of a shell carrying its script under options
 /// Guard does not model, such as a login shell's `-lc`, a `--posix` or any
 /// `zsh`, when Guard reads that spelling. Those options run startup files or

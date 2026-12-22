@@ -180,3 +180,28 @@ fn a_stored_login_may_name_its_host_and_account() {
         assert_eq!(settle(&export(options)).1, FAILED, "{options}");
     }
 }
+
+#[test]
+fn a_login_shown_by_the_status_command_is_reviewed_like_the_login_itself() {
+    use crate::native_command_controls::unmodeled::tests::{controls, decision, github};
+    let on = controls(github("enabled", None), false);
+    for shown in [
+        "gh auth status --show-token --hostname github.com 2>&1",
+        "gh auth status -t -h github.com 2>&1",
+        "gh auth status --hostname github.com --show-token 2>/dev/null",
+    ] {
+        let command = format!("GH_TOKEN=$({shown}) gh pr view 12");
+        assert_eq!(decision(&on, &command).0, "review", "{command}");
+    }
+    for shown in [
+        "gh auth status --hostname git.example.com --show-token 2>&1",
+        // Without a host it prints the login of every host.
+        "gh auth status --show-token 2>&1",
+        "gh auth status -t 2>&1",
+        "gh auth status --user someone --show-token 2>&1",
+        "gh auth status --show-token > out.txt",
+    ] {
+        let command = format!("GH_TOKEN=$({shown}) gh pr view 12");
+        assert_eq!(decision(&on, &command).0, "block", "{command}");
+    }
+}
