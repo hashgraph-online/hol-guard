@@ -88,3 +88,39 @@ fn the_sixth_ask_is_the_pause_and_holds_that_session_only() {
         .unwrap();
     assert_eq!(asks, 5);
 }
+
+#[test]
+fn a_review_filed_silently_takes_no_place_and_never_pauses() {
+    let home = tempfile::tempdir().unwrap();
+    let store = home.path().join(crate::local_store_read::STORE_FILE_NAME);
+    let connection = rusqlite::Connection::open(store).unwrap();
+    crate::browser_live::prepare(&connection).unwrap();
+    let path = home.path().to_str().unwrap();
+    let mut binding = binding();
+    binding.review.blocked_request_mode = Some("safe-alternative".to_owned());
+    for site in 0..8 {
+        let payload = navigation("quiet", site);
+        let context = Context {
+            harness: "claude-code",
+            payload: &payload,
+            recorded_payload: &payload,
+            workspace: path,
+            home_dir: path,
+            guard_home: path,
+            binding: &binding,
+            hint: None,
+        };
+        let call = call(&context).expect("a browser call");
+        let Ok(Ok(place)) = over_cap(&context, &review(), Some(&call)) else {
+            panic!("a silent review is never past the cap");
+        };
+        assert!(place.is_none());
+        shown(&context, &review(), Some(&call), place);
+    }
+    let asks: i64 = connection
+        .query_row("select count(*) from browser_ask_ledger", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(asks, 0);
+}
