@@ -59,10 +59,20 @@ fn only_a_quoted_path_pattern_is_printed_as_one() {
         "echo \"/a/?\"",
         "echo /a/\\[b",
         "awk 'BEGIN{print \"/a/*\"}'",
+        // A numbered escape prints the slash or the pattern character.
+        "printf '%b' '\\057a\\057*'",
+        "printf '\\x2fa\\x2f*'",
+        "echo -e '\\u002fa/b'",
     ] {
         assert!(spells_pattern(body), "{body}");
     }
-    for body in ["ls src/*.rs", "grep -c 'a*' notes", "cat /a/b"] {
+    for body in [
+        "ls src/*.rs",
+        "grep -c 'a*' notes",
+        "cat /a/b",
+        "tr -d '\\n' < notes",
+        "sed 's/\\(a\\)b/\\1/' notes",
+    ] {
         assert!(!spells_pattern(body), "{body}");
     }
 }

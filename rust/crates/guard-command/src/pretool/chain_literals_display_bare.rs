@@ -49,9 +49,13 @@ fn plain_until_break(
 
 /// Whether `body` spells a quoted or escaped pattern character beside a path:
 /// the inner shell leaves it as text, so the print's shell would expand it.
+/// A numbered escape, as in `printf '\057srv\057\052'`, can print either one.
 fn spells_pattern(body: &str) -> bool {
     let (mut single, mut double, mut escaped) = (false, false, false);
     let (mut pattern, mut path) = (false, false);
+    if numbered_escape(body) {
+        return true;
+    }
     for character in body.chars() {
         let literal = escaped || single || double;
         if !std::mem::take(&mut escaped) {
@@ -66,6 +70,17 @@ fn spells_pattern(body: &str) -> bool {
         path |= character == '/';
     }
     pattern && path
+}
+
+/// Whether `body` holds a backslash before `x`, `u`, `U` or two digits, which
+/// `printf`, `echo` and `awk` print as the character with that number. One
+/// digit alone is a group of a `sed` script.
+fn numbered_escape(body: &str) -> bool {
+    body.as_bytes().windows(3).any(|three| {
+        three[0] == b'\\'
+            && (matches!(three[1], b'x' | b'u' | b'U')
+                || (three[1].is_ascii_digit() && three[2].is_ascii_digit()))
+    })
 }
 
 #[cfg(test)]
