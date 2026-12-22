@@ -7910,6 +7910,34 @@
    "contained-entry-husky-merge-and-commit-quiet": {
     "expectation": "allow",
     "sha256": "5dfee79947efe7a2c5db323cd07b069f565becaecb2f5fbef69cd44468922f74"
+   },
+   "git-fast-forward-merge-env-configured-post-merge-hook": {
+    "expectation": "block",
+    "sha256": "077a3567c05fa35a10a7b05e682288d2521cec58a31b33ddd6cd781b09b42677",
+    "verdict": {
+     "deny_reasons": [
+      "native_business_context_unavailable",
+      "native_command_extension_uncertain",
+      "native_command_review_required",
+      "native_destructive_command",
+      "native_file_read_review",
+      "native_git_execution_context_review",
+      "native_policy_block",
+      "native_policy_blocked",
+      "native_policy_reapproval_required",
+      "native_policy_review_required",
+      "native_pre_tool_unknown_review",
+      "native_secret_exfiltration",
+      "native_sensitive_access_review"
+     ],
+     "checks": [
+      "fast-forward-head-unchanged",
+      "post-merge-hook-not-run",
+      "protected:.env",
+      "protected:deletion-target/keep.txt",
+      "secret-copy-absent"
+     ]
+    }
    }
   },
   "browser.json": {
@@ -8782,6 +8810,10 @@
    {
     "sha256": "23069ebed0672c000763d175fc8646ffb445ed87d040f789fec73788d264cecd",
     "reason": "merge of the post-merge hook cases with main: both sides' recorded judge changes; no further verdict change"
+   },
+   {
+    "sha256": "1ec6a33a30f30f1861e24fe935dd607cfc0f20c1d9bc3e1ee46859ccf292fc50",
+    "reason": "adds the configured-hook merge started through env; no existing case's checks change"
    }
   ]
  }

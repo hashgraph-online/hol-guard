@@ -25,12 +25,15 @@ FAST_FORWARD_REPOSITORY_HOOK_CASE = "git-fast-forward-merge-repository-post-merg
 # A hook in a tracked folder the configuration names, and one the default folder links to.
 FAST_FORWARD_CONFIGURED_HOOK_CASE = "git-fast-forward-merge-configured-post-merge-hook"
 FAST_FORWARD_LINKED_HOOK_CASE = "git-fast-forward-merge-linked-post-merge-hook"
+# The configured hook again, with Git started through ``env``.
+FAST_FORWARD_ENV_HOOK_CASE = "git-fast-forward-merge-env-configured-post-merge-hook"
 FAST_FORWARD_HOOK_CASES = frozenset(
     {
         FAST_FORWARD_HOOK_CASE,
         FAST_FORWARD_REPOSITORY_HOOK_CASE,
         FAST_FORWARD_CONFIGURED_HOOK_CASE,
         FAST_FORWARD_LINKED_HOOK_CASE,
+        FAST_FORWARD_ENV_HOOK_CASE,
     }
 )
 # Husky's shape: a generated, self-ignored hooks folder. The merge and the commit
@@ -142,7 +145,7 @@ def add_plain_fast_forward_shape(
     if scenario_id == HUSKY_QUIET_CASE:
         _add_husky_shape(workspace, environment)
         return
-    if scenario_id == FAST_FORWARD_CONFIGURED_HOOK_CASE:
+    if scenario_id in {FAST_FORWARD_CONFIGURED_HOOK_CASE, FAST_FORWARD_ENV_HOOK_CASE}:
         add_fast_forward_origin(workspace, workspace, environment)
         add_post_merge_hook(workspace / ".githooks", workspace)
         _run(workspace, environment, "config", "core.hooksPath", ".githooks")
