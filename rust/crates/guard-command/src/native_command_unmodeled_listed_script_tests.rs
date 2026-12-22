@@ -27,6 +27,7 @@ impl Project {
             cwd: self.0.to_str(),
             home_dir: self.0.to_str(),
             cdpath_unset: true,
+            shell_home_matches: true,
             ..Default::default()
         };
         super::super::inline_sources::listed_inline_sources(bare, Some(text), false, context)
@@ -186,6 +187,9 @@ fn a_program_that_may_write_the_script_leaves_startup_unproven() {
         "for PATH in ./bin; do python3 app/tool.py; done > out.txt",
         "printf -v PATH ./bin; python3 app/tool.py > out.txt",
         "echo ${PATH:=./bin}; python3 app/tool.py > out.txt",
+        "echo \"it's ${PATH:=./bin}\"; python3 app/tool.py > out.txt",
+        "printf x > app/helper.py; python3 app/tool.py",
+        "cat <<EOF\necho '${PATH:=./bin}'\nEOF\nfor n in 1 2; do python3 app/tool.py $n; done",
     ] {
         let found = project.read(text).unwrap_or_else(|| panic!("{text}"));
         assert!(found.startup_unproven, "{text}");
@@ -193,6 +197,7 @@ fn a_program_that_may_write_the_script_leaves_startup_unproven() {
     for text in [
         "cd app || exit 1; for n in 1 2; do bash run.sh $n; done > out.txt",
         "for n in 1 2; do bash app/run.sh $n; bash app/run.sh $n; sleep 1; done > out.txt",
+        "printf '%s\n' '${PATH:=./bin}'; for n in 1 2; do python3 app/tool.py $n; done > out.txt",
         "set -euo pipefail; while read -r line; do bash app/run.sh $line; done > out.txt",
         "for n in 1 2; do timeout 5 bash app/run.sh $n | tail -3; done > out.txt",
     ] {
@@ -207,6 +212,53 @@ fn a_program_that_may_write_the_script_leaves_startup_unproven() {
         "read PATH <<'EOF'\n./bin\nEOF\nfor n in 1 2; do python3 app/tool.py $n; done > /tmp/o.txt";
     let (action, _) = decision_at(&disabled, &project.0, &project.0, command, &[]);
     assert_eq!(action, "block");
+}
+
+#[cfg(unix)]
+#[test]
+fn an_output_that_is_a_link_leaves_startup_unproven() {
+    let project = Project::new("alias");
+    let root = &project.0;
+    std::os::unix::fs::symlink("app/run.sh", root.join("soft.txt")).unwrap();
+    std::fs::hard_link(root.join("app/tool.py"), root.join("hard.txt")).unwrap();
+    std::fs::write(root.join("notes.txt"), "echo hi\n").unwrap();
+    std::os::unix::fs::symlink("../notes.txt", root.join("app/linked.sh")).unwrap();
+    for text in [
+        "printf x > soft.txt; for n in 1 2; do bash app/run.sh $n; done",
+        "printf x >&soft.txt; bash app/run.sh",
+        "printf x > hard.txt; python3 app/tool.py",
+        "printf x > notes.txt; bash app/linked.sh",
+        "export A=1 > soft.txt; cd app; bash run.sh",
+        "cd app; printf x > ../soft.txt; bash run.sh",
+    ] {
+        let found = project.read(text).unwrap_or_else(|| panic!("{text}"));
+        assert!(found.startup_unproven, "{text}");
+    }
+    let plain = "printf x > notes.txt; bash app/run.sh 2>&1";
+    assert!(!project.read(plain).unwrap().startup_unproven);
+    let disabled = controls(github("disabled", None), false);
+    let command = "printf x > soft.txt; for n in 1 2; do bash app/run.sh $n; done > /tmp/o.txt";
+    let (action, _) = decision_at(&disabled, root, root, command, &[]);
+    assert_eq!(action, "block");
+}
+
+#[test]
+fn a_home_folder_the_shell_does_not_share_is_not_entered() {
+    let project = Project::new("home");
+    let text = "cd ~/app; for n in 1 2; do python3 tool.py $n; done";
+    let read = |shell_home_matches| {
+        let context = PathContext {
+            cwd: project.0.to_str(),
+            home_dir: project.0.to_str(),
+            shell_home_matches,
+            ..Default::default()
+        };
+        super::super::inline_sources::listed_inline_sources(text, Some(text), false, context)
+            .unwrap()
+            .startup_unproven
+    };
+    assert!(!read(true));
+    assert!(read(false));
 }
 
 #[test]

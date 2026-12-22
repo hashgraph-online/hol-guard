@@ -52,6 +52,7 @@ pub(crate) fn listed_inline_sources(
     // A directory the text does not settle leaves every launch after it
     // readable only in part, which is what an unproven startup says.
     let directory = listed_script::entered_first(shell, &commands, context);
+    let start = context.cwd;
     let context = PathContext {
         cwd: directory
             .as_ref()
@@ -106,7 +107,7 @@ pub(crate) fn listed_inline_sources(
         if listed_script::has_a_background_job(shell) {
             return None;
         }
-        let script = listed_script::listed_script(launch, &commands, text?, context)?;
+        let script = listed_script::listed_script(launch, &commands, text?, start, context)?;
         scripts = true;
         startup_unproven |= script.unread;
         sources.extend(script.sources);

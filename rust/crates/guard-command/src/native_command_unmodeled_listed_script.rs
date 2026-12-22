@@ -8,9 +8,9 @@
 //! the command blocked outright with no approval left to give it.
 
 use super::inline_sources::shell_word;
-use super::{file_name, loadable, split_unquoted, writes_a_named_file};
+use super::{file_name, loadable, split_unquoted, writes_a_named_file, written_files};
 use crate::pretool::PathContext;
-use std::path::{Component, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 /// What a launch that names a script file hands the owner scan.
 pub(super) struct ListedScript {
@@ -48,6 +48,7 @@ pub(super) fn listed_script(
     launch: &str,
     commands: &[&str],
     text: &str,
+    start: Option<&str>,
     context: PathContext<'_>,
 ) -> Option<ListedScript> {
     let words: Vec<&str> = split_unquoted(launch, char::is_whitespace)?
@@ -59,7 +60,7 @@ pub(super) fn listed_script(
     let [_, .., script] = named else {
         return None;
     };
-    literal_path(script)?;
+    let path = literal_path(script)?;
     let script = file_name(script);
     if writes_a_named_file(text, &named.join(" "))
         || commands.iter().any(|peer| may_write(peer, &script))
@@ -82,13 +83,85 @@ pub(super) fn listed_script(
     };
     // What another program of the list writes is not in this text, so the
     // script may not hold what was read here by the time it starts.
+    let heredoc = text.contains("<<");
     let replaceable = commands
         .iter()
-        .any(|peer| !launches(peer, launch) && !leaves_files_alone(peer));
+        .any(|peer| !launches(peer, launch) && !leaves_files_alone(peer, heredoc))
+        || !writes_plain_output(text, commands, &path, start, context);
     Some(ListedScript {
         unread: sources.is_none() || replaceable,
         sources: sources.unwrap_or_default(),
     })
+}
+
+/// Whether every redirect of the list writes plain output such as `out.txt`,
+/// to a file that is neither a link nor the one `script` leads to. A link
+/// named `out.txt` can lead to the script or to a module it loads, which the
+/// names do not show. `start` is the directory the list starts in and
+/// `context.cwd` the one it enters: a redirect before the `cd` writes to the
+/// first, one after it to the second.
+fn writes_plain_output(
+    text: &str,
+    commands: &[&str],
+    script: &str,
+    start: Option<&str>,
+    context: PathContext<'_>,
+) -> bool {
+    let Some(targets) = written_files(text) else {
+        return false;
+    };
+    // Between two `cd`s a relative name leads somewhere else again.
+    let moves = commands
+        .iter()
+        .filter(|command| super::inline_sources::changes_directory(command))
+        .count();
+    let settled = moves < 2
+        || text
+            .rfind("cd")
+            .is_some_and(|last| !text[..last].contains('>'));
+    let runs = context
+        .cwd
+        .and_then(|cwd| std::fs::canonicalize(located(script, Path::new(cwd), context)?).ok());
+    targets.iter().all(|target| {
+        let Some(target) = literal_path(target) else {
+            return false;
+        };
+        let rooted = target.starts_with(['/', '~']);
+        loadable::inert_output(&file_name(&target))
+            && (rooted || settled)
+            && [start, context.cwd].into_iter().all(|from| {
+                from.and_then(|from| located(&target, Path::new(from), context))
+                    .is_some_and(|path| {
+                        !is_a_link(&path)
+                            && (runs.is_none() || std::fs::canonicalize(&path).ok() != runs)
+                    })
+            })
+    })
+}
+
+/// Where a literal path leads from `from`, when the shell expands `~/` to the
+/// home folder this scan knows.
+fn located(path: &str, from: &Path, context: PathContext<'_>) -> Option<PathBuf> {
+    match path.strip_prefix("~/") {
+        Some(_) if !context.shell_home_matches => None,
+        Some(rest) => Some(PathBuf::from(context.home_dir?).join(rest)),
+        None => Some(from.join(path)),
+    }
+}
+
+/// Whether the file exists under another name too. A file that cannot be
+/// looked at counts, one that is not there does not.
+fn is_a_link(path: &Path) -> bool {
+    match std::fs::symlink_metadata(path) {
+        Ok(found) => {
+            #[cfg(unix)]
+            let shared = found.is_file() && std::os::unix::fs::MetadataExt::nlink(&found) > 1;
+            #[cfg(not(unix))]
+            let shared = false;
+            found.file_type().is_symlink() || shared
+        }
+        Err(error) => error.kind() != std::io::ErrorKind::NotFound,
+    }
 }
 
 /// Whether the command is this launch, alone or behind a launcher such as
@@ -102,13 +175,13 @@ fn launches(peer: &str, launch: &str) -> bool {
 /// Whether the command only moves the shell, sets variables, or prints. Any
 /// other program, an interpreter above all, can write a file it never names.
 /// Redirects are judged on their own, by `writes_a_named_file`.
-fn leaves_files_alone(peer: &str) -> bool {
+fn leaves_files_alone(peer: &str, heredoc: bool) -> bool {
     // A substitution inside quotes stays part of the command that holds it.
-    // `${NAME:=value}` sets a variable wherever it is written.
-    let assigns = peer
-        .match_indices("${")
-        .any(|(start, _)| peer[start..].split('}').next().unwrap_or("").contains('='));
-    if peer.contains("$(") || peer.contains('`') || assigns || chooses_a_program(peer) {
+    if peer.contains("$(")
+        || peer.contains('`')
+        || expansion_assigns(peer, heredoc)
+        || chooses_a_program(peer)
+    {
         return false;
     }
     super::inline_sources::run_word(peer).is_some_and(|word| {
@@ -151,6 +224,34 @@ fn leaves_files_alone(peer: &str) -> bool {
                 | "tr"
         )
     })
+}
+
+/// Whether an expansion the shell performs may assign (`${NAME:=value}`). One
+/// in single quotes or after a backslash is plain text. In a heredoc or
+/// beside `$'...'`, where quotes follow other rules, any spelling counts.
+fn expansion_assigns(peer: &str, heredoc: bool) -> bool {
+    let other_rules = heredoc || peer.contains("$'");
+    let (mut single, mut double, mut escaped) = (false, false, false);
+    for (at, character) in peer.char_indices() {
+        let plain = single || escaped;
+        let assigns = character == '$'
+            && peer[at..].starts_with("${")
+            && peer[at..].split('}').next().unwrap_or("").contains('=');
+        if assigns && (other_rules || !plain) {
+            return true;
+        }
+        match character {
+            '\\' if !plain => {
+                escaped = true;
+                continue;
+            }
+            '\'' if !double && !escaped => single = !single,
+            '"' if !plain => double = !double,
+            _ => {}
+        }
+        escaped = false;
+    }
+    false
 }
 
 /// Whether a builtin that fills a variable by name (`read PATH`,
@@ -306,10 +407,8 @@ pub(super) fn entered_first(
 /// name can be looked up through `CDPATH` when the environment sets one.
 fn entered(target: &str, from: Option<PathBuf>, context: PathContext<'_>) -> Option<PathBuf> {
     let target = literal_path(target)?;
-    let path = if let Some(rest) = target.strip_prefix("~/") {
-        PathBuf::from(context.home_dir?).join(rest)
-    } else if target.starts_with('/') {
-        PathBuf::from(&target)
+    let path = if target.starts_with(['~', '/']) {
+        located(&target, Path::new("/"), context)?
     } else {
         let dotted = target.starts_with("./") || target.starts_with("../");
         if !dotted && !context.cdpath_unset {
