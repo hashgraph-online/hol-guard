@@ -10,8 +10,13 @@ use serde::Deserialize;
 
 /// The runtime mode that does the comparison inside the box.
 pub const PIN_CHECK_VERB: &str = "pin-check";
+/// The folder in the box holding the two names below.
+const FOLDER_IN_BOX: &str = "/run/guard-pins";
 /// Where the box sees that runtime, bound read-only over an empty name.
 const CHECK_IN_BOX: &str = "/run/guard-pins/check";
+/// Where the box sees the sink's socket. The private folder's own path may be
+/// too long for a socket address.
+const SOCKET_IN_BOX: &str = "/run/guard-pins/sock";
 
 /// One granted path and what stood there when the plan was checked: device,
 /// inode, file type and, for a file, its link count (zero for a folder, which
@@ -52,10 +57,23 @@ pub(super) fn guarded(
     {
         return None;
     }
-    let mounts = ["--ro-bind", runtime.to_str()?, CHECK_IN_BOX]
-        .map(str::to_owned)
-        .to_vec();
-    let mut guarded = [CHECK_IN_BOX, PIN_CHECK_VERB, check.socket.to_str()?]
+    // A folder of its own, made read-only, so the command cannot put another
+    // file or socket under either name.
+    let mounts = [
+        "--tmpfs",
+        FOLDER_IN_BOX,
+        "--ro-bind",
+        runtime.to_str()?,
+        CHECK_IN_BOX,
+        "--ro-bind",
+        check.socket.to_str()?,
+        SOCKET_IN_BOX,
+        "--remount-ro",
+        FOLDER_IN_BOX,
+    ]
+    .map(str::to_owned)
+    .to_vec();
+    let mut guarded = [CHECK_IN_BOX, PIN_CHECK_VERB, SOCKET_IN_BOX]
         .map(str::to_owned)
         .to_vec();
     for pin in pins {

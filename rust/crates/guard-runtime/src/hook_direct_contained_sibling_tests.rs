@@ -193,3 +193,53 @@ fn no_admitted_form_reaches_a_launcher_that_refuses_it() {
         assert!(!runtime_only(command), "{command}");
     }
 }
+
+/// Guard's own sink takes one Python or JavaScript file from outside the
+/// workspace, so a shell script or a data file needs the runtime's sink.
+#[test]
+fn a_script_or_data_file_outside_the_workspace_takes_the_runtime_sink() {
+    let fixture = tempfile::Builder::new()
+        .prefix("outside-reads-")
+        .tempdir_in("/tmp")
+        .unwrap();
+    let root = fs::canonicalize(fixture.path()).unwrap();
+    let [workspace, scratch, home] = ["workspace", "scratch", "home"].map(|name| {
+        fs::create_dir(root.join(name)).unwrap();
+        root.join(name)
+    });
+    for (name, text) in [
+        ("listing.sh", "#!/bin/sh\nls\n"),
+        ("count.py", "import sys\nprint(open(sys.argv[1]).read())\n"),
+        ("rows.json", "[]\n"),
+        ("more.json", "[]\n"),
+    ] {
+        fs::write(scratch.join(name), text).unwrap();
+    }
+    let denial = json!({
+        "decision": "deny",
+        "policy_action": "sandbox-required",
+        "reason_code": "native_workspace_containment_required",
+        "required_execution_profile": WORKSPACE_PROFILE,
+    });
+    let runtime_only = |command: &str| {
+        let input = json!({ "command": command }).as_object().unwrap().clone();
+        super::only_the_runtime_sink_launches(
+            &denial,
+            &input,
+            workspace.to_str().unwrap(),
+            home.to_str().unwrap(),
+        )
+    };
+    let folder = scratch.display();
+    for command in [
+        format!("bash {folder}/listing.sh"),
+        format!("sh -eu {folder}/listing.sh 2>&1 | tail -20"),
+        format!("python3 {folder}/count.py {folder}/rows.json {folder}/more.json"),
+        format!("python3 {folder}/count.py < {folder}/rows.json 2>&1 | tail -5"),
+        // No file is granted, only the folder, which that sink refuses too.
+        format!("cd {folder} && pytest -q"),
+    ] {
+        assert!(runtime_only(&command), "{command}");
+    }
+    assert!(!runtime_only("pytest -q"));
+}

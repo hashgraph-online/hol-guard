@@ -1,5 +1,5 @@
-//! A launch that could not search its folder is noted, so the same command is
-//! reviewed next time instead of being refused again.
+//! A launch that could not search its folder or set up its path check is noted,
+//! so the same command is reviewed next time instead of being refused again.
 
 use std::path::Path;
 
@@ -14,6 +14,8 @@ const FOLDER_REASONS: &[&str] = &[
 ];
 /// The Linux backend's words for a credential walk that could not finish.
 const UNINSPECTED: &str = "could not inspect all of the workspace";
+/// The box's path check could not be set up, so nothing was started.
+const UNCHECKED: &str = "(pin_check)";
 const MESSAGE: &str = "HOL Guard could not check this folder for its workspace sandbox, so nothing ran. Run the same command again and HOL Guard will ask you about it.";
 
 /// `failure`, noted and reworded when the folder `root`, where the box was
@@ -21,7 +23,10 @@ const MESSAGE: &str = "HOL Guard could not check this folder for its workspace s
 /// was.
 pub(super) fn remember(mut failure: Failure, guard_home: &Path, root: &Path) -> Failure {
     let caused_by_folder = FOLDER_REASONS.contains(&failure.reason.as_str())
-        || (failure.reason == SANDBOX_UNAVAILABLE && failure.message.contains(UNINSPECTED));
+        || (failure.reason == SANDBOX_UNAVAILABLE
+            && [UNINSPECTED, UNCHECKED]
+                .iter()
+                .any(|words| failure.message.contains(words)));
     if caused_by_folder && guard_command::contained_box_fit::record_refusal(guard_home, root) {
         MESSAGE.clone_into(&mut failure.message);
     }

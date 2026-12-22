@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use super::{guarded, Check, Pin, CHECK_IN_BOX, PIN_CHECK_VERB};
+use super::{guarded, Check, Pin, CHECK_IN_BOX, FOLDER_IN_BOX, PIN_CHECK_VERB, SOCKET_IN_BOX};
 
 fn pin(path: &str) -> Pin {
     Pin {
@@ -26,9 +26,11 @@ fn a_pinned_command_runs_only_behind_the_check() {
     let good = check(&runtime, &private);
     let (mounts, argv) =
         guarded(&[pin("/a b")], Some(&good), &private, command.clone()).expect("guarded");
-    assert_eq!(mounts[0], "--ro-bind");
-    assert_eq!(mounts[2], CHECK_IN_BOX);
-    assert_eq!(argv[..2], [CHECK_IN_BOX, PIN_CHECK_VERB]);
+    assert_eq!(mounts[..2], ["--tmpfs", FOLDER_IN_BOX]);
+    assert_eq!(mounts[4], CHECK_IN_BOX);
+    assert_eq!(mounts[7], SOCKET_IN_BOX);
+    assert_eq!(mounts[8..], ["--remount-ro", FOLDER_IN_BOX]);
+    assert_eq!(argv[..3], [CHECK_IN_BOX, PIN_CHECK_VERB, SOCKET_IN_BOX]);
     assert_eq!(argv[3..], ["/a b", "1", "2", "3", "4", "--", "/bin/true"]);
     let (mounts, argv) = guarded(&[], None, &private, command.clone()).expect("no pins");
     assert!(mounts.is_empty());

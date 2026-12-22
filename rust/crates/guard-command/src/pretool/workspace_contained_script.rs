@@ -36,6 +36,25 @@ pub(super) fn outside_script(
         .then(|| (operand.to_owned(), canonical))
 }
 
+#[cfg(test)]
+thread_local! {
+    pub(super) static SINK_OFF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether the runtime's sink is switched off. Guard's own launcher then runs
+/// every sandbox call, and of the files outside the workspace it takes one
+/// Python or JavaScript script, so a shell script or a data file is not
+/// granted and the command keeps its review.
+pub(super) fn runtime_sink_off() -> bool {
+    #[cfg(test)]
+    if SINK_OFF.with(std::cell::Cell::get) {
+        return true;
+    }
+    crate::contained_entry::runtime_sink_off(
+        std::env::var_os(crate::contained_entry::RUNTIME_SINK_SWITCH).as_deref(),
+    )
+}
+
 /// The operand and canonical file of the shell script `sh`, `bash` or
 /// `dash` runs when it lies outside `workspace` and qualifies for the same
 /// bounded read grant a Python or Node script gets.
@@ -48,6 +67,9 @@ pub(super) fn outside_script(
 /// name no network client and no credential store; inside the sandbox it then
 /// reaches only what a script in the workspace could.
 fn outside_shell_script(segment: &CommandSegmentV1, workspace: &Path) -> Option<(String, PathBuf)> {
+    if runtime_sink_off() {
+        return None;
+    }
     let operand = shell_operand(segment)?;
     let extension = Path::new(operand).extension()?.to_str()?;
     if !matches!(extension, "sh" | "bash") {

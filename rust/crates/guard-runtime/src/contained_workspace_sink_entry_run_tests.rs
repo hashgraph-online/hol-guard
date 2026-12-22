@@ -360,3 +360,76 @@ fn entry_off_or_declined_runs_none_of_it() {
         assert!(!ran.exists(), "{label}");
     }
 }
+
+/// Point the fixture's daemon at one that runs `before` and then answers
+/// `body`. The sink's ask after planning is the one that reaches it.
+fn answer_after(fixture: &Fixture, body: Value, before: impl Fn() + Send + 'static) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    write_private(
+        &fixture.guard.state_path,
+        &json!({"host": "127.0.0.1", "port": port}).to_string(),
+    );
+    let body = body.to_string();
+    std::thread::spawn(move || {
+        while let Ok((stream, _)) = listener.accept() {
+            let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
+            let Ok(mut writer) = stream.try_clone() else {
+                continue;
+            };
+            if read_request(&mut BufReader::new(stream)).is_some() {
+                before();
+                write_response(&mut writer, 200, &body, true);
+            }
+        }
+    });
+}
+
+/// A script outside the workspace, and the command that runs it.
+fn scratch_script(fixture: &Fixture) -> (PathBuf, String) {
+    let script = fixture.scratch.join("mark.sh");
+    let ran = fixture.workspace.join("ran");
+    std::fs::write(&script, format!("echo ran > {}\n", ran.display())).unwrap();
+    let command = format!("sh {}", script.display());
+    (script, command)
+}
+
+#[test]
+fn a_script_whose_second_receipt_is_denied_does_not_run() {
+    let fixture = Fixture::new("entry-run-denied", Some("omp"));
+    if !fixture.sandboxed() {
+        return;
+    }
+    let (_, command) = scratch_script(&fixture);
+    let denied = json!({"decision": "deny", "policy_action": "block"});
+    answer_after(&fixture, denied, || {});
+    assert!(fixture.run(&command).is_err());
+    assert_eq!(fixture.written("ran"), "");
+}
+
+#[test]
+fn a_script_swapped_after_planning_does_not_run() {
+    let fixture = Fixture::new("entry-run-swapped", Some("omp"));
+    if !fixture.sandboxed() {
+        return;
+    }
+    let (script, command) = scratch_script(&fixture);
+    let other = fixture.scratch.join("other.sh");
+    let swapped = fixture.workspace.join("swapped");
+    std::fs::write(&other, format!("echo ran > {}\n", swapped.display())).unwrap();
+    close(fixture._root.path());
+    let first = std::sync::Once::new();
+    answer_after(&fixture, Value::Object(receipt()), move || {
+        first.call_once(|| {
+            std::fs::remove_file(&script).unwrap();
+            std::os::unix::fs::symlink(&other, &script).unwrap();
+        });
+    });
+    assert!(fixture.run(&command).is_err());
+    assert_eq!(fixture.written("ran"), "");
+    assert_eq!(fixture.written("swapped"), "");
+}
+
+#[cfg(target_os = "linux")]
+#[path = "contained_workspace_sink_entry_tmpdir_tests.rs"]
+mod tmpdir;

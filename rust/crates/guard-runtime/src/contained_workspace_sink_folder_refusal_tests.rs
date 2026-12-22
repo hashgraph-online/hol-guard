@@ -19,5 +19,9 @@ fn a_folder_refusal_is_noted_and_says_a_retry_asks() {
     );
     assert_eq!(failure.message, MESSAGE);
     assert!(guard.join("contained-box-refused-v1").is_dir());
+    std::fs::remove_dir_all(guard.join("contained-box-refused-v1")).unwrap();
+    let unchecked = remember(super::super::unavailable("pin_check"), &guard, &workspace);
+    assert_eq!(unchecked.message, MESSAGE);
+    assert!(guard.join("contained-box-refused-v1").is_dir());
     std::fs::remove_dir_all(root).unwrap();
 }

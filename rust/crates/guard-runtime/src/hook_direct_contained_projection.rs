@@ -167,9 +167,11 @@ pub(super) fn without_readers(command: &str) -> std::borrow::Cow<'_, str> {
     std::borrow::Cow::Owned(movers.join(" "))
 }
 
-/// Whether only the runtime's sink can launch this workspace sandbox call:
-/// contained entry admitted its whole text, and Guard's own sink prepares
-/// without contained entry, so it would end the call instead of running it.
+/// Whether only the runtime's sink can launch this workspace sandbox call,
+/// so Guard's own sink would end it instead of running it: contained entry
+/// admitted its whole text, which that sink prepares without; it moves into a
+/// temporary folder the box reads; or it reads a script or data file outside
+/// the workspace, of which that sink takes one Python or JavaScript file.
 #[cfg(unix)]
 pub(crate) fn only_the_runtime_sink_launches(
     response: &Value,
@@ -191,5 +193,17 @@ pub(crate) fn only_the_runtime_sink_launches(
         .and_then(Value::as_str)
         .is_some_and(|command| {
             guard_command::pretool::runs_only_with_contained_entry(command, &workspace, home)
+                || guard_command::restricted_pytest::workspace_script_reads(
+                    command,
+                    &workspace,
+                    Some(std::path::Path::new(home)),
+                )
+                .is_some_and(|reads| !reads.is_empty())
+                || guard_command::restricted_pytest::workspace_scratch_root(
+                    command,
+                    &workspace,
+                    Some(std::path::Path::new(home)),
+                )
+                .is_some()
         })
 }

@@ -365,15 +365,23 @@ pub(in crate::pretool) fn screen_deadline(
     }
 }
 
-/// Whether `text` asks the GitHub CLI to print a login it holds.
+/// Whether `text` asks the GitHub CLI or Git to print a login it holds.
 fn reads_a_stored_login(text: &str) -> bool {
     let words: Vec<&str> = text
         .split(|c: char| !(c.is_ascii_alphanumeric() || "_-".contains(c)))
         .filter(|word| !word.is_empty())
         .collect();
-    words
-        .windows(3)
-        .any(|three| three == ["gh", "auth", "token"])
+    // `-t` may sit in a cluster, as in `-at`.
+    let shows_token = |word: &&str| {
+        *word == "--show-token"
+            || (word.starts_with('-') && !word.starts_with("--") && word.contains('t'))
+    };
+    words.windows(3).enumerate().any(|(at, three)| {
+        matches!(
+            three,
+            ["gh", "auth", "token" | "git-credential"] | ["git", "credential", "fill"]
+        ) || (three == ["gh", "auth", "status"] && words[at + 3..].iter().any(shows_token))
+    })
 }
 
 /// The checks that read only the command's text and the workspace. The sink
