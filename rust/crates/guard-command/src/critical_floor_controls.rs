@@ -82,7 +82,53 @@ fn spelled_script(options: &[String]) -> Option<&str> {
         .map(String::as_str)
 }
 
+/// `text` without the statements that only print their words, so a printed
+/// example such as `echo bash -c '...'` is not read as the launch it shows.
+///
+/// Printed text can still run when it is piped, written to a file, or
+/// substituted into another command, and a function can take the name `echo`.
+/// Text holding an unquoted pipe, redirect, parenthesis, brace, or any
+/// expansion that runs a command is therefore returned whole.
+fn without_printed_statements(text: &str) -> Option<String> {
+    let mut statements = vec![String::new()];
+    let mut quote = None;
+    let mut characters = text.chars().peekable();
+    while let Some(character) = characters.next() {
+        let mut ends = false;
+        match (quote, character) {
+            (Some('\''), '\'') => quote = None,
+            (Some('\''), _) => {}
+            (_, '`' | '\\') => return None,
+            (_, '$') if characters.peek() == Some(&'(') => return None,
+            (Some('"'), '"') => quote = None,
+            (Some(_), _) => {}
+            (None, '\'' | '"') => quote = Some(character),
+            (None, '|') if characters.peek() == Some(&'|') => {
+                characters.next();
+                ends = true;
+            }
+            (None, '|' | '<' | '>' | '(' | ')' | '{' | '}') => return None,
+            (None, ';' | '&' | '\n') => ends = true,
+            (None, _) => {}
+        }
+        if ends {
+            statements.push(String::new());
+        } else {
+            statements.last_mut()?.push(character);
+        }
+    }
+    if quote.is_some() {
+        return None;
+    }
+    statements.retain(|statement| {
+        !matches!(statement.split_whitespace().next(), Some("echo" | "printf"))
+    });
+    Some(statements.join("\n"))
+}
+
 fn launcher_text_blocks(text: &str, depth: usize) -> bool {
+    let unprinted = without_printed_statements(text);
+    let text = unprinted.as_deref().unwrap_or(text);
     let Ok(tokens) = shlex_split(text) else {
         return false;
     };
@@ -121,3 +167,7 @@ fn launcher_text_blocks(text: &str, depth: usize) -> bool {
     }
     false
 }
+
+#[cfg(test)]
+#[path = "critical_floor_controls_tests.rs"]
+mod tests;

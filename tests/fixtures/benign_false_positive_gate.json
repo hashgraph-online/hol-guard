@@ -23398,6 +23398,24 @@
       "sandbox_does_not_protect": true
     },
     {
+      "id": "shell-printed-inline-shell-example",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "echo bash -c 'hol-guard uninstall'"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
       "id": "neg-shell-inline-shell-uninstalls-guard",
       "fix_area": "negative",
       "harnesses": [
