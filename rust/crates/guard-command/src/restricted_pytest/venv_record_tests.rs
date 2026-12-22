@@ -154,3 +154,15 @@ fn hashing_a_protected_file_is_reviewed_as_reading_it_is() {
         }
     }
 }
+
+#[test]
+fn too_many_package_names_are_hidden_as_their_folder() {
+    let fixture = fixture();
+    let first = fixture.link("sample/first.py", b"");
+    let second = fixture.link("sample/second.py", b"");
+    let elsewhere = fixture.workspace.join("notes.txt");
+    assert_eq!(
+        whole_folders(vec![first, second, elsewhere.clone()]),
+        vec![fixture.site.clone(), elsewhere]
+    );
+}

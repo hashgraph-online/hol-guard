@@ -128,6 +128,24 @@ pub fn in_site_packages(path: &Path) -> bool {
     site_packages(path).is_some()
 }
 
+/// `withheld` with each name in a real environment's site-packages replaced
+/// by that folder, so a box hides the packages whole instead of refusing to
+/// start over more names than it can hide one by one.
+pub fn whole_folders(withheld: Vec<PathBuf>) -> Vec<PathBuf> {
+    let mut folders = std::collections::BTreeSet::new();
+    for name in withheld {
+        let folder = site_packages(&name)
+            .filter(|site| {
+                site.ancestors()
+                    .nth(3)
+                    .is_some_and(|environment| environment.join("pyvenv.cfg").is_file())
+            })
+            .map(Path::to_path_buf);
+        folders.insert(folder.unwrap_or(name));
+    }
+    folders.into_iter().collect()
+}
+
 fn site_packages(path: &Path) -> Option<&Path> {
     path.ancestors().skip(1).find(|folder| {
         let mut up = folder
@@ -268,7 +286,8 @@ pub fn venv_links_admissible(workspace: &Path) -> bool {
 }
 
 /// The folders holding a `pyvenv.cfg`: `workspace` and two levels below it.
-fn environments(workspace: &Path) -> Vec<PathBuf> {
+/// One reached through a deeper link is not found here, only at launch.
+pub fn environments(workspace: &Path) -> Vec<PathBuf> {
     let mut found = Vec::new();
     let mut level = vec![workspace.to_path_buf()];
     let mut read = 0usize;
@@ -285,6 +304,12 @@ fn environments(workspace: &Path) -> Vec<PathBuf> {
             for entry in listing.flatten() {
                 read += 1;
                 let name = entry.file_name();
+                // A linked environment is found; a linked tree is not searched.
+                if entry.file_type().is_ok_and(|kind| kind.is_symlink())
+                    && entry.path().join("pyvenv.cfg").is_file()
+                {
+                    found.push(entry.path());
+                }
                 if depth < 2
                     && read <= MAX_ENTRIES
                     && name != ".git"

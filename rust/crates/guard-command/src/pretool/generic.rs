@@ -490,6 +490,16 @@ pub fn evaluate_pre_tool_envelope_with_execution_context(
             result.reason = "HOL Guard blocked this command because it has a shell syntax error: it leaves a quote open, so the shell cannot run it as written. Close or remove the stray quote and run it again.".into();
         }
     }
+    // Every route into the box ends here, contained entry included.
+    #[cfg(target_os = "linux")]
+    super::venv_links::review_result(
+        &mut result,
+        extract_generic_signals(payload)
+            .ok()
+            .and_then(|signals| signals.command)
+            .as_deref(),
+        context,
+    );
     result
 }
 

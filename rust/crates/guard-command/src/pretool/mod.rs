@@ -1314,6 +1314,7 @@ pub fn evaluate_pre_tool_in(
     #[cfg(target_os = "linux")]
     let decision = venv_links::reviewed_if_unreadable(
         decision,
+        &request.command,
         PathContext {
             home_dir,
             cwd,

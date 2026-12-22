@@ -354,6 +354,11 @@ fn withheld(
             unaccounted.extend(seen);
         }
     }
+    // Too many to hide one by one: on Linux an environment's packages are
+    // hidden whole, so commands that do not use them still run.
+    if cfg!(target_os = "linux") && unaccounted.len() > MAX_UNACCOUNTED {
+        unaccounted = crate::restricted_pytest::venv_record::whole_folders(unaccounted);
+    }
     if unaccounted.len() > MAX_UNACCOUNTED || unaccounted.iter().any(|n| n.to_str().is_none()) {
         return Err(RestrictedPytestError::new(
             MULTI_LINK_REASON_CODE,
