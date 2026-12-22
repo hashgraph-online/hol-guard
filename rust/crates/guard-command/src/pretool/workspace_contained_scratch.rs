@@ -229,7 +229,7 @@ fn sibling_repository(path: &Path, home: Option<&Path>) -> bool {
         .take_while(|directory| !temporary.iter().any(|root| directory == root))
         .any(|directory| directory.join(".git").exists())
         && (!shared || std::fs::symlink_metadata(path).is_ok_and(|metadata| owned(&metadata)))
-        && crate::workspace_roots::workspace_admissible(path, home).is_some()
+        && rootable(path, home)
 }
 
 /// The system temporary directories, resolved. `TMPDIR` is not trusted: a
@@ -338,6 +338,17 @@ fn holds_only_own_files(root: &Path) -> bool {
         }
     }
     true
+}
+
+/// Whether the sandbox may be rooted at `path`.
+#[cfg(unix)]
+fn rootable(path: &Path, home: Option<&Path>) -> bool {
+    crate::workspace_roots::workspace_admissible(path, home).is_some()
+}
+
+#[cfg(not(unix))]
+fn rootable(_path: &Path, _home: Option<&Path>) -> bool {
+    false
 }
 
 #[cfg(unix)]
