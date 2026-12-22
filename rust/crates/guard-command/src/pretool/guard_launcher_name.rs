@@ -66,7 +66,7 @@ fn on_path(path: &str, cwd: &Path, home: Option<&Path>, own: &[PathBuf]) -> bool
         if let Some(found) = found {
             let placed = entry.is_absolute()
                 && !in_working_tree(&found, cwd, home)
-                && install_place(&found, home);
+                && (install_place(&found, home) || in_virtualenv(&found));
             return !placed && !is_own(&found, own);
         }
     }
@@ -157,6 +157,20 @@ fn install_place(file: &Path, home: Option<&Path>) -> bool {
     ]
     .iter()
     .any(|root| file.starts_with(root))
+}
+
+/// Whether `file` is a program of a Python environment, wherever that was made.
+/// Asked only for a folder on the session's own `PATH` outside the project.
+fn in_virtualenv(file: &Path) -> bool {
+    let Some(scripts) = file.parent() else {
+        return false;
+    };
+    scripts
+        .file_name()
+        .is_some_and(|name| name == "bin" || name == "Scripts")
+        && scripts
+            .parent()
+            .is_some_and(|root| root.join("pyvenv.cfg").is_file())
 }
 
 fn spelled(path: &Path) -> String {
