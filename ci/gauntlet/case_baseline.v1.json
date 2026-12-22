@@ -8742,6 +8742,10 @@
    {
     "sha256": "e629ff8a9a586649d5d19d3bcb2f4c9045877b994348b99732bb3a7699336da2",
     "reason": "Read the reply of a subtask sent without a name when it cannot belong to another one, and accept Bun as the shell process Oh My Pi runs commands in."
+   },
+   {
+    "sha256": "f97c5bdfc82c3d697e1392fa29ea5886d55f644ab2cdb0a6e18c3d48a350782c",
+    "reason": "Pin the checks that printed-output and native-tool verdicts are handed on to, and move the credential-report check into its own file unchanged."
    }
   ]
  }

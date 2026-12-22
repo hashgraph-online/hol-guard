@@ -212,6 +212,8 @@ def test_every_module_a_judge_imports_from_is_pinned():
     pinned = set(cb.judge_modules())
     # The helpers a verdict reads, named in review: inference rounds and decision coverage.
     assert {"transport", "decision_coverage", "contained_core", "restorable", "search_diff_fixtures"} <= pinned
+    # The checks two roots hand part of a verdict on to.
+    assert {"printed_output_checks", "credential_reports"} <= pinned
     for root in cb.JUDGE_ROOTS:
         assert (pinned | cb.JUDGE_EXEMPT) >= cb._imports(root)
 
