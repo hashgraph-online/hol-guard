@@ -144,7 +144,7 @@ fn names_a_guarded_file(command: &str, leads: bool, finishes: bool) -> bool {
         .expect("guarded file names")
     });
     let plain = super::super::expansion::as_bare_parameters(command);
-    std::iter::once(plain.as_str())
+    let guarded_word = std::iter::once(plain.as_str())
         .chain(fallbacks(command))
         .flat_map(|text| text.split(|c: char| c.is_whitespace() || "'\"`(){}[],;|&<>=".contains(c)))
         .filter(|word| !word.is_empty())
@@ -156,7 +156,8 @@ fn names_a_guarded_file(command: &str, leads: bool, finishes: bool) -> bool {
                 || (finishes && hidden_stem(word))
                 || (word.contains(['/', '.']) && crate::pretool::sensitive_read_path_argument(word))
                 || (leads && home && !plain_home_word(word))
-        })
+        });
+    guarded_word
 }
 
 /// Whether letters of the target follow what a variable is read as.
