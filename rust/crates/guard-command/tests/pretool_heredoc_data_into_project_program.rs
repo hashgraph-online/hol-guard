@@ -79,7 +79,13 @@ fn lines_typed_into_a_project_program_run_where_piped_lines_run() {
             format!("{program} {ROWS}"),
             format!("git status --short && {program} {ROWS}"),
         ] {
-            assert_eq!(outcome(&root, &command), piped, "{command}");
+            let typed = outcome(&root, &command);
+            assert_eq!(typed.0, piped.0, "{command}");
+            // Where the sandbox cannot read the interpreter, both spellings
+            // are reviewed and only the piped one names that cause.
+            if piped.1 == CONTAINED.1 {
+                assert_eq!(typed.1, piped.1, "{command}");
+            }
         }
     }
 }
