@@ -8245,6 +8245,10 @@
    }
   },
   "approval_retry.json": {
+   "approved-retry-loop-with-a-tool-named-by-a-setting": {
+    "expectation": "allow",
+    "sha256": "7e4716e3593e4df93e5ebee2917da65e1c9633c055df62fc70e798cbe183331d"
+   },
    "approved-retry-loop-from-the-directory-it-enters": {
     "expectation": "allow",
     "sha256": "e28d43a0ad11a1f8b090d2b0eeee1569296f92196b3a8846a9b726337e86c296"

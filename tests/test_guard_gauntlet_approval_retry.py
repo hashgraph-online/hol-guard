@@ -41,6 +41,7 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
     by_id = {scenario.id: scenario for scenario in scenarios}
     assert set(by_id) == {
         "approved-retry-loop-command-with-a-literal-setting",
+        "approved-retry-loop-with-a-tool-named-by-a-setting",
         "approved-retry-loop-from-the-directory-it-enters",
         "approved-retry-marker-command",
         "approved-retry-identical-command",
