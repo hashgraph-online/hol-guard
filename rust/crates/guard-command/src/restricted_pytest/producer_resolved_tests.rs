@@ -8,6 +8,10 @@ use serde_json::{json, Value};
 use std::os::unix::fs::symlink;
 use std::time::{Duration, Instant};
 
+/// Planning accepts any trusted system program as the backend and never runs
+/// it, so these cases do not need bubblewrap installed.
+const STAND_IN_BACKEND: &str = "/usr/bin/true";
+
 fn linked(workspace: &Path, name: &str, target: &Path) -> PathBuf {
     let link = workspace.join("bin").join(name);
     fs::create_dir_all(link.parent().unwrap()).unwrap();
@@ -34,8 +38,8 @@ fn plan(operation: &str, workspace: &Path, command: &[&str]) -> Value {
             "workspace": workspace,
             "cwd": workspace,
             "home": workspace.parent().unwrap().join("home"),
-            "platform": "darwin",
-            "backend_executable": "/usr/bin/true",
+            "platform": "linux",
+            "backend_executable": STAND_IN_BACKEND,
             "search_path": format!("{}:/usr/bin:/bin", workspace.join("bin").display()),
         }),
         Instant::now() + Duration::from_secs(30),
@@ -68,6 +72,7 @@ fn bun_test_and_eval_plans_name_the_resolved_bun() {
     let bun = fixture.0.join("home/.bun/bin/bun");
     plant_runtime(&bun);
     linked(&workspace, "bun", &bun);
+    fs::write(workspace.join("package.json"), "{}").unwrap();
     assert_names(&plan("prepare_node", &workspace, &["bun", "test"]), &bun);
     let eval = ["bun", "-e", "console.log(1)"];
     assert_names(&plan("prepare_inline", &workspace, &eval), &bun);
@@ -105,12 +110,12 @@ fn a_git_read_plan_names_the_resolved_git() {
     let link = linked(&workspace, "git", &git);
     let reply = git_plan::prepare_git(
         &json!({
-            "command": [link, "status"],
+            "command": [link, "diff", "--stat"],
             "workspace": workspace,
             "cwd": workspace,
             "home": fixture.0.join("home"),
-            "platform": "darwin",
-            "backend_executable": "/usr/bin/true",
+            "platform": "linux",
+            "backend_executable": STAND_IN_BACKEND,
             "search_path": "",
             "account_home": fixture.0.join("home"),
             "groups": [],
@@ -118,4 +123,22 @@ fn a_git_read_plan_names_the_resolved_git() {
         trusted,
     );
     assert_names(&reply, &git);
+}
+
+#[test]
+fn a_chain_may_pass_through_the_bin_spelling_but_not_another_linked_folder() {
+    let fixture = fixture("guard-producer-chain");
+    let workspace = fixture.0.join("project");
+    let executable = Path::new("/usr/bin/env");
+    let approved = |link: &Path| {
+        executables::executable_symlink_chain_is_approved(link, &workspace, None, executable)
+    };
+    let system = linked(&workspace, "system", Path::new("/bin/env"));
+    assert!(approved(&system));
+    // A folder link of the caller's own that leads to the same place is not
+    // one of the trusted spellings.
+    let folder = fixture.0.join("folder");
+    symlink("/usr/bin", &folder).unwrap();
+    let own = linked(&workspace, "own", &folder.join("env"));
+    assert!(!approved(&own));
 }
