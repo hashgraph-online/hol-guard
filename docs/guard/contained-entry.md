@@ -312,8 +312,9 @@ there.
 `DEFAULT_ON_PAIRS` (`contained_entry`) lists the pairs that have contained entry on when you have not
 chosen: Claude Code, Codex and Oh My Pi (both of its names) on macOS. A fresh install and an existing
 install with no saved setting are treated the same. A harness you turned off stays off, and a damaged
-setting is off for every harness. An older build could clear the setting without recording that you
-turned it off; after such an upgrade, run `hol-guard sandbox entry off` once more.
+setting is off for every harness. Older builds did not always record a turn-off, so a setting they
+saved turns on only the harnesses it names, and a Guard home where they removed the setting stays off
+for every harness. `entry off` records itself even before anything else created the Guard home.
 
 | Left off | Why |
 | --- | --- |
@@ -325,11 +326,15 @@ turned it off; after such an upgrade, run `hol-guard sandbox entry off` once mor
 
 Codex runs its own sandbox by default. That sandbox does not withhold credential files and Guard's box
 cannot start inside it, so such a turn keeps its reviews. Contained entry takes effect for Codex only
-on turns it does not confine. A call also keeps its review when macOS refuses to start the box.
+on turns it does not confine. A Claude Code session with Claude Code's own sandbox turned on in its
+settings keeps its reviews for the same reason; a setting passed only on its command line is not seen.
+A call also keeps its review when macOS refuses to start the box, or does not answer in 200 ms.
+In Watch, an admitted command runs as issued and is only recorded.
 
 A default-on pair is not labeled `enforced`. That label has its own list, `ENFORCED_PAIRS`
 (`enforcement_mode`), which is empty ([ADR 0023](adr/0023-enforcement-modes.md)).
 
-A few reviews remain because the command discards work. For the plain spellings of
-`git reset --hard`, `git clean -fd`, discarding one file's changes and removing one folder, the review
-also names a command that keeps a copy.
+A few reviews remain because the command discards work. For `git reset --hard` and for removing one
+folder, the review also names a command that keeps a copy and the one that brings it back. Both run
+without a review. The decision, Allow once and Always allow do not change, and Guard runs nothing the
+agent did not issue. `git clean` and discarding one file's changes name none.

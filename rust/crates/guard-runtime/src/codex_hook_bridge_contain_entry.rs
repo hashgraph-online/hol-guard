@@ -38,22 +38,7 @@ pub(in crate::codex_hook_bridge) fn mark_unreachable_entry(
     if !shell || (sandbox::unconfined(&payload.value) && launching_codex_applies(deadline)) {
         return;
     }
-    mark(&mut prepared.data);
-}
-
-/// Append the mark as the object's last member, where it wins over a copy the
-/// payload already carried.
-fn mark(data: &mut String) {
-    let Some(end) = data.rfind('}') else {
-        return;
-    };
-    data.insert_str(
-        end,
-        &format!(
-            ", \"{}\": true",
-            guard_command::contained_entry::UNREACHABLE_FIELD
-        ),
-    );
+    guard_command::contained_entry::mark_unreachable(&mut prepared.data);
 }
 
 #[cfg(test)]

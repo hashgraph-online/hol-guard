@@ -244,3 +244,47 @@ fn a_missing_gate_is_the_default_and_nothing_else_is() {
     restrict(&gate_path(home.path()));
     assert!(enabled_harnesses(home.path()).is_empty());
 }
+
+#[test]
+fn a_choice_an_earlier_build_left_unrecorded_stays_off() {
+    let home = tempfile::tempdir().unwrap();
+    // An earlier build turned some harnesses on and wrote no `declined`.
+    let path = gate_path(home.path());
+    std::fs::write(
+        &path,
+        r#"{"schema":"guard.contained-entry.v1","harnesses":["codex"]}"#,
+    )
+    .unwrap();
+    restrict(&path);
+    let gate = effective(home.path()).unwrap();
+    assert!(gate.turns_on("codex", true));
+    assert!(!gate.turns_on("claude-code", true));
+
+    // Turning the last harness off removed the gate and left only the lock.
+    std::fs::remove_file(&path).unwrap();
+    std::fs::write(home.path().join(EARLIER_LOCK_FILE), "").unwrap();
+    let gate = effective(home.path()).unwrap();
+    for harness in HARNESSES {
+        assert!(!gate.turns_on(harness, true), "{harness}");
+    }
+}
+
+#[test]
+fn a_change_by_this_build_leaves_the_default_for_every_other_harness() {
+    let home = tempfile::tempdir().unwrap();
+    update(home.path(), |current| {
+        let mut next = current.clone();
+        next.harnesses.insert("codex".to_owned());
+        Some(next)
+    })
+    .unwrap();
+    let text = std::fs::read_to_string(gate_path(home.path())).unwrap();
+    assert!(text.contains(r#""declined":[]"#), "{text}");
+    assert!(effective(home.path())
+        .unwrap()
+        .turns_on("claude-code", true));
+    clear(home.path()).unwrap();
+    assert!(effective(home.path())
+        .unwrap()
+        .turns_on("claude-code", true));
+}

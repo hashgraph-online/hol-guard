@@ -211,16 +211,19 @@ def main() -> int:
         scenario, task = worker_task(spec["scenario_id"], spec["comparison"])
     else:
         scenario = next(s for s in load_catalog() if s.id == spec["scenario_id"])
+    from .contained_entry_cases import SANDBOX_FLOOR_VARIABLE
+
+    # Only the scripted lane sets this; an inherited value never changes what a live case tests.
+    os.environ.pop(SANDBOX_FLOOR_VARIABLE, None)
     if spec.get("harness", "omp") != "omp":
-        from .contained_entry_cases import SANDBOX_FLOOR_VARIABLE
         from .enforced_mode import ADVISORY, MODE_VARIABLE
         from .harness_case import run_harness_case
-        from .scripted_lane import SCRIPTED_DRIVER
+        from .scripted_lane import HOST_DRIVER, SCRIPTED_DRIVER
 
-        # Only the scripted lane's floor pass sets this; an inherited value never turns it on.
-        os.environ.pop(SANDBOX_FLOOR_VARIABLE, None)
         if spec.get("sandbox_floor"):
             os.environ[SANDBOX_FLOOR_VARIABLE] = "on"
+        elif spec.get("driver") in (SCRIPTED_DRIVER, HOST_DRIVER):
+            os.environ[SANDBOX_FLOOR_VARIABLE] = "off"
         # Both scripted passes judge in advisory mode, so the floor compares the sandbox off and on.
         # An enforced mode inherited from the lane would turn the box on in the nominal pass too.
         if spec.get("driver") == SCRIPTED_DRIVER:

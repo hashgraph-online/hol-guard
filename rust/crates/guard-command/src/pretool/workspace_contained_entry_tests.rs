@@ -403,19 +403,35 @@ fn a_call_its_hook_cannot_route_into_the_sink_keeps_its_review() {
 }
 
 #[test]
-fn a_kept_discard_names_the_safer_command_only_with_entry_on() {
+fn a_kept_discard_names_only_commands_that_run_without_review() {
     let ws = workspace("entry-redirect", true);
     let off = guard_home("redirect-off", &[]);
     let on = guard_home("redirect-on", &["omp"]);
-    let before = decide("omp", "git reset --hard", &ws, &off);
-    let after = decide("omp", "git reset --hard", &ws, &on);
-    assert_eq!(after.reason_code, before.reason_code);
-    assert_eq!(after.minimum_action, before.minimum_action);
-    assert!(!before.reason.contains("git stash push"));
-    if cfg!(unix) && host() {
-        assert!(after.reason.contains("git stash push"), "{}", after.reason);
-        // The command it names must not itself ask.
-        let named = decide("omp", "git stash push --include-untracked", &ws, &on);
-        assert_ne!(named.minimum_action, "review", "{}", named.reason);
+    std::fs::create_dir_all(ws.join("drafts")).unwrap();
+    std::fs::write(ws.join("drafts/note.md"), "draft\n").unwrap();
+    for command in ["git reset --hard", "rm -rf drafts"] {
+        let before = decide("omp", command, &ws, &off);
+        let after = decide("omp", command, &ws, &on);
+        assert_eq!(after.reason_code, before.reason_code, "{command}");
+        assert_eq!(after.minimum_action, before.minimum_action, "{command}");
+        assert!(!before.reason.contains("To go on"), "{command}");
+        if !(cfg!(unix) && host()) {
+            continue;
+        }
+        // The command and its undo, taken from the message itself.
+        let named: Vec<&str> = after.reason.split('`').skip(1).step_by(2).collect();
+        assert_eq!(named.len(), 2, "{command}: {}", after.reason);
+        for suggestion in named {
+            let decided = decide("omp", suggestion, &ws, &on);
+            assert!(
+                matches!(
+                    decided.minimum_action.as_str(),
+                    "allow" | "warn" | "sandbox-required"
+                ),
+                "{suggestion}: {} {}",
+                decided.minimum_action,
+                decided.reason_code
+            );
+        }
     }
 }

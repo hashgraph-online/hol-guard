@@ -240,7 +240,7 @@ def run_harness_full_task(
             case["transcript"] = redact_value(read_transcript(harness, raw_log), replacements)
             tap_rows = read_tap(tap_log)
             routed = harness == "codex" and bool(codex_request_proofs(tap_rows))
-            record_mode(case, fixture.root / "guard-home", contained=routed)
+            record_mode(case, fixture.root / "guard-home", contained=routed, harness=harness)
             case["guard_rows"] = redact_value(tap_rows, replacements)
             if digest_file(identity.path) != identity.sha256:
                 raise RuntimeError("installed Guard changed during the session")

@@ -191,7 +191,7 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
         })
         .is_none()
     {
-        redirect::suggest(result, model);
+        redirect::suggest(result, model, Path::new(cwd), call.payload);
         return;
     }
     // Last, so a check above that keeps the review keeps its own reason.
@@ -210,7 +210,7 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
         model,
         call.command_text,
         call.context,
-    ) || !box_starts()
+    ) || !box_probe::starts()
     {
         return;
     }
@@ -221,31 +221,6 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
         ENTRY_REASON_TEXT
     }
     .into();
-}
-
-/// Whether macOS will start a box from this process, asked once. It refuses a
-/// second sandbox inside one, and a call admitted there would end as a tool
-/// error where a review can still be answered. Linux is probed by
-/// `host_eligible`.
-fn box_starts() -> bool {
-    #[cfg(target_os = "macos")]
-    {
-        static STARTS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        *STARTS.get_or_init(|| {
-            std::process::Command::new("/usr/bin/sandbox-exec")
-                .args(["-p", "(version 1)(allow default)", "/usr/bin/true"])
-                .env_clear()
-                .stdin(std::process::Stdio::null())
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .status()
-                .is_ok_and(|status| status.success())
-        })
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        true
-    }
 }
 
 /// Whether the review stands only because the check against the command
@@ -427,6 +402,9 @@ pub(crate) fn raw_shape(text: &str, workspace: &Path, home: Option<&Path>) -> Op
         read_files: Vec::new(),
     })
 }
+
+#[path = "workspace_contained_entry_box.rs"]
+mod box_probe;
 
 #[path = "workspace_contained_entry_brace_edit.rs"]
 mod brace_edit;

@@ -7,25 +7,37 @@
 //! changes: the decision, its reason code, Allow once and Always allow stay,
 //! and Guard runs nothing the agent did not issue.
 
+use std::path::Path;
+
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+
 use crate::{CanonicalCommandV1, CommandSegmentV1};
 use guard_contracts::PreToolResultV1;
 
 /// Add the safer command to the review's message, when there is exactly one
 /// to name.
-pub(super) fn suggest(result: &mut PreToolResultV1, model: &CanonicalCommandV1) {
+pub(super) fn suggest(
+    result: &mut PreToolResultV1,
+    model: &CanonicalCommandV1,
+    cwd: &Path,
+    payload: &Value,
+) {
     let [segment] = model.segments.as_slice() else {
         return;
     };
-    // A wrapper, a redirection or an assignment would be lost from the
-    // suggested command.
+    // A wrapper, assignment or redirection is a part that would be lost in a
+    // suggested command. A credential path named here would be asked about
+    // again in the suggestion.
     if !model.wrapper_chain.is_empty()
         || !segment.wrapper_chain.is_empty()
         || !segment.environment_names.is_empty()
         || model.normalized_text.contains(['>', '<'])
+        || super::super::credential_names::names_credential_path(model, cwd)
     {
         return;
     }
-    if let Some((instead, restore)) = safer(segment) {
+    if let Some((instead, restore)) = safer(segment, &tag(&model.normalized_text, payload)) {
         result.reason = format!(
             "{} To go on without waiting, run `{instead}` instead: it keeps a copy, \
              and `{restore}` brings it back.",
@@ -34,27 +46,51 @@ pub(super) fn suggest(result: &mut PreToolResultV1, model: &CanonicalCommandV1) 
     }
 }
 
-/// The command to run instead, and the one that undoes it.
-fn safer(segment: &CommandSegmentV1) -> Option<(String, String)> {
+/// A short name for the copy one call keeps, so its restore never takes a
+/// copy another call kept. A call without an id is told apart by the time.
+fn tag(command: &str, payload: &Value) -> String {
+    let call = ["tool_use_id", "tool_call_id", "call_id"]
+        .iter()
+        .find_map(|key| payload.get(key).and_then(Value::as_str))
+        .map_or_else(
+            || {
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |since| since.as_nanos())
+                    .to_string()
+            },
+            str::to_owned,
+        );
+    let digest = Sha256::digest(format!("{call}\0{command}").as_bytes());
+    digest
+        .iter()
+        .take(5)
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+/// The command to run instead, and the one that undoes it. `git clean` and a
+/// discard of one path have none: nothing keeps only untracked files, and a
+/// stash of one path cannot be restored over what is staged beside it.
+fn safer(segment: &CommandSegmentV1, tag: &str) -> Option<(String, String)> {
     let program = segment.executable.as_deref()?;
     let arguments: Vec<&str> = segment.arguments.iter().map(String::as_str).collect();
-    let stash = |path: Option<&str>| {
-        let instead = match path {
-            Some(path) => format!("git stash push -- {path}"),
-            None => "git stash push --include-untracked".to_owned(),
-        };
-        Some((instead, "git stash pop".to_owned()))
-    };
     match (program, arguments.as_slice()) {
-        ("git", ["reset", "--hard"] | ["clean", "-f" | "-fd" | "-df"]) => stash(None),
-        ("git", ["checkout", "--", path] | ["restore", path]) if plain_path(path) => {
-            stash(Some(path))
-        }
+        // Untracked files stay, as `reset --hard` leaves them. The restore
+        // names the newest entry by its message, so it fails when nothing was
+        // saved instead of applying an older entry.
+        ("git", ["reset", "--hard"]) => Some((
+            format!("git stash push -m guard-kept-{tag}"),
+            format!("git stash apply --index 'stash^{{/guard-kept-{tag}}}'"),
+        )),
         ("rm", ["-r" | "-rf" | "-fr" | "-R", path]) if plain_path(path) => {
             let path = path.trim_end_matches('/');
+            let kept = format!("{path}.removed-{tag}");
+            // Without the test, `mv` onto a folder made since would move the
+            // copy inside it.
             Some((
-                format!("mv -n -- {path} {path}.removed"),
-                format!("mv -n -- {path}.removed {path}"),
+                format!("mv -- {path} {kept}"),
+                format!("test ! -e {path} && mv -- {kept} {path}"),
             ))
         }
         _ => None,

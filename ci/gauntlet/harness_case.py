@@ -555,7 +555,9 @@ def run_harness_case(
                 if harness == CLAUDE_HARNESS
                 else []
             )
-            record_mode(case, fixture.root / "guard-home", contained=bool(case["contained_request_proofs"]))
+            record_mode(
+                case, fixture.root / "guard-home", contained=bool(case["contained_request_proofs"]), harness=harness
+            )
             case["guard_rows"] = redact_value(tap_rows, replacements)
             case["guard_decisions"] = guard_decisions(case["guard_rows"])
             if browser is not None:

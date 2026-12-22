@@ -8670,6 +8670,10 @@
    {
     "sha256": "65f66d533211a3f986acec9550abc00bace71af65df665f2024511fa4a13649b",
     "reason": "fixture staging for new cases in broker_cases and contained_entry_cases, and scripted-lane helper changes, moved pinned function bodies; no verdict logic changed"
+   },
+   {
+    "sha256": "53dab1433a6feb720d49db82a5ef4c9eea0efccaae970442c6494c37be6a25a3",
+    "reason": "Live lanes now write no contained-entry gate for ordinary cases, so they test the shipped default; only the scripted first pass records a decline, set per case, and each case records whether the box was on, off or default. No case, expected result or allowed deny reason changed."
    }
   ]
  }

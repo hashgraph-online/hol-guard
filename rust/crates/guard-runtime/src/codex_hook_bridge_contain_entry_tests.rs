@@ -45,7 +45,7 @@ fn only_a_turn_codex_does_not_confine_reaches_the_sink() {
 fn the_mark_overrides_a_copy_the_payload_already_carried() {
     let mut data =
         r#"{"tool_name": "Bash", "guard_contained_entry_unavailable": false}"#.to_owned();
-    mark(&mut data);
+    guard_command::contained_entry::mark_unreachable(&mut data);
     let value: serde_json::Value = serde_json::from_str(&data).unwrap();
     assert_eq!(
         value[guard_command::contained_entry::UNREACHABLE_FIELD],

@@ -860,11 +860,11 @@
   },
   {
    "verdict": "windows-unsupported",
-   "note": "Windows has no workspace sandbox, so contained entry never admits a review there and the review stays as it was. Fails closed: the arm only keeps the existing answer.",
+   "note": "Windows has no workspace sandbox, so contained entry never admits a review there; the review and its message stay as they were. Fails closed: the arm only keeps the existing answer.",
    "file": "rust/crates/guard-command/src/pretool/workspace_contained_entry.rs",
    "item": "fn admit -- cfg! expression",
    "cfg": "unix",
-   "body": "a67a951042ad"
+   "body": "c3a1e20ee7b2"
   },
   {
    "verdict": "windows-unsupported",
