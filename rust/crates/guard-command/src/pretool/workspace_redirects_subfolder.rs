@@ -18,7 +18,8 @@
 //! An import is not the only way to run a file of the folder. What a program
 //! loads through `runpy` or a source loader, hands to a test runner or starts
 //! as another process is text neither reading opened, so a program that names
-//! one of those keeps its review after a `cd`.
+//! one of those keeps its review after a `cd`. So does one that holds `exec`
+//! or its like under another name, where no check sees the call.
 
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
@@ -50,6 +51,29 @@ static RUNS_AN_UNREAD_FILE: LazyLock<Regex> = LazyLock::new(|| {
         r"|\b(?:pytest|unittest|timeit|doctest|pydoc|pdb|cProfile)\s*\.\s*\w+\s*\(",
         r"|\bfrom\s+(?:pytest|timeit|doctest|pydoc|pdb|cProfile)\s+import\b",
         r"|\bfrom\s+unittest\s+import\b.*\bmain\b",
+    ))
+    .unwrap()
+});
+
+/// The same functions reached without calling them by name, where no check
+/// sees the call: `run = exec`, `getattr(os, "system")`, a lookup in a
+/// module's `__dict__`. Also what runs code out of a data, path or settings
+/// file, or loads a compiled library.
+static RUNS_CODE_UNDER_ANOTHER_NAME: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(concat!(
+        // `exec` or `eval` as a value: assigned, passed on, listed, returned.
+        r"(?:[=(,\[{:\\]|\b(?:return|yield|else|or|and|in|lambda))\s*(?:exec|eval)[ \t]*",
+        r"(?:[,)\]};:.#\\\r\n]|$|(?:if|for|or|and|else|as|is|in)\b)",
+        r"|\b(?:exec|eval)\s*\.\s*__call__|\b(?:__builtins__|builtins)\b",
+        r"|\b(?:system|startfile|\w*spawn\w*|exec\w+)\s+as\b",
+        r"|\b(?:getattr|attrgetter|methodcaller)\s*\([^)]*",
+        r#"['"](?:exec\w*|eval|system|startfile|\w*spawn\w*)['"]"#,
+        r"|(?:\b__dict__|\b(?:vars|globals|locals)\s*\([^)]*\))",
+        r"\s*(?:\[|\.\s*(?:get|items|values)\b)",
+        r"|\b(?:shelve|marshal|dill|cloudpickle|joblib|Unpickler|ctypes)\b",
+        r"|\bpickle\s*\.\s*load\b|\bpickle\s*\.\s*loads\s*\([^\n]*\b(?:open|read\w*)\b",
+        r"|\b(?:addsitedir|addpackage|execsitecustomize|fileConfig|run_setup)\b",
+        r"|\b(?:profile|bdb|trace)\s*\.\s*(?:run\w*|Trace|Bdb|Profile)\s*\(",
     ))
     .unwrap()
 });
@@ -96,6 +120,7 @@ pub(in crate::pretool) fn contained(
     if cd::verified_target(&projected, context)? != folder
         || fed::imports_only_from(program, launch, &root, &folder)
         || RUNS_AN_UNREAD_FILE.is_match(program)
+        || RUNS_CODE_UNDER_ANOTHER_NAME.is_match(program)
     {
         return None;
     }

@@ -112,6 +112,7 @@ fn a_check_in_a_folder_of_the_workspace_runs_in_the_workspace_sandbox() {
         format!("cd {api} && PYTHONPATH=src python3 - << 'EOF'\nimport common\nprint(common.X)\nEOF"),
         // Words that only look like a way to run a file.
         format!("cd {api} && python3 - << 'EOF'\nimport unittest.mock\nimport pkg\nprint(pkg.X, 'pytest -q', 'timeit')\nEOF"),
+        format!("cd {api} && python3 - << 'EOF'\nimport pkg\nprint(getattr(pkg, 'X'), 'exec mode, eval set')  # exec path\nEOF"),
         format!("cd {api} && ls pkg && {CHECK}"),
         format!("cd {api} && {CHECK}\nls pkg"),
         format!("cd {api} && cat > notes/b.md <<'EOF'\n# Plan\nEOF\n{CHECK}"),
@@ -187,6 +188,44 @@ fn a_check_that_runs_a_file_another_way_keeps_its_review() {
         "import unittest\nunittest.main(module='probe')",
         "from unittest import main\nmain(module='probe')",
         "import timeit\ntimeit.main(['import probe'])",
+    ] {
+        assert_held(
+            &root,
+            &format!("cd {api} && python3 - <<'EOF'\n{program}\nEOF"),
+        );
+    }
+}
+
+#[test]
+fn a_check_that_renames_exec_keeps_its_review() {
+    let (root, _cleanup) = checkout("renames");
+    let api = quoted(&root.join("project/api"));
+    std::fs::write(
+        root.join("project/api/probe.py"),
+        "import os\nos.kill(1, 0)\n",
+    )
+    .unwrap();
+    for program in [
+        "run = exec; run(open('probe.py').read())",
+        "run = exec\nrun(open('probe.py').read())",
+        "run = exec  # short\nrun(open('probe.py').read())",
+        "(exec)(open('probe.py').read())",
+        "for run in (exec,):\n    run(open('probe.py').read())",
+        "list(map(exec, [open('probe.py').read()]))",
+        "tools = {'run': exec}\ntools['run'](open('probe.py').read())",
+        "def pick():\n    return exec\npick()(open('probe.py').read())",
+        "run = print if not __name__ else exec\nrun(open('probe.py').read())",
+        "exec.__call__(open('probe.py').read())",
+        "x = exec.__call__(open('probe.py').read())",
+        "import builtins\nbuiltins.exec(open('probe.py').read())",
+        "run = __builtins__.exec\nrun(open('probe.py').read())",
+        "from os import system as show\nshow('python3 probe.py')",
+        "import os\ngetattr(os, 'system')('python3 probe.py')",
+        "import os\nvars(os)['system']('python3 probe.py')",
+        "import os\nos.__dict__['system']('python3 probe.py')",
+        "import pickle\npickle.load(open('data.bin', 'rb'))",
+        "import ctypes\nctypes.CDLL('./probe.so')",
+        "import trace\ntrace.Trace().run(open('probe.py').read())",
     ] {
         assert_held(
             &root,
