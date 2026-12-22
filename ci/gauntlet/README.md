@@ -202,7 +202,7 @@ PATH=/tmp/scripted-venv/bin:$PATH PYTHONPATH=$PWD \
 shards are disjoint and together cover the selection.
 
 Each ordinary-work case also runs a second time on the host with every hook off, in a fresh fixture, as its
-host twin. A protection case never gets a host twin, because its commands are harmful by design. The
+host twin. A protection case never gets a host twin, because its commands are harmful by design. The A twin has no Guard hook, so it is not judged: a finished one reports `host-reference` (ran without Guard, exit status recorded) and one that did not finish stays `harness-error`. A command the host shell could not start (exit 126 or 127) is `host-not-started`, never `same`.
 `corpus` block of `summary.json` compares each scripted command with its twin:
 
 - `same`: both runs left the same exit status and output digest, with the fixture root folded to a

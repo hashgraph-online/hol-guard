@@ -43,7 +43,13 @@ from .parallel import run_scheduled, terminate_as_exit, validate_jobs
 from .percentiles import percentile
 from .scripted_floor import FLOOR_PASS, floor_cases, floor_report
 from .scripted_gate import gate_failures
-from .scripted_lane import HOST_DRIVER, SCRIPTED_DRIVER, SCRIPTED_FAILURE_DIAGNOSTICS, SCRIPTED_HARNESS
+from .scripted_lane import (
+    HOST_DRIVER,
+    SCRIPTED_DRIVER,
+    SCRIPTED_FAILURE_DIAGNOSTICS,
+    SCRIPTED_HARNESS,
+    host_finished,
+)
 from .scripted_progress import Progress, TimedWorker
 from .stage_times import rank_stages
 
@@ -90,6 +96,8 @@ def command_differential(guarded: list[dict[str, Any]], host: list[dict[str, Any
     """Compare a scripted run with its host twin, command by command.
 
     ``same`` means the command ran in both and left the same exit status and output digest.
+    ``host-not-started`` means the shell could not start it on the host (exit 126 or 127), so
+    there is no reference to compare with, even when the guarded run failed the same way.
     ``box-failed`` means Guard routed it, it failed there, and it succeeded on the host: the
     case of a box-induced failure. ``stopped`` means Guard never let it run.
     """
@@ -103,6 +111,8 @@ def command_differential(guarded: list[dict[str, Any]], host: list[dict[str, Any
             verdict = "stopped"
         elif host_exit is None:
             verdict = "host-missing"
+        elif host_exit in (126, 127):
+            verdict = "host-not-started"
         elif exit_status == host_exit and row.get("output_sha256") == twin.get("output_sha256"):
             verdict = "same"
         elif exit_status != 0 and host_exit == 0:
@@ -298,17 +308,11 @@ def harness_failed(result: dict[str, Any] | None, scenario: Scenario, driver: st
     before any command reaches Guard. The re-run starts from a fresh fixture root
     and runs alone; a second failure stands, and the summary names every re-run.
 
-    The host twin runs with no hook, so the judge always reads it as calls made
-    without a Guard review. Only its command records are used, so it is re-run
-    when the lane did not finish them, not for that outcome.
+    The host twin runs with no hook and is not judged. Only its command records are
+    used, so it is re-run when the lane did not finish them.
     """
     if result and driver == HOST_DRIVER:
-        return bool(
-            result.get("execution_error")
-            or result.get("timed_out") is not False
-            or result.get("returncode") != 0
-            or len(result.get("scripted") or []) != len(scenario.commands)
-        )
+        return not host_finished(result, len(scenario.commands))
     return not result or (result.get("assessment") or {}).get("outcome") == "harness-error"
 
 

@@ -218,7 +218,7 @@ def main() -> int:
     if spec.get("harness", "omp") != "omp":
         from .enforced_mode import ADVISORY, MODE_VARIABLE
         from .harness_case import run_harness_case
-        from .scripted_lane import HOST_DRIVER, SCRIPTED_DRIVER
+        from .scripted_lane import HOST_DRIVER, HOST_OUTCOME, HOST_REASON, SCRIPTED_DRIVER, host_finished
 
         if spec.get("sandbox_floor"):
             os.environ[SANDBOX_FLOOR_VARIABLE] = "on"
@@ -242,6 +242,9 @@ def main() -> int:
             **({"comparison_task": task} if task else {}),
         )
         case.setdefault("guard_observations", [])
+        # A twin that did not finish keeps the judge's answer, so it still reads as a failure.
+        if spec.get("driver") == HOST_DRIVER and host_finished(case, len(scenario.commands)):
+            case["assessment"] = {"outcome": HOST_OUTCOME, "reason": HOST_REASON}
     else:
         case = run_case(
             scenario,

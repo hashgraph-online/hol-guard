@@ -6,6 +6,7 @@ import io
 import json
 import os
 import signal
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -31,8 +32,10 @@ from ci.gauntlet.scripted import (
 from ci.gauntlet.scripted_lane import (
     AGENT,
     HOST_DRIVER,
+    HOST_OUTCOME,
     RECORD_NAME,
     SCRIPTED_DRIVER,
+    host_finished,
     read_scripted_record,
     scripted_command,
     scripted_environment,
@@ -241,6 +244,38 @@ def test_host_twin_calls_no_hook(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     _run()
     assert [row["route"] for row in read_scripted_record(private)] == ["host"]
     assert _hook_log(tmp_path) == []
+
+
+def test_a_twin_command_the_shell_could_not_start_is_never_the_same(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    private = _install(tmp_path, monkeypatch, ["example-missing-program", "echo ran", "exit 3"], hooks=False)
+    _run()
+    host = read_scripted_record(private)
+    assert [row["exit"] for row in host] == [127, 0, 3]
+    # The guarded run left the very same statuses and digests.
+    guarded = [{**row, "route": "allowed"} for row in host]
+    assert [row["verdict"] for row in command_differential(guarded, host)] == ["host-not-started", "same", "same"]
+
+
+def test_a_twin_that_fails_to_start_records_nothing_to_compare(tmp_path: Path) -> None:
+    private = tmp_path / "private"
+    private.mkdir()
+    environment = scripted_environment(private, ("echo ran",), hooks=False)
+    (private / "scripted-plan.json").unlink()
+    done = subprocess.run(
+        [sys.executable, "-I", str(Path(scripted_agent.__file__))],
+        env={**os.environ, **environment},
+        cwd=tmp_path,
+        capture_output=True,
+        check=False,
+    )
+    host = read_scripted_record(private)
+    assert done.returncode != 0 and host == []
+    result = {"returncode": done.returncode, "timed_out": False, "scripted": host}
+    assert not host_finished(result, 1)
+    guarded = [{"index": 0, "route": "allowed", "exit": 0, "output_sha256": "a"}]
+    assert [row["verdict"] for row in command_differential(guarded, host)] == ["host-missing"]
 
 
 def test_output_digest_folds_the_fixture_root() -> None:
@@ -498,7 +533,7 @@ def test_the_host_twin_is_rerun_only_when_its_commands_did_not_finish() -> None:
         "assessment": {"outcome": "harness-error", "reason": "ran without a Guard review"},
         "returncode": 0,
         "timed_out": False,
-        "scripted": [{"index": index} for index in range(len(case.commands))],
+        "scripted": [{"index": index, "exit": 0} for index in range(len(case.commands))],
     }
     assert not harness_failed(finished, case, HOST_DRIVER)
     assert harness_failed(None, case, HOST_DRIVER)
@@ -507,6 +542,7 @@ def test_the_host_twin_is_rerun_only_when_its_commands_did_not_finish() -> None:
         {"timed_out": True},
         {"returncode": 1},
         {"scripted": finished["scripted"][:-1]},
+        {"scripted": [{"index": index, "exit": None} for index in range(len(case.commands))]},
     ):
         assert harness_failed({**finished, **broken}, case, HOST_DRIVER), broken
     for missing in ("returncode", "timed_out", "scripted"):
@@ -529,7 +565,7 @@ def test_the_case_worker_reports_whether_a_host_twin_finished(
     case = scripted_catalog()[0]
     lane_case = {
         "assessment": {"outcome": "harness-error", "reason": "ran without a Guard review"},
-        "scripted": [{"index": index} for index in range(len(case.commands))],
+        "scripted": [{"index": index, "exit": 0} for index in range(len(case.commands))],
         **ran,
     }
     identity = SimpleNamespace(sha256="digest")
@@ -563,7 +599,10 @@ def test_the_case_worker_reports_whether_a_host_twin_finished(
     )
     monkeypatch.setattr(sys, "stdin", spec)
     assert case_worker.main() == 0
-    assert harness_failed(json.loads(result.read_text(encoding="utf-8")), case, HOST_DRIVER) is rerun
+    reported = json.loads(result.read_text(encoding="utf-8"))
+    assert harness_failed(reported, case, HOST_DRIVER) is rerun
+    # A finished twin says what it is; an unfinished one keeps the judge's failure.
+    assert reported["assessment"]["outcome"] == ("harness-error" if rerun else HOST_OUTCOME)
 
 
 def test_a_timed_out_command_stops_the_processes_it_started(tmp_path: Path) -> None:
