@@ -219,6 +219,30 @@ fn a_program_that_may_write_the_script_leaves_startup_unproven() {
     assert_eq!(action, "block");
 }
 
+#[test]
+fn a_redirect_target_requires_a_single_regular_file() {
+    let project = Project::new("redirect-target");
+    let missing = project.0.join("missing.txt");
+    let plain = project.0.join("plain.txt");
+    let alias = project.0.join("alias.txt");
+    assert!(!super::is_a_link(&missing));
+    assert!(super::is_a_link(&project.0.join("app")));
+
+    std::fs::write(&plain, "ordinary output").unwrap();
+    #[cfg(any(unix, windows))]
+    {
+        assert!(!super::is_a_link(&plain));
+        std::fs::hard_link(&plain, &alias).unwrap();
+        assert!(super::is_a_link(&plain));
+        assert!(super::is_a_link(&alias));
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        assert!(super::is_a_link(&plain));
+        let _ = alias;
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn an_output_that_is_a_link_leaves_startup_unproven() {
