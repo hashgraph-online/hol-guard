@@ -284,6 +284,7 @@ mod codex_hook_bridge_direct;
 mod codex_hook_bridge_direct_resident;
 mod codex_hook_bridge_transport;
 mod codex_hook_bridge_trust_files;
+mod codex_hook_fail_closed;
 mod codex_hook_file_identity_op;
 mod codex_hook_file_integrity_op;
 mod codex_hook_identity;

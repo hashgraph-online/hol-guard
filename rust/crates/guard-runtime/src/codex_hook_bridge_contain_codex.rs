@@ -130,9 +130,12 @@ pub(super) fn launching_codex_executable() -> Option<PathBuf> {
     None
 }
 
-// The hook supervisor is one level between this process and Codex.
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+// The hook supervisor is one level between this process and Codex. On macOS
+// and Linux the shell guard and its subshell are two more.
+#[cfg(windows)]
 const MAX_ANCESTORS: usize = 7;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+const MAX_ANCESTORS: usize = 9;
 
 /// Release archives name the binary for its target, as
 /// `codex-aarch64-apple-darwin`.
