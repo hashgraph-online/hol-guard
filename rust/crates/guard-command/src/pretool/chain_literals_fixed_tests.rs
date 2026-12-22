@@ -136,7 +136,18 @@ fn a_setting_something_else_could_change_is_left() {
         "for f in a; do T=ls; done; $T a",
         "$T a; T=ls",
         "T=ls $T a",
+        // A heredoc body is not a statement: the setting after it is still the
+        // second half of the pipe or the `&&` before it.
+        "cat <<EOF |\na\nEOF\nT=ls; $T a",
+        "false && cat <<EOF &&\na\nEOF\nT=ls; $T a",
+        "cat <<EOF\nT=ls\nEOF\n$T a",
         // Text this reader cannot follow.
+        // The first word after a heredoc's end is a command of its own.
+        "T=ls; cat <<'EOF'\na\nEOF\neval \"$X\"; $T a",
+        "T=ls; cat <<EOF\na\nEOF\n. x.sh; $T a",
+        "T=ls; cat <<-EOF\n\ta\n\tEOF\nsource x.sh; $T a",
+        "T=ls; cat <<A <<B\na\nA\nb\nB\neval \"$X\"; $T a",
+        "T=ls; cat <<EOF\nEOF\nread \"$N\" <f; $T a",
         "T=ls; eval \"$X\"; $T a",
         "T=ls; source x.sh; $T a",
         "T=ls; . x.sh; $T a",

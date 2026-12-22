@@ -168,11 +168,14 @@ impl Scan {
                 break;
             }
             start = after.max(start + 1);
-            // A blank line or a comment leaves an open `&&` or `|` open.
+            // A blank line, a comment or a heredoc body leaves an open `&&` or
+            // `|` open.
             let Some(&(first, _)) = words.first() else {
                 continue;
             };
-            if self.kinds[first] == Kind::Closed && self.chars[first] == '#' {
+            if self.kinds[first] == Kind::Closed
+                && (self.chars[first] == '#' || self.bodies.contains(&first))
+            {
                 continue;
             }
             let operator = separator.trim_matches([' ', '\n']);

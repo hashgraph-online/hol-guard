@@ -40,6 +40,8 @@ pub(super) struct Scan {
     pub(super) kinds: Vec<Kind>,
     /// How many parentheses enclose each character.
     pub(super) nested: Vec<usize>,
+    /// Where each heredoc body starts.
+    pub(super) bodies: Vec<usize>,
 }
 
 pub(super) fn name_char(character: char) -> bool {
@@ -96,6 +98,7 @@ impl Scan {
         let chars: Vec<char> = command.chars().collect();
         let mut kinds = Vec::with_capacity(chars.len());
         let mut nested = Vec::with_capacity(chars.len());
+        let mut bodies = Vec::new();
         // An open double quote or parenthesis, innermost last.
         let mut open: Vec<char> = Vec::new();
         let mut at = 0;
@@ -119,6 +122,7 @@ impl Scan {
                 }
                 kind = Kind::Closed;
                 width = body.end - at;
+                bodies.push(at);
             } else {
                 match chars[at] {
                     '`' => return None,
@@ -187,6 +191,11 @@ impl Scan {
                 kinds.push(kind);
                 nested.push(depth);
             }
+            // The line break that ends a heredoc ends a line of the command, so
+            // the word after it starts a statement: `EOF` then `eval "$X"`.
+            if body.is_some() && chars[end - 1] == '\n' {
+                kinds[end - 1] = Kind::Bare;
+            }
             at = end;
             after_heredoc = body.is_some();
         }
@@ -194,6 +203,7 @@ impl Scan {
             chars,
             kinds,
             nested,
+            bodies,
         })
     }
 
