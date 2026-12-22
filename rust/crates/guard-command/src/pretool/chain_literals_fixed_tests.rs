@@ -1,5 +1,5 @@
 //! Settings fixed above text the literal reader does not follow.
-use super::written_out;
+use super::{one_pass, written_out};
 use crate::native_command_controls::CompiledNativeCommandControls;
 use crate::native_command_program::packaged_command_program;
 use guard_contracts::NativeCommandControlBindingV1;
@@ -30,6 +30,16 @@ fn verdict(command: &str) -> (String, String) {
         std::env::temp_dir().to_str(),
     );
     (result.minimum_action, result.reason_code)
+}
+
+#[test]
+fn a_terminal_pass_still_validates_its_word_boundaries() {
+    assert_eq!(one_pass("echo ready"), Some(None));
+    assert_eq!(one_pass("echo 'unfinished"), None);
+    assert_eq!(
+        written_out(r#"LABEL=ready; echo "$LABEL""#).as_deref(),
+        Some(r#"LABEL=ready; echo "ready""#)
+    );
 }
 
 #[test]

@@ -78,6 +78,9 @@ pub(in crate::pretool) fn rejudge(
 /// one refuses (`E=re; ${E}ad "$N"`), so a refusal in any pass, or one still
 /// writing after the last, drops what the earlier ones wrote.
 pub(super) fn written_out(command: &str) -> Option<String> {
+    if !has_settings_to_write(command) {
+        return None;
+    }
     let mut text = command.to_owned();
     for _ in 0..=MAX_PASSES {
         let Some(next) = one_pass(&text)? else {
@@ -88,19 +91,25 @@ pub(super) fn written_out(command: &str) -> Option<String> {
     None
 }
 
+fn has_settings_to_write(command: &str) -> bool {
+    command.contains('$') && command.contains('=')
+}
+
 /// The text with the settings it fixes written out, the inner `None` when it
 /// holds nothing to write, and the outer one when it is not to be followed.
 #[allow(clippy::option_option)]
 fn one_pass(command: &str) -> Option<Option<String>> {
-    if !command.contains('$') || !command.contains('=') {
-        return Some(None);
-    }
     if command.len() > MAX_COMMAND_CHARS || names_variable(command, |name| name == "IFS") {
         return None;
     }
     let scan = Scan::read(command)?;
     if scan.rebinds() {
         return None;
+    }
+    // An already changed command still needs this validation when its final
+    // expansion leaves no more settings to write.
+    if !has_settings_to_write(command) {
+        return Some(None);
     }
     let settings = scan.settings();
     let mut edits: Vec<(usize, usize, String)> = settings
