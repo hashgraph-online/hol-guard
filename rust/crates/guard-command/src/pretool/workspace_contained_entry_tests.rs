@@ -402,6 +402,33 @@ fn a_call_its_hook_cannot_route_into_the_sink_keeps_its_review() {
     assert_eq!(result.reason_code, REVIEW);
 }
 
+/// A decision made for a user whose home directory is `home`, without this
+/// machine's system Git settings.
+fn decide_for(home: &Path, command: &str, cwd: &Path, guard_home: &Path) -> PreToolResultV1 {
+    let environment = guard_contracts::GuardExecutionEnvironmentV1 {
+        path: std::env::var("PATH").unwrap(),
+        environment_names: vec!["GIT_CONFIG_NOSYSTEM".into()],
+        environment_digest: "0".repeat(64),
+        home: home.to_str().map(str::to_owned),
+        git_config_no_system: true,
+        ..Default::default()
+    };
+    let controls = controls();
+    let context = crate::pretool::PathContext {
+        guard_home: guard_home.to_str(),
+        ..crate::pretool::PathContext::for_session(home.to_str(), cwd.to_str(), Some(&environment))
+    };
+    crate::pretool::evaluate_pre_tool_envelope_with_execution_context(
+        "omp",
+        "PreToolUse",
+        &serde_json::json!({"tool_name": "bash", "tool_input": {"command": command}}),
+        Some(&controls),
+        None,
+        context,
+        Some(&environment),
+    )
+}
+
 #[test]
 fn a_kept_discard_names_only_commands_that_run_without_review() {
     let ws = workspace("entry-redirect", true);
@@ -413,13 +440,21 @@ fn a_kept_discard_names_only_commands_that_run_without_review() {
         .status()
         .unwrap();
     assert!(init.success());
+    // Git answers for a repository only to a user whose home exists.
+    let plain = tempfile::tempdir().unwrap();
+    let paged = tempfile::tempdir().unwrap();
+    std::fs::write(
+        paged.path().join(".gitconfig"),
+        "[core]\n\tpager = example-pager\n",
+    )
+    .unwrap();
     let off = guard_home("redirect-off", &[]);
     let on = guard_home("redirect-on", &["omp"]);
     std::fs::create_dir_all(ws.join("drafts")).unwrap();
     std::fs::write(ws.join("drafts/note.md"), "draft\n").unwrap();
     for command in ["git reset --hard", "rm -rf drafts"] {
-        let before = decide("omp", command, &ws, &off);
-        let after = decide("omp", command, &ws, &on);
+        let before = decide_for(plain.path(), command, &ws, &off);
+        let after = decide_for(plain.path(), command, &ws, &on);
         assert_eq!(after.reason_code, before.reason_code, "{command}");
         assert_eq!(after.minimum_action, before.minimum_action, "{command}");
         assert!(!before.reason.contains("To go on"), "{command}");
@@ -432,7 +467,7 @@ fn a_kept_discard_names_only_commands_that_run_without_review() {
         assert!(named.len() >= 2, "{command}: {}", after.reason);
         for suggestion in named {
             let suggestion = &suggestion.replace("{N}", "{1}");
-            let decided = decide("omp", suggestion, &ws, &on);
+            let decided = decide_for(plain.path(), suggestion, &ws, &on);
             assert!(
                 matches!(
                     decided.minimum_action.as_str(),
@@ -444,4 +479,13 @@ fn a_kept_discard_names_only_commands_that_run_without_review() {
             );
         }
     }
+    if !(cfg!(unix) && host()) {
+        return;
+    }
+    // A configured pager makes Guard hold the listing, so the message must
+    // not send the agent to it.
+    let listed = decide_for(paged.path(), "git stash list", &ws, &on);
+    assert_eq!(listed.minimum_action, "review", "{}", listed.reason_code);
+    let held = decide_for(paged.path(), "git reset --hard", &ws, &on);
+    assert!(!held.reason.contains("To go on"), "{}", held.reason);
 }

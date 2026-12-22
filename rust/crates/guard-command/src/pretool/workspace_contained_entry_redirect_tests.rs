@@ -11,17 +11,12 @@ fn suggested(command: &str) -> Option<(String, String)> {
     safer(model.segments.first()?, "0a1b2c")
 }
 
-/// The commands a sentence quotes in backticks.
-fn quoted(text: &str) -> Vec<&str> {
-    text.split('`').skip(1).step_by(2).collect()
-}
-
 #[test]
 fn a_plain_discard_names_the_command_that_keeps_a_copy() {
     let (instead, back) = suggested("git reset --hard").unwrap();
     assert_eq!(instead, "git stash push -m guard-kept-0a1b2c");
     assert_eq!(
-        quoted(&back),
+        quoted(&back).collect::<Vec<_>>(),
         ["git stash list", "git stash apply --index 'stash@{N}'"]
     );
     assert!(
@@ -31,7 +26,7 @@ fn a_plain_discard_names_the_command_that_keeps_a_copy() {
     let (instead, back) = suggested("rm -rf drafts/").unwrap();
     assert_eq!(instead, "mv -- drafts drafts.removed-0a1b2c");
     assert_eq!(
-        quoted(&back),
+        quoted(&back).collect::<Vec<_>>(),
         ["test ! -e drafts && mv -- drafts.removed-0a1b2c drafts"]
     );
 }

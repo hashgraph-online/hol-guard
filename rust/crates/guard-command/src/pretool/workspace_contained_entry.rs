@@ -195,7 +195,7 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
         })
         .is_none()
     {
-        redirect::suggest(result, model, Path::new(cwd), call.payload);
+        redirect::suggest(result, call, model, Path::new(cwd));
         return;
     }
     // Last, so a check above that keeps the review keeps its own reason.
