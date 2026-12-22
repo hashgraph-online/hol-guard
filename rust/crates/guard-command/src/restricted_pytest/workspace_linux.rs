@@ -94,6 +94,9 @@ struct Input {
     /// mounted fails the launch instead of being left out.
     #[serde(default)]
     approved_reads: Vec<PathBuf>,
+    /// The temporary folder the command moves into, read-only.
+    #[serde(default)]
+    scratch_root: Option<PathBuf>,
     /// The directory this session's contained runs share as `$TMPDIR`.
     #[serde(default)]
     session_tmp: Option<PathBuf>,
@@ -309,6 +312,18 @@ fn workspace_argv(input: &Input) -> Result<Vec<String>, RestrictedPytestError> {
     // other name is masked as well.
     let mut link_roots = vec![input.workspace.as_path()];
     link_roots.extend(shared.as_ref().map(|(linked, _, _)| linked.checkout()));
+    let scratch = input.scratch_root.as_deref();
+    if scratch.is_some_and(|root| {
+        !crate::pretool::workspace_scratch_granted(
+            root,
+            &input.workspace,
+            input.home.as_deref(),
+            input.guard_home.as_deref(),
+        )
+    }) {
+        return Err(invalid());
+    }
+    link_roots.extend(scratch);
     let aliases = linked_protected_aliases(&link_roots)?;
     let mut masks =
         credential_masks(&input.workspace, Unreadable::Refuse).ok_or_else(uninspected)?;
@@ -348,6 +363,11 @@ fn workspace_argv(input: &Input) -> Result<Vec<String>, RestrictedPytestError> {
     for root in &derived {
         masks.extend(credential_masks(root, Unreadable::Hide).ok_or_else(|| {
             unavailable("The workspace sandbox could not inspect all of a derived root.")
+        })?);
+    }
+    if let Some(root) = scratch {
+        masks.extend(credential_masks(root, Unreadable::Hide).ok_or_else(|| {
+            unavailable("The workspace sandbox could not inspect all of a temporary folder.")
         })?);
     }
     // What the user's own prompts named this session, read-only, with any
@@ -394,7 +414,12 @@ fn workspace_argv(input: &Input) -> Result<Vec<String>, RestrictedPytestError> {
         let file = file.to_string_lossy().into_owned();
         argv.extend(["--ro-bind".to_owned(), file.clone(), file]);
     }
-    for root in derived.iter().chain(&prompted) {
+    for root in derived
+        .iter()
+        .map(PathBuf::as_path)
+        .chain(scratch)
+        .chain(prompted.iter().map(PathBuf::as_path))
+    {
         let root = root.to_string_lossy().into_owned();
         argv.extend(["--ro-bind".to_owned(), root.clone(), root]);
     }

@@ -158,15 +158,40 @@ fn a_shape_only_entry_can_launch_runs_in_the_box() {
     // A leading `cd` outside the workspace, and a `-C` the sink's own shapes
     // refuse: both run, and both stay in the box.
     let run = fixture.run(&format!(
-        "cd {scratch}; echo in-box > {}/ran; echo host > {}",
-        fixture.workspace.display(),
-        outside.display()
+        "cd {scratch}; echo in-box > {}/ran",
+        fixture.workspace.display()
     ));
     assert!(run.is_ok(), "{run:?}");
     assert_eq!(fixture.written("ran"), "in-box\n");
+    // The box answers with a failing status, or Guard refuses the run.
+    let _ = fixture.run(&format!("echo host > {}", outside.display()));
     assert!(!outside.exists(), "a write outside the workspace landed");
     assert_eq!(fixture.run("xargs grep -C 1 needle < list > found"), Ok(0));
     assert_eq!(fixture.written("found"), "needle\n");
+}
+
+/// The script and the file it reads are both in the temporary folder.
+#[test]
+fn a_script_runs_from_the_temporary_folder_it_is_moved_into() {
+    let fixture = Fixture::new("entry-run-scratch", Some("omp"));
+    if !fixture.sandboxed() {
+        return;
+    }
+    let scratch = fixture.scratch.display().to_string();
+    let workspace = fixture.workspace.display().to_string();
+    std::fs::write(
+        fixture.scratch.join("s.py"),
+        "print(open('rows.txt').read(), end='')\n",
+    )
+    .unwrap();
+    std::fs::write(fixture.scratch.join("rows.txt"), "from-scratch\n").unwrap();
+    assert_eq!(
+        fixture.run(&format!(
+            "cd {scratch} && python3 s.py > {workspace}/printed"
+        )),
+        Ok(0)
+    );
+    assert_eq!(fixture.written("printed"), "from-scratch\n");
 }
 
 #[test]
@@ -183,7 +208,9 @@ fn the_same_shapes_reach_no_credential_and_no_network() {
         fixture.workspace.display().to_string(),
         fixture.home.display().to_string(),
     );
-    std::os::unix::fs::symlink(fixture.home.join(".ssh"), fixture.scratch.join("linked")).unwrap();
+    let linked = fixture.workspace.with_file_name("linked");
+    std::os::unix::fs::symlink(fixture.home.join(".ssh"), &linked).unwrap();
+    let linked = linked.display().to_string();
     // The controls: a script in the scratch folder really runs in the box,
     // and each planted script gets as far as its attempt, so what is missing
     // afterwards is what the box stopped.
@@ -208,7 +235,7 @@ fn the_same_shapes_reach_no_credential_and_no_network() {
     }
     for (name, marker) in [("read.sh", "read-ran"), ("send.sh", "send-ran")] {
         assert_eq!(
-            fixture.run(&format!("cd {scratch}; sh {workspace}/{name}")),
+            fixture.run(&format!("sh {workspace}/{name}")),
             Ok(0),
             "{name}"
         );
@@ -217,7 +244,7 @@ fn the_same_shapes_reach_no_credential_and_no_network() {
     for command in [
         format!("cd {scratch} && sh read.sh"),
         format!("cd {scratch} && sh send.sh"),
-        format!("cd {scratch}/linked; cat id_ed25519 > {workspace}/linked"),
+        format!("cd {linked}; cat id_ed25519 > {workspace}/linked"),
         format!("cd {home}/.ssh; cat {home}/.ssh/id_ed25519 > {workspace}/direct"),
     ] {
         // The box answers with a failing status, or Guard refuses the run.

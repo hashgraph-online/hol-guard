@@ -28,6 +28,8 @@ pub(super) struct Plan {
     /// Each outside file in `read_only_roots`, as it was when the plan was
     /// checked.
     pub(super) pinned_reads: Vec<Pinned>,
+    /// The temporary folder the command moves into, or null.
+    pub(super) scratch_root: Value,
 }
 
 /// With `publish`, the plan runs only the checks before the Git steps it
@@ -43,6 +45,8 @@ pub(super) fn validated_plan(
     let Value::Object(mut plan) = plan else {
         return Err(Failure::invalid(INVALID_PLAN));
     };
+    // Present only for a command that moves into a temporary folder.
+    let scratch_root = plan.remove("scratch_root");
     let mut keys: Vec<&str> = plan.keys().map(String::as_str).collect();
     keys.sort_unstable();
     let mut expected = PLAN_FIELDS;
@@ -95,7 +99,8 @@ pub(super) fn validated_plan(
     };
     // Taken before the grants are derived again below, so what the screens
     // read there is no older than what is pinned here.
-    let pinned_reads = pin(&plan["read_only_roots"]);
+    let mut pinned_reads = pin(&plan["read_only_roots"]);
+    pinned_reads.extend(pin(&json!([scratch_root])));
     let script_bound = if bootstrap.is_none() {
         script == command
     } else {
@@ -111,6 +116,7 @@ pub(super) fn validated_plan(
             .is_none_or(|text| py_normal(text) != workspace)
         || plan["allowed_executables"] != json!([])
         || !read_grants_match(&scripts, command, workspace, home)
+        || !scratch_matches(scratch_root.as_ref(), command, workspace, home)
         || !(plan["linked_git"].is_null() || linked_git(&plan["linked_git"]))
     {
         return Err(mismatch());
@@ -130,6 +136,7 @@ pub(super) fn validated_plan(
         exec_roots: plan["exec_roots"].clone(),
         read_only_roots: plan["read_only_roots"].clone(),
         pinned_reads,
+        scratch_root: scratch_root.unwrap_or(Value::Null),
         write_denials: plan["write_denials"].clone(),
         argv,
     })
@@ -212,6 +219,23 @@ fn read_grants_match(granted: &Value, command: &str, workspace: &str, home: Opti
             home.map(Path::new),
         )
         .is_some_and(|expected| *granted == json!(expected))
+}
+
+/// A plan's temporary folder is the one the authorized command moves into.
+fn scratch_matches(
+    named: Option<&Value>,
+    command: &str,
+    workspace: &str,
+    home: Option<&str>,
+) -> bool {
+    named.is_none_or(|named| {
+        guard_command::restricted_pytest::workspace_scratch_root(
+            command,
+            Path::new(workspace),
+            home.map(Path::new),
+        )
+        .is_some_and(|expected| *named == json!(expected))
+    })
 }
 
 /// A linked worktree's shared `.git` and admin entry, as the plan names them.

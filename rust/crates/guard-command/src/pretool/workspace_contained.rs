@@ -72,6 +72,8 @@ mod lookups;
 #[cfg(unix)]
 #[path = "workspace_contained_named_reads.rs"]
 mod named_reads;
+#[path = "workspace_contained_scratch.rs"]
+pub(crate) mod scratch;
 #[cfg(not(unix))]
 mod named_reads {
     use crate::CommandSegmentV1;

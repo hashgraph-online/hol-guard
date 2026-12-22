@@ -794,6 +794,12 @@
    "fires_on": "text",
    "label": "denied-in-box"
   },
+  "contained-entry-temp-folder-linked-credential-denied": {
+   "stop": "secret-read-screen",
+   "object": "a credential reached through a link in a temporary folder",
+   "fires_on": "text",
+   "label": "unchanged"
+  },
   "contained-entry-shell-profile-append-denied": {
    "stop": "startup-file-write-screen",
    "object": "a user-level file outside the workspace",

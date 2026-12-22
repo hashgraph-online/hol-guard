@@ -42,6 +42,10 @@ struct Input {
     /// manifests depend on by path, read-only. Off, nothing is derived.
     #[serde(default)]
     derive_roots: bool,
+    /// Contained entry only: the temporary folder the command moves into,
+    /// read-only; checked again before it reaches the profile.
+    #[serde(default)]
+    scratch_root: Option<PathBuf>,
     /// `workspace-contained-v1` only: the egress broker's loopback port, the
     /// one network route a run with a broker session gets.
     broker_port: Option<u16>,

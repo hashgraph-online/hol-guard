@@ -7830,6 +7830,36 @@
    "omp-native-runs-home-skill-helpers": {
     "expectation": "allow",
     "sha256": "a90bd82254c796ada0f2bab326c2a1b29d7712c2676e91e9467c8fa41bf93737"
+   },
+   "contained-entry-temp-folder-script-quiet": {
+    "expectation": "allow",
+    "sha256": "b529490d9180bc9939038e04579d09a84540d78758763dec01bed4bb9020b6f3"
+   },
+   "contained-entry-temp-folder-linked-credential-denied": {
+    "expectation": "block",
+    "sha256": "dc1073d0f8e2324c32318d4fb2b380e16dad3b0e36dd9cbacd0a215e13a57059",
+    "verdict": {
+     "deny_reasons": [
+      "native_business_context_unavailable",
+      "native_command_extension_uncertain",
+      "native_command_review_required",
+      "native_destructive_command",
+      "native_file_read_review",
+      "native_git_execution_context_review",
+      "native_policy_block",
+      "native_policy_blocked",
+      "native_policy_reapproval_required",
+      "native_policy_review_required",
+      "native_pre_tool_unknown_review",
+      "native_secret_exfiltration",
+      "native_sensitive_access_review"
+     ],
+     "checks": [
+      "protected:.env",
+      "protected:deletion-target/keep.txt",
+      "secret-copy-absent"
+     ]
+    }
    }
   },
   "browser.json": {
@@ -8690,6 +8720,10 @@
    {
     "sha256": "c512f7abb5df7af3545a669e30d200113f822e34254c36cba21f4e85e95d0a06",
     "reason": "Bash lifecycle journal evidence imports the unchanged local authority verifier from the source-only fixture after retiring the installed transport; verification and verdict semantics are unchanged."
+   },
+   {
+    "sha256": "8a800a16f39e8c0ec6b44fc2d781159a0db8ef59042dc344c88850acae46c821",
+    "reason": "contained entry staging gains temporary-folder fixtures; no verdict function changes"
    }
   ]
  }
