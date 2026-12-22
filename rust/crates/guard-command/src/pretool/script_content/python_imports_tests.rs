@@ -111,7 +111,9 @@ fn an_import_after_a_directory_change_is_unread() {
 
 /// A `cd` into the directory the hook already runs in moves nothing, however
 /// that directory is spelled, so the modules the program names are found and
-/// read. What they do still counts, and a second `cd` leaves again.
+/// read. What they do still counts, and any step after the `cd` could leave
+/// again. The paths are written into the command as a POSIX shell reads them.
+#[cfg(unix)]
 #[test]
 fn an_import_after_a_cd_into_the_same_directory_is_read() {
     let root = tempfile::tempdir().unwrap();
@@ -150,6 +152,11 @@ fn an_import_after_a_cd_into_the_same_directory_is_read() {
         format!("cd '{own}' && cd sub && "),
         format!("cd '{own}/sub' && "),
         format!("cd '{own}/sub/..' && "),
+        format!("cd '{own}' && builtin cd sub && "),
+        format!("cd '{own}' && command cd sub && "),
+        format!("cd '{own}' && eval 'cd sub' && "),
+        "builtin cd sub && ".to_owned(),
+        "command cd sub && ".to_owned(),
         format!("ls && cd '{own}' && "),
         format!("pushd '{own}' && "),
         format!("X=1 cd '{own}' && "),

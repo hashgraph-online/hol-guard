@@ -7,38 +7,45 @@ use super::{extension, Language, NODE_EXTENSIONS, NODE_VALUE_OPTIONS, PYTHON_VAL
 use crate::pretool::PathContext;
 use crate::CommandSegmentV1;
 
-/// Whether the only directory change in `prior` is a first step that enters the
-/// directory the hook already runs in. Imports still resolve there, under
-/// whichever spelling of that directory the command used, and a `cd` that fails
-/// stays there too. Only an absolute target counts: `CDPATH` can send a
-/// relative one somewhere else. So does only a target without `..`, which the
-/// shell takes off by name and the file system by link, and without a character
-/// the shell could expand.
+/// Whether a step can change the directory of the steps after it, spelled as
+/// itself or behind `builtin` or `command`.
+pub(super) fn changes_directory(segment: &CommandSegmentV1) -> bool {
+    let moves = |word: &str| {
+        matches!(
+            crate::pretool::executable_basename(word),
+            "cd" | "pushd" | "popd"
+        )
+    };
+    segment.executable.as_deref().is_some_and(|value| {
+        moves(value)
+            || (matches!(value, "builtin" | "command")
+                && segment.arguments.iter().any(|word| moves(word)))
+    })
+}
+
+/// Whether `prior` is one step alone, a `cd` into the directory the hook
+/// already runs in. Imports still resolve there, under whichever spelling of
+/// that directory the command used, and a `cd` that fails stays there too. Any
+/// step after it could move the shell again, so none is accepted. Only an
+/// absolute target counts: `CDPATH` can send a relative one somewhere else. So
+/// does only a target without `..`, which the shell takes off by name and the
+/// file system by link, and without a character the shell could expand.
 pub(super) fn enters_own_directory(prior: &[CommandSegmentV1], context: PathContext<'_>) -> bool {
-    let Some((first, rest)) = prior.split_first() else {
+    let [step] = prior else {
         return false;
     };
-    let moves = |segment: &CommandSegmentV1| {
-        segment.executable.as_deref().is_some_and(|value| {
-            matches!(
-                crate::pretool::executable_basename(value),
-                "cd" | "pushd" | "popd"
-            )
-        })
-    };
-    let [target] = first.arguments.as_slice() else {
+    let [target] = step.arguments.as_slice() else {
         return false;
     };
     let expands = target.contains(['$', '`', '*', '?', '[', '{', '~', '\\']);
     let target = Path::new(target);
-    first.executable.as_deref() == Some("cd")
-        && first.environment_names.is_empty()
+    step.executable.as_deref() == Some("cd")
+        && step.environment_names.is_empty()
         && !expands
         && target.is_absolute()
         && !target
             .components()
             .any(|part| part == std::path::Component::ParentDir)
-        && !rest.iter().any(moves)
         && std::fs::canonicalize(target)
             .ok()
             .zip(context.cwd.and_then(|cwd| std::fs::canonicalize(cwd).ok()))

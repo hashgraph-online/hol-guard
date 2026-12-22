@@ -808,11 +808,7 @@ fn assess_programs(
             continue;
         };
         // An earlier directory change moves a relative path out of reach.
-        let moved = segments[..index].iter().any(|prior| {
-            prior.executable.as_deref().is_some_and(|value| {
-                matches!(super::executable_basename(value), "cd" | "pushd" | "popd")
-            })
-        });
+        let moved = segments[..index].iter().any(launch::changes_directory);
         let reachable = |path: &str| !moved || Path::new(path).is_absolute();
         let elsewhere = moved && !launch::enters_own_directory(&segments[..index], context);
         // Imports resolve against the working directory for inline source,
