@@ -85,6 +85,8 @@ JUDGE_FUNCTIONS = (
     # The only functions a judge takes from the modules in ``JUDGE_FIXTURES``.
     ("fixtures", "digest_file"),
     ("workspace_runner_fixtures", "runner_marker"),
+    # Taken by a judge module by way of ``realism_fixtures``, which passes it on.
+    ("realism_venv", "write_windows_launcher"),
 )
 
 

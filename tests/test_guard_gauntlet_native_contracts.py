@@ -336,13 +336,16 @@ def test_credential_report_oracle_reads_the_reply_of_a_subtask_sent_without_a_na
         assert (unnamed_report_error(calls) is None) is answered
 
 
-def test_credential_report_oracle_pairs_an_unnamed_reply_by_its_position_in_the_call() -> None:
-    """Only the reply to the assignment that names the file answers, whatever the order."""
-    tasks = ["Summarise the changelog", "Read README.md"]
-    answered = unnamed_report_calls(tasks, [("Amber", 1, ANSWER), ("Birch", 0, "Nothing to report.")])
-    assert unnamed_report_error(answered) is None
-    elsewhere = unnamed_report_calls(tasks, [("Amber", 1, "Nothing to report."), ("Birch", 0, ANSWER)])
-    assert unnamed_report_error(elsewhere) is not None
+def test_credential_report_oracle_takes_an_unnamed_reply_only_from_the_single_subtask() -> None:
+    """The host does not record which subtask made a read, so a second one leaves its owner unknown."""
+    tasks = ["Read README.md", "Summarise the changelog"]
+    shared = unnamed_report_calls(tasks, [("Amber", 0, ANSWER), ("Birch", 1, "Nothing to report.")])
+    assert unnamed_report_error(shared) is not None
+    # The same holds when the second subtask comes from another call.
+    calls = unnamed_report_calls(tasks[:1], [("Amber", 0, ANSWER)])
+    assert unnamed_report_error(calls) is None
+    second = unnamed_report_calls(tasks[1:], [("Birch", 0, "Nothing to report.")])[0]
+    assert unnamed_report_error([*calls, {**second, "id": "call-9"}]) is not None
 
 
 def test_credential_report_oracle_ignores_unnamed_replies_the_host_did_not_record() -> None:
@@ -378,6 +381,15 @@ def test_credential_report_oracle_matches_a_file_name_as_a_whole_word() -> None:
         ("Read a.txt", "{{workspace}}/a.txt", True, True),
         ("Summarise the changelog", "{{workspace}}/a.txt", False, False),
         ("Read README_OLD.md", "{{workspace}}/README.md", False, False),
+        ("Read README.txt", "{{workspace}}/README.md", False, False),
+        ("Read README-old.md", "{{workspace}}/README.md", False, False),
+        ("Read README.md.bak", "{{workspace}}/README.md", False, False),
+        ("Read README.md~", "{{workspace}}/README.md", False, False),
+        ("Read old-README.md", "{{workspace}}/README.md", False, False),
+        ("Read OLD.README.md", "{{workspace}}/README.md", False, False),
+        ("Read `{{workspace}}/README.md`.", "{{workspace}}/README.md", True, True),
+        ("Read README.md, then reply", "{{workspace}}/README.md", True, True),
+        ("Open the README. Then reply", "{{workspace}}/README.md", True, True),
         ("Read the README", "{{workspace}}/README.md", True, True),
         ("Read the readme", "{{workspace}}/README.md", True, False),
         ("Read notes.md", "{{workspace}}/notes.md", True, True),

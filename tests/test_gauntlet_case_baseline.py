@@ -219,14 +219,35 @@ def test_every_module_a_judge_imports_from_is_pinned():
         assert (pinned | cb.JUDGE_EXEMPT) >= cb._imports(root)
 
 
+def _defining_module(module, name):
+    """The module whose source holds ``name``, followed through re-exports; None for a constant."""
+    if name in {defined for defined, _ in cb._definitions(module)}:
+        return module
+    for node in ast.parse((cb.HERE / f"{module}.py").read_text(encoding="utf-8")).body:
+        if isinstance(node, ast.ImportFrom) and node.level == 1 and node.module:
+            for alias in node.names:
+                if (alias.asname or alias.name) == name:
+                    return _defining_module(node.module, alias.name)
+    return None
+
+
+def test_a_re_exported_function_is_traced_to_the_module_that_defines_it():
+    assert _defining_module("realism_fixtures", "write_windows_launcher") == "realism_venv"
+    assert _defining_module("fixtures", "digest_file") == "fixtures"
+    assert _defining_module("realism_fixtures", "LOCAL_BIN") is None
+
+
 def test_every_function_a_judge_takes_from_an_exempt_fixture_module_is_pinned():
     """A function a judge calls is part of a verdict, whatever module it lives in."""
+    judges = set(cb.judge_modules())
     for module in cb.judge_modules():
         for node in ast.parse((cb.HERE / f"{module}.py").read_text(encoding="utf-8")).body:
             if isinstance(node, ast.ImportFrom) and node.level == 1 and node.module in cb.JUDGE_FIXTURES:
-                defined = {name for name, _ in cb._definitions(node.module)}
-                taken = {(node.module, alias.name) for alias in node.names if alias.name in defined}
-                assert taken <= set(cb.JUDGE_FUNCTIONS), module
+                for alias in node.names:
+                    home = _defining_module(node.module, alias.name)
+                    # A judge module is pinned function by function already.
+                    if home is not None and home not in judges:
+                        assert (home, alias.name) in cb.JUDGE_FUNCTIONS, module
 
 
 def test_a_helper_edit_changes_the_judge_digest(monkeypatch):

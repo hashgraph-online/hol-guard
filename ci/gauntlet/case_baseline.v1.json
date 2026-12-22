@@ -8758,6 +8758,10 @@
    {
     "sha256": "eef8dbbc49d18dcb20598fbafd063f8afa0358027c3ffeead8f8f8b917ebc9c8",
     "reason": "Pin by name the functions the judge takes from fixture modules, and leave out the rest, so setting up an unrelated case does not change the pin."
+   },
+   {
+    "sha256": "9cda655f6111a268f606e461bdd8d64b2fa5fb80af4e9e4420b50f2837cbb7ae",
+    "reason": "Hold file names to whole names, take an unnamed subtask reply only when it was the single subtask, and pin the re-exported Windows launcher helper"
    }
   ]
  }

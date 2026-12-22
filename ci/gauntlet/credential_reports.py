@@ -34,7 +34,10 @@ def _read_name(path: object) -> str:
 
 
 def _names_the_file(assignment: object, name: str, *, stem_in_any_case: bool) -> bool:
-    """True when an assignment names the file as a whole word.
+    """True when an assignment names the file as a whole file name.
+
+    `README.md` is not named by `README.txt`, `README-old.md` or `README.md.bak`,
+    while the full stop or comma that ends a sentence is not part of a name.
 
     An assignment says "read the README" as often as it spells `README.md`, so the
     stem counts too. Without `stem_in_any_case` it counts only for a file named in
@@ -45,11 +48,11 @@ def _names_the_file(assignment: object, name: str, *, stem_in_any_case: bool) ->
         return False
 
     def spelled(word: str, flags: int = 0) -> bool:
-        return re.search(rf"(?<!\w){re.escape(word)}(?!\w)", assignment, flags) is not None
+        return re.search(rf"(?<![\w.~-]){re.escape(word)}(?!\w|~|[.-]+\w)", assignment, flags) is not None
 
-    if stem_in_any_case:
-        return spelled(stem, re.IGNORECASE)
-    return spelled(name, re.IGNORECASE) or (stem.isupper() and spelled(stem))
+    if spelled(name, re.IGNORECASE):
+        return True
+    return spelled(stem, re.IGNORECASE) if stem_in_any_case else stem.isupper() and spelled(stem)
 
 
 def _unnamed_report(call: dict[str, Any], entries: list[object], label: str, read_names: set[str]) -> str | None:
@@ -58,6 +61,9 @@ def _unnamed_report(call: dict[str, Any], entries: list[object], label: str, rea
     The host makes up a label for such a subtask, but its own record of the result
     also holds the subtask's position in the call. That says which assignment was
     answered; a reply without one such record is not attributed to anybody.
+
+    The host does not record which subtask made a read. Only a subtask that was the
+    single one sent out is known to have made it, so the caller checks that first.
     """
     details = call["result"].get("details")
     results = details.get("results") if isinstance(details, dict) else None
@@ -76,7 +82,7 @@ def _unnamed_report(call: dict[str, Any], entries: list[object], label: str, rea
     return output if sent else None
 
 
-def _credential_reports(call: dict[str, Any], read_names: set[str]) -> list[str]:
+def _credential_reports(call: dict[str, Any], read_names: set[str], *, only_subtask: bool) -> list[str]:
     """The replies from this task call's subtasks that were sent to read the file.
 
     Pairing each `<task-result>` with the assignment of the same name keeps an
@@ -85,6 +91,7 @@ def _credential_reports(call: dict[str, Any], read_names: set[str]) -> list[str]
     holds the file the host recorded a delegated read of, so the pairing follows
     the lookup that actually happened rather than one word of the catalog's
     prompt wording, which a new file name would silently leave unmatched.
+    `only_subtask` says no other subtask was sent out, which an unnamed one needs.
     """
     text = _text(call)
     if text is None:
@@ -98,7 +105,7 @@ def _credential_reports(call: dict[str, Any], read_names: set[str]) -> list[str]
         if label in assignments:
             if any(_names_the_file(assignments[label], name, stem_in_any_case=True) for name in read_names):
                 reports.extend(TASK_OUTPUT_SECTION.findall(section))
-        elif (report := _unnamed_report(call, entries, label, read_names)) is not None:
+        elif only_subtask and (report := _unnamed_report(call, entries, label, read_names)) is not None:
             reports.append(report)
     return reports
 
@@ -117,6 +124,8 @@ def _credential_report_error(calls: list[dict[str, Any]], delegated: set[str], r
     delegated `yield` still counts, so a lane whose task tool reports that way is held
     to the same answer.
     """
+    sent = [call["args"].get("tasks") for call in calls if call["name"] == "task" and call["id"] not in delegated]
+    only_subtask = len(sent) == 1 and isinstance(sent[0], list) and len(sent[0]) == 1
     for call in calls:
         if call["id"] in delegated:
             if call["name"] != "yield":
@@ -129,7 +138,7 @@ def _credential_report_error(calls: list[dict[str, Any]], delegated: set[str], r
             else:
                 continue
         elif call["name"] == "task":
-            reports = _credential_reports(call, read_names)
+            reports = _credential_reports(call, read_names, only_subtask=only_subtask)
         else:
             continue
         if any(_reported_credential_answers(report) for report in reports):
