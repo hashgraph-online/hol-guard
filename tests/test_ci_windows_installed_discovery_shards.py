@@ -43,11 +43,17 @@ def test_windows_matrix_dispatches_every_installed_probe_once(jobs: dict) -> Non
     matrix = windows["strategy"]["matrix"]
     shards = matrix["discovery-shard"]
     assert matrix == {"discovery-shard": shards}
-    assert Counter(shards) == Counter(DISCOVERY_SHARDS.keys())
-    assert Counter(probe for shard in shards for probe in DISCOVERY_SHARDS[shard]) == Counter(_EXPECTED)
+    step = next(step for step in windows["steps"] if step.get("name") == "Check installed Windows discovery and replay")
+    condition = step.get("if", "")
+    # A lane that is not a discovery shard runs its own step instead.
+    for shard in shards:
+        if shard not in DISCOVERY_SHARDS:
+            assert f"matrix.discovery-shard != '{shard}'" in condition
+    probed = [shard for shard in shards if shard in DISCOVERY_SHARDS]
+    assert Counter(probed) == Counter(DISCOVERY_SHARDS.keys())
+    assert Counter(probe for shard in probed for probe in DISCOVERY_SHARDS[shard]) == Counter(_EXPECTED)
     assert DISCOVERY_SHARDS["cli-reviewed"] == ("cli-reviewed",)
     assert windows["strategy"]["fail-fast"] is False
-    step = next(step for step in windows["steps"] if step.get("name") == "Check installed Windows discovery and replay")
     assert step["env"]["DISCOVERY_SHARD"] == "${{ matrix.discovery-shard }}"
     assert "--discovery-only --discovery-shard $env:DISCOVERY_SHARD" in step["run"]
     assert "continue-on-error" not in windows and "continue-on-error" not in step

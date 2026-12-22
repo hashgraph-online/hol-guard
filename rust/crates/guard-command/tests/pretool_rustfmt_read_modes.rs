@@ -173,7 +173,9 @@ fn a_print_redirected_outside_the_project_stays_reviewed() {
     check_with(
         decide_stamped,
         &space,
-        &[format!("rustfmt --edition 2021 --emit stdout {lib} > {project}/formatted.rs")],
+        &[format!(
+            "rustfmt --edition 2021 --emit stdout {lib} > {project}/formatted.rs"
+        )],
         &[
             format!("rustfmt --edition 2021 --emit stdout {lib} > {home}/.zshrc"),
             format!("rustfmt --edition 2021 --emit stdout {lib} >> {home}/.zshrc"),
