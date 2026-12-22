@@ -325,7 +325,7 @@ Phase 1 (PR 4 to 8) and phase 2 (PR 9 to 14) can run side by side. The first use
 - [x] **BPN-T085** Plain names and classes for each permission; clipboard read always a card. Evidence: rows on both routes.
   Landed: `browser_permission.rs` names each permission. Camera, microphone, screen capture, device access and any unknown name carry `browser_device_permission`, which no grant covers; location, notifications and clipboard ask as a privileged step. The tool route has a clipboard read row under a site grant; no recognized browser tool grants the other permissions, so their rows are on the protocol route, in `browser_permission.rs`, `browser_quiet_decision_tests.rs` and `browser_relay_call_rules_tests.rs`.
 - [x] **BPN-T086** Request interception: quiet on a throwaway browser against loopback, a card elsewhere, never quiet in your own browser. Evidence: pair.
-  Landed: a mock for a loopback development server is quiet in a throwaway browser on a loopback page when its reply is empty or plain JSON. A reply that is a script or a page, a remote page, a pattern that can match another host, Guard's own local page, a shared browser and one Guard did not see start still ask. Pair: `browser-playwright-mock-dev-server` and its three twins in the gate.
+  Landed: a mock for a loopback development server is quiet in a throwaway browser on a loopback page when its reply is empty or plain JSON. A reply that is a script or a page, a remote page, a page Guard cannot read, a pattern that can match another host, Guard's own local page, a shared browser and one Guard did not see start still ask. Pair: `browser-playwright-mock-dev-server` and its three twins in the gate.
 
 ## Phase 5: coverage
 
