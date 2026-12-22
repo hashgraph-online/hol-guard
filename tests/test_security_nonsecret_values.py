@@ -292,6 +292,7 @@ def test_self_described_test_values_are_not_credentials(path, parts):
         ("old-", "current"),
         ("fake-", "xk" + "rt"),
         ("fake-", "velvet-", "otter"),
+        ("fake-", "xq-", "zkt"),
         ("test-", "ABEO", "TUAR"),
         ("test-", "secret ", "prod-", "credential"),
         ("test-", "secret ", "Zk4p", "Vw8s"),
@@ -318,7 +319,20 @@ def test_self_described_value_does_not_hide_a_later_secret():
 
 @pytest.mark.parametrize(
     "tail",
-    ["", ' + "a" * 32', ', other="x"', ")", "  # stand-in", "\n# note\nother = 1", "\nother: 'x'", ";", "}"],
+    [
+        "",
+        ' + "a" * 32',
+        ', other="x"',
+        ")",
+        "  # stand-in",
+        "\n# note\nother = 1",
+        "\nother: 'x'",
+        ";",
+        "}",
+        "\nif ready:\n    pass",
+        "\nelse:\n    pass",
+        "\nif (ready) return;",
+    ],
 )
 def test_complete_test_literal_is_not_a_credential(tail):
     content = "token = " + '"test-' + 'secret-"' + tail
@@ -342,6 +356,12 @@ def test_complete_test_literal_is_not_a_credential(tail):
         ".replace('test-secret-', ",
         " if flag else ",
         " or ",
+        "\n    or ",
+        "\n    if flag\n    else ",
+        "\n    if flag else ",
+        "\n    else ",
+        "#",
+        "//",
     ],
 )
 def test_test_literal_joined_to_another_literal_remains_a_finding(joint):

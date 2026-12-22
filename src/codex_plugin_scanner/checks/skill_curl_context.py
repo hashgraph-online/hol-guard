@@ -16,7 +16,10 @@ _READ_ONLY_CURL_FLAGS = {
     "--compressed",
     "--no-progress-meter",
 }
-_PLACEHOLDER_RE = re.compile(r"<[A-Za-z][A-Za-z0-9_.-]{0,63}>")
+# Only names that identify public content. Any other placeholder could be filled with a secret.
+_PLACEHOLDER_RE = re.compile(
+    r"<(?:owner|org|user|repo|file|filename|path|sha|commit|branch|tag|ref|revision|version|name|id)>", re.I
+)
 
 
 def _parse_fence_boundary(line: str) -> tuple[str, str] | None:
@@ -112,7 +115,7 @@ def _pipeline(line: str) -> list[list[str]] | None:
 def _is_header_lookup(line: str) -> bool:
     """Recognize ``curl -I URL | grep PATTERN``, which prints matching response headers.
 
-    A HEAD request carries no response body, so there is nothing to run. Named
+    A HEAD request carries no response body, so there is nothing to run. Listed
     placeholders such as ``<owner>`` may stand in for parts of the URL path.
     """
     stages = _pipeline(line)

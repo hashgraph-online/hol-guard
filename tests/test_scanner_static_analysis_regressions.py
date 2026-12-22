@@ -117,6 +117,8 @@ def test_response_header_lookup_is_not_a_transfer(tmp_path: Path, command: str):
         "curl -I https://example.com/status -T report.csv | grep version",
         "curl -I https://example.com/status -o headers.txt",
         "curl -I https://<host>/status | grep version",
+        "curl -I 'https://example.com/<token>' | grep version",
+        "curl -I 'https://example.com/<owner>/<api-key>' | grep version",
         "curl -I https://example.com/<file>",
         'curl -I "https://example.com/$TOKEN" | grep version',
         "curl -I https://example.com/status | grep version\nsh install.sh",

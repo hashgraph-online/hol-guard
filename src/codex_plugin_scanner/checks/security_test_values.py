@@ -29,9 +29,12 @@ _READABLE_WORD_RE = re.compile(
 )
 _MAX_UNLISTED_LETTERS = 8
 _PADDING_RE = re.compile(r"[ \t]*\+[ \t]*([\"'])[A-Za-z0-9]\1[ \t]*\*[ \t]*[0-9]+")
-_VALUE_END_RE = re.compile(r"[ \t]*(?:\)[ \t]*)*(?P<end>[,;\]}]|#|//|\r?\n|\Z)")
+_VALUE_END_RE = re.compile(r"[ \t]*(?:\)[ \t]*)*(?P<end>[,;\]}]|(?<=[ \t])(?:#|//)|\r?\n|\Z)")
 _BLANKS_AND_COMMENTS_RE = re.compile(r"(?:\s|#[^\n]*|//[^\n]*)*")
-_CONTINUATION_RE = re.compile(r"[A-Za-z]{0,2}[\"'`]|[+.%*&|?\\]")
+_CONTINUATION_RE = re.compile(
+    r"[A-Za-z]{0,2}[\"'`]|[+.%*&|?\\]|(?:or|and|in|is|not)\b|else\b(?!\s*(?:[:{]|if\b))"
+    r"|if\b(?:[^\n]*\belse\b|[^\n:{(]*(?:\n|\Z))"
+)
 _LOOKAHEAD = 2048
 
 
@@ -91,7 +94,8 @@ def is_self_described_test_value(value: str) -> bool:
     if words & _LIVE_WORDS:
         return False
     if words & _STAND_IN_WORDS:
-        return len("".join(unlisted)) <= _MAX_UNLISTED_LETTERS and all(
-            _READABLE_WORD_RE.fullmatch(word) for word in unlisted
-        )
+        abbreviations = [word for word in unlisted if not set(word) & set("aeiouy")]
+        if len(abbreviations) > 1 or len("".join(unlisted)) > _MAX_UNLISTED_LETTERS:
+            return False
+        return all(_READABLE_WORD_RE.fullmatch(word) for word in unlisted)
     return not unlisted and not suffixed and len(words) >= 2 and bool(words & _ROLE_WORDS)
