@@ -1,5 +1,6 @@
 //! Finding Git's data under a root, and the links inside it.
 
+use std::collections::{HashSet, VecDeque};
 use std::ffi::{OsStr, OsString};
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
@@ -56,6 +57,27 @@ fn gone(error: &std::io::Error) -> bool {
     )
 }
 
+/// What a search left out, for a caller that goes on without it.
+#[derive(Default)]
+pub(super) struct Missed {
+    /// Not searched to the end, with all that is below them.
+    pub(super) folders: HashSet<PathBuf>,
+    /// The search ran out of entries or time.
+    pub(super) too_large: bool,
+    /// Never opened again, whatever its permissions are.
+    pub(super) closed: HashSet<PathBuf>,
+}
+
+impl Missed {
+    pub(super) fn add(&mut self, folder: PathBuf, too_large: bool) {
+        self.folders.insert(folder);
+        self.too_large |= too_large;
+    }
+}
+
+/// Large folders that seldom hold a repository of their own, searched last.
+const SEARCHED_LAST: &[&str] = &["node_modules", "target", ".venv", "venv"];
+
 /// Every outermost Git folder at or below `root`: one named `.git`, or one
 /// Git would take by its `HEAD`. Links are never followed. With `repair`, a
 /// folder a run closed to its owner is opened again so it can be searched.
@@ -64,9 +86,56 @@ pub(super) fn git_folders(
     budget: &mut Budget,
     repair: bool,
 ) -> Result<Vec<PathBuf>, Unchecked> {
+    search(
+        root,
+        budget,
+        repair,
+        &mut |unchecked, _, _| Err(unchecked),
+        &HashSet::new(),
+    )
+}
+
+/// The same, going on past what cannot be read, up to the budget. What was
+/// left out is added to `missed`.
+pub(super) fn git_folders_reached(
+    root: &Path,
+    budget: &mut Budget,
+    repair: bool,
+    missed: &mut Missed,
+) -> Vec<PathBuf> {
+    let closed = std::mem::take(&mut missed.closed);
+    let found = search(
+        root,
+        budget,
+        repair,
+        &mut |unchecked, directory, pending| {
+            missed.add(directory.to_path_buf(), unchecked.too_large);
+            if unchecked.too_large {
+                missed.folders.extend(pending.drain(..));
+            }
+            Ok(())
+        },
+        &closed,
+    );
+    missed.closed = closed;
+    // The closure above never stops the search.
+    found.unwrap_or_default()
+}
+
+type Problem<'a> =
+    dyn FnMut(Unchecked, &Path, &mut VecDeque<PathBuf>) -> Result<(), Unchecked> + 'a;
+
+fn search(
+    root: &Path,
+    budget: &mut Budget,
+    repair: bool,
+    problem: &mut Problem<'_>,
+    closed: &HashSet<PathBuf>,
+) -> Result<Vec<PathBuf>, Unchecked> {
     let mut found = Vec::new();
-    let mut pending = vec![root.to_path_buf()];
-    'folders: while let Some(directory) = pending.pop() {
+    let mut pending = VecDeque::from([root.to_path_buf()]);
+    'folders: while let Some(directory) = pending.pop_back() {
+        let repair = repair && !closed.contains(&directory);
         if repair {
             // One that lists its names but opens none hides a `HEAD`.
             reopen(&directory, 0o500);
@@ -74,17 +143,26 @@ pub(super) fn git_folders(
         let entries = match std::fs::read_dir(&directory) {
             Ok(entries) => entries,
             Err(error) if gone(&error) => continue,
-            Err(_) => return Err(unreadable(&directory)),
+            Err(_) => {
+                problem(unreadable(&directory), &directory, &mut pending)?;
+                continue;
+            }
         };
         let before = found.len();
         let mut below = Vec::new();
         let mut is_git = false;
         for entry in entries {
-            budget.spend()?;
+            if let Err(unchecked) = budget.spend() {
+                problem(unchecked, &directory, &mut pending)?;
+                continue 'folders;
+            }
             let entry = match entry {
                 Ok(entry) => entry,
                 Err(error) if gone(&error) => continue,
-                Err(_) => return Err(unreadable(&directory)),
+                Err(_) => {
+                    problem(unreadable(&directory), &directory, &mut pending)?;
+                    continue 'folders;
+                }
             };
             let name = entry.file_name();
             if name.as_bytes().eq_ignore_ascii_case(b"HEAD") {
@@ -103,18 +181,28 @@ pub(super) fn git_folders(
                 // Closed while it was being listed: list it again in full.
                 Err(_) if repair && reopen(&directory, 0o500) => {
                     found.truncate(before);
-                    pending.push(directory);
+                    pending.push_back(directory);
                     continue 'folders;
                 }
-                Err(_) => return Err(unreadable(&directory)),
+                Err(_) => {
+                    problem(unreadable(&directory), &directory, &mut pending)?;
+                    continue 'folders;
+                }
             }
         }
         if is_git {
             // Its own `.git` folders, found above, are inside it.
             found.retain(|folder| folder.parent() != Some(directory.as_path()));
             found.push(directory);
-        } else {
-            pending.append(&mut below);
+            continue;
+        }
+        for folder in below {
+            let name = folder.file_name().unwrap_or_default();
+            if SEARCHED_LAST.iter().any(|late| name == *late) {
+                pending.push_front(folder);
+            } else {
+                pending.push_back(folder);
+            }
         }
     }
     Ok(found)

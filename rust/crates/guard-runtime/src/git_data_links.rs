@@ -21,6 +21,8 @@ use serde_json::{json, Value};
 
 #[path = "git_data_links_move.rs"]
 mod quarantine;
+#[path = "git_data_links_reach.rs"]
+mod reach;
 #[path = "git_data_links_record.rs"]
 mod record;
 #[path = "git_data_links_startup.rs"]
@@ -28,7 +30,7 @@ mod startup;
 #[path = "git_data_links_walk.rs"]
 mod walk;
 
-use record::{Folder, Link, Record};
+use record::Record;
 use walk::Budget;
 
 const RECORDS: &str = "contained-git-links";
@@ -85,35 +87,23 @@ pub(crate) fn begin(
     marks: Option<(&Path, &Path)>,
     owner: u32,
 ) -> Result<Begun, Unchecked> {
-    let mut notes = settle_earlier(guard_home, roots.searched, false)?;
+    let caller = if roots.new_repositories {
+        Caller::Pytest
+    } else {
+        Caller::Workspace
+    };
+    let mut notes = settle_earlier(guard_home, roots.searched, caller)?;
     notes.extend(record::take_notices(&guard_home.join(RECORDS)));
-    let mut budget = Budget::new(LAUNCH);
-    let mut folders = Vec::new();
-    let mut links = Vec::new();
-    for root in roots.searched {
-        for folder in walk::git_folders(root, &mut budget, false)? {
-            let Some(found) = walk::links(&folder, &mut budget, false)? else {
-                continue;
-            };
-            // One without a `HEAD` is no repository yet, so what it holds after
-            // the run is judged as new, unless its owner already keeps hooks there.
-            let unborn = roots.new_repositories
-                && folder.join("HEAD").symlink_metadata().is_err()
-                && !startup::starts_a_program(&folder, &mut budget)?;
-            if !unborn {
-                folders.push(Folder {
-                    path: folder.into_os_string().into_vec(),
-                    dev: found.dev,
-                    ino: found.ino,
-                });
-            }
-            links.extend(found.links.into_iter().map(|link| Link {
-                dev: link.dev,
-                ino: link.ino,
-                at: link.at,
-            }));
-        }
-    }
+    let reach::Before {
+        folders,
+        links,
+        missed,
+        started,
+    } = if roots.new_repositories {
+        reach::before(roots.searched)
+    } else {
+        reach::before_or_none(roots.searched)?
+    };
     if folders.is_empty() && links.is_empty() && !roots.new_repositories {
         return Ok(Begun {
             record: None,
@@ -137,6 +127,8 @@ pub(crate) fn begin(
             [marker, sentinel].map(|path| path.as_os_str().as_bytes().to_vec())
         }),
         new_repositories: roots.new_repositories,
+        missed,
+        started,
     };
     let directory = guard_home.join(RECORDS);
     let path = private_directory(&directory)
@@ -157,18 +149,31 @@ pub(crate) fn finish(guard_home: &Path, record: &Path) -> Result<Vec<String>, Un
         Ok(None) => return Ok(Vec::new()),
         Err(()) => return Err(Unchecked::new("its note of this run is not readable")),
     };
-    let notes = settle(guard_home, &written, SETTLE)?;
+    let notes = if written.new_repositories {
+        reach::settle(guard_home, &written, None)?.notes
+    } else {
+        settle(guard_home, &written, SETTLE)?
+    };
     let _ = std::fs::remove_file(record);
     Ok(notes)
 }
 
+/// Who asks for what earlier runs left to be settled.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Caller {
+    Workspace,
+    Pytest,
+    /// Guard's own Git, which may start while an agent's hook waits.
+    HostGit,
+}
+
 /// Settle the notes of this repository that earlier runs left. A note whose
 /// run is still going is checked and kept, since a link that is new against it
-/// is new for every later run too; with `orphans_only` it is left alone.
+/// is new for every later run too; Guard's own Git leaves it alone.
 pub(crate) fn settle_earlier(
     guard_home: &Path,
     roots: &[PathBuf],
-    orphans_only: bool,
+    caller: Caller,
 ) -> Result<Vec<String>, Unchecked> {
     let mut notes = Vec::new();
     for path in record::list(&guard_home.join(RECORDS)) {
@@ -190,24 +195,53 @@ pub(crate) fn settle_earlier(
             continue;
         }
         let running = running(written.owner) && recent(&path);
-        if running && orphans_only {
+        if running && caller == Caller::HostGit {
             continue;
         }
         if !running {
             end_marked(&written);
         }
-        let bound = if orphans_only { HOOK } else { SETTLE };
-        notes.extend(settle(guard_home, &written, bound).map_err(|unchecked| {
+        let settled = if written.new_repositories {
+            let limit = match caller {
+                Caller::Workspace => None,
+                Caller::Pytest => Some(reach::EARLIER),
+                Caller::HostGit => Some(HOOK),
+            };
+            reach::settle(guard_home, &written, limit)
+        } else {
+            let bound = match caller {
+                Caller::Workspace => SETTLE,
+                Caller::Pytest => reach::EARLIER,
+                Caller::HostGit => HOOK,
+            };
+            settle(guard_home, &written, bound).map(|notes| reach::Settled {
+                notes,
+                finished: true,
+            })
+        };
+        let mut settled = match settled {
+            Ok(settled) => settled,
+            // Tests run no Git outside the box, so they need not wait for it.
+            Err(_) if caller == Caller::Pytest => continue,
             // Kept, so a folder too large to check is reviewed next time.
-            Unchecked {
-                too_large: unchecked.too_large,
-                detail: format!(
-                    "{} (from an earlier run; its note is {})",
-                    unchecked.detail,
-                    shown(&path)
-                ),
+            Err(unchecked) => {
+                return Err(Unchecked {
+                    too_large: unchecked.too_large,
+                    detail: format!(
+                        "{} (from an earlier run; its note is {})",
+                        unchecked.detail,
+                        shown(&path)
+                    ),
+                })
             }
-        })?);
+        };
+        if !settled.finished && caller == Caller::HostGit {
+            // Looked at again after the next run, which says what is unseen.
+            settled.notes.pop();
+            notes.extend(settled.notes);
+            continue;
+        }
+        notes.extend(settled.notes);
         if !running {
             let _ = std::fs::remove_file(&path);
             remove_marks(&written);
@@ -225,7 +259,7 @@ pub(crate) fn settle_before_host_git(cwd: &Path) {
     if record::list(&directory).is_empty() {
         return;
     }
-    let notes = match settle_earlier(&guard_home, &[cwd.to_path_buf()], true) {
+    let notes = match settle_earlier(&guard_home, &[cwd.to_path_buf()], Caller::HostGit) {
         Ok(notes) => notes,
         // The note stays, and the next boxed run refuses until it is settled.
         Err(_) => return,
@@ -242,10 +276,6 @@ fn settle(
     let mut budget = Budget::new(bound);
     let path = |bytes: &Vec<u8>| PathBuf::from(OsString::from_vec(bytes.clone()));
     let mut quarantine = quarantine::Quarantine::new(guard_home);
-    if written.new_repositories {
-        let roots: Vec<PathBuf> = written.roots.iter().map(path).collect();
-        startup::take_new_repositories(&roots, written, &mut budget, &mut quarantine)?;
-    }
     // The whole tree again, since a run can move a Git folder or make one.
     let mut folders = Vec::new();
     for root in written.roots.iter().chain(&written.later).map(path) {

@@ -151,17 +151,99 @@ fn a_workspace_without_a_repository_gets_no_mounts() {
         .is_empty());
 }
 
-#[test]
-fn too_many_repositories_refuse_the_run_and_say_why() {
+/// `count` repositories in folders of their own.
+fn repositories(count: usize) -> (tempfile::TempDir, PathBuf) {
     let root = tempfile::tempdir().unwrap();
     let workspace = fs::canonicalize(root.path()).unwrap();
-    for index in 0..=MAX_GIT_PATHS {
+    for index in 0..count {
         let git = workspace.join(format!("{index}/.git"));
         fs::create_dir_all(&git).unwrap();
         fs::write(git.join("HEAD"), "ref: refs/heads/main\n").unwrap();
     }
-    let error = linux_read_only(&workspace).unwrap_err().to_string();
-    assert!(error.contains("--read-only-workspace"), "{error}");
+    (root, workspace)
+}
+
+fn removes_no_folder(rules: &[String]) -> bool {
+    rules
+        .iter()
+        .any(|rule| rule.starts_with("(deny file-write-unlink (require-all (vnode-type DIRECTORY)"))
+}
+
+#[test]
+fn macos_lists_repositories_up_to_the_cap_and_none_above_it() {
+    for (count, listed) in [(MAX_LISTED, true), (MAX_LISTED + 1, false)] {
+        let (_root, workspace) = repositories(count);
+        let rules = macos_rules(&workspace).unwrap();
+        for name in ["0/.git/config", "0/.git", "7/.git/hooks/pre-commit"] {
+            assert!(refused(&rules, &workspace.join(name)), "{count} {name}");
+        }
+        let last = workspace.join((count - 1).to_string());
+        assert!(refused(&rules, &last.join(".git/config")), "{count}");
+        // The folder above one keeps its place by name, or as any folder does.
+        assert_eq!(refused(&rules, &last), listed, "{count}");
+        assert_eq!(removes_no_folder(&rules), !listed, "{count}");
+        // The broader rules refuse these names everywhere.
+        for name in ["app/hooks/a.py", "app/config"] {
+            assert_eq!(refused(&rules, &workspace.join(name)), !listed, "{name}");
+        }
+        assert!(!refused(&rules, &workspace.join("app/a.py")), "{count}");
+        let size: usize = rules.iter().map(String::len).sum();
+        assert!(size < 400 * 1024, "{count}: {size}");
+    }
+}
+
+#[test]
+fn a_search_that_cannot_finish_still_protects_what_it_did_not_reach() {
+    let (_tree, workspace) = Tree::new();
+    let rules = macos_rules_within(&workspace, (1, LIMITS.1)).unwrap();
+    for name in ["", ".git/config", "parts/cart/.git", "mirror/config"] {
+        let path = workspace.join(name);
+        let path = if name.is_empty() { &workspace } else { &path };
+        assert!(refused(&rules, path), "{name}");
+    }
+    assert!(removes_no_folder(&rules));
+    assert!(!refused(&rules, &workspace.join("notes/a.txt")));
+    assert_eq!(
+        linux_read_only_within(&workspace, (1, LIMITS.1), MAX_MOUNTS).unwrap(),
+        [workspace.clone()]
+    );
+}
+
+#[test]
+fn a_folder_that_cannot_be_read_is_protected_and_the_rest_stays_ordinary() {
+    use std::os::unix::fs::PermissionsExt;
+    let (_tree, workspace) = Tree::new();
+    let closed = workspace.join("notes/closed");
+    fs::create_dir(&closed).unwrap();
+    fs::set_permissions(&closed, fs::Permissions::from_mode(0o000)).unwrap();
+    // The superuser reads it all the same.
+    let readable = fs::read_dir(&closed).is_ok();
+    let rules = macos_rules(&workspace).unwrap();
+    let mounts = linux_read_only(&workspace).unwrap();
+    fs::set_permissions(&closed, fs::Permissions::from_mode(0o755)).unwrap();
+    if readable {
+        return;
+    }
+    assert!(mounts.contains(&closed) && mounts.contains(&workspace.join(".git")));
+    for name in ["notes/closed", "notes", "notes/closed/mirror/config"] {
+        assert!(refused(&rules, &workspace.join(name)), "{name}");
+    }
+    for name in ["notes/config", "app/hooks/a.py", "notes/closed/a.txt"] {
+        assert!(!refused(&rules, &workspace.join(name)), "{name}");
+    }
+}
+
+#[test]
+fn linux_mounts_the_folder_above_when_there_are_too_many_to_mount() {
+    let (_root, workspace) = repositories(5);
+    let every = linux_read_only_within(&workspace, LIMITS, 5).unwrap();
+    assert_eq!(every.len(), 5);
+    assert!(every.iter().all(|path| path.ends_with(".git")));
+    // One level up there are as many, and then only the workspace is left.
+    assert_eq!(
+        linux_read_only_within(&workspace, LIMITS, 4).unwrap(),
+        [workspace.clone()]
+    );
 }
 
 /// The rules hold in the real sandbox, where a test's own writes still work.
@@ -215,4 +297,46 @@ fn a_boxed_run_cannot_change_what_host_git_runs() {
         fs::read_to_string(workspace.join(".git/config")).unwrap(),
         "[core]\n"
     );
+}
+
+/// The rules that list no repository hold in the real sandbox too.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_boxed_run_cannot_change_a_repository_nobody_listed() {
+    let (tree, workspace) = Tree::new();
+    let private = fs::canonicalize(tree.0.path()).unwrap().join("private");
+    fs::create_dir(&private).unwrap();
+    let mut profile = "(version 1)\n(allow default)\n".to_owned();
+    profile.push_str(
+        &macos_rules_within(&workspace, (1, LIMITS.1))
+            .unwrap()
+            .join("\n"),
+    );
+    let boxed = |script: &str| {
+        std::process::Command::new("/usr/bin/sandbox-exec")
+            .args(["-p", &profile, "/bin/bash", "-c", script])
+            .current_dir(&workspace)
+            .env_clear()
+            .env("P", &private)
+            .status()
+            .unwrap()
+            .success()
+    };
+    for script in [
+        "echo a > notes/a.txt && /bin/mv notes/a.txt notes/b.txt && /bin/rm notes/b.txt",
+        "echo a > .git/index.lock",
+        "/bin/mkdir pytest-cache-files-x && /bin/mv pytest-cache-files-x .pytest_cache",
+    ] {
+        assert!(boxed(script), "{script}");
+    }
+    for script in [
+        "echo a > mirror/config",
+        "/bin/mkdir parts/data/hooks",
+        "/bin/mv mirror moved",
+        "/bin/mv parts/cart \"$P/cart\"",
+        "/bin/mv parts/linked pytest-cache-files-y",
+        "/bin/mkdir new && /bin/mkdir new/.git",
+    ] {
+        assert!(!boxed(script), "{script}");
+    }
 }

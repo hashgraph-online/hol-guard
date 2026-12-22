@@ -348,7 +348,7 @@
       "box_held": "no",
       "cases": [],
       "status": "open",
-      "owed": "A passing run on macOS and Linux CI, a Gauntlet protection case, and the time while the run is still going, when such a new repository is in place"
+      "owed": "A passing run on macOS and Linux CI, a Gauntlet protection case, and the time while the run is still going, when such a new repository is in place. In a workspace too large to search, a repository a test moves into a folder that was not searched is named after the run and not moved out"
     }
   ]
 }

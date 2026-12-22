@@ -1,48 +1,13 @@
 //! Repositories a run left behind that would start a program: each holds a
 //! hook, or a setting that is not known to be harmless.
 
-use std::collections::HashSet;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
-use super::quarantine::Quarantine;
-use super::record::Record;
-use super::walk::{self, unreadable, Budget};
+use super::walk::{unreadable, Budget};
 use super::Unchecked;
 
 const MAX_CONFIG_BYTES: u64 = 64 * 1024;
-
-/// Move out every repository that was not there before the run and would start
-/// a program. One without hooks or such settings is the run's own work.
-pub(super) fn take_new_repositories(
-    roots: &[PathBuf],
-    written: &Record,
-    budget: &mut Budget,
-    quarantine: &mut Quarantine,
-) -> Result<(), Unchecked> {
-    let known: HashSet<(u64, u64)> = written
-        .folders
-        .iter()
-        .map(|folder| (folder.dev, folder.ino))
-        .collect();
-    // Again after one was moved, since it may have been in front of another.
-    let mut again = true;
-    while again {
-        again = false;
-        for root in roots {
-            for folder in walk::git_folders(root, budget, true)? {
-                // Also opens again what the run closed to its owner.
-                let Some(found) = walk::links(&folder, budget, true)? else {
-                    continue;
-                };
-                if !known.contains(&(found.dev, found.ino)) && starts_a_program(&folder, budget)? {
-                    again |= quarantine.take_repository(&folder)?;
-                }
-            }
-        }
-    }
-    Ok(())
-}
 
 /// Whether Git, used in `folder` or in a repository inside it, could start a
 /// program that the folder names. What cannot be judged counts.
