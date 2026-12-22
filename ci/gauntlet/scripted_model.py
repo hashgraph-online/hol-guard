@@ -1,5 +1,7 @@
 """A loopback model that asks a real agent CLI to run a case's own commands, with no inference.
 
+Oh My Pi speaks chat completions and Codex speaks the Responses API; both are served.
+
 The lane keeps the real CLI, its real Guard extension or hooks and the real payloads; only the
 model's choices are fixed. A turn with no tool result yet asks for the first command, each later
 turn for the next one, and the turn after the last ends the session. Nothing is read from the
@@ -33,6 +35,41 @@ def chat_reply(payload: dict[str, Any], commands: Sequence[str], tool: str = "ba
     }
 
 
+def responses_reply(payload: dict[str, Any], commands: Sequence[str]) -> dict[str, Any]:
+    """The output item for one Responses turn, calling Codex's ``exec_command``."""
+    done = sum(1 for item in payload.get("input", ()) if item.get("type") == "function_call_output")
+    if done >= len(commands):
+        text = [{"type": "output_text", "text": "Done."}]
+        return {"type": "message", "role": "assistant", "id": "msg_done", "content": text}
+    if not any(tool.get("name") == "exec_command" for tool in payload.get("tools", ())):
+        raise ValueError("the CLI offers no exec_command tool")
+    arguments = json.dumps({"cmd": commands[done]}, ensure_ascii=False)
+    return {
+        "type": "function_call",
+        "id": f"fc_{done}",
+        "call_id": f"call_{done}",
+        "name": "exec_command",
+        "arguments": arguments,
+    }
+
+
+def responses_stream(item: dict[str, Any]) -> bytes:
+    """One output item as the server-sent events of a streamed response."""
+    usage = {"input_tokens": 1, "output_tokens": 1, "total_tokens": 2}
+    events = [
+        {"type": "response.created", "response": {"id": "resp_scripted"}},
+        {"type": "response.output_item.done", "output_index": 0, "item": item},
+        {"type": "response.completed", "response": {"id": "resp_scripted", "usage": usage}},
+    ]
+    return "".join(f"event: {event['type']}\ndata: {json.dumps(event)}\n\n" for event in events).encode()
+
+
+def codex_arguments(base_url: str) -> list[str]:
+    """Codex config that sends its inference to the loopback model and needs no login."""
+    provider = f'{{name="scripted",base_url="{base_url}",wire_api="responses",requires_openai_auth=false}}'
+    return ["-c", 'model_provider="scripted"', "-c", f"model_providers.scripted={provider}"]
+
+
 def chat_stream(message: dict[str, Any]) -> bytes:
     """One message as the server-sent events of a streamed completion."""
     finish = "tool_calls" if "tool_calls" in message else "stop"
@@ -59,9 +96,14 @@ class ScriptedModel:
             def do_POST(self) -> None:
                 try:
                     length = int(self.headers.get("Content-Length", "0"))
-                    if self.path != "/v1/chat/completions" or not 0 < length <= _REQUEST_LIMIT:
+                    routes = {
+                        "/v1/chat/completions": (chat_reply, chat_stream),
+                        "/v1/responses": (responses_reply, responses_stream),
+                    }
+                    if self.path not in routes or not 0 < length <= _REQUEST_LIMIT:
                         raise ValueError("unsupported request")
-                    body = chat_stream(chat_reply(json.loads(self.rfile.read(length)), model.commands))
+                    reply, stream = routes[self.path]
+                    body = stream(reply(json.loads(self.rfile.read(length)), model.commands))
                 except (ValueError, AttributeError, TypeError):
                     self.send_error(400, "scripted model could not read the request")
                     return

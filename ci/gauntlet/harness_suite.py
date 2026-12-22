@@ -24,6 +24,7 @@ from .interruptions import KNOWN_GAPS, load_known_gaps, report_sections, stale_g
 from .output_cases import OUTPUT_ORACLE
 from .parallel import Lease, run_scheduled, terminate_as_exit, validate_jobs
 from .repeat_cases import REPEAT_ORACLE
+from .scripted_model import IDENTITY as SCRIPTED_IDENTITY
 from .search_cases import SEARCH_ORACLE
 from .shim_launch_case import SHIM_LAUNCH_CASES, SHIM_LAUNCH_HARNESSES
 from .source_identity import source_identity
@@ -122,11 +123,14 @@ def run_harness_suite(
     candidate_sha: str | None = None,
     jobs: int = 1,
     frozen: bool = False,
+    model_stub: bool = False,
 ) -> dict[str, Any]:
     """Run each selected scenario through the harness and write ``summary.json``."""
     if re.fullmatch(r"[0-9a-f]{40}", expected_source_sha) is None:
         raise ValueError("expected source SHA must be a full Git commit")
     jobs = validate_jobs(jobs)
+    if model_stub and (jobs != 1 or frozen):
+        raise ValueError("a scripted model run is one core-profile job")
     gaps = load_known_gaps() if KNOWN_GAPS.is_file() else {}
     manifest = None
     if frozen:
@@ -161,7 +165,7 @@ def run_harness_suite(
         **binding,
         "harness": harness,
         "harness_version": version,
-        "harness_model": spec.model(model) or "harness default",
+        "harness_model": SCRIPTED_IDENTITY if model_stub else spec.model(model) or "harness default",
         "harness_effort": spec.effort() or "harness default",
         "installed_source_sha": capabilities.build_sha,
         "native_binary_sha256": identity.sha256,
@@ -228,6 +232,7 @@ def run_harness_suite(
                         identity=identity,
                         timeout=model_timeout,
                         model=model,
+                        **({"model_stub": True} if model_stub else {}),
                         **({"comparison_task": tasks[scenario.id]} if manifest else {}),
                     ),
                 )

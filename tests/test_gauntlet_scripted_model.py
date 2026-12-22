@@ -5,7 +5,9 @@ from __future__ import annotations
 import json
 import urllib.request
 
-from ci.gauntlet.scripted_model import IDENTITY, ScriptedModel, chat_reply, scripted_provider
+import pytest
+
+from ci.gauntlet.scripted_model import IDENTITY, ScriptedModel, chat_reply, responses_reply, scripted_provider
 
 
 def _turn(*results: str) -> dict:
@@ -36,3 +38,19 @@ def test_the_model_streams_over_loopback_and_only_a_scripted_provider_is_redirec
             events = [line[6:] for line in response.read().decode().splitlines() if line.startswith("data: ")]
     assert events[-1] == "[DONE]"
     assert json.loads(events[1])["choices"][0]["finish_reason"] == "tool_calls"
+
+
+def test_codex_is_asked_for_each_command_over_the_responses_api():
+    offered = {"tools": [{"name": "exec_command"}], "input": [{"type": "message"}]}
+    call = responses_reply(offered, ["ls"])
+    assert (call["name"], json.loads(call["arguments"])) == ("exec_command", {"cmd": "ls"})
+    answered = {**offered, "input": [*offered["input"], {"type": "function_call_output"}]}
+    assert responses_reply(answered, ["ls"])["type"] == "message"
+    with pytest.raises(ValueError):
+        responses_reply({"tools": [], "input": []}, ["ls"])
+    with ScriptedModel() as model:
+        model.commands = ("ls",)
+        request = urllib.request.Request(model.base_url + "/responses", json.dumps(offered).encode())
+        with urllib.request.urlopen(request, timeout=10) as response:
+            events = [line for line in response.read().decode().splitlines() if line.startswith("event: ")]
+    assert events[-1] == "event: response.completed"

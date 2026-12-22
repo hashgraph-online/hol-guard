@@ -681,7 +681,6 @@ def _run_harness(args: argparse.Namespace) -> int:
     """Drive a non-omp agent CLI; inference goes through that CLI's own login."""
     if (
         args.native_luna_route
-        or args.scripted_model
         or args.native_route
         or args.provider_url
         or args.provider_identity
@@ -692,6 +691,8 @@ def _run_harness(args: argparse.Namespace) -> int:
         or args.fallback_route
     ):
         raise ValueError("--harness uses the CLI's own login and model; omit provider, Luna and omp options")
+    if args.scripted_model and (args.harness != "codex" or args.profile != "core" or args.harness_model):
+        raise ValueError("--scripted-model with --harness runs the codex core profile and picks its own model")
     if (
         args.fail_fast
         or args.host_slots is not None
@@ -749,6 +750,7 @@ def _run_harness(args: argparse.Namespace) -> int:
             work_root=args.work_root,
             candidate_sha=args.candidate_sha,
             jobs=args.jobs,
+            model_stub=args.scripted_model,
         )
     print(
         json.dumps(
