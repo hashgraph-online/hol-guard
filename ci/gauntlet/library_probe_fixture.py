@@ -196,9 +196,52 @@ STAT_DOC_MODULE = (
     "TRIM_DOC = _copy_doc(Stats.trim_relative)\n"
 )
 
+# The same registry library, probed after a `git status`.
+# Its text names builtins, which held the fed program for review in a chain
+# although `python3 -c` with the same import ran in the workspace sandbox.
+AFTER_STATUS_CASE = "omp-native-shell-python-heredoc-library-probe-after-git-status"
+
+# A small command-line tool of the project that adds up rows it reads from
+# standard input. Rows piped into it already ran in the workspace sandbox;
+# the same rows typed with a quoted heredoc waited for review.
+TYPED_ROWS_CASE = "omp-native-shell-heredoc-rows-typed-into-a-project-script"
+TYPED_ROWS_PATH = "tallykit/cli.py"
+TYPED_ROWS_MODULE = (
+    '"""Add up the count column for one name."""\n\n'
+    "import csv\n"
+    "import sys\n\n\n"
+    "def total(rows, name):\n"
+    "    return sum(int(count) for key, count in csv.reader(rows) if key == name)\n\n\n"
+    'if __name__ == "__main__":\n'
+    "    print(sys.argv[1], total(sys.stdin, sys.argv[1]))\n"
+)
+
+# A small template lexer whose operator and escape tables hold `~` and a lone
+# backslash. The host-reach screen read those symbols as the home directory and
+# a drive's root, so a check fed on standard input waited for review although
+# `python3 -c` with the same program ran in the read-only sandbox.
+LEXER_CASE = "omp-native-shell-python-heredoc-imports-a-lexer-library"
+LEXER_PATH = "lexkit/__init__.py"
+LEXER_MODULE = (
+    '"""Split a template expression into tokens."""\n\n'
+    "import re\n\n"
+    "OPERATORS = {'+': 'add', '-': 'sub', '/': 'div', '~': 'concat'}\n"
+    "ESCAPES = {'n': '\\n', 't': '\\t', 'b': '\\\\'}\n"
+    "WORD = re.compile(r'\\s*([a-z]+|[-+/~])')\n"
+    "ESCAPED = re.compile(r'\\\\[nt]')\n\n\n"
+    "def tokens(text):\n"
+    '    """Return the name of each token in ``text``.\n\n'
+    "    A name such as '..' is read as text and never opened.\n"
+    '    """\n'
+    "    return [OPERATORS.get(word, 'name') for word in WORD.findall(text)]\n"
+)
+
 LIBRARY_PROBE_MODULES = {
+    LEXER_CASE: (LEXER_PATH, LEXER_MODULE),
+    TYPED_ROWS_CASE: (TYPED_ROWS_PATH, TYPED_ROWS_MODULE),
     COMPUTED_IMPORT_CASE: (COMPUTED_IMPORT_PATH, COMPUTED_IMPORT_MODULE),
     SIGNATURES_CASE: (SIGNATURES_PATH, SIGNATURES_MODULE),
+    AFTER_STATUS_CASE: (SIGNATURES_PATH, SIGNATURES_MODULE),
     LARGE_LIBRARY_CASE: (LARGE_LIBRARY_PATH, LARGE_LIBRARY_MODULE),
     URL_HELPERS_CASE: (URL_HELPERS_PATH, URL_HELPERS_MODULE),
     HOSTNAME_IDS_CASE: (HOSTNAME_IDS_PATH, HOSTNAME_IDS_MODULE),

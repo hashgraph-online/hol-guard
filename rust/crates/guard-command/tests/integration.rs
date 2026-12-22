@@ -285,6 +285,7 @@ pub mod pretool_guard_diagnostics;
 pub mod pretool_headless_browser_captures;
 pub mod pretool_headless_browser_pipes;
 pub mod pretool_headless_browser_reads;
+pub mod pretool_heredoc_data_into_project_program;
 pub mod pretool_heredoc_file_writes;
 pub mod pretool_hidden_listing_globs;
 pub mod pretool_hidden_root_globs;

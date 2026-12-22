@@ -2,9 +2,9 @@
 //! in the workspace sandbox, which exposes the host around the workspace.
 //! When the only reach is code loaded under a computed name
 //! (`import_module(name)`), or what the text of a local module it imports
-//! says (a library that mentions `builtins` or calls `re.compile`, or whose
-//! reStructuredText docstrings some source reads back), with every local
-//! module read, its `python -c` spelling is judged as that command, with
+//! says (a library that mentions `builtins` or calls `re.compile`, whose
+//! reStructuredText docstrings some source reads back, or whose tables hold
+//! a symbol such as a lexer's `"~"` operator), with every local module read, its `python -c` spelling is judged as that command, with
 //! every rule that reads the program; only when that spelling runs in the
 //! read-only evaluation sandbox does the heredoc, which the sink runs the
 //! same way, take that route. Any other reach (a host module, a signal, a

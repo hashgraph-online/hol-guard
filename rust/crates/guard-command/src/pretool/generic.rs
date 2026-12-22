@@ -6,6 +6,8 @@ use evaluate::evaluate_signals;
 mod blank_command;
 #[path = "chain_literals.rs"]
 pub(crate) mod chain_literals;
+#[path = "closed_input.rs"]
+pub(in crate::pretool) mod closed_input;
 #[path = "generic_command_rewrite.rs"]
 mod command_rewrite;
 #[path = "contained_publish.rs"]
@@ -20,6 +22,9 @@ mod env_prefix_projection;
 mod heredoc_inline_route;
 #[path = "inert_unquoted_heredocs.rs"]
 pub(in crate::pretool) mod inert_unquoted_heredocs;
+#[cfg(test)]
+#[path = "remote_login_tests.rs"]
+mod remote_login_tests;
 #[path = "windows_host_steps.rs"]
 mod windows_host_steps;
 #[cfg(unix)]
@@ -456,37 +461,15 @@ pub fn evaluate_pre_tool_envelope_with_execution_context(
         }
     }
     let view = |payload: &Value, context: super::PathContext<'_>| {
-        super::git_probe::with_memo(|| {
-            super::search::with_walk_memo(|| {
-                let evaluate = |payload: &Value| {
-                    evaluate_envelope(
-                        harness,
-                        event,
-                        payload,
-                        controls,
-                        deadline,
-                        context,
-                        execution_environment,
-                        true,
-                    )
-                };
-                let judge = |payload: &Value| {
-                    let judged =
-                        chain_literals::rejudge(evaluate(payload), payload, context, evaluate);
-                    let judged = contained_publish::rejudge(judged, payload, context, evaluate);
-                    windows_host_steps::rejudge(judged, payload, context, evaluate)
-                };
-                let settle = |payload: &Value| {
-                    substituted_input::rejudge(judge(payload), payload, context, judge)
-                };
-                let judge = |payload: &Value| {
-                    inert_unquoted_heredocs::rejudge(settle(payload), payload, context, settle)
-                };
-                // A setting fixed above a loop, a heredoc or a substitution is
-                // read as the text it holds, by the same judges.
-                chain_literals::fixed::rejudge(judge(payload), payload, judge)
-            })
-        })
+        judged_in_directory(
+            harness,
+            event,
+            payload,
+            controls,
+            deadline,
+            context,
+            execution_environment,
+        )
     };
     // A directory Guard does not model leaves only the session run to judge;
     // the call still needs review whatever that verdict is.
@@ -509,6 +492,54 @@ pub fn evaluate_pre_tool_envelope_with_execution_context(
                 omp_bash_session_run_review(harness, event)
             });
     }
+    named_evaluation_failure(result, payload)
+}
+
+/// The verdict for a call run in the directory `context` names.
+fn judged_in_directory(
+    harness: &str,
+    event: &str,
+    payload: &Value,
+    controls: Option<&CompiledNativeCommandControls>,
+    deadline: Option<Instant>,
+    context: super::PathContext<'_>,
+    execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
+) -> PreToolResultV1 {
+    super::git_probe::with_memo(|| {
+        super::search::with_walk_memo(|| {
+            let evaluate = |payload: &Value| {
+                evaluate_envelope(
+                    harness,
+                    event,
+                    payload,
+                    controls,
+                    deadline,
+                    context,
+                    execution_environment,
+                    true,
+                )
+            };
+            let judge = |payload: &Value| {
+                let judged = chain_literals::rejudge(evaluate(payload), payload, context, evaluate);
+                let judged = contained_publish::rejudge(judged, payload, context, evaluate);
+                windows_host_steps::rejudge(judged, payload, context, evaluate)
+            };
+            let settle = |payload: &Value| {
+                substituted_input::rejudge(judge(payload), payload, context, judge)
+            };
+            let quoted = |payload: &Value| {
+                inert_unquoted_heredocs::rejudge(settle(payload), payload, context, settle)
+            };
+            // A setting fixed above a loop, a heredoc or a substitution is
+            // read as the text it holds, by the same judges.
+            let fixed =
+                |payload: &Value| chain_literals::fixed::rejudge(quoted(payload), payload, quoted);
+            closed_input::rejudge(fixed(payload), payload, context, fixed)
+        })
+    })
+}
+
+fn named_evaluation_failure(mut result: PreToolResultV1, payload: &Value) -> PreToolResultV1 {
     // Name what kept the extension controls from evaluating the command, a
     // code-loading or credential setting or an open quote, so the agent can
     // fix it and retry instead of guessing.
