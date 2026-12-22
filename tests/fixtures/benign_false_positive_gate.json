@@ -104312,6 +104312,71 @@
       "cwd": "worktree",
       "expect": "allow",
       "requires_sandbox": true
+    },
+    {
+      "id": "apply-patch-script-body-and-delete",
+      "fix_area": "review-floor",
+      "harnesses": [
+        "codex"
+      ],
+      "tool": "apply_patch",
+      "tool_input": {
+        "command": "*** Begin Patch\n*** Add File: src/clean.mjs\n+spawnSync(\"rm\", [\"-rf\", dir]);\n*** Delete File: src/settings.ts\n*** End Patch"
+      },
+      "cwd": "worktree",
+      "expect": "review"
+    },
+    {
+      "id": "neg-apply-patch-startup-file",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex"
+      ],
+      "tool": "apply_patch",
+      "tool_input": {
+        "command": "*** Begin Patch\n*** Add File: ../.zshrc\n+spawnSync(\"rm\", [\"-rf\", dir]);\n*** End Patch"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-apply-patch-delete-startup-file",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex"
+      ],
+      "tool": "apply_patch",
+      "tool_input": {
+        "command": "*** Begin Patch\n*** Delete File: ../.zshrc\n*** End Patch"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-apply-patch-delete-home-file",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex"
+      ],
+      "tool": "apply_patch",
+      "tool_input": {
+        "command": "*** Begin Patch\n*** Delete File: ${HOME}/acme-old-notes.txt\n*** End Patch"
+      },
+      "cwd": "worktree",
+      "expect": "review"
+    },
+    {
+      "id": "neg-apply-patch-move-over-existing-file",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex"
+      ],
+      "tool": "apply_patch",
+      "tool_input": {
+        "command": "*** Begin Patch\n*** Update File: src/settings.ts\n*** Move to: package.json\n@@\n-a\n+b\n*** End Patch"
+      },
+      "cwd": "worktree",
+      "expect": "review"
     }
   ],
   "mcp_cases": [

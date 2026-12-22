@@ -19,6 +19,8 @@ pub(super) const BEGIN_PATCH: &str = "*** Begin Patch";
 const END_PATCH: &str = "*** End Patch";
 const ADD_FILE: &str = "*** Add File: ";
 const UPDATE_FILE: &str = "*** Update File: ";
+const DELETE_FILE: &str = "*** Delete File: ";
+const MOVE_TO: &str = "*** Move to: ";
 const END_OF_FILE: &str = "*** End of File";
 const AGENT_INSTRUCTION_FILE_NAMES: &[&str] = &[
     "agents.md",
@@ -64,6 +66,12 @@ pub(super) fn header(line: &str) -> Header<'_> {
 /// Files an `apply_patch` body adds or updates, or `None` when the body is
 /// not a well-formed patch limited to those two operations.
 pub(super) fn apply_patch_targets(patch: &str) -> Option<Vec<String>> {
+    patch_paths(patch, false)
+}
+
+/// Every file a well-formed patch names. With `removals`, a deleted file and
+/// the destination of a move count too; without it either one ends the read.
+fn patch_paths(patch: &str, removals: bool) -> Option<Vec<String>> {
     // The generic extractor already rejects longer strings; keep the same cap.
     if patch.len() > crate::MAX_COMMAND_BYTES || patch.contains('\0') {
         return None;
@@ -88,7 +96,17 @@ pub(super) fn apply_patch_targets(patch: &str) -> Option<Vec<String>> {
         } else {
             line.trim()
         };
-        let (path, next) = match header(candidate) {
+        let removed = removals
+            .then(|| candidate.strip_prefix(DELETE_FILE))
+            .flatten()
+            .map(|path| (path, Mode::Started))
+            .or_else(|| {
+                (removals && mode == Mode::UpdateFile)
+                    .then(|| candidate.strip_prefix(MOVE_TO))
+                    .flatten()
+                    .map(|path| (path, Mode::UpdateFile))
+            });
+        let (path, next) = match removed.map_or_else(|| header(candidate), |_| Header::Content) {
             Header::End => {
                 mode = Mode::Ended;
                 continue;
@@ -96,6 +114,7 @@ pub(super) fn apply_patch_targets(patch: &str) -> Option<Vec<String>> {
             Header::Add(path) => (path, Mode::AddFile),
             Header::Update(path) => (path, Mode::UpdateFile),
             Header::Unprovable => return None,
+            Header::Content if removed.is_some() => removed?,
             Header::Content => {
                 let content = match mode {
                     Mode::AddFile => line.starts_with('+'),
@@ -129,10 +148,18 @@ pub(super) fn apply_patch_targets(patch: &str) -> Option<Vec<String>> {
 /// with home execution-control files and the agent-instruction and VCS names
 /// below still reviewed.
 pub(super) fn routine_apply_patch(patch: &str, home_dir: Option<&str>, cwd: Option<&str>) -> bool {
+    apply_patch_targets(patch).is_some_and(|targets| ordinary_targets(&targets, home_dir, cwd))
+}
+
+/// True when the patch also removes or moves files and every file it names is
+/// an ordinary one. Such a patch is not proven, but its body is still file
+/// content, so it takes a file write review and no command reading.
+pub(super) fn ordinary_patch(patch: &str, home_dir: Option<&str>, cwd: Option<&str>) -> bool {
+    patch_paths(patch, true).is_some_and(|targets| ordinary_targets(&targets, home_dir, cwd))
+}
+
+fn ordinary_targets(targets: &[String], home_dir: Option<&str>, cwd: Option<&str>) -> bool {
     let Some(workspace) = cwd.and_then(|root| std::fs::canonicalize(root).ok()) else {
-        return false;
-    };
-    let Some(targets) = apply_patch_targets(patch) else {
         return false;
     };
     targets.iter().all(|target| {
