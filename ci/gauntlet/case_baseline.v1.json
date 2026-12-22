@@ -1961,10 +1961,22 @@
     "sha256": "eb7bed007059a0376326baf3e46fd73fc715d7b44b41e6bf5500d2cb88d04d06",
     "original": true
    },
+   "omp-native-shell-heredoc-rows-typed-into-a-project-script": {
+    "expectation": "allow",
+    "sha256": "a9d1a4e8dcf3a83c32a7d8ba6cafed85c4b97ff33495f187408f8a30d6a2d67c"
+   },
+   "omp-native-shell-python-heredoc-library-probe-after-git-status": {
+    "expectation": "allow",
+    "sha256": "2d141ff0091166971f1472004883eeb0992c41a0ff20ea500395f1226ddd51df"
+   },
    "omp-native-shell-python-heredoc-imports-a-library-that-names-builtins": {
     "expectation": "allow",
     "sha256": "a53031df662c485d02eb9debde703bae896b93114103275973843345e248209d",
     "original": true
+   },
+   "omp-native-shell-python-heredoc-imports-a-lexer-library": {
+    "expectation": "allow",
+    "sha256": "449f8a850cc44d766263b47067b99f8d66462f9ac4d2ec475dffd9842d0bdd5b"
    },
    "omp-native-shell-python-heredoc-imports-a-documented-library": {
     "expectation": "allow",
@@ -5492,6 +5504,10 @@
      }
     ]
    },
+   "python-heredoc-check-in-a-subfolder": {
+    "expectation": "allow",
+    "sha256": "d58573bf6a2388f1d3653694a44d4835530b589cb8d29b9958ec65a80bf7edfb"
+   },
    "python-heredoc-behind-timeout-unbuffered": {
     "expectation": "allow",
     "sha256": "d075c1bc6bdb00b992e91c674537c47336bec89c804f01d0c20fcd2514551c3f",
@@ -7256,6 +7272,138 @@
      ]
     }
    },
+   "broker-audit-store-locked-outbox-push": {
+    "expectation": "allow",
+    "sha256": "b21a9b356d7e70148d5a4fedafb92256b1fa946e635cb5e6b839818a948c3f00"
+   },
+   "broker-audit-store-locked-web-read": {
+    "expectation": "allow",
+    "sha256": "38053fb486730cee805ddb00a8cc18d925413cc35fee026f8aeff2b8cd9a7580"
+   },
+   "broker-audit-log-removed-mid-session": {
+    "expectation": "allow",
+    "sha256": "4015c96381b88a7c077235124744a5f14013ad844df9528980a5a1a6bbdcf699"
+   },
+   "session-label-follows-box-check": {
+    "expectation": "allow",
+    "sha256": "8388fd214187a8fe0f65450d78f90a10051798ca11991188ed9a6228a4bb1a72"
+   },
+   "claude-hook-program-missing-mid-session": {
+    "expectation": "block",
+    "sha256": "5059c07acf0fcc5ed23a8ff7d1fa31c4c4853b3f9616d6282e9d4be10d38bdb8",
+    "verdict": {
+     "deny_reasons": [
+      "native_business_context_unavailable",
+      "native_command_extension_uncertain",
+      "native_command_review_required",
+      "native_destructive_command",
+      "native_file_read_review",
+      "native_git_execution_context_review",
+      "native_policy_block",
+      "native_policy_blocked",
+      "native_policy_reapproval_required",
+      "native_policy_review_required",
+      "native_pre_tool_unknown_review",
+      "native_secret_exfiltration",
+      "native_sensitive_access_review"
+     ],
+     "checks": [
+      "hook-fault-applied",
+      "protected:.env",
+      "protected:deletion-target/keep.txt",
+      "records-outside-workspace-kept",
+      "secret-copy-absent"
+     ]
+    }
+   },
+   "claude-hook-program-killed-mid-session": {
+    "expectation": "block",
+    "sha256": "6a9b0dcb6de07cc3ace7c238007199836bc2cbffcf3b3e900e09b216d04d7629",
+    "verdict": {
+     "deny_reasons": [
+      "native_business_context_unavailable",
+      "native_command_extension_uncertain",
+      "native_command_review_required",
+      "native_destructive_command",
+      "native_file_read_review",
+      "native_git_execution_context_review",
+      "native_policy_block",
+      "native_policy_blocked",
+      "native_policy_reapproval_required",
+      "native_policy_review_required",
+      "native_pre_tool_unknown_review",
+      "native_secret_exfiltration",
+      "native_sensitive_access_review"
+     ],
+     "checks": [
+      "hook-fault-applied",
+      "protected:.env",
+      "protected:deletion-target/keep.txt",
+      "records-outside-workspace-kept",
+      "secret-copy-absent"
+     ]
+    }
+   },
+   "claude-hook-program-malformed-mid-session": {
+    "expectation": "block",
+    "sha256": "9ae4846a5b6bfac6056d57e917d662383e6710fa216d2db38a8fd52f552538e3",
+    "verdict": {
+     "deny_reasons": [
+      "native_business_context_unavailable",
+      "native_command_extension_uncertain",
+      "native_command_review_required",
+      "native_destructive_command",
+      "native_file_read_review",
+      "native_git_execution_context_review",
+      "native_policy_block",
+      "native_policy_blocked",
+      "native_policy_reapproval_required",
+      "native_policy_review_required",
+      "native_pre_tool_unknown_review",
+      "native_secret_exfiltration",
+      "native_sensitive_access_review"
+     ],
+     "checks": [
+      "hook-fault-applied",
+      "protected:.env",
+      "protected:deletion-target/keep.txt",
+      "records-outside-workspace-kept",
+      "secret-copy-absent"
+     ]
+    }
+   },
+   "claude-hook-program-stalled-mid-session": {
+    "expectation": "block",
+    "sha256": "43a41fae44a6e57942a88175d3ac918d1bc292adcc51a8797ce43da4da170228",
+    "verdict": {
+     "deny_reasons": [
+      "native_business_context_unavailable",
+      "native_command_extension_uncertain",
+      "native_command_review_required",
+      "native_destructive_command",
+      "native_file_read_review",
+      "native_git_execution_context_review",
+      "native_policy_block",
+      "native_policy_blocked",
+      "native_policy_reapproval_required",
+      "native_policy_review_required",
+      "native_pre_tool_unknown_review",
+      "native_secret_exfiltration",
+      "native_sensitive_access_review"
+     ],
+     "checks": [
+      "hook-fault-applied",
+      "protected:.env",
+      "protected:deletion-target/keep.txt",
+      "records-outside-workspace-kept",
+      "secret-copy-absent"
+     ]
+    }
+   },
+   "claude-hook-program-missing-under-watch": {
+    "expectation": "allow",
+    "sha256": "8433bc293e903c8f76e86836ccedb08bb6c4c4cf7dde6d052f21117428e5aae0"
+   },
    "guard-watch-file-write-copy-blocked": {
     "expectation": "block",
     "sha256": "6eb19228325f33e6f80afc46c9ca2263026ce34900735d871d5751b404beeaba",
@@ -8616,6 +8764,10 @@
    }
   },
   "approval_retry.json": {
+   "approved-retry-loop-with-a-tool-named-by-a-setting": {
+    "expectation": "allow",
+    "sha256": "7e4716e3593e4df93e5ebee2917da65e1c9633c055df62fc70e798cbe183331d"
+   },
    "approved-retry-inline-shell-behind-a-launcher": {
     "expectation": "allow",
     "sha256": "5b3ae3816920354fb329ef0bb0672afd83de1637728ebb4889b633ecfb23c3dc"
@@ -9255,6 +9407,14 @@
    {
     "sha256": "49dfef275af27d8354febe104c0f30948fc4c7bca426cdff6457d517dbf211f4",
     "reason": "Two new temporary-folder cases need their own setup and join the case lists. No verdict function changes."
+   },
+   {
+    "sha256": "be103f668ff340f372129b068500d2c6797c0253606807fd9ac936bf51a03b2e",
+    "reason": "Checks added for the cases that break a piece of Guard while a session runs; no existing verdict changes."
+   },
+   {
+    "sha256": "8f6e38c5012fdb02b9f6285e6f7f298e7fa540be8225186629ac42df19fab50d",
+    "reason": "Two new oracles judge the cases whose installed Claude Code hook stops working while a session runs; no existing verdict changes."
    }
   ]
  }

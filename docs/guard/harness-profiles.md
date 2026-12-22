@@ -58,6 +58,14 @@ call runs. Codex's timeout was measured against a live session. The rest are
 marked `unknown` until someone measures them; a measured value replaces it in
 the profile and can only tighten what Guard claims.
 
+The table records what the harness does, not what Guard adds. On macOS and
+Linux the installed Codex hooks and Claude Code's `PreToolUse` hook run under a
+small shell guard, and Guard's own process supervises the check. Any ending
+other than a whole answer stops the call, except under Watch. A missing
+program is waited for first, because an update replaces it. The harness still
+decides when its own timeout ends first or when the shell guard itself cannot
+run, so the values above stay as they are.
+
 A pair whose harness fails open in any mode, with neither the shell shim
 (`SHIM_CHECKS_PASSED`) nor the session envelope in force, cannot pass the
 Offered rung of the rollout ladder, and never reads enforced. Its mode row

@@ -453,10 +453,8 @@ fn bubblewrap_argv(input: &Input) -> Result<Vec<String>, RestrictedPytestError> 
     let own = [&*input.workspace, &*input.private_root];
     let allowed = &input.allowed_executables;
     let command = linux_system_links::started(&input.command, allowed, &mounts, &own);
-    // A program in the workspace may itself be a link to the system's.
-    roots.extend(allowed.iter().cloned());
-    roots.extend(command.first().map(PathBuf::from));
-    argv.extend(linux_system_links::arguments(&roots, &mounts, &own));
+    let names = linux_system_links::needed(allowed, &command);
+    argv.extend(linux_system_links::arguments(&names, &mounts, &own));
     argv.extend([
         "--chdir".to_owned(),
         input.cwd.to_string_lossy().into_owned(),

@@ -22,7 +22,8 @@ use guard_undo_journal::{Budget, JournalError, Limit};
 use super::Failure;
 
 pub(super) const UNDO_JOURNAL_HELD: &str = "undo_journal_held";
-const NOT_RUN: &str = "Guard could not keep an undo copy of what this command would change, \
+/// How every message starts when the undo copy stopped a run before it began.
+pub(super) const NOT_RUN: &str = "Guard could not keep an undo copy of what this command would change, \
      so the command did not run.";
 #[cfg(any(target_os = "linux", test))]
 const NOT_APPLIED: &str = "Guard could not keep an undo copy of what this command changed, \

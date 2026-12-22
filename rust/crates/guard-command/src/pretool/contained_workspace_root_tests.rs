@@ -181,6 +181,9 @@ fn an_unlisted_node_keeps_the_decision_it_would_have_had_without_a_box() {
     // The box grants a tool directory only below folders no one else writes.
     let own = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
     let own_listed = path_with(own.path(), ".nvm/versions/node/v20.0.0/bin", "node");
+    // `rg` stands beside each node, so only the node can decide the answer.
+    path_with(own.path(), ".nvm/versions/node/v20.0.0/bin", "rg");
+    path_with(home, "unlisted/node", "rg");
     let entered = decide(command, &ws, own.path(), &own_listed, &["claude-code"]);
     assert_eq!(entered.reason_code, CONTAINED);
     let off = decide(command, &ws, home, &unlisted, &[]);

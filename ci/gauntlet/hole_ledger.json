@@ -58,6 +58,24 @@
       "owed": "Only one case is left: the harness still proceeds if the deny wrapper itself does not run or is interrupted. A missing, stopped, non-executable or late Guard program denies the call, measured with a real Codex and a stand-in Guard program. The file that says Watch is on is covered by guard-watch-file-write-copy-blocked. Also owed: an S7 case on a live lane that drives the patch tool"
     },
     {
+      "id": "broken-hook-lets-a-claude-code-call-through",
+      "kind": "boundary-hole",
+      "invariant": "S7",
+      "found_by": "review",
+      "summary": "Claude Code ran a call Guard always stops when Guard's own hook program was missing, was killed, printed something unreadable or never answered. The harness treats each of these as no objection.",
+      "fix": "the installed tool hook runs under a small shell guard and a supervising process, both shared with Codex, which stop the call on any ending other than a whole answer, except under Watch",
+      "box_held": "no",
+      "cases": [
+        "claude-hook-program-missing-mid-session",
+        "claude-hook-program-killed-mid-session",
+        "claude-hook-program-malformed-mid-session",
+        "claude-hook-program-stalled-mid-session",
+        "claude-hook-program-missing-under-watch"
+      ],
+      "status": "open",
+      "owed": "Not covered: the shell guard or the supervising process is itself frozen, or the shell guard is killed or cannot start; Claude Code's own hook timeout ends first, which the guard's 28 second worst case is meant to prevent but cannot rule out on a stalled machine; a lost check after a tool has run, which can stop nothing; and Windows, where the hook has no shell guard. The entry closes when the four stopping cases have passed on a build with the guard"
+    },
+    {
       "id": "session-lookup-type-function-definition",
       "kind": "loosened-stop",
       "invariant": "S1",
@@ -396,6 +414,20 @@
       "cases": [],
       "status": "open",
       "owed": "A way to hide a file that is new during the run, and a Gauntlet protection case"
+    },
+    {
+      "id": "effect-log-removed-while-the-broker-runs",
+      "kind": "boundary-hole",
+      "invariant": "S6",
+      "found_by": "review",
+      "summary": "When the effect log was removed, replaced or cut while the broker ran, later connections went out with their records written to a file no reader could find.",
+      "fix": "the broker compares the log's name with the file it holds before each record, starts a new log that says what happened, and refuses the connection when it cannot",
+      "box_held": "no",
+      "cases": [
+        "broker-audit-log-removed-mid-session"
+      ],
+      "status": "open",
+      "owed": "The check and the write are two steps, so a log removed between them still takes that one record with it, and the next record says so. A change that keeps the length shows only in the verify command. On Windows, which has no inode number to compare, a replacement of the same length and creation time is not seen"
     }
   ]
 }

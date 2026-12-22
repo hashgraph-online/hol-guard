@@ -51,7 +51,7 @@ fn a_loop_after_a_setting_the_text_does_not_bound_still_blocks() {
     let (home, project) = verified_context();
     let binding = binding_with_layers(serde_json::json!([]));
     for command in [
-        "X=rm; for f in a b; do $X $f; done",
+        "X=$Y; for f in a b; do $X $f; done",
         "H=$Y; for f in a b; do cp $f $H/; done",
         "H=\"$Y/a\"; for f in a b; do cp $f $H/; done",
         "GIT_DIR=/x; for f in a b; do git log $f; done",

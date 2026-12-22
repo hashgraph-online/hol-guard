@@ -182,6 +182,46 @@ fn only_the_name_of_the_planned_program_changes() {
     }
 }
 
+#[test]
+fn only_the_loader_the_program_and_a_python_need_links() {
+    let allowed = [
+        "/bin/sh",
+        "/usr/bin/awk",
+        "/usr/bin/python3",
+        "/bin/python3.12",
+    ];
+    let names = needed(
+        &allowed.map(PathBuf::from),
+        &["/shop/run".into(), "/bin/ls".into()],
+    );
+    let wanted = [
+        "/lib",
+        "/lib64",
+        "/usr/lib64",
+        "/shop/run",
+        "/usr/bin/python3",
+        "/bin/python3.12",
+    ];
+    assert_eq!(names, wanted.map(PathBuf::from));
+}
+
+#[test]
+fn a_link_is_made_only_in_the_places_named_for_it() {
+    for name in [
+        "/bin",
+        "/sbin",
+        "/usr/sbin",
+        "/usr/bin",
+        "/lib/run",
+        "/usr/bin/tools/run",
+        "/etc/alternatives/python3",
+        "/proc/self",
+        "/dev/fd",
+    ] {
+        assert!(!may_be_made(Path::new(name)), "{name}");
+    }
+}
+
 #[cfg(target_os = "linux")]
 mod linux {
     use super::*;
@@ -190,12 +230,12 @@ mod linux {
 
     const PYTHON: &str = "/usr/bin/python3";
 
-    fn argv(root: &Path, executable: &Path, script: &str) -> Vec<String> {
+    fn input(root: &Path, executable: &Path, script: &str) -> Input {
         let (_, backend) = select_backend("linux", None, "/usr/bin:/bin").unwrap();
         for folder in ["shop", "private"] {
             fs::create_dir_all(root.join(folder)).unwrap();
         }
-        bubblewrap_argv(&Input {
+        Input {
             profile_version: "pytest-restricted-v1".into(),
             workspace: root.join("shop"),
             cwd: root.join("shop"),
@@ -213,8 +253,11 @@ mod linux {
                 script.into(),
             ],
             ..Input::default()
-        })
-        .unwrap()
+        }
+    }
+
+    fn argv(root: &Path, executable: &Path, script: &str) -> Vec<String> {
+        bubblewrap_argv(&input(root, executable, script)).unwrap()
     }
 
     fn run(root: &Path, executable: &Path, script: &str) -> Output {
@@ -226,12 +269,53 @@ mod linux {
     fn the_box_has_the_links_of_the_system_python_and_the_loader() {
         let (_tree, root) = tree();
         let argv = argv(&root, Path::new(PYTHON), "");
-        for name in [PYTHON, "/lib64", "/bin"] {
+        for name in [PYTHON, "/lib", "/lib64"] {
             let Ok(text) = fs::read_link(name) else {
                 continue;
             };
             let wanted = link(text.to_str().unwrap(), name.into());
             assert!(argv.windows(3).any(|words| words == wanted), "{name}");
+        }
+    }
+
+    /// The names of the links the box is given.
+    fn given(argv: &[String]) -> Vec<&str> {
+        argv.windows(3)
+            .filter(|words| words[0] == "--symlink")
+            .map(|words| words[2].as_str())
+            .collect()
+    }
+
+    #[test]
+    fn a_python_named_through_bin_starts_and_the_box_has_no_bin() {
+        let (_tree, root) = tree();
+        let own = root.join("names/python3");
+        symlink("/bin/python3", &own).unwrap();
+        for python in [Path::new("/bin/python3"), &own, Path::new(PYTHON)] {
+            let argv = argv(&root, python, "");
+            assert!(!argv.contains(&"/bin".to_owned()), "{argv:?}");
+            for name in given(&argv) {
+                assert!(LINKS.contains(&name) || name == PYTHON, "{name}");
+            }
+            let script = "import os; print('ready', os.path.lexists('/bin'))";
+            let output = run(&root, python, script);
+            assert_eq!(output.stdout, b"ready False\n", "{output:?}");
+        }
+    }
+
+    #[test]
+    fn a_text_tool_of_the_plan_brings_no_link() {
+        let (_tree, root) = tree();
+        let mut input = input(&root, Path::new(PYTHON), "");
+        input.allowed_executables = crate::restricted_pytest::system_tools::with_text_tools(
+            input.allowed_executables,
+            &root.join("shop"),
+        );
+        assert!(input.allowed_executables.contains(&"/bin/sh".into()));
+        let argv = bubblewrap_argv(&input).unwrap();
+        assert!(!argv.contains(&"/bin".to_owned()), "{argv:?}");
+        for name in given(&argv) {
+            assert!(LINKS.contains(&name) || name == PYTHON, "{name}");
         }
     }
 
@@ -241,9 +325,7 @@ mod linux {
         let own = root.join("shop/python");
         symlink(PYTHON, &own).unwrap();
         for python in [Path::new(PYTHON), &own] {
-            let script =
-                "import subprocess; subprocess.run(['/bin/sh', '-c', 'echo ready'], check=True)";
-            let output = run(&root, python, script);
+            let output = run(&root, python, "print('ready')");
             assert_eq!(output.stdout, b"ready\n", "{output:?}");
         }
     }

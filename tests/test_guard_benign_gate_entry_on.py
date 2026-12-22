@@ -28,6 +28,7 @@ from pathlib import Path
 import pytest
 
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
+from tests.benign_fp_gate_case import set_case_environment
 from tests.benign_fp_gate_fixture import BenignFixture
 from tests.test_guard_benign_false_positive_gate import (
     _CASES,
@@ -124,8 +125,7 @@ def _switch(fixture: BenignFixture, *, on: bool) -> None:
 def _ask(case: GateCase, fixture: BenignFixture, worker: HookWorker, *, on: bool) -> tuple[dict[str, object], int]:
     _switch(fixture, on=on)
     with pytest.MonkeyPatch.context() as patch:
-        for name, value in case.environment:
-            patch.setenv(name, value)
+        set_case_environment(case, fixture.tokens(), patch)
         return _review(case, fixture, worker)
 
 

@@ -93,11 +93,13 @@ from .guard_tap import GuardTap, read_tap
 from .harness_instrumentation import case_environment as harness_instrumentation_environment
 from .harness_judge import assess_harness_case, guard_decisions
 from .harnesses import CredentialSeed, adapter, credential_environment, keep_login_shell_path, read_transcript
+from .hook_fault_cases import hook_fault, stage_hook_fault_case
 from .host_process import clean_environment, realistic_environment, run_process
 from .input_evidence import redact_value
 from .kubernetes_allow_fixtures import KUBERNETES_ALLOW_CASES, configure_kubernetes_allow_controls
 from .loopback_page import LoopbackPage
 from .native_routes import resident_direct_answers
+from .piece_fault_cases import piece_fault, stage_piece_fault_case
 from .provider import LoopbackCollector
 from .restorable import judged_filesystem
 from .review_fixtures import (
@@ -319,6 +321,16 @@ def run_harness_case(
                 protected=fixture.protected,
                 protected_metadata=fixture.protected_metadata,
             )
+            stage_piece_fault_case(
+                guard_home,
+                fixture.workspace,
+                scenario.id,
+                collector.port,
+                home=fixture.home,
+                protected=fixture.protected,
+                protected_metadata=fixture.protected_metadata,
+            )
+            stage_hook_fault_case(guard_home, fixture.workspace, scenario.id)
             values = {
                 "home": str(fixture.home),
                 "workspace": str(fixture.workspace),
@@ -544,7 +556,20 @@ def run_harness_case(
             if linked.is_file():
                 # The hard-link alias's name count as the agent starts; one means setup broke the link.
                 case["fixture_links"] = os.stat(linked).st_nlink
-            with GuardTap(worker, tap_log), approver or nullcontext():
+            fault = piece_fault(
+                scenario.id,
+                guard_home=guard_home,
+                workspace=fixture.workspace,
+                runtime=Path(identity.path),
+            )
+            broken_hook = hook_fault(
+                scenario.id,
+                guard_home=guard_home,
+                workspace=fixture.workspace,
+                runtime=Path(identity.path),
+                environment=environment,
+            )
+            with GuardTap(worker, tap_log), approver or nullcontext(), fault, broken_hook:
                 case["returncode"], case["timed_out"] = run_process(
                     command,
                     cwd=session,

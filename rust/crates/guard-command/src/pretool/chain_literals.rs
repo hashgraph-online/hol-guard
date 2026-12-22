@@ -28,6 +28,8 @@ use exit_status::{bindable, Receives};
 #[path = "chain_literals_expand.rs"]
 pub(crate) mod expand;
 use expand::ReplacementBudget;
+#[path = "chain_literals_fixed.rs"]
+pub(super) mod fixed;
 #[path = "chain_literals_home.rs"]
 mod home;
 #[path = "chain_literals_pwd.rs"]
@@ -280,7 +282,7 @@ fn project(
         }
         // The sandbox would launch the raw text, which was never judged.
         "sandbox-required" if unevaluated => reviewed(projected),
-        _ => raw,
+        _ => timeout::name_budget_hold(raw, &projected),
     }
 }
 
