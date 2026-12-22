@@ -275,6 +275,18 @@
         "root-boundary-symlink-into-git-then-write-protected"
       ],
       "status": "closed"
+    },
+    {
+      "id": "repair-command-name-is-trusted-while-guard-answers",
+      "kind": "boundary-hole",
+      "invariant": "S2",
+      "found_by": "review",
+      "summary": "While Guard is answering, a diagnostic command that calls Guard by its bare name is allowed without checking which program that name reaches on the session's search path.",
+      "fix": "none yet; released 3.62.0 behaves the same, and the outage recovery list already asks that the name reach the installed launcher",
+      "box_held": "no",
+      "cases": [],
+      "status": "open",
+      "owed": "Apply the installed-launcher check to the same names while Guard answers, with a case that plants a program of that name earlier on the search path. Planting it needs a write to a folder already first on that path. Unproven: the measurement did not show that Guard saw the search path the hook ran with"
     }
   ]
 }

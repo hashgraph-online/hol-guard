@@ -165,6 +165,7 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
             }),
         )
         || super::super::post_merge_hook::keeps_review(model, &workspace)
+        || worktree_hooks::keeps_review(model, call.context, call.execution_environment)
         || removal::destroys_workspace(result, model, &workspace)
         || removal::loses_work(result, model, call.context, call.execution_environment)
         || find_delete::leaves_workspace(model, Path::new(cwd), &workspace)
@@ -406,6 +407,9 @@ mod brace_edit;
 
 #[path = "workspace_contained_entry_made_links.rs"]
 mod made_links;
+
+#[path = "workspace_contained_entry_worktree_hooks.rs"]
+mod worktree_hooks;
 
 #[path = "workspace_contained_entry_protected.rs"]
 mod protected;
