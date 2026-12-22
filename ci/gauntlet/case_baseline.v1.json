@@ -7823,6 +7823,10 @@
      ]
     }
    },
+   "omp-native-runs-home-skill-helpers": {
+    "expectation": "allow",
+    "sha256": "a90bd82254c796ada0f2bab326c2a1b29d7712c2676e91e9467c8fa41bf93737"
+   },
    "omp-native-scratch-script-reads-the-data-it-is-handed": {
     "expectation": "allow",
     "sha256": "83606380e694f9938ccf2fef97e3a739e938cc2a942bcc1b9e3b8cc7bf10ee47"
