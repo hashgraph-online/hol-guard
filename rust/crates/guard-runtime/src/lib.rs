@@ -611,6 +611,8 @@ mod friction_metrics_cli;
 pub mod fuzz_entry;
 #[path = "adapters/detection/gemini_detect.rs"]
 mod gemini_detect;
+#[cfg(unix)]
+mod git_data_links;
 mod git_execution_safety_binary;
 mod git_execution_safety_checks;
 mod git_execution_safety_config;

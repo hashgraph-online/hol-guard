@@ -7,6 +7,7 @@
 //! settings files that turn it on. A setting passed only on Claude Code's
 //! command line is not visible here.
 
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
@@ -53,8 +54,12 @@ pub(super) fn mark_sandboxed(data: &mut String, guard_home: Option<&Path>, harne
 /// cannot be read as settings counts as on, which only keeps a review.
 fn sandbox_on(files: impl Iterator<Item = PathBuf>) -> bool {
     files.into_iter().any(|file| {
-        let Ok(metadata) = std::fs::metadata(&file) else {
-            return false;
+        let metadata = match std::fs::metadata(&file) {
+            Ok(metadata) => metadata,
+            // Only a file that is not there says nothing about the sandbox.
+            Err(error) => {
+                return !matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory);
+            }
         };
         if !metadata.is_file() || metadata.len() > MAX_SETTINGS_BYTES {
             return true;
