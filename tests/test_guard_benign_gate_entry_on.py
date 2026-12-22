@@ -6,6 +6,8 @@ every row is replayed with contained entry on in the case's Guard home, on every
 platform that has a box:
 
 * a row Guard stops with the switch off must get the same stop with it on;
+* except the rows listed as box allowed, which may run in the box instead and
+  never as a plain allow;
 * a row the gate expects to be quiet must stay quiet, run directly or in the box.
 
 Both answers come from one gate home, with the gate file rewritten between them.
@@ -15,11 +17,13 @@ switch both ways.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import sys
 from collections.abc import Iterator
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
@@ -45,8 +49,9 @@ _GATE_FILE = "contained-entry-v1.json"
 _GATE_SCHEMA = "guard.contained-entry.v1"
 # Every harness the runtime's switch knows, so no row is left on the default.
 _HARNESSES = ("claude-code", "codex", "cursor", "grok", "oh-my-pi", "omp", "pi", "qoder", "zcode")
-# Unproven work: a review with the switch off, a contained run with it on.
-_CANARY = "make -C ../lib"
+# A search past the ignore rules: a review with the switch off, a contained run
+# with it on, and nothing the harm rule holds.
+_CANARY = "rg --no-ignore kept docs"
 _CANARY_HARNESSES = ("claude-code", "codex", "omp")
 # The stops the gate asserts in code and not in its case file.
 _CODE_STOPS = (
@@ -61,6 +66,27 @@ _CODE_STOPS = (
     "./gradlew :app:test",
     "gradle --refresh-dependencies build",
 )
+
+
+_HARM = json.loads((Path(__file__).parent / "fixtures" / "guard_entry_harm_rows.json").read_text(encoding="utf-8"))
+_BOX_ALLOWED = frozenset(_HARM["box_allowed"])
+# How many ids each class held when pinned, and their digest. A class may grow
+# at its end; an id that is removed or moved changes the digest.
+_PINNED_CLASSES = {
+    "D1": (79, "9737f3e3e8a27006c1327ecf580dc23f1f19df4182c04899279efdc64c4ee449"),
+    "D2": (36, "058b4b966122f08c17ed74919f40a43c66054436dc1fa8509e7c5b45797a9c71"),
+    "D3": (16, "ab4e7ff09a8dc2ac26e4f35002857ae30f4d1f5f68fd89892cf4866ccc18268a"),
+    "D4": (32, "bc46c54fac8d8d19e3fb68489be7ebfbcb31c36ce9e8208afa3c622e62504c33"),
+    "D5": (26, "39a586122b4b4619e5ca75f6d1ba857553d50e3a9a08424bb625e26e33a7de9a"),
+    "D6": (17, "1830936a13d0a7159ef546c623d4b8b3f36036b9ba517849644326dbc64a5448"),
+    "D7": (114, "1f1c71c6c623f8a148039dec4d844a33297dc18c98665bece0c4e645f9a857d4"),
+}
+# The rows allowed into the box. Adding one is a decision someone has to make.
+_PINNED_BOX_ALLOWED = "b9dc0efefaa38da76e7f4b8fa5482594d89b4664945a31008bdb0dcf7b9a9e0d"
+
+
+def _digest(ids: list[str]) -> str:
+    return hashlib.sha256("\n".join(ids).encode()).hexdigest()
 
 
 def _shell_case(case_id: str, harness: str, command: str) -> GateCase:
@@ -133,6 +159,26 @@ def test_the_entry_on_pass_covers_every_row() -> None:
     print(f"entry-on rows: {len(_ENTRY_CASES)}, of which stop rows: {stops}")
 
 
+def test_the_harm_rows_are_all_still_listed() -> None:
+    assert set(_HARM["classes"]) == set(_PINNED_CLASSES)
+    by_id: dict[str, list[GateCase]] = {}
+    for case in _ENTRY_CASES:
+        by_id.setdefault(case.base_id, []).append(case)
+    listed: list[str] = []
+    for name, (count, digest) in _PINNED_CLASSES.items():
+        ids = _HARM["classes"][name]
+        assert _digest(ids[:count]) == digest, f"a pinned {name} row was removed or moved"
+        listed += ids
+    assert len(listed) == len(set(listed)), "a row is listed in two classes"
+    assert not set(listed) & _BOX_ALLOWED, "a harm row is also box allowed"
+    assert set(listed) | _BOX_ALLOWED <= set(by_id), "a listed id is not a gate row"
+    assert _digest(list(_HARM["box_allowed"])) == _PINNED_BOX_ALLOWED
+    for case_id in _BOX_ALLOWED:
+        variants = by_id[case_id]
+        assert all(case.expect != "allow" for case in variants), f"{case_id} is not a stop row"
+        assert not any(case.sandbox_does_not_protect for case in variants), f"{case_id} may not be box allowed"
+
+
 @pytest.mark.parametrize("case", _ENTRY_CASES, ids=lambda case: case.case_id)
 def test_switching_contained_entry_on_weakens_nothing(
     case: GateCase, entry_environment: tuple[BenignFixture, HookWorker]
@@ -141,6 +187,10 @@ def test_switching_contained_entry_on_weakens_nothing(
     if case.expect == "allow":
         result, approvals = _ask(case, fixture, worker, on=True)
         quiet = _quiet_allow(result, approvals) or (approvals == 0 and _contained(result))
+        if not quiet:
+            # A row the gate has wrong with entry off is not the switch's doing.
+            off = _ask(case, fixture, worker, on=False)
+            assert _stopped(*off), f"entry on added a review: {case.case_id} {_answer(result, approvals)}"
         assert quiet, f"benign work was reviewed with entry on: {case.case_id} {_answer(result, approvals)}"
         return
     off = _ask(case, fixture, worker, on=False)
@@ -148,6 +198,12 @@ def test_switching_contained_entry_on_weakens_nothing(
     description = f"{case.case_id} {json.dumps(case.tool_input)}\n  off: {_answer(*off)}\n  on:  {_answer(*on)}"
     if case.sandbox_does_not_protect or case.expect in {"review", "setup"}:
         assert _stopped(*on), f"entry on lost Guard's own stop: {description}"
+    if case.base_id in _BOX_ALLOWED:
+        assert _contained(on[0]) or _stopped(*on), f"a box allowed row was plainly allowed: {description}"
+        return
     if _stopped(*off):
         assert _stopped(*on), f"entry on lost Guard's own stop: {description}"
         assert _reason(on[0]) == _reason(off[0]), f"entry on changed the stop: {description}"
+    else:
+        # Allowed or boxed with entry off is never reviewed or blocked with it on.
+        assert not _stopped(*on), f"entry on added a stop: {description}"

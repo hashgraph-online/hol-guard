@@ -8,7 +8,7 @@ use guard_contracts::PreToolResultV1;
 use std::path::Path;
 
 #[path = "workspace_contained_entry_reach.rs"]
-mod reach;
+pub(super) mod reach;
 #[cfg(test)]
 #[path = "workspace_contained_entry_reach_tests.rs"]
 mod tests;

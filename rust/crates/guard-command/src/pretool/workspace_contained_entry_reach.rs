@@ -28,18 +28,18 @@ const KEYWORDS: [&str; 9] = [
 ];
 
 /// A command that another program starts.
-pub(super) struct Launched {
-    pub(super) text: String,
-    pub(super) folder: PathBuf,
+pub(in crate::pretool) struct Launched {
+    pub(in crate::pretool) text: String,
+    pub(in crate::pretool) folder: PathBuf,
 }
 
 /// Where a command reaches beyond what its segments show.
 #[derive(Default)]
-pub(super) struct Reach {
+pub(in crate::pretool) struct Reach {
     /// Folders other than the call's own that a segment may run in.
-    pub(super) folders: Vec<PathBuf>,
+    pub(in crate::pretool) folders: Vec<PathBuf>,
     /// Commands started by `xargs`, `find -exec`, `sh -c` and the like.
-    pub(super) launched: Vec<Launched>,
+    pub(in crate::pretool) launched: Vec<Launched>,
 }
 
 struct Walk<'a> {
@@ -54,7 +54,7 @@ struct Walk<'a> {
 
 /// The folders and launched commands of `model`, or `None` when one of them
 /// leaves the workspace or cannot be told from the text.
-pub(super) fn follow(
+pub(in crate::pretool) fn follow(
     model: &CanonicalCommandV1,
     workspace: &Path,
     home: Option<&Path>,

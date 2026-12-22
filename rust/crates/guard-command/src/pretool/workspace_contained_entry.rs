@@ -202,6 +202,8 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
         })
         .is_none()
         || reach_screens::keeps_review(result, call, model, &workspace)
+        // Last, since it may ask Git what a command would replace.
+        || harm::keeps_review(call, model, &workspace)
     {
         redirect::suggest(result, call, model, Path::new(cwd));
         return;
@@ -420,6 +422,8 @@ mod box_probe;
 #[path = "workspace_contained_entry_brace_edit.rs"]
 mod brace_edit;
 
+#[path = "workspace_contained_entry_harm.rs"]
+mod harm;
 #[path = "workspace_contained_entry_made_links.rs"]
 mod made_links;
 
