@@ -180,6 +180,24 @@ fn conformance_disposal_requires_exact_synthetic_paths_and_complete_receipt() {
 }
 
 #[test]
+fn a_held_or_pending_path_that_leaves_the_probe_directory_is_not_the_probes_own() {
+    let synced = std::path::Path::new("probe-file");
+    let held = std::path::Path::new("probe-held");
+    for field in ["held", "pending"] {
+        let mut value = empty();
+        value["applied"] = json!(["probe-file"]);
+        value["held"] = json!(["probe-held"]);
+        value[field] = json!(["probe-held/../victim"]);
+        assert!(
+            !SyncReply::decode(value)
+                .unwrap()
+                .only_probe_paths(synced, held),
+            "{field}"
+        );
+    }
+}
+
+#[test]
 fn an_incomplete_apply_cannot_narrow_the_published_undo_even_for_checked_paths() {
     let mut progress = SyncProgress::default();
     let mut value = empty();

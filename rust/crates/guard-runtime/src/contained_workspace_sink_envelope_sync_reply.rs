@@ -55,11 +55,14 @@ impl SyncReply {
         !self.incomplete
             && self.applied.as_slice() == [synced.to_path_buf()]
             && !self.held.is_empty()
-            && self
-                .held
-                .iter()
-                .chain(&self.pending)
-                .all(|path| path.starts_with(held))
+            && self.held.iter().chain(&self.pending).all(|path| {
+                // A prefix match alone accepts `probe-held/../victim`, which
+                // names a file outside the probe directory.
+                path.starts_with(held)
+                    && path
+                        .components()
+                        .all(|part| matches!(part, Component::Normal(_)))
+            })
             && self.conflicts.is_empty()
             && self.failed.is_empty()
             && self.leftover.is_empty()
