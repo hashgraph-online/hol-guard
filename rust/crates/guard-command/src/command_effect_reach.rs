@@ -20,7 +20,7 @@ use serde_json::{json, Value};
 use crate::shell_execution_context_support::{ordered_segments, split_shell_tokens};
 
 #[path = "command_effect_reach_programs.rs"]
-mod programs;
+pub(crate) mod programs;
 use programs::{option_value, runs_other_programs};
 
 /// Commands with more segments than this are reported as `per_request`.

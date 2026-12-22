@@ -33,6 +33,23 @@ _CONFIG = {
     "trailing": "C:\\Users\\",
 }
 _STATUS = "HOL Guard is reviewing this action"
+# Codex trusts a hook by its exact command. A new text here changes the command
+# of every macOS and Linux install, so it ships only with an update that writes
+# the new trust entry in the same config write.
+_STOPPING_GUARD = (
+    'f=$1; c=$2; shift 2; o=$("$@"); s=$?; '
+    '[ "$s" -eq 0 ] && case "$o" in "{"*"}") printf "%s\\n" "$o"; exit 0;; esac; '
+    "command -p cat >/dev/null 2>&1; "
+    'p="${f%/*}/policy-snapshot-v3.json"; '
+    'w() { [ -f "$p" ] && read -r m d 2>/dev/null <"$f" && [ "$m" = watch ] || return 1; '
+    '[ "$p" -nt "$f" ] && return 1; [ "$d" = 0 ] && return 0; '
+    '[ "$(command -p date +%s)" -lt "$d" ] 2>/dev/null; }; '
+    "w && exit 0; command -p sleep 1; w && exit 0; "
+    'printf "HOL Guard could not run its check for this action, so the action was stopped. '
+    "Retry once. If it keeps happening, run: hol-guard install codex. If HOL Guard was "
+    "removed from this computer, open %s and delete the hook entries whose command contains "
+    'hol-guard-hook, then start a new Codex session.\\n" "$c" >&2; exit 2'
+)
 
 
 def encode_hook_config_argument(config_json: str, *, windows: bool) -> str:
@@ -200,8 +217,21 @@ def test_installed_posix_hook_command_is_byte_identical(tmp_path: Path) -> None:
     context = _context(tmp_path)
     parts = codex_adapter._hook_command_parts(context)
 
+    guard = [
+        "/bin/sh",
+        "-c",
+        _STOPPING_GUARD,
+        "hol-guard-hook",
+        str(tmp_path / "guard-home" / "native-runtime" / "codex-watch-v1"),
+        str(tmp_path / "home" / ".codex" / "config.toml"),
+    ]
     groups = json.loads(json.dumps(codex_adapter._managed_hook_groups(context)))
-    assert {group["hooks"][0]["command"] for group in groups.values()} == {shlex.join(parts)}
+    assert {event: group["hooks"][0]["command"] for event, group in groups.items()} == {
+        "PreToolUse": shlex.join([*guard, *parts]),
+        "PermissionRequest": shlex.join([*guard, *parts]),
+        "UserPromptSubmit": shlex.join(parts),
+        "PostToolUse": shlex.join(parts),
+    }
     assert parts[-1] == json.dumps(json.loads(parts[-1]), separators=(",", ":"))
 
 
