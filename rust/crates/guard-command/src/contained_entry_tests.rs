@@ -210,7 +210,7 @@ fn a_harness_cannot_be_both_on_and_declined() {
         "a damaged gate is not the default"
     );
     std::fs::remove_file(&path).unwrap();
-    assert_eq!(effective(home.path()), Some(Gate::default()));
+    assert_eq!(effective(home.path()), Gate::new(BTreeSet::new()));
 }
 
 /// No pair has qualified yet, so with no gate every harness stays off and

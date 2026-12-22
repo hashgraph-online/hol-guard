@@ -39121,6 +39121,34 @@
       "expect": "not_allow"
     },
     {
+      "id": "queue-git-stash-apply-guard-kept",
+      "fix_area": "queue",
+      "harnesses": [
+        "claude-code",
+        "codex"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git stash apply --index 'stash^{/guard-kept-0123456789}'"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "queue-git-stash-apply-message-search",
+      "fix_area": "queue",
+      "harnesses": [
+        "claude-code",
+        "codex"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git stash apply --index 'stash^{/wip}'"
+      },
+      "cwd": "org_app",
+      "expect": "review"
+    },
+    {
       "id": "queue-git-stash-apply",
       "fix_area": "queue",
       "harnesses": [
