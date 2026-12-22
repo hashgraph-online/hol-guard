@@ -253,6 +253,27 @@ fn first_install(
         && authority.map_or(controls.is_none(), |authority| authority.is_initial())
 }
 
+/// Name the admitted pack security in a snapshot that names none.
+///
+/// The security state of the active packs is part of the effective digest, but
+/// only the policy publisher knows it. A host caller builds its snapshot from
+/// the saved permissions, so on a device with an active signed pack its digest
+/// could never equal the admitted one. The digest is recomputed over the
+/// caller's own content: the comparison that follows still refuses a snapshot
+/// whose health, revisions or layers differ from the admitted ones.
+fn adopt_admitted_pack_security(
+    binding: &mut guard_contracts::NativeCommandControlBindingV1,
+    admitted: &guard_contracts::NativeCommandControlBindingV1,
+) -> Result<(), String> {
+    if binding.active_security_digest.is_none() && admitted.active_security_digest.is_some() {
+        binding
+            .active_security_digest
+            .clone_from(&admitted.active_security_digest);
+        binding.effective_digest = binding.compute_effective_digest().map_err(str::to_owned)?;
+    }
+    Ok(())
+}
+
 /// [`evaluate_composite`] under an explicit [`AuthorityView`]. Only the
 /// advisory allow-hint op asks for [`AuthorityView::OnceEnrolled`]; nothing
 /// that decides a command does.
@@ -291,6 +312,7 @@ pub(crate) fn evaluate_composite_under(
     binding.validate().map_err(str::to_owned)?;
     if let Some(controls) = controls {
         let admitted = controls.control_binding();
+        adopt_admitted_pack_security(&mut binding, admitted)?;
         if binding.program_digest != admitted.program_digest
             || binding.catalog_digest != admitted.catalog_digest
             || binding.trust_digest != admitted.trust_digest
