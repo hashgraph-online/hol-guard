@@ -1,0 +1,288 @@
+{
+  "worker": {
+    "PreToolUse": {"edge": "review", "receipt": ["split", "final"], "settled_activity": true,
+      "claimed": [[["receipt", "activity"], ["flush_on_failure", "activity"]], [[], []]]},
+    "PostToolUse": {"edge": "post", "receipt": ["post", "post"], "settled_activity": false,
+      "claimed": [[["receipt"], ["receipt"]], [[], []]]},
+    "UserPromptSubmit": {"edge": "prompt", "receipt": ["split", "split"], "settled_activity": false,
+      "claimed": [[["receipt"], ["receipt"]], [[], []]]},
+    "*": {"edge": "return", "receipt": ["split", "split"], "settled_activity": false,
+      "claimed": [[["receipt"], ["receipt"]], [[], []]]}
+  },
+  "writer": {
+    "pre": [
+      [[false, false, false], []],
+      [[false, false, true], []],
+      [[false, true, false], ["edge", "pre"]],
+      [[false, true, true], ["edge", "final", "pre"]],
+      [[true, false, false], ["edge", "receipt"]],
+      [[true, false, true], ["edge", "receipt"]],
+      [[true, true, false], ["edge", "receipt", "pre"]],
+      [[true, true, true], ["edge", "final", "receipt", "pre"]]
+    ],
+    "post": [
+      [[false, false, false], []],
+      [[false, false, true], []],
+      [[false, true, false], ["ack", "single", "post_ack", "post"]],
+      [[false, true, true], ["resume", "remaining"]],
+      [[true, false, false], ["ack", "single", "v2", "receipt"]],
+      [[true, false, true], ["ack", "single", "v2", "receipt"]],
+      [[true, true, false], ["ack", "pair", "receipt", "post_ack", "post"]],
+      [[true, true, true], ["resume", "remaining", "receipt"]]
+    ],
+    "response": [
+      "policy_action",
+      "prompted",
+      "approval_reuse_status"
+    ],
+    "features": {
+      "edge": "hook-edge-evidence-v1",
+      "final": "hook-evidence-final-pre-tool-v1",
+      "receipt": "hook-evidence-writer-v1",
+      "pre": "hook-evidence-pre-tool-v1",
+      "ack": "post-tool-evidence-ack-v1",
+      "remaining": "post-tool-evidence-ack-v1",
+      "resume": "hook-post-tool-discovery-handoff-v1",
+      "single": "hook-post-tool-single-evidence-route-v1",
+      "v2": "hook-post-tool-edge-evidence-v2",
+      "pair": "hook-post-tool-edge-evidence-v1",
+      "post_ack": "post-tool-evidence-ack-v1",
+      "post": "hook-evidence-post-tool-v1"
+    },
+    "requires": {
+      "ack": [
+        "post-tool-evidence-ack-v1"
+      ],
+      "resume": [
+        "post-tool-evidence-ack-v1",
+        "hook-post-tool-discovery-handoff-v1"
+      ],
+      "remaining": [
+        "post-tool-evidence-ack-v1"
+      ],
+      "single": [
+        "hook-post-tool-single-evidence-route-v1"
+      ],
+      "post_ack": [
+        "post-tool-evidence-ack-v1"
+      ]
+    },
+    "excludes": {
+      "remaining": [
+        "hook-post-tool-discovery-handoff-v1"
+      ],
+      "v2": [
+        "hook-post-tool-single-evidence-route-v1"
+      ],
+      "post": [
+        "post-tool-evidence-ack-v1"
+      ]
+    },
+    "advance": [
+      "receipt"
+    ],
+    "bounded": [
+      "resume",
+      "remaining",
+      "ack",
+      "single",
+      "pair",
+      "v2"
+    ],
+    "optional": {
+      "edge": "resident_evidence_client_hook_edge_evidence_feature_missing",
+      "final": "resident_evidence_client_final_pre_tool_feature_missing",
+      "pair": "resident_evidence_client_post_tool_edge_feature_missing",
+      "v2": "resident_evidence_client_post_tool_edge_feature_missing"
+    }
+  },
+  "observation": [
+    "hook-direct-evidence-observation-v1"
+  ],
+  "poll": {
+    "consumer": [
+      {
+        "requires": [
+          "hook-direct-evidence-scheduled-recovery-v1"
+        ],
+        "send": [
+          "resident"
+        ]
+      },
+      {
+        "requires": [
+          "hook-direct-evidence-health-v1",
+          "hook-direct-evidence-health-ack-v1",
+          "hook-direct-evidence-recovery-v1"
+        ],
+        "send": [
+          "handoff",
+          "check",
+          "native",
+          "repair"
+        ],
+        "writer": true
+      },
+      {
+        "requires": [
+          "hook-direct-evidence-health-v1",
+          "hook-direct-evidence-health-ack-v1"
+        ],
+        "send": [
+          "handoff",
+          "check",
+          "native"
+        ],
+        "writer": true
+      },
+      {
+        "requires": [
+          "hook-direct-evidence-health-v1"
+        ],
+        "send": [
+          "handoff"
+        ],
+        "writer": true
+      },
+      {
+        "requires": [],
+        "send": []
+      }
+    ],
+    "unbound": [
+      {
+        "requires": [
+          "hook-direct-evidence-health-v1"
+        ],
+        "send": [
+          "handoff"
+        ],
+        "writer": true
+      },
+      {
+        "requires": [],
+        "send": []
+      }
+    ]
+  },
+  "poll_cursor": [
+    "hook-direct-evidence-observation-v1",
+    "hook-direct-evidence-poll-v1"
+  ],
+  "schema": "hol-guard.hook-evidence-delivery.v1",
+  "shutdown": {
+    "consumer": [
+      {
+        "requires": [
+          "hook-direct-evidence-shutdown-recovery-v1",
+          "hook-direct-evidence-shutdown-recovery-v2"
+        ],
+        "send": [
+          "resident",
+          "select"
+        ]
+      },
+      {
+        "requires": [
+          "hook-direct-evidence-shutdown-recovery-v1",
+          "hook-direct-evidence-health-ack-v1"
+        ],
+        "send": [
+          "handoff",
+          "check",
+          "native",
+          "repair"
+        ]
+      },
+      {
+        "requires": [
+          "hook-direct-evidence-shutdown-recovery-v1"
+        ],
+        "send": [
+          "handoff"
+        ]
+      },
+      {
+        "requires": [
+          "hook-direct-evidence-health-v1",
+          "hook-direct-evidence-health-ack-v1"
+        ],
+        "send": [
+          "handoff",
+          "check"
+        ],
+        "writer": true
+      },
+      {
+        "requires": [
+          "hook-direct-evidence-health-v1"
+        ],
+        "send": [
+          "handoff"
+        ],
+        "writer": true
+      },
+      {
+        "requires": [],
+        "send": []
+      }
+    ],
+    "unbound": [
+      {
+        "requires": [
+          "hook-direct-evidence-health-v1"
+        ],
+        "send": [
+          "handoff"
+        ],
+        "writer": true
+      },
+      {
+        "requires": [],
+        "send": []
+      }
+    ]
+  },
+  "transition": [
+    "hook-direct-evidence-observation-v1",
+    "hook-direct-evidence-health-transition-v1"
+  ],
+  "scheduled": [
+    "hook-direct-evidence-scheduled-observation-v1",
+    "hook-direct-evidence-scheduled-recovery-v1",
+    "hook-direct-evidence-shutdown-recovery-v2"
+  ],
+  "wait": {
+    "published": "hook-direct-evidence-shutdown-wait-v1",
+    "candidate": "hook-direct-evidence-candidate-shutdown-wait-v1"
+  },
+  "legacy_clear": {
+    "pending": [
+      [
+        "pending_epoch_changed"
+      ],
+      [
+        "pending_checked",
+        "check_confirmed"
+      ],
+      [
+        "pending_sent",
+        "ack_current",
+        "ack_confirmed"
+      ]
+    ],
+    "ack": [
+      [
+        "ack_current",
+        "ack_epoch_changed"
+      ],
+      [
+        "ack_current",
+        "ack_confirmed"
+      ]
+    ]
+  },
+  "interval_seconds": 0.25,
+  "max_idle_seconds": 2.0,
+  "idle_multiplier": 2
+}

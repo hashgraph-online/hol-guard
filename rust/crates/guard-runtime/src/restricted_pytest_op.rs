@@ -20,7 +20,14 @@ pub(crate) fn evaluate(
             | "linux_validate_records"
     ) {
         let result = crate::restricted_linux_launch::evaluate(operation, input, budget.deadline());
-        budget.check()?;
+        if let Err(spent) = budget.check() {
+            // Only the preparation walks the host's folders; it names the step it was in.
+            return Err(if operation == "linux_readonly_argv" {
+                crate::restricted_linux_launch::budget_spent_code()
+            } else {
+                spent
+            });
+        }
         return Ok(result);
     }
     if operation == "contained_test_request" {

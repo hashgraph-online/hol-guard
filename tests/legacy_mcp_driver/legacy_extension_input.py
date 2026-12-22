@@ -13,14 +13,14 @@ import os
 from collections.abc import Mapping
 from pathlib import Path
 
-from .models import GuardArtifact
-from .runtime.extension_control_contract import ControlTargetKind, ExtensionControlLayer
+from codex_plugin_scanner.guard.models import GuardArtifact
+from codex_plugin_scanner.guard.runtime.extension_control_contract import ControlTargetKind, ExtensionControlLayer
 
 _CONTRIBUTED_KEYS = ("package_name", "command", "transport", "package_source", "package_version", "env_keys")
 _HEX = frozenset("0123456789abcdef")
 
 
-def build_extension_input(store: object, artifact: GuardArtifact) -> dict[str, object]:
+def legacy_build_extension_input(store: object, artifact: GuardArtifact) -> dict[str, object]:
     metadata = artifact.metadata if isinstance(artifact.metadata, Mapping) else {}
     identity = metadata.get("mcp_server_identity")
     identity = identity if isinstance(identity, Mapping) else {}
@@ -109,7 +109,7 @@ def _server_identity_hash(identity: Mapping[str, object]) -> str | None:
 
 
 def _connection_hash(artifact: GuardArtifact, server_hash: str) -> str:
-    from .runtime.mcp_connection_identity import build_mcp_connection_identity
+    from codex_plugin_scanner.guard.runtime.mcp_connection_identity import build_mcp_connection_identity
 
     server_name = artifact.metadata.get("server_name")
     return build_mcp_connection_identity(
@@ -157,6 +157,10 @@ def _authority_layers(store: object) -> tuple[ExtensionControlLayer, ...]:
     lookup = getattr(store, "read_extension_control_authority_for_registry", None)
     if not callable(lookup):
         return ()
-    from .runtime.command_extensions import BUILT_IN_COMMAND_EXTENSION_REGISTRY
+    from codex_plugin_scanner.guard.runtime.command_extensions import BUILT_IN_COMMAND_EXTENSION_REGISTRY
 
     return tuple(getattr(lookup(BUILT_IN_COMMAND_EXTENSION_REGISTRY), "layers", None) or ())
+
+
+# Historical test-driver names; no production import uses these aliases.
+build_extension_input = legacy_build_extension_input

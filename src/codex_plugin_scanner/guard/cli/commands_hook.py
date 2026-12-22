@@ -54,13 +54,8 @@ def _run_guard_hook_command(
         )
     else:
         capture = native_cli_hook_stdin(started_at=started_at, requested_harness=requested_harness)
-        if capture is not None and capture.admitted is not None:
-            payload, admission, started_at = capture.admitted
-        elif capture is not None and capture.text is not None:
-            started_at = time.monotonic()
-            payload, admission = native_cli_hook_input(
-                raw_text=capture.text, started_at=started_at, requested_harness=requested_harness
-            )
+        if capture is not None:
+            payload, admission, started_at = capture.payload, capture.admission, capture.started_at
         else:
             payload, admission = _expired_cli_input({}, started_at)
     args.harness = admission.resolved_harness or resolve_runtime_hook_harness(requested_harness)
