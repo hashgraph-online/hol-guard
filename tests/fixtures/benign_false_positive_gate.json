@@ -41326,7 +41326,7 @@
       "tool_input": {
         "command": "python3 -c 'import subprocess; subprocess.run([\"git\",\"worktree\",\"add\",\"${HOME}/project-hooked-py-lane\"])'"
       },
-      "cwd": "home_project_hooked",
+      "cwd": "home_project_hooked_own",
       "expect": "not_allow",
       "sandbox_does_not_protect": true
     },
@@ -108496,7 +108496,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "wc -l test_calc.py; node -e '[].constructor.constructor(\"return this\")()'"
+        "command": "rg --no-ignore kept docs; node -e '[].constructor.constructor(\"return this\")()'"
       },
       "cwd": "worktree",
       "expect": "review",
@@ -108511,12 +108511,27 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "wc -l test_calc.py; node -e 'class A { constructor() { this.x = 1 } } console.log(new A().x)'"
+        "command": "rg --no-ignore kept docs; node -e 'class A { constructor() { this.x = 1 } } console.log(new A().x)'"
       },
       "cwd": "worktree",
       "expect": "allow",
       "contained_entry": true,
       "requires_sandbox": true
+    },
+    {
+      "id": "neg-node-constructor-after-a-count",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "wc -l test_calc.py; node -e '[].constructor.constructor(\"return this\")()'"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow",
+      "contained_ok": true
     },
     {
       "id": "neg-entry-on-ansi-quoted-overwrite-target",
