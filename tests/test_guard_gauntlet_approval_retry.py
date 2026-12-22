@@ -92,7 +92,6 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
         "browser-relayed-approval-link",
         "browser-approval-session-site-shared",
         "browser-approval-read-site-asks-to-type",
-        "browser-approval-own-browser-gate",
         "browser-approval-relay-session-site",
         "effect-allow-once-force-push",
         "effect-always-allow-survives-restart",

@@ -2,8 +2,7 @@
 //!
 //! With contained entry on, a local command Guard cannot prove safe runs in
 //! the workspace sandbox as issued instead of asking the person. It is on by
-//! default only for a harness whose pair with this platform passed
-//! conformance. The gate lives in the Guard home
+//! default only for the pairs on `DEFAULT_ON_PAIRS`. The gate lives in the Guard home
 //! (`guard_command::contained_entry`), where the hook and the sink both read
 //! it. This module only edits that file.
 //! `hol-guard sandbox mode` is handed to `sandbox_mode_cli`, and `sandbox on`,
@@ -274,20 +273,31 @@ fn error_code(error: &std::io::Error) -> &'static str {
     }
 }
 
+/// Create the Guard home, private to its owner, when nothing is there.
+pub(crate) fn ensure_guard_home(home: &Path) -> std::io::Result<()> {
+    if std::fs::symlink_metadata(home).is_ok() {
+        return Ok(());
+    }
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    builder.create(home)
+}
+
 /// Apply the action and return the harnesses contained entry is on for.
 /// `status` only reads: the gate is replaced by rename, so a read needs no
-/// lock. A Guard home that is not there has no gate, so `off` has nothing to
-/// change there. `on` clears a harness's earlier decline; `off` records one,
+/// lock. `off` creates a Guard home that is not there, to record the choice. `on` clears a harness's earlier decline; `off` records one,
 /// so a harness the user turned off stays off when its pair later qualifies.
 fn apply(options: &Options, home: &Path) -> std::io::Result<BTreeSet<String>> {
     match options.action {
         Some(Action::Status) | None => return Ok(contained_entry::enabled_harnesses(home)),
-        Some(Action::Off)
-            if std::fs::symlink_metadata(home)
-                .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound) =>
-        {
-            return Ok(BTreeSet::new());
-        }
+        // A turn-off is a choice a later default must not undo, so it is
+        // recorded even before anything else made the Guard home.
+        Some(Action::Off) => ensure_guard_home(home)?,
         _ => {}
     }
     let named: BTreeSet<String> = if options.harnesses.is_empty() {
