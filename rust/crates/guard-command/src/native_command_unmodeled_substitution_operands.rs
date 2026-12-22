@@ -108,6 +108,13 @@ struct Statement {
 impl Statement {
     fn finish_word(&mut self) {
         let word = std::mem::take(&mut self.word);
+        // `trap` runs its operand as shell text when the signal arrives, so
+        // what a substitution prints there is a program the text never spells.
+        // The shell drops the quotes of `tr""ap`, and `command` or `builtin`
+        // can stand in front of it.
+        if word.replace('"', "") == "trap" {
+            self.literal_program = Some(false);
+        }
         if word.is_empty()
             || self.literal_program.is_some()
             || SHELL_PREFIXES.contains(&word.as_str())
@@ -115,16 +122,12 @@ impl Statement {
         {
             return;
         }
-        // `trap` runs its operand as shell text when the signal arrives, so
-        // what a substitution prints there is a program the text never spells.
-        let runs_its_operand = word.trim_matches('"') == "trap";
         self.literal_program = Some(
             matches!(word.as_str(), "[" | "[[")
-                || !runs_its_operand
-                    && word.chars().all(|character| {
-                        character.is_alphanumeric()
-                            || matches!(character, '_' | '-' | '.' | '/' | '+' | ':' | '~' | '"')
-                    }),
+                || word.chars().all(|character| {
+                    character.is_alphanumeric()
+                        || matches!(character, '_' | '-' | '.' | '/' | '+' | ':' | '~' | '"')
+                }),
         );
     }
 
