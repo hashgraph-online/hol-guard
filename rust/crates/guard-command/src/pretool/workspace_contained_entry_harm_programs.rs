@@ -77,7 +77,7 @@ pub(super) fn held(name: &str, segment: &CommandSegmentV1) -> bool {
         || acts_on_a_remote_service(segment)
         || runs_unread_code(name, &arguments)
         || searches_hidden_files(name, &arguments)
-        || hands_over_a_shell(name, &arguments)
+        || hands_over_a_shell(name, segment)
         || (UNREAD_SHELLS.contains(&name) && !scripts(name, segment).is_empty())
         || changes_a_database(name, &arguments)
         || reads_piped_code(name, &arguments, segment.pipeline_index)
@@ -161,16 +161,9 @@ fn searches_hidden_files(name: &str, arguments: &[&str]) -> bool {
 }
 
 /// Whether an unlisted program is handed a shell and a command for it, as
-/// `caffeinate sh -c` is.
-fn hands_over_a_shell(name: &str, arguments: &[&str]) -> bool {
-    !TAKES_NO_COMMAND.contains(&name)
-        && arguments.iter().enumerate().any(|(at, word)| {
-            SHELLS.contains(&super::super::super::super::executable_basename(word))
-                && arguments[at + 1..]
-                    .iter()
-                    .take_while(|flag| flag.starts_with('-'))
-                    .any(|flag| !flag.starts_with("--") && flag.contains('c'))
-        })
+/// `caffeinate sh -c` is, whatever options stand before the command.
+fn hands_over_a_shell(name: &str, segment: &CommandSegmentV1) -> bool {
+    !SHELLS.contains(&name) && !scripts(name, segment).is_empty()
 }
 
 /// A local database told to change what it holds, or given its statements
