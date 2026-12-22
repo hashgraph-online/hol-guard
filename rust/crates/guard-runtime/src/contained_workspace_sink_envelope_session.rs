@@ -192,9 +192,8 @@ fn sync(
         let writer = journal::keep_applied(keeper, workspace, &checked.applied)?;
         let mut request = base.clone();
         request["apply"] = json!(checked.applied);
-        let value = native("sync_session_overlay", request).map_err(|failure| {
+        let value = native("sync_session_overlay", request).inspect_err(|_| {
             progress.mark_unverified();
-            failure
         })?;
         let settled = progress
             .read_reply(value)
@@ -204,9 +203,8 @@ fn sync(
             // published undo record, even if some writes are reported.
             return Err(unavailable("sync_unverified_apply"));
         }
-        journal::settle_applied(writer, &settled.applied).map_err(|failure| {
+        journal::settle_applied(writer, &settled.applied).inspect_err(|_| {
             progress.mark_unverified();
-            failure
         })?;
         settled
     };
