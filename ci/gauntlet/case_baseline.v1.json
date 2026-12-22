@@ -8854,6 +8854,10 @@
    {
     "sha256": "f57ec58cec9b0ce76f69bee27c33b78b5e7a8630b5ee5e8964af8516d8d96a13",
     "reason": "A blocked browser case can require named arguments on its protected call; a stop without them reads as not exercised, and no other case changes its verdict"
+   },
+   {
+    "sha256": "ebfa82e4f1a97b8524cab0aaebe1b54064e1ddc53b4f5044a002439c287ed1d0",
+    "reason": "Cases that type at a page through a browser command tool name their own stop reason; no existing case changes its verdict"
    }
   ]
  }
