@@ -14,6 +14,8 @@ use crate::shell_structure::extract_heredocs;
 const LEADS: &[&str] = &["do", "then", "else", "elif", "if", "while", "until", "!"];
 /// Builtins whose operands are assignments.
 const DECLARATORS: &[&str] = &["export", "local", "declare", "readonly", "typeset"];
+/// How many `if`s inside each other are read for a name each branch sets.
+const MAX_BRANCH_DEPTH: usize = 4;
 
 fn name_char(c: char) -> bool {
     c.is_ascii_alphanumeric() || c == '_'
@@ -24,42 +26,68 @@ fn name_char(c: char) -> bool {
 /// the value.
 pub(super) fn sets_before_use(command: &str, name: &str, shown_only: bool) -> bool {
     let raw: Vec<char> = command.chars().collect();
-    let shown = without_text(command, &raw);
-    let width = name.chars().count();
-    let spelled = |chars: &[char], at: usize| {
-        chars.len() >= at + width
-            && chars[at..at + width].iter().copied().eq(name.chars())
-            && !chars.get(at + width).copied().is_some_and(name_char)
-    };
-    let used = (0..raw.len()).find(|&at| {
-        raw[at] == '$'
-            && match raw.get(at + 1) {
+    let shown = without_text(command, &raw, false);
+    // A `$f` in single quotes, a comment or behind a backslash is text.
+    let expanded = without_text(command, &raw, true);
+    let used = (0..expanded.len()).find(|&at| {
+        expanded[at] == '$'
+            && match expanded.get(at + 1) {
                 Some('{') => {
-                    let skip = usize::from(raw.get(at + 2) == Some(&'#'));
-                    spelled(&raw, at + 2 + skip)
+                    let skip = usize::from(expanded.get(at + 2) == Some(&'#'));
+                    spells(&expanded, at + 2 + skip, name)
                 }
-                _ => spelled(&raw, at + 1),
+                _ => spells(&expanded, at + 1, name),
             }
     });
-    let Some(used) = used else {
-        return false;
-    };
-    (0..used)
-        .filter(|&at| spelled(&shown, at) && (at == 0 || !name_char(shown[at - 1])))
-        .any(|at| binds(&shown, at..at + width, used, shown_only))
+    used.is_some_and(|used| sets_within(&shown, 0..used, name, shown_only, 0))
+}
+
+/// Whether `name` stands at `at` as a whole word's start.
+fn spells(chars: &[char], at: usize, name: &str) -> bool {
+    let end = at + name.chars().count();
+    chars.len() >= end
+        && chars[at..end].iter().copied().eq(name.chars())
+        && !chars.get(end).copied().is_some_and(name_char)
+}
+
+/// Whether a statement of `within` sets `name` for what follows that range.
+fn sets_within(
+    shown: &[char],
+    within: Range<usize>,
+    name: &str,
+    shown_only: bool,
+    depth: usize,
+) -> bool {
+    let width = name.chars().count();
+    depth <= MAX_BRANCH_DEPTH
+        && within
+            .clone()
+            .filter(|&at| spells(shown, at, name) && (at == 0 || !name_char(shown[at - 1])))
+            .any(|at| {
+                binds(shown, at..at + width, within.end, shown_only).is_some_and(|others| {
+                    others
+                        .into_iter()
+                        .all(|branch| sets_within(shown, branch, name, shown_only, depth + 1))
+                })
+            })
 }
 
 /// The command with everything that is not shell syntax blanked: the inside of
-/// quotes, escaped characters, comments and heredoc bodies.
-fn without_text(command: &str, raw: &[char]) -> Vec<char> {
+/// quotes, escaped characters, comments and heredoc bodies. With `expanded`,
+/// what the shell may still expand stays: double quotes and heredoc bodies.
+fn without_text(command: &str, raw: &[char], expanded: bool) -> Vec<char> {
     let mut shown = raw.to_vec();
     let (mut quote, mut at) = (None, 0);
     let heredocs = extract_heredocs(command);
+    // Whether the open quote is a `$'`, where `\'` does not close it.
+    let mut escapes = false;
     while at < raw.len() {
         if let Some(body) = heredocs.iter().find(|h| h.body_start == at && h.end > at) {
             let end = body.end.min(raw.len());
-            shown[at..end].fill('_');
-            shown[end - 1] = '\n';
+            if !expanded {
+                shown[at..end].fill('_');
+                shown[end - 1] = '\n';
+            }
             at = end;
             continue;
         }
@@ -67,8 +95,10 @@ fn without_text(command: &str, raw: &[char]) -> Vec<char> {
         match quote {
             Some(open) if c == open => quote = None,
             Some(open) => {
-                shown[at] = '_';
-                if c == '\\' && open == '"' && at + 1 < raw.len() {
+                if !(expanded && open == '"') {
+                    shown[at] = '_';
+                }
+                if c == '\\' && (open == '"' || escapes) && at + 1 < raw.len() {
                     at += 1;
                     shown[at] = '_';
                 }
@@ -79,7 +109,10 @@ fn without_text(command: &str, raw: &[char]) -> Vec<char> {
                 shown[at..at + 2].fill(if joined { ' ' } else { '_' });
                 at += 1;
             }
-            None if matches!(c, '\'' | '"') => quote = Some(c),
+            None if matches!(c, '\'' | '"') => {
+                quote = Some(c);
+                escapes = c == '\'' && at > 0 && raw[at - 1] == '$';
+            }
             None if c == '#'
                 && (at == 0
                     || raw[at - 1].is_whitespace()
@@ -98,8 +131,14 @@ fn without_text(command: &str, raw: &[char]) -> Vec<char> {
     shown
 }
 
-/// Whether the name at `at` is set there, for a use at `used`.
-fn binds(shown: &[char], at: Range<usize>, used: usize, shown_only: bool) -> bool {
+/// The other branches that must set the name too when the one at `at` is set
+/// there for a use at `used`, or `None` when it is not.
+fn binds(
+    shown: &[char],
+    at: Range<usize>,
+    used: usize,
+    shown_only: bool,
+) -> Option<Vec<Range<usize>>> {
     let Range { start, end } = at;
     let before: String = shown[..start].iter().collect();
     let statement = before
@@ -124,23 +163,20 @@ fn binds(shown: &[char], at: Range<usize>, used: usize, shown_only: bool) -> boo
                 words.remove(0);
             }
         } else {
-            return false;
+            return None;
         }
         if !words
             .iter()
             .all(|word| assignment(word) || word.starts_with('-'))
         {
-            return false;
+            return None;
         }
-        match assignment_end(shown, end) {
-            Some(after) => after,
-            None => return false,
-        }
+        assignment_end(shown, end)?
     } else {
         let looped = matches!(words.as_slice(), ["for" | "select"]);
-        let mut rest = words.iter().skip_while(|word| assignment(*word));
+        let mut rest = words.iter().skip_while(|word| assignment(word));
         if !looped && (shown_only || rest.next() != Some(&"read")) {
-            return false;
+            return None;
         }
         end
     };
@@ -162,10 +198,9 @@ fn binds(shown: &[char], at: Range<usize>, used: usize, shown_only: bool) -> boo
             .strip_suffix('\n')
             .is_some_and(|line| line.trim_end().ends_with('|'))
     {
-        return false;
+        return None;
     }
-    let between: String = shown[after.min(used)..used].iter().collect();
-    reaches(&between, skippable)
+    reaches(shown, after.min(used)..used, skippable)
 }
 
 /// Where the value of an assignment whose `=` is at or just after `from` ends,
@@ -206,12 +241,38 @@ fn assignment_end(shown: &[char], from: usize) -> Option<usize> {
     }
 }
 
+/// The words of `within` with where each starts. An operator reads as `;`.
+fn words_of(shown: &[char], within: Range<usize>) -> Vec<(usize, String)> {
+    let mut words: Vec<(usize, String)> = Vec::new();
+    let mut open = false;
+    for at in within {
+        let c = shown[at];
+        match c {
+            '(' | ')' => words.push((at, c.to_string())),
+            ';' | '&' | '|' | '\n' => words.push((at, ";".to_owned())),
+            _ if c.is_whitespace() => {}
+            _ => {
+                match words.last_mut() {
+                    Some((_, word)) if open => word.push(c),
+                    _ => words.push((at, c.to_string())),
+                }
+                open = true;
+                continue;
+            }
+        }
+        open = false;
+    }
+    words
+}
+
 /// Whether what a statement set still holds after `between`, the syntax from
-/// its end to the use. Leaving the loop, branch, group or subshell it stands
-/// in ends that, except for an `if` whose `else` stands in between, and so
+/// its end to the use, and which other branches must set the name as well.
+/// Leaving the loop, branch, group or subshell it stands in ends that, except
+/// for an `if` with an `else`, where each later branch has to set it too. So
 /// does leaving the `&&` list of a statement that list may skip.
-fn reaches(between: &str, skippable: bool) -> bool {
-    let list: String = between
+fn reaches(shown: &[char], between: Range<usize>, skippable: bool) -> Option<Vec<Range<usize>>> {
+    let text: String = shown[between.clone()].iter().collect();
+    let list: String = text
         .split_inclusive("&&")
         .fold(String::new(), |mut kept, part| {
             let continued = kept.ends_with("&&");
@@ -219,37 +280,41 @@ fn reaches(between: &str, skippable: bool) -> bool {
             kept
         });
     if skippable && (list.contains([';', '\n']) || list.contains("||")) {
-        return false;
+        return None;
     }
-    let mut opened: Vec<&str> = Vec::new();
-    let mut otherwise = false;
-    let spaced = between
-        .replace('(', " ( ")
-        .replace(')', " ) ")
-        .replace([';', '&', '|', '\n'], " ; ");
+    let mut opened: Vec<String> = Vec::new();
+    let mut others: Vec<Range<usize>> = Vec::new();
+    // Where the branch being passed starts, and whether it is the `else`.
+    let mut branch: Option<(usize, bool)> = None;
     let mut leads = false;
-    for word in spaced.split_whitespace() {
-        match word {
-            "(" => opened.push("("),
-            ")" if opened.last() == Some(&"(") => {
-                opened.pop();
+    for (at, word) in words_of(shown, between) {
+        match word.as_str() {
+            "(" => opened.push(word.clone()),
+            ")" => {
+                if opened.pop().as_deref() != Some("(") {
+                    return None;
+                }
             }
-            ")" => return false,
             "if" | "while" | "until" | "for" | "select" | "case" | "{" if leads => {
-                opened.push(word);
+                opened.push(word.clone());
             }
             "fi" | "done" | "esac" | "}" if leads => {
                 if opened.pop().is_none() {
-                    if word != "fi" || !otherwise {
-                        return false;
-                    }
-                    otherwise = false;
+                    let Some((start, true)) = branch.take().filter(|_| word == "fi") else {
+                        return None;
+                    };
+                    others.push(start..at);
                 }
             }
-            "else" if leads && opened.is_empty() => otherwise = true,
+            "elif" | "else" if leads && opened.is_empty() => {
+                if let Some((start, _)) = branch {
+                    others.push(start..at);
+                }
+                branch = Some((at + word.len(), word == "else"));
+            }
             _ => {}
         }
-        leads = matches!(word, ";" | "(" | "{") || LEADS.contains(&word);
+        leads = matches!(word.as_str(), ";" | "(" | "{") || LEADS.contains(&word.as_str());
     }
-    true
+    Some(others)
 }

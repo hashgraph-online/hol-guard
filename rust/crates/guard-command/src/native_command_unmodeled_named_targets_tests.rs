@@ -87,6 +87,17 @@ fn a_guarded_name_elsewhere_keeps_the_target_as_written() {
         "false && f=a; ./rig > \"$f\"",
         "true || f=a; ./rig > \"$f\"",
         "if false; then f=a; fi; ./rig > \"$f\"",
+        // One branch sets it and another leaves it to the caller.
+        "if false; then f=a; else :; fi; ./rig > \"$f\"",
+        "if false; then f=a; elif true; then :; else f=b; fi; ./rig > \"$f\"",
+        "if false; then f=a; elif true; then f=b; fi; ./rig > \"$f\"",
+        "if a; then f=a; else if b; then f=b; fi; fi; ./rig > \"$f\"",
+        "if a; then f=a; else true && f=b; fi; ./rig > \"$f\"",
+        "if a; then f=a; else (f=b); fi; ./rig > \"$f\"",
+        // The first use is real in double quotes and after `$'\''`.
+        "echo \"it's $f\"; f=a; ./rig > \"$f\"",
+        "cat <<E\ndon't\nE\n./rig > \"$f\"; f=a; echo 'x' \"$f\"",
+        "echo $'\\''; ./rig > \"$f\"; f=a; echo 'x' \"$f\"",
         "for f in; do :; done; ./rig > \"$f\"",
         "./rig > \"$f\"; f=a",
         // A line of a file names the whole path, and the text shows none of it.
@@ -112,6 +123,14 @@ fn a_guarded_name_elsewhere_keeps_the_target_as_written() {
         "f=\"out/a b.txt\"\n./rig > \"$f\"",
         "if [ -d out ]; then f=out/a; else f=a; fi; ./rig > \"$f\"",
         "f=a; for i in 1 2; do ./rig $i; done; ./rig > \"$f\"",
+        "if a; then f=a; elif b; then f=b; else f=c; fi; ./rig > \"$f\"",
+        "if a; then f=a; else if b; then f=b; else f=c; fi; fi; ./rig > \"$f\"",
+        "if a; then f=a\nelse\n  f=b\nfi\n./rig > \"$f\"",
+        // Text that spells the name uses nothing.
+        "echo '$f'; f=a; ./rig > \"$f\"",
+        "echo x # writes $f\nf=a; ./rig > \"$f\"",
+        "echo \\$f; f=a; ./rig > \"$f\"",
+        "echo \"\\$f\"; f=a; ./rig > \"$f\"",
         "f=${g:-out.txt}; ./rig > \"$f\"",
         "for f in a.txt b.txt; do ./rig > \"$f\"; done",
     ] {

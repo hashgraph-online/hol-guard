@@ -58,13 +58,13 @@ pub(super) fn named_target(target: &str, command: &str) -> Option<String> {
     let hidden = path
         .split('/')
         .any(|part| part.starts_with('.') && !matches!(part, "." | ".."));
-    (!quoted
-        && !path.is_empty()
-        && !path.starts_with('-')
-        && !hidden
-        && !crate::pretool::sensitive_read_path_argument(&path)
-        && !(computed && names_a_guarded_file(command, leads, finishes_a_name(&path))))
-    .then_some(path)
+    let refused = quoted
+        || path.is_empty()
+        || path.starts_with('-')
+        || hidden
+        || crate::pretool::sensitive_read_path_argument(&path)
+        || (computed && names_a_guarded_file(command, leads, finishes_a_name(&path)));
+    (!refused).then_some(path)
 }
 
 /// The text after the parameter whose `$` was just read: an ordinary name the
