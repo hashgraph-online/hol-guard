@@ -164,11 +164,7 @@ pub(super) fn argv_with_system(
     let helper = canonical(
         &std::env::current_exe().map_err(|_| "The packaged Linux boundary is unavailable.")?,
     )?;
-    let mut images: BTreeSet<_> = input
-        .allowed_executables
-        .iter()
-        .map(|p| canonical(p))
-        .collect::<Result<_>>()?;
+    let mut images = super::approved_images::resolve(&input.allowed_executables, canonical)?;
     let mut loaders = Vec::new();
     for image in &images {
         let mut prefix = [0u8; 4];

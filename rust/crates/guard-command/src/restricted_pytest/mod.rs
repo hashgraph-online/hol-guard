@@ -228,6 +228,8 @@ mod mapping_snapshot;
 mod mapping_tests;
 mod node_tool_plan;
 mod paths;
+#[cfg(test)]
+mod producer_resolved_tests;
 mod profiles;
 mod startup_modules;
 #[cfg(target_os = "linux")]

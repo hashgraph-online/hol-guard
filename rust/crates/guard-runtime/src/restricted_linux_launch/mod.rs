@@ -1,5 +1,7 @@
 //! The private namespace launcher executes only the fixed, hash-bound plan.
 #[cfg(target_os = "linux")]
+mod approved_images;
+#[cfg(target_os = "linux")]
 mod argv;
 #[cfg(target_os = "linux")]
 mod json;
