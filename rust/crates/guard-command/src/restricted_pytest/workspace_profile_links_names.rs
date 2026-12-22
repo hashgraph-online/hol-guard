@@ -1,6 +1,28 @@
-//! Which names under a box's roots mark a credential store.
+//! Which names under a box's roots mark a credential store or a Git index,
+//! and what the search remembers of the files behind them.
 
-use std::path::Path;
+use std::collections::{BTreeMap, BTreeSet};
+use std::os::unix::fs::MetadataExt;
+use std::path::{Path, PathBuf};
+
+use super::walker::unfound;
+use super::{FileId, CREDENTIAL_NAMES_REASON_CODE, MAX_ALIASES, MAX_CREDENTIAL_NAMES};
+use crate::restricted_command::RestrictedPytestError;
+
+/// The most linked indexes of Git object stores the box names.
+const MAX_INDEXES: usize = 256;
+
+/// The names a box withholds.
+#[derive(Default)]
+pub(in crate::restricted_pytest) struct Withheld {
+    /// Neither read nor written.
+    pub(in crate::restricted_pytest) closed: Vec<PathBuf>,
+    /// Read, so a gating hook can run, and never written.
+    pub(in crate::restricted_pytest) unwritable: Vec<PathBuf>,
+    /// Linked indexes of a Git object store, which hold nothing secret: read,
+    /// and never written. A backend that can only hide a file leaves them.
+    pub(in crate::restricted_pytest) indexes: Vec<PathBuf>,
+}
 
 /// Whether `relative`, a path below `root`, is named like a credential store
 /// by the rule the read review applies. A name inside `.git` is Git's own
@@ -16,6 +38,22 @@ pub(super) fn credential_named(root: &Path, relative: &str) -> bool {
         && !in_cargo_build_directory(root, relative)
 }
 
+/// Whether `relative` is an index Git derives for an object store: the pack
+/// list or the commit graph. `alternates` is not one, since it names another
+/// store for Git to read.
+pub(super) fn git_object_index(relative: &str) -> bool {
+    let parts: Vec<String> = relative.split('/').map(str::to_ascii_lowercase).collect();
+    let parts: Vec<&str> = parts.iter().map(String::as_str).collect();
+    match parts.as_slice() {
+        [.., ".git", "objects", "info", "packs" | "commit-graph"] => true,
+        [.., ".git", "objects", "info", "commit-graphs", name] => {
+            *name == "commit-graph-chain"
+                || (name.starts_with("graph-") && name.ends_with(".graph"))
+        }
+        _ => false,
+    }
+}
+
 /// Whether `relative` lies under a `target` directory beside a `Cargo.toml`.
 fn in_cargo_build_directory(root: &Path, relative: &str) -> bool {
     let parts: Vec<&str> = relative.split('/').collect();
@@ -28,4 +66,78 @@ fn in_cargo_build_directory(root: &Path, relative: &str) -> bool {
                 && std::fs::symlink_metadata(root.join(parts[..at].join("/")).join("Cargo.toml"))
                     .is_ok_and(|metadata| metadata.is_file())
         })
+}
+
+/// The credential-named files the box withholds: all of `named` but the
+/// tracked, secret-free documents the read review opens and the files that
+/// still hold the blob their repository committed. The object store under
+/// `.git` already gives a command the second kind, so withholding them hides
+/// nothing and only breaks `git add -u` or a reader handed `git ls-files`.
+/// Too many to name, or a name that is not text, refuses the box, so the
+/// command keeps its review.
+pub(super) fn untracked(
+    named: Vec<(PathBuf, &Path)>,
+) -> Result<Vec<PathBuf>, RestrictedPytestError> {
+    use crate::pretool::search_scope_tracked::blobs::CommittedBlobs;
+    use crate::pretool::search_scope_tracked::names::{document_walk, tracked_document};
+    let _walk = document_walk();
+    let mut committed = CommittedBlobs::default();
+    let kept: Vec<PathBuf> = named
+        .into_iter()
+        .filter(|(path, root)| !tracked_document(path, root.to_str()))
+        .filter(|(path, _)| !committed.unchanged(path))
+        .map(|(path, _)| path)
+        .collect();
+    if kept.len() > MAX_CREDENTIAL_NAMES || kept.iter().any(|name| name.to_str().is_none()) {
+        return Err(RestrictedPytestError::new(
+            CREDENTIAL_NAMES_REASON_CODE,
+            "HOL Guard did not run this command in its workspace sandbox: the workspace holds \
+             more credential-named files than the sandbox can withhold by name.",
+        ));
+    }
+    Ok(kept)
+}
+
+/// Sorts every name found of the linked `indexes`: the index names, returned,
+/// and any other, added to `unwritable`. The box may write a name no rule
+/// covers, so one of those is hidden where a backend cannot make a file
+/// read-only.
+pub(super) fn index_lists(
+    indexes: impl Iterator<Item = BTreeSet<PathBuf>>,
+    index_names: &BTreeSet<PathBuf>,
+    unwritable: &mut Vec<PathBuf>,
+) -> Result<Vec<PathBuf>, RestrictedPytestError> {
+    let (list, other): (Vec<PathBuf>, Vec<PathBuf>) = indexes
+        .flatten()
+        .partition(|name| index_names.contains(name));
+    unwritable.extend(other);
+    let mut all = unwritable.iter().chain(&list);
+    if unwritable.len() > MAX_ALIASES
+        || list.len() > MAX_INDEXES
+        || all.any(|name| name.to_str().is_none())
+    {
+        return Err(unfound());
+    }
+    Ok(list)
+}
+
+/// Records a linked protected file with the most links any look at it saw, so
+/// a name removed between two looks leaves the count short and refuses.
+pub(super) fn keep_count(linked: &mut BTreeMap<FileId, u64>, id: FileId, count: u64) {
+    let kept = linked.entry(id).or_insert(count);
+    *kept = count.max(*kept);
+}
+
+/// Records the file a walk saw under a protected or credential name.
+pub(super) fn keep_seen(
+    seen: &mut BTreeMap<PathBuf, BTreeMap<FileId, u64>>,
+    path: &Path,
+    metadata: &std::fs::Metadata,
+) {
+    let id = (metadata.dev(), metadata.ino());
+    keep_count(
+        seen.entry(path.to_path_buf()).or_default(),
+        id,
+        metadata.nlink(),
+    );
 }

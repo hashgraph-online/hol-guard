@@ -34,11 +34,11 @@ A successful start response can mean a background verification job was accepted.
 
 ### Codex summary size
 
-Codex sums up older turns of a long session once it passes a size, set by its own `model_auto_compact_token_limit`. `hol-guard context lean on` sets that size to 60,000 tokens in `~/.codex/config.toml` (or `$CODEX_HOME/config.toml` when that is set). Add `--limit N` to pick another size from 10,000 to 10,000,000. `hol-guard context lean off` removes it again, and `hol-guard context lean` (or `lean status`) reports the current state. `--json` gives the same state as JSON. Guard never turns this on by itself.
+Codex sums up older turns of a long session once it passes a size, set by its own `model_auto_compact_token_limit`. `hol-guard context lean on --limit N` writes the size you pick (10,000 to 10,000,000) to `~/.codex/config.toml` (or `$CODEX_HOME/config.toml` when that is set). `hol-guard context lean off` removes it again, and `hol-guard context lean` (or `lean status`) reports the current state. `--json` gives the same state as JSON. Guard sets no size of its own: `lean on` without `--limit` changes nothing.
 
-Every request sends the whole chat again, so in a long chat most of the bill is finished work being sent once more. A summary drops it. In return, Codex knows the older turns only from the summary and reads some files again. [What it does to the bill](tool-output-and-usage.md#what-hol-guard-context-lean-does-to-the-bill) has the measurements.
+A smaller chat is not a cheaper chat. The provider bills the part of the chat it has already seen at a fraction of the input price, and after each summary Codex reads again, at full price, the files it had already read. In Guard's long-task benchmark a 30,000-token limit halved the tokens Codex sent but barely changed the bill. Use this when you want a short chat, not to save money.
 
-Do not go much below the default. A real Codex chat holds about 30,000 tokens right after a summary, so a limit near that makes Codex sum up again and again. An earlier benchmark with a 30,000-token limit halved the tokens Codex sent and barely changed the bill. Guard versions of that time wrote 30,000 on `lean on`. That value stays until you run `hol-guard context lean on` again or remove it with `hol-guard context lean off`.
+Earlier Guard versions wrote 30,000 on `lean on`. That value stays until you remove it with `hol-guard context lean off`.
 
 Guard records the value it wrote and only ever removes that value. If your config already sets a limit, or you change Guard's value later, the command reports `yours` and leaves the file as it is. The edit keeps your comments and layout, takes the same lock as Guard's Codex hook install, and refuses to write over a config file it cannot parse. This command edits the Codex config directly and does not need the CIGAR service to be running.
 

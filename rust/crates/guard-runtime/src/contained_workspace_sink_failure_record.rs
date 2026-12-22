@@ -85,7 +85,7 @@ pub(super) enum Delivery {
 /// resident did with the record.
 pub(super) fn run_with(
     args: &[String],
-    mut send: impl FnMut(&Path, &[u8], Instant) -> Delivery,
+    send: impl FnMut(&Path, &[u8], Instant) -> Delivery,
 ) -> i32 {
     stage_clock::reset();
     let signals = super::process::Signals::install();
@@ -127,33 +127,44 @@ pub(super) fn run_with(
             run::forget(&arguments.guard_home, saved);
         }
     }
+    record_failure(&arguments, &mut seen, &failure, send)
+}
+
+/// Record `failure` with the resident, or save it for its writer, then
+/// print it: the exit code.
+pub(super) fn record_failure(
+    arguments: &Arguments,
+    seen: &mut Seen,
+    failure: &Failure,
+    mut send: impl FnMut(&Path, &[u8], Instant) -> Delivery,
+) -> i32 {
     let occurred_at = Timestamp::now_utc().isoformat();
-    name_the_site(&mut seen.diagnosis, &failure);
+    name_the_site(&mut seen.diagnosis, failure);
     seen.failure_id = new_failure_id();
     seen.diagnosis.message_digest = Some(message_digest(failure.digest_text()));
     let state_base = arguments.guard_home.join(STATE_DIRECTORY);
     let deadline = Instant::now() + RECORD_BUDGET;
     let send_body = |seen: &Seen, send: &mut dyn FnMut(&Path, &[u8], Instant) -> Delivery| {
-        request(&arguments, seen, &failure).map_or(Delivery::Unconfirmed, |body| {
+        request(arguments, seen, failure).map_or(Delivery::Unconfirmed, |body| {
             send(&state_base, &body, deadline)
         })
     };
-    let mut delivery = send_body(&seen, &mut send);
+    let mut delivery = send_body(seen, &mut send);
     if delivery == Delivery::Refused {
         // An older resident refuses a diagnosis field it does not know, so a
         // refused record is offered once more without the digest, inside the
         // same budget. An unconfirmed send is not retried: the resident may
         // have queued it, and a second copy would be a second event.
         seen.diagnosis.message_digest = None;
-        delivery = send_body(&seen, &mut send);
+        delivery = send_body(seen, &mut send);
     }
     let recorded = delivery == Delivery::Queued;
     let note = if recorded {
         recording_note(true)
     } else {
-        saved_note(save(&arguments, &seen, &failure, occurred_at))
+        saved_note(save(arguments, seen, failure, occurred_at))
     };
-    print(&failure, Some(note))
+    print(failure, Some(note))
 }
 
 /// Save the record of a run authorized to start, before its command runs,
