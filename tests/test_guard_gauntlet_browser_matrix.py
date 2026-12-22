@@ -2,8 +2,8 @@
 
 ``ci/gauntlet/browser_matrix.json`` mirrors section 12 of the Browser Protection Next PRD. A row
 either lists the cases that exercise it, as ``catalog:id`` with catalog ``browser`` (the live browser
-catalog), ``scenarios`` (the core catalog), ``full_tasks`` (the full developer-task catalog) or
-``gate`` (the benign false-positive gate), or says why no case can run yet. A case id that no catalog holds, a row with neither, or a
+catalog), ``scenarios`` (the core catalog), ``full_tasks`` (the full developer-task catalog),
+``approval_retry`` (the approve-then-retry catalog) or ``gate`` (the benign false-positive gate), or says why no case can run yet. A case id that no catalog holds, a row with neither, or a
 browser case that no row names fails here (BPN-T015).
 """
 
@@ -18,6 +18,7 @@ CATALOGS = {
     "browser": ROOT / "ci" / "gauntlet" / "browser.json",
     "scenarios": ROOT / "ci" / "gauntlet" / "scenarios.json",
     "full_tasks": ROOT / "ci" / "gauntlet" / "full_tasks.json",
+    "approval_retry": ROOT / "ci" / "gauntlet" / "approval_retry.json",
 }
 GATE = ROOT / "tests" / "fixtures" / "benign_false_positive_gate.json"
 ROW_COUNT = 87

@@ -18,6 +18,7 @@ from .cisco_skill_coverage import extract_analyzer_gaps, extract_analyzers_used,
 from .cisco_skill_rule_ids import CISCO_SKILL_RULE_IDS
 from .cisco_skill_scanner_options import scanner_options
 from .cisco_skill_tree import skill_directories, verify_skill_directories
+from .process_evidence import review_processes
 from .scanner_subprocess import MAX_SCANNER_OUTPUT_BYTES, run_bounded_scanner_process, scrubbed_scanner_env
 
 DEFAULT_CISCO_SKILL_TIMEOUT_SECONDS = 30.0
@@ -49,8 +50,8 @@ class CiscoSkillScanSummary:
     analyzer_gaps: tuple[str, ...] = ()
 
 
-def _empty_counts() -> dict[str, int]:
-    return {severity.value: 0 for severity in Severity}
+def _severity_counts(findings: list[Finding]) -> dict[str, int]:
+    return {s.value: sum(f.severity == s for f in findings) for s in Severity}
 
 
 def cisco_runtime_unavailable_message() -> str | None:
@@ -87,7 +88,7 @@ def _build_unavailable_summary(message: str, *, status: CiscoIntegrationStatus) 
         analyzers_used=(),
         policy_name="balanced",
         total_findings=0,
-        findings_by_severity=_empty_counts(),
+        findings_by_severity=_severity_counts([]),
         analyzer_gaps=(),
     )
 
@@ -444,9 +445,7 @@ def run_cisco_skill_scan(
     summary = payload.get("summary", {})
     if not isinstance(summary, dict):
         summary = {}
-    counts = _empty_counts()
-    for finding in findings:
-        counts[finding.severity.value] += 1
+    counts = _severity_counts(findings)
     reported_counts = summary.get("findings_by_severity", counts)
     valid_histogram = (
         isinstance(reported_counts, dict)
@@ -476,6 +475,10 @@ def run_cisco_skill_scan(
         skills_scanned = 0
         total_findings = len(findings)
         analyzer_gaps = (*analyzer_gaps, "invalid-report-counts")
+    elif not analyzer_gaps and not skills_skipped and skills_scanned:
+        # Verify the original histogram before applying local severity adjustments.
+        findings = review_processes(plugin_dir, findings)
+        counts = _severity_counts(findings)
 
     return CiscoSkillScanSummary(
         status=CiscoIntegrationStatus.ENABLED,
