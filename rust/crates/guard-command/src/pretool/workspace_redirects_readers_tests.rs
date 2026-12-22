@@ -97,6 +97,9 @@ fn readers_after_the_program_are_taken() {
         "python3 - && git diff -- pkg/a.py",
         "python3 -\ngit diff --stat && git log --oneline -3 | head -3",
         "python3 -\npython -m pytest -q; git show --stat HEAD",
+        "python3 -\ngit status --short # what changed",
+        "python3 -\nrg -n 'issue #12' pkg/a.py",
+        "python3 -\ngit show HEAD#'x'",
     ] {
         assert!(readers_after_program(projected).is_some(), "{projected}");
     }
@@ -117,6 +120,10 @@ fn a_tail_that_runs_git_writes_or_starts_programs_keeps_the_chain_bar() {
         "python3 -\ngit diff --output=pkg/a.py",
         "python3 -\ngit diff --out=pkg/a.py",
         "python3 -\ngit diff > pkg/a.py",
+        // A quote in a comment opens nothing: the next line is its own command.
+        "python3 -\ngit diff # '\ngit add -A\n# '",
+        "python3 -\nls # \"\nrm -rf pkg\n# \"",
+        "python3 -\nls;# don't\ngit add -A # '",
         "GIT_EXTERNAL_DIFF=./run python3 -\ngit diff",
         "python3 -\nGIT_EXTERNAL_DIFF=./run git diff",
         "python3 - || ls",

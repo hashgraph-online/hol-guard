@@ -267,9 +267,23 @@ fn python_test_or_script(words: &[String]) -> bool {
     }
 }
 
+/// Whether a comment starts at `index` and has a quote in it. The shell ends
+/// the comment at the newline and opens no quote, so reading that quote as one
+/// would hide the command on the next line.
+fn comment_holds_quote(bytes: &[u8], index: usize) -> bool {
+    let starts_word =
+        index == 0 || matches!(bytes[index - 1], b' ' | b'\t' | b'\n' | b';' | b'&' | b'|');
+    starts_word
+        && bytes[index..]
+            .iter()
+            .take_while(|byte| **byte != b'\n')
+            .any(|byte| matches!(byte, b'\'' | b'"'))
+}
+
 /// The commands of `projected` as `(start, end, piped)`, where `piped` says
 /// a pipe feeds the command. `None` when anything but plain words, quotes and
-/// the separators `;`, `&&`, a newline and a pipe appears.
+/// the separators `;`, `&&`, a newline and a pipe appears, or a comment
+/// holds a quote.
 fn plain_commands(projected: &str) -> Option<Vec<(usize, usize, bool)>> {
     let bytes = projected.as_bytes();
     let (mut quote, mut start, mut piped) = (None, 0usize, false);
@@ -295,6 +309,7 @@ fn plain_commands(projected: &str) -> Option<Vec<(usize, usize, bool)>> {
                 quote = Some(byte);
                 0
             }
+            b'#' if comment_holds_quote(bytes, index) => return None,
             b';' | b'\n' => 1,
             b'&' if bytes.get(index + 1) == Some(&b'&') => 2,
             b'|' if bytes.get(index + 1) != Some(&b'|') => 1,
