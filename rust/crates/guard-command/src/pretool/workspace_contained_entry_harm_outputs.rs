@@ -8,10 +8,16 @@ use std::path::PathBuf;
 /// The operands `name` would delete or replace. Whether each exists is for
 /// the caller to see, so a new target costs nothing.
 pub(super) fn lost(name: &str, arguments: &[&str], folders: &[PathBuf]) -> Option<Vec<String>> {
+    // Past `--` a word that starts with a dash is a name.
+    let mut named = false;
     let operands: Vec<&str> = arguments
         .iter()
         .copied()
-        .filter(|word| !word.starts_with('-'))
+        .filter(|word| {
+            let operand = named || !word.starts_with('-');
+            named |= *word == "--";
+            operand && *word != "--"
+        })
         .collect();
     let flag = |short: char, long: &str| {
         arguments.iter().any(|word| {
@@ -30,13 +36,34 @@ pub(super) fn lost(name: &str, arguments: &[&str], folders: &[PathBuf]) -> Optio
     };
     let mut lost: Vec<&str> = Vec::new();
     match name {
+        "xargs" | "fd" | "fdfind" if changes_fed_names(name, arguments) => return None,
         "rm" | "rmdir" | "unlink" | "shred" | "srm" | "truncate" => lost = operands,
         "tee" if !flag('a', "--append") => lost = operands,
-        "sed" => lost = edited_in_place(arguments),
+        "sed" => {
+            lost = edited_in_place(arguments);
+            lost.extend(written_by_sed(arguments));
+        }
+        "awk" | "gawk" | "mawk" | "nawk" => return super::awk::written(arguments),
         "cp" | "mv" | "ln" | "install" => return moved(name, arguments, &operands, folders),
         "dd" => lost.extend(arguments.iter().filter_map(|word| word.strip_prefix("of="))),
         "find" if arguments.contains(&"-delete") => return None,
-        "rsync" if arguments.iter().any(|word| word.starts_with("--del")) => return None,
+        "find" => {
+            let outputs = ["-fls", "-fprint", "-fprint0", "-fprintf"];
+            lost.extend(
+                arguments
+                    .windows(2)
+                    .filter(|pair| outputs.contains(&pair[0]))
+                    .map(|pair| pair[1]),
+            );
+        }
+        "rsync"
+            if arguments
+                .iter()
+                .any(|word| word.starts_with("--del") || word.starts_with("--remove-s")) =>
+        {
+            return None
+        }
+        "rsync" => return copied(&operands, folders),
         "patch" => return None,
         "sort" | "shuf" | "iconv" => lost = values(arguments, "-o", "--output"),
         "xxd" => lost.extend(xxd_target(arguments)),
@@ -99,6 +126,77 @@ pub(super) fn lost(name: &str, arguments: &[&str], folders: &[PathBuf]) -> Optio
         _ => {}
     }
     Some(lost.into_iter().map(str::to_owned).collect())
+}
+
+/// Whether `xargs` or `fd` hands names it does not show to a program that
+/// edits, replaces or moves them.
+fn changes_fed_names(launcher: &str, arguments: &[&str]) -> bool {
+    let mut words = arguments.iter().copied();
+    if launcher == "xargs" {
+        const TAKES_VALUE: [&str; 8] = ["-E", "-I", "-L", "-P", "-a", "-d", "-n", "-s"];
+        let mut command = None;
+        while let Some(word) = words.next() {
+            if TAKES_VALUE.contains(&word) {
+                words.next();
+            } else if !word.starts_with('-') {
+                command = Some(word);
+                break;
+            }
+        }
+        return command.is_some_and(|command| changes_its_files(command, words));
+    }
+    words.any(|word| matches!(word, "-x" | "-X" | "--exec" | "--exec-batch"))
+        && words
+            .next()
+            .is_some_and(|command| changes_its_files(command, words))
+}
+
+fn changes_its_files<'a>(command: &str, mut rest: impl Iterator<Item = &'a str>) -> bool {
+    match crate::pretool::executable_basename(command) {
+        "cp" | "install" | "ln" | "mv" | "tee" => true,
+        "sed" | "perl" | "ruby" => rest.any(|word| {
+            word.starts_with("--in-place")
+                || (word.starts_with('-') && !word.starts_with("--") && word.contains('i'))
+        }),
+        _ => false,
+    }
+}
+
+/// The files `rsync` would write over. A folder's contents merged into one
+/// that holds files cannot be listed.
+fn copied(operands: &[&str], folders: &[PathBuf]) -> Option<Vec<String>> {
+    let Some((target, sources)) = operands.split_last() else {
+        return Some(Vec::new());
+    };
+    let merges = sources.iter().any(|source| unquoted(source).ends_with('/'));
+    let holds_files = folders.iter().any(|folder| {
+        folder
+            .join(unquoted(target))
+            .read_dir()
+            .is_ok_and(|mut entries| entries.next().is_some())
+    });
+    if merges && holds_files {
+        return None;
+    }
+    if merges {
+        return Some(Vec::new());
+    }
+    moved("cp", &[], operands, folders)
+}
+
+/// The files the `w` command or flag of a `sed` script writes.
+fn written_by_sed<'a>(arguments: &[&'a str]) -> Vec<&'a str> {
+    static WRITE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r#"(?:^['"]?|[;{}\n]\s*|[0-9$]|/[0-9gpIiMm]*)w\s+(?P<file>[^'";}\n]+)"#)
+            .expect("static pattern")
+    });
+    arguments
+        .iter()
+        .flat_map(|word| WRITE.captures_iter(word))
+        .filter_map(|found| found.name("file"))
+        .map(|file| file.as_str().trim())
+        .filter(|file| !file.starts_with("/dev/"))
+        .collect()
 }
 
 /// The values of an output option, separate, attached or after `=`.

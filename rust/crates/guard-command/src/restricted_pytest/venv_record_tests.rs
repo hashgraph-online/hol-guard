@@ -107,6 +107,24 @@ fn one_refused_name_keeps_the_environment_and_stays_hidden() {
     if cfg!(target_os = "linux") {
         assert!(!hidden.contains(&module));
     }
+    // A second name inside the workspace opens nothing: it is hidden too.
+    let copy = fixture.workspace.join("notes.txt");
+    std::fs::hard_link(&secret, &copy).unwrap();
+    assert!(withheld(&fixture).contains(&copy));
+}
+
+/// Outside a package folder no store explains the other name, so it may be
+/// anywhere and the box is refused.
+#[test]
+fn a_linked_credential_outside_a_package_folder_refuses_the_box() {
+    let fixture = fixture();
+    let secret = fixture.store.join("held");
+    std::fs::write(&secret, b"{}\n").unwrap();
+    std::fs::hard_link(&secret, fixture.workspace.join("credentials.json")).unwrap();
+    let refused = super::super::profiles::workspace_profile::links::linked_protected_aliases(&[
+        &fixture.workspace,
+    ]);
+    assert!(refused.is_err());
 }
 
 fn withheld(fixture: &Fixture) -> Vec<PathBuf> {

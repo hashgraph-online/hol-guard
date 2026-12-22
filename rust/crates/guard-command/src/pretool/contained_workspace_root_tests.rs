@@ -163,6 +163,7 @@ fn decide(command: &str, cwd: &Path, home: &Path, path: &str, on: &[&str]) -> Pr
 #[test]
 fn an_unlisted_node_keeps_the_decision_it_would_have_had_without_a_box() {
     let ws = workspace("runtime-unlisted", true);
+    std::fs::write(ws.join("tool.js"), "console.log(1)\n").unwrap();
     let home = tempfile::tempdir().unwrap();
     let home = home.path();
     let listed = path_with(home, ".nvm/versions/node/v20.0.0/bin", "node");
@@ -176,7 +177,7 @@ fn an_unlisted_node_keeps_the_decision_it_would_have_had_without_a_box() {
     let held = decide("node --test", &ws, home, &unlisted, &[]);
     assert_eq!(held.minimum_action, "review", "{}", held.reason_code);
     // The sandbox, when the user's harness has it on.
-    let command = "node ../shared/tool.js";
+    let command = "rg --no-ignore kept; node tool.js";
     let entered = decide(command, &ws, home, &listed, &["claude-code"]);
     assert_eq!(entered.reason_code, CONTAINED);
     let off = decide(command, &ws, home, &unlisted, &[]);

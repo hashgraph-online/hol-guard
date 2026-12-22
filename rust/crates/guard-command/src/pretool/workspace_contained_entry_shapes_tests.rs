@@ -29,6 +29,7 @@ fn prepares(command: &str, workspace: &Path, home: &str, entry: bool) -> bool {
 #[test]
 fn every_admitted_shape_has_a_launcher_that_takes_it() {
     let ws = workspace("entry-shapes", true);
+    std::fs::write(ws.join("tool.py"), "print(1)\n").unwrap();
     let scratch = ws.with_extension("scratch");
     std::fs::create_dir_all(&scratch).unwrap();
     std::fs::write(scratch.join("s.py"), "print(1)\n").unwrap();
@@ -40,7 +41,7 @@ fn every_admitted_shape_has_a_launcher_that_takes_it() {
         format!("cd {scratch} && python3 s.py"),
         format!("cd {scratch} && bash s.sh | head -5"),
         format!("ls {scratch}; cd {scratch}"),
-        "python3 ../shared/tool.py | grep -C 3 needle".to_owned(),
+        "rg --no-ignore kept docs | grep -C 3 needle".to_owned(),
         "xargs grep -C 1 needle < notes/sources.txt".to_owned(),
     ]);
     let mut admitted = 0;
@@ -132,7 +133,7 @@ fn cursors_shell_check_is_never_admitted() {
         crate::pretool::evaluate_pre_tool_envelope_with_execution_context(
             "cursor",
             "beforeShellExecution",
-            &serde_json::json!({"command": "python3 ../shared/tool.py"}),
+            &serde_json::json!({"command": UNPROVEN[0]}),
             Some(&controls),
             None,
             context,

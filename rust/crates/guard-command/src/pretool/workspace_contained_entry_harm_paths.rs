@@ -7,19 +7,32 @@ use std::path::{Path, PathBuf};
 
 /// Whether a segment names something outside `workspace` that the ordinary
 /// read rules do not already allow. `folders` are those a segment may run
-/// in, and `depth` is how far the first of them sits below the workspace.
+/// in, `depth` is how far the first of them sits below the workspace, and
+/// `scratch` is the one other folder the box is given to read.
 pub(super) fn reaches_outside(
     model: &CanonicalCommandV1,
     workspace: &Path,
     folders: &[PathBuf],
     depth: usize,
+    scratch: Option<&Path>,
 ) -> bool {
     use super::super::super::{cwd, reach};
+    let read: Vec<(String, PathBuf)> = scratch
+        .into_iter()
+        .flat_map(|scratch| {
+            let words = model.segments.iter().flat_map(|segment| &segment.arguments);
+            words.filter_map(move |word| {
+                let path = Path::new(word);
+                let real = path.is_absolute().then(|| path.canonicalize().ok())??;
+                real.starts_with(scratch).then(|| (word.clone(), real))
+            })
+        })
+        .collect();
     let settled = reach::Settled {
         temp_fixed: !reach::rebinds_private_temp(&model.normalized_text),
         home_fixed: !model.normalized_text.contains("HOME"),
         granted: &[],
-        granted_reads: &[],
+        granted_reads: &read,
     };
     let below = cwd::depths(model, workspace);
     model.segments.iter().enumerate().any(|(index, segment)| {
@@ -31,12 +44,35 @@ pub(super) fn reaches_outside(
                 &settled,
                 below.get(index).copied().unwrap_or(0) + depth,
             )
-    }) || leaves_by_link(model, workspace, folders)
+    }) || leaves_by_link(model, workspace, folders, scratch)
+        || climbs_out(model)
+}
+
+/// Whether a name under the private folder or the devices walks back out.
+fn climbs_out(model: &CanonicalCommandV1) -> bool {
+    let targets = overwritten(&model.normalized_text);
+    model
+        .segments
+        .iter()
+        .flat_map(|segment| segment.arguments.iter())
+        .chain(targets.iter())
+        .map(|word| unquoted(word))
+        .any(|word| {
+            ["$TMPDIR", "${TMPDIR}", "/dev/"]
+                .iter()
+                .any(|root| word.starts_with(root))
+                && word.split('/').any(|part| unquoted(part) == "..")
+        })
 }
 
 /// Whether a relative name, read from a folder a segment may run in, is a
 /// link that resolves outside the workspace.
-fn leaves_by_link(model: &CanonicalCommandV1, workspace: &Path, folders: &[PathBuf]) -> bool {
+fn leaves_by_link(
+    model: &CanonicalCommandV1,
+    workspace: &Path,
+    folders: &[PathBuf],
+    scratch: Option<&Path>,
+) -> bool {
     let Ok(root) = workspace.canonicalize() else {
         return true;
     };
@@ -49,12 +85,29 @@ fn leaves_by_link(model: &CanonicalCommandV1, workspace: &Path, folders: &[PathB
         .map(|word| unquoted(word))
         .filter(|word| !word.is_empty() && !word.starts_with(['-', '/', '~']))
         .any(|word| {
-            folders.iter().any(|folder| {
-                folder
-                    .join(word)
-                    .canonicalize()
-                    .is_ok_and(|real| !real.starts_with(&root))
-            })
+            folders
+                .iter()
+                .any(|folder| link_leaves(folder, word, &root, scratch))
+        })
+}
+
+/// Whether `word`, or a folder on its way, is a link that resolves outside
+/// `root` and `scratch`, or to nothing yet.
+fn link_leaves(folder: &Path, word: &str, root: &Path, scratch: Option<&Path>) -> bool {
+    let path = folder.join(word);
+    path.ancestors()
+        .take_while(|part| *part != folder)
+        .any(|part| {
+            let is_link = part
+                .symlink_metadata()
+                .is_ok_and(|found| found.file_type().is_symlink());
+            match part.canonicalize() {
+                Ok(real) => {
+                    !real.starts_with(root)
+                        && !scratch.is_some_and(|scratch| real.starts_with(scratch))
+                }
+                Err(_) => is_link,
+            }
         })
 }
 
@@ -102,6 +155,10 @@ fn overwritten(text: &str) -> Vec<String> {
                 let mut word = String::new();
                 while let Some(&next) = characters.get(at) {
                     match quote {
+                        None if next == '\\' => {
+                            at += 1;
+                            word.extend(characters.get(at));
+                        }
                         Some(open) if next == open => quote = None,
                         Some(_) => word.push(next),
                         None if matches!(next, '\'' | '"') => quote = Some(next),
@@ -136,13 +193,14 @@ pub(super) fn collect_losses(
 
 fn collect(lost: Vec<String>, folders: &[PathBuf], at_risk: &mut Vec<(PathBuf, String)>) -> bool {
     for operand in lost {
-        let operand = unquoted(&operand);
+        let operand = unescaped(unquoted(&operand));
+        let operand = operand.as_str();
         // The sandbox's own scratch folder and the standard devices hold no work.
-        if operand.starts_with("$TMPDIR")
-            || operand.starts_with("${TMPDIR}")
-            || operand.starts_with("/dev/")
-            || operand.is_empty()
-        {
+        let scratch = ["$TMPDIR/", "${TMPDIR}/", "/dev/"]
+            .iter()
+            .any(|root| operand.starts_with(root))
+            && !operand.split('/').any(|part| part == "..");
+        if scratch || matches!(operand, "" | "$TMPDIR" | "${TMPDIR}") {
             continue;
         }
         if operand.contains(['*', '?', '[', '{', '$', '`']) {
@@ -155,6 +213,16 @@ fn collect(lost: Vec<String>, folders: &[PathBuf], at_risk: &mut Vec<(PathBuf, S
         }
     }
     false
+}
+
+/// `word` as the shell names it once its backslashes are gone.
+fn unescaped(word: &str) -> String {
+    let mut characters = word.chars();
+    std::iter::from_fn(|| match characters.next()? {
+        '\\' => characters.next(),
+        other => Some(other),
+    })
+    .collect()
 }
 
 pub(super) fn unquoted(word: &str) -> &str {

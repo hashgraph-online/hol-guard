@@ -186,7 +186,7 @@ fn work_that_stays_in_the_workspace_still_runs_in_the_box() {
     }
     let on = guard_home("reach-quiet-on", &["omp"]);
     for command in [
-        "cd sub && python3 ../../shared/tool.py",
+        "cd sub && rg --no-ignore TODO",
         "cd src && rg --no-ignore TODO",
         "cd sub && make -C ../lib",
         "bash -c 'cd src && cd .. && npm test'",
@@ -202,9 +202,9 @@ fn work_that_stays_in_the_workspace_still_runs_in_the_box() {
         "find -name '*.rs' -exec wc -l {} +",
         "git ls-files | xargs -0 -n 50 -P 4 grep -l needle",
         "timeout 60 env -u A ls",
-        "make -C ../lib",
-        "cd sub; cd - ; python3 ../shared/tool.py",
-        "git ls-files | xargs wc -l ~/datasets/run-1/summary.csv",
+        "make -C lib",
+        "cd sub; cd - ; rg --no-ignore TODO",
+        "git ls-files | xargs wc -l src/summary.csv",
         "xargs wc -l < notes/sources.txt",
         "python3 - <<'EOF'\nprint(\"it's\")\nEOF",
         "cat > notes/how.md <<'EOF'\nRun `cd /opt/app` first, it's needed.\nEOF",

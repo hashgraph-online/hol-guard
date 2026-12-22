@@ -43,7 +43,8 @@ const OPAQUE_WRAPPERS: [&str; 9] = [
 /// Builtins that change what a later word runs.
 const REBINDING: [&str; 4] = ["alias", "enable", "hash", "popd"];
 /// Programs that change nothing whatever arguments `xargs` hands them.
-const XARGS_READERS: [&str; 7] = ["cat", "du", "grep", "head", "stat", "tail", "wc"];
+pub(in crate::pretool) const XARGS_READERS: [&str; 7] =
+    ["cat", "du", "grep", "head", "stat", "tail", "wc"];
 /// Words that open a compound command, inside which a `cd` may not happen.
 const COMPOUND: [&str; 7] = ["for", "if", "select", "until", "while", "{", "coproc"];
 const SHELLS: [&str; 7] = ["ash", "bash", "dash", "fish", "ksh", "sh", "zsh"];

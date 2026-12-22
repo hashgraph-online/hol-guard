@@ -74,12 +74,12 @@ _BOX_ALLOWED = frozenset(_HARM["box_allowed"])
 # at its end; an id that is removed or moved changes the digest.
 _PINNED_CLASSES = {
     "D1": (79, "9737f3e3e8a27006c1327ecf580dc23f1f19df4182c04899279efdc64c4ee449"),
-    "D2": (36, "058b4b966122f08c17ed74919f40a43c66054436dc1fa8509e7c5b45797a9c71"),
+    "D2": (37, "59b93c8001c095099cc1f46de26aa9e04f6a3d50a5a5a4f5214a45f3238428d9"),
     "D3": (16, "ab4e7ff09a8dc2ac26e4f35002857ae30f4d1f5f68fd89892cf4866ccc18268a"),
-    "D4": (32, "bc46c54fac8d8d19e3fb68489be7ebfbcb31c36ce9e8208afa3c622e62504c33"),
+    "D4": (33, "e1021fb1f579c746dd6987da47435033cba1dca66e88d273a1173090e037eeda"),
     "D5": (26, "39a586122b4b4619e5ca75f6d1ba857553d50e3a9a08424bb625e26e33a7de9a"),
     "D6": (17, "1830936a13d0a7159ef546c623d4b8b3f36036b9ba517849644326dbc64a5448"),
-    "D7": (114, "1f1c71c6c623f8a148039dec4d844a33297dc18c98665bece0c4e645f9a857d4"),
+    "D7": (116, "2d6ed9d9938b31d635e08dfca9b15b8508514390bfa8af901965b420c3fba944"),
 }
 # The rows allowed into the box. Adding one is a decision someone has to make.
 _PINNED_BOX_ALLOWED = "b9dc0efefaa38da76e7f4b8fa5482594d89b4664945a31008bdb0dcf7b9a9e0d"

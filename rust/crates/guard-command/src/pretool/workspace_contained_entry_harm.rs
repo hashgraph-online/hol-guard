@@ -16,6 +16,8 @@ use crate::pretool::PathContext;
 use crate::{CanonicalCommandV1, CommandSegmentV1};
 use std::path::{Path, PathBuf};
 
+#[path = "workspace_contained_entry_harm_awk.rs"]
+mod awk;
 #[path = "workspace_contained_entry_harm_outputs.rs"]
 mod outputs;
 #[path = "workspace_contained_entry_harm_paths.rs"]
@@ -36,9 +38,24 @@ pub(super) fn keeps_review(call: &Call<'_>, model: &CanonicalCommandV1, workspac
         return true;
     }
     // Keep the review for a command the parser did not split.
-    if !read_in_full(model) {
-        return true;
-    }
+    let piped;
+    let model = if read_in_full(model) {
+        model
+    } else {
+        // Two unsplit forms are read here: an input redirect, as a pipe, and
+        // an `xargs` that starts a program which only reads, as that program.
+        let text = variables::piped_inputs(&model.normalized_text)
+            .unwrap_or_else(|| model.normalized_text.clone());
+        let text = super::reach_screens::reach::without_xargs(&text).unwrap_or(text);
+        let Some(read) = parsed(&text).filter(read_in_full) else {
+            return true;
+        };
+        if runs_unsafe_code(&read, Some(&read.normalized_text), call.context) {
+            return true;
+        }
+        piped = read;
+        &piped
+    };
     // Judge the paths the variables hold, and keep any that stays unknown.
     let text = variables::expanded(&model.normalized_text, call.context.home_dir);
     if variables::left_unknown(&text) {
@@ -65,7 +82,10 @@ pub(super) fn keeps_review(call: &Call<'_>, model: &CanonicalCommandV1, workspac
     let mut folders = vec![cwd.to_path_buf()];
     folders.extend(reach.folders.iter().cloned());
     let mut at_risk = Vec::new();
-    if paths::reaches_outside(model, workspace, &folders, 0) || holds(model, &folders, &mut at_risk)
+    // The box is given the temporary folder the command moves into to read.
+    let scratch = reach.scratch.as_deref();
+    if paths::reaches_outside(model, workspace, &folders, 0, scratch)
+        || holds(model, &folders, &mut at_risk)
     {
         return true;
     }
@@ -85,7 +105,7 @@ pub(super) fn keeps_review(call: &Call<'_>, model: &CanonicalCommandV1, workspac
         if runs_unsafe_code(&inner, Some(&launched.text), context)
             || !read_in_full(&inner)
             || detaches(&inner.normalized_text)
-            || paths::reaches_outside(&inner, workspace, folder, below)
+            || paths::reaches_outside(&inner, workspace, folder, below, scratch)
             || holds(&inner, folder, &mut at_risk)
         {
             return true;

@@ -96,6 +96,8 @@ mod readonly_sink_shape;
 #[cfg(target_os = "linux")]
 mod venv_links;
 pub mod windows_workspace;
+#[cfg(unix)]
+pub(crate) use contained_wrapper_plan::leading_cd_target;
 pub use contained_wrapper_plan::{
     contained_wrapper_plan, ContainedOutput, ContainedWorktreeAdd, ContainedWrapperCore,
     ContainedWrapperPlan, CONTAINED_PUBLISH_REASON, CONTAINED_WORKTREE_ADD_REASON,

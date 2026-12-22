@@ -85,6 +85,11 @@ fn hook_and_launch_root_the_box_in_the_same_folder_from_a_subfolder() {
         "cd .. && python3 scripts/job.py".to_owned(),
         format!("python3 {}/scripts/report.py", report.display()),
         format!("cd {}/scripts && python3 report.py", report.display()),
+        format!(
+            "cd {} && python3 - <<'EOF'\nprint(1)\nEOF",
+            report.display()
+        ),
+        format!("cd {}/scripts; ./job.sh > job.log", report.display()),
     ] {
         let launch = sibling_root(&command, at, &home).unwrap_or_else(|| cwd.clone());
         let hook = guard_command::contained_box_fit::box_root(&command, &cwd, &home);

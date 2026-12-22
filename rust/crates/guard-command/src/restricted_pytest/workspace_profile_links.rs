@@ -69,7 +69,7 @@ use crate::restricted_pytest::git_folders::Found;
 use crate::restricted_pytest::workspace_fit::Bounds;
 use hook_scripts::HookScripts;
 use names::{credential_named, untracked};
-use walker::{gone, nested_repository, unfound, walk, Stat};
+use walker::{every_name, gone, nested_repository, unfound, walk, Stat};
 
 /// Reason code for a protected file whose other names could not all be found.
 pub(super) const LINKED_PROTECTED_REASON_CODE: &str = "workspace_contained_protected_file_linked";
@@ -205,6 +205,8 @@ fn withheld(
     // not, with its link count. One may gain a second name and lose this one
     // before the search ends.
     let mut seen: BTreeMap<PathBuf, BTreeMap<FileId, u64>> = BTreeMap::new();
+    // The names of those seen in a package tree under a credential name only.
+    let mut packaged: BTreeSet<PathBuf> = BTreeSet::new();
     let mut hooks = HookScripts::default();
     let mut attempts = 0;
     let mut ordinary = loop {
@@ -251,6 +253,9 @@ fn withheld(
                         .any(|part| part.eq_ignore_ascii_case(".git"));
                     if credentials && !entry.link && !in_git && credential_named(root, screened) {
                         named.insert((path.to_path_buf(), root.as_path()));
+                        if entry.package {
+                            packaged.insert(path.to_path_buf());
+                        }
                         // One that vanished before its identity was known may
                         // have left a second name behind.
                         match (entry.metadata)() {
@@ -337,7 +342,17 @@ fn withheld(
     // with an ordinary name does not hand its bytes to the box. Each name is
     // read once more: a file that has lost it since is looked for under any
     // other, and one that had no other then may simply be gone.
+    //
+    // A package manager links what it installs to its own store, outside the
+    // roots, so there a credential name with a name elsewhere is ordinary. It
+    // is withheld under every name inside them, as an ordinary file is.
+    let mut stored: BTreeMap<FileId, u64> = BTreeMap::new();
     for (path, files) in seen {
+        let kept = if packaged.contains(&path) {
+            &mut stored
+        } else {
+            &mut linked
+        };
         let now = match std::fs::metadata(&path) {
             Ok(metadata) => Some(((metadata.dev(), metadata.ino()), metadata.nlink())),
             Err(error) if gone(&error) && named.binary_search(&path).is_err() => None,
@@ -345,20 +360,23 @@ fn withheld(
         };
         let clear = cleared.contains(&path);
         if let Some((id, count)) = now.filter(|(_, count)| *count > 1 && !clear) {
-            keep_count(&mut linked, id, count);
+            keep_count(kept, id, count);
         }
         for (id, count) in files {
             if now.map(|(id, _)| id) != Some(id) {
-                keep_count(&mut linked, id, if count > 1 { count } else { 0 });
+                keep_count(kept, id, if count > 1 { count } else { 0 });
             } else if count > 1 && !clear {
-                keep_count(&mut linked, id, count);
+                keep_count(kept, id, count);
             }
         }
     }
     // An ordinary file whose names were all seen, none of them protected,
     // needs nothing more.
-    ordinary.retain(|id, (count, names)| (names.len() as u64) < *count && !linked.contains_key(id));
-    if linked.is_empty() && ordinary.is_empty() {
+    stored.retain(|id, _| !linked.contains_key(id));
+    ordinary.retain(|id, (count, names)| {
+        (names.len() as u64) < *count && !linked.contains_key(id) && !stored.contains_key(id)
+    });
+    if linked.is_empty() && stored.is_empty() && ordinary.is_empty() {
         return Ok(Withheld {
             closed: named,
             unwritable: Vec::new(),
@@ -367,7 +385,7 @@ fn withheld(
     // Second pass, only when one was found: every name of those files,
     // package trees included.
     let mut names = every_name(&roots, bounds, |id| {
-        linked.contains_key(id) || ordinary.contains_key(id)
+        linked.contains_key(id) || stored.contains_key(id) || ordinary.contains_key(id)
     })?;
     let scripts = hooks.scripts(&roots, &found.nested);
     let (mut closed, mut unwritable) = (Vec::new(), Vec::new());
@@ -395,7 +413,10 @@ fn withheld(
     // box cannot write through to the other name, a package file that holds
     // what its environment's RECORD lists is read instead.
     let mut records = crate::restricted_pytest::venv_record::VenvRecords::default();
-    let mut unaccounted = Vec::new();
+    let mut unaccounted: Vec<PathBuf> = stored
+        .keys()
+        .flat_map(|id| names.remove(id).unwrap_or_default())
+        .collect();
     for (id, (count, _)) in &ordinary {
         let seen = names.remove(id).unwrap_or_default();
         // Only a file with a name elsewhere is hashed.
@@ -421,42 +442,6 @@ fn withheld(
     closed.extend(unaccounted);
     closed.extend(named);
     Ok(Withheld { closed, unwritable })
-}
-
-/// Every name under `roots` of the files `wanted` picks. The names of a file
-/// outside the roots cannot be checked against its link count, so a walk that
-/// lost sight of a directory, or met a file it could not identify, is not
-/// used: it is repeated once from the start, and then refuses.
-fn every_name(
-    roots: &[PathBuf],
-    bounds: Bounds,
-    wanted: impl Fn(&FileId) -> bool,
-) -> Result<BTreeMap<FileId, BTreeSet<PathBuf>>, RestrictedPytestError> {
-    for _ in 0..2 {
-        let mut names: BTreeMap<FileId, BTreeSet<PathBuf>> = BTreeMap::new();
-        let (mut stable, mut identified) = (true, true);
-        for root in roots {
-            stable &= walk(root, bounds, &|_, _| false, |path, _, entry| {
-                if entry.link {
-                    return;
-                }
-                match (entry.metadata)() {
-                    Stat::File(metadata) => {
-                        let id = (metadata.dev(), metadata.ino());
-                        if wanted(&id) {
-                            names.entry(id).or_default().insert(path.to_path_buf());
-                        }
-                    }
-                    Stat::Gone => {}
-                    Stat::Unreadable => identified = false,
-                }
-            })?;
-        }
-        if stable && identified {
-            return Ok(names);
-        }
-    }
-    Err(unfound())
 }
 
 /// Records a linked protected file with the most links any look at it saw, so

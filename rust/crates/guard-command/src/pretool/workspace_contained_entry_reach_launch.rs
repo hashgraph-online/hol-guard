@@ -220,6 +220,50 @@ impl Walk<'_> {
     }
 }
 
+/// `text` with each `xargs` that starts a program which only reads taken out,
+/// so the program is judged with the operands the command shows. `None` when
+/// there is none, or when an option names a file or cannot be told.
+pub(in crate::pretool) fn without_xargs(text: &str) -> Option<String> {
+    use crate::parser_segments::{shell_tokens, split_execution_segments};
+    let mut characters: Vec<char> = text.chars().collect();
+    let mut changed = false;
+    for part in split_execution_segments(text, false).ok()? {
+        let own: String = characters.get(part.start..part.end)?.iter().collect();
+        let words = shell_tokens(&own, false).ok()?;
+        let words: Vec<&str> = words.iter().map(String::as_str).collect();
+        let Some((&"xargs", rest)) = words.split_first() else {
+            continue;
+        };
+        let options = options::operands(rest, &options::XARGS)?;
+        let program = rest.get(options)?;
+        let names_a_file = |word: &&str| {
+            word.contains(['/', '~', '$', '`', '\'', '"', '\\']) || word.starts_with("--arg")
+        };
+        if !super::super::super::unread::XARGS_READERS.contains(program)
+            || rest[..options].iter().any(names_a_file)
+            || rest[..options].iter().any(|word| word.starts_with("-a"))
+        {
+            return None;
+        }
+        // Blank `xargs` and its options where they stand, so the rest of the
+        // command keeps its own spelling.
+        let mut at = part.start;
+        for word in &words[..=options] {
+            while characters.get(at).is_some_and(|c| c.is_whitespace()) {
+                at += 1;
+            }
+            let end = at + word.chars().count();
+            if characters.get(at..end)?.iter().collect::<String>() != **word {
+                return None;
+            }
+            characters[at..end].fill(' ');
+            at = end;
+        }
+        changed = true;
+    }
+    changed.then(|| characters.into_iter().collect())
+}
+
 fn destroys(words: &[&str]) -> bool {
     words
         .first()
