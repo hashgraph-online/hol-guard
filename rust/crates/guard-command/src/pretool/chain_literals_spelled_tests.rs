@@ -63,6 +63,8 @@ fn text_with_another_meaning_is_left() {
         "cat <<$'EOF'\nls | grep py$\nEOF\n",
         "cat <<-$'EOF'\nls | grep py$\nEOF\n",
         "cat <<E$'OF'\nls | grep py$\nEOF\n",
+        "cat <<\\EOF\nprintf $'a\\tb'\nEOF\n",
+        "cat <<\\EOF\nls | grep py$\nEOF\n",
         // Quotes in a pattern of `[[` make it plain text.
         "[[ py =~ py$ ]]",
         "if [[ $x =~ ^a^{b}$ ]]; then ls; fi",
@@ -72,12 +74,18 @@ fn text_with_another_meaning_is_left() {
         "alias git=ls; command git status",
         "printf( ) { :; }; command printf ok",
         "printf ( ) { :; }; command printf ok",
+        "a''lias printf='echo changed'\ncommand printf ok",
+        "a\\lias git=ls; command git status",
         "command -v git",
         // The text of an operand runs nothing.
         "echo ${X:-;command git}",
         // A launcher behind a launcher.
         "command sh -c 'ls src'",
         "for f in a b; do command env ls $f; done",
+        "command env>/dev/null",
+        "command sh'' -c 'ls src'",
+        "command s\\h -c 'ls src'",
+        "(command env)",
         "command \"$tool\" status",
         // An argument, a setting for a program's own use and a value that a
         // home shortcut or a substitution changes.

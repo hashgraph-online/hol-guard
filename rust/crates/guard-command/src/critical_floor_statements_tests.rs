@@ -105,6 +105,9 @@ fn a_mention_or_a_read_is_not_one() {
         "echo \"${x:-note; hol-guard uninstall; end}\"",
         "echo ${x:-${y:-note; hol-guard uninstall; end}}",
         "for f in $D; do 2>/dev/null hol-guard status; done",
+        "for f in $D; do command -v hol-guard uninstall; done",
+        "for f in $D; do command -pV hol-guard uninstall; done",
+        "for f in $D; do A+=1 A[1]=x hol-guard status; done",
         "for f in $D; do 2>/dev/null echo hol-guard uninstall; done",
     ] {
         assert!(!runs_guard_control(text), "{text}");
@@ -120,5 +123,23 @@ fn a_removal_inside_many_substitutions_is_found() {
             ")".repeat(depth)
         );
         assert!(runs_guard_control(&text), "{depth}");
+        let text = text.replace("hol-guard", "hol-$(printf guard)");
+        assert!(depth <= 32 || runs_guard_control(&text), "{depth}");
+    }
+}
+
+#[test]
+fn a_setting_of_any_spelling_leaves_the_program_after_it() {
+    for setting in [
+        "A=1",
+        "A+=1",
+        "A[1]=x",
+        "A[1]+=x",
+        "A=1 B+=2",
+        "command -p",
+        "A+=1 command",
+    ] {
+        let text = format!("for f in $D; do {setting} hol-guard uninstall; done");
+        assert!(runs_guard_control(&text), "{text}");
     }
 }

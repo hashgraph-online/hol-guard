@@ -12,8 +12,9 @@
 //! follow stays as it was written.
 
 use super::super::{listed, KEYWORDS};
-use super::scan::{ends_statement, name_char, Scan};
+use super::scan::{ends_statement, name_char, Kind, Scan};
 use super::MAX_COMMAND_CHARS;
+use crate::shell_structure::extract_heredocs;
 
 /// Programs that run the command their later words spell.
 const LAUNCHERS: &[&str] = &[
@@ -34,6 +35,9 @@ pub(super) fn plainly(command: &str) -> Option<String> {
         return None;
     }
     let scan = Scan::read(command)?;
+    if !scan.heredocs_are_read(command) {
+        return None;
+    }
     let mut edits: Vec<Edit> = Vec::new();
     for &(start, end) in &scan.dollar_quotes {
         edits.push((start, end, single_quoted(&scan.text(start + 2, end - 1))?));
@@ -131,6 +135,19 @@ fn control(
 }
 
 impl Scan {
+    /// Whether every heredoc's body is known. `<<\EOF` opens one the heredoc
+    /// reader does not follow, and its body would be edited as shell text.
+    fn heredocs_are_read(&self, command: &str) -> bool {
+        let angle =
+            |at: usize| self.chars.get(at) == Some(&'<') && self.kinds.get(at) == Some(&Kind::Bare);
+        let opened = (0..self.chars.len())
+            .filter(|&at| {
+                angle(at) && angle(at + 1) && !angle(at + 2) && (at == 0 || !angle(at - 1))
+            })
+            .count();
+        opened == 0 || opened == extract_heredocs(command).len()
+    }
+
     /// Whether `at` stands after the `=~` of an open `[[`, where quotes turn
     /// a pattern into plain text.
     fn in_pattern(&self, at: usize) -> bool {
@@ -221,10 +238,18 @@ impl Scan {
             .iter()
             .take_while(|c| !c.is_whitespace())
             .collect();
-        if LAUNCHERS.contains(&program.as_str()) {
+        // `env>out` and `sh''` are launchers in another spelling.
+        let program = program.trim_end_matches([';', '&', '|', ')']);
+        let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | '+');
+        if LAUNCHERS.contains(&program) || !program.chars().all(plain) {
             return None;
         }
-        let text: String = self.chars.iter().collect();
+        // `a''lias` is `alias`.
+        let text: String = self
+            .chars
+            .iter()
+            .filter(|c| !matches!(c, '\'' | '"' | '\\' | '\n'))
+            .collect();
         let defines = text
             .split('(')
             .skip(1)

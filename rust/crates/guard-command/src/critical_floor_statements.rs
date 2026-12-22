@@ -63,10 +63,11 @@ pub(super) fn runs_guard_control(text: &str) -> bool {
 }
 
 /// A substitution has quotes of its own, so its body is read by itself. One
-/// past the depth limit is not read, and counts when it names Guard.
+/// past the depth limit is not read, and counts when it holds the word, since
+/// a substitution may print the rest of the name.
 fn any_statement(text: &str, depth: usize) -> bool {
     if depth > MAX_DEPTH {
-        return text.to_ascii_lowercase().contains("-guard");
+        return text.to_ascii_lowercase().contains("guard");
     }
     let raw = mask_closed_heredoc_bodies(text, &extract_heredocs(text));
     let plain = without_inert_text(&raw);
@@ -403,6 +404,12 @@ fn is_guard_control(words: &[String]) -> bool {
 fn program_of<'a>(words: &'a [&'a String]) -> Option<(String, &'a [&'a String])> {
     let setting = |word: &str| {
         word.split_once('=').is_some_and(|(name, _)| {
+            // `A+=1` and `A[1]=x` are settings as `A=1` is.
+            let name = name.strip_suffix('+').unwrap_or(name);
+            let name = match name.split_once('[') {
+                Some((name, index)) if index.ends_with(']') => name,
+                _ => name,
+            };
             !name.is_empty()
                 && name
                     .bytes()
@@ -422,6 +429,10 @@ fn program_of<'a>(words: &'a [&'a String]) -> Option<(String, &'a [&'a String])>
         };
         while let Some((option, after)) = rest.split_first().filter(|(o, _)| o.starts_with('-')) {
             rest = after;
+            // `command -v` and `command -V` only look the name up.
+            if program == "command" && !option.starts_with("--") && option.contains(['v', 'V']) {
+                return None;
+            }
             let takes_next = names.contains(&option.as_str())
                 || (!option.starts_with("--")
                     && option.find(|c| letters.contains(c)) == Some(option.len() - 1));
