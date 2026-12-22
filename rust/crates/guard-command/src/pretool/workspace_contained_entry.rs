@@ -201,6 +201,7 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
             )
         })
         .is_none()
+        || reach_screens::keeps_review(result, call, model, &workspace)
     {
         redirect::suggest(result, call, model, Path::new(cwd));
         return;
@@ -345,6 +346,8 @@ pub(crate) fn text_keeps_review(
     super::super::reaches_guard(model)
         // A `cd` the box cannot follow would fail inside it.
         || super::scratch::entered(model, text, workspace, home).is_err()
+        // Each part again, from the folder and the program it really runs.
+        || reach_screens::text_keeps_review(model, text, workspace, home)
         || super::super::literal_secrets::holds_literal_secret(&model.normalized_text)
         || super::super::literal_secrets::holds_literal_secret(text)
         || super::super::literal_ssn_echo::echoes_ssn(&model.normalized_text)
@@ -419,6 +422,10 @@ mod brace_edit;
 
 #[path = "workspace_contained_entry_made_links.rs"]
 mod made_links;
+
+#[path = "workspace_contained_entry_reach_screens.rs"]
+mod reach_screens;
+
 #[path = "workspace_contained_entry_protected.rs"]
 mod protected;
 
