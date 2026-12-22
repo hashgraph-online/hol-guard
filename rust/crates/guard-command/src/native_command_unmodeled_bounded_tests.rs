@@ -329,3 +329,79 @@ fn an_xargs_without_a_named_input_stays_unreadable() {
         assert!(!xargs_input_is_named(unnamed), "{unnamed}");
     }
 }
+
+/// The shell opens the file before the one program starts, so a link that
+/// program makes cannot change what is read. The user can approve it.
+#[test]
+fn a_link_maker_that_only_reads_a_named_file_is_reviewable() {
+    let controls = controls(github("enabled", None), false);
+    for command in [
+        "xargs -I{} ln -sf ../../notes/plan.md {} < notes/names.txt",
+        "xargs -I {} ln -s ../plan.md {} <notes/names.txt",
+        "< notes/names.txt xargs -I{} ln -s ../plan.md {}",
+    ] {
+        let (action, code) = decision(&controls, command);
+        assert_ne!(code, FAILED, "{command}");
+        assert_eq!(action, "review", "{command}: {code}");
+    }
+}
+
+/// With anything else in the text, the link can be there before the file is
+/// opened, so the command keeps the answer it had.
+#[test]
+fn a_link_made_before_a_read_keeps_the_evaluation_failure() {
+    let controls = controls(github("enabled", None), false);
+    for command in [
+        "ln -s a b; cat < b",
+        "ln -s a b && cat < b",
+        "ln -s a b || cat < b",
+        "ln -s a b & cat < b",
+        "ln -sf a b | cat < b",
+        "$(ln -s a b) < b",
+        "ln -s a b\ncat < b",
+        "{ ln -s a b; } < b",
+        "(ln -s a b) < b",
+        "for n in 1 2; do ln -s a b < b; done",
+        "ln -s `ln -s c d` b < d",
+        "ln -s $(ln -s c d) b < d",
+    ] {
+        let (action, code) = decision(&controls, command);
+        assert_eq!(
+            (action.as_str(), code.as_str()),
+            ("block", FAILED),
+            "{command}"
+        );
+    }
+}
+
+#[test]
+fn only_one_plain_command_with_one_named_file_is_read_before_a_link() {
+    use super::link_makers::one_command_reading_one_file as one;
+    for text in ["ln -s a b < c", "< c ln -s a b", "xargs -I{} ln -s a {} <c"] {
+        assert!(one(text), "{text}");
+    }
+    for text in [
+        "ln -s a b",
+        "ln -s a b <",
+        "ln -s a b < c < d",
+        "ln -s a b << c",
+        "ln -s a b <<< c",
+        "ln -s a b <> c",
+        "ln -s a b <&0",
+        "ln -s a b <(cat c)",
+        "ln -s a b 0< c",
+        "ln -s a b< c",
+        "ln -s a b < c > d",
+        "ln -s a b < ~/c",
+        "ln -s a b < c*",
+        "ln -s a b < $c",
+        "ln -s a b < \"c\"",
+        "ln -s a b < c # note",
+        "ln -s a b < c &",
+        "ln -s a b < c\r\ncat c",
+        "ln -s {a,b} < c",
+        "! ln -s a b < c",
+    ] {
+        assert!(!one(text), "{text}");
+    }
+}
