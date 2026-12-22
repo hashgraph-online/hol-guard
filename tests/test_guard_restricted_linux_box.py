@@ -3,6 +3,7 @@
 import importlib
 import os
 import pwd
+import re
 import shutil
 import subprocess
 import sys
@@ -11,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from codex_plugin_scanner.guard.runtime.restricted_linux_landlock import LinuxContainmentUnavailableError
 from codex_plugin_scanner.guard.runtime.restricted_pytest import run_restricted_pytest
 from codex_plugin_scanner.guard.runtime.restricted_pytest_model import RestrictedPytestError
 
@@ -112,6 +114,28 @@ def _require_the_box() -> None:
     assert os.getuid() != 0, "the box must be proven for an unprivileged caller"
 
 
+# Preparing the box reads the system's libraries. The first runs on a cold disk can
+# spend the time limit, and Guard then starts nothing at all.
+_OUT_OF_TIME = re.compile(r"\((?:native_request_context_unavailable|native_budget_spent_[a-z_]+)\)")
+
+
+def _run_in_the_box(command: list[str], *, cwd: Path) -> int:
+    """Run pytest in the box, trying again only when preparing it ran out of time."""
+    for attempts_left in reversed(range(8)):
+        try:
+            return run_restricted_pytest(
+                command,
+                workspace=Path.cwd().resolve(),
+                cwd=cwd,
+                timeout_seconds=60,
+                read_only_workspace=True,
+            )
+        except LinuxContainmentUnavailableError as error:
+            if not attempts_left or not _OUT_OF_TIME.search(str(error)):
+                raise
+    raise AssertionError("unreachable")
+
+
 def test_inside_the_real_box() -> None:
     _require_the_box()
     workspace = Path.cwd().resolve()
@@ -131,13 +155,7 @@ def test_inside_the_real_box() -> None:
         # With pytest-xdist installed this plugin opens a network socket while
         # pytest configures. The box refuses every one, so pytest would stop first.
         command += ["-p", "no:rerunfailures"]
-        result = run_restricted_pytest(
-            [*command, str(source), "-q"],
-            workspace=workspace,
-            cwd=project,
-            timeout_seconds=60,
-            read_only_workspace=True,
-        )
+        result = _run_in_the_box([*command, str(source), "-q"], cwd=project)
         assert result == 0
 
 
@@ -158,13 +176,8 @@ def _run_pytest_in(venv: Path, project: Path, body: str) -> int:
     shutil.copy2(Path(importlib.import_module("py").__file__ or ""), packages / "py.py")
     (project / "pytest.ini").write_text("[pytest]\n", encoding="utf-8")
     (project / "test_it.py").write_text(body, encoding="utf-8")
-    return run_restricted_pytest(
-        [str(venv / "bin" / "python"), "-m", "pytest", "-c", "pytest.ini", "test_it.py", "-q"],
-        workspace=Path.cwd().resolve(),
-        cwd=project,
-        timeout_seconds=60,
-        read_only_workspace=True,
-    )
+    command = [str(venv / "bin" / "python"), "-m", "pytest", "-c", "pytest.ini", "test_it.py", "-q"]
+    return _run_in_the_box(command, cwd=project)
 
 
 @pytest.mark.parametrize("spelling", ["/usr/bin/python3", "/bin/python3"])
