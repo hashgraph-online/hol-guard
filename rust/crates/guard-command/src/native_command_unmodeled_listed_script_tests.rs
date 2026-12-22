@@ -180,6 +180,12 @@ fn a_program_that_may_write_the_script_leaves_startup_unproven() {
         "echo \"$(./gen)\"; bash app/run.sh > out.txt",
         "tar xf new.tar; bash app/run.sh > out.txt",
         "bash app/run.sh > out.txt; python3 app/tool.py",
+        "read PATH; for n in 1 2; do python3 app/tool.py $n; done > out.txt",
+        "read -r x PATH; python3 app/tool.py > out.txt",
+        "read path; python3 app/tool.py > out.txt",
+        "for PATH in ./bin; do python3 app/tool.py; done > out.txt",
+        "printf -v PATH ./bin; python3 app/tool.py > out.txt",
+        "echo ${PATH:=./bin}; python3 app/tool.py > out.txt",
     ] {
         let found = project.read(text).unwrap_or_else(|| panic!("{text}"));
         assert!(found.startup_unproven, "{text}");
@@ -187,6 +193,7 @@ fn a_program_that_may_write_the_script_leaves_startup_unproven() {
     for text in [
         "cd app || exit 1; for n in 1 2; do bash run.sh $n; done > out.txt",
         "for n in 1 2; do bash app/run.sh $n; bash app/run.sh $n; sleep 1; done > out.txt",
+        "set -euo pipefail; while read -r line; do bash app/run.sh $line; done > out.txt",
         "for n in 1 2; do timeout 5 bash app/run.sh $n | tail -3; done > out.txt",
     ] {
         let found = project.read(text).unwrap_or_else(|| panic!("{text}"));
@@ -194,6 +201,10 @@ fn a_program_that_may_write_the_script_leaves_startup_unproven() {
     }
     let disabled = controls(github("disabled", None), false);
     let command = "python3 gen.py; for n in 1 2; do bash app/run.sh $n; done > /tmp/o.txt";
+    let (action, _) = decision_at(&disabled, &project.0, &project.0, command, &[]);
+    assert_eq!(action, "block");
+    let command =
+        "read PATH <<'EOF'\n./bin\nEOF\nfor n in 1 2; do python3 app/tool.py $n; done > /tmp/o.txt";
     let (action, _) = decision_at(&disabled, &project.0, &project.0, command, &[]);
     assert_eq!(action, "block");
 }

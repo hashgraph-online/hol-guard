@@ -104,7 +104,11 @@ fn launches(peer: &str, launch: &str) -> bool {
 /// Redirects are judged on their own, by `writes_a_named_file`.
 fn leaves_files_alone(peer: &str) -> bool {
     // A substitution inside quotes stays part of the command that holds it.
-    if peer.contains("$(") || peer.contains('`') {
+    // `${NAME:=value}` sets a variable wherever it is written.
+    let assigns = peer
+        .match_indices("${")
+        .any(|(start, _)| peer[start..].split('}').next().unwrap_or("").contains('='));
+    if peer.contains("$(") || peer.contains('`') || assigns || chooses_a_program(peer) {
         return false;
     }
     super::inline_sources::run_word(peer).is_some_and(|word| {
@@ -147,6 +151,49 @@ fn leaves_files_alone(peer: &str) -> bool {
                 | "tr"
         )
     })
+}
+
+/// Whether a builtin that fills a variable by name (`read PATH`,
+/// `for PATH in ./bin`, `printf -v PATH`) could change which program a later
+/// name runs or what it loads. Every variable that does is spelled in
+/// capitals, apart from the lists zsh ties to them.
+fn chooses_a_program(peer: &str) -> bool {
+    let Some(words) = split_unquoted(peer, char::is_whitespace) else {
+        return true;
+    };
+    let words: Vec<&str> = words.into_iter().filter(|word| !word.is_empty()).collect();
+    let harmless = |name: &str| {
+        name.bytes().any(|byte| byte.is_ascii_lowercase())
+            && name
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+            && !matches!(name, "path" | "cdpath" | "fpath" | "module_path")
+    };
+    let Some(at) = words
+        .iter()
+        .position(|word| matches!(*word, "read" | "for" | "printf" | "wait" | "set"))
+    else {
+        return false;
+    };
+    let given = &words[at + 1..];
+    match words[at] {
+        "for" => !given.first().is_some_and(|name| harmless(name)),
+        // An option that takes a value leaves that value among the names,
+        // where a number or a quoted word is not a harmless one.
+        "read" => !given
+            .iter()
+            .all(|word| matches!(*word, "-r" | "-s") || harmless(word)),
+        "set" => !given.iter().all(|word| {
+            matches!(
+                *word,
+                "-e" | "-u" | "-x" | "-eu" | "-euo" | "-o" | "pipefail"
+            )
+        }),
+        _ => given.iter().any(|word| {
+            let word = word.trim_start_matches(['\'', '"', '\\']);
+            word.starts_with("-v") || word.starts_with("-p")
+        }),
+    }
 }
 
 /// Whether another command of the list names the script and is not known to
