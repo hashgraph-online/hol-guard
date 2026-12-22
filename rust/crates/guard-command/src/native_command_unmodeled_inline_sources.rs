@@ -1,6 +1,6 @@
 //! Read literal inline interpreter programs and syntax-only Node commands in lists.
 
-use super::{listed_script, prefix, quoted_operand, split_unquoted};
+use super::{listed_script, prefix, split_unquoted};
 use crate::pretool::PathContext;
 
 /// What a list of interpreter launches hands the owner scan.
@@ -63,7 +63,6 @@ pub(crate) fn listed_inline_sources(
     let mut sources = Vec::new();
     let mut checked = false;
     let mut scripts = false;
-    let mut handed_text = false;
     let mut startup_unproven = directory.is_none();
     let mut unproved_peer = false;
     for &launch in &commands {
@@ -74,13 +73,6 @@ pub(crate) fn listed_inline_sources(
         // `timeout 60 bash run.sh "$n"` runs what `bash run.sh "$n"` runs.
         let launch =
             crate::native_command_controls::behind_launcher_prefix(launch).unwrap_or(launch);
-        // Only text is handed to this program, so nothing it names was left
-        // unread here. What it does with the text is not shown either.
-        if quoted_operand::only_quoted_operands_name_an_interpreter(launch) {
-            handed_text = true;
-            startup_unproven = true;
-            continue;
-        }
         if inline_source_expands(launch) {
             return None;
         }
@@ -123,7 +115,7 @@ pub(crate) fn listed_inline_sources(
     if checked && unproved_peer {
         return None;
     }
-    (checked || scripts || handed_text || !sources.is_empty()).then_some(ListedSources {
+    (checked || scripts || !sources.is_empty()).then_some(ListedSources {
         programs: sources,
         startup_unproven,
     })
@@ -344,7 +336,7 @@ fn node_syntax_check(launch: &str) -> bool {
 
 /// The command a list or loop piece runs, past the reserved words that only
 /// say when it runs.
-pub(in super::super) fn past_reserved_words(piece: &str) -> Option<&str> {
+fn past_reserved_words(piece: &str) -> Option<&str> {
     let mut rest = piece.trim_start();
     loop {
         let (word, tail) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));

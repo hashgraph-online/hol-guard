@@ -125,19 +125,6 @@ pub fn mcp_safe_arguments(value: &Value) -> Result<Value, String> {
     }
 }
 
-/// The form of a normalized browser intent that review rows keep. The intent's own
-/// `secret_kind` names a kind from a closed list and holds no secret, but its key reads like
-/// one, so a known kind is put back after the arguments are masked.
-pub fn mcp_safe_intent(intent: &Value) -> Result<Value, String> {
-    let mut safe = mcp_safe_arguments(intent)?;
-    if let (Some(kind), Some(fields)) = (intent.get("secret_kind"), safe.as_object_mut()) {
-        if serde_json::from_value::<guard_contracts::BrowserSecretKindV1>(kind.clone()).is_ok() {
-            fields.insert("secret_kind".to_owned(), kind.clone());
-        }
-    }
-    Ok(safe)
-}
-
 /// stdio `_redact_json` — traffic-record redaction used by `remote.py` and
 /// `stdio.py`. Distinct fragment tables from the mcp-layer projections are
 /// intentional: the Python functions differ and persisted rows were written
@@ -266,19 +253,5 @@ mod tests {
         assert_eq!(safe["password"], json!(REDACTED));
         assert_eq!(safe["nested"]["API_KEY"], json!(REDACTED));
         assert_eq!(safe["nested"]["mode"], json!("safe"));
-    }
-
-    #[test]
-    fn a_safe_intent_keeps_a_known_secret_kind_and_nothing_else() {
-        let safe = |kind: Value| {
-            let intent = json!({"secret_kind": kind, "nested": {"secret_kind": "password"}});
-            mcp_safe_intent(&intent).expect("safe intent")
-        };
-        let known = safe(json!("password"));
-        assert_eq!(known["secret_kind"], json!("password"));
-        assert_eq!(known["nested"]["secret_kind"], json!(REDACTED));
-        assert_eq!(safe(json!("example words"))["secret_kind"], json!(REDACTED));
-        let plain = json!({"operation": "browser_click"});
-        assert_eq!(mcp_safe_intent(&plain).expect("safe intent"), plain);
     }
 }

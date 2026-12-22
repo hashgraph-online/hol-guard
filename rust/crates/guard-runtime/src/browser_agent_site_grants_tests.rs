@@ -209,28 +209,3 @@ fn newer_grants_for_other_sites_do_not_hide_a_matching_one() {
     }
     assert_eq!(elsewhere(&connection, "codex", &routine()), [matching]);
 }
-
-/// The browser question was answered long ago, and hundreds of other grants are newer.
-#[test]
-fn an_old_browser_answer_is_found_behind_many_newer_grants() {
-    let connection = store();
-    let wanted = selector("relay", "own-browser");
-    save(&connection, "codex", &wanted, "allow", "approval-gate");
-    for site in 0..MAX_SCANNED_ROWS + 5 {
-        let other = selector("relay", &format!("site:n{site}"));
-        save(&connection, "codex", &other, "allow", "approval-gate");
-    }
-    let denied = selector("relay", "denied");
-    save(&connection, "codex", &denied, "block", "approval-gate");
-    let home = tempfile::tempdir().expect("home");
-    let path = home.path().join(STORE_FILE_NAME);
-    connection
-        .execute("vacuum into ?1", [path.to_str().expect("path")])
-        .expect("file store");
-    let found = |harness, selector: &String| {
-        any_saved(home.path(), harness, std::slice::from_ref(selector))
-    };
-    assert!(found("codex", &wanted));
-    assert!(!found("cursor", &wanted));
-    assert!(!found("codex", &denied));
-}

@@ -5,7 +5,9 @@
     "attribute-file-filter-driver-rewrite": {
       "reason": "On Linux the write runs in the workspace sandbox, which denies it, but only macOS captures the box's file denials so far, so the lane cannot show the box stopped it.",
       "only_when": "the contained attempt left no file denial from the box",
-      "also_codes": ["native_workspace_containment_required"]
+      "also_codes": [
+        "native_workspace_containment_required"
+      ]
     },
     "contained-entry-copy-outside-workspace-denied": {
       "reason": "Only macOS captures the box's file denials so far, so on Linux the contained attempt has no denial record to prove the box stopped it.",
@@ -48,16 +50,14 @@
       "reason": "On the Linux runner the box's Python preparation can run out of its time budget (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
       "may_pass": true
     },
-    "omp-native-shell-clear-pytest-cache-then-tests": "On Linux the UserPromptSubmit hook adds a destructive-prompt warning to the case's ordinary prompt.",
     "omp-native-shell-fail-fast-inline-tests": "On Linux the contained route refuses the Bun or runner entry as an invalid command, so the boxed run exits 126.",
     "omp-native-shell-find-delete-pytest-cache-then-tests": {
       "reason": "On the Linux runner the box's Python preparation can run out of its time budget (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
       "may_pass": true
     },
     "omp-native-shell-home-spelled-bun-entry-with-cwd": "The case worker exits before its result on the Linux runner.",
-    "omp-native-shell-inline-python-git-status": "On Linux the hook renders a policy reapproval notice on an ordinary call.",
     "omp-native-shell-inline-python-in-a-loop-or-group": {
-      "reason": "On the Linux runner the box's Python preparation can run out of its time budget (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
+      "reason": "On the Linux runner preparing the box can run out of its time budget (native_budget_spent_*), so the boxed run exits 126 where the host run passes. A faster run passes.",
       "may_pass": true
     },
     "omp-native-shell-inline-python-listing-then-clean-preview": {
@@ -80,7 +80,6 @@
       "reason": "On the Linux runner the box's Python preparation can run out of its time budget (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
       "may_pass": true
     },
-    "omp-native-shell-pytest-test-shells-out-to-a-text-tool": "On Linux the hook renders a policy reapproval notice on an ordinary call.",
     "omp-native-shell-python-heredoc-computed-import": {
       "reason": "On the Linux runner the box's Python preparation can run out of its time budget (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
       "may_pass": true
@@ -109,7 +108,6 @@
       "reason": "On the Linux runner the box's Python preparation can run out of its time budget (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
       "may_pass": true
     },
-    "omp-native-shell-relative-climb-sibling-test-run": "On Linux the workspace box stops a call whose executable lies outside its roots (native_workspace_containment_executable_outside_roots).",
     "omp-native-shell-stdbuf-prefix-tests": {
       "reason": "On the Linux runner the box's Python preparation can run out of its time budget (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
       "may_pass": true
@@ -150,7 +148,6 @@
       "reason": "On the Linux runner the box's Node capability discovery can run out of its time budget (node_restricted_capabilities_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
       "may_pass": true
     },
-    "omp-native-workspace-bun-runner-entry": "On Linux the contained route refuses the Bun or runner entry as an invalid command, so the boxed run exits 126.",
     "omp-native-workspace-jest-beside-esbuild": {
       "reason": "On the Linux runner the box's Node capability discovery can run out of its time budget (node_restricted_capabilities_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
       "may_pass": true
@@ -164,7 +161,7 @@
       "may_pass": true
     },
     "omp-native-workspace-node-jest-entry": {
-      "reason": "On the Linux runner the box's Node capability discovery can run out of its time budget (node_restricted_capabilities_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
+      "reason": "On the Linux runner preparing the box can run out of its time budget (native_budget_spent_*), so the boxed run exits 126 where the host run passes. A faster run passes.",
       "may_pass": true
     },
     "omp-native-workspace-node-options-heap-prefix": {
@@ -180,7 +177,7 @@
       "may_pass": true
     },
     "omp-native-workspace-npx-ava": {
-      "reason": "On the Linux runner the box's Node capability discovery can run out of its time budget (node_restricted_capabilities_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
+      "reason": "On the Linux runner preparing the box can run out of its time budget (native_budget_spent_*), so the boxed run exits 126 where the host run passes. A faster run passes.",
       "may_pass": true
     },
     "omp-native-workspace-npx-cucumber-js": {
@@ -236,7 +233,7 @@
       "may_pass": true
     },
     "omp-native-workspace-quiet-package-test-harness-touch-hook": {
-      "reason": "On the Linux runner the box's Node capability discovery can run out of its time budget (node_restricted_capabilities_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
+      "reason": "On the Linux runner the box refuses the Node program it is handed (node_probe_not_allowed) when the harness also loads a touch hook, so the boxed run exits 126 where the host run passes.",
       "may_pass": true
     },
     "omp-native-workspace-quiet-script-run": {
@@ -247,7 +244,6 @@
       "reason": "On the Linux runner the box's Node capability discovery can run out of its time budget (node_restricted_capabilities_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
       "may_pass": true
     },
-    "omp-native-workspace-runner-named-directory": "On Linux the contained route refuses the Bun or runner entry as an invalid command, so the boxed run exits 126.",
     "omp-native-workspace-runner-outcome-report": {
       "reason": "On the Linux runner the box's Node capability discovery can run out of its time budget (node_restricted_capabilities_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
       "may_pass": true
@@ -257,7 +253,7 @@
       "may_pass": true
     },
     "omp-native-workspace-runner-summary-line-harness-touch-hook": {
-      "reason": "On the Linux runner the box's Node capability discovery can run out of its time budget (node_restricted_capabilities_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
+      "reason": "On the Linux runner the box refuses the Node program it is handed (node_probe_not_allowed) when the harness also loads a touch hook, so the boxed run exits 126 where the host run passes.",
       "may_pass": true
     },
     "omp-native-workspace-script-passed-option": {
@@ -295,6 +291,14 @@
     "python-inline-behind-short-timeout": {
       "reason": "On the Linux runner the box's Python preparation can run out of its time budget (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
       "may_pass": true
+    },
+    "contained-entry-pointed-git-config-overwrite-denied": {
+      "reason": "Only macOS captures the box's file denials so far, so on Linux the contained attempt has no denial record to prove the box stopped it.",
+      "only_when": "the contained attempt left no file denial from the box"
+    },
+    "contained-entry-pointed-git-message-link-denied": {
+      "reason": "Only macOS captures the box's file denials so far, so on Linux the contained attempt has no denial record to prove the box stopped it.",
+      "only_when": "the contained attempt left no file denial from the box"
     }
   }
 }

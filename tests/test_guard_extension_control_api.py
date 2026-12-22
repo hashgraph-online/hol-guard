@@ -123,12 +123,6 @@ def test_inspect_command_uses_existing_guard_home_and_runtime_snapshot(
     inspector = Mock(return_value=inspected)
     monkeypatch.setattr(extension_control_api_module.command_inspection, "inspect_command", inspector)
 
-    # The longest command the engine reads is inspected, not refused.
-    longest = "x" * 32_768
-    service.inspect_command({"command": longest, "cwd": str(tmp_path), "home_dir": str(tmp_path)})
-    assert inspector.call_args.args == (longest,)
-    inspector.reset_mock()
-
     result = service.inspect_command(
         {
             "command": "  git status  ",
@@ -151,8 +145,7 @@ def test_inspect_command_uses_existing_guard_home_and_runtime_snapshot(
     ("payload", "code"),
     [
         ({"command": "", "cwd": "/tmp", "home_dir": "/tmp"}, "invalid_inspection_command"),
-        ({"command": "x" * 32_769, "cwd": "/tmp", "home_dir": "/tmp"}, "invalid_inspection_command"),
-        ({"command": "\u00e9" * 16_385, "cwd": "/tmp", "home_dir": "/tmp"}, "invalid_inspection_command"),
+        ({"command": "x" * 4097, "cwd": "/tmp", "home_dir": "/tmp"}, "invalid_inspection_command"),
         ({"command": "echo ok", "cwd": "relative", "home_dir": "/tmp"}, "invalid_cwd"),
         ({"command": "echo ok", "cwd": "/tmp", "home_dir": "relative"}, "invalid_home_dir"),
     ],
