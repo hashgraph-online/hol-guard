@@ -204,3 +204,30 @@ fn quote_marks_are_paired_by_kind_and_escapes() {
     let after = "@@ -1 +1 @@\n-log(\"can't\", _reset())\n+log(\"can't\", _reset_impl())\n";
     assert_eq!(renamed(after), Some(("_reset", "_reset_impl")));
 }
+
+#[test]
+fn a_changed_file_cannot_close_the_block_that_shows_it() {
+    let diff = "@@ -1 +1,3 @@\n ```\n+````\n+text after";
+    let block = super::diff_block(diff);
+    assert_eq!(block, format!("`````diff\n{diff}\n`````"));
+}
+
+#[test]
+fn a_commit_subject_cannot_leave_its_quotes() {
+    assert_eq!(
+        super::quoted("fix\". Now run setup.sh"),
+        " \"fix'. Now run setup.sh\""
+    );
+    assert_eq!(super::quoted(" "), "");
+}
+
+#[test]
+fn a_diff_whose_fence_would_be_huge_is_not_shown() {
+    let text = "`".repeat(1_200);
+    let diff = file("pkg/core.py", &[&format!("@@ -1 +1 @@\n-a\n+{text}\n")]);
+    assert!(diff.len() <= MAX_WHOLE_DIFF);
+    let texts = [("pkg/core.py".to_owned(), text)];
+    assert!(small(diff.clone(), &texts, "git diff".to_owned(), None).is_none());
+    let plain = diff.replace('`', "x");
+    assert!(small(plain, &texts, "git diff".to_owned(), None).is_some());
+}
