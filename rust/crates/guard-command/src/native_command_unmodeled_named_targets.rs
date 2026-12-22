@@ -145,9 +145,13 @@ fn hidden_stem(word: &str) -> bool {
 /// variable that is empty leaves the name after it. A backslash at the end of
 /// a line joins the next one to it, so the text is read joined as well.
 fn names_a_guarded_file(command: &str, leads: bool, path: &str) -> bool {
-    if command.contains("\\\n") && names_a_guarded_file(&command.replace("\\\n", ""), leads, path) {
-        return true;
-    }
+    text_names_a_guarded_file(command, leads, path)
+        || (command.contains("\\\n")
+            && text_names_a_guarded_file(&command.replace("\\\n", ""), leads, path))
+}
+
+/// [`names_a_guarded_file`] for the text as it stands.
+fn text_names_a_guarded_file(command: &str, leads: bool, path: &str) -> bool {
     let finishes = finishes_a_name(path);
     static GUARDED: OnceLock<Regex> = OnceLock::new();
     let guarded = GUARDED.get_or_init(|| {
