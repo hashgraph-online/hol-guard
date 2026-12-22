@@ -2132,6 +2132,57 @@
             },
             "title": "Login that reads another configuration file",
             "variant_id": "reads-another-configuration"
+          },
+          {
+            "matcher": {
+              "config": {
+                "cluster_options_with_values": [
+                  "-B",
+                  "-D",
+                  "-E",
+                  "-F",
+                  "-I",
+                  "-J",
+                  "-L",
+                  "-O",
+                  "-P",
+                  "-Q",
+                  "-R",
+                  "-S",
+                  "-W",
+                  "-b",
+                  "-c",
+                  "-e",
+                  "-i",
+                  "-l",
+                  "-m",
+                  "-o",
+                  "-p",
+                  "-w"
+                ],
+                "executables": [
+                  "ssh",
+                  "ssh.cmd",
+                  "ssh.exe"
+                ],
+                "forbidden_flags": [],
+                "ignored_values": [
+                  "no",
+                  "none"
+                ],
+                "option_names": [
+                  "-o"
+                ],
+                "required_key_values": [],
+                "value_keys": [
+                  "localcommand",
+                  "permitlocalcommand"
+                ]
+              },
+              "op": "option-value-key.v1"
+            },
+            "title": "Login that may run a local command",
+            "variant_id": "may-run-a-local-command"
           }
         ],
         "safer_alternatives": [

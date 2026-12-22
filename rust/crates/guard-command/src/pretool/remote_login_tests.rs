@@ -68,6 +68,9 @@ fn an_enabled_login_hides_nothing_beside_it() {
         "ssh -o Include=./custom.conf host.example",
         "ssh -o KnownHostsCommand='sh -c id' host.example",
         "ssh -I ./provider.so host.example",
+        // The user's own configuration may already permit local commands.
+        "ssh -o LocalCommand='sh -c id' host.example",
+        "ssh -o PermitLocalCommand=yes host.example",
         // The log is appended to whatever file it names.
         "ssh -E ~/.zshrc host.example",
         "mosh --ssh='sh -c id' host.example",

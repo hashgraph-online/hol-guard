@@ -2137,6 +2137,57 @@
                   },
                   "title": "Login that reads another configuration file",
                   "variant_id": "reads-another-configuration"
+                },
+                {
+                  "matcher": {
+                    "config": {
+                      "cluster_options_with_values": [
+                        "-B",
+                        "-D",
+                        "-E",
+                        "-F",
+                        "-I",
+                        "-J",
+                        "-L",
+                        "-O",
+                        "-P",
+                        "-Q",
+                        "-R",
+                        "-S",
+                        "-W",
+                        "-b",
+                        "-c",
+                        "-e",
+                        "-i",
+                        "-l",
+                        "-m",
+                        "-o",
+                        "-p",
+                        "-w"
+                      ],
+                      "executables": [
+                        "ssh",
+                        "ssh.cmd",
+                        "ssh.exe"
+                      ],
+                      "forbidden_flags": [],
+                      "ignored_values": [
+                        "no",
+                        "none"
+                      ],
+                      "option_names": [
+                        "-o"
+                      ],
+                      "required_key_values": [],
+                      "value_keys": [
+                        "localcommand",
+                        "permitlocalcommand"
+                      ]
+                    },
+                    "op": "option-value-key.v1"
+                  },
+                  "title": "Login that may run a local command",
+                  "variant_id": "may-run-a-local-command"
                 }
               ],
               "safer_alternatives": [
@@ -5498,6 +5549,41 @@
       ],
       "id": "ssh_hostkey_after_identity_spelled_as_setting",
       "rule_id": "command.remote.ssh.host-key-bypass"
+    },
+    {
+      "command": "ssh -o LocalCommand='sh -c id' web-1",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "ssh_safe_login_local_command_alone",
+      "rule_id": "command.remote.ssh.interactive-login"
+    },
+    {
+      "command": "ssh -o PermitLocalCommand=yes web-1",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "ssh_safe_login_permits_local_command",
+      "rule_id": "command.remote.ssh.interactive-login"
+    },
+    {
+      "command": "ssh -o PermitLocalCommand=no web-1",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "ssh_login_refuses_local_command",
+      "rule_id": "command.remote.ssh.interactive-login"
     }
   ],
   "schema": "guard.command-extension-fixtures.v1"
