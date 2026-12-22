@@ -26,6 +26,8 @@ use sha2::{Digest, Sha256};
 
 use crate::codex_hook_bridge::contain::{discard, resolved_workspace, write_snapshot};
 use crate::hook_decision_containment_route::{containment_sink, host_platform};
+#[cfg(unix)]
+use crate::hook_direct::contained::only_the_runtime_sink_launches;
 use crate::hook_direct::contained::{native_sink, unprojected_sink_command, NativeSink};
 
 const REQUEST_SCHEMA: &str = "guard-contained-test-request.v1";
@@ -120,16 +122,28 @@ fn rewrite(inputs: &ContainmentRewriteInputsV1, native: Option<NativeSink>) -> O
     let digest = hex::encode(Sha256::digest(&serialized));
     // The receipt's facts, as the direct route hands them to the sink's
     // shape check; a read-only route is matched on all of them.
+    let answer = json!({
+        "decision": inputs.decision,
+        "policy_action": inputs.policy_action,
+        "reason_code": inputs.reason_code,
+        "required_execution_profile": inputs.required_execution_profile,
+        "observe_mode": inputs.observe_mode,
+    });
     let native = native.and_then(|native| {
-        let answer = json!({
-            "decision": inputs.decision,
-            "policy_action": inputs.policy_action,
-            "reason_code": inputs.reason_code,
-            "required_execution_profile": inputs.required_execution_profile,
-            "observe_mode": inputs.observe_mode,
-        });
         unprojected_sink_command(&answer, original, &workspace, &inputs.home, native)
     });
+    // Cursor's probe can lack the runtime's sink, and Guard's own sink would
+    // end this call instead of running it. An unrewritten probe answers
+    // Cursor with a plain allow, so its shell check, which contained entry
+    // never touches, decides the command as it does with entry off.
+    #[cfg(unix)]
+    if native.is_none()
+        && inputs.harness == CURSOR
+        && only_the_runtime_sink_launches(&answer, original, &workspace, &inputs.home)
+    {
+        discard(&request);
+        return None;
+    }
     let mut command = native.unwrap_or_else(|| {
         let mut command = inputs.sink_command.clone();
         command.extend(["guard", "execute-contained-test"].map(str::to_owned));

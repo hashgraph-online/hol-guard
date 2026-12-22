@@ -73,11 +73,12 @@ pub(super) const LINKED_PROTECTED_REASON_CODE: &str = "workspace_contained_prote
 /// Reason code for a workspace too large to search.
 pub(super) const LINK_CHECK_BUDGET_REASON_CODE: &str = "workspace_contained_link_check_budget";
 /// The most directory entries one root's search reads.
-const MAX_ENTRIES: usize = 250_000;
+const MAX_ENTRIES: usize = 600_000;
 /// The longest one root's search may take. The entry count bounds the size
 /// of a tree; this only stops a search the host has slowed too far, and it
-/// runs when the command starts, not while the hook decides.
-const MAX_WALK: Duration = Duration::from_secs(5);
+/// runs when the command starts, not while the hook decides. A repository with
+/// a few hundred thousand entries on a busy machine needs several seconds.
+const MAX_WALK: Duration = Duration::from_secs(8);
 /// Reason code for a workspace with more credential-named files than the box
 /// withholds by name.
 pub(super) const CREDENTIAL_NAMES_REASON_CODE: &str = "workspace_contained_credential_names_budget";

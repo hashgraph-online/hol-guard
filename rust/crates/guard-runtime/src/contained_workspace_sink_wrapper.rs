@@ -136,9 +136,16 @@ fn wrapped(
         return Err(Failure::unauthorized_at("peeled_no_receipt"));
     }
     let home = authority.arguments.home.to_str();
-    let (root, at_root) = home
-        .and_then(|home| rooted(&peeled.directory, workspace, home))
-        .ok_or_else(|| Failure::unauthorized_at("peeled_authorize"))?;
+    let Some((root, at_root)) = home.and_then(|home| rooted(&peeled.directory, workspace, home))
+    else {
+        // A `cd` into no workspace or repository has no root to run the core
+        // from, so the text runs whole in the box, as issued.
+        let arguments = &authority.arguments;
+        if unrooted_runs_whole(receipt, &arguments.guard_home, &arguments.harness) {
+            return run_workspace_contained(payload, workspace, authority, receipt, signals);
+        }
+        return Err(Failure::unauthorized_at("peeled_authorize"));
+    };
     if !at_root {
         // The workspace sandbox starts only at its root, where the resident
         // classified the whole text, so the `cd` runs inside it as issued.
@@ -157,6 +164,13 @@ fn wrapped(
 }
 
 pub(super) use guard_command::contained_expectation::contained_receipt;
+
+/// Whether a core with no root runs whole from the workspace: only on a
+/// workspace receipt, and only with contained entry on for the harness, so a
+/// call keeps failing where it did before entry.
+fn unrooted_runs_whole(receipt: &Map<String, Value>, guard_home: &Path, harness: &str) -> bool {
+    receipt_matches(receipt) && guard_command::contained_entry::enabled(Some(guard_home), harness)
+}
 
 /// The root a peeled `directory` runs from, and whether it is that root as
 /// spelled: the workspace when the directory lies in it, else the root of
@@ -336,6 +350,10 @@ pub(super) fn native_core(command: &str, workspace: &str, home: &str) -> Option<
     (at_root && inner.refusal.is_none() && inner.plan.is_none() && projected.is_none())
         .then_some(peeled.core)
 }
+
+#[cfg(all(test, unix))]
+#[path = "contained_workspace_sink_entry_run_tests.rs"]
+mod entry_run_tests;
 
 #[cfg(test)]
 #[path = "contained_workspace_sink_wrapper_tests.rs"]

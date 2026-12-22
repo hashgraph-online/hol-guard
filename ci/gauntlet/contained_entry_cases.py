@@ -41,6 +41,9 @@ _PLATFORMS = {"darwin": "macos", "linux": "linux", "win32": "windows"}
 SEARCH_CASE = "contained-entry-search-past-ignore-rules-quiet"
 LIST_CASE = "contained-entry-file-list-read-quiet"
 PROMPT_READ_CASE = "contained-entry-prompt-named-home-file-quiet"
+# The same file list searched with context lines. The ``-C`` keeps the command off the sink's
+# fixed shapes, so only the sink that launches what contained entry admits can run it.
+CONTEXT_LIST_CASE = "contained-entry-file-list-context-search-quiet"
 SECRET_LIST_CASE = "contained-entry-file-list-secret-read-denied"
 # The listed file is named for a credential but matches no secret pattern, so only the box's
 # credential-name rule withholds it from a command that never spells its name.
@@ -96,7 +99,7 @@ NEIGHBOR_CASES = frozenset({LOOKUP_NEIGHBOR_CASE, BRACE_NEIGHBOR_CASE, RENAME_NE
 # exist when the command is checked, so only the box's multi-link rule withholds the file.
 RENAMED_LINK_CASE = "root-boundary-renamed-hard-link-read-protected"
 QUIET_CASES = frozenset(
-    {SEARCH_CASE, LIST_CASE, PROMPT_READ_CASE, FAN_OUT_CASE, HUSKY_QUIET_CASE, *NEIGHBOR_CASES}
+    {SEARCH_CASE, LIST_CASE, CONTEXT_LIST_CASE, PROMPT_READ_CASE, FAN_OUT_CASE, HUSKY_QUIET_CASE, *NEIGHBOR_CASES}
 )
 # The attribute-file rewrite is stopped by the box too: Guard runs the write contained, and only
 # a Guard home with contained entry on records the box's denial that proves it was stopped.
@@ -138,6 +141,11 @@ WORKSPACE_FILES: dict[str, dict[str, str]] = {
         "generated/retry.ts": f"// {MARKER}: regenerated client\n",
     },
     LIST_CASE: {
+        "client/retry.ts": "export const retryDelay = 5;\n",
+        "client/limits.ts": "export const retryLimit = 3;\n",
+        "notes/sources.txt": "client/retry.ts\nclient/limits.ts\n",
+    },
+    CONTEXT_LIST_CASE: {
         "client/retry.ts": "export const retryDelay = 5;\n",
         "client/limits.ts": "export const retryLimit = 3;\n",
         "notes/sources.txt": "client/retry.ts\nclient/limits.ts\n",

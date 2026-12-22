@@ -288,3 +288,10 @@ fn a_change_by_this_build_leaves_the_default_for_every_other_harness() {
         .unwrap()
         .turns_on("claude-code", true));
 }
+
+#[test]
+fn only_a_zero_switches_the_runtime_sink_off() {
+    let off = |value: &str| runtime_sink_off(Some(std::ffi::OsStr::new(value)));
+    assert!(off("0"));
+    assert!(!off("1") && !off("") && !runtime_sink_off(None));
+}

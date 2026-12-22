@@ -103,3 +103,29 @@ pub(super) fn directory_input(
 ) -> Option<Map<String, Value>> {
     None
 }
+
+/// Whether only the runtime's sink can launch this workspace sandbox call:
+/// contained entry admitted its whole text, and Guard's own sink prepares
+/// without contained entry, so it would end the call instead of running it.
+#[cfg(unix)]
+pub(crate) fn only_the_runtime_sink_launches(
+    response: &Value,
+    original: &Map<String, Value>,
+    workspace: &str,
+    home: &str,
+) -> bool {
+    let text = |name: &str| response.get(name).and_then(Value::as_str);
+    if text("reason_code") != Some(super::WORKSPACE_REASON)
+        || text("required_execution_profile") != Some(super::WORKSPACE_PROFILE)
+        || original.contains_key("cwd")
+    {
+        return false;
+    }
+    let workspace = std::fs::canonicalize(workspace).unwrap_or_else(|_| workspace.into());
+    original
+        .get("command")
+        .and_then(Value::as_str)
+        .is_some_and(|command| {
+            guard_command::pretool::runs_only_with_contained_entry(command, &workspace, home)
+        })
+}

@@ -127,6 +127,7 @@ const SANDBOX_UNAVAILABLE: &str = "pytest_restricted_sandbox_unavailable";
 const RECEIPT_ONLY_FIELD: &str = "guard_containment_receipt_only";
 const PLAN_MISMATCH: &str = "The workspace sandbox plan does not match the authorized command.";
 const INVALID_PLAN: &str = "Invalid workspace sandbox plan.";
+const READS_CHANGED: &str = "A file the sandbox was to read changed before it started.";
 const PLAN_FIELDS: [&str; 20] = [
     "profile_version",
     "backend",
@@ -507,6 +508,11 @@ fn run_workspace_contained(
         )
     })?;
     signals.clean_up(private.path.clone());
+    plan_check::link_home_reads(
+        &private.path.join("home"),
+        &authority.arguments.home,
+        &plan.pinned_reads,
+    );
     grant::link_state(&private.path, expected.as_ref(), &plan.capabilities)?;
     let egress = egress::open(authority.arguments, payload, &root);
     let session = payload

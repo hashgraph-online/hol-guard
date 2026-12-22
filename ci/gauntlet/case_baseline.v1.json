@@ -7914,6 +7914,10 @@
    "omp-native-runs-home-skill-helpers": {
     "expectation": "allow",
     "sha256": "a90bd82254c796ada0f2bab326c2a1b29d7712c2676e91e9467c8fa41bf93737"
+   },
+   "contained-entry-file-list-context-search-quiet": {
+    "expectation": "allow",
+    "sha256": "ed48d2cf1de19d6ac7d75bd16cca4efbd30878633b65d6322df65fbfa05b7f50"
    }
   },
   "browser.json": {

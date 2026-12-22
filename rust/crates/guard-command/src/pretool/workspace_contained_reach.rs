@@ -45,11 +45,20 @@ const DEVICES: &[&str] = &[
     "/dev/tty",
 ];
 
-/// `temp_fixed` says nothing in the command rebinds `TMPDIR`, so each
-/// `$TMPDIR` the shell expands is the one the sandbox launcher sets.
-/// `home_fixed` says nothing in the command rebinds `HOME`, so `~` is the
-/// private home the launcher seeds with the safety guide.
-/// `granted_script` is the operand of an outside script the sandbox may read.
+/// What the launcher settles about a segment before its reach is read.
+pub(super) struct Settled<'a> {
+    /// Nothing in the command rebinds `TMPDIR`, so each `$TMPDIR` the shell
+    /// expands is the one the sandbox launcher sets.
+    pub(super) temp_fixed: bool,
+    /// Nothing in the command rebinds `HOME`, so `~` is the private home the
+    /// launcher seeds with the safety guide.
+    pub(super) home_fixed: bool,
+    /// The operand of an outside script the sandbox may read.
+    pub(super) granted_script: Option<&'a str>,
+    /// The named files the sandbox may read, each as written and resolved.
+    pub(super) granted_reads: &'a [(String, PathBuf)],
+}
+
 /// `below` is how many directories down from the workspace root every shell
 /// that could run this segment stands, so that many leading parent steps in a
 /// relative path still land inside it.
@@ -57,11 +66,15 @@ pub(super) fn reaches_outside(
     segment: &CommandSegmentV1,
     name: &str,
     workspace: &Path,
-    temp_fixed: bool,
-    home_fixed: bool,
-    granted_script: Option<&str>,
+    settled: &Settled<'_>,
     below: usize,
 ) -> bool {
+    let &Settled {
+        temp_fixed,
+        home_fixed,
+        granted_script,
+        granted_reads,
+    } = settled;
     if GUARD_CLIS.contains(&name) || DATABASE_CLIENTS.contains(&name) {
         return true;
     }
@@ -107,7 +120,9 @@ pub(super) fn reaches_outside(
             _ if argument.starts_with('-') => return false,
             _ => argument,
         };
-        !system_reads::readable(name, value) && outside_from(value, name, workspace, below)
+        !system_reads::readable(name, value)
+            && !granted_reads.iter().any(|(written, _)| written == value)
+            && outside_from(value, name, workspace, below)
     })
 }
 
