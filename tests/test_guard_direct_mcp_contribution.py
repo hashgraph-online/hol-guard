@@ -149,6 +149,26 @@ def test_komodo_inherits_inventory_and_reviews_operations_after_local_enable():
     assert decide(local, artifact("komodo-mcp", transport="http", tool="deploy_stack"), "allow") is None
 
 
+def test_omma_reviews_unlisted_tools_only_after_local_enable():
+    catalog_id = "command.mcp-omma"
+    decide = extension_driver.apply_contributed_mcp_decision
+    local = _AuthorityStore((_layer(ControlLayerKind.LOCAL_ADMIN, catalog_id, ControlState.ENABLED),))
+    cloud = _AuthorityStore((_layer(ControlLayerKind.SIGNED_CLOUD, catalog_id, ControlState.ENABLED),))
+    unlisted = artifact("omma", tool="future_tool")
+
+    assert decide(_AuthorityStore(), unlisted, "allow") is None
+    assert decide(cloud, unlisted, "allow") is None
+    decision = decide(local, unlisted, "allow")
+    assert decision is not None
+    assert decision[:2] == ("review", "catalog-mcp-extension")
+    assert decide(local, unlisted, "block") is None
+
+    for tool in ("analyze_image", "analyze_images", "compare_images", "omma_capabilities"):
+        call = artifact("omma", tool=tool)
+        assert decide(local, call, "review") is None
+        assert decide(local, call, "allow") is None
+
+
 def enabled_store(state=ControlState.ENABLED, kind=ControlLayerKind.LOCAL_ADMIN):
     return _AuthorityStore((_layer(kind, "command.mcp-kranz", state),))
 

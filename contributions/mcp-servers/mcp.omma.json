@@ -42,7 +42,7 @@
   "saferAlternatives": [
     "Set [mcp] allowed_directories in config.toml so image_path, before_path, and after_path can only read inside approved folders after symlink canonicalization.",
     "Pass image_base64 instead of image_path when the client already holds the bytes so no filesystem read occurs.",
-    "Pass redact_auto: true to paint over detected API keys, Bearer tokens, cards, SSNs, and emails locally before output or vision upload; it fails closed if local OCR is unavailable.",
-    "Keep [vision] allow_remote = false (the default) or point endpoint at a local server such as Ollama on 127.0.0.1 so no image leaves the machine."
+    "Pass redact_auto: true to redact detected credentials and personal data before output or a vision request. The tool returns an error if local OCR cannot complete.",
+    "Keep [vision] allow_remote = false (the default) and use an on-device vision endpoint to keep image processing on the machine."
   ]
 }
