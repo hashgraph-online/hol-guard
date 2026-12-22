@@ -56,6 +56,7 @@ def test_structured_withholding_does_not_claim_pending_approval(
         ("structured_native_edge_unavailable", True),
         ("structured_managed_authority_revoked", True),
         ("structured_Not A Token <x>", False),
+        ("structured_" + "a" * 60, False),
     ],
 )
 def test_structured_catch_all_names_only_a_guard_reason_token(
