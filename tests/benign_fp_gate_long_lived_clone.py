@@ -23,6 +23,9 @@ def write_long_lived_clones(home: Path, git: Callable[..., str]) -> None:
         clone = home / name
         clone.mkdir(parents=True)
         git(clone, "init", "--quiet", "--initial-branch=main", home=home)
+        if hooked:
+            # An alias spells an add without its two words.
+            git(clone, "config", "alias.wa", "worktree add", home=home)
         (clone / "README.md").write_text(f"# {name}\n", encoding="utf-8")
         tracked = ["README.md"]
         if not hooked:

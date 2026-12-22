@@ -65,6 +65,55 @@ pub(super) fn directory_input(
     Some(projected_input(&changed, workspace, home_dir).unwrap_or(changed))
 }
 
+/// What the box of this session's call sees, open while a route asks whether
+/// the runtime's sink launches the call. The sink opens the same view before
+/// it plans, so a folder the session was granted is followed in both.
+pub(crate) fn session_view(
+    guard_home: &str,
+    harness: &str,
+    session: Option<&str>,
+    workspace: &str,
+    home: &str,
+) -> guard_command::contained_box_view::Scope {
+    use std::path::Path;
+    guard_command::contained_box_view::open(
+        Some(Path::new(guard_home)),
+        harness,
+        session.filter(|session| !session.is_empty()),
+        Path::new(workspace),
+        Some(Path::new(home)),
+    )
+}
+
+/// [`session_view`] for the session `payload` names.
+pub(super) fn payload_view(
+    target: &super::SinkTarget<'_>,
+    payload: &Map<String, Value>,
+) -> guard_command::contained_box_view::Scope {
+    let session = guard_command::contained_box_view::session_identity_keys(target.harness)
+        .iter()
+        .find_map(|key| payload.get(*key).and_then(Value::as_str));
+    session_view(
+        target.guard_home,
+        target.harness,
+        session,
+        target.workspace,
+        target.home_dir,
+    )
+}
+
+/// Whether a leading `cd` to `target` starts where both sinks start it, and
+/// the sink can place every later folder change of `command` too.
+#[cfg(any(target_os = "macos", target_os = "linux", all(unix, test)))]
+pub(super) fn followed_from(command: &str, workspace: &str, home: &str, target: &str) -> bool {
+    (super::strictly_inside(workspace, target) || project_root(workspace, home, target))
+        && guard_command::pretool::sink_follows_folder_changes(
+            command,
+            &std::fs::canonicalize(workspace).unwrap_or_else(|_| workspace.into()),
+            home,
+        )
+}
+
 /// Whether `target`, from the workspace, names the workspace root or a
 /// sibling repository's root: where Guard's own sink peels a leading `cd`
 /// and asks about the rest again, as the native sink's wrapper peel does.
@@ -102,4 +151,108 @@ pub(super) fn directory_input(
     _home_dir: &str,
 ) -> Option<Map<String, Value>> {
     None
+}
+
+/// Programs whose `-C` is context lines, copy detection or output format, and
+/// whose flags never move the working directory.
+#[cfg(any(target_os = "macos", target_os = "linux", all(unix, test)))]
+const READERS: [&str; 10] = [
+    "ack",
+    "ag",
+    "colordiff",
+    "diff",
+    "egrep",
+    "fgrep",
+    "grep",
+    "ls",
+    "rg",
+    "zgrep",
+];
+/// The Git subcommands that take `-C` themselves. Git's own directory flag
+/// comes before the subcommand.
+#[cfg(any(target_os = "macos", target_os = "linux", all(unix, test)))]
+const GIT_READERS: [&str; 5] = ["blame", "diff", "grep", "log", "show"];
+
+/// `command` without the simple commands that only read, so their flags are
+/// not taken for directory flags. Text the model does not read exactly, a
+/// substitution, and a wrapped reader (`env -C dir grep`) are all left in.
+#[cfg(any(target_os = "macos", target_os = "linux", all(unix, test)))]
+pub(super) fn without_readers(command: &str) -> std::borrow::Cow<'_, str> {
+    let whole = std::borrow::Cow::Borrowed(command);
+    if command.contains("$(") || command.contains("<(") || command.contains('`') {
+        return whole;
+    }
+    let Ok(model) = guard_command::parse_command(&guard_command::CommandModelRequestV1 {
+        command: command.to_owned(),
+        dialect: "posix".into(),
+        transport: "shell_string".into(),
+        extraction_provenance: "pre-tool-generic".into(),
+    }) else {
+        return whole;
+    };
+    let reads = |segment: &guard_command::CommandSegmentV1| {
+        let Some(program) = segment.executable.as_deref() else {
+            return false;
+        };
+        let program = program.rsplit('/').next().unwrap_or(program);
+        segment.wrapper_chain.is_empty()
+            && (READERS.contains(&program)
+                || program == "git"
+                    && segment
+                        .arguments
+                        .first()
+                        .is_some_and(|word| GIT_READERS.contains(&word.as_str())))
+    };
+    if model.confidence != "exact" || !model.segments.iter().any(reads) {
+        return whole;
+    }
+    let movers: Vec<&str> = model
+        .segments
+        .iter()
+        .filter(|segment| !reads(segment))
+        .flat_map(|segment| segment.executable.iter().chain(&segment.arguments))
+        .map(String::as_str)
+        .collect();
+    std::borrow::Cow::Owned(movers.join(" "))
+}
+
+/// Whether only the runtime's sink can launch this workspace sandbox call,
+/// so Guard's own sink would end it instead of running it: contained entry
+/// admitted its whole text, which that sink prepares without; it moves into a
+/// temporary folder the box reads; or it reads a script or data file outside
+/// the workspace, of which that sink takes one Python or JavaScript file.
+#[cfg(unix)]
+pub(crate) fn only_the_runtime_sink_launches(
+    response: &Value,
+    original: &Map<String, Value>,
+    workspace: &str,
+    home: &str,
+) -> bool {
+    use crate::contained_workspace_sink::{WORKSPACE_PROFILE, WORKSPACE_REASON};
+    let text = |name: &str| response.get(name).and_then(Value::as_str);
+    if text("reason_code") != Some(WORKSPACE_REASON)
+        || text("required_execution_profile") != Some(WORKSPACE_PROFILE)
+        || original.contains_key("cwd")
+    {
+        return false;
+    }
+    let workspace = std::fs::canonicalize(workspace).unwrap_or_else(|_| workspace.into());
+    original
+        .get("command")
+        .and_then(Value::as_str)
+        .is_some_and(|command| {
+            guard_command::pretool::runs_only_with_contained_entry(command, &workspace, home)
+                || guard_command::restricted_pytest::workspace_script_reads(
+                    command,
+                    &workspace,
+                    Some(std::path::Path::new(home)),
+                )
+                .is_some_and(|reads| !reads.is_empty())
+                || guard_command::restricted_pytest::workspace_scratch_root(
+                    command,
+                    &workspace,
+                    Some(std::path::Path::new(home)),
+                )
+                .is_some()
+        })
 }

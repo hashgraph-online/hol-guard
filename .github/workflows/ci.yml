@@ -403,7 +403,16 @@ jobs:
           steps.runtime-archive.outputs.cache-hit != 'true'
         run: bash scripts/ci/setup_test_linker.sh
       - uses: ./.github/actions/setup-bubblewrap
-        if: matrix.check != 'clippy' && !startsWith(matrix.check, 'test-runtime-')
+        if: matrix.check != 'clippy'
+      # The runner image has no ripgrep, and a search is boxed only where its
+      # program is installed.
+      - name: Install the search tool the box tests run
+        if: matrix.check != 'clippy'
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends ripgrep
+          rg --version | head -n 1
       - name: Archive the complete runtime test build
         if: >-
           matrix.check != 'clippy' &&
@@ -439,6 +448,8 @@ jobs:
                 test-core) packages=(--workspace --exclude guard-command --exclude hol-guard-runtime) ;;
                 test-command) packages=(--package guard-command) ;;
                 test-runtime-1|test-runtime-2)
+                  # A sandbox test must fail, not return early, without a sandbox.
+                  export GUARD_REQUIRE_BOX=1
                   packages=(--package hol-guard-runtime)
                   # nextest partitions after compilation; both jobs retain every
                   # runtime target, and together run each test exactly once.
@@ -494,6 +505,15 @@ jobs:
           path: rust/target/cargo-timings/cargo-timing.html
           if-no-files-found: ignore
           retention-days: 1
+      - name: Upload the Rust test results
+        # One entry per test; a failed one carries its message and output.
+        if: always() && matrix.check != 'clippy'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: rust-test-results-${{ matrix.check }}-${{ github.run_attempt }}
+          path: rust/target/nextest/ci/junit.xml
+          if-no-files-found: ignore
+          retention-days: 3
       - name: Bind successful strict Clippy report
         if: matrix.check == 'clippy'
         run: python3 -m scripts.ci.clippy_report bind
@@ -826,6 +846,22 @@ jobs:
         # review, and the gates measure a host that Linux users with
         # bubblewrap never see.
         uses: ./.github/actions/setup-bubblewrap
+      # A search is boxed only where its program is installed, and the runner
+      # image has no ripgrep: every search case would measure its absence.
+      - name: Install the search tool the gate cases run
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends ripgrep
+          rg --version | head -n 1
+      - name: Start the real Linux box as an unprivileged user
+        if: matrix.shard-index == 0
+        env:
+          HOL_GUARD_NATIVE_SOURCE_COMPILER: ${{ github.workspace }}/rust/target/release/guard-command-source
+          HOL_GUARD_NATIVE_BINARY: ${{ github.workspace }}/rust/target/release/hol-guard-runtime
+          HOL_GUARD_NATIVE_REGRESSION: "1"
+          HOL_GUARD_REQUIRE_LINUX_BOX: "1"
+        run: uv run --no-sync pytest -q --tb=short tests/test_guard_restricted_linux_box.py
       - name: Benign false-positive and Gauntlet replay gates (model-free, native path)
         env:
           SHARD_INDEX: ${{ matrix.shard-index }}
@@ -834,14 +870,20 @@ jobs:
           # A collection failure must fail the step even when grep still prints nodes.
           set -o pipefail
           gates=(tests/test_guard_benign_false_positive_gate.py
+                 tests/test_guard_benign_gate_entry_on.py
                  tests/test_guard_gauntlet_replay_gate.py
                  tests/test_guard_cli_hook_rpc_budget.py
                  tests/test_guard_command_corpus_benign_allow.py)
-          uv run --no-sync pytest --collect-only -q "${gates[@]}" | grep '::' > gate-nodes.txt
+          # Keep the whole listing: a collection error is printed on stdout.
+          uv run --no-sync pytest --collect-only -q "${gates[@]}" > gate-collect.log || { cat gate-collect.log; exit 1; }
+          grep '::' gate-collect.log > gate-nodes.txt
           # Every shard collects the same sorted list and keeps every
           # SHARD_COUNT-th node, so the shards are disjoint and together cover
           # the whole gate.
           sort gate-nodes.txt | awk -v n="$SHARD_COUNT" -v i="$SHARD_INDEX" '(NR - 1) % n == i' > gate-shard.txt
+          rows=$(grep -c 'test_guard_benign_gate_entry_on.py::' gate-nodes.txt)
+          echo "entry-on pass: $rows rows across all shards"
+          test "$rows" -gt 1000
           test -s gate-shard.txt
           echo "shard $SHARD_INDEX runs $(wc -l < gate-shard.txt) of $(wc -l < gate-nodes.txt) gate cases"
           uv run --no-sync python scripts/ci/run_projection_shard.py gate-shard.txt -- \
@@ -914,6 +956,7 @@ jobs:
             --dist loadfile --max-worker-restart 0 \
             --reruns 1 --reruns-delay 2 \
             --deselect tests/test_guard_benign_false_positive_gate.py \
+            --deselect tests/test_guard_benign_gate_entry_on.py \
             --deselect tests/test_guard_gauntlet_replay_gate.py \
             --deselect tests/test_guard_cli_hook_rpc_budget.py \
             --deselect tests/test_guard_daemon_storage_liveness.py::test_locked_storage_hook_burst_fails_safe_without_stranding_daemon \
