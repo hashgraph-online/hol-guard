@@ -9,6 +9,8 @@ fn a_printed_shell_example_is_not_a_launch() {
         r"printf '%s\n' bash -c 'hol-guard uninstall'",
         "date; echo bash -c 'hol-guard uninstall' && date",
         "echo xargs hol-guard uninstall",
+        "echo alias bash -c 'hol-guard uninstall'",
+        "echo eval source . bash -c 'hol-guard uninstall'; date",
     ] {
         assert!(!blocks(text), "{text}");
     }
@@ -30,6 +32,13 @@ fn a_shell_that_runs_the_control_command_still_blocks() {
         "shopt -s expand_aliases\nalias echo=exec\necho bash -c 'hol-guard uninstall'",
         "eval \"$X\"; echo bash -c 'hol-guard uninstall'",
         "source ./env.sh; echo bash -c 'hol-guard uninstall'",
+        "true;source ./env.sh; echo bash -c 'hol-guard uninstall'",
+        "true&&. ./env.sh;echo bash -c 'hol-guard uninstall'",
+        "enable -n echo; PATH=./bin:$PATH; echo bash -c 'hol-guard uninstall'",
+        "builtin enable -n echo; echo bash -c 'hol-guard uninstall'",
+        "if true; then $X -n echo; fi; echo bash -c 'hol-guard uninstall'",
+        "printf -v 'BASH_ALIASES[echo]' exec; echo bash -c 'hol-guard uninstall'",
+        "trap \"$X\" DEBUG; echo bash -c 'hol-guard uninstall'",
     ] {
         assert!(blocks(text), "{text}");
     }

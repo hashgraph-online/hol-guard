@@ -52,7 +52,8 @@ impl CompiledNativeCommandControls {
         context: PathContext<'_>,
         environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
     ) -> Option<(NativeCommandObservationBatchV1, Option<&'static str>)> {
-        if command.path_overridden || command.dialect != "posix" {
+        if self.binding_settles_failures() || command.path_overridden || command.dialect != "posix"
+        {
             return None;
         }
         // A script can put a program's name together from pieces, so while the
@@ -69,6 +70,12 @@ impl CompiledNativeCommandControls {
             cwd: entered.as_deref().or(context.cwd),
             ..context
         };
+        // A `cd` that fails leaves the scripts running where the list starts,
+        // so there they must pass the same checks.
+        let mut places = vec![inside];
+        if entered.is_some() && runs_after_a_failed_cd(&split.outer, &listed)? {
+            places.push(context);
+        }
         let request = |text: &str| crate::CommandModelRequestV1 {
             command: text.to_owned(),
             dialect: command.dialect.clone(),
@@ -78,16 +85,20 @@ impl CompiledNativeCommandControls {
         // A script Guard stops outright when it stands alone keeps its block,
         // and so does one that force-deletes a tree: a launcher in front of
         // `sh -c 'rm -rf data'` hides the delete from the floors that name it.
-        let cwd = inside.cwd.map(std::path::Path::new);
-        if split.scripts.iter().any(|script| {
+        let stopped = |script: &String, place: PathContext<'_>| {
+            let cwd = place.cwd.map(std::path::Path::new);
             crate::critical_floor_context::meets_a_destructive_floor(script, cwd)
                 || crate::pretool::is_stopped_outright(
                     &request(script),
-                    inside,
+                    place,
                     deadline,
                     environment,
                 )
-        }) {
+        };
+        if places
+            .iter()
+            .any(|place| split.scripts.iter().any(|script| stopped(script, *place)))
+        {
             return None;
         }
         let observe = |text: &str, context| {
@@ -97,13 +108,35 @@ impl CompiledNativeCommandControls {
         };
         let (mut batch, floor) = observe(&split.outer, context)?;
         let mut floor = pieces::stronger(Some("review"), floor);
-        for script in &split.scripts {
-            let (observed, script_floor) = observe(script, inside)?;
-            pieces::merge(&mut batch, observed);
-            floor = pieces::stronger(floor, script_floor);
+        for place in places {
+            for script in &split.scripts {
+                let (observed, script_floor) = observe(script, place)?;
+                pieces::merge(&mut batch, observed);
+                floor = pieces::stronger(floor, script_floor);
+            }
         }
         Some((batch, floor))
     }
+}
+
+/// Whether a launch in the list can still run when its `cd` failed. A list
+/// joined by `&&` stops there, and so does `cd app || exit 1`. `None` when a
+/// second `cd` leaves more places than the two that are read.
+fn runs_after_a_failed_cd(outer: &str, listed: &[&str]) -> Option<bool> {
+    let mut entries = listed
+        .iter()
+        .filter(|command| command.split_whitespace().next() == Some("cd"));
+    let first = entries.next()?;
+    let end = first.as_ptr() as usize - outer.as_ptr() as usize + first.len();
+    let rest = outer.get(end..)?.trim_start_matches([' ', '\t']);
+    let leaves = rest
+        .strip_prefix("||")
+        .map(str::trim_start)
+        .and_then(|rest| rest.strip_prefix("exit"))
+        .map(|rest| rest.trim_start_matches(|c: char| c == ' ' || c.is_ascii_digit()))
+        .is_some_and(|rest| rest.starts_with([';', '\n']) || rest.starts_with("&&"));
+    let continues = !leaves && rest.replace("&&", "").contains([';', '\n', '|', '&']);
+    (!continues || entries.next().is_none()).then_some(continues)
 }
 
 /// The launches in `text` that name a plain shell and spell their script as

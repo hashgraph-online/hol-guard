@@ -88,17 +88,9 @@ fn spelled_script(options: &[String]) -> Option<&str> {
 /// Printed text can still run when it is piped, written to a file, or
 /// substituted into another command, and a function can take the name `echo`.
 /// Text holding an unquoted pipe, redirect, parenthesis, brace, or any
-/// expansion that runs a command is therefore read whole. So is text that
-/// could make `echo` an alias, itself or through code it runs in this shell.
+/// expansion that runs a command is therefore read whole. So is text where
+/// another statement could change what `echo` runs (see `can_change_echo`).
 fn without_printed_statements(text: &str) -> Option<String> {
-    let unquoted = text.replace(['\'', '"'], "").to_ascii_lowercase();
-    if unquoted.contains("alias")
-        || unquoted
-            .split_whitespace()
-            .any(|word| matches!(word.trim_end_matches(';'), "eval" | "source" | "."))
-    {
-        return None;
-    }
     let mut statements = vec![String::new()];
     let mut quote = None;
     let mut characters = text.chars().peekable();
@@ -129,10 +121,56 @@ fn without_printed_statements(text: &str) -> Option<String> {
     if quote.is_some() {
         return None;
     }
-    statements.retain(|statement| {
-        !matches!(statement.split_whitespace().next(), Some("echo" | "printf"))
-    });
-    Some(statements.join("\n"))
+    statements.retain(|statement| !only_prints(statement));
+    (!statements
+        .iter()
+        .any(|statement| can_change_echo(statement)))
+    .then(|| statements.join("\n"))
+}
+
+/// Whether the statement prints its words. `printf -v` sets a variable, which
+/// can be the table of aliases.
+fn only_prints(statement: &str) -> bool {
+    let mut words = statement.split_whitespace();
+    match words.next() {
+        Some("echo") => true,
+        Some("printf") => !words.any(|word| word.replace(['\'', '"'], "").starts_with("-v")),
+        _ => false,
+    }
+}
+
+/// Whether the statement could give the name `echo` to an alias, a function
+/// or a program, itself or through code it runs in this shell.
+fn can_change_echo(statement: &str) -> bool {
+    const KEYWORDS: &[&str] = &[
+        "if", "then", "elif", "else", "while", "until", "do", "!", "time",
+    ];
+    let plain = statement.replace(['\'', '"'], "").to_ascii_lowercase();
+    let computed = plain
+        .split_whitespace()
+        .find(|word| !KEYWORDS.contains(word) && !word.contains('='))
+        .is_some_and(|word| word.contains('$'));
+    computed
+        || plain.contains("alias")
+        || plain.contains("functions")
+        || plain.starts_with("printf")
+        || plain.split_whitespace().any(|word| {
+            matches!(
+                word,
+                "eval"
+                    | "source"
+                    | "."
+                    | "enable"
+                    | "disable"
+                    | "trap"
+                    | "emulate"
+                    | "autoload"
+                    | "zmodload"
+                    | "mapfile"
+                    | "readarray"
+                    | "fc"
+            )
+        })
 }
 
 fn launcher_text_blocks(text: &str, depth: usize) -> bool {
