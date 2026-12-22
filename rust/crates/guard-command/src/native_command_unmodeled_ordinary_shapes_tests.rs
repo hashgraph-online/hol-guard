@@ -87,6 +87,7 @@ fn a_counter_stepped_inside_a_loop_reaches_review() {
         "for i in {1..5}; do echo $((i*2)); done",
         "for i in $(seq 1 5); do echo $((i*2)); done",
         "for i in 1 2; do echo done; echo $((i)); done; echo end",
+        "for i in 1 2; do if true; then echo not done; fi; echo $((i)); done",
     ]);
 }
 
@@ -101,7 +102,11 @@ fn a_counter_over_unread_text_keeps_its_block() {
         "for i; do echo $((i*2)); done",
         // After the loop the name may hold what it held before.
         "for i in 1 2; do echo a; done; echo $((i*2))",
+        "for i in 1 2; do echo done; done; echo $((i*2))",
+        "for i in 1 2; do if true; then echo a; fi done; echo $((i*2))",
         "for i in 1 2; do read i; echo $((i*2)); done",
+        "t=$(cat id); command t=$t; gh pr view $t",
+        "t=$(cat id); nohup t=$t; gh pr view $t",
         "echo \"for i in 1 2; do\" $((i)); done",
         "while [ $n -lt 3 ]; do n=$((n+1)); done",
         "n=0; read n; while true; do n=$((n+1)); done",

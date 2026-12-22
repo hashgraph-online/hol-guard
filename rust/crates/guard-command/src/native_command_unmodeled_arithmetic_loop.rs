@@ -61,8 +61,9 @@ fn digits(word: &str) -> bool {
 }
 
 /// Where the `done` that closes the loop starts. A loop keyword opens a loop
-/// only where a command starts, and any unquoted word `done` closes one, so a
-/// misread ends the body early and keeps the refusal.
+/// only where a command starts, and any unquoted word `done` closes one unless
+/// [`printed`] says a plain `echo` prints it, so a misread ends the body early
+/// and keeps the refusal.
 fn body_end(chars: &[char], from: usize) -> Option<usize> {
     let mut depth = 1usize;
     let mut quotes = Quotes::default();
@@ -75,7 +76,7 @@ fn body_end(chars: &[char], from: usize) -> Option<usize> {
             .take_while(|character| character.is_ascii_alphanumeric())
             .collect();
         match word.as_str() {
-            "done" => {
+            "done" if !printed(chars, at) => {
                 depth -= 1;
                 if depth == 0 {
                     return Some(at);
@@ -86,6 +87,23 @@ fn body_end(chars: &[char], from: usize) -> Option<usize> {
         }
     }
     None
+}
+
+/// Whether the word at `at` is an operand of a plain `echo` or `printf`, as in
+/// `echo done`. A quote, an escape or an expansion before it is not read.
+fn printed(chars: &[char], at: usize) -> bool {
+    let from = chars[..at]
+        .iter()
+        .rposition(|character| matches!(character, ';' | '\n' | '&' | '|' | '(' | ')'))
+        .map_or(0, |index| index + 1);
+    let statement: String = chars[from..at].iter().collect();
+    if statement.contains(['\'', '"', '\\', '`', '$', '<', '>', '#']) {
+        return false;
+    }
+    statement
+        .split_whitespace()
+        .find(|word| !matches!(*word, "do" | "then" | "else"))
+        .is_some_and(|word| matches!(word, "echo" | "printf"))
 }
 
 /// Whether a command starts at `at`: after an operator, a line break or a

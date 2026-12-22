@@ -738,11 +738,14 @@ fn value_consumers(text: &str, names: &BTreeSet<String>) -> Option<BTreeSet<Stri
 
 /// Whether a statement only puts values in names `names` already follows, as
 /// `n=$((n+1))` does: no program receives the value there and it gains no
-/// second name. `U=$T` copies it to one this reader does not follow.
+/// second name. `U=$T` copies it to one this reader does not follow, and
+/// after `command`, `builtin` or `nohup` the word names a program.
 fn assigns_followed_names(piece: &str, names: &BTreeSet<String>) -> bool {
     let mut words = piece
         .split_whitespace()
-        .skip_while(|word| SHELL_PREFIXES.contains(word))
+        .skip_while(|word| {
+            SHELL_PREFIXES.contains(word) && !matches!(*word, "command" | "builtin" | "nohup")
+        })
         .peekable();
     words.peek().is_some()
         && words.all(|word| {
