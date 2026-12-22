@@ -98,6 +98,39 @@ fn a_substitution_a_runner_may_run_is_not_an_operand() {
 }
 
 #[test]
+fn an_option_or_a_redirect_before_the_program_hides_no_substitution() {
+    for text in [
+        "command -- sudo $(echo rm) x",
+        "time -p sudo $(echo rm) x",
+        "eval sudo $(echo rm) x",
+        "exec -a name $(echo rm) x",
+        "noglob $(echo rm) x",
+        "2>&1 $(echo printf) $(echo SAFE)",
+        ">&f $(echo printf) $(echo SAFE)",
+        "2>|f $(echo printf) $(echo SAFE)",
+        "A=1 2>&1 $(echo printf) $(echo SAFE)",
+        r"echo \>& $(echo printf) $(echo SAFE)",
+        "echo 2>&1; $(echo printf) $(echo SAFE)",
+        "find . 2>&1 -exec $(echo rm) x",
+    ] {
+        assert!(as_operands(text).is_none(), "{text}");
+    }
+}
+
+#[test]
+fn a_word_a_named_program_only_prints_leaves_its_operands_alone() {
+    for text in [
+        r#"echo -exec "$(cat a) $(cat b)""#,
+        r#"echo sudo "$(cat a) $(cat b)""#,
+        r#"command echo sudo trap "$(cat a) $(cat b)""#,
+        r#"echo hi 2>&1 "$(cat a) $(cat b)""#,
+        r#"echo >&2 "$(cat a) $(cat b)""#,
+    ] {
+        assert!(as_operands(text).is_some(), "{text}");
+    }
+}
+
+#[test]
 fn the_reader_moves_each_inner_command_to_its_own_statement() {
     assert_eq!(
         as_operands(r#"echo "$(cat a) $(gh b)" $X"#).as_deref(),

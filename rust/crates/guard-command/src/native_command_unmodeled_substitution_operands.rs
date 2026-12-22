@@ -58,7 +58,7 @@ const RUNS_AN_ARGUMENT: &[&str] = &[
     "busybox",
 ];
 
-/// Words after which the shell still looks for a builtin to run.
+/// Words after which the shell still looks for the command to run.
 const RUNS_A_BUILTIN: &[&str] = &[
     "command",
     "builtin",
@@ -134,14 +134,20 @@ pub(super) fn as_operands(text: &str) -> Option<String> {
             '\'' => return None,
             '#' if statement.word.is_empty() => return None,
             ';' | '&' | '|' | '(' | ')' | '{' | '}' | '\n' => {
-                // `>&f` and `2>|f` end no command: what follows the target can
-                // still be its program.
+                // `>&f` and `2>|f` end no command, so a program named before
+                // one keeps its arguments after it. Where none was, the
+                // target would read as the program.
                 let redirects = matches!(character, '&' | '|') && outer.ends_with(['>', '<']);
+                let escaped = outer.ends_with("\\>") || outer.ends_with("\\<");
+                let program = std::mem::take(&mut statement);
+                if redirects {
+                    statement = Statement {
+                        literal_program: Some(!escaped && program.literal_program == Some(true)),
+                        ..program
+                    };
+                    statement.word.clear();
+                }
                 outer.push(character);
-                statement = Statement {
-                    unsure: redirects,
-                    ..Statement::default()
-                };
                 continue;
             }
             _ if character.is_whitespace() => {
@@ -166,36 +172,40 @@ struct Statement {
     /// Whether the first word that is neither a keyword nor an assignment
     /// spells its program out. `None` until that word is finished.
     literal_program: Option<bool>,
-    /// Whether a later word can still be the builtin this statement runs, as
-    /// in `command trap` or `>&f trap`.
-    unsure: bool,
+    /// Whether the program only prints its arguments, `-exec` among them.
+    prints: bool,
 }
 
 impl Statement {
     fn finish_word(&mut self) {
         let word = std::mem::take(&mut self.word);
         // The shell drops the quotes of `tr""ap`. Once a program is named the
-        // word is only its argument, as in `echo hash "$(cat a)"`.
+        // word is only its argument, as in `echo hash "$(cat a)"`, unless the
+        // program may be a `find` that runs what follows.
         let bare = word.replace('"', "");
-        if (self.literal_program.is_none() || self.unsure)
-            && RUNS_ITS_OPERAND.contains(&bare.as_str())
+        if self.literal_program.is_some() {
+            if !self.prints && matches!(bare.as_str(), "-exec" | "-execdir" | "-ok" | "-okdir") {
+                self.literal_program = Some(false);
+            }
+            return;
+        }
+        // An option here belongs to `command`, `time` or `exec`, and can take
+        // a value that is no program either, as in `exec -a name`.
+        if bare.starts_with('-')
+            || RUNS_ITS_OPERAND.contains(&bare.as_str())
+            || RUNS_AN_ARGUMENT.contains(&bare.rsplit('/').next().unwrap_or_default())
         {
             self.literal_program = Some(false);
+            return;
         }
-        let runs_an_argument = self.literal_program.is_none()
-            && RUNS_AN_ARGUMENT.contains(&bare.rsplit('/').next().unwrap_or_default());
-        if runs_an_argument || matches!(bare.as_str(), "-exec" | "-execdir" | "-ok" | "-okdir") {
-            self.literal_program = Some(false);
-        }
-        self.unsure |= self.literal_program.is_none()
-            && (bare.starts_with('-') || RUNS_A_BUILTIN.contains(&bare.as_str()));
         if word.is_empty()
-            || self.literal_program.is_some()
             || SHELL_PREFIXES.contains(&word.as_str())
+            || RUNS_A_BUILTIN.contains(&bare.as_str())
             || is_assignment(&word)
         {
             return;
         }
+        self.prints = matches!(bare.as_str(), "echo" | "printf");
         self.literal_program = Some(
             matches!(word.as_str(), "[" | "[[")
                 || word.chars().all(|character| {
