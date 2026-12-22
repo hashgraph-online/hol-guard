@@ -309,7 +309,11 @@ impl Scan {
                 if let Some(edit) = self.written(setting, at, end, braced)? {
                     edits.push(edit);
                 }
-            } else if kind == Kind::Bare || before == Some('"') {
+            } else if kind == Kind::Bare
+                || before == Some('"')
+                || (before != Some('#') && self.in_parameter(at))
+            {
+                // `"${X:T=3}"` sets the name inside its quotes too.
                 return None;
             }
             at = end;
@@ -345,7 +349,7 @@ impl Scan {
             (at - 1, end)
         };
         // In `${X/$T/}` the value would be read as part of the operator.
-        if self.in_parameter(start) {
+        if self.in_parameter(start) || self.delimits_heredoc(start) {
             return None;
         }
         let quoted = self.kinds[at] == Kind::Double;
@@ -373,6 +377,9 @@ impl Scan {
         } else {
             setting.value.clone()
         };
+        if self.changes_braces(start, end, &value) {
+            return None;
+        }
         Some(Some((start, end, value)))
     }
 

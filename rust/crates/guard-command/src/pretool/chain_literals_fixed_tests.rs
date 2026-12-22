@@ -90,6 +90,18 @@ fn a_fixed_setting_is_written_where_it_is_used() {
             "T=/opt/rig; 2>/dev/null /opt/rig . x; for f in a; do /opt/rig $f; done",
         ),
         (
+            "T=/opt/rig; cat <<'EOF' > $T/a; for f in b; do $T $f; done\n${X:T=3}\nEOF",
+            "T=/opt/rig; cat <<'EOF' > /opt/rig/a; for f in b; do /opt/rig $f; done\n${X:T=3}\nEOF",
+        ),
+        (
+            "T=/opt/rig; for f in a; do $T $f <<< $T; done; mkdir {$T,b}/{1..3}",
+            "T=/opt/rig; for f in a; do /opt/rig $f <<< /opt/rig; done; mkdir {/opt/rig,b}/{1..3}",
+        ),
+        (
+            "set -euo pipefail; T=/opt/rig; for f in a; do $T $f; done",
+            "set -euo pipefail; T=/opt/rig; for f in a; do /opt/rig $f; done",
+        ),
+        (
             "D=~/x; T=$D/rig; for f in a; do $T/bin/go $f; done",
             "D=~/x; T=$HOME/x/rig; for f in a; do $HOME/x/rig/bin/go $f; done",
         ),
@@ -135,6 +147,11 @@ fn a_setting_something_else_could_change_is_left() {
         "T=ls; >out . x.sh; $T a",
         "T=ls; >& out . x.sh; $T a",
         "T=ls; >&2 . x.sh; $T a",
+        "T=ls; source</dev/null ./x.sh; $T a",
+        "T=ls; .</dev/null ./x.sh; $T a",
+        "T=ls; eval</dev/null \"T=rm\"; $T a",
+        "T=ls; .>&2 ./x.sh; $T a",
+        "T=ls; printf>f \"$X\" T rm; $T a",
         "T=ls; >|out . x.sh; $T a",
         "T=ls; &>out . x.sh; $T a",
         "T=ls; 2>&- . x.sh; $T a",
@@ -185,6 +202,9 @@ fn a_setting_something_else_could_change_is_left() {
         "T=ls; print -v $N rm; $T a",
         "T=ls; wait -p \"$N\"; $T a",
         "T=ls; mapfile $N < x; $T a",
+        "T=ls; set -A $N rm; $T a",
+        "T=ls; coproc $N { x; }; $T a",
+        "T=ls; read N V <<'EOF'\nT cat\nEOF\ncompgen -V \"$N\" -W \"$V\"; for f in a; do $T $f; done",
         "T=ls; re'ad' \"$N\"; $T a",
         "T=ls; command read \"$N\"; $T a",
         "T=ls; : ${!N:=rm}; $T a",
@@ -206,6 +226,23 @@ fn a_setting_something_else_could_change_is_left() {
         // Text an operator reads.
         "T=a; echo ${X/$T/b}",
         "T=a; echo \"${X:-$T}\"",
+        "T=/; echo \"${X/$(echo })$T/}\"",
+        "T=/; echo ${Y:-$(echo })$T}",
+        "T=/; echo \"$(echo \"${X/$T/}\")\"",
+        // Arithmetic in an operand or a heredoc body sets the name.
+        "T=2; X=ab; : \"${X:T=3}\"; echo $T",
+        "T=2; X=ab; : <<EOF\n${X:T=3}\nEOF\necho $T",
+        "T=2; X=ab; : <<EOF\n${X:${Y}T=3}\nEOF\necho $T",
+        "T=2; : <<EOF\n${T:=3} $[T++]\nEOF\necho $T",
+        "T=2; : \"$[T=3]\"; echo $T",
+        // The shell takes a heredoc's delimiter as written.
+        "T=END; cat <<DOC_$T\na\nDOC_$T\nls",
+        "T=END; cat <<- DOC_$T\na\nDOC_$T\nls",
+        // Braces expand before the name does.
+        "T=1; for i in {$T..3}; do echo $i; done",
+        "T=a,b; echo {$T}",
+        "T=1.; echo {$T.3}",
+        "T='a b'; $T/{x,y}",
     ] {
         assert_eq!(written_out(command), None, "{command}");
     }

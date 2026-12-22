@@ -5,8 +5,9 @@ use crate::shell_structure::extract_heredocs;
 
 /// Words that run text as shell code, or that can set or hide a name without
 /// spelling an assignment this reader follows.
-const REBINDERS: &str = "alias emulate enable eval fc function getopts source strftime sysread \
-    trap unalias vared zmodload zparseopts zregexparse zstat zstyle";
+const REBINDERS: &str = "alias compgen coproc emulate enable eval fc function getln getopts \
+    nameref source strftime sysread trap unalias vared zformat zmodload zparseopts zregexparse \
+    zstat zstyle";
 /// Builtins that bind the names their operands spell.
 const BINDERS: &str = "declare export float integer let local mapfile private read readarray \
     readonly typeset unset";
@@ -47,6 +48,29 @@ pub(super) fn name_char(character: char) -> bool {
 
 pub(super) fn ends_statement(character: char) -> bool {
     matches!(character, ';' | '&' | '|' | '\n')
+}
+
+/// Whether an operand in a heredoc body the shell expands could set a name:
+/// `${X:=a}`, or the arithmetic of `${X:T=3}` and `$[T++]`.
+fn body_assigns(body: &str) -> bool {
+    let assigns = |operand: &str| {
+        let mut depth = 0usize;
+        let close = operand.find(|c: char| {
+            match c {
+                '{' => depth += 1,
+                '}' if depth == 0 => return true,
+                '}' => depth -= 1,
+                _ => {}
+            }
+            false
+        });
+        let operand = &operand[..close.unwrap_or(operand.len())];
+        ["=", "++", "--"].iter().any(|sign| operand.contains(sign))
+    };
+    body.contains("$[")
+        || body
+            .match_indices("${")
+            .any(|(at, open)| assigns(&body[at + open.len()..]))
 }
 
 fn breaks_word(character: char) -> bool {
@@ -90,6 +114,9 @@ impl Scan {
                 .iter()
                 .find(|heredoc| heredoc.body_start == at && heredoc.end > at);
             if let Some(body) = body {
+                if !body.quoted && body_assigns(&body.body) {
+                    return None;
+                }
                 kind = Kind::Closed;
                 width = body.end - at;
             } else {
@@ -108,6 +135,8 @@ impl Scan {
                         width = 2;
                     }
                     '$' if !quoted && matches!(next, Some('\'' | '"')) => return None,
+                    // `$[T=3]` is arithmetic, and it assigns.
+                    '$' if next == Some('[') => return None,
                     '$' if next == Some('{') => {
                         let close = chars[at..].iter().position(|&c| c == '}')?;
                         let body = &chars[at..at + close];
@@ -189,15 +218,63 @@ impl Scan {
     /// Whether `at` stands inside an open `${...}`, where the text around it
     /// is an operator's and not a word.
     pub(super) fn in_parameter(&self, at: usize) -> bool {
-        let mut depth = 0usize;
+        // The parentheses around each open brace. A `}` inside a substitution
+        // of the operand does not close the brace outside it.
+        let mut open: Vec<usize> = Vec::new();
         for index in (0..at).filter(|&index| self.kinds[index] != Kind::Closed) {
             match self.chars[index] {
-                '{' if index > 0 && self.chars[index - 1] == '$' => depth += 1,
-                '}' => depth = depth.saturating_sub(1),
+                '{' if index > 0 && self.chars[index - 1] == '$' => open.push(self.nested[index]),
+                '}' if open.last() == Some(&self.nested[index]) => {
+                    open.pop();
+                }
                 _ => {}
             }
         }
-        depth > 0
+        !open.is_empty()
+    }
+
+    /// Where the word holding `at` starts and ends.
+    fn word_around(&self, at: usize) -> (usize, usize) {
+        let breaks = |&at: &usize| self.blank(at) || (self.bare(at) && breaks_word(self.chars[at]));
+        let start = (0..at).rev().find(breaks).map_or(0, |index| index + 1);
+        let end = (at..self.chars.len()).find(breaks);
+        (start, end.unwrap_or(self.chars.len()))
+    }
+
+    /// Whether `value` over `start..end` would change what braces around it
+    /// expand to. The shell expands `{$T..3}` and `{$T}` before it reads `$T`,
+    /// so a range or a comma in the value is only text there.
+    pub(super) fn changes_braces(&self, start: usize, end: usize, value: &str) -> bool {
+        let (from, to) = self.word_around(start);
+        let braces = |from: usize, to: usize| {
+            (from..to).any(|at| {
+                self.bare(at) && self.chars[at] == '{' && (at == 0 || self.chars[at - 1] != '$')
+            })
+        };
+        let ranges = || {
+            self.text(from, start).contains("..")
+                || self
+                    .text(end, to.max(end))
+                    .split('}')
+                    .next()
+                    .is_some_and(|rest| rest.contains(".."))
+                || value.contains("..")
+                || value.starts_with('.')
+                || value.ends_with('.')
+        };
+        (braces(from, start) && (value.contains([',', ' ']) || ranges()))
+            || (value.contains(' ') && braces(end, to.max(end)))
+    }
+
+    /// Whether the word holding `at` is a heredoc's delimiter, which the shell
+    /// takes as written: `<<DOC_$T` ends at a line that reads `DOC_$T`.
+    pub(super) fn delimits_heredoc(&self, at: usize) -> bool {
+        let before: String = self.chars[..self.word_around(at).0].iter().collect();
+        let before = before.trim_end_matches([' ', '\t', '\\', '\n']);
+        let before = before
+            .strip_suffix("<<-")
+            .map_or(before, |_| before.trim_end_matches('-'));
+        before.ends_with("<<") && !before.ends_with("<<<")
     }
 
     pub(super) fn text(&self, start: usize, end: usize) -> String {
@@ -259,11 +336,25 @@ impl Scan {
             } else if self.blank(at) {
                 words.push(String::new());
             } else if let Some(word) = words.last_mut() {
-                word.push(character);
+                // `source</dev/null x.sh` runs `source`: only a descriptor
+                // before the operator belongs to it.
+                if self.bare(at) && matches!(character, '<' | '>') && !leads_redirect(word) {
+                    words.push(character.into());
+                } else {
+                    word.push(character);
+                }
             }
         }
         open.iter().any(|words| statement_rebinds(words))
     }
+}
+
+/// Whether a redirect operator after `word` goes on with it: nothing, a
+/// descriptor, or the operator's own first character.
+fn leads_redirect(word: &str) -> bool {
+    word.ends_with(['<', '>'])
+        || word.bytes().all(|byte| byte.is_ascii_digit())
+        || (word.starts_with('{') && word.ends_with('}'))
 }
 
 /// For a word that starts with a redirect, whether its target is the next word.
@@ -286,26 +377,27 @@ fn statement_rebinds(words: &[String]) -> bool {
         .iter()
         .map(|word| word.replace(['\'', '"', '\\', '\n'], ""))
         .collect();
+    // A redirect may stand anywhere in a command, with its target in the same
+    // word or the next: `2>/dev/null . x.sh` still reads `x.sh`.
+    let mut target = false;
     let words: Vec<(&String, &String)> = words
         .iter()
         .zip(&plain)
         .filter(|(word, _)| !word.is_empty())
+        .filter(|(word, _)| {
+            if std::mem::take(&mut target) {
+                return false;
+            }
+            let opens = redirect(word);
+            target = opens == Some(true);
+            opens.is_none()
+        })
         .collect();
     let assigns = |word: &str| {
         word.split_once('=')
             .is_some_and(|(name, _)| identifier(name.trim_end_matches('+')))
     };
-    // A redirect may stand before the command it belongs to, with its target
-    // in the same word or the next: `2>/dev/null . x.sh` still reads `x.sh`.
-    let mut target = false;
     let leads = words.iter().find(|(word, plain)| {
-        if std::mem::take(&mut target) {
-            return false;
-        }
-        if let Some(open) = redirect(word) {
-            target = open;
-            return false;
-        }
         !(assigns(word)
             || listed(KEYWORDS, plain)
             || matches!(plain.as_str(), "command" | "builtin" | "exec" | "time"))
@@ -327,6 +419,10 @@ fn statement_rebinds(words: &[String]) -> bool {
                             || plain.starts_with("-v")
                             || (plain.starts_with('-') && at == 0)
                     })
+            } else if *plain == "set" {
+                // ksh and zsh fill an array with `set -A name`.
+                rest.iter()
+                    .any(|(_, plain)| plain.starts_with(['-', '+']) && plain.contains('A'))
             } else {
                 listed(REBINDERS, plain)
             }
