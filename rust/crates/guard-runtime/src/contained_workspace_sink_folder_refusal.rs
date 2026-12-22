@@ -14,6 +14,8 @@ const FOLDER_REASONS: &[&str] = &[
 ];
 /// The Linux backend's words for a credential walk that could not finish.
 const UNINSPECTED: &str = "could not inspect all of the workspace";
+/// A repository in the folder has gating hooks the box cannot keep.
+const UNSERVED: &str = "cannot keep this repository's gating Git hooks";
 /// The box's path check could not be set up, so nothing was started.
 const UNCHECKED: &str = "(pin_check)";
 const MESSAGE: &str = "HOL Guard could not check this folder for its workspace sandbox, so nothing ran. Run the same command again and HOL Guard will ask you about it.";
@@ -24,7 +26,7 @@ const MESSAGE: &str = "HOL Guard could not check this folder for its workspace s
 pub(super) fn remember(mut failure: Failure, guard_home: &Path, root: &Path) -> Failure {
     let caused_by_folder = FOLDER_REASONS.contains(&failure.reason.as_str())
         || (failure.reason == SANDBOX_UNAVAILABLE
-            && [UNINSPECTED, UNCHECKED]
+            && [UNINSPECTED, UNCHECKED, UNSERVED]
                 .iter()
                 .any(|words| failure.message.contains(words)));
     if caused_by_folder && guard_command::contained_box_fit::record_refusal(guard_home, root) {

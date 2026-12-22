@@ -130,3 +130,32 @@ fn a_sibling_repository_is_asked_about_where_the_box_is_rooted() {
     assert_ne!(limited(300, evaluate), CONTAINED, "a folder over the limit");
     std::fs::remove_dir_all(base).unwrap();
 }
+
+/// The box cannot run beside a nested repository whose hooks it cannot learn,
+/// so the call is reviewed instead of refused at launch. One it can read
+/// changes nothing.
+#[test]
+fn a_nested_repository_with_unknown_hooks_keeps_the_decision() {
+    let on = guard_home("fit-nested-on", &["omp"]);
+    for (name, extra) in [
+        ("fit-nested-known", ""),
+        ("fit-nested", "[include]\n\tpath = ../x\n"),
+    ] {
+        let ws = workspace(name, true);
+        let git = ws.join("vendor/lib/.git");
+        std::fs::create_dir_all(git.join("hooks")).unwrap();
+        std::fs::write(git.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+        std::fs::write(
+            git.join("config"),
+            format!("[core]\n\tbare = false\n{extra}"),
+        )
+        .unwrap();
+        if extra.is_empty() {
+            if host() {
+                assert_eq!(decide("omp", COMMAND, &ws, &on).reason_code, CONTAINED);
+            }
+        } else {
+            same_as_off(&ws, name, &on);
+        }
+    }
+}

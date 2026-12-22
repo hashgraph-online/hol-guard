@@ -898,6 +898,12 @@ pub(super) fn convert(
         || super::post_merge_hook::keeps_review(shaped, &workspace)
         // Nor where a commit would meet a hook the box cannot read.
         || super::post_merge_hook::shared_commit_keeps_review(issued, Path::new(cwd), &workspace)
+        // Nor where a checkout would start a hook the box cannot refuse.
+        || super::post_merge_hook::unnameable_hook_keeps_review(
+            issued,
+            Path::new(cwd),
+            &workspace,
+        )
         // Nor does a box run where it would skip a gating hook.
         || !super::post_merge_hook::box_serves_hooks(&workspace)
         || removal::destroys_workspace(result, issued, &workspace)

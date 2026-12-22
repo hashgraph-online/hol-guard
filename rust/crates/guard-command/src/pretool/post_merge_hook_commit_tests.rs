@@ -15,7 +15,11 @@ fn workspace(name: &str) -> PathBuf {
     fs::create_dir_all(root.join("vendor/lib/.git/hooks")).unwrap();
     fs::create_dir_all(root.join("notes")).unwrap();
     for git in [".git", "vendor/lib/.git"] {
-        fs::write(root.join(git).join("config"), "[alias]\n\tci = commit\n").unwrap();
+        fs::write(
+            root.join(git).join("config"),
+            "[alias]\n\tci = commit\n\tcc = ci -v\n\tst = status\n",
+        )
+        .unwrap();
     }
     let hooks = root.join(".git/hooks");
     fs::write(hooks.join("run-hook"), "#!/bin/sh\n").unwrap();
@@ -44,6 +48,12 @@ fn a_commit_that_runs_the_shared_script_is_seen() {
         "git rebase -i HEAD~1",
         "git -c core.editor=true commit --allow-empty -m x",
         "git -C . commit -m x",
+        "git --namespace n commit -m x",
+        "git --attr-source HEAD commit -m x",
+        "git cc -m x",
+        "git -c alias.x=commit x -m y",
+        "git --config-env=alias.x=TEXT x -m y",
+        "git --config-env alias.x=TEXT x -m y",
         "cd notes && git commit -m x",
         "echo ready; git commit -m x",
         "env git commit -m x",
@@ -66,6 +76,10 @@ fn work_that_runs_no_shared_hook_is_left_alone() {
     for command in [
         "pytest -q",
         "git status",
+        "git st",
+        "git --namespace n status",
+        "git --attr-source commit status",
+        "git -c color.ui=never status",
         "git add notes",
         "git log --oneline",
         "git push",
