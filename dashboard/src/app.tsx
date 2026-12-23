@@ -1265,7 +1265,7 @@ export function App() {
             onCheckApp={handleTestHarness}
             cloudWorkspace={runtime.kind === "ready" ? runtime.snapshot.cloud_workspace_id : undefined}
             cloudProfile={networkProfile(runtime)} />
-        </Suspense> : <NetworkUnavailable alphaEligible={networkAccess && networkAccess.alphaEligible} onNavigate={navigate} />
+        </Suspense> : <NetworkUnavailable joining={pathname === "/clusters/join"} alphaEligible={networkAccess && networkAccess.alphaEligible} onNavigate={navigate} />
       }
       networkAvailable={networkAvailable}
       vaultContent={

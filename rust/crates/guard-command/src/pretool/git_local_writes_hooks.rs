@@ -41,7 +41,7 @@ pub(super) const COMMIT_HOOKS: &[&str] = &[
 const BRANCH_HOOKS: &[&str] = &["reference-transaction"];
 /// `git stash list` and `git stash show` write nothing and run no hook.
 const LIST_HOOKS: &[&str] = &[];
-pub(super) const CHECKOUT_HOOKS: &[&str] = &[
+pub(in crate::pretool) const CHECKOUT_HOOKS: &[&str] = &[
     "post-checkout",
     "post-index-change",
     "reference-transaction",

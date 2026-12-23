@@ -12,6 +12,10 @@
 
 use std::net::SocketAddr;
 
+#[cfg(all(feature = "agent_network_mls", target_os = "macos"))]
+#[path = "daemon_edge_cluster_setup.rs"]
+mod cluster_setup;
+
 use guard_contracts::DaemonFieldV1;
 use serde_json::{json, Map, Value};
 
@@ -117,6 +121,8 @@ pub(super) fn respond(
                 | "/v1/agent-network/broker/membership/queue"
                 | "/v1/agent-network/broker/membership/flush"
                 | "/v1/agent-network/broker/membership/configure"
+                | "/v1/agent-network/setup-messaging"
+                | "/v1/agent-network/app-setup"
         ) || request
             .path
             .strip_prefix("/v1/agent-network/context/proposals/")
@@ -135,6 +141,16 @@ pub(super) fn respond(
             return Some((404, json!({"error":"not_found"}), caller.cors_origin, true));
         }
         let payload = read_body!(json_payload(request, body), caller.cors_origin.clone());
+        if request.path == "/v1/agent-network/app-setup" {
+            #[cfg(all(feature = "agent_network_mls", target_os = "macos"))]
+            if local.is_some_and(|addr| addr.ip().is_loopback())
+                && token_matches(request, &config.token) == Some(false)
+            {
+                let (status, body) = cluster_setup::respond(config, &payload);
+                return Some((status, body, caller.cors_origin, true));
+            }
+            return Some((404, json!({"error":"not_found"}), caller.cors_origin, true));
+        }
         let payload = Value::Object(payload);
         if !dashboard_network_payload_allowed(request.path, &payload)
             && token_matches(request, &config.token) != Some(true)
@@ -184,6 +200,8 @@ pub(super) fn respond(
             crate::agent_network_local::broker_membership_queue(config.guard_home(), &payload)
         } else if request.path == "/v1/agent-network/broker/membership/flush" {
             crate::agent_network_local::broker_membership_flush(config.guard_home(), &payload)
+        } else if request.path == "/v1/agent-network/setup-messaging" {
+            crate::agent_network_local::setup_messaging(config.guard_home(), &payload)
         } else if request.path == "/v1/agent-network/broker/membership/configure" {
             crate::agent_network_local::broker_membership_configure(config.guard_home(), &payload)
         } else if request.path.ends_with("/join") {
@@ -561,6 +579,13 @@ fn dashboard_network_payload_allowed(path: &str, body: &Value) -> bool {
         })
     };
     match path {
+        "/v1/agent-network/members/remove" => exact_fields(&[
+            "network_id",
+            "epoch",
+            "member_index",
+            "request_id",
+            "device_code",
+        ]),
         "/v1/agent-network/broker/quote" if body.get("link_existing_uaid").is_some() => {
             exact_fields(&[
                 "agent_ref",
@@ -577,6 +602,22 @@ fn dashboard_network_payload_allowed(path: &str, body: &Value) -> bool {
             exact_fields(&["intent_id", "quote_id", "check_link"])
         }
         "/v1/agent-network/broker/intent" => exact_fields(&["intent_id", "quote_id"]),
+        "/v1/agent-network/setup-messaging" => match body["action"].as_str() {
+            Some("start") => exact_fields(&["network_id", "action"]),
+            Some("review") => exact_fields(&["network_id", "action", "local", "peer"]),
+            Some("confirm") => {
+                exact_fields(&["network_id", "action", "local", "peer", "comparison"])
+            }
+            Some("finish") => exact_fields(&[
+                "network_id",
+                "action",
+                "local",
+                "peer",
+                "comparison",
+                "receipt",
+            ]),
+            _ => false,
+        },
         "/v1/agent-network/connect-relay" => exact_fields(&["pairing_code"]),
         "/v1/agent-network/broker/register" if body.get("list_owned").is_some() => {
             exact_fields(&["list_owned", "offset"])

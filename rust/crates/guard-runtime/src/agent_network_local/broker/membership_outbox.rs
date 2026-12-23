@@ -105,7 +105,9 @@ fn refresh_envelope(
 }
 
 pub(in crate::agent_network_local) mod direct_invite;
+mod messaging;
 pub(super) mod routing;
+pub(crate) use messaging::setup_messaging;
 pub(in crate::agent_network_local) use routing::{
     attach_invited_peer, queue_configured_membership, valid_recipient_uaid,
 };
