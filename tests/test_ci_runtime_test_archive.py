@@ -9,12 +9,13 @@ import pytest
 import yaml
 
 from scripts.ci.rust_test_archive_inputs import ARCHIVE_CONTROL_FILES, EXTERNAL_ROOTS, Inputs
+from tests.support.ci_workflow import load_ci_workflow
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_test_compilation_html_is_uploaded_only_for_non_clippy_archive_misses():
-    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+    workflow = load_ci_workflow()
     steps = workflow["jobs"]["native-workspace"]["steps"]
     uploads = [step for step in steps if step.get("name") == "Retain Rust test compilation timings"]
     assert len(uploads) == 1
@@ -48,7 +49,7 @@ def test_test_compilation_html_is_uploaded_only_for_non_clippy_archive_misses():
     ],
 )
 def test_validation_times_existing_miss_builds_and_preserves_main_archive_html(tmp_path, check, event, ref, hit, timed):
-    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+    workflow = load_ci_workflow()
     step = next(
         step
         for step in workflow["jobs"]["native-workspace"]["steps"]
@@ -141,7 +142,7 @@ def test_runtime_archive_is_exact_input_only_and_saved_by_one_trusted_writer():
     assert identify["env"]["ARCHIVE_PARTITION"] == "${{ inputs.partition }}"
     assert 'rust_test_archive_inputs --partition "$ARCHIVE_PARTITION"' in identify["run"]
 
-    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+    workflow = load_ci_workflow()
     producer = workflow["jobs"]["native-runtime-test-archive"]
     producer_steps = producer["steps"]
     producer_restore = next(step for step in producer_steps if step.get("id") == "runtime-archive")

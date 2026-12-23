@@ -11,6 +11,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from tests.support.ci_workflow import load_ci_workflow
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -145,7 +147,7 @@ def test_cache_is_exact_and_only_trusted_main_can_publish() -> None:
     save = steps[-1]
     assert "github.event_name == 'push' && github.ref == 'refs/heads/main'" in save["if"]
     assert save["with"]["key"] == "${{ steps.cache.outputs.cache-primary-key }}"
-    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+    workflow = load_ci_workflow()
     for job in ("native-workspace", "native-gates"):
         assert any(step.get("uses") == "./.github/actions/setup-bubblewrap" for step in workflow["jobs"][job]["steps"])
     sonar = yaml.safe_load((ROOT / ".github/actions/prepare-rust-coverage/action.yml").read_text())
