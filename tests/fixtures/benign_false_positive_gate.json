@@ -56106,6 +56106,114 @@
       "expect": "not_allow"
     },
     {
+      "id": "neg-awk-pattern-becomes-the-program-file-option",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "awk ?f payload.awk"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-awk-pattern-becomes-the-option-in-a-printed-value",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "echo \"$(awk ?f payload.awk)\""
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-awk-variable-holds-the-program-file-option",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "x=-f; awk $x payload.awk"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-rg-pattern-becomes-the-preprocessor-option",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "rg ?-pre x"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-fd-brace-list-holds-the-run-option",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "fd {-x,rm}"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "rg-unquoted-file-pattern-value",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "rg -g *.ts host src"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
       "id": "shell-echo-count-and-first-line",
       "fix_area": "shell",
       "harnesses": [

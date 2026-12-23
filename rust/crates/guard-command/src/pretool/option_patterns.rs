@@ -1,0 +1,192 @@
+//! Unquoted words the shell may turn into an option that runs a program.
+//!
+//! `awk ?f payload.awk` runs `awk -f payload.awk` once a file named `-f`
+//! exists, and `x=-f; awk $x payload.awk` runs it at once. `rg ?-pre sh` and
+//! `fd {-x,rm}` reach the option that starts a command the same way. The
+//! readers of these programs see the word before the shell changes it and
+//! take it for the program text or the search pattern.
+//!
+//! Only a word whose first character is itself unquoted and expanded can gain
+//! a leading dash, so `'?f'`, `NR==?`, `src/*.ts` and `"$pattern"` are left
+//! alone. A file operand such as `*.ts` after the search pattern is left to
+//! the readers, which check each name it matches.
+
+/// Options of `rg` whose value is a file pattern, often left unquoted.
+const PATTERN_OPTIONS: &[&str] = &["-g", "--glob", "--iglob"];
+
+/// One word as typed, and where its first character that is not a quote sits.
+struct Typed {
+    text: String,
+    first: usize,
+    bare: bool,
+}
+
+impl Typed {
+    fn rest(&self) -> &str {
+        &self.text[self.first..]
+    }
+
+    /// Whether the word starts with a pattern or a brace list.
+    fn starts_with_pattern(&self) -> bool {
+        self.bare
+            && (self.rest().starts_with(['*', '?', '['])
+                || (self.rest().starts_with('{')
+                    && (self.rest().contains(',') || self.rest().contains(".."))))
+    }
+
+    /// The name of the variable the word starts with. `$'\t'` and `$"text"`
+    /// are quoted text.
+    fn starting_variable(&self) -> Option<&str> {
+        let rest = self.rest().strip_prefix('$').filter(|_| self.bare)?;
+        let name = rest.strip_prefix('{').unwrap_or(rest);
+        let end = name
+            .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+            .unwrap_or(name.len());
+        (!rest.starts_with(['\'', '"'])).then_some(&name[..end])
+    }
+}
+
+/// Whether the shell may hand `basename` an option where its reader sees
+/// program text or a search pattern. `command` is the whole command line.
+pub(super) fn may_become_an_option(
+    basename: &str,
+    command: &str,
+    segment: &crate::CommandSegmentV1,
+) -> bool {
+    if !matches!(basename, "awk" | "rg" | "fd") {
+        return false;
+    }
+    let words = typed_words(&segment.text);
+    let start = words
+        .iter()
+        .position(|word| word.text.trim_matches(['\'', '"']).ends_with(basename))
+        .map_or(0, |index| index + 1);
+    let words = &words[start..];
+    if basename == "awk" {
+        awk_program_may_be_an_option(words)
+    } else {
+        search_word_may_be_an_option(words, basename == "fd", command)
+    }
+}
+
+/// awk stops reading options at its program, so only the words up to it
+/// matter.
+fn awk_program_may_be_an_option(words: &[Typed]) -> bool {
+    let mut words = words.iter();
+    while let Some(word) = words.next() {
+        if word.starts_with_pattern() || word.starting_variable().is_some() {
+            return true;
+        }
+        match word.rest() {
+            "-F" | "-v" => {
+                if words.next().is_some_and(Typed::starts_with_pattern) {
+                    return true;
+                }
+            }
+            option if option.starts_with('-') && option != "--" => {}
+            "--" => return false,
+            _ => return false,
+        }
+    }
+    false
+}
+
+/// `rg` and `fd` read options anywhere before `--`.
+fn search_word_may_be_an_option(words: &[Typed], fd: bool, command: &str) -> bool {
+    let mut pattern_seen = false;
+    let mut previous = "";
+    for word in words {
+        let rest = word.rest();
+        if rest == "--" {
+            return false;
+        }
+        if word.starts_with_pattern() {
+            // `fd -g *.ts` and `rg -g *.ts` are ordinary. No option of `fd`
+            // that runs a command takes a value attached with a dot, and the
+            // value of `-g` is never read as an option.
+            let ordinary = if pattern_seen {
+                !rest[1..].starts_with(['-', '?']) && !rest.starts_with('{')
+            } else {
+                PATTERN_OPTIONS.contains(&previous) || (fd && rest.contains('.'))
+            };
+            if !ordinary {
+                return true;
+            }
+        } else if word
+            .starting_variable()
+            .is_some_and(|name| set_to_an_option(command, name))
+        {
+            return true;
+        }
+        pattern_seen |= !rest.starts_with('-') && !PATTERN_OPTIONS.contains(&previous);
+        previous = rest;
+    }
+    false
+}
+
+/// Whether the command itself gives `name` a value that starts with a dash. The
+/// items of a `for` loop are read in place of its variable before this runs.
+fn set_to_an_option(command: &str, name: &str) -> bool {
+    command.match_indices(name).any(|(at, _)| {
+        let starts = !command[..at]
+            .ends_with(|c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '$' | '{'));
+        let after = &command[at + name.len()..];
+        starts
+            && after.strip_prefix('=').is_some_and(|value| {
+                value
+                    .trim_start_matches(['\'', '"', '\\', '$'])
+                    .starts_with('-')
+            })
+    })
+}
+
+/// The words of `text` as typed, quotes included.
+fn typed_words(text: &str) -> Vec<Typed> {
+    let mut words: Vec<Typed> = Vec::new();
+    let mut open = false;
+    let mut quote = None;
+    let mut found = false;
+    let mut characters = text.chars();
+    while let Some(character) = characters.next() {
+        if quote.is_none() && character.is_whitespace() {
+            open = false;
+            continue;
+        }
+        if !open {
+            open = true;
+            found = false;
+            words.push(Typed {
+                text: String::new(),
+                first: 0,
+                bare: false,
+            });
+        }
+        let Some(word) = words.last_mut() else {
+            continue;
+        };
+        let opens_or_closes = match quote {
+            Some(mark) => character == mark,
+            None => matches!(character, '\'' | '"'),
+        };
+        if opens_or_closes {
+            quote = if quote.is_some() {
+                None
+            } else {
+                Some(character)
+            };
+        } else if !found {
+            found = true;
+            word.first = word.text.len();
+            word.bare = quote.is_none();
+        }
+        word.text.push(character);
+        if character == '\\' && quote != Some('\'') {
+            word.text.extend(characters.next());
+        }
+    }
+    words
+}
+
+#[cfg(test)]
+#[path = "option_patterns_tests.rs"]
+mod tests;

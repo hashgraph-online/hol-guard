@@ -55,7 +55,9 @@ fn plain_until_break(
         let character = chars[at];
         if character.is_ascii_whitespace() || ";&|".contains(character) {
             // An escaped blank does not end the word.
-            let escaped = at.checked_sub(1).is_some_and(|before| chars[before] == '\\');
+            let escaped = at
+                .checked_sub(1)
+                .is_some_and(|before| chars[before] == '\\');
             return (!escaped).then_some(at);
         }
         if !character.is_ascii_alphanumeric() && !"_-+.,:=%@".contains(character) {

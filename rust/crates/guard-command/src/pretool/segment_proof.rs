@@ -389,6 +389,7 @@ fn jq_dollars_literal(segment: &crate::CommandSegmentV1) -> bool {
 pub(super) fn stdin_filter_segment(segment: &crate::CommandSegmentV1) -> bool {
     let basename = executable_basename(segment.executable.as_deref().unwrap_or(""));
     segment.pipeline_index > 0
+        && !super::option_patterns::may_become_an_option(basename, &segment.text, segment)
         && ((basename == "cat" && safe_reads::safe_cat_stdin_arguments(&segment.arguments))
             || (matches!(basename, "head" | "tail")
                 && safe_reads::safe_head_tail_stdin_arguments(&segment.arguments))
@@ -489,6 +490,9 @@ pub(super) fn exact_safe_segment_with_context(
         return false;
     }
     let basename = executable_basename(executable);
+    if super::option_patterns::may_become_an_option(basename, &model.normalized_text, segment) {
+        return false;
+    }
     // `jq` and `yq` both take an expression that selects fields inside the
     // document they read, so the words in it are not names on this machine.
     let filter_expression = match basename {
