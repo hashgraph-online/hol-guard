@@ -759,6 +759,7 @@ mod guard_store_local_cli_catalog;
 #[cfg(test)]
 mod guard_store_local_cli_grant_vectors_tests;
 mod guard_store_local_cli_grants;
+mod guard_store_local_cli_history_replay;
 mod guard_store_local_cli_inventory;
 mod guard_store_local_cli_inventory_capabilities;
 mod guard_store_local_cli_inventory_item;

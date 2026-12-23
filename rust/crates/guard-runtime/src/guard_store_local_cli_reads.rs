@@ -12,6 +12,7 @@ use serde_json::Value;
 
 use crate::guard_store_args::Args;
 use crate::guard_store_db::{exec, query_one, value_error, StoreError, StoreResult};
+use crate::guard_store_local_cli_history_replay as history_replay;
 use crate::guard_store_local_cli_inventory::{authority_revision, table_exists};
 use crate::guard_store_local_cli_inventory_capabilities::{
     capabilities, capability_map, CAPABILITY_BY_CAUSE,
@@ -19,8 +20,6 @@ use crate::guard_store_local_cli_inventory_capabilities::{
 
 #[path = "guard_store_command_pack_activation.rs"]
 mod command_pack_activation;
-#[path = "guard_store_local_cli_history_replay.rs"]
-pub(crate) mod history_replay;
 
 /// Whether `method` is one of these reads or the cause note.
 pub(crate) fn handles(method: &str) -> bool {
