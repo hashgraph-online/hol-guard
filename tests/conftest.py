@@ -398,6 +398,16 @@ def _isolate_native_resident_launch(request: pytest.FixtureRequest, monkeypatch:
     monkeypatch.setattr(native_resident_stream, "subprocess", types.SimpleNamespace(**vars(subprocess)))
 
 
+@pytest.fixture(autouse=True)
+def _scoped_guard_cli_facade_test_overrides(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[None]:
+    from tests.guard_cli_facade_isolation import scoped_guard_cli_overrides
+
+    with scoped_guard_cli_overrides(monkeypatch, request.module):
+        yield
+
+
 class _GuardCommandsProxy:
     """Patch target that rebinds a symbol in every loaded guard module.
 
