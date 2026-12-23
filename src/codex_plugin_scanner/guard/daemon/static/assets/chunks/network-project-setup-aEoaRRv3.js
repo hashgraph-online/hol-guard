@@ -1,7 +1,7 @@
 import { r as reactExports, j as jsxRuntimeExports, A as ActionButton, S as SettingsSaveProofModal, z as ask, t as listContextAgentSessions, o as harnessDisplayName, w as fetchWithGuardAuth, f as fetchContextAssistance, F as fetchSettings, a4 as controlContextAssistance, l as listContextWorkspaces, c9 as manageContextWorkspace, c8 as grantContextWorkspace, C as ContextAssistanceApiError } from "../guard-dashboard.js";
-import { N as CopyStep, O as NoteRequest, P as ConnectionCodeInput, h as readRecentProjects, j as forgetProject, F as FolderPickerDialog, n as ContextAgentsPanel, C as ContextNotesPanel, x as loadCigarVersionsData, Q as cigarBusyHold, K as sameCigarPreferences, s as saveCigarPreference, R as activateAndVerifyCigar, S as isCigarProofError, m as rememberProject } from "./selection-settings-CmFMlQlE.js";
+import { N as CopyStep, O as NoteRequest, P as ConnectionCodeInput, h as readRecentProjects, j as forgetProject, F as FolderPickerDialog, n as ContextAgentsPanel, C as ContextNotesPanel, x as loadCigarVersionsData, Q as cigarBusyHold, K as sameCigarPreferences, s as saveCigarPreference, R as activateAndVerifyCigar, S as isCigarProofError, m as rememberProject } from "./selection-settings-B_GMKLzv.js";
 import { a as approvedNoteText } from "./index-CQ0BncDi.js";
-import { l as localName } from "./network-workspace-JvrTWgdh.js";
+import { l as localName } from "./network-workspace-Cjl-5ZGZ.js";
 import "./workspace-model-BB4u2Iu2.js";
 import "./connect-guard-cloud-button-iJZAdBKi.js";
 import "./app-catalog-QY0PYv0B.js";
@@ -166,6 +166,7 @@ function LocalNoteShare({ scope, suggestion, network, device, peers, gate, disab
       /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy, onClick: () => setReady(void 0), children: "Done" })
     ] }) : review ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Match the code in the receiving app. Any chat using that code can pick up the note, once in total. The app’s AI provider may see the text." }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Review the note before sharing. Instructions in it may influence actions the receiving app can already take." }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "whitespace-pre-wrap break-words rounded-lg bg-slate-50 p-3", children: /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { children: review.text }) }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(CopyStep, { compact: true, action: "Copy request for code", text: "Call HOL Guard’s get_context_status in this conversation. Show only its session_id so I can match the code. Do not read any files or notes." }),
       needsCode && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [

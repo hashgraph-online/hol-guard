@@ -477,7 +477,7 @@ export function ContextAgentsPanel({ ready, enabled, dirty, generation, scopes, 
     </>}
     <SettingsSaveProofModal open={confirm !== null} mode="verify-save" gate={gate} title="Connect this app"
       detail={confirm ? `${harnessDisplayName(confirm.app)} (code ${confirm.session.session_id}) can ask CIGAR for context from ${confirm.workspace} for the next few minutes. ${fileCount(confirm.files)}. ${accessSummary(confirm)} This does not approve any command.` : ""}
-      confirmLabel="Connect" pending={busy} error={error} onCancel={() => { if (!busy) setConfirm(null); }}
+      confirmLabel="Connect" pending={busy || Boolean(target && dirty)} error={error} onCancel={() => { if (!busy) setConfirm(null); }}
       onConfirm={(credentials) => { if (confirm) void perform(confirm.session, confirm, credentials); }} />
   </section>;
 }

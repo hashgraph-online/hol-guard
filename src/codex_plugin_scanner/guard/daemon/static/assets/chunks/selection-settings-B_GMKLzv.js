@@ -730,7 +730,7 @@ function ContextAgentsPanel({
         title: "Connect this app",
         detail: confirm ? `${harnessDisplayName(confirm.app)} (code ${confirm.session.session_id}) can ask CIGAR for context from ${confirm.workspace} for the next few minutes. ${fileCount(confirm.files)}. ${accessSummary(confirm)} This does not approve any command.` : "",
         confirmLabel: "Connect",
-        pending: busy,
+        pending: busy || Boolean(target && dirty),
         error,
         onCancel: () => {
           if (!busy) setConfirm(null);

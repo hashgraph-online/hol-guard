@@ -184,7 +184,7 @@ export function LocalAgentProjects({ choose, setup, refresh, apps, roster, faile
         </div>
         {!!folders?.length && <>
           {folders.map(scope => {
-            const open = connecting === scope.scope_id && !!roster;
+            const open = connecting === scope.scope_id;
             return <div key={scope.scope_id} className="mt-3 space-y-2">
               {!open && <p className="break-all">{scope.workspace}</p>}
               <ActionButton type="button" variant="outline" disabled={!roster || checking} aria-expanded={open}
@@ -194,7 +194,7 @@ export function LocalAgentProjects({ choose, setup, refresh, apps, roster, faile
                   : <>Connect {name}{folders.length === 1 ? " to a project" : <span className="sr-only"> to {scope.workspace}</span>}</>}
               </ActionButton>
               {open && <Suspense fallback={<p role="status">Opening connection…</p>}>
-                <ProjectConnection key={scope.policy_revision} scope={scope} name={name} settings={setup} checking={checking} reload={loadProjects} draft={choose}
+                <ProjectConnection key={scope.policy_revision} scope={scope} name={name} settings={setup} checking={checking || !roster} reload={loadProjects} draft={choose}
                   nativeSetup={nativeSetup} approved={recent?.scopeId === scope.scope_id ? recent.note : undefined}
                   onApproved={note => setRecent({ scopeId: scope.scope_id, note })}
                   network={network} device={device} peers={foldersInUse.has(scope.workspace) ? (projects ?? []).filter(p =>

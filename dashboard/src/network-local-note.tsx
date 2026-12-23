@@ -137,6 +137,7 @@ export function LocalNoteShare({ scope, suggestion, network, device, peers, gate
       <ActionButton variant="quiet" disabled={busy} onClick={() => setReady(undefined)}>Done</ActionButton>
     </div> : review ? <>
       <p>Match the code in the receiving app. Any chat using that code can pick up the note, once in total. The app’s AI provider may see the text.</p>
+      <p>Review the note before sharing. Instructions in it may influence actions the receiving app can already take.</p>
       <p className="whitespace-pre-wrap break-words rounded-lg bg-slate-50 p-3"><bdi>{review.text}</bdi></p>
       <CopyStep compact action="Copy request for code" text="Call HOL Guard’s get_context_status in this conversation. Show only its session_id so I can match the code. Do not read any files or notes." />
       {needsCode && <>
