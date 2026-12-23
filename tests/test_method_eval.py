@@ -1,0 +1,108 @@
+"""Regression tests for library methods named eval reported as Python's eval."""
+
+import pytest
+
+from codex_plugin_scanner.integrations import cisco_skill_scanner
+from codex_plugin_scanner.integrations.method_eval import review_method_evals
+from codex_plugin_scanner.models import Finding, Severity
+
+TYPESETTER = """import json
+from dataclasses import dataclass
+
+@dataclass
+class Caps:
+    compile: str
+
+def version(typst, source):
+    return json.loads(typst.Compiler(source).eval("str(sys.version)", format="json"))
+"""
+
+
+def _finding(line: int, path: str = "tool.py") -> Finding:
+    return Finding(
+        "COMMAND_INJECTION_EVAL",
+        Severity.CRITICAL,
+        "skill-security",
+        "match",
+        "review",
+        file_path=path,
+        line_number=line,
+    )
+
+
+def _review(tmp_path, source: str, line: int | None = None) -> Severity:
+    (tmp_path / "tool.py").write_text(source)
+    line = line or next(n for n, text in enumerate(source.splitlines(), 1) if "eval" in text)
+    original = _finding(line)
+    [reviewed] = review_method_evals(tmp_path, [original])
+    assert (reviewed.rule_id, reviewed.file_path, reviewed.line_number) == (original.rule_id, "tool.py", line)
+    if reviewed.severity == Severity.CRITICAL:
+        assert reviewed == original
+    return reviewed.severity
+
+
+@pytest.mark.parametrize(
+    ("source", "severity"),
+    [
+        (TYPESETTER, Severity.MEDIUM),
+        ("def answer(client, script):\n    return client.eval(script, 0)\n", Severity.MEDIUM),
+        ("import torch\nmodel = torch.load(name)\nmodel.eval()\n", Severity.INFO),
+        ("model.train()\nmodel.eval(); other.eval(expression)\n", Severity.MEDIUM),
+        ("result = (\n    client\n    .eval(\n        script\n    )\n)\n", Severity.MEDIUM),
+    ],
+)
+def test_library_eval_method_is_not_critical(tmp_path, source, severity):
+    assert _review(tmp_path, source) == severity
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "eval(text)\n",
+        "model.eval()\neval(text)\n",
+        "model.eval(); run = eval\nrun(text)\n",
+        "client.eval(script)\nexec(text)\n",
+        "client.eval(script)\ncompile(text, name, 'exec')\n",
+        "import builtins\nbuiltins.eval(text)\n",
+        "import builtins as library\nlibrary.eval(text)\n",
+        "from sys import modules\nmodules['builtins'].eval(text)\n",
+        "from importlib import import_module\nimport_module('builtins').eval(text)\n",
+        "import tools\ntools.__builtins__.eval(text)\n",
+        "__import__(name).eval(text)\n",
+        "import pandas as pd\npd.eval(text)\n",
+        "from simpleeval import SimpleEval\nSimpleEval().eval(text)\n",
+        "client.eval(script)\nsubprocess.run([python, '-c', 'import sys; eval(sys.argv[1])'])\n",
+        "client.eval('eval(text)')\n",
+        "# coding: utf-7\nclient.eval(text)\n",
+        "client.eval(script) if\n",
+    ],
+)
+def test_python_code_execution_stays_critical(tmp_path, source):
+    assert _review(tmp_path, source) == Severity.CRITICAL
+
+
+def test_other_findings_are_unchanged(tmp_path):
+    (tmp_path / "tool.py").write_text("client.eval(script)\nprint(script)\n")
+    (tmp_path / "tool.js").write_text("client.eval(script)\n")
+    findings = [_finding(2), _finding(1, "tool.js"), _finding(1, "missing.py"), _finding(1, "../tool.py")]
+    assert review_method_evals(tmp_path, findings) == findings
+
+
+def test_skill_scan_lowers_the_reported_severity(tmp_path, monkeypatch):
+    skill = tmp_path / "skills" / "resume"
+    skill.mkdir(parents=True)
+    (skill / "tool.py").write_text(TYPESETTER)
+    line = next(n for n, text in enumerate(TYPESETTER.splitlines(), 1) if ".eval(" in text)
+    report = {"rule_id": "COMMAND_INJECTION_EVAL", "severity": "CRITICAL", "file_path": "tool.py", "line_number": line}
+    payload = {
+        "results": [{"skill_path": "resume", "findings": [report], "analyzers_used": ["static_analyzer"]}],
+        "summary": {"total_skills_scanned": 1, "total_findings": 1, "findings_by_severity": {"critical": 1}},
+    }
+    monkeypatch.setattr(cisco_skill_scanner, "cisco_runtime_unavailable_message", lambda: None)
+    monkeypatch.setattr(cisco_skill_scanner, "_validate_skill_scanner_import", lambda: None)
+    monkeypatch.setattr(cisco_skill_scanner, "_scan_directory_with_timeout", lambda *_args: payload)
+    monkeypatch.setattr(cisco_skill_scanner, "extract_analyzer_gaps", lambda *_args, **_kwargs: ())
+    summary = cisco_skill_scanner.run_cisco_skill_scan(tmp_path / "skills")
+    [finding] = summary.findings
+    assert finding.severity == Severity.MEDIUM
+    assert summary.findings_by_severity["critical"] == 0

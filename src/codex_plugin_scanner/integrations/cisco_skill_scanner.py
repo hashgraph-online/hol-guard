@@ -18,6 +18,7 @@ from .cisco_skill_coverage import extract_analyzer_gaps, extract_analyzers_used,
 from .cisco_skill_rule_ids import CISCO_SKILL_RULE_IDS
 from .cisco_skill_scanner_options import scanner_options
 from .cisco_skill_tree import skill_directories, verify_skill_directories
+from .method_eval import review_method_evals
 from .process_evidence import review_processes
 from .scanner_subprocess import MAX_SCANNER_OUTPUT_BYTES, run_bounded_scanner_process, scrubbed_scanner_env
 
@@ -477,7 +478,7 @@ def run_cisco_skill_scan(
         analyzer_gaps = (*analyzer_gaps, "invalid-report-counts")
     elif not analyzer_gaps and not skills_skipped and skills_scanned:
         # Verify the original histogram before applying local severity adjustments.
-        findings = review_processes(plugin_dir, findings)
+        findings = review_method_evals(plugin_dir, review_processes(plugin_dir, findings))
         counts = _severity_counts(findings)
 
     return CiscoSkillScanSummary(
