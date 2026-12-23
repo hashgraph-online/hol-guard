@@ -8,7 +8,7 @@ copies push out the caches the next run needs.
 A cache family is the key without the suffix that changes between saves: the
 commit, run id and attempt for CodeQL overlay databases, and the final lockfile
 hash for Rust target caches, the source digest for runtime test archives, and the
-lockfile hash and time window for the pull-request runtime's compiler state.
+lockfile hash and time window for the pull-request builds' compiler state.
 Within a family on ``refs/heads/main`` the newest entry is kept. Runtime test
 archives required by current main or active trusted main runs are also kept;
 uncertain source discovery disables archive pruning. Any key outside the known
@@ -52,7 +52,7 @@ OFFLINE_PREVIOUS_KEY = re.compile(r"^(native-offline-previous-v1-.+)-[0-9a-f]{40
 RUNTIME_ARCHIVE_KEY = re.compile(
     r"^((?:runtime-test-archive-v[123]|linux-native-evaluators-v1|macos-hol-guard-runtime-v2|windows-hol-guard-runtime-v[23]|shipped-runtime-v[12])-.+)-[0-9a-f]{64}$"
 )
-FAST_RUNTIME_KEY = re.compile(r"^(fast-native-runtime-v[0-9]+-.+)-[0-9a-f]{64}-[0-9]{8}-[0-3]$")
+FAST_RUNTIME_KEY = re.compile(r"^(fast-native-(?:runtime|evaluators)-v[0-9]+-.+)-[0-9a-f]{64}-[0-9]{8}-[0-3]$")
 RUST_PREFIXES = ("v0-rust-", "release-native-")
 RUST_GENERATION = re.compile(r"^(?P<job>.+)-[0-9a-f]{8}-[0-9a-f]{8}$")
 SCCACHE_PREFIX = "sccache/"

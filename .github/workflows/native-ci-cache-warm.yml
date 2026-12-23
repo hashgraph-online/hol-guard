@@ -43,7 +43,7 @@ env:
 jobs:
   linux:
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 18
     concurrency:
       group: native-ci-build-${{ github.sha }}-linux
       queue: max
@@ -101,15 +101,15 @@ jobs:
         with:
           suite: ${{ matrix.suite }}
 
-  # Saves the compiler state that ordinary pull requests build their unoptimized
-  # macOS and Windows runtimes from. At most one save per platform in six hours.
-  pull-request-runtime:
+  # Saves the compiler state that ordinary pull requests build their native
+  # programs from. At most one save per platform in six hours.
+  pull-request-state:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-latest, windows-latest]
+        runner: [ubuntu-24.04, macos-latest, windows-latest]
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
@@ -120,4 +120,5 @@ jobs:
       - uses: ./.github/actions/fast-native-runtime
         with:
           save-state: "true"
+          evaluators: ${{ matrix.runner == 'ubuntu-24.04' }}
           build-sha: ${{ github.sha }}

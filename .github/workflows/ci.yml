@@ -282,8 +282,11 @@ jobs:
     # Build and verify both binaries, regenerate their matching public projections,
     # then publish artifacts before running Python contract and replay gates.
     # The normal cached producer targets a sub-five-minute wall clock.
-    # Keep the former build (12 min) and planning (5 min) cold-run budgets.
-    timeout-minutes: 17
+    # A pull request whose saved compiler state is missing builds every crate;
+    # keep room for that build (18 min) and planning (5 min).
+    timeout-minutes: 23
+    env:
+      HOL_GUARD_CI_FAST_NATIVE: ${{ github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release-please--') }}
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:

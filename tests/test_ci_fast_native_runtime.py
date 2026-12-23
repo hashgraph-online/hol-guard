@@ -108,6 +108,9 @@ def test_saved_states_share_a_window_and_older_ones_are_pruned() -> None:
     steps = composite_action_steps("fast-native-runtime")
     restore = next(step for step in steps if step.get("id") == "state")
     save = next(step for step in steps if step.get("uses", "").startswith("actions/cache/save@"))
-    assert restore["with"]["key"].startswith("fast-native-runtime-v1-${{ runner.os }}-${{ runner.arch }}-")
+    assert restore["with"]["key"].startswith(
+        "fast-native-${{ inputs.evaluators == 'true' && 'evaluators' || 'runtime' }}-v1-${{ runner.os }}-"
+    )
+    assert cache_family(key(6).replace("runtime", "evaluators")) == "fast-native-evaluators-v1-Windows-X64-win25"
     assert save["with"]["path"] == restore["with"]["path"]
     assert save["with"]["key"] == "${{ steps.state.outputs.cache-primary-key }}"

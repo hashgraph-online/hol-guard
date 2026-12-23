@@ -8,12 +8,13 @@ from pathlib import Path
 
 import pytest
 
+from scripts.ci.fast_native_runtime import build_command
 from tests.support.ci_workflow import composite_action_steps, load_ci_workflow
 
 ROOT = Path(__file__).resolve().parents[1]
 FLAG = "HOL_GUARD_CI_FAST_NATIVE"
 PLATFORM_RUNTIMES = ("macos-native-runtime", "windows-native-runtime")
-FAST_JOBS = {"native-workspace-runtime", "windows-native-tests", *PLATFORM_RUNTIMES}
+FAST_JOBS = {"native-workspace-runtime", "windows-native-tests", "native-command-evaluators", *PLATFORM_RUNTIMES}
 TRUSTED_MAIN = (
     "(github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'"
 )
@@ -30,11 +31,8 @@ def test_only_ordinary_pull_requests_skip_optimization() -> None:
 
 def test_the_shared_linux_runtime_is_always_optimized() -> None:
     # Latency and size tests and the gates' time limits run against this build,
-    # so it keeps main's optimization flags. Ordinary pull requests may only
-    # change how the two large crates are compiled, inside the evaluator action.
-    jobs = load_ci_workflow()["jobs"]
-    # The loader expands composite actions, so the evaluator job shows its flag.
-    assert {name for name, job in jobs.items() if FLAG in str(job)} == {*FAST_JOBS, "native-command-evaluators"}
+    # so it keeps main's optimization flags. An ordinary pull request may only
+    # start from the compiler state that main saved.
     actions = (ROOT / ".github" / "actions").glob("*/action.yml")
     readers = {path.parent.name for path in actions if FLAG in path.read_text(encoding="utf-8")}
     assert readers == {
@@ -42,26 +40,21 @@ def test_the_shared_linux_runtime_is_always_optimized() -> None:
         "ci-job-native-command-build",
         *(f"ci-job-{name}" for name in PLATFORM_RUNTIMES),
     }
-    build = next(
-        step
-        for step in composite_action_steps("ci-job-native-command-build")
-        if step.get("name") == "Build native command evaluators once for pytest shards"
-    )
-    assert "--release" in build["run"]
-    assert not any("OPT_LEVEL" in name for name in build["env"])
-    wrapper = (ROOT / "scripts/ci/native_evaluator_compiler.sh").read_text(encoding="utf-8")
-    commands = [line.strip() for line in wrapper.splitlines() if not line.lstrip().startswith("#")]
-    assert "--crate-name:guard_command|--crate-name:hol_guard_runtime)" in commands
-    assert [line for line in commands if '"$@"' in line] == [
-        'RUSTC_BOOTSTRAP=1 "$@" -Z threads=4 && exit 0',
-        'exec "$@"',
-        'exec sccache "$@"',
+    steps = composite_action_steps("ci-job-native-command-build")
+    fast = next(step for step in steps if step.get("uses") == "./.github/actions/fast-native-runtime")
+    assert fast["with"]["evaluators"] == "true"
+    command = build_command(evaluators=True)
+    assert "--release" in command
+    assert "--config" not in command
+    assert [command[index + 1] for index, value in enumerate(command) if value == "--bin"] == [
+        "hol-guard-runtime",
+        "guard-command-source",
     ]
 
 
 @pytest.mark.parametrize(
     ("script", "flags"),
-    [("native_evaluator_compiler.sh", ""), ("rust_test_compiler.sh", " -C opt-level=0")],
+    [("rust_test_compiler.sh", " -C opt-level=0")],
 )
 def test_the_fast_compiler_falls_back_to_the_ordinary_one(tmp_path: Path, script: str, flags: str) -> None:
     log = tmp_path / "calls"

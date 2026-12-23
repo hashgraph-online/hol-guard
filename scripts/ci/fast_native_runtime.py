@@ -1,11 +1,13 @@
-"""Build the pull-request runtime from compiler state that main saved.
+"""Build a pull request's native programs from compiler state that main saved.
 
-Ordinary pull requests on macOS and Windows run their tests against a runtime
-whose two largest crates are not optimized. The compiler can also reuse the work
-of an earlier build when it still has that build's incremental state, so main
-saves the state of the same build and pull requests start from it. Cargo and
-rustc check every reused piece against the current source; missing or stale state
-only makes the build slower.
+The compiler can reuse the work of an earlier build when it still has that
+build's incremental state, so main saves the state of the same build and ordinary
+pull requests start from it. Cargo and rustc check every reused piece against the
+current source; missing or stale state only makes the build slower.
+
+On macOS and Windows the two largest crates are not optimized. The Linux
+evaluators keep every optimization flag, because the gates review real commands
+against the hook's time limit.
 
 Nothing here builds a shipped file. Main, the release pull request and every
 release build use the ordinary release profile.
@@ -34,9 +36,11 @@ def period(now: datetime) -> str:
     return f"{now:%Y%m%d}-{now.hour // SAVE_INTERVAL_HOURS}"
 
 
-def build_command() -> list[str]:
+def build_command(evaluators: bool = False) -> list[str]:
     command = ["cargo", "build", "--manifest-path", MANIFEST, "--locked", "--release"]
     command += ["-p", "hol-guard-runtime", "--bin", "hol-guard-runtime", "--timings"]
+    if evaluators:
+        return [*command, "-p", "guard-command", "--bin", "guard-command-source"]
     for crate in LARGE_CRATES:
         command += ["--config", f"profile.release.package.{crate}.opt-level=0"]
     return command
@@ -68,14 +72,15 @@ def run(command: Sequence[str], root: Path, environment: Mapping[str, str]) -> t
     return process.wait(), rejected
 
 
-def build(root: Path, environment: Mapping[str, str]) -> int:
+def build(root: Path, environment: Mapping[str, str], evaluators: bool = False) -> int:
     """Build with the fast settings, or with the compiler's stable ones if those fail."""
-    code, rejected = run(build_command(), root, build_environment(environment))
+    command = build_command(evaluators)
+    code, rejected = run(command, root, build_environment(environment))
     if code == 0 or rejected:
         return code
     print("::warning::The fast build failed; building again without saved state.", flush=True)
     remove_state(root / RELEASE)
-    return run(build_command(), root, environment)[0]
+    return run(command, root, environment)[0]
 
 
 def trim(release: Path) -> int:
@@ -96,6 +101,7 @@ def trim(release: Path) -> int:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=("build", "period", "trim"))
+    parser.add_argument("--evaluators", action="store_true", help="build both optimized Linux evaluators")
     arguments = parser.parse_args(argv)
     if arguments.command == "period":
         print(f"period={period(datetime.now(timezone.utc))}")
@@ -103,7 +109,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if arguments.command == "trim":
         print(f"Removed {trim(RELEASE)} rebuilt files from the saved state")
         return 0
-    return build(Path.cwd(), os.environ)
+    return build(Path.cwd(), os.environ, arguments.evaluators)
 
 
 if __name__ == "__main__":
