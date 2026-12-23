@@ -185,8 +185,9 @@ def _admit_scratch(environment):
 def build_scratch(disk, *, environment=None):
     """Hold the builder's temporary objects, tens of thousands of synced writes.
 
-    The builder runs unchanged. Only the filesystem below its temporary
-    directory differs, and everything in it is removed on every exit.
+    The builder's code and output are unchanged. Its temporary directory may
+    live in memory, and this process skips waiting for the disk: on a runner
+    those waits took minutes, and nothing built here has to survive a crash.
     """
     environment = os.environ if environment is None else environment
     try:
@@ -201,6 +202,7 @@ def build_scratch(disk, *, environment=None):
         owner = tempfile.TemporaryDirectory(prefix="offline-build-", dir=disk)
     with owner as directory, pytest.MonkeyPatch.context() as patch:
         patch.setattr(tempfile, "tempdir", directory)
+        patch.setattr(os, "fsync", lambda _descriptor: None)
         yield Path(directory)
 
 

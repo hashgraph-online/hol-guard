@@ -81,19 +81,20 @@ def test_pull_requests_leave_only_the_two_large_crates_unoptimized(
     launcher, received = _launcher(tmp_path, "rust_test_compiler.sh", arguments)
     # main never caches the unoptimized crates, so they skip the compiler cache.
     assert launcher == ("rustc" if extra else "sccache")
-    assert received == [*arguments, *extra, *(PARALLEL if extra else [])]
+    # Two runtime crates compile together, so extra threads there exhaust memory.
+    assert received == [*arguments, *extra, *(PARALLEL if crate == "guard_command" else [])]
 
 
 @pytest.mark.skipif(os.name == "nt", reason="The compiler wrapper runs in Linux CI")
 @pytest.mark.parametrize("crate", ["hol_guard_runtime", "guard_command", "guard_contracts"])
-def test_pull_request_test_harnesses_use_parallel_type_checking_only_for_the_large_crates(
+def test_pull_request_test_harnesses_use_parallel_type_checking_only_for_the_command_crate(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, crate: str
 ) -> None:
     monkeypatch.setenv("HOL_GUARD_CI_FAST_NATIVE", "true")
     arguments = ["--crate-name", crate, "src/lib.rs", "--test"]
     harness = [*arguments, "-C", "opt-level=0", "-C", "link-arg=-fuse-ld=lld"]
     assert _launcher(tmp_path, "rust_test_compiler.sh", arguments) == (
-        ("sccache", harness) if crate == "guard_contracts" else ("rustc", [*harness, *PARALLEL])
+        ("rustc", [*harness, *PARALLEL]) if crate == "guard_command" else ("sccache", harness)
     )
 
 
