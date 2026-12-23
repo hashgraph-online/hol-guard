@@ -62,7 +62,10 @@ fn borrowed(modules: &Path, workspace: &Path, home: Option<&Path>) -> Option<Pat
         return None;
     }
     let checkout = common.parent()?;
-    (resolved.starts_with(checkout) && !resolved.starts_with(&common)).then_some(resolved)
+    (resolved.starts_with(checkout)
+        && !resolved.starts_with(&common)
+        && !common.starts_with(&resolved))
+    .then_some(resolved)
 }
 
 #[cfg(test)]

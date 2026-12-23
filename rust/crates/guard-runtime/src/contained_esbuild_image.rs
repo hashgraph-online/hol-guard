@@ -71,6 +71,9 @@ pub(super) fn snapshot(project: &Path, images: &Path, follow: &[&str]) -> Outcom
 /// A linked worktree may link its whole `node_modules` to the checkout that
 /// installed it. The real directory of such a package lies in that checkout,
 /// so the walk goes on there, up to the directory that holds the packages.
+/// If that resolution selects an esbuild outside the borrowed package root,
+/// `copy` refuses it. Do not silently substitute the root binary, even if
+/// its version appears to match: it is not the image the runner resolved.
 fn esbuild_modules(project: &Path, follow: &[&str]) -> PathBuf {
     let fallback = project.join("node_modules");
     let Ok(mut top) = project.canonicalize() else {

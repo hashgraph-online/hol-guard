@@ -295,3 +295,26 @@ fn a_package_outside_the_borrowed_modules_does_not_choose_the_image() {
         .expect("image");
     assert_eq!(image.version, "0.25.12");
 }
+
+#[test]
+fn a_borrowed_runner_resolving_esbuild_outside_its_grant_fails_closed() {
+    for version in ["0.25.12", "0.28.2"] {
+        let checkout = tempfile::tempdir().expect("checkout");
+        let modules = checkout.path().join("node_modules");
+        install(&modules, "vitest", "3.2.7");
+        install(&modules, "esbuild", "0.25.12");
+        install(checkout.path(), "vite", "7.0.0");
+        install(
+            &checkout.path().join("vite/node_modules"),
+            "esbuild",
+            version,
+        );
+        std::os::unix::fs::symlink(checkout.path().join("vite"), modules.join("vite"))
+            .expect("vite link");
+        let worktree = tempfile::tempdir().expect("worktree");
+        std::os::unix::fs::symlink(&modules, worktree.path().join("node_modules")).expect("link");
+        let images = tempfile::tempdir().expect("images");
+        assert!(snapshot(worktree.path(), images.path(), &["vitest", "vite"]).is_err());
+        assert!(!images.path().join("esbuild").exists());
+    }
+}

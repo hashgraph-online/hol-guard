@@ -10,9 +10,13 @@ struct Checkout {
 }
 
 fn checkout() -> Checkout {
+    checkout_named("main")
+}
+
+fn checkout_named(name: &str) -> Checkout {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path().canonicalize().unwrap();
-    let (worktree, main) = (root.join("feature"), root.join("main"));
+    let (worktree, main) = (root.join("feature"), root.join(name));
     let admin = main.join(".git/worktrees/feature");
     fs::create_dir_all(&admin).unwrap();
     fs::create_dir_all(worktree.join("bin")).unwrap();
@@ -143,6 +147,20 @@ fn packages_linked_from_anywhere_else_are_not_granted() {
         let plan = plan(operation, command, &checkout, &checkout.worktree);
         assert!(plan.get("read_only_roots").is_none(), "{command:?} {plan}");
     }
+}
+
+#[test]
+fn a_package_link_cannot_grant_a_checkout_named_node_modules() {
+    let checkout = checkout_named("node_modules");
+    let link = checkout.worktree.join("node_modules");
+    symlink(&checkout.main, &link).unwrap();
+    assert!(borrowed(&link, &checkout.worktree, None).is_none());
+    fs::remove_file(&link).unwrap();
+    // A package directory below that same checkout remains a valid grant.
+    let modules = checkout.main.join("app/node_modules");
+    install(&modules);
+    symlink(&modules, &link).unwrap();
+    assert_eq!(borrowed(&link, &checkout.worktree, None), Some(modules));
 }
 
 #[test]
