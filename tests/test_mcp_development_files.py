@@ -181,6 +181,39 @@ def test_a_named_pipe_does_not_block_the_scan(tmp_path: Path) -> None:
     assert _scanned(tmp_path)[0] == {".mcp.json", "tests/run.js"}
 
 
+def test_a_link_out_of_the_plugin_is_not_read(tmp_path: Path) -> None:
+    outside = _write(tmp_path / "outside", {"server.js": "import '../tests/run.js'"})
+    plugin = _write(
+        tmp_path / "plugin", {".mcp.json": _server("src/server.js"), "tests/run.js": "run()", "src/a.js": ""}
+    )
+    (plugin / "src/server.js").symlink_to(outside / "server.js")
+    assert _scanned(plugin)[0] == {".mcp.json", "src/a.js"}
+
+
+@pytest.mark.parametrize("name", ["a+b.js", "my test.js", "it's (1).js", "run [id].js"])
+@pytest.mark.parametrize("server", ['import "../tests/{}"', "load(`${{root}}/tests/{}`)", None])
+def test_a_test_file_with_an_unusual_name_is_scanned(tmp_path: Path, name: str, server: str | None) -> None:
+    files = {".mcp.json": _server("src/server.js"), "src/server.js": (server or "").format(name)}
+    if server is None:
+        files = {".mcp.json": _server(f"tests/{name}")}
+    _write(tmp_path, {**files, f"tests/{name}": "run()", "tests/other.js": "run()"})
+    scanned, _ = _scanned(tmp_path)
+    assert f"tests/{name}" in scanned
+    assert "tests/other.js" not in scanned
+
+
+def test_an_escaped_space_in_a_shell_script_is_followed(tmp_path: Path) -> None:
+    _write(
+        tmp_path,
+        {
+            ".mcp.json": {"mcpServers": {"demo": {"command": "sh", "args": ["start.sh"]}}},
+            "start.sh": "node tests/my\\ test.js",
+            "tests/my test.js": "run()",
+        },
+    )
+    assert "tests/my test.js" in _scanned(tmp_path)[0]
+
+
 def test_a_server_that_lives_in_a_test_folder_is_scanned(tmp_path: Path) -> None:
     _write(tmp_path, {"tests/demo/mcp.json": _server("server.js"), "tests/demo/server.js": "run()"})
     assert _scanned(tmp_path, "tests/demo/mcp.json")[0] == {"tests/demo/mcp.json", "tests/demo/server.js"}

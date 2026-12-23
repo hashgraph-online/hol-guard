@@ -130,7 +130,7 @@ def _append_static_source_targets_from_tree(
             if candidate == config_path:
                 continue
             if candidate.suffix.lower() not in _SOURCE_SUFFIXES:
-                if len(launchers) <= _MAX_DEVELOPMENT_FILES and is_launcher(candidate):
+                if len(launchers) <= _MAX_DEVELOPMENT_FILES and is_launcher(candidate, plugin_dir):
                     launchers.append(candidate)
                 continue
             relative_path = candidate.relative_to(scan_root)
@@ -156,6 +156,7 @@ def _append_static_source_targets_from_tree(
     # checks still read all of them.
     referenced = (
         referenced_development_files(
+            boundary=plugin_dir,
             scan_root=scan_root,
             config_path=config_path,
             shipped=[target.read_path for target in targets],

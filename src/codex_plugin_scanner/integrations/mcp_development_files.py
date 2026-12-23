@@ -39,6 +39,9 @@ _MAX_SCRIPTS = 1000
 _JS_COMMENT_LINE = re.compile(r"^[ \t]*(?://|/?\*[ \t/*]).*$", re.MULTILINE)
 _PY_COMMENT_LINE = re.compile(r"^[ \t]*#.*$", re.MULTILINE)
 _PATH_TOKEN = re.compile(r"[\w.@/\\-]+")
+# Whole quoted text, and shell words, for names with a space or a character such as "+".
+_QUOTED = tuple(re.compile(rf"(?<={quote})[^{quote}\n]{{1,{_MAX_PATH_LENGTH}}}(?={quote})") for quote in "\"'`")
+_SHELL_WORD = re.compile(r"(?:\\.|[^\s\"'`<>|&;\\])+")
 # Quoted, so that a method call such as pattern.test(value) is not a file name.
 _DOTTED_NAME = re.compile(r"[\"'`\s]([\w@-]+(?:\.[\w@-]+)+)(?=[\"'`\s])")
 _PYTHON_FROM = re.compile(r"^[ \t]*from[ \t]+([\w.]+)[ \t]+import[ \t(]+(\w+(?:[ \t]*,[ \t]*\w+)*)?", re.MULTILINE)
@@ -118,16 +121,18 @@ def _read_object(path: Path) -> dict[str, object]:
     return value if isinstance(value, dict) else {}
 
 
-def is_launcher(path: Path) -> bool:
+def is_launcher(path: Path, boundary: Path) -> bool:
     """Return whether a file is a shell script, which is not scanned but can start code that is."""
     suffix = path.suffix.lower()
     if suffix:
         return suffix in _LAUNCHER_SUFFIXES
-    return (_read(path) or "").startswith("#!")
+    content = _read(path, boundary)
+    return content is None or content.startswith("#!")
 
 
 def referenced_development_files(
     *,
+    boundary: Path,
     scan_root: Path,
     config_path: Path,
     shipped: Sequence[Path],
@@ -139,6 +144,7 @@ def referenced_development_files(
 
     This errs towards keeping a file. A reference to a folder keeps everything in it,
     and a kept file can bring in others. Launchers are followed in the same way.
+    Nothing outside ``boundary`` is read.
     """
     if not development:
         return ()
@@ -151,8 +157,12 @@ def referenced_development_files(
     kept: list[Path] = []
     while unread and pending:
         for path in unread:
-            readable = _collect(path, root, found, is_config=path == config_path, is_launcher=path in launcher_set)
-            if (path == config_path and not readable) or found.is_full():
+            is_config, is_launcher = path == config_path, path in launcher_set
+            content = _read(path, boundary)
+            if content is not None:
+                _collect(path, content, root, found, is_config=is_config, is_launcher=is_launcher)
+            # The target checks deal with any other file that cannot be read.
+            if (content is None and (is_config or is_launcher)) or found.is_full():
                 return tuple(development)
         found.follow_scripts()
         if found.is_full():
@@ -265,24 +275,22 @@ def _without_suffix(path: str) -> str:
     return _SOURCE_SUFFIX.sub("", path)
 
 
-def _read(path: Path) -> str | None:
+def _read(path: Path, boundary: Path) -> str | None:
     try:
-        resolved = path.resolve(strict=True)
-        return read_text_file_within_root(resolved.parent, resolved, max_bytes=_MAX_READ_BYTES, errors="ignore")
+        return read_text_file_within_root(
+            boundary, path.resolve(strict=True), max_bytes=_MAX_READ_BYTES, errors="ignore"
+        )
     except (OSError, RuntimeError, ValueError):
         return None
 
 
-def _collect(path: Path, root: Path, found: _References, *, is_config: bool, is_launcher: bool) -> bool:
-    """Record what a file names. A file that cannot be read is reported by the target checks."""
-    content = _read(path)
-    if content is None:
-        return False
+def _collect(path: Path, content: str, root: Path, found: _References, *, is_config: bool, is_launcher: bool) -> None:
+    """Record what a file names."""
     folder = tuple(part for part in _name_within(root, path.parent).lower().split("/") if part)
     suffix = path.suffix.lower()
     if is_launcher:
         _collect_command(_PY_COMMENT_LINE.sub("", content), folder, found)
-        return True
+        return
     if suffix == ".json":
         content = _loaded_json(path.name, content, folder, found, is_config=is_config)
     elif suffix == ".py":
@@ -308,12 +316,14 @@ def _collect(path: Path, root: Path, found: _References, *, is_config: bool, is_
         for modules in _PYTHON_IMPORT.findall(content):
             for module in set(re.findall(r"[\w.]+", modules)):
                 _add_module(found, folder, module)
-    return True
 
 
 def _collect_paths(content: str, folder: tuple[str, ...], found: _References) -> None:
     content = _SHELL_VARIABLE.sub("", content)
-    for token in set(_PATH_TOKEN.findall(content)):
+    tokens = set(_PATH_TOKEN.findall(content))
+    for quoted in _QUOTED:
+        tokens.update(quoted.findall(content))
+    for token in tokens:
         if "/" in token or "\\" in token:
             found.add(token, folder, ())
     for token in set(_DOTTED_NAME.findall(content)):
@@ -327,6 +337,9 @@ def _collect_command(content: str, folder: tuple[str, ...], found: _References) 
     """Record the files and package scripts that a command line or shell script runs."""
     found.commands.update(_WORD.findall(content))
     _collect_paths(f" {content} ", folder, found)
+    for word in set(_SHELL_WORD.findall(content)):
+        if "/" in word:
+            found.add(re.sub(r"\\(.)", r"\1", word), folder, ())
     for name in set(_RUN_FILE.findall(content)):
         found.add(name, folder, ())
 
