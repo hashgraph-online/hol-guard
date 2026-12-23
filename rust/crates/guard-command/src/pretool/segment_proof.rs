@@ -946,13 +946,8 @@ pub(super) fn exact_safe_segment_with_context(
                 || super::sed_edits::safe_in_place_segment(model, segment, context)
         }
         "perl" => super::sed_edits::perl::safe_perl_in_place_segment(model, segment, context),
-        // A proof admits a file writer only as the whole command. `--check`
-        // writes nothing, so it may also lead a chain: no earlier step can
-        // swap the files it reads after the proof.
-        "rustfmt" => {
-            (model.segments.len() == 1 || super::rustfmt_writes::leading_check(model, segment))
-                && super::rustfmt_writes::safe_rustfmt_arguments(&segment.arguments, context)
-        }
+        // A rewrite stands alone; a run that only prints may share a chain.
+        "rustfmt" => super::rustfmt_writes::admitted(model, segment, context),
         // A piped stage's words must reach awk as written: an unquoted `$` in
         // an assignment operand can split into a file operand awk then reads.
         "awk" => {

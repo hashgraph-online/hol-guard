@@ -21,6 +21,8 @@ CARGO_HOME_BUILD_CASE = "omp-native-cargo-manifest-queries-below-a-home-build-se
 # folder, which formats the same file the workspace-root spelling does.
 CARGO_FORMAT_CASE = "omp-native-cd-source-folder-rustfmt"
 CARGO_FORMAT_CHAIN_CASE = "omp-native-rustfmt-check-leads-a-chain"
+# rustfmt modes that only print: a check, standard input and `--emit stdout`.
+CARGO_FORMAT_PRINT_CASE = "omp-native-rustfmt-prints-without-writing"
 CARGO_HOME_CD_CASE = "omp-native-cargo-test-home-worktree-subdir"
 # grep and glob rooted in a crate cargo unpacked under the HOME registry,
 # outside the session's workspace, as an agent does to read a dependency.
@@ -74,6 +76,7 @@ RUSTUP_HOME_CASES = frozenset(
         CARGO_TEST_NAME_CASE,
         CARGO_FORMAT_CASE,
         CARGO_FORMAT_CHAIN_CASE,
+        CARGO_FORMAT_PRINT_CASE,
         CARGO_HOME_CD_CASE,
         CARGO_HOME_BUILD_CASE,
         CARGO_KEY_NAMED_DEPENDENCY_CASE,
@@ -144,6 +147,7 @@ def add_cargo_package(workspace: Path, scenario_id: str | None) -> None:
         CARGO_MANIFEST_CASE,
         CARGO_FORMAT_CASE,
         CARGO_FORMAT_CHAIN_CASE,
+        CARGO_FORMAT_PRINT_CASE,
         CARGO_HOME_BUILD_CASE,
         CARGO_HOME_CD_CASE,
     }:
@@ -208,7 +212,7 @@ def add_rustup_home(home: Path, scenario_id: str | None) -> None:
     toolchain = host / "toolchains" / default
     if not toolchain.is_dir():
         return
-    if scenario_id in {CARGO_FORMAT_CASE, CARGO_FORMAT_CHAIN_CASE} and not any(
+    if scenario_id in {CARGO_FORMAT_CASE, CARGO_FORMAT_CHAIN_CASE, CARGO_FORMAT_PRINT_CASE} and not any(
         (toolchain / "bin" / name).is_file() for name in ("rustfmt", "rustfmt.exe")
     ):
         # The case runs rustfmt through the rustup proxy; a toolchain without
