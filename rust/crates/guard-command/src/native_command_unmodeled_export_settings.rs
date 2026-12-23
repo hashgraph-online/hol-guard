@@ -4,7 +4,7 @@
 use super::substitution;
 
 /// One plain `export` of literal settings, each one a setting an environment
-/// prefix may carry into a review ([`crate::pretool::shown_setting`]), or
+/// prefix may carry into a review (`shown_setting`), or
 /// a `NODE_OPTIONS` that only sizes the engine or changes what it prints.
 ///
 /// The export puts each value in the environment of every program the rest of

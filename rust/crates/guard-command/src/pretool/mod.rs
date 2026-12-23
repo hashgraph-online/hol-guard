@@ -463,7 +463,6 @@ pub use generic::{
 };
 pub(crate) use generic::{
     quiet_setting, shown_cleared_setting, shown_exported_setting, shown_prefix_setting,
-    shown_setting,
 };
 pub use git_push::{
     install_git_push_verdict, push_environment_git, GitPushRequest, GitPushVerdict,

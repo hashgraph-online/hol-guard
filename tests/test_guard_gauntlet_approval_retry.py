@@ -66,6 +66,7 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
         "approved-retry-looked-up-setting",
         "approved-retry-loop-built-value",
         "approved-retry-exported-folder",
+        "approved-retry-looped-script",
         "approved-retry-script-run-with-shell-options",
         "approved-retry-loop-folder-branch-quiet-errors",
         "approved-retry-uppercase-folder-loop-reads",

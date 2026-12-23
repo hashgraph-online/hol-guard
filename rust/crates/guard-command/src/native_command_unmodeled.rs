@@ -78,6 +78,8 @@ mod kubernetes;
 mod link_makers;
 #[path = "native_command_unmodeled_literal_redirects.rs"]
 mod literal_redirects;
+#[path = "native_command_unmodeled_named_launch.rs"]
+mod named_launch;
 #[path = "native_command_unmodeled_nested.rs"]
 mod nested;
 #[cfg(test)]
@@ -1079,6 +1081,8 @@ fn reviewable_structure(
                     reviewable_substitutions(&looked).filter(|bounded| {
                         plain_sequence(&bounded.text)
                             || interpreter_free(&bounded.text)
+                            || named_launch::without_named_launches(&bounded.text)
+                                .is_some_and(|rest| interpreter_free(&rest))
                             || (local_listing_only(bounded)
                                 && inline_programs_only(&bounded.text, context))
                     })
@@ -1098,7 +1102,10 @@ fn reviewable_structure(
                         &command.normalized_text,
                     ))
                     .filter(|bounded| {
-                        plain_sequence(&bounded.text) || interpreter_free(&bounded.text)
+                        plain_sequence(&bounded.text)
+                            || interpreter_free(&bounded.text)
+                            || named_launch::without_named_launches(&bounded.text)
+                                .is_some_and(|rest| interpreter_free(&rest))
                     })
                 })
                 .is_some_and(|bounded| {

@@ -8528,6 +8528,10 @@
     "expectation": "allow",
     "sha256": "612aa1ea3ea30763d9141667bde5d394840b68a6339a390c9e07e4608ceabd73"
    },
+   "approved-retry-looped-script": {
+    "expectation": "allow",
+    "sha256": "7c865b963278bcd4f3978bfe87a349074cd1568f2eac3b56d3bd47c12fec30a5"
+   },
    "approved-retry-script-revision-argument-in-a-list": {
     "expectation": "allow",
     "sha256": "51edaac74b829d3a99be7b7e1c033ae7e3811a95435da04103ab531e966604da"
