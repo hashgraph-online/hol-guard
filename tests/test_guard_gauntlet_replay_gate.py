@@ -51,6 +51,7 @@ from tests.native_gate_retry import (
     NativeUnavailableRetryWarning,
     RetryApprovals,
     approval_snapshot,
+    forget_browser_sessions,
     review_with_unavailable_retry,
 )
 
@@ -142,6 +143,7 @@ def _payload(case: ReplayCase, fixture: BenignFixture) -> dict[str, object]:
 
 
 def _replay(case: ReplayCase, fixture: BenignFixture, worker: HookWorker) -> tuple[dict[str, object], list[dict]]:
+    forget_browser_sessions(worker.store)
     approvals = RetryApprovals(worker.store)
     payload = _payload(case, fixture)
     if case.harness == "cursor" and case.tool == "shell" and case.event == "PreToolUse":
@@ -197,6 +199,20 @@ def test_replayed_payload_is_quiet_offers_always_or_blocks(
             pytest.fail(f"stale known gap: {label} now behaves; remove it ({reason})")
         pytest.skip(f"known gap {label} behaves on this host; CI decides staleness")
     assert failure is None, f"{label}: {failure} reasons={sorted(failure_reasons(case, result, rows))}"
+
+
+@pytest.mark.usefixtures("native_hook_force")
+def test_a_browser_attach_case_does_not_hold_the_open_case_after_it(
+    replay_environment: tuple[str, BenignFixture, HookWorker],
+) -> None:
+    """Which cases share a worker changes with every added row; the answers must not."""
+    _, fixture, worker = replay_environment
+    cases = {case.base_id: case for case in _CASES if case.harness == "claude-code"}
+    attach = cases["neg-shell-browser-playwright-cli-attach"]
+    assert judge(attach, *_replay(attach, fixture, worker)) is None
+    opened = cases["shell-browser-playwright-cli-open-local"]
+    result, rows = _replay(opened, fixture, worker)
+    assert judge(opened, result, rows) is None, sorted(failure_reasons(opened, result, rows))
 
 
 def test_every_harness_and_attack_class_is_covered() -> None:
