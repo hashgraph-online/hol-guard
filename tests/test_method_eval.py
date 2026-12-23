@@ -115,6 +115,10 @@ def test_library_eval_method_is_not_critical(tmp_path, source, severity):
         "import client\n\ndef Tool(value):\n    return value\nclient.Tool(other).eval(text)\n",
         "import client\nother = 'built' + 'ins'\nclient.eval(text)\n",
         "import client\nclient" + ".tool" * 300 + ".eval(text)\n",
+        "import typst\nfrom toolkit import getattr\ngetattr(typst, 'Compiler').eval(text)\n",
+        "import typst\nfrom toolkit import *\ngetattr(typst, 'Compiler').eval(text)\n",
+        "import typst\n\ndef load():\n    global getattr\n    from toolkit import getattr\n"
+        "getattr(typst, 'Compiler').eval(text)\n",
         "find = getattr\nfind(tools, name).eval(text)\n",
         "found = []\nfound.append(getattr(tools, name))\nfound[0].eval(text)\n",
         "def load():\n    return globals()[name]\nload().eval(text)\n",

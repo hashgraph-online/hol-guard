@@ -193,6 +193,8 @@ class _Libraries:
         if isinstance(function, ast.Name) and function.id == "getattr":
             self.trusted.add("getattr")
             attribute = _text(node.args[1]) if len(node.args) > 1 else None
+            if self._star_import or any(name == "getattr" for _, name in self._bindings):
+                return None  # The file has its own `getattr`, which may return anything.
             if attribute is None or self._all(node.args[2:], scope, depth) is None:
                 return None
             return self._trace_attribute(node.args[0], attribute, scope, depth)
