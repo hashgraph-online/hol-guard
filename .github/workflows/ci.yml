@@ -190,110 +190,6 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: uv run --no-sync python scripts/ci/run_python_focused.py
 
-  # Build the runtime test archive once per exact PR head. Runtime matrix
-  # consumers below partition this archive after extraction, so two shards do
-  # not compile hol-guard-runtime independently.
-  native-runtime-test-archive:
-    name: native-runtime-test-archive
-    needs: plan
-    if: >-
-      !cancelled() &&
-      (github.event_name != 'pull_request' ||
-       (needs.plan.result == 'success' && needs.plan.outputs.data_only != 'true' &&
-        needs.plan.outputs.platform_required != 'false'))
-    runs-on: ubuntu-24.04
-    # A cold, single-job build can spend 15 minutes on dependencies alone.
-    # Keep the runtime library and test binary serialized to bound peak memory.
-    timeout-minutes: 40
-    env:
-      # Optimizing the two largest crates is most of this build. When no exact
-      # archive is cached, ordinary pull requests skip that and never save the
-      # result. Main and the Release Please pull request keep the optimized
-      # tests, so those still have to pass before a release. The runtime that
-      # other jobs install and time is always optimized.
-      HOL_GUARD_CI_FAST_NATIVE: ${{ github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release-please--') }}
-    steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
-        with:
-          persist-credentials: false
-      - name: Configure the checked test profile
-        run: |
-          echo "CARGO_PROFILE_TEST_OPT_LEVEL=1" >> "$GITHUB_ENV"
-          echo "CARGO_PROFILE_TEST_DEBUG_ASSERTIONS=true" >> "$GITHUB_ENV"
-          echo "CARGO_PROFILE_TEST_OVERFLOW_CHECKS=true" >> "$GITHUB_ENV"
-          echo "CARGO_PROFILE_TEST_DEBUG=line-tables-only" >> "$GITHUB_ENV"
-      - name: Restore exact runtime test archive
-        id: runtime-archive
-        uses: ./.github/actions/restore-runtime-tests
-        with:
-          partition: runtime
-      - uses: ./.github/actions/setup-rust
-        if: steps.runtime-archive.outputs.cache-hit != 'true'
-        with:
-          cache-key: ci-workspace-runtime
-          cache-fallback-key: ci-workspace-test
-          components: clippy
-          normalize-toolchains: "true"
-      - name: Install content-addressed compiler cache
-        if: steps.runtime-archive.outputs.cache-hit != 'true'
-        uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba
-        with:
-          version: v0.18.0
-      - name: Route workspace crates through the compiler cache
-        if: steps.runtime-archive.outputs.cache-hit != 'true'
-        run: |
-          wrapper_hash="$(sha256sum scripts/ci/rust_test_compiler.sh | cut -d ' ' -f 1)"
-          wrapper="$RUNNER_TEMP/hol-guard-rust-test-$wrapper_hash"
-          install -m 0755 scripts/ci/rust_test_compiler.sh "$wrapper"
-          {
-            echo "RUSTC_WORKSPACE_WRAPPER=$wrapper"
-            echo "SCCACHE_GHA_ENABLED=on"
-            echo "SCCACHE_GHA_VERSION=ci-workspace-test"
-            echo "SCCACHE_GHA_RW_MODE=${SCCACHE_MODE}"
-            echo "SCCACHE_IGNORE_SERVER_IO_ERROR=1"
-          } >> "$GITHUB_ENV"
-        env:
-          SCCACHE_MODE: ${{ (github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')) && 'READ_WRITE' || 'READ_ONLY' }}
-      - name: Check compiler cache readiness
-        if: steps.runtime-archive.outputs.cache-hit != 'true'
-        run: |
-          if ! sccache --zero-stats > "$RUNNER_TEMP/sccache-readiness.log" 2>&1; then
-            echo "::warning::Compiler cache unavailable; compiling directly."
-            echo "HOL_GUARD_CI_SCCACHE=off" >> "$GITHUB_ENV"
-          fi
-      - name: Provision the Linux test linker
-        if: steps.runtime-archive.outputs.cache-hit != 'true'
-        run: bash scripts/ci/setup_test_linker.sh
-      - uses: ./.github/actions/setup-bubblewrap
-        if: steps.runtime-archive.outputs.cache-hit != 'true'
-      - name: Build the exact runtime test archive
-        if: steps.runtime-archive.outputs.cache-hit != 'true'
-        env:
-          # Avoid optimizing the runtime library and its test binary concurrently.
-          # Unoptimized builds fit in memory side by side.
-          CARGO_BUILD_JOBS: ${{ env.HOL_GUARD_CI_FAST_NATIVE == 'true' && '4' || '1' }}
-          CARGO_CHECK: test-runtime-1
-        run: bash scripts/ci/archive_rust_tests.sh "$CARGO_CHECK"
-      - name: Require the runtime test archive
-        run: test -f "$RUNNER_TEMP/runtime-test-archive.tar.zst"
-      - name: Upload same-run runtime test archive
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: rust-test-archive-runtime
-          path: ${{ runner.temp }}/runtime-test-archive.tar.zst
-          if-no-files-found: error
-          retention-days: 1
-          overwrite: true
-      - name: Save successful runtime test archive
-        if: >-
-          steps.runtime-archive.outputs.cache-hit != 'true' &&
-          (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
-        with:
-          path: ${{ runner.temp }}/runtime-test-archive.tar.zst
-          key: ${{ steps.runtime-archive.outputs.cache-primary-key }}
-
-  # Independent checks need only the plan, not the runtime test archive.
   native-workspace:
     name: Rust workspace (${{ matrix.check }})
     needs: [plan]
@@ -306,17 +202,16 @@ jobs:
     # A change to guard-command misses the runtime test archive, and the cold
     # optimized runtime build alone takes about twelve minutes.
     timeout-minutes: 20
-    # Required main consumers are the archive producers. Only the two runtime
-    # shards share an archive; core/command and PR/Clippy work stay independent.
+    # Required main consumers are the archive producers. Shards of one package
+    # share an archive, so main runs them in turn; other work stays independent.
     concurrency:
-      group: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && matrix.check != 'clippy' && format('trusted-rust-tests-{0}-{1}', github.sha, matrix.check == 'test-command' && 'command' || (matrix.check == 'test-core' && 'core' || 'runtime')) || format('rust-workspace-{0}-{1}-{2}', github.run_id, github.run_attempt, matrix.check) }}
+      group: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && matrix.check != 'clippy' && format('trusted-rust-tests-{0}-{1}', github.sha, startsWith(matrix.check, 'test-command-') && 'command' || (matrix.check == 'test-core' && 'core' || 'runtime')) || format('rust-workspace-{0}-{1}-{2}', github.run_id, github.run_attempt, matrix.check) }}
       queue: max
       cancel-in-progress: false
     strategy:
       fail-fast: false
-      max-parallel: 3
       matrix:
-        check: [clippy, test-core, test-command]
+        check: [clippy, test-core, test-command-1, test-command-2, test-command-3]
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
@@ -325,30 +220,40 @@ jobs:
         with:
           check: ${{ matrix.check }}
 
-  # Only runtime partitions depend on and consume the producer archive.
+  # Each runtime shard restores main's exact archive or builds the package
+  # itself. Waiting for one shared build cost a second runner wait and an
+  # artifact round trip on every pull request that changes Rust.
   native-workspace-runtime:
     name: Rust workspace (${{ matrix.check }})
-    needs: [plan, native-runtime-test-archive]
+    needs: [plan]
     if: >-
       !cancelled() &&
       (github.event_name != 'pull_request' ||
        (needs.plan.result == 'success' && needs.plan.outputs.data_only != 'true' &&
         needs.plan.outputs.platform_required != 'false'))
     runs-on: ubuntu-24.04
-    # A change to guard-command misses the runtime test archive, and the cold
-    # optimized runtime build alone takes about twelve minutes.
-    timeout-minutes: 20
-    # Required main consumers are the archive producers. Only the two runtime
-    # shards share an archive; core/command and PR/Clippy work stay independent.
+    # A cold, single-job optimized build can spend 15 minutes on dependencies.
+    timeout-minutes: 40
+    env:
+      # Optimizing the two largest crates is most of this build. When no exact
+      # archive is cached, ordinary pull requests skip that and never save the
+      # result. Main and the Release Please pull request keep the optimized
+      # tests, so those still have to pass before a release. The runtime that
+      # other jobs install and time is always optimized.
+      HOL_GUARD_CI_FAST_NATIVE: ${{ github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release-please--') }}
+      # Avoid optimizing the runtime library and its test binary concurrently.
+      # Unoptimized builds fit in memory side by side.
+      CARGO_BUILD_JOBS: ${{ github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release-please--') && '4' || '1' }}
+    # Required main consumers are the archive producers. Shards of one package
+    # share an archive, so main runs them in turn; other work stays independent.
     concurrency:
       group: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && format('trusted-rust-tests-{0}-runtime', github.sha) || format('rust-workspace-{0}-{1}-{2}', github.run_id, github.run_attempt, matrix.check) }}
       queue: max
       cancel-in-progress: false
     strategy:
       fail-fast: false
-      max-parallel: 2
       matrix:
-        check: [test-runtime-1, test-runtime-2]
+        check: [test-runtime-1, test-runtime-2, test-runtime-3, test-runtime-4]
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
@@ -632,12 +537,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The gate now selects about 77,000 cases. One of the 24 shards
-        # finished its tests just before the job timeout. Give all shards
-        # more room to finish by distributing the same cases across 30 jobs.
+        # The gate selects about 94,000 cases, roughly eight minutes per job
+        # across 30 shards. These jobs start only after the evaluators build,
+        # so 48 shards keep them off the end of the run. Same cases.
         shard-index: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
                       12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23,
-                      24, 25, 26, 27, 28, 29]
+                      24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35,
+                      36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47]
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
@@ -680,7 +586,7 @@ jobs:
       - name: Benign false-positive and Gauntlet replay gates (model-free, native path)
         env:
           SHARD_INDEX: ${{ matrix.shard-index }}
-          SHARD_COUNT: 30
+          SHARD_COUNT: 48
         run: |
           # A collection failure must fail the step even when grep still prints nodes.
           set -o pipefail
@@ -2174,7 +2080,7 @@ jobs:
   required:
     name: hol-guard / required
     if: always()
-    needs: [plan, native-runtime-test-archive, native-workspace, native-workspace-runtime, native-command-evaluators, native-offline-previous, native-offline-upgrade, native-gates, quality, python-focused, coverage, ci-contract-tests, compatibility, scheduling-sensitive, dashboard, dashboard-integration-wheel, dashboard-integration, linux-installed-discovery, linux-installed-doctor-reliability, mcp-installed-retirement, gauntlet-scripted, gauntlet-box-overhead, cisco-full, pi-exact-continuation, cross-platform, windows-native-runtime, windows-native-tests, windows-installed-wheel, windows-installed-discovery, windows-shim-admin, windows-packaged-daemon, macos-native-runtime, macos-skill-identity, macos-gates]
+    needs: [plan, native-workspace, native-workspace-runtime, native-command-evaluators, native-offline-previous, native-offline-upgrade, native-gates, quality, python-focused, coverage, ci-contract-tests, compatibility, scheduling-sensitive, dashboard, dashboard-integration-wheel, dashboard-integration, linux-installed-discovery, linux-installed-doctor-reliability, mcp-installed-retirement, gauntlet-scripted, gauntlet-box-overhead, cisco-full, pi-exact-continuation, cross-platform, windows-native-runtime, windows-native-tests, windows-installed-wheel, windows-installed-discovery, windows-shim-admin, windows-packaged-daemon, macos-native-runtime, macos-skill-identity, macos-gates]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     permissions:
@@ -2207,10 +2113,10 @@ jobs:
           # providers are intentionally skipped on a trusted data-only plan.
           # They must still succeed on every full plan.
           always_on = ["plan", "quality"]
-          data_only_providers = ["native-runtime-test-archive", "native-workspace", "native-workspace-runtime", "native-command-evaluators",
+          data_only_providers = ["native-workspace", "native-workspace-runtime", "native-command-evaluators",
                                  "native-offline-previous", "native-offline-upgrade",
                                  "native-gates"]
-          platform_providers = ["native-runtime-test-archive", "native-workspace", "native-workspace-runtime",
+          platform_providers = ["native-workspace", "native-workspace-runtime",
                                 "native-command-evaluators", "native-offline-previous",
                                 "native-offline-upgrade", "native-gates", "coverage", "dashboard",
                                 "dashboard-integration-wheel", "dashboard-integration", "linux-installed-discovery", "linux-installed-doctor-reliability", "mcp-installed-retirement",
@@ -2220,7 +2126,7 @@ jobs:
                                 "windows-installed-wheel", "windows-installed-discovery",
                                 "windows-shim-admin", "windows-packaged-daemon", "macos-native-runtime",
                                 "macos-skill-identity", "macos-gates"]
-          contract_optional_providers = ["python-focused", "coverage", "native-runtime-test-archive", "native-workspace", "native-workspace-runtime",
+          contract_optional_providers = ["python-focused", "coverage", "native-workspace", "native-workspace-runtime",
                                         "native-command-evaluators", "native-offline-previous",
                                         "native-offline-upgrade", "scheduling-sensitive", "compatibility",
                                         "pi-exact-continuation",

@@ -14,7 +14,12 @@ import yaml
 from tests.support.ci_workflow import expand_ci_job_actions
 
 ROOT = Path(__file__).resolve().parents[1]
-PARTITION = "matrix.check == 'test-command' && 'command' || (matrix.check == 'test-core' && 'core' || 'runtime')"
+PARTITION = (
+    "startsWith(matrix.check, 'test-command-') && 'command' || (matrix.check == 'test-core' && 'core' || 'runtime')"
+)
+
+COMMAND_SHARDS = 3
+RUNTIME_SHARDS = 4
 
 
 def workflow(name):
@@ -29,7 +34,9 @@ def test_required_consumers_are_the_only_test_archive_producers():
     workflows = ROOT / ".github/workflows"
     assert not (workflows / "rust-test-cache-warm.yml").exists()
     producers = {
-        path.name for path in workflows.glob("*.yml") if "scripts/ci/archive_rust_tests.sh" in path.read_text()
+        path.name
+        for path in workflows.glob("*.yml")
+        if "scripts/ci/archive_rust_tests.sh" in path.read_text() or "ci-job-rust-workspace" in path.read_text()
     }
     assert producers == {"ci.yml"}
     ci = workflow("ci.yml")
@@ -37,7 +44,7 @@ def test_required_consumers_are_the_only_test_archive_producers():
     # Main consumers run on every push, rather than a warmer's source path filter.
     assert "main" in trigger["push"]["branches"]
     assert "paths" not in trigger["push"] and "paths-ignore" not in trigger["push"]
-    assert ci["jobs"]["native-runtime-test-archive"]["if"]
+    assert "native-runtime-test-archive" not in ci["jobs"]
     assert ci["jobs"]["native-workspace"]["if"] == ci["jobs"]["native-workspace-runtime"]["if"]
     # Preserve active main work and coalesce obsolete pending source revisions.
     assert ci["concurrency"] == {
@@ -51,10 +58,15 @@ def test_main_test_locks_follow_archive_families_and_leave_other_runs_independen
     jobs = workflow("ci.yml")["jobs"]
     ci = jobs["native-workspace"]
     runtime = jobs["native-workspace-runtime"]
-    assert ci["strategy"]["matrix"]["check"] == ["clippy", "test-core", "test-command"]
-    assert runtime["strategy"]["matrix"]["check"] == ["test-runtime-1", "test-runtime-2"]
+    assert ci["strategy"]["matrix"]["check"] == [
+        "clippy",
+        "test-core",
+        *(f"test-command-{shard}" for shard in range(1, COMMAND_SHARDS + 1)),
+    ]
+    assert runtime["strategy"]["matrix"]["check"] == [f"test-runtime-{shard}" for shard in range(1, RUNTIME_SHARDS + 1)]
     assert ci["needs"] == ["plan"]
-    assert runtime["needs"] == ["plan", "native-runtime-test-archive"]
+    # A runtime shard never waits for another job to build its tests.
+    assert runtime["needs"] == ["plan"]
     assert runtime["steps"] == ci["steps"]
     assert runtime["name"] == ci["name"]
     assert runtime["if"] == ci["if"]
@@ -65,9 +77,10 @@ def test_main_test_locks_follow_archive_families_and_leave_other_runs_independen
         "github.ref == 'refs/heads/main' && format('trusted-rust-tests-{0}-runtime', github.sha) || "
         "format('rust-workspace-{0}-{1}-{2}', github.run_id, github.run_attempt, matrix.check) }}"
     )
-    assert runtime["timeout-minutes"] == ci["timeout-minutes"]
+    # Main and the Release Please pull request optimize one crate at a time.
+    assert runtime["timeout-minutes"] >= 40
     assert runtime["runs-on"] == ci["runs-on"]
-    assert ci["strategy"]["max-parallel"] == 3 and runtime["strategy"]["max-parallel"] == 2
+    assert "max-parallel" not in ci["strategy"] and "max-parallel" not in runtime["strategy"]
     assert {"native-workspace", "native-workspace-runtime"} <= set(jobs["required"]["needs"])
     assert runtime["strategy"]["fail-fast"] is False
     assert ci["strategy"]["fail-fast"] is False
@@ -78,14 +91,17 @@ def test_main_test_locks_follow_archive_families_and_leave_other_runs_independen
         "(github.event_name == 'push' || github.event_name == 'workflow_dispatch') && "
         "github.ref == 'refs/heads/main' && matrix.check != 'clippy' &&" in group
     )
-    # The same selector binds lock identity and the exact archive family. Both
-    # runtime shards use runtime, while distinct source SHAs remain independent.
+    # The same selector binds lock identity and the exact archive family. Shards
+    # of one package share it, while distinct source SHAs remain independent.
     assert f"format('trusted-rust-tests-{{0}}-{{1}}', github.sha, {PARTITION})" in group
     restore = named(ci["steps"], "Restore exact runtime test executables")
     assert restore["with"]["partition"] == "${{ " + PARTITION + " }}"
     assert "|| format('rust-workspace-{0}-{1}-{2}', github.run_id, github.run_attempt, matrix.check)" in group
     validate = named(ci["steps"], "Validate the locked Rust workspace")["run"]
-    assert 'nextest_args+=(--partition "hash:${CARGO_CHECK##*-}/2")' in validate
+    # Every shard the matrix starts is one the script partitions, and no more.
+    assert f"test-core|test-command-[1-{COMMAND_SHARDS}]|test-runtime-[1-{RUNTIME_SHARDS}])" in validate
+    for shards in (COMMAND_SHARDS, RUNTIME_SHARDS):
+        assert f'nextest_args+=(--partition "hash:${{CARGO_CHECK##*-}}/{shards}")' in validate
     assert "--test-threads 4 --retries 0 --no-fail-fast" in validate
     assert "--workspace-remap" in validate and "--profile ci" in validate
 
@@ -118,10 +134,10 @@ def test_workspace_composite_preserves_every_existing_step_and_shell():
                 assert step.pop("shell") == "bash -e {0}"
             else:
                 assert "shell" not in step
-        # Exact original 19-step matrix recipe, after input substitution.
+        # Exact matrix recipe, after input substitution.
         # A real change to the test recipe must update this reviewed contract.
         assert hashlib.sha256(json.dumps(steps, sort_keys=True).encode()).hexdigest() == (
-            "abeb17b71688337fbd13465dc301e6c858bf49eb391f0b380ebe310fca79d6c3"
+            "d539fc03358815819688c4eea1a5a27caf31f910f7f2b4820c7124aa0084599d"
         )
 
 
@@ -140,7 +156,10 @@ def test_consumers_keep_the_checked_profile_and_main_only_compiler_cache_writes(
     ):
         assert setting in profile["run"]
     setup = next(step for step in steps if step.get("uses") == "./.github/actions/setup-rust")
-    assert setup["with"]["cache-key"] == "ci-workspace-${{ matrix.check }}"
+    assert setup["with"]["cache-key"] == (
+        "ci-workspace-${{ startsWith(matrix.check, 'test-runtime-') && 'runtime' || "
+        "(startsWith(matrix.check, 'test-command-') && 'test-command' || matrix.check) }}"
+    )
     assert setup["with"]["normalize-toolchains"] == "true"
     install = named(steps, "Install content-addressed compiler cache")
     assert install["with"] == {"version": "v0.18.0"}
@@ -161,31 +180,28 @@ def test_consumers_keep_the_checked_profile_and_main_only_compiler_cache_writes(
     ):
         assert "matrix.check != 'clippy'" in named(steps, name)["if"]
         assert "steps.runtime-archive.outputs.cache-hit != 'true'" in named(steps, name)["if"]
-    assert (
-        "!startsWith(matrix.check, 'test-runtime-')" in named(steps, "Install content-addressed compiler cache")["if"]
-    )
+        # A runtime shard builds its own tests, so it needs the same compiler setup.
+        assert "test-runtime-" not in named(steps, name)["if"]
     assert named(steps, "Provision the Linux test linker")["run"] == "bash scripts/ci/setup_test_linker.sh"
 
 
-def test_either_runtime_partition_can_publish_only_a_successful_main_push_miss():
-    producer = workflow("ci.yml")["jobs"]["native-runtime-test-archive"]
-    # Both runtime shards require this artifact even with an empty compiler cache.
-    assert producer["timeout-minutes"] >= 30
-    steps = producer["steps"]
-    archive = named(steps, "Build the exact runtime test archive")
-    save = named(steps, "Save successful runtime test archive")
+def test_any_shard_can_publish_only_a_successful_main_push_miss():
+    steps = workflow("ci.yml")["jobs"]["native-workspace-runtime"]["steps"]
+    archive = named(steps, "Archive the complete runtime test build")
+    validate = named(steps, "Validate the locked Rust workspace")
+    save = named(steps, "Save successful runtime test compilation")
     guard = (
-        "steps.runtime-archive.outputs.cache-hit != 'true' && "
+        "matrix.check != 'clippy' && steps.runtime-archive.outputs.cache-hit != 'true' && "
         "(github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'"
     )
-    # Implicit success() must remain. A failed archive cannot upload or save,
-    # and pull requests remain read-only for shared caches.
-    assert archive["if"] == "steps.runtime-archive.outputs.cache-hit != 'true'"
+    # Implicit success() must remain. A failed build or test cannot save, and
+    # pull requests remain read-only for shared caches.
+    assert " ".join(archive["if"].split()) == guard
     assert " ".join(save["if"].split()) == guard
     assert save.get("continue-on-error", False) is False
-    assert steps.index(archive) < steps.index(save)
+    assert steps.index(archive) < steps.index(validate) < steps.index(save)
     assert archive["run"] == 'bash scripts/ci/archive_rust_tests.sh "$CARGO_CHECK"'
-    assert archive["env"]["CARGO_CHECK"] == "test-runtime-1"
+    assert archive["env"]["CARGO_CHECK"] == "${{ matrix.check }}"
     assert save["with"] == {
         "path": "${{ runner.temp }}/runtime-test-archive.tar.zst",
         "key": "${{ steps.runtime-archive.outputs.cache-primary-key }}",
@@ -233,8 +249,14 @@ def recipe(tmp_path):
         (part, selection)
         for aliases, selection in (
             (("core", "test-core"), ["--workspace", "--exclude", "guard-command", "--exclude", "hol-guard-runtime"]),
-            (("command", "test-command"), ["--package", "guard-command"]),
-            (("runtime", "test-runtime-1", "test-runtime-2"), ["--package", "hol-guard-runtime"]),
+            (
+                ("command", *(f"test-command-{shard}" for shard in range(1, COMMAND_SHARDS + 1))),
+                ["--package", "guard-command"],
+            ),
+            (
+                ("runtime", *(f"test-runtime-{shard}" for shard in range(1, RUNTIME_SHARDS + 1))),
+                ["--package", "hol-guard-runtime"],
+            ),
         )
         for part in aliases
     ],
@@ -263,7 +285,7 @@ def test_archive_recipe_builds_all_selected_targets_and_replaces_only_its_stagin
     assert archive.read_text() == "new" and unrelated.read_text() == "keep"
 
 
-@pytest.mark.parametrize("part", ["clippy", "unknown"])
+@pytest.mark.parametrize("part", ["clippy", "unknown", "test-command", "test-command-4", "test-runtime-5"])
 def test_archive_recipe_rejects_unsupported_selections_before_running_tools(recipe, part):
     temporary, run = recipe
     assert run(part).returncode == 64

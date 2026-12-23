@@ -8,7 +8,7 @@ from tests.support.ci_workflow import composite_action_steps, load_ci_workflow
 
 ROOT = Path(__file__).resolve().parents[1]
 FLAG = "HOL_GUARD_CI_FAST_NATIVE"
-FAST_JOBS = {"native-runtime-test-archive", "windows-native-tests"}
+FAST_JOBS = {"native-workspace-runtime", "windows-native-tests"}
 TRUSTED_MAIN = (
     "(github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'"
 )
@@ -33,15 +33,18 @@ def test_the_shared_runtime_is_always_optimized() -> None:
 
 
 def test_an_unoptimized_build_never_reaches_a_cache() -> None:
-    archive = load_ci_workflow()["jobs"]["native-runtime-test-archive"]["steps"]
+    archive = composite_action_steps("ci-job-rust-workspace")
     windows = composite_action_steps("ci-job-windows-native-tests")
     for steps, cache in ((archive, "runtime-archive"), (windows, "executables")):
         saves = [step for step in steps if step.get("uses", "").startswith("actions/cache/save@")]
         assert len(saves) == 1
-        assert saves[0]["if"] == f"steps.{cache}.outputs.cache-hit != 'true' && {TRUSTED_MAIN}"
+        condition = f"steps.{cache}.outputs.cache-hit != 'true' && {TRUSTED_MAIN}"
+        if cache == "runtime-archive":
+            condition = f"inputs.check != 'clippy' && {condition}"
+        assert " ".join(saves[0]["if"].split()) == condition
 
 
-def test_runtime_archive_optimizes_one_crate_at_a_time() -> None:
-    steps = load_ci_workflow()["jobs"]["native-runtime-test-archive"]["steps"]
-    build = next(step for step in steps if step.get("name") == "Build the exact runtime test archive")
-    assert build["env"]["CARGO_BUILD_JOBS"] == f"${{{{ env.{FLAG} == 'true' && '4' || '1' }}}}"
+def test_optimized_runtime_tests_build_one_crate_at_a_time() -> None:
+    environment = load_ci_workflow()["jobs"]["native-workspace-runtime"]["env"]
+    fast = environment[FLAG].removeprefix("${{ ").removesuffix(" }}")
+    assert environment["CARGO_BUILD_JOBS"] == f"${{{{ {fast} && '4' || '1' }}}}"
