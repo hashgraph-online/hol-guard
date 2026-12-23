@@ -42,17 +42,26 @@ def _recent_generation() -> dict[str, object]:
 
 
 def test_recovery_lock_serializes_separate_processes(tmp_path: Path) -> None:
+    # Establish real contention rather than infer it from process scheduling.
+    blocked_home = tmp_path / "blocked-guard-home"
+    with hold_recovery_lock(blocked_home):
+        blocked = native_recovery_without_launch(blocked_home, 250)
+        assert blocked == {"error": LOCK_TIMEOUT, "kind": "runtime", "code": "daemon_unavailable"}
+        assert recovery_requested(blocked_home)
+
+    # Independently preserve the in-flight request's post-release progress.
     guard_home = tmp_path / "guard-home"
     with ThreadPoolExecutor(max_workers=1) as executor:
         with hold_recovery_lock(guard_home):
+            deadline = time.monotonic() + 3.0
             recovery = executor.submit(native_recovery_without_launch, guard_home, 5000)
-            deadline = time.monotonic() + 4.0
             while not recovery_requested(guard_home):
                 assert time.monotonic() < deadline and not recovery.done(), (
                     "native recovery did not enter the transaction"
                 )
                 time.sleep(0.01)
-            # The event precedes lock acquisition; observe actual contention.
+            # Reserve time for the original recovery budget after release.
+            assert time.monotonic() < deadline
             time.sleep(0.5)
             assert not recovery.done(), "native recovery finished while the recovery lock was held"
         answer = recovery.result(timeout=10)
