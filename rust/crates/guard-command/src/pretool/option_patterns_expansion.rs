@@ -99,13 +99,20 @@ fn operator_gives_an_option(name: &str, operator: &str, fd: bool, command: &str)
     replacement.contains(['-', '$', '`', '\\']) || is_set(command, name)
 }
 
-/// Whether the command sets `name`, by an assignment or a builtin.
+/// Whether the command may set `name`, by an assignment or a builtin. Text
+/// joined to a dot or a slash, as in `src/x.ts`, is part of a file name, and
+/// an option's letters are followed by the name in `printf -vx`.
 fn is_set(command: &str, name: &str) -> bool {
     command.match_indices(name).any(|(at, _)| {
-        !command[..at]
-            .ends_with(|c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '$' | '{'))
-            && !command[at + name.len()..]
-                .starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_')
+        let (before, after) = (&command[..at], &command[at + name.len()..]);
+        if after.starts_with(|c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '/')) {
+            return false;
+        }
+        let word = before.trim_end_matches(|c: char| c.is_ascii_alphanumeric() || c == '_');
+        if word.len() < before.len() {
+            return word.ends_with('-');
+        }
+        !before.ends_with(['$', '{', '.', '/'])
     })
 }
 
