@@ -77,6 +77,7 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
         "approved-retry-quoted-home-redirect-write",
         "approved-retry-quoted-backtick-in-substitution",
         "approved-retry-quoted-separator-explain",
+        "approved-retry-output-file-named-by-a-variable",
         "approved-retry-logged-write-beside-script-pipe",
         "approved-retry-identical-file-read",
         "relayed-approval-link-held-command",
@@ -266,6 +267,12 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
     # now queues is what the lane proves can be approved and retried.
     assert by_id["approved-retry-logged-write-beside-script-pipe"].commands == (
         "printf 'checked\\n' > notes.txt\npython3 test_calc.py | grep -c ok\ngit config user.name",
+    )
+    # An output file named by a variable was refused outright, since only a
+    # literal target could be read, though the text shows every program that
+    # runs. The row it now queues can be approved and retried.
+    assert by_id["approved-retry-output-file-named-by-a-variable"].commands == (
+        'for name in readme settings; do wc -c README.md > "size-$name.txt"; done; echo done',
     )
 
 

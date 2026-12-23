@@ -11,6 +11,7 @@ use serde_json::{Map, Value};
 use guard_command::browser_action_project::{
     project_screened_browser_action, BrowserProjection, BrowserProjectionContext,
 };
+use guard_command::browser_call_facts::{call_facts, CallPlaces};
 use guard_command::browser_card::browser_card;
 use guard_command::browser_driver_match::{match_browser_driver, BrowserToolCallIdentity};
 use guard_command::browser_first_party_drivers::first_party_browser_drivers;
@@ -175,6 +176,18 @@ pub(crate) fn approval_browser_card(
             holds_redaction(&Value::String(path.to_owned()))
         })
     });
+    let workspace = envelope_text(envelope, "workspace").map(std::path::Path::new);
+    let home = crate::vault_path_browse::user_home_dir();
+    let facts = call_facts(
+        &matched,
+        &arguments,
+        &CallPlaces {
+            workspace,
+            home: home.as_deref(),
+            secret: &|name| holds_redaction(&Value::String(name.to_owned())),
+            open_files: true,
+        },
+    );
     // A redacted value was a secret when the hook saw it. Its stored stand-in has neither the
     // secret's class nor its length, so the card masks the input and names no length. A value the
     // hook cut short is treated the same way, because its stored length is not the real one.
@@ -236,6 +249,7 @@ pub(crate) fn approval_browser_card(
             .map(str::to_owned),
         saved_secrets,
         first_secret_here,
+        facts,
         provider_findings,
     };
     let mut card = browser_card(&request).ok()?;

@@ -1444,6 +1444,34 @@ export type GuardBrowserCardFileV1 = {
   strict?: "secret_shaped" | "outside_workspace";
 };
 
+export type GuardBrowserScriptTouchV1 = "cookies" | "storage" | "request" | "form_submit" | "file_input" | "clipboard";
+
+export type GuardBrowserPermissionV1 =
+  | "camera"
+  | "microphone"
+  | "screen_capture"
+  | "usb"
+  | "serial"
+  | "hid"
+  | "bluetooth"
+  | "location"
+  | "notifications"
+  | "clipboard_read"
+  | "clipboard_write"
+  | "other";
+
+/** What a script, a permission call or a sign-in file names (BPN-T083 to BPN-T085). */
+export type GuardBrowserCallFactsV1 = {
+  /** Present for every script; empty when Core's scan found no name it knows. */
+  script_touches?: GuardBrowserScriptTouchV1[];
+  /** Core named something this dashboard has no word for. */
+  script_unlisted?: boolean;
+  /** Core stored only part of the script, so its scan did not read the rest. */
+  script_partial?: boolean;
+  permissions?: GuardBrowserPermissionV1[];
+  sign_in_file?: { use: "save" | "load"; file?: GuardBrowserCardFileV1; sites?: number };
+};
+
 export type GuardBrowserSecretKindV1 = "password" | "one_time_code" | "payment" | "sign_in_details";
 
 /** A secret the step types or sends. The card names it and never holds it (BPN-T075). */
@@ -1482,6 +1510,8 @@ export type GuardBrowserCardV1 = {
     files?: GuardBrowserCardFileV1[];
     more_files?: number;
     more_strict_files?: number;
+    /** What the call's own arguments name; absent when they name nothing. */
+    facts?: GuardBrowserCallFactsV1;
   };
   risk_chips: GuardBrowserSurfaceV1[];
   provider_findings: GuardBrowserProviderFindingV1[];

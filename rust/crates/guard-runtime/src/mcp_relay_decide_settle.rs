@@ -229,7 +229,10 @@ pub(super) fn settle(
                 if let Some(filled) = filled {
                     filled.approved(Path::new(&request.guard_home));
                 }
-                Answer::Forward { ticket }
+                Answer::Forward {
+                    ticket,
+                    site_grant: page::granted_on_confirmed(decision),
+                }
             })
             .ok_or(EVIDENCE_FULL),
         Some(block) if policy_store.direct_evidence().offer(evidence) => Ok(block),
@@ -384,7 +387,10 @@ pub(super) fn settle_package(
                 .mcp_relay_pending()
                 .hold(evidence, Instant::now()),
         }
-        .map(|ticket| Answer::Forward { ticket })
+        .map(|ticket| Answer::Forward {
+            ticket,
+            site_grant: false,
+        })
         .ok_or(EVIDENCE_FULL),
         Some((message, data)) => {
             let offered = match reserved {

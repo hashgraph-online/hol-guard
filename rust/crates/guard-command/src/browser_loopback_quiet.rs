@@ -67,9 +67,11 @@ pub(crate) fn loopback_dev_quiet(facts: &LoopbackQuietFacts<'_>) -> bool {
     {
         return false;
     }
-    let Some(target) = facts.target else {
-        return false;
-    };
+    facts.target.is_some_and(loopback_dev_url)
+}
+
+/// Whether `target` is a plain page address on a loopback development server.
+pub(crate) fn loopback_dev_url(target: &str) -> bool {
     let Ok(url) = Url::parse(target.trim()) else {
         return false;
     };

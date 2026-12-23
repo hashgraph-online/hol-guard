@@ -107,6 +107,30 @@ fn paths_of(value: Option<&Value>) -> Vec<&str> {
         .collect()
 }
 
+/// The full path and the card line of one file a call names. Only the path of an existing file is
+/// real; nothing here opens it.
+pub(crate) fn one_file(
+    text: &str,
+    workspace: Option<&Path>,
+    home: Option<&Path>,
+) -> (PathBuf, BrowserCardFileV1) {
+    let workspace = workspace.map(resolved);
+    let home = home.map(resolved);
+    let guard_home = crate::browser_guard_origin::current_guard_home().map(|path| resolved(&path));
+    let given = expand_home(text, home.as_deref());
+    let full = match workspace.as_deref() {
+        Some(root) if given.is_relative() => root.join(given),
+        _ => given,
+    };
+    let file = describe(
+        text,
+        workspace.as_deref(),
+        home.as_deref(),
+        guard_home.as_deref(),
+    );
+    (full, file)
+}
+
 fn describe(
     text: &str,
     workspace: Option<&Path>,
