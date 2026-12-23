@@ -33,6 +33,10 @@ const HELD_REASON: &str = "This runner fetches a package the egress broker would
 no lockfile pin or cleared verdict covers this name and version.";
 const UNJUDGED_REASON: &str = "This runner fetches something the egress broker cannot judge: \
 a registry settings file, a source or an option decides what it downloads.";
+/// The launcher files its approval request for `bunx`, not for `bun x`, so a
+/// held `bun x` names the spelling a person can approve.
+const APPROVABLE_SPELLING: &str = " Run it as `bunx` instead: Guard can ask for approval of that \
+spelling.";
 const BLOCKED_REASON: &str =
     "This runner fetches a package the egress broker refuses: a bad verdict or advisory names it.";
 
@@ -71,6 +75,7 @@ fn apply_in(request: &ProtectRequestRequestV1, verdict: &mut ProtectVerdictV1, h
         None => return,
         Some(ShimFetch::Unjudged) => {
             hold(verdict, UNJUDGED_REASON);
+            name_approvable_spelling(request, verdict);
             return;
         }
         Some(ShimFetch::Registry(spec)) => spec,
@@ -85,6 +90,18 @@ fn apply_in(request: &ProtectRequestRequestV1, verdict: &mut ProtectVerdictV1, h
         None => Decision::Held(guard_egress_broker::registry_verdict::HoldReason::Unknown),
     };
     raise(verdict, &decision);
+    name_approvable_spelling(request, verdict);
+}
+
+fn name_approvable_spelling(request: &ProtectRequestRequestV1, verdict: &mut ProtectVerdictV1) {
+    let bun = request.command.first().is_some_and(|program| {
+        Path::new(program)
+            .file_stem()
+            .is_some_and(|name| name.eq_ignore_ascii_case("bun"))
+    });
+    if bun && verdict.action == "review" {
+        verdict.reason.push_str(APPROVABLE_SPELLING);
+    }
 }
 
 fn raise(verdict: &mut ProtectVerdictV1, decision: &Decision) {

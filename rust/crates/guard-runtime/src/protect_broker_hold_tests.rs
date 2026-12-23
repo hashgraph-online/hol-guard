@@ -354,3 +354,22 @@ fn a_credential_lent_for_another_family_keeps_the_shim_decision() {
     let verdict = fixture.decide(Some("omp"), &["npx", "is-odd@3.0.1"]);
     assert_eq!(verdict.action, "review");
 }
+
+/// The launcher cannot file a request for `bun x`, so the hold has to say
+/// which spelling can be approved. `bunx` already can and says nothing more.
+#[test]
+fn a_held_bun_x_names_the_spelling_that_can_be_approved() {
+    let fixture = Fixture::new(true);
+    for command in [
+        &["bun", "x", "is-odd"][..],
+        &["/opt/tools/bun", "--bun", "x", "is-odd@3.0.1"],
+        &["bun", "x", "../widget"],
+    ] {
+        let verdict = fixture.decide(Some("omp"), command);
+        assert_eq!(verdict.action, "review", "{command:?}");
+        assert!(verdict.reason.ends_with(APPROVABLE_SPELLING), "{command:?}");
+    }
+    let bunx = fixture.decide(Some("omp"), &["bunx", "is-odd"]);
+    assert_eq!(bunx.action, "review");
+    assert!(!bunx.reason.contains("bunx"));
+}
