@@ -1,6 +1,40 @@
 use super::rewrite;
 
 #[test]
+fn a_rewritten_input_keeps_required_containment_or_the_original_refusal() {
+    use super::super::chain_literals::launch::synthetic_verdict;
+    use super::{rejudge, settle_projected};
+
+    let raw = synthetic_verdict("block", "native_command_extension_evaluation_failed");
+    let sandbox = synthetic_verdict("sandbox-required", "native_workspace_containment_required");
+    assert_eq!(
+        settle_projected(raw.clone(), sandbox.clone(), |_| false),
+        raw
+    );
+    assert_eq!(
+        settle_projected(raw.clone(), sandbox.clone(), |_| true),
+        sandbox
+    );
+
+    for floor in ["block", "review", "require-reapproval", "allow", "warn"] {
+        let projected = synthetic_verdict(floor, "native_synthetic_projection");
+        let result = settle_projected(raw.clone(), projected.clone(), |_| {
+            panic!("ordinary decisions must not need containment launch proof");
+        });
+        assert_eq!(result, projected);
+    }
+
+    let hard = synthetic_verdict("block", "native_independent_hard_refusal");
+    let result = rejudge(
+        hard.clone(),
+        &serde_json::Value::Null,
+        Default::default(),
+        |_| panic!("a prior hard refusal must not run the projection"),
+    );
+    assert_eq!(result, hard);
+}
+
+#[test]
 fn a_substitution_that_reads_one_file_is_spelled_as_a_pipe() {
     for (raw, spelled) in [
         (

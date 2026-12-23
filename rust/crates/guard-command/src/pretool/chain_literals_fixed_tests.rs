@@ -5,6 +5,32 @@ use crate::native_command_program::packaged_command_program;
 use guard_contracts::NativeCommandControlBindingV1;
 use serde_json::json;
 
+#[test]
+fn a_fixed_spelling_without_launch_proof_keeps_the_original_refusal() {
+    use super::super::launch::synthetic_verdict;
+    use super::{rejudge, settle_projected, EVALUATION_FAILED};
+
+    let raw = synthetic_verdict("block", EVALUATION_FAILED);
+    let sandbox = synthetic_verdict("sandbox-required", "native_workspace_containment_required");
+    assert_eq!(settle_projected(raw.clone(), sandbox), raw);
+    for floor in ["block", "review", "require-reapproval"] {
+        let projected = synthetic_verdict(floor, "native_synthetic_projection");
+        assert_eq!(settle_projected(raw.clone(), projected.clone()), projected);
+    }
+    for floor in ["allow", "warn"] {
+        let projected = synthetic_verdict(floor, "native_synthetic_projection");
+        assert_eq!(
+            settle_projected(raw.clone(), projected).minimum_action,
+            "review"
+        );
+    }
+    let hard = synthetic_verdict("block", "native_independent_hard_refusal");
+    let result = rejudge(hard.clone(), &serde_json::Value::Null, |_| {
+        panic!("a prior hard refusal must not run the projection");
+    });
+    assert_eq!(result, hard);
+}
+
 fn controls() -> CompiledNativeCommandControls {
     let program = packaged_command_program().unwrap();
     let mut binding: NativeCommandControlBindingV1 = serde_json::from_value(json!({

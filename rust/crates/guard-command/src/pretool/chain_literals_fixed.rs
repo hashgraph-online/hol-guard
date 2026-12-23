@@ -67,13 +67,18 @@ pub(in crate::pretool) fn rejudge(
     if projected == *payload {
         return raw;
     }
-    let judged = judge(&projected);
+    settle_projected(raw, judge(&projected))
+}
+
+fn settle_projected(raw: PreToolResultV1, judged: PreToolResultV1) -> PreToolResultV1 {
     if judged.reason_code == EVALUATION_FAILED {
         return raw;
     }
     match judged.minimum_action.as_str() {
         "block" | "review" | "require-reapproval" => judged,
-        "allow" | "warn" | "sandbox-required" => reviewed(judged),
+        "allow" | "warn" => reviewed(judged),
+        // This projection has no proof that the launcher can contain the
+        // original spelling. Do not exchange required containment for review.
         _ => raw,
     }
 }

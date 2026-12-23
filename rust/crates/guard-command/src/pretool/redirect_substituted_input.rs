@@ -51,13 +51,20 @@ pub(super) fn rejudge(
         return raw;
     };
     let judged = judge(&super::payload_with_command(payload, &command, &rewritten));
-    // The sandbox launcher rebuilds its shape from the raw text, which still
-    // holds the substitution, so a sandbox verdict for the rewritten text
-    // stands only when the raw text launches as judged.
-    if judged.minimum_action == "sandbox-required"
-        && !super::chain_literals::launch::launches_as_judged(&judged, &command, context)
-    {
-        return super::chain_literals::launch::reviewed(judged);
+    settle_projected(raw, judged, |judged| {
+        super::chain_literals::launch::launches_as_judged(judged, &command, context)
+    })
+}
+
+fn settle_projected(
+    raw: PreToolResultV1,
+    judged: PreToolResultV1,
+    launches_as_judged: impl FnOnce(&PreToolResultV1) -> bool,
+) -> PreToolResultV1 {
+    // The launcher rebuilds its shape from the raw text. Preserve the
+    // original refusal if the required containment cannot run that shape.
+    if judged.minimum_action == "sandbox-required" && !launches_as_judged(&judged) {
+        return raw;
     }
     judged
 }
