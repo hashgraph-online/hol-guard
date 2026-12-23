@@ -8950,6 +8950,10 @@
    {
     "sha256": "ebfa82e4f1a97b8524cab0aaebe1b54064e1ddc53b4f5044a002439c287ed1d0",
     "reason": "The verifier accepts a source manifest of up to 2 MB so a larger scenario catalog still fits. No verdict rule changed."
+   },
+   {
+    "sha256": "cd810497523b74c9a5d681e2bed4e1a2049c9f0cade8c1d006c2582b6181834d",
+    "reason": "Require the borrowed-dependency search to reach the borrowing worktree"
    }
   ]
  }

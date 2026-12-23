@@ -79,6 +79,55 @@ fn borrowed_dependencies_that_prove_nothing_keep_the_review() {
     }
 }
 
+/// A workspace links its own packages into `node_modules`. The walk of the
+/// borrowing checkout never visits those packages, so the scan has to: a link
+/// out of one, or a sensitive name in one, keeps the review.
+#[test]
+fn a_borrowed_workspace_package_is_searched_for_links_out() {
+    for worktree in [true, false] {
+        let fixture = Fixture::new("borrowed-workspace");
+        let (feature, modules) = borrowing_checkout(&fixture, worktree);
+        let package = fixture.service.join("packages").join("shared");
+        fs::create_dir_all(package.join("lib")).unwrap();
+        fs::write(package.join("lib/index.js"), "export {}\n").unwrap();
+        symlink(&package, modules.join("shared")).unwrap();
+        // A package that links back to its workspace must not loop the scan.
+        symlink(&modules, package.join("lib/modules")).unwrap();
+        let verdicts = || {
+            ["claude-code", "qoder"]
+                .map(|harness| fixture.glob_from(&feature, harness, "**/README.md", &feature))
+        };
+        assert_eq!(verdicts(), ["allow", "allow"], "worktree={worktree}");
+
+        let elsewhere = fixture.home.join("notes");
+        fs::create_dir_all(&elsewhere).unwrap();
+        let out = package.join("lib/docs");
+        symlink(&elsewhere, &out).unwrap();
+        assert!(!verdicts().contains(&"allow".into()), "worktree={worktree}");
+        fs::remove_file(&out).unwrap();
+
+        fs::write(package.join("lib/id_ed25519"), "not a key\n").unwrap();
+        assert!(!verdicts().contains(&"allow".into()), "worktree={worktree}");
+    }
+}
+
+/// A scan asked for after the walk's stop time reads nothing.
+#[test]
+fn an_expired_scan_passes_over_nothing() {
+    let fixture = Fixture::new("borrowed-expired");
+    let (_, modules) = borrowing_checkout(&fixture, true);
+    let passes = |stop| {
+        super::super::tagged_cache_directory(
+            &modules,
+            &fixture.service,
+            fixture.home.to_str(),
+            stop,
+        )
+    };
+    assert!(passes(None));
+    assert!(!passes(Some(std::time::Instant::now())));
+}
+
 /// The home directory's own `node_modules`, and one outside the home
 /// directory, are not a project's dependencies.
 #[test]

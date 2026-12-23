@@ -40,6 +40,8 @@ pub(super) const SIGNATURE: &[u8] = b"Signature: 8a477f597d28d172789f06886806bc5
 const SCAN_ENTRIES: usize = 400_000;
 /// Depth below the tagged directory the link scan descends to.
 const SCAN_DEPTH: usize = 48;
+/// Folders outside a borrowed directory its scan may enter through links.
+const MAX_ENTERED_FOLDERS: usize = 512;
 /// Entries the link scan visits between two reads of the walk's clock.
 const CLOCK_STRIDE: usize = 1024;
 
@@ -60,10 +62,20 @@ pub(super) fn tagged_cache_directory(
     home: Option<&str>,
     stop: Option<Instant>,
 ) -> bool {
+    regenerable(directory, root, home, stop, false)
+}
+
+fn regenerable(
+    directory: &Path,
+    root: &Path,
+    home: Option<&str>,
+    stop: Option<Instant>,
+    borrowed: bool,
+) -> bool {
     let Ok(root) = std::fs::canonicalize(root) else {
         return false;
     };
-    match scan(directory, &root, home, stop) {
+    match scan(directory, &root, home, stop, borrowed) {
         Some((tagged, dependency_links_clear)) => {
             (tagged && starts_with_signature(&directory.join(TAG_NAME)))
                 || (dependency_links_clear && dependency_directory(directory))
@@ -80,8 +92,10 @@ pub(super) fn tagged_cache_directory(
 /// to the main checkout's, which holds more entries than a listing walk may
 /// inspect. The scan of the target is the same one, held to `root`, the
 /// checkout the target belongs to, so a link below it that leaves that
-/// checkout for a directory keeps the listing on review. A target whose own
-/// path is sensitive is never passed over, whatever tag it holds.
+/// checkout for a directory keeps the listing on review. The walk never visits
+/// the rest of that checkout, so the scan also enters each folder of it that a
+/// link below the target names, such as a workspace package. A target whose
+/// own path is sensitive is never passed over, whatever tag it holds.
 pub(super) fn borrowed_cache_directory(
     link: &Path,
     target: &Path,
@@ -94,11 +108,12 @@ pub(super) fn borrowed_cache_directory(
         && target.starts_with(root)
         && guard_secure_fs::sensitive_path_family(target).is_none()
         && !guard_secure_fs::credential_named_path(target)
-        && tagged_cache_directory(
+        && regenerable(
             target,
             root,
             home,
             super::search_scope_budget::submission_walk_stop(),
+            true,
         )
 }
 
@@ -138,35 +153,59 @@ fn dependency_directory(directory: &Path) -> bool {
 /// link that cannot be resolved, an unreadable directory, or a scan past its
 /// bound or its `stop` time also give `None`. The second result rejects
 /// sensitive in-root link names for implicit dependency caches.
+///
+/// A `borrowed` directory's scan also enters the folders of `root` outside it
+/// that its links name, each once and on the same budget, and there gives
+/// `None` for a sensitive file name that no installed package holds. The clock
+/// is read before the first entry too, so a scan asked for after the stop
+/// costs nothing however many links ask.
 fn scan(
     directory: &Path,
     root: &Path,
     home: Option<&str>,
     stop: Option<Instant>,
+    borrowed: bool,
 ) -> Option<(bool, bool)> {
+    let expired = || stop.is_some_and(|stop| Instant::now() >= stop);
+    if expired() {
+        return None;
+    }
     let mut tag = false;
     let mut dependency_links_clear = true;
-    let mut pending = vec![(directory.to_path_buf(), 0_usize)];
+    let mut entered = vec![std::fs::canonicalize(directory).ok()?];
+    let mut pending = vec![(directory.to_path_buf(), 0_usize, false)];
     let mut visited = 0_usize;
-    while let Some((path, depth)) = pending.pop() {
+    while let Some((path, depth, outside)) = pending.pop() {
         if depth > SCAN_DEPTH {
             return None;
         }
         let entries = std::fs::read_dir(&path).ok()?;
         for entry in entries {
             visited += 1;
-            if visited > SCAN_ENTRIES
-                || (visited % CLOCK_STRIDE == 0 && stop.is_some_and(|stop| Instant::now() >= stop))
-            {
+            if visited > SCAN_ENTRIES || (visited % CLOCK_STRIDE == 0 && expired()) {
                 return None;
             }
             let entry = entry.ok()?;
             let file_type = entry.file_type().ok()?;
             let child = entry.path();
             if file_type.is_dir() {
-                pending.push((child, depth + 1));
+                let installed = entry.file_name() == "node_modules";
+                pending.push((child, depth + 1, outside && !installed));
             } else if file_type.is_symlink() {
                 dependency_links_clear &= link_proof(&child, root, home)?;
+                let target = std::fs::canonicalize(&child).ok()?;
+                if borrowed
+                    && target.is_dir()
+                    && !entered.iter().any(|folder| target.starts_with(folder))
+                {
+                    if entered.len() > MAX_ENTERED_FOLDERS {
+                        return None;
+                    }
+                    entered.push(target.clone());
+                    pending.push((target, 1, true));
+                }
+            } else if outside && super::search_scope_walk::sensitive_scope_file(&child, home) {
+                return None;
             } else if depth == 0 && file_type.is_file() && entry.file_name() == TAG_NAME {
                 tag = true;
             }

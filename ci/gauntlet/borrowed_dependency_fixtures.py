@@ -11,11 +11,11 @@ import subprocess
 from pathlib import Path
 
 from .backfill_fixtures import _commit
+from .borrowed_glob_case import BORROWED_GLOB_CASE, WORKTREE
 
-BORROWED_PACKAGES_CASE = "omp-native-glob-markdown-past-borrowed-dependencies"
-# The main checkout and the worktree the case searches, below the fixture home.
+BORROWED_PACKAGES_CASE = BORROWED_GLOB_CASE
+# The main checkout the worktree borrows from, below the fixture home.
 MAIN_CHECKOUT = ("Code", "parcel-tracker")
-WORKTREE = ("Code", "parcel-tracker-fix")
 
 
 def add_borrowed_packages(home: Path, environment: dict[str, str], scenario_id: str | None) -> None:
