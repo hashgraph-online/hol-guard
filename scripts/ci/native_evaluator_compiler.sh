@@ -11,7 +11,13 @@ if [ "${HOL_GUARD_CI_FAST_NATIVE:-false}" = true ]; then
     previous=
     for argument do
         case "$previous:$argument" in
-            --crate-name:guard_command|--crate-name:hol_guard_runtime) exec "$@" -C lto=off ;;
+            --crate-name:guard_command|--crate-name:hol_guard_runtime)
+                # Type checking is single-threaded by default and takes minutes
+                # here. The parallel mode is still experimental, so a failure
+                # falls back to the ordinary compiler, which has the last word.
+                RUSTC_BOOTSTRAP=1 "$@" -C lto=off -Z threads=4 && exit 0
+                exec "$@" -C lto=off
+                ;;
         esac
         previous="$argument"
     done

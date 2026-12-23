@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import subprocess
 from pathlib import Path
 
 from tests.support.ci_workflow import composite_action_steps, load_ci_workflow
@@ -24,12 +26,49 @@ def test_only_ordinary_pull_requests_skip_optimization() -> None:
 
 
 def test_the_shared_runtime_is_always_optimized() -> None:
-    # Latency and size tests run against this build, so it must match main's.
+    # Latency and size tests run against this build, so it keeps main's
+    # optimization level. Ordinary pull requests may only skip the per-crate
+    # link-time pass, inside the evaluator action, for the two large crates.
     jobs = load_ci_workflow()["jobs"]
-    assert {name for name, job in jobs.items() if FLAG in str(job)} == FAST_JOBS
+    # The loader expands composite actions, so the evaluator job shows its flag.
+    assert {name for name, job in jobs.items() if FLAG in str(job)} == {*FAST_JOBS, "native-command-evaluators"}
     actions = (ROOT / ".github" / "actions").glob("*/action.yml")
     readers = {path.parent.name for path in actions if FLAG in path.read_text(encoding="utf-8")}
-    assert readers == {"ci-job-windows-native-tests"}
+    assert readers == {"ci-job-windows-native-tests", "ci-job-native-command-build"}
+    build = next(
+        step
+        for step in composite_action_steps("ci-job-native-command-build")
+        if step.get("name") == "Build native command evaluators once for pytest shards"
+    )
+    assert "--release" in build["run"]
+    assert not any("OPT_LEVEL" in name for name in build["env"])
+    wrapper = (ROOT / "scripts/ci/native_evaluator_compiler.sh").read_text(encoding="utf-8")
+    commands = [line.strip() for line in wrapper.splitlines() if not line.lstrip().startswith("#")]
+    assert "--crate-name:guard_command|--crate-name:hol_guard_runtime)" in commands
+    assert [line for line in commands if '"$@"' in line] == [
+        'RUSTC_BOOTSTRAP=1 "$@" -C lto=off -Z threads=4 && exit 0',
+        'exec "$@" -C lto=off',
+        'exec sccache "$@"',
+    ]
+
+
+def test_the_fast_compiler_falls_back_to_the_ordinary_one(tmp_path: Path) -> None:
+    log = tmp_path / "calls"
+    compiler = tmp_path / "rustc"
+    compiler.write_text(
+        f'#!/bin/sh\necho "$*" >> "{log}"\ncase "$*" in *threads*) exit 101 ;; *broken*) exit 1 ;; esac\n',
+        encoding="utf-8",
+    )
+    compiler.chmod(0o755)
+    wrapper = str(ROOT / "scripts/ci/native_evaluator_compiler.sh")
+    command = [wrapper, str(compiler), "--crate-name", "guard_command"]
+    environment = {"PATH": os.environ["PATH"], FLAG: "true"}
+    assert subprocess.run(command, env=environment).returncode == 0
+    assert log.read_text(encoding="utf-8").splitlines() == [
+        "--crate-name guard_command -C lto=off -Z threads=4",
+        "--crate-name guard_command -C lto=off",
+    ]
+    assert subprocess.run([*command, "broken"], env=environment).returncode == 1
 
 
 def test_an_unoptimized_build_never_reaches_a_cache() -> None:

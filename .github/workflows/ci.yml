@@ -298,6 +298,8 @@ jobs:
           HOL_GUARD_NATIVE_BINARY: ${{ github.workspace }}/rust/target/release/hol-guard-runtime
         run: |
           uv run --no-sync python scripts/prepare_extension_directory.py --compiler rust/target/release/guard-command-source --write-and-check
+      - name: Record the verified projections for the test shards
+        run: python3 scripts/ci/projection_receipt.py --compiler rust/target/release/guard-command-source
       - name: Upload native command evaluators
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -305,6 +307,7 @@ jobs:
           path: |
             rust/target/release/guard-command-source
             rust/target/release/hol-guard-runtime
+            rust/target/release/native-projection-receipt.json
           if-no-files-found: error
           retention-days: 1
       - name: Upload matching native command projections
