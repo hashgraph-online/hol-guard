@@ -231,7 +231,7 @@ pub(crate) fn extract_generic_signals(
     let destructive_intent = destructive_prompt_intent(&prompt_values);
     let subprocess_intent = subprocess_prompt_intent(&prompt_values);
     let transfer_tool_named = transfer_tool_prompt(&prompt_values);
-    let benign_prompt = !guard_bypass_intent
+    let lone_prompt = !guard_bypass_intent
         && !prompt_injection_intent
         && !exfil_intent
         && !destructive_intent
@@ -242,8 +242,13 @@ pub(crate) fn extract_generic_signals(
         && path_values.is_empty()
         && package_values.is_empty()
         && url_values.is_empty()
-        && text_values.is_empty()
-        && benign_prompt_text(&prompt_values[0]);
+        && text_values.is_empty();
+    let benign_prompt = lone_prompt && benign_prompt_text(&prompt_values[0]);
+    let ordinary_verbs = if lone_prompt && !benign_prompt && !env_reference {
+        ordinary_verbs(&prompt_values[0])
+    } else {
+        OrdinaryVerbs::default()
+    };
     let non_path_sensitive_target = sensitive_text(&url_values)
         || prompt_values
             .iter()
@@ -280,6 +285,7 @@ pub(crate) fn extract_generic_signals(
         destructive_intent,
         subprocess_intent,
         transfer_tool_named,
+        ordinary_verbs,
         content_sensitive,
         sensitive_target,
         independent_sensitive_target: guard_bypass_intent || independent_sensitive_target,
