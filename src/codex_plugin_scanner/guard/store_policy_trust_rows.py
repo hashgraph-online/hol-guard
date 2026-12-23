@@ -6,6 +6,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
 
+from .store_policy_trust_bundle_pages import CHANGED, UNBOUND, bundle_pages_available, read_deferred_bundle
+
 
 class _NativeStore(Protocol):
     def _native_store_call(
@@ -113,7 +115,8 @@ class StorePolicyTrustRowsMixin:
         ``keys_only`` leaves the bundle out for readers that need only the
         keyrings. ``last_good`` puts the last good bundle in ``policy_bundle``
         instead of the current one. A bundle too large for one native reply is
-        read on its own; a second snapshot must then match the first, so the
+        read in content-bound native pages on capable runtimes, or with the
+        previous-runtime compatibility read; a second snapshot must match the first, so the
         bundle and its keyrings, checkpoint and workspace still come from the
         same sync.
         """
@@ -124,12 +127,20 @@ class StorePolicyTrustRowsMixin:
             )
         role = "last_good" if last_good else "current"
         args: dict[str, object] = {"bundle": role}
+        use_pages = bundle_pages_available()
         for _attempt in range(_DEFERRED_BUNDLE_ATTEMPTS):
             answer = self._native_store_call("policy_bundle_trust_rows", args)
             if not isinstance(answer, dict) or answer.get("policy_bundle_deferred") is not True:
                 return PolicyBundleTrustRows.from_native(answer)
-            bundle = _deferred_bundle(self, role)
+            if use_pages:
+                bundle = read_deferred_bundle(self, role, answer.get("policy_bundle_stamp"))
+                if bundle is CHANGED:
+                    continue
+            else:
+                bundle = _deferred_bundle(self, role)
             if self._native_store_call("policy_bundle_trust_rows", args) == answer:
+                if bundle is UNBOUND:
+                    raise RuntimeError("native policy trust bundle page returned no bound answer")
                 return PolicyBundleTrustRows.from_native(answer, policy_bundle=bundle)
         raise PolicyTrustRowsUnstableError("policy bundle trust rows kept changing while the bundle was read")
 
