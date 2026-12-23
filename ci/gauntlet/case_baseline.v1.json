@@ -4221,6 +4221,22 @@
     "expectation": "allow",
     "sha256": "28ec98a4196182e8f149be672ddebd2faa6c2f22c5de394433624baf878be482"
    },
+   "omp-native-capital-named-lookups": {
+    "expectation": "allow",
+    "sha256": "44a4592b647fea243028f6969bd125bfcebbd713917297c4a57b3dc095ff099d"
+   },
+   "omp-native-echo-values-without-quotes": {
+    "expectation": "allow",
+    "sha256": "c2080a1311a5cf856ee2cbfcf01dd16fb0b5cadd84ca7477cde82e72f10d7e0a"
+   },
+   "omp-native-looked-up-number-arithmetic": {
+    "expectation": "allow",
+    "sha256": "0f21896543567c08ed262b8214268ce23f61df63c7238edd64dc2f77d0966e00"
+   },
+   "omp-native-here-string-of-kept-output": {
+    "expectation": "allow",
+    "sha256": "f60322a055f91dee503c4ed78069ed6aa814836306b602f229d537e523e6a5bc"
+   },
    "omp-native-read-a-file-a-search-listed": {
     "expectation": "allow",
     "sha256": "fa1999e1c3ea9b7e99ec357acb1ad08b4682f1ff14cf297febff73077de31ecd"
@@ -6978,6 +6994,10 @@
     "expectation": "allow",
     "sha256": "a21e5bcfac7bfa6010721a358557487666b04144c59e9ec5431e79faccc0f05d"
    },
+   "omp-native-shell-json-check-then-search-without-git-metadata": {
+    "expectation": "allow",
+    "sha256": "459cd3a0017dbf3b016d83e69961711a5130dbe91333999ac75e59848a3a67f5"
+   },
    "omp-native-shell-venv-interpreter-link-metadata": {
     "expectation": "allow",
     "sha256": "c82aed915de106515643743125e6eb0ebdf66dab51d5e8d19fd269aedd45fbce"
@@ -8483,6 +8503,10 @@
     "expectation": "allow",
     "sha256": "ccfa53b56d99ae2a34f6c5ef93c173c9978c22c0a6a75f162ef90eb81c803d28",
     "original": true
+   },
+   "approved-retry-script-revision-argument-in-a-list": {
+    "expectation": "allow",
+    "sha256": "51edaac74b829d3a99be7b7e1c033ae7e3811a95435da04103ab531e966604da"
    },
    "approved-retry-script-run-with-shell-options": {
     "expectation": "allow",

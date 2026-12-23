@@ -7,10 +7,10 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard import native_mcp_tool_evidence as module
 from codex_plugin_scanner.guard import native_resident_decision as resident
 from codex_plugin_scanner.guard.models import GuardArtifact
-from codex_plugin_scanner.guard.native_mcp_tool_evidence import (
+from tests.legacy_mcp_driver import native_mcp_tool_evidence as module
+from tests.legacy_mcp_driver.native_mcp_tool_evidence import (
     NativeMcpToolEvidenceError,
     firewall_input,
     native_firewall_metadata_patch,

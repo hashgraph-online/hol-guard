@@ -11,7 +11,8 @@
 //! and each command in it still faces the ordinary proofs.
 //!
 //! The reading is narrow on purpose. The loop's own test is a constant
-//! (`true` or `:` for `while`, `false` for `until`), the body holds plain
+//! (`true` or `:` for `while`, `false` for `until`) or one question that
+//! reads no name, which the flat list then holds first, the body holds plain
 //! bindings, at most one exit and nothing but `sleep`, `echo` and `printf`
 //! besides, and no item opens a file. The exit is an `if`, a `TEST && break`,
 //! or a `case` on a bound name whose leaving arm ends in `break`. `exit` or
@@ -48,10 +49,22 @@ pub(super) fn flatten_poll(rest: &str, until: bool) -> Option<String> {
     } else {
         matches!(condition.as_str(), "true" | ":")
     };
-    if !forever || *separator != "; " {
+    if *separator != "; " {
         return None;
     }
-    poll_body(after_test, true, None, true)
+    if forever {
+        return poll_body(after_test, true, None, true);
+    }
+    // `while [ $(date +%s) -lt 1900000000 ]; do ...`: the loop asks a question
+    // of its own before each pass, and stops when the answer changes. The
+    // question reads no name, so no pass changes what it asks. It may be
+    // answered before the first pass, so the commands after the loop may not
+    // read a name the body binds. A pass pauses, as an endless poll's does.
+    if !asks(condition, &[]) {
+        return None;
+    }
+    let body = poll_body(after_test, false, None, false)?;
+    Some(format!("{}; {body}", condition.trim()))
 }
 
 /// `for NAME in WORD...; do BODY; done`, a poll that gives up after a
@@ -67,8 +80,9 @@ pub(super) fn flatten_counted_poll(command: &str) -> Option<String> {
 }
 
 /// The flat list of a poll body, the text after `do`. `forever` says the
-/// loop never ends on its own, so it needs exactly one exit and a pause.
-/// `loop_name` is a counted loop's variable, which the body may not bind.
+/// loop never ends on its own, so it needs exactly one exit.
+/// `loop_name` is a counted loop's variable, which the body may not bind;
+/// every other loop needs a pause.
 /// `enters` says the loop takes at least one pass.
 fn poll_body(
     after_test: &str,
@@ -162,8 +176,10 @@ fn poll_body(
         }
     }
     // A poll with no way out, or with no pause between asks, is some other
-    // loop: one spins, the other never stops on its own terms.
-    if exits > 1 || (forever && (exits != 1 || waits == 0)) {
+    // loop: one spins, the other never stops on its own terms. A pause on the
+    // way out of the loop is not one between asks, so `waits` leaves it out.
+    // Only a counted loop, which stops by itself, may go without.
+    if exits > 1 || (forever && exits != 1) || (loop_name.is_none() && waits == 0) {
         return None;
     }
     let after = trailing_list(tail)?;

@@ -74,7 +74,9 @@ fn a_later_command_may_read_a_project_file_through_an_input_redirect() {
             // background `&`, not `||` and `&&`.
             (r"echo \|| wc -c < run.log".to_owned(), false),
             (r"echo \&& wc -c < run.log".to_owned(), false),
-            ("echo $(id); wc -l < run.log".to_owned(), false),
+            ("echo $(id); wc -l < run.log".to_owned(), true),
+            ("echo $(id | sh); wc -l < run.log".to_owned(), false),
+            ("touch $(id); wc -l < run.log".to_owned(), false),
             ("(echo x); wc -l < run.log".to_owned(), false),
             ("echo x; wc -l < run.log < src/main.rs".to_owned(), false),
         ] {

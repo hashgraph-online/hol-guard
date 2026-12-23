@@ -12,13 +12,13 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from codex_plugin_scanner.guard.models import GuardArtifact
-from codex_plugin_scanner.guard.native_mcp_runtime_evidence import (
+from tests.legacy_mcp_driver.mcp_skill_firewall import enrich_artifact_with_mcp_skill_firewall
+from tests.legacy_mcp_driver.native_mcp_runtime_evidence import (
     NativeMcpRuntimeEvidenceError,
     argument_entries,
     native_receipt_evidence,
 )
-from codex_plugin_scanner.guard.native_mcp_tool_evidence import NativeMcpToolEvidenceError
-from codex_plugin_scanner.guard.runtime.mcp_skill_firewall import enrich_artifact_with_mcp_skill_firewall
+from tests.legacy_mcp_driver.native_mcp_tool_evidence import NativeMcpToolEvidenceError
 
 _LOGGER = logging.getLogger(__name__)
 
