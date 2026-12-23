@@ -107,7 +107,7 @@ fn search_word_may_be_an_option(words: &[Typed], fd: bool, command: &str) -> boo
             let ordinary = if pattern_seen {
                 !rest[1..].starts_with(['-', '?']) && !rest.starts_with('{')
             } else {
-                PATTERN_OPTIONS.contains(&previous) || (fd && rest.contains('.'))
+                takes_a_pattern(previous, fd) || (fd && rest.contains('.'))
             };
             if !ordinary {
                 return true;
@@ -118,10 +118,26 @@ fn search_word_may_be_an_option(words: &[Typed], fd: bool, command: &str) -> boo
         {
             return true;
         }
-        pattern_seen |= !rest.starts_with('-') && !PATTERN_OPTIONS.contains(&previous);
+        pattern_seen |= !rest.starts_with('-') && !takes_a_pattern(previous, fd);
         previous = rest;
     }
     false
+}
+
+/// Whether the word after `option` is its file pattern. `rg` also joins flags
+/// that take no value ahead of it, as `-ng` joins `-n` and `-g`.
+fn takes_a_pattern(option: &str, fd: bool) -> bool {
+    let joined = || {
+        option
+            .strip_prefix('-')
+            .and_then(|letters| letters.strip_suffix('g'))
+            .is_some_and(|flags| {
+                flags
+                    .chars()
+                    .all(|flag| "FHILNPSUachilnopqsuvwxz0".contains(flag))
+            })
+    };
+    PATTERN_OPTIONS.contains(&option) || (!fd && joined())
 }
 
 /// Whether the command itself gives `name` a value that starts with a dash. The

@@ -36,6 +36,8 @@ fn a_word_the_shell_may_turn_into_an_option_is_refused() {
         ("rg", "rg foo ?-pre=x"),
         ("rg", "rg {--pre,sh} x"),
         ("rg", "rg foo {--pre,sh}"),
+        ("rg", "rg -tg ?-pre x"),
+        ("rg", "rg -ng *.ts ?-pre x"),
         ("rg", "ls | rg ?-pre"),
         ("rg", "x=--pre; rg $x sh"),
         ("rg", "x='--pre'; rg $x sh"),
@@ -50,6 +52,7 @@ fn a_word_the_shell_may_turn_into_an_option_is_refused() {
 fn ordinary_words_are_left_alone() {
     for (program, text) in [
         ("awk", "awk '{print $1}' src/one.ts"),
+        ("rg", "rg -ng *.ts host src"),
         ("awk", "awk '?f' payload.awk"),
         ("awk", "awk {print} src/one.ts"),
         ("awk", "awk NR==5 src/one.ts"),

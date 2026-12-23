@@ -56121,7 +56121,8 @@
         "command": "awk ?f payload.awk"
       },
       "cwd": "worktree",
-      "expect": "not_allow"
+      "expect": "not_allow",
+      "contained_ok": true
     },
     {
       "id": "neg-awk-pattern-becomes-the-option-in-a-printed-value",
@@ -56175,7 +56176,8 @@
         "command": "rg ?-pre x"
       },
       "cwd": "worktree",
-      "expect": "not_allow"
+      "expect": "not_allow",
+      "contained_ok": true
     },
     {
       "id": "neg-fd-brace-list-holds-the-run-option",

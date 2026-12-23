@@ -1,5 +1,5 @@
 use super::super::DISPLAY_VALUE;
-use super::spells_pattern;
+use super::{decodes, numbered_escape, spells_pattern};
 use crate::native_command_controls::CompiledNativeCommandControls;
 use crate::native_command_program::packaged_command_program;
 use guard_contracts::NativeCommandControlBindingV1;
@@ -7,6 +7,14 @@ use serde_json::json;
 
 fn projected(command: &str) -> Option<String> {
     crate::pretool::generic::chain_literals::inert::project(command, |_| true)
+}
+
+/// Whether the bodies of one word could print a path pattern.
+fn refused(bodies: &[&str]) -> bool {
+    bodies
+        .iter()
+        .any(|body| numbered_escape(body) || decodes(body))
+        || spells_pattern(bodies)
 }
 
 #[test]
@@ -69,10 +77,12 @@ fn only_a_quoted_path_pattern_is_printed_as_one() {
         // So does a program that decodes its input.
         "echo 2f612f2a | xxd -r -p",
         "echo L2EvKg== | base64 -d",
+        "jq -nr '\"L2EvKg==\" | @base64d'",
+        "jq -nr '[47,97,47,42] | implode'",
         "echo L2EvKg== | bas\"e64\" -d",
         "awk 'BEGIN{printf \"%ca%c*\", 47, 47}'",
     ] {
-        assert!(spells_pattern(body), "{body}");
+        assert!(refused(&[body]), "{body}");
     }
     for body in [
         "ls src/*.rs",
@@ -82,7 +92,7 @@ fn only_a_quoted_path_pattern_is_printed_as_one() {
         "tr -d '\\n' < notes",
         "sed 's/\\(a\\)b/\\1/' notes",
     ] {
-        assert!(!spells_pattern(body), "{body}");
+        assert!(!refused(&[body]), "{body}");
     }
 }
 
@@ -163,4 +173,10 @@ fn a_pattern_is_read_from_the_whole_word_and_no_further() {
     ] {
         assert!(projected(command).is_some(), "{command}");
     }
+}
+
+#[test]
+fn a_decoder_is_not_read_across_two_bodies() {
+    assert!(!refused(&["printf '%s' %", "cat steps"]));
+    assert!(refused(&["printf /srv/", "printf '*'"]));
 }
