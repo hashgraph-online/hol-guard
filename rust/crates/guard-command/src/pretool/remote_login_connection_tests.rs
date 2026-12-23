@@ -21,6 +21,8 @@ fn a_login_with_its_own_settings_names_its_rule() {
         "ssh -F ssh.conf -T web-1",
         "ssh -E ssh.log web-1",
         "ssh -N web-1",
+        "ssh -N web-1 -v",
+        "ssh -F ssh.conf web-1 -p 2222",
         "ssh -F ssh.conf -fN web-1",
         "ssh -G -F ssh.conf web-1",
         "ssh -F ssh.conf -O check web-1",
@@ -58,6 +60,8 @@ fn a_connection_another_rule_owns_is_left_to_that_rule() {
         ("ssh -G web-1", "client-status"),
         ("ssh -G web-1 2>&1", "client-status"),
         ("ssh web-1 2>&1", "interactive-login"),
+        ("ssh web-1 -p 2222", "interactive-login"),
+        ("ssh web-1 -p 2222 uptime", "execution"),
         ("ssh \\\n  web-1", "interactive-login"),
         ("ssh -F ssh.conf \\\n  web-1 \\\n  uptime", "execution"),
         ("ssh -F ssh.conf web-1 uptime 2>&1", "execution"),
@@ -88,6 +92,7 @@ fn a_neighbor_permission_does_not_cover_another_settings_file() {
     let (neighbors, both) = (controls(neighbors), controls(both));
     for command in [
         "ssh -F ssh.conf web-1 uptime",
+        "ssh web-1 -F ssh.conf uptime",
         "ssh -vFssh.conf web-1 uptime 2>&1",
         "ssh -F ssh.conf -A web-1",
         "ssh -F ssh.conf -N -L 8080:db.example:80 web-1",

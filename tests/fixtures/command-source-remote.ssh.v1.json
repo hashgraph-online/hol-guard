@@ -13578,6 +13578,56 @@
       "expected_effective_segments": [],
       "id": "ssh_configured_connection_miss_4",
       "rule_id": "command.remote.ssh.configured-connection"
+    },
+    {
+      "command": "ssh web-1 -F ssh.conf uptime",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "ssh_configured_connection_after_host",
+      "rule_id": "command.remote.ssh.configured-connection"
+    },
+    {
+      "command": "ssh web-1 -p 2222",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "ssh_login_option_after_host",
+      "rule_id": "command.remote.ssh.interactive-login"
+    },
+    {
+      "command": "ssh web-1 -p 2222",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "ssh_execution_miss_option_after_host",
+      "rule_id": "command.remote.ssh.execution"
+    },
+    {
+      "command": "ssh -N web-1 -v",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "ssh_custom_connection_option_after_host",
+      "rule_id": "command.remote.ssh.custom-connection"
     }
   ],
   "schema": "guard.command-extension-fixtures.v1"

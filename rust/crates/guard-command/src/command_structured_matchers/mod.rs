@@ -215,13 +215,24 @@ impl StructuredMatcher {
                         continue;
                     }
                     let arguments = received_arguments(segment);
-                    let (flags, operands) =
+                    let (mut flags, operands) =
                         leading_flags_and_operands(&arguments, &config.options_with_values)?;
+                    let mut count = operands.len();
+                    // OpenSSH reads options again right after the destination,
+                    // so `ssh host -p 22` names no remote command.
+                    if count > 1 && config.executables.contains("ssh") {
+                        let (more, command) = leading_flags_and_operands(
+                            &operands[1..],
+                            &config.options_with_values,
+                        )?;
+                        flags.extend(more);
+                        count = 1 + command.len();
+                    }
                     config.forbidden_flags.is_disjoint(&flags)
-                        && operands.len() >= config.minimum_operands
+                        && count >= config.minimum_operands
                         && config
                             .maximum_operands
-                            .is_none_or(|maximum| operands.len() <= maximum)
+                            .is_none_or(|maximum| count <= maximum)
                 }
                 Self::SubcommandOperandPrefix(config) => {
                     if !segment_matches_executable(segment, &config.executables)? {
