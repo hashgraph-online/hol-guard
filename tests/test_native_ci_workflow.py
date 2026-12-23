@@ -69,7 +69,7 @@ def test_gauntlet_runtime_builds_on_release_branch_pushes_only() -> None:
     workflow = yaml.safe_load((ROOT / ".github/workflows/gauntlet-full-task-runtime.yml").read_text(encoding="utf-8"))
     triggers = workflow[True]
     assert triggers["push"] == {"branches": [RELEASE_REF.removeprefix("refs/heads/")]}
-    assert "pull_request_target" not in triggers
+    assert set(triggers) == {"push", "workflow_dispatch"}, "no pull request starts it"
     assert workflow["permissions"] == {"contents": "read"}
     assert workflow["concurrency"] == {
         "group": "gauntlet-full-task-runtime-${{ github.ref }}",
@@ -78,6 +78,15 @@ def test_gauntlet_runtime_builds_on_release_branch_pushes_only() -> None:
     steps = workflow["jobs"]["native-build"]["steps"]
     setup = next(step for step in steps if step.get("uses") == "./.github/actions/setup-rust")
     assert setup["with"]["save-push-ref"] == RELEASE_REF
+
+
+@pytest.mark.parametrize("job", ["macos-scripted-gauntlet", "macos-real-cli"])
+def test_macos_gauntlet_jobs_run_for_the_release_pull_request_only(job: str) -> None:
+    """The only branch that pushes here is the release one; a dispatch has to ask for these jobs."""
+    workflow = yaml.safe_load((ROOT / ".github/workflows/gauntlet-full-task-runtime.yml").read_text(encoding="utf-8"))
+    assert workflow["jobs"][job]["if"] == "github.event_name == 'push' || inputs.macos_checks"
+    assert workflow[True]["push"] == {"branches": [RELEASE_REF.removeprefix("refs/heads/")]}
+    assert workflow[True]["workflow_dispatch"]["inputs"]["macos_checks"]["default"] is False
 
 
 def _cache_write_allowed(ref, event, platform, opt_in, push_ref) -> bool:

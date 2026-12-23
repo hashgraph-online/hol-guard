@@ -1,5 +1,9 @@
 //! Materialize a daemon hook request into the resident's admitted edge envelope.
 
+use guard_command::pretool::generic::call_directory::{
+    names_call_directory, remove_call_directory,
+};
+use guard_command::pretool::git_session_directory::COMMAND_DIRECTORY_FIELD;
 use guard_contracts::{GUARD_HOOK_ENVELOPE_V2_SCHEMA, MAX_NATIVE_REQUEST_BYTES};
 use serde_json::{json, Value};
 
@@ -26,6 +30,7 @@ pub(crate) fn bash_envelope(input: &[u8]) -> Result<Value, String> {
     }
     let invalid = || "native_bash_envelope_unavailable".to_owned();
     let mut request: Request = serde_json::from_slice(input).map_err(|_| invalid())?;
+    let moved = names_call_directory(&request.payload);
     let payload = request.payload.as_object_mut().ok_or_else(invalid)?;
     if !matches!(request.harness.as_str(), "pi" | "omp")
         || request.request_id.is_empty()
@@ -36,8 +41,8 @@ pub(crate) fn bash_envelope(input: &[u8]) -> Result<Value, String> {
         return Err(invalid());
     }
     let tool = payload
-        .get_mut("tool_input")
-        .and_then(Value::as_object_mut)
+        .get("tool_input")
+        .and_then(Value::as_object)
         .ok_or_else(invalid)?;
     if tool
         .get("command")
@@ -46,9 +51,13 @@ pub(crate) fn bash_envelope(input: &[u8]) -> Result<Value, String> {
     {
         return Err(invalid());
     }
-    tool.remove("cwd");
+    remove_call_directory(payload);
     payload.remove("guard_execution_environment");
     payload.insert("cwd".into(), json!(request.cwd));
+    if moved {
+        // The folder below is the tool's, so the session's own is unknown.
+        payload.insert(COMMAND_DIRECTORY_FIELD.into(), json!(true));
+    }
     let mut wire = json!({
         "schema": CLIENT_SCHEMA,
         "request_id": request.request_id,

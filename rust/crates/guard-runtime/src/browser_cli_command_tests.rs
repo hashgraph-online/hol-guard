@@ -220,6 +220,23 @@ fn a_setting_that_makes_every_command_ask_stands() {
 }
 
 #[test]
+fn a_warn_floor_keeps_the_browser_decision_s_own_reason() {
+    for open in [
+        "playwright-cli open http://127.0.0.1:3000",
+        "agent-browser open http://127.0.0.1:3000",
+    ] {
+        let result = Desk::new().judge_under("s1", open, policy("warn"));
+        assert_eq!(result.minimum_action, "warn", "{open}");
+        assert_eq!(result.decision, "allow", "{open}");
+        assert_eq!(result.reason_code, "native_browser_routine", "{open}");
+        // A stronger floor is the policy's own decision and names itself.
+        let held = Desk::new().judge_under("s1", open, policy("block"));
+        assert_eq!(held.minimum_action, "block", "{open}");
+        assert_ne!(held.reason_code, "native_browser_routine", "{open}");
+    }
+}
+
+#[test]
 fn only_the_final_answer_records_a_started_browser() {
     let open = "playwright-cli open https://example.com";
     for (answer, quiet) in [("allow", true), ("warn", true), ("review", false)] {

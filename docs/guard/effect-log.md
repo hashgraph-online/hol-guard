@@ -71,12 +71,38 @@ takes that digest as well as a session id. Reading the summary never creates the
 its permissions. `export` prints one JSON
 line per record for an organization's log sink, with sessions and named hosts reduced to digests.
 
+## A log that goes missing
+
+Before each record the broker checks that the file at the log's name is still the one it writes to,
+with the length it left. If the log was removed, replaced or cut, the broker starts a new one. Its
+first record says which happened (`log-missing`, `log-replaced` or `log-changed`), the summary
+reports how many logs were lost, and `verify` shows the break in the chain while an earlier log
+remains. A file or link found in the log's place is moved to a name of its own in the same folder;
+it is not followed and never takes the previous log's place. At start-up the same holds for a log
+whose last record was not sealed with this Guard home's key. If no new log can be made, the
+connection is refused.
+
+Guard keeps at most four files set aside (`audit.aside-*.jsonl` in the `egress-broker` folder of the
+Guard home) and deletes none of them. After that, one more replaced log makes the broker refuse
+every connection until you have looked at those files and moved some away.
+
+A second broker on the same Guard home is not a loss. When it moves the log to the previous name,
+the first one goes on writing there, where every reader still finds the records.
+Guard's own lock keeps two brokers from running side by side on one state folder. If two ever did run
+through two size limits, one could lose its log from both names and would report it as replaced.
+
+Three things stay open. A log removed between the check and the write takes that one record with it.
+A change that keeps the length shows only in `verify`. Where files have no inode number the creation
+time stands in, so a same-length replacement with the same time is not seen.
+
 ## Gauntlet
 
 The Gauntlet judge reads the same log. For every connection the collector saw, it expects an
 opening record before the closing one, and an unbroken chain across the whole log. The
 `broker-audit-store-locked` case stages a key the broker cannot use and checks that the command's
-request is refused and that nothing is logged.
+request is refused and that nothing is logged. Two more cases do the same for a push and for a read
+of a public page. `broker-audit-log-removed-mid-session` removes the log while a session runs and
+expects the next read in a log that says the old one was missing.
 
 ## Not yet covered
 

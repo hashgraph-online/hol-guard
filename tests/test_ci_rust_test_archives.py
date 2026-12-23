@@ -100,6 +100,9 @@ def test_main_test_locks_follow_archive_families_and_leave_other_runs_independen
     validate = named(ci["steps"], "Validate the locked Rust workspace")["run"]
     # Every shard the matrix starts is one the script partitions, and no more.
     assert f"test-core|test-command-[1-{COMMAND_SHARDS}]|test-runtime-[1-{RUNTIME_SHARDS}])" in validate
+    # Every runtime shard fails, instead of passing early, when its sandbox is missing.
+    runtime_case = validate.split("test-runtime-*)", 1)[1].split(";;", 1)[0]
+    assert "export GUARD_REQUIRE_BOX=1" in runtime_case
     for shards in (COMMAND_SHARDS, RUNTIME_SHARDS):
         assert f'nextest_args+=(--partition "hash:${{CARGO_CHECK##*-}}/{shards}")' in validate
     assert "--test-threads 4 --retries 0 --no-fail-fast" in validate
@@ -137,7 +140,7 @@ def test_workspace_composite_preserves_every_existing_step_and_shell():
         # Exact matrix recipe, after input substitution.
         # A real change to the test recipe must update this reviewed contract.
         assert hashlib.sha256(json.dumps(steps, sort_keys=True).encode()).hexdigest() == (
-            "d539fc03358815819688c4eea1a5a27caf31f910f7f2b4820c7124aa0084599d"
+            "a140dc988c86ee34e28b38c3d8a85fb4ac0d86a80fc8646af1fa1c08c3ddb331"
         )
 
 

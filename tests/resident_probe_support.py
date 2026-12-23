@@ -11,7 +11,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, cast
 
-from codex_plugin_scanner.guard.cli.commands_support_runtime_policy import _optional_string
+from codex_plugin_scanner.guard.cli.commands_support_runtime_artifacts import _optional_string
 from codex_plugin_scanner.guard.models import GuardArtifact
 from codex_plugin_scanner.guard.native_directory_trust import _memo_lock, _remembered_asks
 from codex_plugin_scanner.guard.native_request_context import (

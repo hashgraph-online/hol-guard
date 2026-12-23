@@ -113,6 +113,7 @@ impl Backend {
         home: &std::path::Path,
         package_id: &str,
         ciphertext_digest: &str,
+        dashboard_project: bool,
     ) -> Result<Value, RuntimeError> {
         self.check_cache()?;
         let Some(Mode::Shared(domain)) = &self.mode else {
@@ -131,6 +132,7 @@ impl Backend {
             package_id,
             ciphertext_digest,
             workspace_id,
+            dashboard_project,
             |admission| {
                 use guard_context_assistance::{
                     BrokerNetworkContextDecision, BrokerNetworkContextReview,
