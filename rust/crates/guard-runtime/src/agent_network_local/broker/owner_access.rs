@@ -336,6 +336,13 @@ impl Owner {
             return Err((code, value));
         }
         let pairing = Pairing::read(home).inspect_err(|_| CACHE.clear())?;
+        if value["device_proof_thumbprint"]
+            .as_str()
+            .is_some_and(|thumbprint| thumbprint != pairing.thumbprint)
+        {
+            CACHE.clear();
+            return Err((503, json!({"error":"alpha_capability_invalid"})));
+        }
         CACHE.check(generation)?;
         Ok(Self {
             pairing,
