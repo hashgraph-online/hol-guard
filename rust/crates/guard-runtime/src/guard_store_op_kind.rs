@@ -419,6 +419,8 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         "policy_row_presence"
         | "extension_control_authority_head"
         | crate::guard_store_local_cli_history_replay::METHOD => Kind::Snapshot,
+        crate::guard_store_policy_projection::PLAN_METHOD
+        | crate::guard_store_policy_projection::PROJECT_METHOD => Kind::Snapshot,
         "find_local_mcp_observation" => Kind::Read,
         "ensure_local_mcp_observation"
         | "reconcile_remote_mcp_declarations"

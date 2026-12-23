@@ -186,7 +186,15 @@ def _oracle(cases: list[dict]) -> list[dict]:
 
 
 def _capture_query(kind: str, raw: dict) -> dict:
-    from codex_plugin_scanner.guard import native_daemon_route as transport
+    # The scenario encoders are repository test support, not shipped code.
+    # Add this checkout only while importing them; the oracle child retains
+    # its separate base-checkout PYTHONPATH.
+    repository = str(Path(__file__).resolve().parents[1])
+    sys.path.insert(0, repository)
+    try:
+        from tests import native_daemon_route_scenarios as transport
+    finally:
+        sys.path.pop(0)
 
     class _CapturedError(Exception):
         pass
