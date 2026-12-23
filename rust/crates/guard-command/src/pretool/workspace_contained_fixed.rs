@@ -21,8 +21,12 @@ pub(super) struct Fixed {
 
 impl Fixed {
     pub(super) fn of(text: &str) -> Self {
-        // A shell joins `RIPGREP_"CONFIG"_PATH` back into one name.
-        let joined = text.replace(['"', '\'', '\\'], "").to_ascii_uppercase();
+        // A shell joins `RIPGREP_"CONFIG"_PATH` back into one name, and a name
+        // broken over two lines by a backslash.
+        let joined = text
+            .replace("\\\n", "")
+            .replace(['"', '\'', '\\'], "")
+            .to_ascii_uppercase();
         Self {
             temp: !super::rebinds_private_temp(text),
             home: !text.contains("HOME"),
@@ -48,6 +52,7 @@ mod tests {
             "RIPGREP_CONFIG_PATH=rc rg -n url .",
             "export RIPGREP_\"CONFIG\"_PATH=rc && rg -n url .",
             "export RIP\\GREP_CONFIG_PATH=rc && rg -n url .",
+            "export RIP\\\nGREP_CONFIG_PATH=rc && rg -n url .",
             "export ripgrep_config_path=rc && rg -n url .",
         ] {
             assert!(!Fixed::of(text).search, "{text}");
