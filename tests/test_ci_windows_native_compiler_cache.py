@@ -1,4 +1,4 @@
-"""The Windows release build must reuse trusted compiler objects on cache misses."""
+"""Windows native release and test builds reuse only trusted compiler objects."""
 
 from __future__ import annotations
 
@@ -19,7 +19,9 @@ def test_windows_runtime_cache_miss_still_builds_the_exact_release_binary() -> N
     upload = next(step for step in steps if step.get("name") == "Upload the Windows native runtime")
 
     assert steps.index(restore) < steps.index(rust) < steps.index(cache) < steps.index(build) < steps.index(upload)
-    assert rust["if"] == cache["if"] == build["if"] == miss
+    assert "if" not in rust and "if" not in cache
+    assert rust["with"] == {"normalize-toolchains": "true"}
+    assert build["if"] == miss
     assert cache["uses"] == "mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba"
     assert cache["with"]["version"] == "v0.18.0"
     assert not any(step.get("continue-on-error", False) for step in (cache, build, upload))
@@ -32,16 +34,22 @@ def test_windows_runtime_cache_miss_still_builds_the_exact_release_binary() -> N
 
 def test_only_trusted_main_pushes_write_windows_compiler_cache() -> None:
     steps = _steps()
-    build = next(step for step in steps if step.get("name") == "Build the Windows native runtime")
-    env = build["env"]
-    assert env["RUSTC_WRAPPER"] == "sccache"
-    assert env["SCCACHE_GHA_ENABLED"] == "on"
-    assert env["SCCACHE_GHA_VERSION"] == "windows-ci-runtime-fast-v1"
-    assert env["SCCACHE_GHA_RW_MODE"] == (
+    route = next(
+        step for step in steps if step.get("name") == "Route Windows native builds and tests through the compiler cache"
+    )
+    assert route["env"]["SCCACHE_MODE"] == (
         "${{ ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && "
         "github.ref == 'refs/heads/main') && 'READ_WRITE' || 'READ_ONLY' }}"
     )
-    assert env["SCCACHE_IGNORE_SERVER_IO_ERROR"] == "1"
+    for entry in (
+        "RUSTC_WRAPPER=sccache",
+        "SCCACHE_GHA_ENABLED=on",
+        "SCCACHE_GHA_VERSION=windows-ci-runtime-fast-v1",
+        "SCCACHE_GHA_RW_MODE=$($env:SCCACHE_MODE)",
+        "SCCACHE_IGNORE_SERVER_IO_ERROR=1",
+        "SCCACHE_IDLE_TIMEOUT=0",
+    ):
+        assert f'"{entry}" >> $env:GITHUB_ENV' in route["run"]
 
     saved = next(step for step in steps if step.get("uses", "").startswith("actions/cache/save@"))
     assert saved["if"] == (
@@ -54,3 +62,26 @@ def test_only_trusted_main_pushes_write_windows_compiler_cache() -> None:
     assert "hashFiles('rust/**', 'integrations/cigar/**', 'contributions/**', 'contracts/**', 'spec/**'" in key
     assert "env.CARGO_PROFILE_RELEASE_LTO" in key
     assert "env.CARGO_PROFILE_RELEASE_CODEGEN_UNITS" in key
+
+
+def test_windows_test_compilation_uses_the_cache_on_release_hits_and_misses() -> None:
+    steps = _steps()
+    rust = next(step for step in steps if step.get("uses") == "./.github/actions/setup-rust")
+    cache = next(step for step in steps if step.get("name") == "Install content-addressed compiler cache")
+    route = next(
+        step for step in steps if step.get("name") == "Route Windows native builds and tests through the compiler cache"
+    )
+    ready = next(step for step in steps if step.get("name") == "Check Windows native compiler cache readiness")
+    assert steps.index(rust) < steps.index(cache) < steps.index(route) < steps.index(ready)
+    assert not any("if" in step for step in (rust, cache, route, ready))
+    assert not any(step.get("continue-on-error", False) for step in (route, ready))
+    assert ready["shell"] == "bash"
+    assert 'sccache --zero-stats > "$RUNNER_TEMP/sccache-readiness.log" 2>&1' in ready["run"]
+    assert 'echo "RUSTC_WRAPPER=" >> "$GITHUB_ENV"' in ready["run"]
+    cargo_steps = [step for step in steps if "cargo " in step.get("run", "")]
+    assert cargo_steps
+    assert all(steps.index(ready) < steps.index(step) for step in cargo_steps)
+    assert all("RUSTC_WRAPPER" not in step.get("env", {}) for step in cargo_steps)
+    tests = [step for step in cargo_steps if "cargo test " in step["run"]]
+    assert sum(step["run"].count("cargo test ") for step in tests) == 12
+    assert all("if" not in step and not step.get("continue-on-error", False) for step in tests)

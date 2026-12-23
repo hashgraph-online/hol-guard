@@ -103,7 +103,10 @@ def test_runtime_cache_key_and_build_gating_bind_profile_and_trusted_writes() ->
     build = next(step for step in steps if "cargo build" in step.get("run", ""))
     assert build["if"] == cache_miss
     setup_rust = next(step for step in steps if step.get("uses") == "./.github/actions/setup-rust")
-    assert setup_rust["if"] == cache_miss
+    # The release executable may be cached, but the source tests still need
+    # the pinned compiler and dependency cache on every run.
+    assert "if" not in setup_rust
+    assert setup_rust["with"] == {"normalize-toolchains": "true"}
 
 
 def test_packaged_daemon_matrix_tracks_the_frozen_bootstrap_parametrization() -> None:
