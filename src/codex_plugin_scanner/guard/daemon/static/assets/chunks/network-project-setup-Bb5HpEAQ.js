@@ -8,8 +8,8 @@ function ClusterAppSetup({ app, name, network, device, gate, disabled, children 
   const [busy, setBusy] = reactExports.useState(false);
   const [message, setMessage] = reactExports.useState("");
   const [removable, setRemovable] = reactExports.useState(false);
-  const confirm = review?.removing ? "Remove Guard" : "Add Guard";
-  const title = confirm + (review?.removing ? " from " : " to ") + name;
+  const confirm = review?.removing ? "Remove Guard" : review?.refreshOnly ? "Update settings" : "Add Guard";
+  const title = review?.refreshOnly ? "Update Codex settings" : confirm + (review?.removing ? " from " : " to ") + name;
   async function check(plan, credentials, removing = plan?.removing ?? false) {
     if (busy || disabled) return;
     setBusy(true);
@@ -42,7 +42,16 @@ function ClusterAppSetup({ app, name, network, device, gate, disabled, children 
         throw new Error();
       }
       if (!plan && data.state === "review" && typeof data.command === "string" && typeof data.file === "string" && typeof data.review_id === "string" && typeof data.create === "boolean" && data.removing === removing) {
-        setReview({ id: data.review_id, file: data.file, command: data.command, create: data.create, removing });
+        const enableRefresh = data.enabling_refresh === true;
+        setReview({
+          id: data.review_id,
+          file: data.file,
+          command: data.command,
+          create: data.create,
+          removing,
+          refreshOnly: enableRefresh && data.adding_server === false,
+          enableRefresh
+        });
       } else if (plan && removing && data.state === "removed") {
         setMessage("Removed Guard from " + name + " settings. Restart the app. Disconnect any open conversations separately.");
       } else if (!removing && (data.state === "configured" || plan && data.state === "saved")) {
@@ -65,13 +74,14 @@ function ClusterAppSetup({ app, name, network, device, gate, disabled, children 
         "Remove the hol-guard server from ",
         name,
         " for all projects on this Mac? Open conversations keep their access until you disconnect them or access expires."
-      ] }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
+      ] }) : !review.refreshOnly && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
         "Add Guard to ",
         name,
         " for all projects on this Mac? ",
         name,
         " can start Guard, check its status and request policy changes. Project notes and files need separate permission."
       ] }),
+      review.enableRefresh && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Let Codex refresh its connected tools as they change. Guard’s project tools can then appear after you connect a conversation. This applies to all Codex projects on this Mac. Restart Codex after saving." }),
       (app === "grok" || app === "muse") && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "This changes the command-line app only. The desktop app stays separate." }),
       app === "omp" && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "This changes the default Oh My Pi profile. For another profile, cancel and use the manual steps inside that profile." }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "break-all", children: [
@@ -82,7 +92,7 @@ function ClusterAppSetup({ app, name, network, device, gate, disabled, children 
           review.file
         ] })
       ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { children: [
+      !review.refreshOnly && /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { className: "cursor-pointer py-2", children: review.removing ? "Which command will be removed?" : "What will run?" }),
         /* @__PURE__ */ jsxRuntimeExports.jsxs("code", { className: "break-all", children: [
           '"',

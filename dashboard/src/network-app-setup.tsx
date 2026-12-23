@@ -4,7 +4,10 @@ import { fetchWithGuardAuth } from "./guard-api";
 import type { GuardApprovalGatePublicConfig } from "./guard-types";
 import { SettingsSaveProofModal, type SettingsSaveProofCredentials } from "./settings-save-proof-modal";
 
-type Review = { id: string; file: string; command: string; create: boolean; removing: boolean };
+type Review = {
+  id: string; file: string; command: string; create: boolean; removing: boolean;
+  refreshOnly: boolean; enableRefresh: boolean;
+};
 
 export function ClusterAppSetup({ app, name, network, device, gate, disabled, children }: {
   children: React.ReactNode;
@@ -16,8 +19,8 @@ export function ClusterAppSetup({ app, name, network, device, gate, disabled, ch
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [removable, setRemovable] = useState(false);
-  const confirm = review?.removing ? "Remove Guard" : "Add Guard";
-  const title = confirm + (review?.removing ? " from " : " to ") + name;
+  const confirm = review?.removing ? "Remove Guard" : review?.refreshOnly ? "Update settings" : "Add Guard";
+  const title = review?.refreshOnly ? "Update Codex settings" : confirm + (review?.removing ? " from " : " to ") + name;
   async function check(plan?: Review, credentials?: SettingsSaveProofCredentials, removing = plan?.removing ?? false) {
     if (busy || disabled) return;
     setBusy(true);
@@ -47,7 +50,9 @@ export function ClusterAppSetup({ app, name, network, device, gate, disabled, ch
       }
       if (!plan && data.state === "review" && typeof data.command === "string" && typeof data.file === "string"
         && typeof data.review_id === "string" && typeof data.create === "boolean" && data.removing === removing) {
-        setReview({ id: data.review_id, file: data.file, command: data.command, create: data.create, removing });
+        const enableRefresh = data.enabling_refresh === true;
+        setReview({ id: data.review_id, file: data.file, command: data.command, create: data.create, removing,
+          refreshOnly: enableRefresh && data.adding_server === false, enableRefresh });
       } else if (plan && removing && data.state === "removed") {
         setMessage("Removed Guard from " + name + " settings. Restart the app. Disconnect any open conversations separately.");
       } else if (!removing && (data.state === "configured" || (plan && data.state === "saved"))) {
@@ -69,13 +74,14 @@ export function ClusterAppSetup({ app, name, network, device, gate, disabled, ch
   return <div className="space-y-2 text-sm">
     {review ? <>
       {review.removing ? <p>Remove the hol-guard server from {name} for all projects on this Mac? Open conversations keep their access until you disconnect them or access expires.</p>
-        : <p>Add Guard to {name} for all projects on this Mac? {name} can start Guard, check its status and request policy changes. Project notes and files need separate permission.</p>}
+        : !review.refreshOnly && <p>Add Guard to {name} for all projects on this Mac? {name} can start Guard, check its status and request policy changes. Project notes and files need separate permission.</p>}
+      {review.enableRefresh && <p>Let Codex refresh its connected tools as they change. Guard’s project tools can then appear after you connect a conversation. This applies to all Codex projects on this Mac. Restart Codex after saving.</p>}
       {(app === "grok" || app === "muse") && <p>This changes the command-line app only. The desktop app stays separate.</p>}
       {app === "omp" && <p>This changes the default Oh My Pi profile. For another profile, cancel and use the manual steps inside that profile.</p>}
       <p className="break-all">{review.create ? "Create" : "Back up and update"} <code>~/{review.file}</code></p>
-      <details><summary className="cursor-pointer py-2">{review.removing ? "Which command will be removed?" : "What will run?"}</summary>
+      {!review.refreshOnly && <details><summary className="cursor-pointer py-2">{review.removing ? "Which command will be removed?" : "What will run?"}</summary>
         <code className="break-all">"{review.command}" mcp serve --stdio</code>
-      </details>
+      </details>}
       <ActionButton disabled={disabled || busy} onClick={() => gate?.enabled ? setProof(true) : void check(review)}>{title}</ActionButton>
       <ActionButton variant="quiet" disabled={busy} onClick={() => { setRemovable(review.removing); setReview(undefined); }}>{review.removing ? "Cancel removal" : "Cancel setup"}</ActionButton>
       {proof && <SettingsSaveProofModal open mode="verify-save" gate={gate} title={title}

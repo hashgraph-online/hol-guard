@@ -152,9 +152,18 @@ fn setup(config: &ReadConfig, input: &Map<String, Value>) -> Option<(u16, Value)
     })?;
     let configured = plan.action == "already_connected" && plan.connected_as == ["hol-guard"];
     let removal = || remove_server_text(format, text?, "hol-guard", &plan.entry);
+    let adding_server = !removing && matches!(plan.action, "add" | "create_file");
+    let refresh = if app == "codex" && !removing && (configured || adding_server) {
+        codex_tool_refresh(plan.after.as_deref().or(text)?).ok()?
+    } else {
+        None
+    };
+    let enabling_refresh = refresh.is_some();
     let after = if removing && configured {
         removal()?
-    } else if !removing && matches!(plan.action, "add" | "create_file") {
+    } else if let Some(updated) = refresh {
+        updated
+    } else if adding_server {
         plan.after?
     } else {
         let state = if configured {
@@ -202,7 +211,8 @@ fn setup(config: &ReadConfig, input: &Map<String, Value>) -> Option<(u16, Value)
         return Some((
             200,
             json!({"state":"review","review_id":id,"file":relative,
-            "command":command,"create":before.is_none(),"removing":removing}),
+            "command":command,"create":before.is_none(),"removing":removing,
+            "adding_server":adding_server,"enabling_refresh":enabling_refresh}),
         ));
     }
     let review_id = field("review_id")?;
@@ -246,6 +256,26 @@ fn setup(config: &ReadConfig, input: &Map<String, Value>) -> Option<(u16, Value)
         200,
         json!({"state":if removing { "removed" } else { "saved" }}),
     ))
+}
+
+fn codex_tool_refresh(text: &str) -> Result<Option<String>, toml_edit::TomlError> {
+    const KEY: &str = "mcp_tool_list_changed";
+    let mut document: toml_edit::DocumentMut = text.parse()?;
+    let root = document.as_table_mut();
+    if !root.contains_key("features") {
+        root.insert("features", toml_edit::Item::Table(toml_edit::Table::new()));
+    }
+    let Some(features) = root
+        .get_mut("features")
+        .and_then(toml_edit::Item::as_table_like_mut)
+    else {
+        return Ok(None);
+    };
+    if features.contains_key(KEY) {
+        return Ok(None);
+    }
+    features.insert(KEY, toml_edit::value(true));
+    Ok(Some(document.to_string()))
 }
 
 // Require an existing private tree with no redirected components. Only the final
