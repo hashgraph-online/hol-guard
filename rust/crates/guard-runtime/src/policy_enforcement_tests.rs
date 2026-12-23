@@ -454,6 +454,8 @@ fn prompt_risk_classes_reject_non_prompt_duplicate_and_unordered_evidence() {
         "native_prompt_risk_classes_invalid"
     );
 }
+#[path = "policy_enforcement_alternative_tests.rs"]
+mod alternative;
 #[path = "policy_enforcement_dotenv_template_tests.rs"]
 mod dotenv_template_tests;
 #[path = "policy_enforcement_floor_cause_tests.rs"]
@@ -470,6 +472,8 @@ mod omp_eval_output_tests;
 mod omp_github_output_tests;
 #[path = "policy_enforcement_post_tool_tests.rs"]
 mod post_tool_tests;
+#[path = "policy_enforcement_task_result_tests.rs"]
+mod task_result_tests;
 #[path = "policy_enforcement_task_schema_tests.rs"]
 mod task_schema_tests;
 #[path = "policy_enforcement_yield_result_tests.rs"]

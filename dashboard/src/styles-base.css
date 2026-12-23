@@ -85,9 +85,13 @@
 }
 
 /* Only the root element's value reaches the viewport; body is not a scroll
- * container, so declaring it there leaves the page edge rubber-banding. */
-html {
-  overscroll-behavior-y: none;
+ * container, so declaring it there leaves the page edge rubber-banding.
+ * Touch screens only: on the root, WebKitGTK (the Linux desktop app) drops
+ * mouse-wheel scrolling entirely while the scrollbar still drags. */
+@media (hover: none) and (pointer: coarse) {
+  html {
+    overscroll-behavior-y: none;
+  }
 }
 
 body {

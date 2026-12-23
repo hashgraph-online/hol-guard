@@ -28,6 +28,9 @@ pub enum ProofAction {
     /// Blocking one site from Guard settings (`browser_site_block_routes.rs`,
     /// BP-T073). The subject names the site and the digest its selector.
     BrowserSiteBlock,
+    /// Connecting a browser driver to an AI tool (`browser_driver_connect_routes.rs`).
+    /// The subject names the driver and the AI tool, the digest the previewed file.
+    BrowserDriverConnect,
     /// Stop asking for one reason code (BP-T177).
     Quiet,
 }

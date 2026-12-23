@@ -6,16 +6,17 @@ import sqlite3
 from datetime import date, datetime, timezone
 from pathlib import Path
 
-from codex_plugin_scanner.guard.runtime.command_activity_api_contract import CommandActivityListQuery
 from codex_plugin_scanner.guard.store import GuardStore
+from scripts.ci.command_activity_api_oracle import CommandActivityListQuery
 from tests.guard_command_activity_api_support import evidence
+from tests.guard_command_activity_read_shims import list_command_activity_page
 from tests.native_store_shims import record_command_activity
 
 
 def test_legacy_activity_rows_report_missing_command(tmp_path: Path) -> None:
     store = GuardStore(tmp_path / "guard-home", prime_policy_integrity=False)
     record_command_activity(store, evidence("activity:01", minute=1))
-    page = store.list_command_activity_page(CommandActivityListQuery())
+    page = list_command_activity_page(store, CommandActivityListQuery())
     assert page["items"][0]["invocation_preview"] is None
 
 

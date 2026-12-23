@@ -19,6 +19,8 @@ fn a_pipeline_ending_in_a_counter_prints_only_a_count() {
         "uptime | awk '{ print int($10) }'",
         "grep ok out.log | awk 'END { print NR }'",
         "awk '{print int($1)}' load.txt",
+        "wc -l < out.log | tr -d ' '",
+        "ls dist | wc -l | tr -d '[:space:]'",
         "git rev-list --count HEAD",
         "git rev-list --count origin/main..HEAD",
         "date +%s",
@@ -34,6 +36,12 @@ fn a_pipeline_that_can_print_other_text_is_not_a_count() {
         // A file operand or a second file adds a name to the count.
         "wc -l out.log",
         "wc -l a.log b.log",
+        "wc -l out.log | tr -d ' '",
+        // Without `tr`, the counter prints the value, errors included.
+        "grep -c ok missing.log 2>&1 | tr -d ' '",
+        "tr -d ' '",
+        "wc -l < out.log | tr -d 0",
+        "wc -l < out.log | tr ' ' a",
         "grep -c ok a.log b.log",
         "grep ok out.log | grep -c warn extra.log",
         "grep -cH ok out.log",
@@ -82,6 +90,34 @@ fn a_pipeline_that_can_print_other_text_is_not_a_count() {
         "grep -c ok ^out.log",
         "grep -c ok o#ut.log",
         "wc -l < ^out.log",
+    ] {
+        assert!(!prints_count(body), "{body}");
+    }
+}
+
+/// A stage before the last may drop its errors or pass them on: the last
+/// stage alone writes the value, and keeps its own errors out of it.
+#[test]
+fn an_earlier_stage_may_drop_or_pass_on_its_errors() {
+    for body in [
+        "git status --porcelain 2>&1 | wc -l",
+        "git status --porcelain 2>/dev/null | wc -l",
+        "pgrep cargo 2>&1 | grep -v x 2>/dev/null | wc -l",
+    ] {
+        assert!(prints_count(body), "{body}");
+    }
+    for body in [
+        "git status --porcelain | wc -l 2>&1",
+        "git status --porcelain | wc -l 2>/dev/null",
+        "grep -c ok out.log 2>&1",
+        // A file target, another descriptor, a quoted or split `2`.
+        "git status --porcelain 2>err.txt | wc -l",
+        "git status --porcelain 2>&2 | wc -l",
+        "git status --porcelain 2>/dev/nullx | wc -l",
+        "git status --porcelain '2'>/dev/null | wc -l",
+        "git status --porcelain 2 >/dev/null | wc -l",
+        "git status --porcelain x2>/dev/null | wc -l",
+        "git status --porcelain >/dev/null | wc -l",
     ] {
         assert!(!prints_count(body), "{body}");
     }

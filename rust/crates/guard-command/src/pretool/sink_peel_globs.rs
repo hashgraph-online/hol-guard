@@ -23,12 +23,12 @@ const MAX_GLOB_ENTRIES: usize = 20_000;
 /// order and what a pattern character matches (glibc's
 /// UTF-8 collation ignores case and punctuation, and some locales read `aa`
 /// or `ch` as one letter), or a glob in an output filter after the core's
-/// first `|`, which the filter check reads as written. Windows shells hand
-/// `*` to the program, so nothing is expanded there.
+/// first `|`, which the filter check reads as written. The text is POSIX
+/// shell on every host: on Windows the agent's Bash expands the pattern
+/// before the program starts, as it does elsewhere, while the sink runs the
+/// core with no shell at all, so the core must carry the expanded words there
+/// too.
 pub(super) fn expanded_globs(text: &str, base: &Path, entered: bool) -> Option<String> {
-    if cfg!(windows) {
-        return None;
-    }
     let lexed = lex_marked(text).ok()?;
     if entered
         || lexed.exact
@@ -108,4 +108,58 @@ fn ascii_directory(pattern: &str, base: &Path) -> bool {
         }
     }
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::expanded_globs;
+
+    fn fixture(name: &str) -> std::path::PathBuf {
+        let root = std::env::temp_dir()
+            .join(format!("guard-sink-peel-globs-{}", std::process::id()))
+            .join(name);
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        root
+    }
+
+    /// The same text expands the same way on every host: on Windows the
+    /// agent's Bash hands pytest the matching file, so the core the sink runs
+    /// without a shell must name it, not the bare pattern.
+    #[test]
+    fn a_single_match_is_written_out_on_every_host() {
+        let root = fixture("one");
+        std::fs::write(root.join("test_calc.py"), "").unwrap();
+        std::fs::write(root.join("notes.txt"), "").unwrap();
+        assert_eq!(
+            expanded_globs(
+                ".venv/bin/python3 -m pytest -q test_cal*.py 2>&1 | tail -3",
+                &root,
+                false,
+            )
+            .as_deref(),
+            Some(".venv/bin/python3 -m pytest -q test_calc.py 2>&1 | tail -3"),
+        );
+    }
+
+    /// What stays unexpanded on every host: two matches (the locale orders
+    /// them), a pattern after a directory change, and a pattern in a filter.
+    #[test]
+    fn an_expansion_the_peel_cannot_know_stays_unexpanded() {
+        let root = fixture("refused");
+        for name in ["test_a.py", "test_b.py"] {
+            std::fs::write(root.join(name), "").unwrap();
+        }
+        for command in [
+            "python -m pytest test_*.py | tail -3",
+            "cd sub && python -m pytest test_a*.py | tail -3",
+            "python -m pytest test_a.py 2>&1 | grep test_a*",
+        ] {
+            assert_eq!(expanded_globs(command, &root, false), None, "{command}");
+        }
+        assert_eq!(
+            expanded_globs("python -m pytest test_a*.py | tail -3", &root, true),
+            None
+        );
+    }
 }

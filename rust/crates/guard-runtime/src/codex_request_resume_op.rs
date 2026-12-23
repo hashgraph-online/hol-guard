@@ -1,15 +1,7 @@
-//! `CodexRequestResume` - resident op that owns the Codex browser-approval
-//! resume record.
-//!
-//! `seed` writes the record from the queued Codex operation and `status`
-//! seeds it only when it is missing. `retry` checks the approval is a resolved Codex one, marks the
-//! record in progress, sends the continuation to the original thread and
-//! records how it went. `defer` records that a Codex hook still waiting on the
-//! browser decision will continue the action itself; `defer_live` first proves
-//! that hook is live and records nothing when it is not. `capabilities`
-//! reports whether Codex's control socket is reachable and the latest attempt.
-//! Every timestamp comes from the caller.
-
+//! Codex resume records use caller timestamps. Seed and status initialize the
+//! record, capabilities reports socket state, and retry sends to the thread.
+//! Defer leaves delivery to a hook, with defer_live proving it is waiting.
+//! Local selects deferral, retry or an explicit continue_stored handoff.
 use guard_contracts::{
     CodexRequestResumeRequestV1, CodexRequestResumeResultV1,
     CODEX_REQUEST_RESUME_MAX_BUSY_TIMEOUT_MS, CODEX_REQUEST_RESUME_MAX_BYTES,
@@ -17,27 +9,21 @@ use guard_contracts::{
     CODEX_REQUEST_RESUME_RESULT_SCHEMA,
 };
 use std::path::Path;
+use std::time::Duration;
 
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
 use serde_json::{json, Map, Value};
 
+use crate::codex_request_resume_busy::is_busy;
 use crate::codex_request_resume_capabilities::capabilities;
-use crate::codex_request_resume_live::defer_live;
+use crate::codex_request_resume_live::{defer_live, first_string, local, may_send};
 use crate::codex_request_resume_store::{self as store, ResumeSeed, ResumeUpdate};
 use crate::codex_thread_continue_op::{continue_thread, ContinueRequest};
 use crate::guard_store_db::{StoreError, StoreResult};
 use crate::guard_store_json::py_str;
 use crate::package_authority_op::request_digest_with_limit;
 
-const THREAD_ID_KEYS: [&str; 7] = [
-    "codex_thread_id",
-    "thread_id",
-    "threadId",
-    "conversation_id",
-    "conversationId",
-    "session_id",
-    "sessionId",
-];
+use crate::codex_thread_continue_op::TARGET_THREAD_ID_KEYS as THREAD_ID_KEYS;
 const STRATEGY_THREAD: &str = "codex-app-server-thread";
 const STRATEGY_MANUAL: &str = "manual-only";
 const CONTINUE_FAILURE_REASONS: [&str; 4] = [
@@ -60,6 +46,8 @@ const INVALID: &str = "native_codex_request_resume_invalid";
 #[derive(Debug, PartialEq)]
 pub(crate) enum Outcome {
     Resume(Option<Value>),
+    ContinueStored,
+    Worker(Value),
     Refused(&'static str),
     /// What `capabilities` reports.
     Capabilities {
@@ -75,6 +63,8 @@ pub(crate) fn evaluate_codex_request_resume_request(
         .map_err(|_| "native_codex_request_resume_too_large".to_owned())?;
     let (status, code, payload) = match evaluate(request) {
         Ok(Outcome::Resume(resume)) => ("ok", "ok", Some(json!({ "resume": resume }))),
+        Ok(Outcome::Worker(result)) => ("ok", "ok", Some(json!({"result":result}))),
+        Ok(Outcome::ContinueStored) => ("ok", "ok", Some(json!({"continue_stored": true}))),
         Ok(Outcome::Refused(error)) => ("ok", "ok", Some(json!({ "error": error }))),
         Ok(Outcome::Capabilities {
             socket_available,
@@ -99,7 +89,9 @@ pub(crate) fn evaluate_codex_request_resume_request(
     })
 }
 
-fn evaluate(request: &CodexRequestResumeRequestV1) -> Result<Outcome, &'static str> {
+pub(crate) fn validated_path(
+    request: &CodexRequestResumeRequestV1,
+) -> Result<std::path::PathBuf, &'static str> {
     if request.schema != CODEX_REQUEST_RESUME_REQUEST_SCHEMA
         || request.approval_request_id.is_empty()
         || request.now.is_empty()
@@ -108,9 +100,26 @@ fn evaluate(request: &CodexRequestResumeRequestV1) -> Result<Outcome, &'static s
     {
         return Err(INVALID);
     }
-    let path =
-        crate::local_store_read::require_store_path(&request.store_path, &request.guard_home)
-            .map_err(|_| "native_codex_request_resume_path_invalid")?;
+    crate::codex_request_resume_worker::validate(request)?;
+    crate::local_store_read::require_store_path(&request.store_path, &request.guard_home)
+        .map_err(|_| "native_codex_request_resume_path_invalid")
+}
+
+fn evaluate(request: &CodexRequestResumeRequestV1) -> Result<Outcome, &'static str> {
+    let path = validated_path(request)?;
+    // The caller can time out while the send is still running. Keep recovery
+    // away from its database until the resident has recorded the outcome.
+    let _retry_storage_gate = if may_send(&request.call) {
+        let home = path
+            .parent()
+            .ok_or("native_codex_request_resume_path_invalid")?;
+        Some(
+            crate::hook_evidence_store_gate::hold_storage_gate(home, Duration::ZERO)
+                .map_err(|_| "native_codex_request_resume_store_busy")?,
+        )
+    } else {
+        None
+    };
     let mut connection = Connection::open_with_flags(
         &path,
         OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
@@ -136,12 +145,22 @@ fn evaluate(request: &CodexRequestResumeRequestV1) -> Result<Outcome, &'static s
     let outcome = match (request.call.as_str(), request.action.as_deref()) {
         ("seed", _) => seed(&connection, &call).map(Outcome::Resume),
         ("status", _) => status(&connection, &call).map(Outcome::Resume),
-        ("retry", _) => retry(&connection, &call, request.force, &send),
+        ("worker", _) => {
+            crate::codex_request_resume_worker::execute(request, &connection, &call, &send)
+        }
+        ("retry", _) => retry(&connection, &call, request.force, None, &send),
         ("defer", Some(action)) => defer(&connection, &call, action).map(Outcome::Resume),
         ("defer_live", Some(action)) => {
             defer_live(&connection, &call, action, Path::new(&request.guard_home))
                 .map(Outcome::Resume)
         }
+        ("local", Some(action)) => local(
+            &connection,
+            &call,
+            action,
+            Path::new(&request.guard_home),
+            &send,
+        ),
         ("capabilities", _) => capabilities(&connection, request),
         _ => return Err(INVALID),
     };
@@ -150,13 +169,6 @@ fn evaluate(request: &CodexRequestResumeRequestV1) -> Result<Outcome, &'static s
         StoreError::Sqlite(error) if is_busy(&error) => "native_codex_request_resume_store_busy",
         _ => "native_codex_request_resume_store_failed",
     })
-}
-
-fn is_busy(error: &rusqlite::Error) -> bool {
-    matches!(
-        error.sqlite_error_code(),
-        Some(rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked)
-    )
 }
 
 pub(crate) struct Call<'a> {
@@ -201,14 +213,33 @@ pub(crate) fn seed(connection: &Connection, call: &Call<'_>) -> StoreResult<Opti
     store::resume(connection, call.request_id)
 }
 
+// Only known pre-send failures can be retried automatically. A disconnected
+// socket after a write is not proof that the chat did not receive the turn.
+pub(crate) fn uncertain_delivery(resume: &Value) -> bool {
+    resume["status"] == "failed"
+        && !matches!(
+            resume["reason"].as_str(),
+            Some(
+                "socket_not_available"
+                    | "unsafe_socket_path"
+                    | "session_target_changed"
+                    | "session_not_found"
+                    | "unsafe_thread_id"
+            )
+        )
+}
+
 /// `retry_request_resume`.
 pub(crate) fn retry(
     connection: &Connection,
     call: &Call<'_>,
     force: bool,
+    expected_action: Option<&str>,
     send: &Send<'_>,
 ) -> StoreResult<Outcome> {
-    let Some(approval) = store::approval(connection, call.request_id)? else {
+    // The dashboard and worker share this claim. Commit before socket I/O.
+    let tx = Transaction::new_unchecked(connection, TransactionBehavior::Immediate)?;
+    let Some(approval) = store::approval(&tx, call.request_id)? else {
         return Ok(Outcome::Refused("not_found"));
     };
     if approval.harness != "codex" {
@@ -217,12 +248,17 @@ pub(crate) fn retry(
     let Some(action) = approval.resolution_action else {
         return Ok(Outcome::Refused("not_resolved"));
     };
-    let Some(resume) = status(connection, call)? else {
+    if expected_action.is_some_and(|expected| expected != action) {
+        return Ok(Outcome::Refused("resume_not_supported"));
+    }
+    let Some(resume) = status(&tx, call)? else {
         return Ok(Outcome::Refused("resume_not_supported"));
     };
     let attempt_count = int_field(&resume, "attempt_count") + 1;
     if action == "block" {
-        return skip_blocked(connection, call, &resume, attempt_count).map(Outcome::Resume);
+        let blocked = skip_blocked(&tx, call, &resume, attempt_count)?;
+        tx.commit()?;
+        return Ok(Outcome::Resume(blocked));
     }
     match resume["status"].as_str() {
         Some("sent") if !force => {
@@ -232,6 +268,10 @@ pub(crate) fn retry(
             return Ok(Outcome::Resume(Some(resume)));
         }
         Some("in_progress") => return Ok(Outcome::Resume(Some(resume))),
+        // A lost turn acknowledgement cannot authorize automatic redelivery.
+        Some("failed") if expected_action.is_some() && !force && uncertain_delivery(&resume) => {
+            return Ok(Outcome::Resume(Some(resume)))
+        }
         _ => {}
     }
     let update = ResumeUpdate {
@@ -245,10 +285,11 @@ pub(crate) fn retry(
         attempt_count,
         sent_at: resume["sent_at"].as_str(),
     };
-    store::update(connection, call.request_id, &update, call.now)?;
-    let Some(refreshed) = store::resume(connection, call.request_id)? else {
+    store::update(&tx, call.request_id, &update, call.now)?;
+    let Some(refreshed) = store::resume(&tx, call.request_id)? else {
         return Ok(Outcome::Refused("resume_not_supported"));
     };
+    tx.commit()?;
     finalize(connection, call, &action, &refreshed, send)
 }
 
@@ -472,16 +513,6 @@ fn truthy_str(value: &Value) -> Option<String> {
     crate::cloud_request_text::py_truthy(value)
         .then(|| py_str(value))
         .flatten()
-}
-
-/// `_first_string`: the first non-blank string, unstripped.
-fn first_string<'a>(mapping: &'a Map<String, Value>, keys: &[&str]) -> Option<&'a str> {
-    keys.iter().find_map(|key| {
-        mapping
-            .get(*key)
-            .and_then(Value::as_str)
-            .filter(|text| !crate::guard_store_json::py_strip(text).is_empty())
-    })
 }
 
 #[cfg(test)]

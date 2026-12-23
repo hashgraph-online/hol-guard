@@ -32,6 +32,7 @@ use std::time::Duration;
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 use serde_json::{json, Map, Value};
 
+use crate::hook_evidence_store_gate::hold_storage_gate;
 use crate::local_store_read::STORE_FILE_NAME;
 
 /// How long a handoff stays live. The relay decides the call right after the hook allows it.
@@ -109,6 +110,9 @@ impl Handoff {
     /// Records the handoff. A store that cannot be opened or written records nothing, and the
     /// relay then reviews the call as before.
     pub(crate) fn record(&self) {
+        let Ok(_gate) = hold_storage_gate(&self.guard_home, Duration::ZERO) else {
+            return;
+        };
         let Ok(connection) = Connection::open(self.guard_home.join(STORE_FILE_NAME)) else {
             return;
         };

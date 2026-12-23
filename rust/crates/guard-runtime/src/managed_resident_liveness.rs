@@ -32,16 +32,18 @@ pub(super) fn managed_owner_liveness(
             // Only clients of this runtime keep an ownerless resident alive.
             // A newer runtime's clients must not pin an older resident that
             // holds the home-wide owner lock and blocks their own resident.
-            if owner_alive || lease::any_live(&base, &digest) {
+            let poll_interval = if owner_alive || lease::any_live(&base, &digest) {
                 no_lease_since = None;
+                Duration::from_millis(250)
             } else {
                 let started = no_lease_since.get_or_insert_with(Instant::now);
                 if started.elapsed() >= lease::LEASE_EXPIRY {
                     watcher_alive.store(false, Ordering::Release);
                     break;
                 }
-            }
-            thread::sleep(Duration::from_millis(50));
+                Duration::from_millis(50)
+            };
+            thread::sleep(poll_interval);
         }
     });
     alive
@@ -64,7 +66,7 @@ pub(super) fn combine_liveness(
     let combined_watcher = Arc::clone(&combined);
     thread::spawn(move || {
         while owner_alive.load(Ordering::Acquire) && supervisor_alive.load(Ordering::Acquire) {
-            thread::sleep(Duration::from_millis(25));
+            thread::sleep(Duration::from_millis(100));
         }
         combined_watcher.store(false, Ordering::Release);
     });

@@ -16,6 +16,48 @@ class NativeExactCommandBlockResult:
     response: dict[str, object] | None
     facts_available: bool
     command_available: bool
+    failure_code: str | None = None
+
+
+def exact_completion(
+    answer: Mapping[str, object], edge_hint: object, deadline: float | None
+) -> NativeExactCommandBlockResult | None:
+    """Decode a terminal answer. Only stamps go to the helper for an earlier resident."""
+    facts = answer.get("facts_available")
+    command = answer.get("command_available")
+    value = answer.get("value")
+    if not isinstance(facts, bool) or not isinstance(command, bool) or answer.get("needs_lookup") is not False:
+        return None
+    if "value" not in answer or (value is not None and not isinstance(value, dict)):
+        return None
+    route = answer.get("completion")
+    if "completion" not in answer:
+        from .mdm.runtime_request import runtime_answer
+
+        stamps = {
+            "edge_hint": edge_hint is True,
+            "facts_available": facts,
+            "command_available": command,
+            "needs_lookup": False,
+            "has_response": value is not None,
+        }
+        plan = runtime_answer(
+            "native-hook-exact-completion-v1",
+            "hook-edge-handoff",
+            {"exact_completion": stamps},
+            timeout_seconds=1.0,
+            deadline=deadline,
+            output_limit=1024,
+            allow_bundled_helper=True,
+        )
+        route = plan.get("completion") if plan else None
+    if isinstance(route, str) and route in {"native_payload_facts_unavailable", "native_command_facts_unavailable"}:
+        return NativeExactCommandBlockResult(None, facts, command, route)
+    if route == "block" and isinstance(value, dict):
+        return NativeExactCommandBlockResult(dict(value), facts, command)
+    if route == "continue" and value is None and facts and (command or edge_hint is not True):
+        return NativeExactCommandBlockResult(None, facts, command)
+    return None
 
 
 def native_exact_command_block_response(
@@ -74,7 +116,7 @@ def native_allowed_exact_command_block_response(
     )
     if isinstance(result, NativeExactCommandBlockResult):
         return result
-    return NativeExactCommandBlockResult(None, False, False)
+    return NativeExactCommandBlockResult(None, False, False, "native_payload_facts_unavailable")
 
 
 __all__ = [

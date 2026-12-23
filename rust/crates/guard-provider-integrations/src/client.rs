@@ -161,7 +161,7 @@ fn is_query(value: &str) -> bool {
             !key.is_empty()
                 && !value.is_empty()
                 && !matches!(
-                    key,
+                    key.to_ascii_lowercase().as_str(),
                     "token" | "secret" | "password" | "api_key" | "authorization"
                 )
                 && key.bytes().all(|byte| {

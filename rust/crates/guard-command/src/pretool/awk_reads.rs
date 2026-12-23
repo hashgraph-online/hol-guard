@@ -41,6 +41,57 @@ pub(super) fn safe_awk_arguments(
     piped_input: bool,
     context: super::PathContext<'_>,
 ) -> bool {
+    let Some((program, assignments, targets)) = split_arguments(arguments) else {
+        return false;
+    };
+    safe_program(program)
+        && assignments <= MAX_FILE_TARGETS
+        && (if targets.is_empty() {
+            piped_input
+        } else {
+            // Assignments only ride with standard input; beside a file they
+            // keep the review the file operand list earned before.
+            assignments == 0
+                && targets.len() <= MAX_FILE_TARGETS
+                && targets.iter().all(|target| {
+                    // `-` is stdin and any other `=` word may be an assignment.
+                    !target.starts_with('-')
+                        && !target.contains('=')
+                        && super::safe_reads::command_read_target(target, context, false)
+                })
+        })
+}
+
+/// A later pipeline stage that runs awk on standard input with literal words.
+pub(super) fn safe_awk_stdin_segment(segment: &crate::CommandSegmentV1) -> bool {
+    words_literal(segment) && safe_awk_stdin_arguments(&segment.arguments)
+}
+
+/// Every awk word must reach awk as written. An unquoted glob such as `?f`
+/// can expand to `-f`, and awk then reads its program from the next word, a
+/// workspace file that may be named like an assignment; a `$` is substituted
+/// before the program screen ever sees it.
+pub(super) fn words_literal(segment: &crate::CommandSegmentV1) -> bool {
+    let literal = super::listing_reads::literal_words(&segment.text);
+    segment
+        .arguments
+        .iter()
+        .all(|argument| literal.contains(argument))
+}
+
+/// A later pipeline stage whose awk program reads only standard input: every
+/// operand is a variable assignment, so no file is named.
+fn safe_awk_stdin_arguments(arguments: &[String]) -> bool {
+    split_arguments(arguments).is_some_and(|(program, assignments, targets)| {
+        targets.is_empty() && assignments <= MAX_FILE_TARGETS && safe_program(program)
+    })
+}
+
+/// The program, the count of `name=value` operands and the remaining file
+/// operands. A `name=value` operand only sets a variable before awk reads the
+/// next file; it reads nothing. It passes the same name checks as `-v`, so it
+/// cannot swap the input list.
+fn split_arguments(arguments: &[String]) -> Option<(&String, usize, Vec<&String>)> {
     let mut index = 0;
     while let Some(argument) = arguments.get(index) {
         if argument == "--" {
@@ -58,7 +109,7 @@ pub(super) fn safe_awk_arguments(
                     .get(index)
                     .is_some_and(|value| safe_assignment(value))
                 {
-                    return false;
+                    return None;
                 }
             }
             _ => {
@@ -67,28 +118,17 @@ pub(super) fn safe_awk_arguments(
                     .map(safe_assignment)
                     .unwrap_or_else(|| argument.starts_with("-F"));
                 if !attached {
-                    return false;
+                    return None;
                 }
             }
         }
         index += 1;
     }
-    let Some(program) = arguments.get(index) else {
-        return false;
-    };
-    let targets = &arguments[index + 1..];
-    safe_program(program)
-        && (if targets.is_empty() {
-            piped_input
-        } else {
-            targets.len() <= MAX_FILE_TARGETS
-                && targets.iter().all(|target| {
-                    // `-` is stdin and `name=value` is an assignment, not a file.
-                    !target.starts_with('-')
-                        && !target.contains('=')
-                        && super::safe_reads::command_read_target(target, context, false)
-                })
-        })
+    let program = arguments.get(index)?;
+    let (assignments, targets): (Vec<&String>, Vec<&String>) = arguments[index + 1..]
+        .iter()
+        .partition(|operand| safe_assignment(operand));
+    Some((program, assignments.len(), targets))
 }
 
 fn safe_assignment(value: &str) -> bool {

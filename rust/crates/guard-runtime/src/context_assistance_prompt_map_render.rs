@@ -15,7 +15,10 @@ pub(super) fn render(blocks: &[(String, Vec<Entry>)]) -> Option<Rendered> {
         let mut opened = false;
         for entry in entries {
             let heading = if opened { 0 } else { 2 + title.len() };
-            let more = heading + 1 + entry.text.len() - entry.code;
+            // A quoted line's newline is code like its text, so a block whose
+            // title fits shows every quoted line its title counted.
+            let newline = usize::from(entry.code < entry.text.len());
+            let more = heading + newline + entry.text.len() - entry.code;
             if header + text.len() - code + more > MAX_MAP_CHARS {
                 continue;
             }
@@ -27,7 +30,7 @@ pub(super) fn render(blocks: &[(String, Vec<Entry>)]) -> Option<Rendered> {
             text.push('\n');
             text.push_str(&entry.text);
             shown.extend(entry.shown.iter().cloned());
-            code += entry.code;
+            code += entry.code + 1 - newline;
             listed += 1;
         }
     }

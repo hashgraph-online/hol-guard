@@ -18,7 +18,6 @@ from pathlib import Path
 from ci.guard_daemon_harness import GuardDaemonServer
 from codex_plugin_scanner import __version__
 from codex_plugin_scanner.guard.approval_scope_support import request_scope_contract
-from codex_plugin_scanner.guard.cli.native_hook_exit_code import native_hook_verdict_exit_code
 from codex_plugin_scanner.guard.local_dashboard_session import build_local_dashboard_session_token
 from codex_plugin_scanner.guard.runtime.command_extensions import BUILT_IN_COMMAND_EXTENSION_REGISTRY
 from codex_plugin_scanner.guard.store import GuardStore
@@ -193,8 +192,6 @@ def _run_installed_hook(
         env={**os.environ, "HOME": str(GUARD_HOME)},
         timeout=30,
     )
-    if expect_denial:
-        expected_status = native_hook_verdict_exit_code(harness, "block", str(payload.get("hook_event_name", "")))
     native_denial = False
     native_approval = False
     if (expect_denial or expect_approval) and expected_status == 0 and completed.returncode == 0:
@@ -264,7 +261,7 @@ def _invoke_real_harnesses() -> int:
     _run_installed_hook("codex", codex_post)
     _run_installed_hook("claude-code", claude_no_post)
     _run_installed_hook("claude-code", claude_review, expect_approval=True)
-    _run_installed_hook("cursor", cursor_block, expect_denial=True, policy_action="block")
+    _run_installed_hook("cursor", cursor_block, expected_status=2, expect_denial=True, policy_action="block")
     return 2
 
 

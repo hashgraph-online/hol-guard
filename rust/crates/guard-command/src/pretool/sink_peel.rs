@@ -109,6 +109,7 @@ pub(super) fn peel(
     home_dir: Option<&str>,
     peels_relative_inside: bool,
 ) -> Result<Option<ContainedWrapperCore>, &'static str> {
+    let command = ending::ended(command);
     let mut characters: Vec<char> = command.chars().collect();
     let report = trailing_report(&characters);
     if let Some((start, _)) = &report {
@@ -147,6 +148,15 @@ pub(super) fn peel(
         characters[tilde] = '.';
     }
     let text: String = characters.iter().collect();
+    if report.is_none()
+        && log.is_none()
+        && quiet.is_none()
+        && !rewritten_home
+        && home_program.is_none()
+        && lexer::unwrapped_python_heredoc(&text)
+    {
+        return Ok(None);
+    }
     // The core runs in `workspace`, so a glob is only read there: names
     // matched from another directory would point the core at other files.
     let base = Path::new(workspace);
@@ -352,7 +362,11 @@ pub(super) fn peel(
                     .chars()
                     .any(|character| CORE_ARGUMENT_REJECT.contains(character)))
     });
-    if !exact || tokens.is_empty() || rejected {
+    if !exact
+        || tokens.is_empty()
+        || rejected
+        || quoted_leading_assignment(tokens.iter().map(|(value, _)| value.as_str()))
+    {
         return Err("unsupported wrapper shape");
     }
     Ok(Some(ContainedWrapperCore {
@@ -371,18 +385,7 @@ pub(super) fn peel(
 /// outside the workspace it is in. A prefix the caller spelled is left alone,
 /// as `resolve` leaves it.
 pub(in crate::pretool) fn python_resolved(spelled: &Path, resolved: PathBuf) -> PathBuf {
-    let _ = spelled;
-    #[cfg(windows)]
-    let resolved = PathBuf::from(
-        crate::launch_identity_common::strip_generated_extended_prefix(
-            &spelled.to_string_lossy(),
-            resolved
-                .into_os_string()
-                .into_string()
-                .unwrap_or_else(|path| path.to_string_lossy().into_owned()),
-        ),
-    );
-    resolved
+    crate::windows_path_spelling::realpath_spelling(spelled, resolved)
 }
 
 /// Output passed through untouched, which a merge, a chain or a status label
@@ -443,22 +446,13 @@ pub(in crate::pretool) fn lex(command: &str) -> Result<(Vec<Token>, bool), &'sta
     lexer::lex_marked(command).map(|lexed| (lexed.tokens, lexed.exact))
 }
 
-/// A word as the shell would have to be given it back.
-fn shell_quote(value: &str) -> String {
-    if value.is_empty() {
-        return "''".to_owned();
-    }
-    if value
-        .chars()
-        .all(|character| character.is_ascii_alphanumeric() || "_@%+=:,./-".contains(character))
-    {
-        return value.to_owned();
-    }
-    format!("'{}'", value.replace('\'', "'\"'\"'"))
-}
-
-fn shlex_join<'a>(values: impl Iterator<Item = &'a str>) -> String {
-    values.map(shell_quote).collect::<Vec<_>>().join(" ")
+/// [`lex`], also reporting whether every word the shell would rewrite is an
+/// unquoted glob pattern and nothing else, so a caller that proves each such
+/// pattern matches nothing can read the words as written.
+pub(in crate::pretool) fn lex_globbed(
+    command: &str,
+) -> Result<(Vec<Token>, bool, bool), &'static str> {
+    lexer::lex_marked(command).map(|lexed| (lexed.tokens, lexed.exact, !lexed.inexact_beyond_globs))
 }
 
 /// The stages after a core's first `|`, or a refusal for any other shape.
@@ -731,8 +725,8 @@ fn filter_stage(tokens: &[Token]) -> Option<String> {
 }
 
 /// One command's words, quoted back into text, or `None` when a word is an
-/// operator or carries one inside quotes. A `;`, `|`, `<`, `>` or `&` that the
-/// sandbox's shell would read again cannot be rejoined as the word it was.
+/// operator or carries one inside quotes ([`CORE_ARGUMENT_REJECT`]): a `|`
+/// left in a word was quoted, and `shell_quote` single-quotes it back.
 fn plain_words(tokens: &[Token]) -> Option<String> {
     if tokens.is_empty()
         || tokens.iter().any(|token| {
@@ -740,8 +734,9 @@ fn plain_words(tokens: &[Token]) -> Option<String> {
                 || token
                     .0
                     .chars()
-                    .any(|character| ARGUMENT_REJECT.contains(character))
+                    .any(|character| CORE_ARGUMENT_REJECT.contains(character))
         })
+        || quoted_leading_assignment(tokens.iter().map(|token| token.0.as_str()))
     {
         return None;
     }
@@ -805,6 +800,9 @@ mod report;
 #[path = "sink_peel_lex.rs"]
 mod lexer;
 
+#[path = "sink_peel_ending.rs"]
+mod ending;
+
 #[path = "sink_peel_globs.rs"]
 mod globs;
 
@@ -812,6 +810,27 @@ mod globs;
 pub(in crate::pretool) mod scratch_log;
 
 use report::trailing_report;
+
+/// `command` without its trailing report, and what each arm of that report
+/// prints, for a caller that plans the report itself. `None` when there is
+/// no report, or it prints the run's status (`; echo "x$?"`), which only the
+/// peel reads.
+pub(in crate::pretool) fn report_arms(command: &str) -> Option<(String, ContainedOutput)> {
+    let characters: Vec<char> = command.chars().collect();
+    let (start, report) = trailing_report(&characters)?;
+    if report.status.is_some() || (report.success.is_none() && report.failure.is_none()) {
+        return None;
+    }
+    let head: String = characters[..start].iter().collect();
+    Some((
+        head.trim_end().to_owned(),
+        ContainedOutput {
+            success_label: report.success,
+            failure_label: report.failure,
+            ..passthrough()
+        },
+    ))
+}
 
 /// `cd <dir> 2>/dev/null; …` only silences a cd this peel resolves itself
 /// first. The kept prefix ends at the first returned index, and the dropped
@@ -954,3 +973,20 @@ fn require_blanks(characters: &[char], index: usize) -> Option<usize> {
 #[cfg(all(test, unix))]
 #[path = "sink_peel_tests.rs"]
 mod tests;
+
+#[cfg(all(test, unix))]
+#[path = "sink_peel_heredoc_tests.rs"]
+mod heredoc_tests;
+
+#[cfg(test)]
+#[path = "sink_peel_trailing_newline_tests.rs"]
+mod trailing_newline_tests;
+
+#[path = "sink_peel_quote.rs"]
+mod quote;
+pub(in crate::pretool) use quote::quoted_leading_assignment;
+use quote::shlex_join;
+
+#[cfg(test)]
+#[path = "sink_peel_quote_tests.rs"]
+mod quote_tests;

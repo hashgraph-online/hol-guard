@@ -12,10 +12,21 @@ use super::{bounded_task_id, bounded_text, short_text};
 /// serve one. Only Claude Code and Qoder do; under any other harness the same
 /// name could come from a tool the user configured, so it keeps its review.
 pub(super) fn foreign_task_tool(tool_name: Option<&str>, harness: &str) -> bool {
+    (board_tool(tool_name) && !matches!(harness, "claude-code" | "qoder"))
+        || (qoder_tools::qoder_tool(tool_name) && harness != "qoder")
+}
+
+/// Whether `tool_name` is a task board tool or one of Qoder's own session
+/// tools.
+pub(super) fn session_tool_name(tool_name: Option<&str>) -> bool {
+    board_tool(tool_name) || qoder_tools::qoder_tool(tool_name)
+}
+
+fn board_tool(tool_name: Option<&str>) -> bool {
     matches!(
         tool_name,
         Some("TaskCreate" | "TaskUpdate" | "TaskList" | "TaskGet")
-    ) && !matches!(harness, "claude-code" | "qoder")
+    )
 }
 
 /// `None` when the tool is not one of the task board tools.
@@ -23,15 +34,15 @@ pub(super) fn bounded_task_tool(
     input: &Map<String, Value>,
     tool_name: Option<&str>,
 ) -> Option<bool> {
-    let tool_name = tool_name?;
-    if !matches!(
-        tool_name,
-        "TaskCreate" | "TaskUpdate" | "TaskList" | "TaskGet"
-    ) {
+    if !session_tool_name(tool_name) {
         return None;
     }
     if !inert_task_text(input) {
         return Some(false);
+    }
+    let tool_name = tool_name?;
+    if let Some(bounded) = qoder_tools::bounded_qoder_tool(input, tool_name) {
+        return Some(bounded);
     }
     let bounded = match tool_name {
         "TaskCreate" => {
@@ -70,7 +81,7 @@ pub(super) fn bounded_task_tool(
 /// override, Guard bypass and data-transfer wording that a prompt is reviewed
 /// for. The host stores the text and the model reads it back on a later turn,
 /// so the same words keep the same review here.
-pub(super) fn inert_task_text(input: &Map<String, Value>) -> bool {
+pub(in super::super) fn inert_task_text(input: &Map<String, Value>) -> bool {
     let mut texts = Vec::new();
     collect_text(input.values(), &mut texts, 0);
     !super::super::extract::brief_carries_attack(&texts)
@@ -90,6 +101,9 @@ fn collect_text<'v>(
         }
     }
 }
+
+#[path = "agent_qoder_tools.rs"]
+mod qoder_tools;
 
 #[cfg(test)]
 #[path = "qoder_session_tools_tests.rs"]

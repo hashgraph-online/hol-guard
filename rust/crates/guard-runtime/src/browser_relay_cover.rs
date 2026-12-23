@@ -163,12 +163,15 @@ pub(crate) fn open_page(call: &str, origin: &str) {
 pub(crate) fn arm(message: &serde_json::Value) {
     if let Some(call) = call_key(message) {
         with(|covers| covers.arm(&call));
+        crate::browser_relay_call_cover::arm(&call);
     }
 }
 
 /// [`Covers::close`] in this process.
 pub(crate) fn close(call: &str) {
     with(|covers| covers.close(call));
+    crate::browser_relay_call_cover::close(call);
+    crate::browser_fill_relay::close(call);
 }
 
 /// Closes the cover of the call `message` when it was not written or never answered, so an

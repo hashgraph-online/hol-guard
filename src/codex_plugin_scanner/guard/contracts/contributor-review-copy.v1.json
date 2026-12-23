@@ -1,0 +1,17 @@
+{
+  "steps": [
+    "Keep the full scan report, scanner version, source revision and scan run together.",
+    "Report suspected false positives to the scanner project with the rule, location, intended behavior and a reproducer. For catalog submissions, use the existing submission PR. Do not publish real secrets or private source.",
+    "A maintainer must distinguish a detector defect from a source problem, a risky capability or an infrastructure failure.",
+    "Scanner maintainers own detector fixes and releases; catalog operators own their pinned scanner updates. Contributors need not maintain a scanner fork.",
+    "Keep the score and severity gates unchanged; do not disable rules or trust a submitter-provided baseline.",
+    "Repeat the scan on the exact source revision with the reviewed scanner release and unchanged policy. Catalog submissions require a new centralized scan."
+  ],
+  "markdownPrefix": [
+    "",
+    "### Contributor review pathway",
+    "",
+    "A finding can require investigation without proving malicious intent. Review does not grant approval or change the scan result.",
+    ""
+  ]
+}

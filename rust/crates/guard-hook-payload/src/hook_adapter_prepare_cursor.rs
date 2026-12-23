@@ -80,16 +80,36 @@ fn cursor_mcp_payload(normalized: &OMap, event: &str) -> Result<OMap, AdapterErr
 /// A parsed value is offered only when the post-tool review reads all of it (text, or text parts
 /// under `content` and nothing else). Any other shape, such as one with `structuredContent`, is
 /// left unoffered and stays held, as before.
+///
+/// Cursor reports every MCP result with the protocol's boolean `isError` status beside `content`.
+/// The status carries no output of its own, so it is set aside and the text parts are offered
+/// alone; a non-boolean `isError` is not a status and keeps the result unoffered.
 fn cursor_mcp_output(payload: &mut OMap) {
     let Some(text) = payload.get("result_json").and_then(OValue::non_blank_str) else {
         return;
     };
-    let output = match parse_python_json(text) {
+    let output = match parse_python_json(text).map(without_error_status) {
         Ok(value) if read_in_full(&value) => value,
         Ok(_) => return,
         Err(_) => OValue::str(text),
     };
     payload.set_default("tool_response", output);
+}
+
+/// `value` without a boolean `isError` status beside its `content`.
+fn without_error_status(value: OValue) -> OValue {
+    let OValue::Map(map) = &value else {
+        return value;
+    };
+    let status = matches!(map.get("isError"), Some(OValue::Bool(_)));
+    if !status || map.len() != 2 || !map.contains_key("content") {
+        return value;
+    }
+    let mut kept = OMap::new();
+    for (key, part) in map.iter().filter(|(key, _)| *key != "isError") {
+        kept.insert(key, part.clone());
+    }
+    OValue::Map(kept)
 }
 
 /// Whether the post-tool review reads every part of an MCP result `value`.

@@ -85,16 +85,31 @@ def test_rust_vulnerability_floors_are_locked() -> None:
 def test_dashboard_vite_fix_is_consistent_across_locks() -> None:
     package = json.loads((ROOT / "dashboard/package.json").read_text(encoding="utf-8"))
     lock = json.loads((ROOT / "dashboard/package-lock.json").read_text(encoding="utf-8"))
-    assert package["devDependencies"]["vite"] == "^7.3.7"
-    assert lock["packages"][""]["devDependencies"]["vite"] == "^7.3.7"
-    assert Version(lock["packages"]["node_modules/vite"]["version"]) >= Version("7.3.7")
+    floor = Version("7.3.8")
+    assert package["devDependencies"]["vite"] == f"^{floor}"
+    assert lock["packages"][""]["devDependencies"]["vite"] == f"^{floor}"
+    assert "node_modules/vite" in lock["packages"]
+    versions = set(_npm_versions("dashboard/package-lock.json", "vite"))
     for lock_path in ("dashboard/pnpm-lock.yaml", "dashboard/bun.lock"):
         text = (ROOT / lock_path).read_text(encoding="utf-8")
         # Anchor on the bare package so scoped names such as
         # "@tailwindcss/vite" never stand in for the Vite pin itself.
-        resolved = set(re.findall(r"(?<![\w/@.-])vite@(\d+\.\d+\.\d+)", text))
+        resolved = set(re.findall(r"(?<![\w/@.-])vite@(\d+\.\d+\.\d+[-\w.+]*)", text))
         assert resolved, lock_path
-        assert all(Version(version) >= Version("7.3.7") for version in resolved), lock_path
+        versions.update(resolved)
+    number = r"(?:0|[1-9][0-9]*)"
+    prerelease_id = rf"(?:{number}|[0-9]*[A-Za-z-][0-9A-Za-z-]*)"
+    semver = re.compile(
+        rf"(?P<core>{number}\.{number}\.{number})"
+        rf"(?:-(?P<pre>{prerelease_id}(?:\.{prerelease_id})*))?"
+        r"(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?"
+    )
+    for version in versions:
+        # SemVer ignores build metadata and ranks even numeric prereleases below release.
+        match = semver.fullmatch(version)
+        assert match, version
+        release = Version(match["core"])
+        assert release > floor or (release == floor and match["pre"] is None), version
 
 
 def test_action_runtime_pins_match_python_floors() -> None:
@@ -146,10 +161,10 @@ def test_node_vulnerability_floors_are_locked() -> None:
     zod = _npm_versions("ci/pi-exact-continuation/package-lock.json", "zod")
     assert zod, "zod"
     assert all(Version(version) >= Version("4.6.6") for version in zod)
-    assert pi["overrides"]["@earendil-works/pi-coding-agent"]["cross-spawn"] == "7.1.0"
+    assert pi["overrides"]["@earendil-works/pi-coding-agent"]["cross-spawn"] == "7.1.1"
     cross_spawn = _npm_versions("ci/pi-exact-continuation/package-lock.json", "cross-spawn")
     assert cross_spawn, "cross-spawn"
-    assert all(Version(version) >= Version("7.1.0") for version in cross_spawn)
+    assert all(Version(version) >= Version("7.1.1") for version in cross_spawn)
 
 
 def _requirement_pins(text: str, name: str) -> list[str]:

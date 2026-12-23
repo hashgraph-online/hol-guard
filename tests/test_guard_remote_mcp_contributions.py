@@ -8,11 +8,6 @@ from pathlib import Path
 import pytest
 
 from codex_plugin_scanner.guard.config import GuardConfig
-from codex_plugin_scanner.guard.mcp_tool_calls import (
-    build_tool_call_artifact,
-    build_tool_call_hash,
-    evaluate_tool_call,
-)
 from codex_plugin_scanner.guard.runtime.extension_control_authority import ExtensionControlAuthorityView
 from codex_plugin_scanner.guard.runtime.extension_control_contract import ControlLayerKind, ControlState
 from codex_plugin_scanner.guard.runtime.mcp_protection import (
@@ -23,6 +18,11 @@ from codex_plugin_scanner.guard.runtime.mcp_server_contribution import (
     validate_mcp_contribution,
 )
 from codex_plugin_scanner.guard.store import GuardStore
+from tests.legacy_mcp_driver.legacy_tool_calls import (
+    build_tool_call_artifact,
+    build_tool_call_hash,
+    evaluate_tool_call,
+)
 from tests.mcp_contribution_loader import load_mcp_contribution_payloads
 from tests.runtime_wrapper_support import _copilot_runtime_server_identity, _CopilotMcpRuntimeServer
 

@@ -104,4 +104,12 @@ assert.equal(stopped.mode, "enforce");
 assert.equal(stopped.telemetry, true);
 assert.deepEqual(stopped.context_assistance?.limits, smaller.limits, "immediate stop preserves unrelated unsaved preferences");
 assert.equal(draft.context_assistance?.enabled, true, "the saved and draft objects are not mutated");
+// The engine built into Guard reports its Cargo crate version (SemVer), not a Python package version.
+const builtinRuntime = { ...receipt.native_test.ready_observation.runtime, adapter_id: "guard-cigar-builtin-v1",
+  package_version: "0.14.3-alpha.10", core_version: "0.14.3-alpha.10",
+  interpreter: { schema: "guard-cigar-builtin.v1", implementation: "guard-builtin", abi: "none", platform: "linux-x64-musl",
+    release_level: "final", version: [0, 0, 0], free_threaded: false, debug_build: false } };
+const builtin = parseContextAssistanceStatus({ ...receipt.native_test.ready_observation, runtime: builtinRuntime, last_check: builtinRuntime });
+assert.equal(builtin.runtime?.package_version, "0.14.3-alpha.10");
+assert.equal(engineLabel(builtin.runtime!.interpreter), "Built into Guard");
 console.log("Context assistance status, scope of readiness, presets and immediate opt-out checks passed.");

@@ -99,11 +99,11 @@ export const SHELL_NAV_ITEMS: readonly ShellNavigationItem[] = [
     badge: "Alpha",
   },
   {
-    href: "/networks",
-    label: "Networks",
-    shortLabel: "Networks",
-    description: "Endpoint-encrypted agent collaboration",
-    view: "networks",
+    href: "/clusters",
+    label: "Clusters",
+    shortLabel: "Clusters",
+    description: "Manage local Swarm agents and encrypted Clusters",
+    view: "clusters",
     group: "primary",
     icon: HiMiniGlobeAlt,
     badge: "Alpha",
@@ -216,8 +216,17 @@ export function isNavigationItemActive(item: ShellNavigationItem, view: AppView)
   return item.view === canonicalNavigationView(view);
 }
 
-export function mobilePrimaryNavigationItems(): readonly ShellNavigationItem[] {
-  return SHELL_NAV_ITEMS.filter((item) => MOBILE_PRIMARY_VIEWS.has(item.view));
+const standaloneItems = SHELL_NAV_ITEMS.filter(item => item.view !== "clusters");
+const nestedItems = SHELL_NAV_ITEMS
+  .filter(item => item.view !== "swarm")
+  .map(item => item.view === "clusters" ? { ...item, href: "/swarm" } : item);
+
+export function visibleNavigationItems(networkAvailable = false): readonly ShellNavigationItem[] {
+  return networkAvailable ? nestedItems : standaloneItems;
+}
+
+export function mobilePrimaryNavigationItems(networkAvailable = false): readonly ShellNavigationItem[] {
+  return visibleNavigationItems(networkAvailable).filter((item) => MOBILE_PRIMARY_VIEWS.has(item.view));
 }
 
 export function isMobilePrimaryView(view: AppView): boolean {

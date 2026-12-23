@@ -511,7 +511,7 @@ pub(crate) fn grok_direct_answer(
     if !direct_event(event_name) {
         return Err(DirectMiss::Event);
     }
-    let deadline = Instant::now() + remaining(rpc_deadline).min(DIRECT_TIMEOUT);
+    let deadline = Instant::now() + remaining(rpc_deadline).min(direct_timeout(event_name));
     let request = grok_direct_request(guard_home, home, data, remaining(deadline))
         .ok_or(DirectMiss::Request)?;
     let output =
@@ -552,8 +552,7 @@ fn daemon_switch(harness: &str) -> Option<&'static str> {
         .find(|direct| direct.name == harness)
         .map(|direct| direct.switch)
         .or_else(|| {
-            BOUNDED_DIRECT_HARNESSES
-                .contains(&harness)
+            (harness == GROK || BOUNDED_DIRECT_HARNESSES.contains(&harness))
                 .then_some(BOUNDED_DIRECT_SWITCH)
         })
 }
@@ -563,6 +562,9 @@ fn daemon_switch(harness: &str) -> Option<&'static str> {
 fn daemon_event(harness: &str, event: &str) -> bool {
     if [PI.name, OMP.name].contains(&harness) {
         return true;
+    }
+    if harness == GROK {
+        return direct_event(event);
     }
     if BOUNDED_DIRECT_HARNESSES.contains(&harness) {
         return bounded_event(harness, event);

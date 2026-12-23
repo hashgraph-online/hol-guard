@@ -30,18 +30,20 @@ pub(super) use super::safe_writes::{
 pub(crate) use command_sequences::proven_created_file_removal;
 pub(super) use command_sequences::{
     and_chained_cds, exact_safe_sequence, leading_and_cd, leading_and_cd_nested,
-    leading_semicolon_cd, leading_semicolon_cd_nested, nested_cd_proof,
+    leading_and_cd_only, leading_semicolon_cd, leading_semicolon_cd_nested, nested_cd_proof,
 };
 pub(super) use date_arguments::{date_reads_file, safe_date_arguments};
-pub(super) use head_tail::{safe_head_tail_arguments, safe_head_tail_stdin_arguments};
+pub(super) use head_tail::{
+    head_tail_file_operands, safe_head_tail_arguments, safe_head_tail_stdin_arguments,
+};
 pub(super) use jq_arguments::{
     jq_filter_position, safe_jq_file_arguments, safe_jq_piped_arguments, safe_jq_stdin_arguments,
 };
 pub(crate) use jq_filter::rendering_format as jq_rendering_format;
 pub(crate) use jq_filter::variables_bound as jq_variables_bound;
 pub(super) use read_globs::{
-    directory_glob_file_matches, glob_file_matches, wildcard_matches, wildcard_may_match,
-    wildcard_sure_match,
+    directory_glob_file_matches, glob_file_matches, note_glob, wildcard_matches,
+    wildcard_may_match, wildcard_sure_match,
 };
 pub(super) use sed_reads::{safe_sed_arguments, safe_sed_stdin_arguments, sed_writes_nothing};
 
@@ -91,20 +93,51 @@ pub(super) fn safe_file_predicate_arguments(
 /// screens could not follow. A listing answers that question too, with the
 /// bounds it needs: every missing component visible, and the nearest
 /// existing ancestor a directory this context may name.
+///
+/// A hidden directory `ls -d` may already name, such as a repository's
+/// `.git`, `.venv` or `.github`, or a tool home like `~/.cargo`, answers the
+/// same one bit: whether it is there and of which kind.
+///
+/// The shell expands `~` with its own `HOME`, so a `~` spelling takes the
+/// hidden-directory proof only when that is the home this context resolves.
+/// `~name` is another account's home, which the proof never resolves, and an
+/// operand with surrounding blanks names a different entry than the trimmed
+/// one the proof would check. Quotes are gone by now, so a quoted `'~/x'`
+/// that names an entry in the working directory keeps its review too.
 fn metadata_only_target(target: &str, context: super::PathContext<'_>) -> bool {
-    super::tool_bin_listing::credential_file_metadata_operand(target, context)
+    let literal_tilde_absent = || {
+        context.cwd.is_some_and(|cwd| {
+            std::fs::symlink_metadata(std::path::Path::new(cwd).join("~")).is_err()
+        })
+    };
+    let hidden_home_known = !target.starts_with('~')
+        || (context.shell_home_matches
+            && (target == "~" || target.starts_with("~/"))
+            && literal_tilde_absent());
+    (hidden_home_known
+        && target == target.trim()
+        && (super::read_paths::repository_hidden_directory(target, context.home_dir, context.cwd)
+            || super::read_paths::home_hidden_directory(target, context.home_dir, context.cwd)))
+        || super::tool_bin_listing::credential_file_metadata_operand(target, context)
         || super::listing_reads::absent_listing_operand(target, context)
+        || super::tool_bin_listing::venv_interpreter_operand(target, context)
 }
 
 pub(super) fn safe_listing_arguments(
     arguments: &[String],
     context: super::PathContext<'_>,
 ) -> bool {
+    let mut options_done = false;
     arguments.iter().all(|argument| {
         if argument == "-" || argument == "-R" || argument == "--recursive" {
             return false;
         }
-        if argument.starts_with('-') {
+        // Only the first `--` ends the options; a second one names a file.
+        if !options_done && argument == "--" {
+            options_done = true;
+            return true;
+        }
+        if !options_done && argument.starts_with('-') {
             return !argument.contains('R');
         }
         (command_read_target(argument, context, true)
@@ -116,12 +149,15 @@ pub(super) fn safe_listing_arguments(
                 context.cwd,
             )
             || super::read_paths::home_hidden_directory(argument, context.home_dir, context.cwd)
+            // `ls -l` of a program prints what `stat` of it prints.
+            || super::home_program_metadata::home_program_metadata(argument, context)
             || (super::search::skill_listing_root(argument, context, false)
                 && !super::search::skill_link_resolves_over_home(argument, context))
             || super::listing_reads::absent_listing_operand(argument, context)
             || super::tool_bin_listing::tool_bin_listing_operand(argument, context)
             || super::git_bash_programs::git_bash_program_listing_operand(argument)
             || super::tool_bin_listing::node_bin_listing_operand(argument, context)
+            || super::tool_bin_listing::venv_interpreter_operand(argument, context)
             || super::tool_bin_listing::credential_file_metadata_operand(argument, context)
             || super::tool_bin_listing::special_file_metadata_operand(argument, context)
             || super::tool_bin_listing::global_package_listing_operand(argument, context)

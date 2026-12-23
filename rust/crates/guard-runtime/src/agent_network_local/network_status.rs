@@ -1,0 +1,133 @@
+//! The local Dashboard projection for experimental Cluster state.
+use super::core::{invite_public_key, load};
+use super::*;
+
+// Local inventory only. These hints never select an executable or confer access.
+#[cfg(any(target_os = "macos", all(test, unix)))]
+fn desktop_apps(root: &Path) -> Vec<&'static str> {
+    use std::os::unix::fs::PermissionsExt;
+
+    let directory = |path: &Path| path.symlink_metadata().is_ok_and(|m| m.is_dir());
+    [("muse", "Muse"), ("grok_bot", "Grok Bot")]
+        .into_iter()
+        .filter_map(|(id, name)| {
+            let bundle = root.join(format!("{name}.app"));
+            let contents = bundle.join("Contents");
+            let bin = contents.join("MacOS");
+            (directory(&bundle)
+                && directory(&contents)
+                && directory(&bin)
+                && contents
+                    .join("Info.plist")
+                    .symlink_metadata()
+                    .is_ok_and(|m| m.is_file())
+                && bin
+                    .join(name)
+                    .symlink_metadata()
+                    .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0))
+            .then_some(id)
+        })
+        .collect()
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn desktop_hints_require_local_bundles_and_never_expose_paths() {
+    use std::os::unix::fs::{symlink, PermissionsExt};
+    let root = tempfile::tempdir().unwrap();
+    let apps = root.path();
+    let contents = apps.join("Muse.app/Contents");
+    let bin = contents.join("MacOS/Muse");
+    std::fs::create_dir_all(bin.parent().unwrap()).unwrap();
+    std::fs::write(contents.join("Info.plist"), b"").unwrap();
+    std::fs::write(&bin, b"").unwrap();
+    std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o600)).unwrap();
+    assert!(desktop_apps(apps).is_empty());
+    std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o700)).unwrap();
+    symlink(apps.join("Muse.app"), apps.join("Grok Bot.app")).unwrap();
+    std::fs::hard_link(&bin, contents.join("MacOS/Grok Bot")).unwrap();
+    assert_eq!(desktop_apps(apps), ["muse"]);
+}
+
+// Local selection only. This neither grants relay access nor names a running app.
+#[cfg(feature = "agent_network_mls")]
+pub(super) fn device_reference(state: &State, network_id: &str) -> Option<String> {
+    if state.recovery.required {
+        return None;
+    }
+    let key = invite_public_key(&state.device_secret)?;
+    let digest = crate::package_authority_op::request_digest_with_limit(
+        &("guard-cluster-device-v1", network_id, key),
+        1024,
+    )
+    .ok()?;
+    Some(format!("device:{}", digest.strip_prefix("sha256:")?))
+}
+
+pub(crate) fn status(home: &Path, local_dashboard: bool) -> (u16, Value) {
+    if !crate::guard_config_load::network_alpha_eligible() {
+        return (404, json!({"error":"not_found"}));
+    }
+    let enabled = crate::guard_config_load::agent_networks_enabled(home);
+    if !enabled {
+        return (
+            200,
+            json!({"schema_version":AGENT_NETWORK_ENVELOPE_SCHEMA_V1,"alpha_eligible":true,"enabled":false,"device_key_id":null,"networks":0,"pending_envelopes":0,"agents":0,"work":0,"hook_effects":0,"audit":0,"recovery_required":false,"secure_storage":"encrypted_local_state","capability":"alpha","broker":"ciphertext-only"}),
+        );
+    }
+    let state = load(home);
+    let local_public_key = invite_public_key(&state.device_secret);
+    let local_networks: Vec<_> = state.networks.iter().map(|network| {
+        #[cfg(feature = "agent_network_mls")]
+        let recipients = network.membership_routing.as_ref().filter(|_| !state.recovery.required)
+            .map(|routing| routing.context_recipients()).unwrap_or_default();
+        #[cfg(not(feature = "agent_network_mls"))]
+        let recipients: Vec<Value> = Vec::new();
+        let item = json!({
+            "network_id": network.network_id,
+            "display_name": network.display_name,
+            "can_invite": network.owner_public_key.is_some() && network.owner_public_key == local_public_key,
+            "context_recipients": recipients,
+        });
+        #[cfg(feature = "agent_network_mls")]
+        {
+            use super::mls_lifecycle::{restore_group, APPLICATION_SENDS_PER_EPOCH};
+            let window = state.mls_send_windows.get(&network.network_id);
+            let current_epoch = window.map(|window| window.epoch).or_else(|| {
+                restore_group(&state, &network.network_id).ok().map(|group| group.current_epoch())
+            });
+            let mut item = item;
+            if local_dashboard && current_epoch.is_some() {
+                if let Some(reference) = device_reference(&state, &network.network_id) {
+                    item["device_enrollment_ref"] = json!(reference);
+                }
+            }
+            if !state.recovery.required {
+                item["pending_context_sends"] = json!(super::broker::context_dispatch::pending_sends(
+                    &state, &network.network_id,
+                ));
+            }
+            item["mls_epoch"] = json!(current_epoch);
+            item["mls_epoch_update_required"] = json!(current_epoch.is_some()
+                && window.is_none_or(|window| window.prepared >= APPLICATION_SENDS_PER_EPOCH));
+            item
+        }
+        #[cfg(not(feature = "agent_network_mls"))]
+        item
+    }).collect();
+    let mut body = json!({"schema_version":AGENT_NETWORK_ENVELOPE_SCHEMA_V1,"alpha_eligible":true,"enabled":true,"enrollment_auth":"cloud_dpop_v1","device_key_id":state.device_key_id,"networks":state.networks.len(),"local_networks":local_networks,"pending_envelopes":state.pending.len(),"agents":state.agents.len(),"work":state.work.len(),"hook_effects":state.hook_effects.len(),"audit":state.audit.len(),"recovery_required":state.recovery.required,"secure_storage":"encrypted_local_state","capability":"alpha","broker":"ciphertext-only"});
+    if local_dashboard && !state.recovery.required {
+        #[cfg(feature = "agent_network_mls")]
+        {
+            body["enrollment_provisioned"] = json!(capability(home).0 == 200);
+        }
+        #[cfg(target_os = "macos")]
+        let apps = desktop_apps(Path::new("/Applications"));
+        #[cfg(not(target_os = "macos"))]
+        let apps: Vec<&str> = Vec::new();
+        if !apps.is_empty() {
+            body["desktop_apps"] = json!(apps);
+        }
+    }
+    (200, body)
+}

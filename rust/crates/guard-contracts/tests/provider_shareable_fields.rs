@@ -19,7 +19,10 @@ fn full_action() -> BrowserActionV2 {
         "session": {
             "harness": "example-harness",
             "session_ref_digest": "b".repeat(64),
-            "profile_mode": "isolated"
+            "profile_mode": "isolated",
+            "place": "this_computer",
+            "read_sites": ["example.test"],
+            "act_sites": ["example.test"]
         },
         "intent": "browser.interact",
         "operation": "browser_type",
@@ -30,7 +33,9 @@ fn full_action() -> BrowserActionV2 {
             "path_prefix": "/checkout",
             "is_loopback": false,
             "is_guard_origin": false,
-            "url_redacted": "https://shop.example.test/checkout?step=[redacted]"
+            "url_redacted": "https://shop.example.test/checkout?step=[redacted]",
+            "address_class": "local_file",
+            "address_flags": ["ip_address"]
         },
         "element": {
             "role": "textbox",
@@ -48,7 +53,9 @@ fn full_action() -> BrowserActionV2 {
         },
         "sensitive_surface_flags": ["password_field"],
         "cdp": {"domain": "Input", "method": "dispatchKeyEvent", "classified": true},
-        "volatile_fields_dropped": ["ref"]
+        "volatile_fields_dropped": ["ref"],
+        "step_kind": "pay",
+        "secret_kind": "payment"
     }))
     .expect("the full action matches BrowserActionV2")
 }
@@ -128,6 +135,8 @@ fn only_the_declared_target_and_action_facts_come_from_the_action() {
 fn identifying_and_content_fields_never_leave_the_device() {
     for field in [
         "/target/url_redacted",
+        "/target/address_class",
+        "/target/address_flags",
         "/target/is_loopback",
         "/element/name_preview",
         "/element/name_digest",

@@ -19,10 +19,14 @@ mod domains;
 pub(crate) mod environment;
 #[path = "command_compatibility/git.rs"]
 mod git;
+#[path = "command_compatibility/git_entered.rs"]
+mod git_entered;
 #[path = "command_compatibility/github.rs"]
 mod github;
 #[path = "command_compatibility/kubernetes_payloads.rs"]
 mod kubernetes_payloads;
+#[path = "command_compatibility/parameter_operator.rs"]
+mod parameter_operator;
 #[path = "command_compatibility/settles.rs"]
 mod settles;
 
@@ -32,7 +36,9 @@ pub(crate) use environment::{
     code_or_redirect_environment_name, credential_routing_environment_name, plain_printed_name,
 };
 pub(crate) use git::{
-    canonical_subcommand as canonical_git_subcommand, command_index as git_command_index,
+    canonical_subcommand as canonical_git_subcommand,
+    checkout_index_writes_work_tree_only as git_checkout_index_writes_work_tree_only,
+    command_index as git_command_index,
     repository_routes_verified as git_repository_routes_verified,
     rooted_hooks_inert as git_rooted_hooks_inert,
     runs_configured_program as git_runs_configured_program,
@@ -403,9 +409,16 @@ fn plain_parameter_expansions(text: &str) -> bool {
                     }
                     _ => return false,
                 };
-                if braced && inner.get(length) != Some(&'}') {
-                    return false;
-                }
+                // A string operator such as `${PWD//\//_}` only reshapes the
+                // text the variable holds (see `parameter_operator`).
+                let length = if braced && inner.get(length) != Some(&'}') {
+                    let Some(operator) = parameter_operator::length(&inner[length..]) else {
+                        return false;
+                    };
+                    length + operator
+                } else {
+                    length
+                };
                 index += 1 + length + 2 * usize::from(braced);
             }
             _ => index += 1,
@@ -489,7 +502,7 @@ pub(crate) fn compatibility_observations_in(
     let mut steered = Vec::new();
     // Native proofs run a segment after a verified leading `cd` in the
     // directory it enters, so their results are looked up there too.
-    let leading_cd = crate::pretool::verified_leading_cd(command, context);
+    let entered = git_entered::Entered::new(command, context);
     // Set once a list item assigns a non-inert shell variable, which every
     // later command inherits when the session had already exported it.
     let mut assigned = false;
@@ -530,7 +543,11 @@ pub(crate) fn compatibility_observations_in(
         // uncertainty. It takes the owners' floor and
         // no permission can allow it, without turning the evaluation into a
         // failure that would hide a disabled permission.
-        if assignment_prefix_is_unsupported(segment) {
+        // A list item that only sets ordinary shell variables was judged above
+        // by names a program reads, not by the fragment in `SSH_OPTS`.
+        if assignment_prefix_is_unsupported(segment)
+            && !(segment.executable.is_none() && sets_ordinary_variables(segment))
+        {
             return Err("native_command_compatibility_context_unsupported");
         }
         // The commit identity only names who Git records; it steers no other
@@ -572,16 +589,11 @@ pub(crate) fn compatibility_observations_in(
                 unrouted
             });
         let cli_segment = unrouted.as_ref().unwrap_or(cli_segment);
-        let proof_context = match &leading_cd {
-            Some((cd_index, cwd)) if index > *cd_index => crate::pretool::PathContext {
-                cwd: Some(cwd.as_str()),
-                ..context
-            },
-            _ => context,
-        };
+        let proof_context = entered.proof(index, context);
         match basename(segment).as_str() {
             "git" => {
-                git::observe_with_contexts(cli_segment, index, &mut result, context, proof_context)
+                let routes = entered.routes(index, context);
+                git::observe_routed(cli_segment, index, &mut result, &routes, proof_context)
             }
             "gh" => {
                 let probe = (proof_context, deadline, environment);
@@ -640,5 +652,10 @@ mod parameter_expansion_regression_tests {
         assert!(expands_nothing("x=$'a'"));
         assert!(plain_parameter_expansions("x=$?"));
         assert!(!plain_parameter_expansions(r#"x="$'$GIT_DIR'""#));
+        assert!(plain_parameter_expansions(r#"slug="${PWD//\//_}""#));
+        assert!(plain_parameter_expansions(r#"base="${name%.md}""#));
+        assert!(!plain_parameter_expansions(r#"part="${name:1:2}""#));
+        assert!(!plain_parameter_expansions(r#"slug="${PWD//x/$(id)}""#));
+        assert!(!plain_parameter_expansions(r#"slug="${GIT_DIR//x/_}""#));
     }
 }

@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+import urllib.error
+import urllib.request
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -22,15 +24,15 @@ from codex_plugin_scanner.guard.cloud_control.server_control_connect_flow import
 )
 from codex_plugin_scanner.guard.diagnostics_bridge import shell_command as _shell_command
 from codex_plugin_scanner.guard.harness_context import HarnessContext
-from codex_plugin_scanner.guard.managed_install_proof import (
-    bind_managed_install_proof,
-    verify_managed_install_proof,
-)
 from codex_plugin_scanner.guard.runtime_artifact_reconciliation import (
     repair_failing_managed_harness_hooks,
 )
 from codex_plugin_scanner.guard.store import GuardStore
 from tests import harness_ops_support as harness_support
+from tests.managed_install_proof_support import (
+    bind_managed_install_proof,
+    verify_managed_install_proof,
+)
 
 from .grok_test_support import grok_hook_command_parts, grok_paths
 
@@ -396,6 +398,73 @@ def test_repair_clears_persistence_error_without_a_native_policy_evaluation(tmp_
     assert health.persistence_error_count == 1
     assert health.last_error_code == "pre_record_failed"
     assert store.count_command_activities() == 0
+
+
+@pytest.mark.parametrize("fail_maintenance", [False, True], ids=["probe", "maintenance"])
+def test_native_decision_stream_repair_clears_health_only_after_success(tmp_path: Path, fail_maintenance: bool) -> None:
+    store = GuardStore(tmp_path / "guard-home", prime_policy_integrity=False)
+    store.record_command_activity_persistence_failure(error_code="pre_record_failed", occurred_at=_NOW)
+    with store._connect() as connection:
+        if fail_maintenance:
+            connection.execute(
+                "create trigger fail_activity before update of maintenance_error_active "
+                "on command_activity_health_active "
+                "when new.maintenance_error_active = 0 begin select raise(abort, 'maintenance failed'); end"
+            )
+        else:
+            connection.execute(
+                "create trigger fail_activity before insert on command_activity "
+                "begin select raise(abort, 'write failed'); end"
+            )
+    daemon = NativeGuardDaemon(store)
+    daemon.start()
+    try:
+        request = urllib.request.Request(
+            f"{daemon.base_url}/v1/protection/repair",
+            data=json.dumps({"check_id": "decision_stream"}).encode("utf-8"),
+            headers={"Content-Type": "application/json", "X-Guard-Token": daemon.auth_token},
+            method="POST",
+        )
+        with pytest.raises(urllib.error.HTTPError) as error:
+            urllib.request.urlopen(request, timeout=5)
+        with error.value as response:
+            assert response.code == 409
+            assert json.load(response)["check_reasons"] == {"decision_stream": "decision_stream_health_unavailable"}
+        health = store.get_command_activity_persistence_health()
+        assert health.active_error_count == 1
+        assert health.last_error_code == ("maintenance_failed" if fail_maintenance else "pre_record_failed")
+
+        with store._connect() as connection:
+            connection.execute("drop trigger fail_activity")
+        with urllib.request.urlopen(request, timeout=5) as response:
+            assert response.status == 200
+            assert json.load(response)["repaired"] is True
+        assert store.get_command_activity_persistence_health().active_error_count == 0
+        assert store.count_command_activities() == 0
+    finally:
+        daemon.stop()
+
+
+@pytest.mark.parametrize(("age_minutes", "expected_errors"), [(0, 1), (11, 0)])
+def test_native_runtime_snapshot_repairs_evidence_after_the_quiet_period(
+    tmp_path: Path, age_minutes: int, expected_errors: int
+) -> None:
+    store = GuardStore(tmp_path / "guard-home", prime_policy_integrity=False)
+    occurred_at = datetime.now(timezone.utc) - timedelta(minutes=age_minutes)
+    store.record_command_activity_persistence_failure(error_code="pre_record_failed", occurred_at=occurred_at)
+    daemon = NativeGuardDaemon(store, home_dir=tmp_path)
+    daemon.start()
+    try:
+        request = urllib.request.Request(
+            f"{daemon.base_url}/v1/runtime?include_receipts=false&include_items=false",
+            headers={"X-Guard-Token": daemon.auth_token},
+        )
+        with urllib.request.urlopen(request, timeout=30) as response:
+            assert response.status == 200
+        assert store.get_command_activity_persistence_health().active_error_count == expected_errors
+        assert store.count_command_activities() == 0
+    finally:
+        daemon.stop()
 
 
 def test_daemon_ownership_change_repairs_stale_managed_grok_hooks(

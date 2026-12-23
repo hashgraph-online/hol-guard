@@ -12,7 +12,7 @@ from .native_business_source_store import ANCHOR_FILE_NAME, SOURCE_FILE_NAME
 from .native_command_control_authority import AUTHORITY_FILE_NAME
 from .native_command_control_binding import read_native_command_control_binding
 from .native_guard_config import WORKSPACE_CONFIG_FILENAMES
-from .native_policy_effective import compose_native_publication
+from .native_policy_effective import compose_native_workspace_publication
 from .native_policy_snapshot_codec import _digest_v3
 from .native_policy_snapshot_constants import (
     NATIVE_POLICY_VERIFIER_KEY_NAME,
@@ -26,6 +26,7 @@ RESIDENT_SCOPE_PREFIX = "resident-v3-"
 FOREIGN_SCOPE_METADATA = -1
 
 if TYPE_CHECKING:
+    from .native_policy_effective import PublicationSettings
     from .runtime.extension_control_runtime import ExtensionControlRuntime
     from .store import GuardStore
 
@@ -181,82 +182,24 @@ class NativePolicySnapshotPublisherInputs(NativePolicySnapshotDirectLaneAck):
             return None
         return metadata.st_mtime_ns, metadata.st_size
 
-    def _resident_paths_match(self, observed: tuple[tuple[str, int, int], ...]) -> bool:
-        """Recheck sampled resident paths without enumerating the directory."""
+    def _live_resident_generation(self) -> int | None:
+        """Ask Rust to bind a lost consumer reply to one live generation."""
+        from .mdm.runtime_request import runtime_answer
 
-        state_dir = self.guard_home / NATIVE_RUNTIME_STATE_DIRECTORY
-        for path_key, mtime_ns, size in observed:
-            try:
-                metadata = (state_dir / path_key).lstat()
-            except OSError:
-                return False
-            if mtime_ns == FOREIGN_SCOPE_METADATA and size == FOREIGN_SCOPE_METADATA:
-                if not stat.S_ISDIR(metadata.st_mode):
-                    return False
-                continue
-            if not stat.S_ISREG(metadata.st_mode) and not stat.S_ISDIR(metadata.st_mode):
-                return False
-            if metadata.st_mtime_ns != mtime_ns or metadata.st_size != size:
-                return False
-        return True
-
-    def _confirm_resident_fingerprint(
-        self,
-        before: tuple[tuple[str, int, int], ...],
-        observed: tuple[tuple[str, int, int], ...],
-        resident_generation: int,
-        observed_directory: tuple[int, int] | None,
-    ) -> tuple[tuple[str, int, int], ...] | None:
-        """Reject ACKs that do not identify the resident observed after push."""
-
-        if before and before != observed:
-            # resident-stop removes the generation file, not its scope directory.
-            # A new authenticated ACK may create the first generation in those
-            # same empty roots. Treat that like cold startup, not replacement
-            # of a resident observed before publication. A pre-existing generation
-            # still requires the original unchanged-before/after fence.
-            before_roots = {path for path, _mtime, _size in before}
-            observed_roots = {path for path, _mtime, _size in observed if "/" not in path}
-            started_in_empty_roots = (
-                all(path.startswith(RESIDENT_SCOPE_PREFIX) and "/" not in path for path in before_roots)
-                and before_roots == observed_roots
-                and any("/generation-" in path and path.endswith(".json") for path, _mtime, _size in observed)
-            )
-            if not started_in_empty_roots:
-                return None
-        if not self._resident_fingerprint_matches_generation(observed, resident_generation):
+        identity = getattr(getattr(self, "_last_runtime_status", None), "identity", None)
+        digest = getattr(identity, "sha256", None)
+        if not isinstance(digest, str):
             return None
-        # Re-read only bounded metadata while the barrier is held. A changed
-        # state-directory identity or sampled path means a resident restarted
-        # after the full post-ACK sample; the stale ACK must not open readiness.
-        if observed_directory is None:
-            if observed:
-                return None
-        elif self._resident_directory_fingerprint() != observed_directory or not self._resident_paths_match(observed):
-            return None
-        return observed
-
-    @staticmethod
-    def _resident_fingerprint_matches_generation(
-        fingerprint: tuple[tuple[str, int, int], ...],
-        resident_generation: int,
-    ) -> bool:
-        """Require the ACK generation to be the newest observed resident."""
-
-        generations: list[int] = []
-        for path_key, _mtime_ns, _size in fingerprint:
-            filename = path_key.rsplit("/", 1)[-1]
-            if not filename.startswith("generation-") or not filename.endswith(".json"):
-                continue
-            raw_generation = filename[len("generation-") : -len(".json")]
-            if not raw_generation.isdigit():
-                return False
-            generations.append(int(raw_generation))
-        # Test doubles may acknowledge without materializing state files. A
-        # real managed resident always publishes at least one generation file;
-        # when files are present, an ACK for anything other than the newest
-        # resident is definitively stale.
-        return not generations or max(generations) == resident_generation
+        answer = runtime_answer(
+            "native-policy-snapshot-resident-probe-v1",
+            "policy-snapshot-resident-probe",
+            {"guard_home": str(self.guard_home.absolute()), "runtime_identity": digest},
+            allow_bundled_helper=True,
+            output_limit=1024,
+            timeout_seconds=1.0,
+        )
+        generation = answer.get("generation") if answer else None
+        return generation if type(generation) is int and 0 < generation < 2**64 else None
 
     @staticmethod
     def _overlay_paths(workspaces: tuple[Path, ...]) -> tuple[Path, ...]:
@@ -276,18 +219,13 @@ class NativePolicySnapshotPublisherInputs(NativePolicySnapshotDirectLaneAck):
 
     def _compiled_effective_policy(
         self, *, settled_only: bool = False, workspaces: frozenset[Path] | None = None
-    ) -> dict[str, object]:
+    ) -> tuple[dict[str, object], str | None]:
         """Build the native snapshot input off the synchronous hook path.
 
         ``settled_only`` omits workspaces still awaiting their first ACK so
         observation compares like with the published snapshot. ``workspaces``
         pins publication to the set its ACK will release.
         """
-
-        from .config import load_guard_config
-        from .config_file_io import ConfigFileTrustError
-        from .harness_posture import compose_watch_revert_deadlines
-        from .native_policy_snapshot_direct_lane_structured import uniform_structured_output_view
 
         with self._condition:
             selected = self._workspace_paths if workspaces is None else self._workspace_paths & workspaces
@@ -298,10 +236,21 @@ class NativePolicySnapshotPublisherInputs(NativePolicySnapshotDirectLaneAck):
         self._compiled_structured_output_view = None
         self._compiled_mcp_relay_harnesses = None
         self._compiled_watch_ends = None
-        configs = [load_guard_config(self.guard_home)]
-        configs.extend(load_guard_config(self.guard_home, workspace=workspace) for workspace in selected_workspaces)
-        # The composer lays the operator's MCP choices over the configured
-        # policy; this side only reads them from the store.
+        publication = None
+        if getattr(self.store, "path", None) == self.guard_home / "guard.db":
+            publication = compose_native_workspace_publication(self.guard_home, selected_workspaces, observed=None)
+        if publication is None:
+            publication = self._compile_workspace_policy_with_legacy_store(selected_workspaces)
+        policy, blocked_request_mode, harnesses, settings = publication
+        self._compiled_blocked_request_mode = blocked_request_mode
+        self._compiled_mcp_relay_harnesses = harnesses
+        self._compiled_structured_output_view = settings.structured_output
+        self._compiled_watch_ends = settings.watch_ends
+        return policy, settings.config_digest
+
+    def _compile_workspace_policy_with_legacy_store(
+        self, selected_workspaces: tuple[Path, ...]
+    ) -> tuple[dict[str, object], str | None, dict[str, object], PublicationSettings]:
         try:
             observed: dict[str, object] = {"mcp_tool_actions": self.store.read_observed_mcp_tool_actions()}
             provider_reader = getattr(self.store, "read_mcp_provider_choices", None)
@@ -314,19 +263,10 @@ class NativePolicySnapshotPublisherInputs(NativePolicySnapshotDirectLaneAck):
             provider_hash = provider_authority_reader()
             if provider_hash is not None:
                 observed["mcp_provider_catalog_hash"] = provider_hash
-        # Rust derives the blocked-request mode and the MCP relay harness views
-        # from the same request that composes the policy.
-        policy, blocked_request_mode, harnesses = compose_native_publication(tuple(configs), observed=observed)
-        self._compiled_blocked_request_mode = blocked_request_mode
-        self._compiled_structured_output_view = uniform_structured_output_view(configs)
-        self._compiled_mcp_relay_harnesses = harnesses
-        # The sidecar signs these beside the postures compiled here, so a
-        # bridge whose daemon is down ends Watch when the daemon would have.
-        try:
-            self._compiled_watch_ends = compose_watch_revert_deadlines(configs)
-        except (ConfigFileTrustError, OSError, RuntimeError, ValueError):
-            self._compiled_watch_ends = None
-        return policy
+        publication = compose_native_workspace_publication(self.guard_home, selected_workspaces, observed=observed)
+        if publication is None:
+            raise NativePolicySnapshotError("native_policy_snapshot_policy_unavailable")
+        return publication
 
     def warm_first_publication(self) -> None:
         """Run the first publication's policy compiles before it is allowed to publish.
@@ -344,7 +284,8 @@ class NativePolicySnapshotPublisherInputs(NativePolicySnapshotDirectLaneAck):
                 return
             workspaces = frozenset(self._workspace_paths)
         try:
-            effective_native_policy_v3(self._compiled_effective_policy(workspaces=workspaces))
+            policy, _ = self._compiled_effective_policy(workspaces=workspaces)
+            effective_native_policy_v3(policy, guard_home=self.guard_home)
         except Exception:
             return
 
@@ -437,20 +378,17 @@ class NativePolicySnapshotPublisherInputs(NativePolicySnapshotDirectLaneAck):
                     self._condition.notify_all()
         source = None
         try:
-            effective_policy = self._compiled_effective_policy(settled_only=True)
-            # ``_compiled_effective_policy`` carries the raw mode beside the
-            # bounded policy so snapshot generation can derive enforce versus
-            # observe. ``config_digest`` deliberately covers only the
-            # bounded policy fields, however; comparing the whole mapping
-            # would make every database heartbeat look like a policy change
-            # and continuously revoke the ACKed snapshot.
-            policy_for_digest = dict(effective_policy)
-            policy_for_digest.pop("mode", None)
-            # Per-harness postures ride the ACK side channel, not the digest.
-            policy_for_digest.pop("harness_postures", None)
+            effective_policy, config_digest = self._compiled_effective_policy(settled_only=True)
+            if config_digest is None:
+                # Older native compilers omit the digest. Mode and harness
+                # postures travel separately from the bounded policy.
+                policy_for_digest = dict(effective_policy)
+                policy_for_digest.pop("mode", None)
+                policy_for_digest.pop("harness_postures", None)
+                config_digest = _digest_v3(policy_for_digest)
             source = self._compiled_business_source()
             current_fingerprint = (
-                cast(str, _digest_v3(policy_for_digest)),
+                config_digest,
                 cast(str, effective_policy["mode"]),
                 self._source_control_fingerprint(self._compiled_command_extensions(), source),
             )

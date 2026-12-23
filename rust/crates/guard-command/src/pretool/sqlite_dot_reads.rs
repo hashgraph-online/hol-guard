@@ -1,0 +1,128 @@
+//! The `sqlite3` dot-commands that only describe a database's schema.
+//!
+//! `sqlite3 FILE ".tables"` and `sqlite3 FILE ".schema items"` print the names
+//! and the `CREATE` text the CLI reads from `sqlite_master`, the same rows a
+//! `select ... from sqlite_master` query returns. Agents reach for them first
+//! when they open an unfamiliar database, so holding them sent every such
+//! look at a schema to review.
+//!
+//! Only these commands are admitted, each spelled exactly: `.tables`,
+//! `.schema`, `.indexes` (and its alias `.indices`) with at most one name or
+//! `LIKE` pattern, `.schema` also with `--indent` or `--nosys`, and
+//! `.fullschema` with `--indent` or nothing. Every other dot-command stays
+//! reviewed: `.output`, `.once`, `.import`, `.save`, `.backup`, `.read`,
+//! `.load`, `.shell`, `.system` and `.cd` write files, load code, run programs
+//! or move the CLI, and the rest are not needed to read a schema. The command
+//! must be the whole argument, separated by single spaces, so no second
+//! command can ride along on another line.
+//!
+//! It also holds the lists that keep a SQL argument from running anything it
+//! does not show: the called functions that are refused, and the suffixes that
+//! make the CLI read an argument as a script file.
+
+/// Dot-commands that print the schema, and whether each takes a name.
+const DESCRIBING: &[(&str, bool)] = &[
+    ("tables", true),
+    ("schema", true),
+    ("indexes", true),
+    ("indices", true),
+    ("fullschema", false),
+];
+
+/// Options that only change how the schema text is laid out.
+fn layout_option(command: &str, word: &str) -> bool {
+    match command {
+        "schema" => matches!(word, "--indent" | "--nosys"),
+        "fullschema" => word == "--indent",
+        _ => false,
+    }
+}
+
+/// Whether `statement` is one schema-describing dot-command.
+pub(super) fn describing_dot_command(statement: &str) -> bool {
+    let Some(rest) = statement.strip_prefix('.') else {
+        return false;
+    };
+    if rest.is_empty() || rest.contains("  ") || rest.ends_with(' ') {
+        return false;
+    }
+    if !rest
+        .bytes()
+        .all(|byte| byte == b' ' || byte.is_ascii_graphic())
+    {
+        return false;
+    }
+    let mut words = rest.split(' ');
+    let Some(command) = words.next() else {
+        return false;
+    };
+    let Some(&(_, takes_name)) = DESCRIBING.iter().find(|(name, _)| *name == command) else {
+        return false;
+    };
+    let mut named = false;
+    for word in words {
+        if layout_option(command, word) && !named {
+            continue;
+        }
+        if !takes_name || named || !name_pattern(word) {
+            return false;
+        }
+        named = true;
+    }
+    true
+}
+
+/// A table name or `LIKE` pattern: letters, digits, `_`, `.`, `%` and `*`.
+/// Quotes, which the CLI would read as a second argument's boundary, are
+/// refused with every other character.
+fn name_pattern(word: &str) -> bool {
+    !word.is_empty()
+        && !word.starts_with('-')
+        && word
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'%' | b'*'))
+}
+
+/// Functions that reach outside the database: the file helpers and the archive
+/// and page extensions the shipped CLI builds in, plus extension loading. These
+/// are ordinary words as well, so only a call is refused. `eval`, `sha3_query`
+/// and `tryeval` run SQL handed to them as text, which the read check never sees.
+pub(super) const UNSAFE_FUNCTIONS: &[&str] = &[
+    "edit",
+    "fsdir",
+    "fts3_tokenizer",
+    "load_extension",
+    "eval",
+    "readfile",
+    "sha3_query",
+    "sqlar_compress",
+    "sqlar_uncompress",
+    "sqlite_dbpage",
+    "tryeval",
+    "writefile",
+    "zipfile",
+];
+
+/// Eponymous virtual tables that read files or raw pages. `FROM fsdir WHERE
+/// path = ...` reads a file with no call at all, so these names are refused
+/// wherever they appear, even as a column name.
+pub(super) const TABLE_FUNCTIONS: &[&str] = &["fsdir", "sqlite_dbpage", "zipfile"];
+
+/// Suffixes the CLI reads a command-line argument by as a script to run.
+const SCRIPT_SUFFIXES: &[&str] = &[".clitest", ".sql", ".txt"];
+
+/// Whether the CLI may take `argument` for the name of a script file. When
+/// such a file exists it runs the file's commands instead of the text, so an
+/// argument that reads as a query would run whatever the file holds. Whether
+/// the file exists is not checked: it could appear between this check and the
+/// run.
+pub(super) fn script_file_name(argument: &str) -> bool {
+    let lowered = argument.trim_end().to_ascii_lowercase();
+    SCRIPT_SUFFIXES
+        .iter()
+        .any(|suffix| lowered.ends_with(suffix))
+}
+
+#[cfg(test)]
+#[path = "sqlite_dot_reads_tests.rs"]
+mod tests;

@@ -42,7 +42,15 @@ pub(super) fn selectors(
         workspace: inputs.get("workspace").and_then(Value::as_str),
         home_dir,
     };
-    site_selectors(harness, payload, guard_home, launch, review)
+    let mut selectors = site_selectors(harness, payload, guard_home, launch, review);
+    // A grant the same agent was given for this site on another route counts too (BPN-T059).
+    let elsewhere = crate::browser_agent_site_grants::elsewhere_in(
+        Path::new(guard_home),
+        harness,
+        &selectors.grant,
+    );
+    selectors.grant.extend(elsewhere);
+    selectors
 }
 
 /// The harness home whose launch the selectors read: the home the lane was bound to, else the
@@ -92,18 +100,23 @@ pub(super) fn answer(
     evaluate: impl Fn(&PolicyDecisionLookupRequestV1) -> Result<Value, String>,
 ) -> Option<(Object, &'static str)> {
     if selectors.relay {
+        selectors.remember_grant();
         return Some((relay::deferred(verdict), "accepted"));
     }
     if !unblocked(lookup, &selectors.deny, &evaluate) {
         return None;
     }
+    let mut gate = crate::browser_own_gate::Gate::default();
     for selector in &selectors.grant {
+        if !gate.reads(selector) {
+            continue;
+        }
         lookup.artifact_id = Some(selector.clone());
         lookup.artifact_hash = None;
         let Ok(found) = evaluate(lookup) else {
             continue;
         };
-        if covers(&found, selector) {
+        if covers(&found, selector) && gate.answered_by(selector) {
             if !unblocked(lookup, &selectors.deny, &evaluate) {
                 return None;
             }

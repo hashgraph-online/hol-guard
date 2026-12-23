@@ -3,7 +3,9 @@
 //! checkout or from a linked worktree `git worktree add` left in `/tmp`.
 //! PreToolUse admits the read; the output review repeats that proof and
 //! still scans the file, instead of withholding the result as unreviewable.
-//! The same holds for a linked worktree's `gitdir` pointer below `.git`.
+//! The same holds for a linked worktree's `gitdir` pointer below `.git`,
+//! the session repository's credential-free `.git/config` and a linked
+//! worktree's `.git` pointer file.
 #![cfg(unix)]
 
 use guard_contracts::NativeHookRequestV1;
@@ -200,4 +202,137 @@ fn a_gitdir_pointer_is_still_scanned_and_screened() {
     std::fs::write(&pointer, &two_lines).unwrap();
     let result = review_post_tool(&read_result(&layout, &layout.main, &pointer, &two_lines));
     assert_ne!(result.model_output_action, "allow_original", "{result:?}");
+}
+
+const GIT_CONFIG_TEXT: &str = "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n\tignorecase = true\n\tprecomposeunicode = true\n";
+
+#[test]
+fn the_session_repository_git_config_keeps_its_output() {
+    let layout = layout();
+    let config = layout.main.join(".git/config");
+    std::fs::write(&config, GIT_CONFIG_TEXT).unwrap();
+    let result = review_post_tool(&read_result(
+        &layout,
+        &layout.main,
+        &config,
+        GIT_CONFIG_TEXT,
+    ));
+    assert_eq!(result.model_output_action, "allow_original", "{result:?}");
+    assert_eq!(result.reason_code, "source_full_scan_allow", "{result:?}");
+}
+
+#[test]
+fn a_linked_worktree_git_pointer_file_keeps_its_output() {
+    let layout = layout();
+    let pointer = layout.linked.join(".git");
+    let text = std::fs::read_to_string(&pointer).unwrap();
+    let result = review_post_tool(&read_result(&layout, &layout.linked, &pointer, &text));
+    assert_eq!(result.model_output_action, "allow_original", "{result:?}");
+    assert_eq!(result.reason_code, "source_full_scan_allow", "{result:?}");
+}
+
+#[test]
+fn a_git_config_with_credentials_or_from_another_repository_stays_withheld() {
+    let layout = layout();
+    let config = layout.main.join(".git/config");
+    let credentialed = format!(
+        "{GIT_CONFIG_TEXT}[remote \"origin\"]\n\turl = https://agent:{}@example.test/org/app.git\n",
+        token()
+    );
+    std::fs::write(&config, &credentialed).unwrap();
+    let result = review_post_tool(&read_result(&layout, &layout.main, &config, &credentialed));
+    assert_ne!(result.model_output_action, "allow_original", "{result:?}");
+    let helper = format!("{GIT_CONFIG_TEXT}[credential]\n\thelper = store\n");
+    std::fs::write(&config, &helper).unwrap();
+    let result = review_post_tool(&read_result(&layout, &layout.main, &config, &helper));
+    assert_ne!(result.model_output_action, "allow_original", "{result:?}");
+    let other = layout.sibling.join(".git/config");
+    std::fs::write(&other, GIT_CONFIG_TEXT).unwrap();
+    let result = review_post_tool(&read_result(&layout, &layout.main, &other, GIT_CONFIG_TEXT));
+    assert_ne!(result.model_output_action, "allow_original", "{result:?}");
+}
+
+#[test]
+fn a_git_config_with_ambiguous_line_boundaries_stays_withheld() {
+    let layout = layout();
+    let config = layout.main.join(".git/config");
+    for text in [
+        "\u{feff}[credential]\n\thelper = store\n",
+        "[core][credential]\n\thelper = store\n",
+        "[core][CREDENTIAL]\n\thelper = store\n",
+        "[core]\n\tbare = false\r[credential]\n\thelper = store\n",
+    ] {
+        std::fs::write(&config, text).unwrap();
+        let result = review_post_tool(&read_result(&layout, &layout.main, &config, text));
+        assert_ne!(result.model_output_action, "allow_original", "{result:?}");
+    }
+}
+
+#[test]
+fn stale_git_pointer_output_stays_withheld() {
+    let layout = layout();
+    let pointer = layout.linked.join(".git");
+    let captured = "gitdir: /example/other\n";
+    let result = review_post_tool(&read_result(&layout, &layout.linked, &pointer, captured));
+    assert_ne!(result.model_output_action, "allow_original", "{result:?}");
+}
+
+#[test]
+fn a_git_config_with_a_continued_line_stays_withheld() {
+    let layout = layout();
+    let config = layout.main.join(".git/config");
+    let continued = format!(
+        "{GIT_CONFIG_TEXT}[remote \"origin\"]\n\turl = https://agent:\\\n{}@example.test/org/app.git\n",
+        "pw".repeat(8)
+    );
+    std::fs::write(&config, &continued).unwrap();
+    let result = review_post_tool(&read_result(&layout, &layout.main, &config, &continued));
+    assert_ne!(result.model_output_action, "allow_original", "{result:?}");
+}
+
+#[test]
+fn config_output_must_match_the_screened_config_even_with_line_anchors() {
+    let layout = layout();
+    let config = layout.main.join(".git/config");
+    std::fs::write(&config, GIT_CONFIG_TEXT).unwrap();
+
+    let presentation = "[.git/config#ABCD]\n1:[core]\n2:\trepositoryformatversion = 0\n…\n7:\tprecomposeunicode = true\n\n[Showing lines 1-2 of 7]";
+    let result = review_post_tool(&read_result(&layout, &layout.main, &config, presentation));
+    assert_eq!(result.model_output_action, "allow_original", "{result:?}");
+
+    let bounded = "[.git/config#ABCD]\n1:[core]\n\n[6 more lines in file. Use :2- to continue]";
+    let result = review_post_tool(&read_result(&layout, &layout.main, &config, bounded));
+    assert_eq!(result.model_output_action, "allow_original", "{result:?}");
+
+    // The file on disk is clean again, but the host captured different text.
+    let continued =
+        "[remote \"origin\"]\n\turl = https://agent:\\\nsynthetic@example.invalid/org/app.git\n";
+    for captured in [
+        continued,
+        "[credential]\n\thelper = store",
+        "[.git/config#ABCD]\n1:[credential]\n2:\thelper = store",
+        "[.git/config#ABCD]\n1:[core]\n2:\trepositoryformatversion = 0\n[credential]\n\thelper = store",
+        "[.git/config#ABCD]\n1:[core]\n2:\trepositoryformatversion = …",
+        "[.git/config#ABCD]\n1:[core]\n2:\thelper = store",
+        "[.git/config#ABCD]\n1:[core]\n\n[9 more lines in file. Use :2- to continue]",
+        "[.git/config#ABCD]\n1:[credential]\n\n[6 more lines in file. Use :2- to continue]",
+    ] {
+        let result = review_post_tool(&read_result(&layout, &layout.main, &config, captured));
+        assert_ne!(result.model_output_action, "allow_original", "{result:?}");
+    }
+}
+
+#[test]
+fn nested_config_headers_name_the_screened_workspace_file() {
+    let layout = layout();
+    let config = layout.main.join("component/.git/config");
+    plant(&config, GIT_CONFIG_TEXT);
+    let output = "[component/.git/config#ABCD]\n1:[core]\n2:\trepositoryformatversion = 0";
+    let result = review_post_tool(&read_result(&layout, &layout.main, &config, output));
+    assert_eq!(result.model_output_action, "allow_original", "{result:?}");
+    for header in [".git/config", "other/.git/config"] {
+        let output = format!("[{header}#ABCD]\n1:[core]\n2:\trepositoryformatversion = 0");
+        let result = review_post_tool(&read_result(&layout, &layout.main, &config, &output));
+        assert_ne!(result.model_output_action, "allow_original", "{result:?}");
+    }
 }

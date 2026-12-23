@@ -97,7 +97,7 @@ mod result_models;
 pub use result_models::{PackageEvalResult, SupplyChainUserCopy};
 #[path = "supply_chain_package_eval/review_settlement.rs"]
 mod review_settlement;
-pub use review_settlement::REVIEW_SETTLEMENT_KEY;
+pub use review_settlement::{DEFAULT_BLOCK_MESSAGE, REVIEW_SETTLEMENT_KEY};
 #[path = "supply_chain_package_eval/service_contracts.rs"]
 mod service_contracts;
 pub use service_contracts::{
@@ -164,6 +164,11 @@ mod evidence;
 use evidence::persist_evidence;
 #[path = "supply_chain_package_eval/targets.rs"]
 mod targets;
+#[path = "supply_chain_package_eval/uv_sync_install_set.rs"]
+mod uv_sync_install_set;
+#[cfg(test)]
+#[path = "supply_chain_package_eval/uv_sync_install_set_tests.rs"]
+mod uv_sync_install_set_tests;
 use targets::{cloud_evaluation_targets, evaluation_targets, sha256_hex};
 #[path = "supply_chain_package_eval/target_integrity.rs"]
 mod target_integrity;
@@ -283,7 +288,7 @@ mod cloud_packages;
 mod cloud_rule_ids;
 use cloud_packages::{
     bun_lockfile_binary_fallback_packages, command_uses_alternate_package_index,
-    package_from_cloud_result,
+    deciding_packages_first, package_from_cloud_result,
 };
 use cloud_rule_ids::set_cloud_matched_rule_id;
 #[path = "supply_chain_package_eval/local_manifests.rs"]
@@ -304,6 +309,19 @@ use registry_install_identity::{
 #[path = "supply_chain_package_eval/registry_install_tree.rs"]
 mod registry_install_tree;
 use registry_install_tree::git_free_install_tree;
+#[path = "supply_chain_package_eval/registry_popularity.rs"]
+mod registry_popularity;
+use registry_popularity::POPULAR_REGISTRY_PACKAGE_FIELD;
+#[path = "supply_chain_package_eval/connected_driver.rs"]
+mod connected_driver;
+#[path = "supply_chain_package_eval/connected_driver_source.rs"]
+mod connected_driver_source;
+pub use connected_driver::{
+    CONNECTED_BROWSER_DRIVERS_KEY, CONNECTED_DRIVER_CODE, DRIVER_VERSION_MISMATCH_CODE,
+};
+pub use registry_popularity::{
+    popular_watched_npm_package, NPM_WEEKLY_DOWNLOADS_BASE_URL, POPULAR_WEEKLY_DOWNLOADS,
+};
 #[path = "supply_chain_package_eval/fallback_packages.rs"]
 mod fallback_packages;
 use fallback_packages::{

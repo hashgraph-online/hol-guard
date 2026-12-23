@@ -241,8 +241,19 @@ fn quoting_that_hides_syntax_in_a_substitution_is_still_refused() {
         assert!(bounded_substitutions(command).is_none(), "{command}");
     }
     let controls = controls(github("enabled", None), false);
-    let command = "echo $(grep -l \"a\\\"|gh pr merge 1\" x); git status";
+    let command = "touch $(grep -l \"a\\\"|gh pr merge 1\" x); git status";
     assert_eq!(decision(&controls, command).1, FAILED, "{command}");
+    // Printed, the pattern is text `grep` reads, as it is in the quoted form.
+    assert_eq!(
+        decision(
+            &controls,
+            "echo $(grep -l \"a\\\"|gh pr merge 1\" x); git status"
+        ),
+        decision(
+            &controls,
+            "echo \"$(grep -l \"a\\\"|gh pr merge 1\" x)\"; git status"
+        ),
+    );
     // A merge the substitution runs keeps every word in the text, so it takes
     // the owner's review floor rather than the failure, and never allow.
     let command = "echo $(grep -l \"a\\|b\" x | gh pr merge 1); git status";
@@ -271,16 +282,17 @@ fn a_substitution_that_runs_a_contributed_program_takes_that_owner_floor() {
         github("enabled", Some("command.github.permission.merge-remote")),
         false,
     );
-    for command in [
-        "echo $(gh pr list); git status",
-        "echo \"$(gh pr view 12 --json state)\"",
-    ] {
-        let (action, code) = decision(&enabled, command);
-        assert_ne!(code, FAILED, "{command}");
-        assert_eq!(action, "review", "{command}: {code}");
-        // A blocked permission of the same owner still blocks the command.
-        assert_eq!(decision(&disabled, command).0, "block", "{command}");
-    }
+    let command = "echo $(gh pr list); git status";
+    let (action, code) = decision(&enabled, command);
+    assert_ne!(code, FAILED, "{command}");
+    assert_eq!(action, "review", "{command}: {code}");
+    // A blocked permission of the same owner still blocks the command.
+    assert_eq!(decision(&disabled, command).0, "block", "{command}");
+    // A read printed as a whole quoted word is judged as the read itself,
+    // and the blocked permission still blocks it.
+    let command = "echo \"$(gh pr view 12 --json state)\"";
+    assert_eq!(decision(&enabled, command).0, "allow", "{command}");
+    assert_eq!(decision(&disabled, command).0, "block", "{command}");
     // A value assigned and then printed is judged as the read that makes it,
     // even when the name also appears in that read, and the blocked
     // permission still blocks it.

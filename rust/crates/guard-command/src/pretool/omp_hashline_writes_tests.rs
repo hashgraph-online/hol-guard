@@ -199,3 +199,27 @@ fn bare_rows_that_read_as_something_else_stay_unproven() {
         assert_eq!(targets(input), None, "{input:?}");
     }
 }
+
+#[test]
+fn local_scratch_headers_report_the_scheme_path() {
+    assert_eq!(
+        targets("*** Begin Patch\n[local://checks.md#0063]\nPUT 1.=1:\n+x\n*** End Patch\n"),
+        Some(vec!["local://checks.md".to_owned()])
+    );
+    assert_eq!(
+        targets("[*** Update File: local://plans/next.md#0AC4]\nPUT >$:\n+x\n"),
+        Some(vec!["local://plans/next.md".to_owned()])
+    );
+    for input in [
+        "[local://#0AC4]\nPUT 1.=1:\n+x\n",
+        "[local://../notes.md#0AC4]\nPUT 1.=1:\n+x\n",
+        "[local://.hidden.md#0AC4]\nPUT 1.=1:\n+x\n",
+        "[local:///etc/hosts#0AC4]\nPUT 1.=1:\n+x\n",
+        "[local://notes.md:1-4#0AC4]\nPUT 1.=1:\n+x\n",
+        "[local://%2e%2e/notes.md#0AC4]\nPUT 1.=1:\n+x\n",
+        "[local://~/notes.md#0AC4]\nPUT 1.=1:\n+x\n",
+        "[skill://notes.md#0AC4]\nPUT 1.=1:\n+x\n",
+    ] {
+        assert_eq!(targets(input), None, "{input:?}");
+    }
+}

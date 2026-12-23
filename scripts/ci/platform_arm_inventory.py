@@ -45,6 +45,10 @@ Verdicts:
 ``other-platform``
     `#[cfg(all(not(unix), not(windows)))]`: Windows takes an arm of its own, so
     this one only covers platforms Guard does not ship for.
+``telemetry-only``
+    The arm feeds a count or a report and never decides an action. Its Windows
+    value makes the report say the data is unavailable; nothing is allowed,
+    reviewed or denied because of it.
 
 Usage::
 
@@ -70,6 +74,7 @@ VERDICTS = (
     "windows-unsupported",
     "windows-permissive",
     "other-platform",
+    "telemetry-only",
 )
 UNREVIEWED = "unreviewed"
 

@@ -16,6 +16,7 @@ use crate::daemon_policy_authority::{
 use super::host::{self, Caller};
 use super::leftovers;
 use super::records::{self, int, owner, text};
+use super::RETIRE_SIGNAL_GRACE;
 
 #[path = "daemon_manage_retire_state.rs"]
 mod state;
@@ -24,7 +25,6 @@ pub(super) use leftovers::identity_for_retirement;
 pub(super) use state::record_retirement;
 use state::retire_state_daemon;
 
-const DEFAULT_WAIT: Duration = Duration::from_secs(1);
 const ORPHAN_REAP_TIMEOUT: Duration = Duration::from_secs(15);
 const ORPHAN_REAP_LAUNCH_RESERVE: Duration = Duration::from_millis(250);
 const ORPHAN_REAP_MAX_BUDGET_MS: u128 = 60_000;
@@ -123,8 +123,8 @@ pub(super) fn retire_pid(
 ) -> bool {
     let marker = expected.start_marker;
     let wait = || match deadline.remaining() {
-        None => host::wait_for_death(pid, DEFAULT_WAIT),
-        Some(remaining) => host::wait_for_death(pid, remaining.min(DEFAULT_WAIT)),
+        None => host::wait_for_death(pid, RETIRE_SIGNAL_GRACE),
+        Some(remaining) => host::wait_for_death(pid, remaining.min(RETIRE_SIGNAL_GRACE)),
     };
     let terminate_exact = |creation_time: i64| {
         start_marker_matches(pid, marker) && owner_marker_matches(pid, expected.owner_marker) && {

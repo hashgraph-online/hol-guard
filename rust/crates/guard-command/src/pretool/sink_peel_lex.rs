@@ -26,14 +26,22 @@ pub(super) fn lex_marked(command: &str) -> Result<Lexed, &'static str> {
     // Where the current word starts, whether any of it was quoted or escaped,
     // and whether an unquoted glob character appeared in it.
     let (mut start, mut quoted_word, mut glob_word) = (0, false, false);
+    // How much of the word was read when its first quote or escape came, and
+    // whether the word sits where the shell reads `NAME=value` as an
+    // assignment: `'CI=1' npm` runs a command named `CI=1`, but the quotes
+    // are gone once lexed, so that reading cannot be given back exactly.
+    let (mut first_quote, mut at_command) = (None::<usize>, true);
     let mut index = 0;
     while index < characters.len() {
         let character = characters[index];
         if word.is_none() {
-            (start, quoted_word, glob_word) = (index, false, false);
+            (start, quoted_word, glob_word, first_quote) = (index, false, false, None);
         }
         if character == ' ' || character == '\t' {
             if let Some(value) = word.take() {
+                if quoted_assignment_name(&value, first_quote, &mut at_command) {
+                    (exact, beyond) = (false, true);
+                }
                 tokens.push((value, false));
                 globs.push((glob_word && !quoted_word).then_some((start, index)));
                 beyond |= glob_word && quoted_word;
@@ -49,6 +57,9 @@ pub(super) fn lex_marked(command: &str) -> Result<Lexed, &'static str> {
             index += 2;
         } else if OPERATOR.contains(character) {
             if let Some(value) = word.take() {
+                if quoted_assignment_name(&value, first_quote, &mut at_command) {
+                    (exact, beyond) = (false, true);
+                }
                 tokens.push((value, false));
                 globs.push((glob_word && !quoted_word).then_some((start, index)));
                 beyond |= glob_word && quoted_word;
@@ -59,9 +70,11 @@ pub(super) fn lex_marked(command: &str) -> Result<Lexed, &'static str> {
             }
             tokens.push((characters[index..end].iter().collect(), true));
             globs.push(None);
+            at_command = true;
             index = end;
         } else if character == '\'' {
             quoted_word = true;
+            first_quote.get_or_insert(word.as_ref().map_or(0, String::len));
             let end = characters[index + 1..]
                 .iter()
                 .position(|character| *character == '\'')
@@ -72,6 +85,7 @@ pub(super) fn lex_marked(command: &str) -> Result<Lexed, &'static str> {
             index = end + 1;
         } else if character == '"' {
             quoted_word = true;
+            first_quote.get_or_insert(word.as_ref().map_or(0, String::len));
             let buffer = word.get_or_insert_with(String::new);
             index += 1;
             loop {
@@ -100,6 +114,7 @@ pub(super) fn lex_marked(command: &str) -> Result<Lexed, &'static str> {
             }
         } else if character == '\\' {
             quoted_word = true;
+            first_quote.get_or_insert(word.as_ref().map_or(0, String::len));
             if matches!(characters.get(index + 1), None | Some(&'\n')) {
                 return Err("unsupported escape");
             }
@@ -155,6 +170,9 @@ pub(super) fn lex_marked(command: &str) -> Result<Lexed, &'static str> {
         }
     }
     if let Some(value) = word.take() {
+        if quoted_assignment_name(&value, first_quote, &mut at_command) {
+            (exact, beyond) = (false, true);
+        }
         tokens.push((value, false));
         globs.push((glob_word && !quoted_word).then_some((start, characters.len())));
         beyond |= glob_word && quoted_word;
@@ -165,6 +183,22 @@ pub(super) fn lex_marked(command: &str) -> Result<Lexed, &'static str> {
         globs,
         inexact_beyond_globs: beyond,
     })
+}
+
+/// Whether `value`, a word just read, is assignment-shaped in a command's
+/// leading `NAME=value` run with its name quoted or escaped, which the shell
+/// runs as a command name. `first_quote` is how many bytes of `value` came
+/// before its first quote or escape. Moves `at_command` off at the first
+/// other word. Each word is scanned once here, not once per quote in it.
+fn quoted_assignment_name(value: &str, first_quote: Option<usize>, at_command: &mut bool) -> bool {
+    if !*at_command {
+        return false;
+    }
+    if crate::parser_executables::assignment_name(value).is_none() {
+        *at_command = false;
+        return false;
+    }
+    first_quote.is_some_and(|at| !value[..at].contains('='))
 }
 
 /// Whether a `~` following `word` sits where Bash expands it in an
@@ -202,4 +236,15 @@ fn merge_at(characters: &[char], index: usize) -> bool {
             characters.get(index + 4).copied(),
             None | Some(' ' | '\t' | '|' | ';')
         ) || characters.get(index + 4..index + 6) == Some(&['&', '&'][..]))
+}
+
+/// Whether `text` is a single Python heredoc with no `cd` in front: nothing
+/// is wrapped, so the sink runs it as it stands. Only the first line is
+/// shell; the body is the program's source, which the shell never lexes. A
+/// comment such as `# it's` is an unbalanced quote to a shell lexer, and
+/// lexing the body refused the call, sending a plain inline run to Guard's
+/// Python sink instead of the native one.
+pub(super) fn unwrapped_python_heredoc(text: &str) -> bool {
+    crate::python_heredoc_eval::python_heredoc_argv(text)
+        .is_some_and(|argv| argv.first().map(String::as_str) != Some("cd"))
 }

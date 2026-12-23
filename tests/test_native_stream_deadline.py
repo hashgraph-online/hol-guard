@@ -51,7 +51,13 @@ def test_package_intent_capacity_wait_uses_the_earlier_deadline(
         identity=SimpleNamespace(path=runtime, sha256="a" * 64),
         capabilities=SimpleNamespace(features=("resident-protocol-v2", "package-authority-v1")),
     )
-    monkeypatch.setattr(package_authority, "native_runtime_status", lambda: status)
+    probe_deadlines: list[float] = []
+
+    def runtime_status(*, deadline_monotonic: float) -> SimpleNamespace:
+        probe_deadlines.append(deadline_monotonic)
+        return status
+
+    monkeypatch.setattr(package_authority, "native_runtime_status", runtime_status)
     monkeypatch.setattr(package_authority, "_isolated_environment", lambda: {})
     monkeypatch.setattr(package_authority, "native_record_resident_failure", lambda *args, **kwargs: None)
     monkeypatch.setattr(pools, "_client_pool_for", lambda *args: pool)
@@ -66,6 +72,9 @@ def test_package_intent_capacity_wait_uses_the_earlier_deadline(
             deadline_monotonic=started + inherited_budget_seconds,
         )
         assert result is None
+        assert len(probe_deadlines) == 1
+        assert started < probe_deadlines[0] <= started + inherited_budget_seconds
+        assert probe_deadlines[0] - started < 0.25
         assert pools.native_resident_client_failure_code() == "native_client_pool_exhausted"
         assert time.monotonic() - started < 0.5
     finally:

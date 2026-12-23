@@ -5,13 +5,21 @@ import uuid
 
 import pytest
 
-from codex_plugin_scanner.guard.runtime_transition_hook_probe import (
-    PROBE_FIELD,
-    PROBE_SCHEMA,
-    transition_hook_observation,
-    transition_hook_probe,
-)
+from codex_plugin_scanner.guard.native_context import _resolve_existing_digest_home, native_context_digest
 from tests.test_native_decision_receipt import _receipt
+
+PROBE_FIELD = "guard_transition_probe"
+PROBE_SCHEMA = "hol-guard.transition-hook-probe.v1"
+
+
+def _correlate(payload, receipt):
+    answer = native_context_digest(
+        "transition_hook_observation",
+        {"payload": payload, "receipt": receipt},
+        guard_home=_resolve_existing_digest_home(None),
+    )
+    assert answer is not None
+    return answer.get("transition_hook_observation")
 
 
 def probe_payload(command="pwd"):
@@ -42,8 +50,7 @@ def test_probe_metadata_is_strict_and_never_a_decision_override(fault):
             "request": ("request_id", "request-1"),
         }[fault]
         payload[PROBE_FIELD][field] = value
-    assert transition_hook_probe(payload) is None
-    assert transition_hook_observation(payload, None) is None
+    assert _correlate(payload, None) is None
 
 
 @pytest.mark.parametrize("fault", [None, "request", "event", "harness", "observe", "secret"])
@@ -62,7 +69,9 @@ def test_bridge_probe_sideband_requires_fresh_redacted_enforcing_receipt(fault):
     receipt = _receipt(**overrides)
     if fault == "secret":
         receipt["command"] = "private command must not be emitted"
-    observation = transition_hook_observation(payload, receipt)
+    correlation = _correlate(payload, receipt)
+    assert correlation is not None and correlation["request_id"] == request_id
+    observation = correlation["observation"]
     if fault is None:
         assert observation is not None and "private command must not be emitted" not in json.dumps(observation)
     else:
@@ -83,33 +92,9 @@ def test_omp_receipt_is_bound_to_fresh_probe_id():
         observed_policy_action="block",
         reason_code="native_command_permission_disabled",
     )
-    observation = transition_hook_observation(payload, receipt)
+    correlation = _correlate(payload, receipt)
+    assert correlation is not None and correlation["request_id"] == request_id
+    observation = correlation["observation"]
     assert observation is not None
     assert observation["native_receipt"]["harness"] == "omp"
     assert observation["native_receipt"]["decision_id"] == receipt["decision_id"]
-
-
-def test_probe_leaves_the_review_most_of_the_hook_budget(monkeypatch):
-    import time
-
-    from codex_plugin_scanner.guard import runtime_transition_hook_probe as module
-
-    calls = []
-
-    def digest(kind, material, **kwargs):
-        calls.append(kwargs)
-        return None
-
-    monkeypatch.setattr(module, "native_context_digest", digest)
-    deadline = time.monotonic() + 0.4
-
-    assert transition_hook_probe(probe_payload(), deadline_monotonic=deadline) is None
-    # The digest grants a cold resident a multi-second allowance on top of its
-    # timeout; the hard deadline is what keeps that inside the hook's answer.
-    # The probe only names diagnostics, so the review that decides keeps at
-    # least half of what was left.
-    assert deadline - calls[-1]["hard_deadline_monotonic"] >= 0.2 - 0.01
-    assert 0 < calls[-1]["timeout_seconds"] <= 0.2
-
-    transition_hook_probe(probe_payload())
-    assert "hard_deadline_monotonic" not in calls[-1]

@@ -217,7 +217,7 @@ fn settled_for(subject: &McpToolPolicySubjectV1, home: &Path) -> Vec<String> {
         .expect("browser intent");
     let risks = vec![RISKS[0].to_owned()];
     let mut observed = Vec::new();
-    for _ in 0..4 {
+    for _ in 0..6 {
         let ctx = Ctx {
             observations: &observed,
             lookup: None,
@@ -233,7 +233,8 @@ fn settled_for(subject: &McpToolPolicySubjectV1, home: &Path) -> Vec<String> {
                 let result = if crate::relay_session_handoff::is_need(&need) {
                     crate::relay_session_handoff::answer(Some(home), &need)
                 } else {
-                    answer(None, Some(home), &need)
+                    crate::browser_agent_site_grants::answer(None, Some(home), &need)
+                        .or_else(|| answer(None, Some(home), &need))
                 };
                 observed.push(McpToolPolicyObservationV1 {
                     need,
@@ -285,4 +286,28 @@ fn a_cursor_relay_takes_the_session_its_hook_handed_over_under_the_launched_pack
         bound.iter().all(|selector| tried.contains(selector)),
         "the handed session scopes the hook's grants: {tried:?}"
     );
+}
+
+/// The card and "First time on this site" read the kind back from the filed intent.
+#[test]
+fn a_filed_intent_keeps_the_kind_of_secret_a_call_types() {
+    let mut subject = super::super::tests::subject();
+    subject.artifact.command = Some("browser_type".to_owned());
+    let typed = [
+        ("element", "Password"),
+        ("ref", "e1"),
+        ("text", "example words"),
+    ];
+    subject.arguments = guard_contracts::McpToolArgumentsV1::Mapping {
+        entries: typed
+            .map(|(key, value)| (key.to_owned(), Value::from(value)))
+            .into_iter()
+            .collect(),
+    };
+    let intent = normalized_browser_intent(&subject.artifact, &subject.arguments)
+        .expect("normalizes")
+        .expect("browser intent");
+    let filed = filed_intent(&intent).expect("filed");
+    assert_eq!(filed["secret_kind"], serde_json::json!("password"));
+    assert!(!filed.to_string().contains("example words"));
 }

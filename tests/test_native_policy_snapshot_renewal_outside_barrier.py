@@ -23,6 +23,7 @@ class _Publisher:
         self._condition = threading.Condition()
         self._closed = False
         self._acked = False
+        self._last_error: str | None = None
         self._poll_interval_seconds = 0.05
         self._retry_not_before_monotonic: float | None = None
         self._renewal_due_monotonic: float | None = None
@@ -73,3 +74,27 @@ def test_renewal_leaves_the_barrier_lock_free(monkeypatch: pytest.MonkeyPatch) -
     assert publisher.barrier_free_during_renewal == [True, True]
     # Expiry is still checked under the lock before each renewal.
     assert publisher.expired_checks >= 3
+
+
+def test_unavailable_plan_defers_publication_until_recovery(monkeypatch: pytest.MonkeyPatch) -> None:
+    publisher = _Publisher()
+    plan = publication.publisher_transitions()
+    assert plan is not None
+    attempts = iter((None, plan))
+    errors = []
+
+    def load():
+        errors.append(publisher._last_error)
+        return next(attempts)
+
+    def publish(*, renew_after_generation: int | None) -> None:
+        assert len(errors) == 2
+        assert renew_after_generation is None
+        publisher._closed = True
+
+    monkeypatch.setattr(publication, "reconcile_policy_inputs", lambda _publisher: None)
+    monkeypatch.setattr(publication, "publisher_transitions", load)
+    monkeypatch.setattr(publisher, "_renew_direct_lane_ack", publisher._publish_event.set)
+    monkeypatch.setattr(publisher, "_publish_once", publish)
+    publication.NativePolicySnapshotPublicationMixin._run_until_closed(publisher, publisher)  # type: ignore[arg-type]
+    assert errors == [None, "native_policy_publisher_transitions_unavailable"]

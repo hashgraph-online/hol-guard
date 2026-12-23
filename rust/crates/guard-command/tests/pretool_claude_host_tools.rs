@@ -101,17 +101,25 @@ fn unlisted_and_unregistered_tools_keep_review() {
 }
 
 #[test]
-fn the_turn_tools_are_left_to_their_closed_shape_check() {
-    // The turn tools have their own closed-shape proof. This list must not
-    // admit a shape that proof refuses, such as a plan item that names a path.
+fn the_turn_tools_are_declared_host_tools() {
+    // The Claude Code harness profile declares the turn tools, so a call from
+    // the app's own server is admitted on that declaration: a plan item's
+    // text that looks like a path is display text the app draws. A command
+    // in the arguments still keeps the review.
     let plan = call(
         "mcp__ccd_turn__update_plan",
         "sdk",
         json!({"items": [{"content": "Step", "status": "pending", "path": ".env"}]}),
     );
     let result = evaluate("claude-code", &plan);
-    assert!(!allowed(&result), "{}", result.reason_code);
-    assert_ne!(result.reason_code, "native_claude_host_tool");
+    assert!(allowed(&result), "{}", result.reason_code);
+    assert_eq!(result.reason_code, "native_claude_host_tool");
+    let command = call(
+        "mcp__ccd_turn__wrap_up",
+        "sdk",
+        json!({"recap": "Done", "command": "make deploy"}),
+    );
+    assert!(!allowed(&evaluate("claude-code", &command)));
 }
 
 #[test]
@@ -305,4 +313,24 @@ fn the_output_of_a_host_tool_is_recognized_only_for_claude() {
     output["tool_response"] = json!([{"type": "text", "text": "ok"}]);
     assert!(claude_host_tool_output(&output, "claude-code"));
     assert!(!claude_host_tool_output(&output, "cursor"));
+}
+
+#[test]
+fn the_context_window_stamp_keeps_app_tools_allowed() {
+    // Claude Code stamps every hook with the model's context size.
+    for (tool, input) in [
+        ("mcp__ccd_turn__update_plan", json!({"advance": true})),
+        (
+            "mcp__ccd_session_mgmt__list_sessions",
+            json!({"linked": true}),
+        ),
+        ("mcp__terminal__read_terminal", json!({"lines": 50})),
+    ] {
+        let mut payload = call(tool, "sdk", input);
+        payload["context_window"] = json!({"context_window_size": 200000});
+        payload["effort"] = json!({"level": "medium"});
+        payload["prompt_id"] = json!("prompt");
+        let result = evaluate("claude-code", &payload);
+        assert!(allowed(&result), "{tool}: {}", result.reason_code);
+    }
 }

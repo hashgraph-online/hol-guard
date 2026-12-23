@@ -8,22 +8,31 @@
 //!
 //! The hook leaves a call to the relay only when all of these hold:
 //! - it is the plain browser review a site grant may answer ([`super::site_selectors`]);
-//! - the call is a routine inspection with no target, no shared-profile risk and a clean surface;
+//! - the call is an inspection with no target and a clean surface, and is routine apart from a
+//!   shared profile;
 //! - every launch the harness declares for the server is this runtime's own `mcp-relay`
 //!   (`policy_enforcement_browser_launch.rs`), so the relay is on the call's path, and each relay
 //!   decides with the Guard home whose grants the hook read;
-//! - the approval gate saved a site grant for the call's driver.
+//! - the approval gate saved a site grant for the call's driver. Under a shared profile, such as a
+//!   remote-debugging attach, only a `session-site` grant may cover a call (PRD 5.5), so the grant
+//!   must be one bound to this harness session.
+//!
+//! A call that types a saved browser secret (BPN-T074) is left to the relay the same way, with no
+//! grant needed: only the relay knows whether the page is on the site the secret is bound to, and
+//! it asks before the first use whatever grant covers the page.
 //!
 //! Leaving a call to the relay grants nothing: the relay applies its full policy, so a page no
 //! grant covers, or a site the user blocked, is still reviewed or blocked there.
 
 use std::path::Path;
 
+use guard_command::browser_driver_match::BrowserToolCallIdentity;
 use guard_command::hook_responses::Object;
 use rusqlite::{params, OptionalExtension};
 use serde_json::{json, Map, Value};
 
 use super::super::review_request::browser::HookLaunch;
+use crate::browser_fill;
 use crate::browser_grant_eligibility::{grant_tier, surface_clean, GrantTier};
 use crate::local_store_read::{open_read_only_cached, STORE_FILE_NAME};
 use crate::mcp_tool_policy_grants::category_for;
@@ -36,7 +45,7 @@ const SELECTOR_PREFIX: &str = "browser-grant:v2:";
 const DEFAULT_EVENT: &str = "PreToolUse";
 pub(crate) const RELAY_REASON_CODE: &str = "browser-relay-page-check";
 const RELAY_REASON: &str =
-    "Guard's relay checks the open page against your site approvals before this browser read runs.";
+    "Guard's relay checks the open page against your approvals before this browser call runs.";
 
 /// Whether the relay, not the hook, decides this call. `intent` and `risks` are the scoped
 /// intent and risk categories the hook files for it.
@@ -48,11 +57,36 @@ pub(crate) fn relay_decides(
     intent: &Value,
     risks: &[String],
 ) -> bool {
-    let Some(driver) = untargeted_read(intent, risks) else {
+    if types_saved_secret(harness, payload, intent) {
+        return launch_relayed(harness, payload, guard_home, launch);
+    }
+    let Some((driver, tier)) = untargeted(intent, risks) else {
         return false;
     };
+    let session = match tier {
+        GrantTier::Routine => None,
+        GrantTier::SharedSession => match hex_text(intent, "session_ref_digest") {
+            Some(session) => Some(session),
+            None => return false,
+        },
+    };
     launch_relayed(harness, payload, guard_home, launch)
-        && driver_granted(Path::new(guard_home), harness, driver)
+        && driver_granted(Path::new(guard_home), harness, driver, session)
+}
+
+/// Whether the call types a saved browser secret by its placeholder.
+fn types_saved_secret(harness: &str, payload: &Map<String, Value>, intent: &Value) -> bool {
+    let text = |key| intent.get(key).and_then(Value::as_str);
+    let Some(tool) = text("mcp_tool_name") else {
+        return false;
+    };
+    let payload = Value::Object(payload.clone());
+    let call = guard_command::browser_hook_mcp::hook_browser_mcp_call(harness, &payload);
+    let Some(arguments) = call.as_ref().and_then(|call| call.arguments.as_object()) else {
+        return false;
+    };
+    let identity = BrowserToolCallIdentity::named(tool, text("mcp_server_name"), Some(tool));
+    browser_fill::named(arguments).is_some() && browser_fill::types_text(&identity, arguments)
 }
 
 /// Whether every launch the harness declares for the call's server is this runtime's own relay,
@@ -109,7 +143,74 @@ pub(crate) fn handoff(
 }
 
 /// The driver identity hash of a routine read that names no target, or `None` for any other call.
+/// The approved-call row for a browser MCP call the hook allowed on the user's approval
+/// (`relay_approved_call.rs`), or `None` when the call names no browser server or tool, or its
+/// launch does not run the server inside Guard's relay.
+pub(crate) fn approved_call(
+    harness: &str,
+    payload: &Map<String, Value>,
+    guard_home: &str,
+    launch: HookLaunch<'_>,
+) -> Option<crate::relay_approved_call::Approved> {
+    let intent = super::super::review_request::browser::browser_intent(
+        harness, payload, guard_home, launch,
+    )?;
+    let text = |key| intent.get(key).and_then(Value::as_str);
+    let (server, tool) = (text("mcp_server_identity_hash")?, text("mcp_tool_name")?);
+    let call = guard_command::browser_hook_mcp::hook_browser_mcp_call(
+        harness,
+        &Value::Object(payload.clone()),
+    )?;
+    let Value::Object(arguments) = &call.arguments else {
+        return None;
+    };
+    let call_digest = crate::relay_session_handoff::call_digest(harness, server, tool, arguments)?;
+    launch_relayed(harness, payload, guard_home, launch).then(|| {
+        crate::relay_approved_call::Approved {
+            guard_home: Path::new(guard_home).to_path_buf(),
+            call_digest,
+            server_identity_hash: server.to_owned(),
+        }
+    })
+}
+
+/// [`approved_call`] for a call the resident admitted on an accepted status alone, which may be
+/// the hook leaving the call to the relay rather than the user's approval: a read that names no
+/// page and a call that types a saved secret are never handed over this way.
+pub(crate) fn approved_call_admitted(
+    harness: &str,
+    payload: &Map<String, Value>,
+    guard_home: &str,
+    launch: HookLaunch<'_>,
+) -> Option<crate::relay_approved_call::Approved> {
+    let intent = super::super::review_request::browser::browser_intent(
+        harness, payload, guard_home, launch,
+    )?;
+    let fields = intent.as_object()?;
+    let named = |key| {
+        fields
+            .get(key)
+            .and_then(Value::as_str)
+            .is_some_and(|text| !text.trim().is_empty())
+    };
+    let inspection = fields.get("intent").and_then(Value::as_str) == Some(INSPECT_INTENT);
+    if inspection && !named("target_origin") && !named("target_url")
+        || types_saved_secret(harness, payload, &intent)
+    {
+        return None;
+    }
+    approved_call(harness, payload, guard_home, launch)
+}
+
 pub(super) fn untargeted_read<'a>(intent: &'a Value, risks: &[String]) -> Option<&'a str> {
+    untargeted(intent, risks)
+        .filter(|(_, tier)| *tier == GrantTier::Routine)
+        .map(|(driver, _)| driver)
+}
+
+/// The driver identity hash and grant tier of an inspection that names no target and that a site
+/// grant may cover, or `None` for any other call.
+fn untargeted<'a>(intent: &'a Value, risks: &[String]) -> Option<(&'a str, GrantTier)> {
     let fields = intent.as_object()?;
     let text = |key| {
         fields
@@ -123,20 +224,41 @@ pub(super) fn untargeted_read<'a>(intent: &'a Value, risks: &[String]) -> Option
     if text("intent") != Some(INSPECT_INTENT) || !surface_clean(fields) {
         return None;
     }
-    let category = category_for(INSPECT_INTENT)?;
-    if grant_tier(category, risks) != Some(GrantTier::Routine) {
-        return None;
-    }
-    text("driver_identity_hash").filter(|hash| hash.bytes().all(|byte| byte.is_ascii_hexdigit()))
+    let tier = grant_tier(category_for(INSPECT_INTENT)?, risks)?;
+    Some((hex_text(intent, "driver_identity_hash")?, tier))
 }
 
-/// Whether the approval gate saved an allow under any site selector of `driver`. An unreadable
-/// store reads as none, so the hook's review stands.
-fn driver_granted(guard_home: &Path, harness: &str, driver: &str) -> bool {
+/// The hex digest `intent` names under `key`.
+fn hex_text<'a>(intent: &'a Value, key: &str) -> Option<&'a str> {
+    intent
+        .get(key)
+        .and_then(Value::as_str)
+        .filter(|hash| !hash.is_empty() && hash.bytes().all(|byte| byte.is_ascii_hexdigit()))
+}
+
+/// Whether the approval gate saved an allow under any site selector of `driver`, or, given the
+/// harness `session`, under a `session-site` selector bound to that session
+/// (`browser_site_grant::site_selector`) or one that opens the gate on the user's own browser. An unreadable store reads as none, so the hook's review
+/// stands.
+fn driver_granted(guard_home: &Path, harness: &str, driver: &str, session: Option<&str>) -> bool {
     let Ok(Some(connection)) = open_read_only_cached(&guard_home.join(STORE_FILE_NAME)) else {
         return false;
     };
-    let prefix = format!("{SELECTOR_PREFIX}{driver}:");
+    let prefixes = match session {
+        Some(session) => vec![
+            format!("{SELECTOR_PREFIX}{driver}:session:{session}:site:"),
+            // An open gate on the user's own browser: a durable site grant may cover the page.
+            format!("{SELECTOR_PREFIX}{driver}:own:session:{session}"),
+            format!("{SELECTOR_PREFIX}{driver}:own:always"),
+        ],
+        None => vec![format!("{SELECTOR_PREFIX}{driver}:")],
+    };
+    prefixes
+        .iter()
+        .any(|prefix| allow_saved(&connection, harness, prefix))
+}
+
+fn allow_saved(connection: &rusqlite::Connection, harness: &str, prefix: &str) -> bool {
     connection
         .query_row(
             "select 1 from policy_decisions where harness in (?1, '*') and scope = 'artifact' \

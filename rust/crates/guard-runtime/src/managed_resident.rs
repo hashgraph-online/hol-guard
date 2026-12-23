@@ -37,6 +37,8 @@ use lease::client_request_with_lease;
 pub(crate) use lease::{client_request, HeldLease};
 #[path = "managed_resident_client_request.rs"]
 mod client_request_flow;
+pub(crate) use client_request_flow::{request_evidence_owner, request_existing_owner};
+pub(crate) const EVIDENCE_SUBMISSION_UNCERTAIN: &str = "native_evidence_submission_uncertain";
 #[path = "managed_resident_transport.rs"]
 mod managed_resident_transport;
 #[cfg(windows)]
@@ -62,6 +64,7 @@ pub(crate) use lifecycle_journal::lifecycle_health;
 mod resident_state_retirement;
 #[path = "resident_restart_budget.rs"]
 mod restart_budget;
+pub(crate) use restart_budget::CIRCUIT_OPEN as RESTART_CIRCUIT_OPEN;
 
 #[cfg(all(test, unix))]
 const MANAGED_OWNER_LOCK_FILE_NAME: &str = owner_lock::MANAGED_OWNER_LOCK_FILE_NAME;
@@ -437,15 +440,17 @@ fn spawn_owner_lease_watcher<W: Send + 'static>(
                 crate::resident_process_identity::running_process_start_marker(owner_process_id)
                     .is_ok_and(|actual| actual == expected)
             });
-            if owner_alive || lease::any_live(&watcher_base, &watcher_digest) {
+            let poll_interval = if owner_alive || lease::any_live(&watcher_base, &watcher_digest) {
                 no_lease_since = None;
+                Duration::from_millis(250)
             } else {
                 let started = no_lease_since.get_or_insert_with(Instant::now);
                 if started.elapsed() >= lease::LEASE_EXPIRY {
                     break;
                 }
-            }
-            thread::sleep(Duration::from_millis(50));
+                Duration::from_millis(50)
+            };
+            thread::sleep(poll_interval);
         }
         drop(liveness_writer);
     })

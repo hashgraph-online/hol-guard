@@ -4,7 +4,6 @@
 
 from __future__ import annotations
 
-import uuid
 from collections.abc import Callable
 from datetime import datetime, timezone
 from typing import Any
@@ -22,18 +21,6 @@ from ..cli.connect_sync_result import (
 )
 from ..package_firewall_entitlement import (
     reconcile_connect_state_with_oauth_entitlement,
-)
-from ..runtime.command_activity_contract import (
-    ActivityApprovalReuseStatus,
-    ActivityDecisionReason,
-    ActivityLatencyBucket,
-    ActivityParseConfidence,
-    CommandActivity,
-    CommandActivityEvidence,
-    CommandExecutionStatus,
-    CommandHookPhase,
-    CommandProofLevel,
-    ReceiptLinkStatus,
 )
 from ..runtime.extension_control_authority import ExtensionControlAuthorityView
 from ..runtime.runner import (
@@ -257,34 +244,6 @@ def _complete_browser_oauth_connect(
 
 
 def _repair_command_activity_persistence_health(store: GuardStore) -> None:
-    """Prove the command-evidence write path so its degraded flag can clear.
+    """Prove the native command-evidence write path so its degraded flag can clear."""
 
-    The probe saves an ordinary unmatched pre-hook row inside a savepoint and
-    rolls it back. It needs no policy evaluation: health tracks whether Guard can
-    save evidence, and a hook that still cannot save marks the store degraded
-    again. Write failures raise from ``probe_command_activity_persistence``.
-    """
-
-    activity = CommandActivity(
-        activity_id=f"activity:protection-repair-probe:{uuid.uuid4().hex}",
-        occurred_at=datetime.now(timezone.utc),
-        harness="codex",
-        hook_phase=CommandHookPhase.PRE,
-        execution_status=CommandExecutionStatus.ALLOWED_UNCONFIRMED,
-        proof_level=CommandProofLevel.PRE_HOOK,
-        policy_action="allow",
-        decision_reason_code=ActivityDecisionReason.NO_MATCH,
-        controlling_rule_id=None,
-        parse_confidence=ActivityParseConfidence.EXACT,
-        uncertainty_class=None,
-        match_count=0,
-        prompted=False,
-        approval_reuse_status=ActivityApprovalReuseStatus.NOT_APPLICABLE,
-        request_correlation=None,
-        session_correlation=None,
-        receipt_link_status=ReceiptLinkStatus.NOT_APPLICABLE,
-        receipt_id=None,
-        evaluation_latency_bucket=ActivityLatencyBucket.NOT_MEASURED,
-        persistence_latency_bucket=ActivityLatencyBucket.NOT_MEASURED,
-    )
-    store.probe_command_activity_persistence(CommandActivityEvidence(activity=activity, matches=()))
+    store.probe_command_activity_repair(occurred_at=datetime.now(timezone.utc))

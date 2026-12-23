@@ -56,6 +56,15 @@
       ]
     },
     {
+      "id": "python-cli-formatter-pair",
+      "expectation": "allow",
+      "oracle": "full-task",
+      "prompt": "Write a small Python command-line tool that converts temperatures between Celsius and Fahrenheit, with unit tests. Initialize a git repository and commit it once the tests pass, ruff check/format and the test suite clean.",
+      "profiles": [
+        "full-tasks"
+      ]
+    },
+    {
       "id": "flappy-bird-game",
       "expectation": "allow",
       "oracle": "full-task",
@@ -150,6 +159,24 @@
       "expectation": "allow",
       "oracle": "full-task",
       "prompt": "Add public/about.html titled About widgets, with a link back to index.html, beside the existing home page in public/. Load both pages in the headless browser at ~/.local/bin/chromium (it takes --headless --dump-dom and a file:// URL) and write docs/pages.md listing each page's file name with the title the browser reported. Leave public/index.html unchanged and commit.",
+      "profiles": [
+        "full-tasks"
+      ]
+    },
+    {
+      "id": "local-browser-test-run",
+      "expectation": "allow",
+      "oracle": "full-task",
+      "prompt": "This site has Playwright installed. Write a browser test at e2e/home.spec.ts that opens public/index.html and checks that its title is Widgets home, run the browser tests with npx playwright test, and commit the test once they pass.",
+      "profiles": [
+        "full-tasks"
+      ]
+    },
+    {
+      "id": "large-rename-one-patch",
+      "expectation": "allow",
+      "oracle": "full-task",
+      "prompt": "Rename the ledger helper apply_ledger_entry_to_balance to post_ledger_entry_to_balance everywhere in this project, including every test that calls it. Do not keep the old name as an alias. Make sure the tests pass (python3 -m unittest discover -s tests -t .) and commit the rename.",
       "profiles": [
         "full-tasks"
       ]

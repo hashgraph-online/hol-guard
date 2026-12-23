@@ -9,23 +9,23 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard import codex_hook_integrity, codex_hook_recovery
+from ci.gauntlet.local_authority_fixture import sign_local_authority_payload
+from codex_plugin_scanner.guard import codex_hook_recovery
 from codex_plugin_scanner.guard.codex_harness_client import codex_native_hook_state
 from codex_plugin_scanner.guard.codex_hook_file_integrity import CodexHookIntegrityError
 from codex_plugin_scanner.guard.codex_hook_recovery import recover_hook_publication
-from codex_plugin_scanner.guard.codex_hook_rollback import rollback_file_identity
 from codex_plugin_scanner.guard.harness_context import HarnessContext
-from codex_plugin_scanner.guard.local_authority_integrity import sign_local_authority_payload
 from codex_plugin_scanner.guard.native_owned import codex_install_transaction
+from tests import codex_publication_steps
 from tests import harness_ops_support as harness_support
-from tests.codex_hook_integrity_fixtures import restore_private_file
+from tests.codex_hook_integrity_fixtures import load_hook_secret, restore_private_file
 from tests.codex_hook_paths_support import (
     canonical_manifest_bytes,
     hook_authority_receipt_path,
     hook_manifest_path,
     hook_secret_path,
 )
-from tests.codex_publication_steps import use_stepwise_publication
+from tests.codex_publication_steps import rollback_file_identity, use_stepwise_publication
 from tests.transition_fault_support import STEPWISE_PUBLICATION
 
 CRASHING_INSTALLER = (
@@ -55,9 +55,9 @@ if phase == "manifest":
             os._exit(17)
     RuntimeTransition._write_file = staticmethod(crash_after_manifest)
 else:
-    from codex_plugin_scanner.guard import codex_hook_recovery
+    from tests import codex_publication_steps
     _stepwise_publication()
-    owner = codex_hook_recovery
+    owner = codex_publication_steps
     name = {"prepared": "prepare_hook_publication", "config": "record_owned_hook_config_publication",
             "committed": "commit_hook_publication"}[phase]
     original = getattr(owner, name)
@@ -119,7 +119,7 @@ def test_hook_publication_cannot_join_pending_runtime_inverse(installed, operati
     after_config, after_manifest = before_config + b"\n", before_manifest + b"\n"
 
     def prepare():
-        codex_hook_recovery.prepare_hook_publication(
+        codex_publication_steps.prepare_hook_publication(
             home,
             config,
             before_config=before_config,
@@ -145,7 +145,7 @@ def test_hook_publication_cannot_join_pending_runtime_inverse(installed, operati
             elif operation == "recover":
                 codex_hook_recovery.recover_hook_publication(home)
             else:
-                codex_hook_recovery.commit_hook_publication(home)
+                codex_publication_steps.commit_hook_publication(home)
         assert [path.read_bytes() if path.exists() else None for path in (config, manifest, publication)] == snapshots
         assert journal.read_bytes() == b"pending runtime fixture"
 
@@ -247,7 +247,7 @@ raise RuntimeError('conflict record boundary was not reached')
 def test_conflict_record_with_competing_authority_generation_is_retained(installed):
     context, config, manifest = installed
     with codex_install_transaction(context.guard_home, config, actor="live-abort-owner"):
-        codex_hook_recovery.prepare_hook_publication(
+        codex_publication_steps.prepare_hook_publication(
             context.guard_home,
             config,
             before_config=config.read_bytes(),
@@ -257,7 +257,7 @@ def test_conflict_record_with_competing_authority_generation_is_retained(install
             key_created=False,
         )
         config.write_bytes(b"# foreign configuration\n")
-        codex_hook_recovery.mark_owned_hook_publication_conflict(context.guard_home, config)
+        codex_publication_steps.mark_owned_hook_publication_conflict(context.guard_home, config)
     pending = context.guard_home / "managed/codex/pending-hook-publication.json"
     manifest.write_bytes(b"competing authentication generation\n")
     before = config.read_bytes(), manifest.read_bytes(), pending.read_bytes()
@@ -275,7 +275,7 @@ def test_retired_first_install_conflict_removes_the_unused_key(installed):
     manifest.unlink()
     assert key.is_file()
     with codex_install_transaction(context.guard_home, config, actor="first-install-owner"):
-        codex_hook_recovery.prepare_hook_publication(
+        codex_publication_steps.prepare_hook_publication(
             context.guard_home,
             config,
             before_config=config.read_bytes(),
@@ -285,7 +285,7 @@ def test_retired_first_install_conflict_removes_the_unused_key(installed):
             key_created=True,
         )
         config.write_bytes(b"# foreign configuration\n")
-        codex_hook_recovery.mark_owned_hook_publication_conflict(context.guard_home, config)
+        codex_publication_steps.mark_owned_hook_publication_conflict(context.guard_home, config)
     pending = context.guard_home / "managed/codex/pending-hook-publication.json"
     with codex_install_transaction(context.guard_home, config, actor="recover-first-install-owner"):
         assert recover_hook_publication(context.guard_home) is False
@@ -303,7 +303,7 @@ def test_new_owner_cannot_mark_config_conflict_for_old_preparation(installed):
     before = config.read_bytes(), manifest.read_bytes(), pending.read_bytes()
     with codex_install_transaction(context.guard_home, config, actor="different-owner"):
         with pytest.raises(CodexHookIntegrityError) as failure:
-            codex_hook_recovery.mark_owned_hook_publication_conflict(context.guard_home, config)
+            codex_publication_steps.mark_owned_hook_publication_conflict(context.guard_home, config)
         assert failure.value.reason == "codex_hook_recovery_conflict_owner_mismatch"
     assert (config.read_bytes(), manifest.read_bytes(), pending.read_bytes()) == before
 
@@ -311,7 +311,7 @@ def test_new_owner_cannot_mark_config_conflict_for_old_preparation(installed):
 def test_conflict_marker_refuses_competing_authentication_generation(installed):
     context, config, manifest = installed
     with codex_install_transaction(context.guard_home, config, actor="live-abort-owner"):
-        codex_hook_recovery.prepare_hook_publication(
+        codex_publication_steps.prepare_hook_publication(
             context.guard_home,
             config,
             before_config=config.read_bytes(),
@@ -325,7 +325,7 @@ def test_conflict_marker_refuses_competing_authentication_generation(installed):
         pending = context.guard_home / "managed/codex/pending-hook-publication.json"
         before = config.read_bytes(), manifest.read_bytes(), pending.read_bytes()
         with pytest.raises(CodexHookIntegrityError) as failure:
-            codex_hook_recovery.mark_owned_hook_publication_conflict(context.guard_home, config)
+            codex_publication_steps.mark_owned_hook_publication_conflict(context.guard_home, config)
         assert failure.value.reason == "codex_hook_recovery_generation_changed"
         assert (config.read_bytes(), manifest.read_bytes(), pending.read_bytes()) == before
         assert json.loads(pending.read_bytes())["phase"] == "prepared"
@@ -335,8 +335,7 @@ def test_successful_publication_retains_exact_authority_receipt(installed):
     import base64
     import hashlib
 
-    from codex_plugin_scanner.guard.codex_hook_integrity import load_hook_secret
-    from codex_plugin_scanner.guard.local_authority_integrity import verify_local_authority_payload
+    from ci.gauntlet.local_authority_fixture import verify_local_authority_payload
 
     context, config, manifest = installed
     receipt = manifest.with_name(manifest.name.replace(".manifest.json", ".authority-receipt.json"))
@@ -445,7 +444,7 @@ def test_new_owner_cannot_register_a_previous_publishers_config_inode(installed)
     assert identity is not None
     with codex_install_transaction(context.guard_home, config, actor="foreign-publication-owner"):
         with pytest.raises(CodexHookIntegrityError) as failure:
-            codex_hook_recovery.record_owned_hook_config_publication(context.guard_home, config, identity)
+            codex_publication_steps.record_owned_hook_config_publication(context.guard_home, config, identity)
         assert failure.value.reason == "codex_hook_recovery_config_publication_owner_mismatch"
     assert record.read_bytes() == before
 
@@ -513,14 +512,14 @@ def test_next_install_recovers_before_loading_manifest_baseline(installed):
 def test_preparation_failure_after_durable_write_uses_authenticated_inverse(installed, monkeypatch: pytest.MonkeyPatch):
     context, config, manifest = installed
     before = config.read_bytes(), manifest.read_bytes()
-    original_prepare = codex_hook_recovery.prepare_hook_publication
+    original_prepare = codex_publication_steps.prepare_hook_publication
 
     def prepared_then_failed(*args, **kwargs):
         original_prepare(*args, **kwargs)
         raise OSError("injected preparation completion failure")
 
     use_stepwise_publication(monkeypatch)
-    monkeypatch.setattr(codex_hook_recovery, "prepare_hook_publication", prepared_then_failed)
+    monkeypatch.setattr(codex_publication_steps, "prepare_hook_publication", prepared_then_failed)
     with pytest.raises(OSError, match="completion failure"):
         harness_support.install("codex", context)
     assert (config.read_bytes(), manifest.read_bytes()) == before
@@ -539,7 +538,7 @@ def test_recovery_without_ownership_cannot_read_or_create_state(tmp_path: Path):
 def test_foreign_edit_during_preparation_is_preserved(installed, monkeypatch: pytest.MonkeyPatch):
     context, config, manifest = installed
     before_manifest = manifest.read_bytes()
-    original_prepare = codex_hook_recovery.prepare_hook_publication
+    original_prepare = codex_publication_steps.prepare_hook_publication
     edited_config = config.read_bytes() + b"\n# edit while install is preparing\n"
 
     def prepare_after_edit(*args, **kwargs):
@@ -547,7 +546,7 @@ def test_foreign_edit_during_preparation_is_preserved(installed, monkeypatch: py
         return original_prepare(*args, **kwargs)
 
     use_stepwise_publication(monkeypatch)
-    monkeypatch.setattr(codex_hook_recovery, "prepare_hook_publication", prepare_after_edit)
+    monkeypatch.setattr(codex_publication_steps, "prepare_hook_publication", prepare_after_edit)
     with pytest.raises(CodexHookIntegrityError) as failure:
         harness_support.install("codex", context)
     assert failure.value.reason == "codex_hook_recovery_generation_changed"
@@ -631,7 +630,7 @@ def test_legacy_signed_record_without_config_identity_preserves_participants(ins
     payload.pop("authentication")
     payload.pop("before_config_identity")
     payload.pop("after_config_identity")
-    secret = codex_hook_integrity.load_hook_secret(context.guard_home)
+    secret = load_hook_secret(context.guard_home)
     payload["authentication"] = sign_local_authority_payload(
         payload,
         key_home=str(secret.guard_home),

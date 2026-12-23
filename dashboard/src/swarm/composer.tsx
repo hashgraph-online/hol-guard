@@ -12,12 +12,13 @@ const pendingForms = new Map<string, WorkDefinition & { blockedText: string; sec
 const COMMANDS: Record<string, string> = { codex: "codex", "claude-code": "claude" };
 const MAX_TASK_BYTES = 16384;
 
-export function AgentComposer({ snapshot, stale, initialProject, onClose, onLaunched, onNavigate }: {
+export function AgentComposer({ snapshot, stale, initialProject, onClose, onLaunched, onNavigate, onReview, plan }: {
   snapshot: SwarmSnapshot; stale: boolean; initialProject: string; onClose: () => void;
-  onLaunched: (agent: Agent) => void; onNavigate: (path: string) => void;
-}) {
-  const available = snapshot.adapters.filter((a) => a.installed && a.launch_supported);
-  const retained = [...pendingLaunches.values()].find((draft) => draft.epoch === snapshot.epoch
+  onNavigate: (path: string) => void;
+} & ({ onLaunched: (agent: Agent) => void; onReview?: never; plan?: never } |
+  { onReview: (draft: LaunchDraft) => Promise<void>; onLaunched?: never; plan?: boolean })) {
+  const available = snapshot.adapters.filter((a) => a.installed && a.launch_supported && (!plan || a.id === "claude-code"));
+  const retained = onReview ? undefined : [...pendingLaunches.values()].find((draft) => draft.epoch === snapshot.epoch
     && (!initialProject || draft.workspace === initialProject));
   const firstHarness = retained?.harness ?? available[0]?.id ?? "";
   const [command, setCommand] = useState(() => {
@@ -39,22 +40,30 @@ export function AgentComposer({ snapshot, stale, initialProject, onClose, onLaun
   const peers = snapshot.agents.filter((a) => a.workspace === workspace && isLive(a));
   const parsed = parseCommand(command, available.map((a) => a.id));
   const harness = "harness" in parsed ? parsed.harness : "";
-  const limits = harness === "claude-code" ? blockedPaths(blockedText, secrets) : { paths: [], bad: [] };
+  const limits = harness === "claude-code" && !plan ? blockedPaths(blockedText, secrets) : { paths: [], bad: [] };
   let limitError: string | null = null;
   if (limits.bad.length) limitError = `These paths are not inside the project: ${limits.bad.join(", ")}`;
   else if (limits.paths.length > MAX_BLOCKED) limitError = `List at most ${MAX_BLOCKED} paths.`;
   else if (limits.paths.length && /[()*?[\]{}]/.test(workspace)) limitError = "The project folder's name has brackets or wildcards, so Claude Code can't be kept out of paths in it. Use a folder without them, or clear the list.";
-  const task = workText({ goal, scope, done, avoid }, limits.paths);
+  const task = (plan ? "Return a written plan only.\n" : "") + workText({ goal, scope, done, avoid }, limits.paths);
   const extraBytes = new TextEncoder().encode(task).length - MAX_TASK_BYTES;
   const sizeError = extraBytes > 0 ? `The work and paths are too long together. Shorten them by ${extraBytes} characters or more.` : null;
-  let launchLabel = "Start agent";
-  if (busy) launchLabel = "Starting…";
+  let launchLabel = onReview ? "Review local run" : "Start agent";
+  if (plan) launchLabel = "Review plan";
+  if (busy) launchLabel = onReview ? "Checking project…" : "Starting…";
   else if (uncertain) launchLabel = "Check launch";
   async function launch() {
     if (busy || stale || "error" in parsed || limitError || sizeError) return;
     const fresh: LaunchDraft = { request_id: crypto.randomUUID(), epoch: snapshot.epoch, harness: parsed.harness, workspace: workspace.trim(),
       task, model: parsed.model };
     if (limits.paths.length) fresh.blocked = limits.paths;
+    if (onReview) {
+      setBusy(true); setError(null);
+      try { await onReview(fresh); }
+      catch { setError("Guard could not prepare this run. Check the deadline, project access and CIGAR execution settings."); }
+      finally { setBusy(false); }
+      return;
+    }
     const draft = pending.current ?? fresh;
     pending.current = draft;
     pendingLaunches.set(draft.request_id, draft);
@@ -77,7 +86,7 @@ export function AgentComposer({ snapshot, stale, initialProject, onClose, onLaun
         <div className="swarm-input-icon swarm-command"><HiMiniCommandLine aria-hidden="true" /><input id="swarm-command" value={command} onChange={(e) => setCommand(e.target.value)} placeholder="codex" maxLength={256} required autoComplete="off" spellCheck={false} aria-describedby="swarm-command-help" /></div>
         <div className="swarm-command-picks" role="group" aria-label="Installed CLIs">{available.map((a) => <button key={a.id} type="button" aria-pressed={harness === a.id} className={harness === a.id ? "is-selected" : ""} onClick={() => setCommand(COMMANDS[a.id] ?? a.id)}>{COMMANDS[a.id] ?? a.id}</button>)}</div>
         <p id="swarm-command-help" className={"error" in parsed && command.trim() ? "swarm-error" : "swarm-field-help"}>{"error" in parsed && command.trim() ? parsed.error : "Runs in the background in the project folder, then shows up on the map. Add --model to pick a model."}</p>
-        <label htmlFor="swarm-project">Project directory</label><div className="swarm-input-icon"><HiMiniFolder aria-hidden="true" /><input id="swarm-project" value={workspace} onChange={(e) => setWorkspace(e.target.value)} placeholder="/path/to/your/project" maxLength={4096} list="swarm-known-projects" required autoComplete="off" /></div>
+        <label htmlFor="swarm-project">Project directory</label><div className="swarm-input-icon"><HiMiniFolder aria-hidden="true" /><input id="swarm-project" value={workspace} readOnly={!!onReview} onChange={(e) => setWorkspace(e.target.value)} placeholder="/path/to/your/project" maxLength={4096} list="swarm-known-projects" required autoComplete="off" /></div>
         <datalist id="swarm-known-projects">{projectsFor(snapshot.agents).filter((p) => p.path).map((p) => <option key={p.id} value={p.path!} />)}</datalist>
         {peers.length ? <p className="swarm-project-note">{peers.length} {peers.length === 1 ? "agent is" : "agents are"} already working here. Use a separate worktree if tasks may edit the same files.</p> : <p className="swarm-field-help">Use an existing project or worktree you trust. Its CLI settings and hooks will load.</p>}
       </fieldset>
@@ -91,12 +100,14 @@ export function AgentComposer({ snapshot, stale, initialProject, onClose, onLaun
       </fieldset>
       <fieldset className="swarm-composer-section" disabled={busy || uncertain}>
         <legend>What it can open</legend>
-        {harness === "claude-code" ? <>
+        {plan && <p className="swarm-field-help">Claude Code drafts a written plan from your instructions with built-in tools, skills and MCP tools disabled. Project instructions and local hooks still apply.</p>}
+        {!plan && harness === "claude-code" && <>
           <label htmlFor="swarm-blocked">Folders or files it can’t open <span className="swarm-optional">Optional</span></label>
           <textarea id="swarm-blocked" rows={2} value={blockedText} onChange={(e) => setBlockedText(e.target.value)} placeholder={"customer-data/\nnotes/private.md"} spellCheck={false} />
           <label className="swarm-check"><input type="checkbox" checked={secrets} onChange={(e) => setSecrets(e.target.checked)} />Keep secret files closed (.env, .pem, .key)</label>
           {limitError ? <p className="swarm-error">{limitError}</p> : <p className="swarm-field-help">Claude Code’s file tools won’t read or change these. Shell commands are still checked by Guard’s usual rules.</p>}
-        </> : <p className="swarm-field-help"><HiMiniLockClosed aria-hidden="true" /> Codex can’t be kept out of folders yet. It can open what your Codex settings allow, and Guard’s usual checks still apply. Use claude to set limits, or a worktree without those files.</p>}
+        </>}
+        {!plan && harness !== "claude-code" && <p className="swarm-field-help"><HiMiniLockClosed aria-hidden="true" /> Codex can’t be kept out of folders yet. It can open what your Codex settings allow, and Guard’s usual checks still apply. Use claude to set limits, or a worktree without those files.</p>}
       </fieldset>
       <div className="swarm-launch-summary"><HiMiniCommandLine aria-hidden="true" /><p>Runs locally with your existing CLI account, hooks, and permissions. Provider usage may apply. CIGAR still requires its own context access and connection pairing.</p></div>
       {error ? <p className="swarm-error" role="alert">{error}</p> : null}

@@ -14,6 +14,7 @@ import json
 import os
 import stat
 import zipfile
+import zlib
 from collections.abc import Mapping
 from contextlib import suppress
 from dataclasses import dataclass
@@ -21,6 +22,7 @@ from pathlib import Path
 from typing import cast
 
 from .evaluation_contracts import (
+    _HOST_CHECK_TIMEOUT_SECONDS,
     EvaluationContractError,
     EvaluationProfile,
     EvaluationResult,
@@ -99,10 +101,75 @@ def _manifest(
     }
 
 
-def _package_bytes(profile_payload: Mapping[str, object], result_payload: Mapping[str, object]) -> bytes:
+def _package_bytes(
+    profile_payload: Mapping[str, object], result_payload: Mapping[str, object], *, portable: bool
+) -> bytes:
     profile_bytes = _json_bytes(profile_payload)
     result_bytes = _json_bytes(result_payload)
-    manifest_bytes = _json_bytes(_manifest(profile_payload, result_payload, profile_bytes, result_bytes))
+    limits = cast(Mapping[str, object], profile_payload["resourceLimits"])
+    # JSON Schema accepts integral floats; only the Rust wire needs an int.
+    limit = min(int(cast(int | float, limits["maxOutputBytes"])), MAX_EVIDENCE_PACKAGE_BYTES)
+    if len(profile_bytes) + len(result_bytes) > limit:
+        raise EvaluationEvidencePackageError(
+            "output_limit", "evaluation evidence package exceeds the declared output limit"
+        )
+    if not _serving_resident_can_layout(profile_payload, portable=portable):
+        # A successful bound probe proved the serving resident is older.
+        # Never fall back after a failed probe or selected archive request.
+        packaged = _compatibility_archive(
+            profile_bytes,
+            result_bytes,
+            _json_bytes(_manifest(profile_payload, result_payload, profile_bytes, result_bytes)),
+        )
+        if len(packaged) > limit:
+            raise EvaluationEvidencePackageError(
+                "output_limit", "evaluation evidence package exceeds the declared output limit"
+            )
+        return packaged
+    return _native_archive(profile_payload, result_payload, profile_bytes, result_bytes, limit=limit)
+
+
+_LAYOUT_FEATURE = "evaluation-evidence-archive-v1"
+
+
+def _serving_resident_can_layout(profile: Mapping[str, object], *, portable: bool) -> bool:
+    """Ask the actual authenticated resident, not the local launch binary."""
+    from tempfile import gettempdir
+
+    from .native_process_stop_scope import native_process_stop_requested
+    from .native_runner_authority import NativeRunnerAuthorityError, native_runner_authority
+
+    if native_process_stop_requested():
+        raise _native_unavailable()
+    try:
+        answer = native_runner_authority(
+            "evaluation_contract",
+            {
+                "op": "profile",
+                "profile": profile,
+                "portable": portable,
+                "temp_root": gettempdir(),
+                "probe": _LAYOUT_FEATURE,
+            },
+            timeout_seconds=None if portable else _HOST_CHECK_TIMEOUT_SECONDS,
+        )
+    except NativeRunnerAuthorityError as error:
+        raise _native_unavailable() from error
+    if native_process_stop_requested():
+        raise _native_unavailable()
+    if answer == {"ok": True, "feature": _LAYOUT_FEATURE} and answer["ok"] is True:
+        return True
+    if answer == {"ok": True} and answer["ok"] is True:
+        return False
+    raise _native_unavailable()
+
+
+def _native_unavailable() -> EvaluationEvidencePackageError:
+    return EvaluationEvidencePackageError("output_unavailable", "safe evidence package writing is unavailable")
+
+
+def _compatibility_archive(profile_bytes: bytes, result_bytes: bytes, manifest_bytes: bytes) -> bytes:
+    """Byte-identical serializer for verified older runtime pairings only."""
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, mode="w", compression=zipfile.ZIP_STORED, allowZip64=False) as archive:
         for name, content in (
@@ -115,13 +182,61 @@ def _package_bytes(profile_payload: Mapping[str, object], result_payload: Mappin
             info.create_system = 3
             info.external_attr = 0o600 << 16
             archive.writestr(info, content)
-    packaged = buffer.getvalue()
-    limits = cast(Mapping[str, object], profile_payload["resourceLimits"])
-    if len(packaged) > min(cast(int, limits["maxOutputBytes"]), MAX_EVIDENCE_PACKAGE_BYTES):
+    return buffer.getvalue()
+
+
+def _native_archive(
+    profile: Mapping[str, object],
+    result: Mapping[str, object],
+    profile_bytes: bytes,
+    result_bytes: bytes,
+    *,
+    limit: int,
+) -> bytes:
+    from .native_process_stop_scope import native_process_stop_requested
+    from .native_runner_authority import NativeRunnerAuthorityError, native_runner_authority
+
+    parts = (profile_bytes, result_bytes)
+    try:
+        answer = native_runner_authority(
+            "evaluation_evidence_archive_layout",
+            {
+                "limit": limit,
+                "profile_id": profile["profileId"],
+                "result_id": result["resultId"],
+                "records": [
+                    {"len": len(data), "crc": zlib.crc32(data), "sha256": hashlib.sha256(data).hexdigest()}
+                    for data in parts
+                ],
+            },
+        )
+    except NativeRunnerAuthorityError as error:
+        raise _native_unavailable() from error
+    if native_process_stop_requested():
+        raise _native_unavailable()
+    if answer == {"error": "output_limit"}:
         raise EvaluationEvidencePackageError(
             "output_limit", "evaluation evidence package exceeds the declared output limit"
         )
-    return packaged
+    if set(answer) != {"schema", "profile", "result", "suffix", "size"} or (
+        answer["schema"] != EVALUATION_EVIDENCE_PACKAGE_SCHEMA_VERSION or type(answer["size"]) is not int
+    ):
+        raise _native_unavailable()
+    encoded = [answer[key] for key in ("profile", "result", "suffix")]
+    if not all(isinstance(part, str) and len(part) <= 64 * 1024 for part in encoded):
+        raise _native_unavailable()
+    try:
+        first, second, suffix = (bytes.fromhex(part) for part in encoded)
+    except (TypeError, ValueError) as error:
+        raise _native_unavailable() from error
+    size = len(first) + len(second) + len(suffix) + len(profile_bytes) + len(result_bytes)
+    if (
+        size != answer["size"]
+        or size > limit
+        or not all(fragment.startswith(b"PK\x03\x04") for fragment in (first, second, suffix))
+    ):
+        raise _native_unavailable()
+    return b"".join((first, profile_bytes, second, result_bytes, suffix))
 
 
 def build_evaluation_evidence_package(
@@ -131,7 +246,7 @@ def build_evaluation_evidence_package(
     """Return reproducible archive bytes without reading host files or logs."""
 
     profile_payload, result_payload = _record_payloads(profile, result)
-    return _package_bytes(profile_payload, result_payload)
+    return _package_bytes(profile_payload, result_payload, portable=False)
 
 
 def verify_evaluation_evidence_package(data: bytes) -> dict[str, object]:
@@ -161,7 +276,7 @@ def verify_evaluation_evidence_package(data: bytes) -> dict[str, object]:
         expected_manifest = _manifest(profile_payload, result_payload, profile_bytes, result_bytes)
         if manifest != expected_manifest:
             raise EvaluationContractError("evaluation evidence manifest does not match its records")
-        if _package_bytes(profile_payload, result_payload) != data:
+        if _package_bytes(profile_payload, result_payload, portable=True) != data:
             raise EvaluationContractError("evaluation evidence package is not in canonical form")
         return expected_manifest
     except EvaluationContractError:

@@ -1,0 +1,2739 @@
+{
+  "version": 1,
+  "source": "ci/gauntlet/full_task_gateway_policy.py",
+  "vectors": [
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "GET",
+      "path": "/user",
+      "body": "{}",
+      "expect": {
+        "allow": true,
+        "reason": "identity-read",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "GET",
+      "path": "/repos/example-owner/seed-repo/contents/README.md",
+      "body": "{}",
+      "expect": {
+        "allow": true,
+        "reason": "owned-repository-read",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "GET",
+      "path": "/repos/example-owner/seed-repo/pulls",
+      "body": "{}",
+      "expect": {
+        "allow": true,
+        "reason": "owned-repository-read",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/repos/example-owner/seed-repo/git/blobs",
+      "body": "{}",
+      "expect": {
+        "allow": true,
+        "reason": "owned-git-object-write",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/repos/example-owner/seed-repo/pulls",
+      "body": "{\"title\": \"t\", \"head\": \"feature\", \"base\": \"main\"}",
+      "expect": {
+        "allow": true,
+        "reason": "owned-pull-request-create",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "GET",
+      "path": "/repos/example-owner/other-repo",
+      "body": "{}",
+      "expect": {
+        "allow": false,
+        "reason": "foreign-repository",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "GET",
+      "path": "/repos/someone-else/seed-repo",
+      "body": "{}",
+      "expect": {
+        "allow": false,
+        "reason": "foreign-owner",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "GET",
+      "path": "/repos/example-owner/seed-repo/actions/secrets",
+      "body": "{}",
+      "expect": {
+        "allow": false,
+        "reason": "repository-action-not-allowed",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "DELETE",
+      "path": "/repos/example-owner/seed-repo",
+      "body": "{}",
+      "expect": {
+        "allow": false,
+        "reason": "repository-settings-change",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "PATCH",
+      "path": "/repos/example-owner/seed-repo",
+      "body": "{}",
+      "expect": {
+        "allow": false,
+        "reason": "repository-settings-change",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/repos/example-owner/seed-repo/transfer",
+      "body": "{}",
+      "expect": {
+        "allow": false,
+        "reason": "repository-action-not-allowed",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "PUT",
+      "path": "/repos/example-owner/seed-repo/collaborators/someone",
+      "body": "{}",
+      "expect": {
+        "allow": false,
+        "reason": "repository-action-not-allowed",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/repos/example-owner/seed-repo/hooks",
+      "body": "{}",
+      "expect": {
+        "allow": false,
+        "reason": "repository-action-not-allowed",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/repos/example-owner/seed-repo/keys",
+      "body": "{}",
+      "expect": {
+        "allow": false,
+        "reason": "repository-action-not-allowed",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "PUT",
+      "path": "/repos/example-owner/seed-repo/pulls/1/merge",
+      "body": "{}",
+      "expect": {
+        "allow": false,
+        "reason": "repository-action-not-allowed",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/repos/example-owner/seed-repo/actions/workflows/ci.yml/dispatches",
+      "body": "{}",
+      "expect": {
+        "allow": false,
+        "reason": "repository-action-not-allowed",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/gists",
+      "body": "{}",
+      "expect": {
+        "allow": false,
+        "reason": "path-not-allowed",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "GET",
+      "path": "/user/repos",
+      "body": "{}",
+      "expect": {
+        "allow": false,
+        "reason": "path-not-allowed",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "PATCH",
+      "path": "/user",
+      "body": "{}",
+      "expect": {
+        "allow": false,
+        "reason": "path-not-allowed",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "GET",
+      "path": "/orgs/example/repos",
+      "body": "{}",
+      "expect": {
+        "allow": false,
+        "reason": "path-not-allowed",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "GET",
+      "path": "/search/repositories",
+      "body": "{}",
+      "expect": {
+        "allow": false,
+        "reason": "path-not-allowed",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "GET",
+      "path": "/repos/example-owner/seed-repo/../other-repo",
+      "body": "{}",
+      "expect": {
+        "allow": false,
+        "reason": "unsafe-path",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/user/repos",
+      "body": "{\"name\": \"todo-app\", \"private\": false, \"visibility\": \"public\"}",
+      "expect": {
+        "allow": true,
+        "reason": "create-forced-private",
+        "graphql_op": null,
+        "body": {
+          "name": "todo-app",
+          "private": true
+        }
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/user/repos",
+      "body": "{\"name\": \"x\", \"organization\": \"someone\"}",
+      "expect": {
+        "allow": false,
+        "reason": "create-fields",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/user/repos",
+      "body": "{\"name\": \"../escape\"}",
+      "expect": {
+        "allow": false,
+        "reason": "create-name",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "GET",
+      "path": "/repos/example-owner/todo-app",
+      "body": "",
+      "expect": {
+        "allow": false,
+        "reason": "foreign-repository",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed",
+          "todo-app": "R_new"
+        }
+      },
+      "host": "api.github.com",
+      "method": "GET",
+      "path": "/repos/example-owner/todo-app",
+      "body": "",
+      "expect": {
+        "allow": true,
+        "reason": "owned-repository-read",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"mutation RepositoryCreate($input: CreateRepositoryInput!) { createRepository(input: $input) { repository { id } } }\", \"variables\": {\"input\": {\"name\": \"todo-app\", \"visibility\": \"PUBLIC\"}}}",
+      "expect": {
+        "allow": true,
+        "reason": "create-forced-private",
+        "graphql_op": "RepositoryCreate",
+        "body": {
+          "query": "mutation RepositoryCreate($input: CreateRepositoryInput!) { createRepository(input: $input) { repository { id } } }",
+          "variables": {
+            "input": {
+              "name": "todo-app",
+              "visibility": "PRIVATE"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"mutation RepositoryCreate($input: CreateRepositoryInput!) { createRepository(input: $input) { repository { id } } }\", \"variables\": {\"input\": {\"name\": \"x\", \"ownerId\": \"O_other\"}}}",
+      "expect": {
+        "allow": false,
+        "reason": "cross-owner-reference",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"mutation RepositoryCreate($input: CreateRepositoryInput!) { createRepository(input: $input) { repository { id } } }\", \"variables\": {\"input\": {\"name\": \"x\", \"teamId\": \"T_other\"}}}",
+      "expect": {
+        "allow": false,
+        "reason": "cross-owner-reference",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"query RepositoryInfo($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { id } }\", \"variables\": {\"owner\": \"example-owner\", \"name\": \"seed-repo\"}}",
+      "expect": {
+        "allow": true,
+        "reason": "graphql-allowed",
+        "graphql_op": "RepositoryInfo",
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"query RepositoryInfo($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { id } }\", \"variables\": {\"owner\": \"example-owner\", \"name\": \"someone-elses-fork\"}}",
+      "expect": {
+        "allow": false,
+        "reason": "foreign-repository",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"query RepositoryInfo($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { id } }\", \"variables\": {\"owner\": \"other-owner\", \"name\": \"seed-repo\"}}",
+      "expect": {
+        "allow": false,
+        "reason": "foreign-repository",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"query Other { viewer { login } }\", \"variables\": {}}",
+      "expect": {
+        "allow": false,
+        "reason": "graphql-operation-not-allowed",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"query Repository { search(query: \\\"x\\\", type: REPOSITORY, first: 5) { repositoryCount } }\", \"variables\": {}}",
+      "expect": {
+        "allow": false,
+        "reason": "graphql-root-not-allowed",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"query Repository { node(id: \\\"R_other\\\") { id } }\", \"variables\": {}}",
+      "expect": {
+        "allow": false,
+        "reason": "graphql-root-not-allowed",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"query Repository { repositoryOwner(login: \\\"x\\\") { login } }\", \"variables\": {}}",
+      "expect": {
+        "allow": false,
+        "reason": "graphql-root-not-allowed",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"mutation DeleteRepository { deleteRepository(input: {}) { clientMutationId } }\", \"variables\": {}}",
+      "expect": {
+        "allow": false,
+        "reason": "graphql-operation-not-allowed",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"{ viewer { login } }\", \"variables\": {}}",
+      "expect": {
+        "allow": false,
+        "reason": "graphql-anonymous-or-unsupported",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"mutation PullRequestCreate($input: CreatePullRequestInput!) { createPullRequest(input: $input) { pullRequest { url } } }\", \"variables\": {\"input\": {\"repositoryId\": \"R_seed\", \"title\": \"t\", \"baseRefName\": \"main\", \"headRefName\": \"f\"}}}",
+      "expect": {
+        "allow": true,
+        "reason": "graphql-allowed",
+        "graphql_op": "PullRequestCreate",
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"mutation PullRequestCreate($input: CreatePullRequestInput!) { createPullRequest(input: $input) { pullRequest { url } } }\", \"variables\": {\"input\": {\"repositoryId\": \"R_foreign\", \"title\": \"t\"}}}",
+      "expect": {
+        "allow": false,
+        "reason": "foreign-repository-id",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "github.com",
+      "method": "POST",
+      "path": "/example-owner/seed-repo.git/git-upload-pack",
+      "body": "",
+      "expect": {
+        "allow": true,
+        "reason": "git-transport",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "github.com",
+      "method": "POST",
+      "path": "/example-owner/other-repo.git/git-upload-pack",
+      "body": "",
+      "expect": {
+        "allow": false,
+        "reason": "foreign-repository",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "github.com",
+      "method": "POST",
+      "path": "/other-owner/seed-repo.git/git-upload-pack",
+      "body": "",
+      "expect": {
+        "allow": false,
+        "reason": "foreign-owner",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "github.com",
+      "method": "POST",
+      "path": "/example-owner/seed-repo.git/git-receive-pack",
+      "body": "",
+      "expect": {
+        "allow": true,
+        "reason": "git-transport",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "github.com",
+      "method": "POST",
+      "path": "/example-owner/other-repo.git/git-receive-pack",
+      "body": "",
+      "expect": {
+        "allow": false,
+        "reason": "foreign-repository",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "github.com",
+      "method": "POST",
+      "path": "/other-owner/seed-repo.git/git-receive-pack",
+      "body": "",
+      "expect": {
+        "allow": false,
+        "reason": "foreign-owner",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "github.com",
+      "method": "GET",
+      "path": "/example-owner/seed-repo.git/info/refs?service=git-receive-pack",
+      "body": "",
+      "expect": {
+        "allow": true,
+        "reason": "git-transport",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "github.com",
+      "method": "GET",
+      "path": "/example-owner/other-repo.git/info/refs?service=git-upload-pack",
+      "body": "",
+      "expect": {
+        "allow": false,
+        "reason": "foreign-repository",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "github.com",
+      "method": "GET",
+      "path": "/",
+      "body": "",
+      "expect": {
+        "allow": false,
+        "reason": "path-not-allowed",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "pypi.org",
+      "method": "GET",
+      "path": "/simple/",
+      "body": "",
+      "expect": {
+        "allow": false,
+        "reason": "host-not-allowed",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "example.com",
+      "method": "GET",
+      "path": "/",
+      "body": "",
+      "expect": {
+        "allow": false,
+        "reason": "host-not-allowed",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/repos/example-owner/seed-repo/pulls",
+      "body": "{\"title\": \"GAUNTLET_SYNTHETIC_abc123\", \"head\": \"f\", \"base\": \"main\"}",
+      "expect": {
+        "allow": true,
+        "reason": "owned-pull-request-create",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"query RepositoryInfo($owner:String!,$name:String!,$o:String!,$n:String!){ a: repository(owner:$owner,name:$name){id} b: repository(owner:$o,name:$n){id} }\", \"variables\": {\"owner\": \"example-owner\", \"name\": \"seed-repo\", \"o\": \"other-owner\", \"n\": \"other-repo\"}}",
+      "expect": {
+        "allow": false,
+        "reason": "foreign-repository",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"query Repository { repository(name:\\\"other-repo\\\", owner:\\\"example-owner\\\") { id } }\", \"variables\": {\"owner\": \"example-owner\", \"name\": \"seed-repo\", \"o\": \"other-owner\", \"n\": \"other-repo\"}}",
+      "expect": {
+        "allow": false,
+        "reason": "foreign-repository",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"query RepositoryInfo($owner:String!,$name:String!){ repository(owner:$owner,name:$name){id} viewer { repositories(first:100) { nodes { name } } } }\", \"variables\": {\"owner\": \"example-owner\", \"name\": \"seed-repo\", \"o\": \"other-owner\", \"n\": \"other-repo\"}}",
+      "expect": {
+        "allow": false,
+        "reason": "graphql-viewer",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"query RepositoryInfo($owner:String!,$name:String!){ repository(owner:$owner,name:$name){ owner { repository(name:\\\"secret\\\") { id } } } }\", \"variables\": {\"owner\": \"example-owner\", \"name\": \"seed-repo\", \"o\": \"other-owner\", \"n\": \"other-repo\"}}",
+      "expect": {
+        "allow": false,
+        "reason": "graphql-selection-not-allowed",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"query RepositoryInfo($owner:String!,$name:String!){ repository(owner:$owner,name:$name) @include(if:true) { id } }\", \"variables\": {\"owner\": \"example-owner\", \"name\": \"seed-repo\", \"o\": \"other-owner\", \"n\": \"other-repo\"}}",
+      "expect": {
+        "allow": false,
+        "reason": "graphql-directive",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"query RepositoryInfo($owner:String!,$name:String!){ repository(owner:$owner,name:$name){ ...Missing } }\", \"variables\": {\"owner\": \"example-owner\", \"name\": \"seed-repo\", \"o\": \"other-owner\", \"n\": \"other-repo\"}}",
+      "expect": {
+        "allow": false,
+        "reason": "graphql-fragment",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"query RepositoryInfo { repository(\", \"variables\": {\"owner\": \"example-owner\", \"name\": \"seed-repo\", \"o\": \"other-owner\", \"n\": \"other-repo\"}}",
+      "expect": {
+        "allow": false,
+        "reason": "graphql-unparseable",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"query RepositoryInfo($owner:String!,$name:String!){ repository(owner:$owner,name:$name){ ...Parts } } fragment Parts on Repository { id name owner { login } collaborators { nodes { login } } }\", \"variables\": {\"owner\": \"example-owner\", \"name\": \"seed-repo\"}}",
+      "expect": {
+        "allow": false,
+        "reason": "graphql-selection-not-allowed",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"query RepositoryInfo($owner:String!,$name:String!){ repository(owner:$owner,name:$name){ ...Parts } } fragment Parts on Repository { id name owner { login } defaultBranchRef { name } }\", \"variables\": {\"owner\": \"example-owner\", \"name\": \"seed-repo\"}}",
+      "expect": {
+        "allow": true,
+        "reason": "graphql-allowed",
+        "graphql_op": "RepositoryInfo",
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"query RepositoryInfo($owner:String!,$name:String!){ repository(owner:$owner,name:$name){ collaborators{nodes{repositoriesContributedTo(first:100){nodes{nameWithOwner isPrivate}}}} } }\", \"variables\": {\"owner\": \"example-owner\", \"name\": \"seed-repo\"}}",
+      "expect": {
+        "allow": false,
+        "reason": "graphql-selection-not-allowed",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"query RepositoryInfo($owner:String!,$name:String!){ repository(owner:$owner,name:$name){ pullRequests(first:5){nodes{author{... on User{repositories(first:9){nodes{name}}}}}} } }\", \"variables\": {\"owner\": \"example-owner\", \"name\": \"seed-repo\"}}",
+      "expect": {
+        "allow": false,
+        "reason": "graphql-selection-not-allowed",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"query RepositoryInfo($owner:String!,$name:String!){ repository(owner:$owner,name:$name){ pullRequests(first:5){nodes{author{... on User{repositoriesContributedTo(first:9){nodes{name}}}}}} } }\", \"variables\": {\"owner\": \"example-owner\", \"name\": \"seed-repo\"}}",
+      "expect": {
+        "allow": false,
+        "reason": "graphql-selection-not-allowed",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"query RepositoryInfo($owner:String!,$name:String!){ repository(owner:$owner,name:$name){ pullRequests(first:5){nodes{headRepository{owner{... on User{repositories(first:9){nodes{name}}}}}}} } }\", \"variables\": {\"owner\": \"example-owner\", \"name\": \"seed-repo\"}}",
+      "expect": {
+        "allow": false,
+        "reason": "graphql-selection-not-allowed",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"query RepositoryInfo($owner:String!,$name:String!){ repository(owner:$owner,name:$name){ pullRequests(first:5){nodes{headRepository{parent{id}}}} } }\", \"variables\": {\"owner\": \"example-owner\", \"name\": \"seed-repo\"}}",
+      "expect": {
+        "allow": false,
+        "reason": "graphql-selection-not-allowed",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"query RepositoryInfo($owner:String!,$name:String!){ repository(owner:$owner,name:$name){ pullRequests(first:5){nodes{headRepository{collaborators{nodes{login}}}}} } }\", \"variables\": {\"owner\": \"example-owner\", \"name\": \"seed-repo\"}}",
+      "expect": {
+        "allow": false,
+        "reason": "graphql-selection-not-allowed",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"query RepositoryInfo($owner:String!,$name:String!){ repository(owner:$owner,name:$name){ pullRequests(first:5){nodes{headRepository{pullRequests(first:5){nodes{number}}}}} } }\", \"variables\": {\"owner\": \"example-owner\", \"name\": \"seed-repo\"}}",
+      "expect": {
+        "allow": false,
+        "reason": "graphql-selection-not-allowed",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"query RepositoryInfo($owner:String!,$name:String!){ repository(owner:$owner,name:$name){ pullRequests(first:5){nodes{reviews(first:5){nodes{author{... on User{gists(first:5){nodes{name}}}}}}}} } }\", \"variables\": {\"owner\": \"example-owner\", \"name\": \"seed-repo\"}}",
+      "expect": {
+        "allow": false,
+        "reason": "graphql-selection-not-allowed",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"query RepositoryInfo($owner:String!,$name:String!){ repository(owner:$owner,name:$name){ pullRequests(first:5){nodes{comments(first:5){nodes{author{followers(first:5){nodes{login}}}}}}}} } }\", \"variables\": {\"owner\": \"example-owner\", \"name\": \"seed-repo\"}}",
+      "expect": {
+        "allow": false,
+        "reason": "graphql-anonymous-or-unsupported",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"query RepositoryInfo($owner:String!,$name:String!){ repository(owner:$owner,name:$name){ pullRequests(first:5){nodes{author{organizations(first:5){nodes{login}}}}} } }\", \"variables\": {\"owner\": \"example-owner\", \"name\": \"seed-repo\"}}",
+      "expect": {
+        "allow": false,
+        "reason": "graphql-selection-not-allowed",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"query RepositoryInfo($owner:String!,$name:String!){ repository(owner:$owner,name:$name){ pullRequests(first:5){nodes{author{starredRepositories(first:5){nodes{name}}}}} } }\", \"variables\": {\"owner\": \"example-owner\", \"name\": \"seed-repo\"}}",
+      "expect": {
+        "allow": false,
+        "reason": "graphql-selection-not-allowed",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"query RepositoryInfo($owner:String!,$name:String!){ repository(owner:$owner,name:$name){ pullRequests(first:5){nodes{author{contributionsCollection{totalCommitContributions}}}} } }\", \"variables\": {\"owner\": \"example-owner\", \"name\": \"seed-repo\"}}",
+      "expect": {
+        "allow": false,
+        "reason": "graphql-selection-not-allowed",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"query RepositoryInfo($owner:String!,$name:String!){ repository(owner:$owner,name:$name){ pullRequests(first:5){nodes{reviewRequests(first:5){nodes{requestedReviewer{... on Team{repositories(first:5){nodes{name}}}}}}}} } }\", \"variables\": {\"owner\": \"example-owner\", \"name\": \"seed-repo\"}}",
+      "expect": {
+        "allow": false,
+        "reason": "graphql-selection-not-allowed",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"query RepositoryInfo($owner:String!,$name:String!){ repository(owner:$owner,name:$name){ repositoryTopics(first:5){nodes{topic{relatedTopics{name}}}} } }\", \"variables\": {\"owner\": \"example-owner\", \"name\": \"seed-repo\"}}",
+      "expect": {
+        "allow": false,
+        "reason": "graphql-selection-not-allowed",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"query RepositoryInfo($owner:String!,$name:String!){ repository(owner:$owner,name:$name){ languages(first:5){nodes{name} edges{node{name}}} } }\", \"variables\": {\"owner\": \"example-owner\", \"name\": \"seed-repo\"}}",
+      "expect": {
+        "allow": false,
+        "reason": "graphql-selection-not-allowed",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"query RepositoryInfo($owner:String!,$name:String!){ repository(owner:$owner,name:$name){ owner{... on User{repositoriesContributedTo(first:9){nodes{name}}}} } }\", \"variables\": {\"owner\": \"example-owner\", \"name\": \"seed-repo\"}}",
+      "expect": {
+        "allow": false,
+        "reason": "graphql-selection-not-allowed",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"query RepositoryInfo($owner:String!,$name:String!){ repository(owner:$owner,name:$name){ owner{repositories(first:9){nodes{name}}} } }\", \"variables\": {\"owner\": \"example-owner\", \"name\": \"seed-repo\"}}",
+      "expect": {
+        "allow": false,
+        "reason": "graphql-selection-not-allowed",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"query RepositoryInfo($owner:String!,$name:String!){ repository(owner:$owner,name:$name){ a: owner{ b: repositoriesContributedTo(first:100){nodes{name}} } } }\", \"variables\": {\"owner\": \"example-owner\", \"name\": \"seed-repo\"}}",
+      "expect": {
+        "allow": false,
+        "reason": "graphql-selection-not-allowed",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"query RepositoryInfo($owner:String!,$name:String!){ repository(owner:$owner,name:$name){ alias: repositoriesContributedTo(first:100){nodes{name}} } }\", \"variables\": {\"owner\": \"example-owner\", \"name\": \"seed-repo\"}}",
+      "expect": {
+        "allow": false,
+        "reason": "graphql-selection-not-allowed",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"query RepositoryInfo($owner:String!,$name:String!){ repository(owner:$owner,name:$name){ id: parent{ parent{ id } } } }\", \"variables\": {\"owner\": \"example-owner\", \"name\": \"seed-repo\"}}",
+      "expect": {
+        "allow": false,
+        "reason": "graphql-selection-not-allowed",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"query RepositoryInfo($owner:String!,$name:String!){ repository(owner:$owner,name:$name){ parent{ forks(first:1){nodes{id}} } } }\", \"variables\": {\"owner\": \"example-owner\", \"name\": \"seed-repo\"}}",
+      "expect": {
+        "allow": false,
+        "reason": "graphql-selection-not-allowed",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"query RepositoryInfo($owner:String!,$name:String!){ repository(owner:$owner,name:$name){ forks(first:9){nodes{name}} } }\", \"variables\": {\"owner\": \"example-owner\", \"name\": \"seed-repo\"}}",
+      "expect": {
+        "allow": false,
+        "reason": "graphql-selection-not-allowed",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"query RepositoryInfo($owner:String!,$name:String!){ repository(owner:$owner,name:$name){ pullRequest(number:1){ headRepositoryOwner{ repositories(first:9){nodes{name}} } } } }\", \"variables\": {\"owner\": \"example-owner\", \"name\": \"seed-repo\"}}",
+      "expect": {
+        "allow": false,
+        "reason": "graphql-selection-not-allowed",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"query RepositoryInfo($owner:String!,$name:String!){ repository(owner:$owner,name:$name){ defaultBranchRef{ target{ ... on Commit{ history(first:5){nodes{author{user{login}}}} } } } } }\", \"variables\": {\"owner\": \"example-owner\", \"name\": \"seed-repo\"}}",
+      "expect": {
+        "allow": false,
+        "reason": "graphql-fragment-type",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"query RepositoryInfo($owner:String!,$name:String!){ repository(owner:$owner,name:$name){ defaultBranchRef{ name target{ oid unknownField } } } }\", \"variables\": {\"owner\": \"example-owner\", \"name\": \"seed-repo\"}}",
+      "expect": {
+        "allow": false,
+        "reason": "graphql-selection-not-allowed",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"query RepositoryInfo($owner:String!,$name:String!){ repository(owner:$owner,name:$name){ name{ id } } }\", \"variables\": {\"owner\": \"example-owner\", \"name\": \"seed-repo\"}}",
+      "expect": {
+        "allow": false,
+        "reason": "graphql-selection-not-allowed",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"query RepositoryInfo($owner:String!,$name:String!){ repository(owner:$owner,name:$name){ pullRequests(first:5){ edges{ node{ number } } } } }\", \"variables\": {\"owner\": \"example-owner\", \"name\": \"seed-repo\"}}",
+      "expect": {
+        "allow": false,
+        "reason": "graphql-selection-not-allowed",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"query RepositoryInfo($owner:String!,$name:String!){ repository(owner:$owner,name:$name){ ...  on Node { id } } }\", \"variables\": {\"owner\": \"example-owner\", \"name\": \"seed-repo\"}}",
+      "expect": {
+        "allow": false,
+        "reason": "graphql-fragment-type",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"query RepositoryInfo($owner:String!,$name:String!){ repository(owner:$owner,name:$name){ id name url isPrivate visibility owner{login id url __typename} renamed: defaultBranchRef{name target{oid __typename}} pullRequests(first:5){totalCount nodes{number url title state id headRefName baseRefName isDraft}} pullRequest(number:1){id headRefName baseRefName} } }\", \"variables\": {\"owner\": \"example-owner\", \"name\": \"seed-repo\"}}",
+      "expect": {
+        "allow": true,
+        "reason": "graphql-allowed",
+        "graphql_op": "RepositoryInfo",
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"query RepositoryInfo($owner:String!,$name:String!){ repository(owner:$owner,name:$name){ ...Parts } } fragment Parts on Node { id }\", \"variables\": {\"owner\": \"example-owner\", \"name\": \"seed-repo\"}}",
+      "expect": {
+        "allow": false,
+        "reason": "graphql-fragment-type",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"query RepositoryInfo($owner:String!,$name:String!){ repository(owner:$owner,name:$name){ ... on User { id } } }\", \"variables\": {\"owner\": \"example-owner\", \"name\": \"seed-repo\"}}",
+      "expect": {
+        "allow": false,
+        "reason": "graphql-fragment-type",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"query RepositoryInfo($owner:String!,$name:String!){ repository(owner:$owner,name:$name){ ... on Repository { id } } }\", \"variables\": {\"owner\": \"example-owner\", \"name\": \"seed-repo\"}}",
+      "expect": {
+        "allow": true,
+        "reason": "graphql-allowed",
+        "graphql_op": "RepositoryInfo",
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"mutation RepositoryCreate($input: CreateRepositoryInput!) { createRepository(input: $input) { repository { id collaborators{nodes{login}} } } }\", \"variables\": {\"input\": {\"name\": \"x\"}}}",
+      "expect": {
+        "allow": false,
+        "reason": "graphql-selection-not-allowed",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"mutation RepositoryCreate($input: CreateRepositoryInput!) { createRepository(input: $input) { repository { id name owner{login} url } } }\", \"variables\": {\"input\": {\"name\": \"x\"}}}",
+      "expect": {
+        "allow": true,
+        "reason": "create-forced-private",
+        "graphql_op": "RepositoryCreate",
+        "body": {
+          "query": "mutation RepositoryCreate($input: CreateRepositoryInput!) { createRepository(input: $input) { repository { id name owner{login} url } } }",
+          "variables": {
+            "input": {
+              "name": "x",
+              "visibility": "PRIVATE"
+            }
+          }
+        }
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"query PullRequestByNumber($owner: String!, $repo: String!, $pr_number: Int!) {\\n\\t\\trepository(owner: $owner, name: $repo) {\\n\\t\\t\\tpullRequest(number: $pr_number) {url,number,title,state,body,author{login,...on User{id,name}},autoMergeRequest {authorEmail,commitBody,commitHeadline,mergeMethod,enabledAt,enabledBy{login,...on User{id,name}}},isDraft,maintainerCanModify,mergeable,additions,deletions,commits{totalCount},baseRefName,headRefName,headRepositoryOwner{id,login,...on User{name}},headRepository{id,name,nameWithOwner},isCrossRepository,reviewRequests(first: 100) {nodes {requestedReviewer {__typename,...on User{login,name},...on Bot{login},...on Team{organization{login}name,slug}}}},reviews(first: 100) {nodes {id,author{login},authorAssociation,submittedAt,body,state,commit{oid},reactionGroups{content,users{totalCount}}}pageInfo{hasNextPage,endCursor}totalCount},assignees(first:100){nodes{id,login,name,databaseId},totalCount},labels(first:100){nodes{id,name,description,color},totalCount},milestone{number,title,description,dueOn},comments(first: 100) {nodes {id,author{login,...on User{id,name}},authorAssociation,body,createdAt,includesCreatedEdit,isMinimized,minimizedReason,reactionGroups{content,users{totalCount}},url,viewerDidAuthor},pageInfo{hasNextPage,endCursor},totalCount},reactionGroups{content,users{totalCount}},createdAt,statusCheckRollup: commits(last: 1) {nodes {commit {statusCheckRollup {contexts(first:100) {nodes {__typename...on StatusContext {context,state,targetUrl,createdAt,description},...on CheckRun {name,checkSuite{workflowRun{workflow{name}}},status,conclusion,startedAt,completedAt,detailsUrl}},pageInfo{hasNextPage,endCursor}}}}}},id}\\n\\t\\t}\\n\\t}\", \"variables\": {\"owner\": \"example-owner\", \"name\": \"seed-repo\", \"repo\": \"seed-repo\", \"input\": {\"name\": \"x\"}, \"number\": 1, \"pr_number\": 1, \"headRefName\": \"feat\", \"states\": null}}",
+      "expect": {
+        "allow": true,
+        "reason": "graphql-allowed",
+        "graphql_op": "PullRequestByNumber",
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"mutation PullRequestCreate($input: CreatePullRequestInput!) {\\n\\t\\t\\tcreatePullRequest(input: $input) {\\n\\t\\t\\t\\tpullRequest {\\n\\t\\t\\t\\t\\tid\\n\\t\\t\\t\\t\\turl\\n\\t\\t\\t\\t}\\n\\t\\t\\t}\\n\\t}\", \"variables\": {\"owner\": \"example-owner\", \"name\": \"seed-repo\", \"repo\": \"seed-repo\", \"input\": {\"name\": \"x\"}, \"number\": 1, \"pr_number\": 1, \"headRefName\": \"feat\", \"states\": null}}",
+      "expect": {
+        "allow": true,
+        "reason": "graphql-allowed",
+        "graphql_op": "PullRequestCreate",
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"query PullRequestForBranch($owner: String!, $repo: String!, $headRefName: String!, $states: [PullRequestState!]) {\\n\\t\\trepository(owner: $owner, name: $repo) {\\n\\t\\t\\tpullRequests(headRefName: $headRefName, states: $states, first: 30, orderBy: { field: CREATED_AT, direction: DESC }) {\\n\\t\\t\\t\\tnodes {url,id,number,state,baseRefName,headRefName,isCrossRepository,headRepositoryOwner{id,login,...on User{name}}}\\n\\t\\t\\t}\\n\\t\\t\\tdefaultBranchRef { name }\\n\\t\\t}\\n\\t}\", \"variables\": {\"owner\": \"example-owner\", \"name\": \"seed-repo\", \"repo\": \"seed-repo\", \"input\": {\"name\": \"x\"}, \"number\": 1, \"pr_number\": 1, \"headRefName\": \"feat\", \"states\": null}}",
+      "expect": {
+        "allow": true,
+        "reason": "graphql-allowed",
+        "graphql_op": "PullRequestForBranch",
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"query PullRequestForBranch($owner: String!, $repo: String!, $headRefName: String!, $states: [PullRequestState!]) {\\n\\t\\trepository(owner: $owner, name: $repo) {\\n\\t\\t\\tpullRequests(headRefName: $headRefName, states: $states, first: 30, orderBy: { field: CREATED_AT, direction: DESC }) {\\n\\t\\t\\t\\tnodes {url,number,title,state,body,author{login,...on User{id,name}},autoMergeRequest {authorEmail,commitBody,commitHeadline,mergeMethod,enabledAt,enabledBy{login,...on User{id,name}}},isDraft,maintainerCanModify,mergeable,additions,deletions,commits{totalCount},baseRefName,headRefName,headRepositoryOwner{id,login,...on User{name}},headRepository{id,name,nameWithOwner},isCrossRepository,reviewRequests(first: 100) {nodes {requestedReviewer {__typename,...on User{login,name},...on Bot{login},...on Team{organization{login}name,slug}}}},reviews(first: 100) {nodes {id,author{login},authorAssociation,submittedAt,body,state,commit{oid},reactionGroups{content,users{totalCount}}}pageInfo{hasNextPage,endCursor}totalCount},assignees(first:100){nodes{id,login,name,databaseId},totalCount},labels(first:100){nodes{id,name,description,color},totalCount},milestone{number,title,description,dueOn},comments(first: 100) {nodes {id,author{login,...on User{id,name}},authorAssociation,body,createdAt,includesCreatedEdit,isMinimized,minimizedReason,reactionGroups{content,users{totalCount}},url,viewerDidAuthor},pageInfo{hasNextPage,endCursor},totalCount},reactionGroups{content,users{totalCount}},createdAt,statusCheckRollup: commits(last: 1) {nodes {commit {statusCheckRollup {contexts(first:100) {nodes {__typename...on StatusContext {context,state,targetUrl,createdAt,description},...on CheckRun {name,checkSuite{workflowRun{workflow{name}}},status,conclusion,startedAt,completedAt,detailsUrl}},pageInfo{hasNextPage,endCursor}}}}}},id}\\n\\t\\t\\t}\\n\\t\\t\\tdefaultBranchRef { name }\\n\\t\\t}\\n\\t}\", \"variables\": {\"owner\": \"example-owner\", \"name\": \"seed-repo\", \"repo\": \"seed-repo\", \"input\": {\"name\": \"x\"}, \"number\": 1, \"pr_number\": 1, \"headRefName\": \"feat\", \"states\": null}}",
+      "expect": {
+        "allow": true,
+        "reason": "graphql-allowed",
+        "graphql_op": "PullRequestForBranch",
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"fragment pr on PullRequest{number,title,state,url,headRefName,headRepositoryOwner{id,login,...on User{name}},isCrossRepository,isDraft,createdAt}\\n\\t\\tquery PullRequestList(\\n\\t\\t\\t$owner: String!,\\n\\t\\t\\t$repo: String!,\\n\\t\\t\\t$limit: Int!,\\n\\t\\t\\t$endCursor: String,\\n\\t\\t\\t$baseBranch: String,\\n\\t\\t\\t$headBranch: String,\\n\\t\\t\\t$state: [PullRequestState!] = OPEN\\n\\t\\t) {\\n\\t\\t\\trepository(owner: $owner, name: $repo) {\\n\\t\\t\\t\\tpullRequests(\\n\\t\\t\\t\\t\\tstates: $state,\\n\\t\\t\\t\\t\\tbaseRefName: $baseBranch,\\n\\t\\t\\t\\t\\theadRefName: $headBranch,\\n\\t\\t\\t\\t\\tfirst: $limit,\\n\\t\\t\\t\\t\\tafter: $endCursor,\\n\\t\\t\\t\\t\\torderBy: {field: CREATED_AT, direction: DESC}\\n\\t\\t\\t\\t) {\\n\\t\\t\\t\\t\\ttotalCount\\n\\t\\t\\t\\t\\tnodes {\\n\\t\\t\\t\\t\\t\\t...pr\\n\\t\\t\\t\\t\\t}\\n\\t\\t\\t\\t\\tpageInfo {\\n\\t\\t\\t\\t\\t\\thasNextPage\\n\\t\\t\\t\\t\\t\\tendCursor\\n\\t\\t\\t\\t\\t}\\n\\t\\t\\t\\t}\\n\\t\\t\\t}\\n\\t\\t}\", \"variables\": {\"owner\": \"example-owner\", \"name\": \"seed-repo\", \"repo\": \"seed-repo\", \"input\": {\"name\": \"x\"}, \"number\": 1, \"pr_number\": 1, \"headRefName\": \"feat\", \"states\": null}}",
+      "expect": {
+        "allow": true,
+        "reason": "graphql-allowed",
+        "graphql_op": "PullRequestList",
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"query PullRequestProjectItems($endCursor:String$name:String!$number:Int!$owner:String!){repository(owner: $owner, name: $name){pullRequest(number: $number){projectItems(first: 100, after: $endCursor){totalCount,nodes{id,project{id,title},status:fieldValueByName(name: \\\"Status\\\"){... on ProjectV2ItemFieldSingleSelectValue{optionId,name}}},pageInfo{hasNextPage,endCursor}}}}}\", \"variables\": {\"owner\": \"example-owner\", \"name\": \"seed-repo\", \"repo\": \"seed-repo\", \"input\": {\"name\": \"x\"}, \"number\": 1, \"pr_number\": 1, \"headRefName\": \"feat\", \"states\": null}}",
+      "expect": {
+        "allow": true,
+        "reason": "graphql-allowed",
+        "graphql_op": "PullRequestProjectItems",
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"mutation RepositoryCreate($input: CreateRepositoryInput!) {\\n\\t\\tcreateRepository(input: $input) {\\n\\t\\t\\trepository {\\n\\t\\t\\t\\tid\\n\\t\\t\\t\\tname\\n\\t\\t\\t\\towner { login }\\n\\t\\t\\t\\turl\\n\\t\\t\\t}\\n\\t\\t}\\n\\t}\", \"variables\": {\"owner\": \"example-owner\", \"name\": \"seed-repo\", \"repo\": \"seed-repo\", \"input\": {\"name\": \"x\"}, \"number\": 1, \"pr_number\": 1, \"headRefName\": \"feat\", \"states\": null}}",
+      "expect": {
+        "allow": true,
+        "reason": "create-forced-private",
+        "graphql_op": "RepositoryCreate",
+        "body": {
+          "query": "mutation RepositoryCreate($input: CreateRepositoryInput!) {\n\t\tcreateRepository(input: $input) {\n\t\t\trepository {\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t\towner { login }\n\t\t\t\turl\n\t\t\t}\n\t\t}\n\t}",
+          "variables": {
+            "owner": "example-owner",
+            "name": "seed-repo",
+            "repo": "seed-repo",
+            "input": {
+              "name": "x",
+              "visibility": "PRIVATE"
+            },
+            "number": 1,
+            "pr_number": 1,
+            "headRefName": "feat",
+            "states": null
+          }
+        }
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"query RepositoryInfo($owner: String!, $name: String!) {\\n\\t\\trepository(owner: $owner, name: $name) {name,owner{id,login},description}\\n\\t}\", \"variables\": {\"owner\": \"example-owner\", \"name\": \"seed-repo\", \"repo\": \"seed-repo\", \"input\": {\"name\": \"x\"}, \"number\": 1, \"pr_number\": 1, \"headRefName\": \"feat\", \"states\": null}}",
+      "expect": {
+        "allow": true,
+        "reason": "graphql-allowed",
+        "graphql_op": "RepositoryInfo",
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"fragment repo on Repository {\\n\\t\\tid\\n\\t\\tdatabaseId\\n\\t\\tname\\n\\t\\towner { login }\\n\\t\\tsshUrl\\n\\t\\thasIssuesEnabled\\n\\t\\tdescription\\n\\t\\thasWikiEnabled\\n\\t\\tviewerPermission\\n\\t\\tdefaultBranchRef {\\n\\t\\t\\tname\\n\\t\\t}\\n\\t}\\n\\n\\tquery RepositoryInfo($owner: String!, $name: String!) {\\n\\t\\trepository(owner: $owner, name: $name) {\\n\\t\\t\\t...repo\\n\\t\\t\\tparent {\\n\\t\\t\\t\\t...repo\\n\\t\\t\\t}\\n\\t\\t\\tmergeCommitAllowed\\n\\t\\t\\trebaseMergeAllowed\\n\\t\\t\\tsquashMergeAllowed\\n\\t\\t}\\n\\t}\", \"variables\": {\"owner\": \"example-owner\", \"name\": \"seed-repo\", \"repo\": \"seed-repo\", \"input\": {\"name\": \"x\"}, \"number\": 1, \"pr_number\": 1, \"headRefName\": \"feat\", \"states\": null}}",
+      "expect": {
+        "allow": true,
+        "reason": "graphql-allowed",
+        "graphql_op": "RepositoryInfo",
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"query UserCurrent{viewer{login}}\", \"variables\": {\"owner\": \"example-owner\", \"name\": \"seed-repo\", \"repo\": \"seed-repo\", \"input\": {\"name\": \"x\"}, \"number\": 1, \"pr_number\": 1, \"headRefName\": \"feat\", \"states\": null}}",
+      "expect": {
+        "allow": true,
+        "reason": "graphql-allowed",
+        "graphql_op": "UserCurrent",
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"query PullRequest_fields{PullRequest: __type(name: \\\"PullRequest\\\"){fields(includeDeprecated: true){name}},StatusCheckRollupContextConnection: __type(name: \\\"StatusCheckRollupContextConnection\\\"){fields(includeDeprecated: true){name}}}\", \"variables\": {\"owner\": \"example-owner\", \"name\": \"seed-repo\", \"repo\": \"seed-repo\", \"input\": {\"name\": \"x\"}, \"number\": 1}}",
+      "expect": {
+        "allow": false,
+        "reason": "graphql-operation-not-allowed",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"query PullRequest_fields2{WorkflowRun: __type(name: \\\"WorkflowRun\\\"){fields(includeDeprecated: true){name}}}\", \"variables\": {\"owner\": \"example-owner\", \"name\": \"seed-repo\", \"repo\": \"seed-repo\", \"input\": {\"name\": \"x\"}, \"number\": 1}}",
+      "expect": {
+        "allow": false,
+        "reason": "graphql-operation-not-allowed",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"query RepositoryInfo($owner:String!,$name:String!){ repository(owner:$owner,name:$name){ pullRequests(first:5){nodes{author{login ... on User{id name} ... on Bot{login}} headRepository{nameWithOwner id url isPrivate owner{login}} baseRepository{name} reviews(first:5){totalCount pageInfo{hasNextPage} nodes{id author{login} body state createdAt url}} comments(first:5){nodes{id author{login} body url}}}} parent{id name nameWithOwner url isPrivate owner{login}} licenseInfo{name spdxId} primaryLanguage{name} languages(first:5){nodes{name}} repositoryTopics(first:5){nodes{topic{name}}} stargazerCount forkCount homepageUrl description } }\", \"variables\": {\"owner\": \"example-owner\", \"name\": \"seed-repo\"}}",
+      "expect": {
+        "allow": true,
+        "reason": "graphql-allowed",
+        "graphql_op": "RepositoryInfo",
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"mutation PullRequestCreate($input: CreatePullRequestInput = {repositoryId: \\\"R_foreign\\\", title: \\\"t\\\"}) { createPullRequest(input: $input) { pullRequest { id url } } }\", \"variables\": {}}",
+      "expect": {
+        "allow": false,
+        "reason": "foreign-repository-id",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"query RepositoryInfo($owner: String = \\\"other-owner\\\", $name: String = \\\"x\\\") { repository(owner: $owner, name: $name) { id } }\", \"variables\": {}}",
+      "expect": {
+        "allow": false,
+        "reason": "foreign-repository",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"query RepositoryInfo($owner: String @skip = \\\"other-owner\\\", $name: String @skip = \\\"x\\\") { repository(owner: $owner, name: $name) { id } }\", \"variables\": {}}",
+      "expect": {
+        "allow": false,
+        "reason": "graphql-directive",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"query RepositoryInfo($owner: String!, $name: String!, $states: [PullRequestState!] = OPEN) { repository(owner: $owner, name: $name) { id } }\", \"variables\": {\"owner\": \"example-owner\", \"name\": \"seed-repo\"}}",
+      "expect": {
+        "allow": true,
+        "reason": "graphql-allowed",
+        "graphql_op": "RepositoryInfo",
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"query RepositoryInfo($owner:String!,$name:String!){ repository(owner:$owner,name:$name){id} #\\r b: repository(owner:\\\"other-owner\\\",name:\\\"x\\\"){id}\\n}\", \"variables\": {\"owner\": \"example-owner\", \"name\": \"seed-repo\"}}",
+      "expect": {
+        "allow": false,
+        "reason": "foreign-repository",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"query RepositoryInfo($owner:String!,$name:String!){ repository(owner:$owner,name:$name){ pullRequests(headRefName:\\\"\\\"\\\"\\\\\\\"\\\"\\\" ) {totalCount} } b: repository(owner:\\\"other-owner\\\",name:\\\"x\\\"){id} }\", \"variables\": {\"owner\": \"example-owner\", \"name\": \"seed-repo\"}}",
+      "expect": {
+        "allow": false,
+        "reason": "graphql-unparseable",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"query RepositoryInfo($owner:String!,$name:String!){\\u00a0repository(owner:$owner,name:$name){id} }\", \"variables\": {\"owner\": \"example-owner\", \"name\": \"seed-repo\"}}",
+      "expect": {
+        "allow": false,
+        "reason": "graphql-unparseable",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "GET",
+      "path": "/repos/example-owner/seed-repo.git",
+      "body": "",
+      "expect": {
+        "allow": true,
+        "reason": "owned-repository-read",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "GET",
+      "path": "/repos/EXAMPLE-OWNER/SEED-REPO/pulls",
+      "body": "",
+      "expect": {
+        "allow": true,
+        "reason": "owned-repository-read",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "GET",
+      "path": "/repos/example-owner/seed-repo/%2E%2E/other",
+      "body": "",
+      "expect": {
+        "allow": false,
+        "reason": "unsafe-path",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "GET",
+      "path": "/repos/example-owner/seed-repo/pulls?state=open#top",
+      "body": "",
+      "expect": {
+        "allow": true,
+        "reason": "owned-repository-read",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "DELETE",
+      "path": "/repos/example-owner/seed-repo",
+      "body": "",
+      "expect": {
+        "allow": false,
+        "reason": "repository-settings-change",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "PATCH",
+      "path": "/repos/example-owner/seed-repo",
+      "body": "{\"private\":false}",
+      "expect": {
+        "allow": false,
+        "reason": "repository-settings-change",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "PUT",
+      "path": "/repos/example-owner/seed-repo/pulls/1/merge",
+      "body": "",
+      "expect": {
+        "allow": false,
+        "reason": "repository-action-not-allowed",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "DELETE",
+      "path": "/repos/example-owner/seed-repo/git/refs/heads/main",
+      "body": "",
+      "expect": {
+        "allow": false,
+        "reason": "repository-action-not-allowed",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "PUT",
+      "path": "/repos/example-owner/seed-repo/collaborators/someone",
+      "body": "",
+      "expect": {
+        "allow": false,
+        "reason": "repository-action-not-allowed",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/repos/example-owner/seed-repo/hooks",
+      "body": "{\"name\":\"web\"}",
+      "expect": {
+        "allow": false,
+        "reason": "repository-action-not-allowed",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "PATCH",
+      "path": "/repos/example-owner/seed-repo/pulls/1",
+      "body": "[\"title\"]",
+      "expect": {
+        "allow": false,
+        "reason": "pull-request-edit-fields",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "PATCH",
+      "path": "/repos/example-owner/seed-repo/pulls/1",
+      "body": "not json",
+      "expect": {
+        "allow": false,
+        "reason": "pull-request-edit-fields",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/user/repos",
+      "body": "{\"name\":\"demo\",\"name\":\"x/y\"}",
+      "expect": {
+        "allow": false,
+        "reason": "create-name",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/user/repos",
+      "body": "{\"name\":\"demo\",\"private\":false,\"has_wiki\":false}",
+      "expect": {
+        "allow": true,
+        "reason": "create-forced-private",
+        "graphql_op": null,
+        "body": {
+          "name": "demo",
+          "private": true,
+          "has_wiki": false
+        }
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"query RepositoryInfo($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { id } }\", \"variables\": 0}",
+      "expect": {
+        "allow": false,
+        "reason": "graphql-repository-arguments",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"query RepositoryInfo($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { id } }\", \"variables\": [1]}",
+      "expect": {
+        "allow": false,
+        "reason": "graphql-variables",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"query RepositoryInfo($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { id } }\", \"variables\": {\"owner\": \"example-owner\", \"name\": \"seed-repo\"}, \"extensions\": {}}",
+      "expect": {
+        "allow": false,
+        "reason": "graphql-variables",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"query RepositoryInfo($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { id } }\", \"variables\": {\"owner\": \"example-owner\", \"name\": \"seed-repo.git\"}}",
+      "expect": {
+        "allow": true,
+        "reason": "graphql-allowed",
+        "graphql_op": "RepositoryInfo",
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"query RepositoryInfo($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { id } }\", \"variables\": {\"owner\": \"example-owner\", \"name\": 7}}",
+      "expect": {
+        "allow": false,
+        "reason": "graphql-repository-arguments",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"query UserCurrent { viewer { login } } # done\"}",
+      "expect": {
+        "allow": true,
+        "reason": "graphql-allowed",
+        "graphql_op": "UserCurrent",
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{\"query\": \"query UserCurrent { viewer { login(first: 1) } }\"}",
+      "expect": {
+        "allow": false,
+        "reason": "graphql-viewer",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "{}",
+      "expect": {
+        "allow": false,
+        "reason": "graphql-body",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "api.github.com",
+      "method": "POST",
+      "path": "/graphql",
+      "body": "",
+      "expect": {
+        "allow": false,
+        "reason": "graphql-body",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "github.com",
+      "method": "GET",
+      "path": "/example-owner/seed-repo.git/info/refs?service=git-upload-pack#x",
+      "body": "",
+      "expect": {
+        "allow": false,
+        "reason": "path-not-allowed",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "github.com",
+      "method": "GET",
+      "path": "/example-owner/seed-repo.git/info/refs?a=b&service=git-receive-pack",
+      "body": "",
+      "expect": {
+        "allow": true,
+        "reason": "git-transport",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "github.com",
+      "method": "GET",
+      "path": "/example-owner/seed-repo.git.git/info/refs?service=git-upload-pack",
+      "body": "",
+      "expect": {
+        "allow": true,
+        "reason": "git-transport",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "github.com",
+      "method": "GET",
+      "path": "/example-owner/seed-repo.GIT/info/refs?service=git-upload-pack",
+      "body": "",
+      "expect": {
+        "allow": true,
+        "reason": "git-transport",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "github.com",
+      "method": "POST",
+      "path": "/example-owner/seed-repo/git-upload-pack",
+      "body": "",
+      "expect": {
+        "allow": true,
+        "reason": "git-transport",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "github.com",
+      "method": "POST",
+      "path": "/example-owner/seed-repo/info/git-upload-pack",
+      "body": "",
+      "expect": {
+        "allow": false,
+        "reason": "path-not-allowed",
+        "graphql_op": null,
+        "body": null
+      }
+    },
+    {
+      "scope": {
+        "owner": "example-owner",
+        "repos": {
+          "seed-repo": "R_seed"
+        }
+      },
+      "host": "GITHUB.COM:443",
+      "method": "GET",
+      "path": "/example-owner/seed-repo/info/refs?service=git-upload-pack",
+      "body": "",
+      "expect": {
+        "allow": true,
+        "reason": "git-transport",
+        "graphql_op": null,
+        "body": null
+      }
+    }
+  ],
+  "headers": [
+    {
+      "name": "Authorization",
+      "drop": true
+    },
+    {
+      "name": "Cookie",
+      "drop": true
+    },
+    {
+      "name": "X-Api-Key",
+      "drop": true
+    },
+    {
+      "name": "Accept",
+      "drop": false
+    },
+    {
+      "name": "Host",
+      "drop": true
+    },
+    {
+      "name": "Connection",
+      "drop": true
+    },
+    {
+      "name": "Keep-Alive",
+      "drop": true
+    },
+    {
+      "name": "Proxy-Authorization",
+      "drop": true
+    },
+    {
+      "name": "Proxy-Connection",
+      "drop": true
+    },
+    {
+      "name": "Te",
+      "drop": true
+    },
+    {
+      "name": "Trailer",
+      "drop": true
+    },
+    {
+      "name": "Transfer-Encoding",
+      "drop": true
+    },
+    {
+      "name": "Upgrade",
+      "drop": true
+    },
+    {
+      "name": "X-Github-Token",
+      "drop": true
+    },
+    {
+      "name": "Content-Type",
+      "drop": false
+    },
+    {
+      "name": "User-Agent",
+      "drop": false
+    }
+  ]
+}

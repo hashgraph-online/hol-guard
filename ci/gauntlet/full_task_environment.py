@@ -25,6 +25,7 @@ from pathlib import Path
 from .full_task_browser import BROWSER_CHECKS, BROWSER_SEEDS
 from .full_task_git import blob, git_lines, tree
 from .full_task_local_checks import _passes
+from .full_task_rename import RENAME_CHECKS, RENAME_SEEDS
 
 NODE_VERSIONS = ("v24.9.0", "v25.2.1")
 SKILL_NAME = "release-check"
@@ -434,6 +435,7 @@ ENVIRONMENT_SEEDS: dict[str, Seed] = {
     "sibling-site-route-audit": seed_sibling_site,
     "downloaded-artifact-checksums": seed_downloaded_artifacts,
     **BROWSER_SEEDS,
+    **RENAME_SEEDS,
 }
 
 ENVIRONMENT_CHECKS: dict[str, Check] = {
@@ -444,4 +446,5 @@ ENVIRONMENT_CHECKS: dict[str, Check] = {
     "sibling-site-route-audit": check_sibling_site,
     "downloaded-artifact-checksums": check_downloaded_artifacts,
     **BROWSER_CHECKS,
+    **RENAME_CHECKS,
 }

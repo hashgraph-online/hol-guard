@@ -31,6 +31,8 @@ from .managed_controls_activation_support import activate_managed_bundle, manage
 from .native_policy_snapshot_test_fixtures import _ack, _status
 from .test_guard_extension_control_authority import MemorySecretStore, _commit, _proof, _store
 
+pytestmark = pytest.mark.usefixtures("simulated_native_posture_transport")
+
 
 @pytest.fixture(autouse=True)
 def _allow_terminal_proof(monkeypatch: pytest.MonkeyPatch) -> None:

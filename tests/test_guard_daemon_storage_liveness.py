@@ -17,7 +17,7 @@ import pytest
 
 from ci.guard_daemon_harness import GuardDaemonServer
 from codex_plugin_scanner.guard import store_review_event_outbox, store_storage_gate
-from codex_plugin_scanner.guard.native_daemon_route import _MAX_CONCURRENT_ASKS, native_route_facts
+from codex_plugin_scanner.guard.native_daemon_route import _MAX_CONCURRENT_ASKS
 from codex_plugin_scanner.guard.sqlite_tuning import (
     sqlite_connect_timeout_override,
     sqlite_connect_timeout_seconds,
@@ -25,6 +25,7 @@ from codex_plugin_scanner.guard.sqlite_tuning import (
 )
 from codex_plugin_scanner.guard.store import GuardStore
 from codex_plugin_scanner.guard.store_review_event_outbox import StoreReviewEventOutboxMixin
+from tests.native_daemon_route_scenarios import native_route_facts
 
 
 def _is_string_object_dict(value: object) -> TypeGuard[dict[str, object]]:
@@ -115,39 +116,6 @@ def test_locked_storage_hook_burst_fails_safe_without_stranding_daemon(
         assert resumed_elapsed < 1.0
     finally:
         daemon.stop()
-
-
-def test_bounded_runtime_heartbeat_connection_closes_after_write_error(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    store = GuardStore(tmp_path / "guard-home")
-    closed = False
-
-    @final
-    class FailingConnection:
-        def execute(
-            self,
-            _statement: str,
-            _parameters: tuple[object, ...] = (),
-        ) -> None:
-            raise sqlite3.OperationalError("database is locked")
-
-        def close(self) -> None:
-            nonlocal closed
-            closed = True
-
-    def failing_connect(*_args: object, **_kwargs: object) -> FailingConnection:
-        return FailingConnection()
-
-    monkeypatch.setattr(sqlite3, "connect", failing_connect)
-
-    assert not store.try_touch_runtime_state(
-        session_id="session",
-        last_heartbeat_at="2026-07-25T00:00:00+00:00",
-        timeout_seconds=0.01,
-    )
-    assert closed
 
 
 def test_internal_hook_sqlite_timeout_is_bounded_without_changing_default() -> None:

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
 from .models import CategoryResult
 from .trust_helpers import (
@@ -114,6 +116,54 @@ def build_mcp_domain(plugin_dir: Path, categories: tuple[CategoryResult, ...]) -
     return build_domain_score(domain="mcp", spec=MCP_TRUST_SPEC, adapters=adapters)
 
 
+McpSurfaceTransport = Literal["", "other", "stdio"]
+
+
+@dataclass(frozen=True, slots=True)
+class McpSurfaceFacts:
+    name: str
+    has_command: bool
+    has_endpoint: bool
+    secure_endpoint: bool
+    transport: McpSurfaceTransport
+
+    def to_wire(self) -> dict[str, object]:
+        return {
+            "label": self.name,
+            "has_command": self.has_command,
+            "has_endpoint": self.has_endpoint,
+            "secure_endpoint": self.secure_endpoint,
+            "transport": self.transport or "undeclared",
+        }
+
+
+def mcp_surface_facts(
+    *,
+    name: object,
+    command: object,
+    url: object,
+    transport: object,
+) -> McpSurfaceFacts | None:
+    normalized_name = name.strip() if isinstance(name, str) else ""
+    normalized_command = command.strip() if isinstance(command, str) else ""
+    normalized_url = url.strip() if isinstance(url, str) else ""
+    normalized_transport = transport.strip().lower() if isinstance(transport, str) else ""
+    if not (normalized_name or normalized_command or normalized_url):
+        return None
+
+    # Run the legacy lexical predicate even for stdio; the legacy score gives
+    # stdio precedence afterward, but the URL parser remains the same boundary.
+    secure_endpoint = is_https_url(normalized_url)
+    classified: McpSurfaceTransport
+    if normalized_transport == "stdio":
+        classified = "stdio"
+    elif normalized_transport:
+        classified = "other"
+    else:
+        classified = ""
+    return McpSurfaceFacts(normalized_name, bool(normalized_command), bool(normalized_url), secure_endpoint, classified)
+
+
 def build_mcp_surface_domain(
     *,
     name: str | None,
@@ -121,20 +171,19 @@ def build_mcp_surface_domain(
     url: str | None,
     transport: str | None,
 ) -> TrustDomainScore | None:
-    normalized_name = name.strip() if isinstance(name, str) else ""
-    normalized_command = command.strip() if isinstance(command, str) else ""
-    normalized_url = url.strip() if isinstance(url, str) else ""
-    normalized_transport = transport.strip().lower() if isinstance(transport, str) else ""
-
-    has_command = bool(normalized_command)
-    has_endpoint = bool(normalized_url)
-    has_surface = bool(normalized_name) or has_command or has_endpoint
-    if not has_surface:
+    facts = mcp_surface_facts(name=name, command=command, url=url, transport=transport)
+    if facts is None:
         return None
+    return build_mcp_surface_domain_from_facts(facts)
 
-    secure_endpoint = is_https_url(normalized_url)
-    stdio_like = normalized_transport == "stdio"
-    transport_declared = bool(normalized_transport)
+
+def build_mcp_surface_domain_from_facts(facts: McpSurfaceFacts) -> TrustDomainScore:
+    normalized_name = facts.name
+    has_command = facts.has_command
+    has_endpoint = facts.has_endpoint
+    secure_endpoint = facts.secure_endpoint
+    stdio_like = facts.transport == "stdio"
+    transport_declared = bool(facts.transport)
 
     if stdio_like:
         transport_score = 100.0

@@ -71,6 +71,9 @@ impl InspectionHost for CaseHost {
     }
 }
 
+/// Recorded from the Python dispatcher. Two vectors, `cat <<E\` continued onto
+/// `OF`, are hand-corrected to no request: bash declares `EOF` there, so the
+/// command is a plain heredoc, where Python read a malformed quote.
 fn fixture() -> Value {
     let bytes = include_bytes!("../tests/fixtures/sfrs/sfrs_dispatcher.json.gz");
     let mut text = String::new();

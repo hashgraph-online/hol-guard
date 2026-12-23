@@ -75,7 +75,11 @@ pub(crate) fn identify(item: &ApprovalQueueIdentityItemV1) -> Option<Value> {
     let identity_key = normalize_command_identity(item.launch_target.as_deref().unwrap_or(""));
     let action_identity = match item.action_identity.as_deref().filter(|id| !id.is_empty()) {
         Some(identity) => identity.to_owned(),
-        None => build_action_identity(item.launch_target.as_deref(), item.envelope.as_ref())?,
+        None => build_action_identity(
+            &item.harness,
+            item.launch_target.as_deref(),
+            item.envelope.as_ref(),
+        )?,
     };
     let queue_group_id = match item.queue_group_id.as_deref().filter(|id| !id.is_empty()) {
         // A bare connector marker joins the connector's group under this
@@ -183,7 +187,11 @@ fn stable_identity_payload(value: &Value) -> Value {
 }
 
 /// `_build_action_identity`.
-fn build_action_identity(launch_target: Option<&str>, envelope: Option<&Value>) -> Option<String> {
+fn build_action_identity(
+    harness: &str,
+    launch_target: Option<&str>,
+    envelope: Option<&Value>,
+) -> Option<String> {
     let empty = Map::new();
     let envelope = match envelope {
         None | Some(Value::Null) => &empty,
@@ -197,7 +205,7 @@ fn build_action_identity(launch_target: Option<&str>, envelope: Option<&Value>) 
                 .map(str::to_owned)
         })
         .unwrap_or_default();
-    let payload = json!({
+    let mut payload = json!({
         "version": IDENTITY_VERSION,
         "action_type": optional_text(envelope.get("action_type")),
         "tool_name": optional_text(envelope.get("tool_name")),
@@ -210,11 +218,46 @@ fn build_action_identity(launch_target: Option<&str>, envelope: Option<&Value>) 
         "package_manager": Value::Null,
         "package_name": Value::Null,
         "script_name": optional_text(envelope.get("script_name")),
-        "raw_payload_redacted": envelope
-            .get("raw_payload_redacted")
-            .map_or(Value::Null, stable_identity_payload),
     });
+    // Only group native retries under the same review anchor. It covers the
+    // original arguments (including redacted values), session, source and policy.
+    // Use the edge's transport rules so a changing deadline or retry label
+    // cannot split a pending request. Leave the stored envelope untouched.
+    let raw = if let Some((anchor, raw)) = anchored_payload(harness, envelope) {
+        payload["review_anchor_digest"] = json!(anchor);
+        stable_identity_payload(&raw)
+    } else {
+        envelope
+            .get("raw_payload_redacted")
+            .map_or(Value::Null, stable_identity_payload)
+    };
+    payload["raw_payload_redacted"] = raw;
     dumps_sorted(&payload)
+}
+
+fn anchored_payload<'a>(
+    harness: &str,
+    envelope: &'a Map<String, Value>,
+) -> Option<(&'a str, Value)> {
+    let receipt = envelope.get("native_origin_receipt")?.as_object()?;
+    if receipt.get("event_name")? != "PreToolUse" || receipt.get("harness")? != harness {
+        return None;
+    }
+    let anchor = receipt.get("review_anchor_digest")?.as_str()?;
+    if anchor.len() != 64
+        || !anchor
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    {
+        return None;
+    }
+    let raw = crate::edge::request_payload_identity(
+        envelope.get("raw_payload_redacted")?,
+        harness,
+        "PreToolUse",
+    )
+    .ok()?;
+    Some((anchor, raw))
 }
 
 /// Python `str(value)` for the scalar JSON values a browser intent holds.

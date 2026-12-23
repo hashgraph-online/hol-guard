@@ -16,10 +16,9 @@ from typing import TYPE_CHECKING
 from . import native_transition_files
 from .codex_hook_file_integrity import hook_validation_deadline
 from .codex_hook_recovery import _load_record, _remove_record
-from .codex_hook_rollback import rollback_file_identity
 from .codex_publication_inverse_authorization import CodexPublicationInverseAuthorization
 from .codex_publication_inverse_plan import native_runtime_wire, workspace_wire
-from .runtime_transition import RuntimeTransition, TransitionError, inverse_recovery_budget
+from .runtime_transition import TransitionError, inverse_recovery_budget
 from .runtime_transition_admission import verified_admission_payload
 
 if TYPE_CHECKING:
@@ -51,6 +50,9 @@ class PendingCodexPublicationInverse:
     _restored: tuple[int, ...] = ()
 
     def compare(self) -> None:
+        self._checked_step()
+
+    def _checked_step(self) -> tuple[list[object], int | None]:
         authorization, plan = self.authorization, self.authorization.plan
         authorization.check()
         with _publications_guard:
@@ -79,30 +81,26 @@ class PendingCodexPublicationInverse:
                 native_runtime=native_runtime_wire(plan.native_runtime),
                 verification_workspace=workspace_wire(plan.verification_workspace),
             )
-            for index, (change, identity) in enumerate(zip(plan.changes, self._identities, strict=True)):
-                generation = "after" if index in self._restored else "before"
-                if rollback_file_identity(change.path) != identity:
-                    raise TransitionError("publication_inverse_generation_changed")
-                RuntimeTransition._compare({"files": [change.payload()]}, generation)
-                if rollback_file_identity(change.path) != identity:
-                    raise TransitionError("publication_inverse_generation_changed")
-        authorization.check()
-
-    def guard(self) -> list[dict[str, object]]:
-        """What ``compare`` checks, for the native op to repeat before it writes."""
-        plan = self.authorization.plan
-        entries: list[dict[str, object]] = [
-            {"file": item.payload(), "generation": "before", "identity": None} for item in plan.dependencies
-        ]
-        for index, (change, identity) in enumerate(zip(plan.changes, self._identities, strict=True)):
-            entries.append(
-                {
-                    "file": change.payload(),
-                    "generation": "after" if index in self._restored else "before",
-                    "identity": list(identity) if identity is not None else None,
-                }
+            answer = native_transition_files.publication(
+                "inverse_generations",
+                plan.guard_home,
+                dependencies=[item.payload() for item in plan.dependencies],
+                files=[change.payload() for change in plan.changes],
+                file_identities=[list(value) if value is not None else None for value in self._identities],
+                restored=list(self._restored),
             )
-        return entries
+        authorization.check()
+        if not isinstance(answer, dict) or "next" not in answer:
+            raise TransitionError("publication_inverse_generation_changed")
+        guard, index = answer.get("guard"), answer["next"]
+        if not isinstance(guard, list) or len(guard) != len(plan.dependencies) + len(plan.changes):
+            raise TransitionError("publication_inverse_generation_changed")
+        if index is None:
+            if len(self._restored) != len(plan.changes):
+                raise TransitionError("publication_inverse_not_restored")
+        elif type(index) is not int or not 0 <= index < len(plan.changes) or index in self._restored:
+            raise TransitionError("publication_inverse_generation_changed")
+        return guard, index
 
     def _write_record(self, *, phase: str, observation: dict[str, object] | None = None) -> None:
         self.compare()
@@ -120,7 +118,7 @@ class PendingCodexPublicationInverse:
         }
         if observation is not None:
             marker["native_verification"] = observation
-        self.compare()
+        guard, _ = self._checked_step()
         with (
             inverse_recovery_budget(self.authorization.deadline_monotonic),
             hook_validation_deadline(self.authorization.deadline_monotonic),
@@ -133,7 +131,7 @@ class PendingCodexPublicationInverse:
                 journal_sha256=self._journal_sha256,
                 journal_identity=list(self._journal_identity),
                 signed_at=self.authorization.owner_operation_id,
-                guard=self.guard(),
+                guard=guard,
             )
         payload, sha256, identity = _record_answer(answer)
         object.__setattr__(self, "_record", payload)
@@ -197,8 +195,10 @@ def publish_codex_publication_inverse(
         # Persist the reviewed current generation before changing any target.
         pending._write_record(phase="restoring")
         # Restore authority before publishing its matching configuration.
-        for index in (1, 2, 0):
-            pending.compare()
+        while True:
+            guard, index = pending._checked_step()
+            if index is None:
+                break
             change = plan.changes[index]
             assert change.after is not None
             identity = pending._identities[index]
@@ -213,7 +213,7 @@ def publish_codex_publication_inverse(
                     after=base64.b64encode(change.after).decode("ascii"),
                     after_mode=change.after_mode,
                     identity=list(identity) if identity is not None else None,
-                    guard=pending.guard(),
+                    guard=guard,
                 )
             identity = _identity(answer.get("identity") if isinstance(answer, dict) else None)
             if identity is None:

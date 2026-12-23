@@ -14,6 +14,10 @@ use serde_json::{json, Map, Value};
 use super::super::ReadConfig;
 use super::gate::{self, Gate};
 
+#[cfg(feature = "agent_network_mls")]
+#[path = "daemon_edge_network_launch.rs"]
+mod network_launch;
+
 #[path = "daemon_edge_codex_config.rs"]
 pub(super) mod codex_config;
 use crate::context_assistance_client as resident;
@@ -118,6 +122,19 @@ fn post_with(
             let Some(Value::Object(input)) = payload.get("input") else {
                 return Some(invalid_input());
             };
+            #[cfg(feature = "agent_network_mls")]
+            if kind == "workspace_grant"
+                && input.get("action").and_then(Value::as_str) == Some("launch_network_work")
+            {
+                let bound = match network_launch::authorize(input, payload, config) {
+                    Ok(bound) => bound,
+                    Err(reply) => return Some(reply),
+                };
+                return Some(match workspace(kind, bound, resident) {
+                    Ok(data) => ok(Value::Object(data)),
+                    Err(code) => refusal(&code),
+                });
+            }
             if kind == "workspace_grant" {
                 // Proof credentials stay out of the engine request.
                 if let Some(refusal) = settings_gate(payload, config) {
@@ -338,7 +355,7 @@ fn refusal_status(code: &str) -> u16 {
         | "workspace_input_invalid"
         | "request_invalid"
         | "context_request_invalid" => 400,
-        "context_scope_denied" => 403,
+        "context_scope_denied" | "scope_denied" | "work_approval_denied" => 403,
         "context_stale" | "context_conflict" | "disabled" | "busy" | "context_busy" => 409,
         "context_resource_limit" | "context_path_limit" => 429,
         _ => 503,

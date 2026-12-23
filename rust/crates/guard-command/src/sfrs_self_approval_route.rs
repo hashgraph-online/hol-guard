@@ -155,5 +155,7 @@ fn is_approval_write_path(path: &str) -> bool {
             | ["v1", "approvals", _, "decision"]
             | ["v1", "requests", "bulk-allow-once" | "clear"]
             | ["v1", "policy", "decisions" | "clear"]
+            | ["v1", "browser", "drivers", "connect"]
+            | ["v1", "browser", "drivers", "connect", "preview"]
     )
 }

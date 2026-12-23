@@ -25,7 +25,9 @@ from tests import harness_ops_support as harness_support
 
 FIXTURES = Path(__file__).parent / "fixtures" / "qoder"
 QODER_GUARD_EVENT_COUNT = 3
-QODER_HOOK_TIMEOUT_SECONDS = 30
+# The host handler timeout follows the configured approval wait (default 120)
+# plus two 5-second grace reserves, so an approved review resumes in the hook.
+QODER_HOOK_TIMEOUT_SECONDS = 130
 
 
 def is_guard_managed_hook_command(command: object) -> bool:
@@ -93,9 +95,9 @@ class TestQoderAdapterIdentity:
         contract = contract_for("qoder")
         assert contract is not None
         assert contract.harness == "qoder"
-        # Qoder denies immediately and cannot ask in chat; an approval resumes
-        # the call through a saved-decision retry, not an in-hook wait.
-        assert contract.resume_support is False
+        # Qoder cannot ask in chat, but a review-tier PreToolUse waits inside
+        # the hook for its approval, bounded below the host handler timeout.
+        assert contract.resume_support is True
         assert contract.native_approval is False
         assert contract.smoke_command == "hol-guard install qoder --dry-run"
         setup = setup_contract_for("qoder-cli")
@@ -268,6 +270,49 @@ class TestQoderInstallUninstall:
         # Qoder has to outlast the bounded hook, or it kills the bridge while
         # the approval is still open and the call falls through unjudged.
         assert ask("hook_spec", ctx, harness="qoder")["timeout_seconds"] < QODER_HOOK_TIMEOUT_SECONDS
+
+    def test_hook_timeouts_follow_the_configured_approval_wait(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        ctx = _ctx(tmp_path)
+        self._patch_shims(monkeypatch, ctx)
+        guard_config = ctx.guard_home / "config.toml"
+        guard_config.parent.mkdir(parents=True, exist_ok=True)
+        guard_config.write_text("approval_wait_timeout_seconds = 45\n", encoding="utf-8")
+        # Host timeout = wait + two grace reserves; the bounded hook's own
+        # deadline stays one grace below it so the deny envelope lands first.
+        assert ask("hook_spec", ctx, harness="qoder")["timeout_seconds"] == 50
+        harness_support.install("qoder", ctx)
+        hooks = json.loads(_settings_path(ctx).read_text(encoding="utf-8"))["hooks"]
+        assert hooks["PreToolUse"][0]["hooks"][0]["timeout"] == 55
+
+    def test_hook_timeouts_honor_a_wait_longer_than_ten_minutes(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        ctx = _ctx(tmp_path)
+        self._patch_shims(monkeypatch, ctx)
+        guard_config = ctx.guard_home / "config.toml"
+        guard_config.parent.mkdir(parents=True, exist_ok=True)
+        guard_config.write_text("approval_wait_timeout_seconds = 900\n", encoding="utf-8")
+        # Qoder's handler timeout is the only bound on the wait, so a configured
+        # wait above ten minutes is honored rather than shortened under it.
+        assert ask("hook_spec", ctx, harness="qoder")["timeout_seconds"] == 905
+        harness_support.install("qoder", ctx)
+        hooks = json.loads(_settings_path(ctx).read_text(encoding="utf-8"))["hooks"]
+        assert hooks["PreToolUse"][0]["hooks"][0]["timeout"] == 910
+
+    def test_hook_timeout_refuses_a_wait_it_cannot_time(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        ctx = _ctx(tmp_path)
+        self._patch_shims(monkeypatch, ctx)
+        guard_config = ctx.guard_home / "config.toml"
+        guard_config.parent.mkdir(parents=True, exist_ok=True)
+        guard_config.write_text(
+            "approval_wait_timeout_seconds = 9223372036854775807\n", encoding="utf-8"
+        )
+        with pytest.raises(ValueError, match="too large to time"):
+            harness_support.install("qoder", ctx)
 
     def test_install_preserves_user_settings_and_hooks(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

@@ -1,9 +1,6 @@
 //! File-tool writes that put a live credential into a file.
 //!
-//! A key, token or password written into source, configuration or notes is
-//! out of the user's hands from then on: it is committed, synced, pasted into
-//! a review or read back by another tool. Guard reviews such a write instead
-//! of treating it as an ordinary workspace edit.
+//! Review credentials before an ordinary edit can put them into source or notes.
 //!
 //! A credential is recognised by its own shape (a private key body, a JWT, a
 //! vendor token prefix, credentials inside a URL, an `otpauth` secret) or by
@@ -124,8 +121,7 @@ fn url_password(found: &regex::Captures<'_>) -> bool {
 
 /// Whether `value` is an OpenPGP key ID/fingerprint (8, 16 or 40 hex digits
 /// with optional `0x` and `!`) or a plain email UID (`local@domain.tld`).
-/// An address whose local part or a domain label looks generated is not a
-/// UID: it may be a key written in the shape of one.
+/// A generated-looking address may itself be a key.
 pub(super) fn is_git_signing_key_value(value: &str) -> bool {
     let id = value
         .strip_prefix("0x")
@@ -162,15 +158,18 @@ fn is_plain_email_uid(value: &str) -> bool {
         })
 }
 
-/// Only `user.signingkey` accepts a keyring ID or email UID; bare `signingKey`
-/// keeps its literal-secret screen.
+/// Bare `signingKey` keeps its literal-secret screen.
 fn git_signing_key_id(name: &str, value: &str) -> bool {
     name.eq_ignore_ascii_case("user.signingkey") && is_git_signing_key_value(value)
 }
 
 /// Whether `text` holds a credential that looks real.
 pub(super) fn holds_literal_secret(text: &str) -> bool {
-    let text = match text.char_indices().nth(SCAN_LIMIT) {
+    holds_literal_secret_up_to(text, SCAN_LIMIT)
+}
+
+pub(super) fn holds_literal_secret_up_to(text: &str, limit: usize) -> bool {
+    let text = match text.char_indices().nth(limit) {
         Some((end, _)) => &text[..end],
         None => text,
     };
@@ -277,10 +276,11 @@ fn holds_spelled_secret(text: &str) -> bool {
         !text[whole.end()..].starts_with('(')
             && !NOT_A_SECRET_NAME.is_match(&found["k"])
             && value.is_some_and(|value| {
-                (looks_random(value.as_str())
-                    || address::generated_address(&found["k"], value.as_str()))
-                    && !git_signing_key_id(&found["k"], value.as_str())
-                    && !address::identity_address(&found["k"], value.as_str())
+                let (name, value) = (&found["k"], value.as_str());
+                (looks_random(value) || address::generated_address(name, value))
+                    && !(git_signing_key_id(name, value)
+                        || address::identifier(text, whole.range(), name, value)
+                        || address::identity_address(name, value))
             })
     }) || strong::holds_proven_secret(text)
         || oauth::holds_oauth_credential(text)

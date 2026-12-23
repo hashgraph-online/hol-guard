@@ -49,7 +49,10 @@ fn a_loop_over_numbers_with_simple_arithmetic_reads_each_pass() {
             ("for n in 0; do cat .env$((n+1)); done", false),
             // Arithmetic this does not evaluate keeps the review.
             ("for n in 1 2; do echo $((n++)); done", false),
-            ("for n in 1 2; do echo $((n+$(id -u))); done", false),
+            ("for n in 1 2; do echo $((n+$(./count.sh))); done", false),
+            // A read-only count that only reaches `echo` is the arithmetic
+            // count stand-in, which runs nothing the user did not ask for.
+            ("for n in 1 2; do echo $((n+$(id -u))); done", true),
             ("for f in a b; do echo $((f+1)); done; rm -rf logs", false),
         ] {
             let result = evaluate_pre_tool_envelope_with_context(

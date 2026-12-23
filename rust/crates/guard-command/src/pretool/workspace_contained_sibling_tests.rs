@@ -105,7 +105,6 @@ fn home_result(
 /// What the containment screens read besides the command itself, so a
 /// spelling that loses containment names the evidence that refused it
 /// rather than only the reason it ended with.
-#[cfg(unix)]
 fn evidence(result: &guard_contracts::PreToolResultV1) -> String {
     let Some(extensions) = result.command_extensions.as_ref() else {
         return format!("{} without extension evidence", result.reason_code);
@@ -793,7 +792,8 @@ fn a_temporary_or_enclosing_repository_is_no_sibling_root() {
 /// program with them, so `-d|` and `tr '|' x` arrive as arguments and no
 /// shell reads the character again. The words a stage may carry when the
 /// sink has to write it back as text instead are screened by `rejoined_words`
-/// in `contained_output_filters`, which refuses the same spelling there.
+/// in `contained_output_filters`, which keeps a quoted `|` there only where
+/// the sink can single-quote it back.
 #[test]
 fn a_quoted_operator_in_a_peeled_stage_stays_contained() {
     let (home, main, _tree) = fixture();
@@ -815,6 +815,5 @@ mod cat;
 #[path = "workspace_contained_sibling_chain_tests.rs"]
 mod chain;
 
-#[cfg(unix)]
 #[path = "checkout_named_cd_tests.rs"]
 mod checkout_named_cd_tests;

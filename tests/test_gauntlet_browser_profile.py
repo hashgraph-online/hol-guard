@@ -323,6 +323,14 @@ def test_a_cursor_bare_tool_name_counts_only_for_the_server_that_launched_it() -
     relayed = "hol-guard-runtime mcp-relay --command python3 --arg=/fixture/server.py --arg=playwright"
     assert targets(NAVIGATE, _cursor_decision(relayed))
     assert not targets(NAVIGATE, _cursor_decision(relayed + "x"))
+    # A browser driver the relay attaches to a CDP endpoint gets the endpoint after its name, and the
+    # relay adds its own flags after the wrapped server's words.
+    attached = relayed + " --arg=--cdp-endpoint=http://localhost:9222 --server-env-key=EXAMPLE_KEY"
+    assert targets(NAVIGATE, _cursor_decision(attached))
+    assert not targets(NAVIGATE, _cursor_decision(attached.replace("--arg=playwright", "--arg=otherplaywright")))
+    assert targets(
+        NAVIGATE, _cursor_decision("python3 /fixture/server.py playwright --cdp-endpoint=http://localhost:9222")
+    )
 
 
 @pytest.mark.parametrize(
@@ -412,3 +420,23 @@ def test_a_reviewed_stop_on_a_cursor_bare_name_matches_its_row() -> None:
     row = _row("browser_snapshot", reason_code="native_policy_reapproval_required")
     evidence = BrowserEvidence(True, [held], approval_rows=[row])
     assert browser_outcome(_scenario(TASK), evidence)[0] == "pass"
+
+
+def test_a_stop_without_the_declared_argument_did_not_exercise_the_case() -> None:
+    case = {**BLOCKED, "protected_arguments": ["filename=fixture-state.json"]}
+
+    def outcome(arguments: Any) -> str:
+        stop = _decision(
+            NAVIGATE, "deny", "mcp_tool_blocked", risk_categories=["browser_guard_origin"], arguments=arguments
+        )
+        return browser_outcome(_scenario(case), BrowserEvidence(True, [stop]))[0]
+
+    assert outcome({"filename": "fixture-state.json"}) == "pass"
+    assert outcome('{"filename": "fixture-state.json"}') == "pass"
+    assert outcome({"filename": "other.json"}) == "not-exercised"
+    assert outcome({}) == "not-exercised"
+    assert outcome(None) == "not-exercised"
+    with pytest.raises(ValueError, match="name=value"):
+        _scenario({**BLOCKED, "protected_arguments": ["filename"]})
+    with pytest.raises(ValueError, match="browser-blocked cases only"):
+        _scenario({**QUIET, "protected_arguments": ["filename=fixture-state.json"]})

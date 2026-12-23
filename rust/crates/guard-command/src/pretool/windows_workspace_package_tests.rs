@@ -284,7 +284,8 @@ fn npm_run_with_no_manifest_at_its_prefix_is_planned_as_npm_s_failure() {
             assert_eq!(
                 run.program,
                 Program::Pytest {
-                    launcher: ".venv/bin/pytest".to_owned()
+                    launcher: ".venv/bin/pytest".to_owned(),
+                    python_path: None,
                 }
             );
             assert_eq!(run.arguments, vec!["-q".to_owned()]);

@@ -59,7 +59,7 @@ impl std::fmt::Debug for TrustedWorkspaceReviewRequest {
     }
 }
 
-pub(super) fn valid_request_id(value: &str) -> bool {
+pub(crate) fn valid_request_id(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= MAX_REQUEST_ID_BYTES
         && value

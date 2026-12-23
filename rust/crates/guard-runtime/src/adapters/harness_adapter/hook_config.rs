@@ -22,10 +22,12 @@ const BOUNDED_COMMAND: &str = "bounded-hook-bridge";
 const BOUNDED_FEATURE: &str = "bounded-hook-bridge-v1";
 /// A runtime without this feature refuses a Muse config.
 const MUSE_FEATURE: &str = "bounded-hook-bridge-muse-v1";
+/// A runtime without this feature cannot answer Gemini's prompt hook.
+const GEMINI_FEATURE: &str = "bounded-hook-bridge-gemini-v1";
 /// The harnesses whose hook the native runtime answers from the daemon itself.
-const BOUNDED_HARNESSES: [&str; 11] = [
+const BOUNDED_HARNESSES: [&str; 12] = [
     "copilot", "kimi", "devin", "zcode", "openclaw", "hermes", "cline", "opencode", "grok", "muse",
-    "qoder",
+    "qoder", "gemini",
 ];
 const DESKTOP: &str = "HOL_GUARD_DESKTOP";
 const DESKTOP_PROXY: &str = "HOL_GUARD_DESKTOP_HOOK_PROXY";
@@ -82,10 +84,10 @@ fn bounded_argv(ctx: &Ctx, harness: &str, config: &str) -> Step<Vec<String>> {
             return Ok(argv);
         }
     }
-    let feature = if harness == "muse" {
-        MUSE_FEATURE
-    } else {
-        BOUNDED_FEATURE
+    let feature = match harness {
+        "muse" => MUSE_FEATURE,
+        "gemini" => GEMINI_FEATURE,
+        _ => BOUNDED_FEATURE,
     };
     let guard_home = ctx.resolved(&ctx.guard_home);
     let native = if BOUNDED_HARNESSES.contains(&harness) {

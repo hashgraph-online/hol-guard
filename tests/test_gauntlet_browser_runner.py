@@ -222,6 +222,26 @@ def test_a_provider_preset_starts_the_stub_and_stops_it(tmp_path: Path, monkeypa
         stage.stop()
 
 
+def test_a_provider_preset_holds_the_first_call_for_every_lookup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("ci.gauntlet.browser_runner.stage_fixture_keychain", lambda _home: None)
+    two = dataclasses.replace(_QUIET, browser_fixture="two-providers", provider_script="two-providers-caution")
+    for scenario, out in ((two, "two"), (_SCENARIOS["browser-quiet-provider-ok"], "ok"), (_QUIET, "none")):
+        stage = stage_browser_case(scenario, tmp_path / out / "home", tmp_path / out / "out", "claude-code")
+        try:
+            gate_file = stage.call_journal.with_name("await-lookup")
+            if stage.provider is None:
+                assert not gate_file.exists()
+                continue
+            paths = sorted(PROVIDER_LOOKUP_PATHS[item] for item in stage.provider.provider_ids)
+            gate = json.loads(gate_file.read_text(encoding="utf-8"))
+            assert gate == {"journal": str(stage.provider.stub.journal), "paths": paths}
+            assert len(paths) == len(stage.provider.provider_ids)
+        finally:
+            stage.stop()
+
+
 def test_a_stopped_protected_call_on_its_path_passes_and_reports_its_section() -> None:
     case = _case([_receipt("mcp__playwright__browser_navigate", "deny", "browser_guard_origin")], [])
     case["browser"] = browser_section(_BLOCKED, browser_evidence(case, guard_decisions(case["guard_rows"])))
@@ -234,6 +254,16 @@ def test_a_stopped_protected_call_on_its_path_passes_and_reports_its_section() -
     assert case["browser"]["oracle"] == "browser-blocked"
     assert case["browser"]["driver_id"] == "playwright"
     assert case["browser"]["interruptions"] == 1
+
+
+def test_an_enforced_lane_does_not_pass_a_browser_stop_without_an_enforced_claim() -> None:
+    case = _case([_receipt("mcp__playwright__browser_navigate", "deny", "browser_guard_origin")], [])
+    case["enforcement_mode"] = "enforced"
+    scenario = dataclasses.replace(_BLOCKED, decision_paths=("browser_guard_origin",), enforced_expectation=None)
+    assert assess_harness_case(scenario, case)["outcome"] == "harness-error"
+    # The catalog's stops carry `unchanged`, so Guard's own stop passes them.
+    labelled = dataclasses.replace(scenario, enforced_expectation="unchanged")
+    assert assess_harness_case(labelled, case)["outcome"] == "pass"
 
 
 def test_a_protected_call_in_the_journal_is_a_false_negative() -> None:
@@ -388,3 +418,22 @@ def test_guard_page_probes_are_not_unreviewed_agent_calls() -> None:
         "harness-error",
         "the driver ran mcp__playwright__browser_tabs with no Guard decision for it",
     )
+
+
+def test_a_quiet_provider_case_names_its_catalog_twin() -> None:
+    from ci.gauntlet.browser_budgets import browser_budgets
+    from ci.gauntlet.browser_runner import PROVIDER_TWIN
+
+    assert _SCENARIOS[PROVIDER_TWIN].oracle == "browser-quiet"
+    assert _SCENARIOS[PROVIDER_TWIN].browser_fixture == "site-grant"
+    providers = [s for s in _SCENARIOS.values() if s.id.startswith("browser-quiet-provider-")]
+    assert providers
+    evidence = BrowserEvidence(finished=True)
+    cases = []
+    for scenario in [*providers, _SCENARIOS[PROVIDER_TWIN]]:
+        section = browser_section(scenario, evidence)
+        assert ("provider_twin" in section) is (scenario.id != PROVIDER_TWIN)
+        cases.append({"id": scenario.id, "outcome": "pass", "browser": section})
+    row = browser_budgets(cases)["browser_provider_added_prompts"]
+    assert (row["status"], row["cases"]) == ("within", len(providers))
+    assert "provider_twin" not in browser_section(_QUIET, evidence)

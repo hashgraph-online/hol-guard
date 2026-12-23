@@ -6,21 +6,17 @@ fn browser_action() -> Value {
         "version": 2,
         "driver": {
             "id": "driver.example-browser",
-            "kind": "mcp",
-            "identity_hash": "a".repeat(64),
+            "kind": "mcp", "identity_hash": "a".repeat(64),
             "trust_class": "first-party"
         },
         "session": {
-            "harness": "example-harness",
-            "session_ref_digest": "b".repeat(64),
-            "profile_mode": "isolated"
+            "harness": "example-harness", "session_ref_digest": "b".repeat(64), "profile_mode": "isolated"
         },
         "intent": "browser.interact",
         "operation": "browser_type",
         "verb": "type",
         "target": {
-            "origin": "https://shop.example.test",
-            "site_group": "example.test",
+            "origin": "https://shop.example.test", "site_group": "example.test",
             "path_prefix": "/checkout",
             "is_loopback": false,
             "is_guard_origin": false,
@@ -230,6 +226,11 @@ fn card_round_trips_and_checks_invariant() {
             origin: Some("https://shop.example.test".into()),
             first_visit_in_task: true,
             left_granted_site: false,
+            registrable_domain: Some("example.test".into()),
+            address_flags: vec![BrowserSiteAddressFlagV1::International],
+            looks_like: Some("example.com".into()),
+            address_class: None,
+            address: None,
         },
         profile_line: BrowserProfileModeV1::Shared.into(),
         detail: BrowserCardDetailV1 {
@@ -237,6 +238,10 @@ fn card_round_trips_and_checks_invariant() {
             input_kind: Some(BrowserInputKindV1::Text),
             input_length: Some(16),
             input_masked: true,
+            files: Vec::new(),
+            more_files: 0,
+            more_strict_files: 0,
+            facts: Default::default(),
         },
         risk_chips: vec![BrowserSensitiveSurfaceV1::PasswordField],
         provider_findings: vec![],
@@ -248,6 +253,14 @@ fn card_round_trips_and_checks_invariant() {
             BrowserCardChoiceV1::SiteGrant,
         ],
         steps: vec![],
+        step: None,
+        secret: None,
+        if_you_allow: "If you allow: the password is sent to shop.example.test. Guard still checks each later step.".into(),
+        always_allow_label: "Always allow passwords on shop.example.test".into(),
+        user_request: None,
+        skips_browser_prompt: false,
+        runs_at: None,
+        site_unseen: None,
     };
     assert_eq!(card.profile_line, BrowserCardProfileLineV1::Shared);
     assert!(card.keeps_approval_invariant());

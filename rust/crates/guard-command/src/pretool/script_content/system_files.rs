@@ -177,7 +177,18 @@ pub(in crate::pretool) fn keeps_system_file_review(
     context: PathContext<'_>,
 ) -> bool {
     let named = |model: &CanonicalCommandV1| programs_name_system_file(model, context);
-    if !named(model) && !sent_model(model, command_text).is_some_and(|sent| named(&sent)) {
+    // A launcher such as `timeout 30` in front of a heredoc program keeps the
+    // whole command from modeling exactly, so the program behind it is read
+    // on its own: the launcher changes when the program stops, not what it
+    // opens.
+    let behind_launcher = || {
+        crate::native_command_controls::behind_launcher_prefix(&model.normalized_text)
+            .is_some_and(|body| text_names_system_file(body, context))
+    };
+    if !named(model)
+        && !sent_model(model, command_text).is_some_and(|sent| named(&sent))
+        && !behind_launcher()
+    {
         return false;
     }
     result.reason = concat!(

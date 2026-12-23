@@ -27,6 +27,8 @@ pub(super) struct GenericSignals {
     /// A read whose target list is present and explicitly empty.
     pub(super) empty_read_request: bool,
     pub(super) url_values: Vec<String>,
+    /// Every `scheme://` word in the call's prompt or query text.
+    pub(super) prompt_urls: Vec<String>,
     pub(super) request_body_or_method: bool,
     /// The call's own arguments are retrieval arguments and nothing else: a
     /// closed set of identifier and timeout keys holding scalars. See
@@ -45,6 +47,12 @@ pub(super) struct GenericSignals {
     pub(super) exfil_intent: bool,
     pub(super) destructive_intent: bool,
     pub(super) subprocess_intent: bool,
+    /// The prompt names `curl` or `wget`. Such a prompt is never benign, and
+    /// without this it would carry no risk class and be stopped outright.
+    pub(super) transfer_tool_named: bool,
+    /// Everyday verbs (`delete`, `format`, `upload`) that hold the prompt on
+    /// their own, each classed by the tool call that would carry it out.
+    pub(super) ordinary_verbs: OrdinaryVerbs,
     pub(super) content_sensitive: bool,
     pub(super) sensitive_target: bool,
     pub(super) independent_sensitive_target: bool,
@@ -427,7 +435,8 @@ fn sensitive_text(values: &[String]) -> bool {
 mod prompt;
 use prompt::{
     benign_prompt_text, destructive_prompt_intent, exfil_prompt_intent, guard_bypass_prompt,
-    prompt_injection_intent, prompt_sensitive_text, subprocess_prompt_intent,
+    ordinary_verbs, prompt_injection_intent, prompt_sensitive_text, subprocess_prompt_intent,
+    transfer_tool_prompt, OrdinaryVerbs,
 };
 
 /// The shared destructive detector's masking of unconditional prohibitions

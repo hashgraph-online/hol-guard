@@ -173,11 +173,10 @@ pub(in crate::pretool) fn pytest_core(
     Some((core, core_cwd(model, context)))
 }
 
-/// The package-test route's own reading of a `cd` target that no repository
-/// roots: a project with a manifest roots that sandbox, and the answer is
-/// kept only when the run is in fact the package `test` script. Every other
-/// route still needs a repository, so a plain neighbouring directory does not
-/// become a place to run a build or a tool.
+/// The test routes' own reading of a `cd` target no repository roots: a project
+/// with a manifest roots that sandbox, kept only for the package `test` script or
+/// Node's own test runner (the body such a script runs). Every other route needs a
+/// repository, so a plain directory does not become a place to run a build or tool.
 #[cfg(unix)]
 fn package_test_in_project(
     model: &CanonicalCommandV1,
@@ -186,7 +185,8 @@ fn package_test_in_project(
     let core = contained_core_in(model, context, ProjectRoots::RepositoryOrPackage)?;
     let cwd = core_cwd(model, context);
     let reason = super::readonly_test_reason(&core, cwd.as_deref())?;
-    if reason != PACKAGE_TEST {
+    let node_test = "native_node_test_readonly_containment_required";
+    if reason != PACKAGE_TEST && reason != node_test {
         return None;
     }
     resolved(&core, reason, cwd, context)

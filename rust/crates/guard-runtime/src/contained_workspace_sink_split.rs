@@ -13,16 +13,8 @@ use std::process::{Command, Stdio};
 
 use super::*;
 
-/// The reason a chain carries whose trailing Git steps run after the
-/// contained checks. It must match the command crate's text exactly.
-pub(crate) const PUBLISH_REASON: &str = concat!(
-    "HOL Guard runs the checks in this command in a protected workspace sandbox ",
-    "(no network, no home access, no PTY or Docker socket), then runs the Git ",
-    "steps that follow directly, outside the sandbox, once it proves them again. ",
-    "Every program the checks start, including children of an interpreter, runs ",
-    "contained and can write only the workspace, $TMPDIR and a private ",
-    "scratch $HOME.",
-);
+#[cfg(test)]
+pub(crate) use guard_command::pretool::CONTAINED_PUBLISH_REASON as PUBLISH_REASON;
 const STEPS_UNPROVEN: &str =
     "Guard could not prove the Git steps again after the checks ran; they did not run.";
 /// Reason codes that say the runtime never reached a decision, rather than
@@ -49,17 +41,6 @@ const GIT_LOCATION: [&str; 7] = [
     "GIT_OBJECT_DIRECTORY",
     "GIT_WORK_TREE",
 ];
-
-/// Whether a receipt's `reason` names a `git worktree add` chain.
-pub(super) fn host_split(reason: Option<&Value>) -> bool {
-    reason.and_then(Value::as_str) == Some(guard_command::pretool::CONTAINED_WORKTREE_ADD_REASON)
-}
-
-/// Whether a receipt's `reason` names a chain whose Git steps follow the
-/// contained checks.
-pub(super) fn publishes(reason: Option<&Value>) -> bool {
-    reason.and_then(Value::as_str) == Some(PUBLISH_REASON)
-}
 
 /// The checks `command` runs before `&& suffix`, as the command crate split
 /// it.
@@ -99,12 +80,38 @@ pub(super) fn run_publish_steps(
     run_on_host(suffix, "The Git steps", workspace, &[], signals)
 }
 
-/// Whether the resident's answer lets a command run as it stands.
+/// Whether the resident's answer lets a command run as it stands: an
+/// outright allow, or the silent warning an installed `warn` default puts
+/// over an action the native evaluator proved safe. Guard ships with
+/// `default_action = "warn"`, so on a default install every proven-safe
+/// action answers with that warning; it runs on the host without a word to
+/// the agent, and must not stop the same action inside a sandbox. Any other
+/// warning, an observed answer, or a stronger floor still refuses.
 pub(super) fn proven(response: &Map<String, Value>) -> bool {
     let text = |name: &str| response.get(name).and_then(Value::as_str);
-    text("decision") == Some("allow")
-        && text("policy_action") == Some("allow")
-        && response.get("observe_mode") != Some(&Value::Bool(true))
+    let plain = match text("policy_action") {
+        Some("allow") => true,
+        Some("warn") => text("reason_code") == Some("native_policy_warning"),
+        _ => false,
+    };
+    allows(response) && plain && response.get("observe_mode") != Some(&Value::Bool(true))
+}
+
+/// Whether the answer's verdict is allow. A Claude Code answer states a
+/// deny at the top level but an allow only as the hook's
+/// `permissionDecision`, so the nested verdict counts when no top-level one
+/// is given; a top-level verdict, when present, must itself be an allow.
+fn allows(response: &Map<String, Value>) -> bool {
+    match response.get("decision") {
+        Some(decision) => decision.as_str() == Some("allow"),
+        None => {
+            response
+                .get("hookSpecificOutput")
+                .and_then(|output| output.get("permissionDecision"))
+                .and_then(Value::as_str)
+                == Some("allow")
+        }
+    }
 }
 
 /// Run `script` on the host from `workspace`, with a search path that
@@ -217,9 +224,10 @@ fn run_launched(
 }
 
 fn host_not_started(label: &str, error: &std::io::Error) -> Failure {
-    Failure::new(
+    Failure::at_site(
         SANDBOX_UNAVAILABLE,
-        format!("{label} could not start: {error}"),
+        format!("{label} could not start"),
+        error,
     )
 }
 

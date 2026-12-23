@@ -12,6 +12,7 @@ if TYPE_CHECKING:
     from .commands_support_workspace import _resolve_guard_workspace
 
 
+from ...models import RequiredScanEvidenceUnavailableError
 from ._commands_shared import *
 from .approval_gate_prompt import print_approval_gate_error
 from .codebase_commands import run_codebases_command  # noqa: F401  (looked up by name in _COMMON_HANDLERS)
@@ -45,6 +46,14 @@ _PRESTORE_HANDLERS = {
     "daemon": "_run_guard_daemon_command",
     "update": "_run_guard_update_command",
     "trust": "_run_guard_trust_command",
+    # The native relay owns store startup and policy binding. A launcher
+    # must validate its selected runtime before opening/migrating Python store state.
+    "codex-mcp-proxy": "_run_guard_codex_mcp_proxy_command",
+    "cursor-mcp-proxy": "_run_guard_cursor_mcp_proxy_command",
+    "cline-mcp-proxy": "_run_guard_cline_mcp_proxy_command",
+    "mcp-proxy": "_run_guard_cline_mcp_proxy_command",
+    "opencode-mcp-proxy": "_run_guard_opencode_mcp_proxy_command",
+    "copilot-mcp-proxy": "_run_guard_copilot_mcp_proxy_command",
 }
 
 _COMMON_HANDLERS = {
@@ -62,12 +71,6 @@ _COMMON_HANDLERS = {
     "detect": "_run_guard_detect_command",
     "apps": "_run_guard_apps_command",
     "install": "_run_guard_install_command",
-    "codex-mcp-proxy": "_run_guard_codex_mcp_proxy_command",
-    "cursor-mcp-proxy": "_run_guard_cursor_mcp_proxy_command",
-    "cline-mcp-proxy": "_run_guard_cline_mcp_proxy_command",
-    "mcp-proxy": "_run_guard_cline_mcp_proxy_command",
-    "opencode-mcp-proxy": "_run_guard_opencode_mcp_proxy_command",
-    "copilot-mcp-proxy": "_run_guard_copilot_mcp_proxy_command",
     "hermes-mcp-proxy": "_run_guard_hermes_mcp_proxy_command",
     "uninstall": "_run_guard_uninstall_command",
     "package-shims": "_run_guard_package_shims_command",
@@ -139,6 +142,9 @@ def _invoke_guard_handler(
         return 1
     try:
         result = handler(args, **kwargs)
+    except RequiredScanEvidenceUnavailableError as error:
+        print(f"Error: {error}", file=error_output_stream if error_output_stream is not None else sys.stderr)
+        return 2
     except KeyboardInterrupt:
         print("Interrupted.", file=error_output_stream if error_output_stream is not None else sys.stderr)
         return 130
@@ -214,6 +220,16 @@ def _dispatch_guard_command(
         from .runtime_forward import run_forward
 
         return _invoke_guard_handler(run_forward, args, input_text=input_text, output_stream=output_stream)
+
+    if args.guard_command == "explain" and str(getattr(args, "target", "")).strip().lower() == "install-connect":
+        # Unlike artifact explanations, the packaged guide needs no native config or Guard home.
+        from .install_connect_guide import run_install_connect_guide
+
+        return run_install_connect_guide(
+            as_json=bool(getattr(args, "json", False)),
+            output_stream=output_stream,
+            error_stream=error_stream,
+        )
 
     inventory_list = is_inventory_list_command(args)
     if args.guard_command == "extensions" and not inventory_list:

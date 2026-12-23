@@ -17,11 +17,10 @@ from .models import Discovery, load_discovery
 from .native_source_compiler import NativeSourceCompilerError, compile_source, run_source_compiler
 from .render_native import (
     COMMAND_FIXTURE_SCHEMA,
+    COMMAND_SOURCE_SCHEMA,
     command_fixture_path,
     command_source_path,
     contribution_path,
-    render_command_fixture_cases,
-    render_command_source,
     render_contribution,
     revision_digest,
 )
@@ -200,11 +199,41 @@ def _trust_map() -> dict[str, object]:
 
 def _compile_command_artifacts(discovery: Discovery, review: Review) -> dict[str, str]:
     metadata = discovery.metadata
-    source_text = render_command_source(discovery, review)
-    source = parse_json(source_text.encode("utf-8"))
+    try:
+        projection = run_source_compiler(
+            "authoring-kit-projection",
+            {
+                "schemaVersion": "guard.extension-command-kit-request.v1",
+                "discovery": discovery.to_dict(),
+                "review": review.to_dict(),
+            },
+        )
+    except NativeSourceCompilerError as exc:
+        if exc.code == "safe_variant_limit":
+            raise BuilderError(
+                "safe_variant_limit",
+                "The unclassified rule can carry at most 64 reviewed literals; "
+                "split the inventory or review fewer forms.",
+            ) from exc
+        raise BuilderError("native_source", "Native command kit projection is unavailable.") from exc
+    if (
+        set(projection) != {"schemaVersion", "revisionDigest", "source", "cases"}
+        or projection["schemaVersion"] != "guard.extension-command-kit-answer.v1"
+        or projection["revisionDigest"] != revision_digest(discovery, review)
+        or not isinstance(source := projection["source"], dict)
+        or source.get("schema") != COMMAND_SOURCE_SCHEMA
+        or not isinstance(extension := source.get("extension"), dict)
+        or extension.get("extension_id") != metadata.catalog_id
+        or not isinstance(cases := projection["cases"], list)
+        or len(cases) != len(discovery.operations) + 2 * sum(len(decision.safe_argv) for _, decision in review.entries)
+        or not all(isinstance(case, dict) for case in cases)
+    ):
+        raise BuilderError("native_source", "Native command kit projection returned an unbound answer.")
+    source_text = canonical_json(source)
+    source_payload = parse_json(source_text.encode("utf-8"))
     build = {
         "schema": "guard.command-extension-build.v1",
-        "sources": [source],
+        "sources": [source_payload],
         "trust": _trust_map(),
         "base": "packaged",
     }
@@ -213,7 +242,7 @@ def _compile_command_artifacts(discovery: Discovery, review: Review) -> dict[str
         fixture = {
             "schema": COMMAND_FIXTURE_SCHEMA,
             "build": build,
-            "cases": render_command_fixture_cases(discovery, review),
+            "cases": cases,
         }
         fixture_result = run_source_compiler("test", fixture)
     except NativeSourceCompilerError as exc:

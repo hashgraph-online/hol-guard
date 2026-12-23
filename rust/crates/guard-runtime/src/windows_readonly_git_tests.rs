@@ -3,11 +3,26 @@ use super::*;
 // Dedicated native Git CI must not count missing prerequisites as passing tests.
 // Local developers can still run the suite without the optional installed tools.
 fn skip_unavailable(reason: &str) {
+    report_unavailable(
+        reason,
+        std::env::var_os("HOL_GUARD_REQUIRE_NATIVE_GIT_TESTS").is_some(),
+    );
+}
+
+fn report_unavailable(reason: &str, required: bool) {
     assert!(
-        std::env::var_os("HOL_GUARD_REQUIRE_NATIVE_GIT_TESTS").is_none(),
+        !required,
         "required native Git regression could not execute: {reason}"
     );
     eprintln!("skipped: {reason}");
+}
+
+#[test]
+fn missing_prerequisite_fails_in_strict_mode() {
+    let result = std::panic::catch_unwind(|| {
+        report_unavailable("synthetic unavailable prerequisite", true);
+    });
+    assert!(result.is_err());
 }
 
 #[test]

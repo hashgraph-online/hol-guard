@@ -26,13 +26,12 @@
 //! its allow lifts only a review the saved decision left standing and the
 //! daemon may override.
 //!
-//! Any other shape defers, so the daemon takes the request:
-//! portable decisions bound anywhere but the workspace's own identity,
-//! a portable identity the resident does not resolve exactly, a cached
-//! policy bundle the resident cannot judge the way the daemon would while a
-//! policy-bundle row is saved, an integrity state other than
-//! the published protected one, a missing or unreadable decision, and every
-//! step the daemon could answer differently.
+//! Any other shape defers, so the daemon takes the request: portable decisions
+//! bound anywhere but the workspace's own identity, a portable identity the
+//! resident does not resolve exactly, a cached policy bundle the resident
+//! cannot judge the way the daemon would while a policy-bundle row is saved,
+//! an integrity state other than the published protected one, a missing or
+//! unreadable decision, and every step the daemon could answer differently.
 
 use super::local_cli::block::ReviewVerdict;
 use super::{reviewed_edge, HookDirectDefer, PRE_TOOL_USE};
@@ -40,7 +39,7 @@ use crate::connector_setup::grant_lifts;
 use crate::local_store_read::{open_read_only, STORE_FILE_NAME};
 use crate::policy_store::policy_store_direct_lane::DirectLaneBinding;
 use crate::policy_store::PolicySnapshotStore;
-use guard_command::hook_responses::{pre_tool, Object};
+use guard_command::hook_responses::Object;
 use guard_contracts::{HOOK_RENDER_MAX_BYTES, NATIVE_EXACT_ACTION_MAX_BYTES};
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
@@ -170,6 +169,7 @@ pub(super) fn answer(edge: &[u8], context: &Context<'_>) -> Result<Value, HookDi
                 let saved = saved_response(context, &store, &result, token)?;
                 if let Some(response) = saved {
                     admit_if_accepted(context, &response);
+                    hand_approval_to_relay(context, &response);
                     parsed["harness_response"] = response;
                     return Ok(parsed);
                 }
@@ -206,17 +206,21 @@ pub(super) fn answer(edge: &[u8], context: &Context<'_>) -> Result<Value, HookDi
     {
         Some(response) => {
             admit_if_accepted(context, &response);
+            hand_approval_to_relay(context, &response);
             (response, None)
         }
         None => {
+            // Past the ask cap the session is paused, and no card is filed (BPN-T069).
+            let call = live::call(context);
+            let place = match live::over_cap(context, &result, call.as_ref())? {
+                Ok(place) => place,
+                Err(paused) => {
+                    parsed["harness_response"] = paused;
+                    return Ok(parsed);
+                }
+            };
             let queued = review_queue::answer(context, &result, receipt, &exact, &token)?;
-            // The review is shown, so its provider caution counts against the session (BP-T127).
-            use crate::mcp_tool_policy_provider::hook;
-            hook::count_shown(
-                hook::session_id_of(context.harness, context.payload).as_deref(),
-                hook::call_id_of(context.payload).as_deref(),
-                result.get("reason_code").and_then(Value::as_str),
-            );
+            live::shown(context, &result, call.as_ref(), place);
             queued
         }
     };
@@ -311,16 +315,7 @@ pub(crate) fn saved_verdict(
     }
     match decision.get("action").and_then(Value::as_str) {
         Some("block") => {
-            let mut blocked = result.clone();
-            for (key, value) in [
-                ("decision", "deny"),
-                ("minimum_action", "block"),
-                ("policy_action", "block"),
-                ("reason_code", SAVED_BLOCK_REASON_CODE),
-                ("reason", SAVED_BLOCK_REASON),
-            ] {
-                blocked.insert(key.to_owned(), json!(value));
-            }
+            let blocked = blocked_verdict(result, SAVED_BLOCK_REASON_CODE, SAVED_BLOCK_REASON);
             Some((blocked, "blocked"))
         }
         Some("allow")
@@ -338,18 +333,61 @@ pub(crate) fn saved_verdict(
     }
 }
 
+/// `result` as a block with its own reason.
+fn blocked_verdict(result: &Object, reason_code: &str, reason: &str) -> Object {
+    let mut blocked = result.clone();
+    for (key, value) in [
+        ("decision", "deny"),
+        ("minimum_action", "block"),
+        ("policy_action", "block"),
+        ("reason_code", reason_code),
+        ("reason", reason),
+    ] {
+        blocked.insert(key.to_owned(), json!(value));
+    }
+    blocked
+}
+
 /// The rendered verdict marked with its reuse status, or `None` when the
 /// daemon's render request could exceed its size limit.
 /// Records the approval witness for a call this hook lets through on the
 /// user's answer, so its `PostToolUse` honors the same approval
 /// (`native_admitted_call`).
+/// An answer that rests on an Allow once records it only once that approval
+/// is spent ([`consume::after_spend`]).
 fn admit_if_accepted(context: &Context<'_>, response: &Value) {
     if crate::native_admitted_call::accepted(response.get("approval_reuse_status")) {
-        crate::native_admitted_call::record_for_hook(
-            context.guard_home,
-            context.harness,
-            context.payload,
-        );
+        let (guard_home, harness) = (context.guard_home.to_owned(), context.harness.to_owned());
+        let payload = context.payload.clone();
+        let live = live::call(context);
+        consume::after_spend(move || {
+            if let Some(call) = live {
+                call.acted_soon();
+            }
+            crate::native_admitted_call::record_for_hook(&guard_home, &harness, &payload);
+        });
+    }
+}
+
+/// Hands a browser call the user's approval allowed to Guard's relay for the same call, when the
+/// harness runs the server inside it (`relay_approved_call.rs`). Like the admission, a handoff
+/// resting on an Allow once waits for its spend, so a call the daemon answered first is never
+/// left claimable for the relay a second time.
+fn hand_approval_to_relay(context: &Context<'_>, response: &Value) {
+    if !crate::native_admitted_call::accepted(response.get("approval_reuse_status")) {
+        return;
+    }
+    let launch = review_request::browser::HookLaunch {
+        workspace: Some(context.workspace),
+        home_dir: Some(context.home_dir),
+    };
+    if let Some(approved) = site_grant::relay::approved_call(
+        context.harness,
+        context.payload,
+        context.guard_home,
+        launch,
+    ) {
+        consume::after_spend(move || approved.record());
     }
 }
 
@@ -364,9 +402,7 @@ pub(crate) fn render(harness: &str, verdict: &Object, status: &str) -> Option<Va
 /// Render a verdict already held by the resident, without budgeting for an
 /// extra serialized request to the daemon.
 pub(crate) fn render_approval(harness: &str, verdict: &Object, status: &str) -> Value {
-    let mut response = pre_tool(harness, verdict);
-    response.insert("approval_reuse_status".to_owned(), json!(status));
-    Value::Object(response)
+    crate::hook_review_pause_op::render_response(harness, verdict, status)
 }
 
 /// `_native_review_is_approvable`: a review the user answers. The user's own
@@ -415,12 +451,14 @@ fn truthy(value: Option<&Value>) -> bool {
 }
 
 use store::StoreShape;
-
 #[path = "hook_direct_saved_query.rs"]
 mod query;
 
 #[path = "hook_direct_saved_consume.rs"]
 pub(crate) mod consume;
+
+#[path = "hook_direct_saved_live.rs"]
+mod live;
 
 #[path = "hook_direct_saved_portable.rs"]
 mod portable;
@@ -431,6 +469,9 @@ mod store;
 #[path = "hook_direct_saved_lookup.rs"]
 mod lookup;
 
+#[cfg(unix)]
+#[path = "hook_direct_root_grant.rs"]
+pub(crate) mod root_grant;
 #[path = "hook_direct_site_grant.rs"]
 pub(crate) mod site_grant;
 

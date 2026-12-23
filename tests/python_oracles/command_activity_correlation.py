@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Final, cast
 
 from codex_plugin_scanner.guard.private_file_io import read_private_regular_bytes
-from codex_plugin_scanner.guard.runtime.command_activity_contract import CorrelationHandle, CorrelationKind
+from scripts.ci.command_activity_oracle import CorrelationHandle, CorrelationKind
 from tests.python_oracles.command_activity_privacy import (
     InstallationCorrelationKey,
     StrongHarnessIdentifier,

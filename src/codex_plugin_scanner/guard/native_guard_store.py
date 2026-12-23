@@ -29,6 +29,8 @@ from .native_runtime import native_runtime_status
 from .native_runtime_resilience import native_record_resident_failure, native_record_resident_success
 
 GUARD_STORE_FEATURE = "guard-store-v1"
+POLICY_PROJECTION_FEATURE = "guard-store-policy-decision-projection-v1"
+_POLICY_PROJECTION_METHODS = frozenset({"policy_decision_projection_plan", "policy_decision_projection"})
 GUARD_STORE_MAX_REQUEST_BYTES = 4 * 1024 * 1024
 _REQUEST_SCHEMA = "guard-store-request.v1"
 _RESULT_SCHEMA = "guard-store-result.v1"
@@ -108,12 +110,26 @@ def _digest_material(request: Mapping[str, object]) -> dict[str, object]:
     """
 
     args = request.get("args")
-    if not isinstance(args, Mapping) or not any(name in args for name in _UNDIGESTED_ARGS):
+    if not isinstance(args, Mapping):
         return dict(request)
-    return {
-        **request,
-        "args": {name: value for name, value in args.items() if name not in _UNDIGESTED_ARGS},
-    }
+    cleaned_args = dict(args)
+    changed = False
+    for name in _UNDIGESTED_ARGS:
+        if name in cleaned_args:
+            cleaned_args.pop(name)
+            changed = True
+    nested = cleaned_args.get("args")
+    if request.get("method") == "hook_review_pause_effect" and isinstance(nested, Mapping):
+        cleaned_nested = dict(nested)
+        for name in _UNDIGESTED_ARGS:
+            if name in cleaned_nested:
+                cleaned_nested.pop(name)
+                changed = True
+        if cleaned_nested != nested:
+            cleaned_args["args"] = cleaned_nested
+    if not changed:
+        return dict(request)
+    return {**request, "args": cleaned_args}
 
 
 def native_guard_store_call(
@@ -140,7 +156,14 @@ def native_guard_store_call(
     against; callers that have a store pass it rather than let one be opened.
     """
 
-    if not ensure_resident_prerequisite(guard_home, store=prerequisite_store):
+    projection = method in _POLICY_PROJECTION_METHODS
+    # These read-only methods must not mint the master signing key as a
+    # side effect of transport preparation. A lost verifier fails the call.
+    if projection:
+        prerequisite_ready = ensure_resident_prerequisite(guard_home, store=prerequisite_store, provision=False)
+    else:
+        prerequisite_ready = ensure_resident_prerequisite(guard_home, store=prerequisite_store)
+    if not prerequisite_ready:
         raise _unavailable(prerequisite_unavailable_code("native_guard_store_prerequisite_unavailable", guard_home))
     remaining_seconds = deadline_monotonic - time.monotonic()
     if remaining_seconds <= 0:
@@ -171,12 +194,16 @@ def native_guard_store_call(
     # One status serves the request and the health record: resolving it walks
     # and stats the runtime path, and every store call pays for it.
     runtime_status = native_runtime_status()
+    if projection and (
+        runtime_status.capabilities is None or GUARD_STORE_FEATURE not in runtime_status.capabilities.features
+    ):
+        raise _unavailable("native_guard_store_policy_projection_unavailable")
     response = _resident_request(
         operation="guard_store",
         request=request,
         guard_home=guard_home,
         timeout_seconds=remaining_seconds,
-        required_feature=GUARD_STORE_FEATURE,
+        required_feature=POLICY_PROJECTION_FEATURE if projection else GUARD_STORE_FEATURE,
         response_schema=_RESULT_SCHEMA,
         max_request_bytes=GUARD_STORE_MAX_REQUEST_BYTES + _ENVELOPE_SLACK_BYTES,
         record_success=False,

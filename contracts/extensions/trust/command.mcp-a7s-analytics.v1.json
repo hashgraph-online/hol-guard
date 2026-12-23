@@ -1,0 +1,5 @@
+{
+  "extension": "command.mcp-a7s-analytics",
+  "schemaVersion": "guard.extension-trust-binding.v1",
+  "trustClass": "external"
+}

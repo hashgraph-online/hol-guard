@@ -96,9 +96,6 @@ struct State {
     counts: Counts,
     logged: Option<Counts>,
     logged_at: Option<Instant>,
-    resident: Option<(String, Value)>,
-    resident_logged: Option<(String, Value)>,
-    resident_logged_at: Option<Instant>,
 }
 
 fn state() -> &'static Mutex<State> {
@@ -108,15 +105,19 @@ fn state() -> &'static Mutex<State> {
             counts: Counts::default(),
             logged: None,
             logged_at: None,
-            resident: None,
-            resident_logged: None,
-            resident_logged_at: None,
         })
     })
 }
 
 const RESIDENT_LOG_EVENT: &str = "hook_direct_counters";
 const RESIDENT_LOG_INTERVAL: Duration = Duration::from_secs(300);
+
+#[derive(Default)]
+struct ResidentLog {
+    logged: Option<(String, Value)>,
+    attempted_at: Option<Instant>,
+}
+
 const RESIDENT_HARNESSES: [&str; 17] = [
     "codex",
     "claude-code",
@@ -169,33 +170,50 @@ fn resident_counts(value: &Value) -> Option<Value> {
     Some(Value::Object(normalized))
 }
 
-/// Record the resident's direct-hook counters with the same change and
-/// five-minute pacing semantics as the former Python diagnostics shim.
+/// Record changed direct-hook counts at most once per five-minute interval.
 pub(crate) fn note_resident(guard_home: &Path, epoch: &str, counters: &Value) {
+    static LOG: OnceLock<Mutex<ResidentLog>> = OnceLock::new();
+    note_resident_at(
+        LOG.get_or_init(Mutex::default),
+        guard_home,
+        epoch,
+        counters,
+        Instant::now(),
+    );
+}
+
+fn note_resident_at(
+    log: &Mutex<ResidentLog>,
+    guard_home: &Path,
+    epoch: &str,
+    counters: &Value,
+    now: Instant,
+) {
     let Some(resident) = resident_counts(counters) else {
         return;
     };
-    let Ok(mut state) = state().lock() else {
+    if epoch.is_empty() || resident.as_object().is_none_or(|map| map.is_empty()) {
+        return;
+    }
+    let current = (epoch.to_owned(), resident);
+    let Ok(mut state) = log.lock() else {
         return;
     };
-    state.resident = Some((epoch.to_owned(), resident.clone()));
-    let now = Instant::now();
     if state
-        .resident_logged_at
-        .is_some_and(|logged| now.duration_since(logged) < RESIDENT_LOG_INTERVAL)
-        || state.resident_logged.as_ref() == Some(&(epoch.to_owned(), resident.clone()))
-        || resident.as_object().is_none_or(|map| map.is_empty())
+        .attempted_at
+        .is_some_and(|attempted| now.saturating_duration_since(attempted) < RESIDENT_LOG_INTERVAL)
+        || state.logged.as_ref() == Some(&current)
     {
         return;
     }
-    state.resident_logged_at = Some(now);
+    state.attempted_at = Some(now);
     drop(state);
-    let detail = json!({"epoch": epoch, "resident": resident}).to_string();
+    let detail = json!({"epoch": current.0, "resident": current.1}).to_string();
     if super::super::writes::record_diagnostic(guard_home, RESIDENT_LOG_EVENT, Some(&detail))
         .is_ok()
     {
-        if let Ok(mut state) = self::state().lock() {
-            state.resident_logged = Some((epoch.to_owned(), resident));
+        if let Ok(mut state) = log.lock() {
+            state.logged = Some(current);
         }
     }
 }

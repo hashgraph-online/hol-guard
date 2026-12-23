@@ -43,8 +43,15 @@ pub(super) fn sensitive_path(value: &str) -> bool {
     let value = value.to_ascii_lowercase().replace('\\', "/");
     // A dotted read of a port variable (`process.env.PORT`) names no `.env` file.
     let value = crate::environment_secret_dump::without_node_port_reads(&value);
+    // Python's `os.environ` is the process environment, not a file, though its
+    // spelling contains `.env`. A named variable in it is still screened by the
+    // credential words and by the process-environment read rule.
+    let value = PYTHON_ENVIRONMENT.replace_all(&value, " ");
     SENSITIVE_PATHS.iter().any(|needle| value.contains(needle))
 }
+
+static PYTHON_ENVIRONMENT: std::sync::LazyLock<regex::Regex> =
+    std::sync::LazyLock::new(|| regex::Regex::new(r"\bos\.environb?\b").unwrap());
 
 pub(super) fn sensitive(value: &str) -> bool {
     let lowered = value.to_ascii_lowercase();
@@ -176,6 +183,19 @@ fn source_extension(file: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_python_environment_api_is_not_an_env_file() {
+        assert!(!sensitive_path("p.chmod(0o755)\ndel os.environ['LESS']"));
+        assert!(!sensitive_path(
+            "os.environb.get(b'PAGER'); p.write_text('x')"
+        ));
+        assert!(sensitive_path(
+            "open('.env', 'w').write(os.environ['PAGER'])"
+        ));
+        assert!(sensitive_path("p = 'pos.environment/.env'"));
+        assert!(sensitive("os.environ['AWS_SECRET_ACCESS_KEY']"));
+    }
 
     fn words(text: &str) -> Vec<String> {
         text.split_whitespace().map(str::to_owned).collect()

@@ -293,7 +293,7 @@ def _resolve_existing_digest_home(guard_home: Path | None) -> Path:
     return _resolve_digest_home(None)
 
 
-def ensure_resident_prerequisite(guard_home: Path, *, store: Any | None = None) -> bool:
+def ensure_resident_prerequisite(guard_home: Path, *, store: Any | None = None, provision: bool = True) -> bool:
     """Establish the resident's on-disk prerequisite for ``guard_home``.
 
     The resident refuses every request until the owner-private verifier key
@@ -324,7 +324,7 @@ def ensure_resident_prerequisite(guard_home: Path, *, store: Any | None = None) 
     except OSError:
         key = str(guard_home)
     with _RESIDENT_PREREQUISITE_LOCK:
-        if key in _RESIDENT_PREREQUISITE_HOMES:
+        if provision and key in _RESIDENT_PREREQUISITE_HOMES:
             return True
     from .native_policy_snapshot_constants import (
         NATIVE_POLICY_VERIFIER_KEY_NAME,
@@ -335,6 +335,9 @@ def ensure_resident_prerequisite(guard_home: Path, *, store: Any | None = None) 
         with _RESIDENT_PREREQUISITE_LOCK:
             _RESIDENT_PREREQUISITE_HOMES.add(key)
         return True
+    # Spawned workers can require the parent to have prepared this home.
+    if not provision:
+        return False
     phase = "open_store"
     try:
         from .native_policy_snapshot_publisher import provision_native_verifier_key_for_store
@@ -663,24 +666,6 @@ def native_context_digest(
 _UNBOUND_PREFIX = "guard-context-unbound:"
 
 
-def context_mcp_launch_environment(
-    inherited: Mapping[str, str],
-    configured: Mapping[str, str],
-    *,
-    guard_home: Path | None = None,
-) -> dict[str, str]:
-    """Transport native MCP child environment selection; no fallback."""
-    result = native_context_digest(
-        "mcp_launch_environment",
-        {"inherited": dict(inherited), "configured": dict(configured)},
-        guard_home=_resolve_digest_home(guard_home),
-    )
-    values = result.get("mcp_launch_environment") if isinstance(result, dict) else None
-    if not isinstance(result, dict) or result.get("status") != "ok" or not isinstance(values, dict):
-        raise _unavailable("native_mcp_launch_environment_unavailable")
-    return values
-
-
 def _ambient_launch_environment(launch_env: Mapping[str, str] | None) -> dict[str, str]:
     """Mirror `launch_env if launch_env is not None else os.environ`.
 
@@ -894,44 +879,6 @@ def context_runtime_launch_identity_projection(
     return reusable, executable, resolved_argv
 
 
-def context_mcp_tool_catalog_fingerprint(
-    entries: Sequence[tuple[str, Mapping[str, object]]] | Mapping[str, Mapping[str, object]],
-    *,
-    state: str,
-    version: str = "mcp-advertised-tool-catalog-v2",
-    guard_home: Path | None = None,
-) -> tuple[str | None, dict[str, dict[str, object]] | None]:
-    """Canonical tools/list fingerprint + normalized page — no fallback.
-
-    ``entries`` accepts either a ``name → definition`` mapping or a sequence
-    of ``(name, definition)`` pairs; the latter preserves duplicate names so
-    the native validator can reject them the same way the raw ``tools`` page
-    boundary does. Returns ``(fingerprint, page)``: ``fingerprint`` is ``None``
-    when the canonical document can't be serialized (Python ``json.dumps``
-    ``allow_nan=False`` raises; ``None`` mirrors that failure) and ``page`` is
-    ``None`` for any malformed payload (mirrors
-    ``_normalized_tools_catalog_page``).
-    """
-    if isinstance(entries, Mapping):
-        wire_entries = [[name, definition] for name, definition in entries.items()]
-    else:
-        wire_entries = [[name, dict(definition)] for name, definition in entries]
-    result = native_context_digest(
-        "mcp_tool_catalog_fingerprint",
-        {"entries": wire_entries, "state": state, "version": version},
-        guard_home=_resolve_digest_home(guard_home),
-    )
-    if not isinstance(result, dict) or result.get("status") != "ok":
-        raise _unavailable("native_mcp_tool_catalog_fingerprint_unavailable")
-    digest = result.get("digest")
-    page = result.get("tool_catalog")
-    if digest is not None and (not isinstance(digest, str) or not digest):
-        raise _unavailable("native_mcp_tool_catalog_fingerprint_unavailable")
-    if page is not None and not isinstance(page, dict):
-        raise _unavailable("native_mcp_tool_catalog_fingerprint_unavailable")
-    return digest, page
-
-
 def context_package_evidence(
     material: object,
     *,
@@ -979,28 +926,6 @@ def _record_refusal(result: object) -> None:
         _digest_failed(code)
 
 
-_MCP_RISK_CATEGORIES = frozenset(
-    {
-        "filesystem_access",
-        "command_execution",
-        "destructive_mutation",
-        "outbound_network",
-        "privileged_system_mutation",
-        "secret_access",
-        "tool_schema_mismatch",
-        "browser_navigation",
-        "browser_inspection",
-        "browser_interaction",
-        "browser_transfer",
-        "browser_privileged",
-        "browser_external_domain",
-        "browser_shared_profile",
-        "browser_sensitive_surface",
-        "browser_guard_origin",
-    }
-)
-
-
 def context_mcp_redact_json(value: object) -> object:
     """stdio `_redact_json` parity for recorded MCP traffic; terminal on failure."""
     fields = json.loads(json.dumps({"material": value}))
@@ -1021,7 +946,6 @@ __all__ = [
     "context_digest_guard_home",
     "context_mcp_identity",
     "context_mcp_redact_json",
-    "context_mcp_tool_catalog_fingerprint",
     "context_package_evidence",
     "context_runtime_executable_identity",
     "context_runtime_launch_identity",

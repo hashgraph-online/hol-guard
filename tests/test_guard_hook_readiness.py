@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard.native_daemon_route import native_route_facts
+from tests.native_daemon_route_scenarios import native_route_facts
 from tests.pi_continuation_support import WATCH_POSTURE_STUB
 from tests.pi_extension_support import managed_extension_source
 
@@ -25,7 +25,9 @@ def test_pi_source_prepares_workspace_before_timed_tool_review(
     session_start = source.index('pi.on("session_start", async (_event, ctx) => {')
     tool_call = source.index('pi.on("tool_call", async (event, ctx) => {')
     readiness_request = source.index("/v1/hooks/omp/readiness")
-    tool_readiness = source.index("toolWorkspaceReadiness(snapshot.cwd, hookDeadlineAt)", tool_call)
+    tool_readiness = source.index(
+        "toolWorkspaceReadiness(snapshot.cwd, setupDeadlineAt, handlerAbortSignal(ctx))", tool_call
+    )
     semantic_review = source.index("const response = await runGuard(", tool_call)
 
     assert readiness_request < agent_start

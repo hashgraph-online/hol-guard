@@ -26,7 +26,7 @@ Current implementation checkpoint
 - PR #9061 is merged. It adds the validated origin-bound, one-use browser secret-input contract. No browser/CDP
   driver consumes the contract yet.
 - PR #9067 is merged. It pins the Pi continuation fixture's vulnerable transitive `cross-spawn` dependency to
-  7.1.0.
+  7.1.0; PR #9388 moves it to 7.1.1 for a later Windows advisory.
 - PR #9161 is merged at `ea37f7d9c08cf1dbe7a86ace583d88580e8adcfd`. Native secret records now use an
   authenticated AES-256-GCM envelope, a fresh per-write data key stored in a separate OS credential item,
   account-bound associated data, fail-closed legacy/tamper handling, and bounded Windows credential chunks.

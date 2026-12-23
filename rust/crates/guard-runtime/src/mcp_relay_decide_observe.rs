@@ -84,7 +84,10 @@ pub(super) fn forward(
     blocked_request_mode: Option<&str>,
     decision: &Decision,
 ) -> Result<(Routed, Option<Vec<Value>>), &'static str> {
-    if !matches!(blocked_request_mode, Some(SAFE_ALTERNATIVE_MODE | ASK_MODE)) {
+    let Some(blocked_request_mode) = blocked_request_mode else {
+        return Err(super::queue::ROUTE_MODE_UNBOUND);
+    };
+    if !matches!(blocked_request_mode, SAFE_ALTERNATIVE_MODE | ASK_MODE) {
         return Err(ROUTE_UNSUPPORTED);
     }
     let observed = crate::mcp_proxy_route::observe_tool_forward(&McpObserveToolForwardQueryV1 {

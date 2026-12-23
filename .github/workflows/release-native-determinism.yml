@@ -127,7 +127,8 @@ jobs:
           SCCACHE_IGNORE_SERVER_IO_ERROR: '1'
         run: |
           set -euo pipefail
-          cargo build --manifest-path rust/Cargo.toml --locked --release --target "$RUST_TARGET" -p hol-guard-runtime -p guard-command --bin hol-guard-runtime --bin guard-command-source
+          agent_network_feature="$(python scripts/verify_agent_network_release.py --cargo-feature --version "$HOL_GUARD_PACKAGE_VERSION" --build-sha "$HOL_GUARD_BUILD_SHA")"
+          cargo build --manifest-path rust/Cargo.toml --locked --release --target "$RUST_TARGET" -p hol-guard-runtime -p guard-command --bin hol-guard-runtime --bin guard-command-source ${agent_network_feature:+"$agent_network_feature"}
           "$SCCACHE_PATH" --show-stats
           # Two cold builds would compare equal trivially; the cached build must
           # actually have compiled workspace crates from cache entries.
@@ -161,7 +162,8 @@ jobs:
           set -euo pipefail
           "$SCCACHE_PATH" --stop-server || true
           cargo clean --manifest-path rust/Cargo.toml
-          cargo build --manifest-path rust/Cargo.toml --locked --release --target "$RUST_TARGET" -p hol-guard-runtime -p guard-command --bin hol-guard-runtime --bin guard-command-source
+          agent_network_feature="$(python scripts/verify_agent_network_release.py --cargo-feature --version "$HOL_GUARD_PACKAGE_VERSION" --build-sha "$HOL_GUARD_BUILD_SHA")"
+          cargo build --manifest-path rust/Cargo.toml --locked --release --target "$RUST_TARGET" -p hol-guard-runtime -p guard-command --bin hol-guard-runtime --bin guard-command-source ${agent_network_feature:+"$agent_network_feature"}
           "$SCCACHE_PATH" --show-stats
           "$SCCACHE_PATH" --show-stats --stats-format json > "$RUNNER_TEMP/sccache-cold-stats.json"
           python - "$RUNNER_TEMP/sccache-cold-stats.json" <<'PY'

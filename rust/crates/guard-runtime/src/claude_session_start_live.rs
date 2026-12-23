@@ -36,7 +36,7 @@ use crate::claude_hook_bridge_transport::{new_nonce, request_identity_challenge}
 use crate::daemon_lifecycle_facts::Ctx;
 use crate::daemon_lifecycle_state::{healthz_current, identity_binding, live_state_gate};
 
-const AUTH_TOKEN_FILE: &str = "daemon-auth-token";
+pub(crate) const AUTH_TOKEN_FILE: &str = "daemon-auth-token";
 const HEALTH_LABEL: &str = "daemon health check exceeded the session start deadline";
 const LOOPBACK: &str = "127.0.0.1";
 
@@ -186,16 +186,113 @@ pub(crate) fn verified_daemon_url(
     deadline: Instant,
 ) -> Result<DaemonUrl, String> {
     let state = authenticated_state(state_path)?;
-    current_daemon(&state)?;
-    token_bound(state_path, &state)?;
-    let port = live_port(&state)?;
-    challenge_verified(&state, port, hook_event, deadline)?;
+    verify_daemon(state_path, &state, hook_event, deadline)
+}
+
+fn verify_daemon(
+    state_path: &Path,
+    state: &AuthenticatedState,
+    hook_event: &str,
+    deadline: Instant,
+) -> Result<DaemonUrl, String> {
+    current_daemon(state)?;
+    token_bound(state_path, state)?;
+    let port = live_port(state)?;
+    challenge_verified(state, port, hook_event, deadline)?;
     health_current(port, deadline)?;
     let current = authenticated_state(state_path)?;
-    if !current.same_generation(&state) {
+    if !current.same_generation(state) {
         return Err("daemon state changed during verification".to_owned());
     }
     Ok(format!("http://{LOOPBACK}:{port}"))
+}
+
+pub(crate) struct InstalledDaemon {
+    pub(crate) url: DaemonUrl,
+    pub(crate) frozen_executable_dependency: Option<Value>,
+    state: AuthenticatedState,
+}
+
+impl InstalledDaemon {
+    /// Repeat the read-only identity checks after acquiring installation ownership.
+    pub(crate) fn still_current(&self, state_path: &Path) -> bool {
+        authenticated_state(state_path).is_ok_and(|current| {
+            current.same_generation(&self.state)
+                && current.payload == self.state.payload
+                && token_bound(state_path, &current).is_ok()
+                && live_port(&current).is_ok()
+        })
+    }
+}
+
+/// Verify the live daemon against the installed source tree or frozen core.
+pub(crate) fn verified_installed_daemon(
+    state_path: &Path,
+    executable: &str,
+    source_root: &str,
+    version: &str,
+    frozen: bool,
+    deadline: Instant,
+) -> Option<InstalledDaemon> {
+    let state = authenticated_state(state_path).ok()?;
+    current_daemon(&state).ok()?;
+    let source = if frozen { executable } else { source_root };
+    if !Path::new(executable).is_absolute()
+        || !Path::new(source).is_absolute()
+        || state.text("package_version") != version
+        || state.text("executable") != executable
+        || state.text("source_root") != source
+        || Instant::now() >= deadline
+    {
+        return None;
+    }
+    let frozen_executable_dependency = installed_runtime_dependency(
+        executable,
+        source,
+        version,
+        state.text("runtime_fingerprint"),
+        frozen,
+        deadline,
+    )?;
+    let url = verify_daemon(state_path, &state, "SessionStart", deadline).ok()?;
+    (Instant::now() < deadline).then_some(InstalledDaemon {
+        url,
+        frozen_executable_dependency,
+        state,
+    })
+}
+
+pub(crate) fn installed_runtime_dependency(
+    executable: &str,
+    source: &str,
+    version: &str,
+    fingerprint: &str,
+    frozen: bool,
+    deadline: Instant,
+) -> Option<Option<Value>> {
+    if Instant::now() >= deadline {
+        return None;
+    }
+    let dependency = if frozen {
+        Some(
+            crate::transition_files::frozen_executable_dependency(
+                Path::new(executable),
+                fingerprint,
+                deadline,
+            )
+            .ok()?,
+        )
+    } else {
+        if !crate::runtime_fingerprint::matches_installed_tree_read_only(
+            source,
+            version,
+            fingerprint,
+        ) {
+            return None;
+        }
+        None
+    };
+    (Instant::now() < deadline).then_some(dependency)
 }
 
 /// The loopback URL of a daemon that is provably down: its authenticated

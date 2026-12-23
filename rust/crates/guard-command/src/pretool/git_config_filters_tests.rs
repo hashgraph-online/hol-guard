@@ -129,8 +129,8 @@ fn a_checked_out_gitlink_keeps_status_unproven_when_no_path_has_a_filter() {
             None,
             soon(),
             &[],
-            false,
-            true,
+            super::Scope::Ordinary,
+            Some(&[]),
         )
     };
     // The gitlink is recorded but not checked out: nothing has a filter.
@@ -192,8 +192,8 @@ fn one_evaluation_asks_each_filter_question_once() {
             Some(&environment),
             soon(),
             named,
-            false,
-            true,
+            super::Scope::Ordinary,
+            Some(&[]),
         )
     };
     let spawns = super::super::super::git_probe::spawns;

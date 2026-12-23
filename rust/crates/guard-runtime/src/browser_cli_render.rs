@@ -1,5 +1,5 @@
-//! Text for `hol-guard browser explain` and `report-prompt`. Every line comes from the native
-//! answer; a missing field prints as `None` rather than failing the command.
+//! Text for `hol-guard browser explain`, `report-prompt` and `why`. Every line comes from the
+//! native answer; a missing field prints as `None` rather than failing the command.
 
 use serde_json::{Map, Value};
 
@@ -85,4 +85,89 @@ pub(super) fn report(answer: &Map<String, Value>) -> String {
          Every argument value is a placeholder and every site is synthetic. Read it before you paste \
          it into a public issue. Guard has not sent it anywhere.\n"
     )
+}
+
+pub(super) fn why(answer: &Map<String, Value>) -> String {
+    let rule = object(answer.get("rule"));
+    let mut text = format!(
+        "Browser review {} ({}, {})\n",
+        show(answer.get("request_id")),
+        show(answer.get("harness")),
+        show(answer.get("status"))
+    );
+    text.push_str(&format!(
+        "Rule: {} (from {})\n",
+        show(rule.get("action")),
+        show(rule.get("source"))
+    ));
+    if let Some(Value::Array(facts)) = answer.get("facts") {
+        text.push_str("Facts:\n");
+        for fact in facts.iter().filter_map(Value::as_object) {
+            let value = listed(fact.get("value")).unwrap_or_else(|| show(fact.get("value")));
+            text.push_str(&format!(
+                "  {}: {} (from {})\n",
+                show(fact.get("name")),
+                value,
+                show(fact.get("source"))
+            ));
+        }
+    }
+    if let Some(Value::Array(reasons)) = answer.get("reasons") {
+        for reason in reasons.iter().filter_map(Value::as_object) {
+            text.push_str(&format!("\n{}\n", show(reason.get("code"))));
+            text.push_str(&format!("  Why: {}\n", show(reason.get("why"))));
+            text.push_str(&format!("  Quieter: {}\n", show(reason.get("quieter"))));
+        }
+    }
+    if let Some(codes) = listed(answer.get("other_codes")) {
+        text.push_str(&format!(
+            "\nOther reasons, not browser specific: {codes}. The approval card explains them.\n"
+        ));
+    }
+    text
+}
+
+/// `browser explain --card`: the approval card the call would get, as plain text (BPN-T053).
+pub(super) fn card(answer: &Map<String, Value>) -> String {
+    let Some(Value::Object(card)) = answer.get("card") else {
+        return format!(
+            "No card: Guard does not classify this call ({}).\n\n{}",
+            show(answer.get("unclassified")),
+            explained(answer)
+        );
+    };
+    let site = object(card.get("site"));
+    let mut text = format!("{}\n", show(card.get("headline")));
+    let origin = site.get("origin").and_then(Value::as_str).unwrap_or("none");
+    text.push_str(&format!("  Site: {origin}\n"));
+    if let Some(line) = card.get("site_unseen").and_then(Value::as_str) {
+        text.push_str(&format!("  {line}.\n"));
+    }
+    text.push_str(&format!("  Browser: {}\n", show(card.get("profile_line"))));
+    if let Some(provider) = card.get("runs_at").and_then(Value::as_str) {
+        text.push_str(&format!(
+            "  This browser runs at {provider}, not on this computer.\n"
+        ));
+    }
+    if card.get("skips_browser_prompt") == Some(&Value::Bool(true)) {
+        text.push_str("  This setup skips the browser's own permission prompt.\n");
+    }
+    if let Some(chips) = listed(card.get("risk_chips")) {
+        text.push_str(&format!("  Can reach: {chips}\n"));
+    }
+    if let Some(line) = card.get("if_you_allow").and_then(Value::as_str) {
+        text.push_str(&format!("{line}\n"));
+    }
+    let always = card
+        .get("always_allow_label")
+        .and_then(Value::as_str)
+        .unwrap_or("Always allow this step");
+    text.push_str(&format!("Choices: Allow once | {always} | Don't allow\n"));
+    let decision = object(answer.get("decision"));
+    text.push_str(&format!(
+        "Default decision: {} ({})\n",
+        show(decision.get("action")),
+        show(decision.get("summaryCode"))
+    ));
+    text
 }

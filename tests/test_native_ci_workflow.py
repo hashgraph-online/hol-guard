@@ -181,6 +181,10 @@ def test_macos_build_failures_stop_before_packaging(tmp_path: Path, target: str,
     build_helper.write_text(
         (ROOT / "scripts/ci/build-native-wheel-macos.sh").read_text(encoding="utf-8"), encoding="utf-8"
     )
+    (scripts / "verify_agent_network_release.py").write_text(
+        "print('' if '--cargo-feature' in __import__('sys').argv else 'fixture-ok')\n",
+        encoding="utf-8",
+    )
     (scripts / "build_native_hol_guard_wheel.py").write_text(
         'from pathlib import Path\nPath("packaged").touch()\n', encoding="utf-8"
     )

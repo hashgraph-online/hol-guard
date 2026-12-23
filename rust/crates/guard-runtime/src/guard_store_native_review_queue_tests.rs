@@ -95,6 +95,20 @@ pub(super) fn args(extra: Value) -> Map<String, Value> {
     args.as_object().unwrap().clone()
 }
 
+#[test]
+fn rejects_partial_policy_bindings_before_queueing() {
+    for field in ["result", "native_receipt"] {
+        let mut call = transport_call();
+        call["review_input"][field]["command_extensions"] = json!({});
+        assert!(matches!(
+            delegate(&call),
+            Err(StoreError::Invalid(
+                "native_guard_store_review_request_refused"
+            ))
+        ));
+    }
+}
+
 fn invalid(result: Result<Delegated, StoreError>) -> bool {
     matches!(
         result,
@@ -127,8 +141,7 @@ fn a_prompted_review_becomes_the_plain_queue_write() {
     assert_eq!(delegated.args["cwd"], "/work");
 }
 
-#[test]
-fn a_transport_review_input_is_built_before_the_queue_write() {
+fn transport_call() -> Map<String, Value> {
     let review = query(shell());
     let envelope = review["envelope"].as_object().unwrap();
     let mut input = review.as_object().unwrap().clone();
@@ -148,7 +161,12 @@ fn a_transport_review_input_is_built_before_the_queue_write() {
     let mut call = args(json!({}));
     call.remove("review");
     call.insert("review_input".to_owned(), Value::Object(input));
+    call
+}
 
+#[test]
+fn a_transport_review_input_is_built_before_the_queue_write() {
+    let call = transport_call();
     let delegated = delegate(&call).unwrap();
     assert_eq!(delegated.method, "add_approval_request");
     assert_eq!(delegated.args["request"]["request_id"], "req1");
@@ -184,7 +202,7 @@ fn the_resident_store_request_id_names_a_transport_review_row() {
         None,
         10_000,
         Some(&format!("guard-store-{}", "a".repeat(32))),
-        |_| None,
+        |_, _| None,
     )
     .unwrap();
 
@@ -233,7 +251,7 @@ fn a_transport_review_without_a_resident_id_stays_invalid() {
         None,
         10_000,
         None,
-        |_| None,
+        |_, _| None,
     )));
 }
 

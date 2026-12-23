@@ -2,7 +2,102 @@ use serde_json::{json, Value};
 
 use super::dispatch;
 
+#[test]
+fn frozen_delivery_matches_the_native_bridge_and_stderr_paths() {
+    let projection = super::offline_delivery();
+    assert_eq!(super::contract()["cli_failure_delivery"], projection);
+    for (event, kind) in super::contract()["events"].as_object().unwrap() {
+        assert_eq!(
+            projection["stderr"][kind.as_str().unwrap()],
+            json!(super::stderr_failure(event, "$reason")),
+        );
+    }
+}
+
+#[test]
+fn offline_documents_preserve_empty_and_nonempty_delivery() {
+    let rows = &super::offline_delivery()["documents"];
+    for (event, row) in [
+        ("post_toolcall", &rows["events"]["posttoolcall"]),
+        ("Stop", &rows["events"]["stop"]),
+        ("after-write-file", &rows["prefixes"]["after"]),
+        ("beforeShellExecution", &rows["default"]),
+        ("unknown", &rows["default"]),
+    ] {
+        for (index, empty) in [true, false].into_iter().enumerate() {
+            let (out, _, status) = super::cli_document_failure("opencode", event, empty, false);
+            let expected = if out.is_empty() {
+                "silent"
+            } else if status == 0 {
+                "observe"
+            } else {
+                "pause"
+            };
+            assert_eq!(row[index], expected, "{event}/{empty}");
+        }
+    }
+}
+
+#[test]
+fn offline_document_status_matches_native_delivery() {
+    let rows = &super::contract()["cli_document_pause_status"];
+    for harness in [
+        "claude-code",
+        "cursor",
+        "codex",
+        "pi",
+        "omp",
+        "opencode",
+        "superagent",
+        "unknown",
+    ] {
+        assert!(super::cli_bridge_outage(harness).is_none());
+        let row = rows.get(harness).unwrap_or(&rows["*"]);
+        for event in [
+            "PreToolUse",
+            "UserPromptSubmit",
+            "PermissionRequest",
+            "pre_tool_use",
+            "unknown",
+        ] {
+            let status = crate::hook_decision_directive::document_status(
+                harness,
+                guard_contracts::GuardAction::Block,
+                event,
+            );
+            assert_eq!(
+                row.get(event).unwrap_or(&row["*"]),
+                &json!(status),
+                "{harness}/{event}"
+            );
+        }
+    }
+}
+
 const REASON: &str = "Guard could not finish.";
+
+#[test]
+fn document_selects_prompt_guidance_only_for_prompt_events() {
+    let mut args = json!({
+        "harness": "copilot",
+        "event_name": "userPromptSubmitted",
+        "reason": REASON,
+        "reason_code": "native_hook_render_unavailable",
+        "prompt_reason": "Wait for the prompt review.",
+    });
+    let reply = dispatch(&args).unwrap();
+    let prompt = reply["document"].as_str().unwrap();
+    assert!(prompt.contains("Wait for the prompt review."));
+    assert!(!prompt.contains(REASON));
+    args["event_name"] = json!("PreToolUse");
+    args["harness"] = json!("codex");
+    let reply = dispatch(&args).unwrap();
+    let tool = reply["document"].as_str().unwrap();
+    assert!(tool.contains(REASON));
+    assert!(!tool.contains("Wait for the prompt review."));
+    args["prompt_reason"] = Value::Null;
+    assert!(dispatch(&args).is_err());
+}
 
 fn answer(harness: &str, event_name: &str) -> (Value, i64) {
     let result = dispatch(&json!({

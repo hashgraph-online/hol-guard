@@ -39,6 +39,7 @@ const COLUMNS: &str = "decision_id, schema, version, authority, request_id, \
 
 #[path = "guard_store_native_receipt_reads.rs"]
 mod reads;
+pub(crate) use reads::validate_stored_receipt;
 
 pub(crate) fn handles(method: &str) -> bool {
     method == "record_native_decision_receipt" || reads::handles(method)
@@ -48,7 +49,7 @@ pub(crate) fn dispatch(connection: &Connection, method: &str, args: &Args) -> St
     if method == "record_native_decision_receipt" {
         return record_native_decision_receipt(connection, args);
     }
-    reads::dispatch(connection, args)
+    reads::dispatch(connection, method, args)
 }
 
 pub(crate) fn record_native_decision_receipt(

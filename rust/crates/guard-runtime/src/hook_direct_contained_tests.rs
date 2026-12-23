@@ -499,3 +499,6 @@ fn only_private_requests_older_than_a_day_are_reclaimed() {
     assert!(fs::symlink_metadata(&linked).is_ok() && elsewhere.is_dir());
     fs::remove_dir_all(root).unwrap();
 }
+
+#[path = "hook_direct_contained_quiet_tests.rs"]
+mod quiet;

@@ -123,7 +123,7 @@ fn request_ids(payload: &Map<String, Value>) -> Vec<String> {
 
 /// `_terminal_safe`: control characters from request text show as `?` so
 /// they cannot restyle the prompt.
-fn terminal_safe(text: &str) -> String {
+pub(crate) fn terminal_safe(text: &str) -> String {
     text.chars()
         .map(|character| {
             if is_printable(character) {

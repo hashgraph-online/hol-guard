@@ -59,6 +59,7 @@ fn request(
         store_path,
         command: command.iter().map(|item| (*item).to_owned()).collect(),
         cwd: None,
+        harness: None,
     }
 }
 

@@ -18,6 +18,9 @@ fn emergency(lane: &Lane, harness: &str, command: &str) -> Value {
         deadline_at_unix_micros: None,
         emergency_safe_only: true,
         lifecycle_only: false,
+        include_worker_route: false,
+        include_worker_continuation: false,
+        via_daemon: false,
         payload: json!({
             "hook_event_name": "PreToolUse",
             "tool_name": "Bash",
@@ -104,6 +107,9 @@ fn an_emergency_claude_question_bypasses_normal_settlement() {
         deadline_at_unix_micros: None,
         emergency_safe_only: true,
         lifecycle_only: false,
+        include_worker_route: false,
+        include_worker_continuation: false,
+        via_daemon: false,
         payload: json!({
             "hook_event_name": "PostToolUse",
             "session_id": "emergency-question-session",

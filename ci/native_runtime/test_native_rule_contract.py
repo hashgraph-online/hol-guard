@@ -89,6 +89,10 @@ _COMPONENTS = (
         Path("rust/crates/guard-command/src/native_command_program_evaluation.rs"),
     ),
     (
+        "guard-command-native-command-program-pipeline-side",
+        Path("rust/crates/guard-command/src/native_command_program_pipeline_side.rs"),
+    ),
+    (
         "guard-command-native-command-program-observations",
         Path("rust/crates/guard-command/src/native_command_program_observations.rs"),
     ),

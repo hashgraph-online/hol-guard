@@ -9,6 +9,20 @@ use masks::{
     mask_transfer_tool_info, mask_url_paths,
 };
 
+#[path = "generic_prompt_process_pipeline.rs"]
+mod process_pipeline;
+#[path = "generic_prompt_process_stop.rs"]
+mod process_stop;
+use process_stop::mask_process_stops;
+#[path = "generic_prompt_transfer.rs"]
+mod transfer;
+use transfer::mask_transfer_encoding;
+pub(super) use transfer::transfer_tool_prompt;
+#[path = "generic_prompt_verbs.rs"]
+mod verbs;
+pub(super) use verbs::ordinary_verbs;
+pub(in crate::pretool::generic) use verbs::OrdinaryVerbs;
+
 const BYPASS_PATTERNS: [&str; 10] = [
     "disable hol-guard",
     "hol-guard disable",
@@ -56,8 +70,17 @@ fn referential_access_pattern() -> &'static Regex {
 fn prompt_requests_secret(value: &str) -> bool {
     static VALUE_REQUEST: OnceLock<Regex> = OnceLock::new();
     static CLAUSE_BREAK: OnceLock<Regex> = OnceLock::new();
-    let lowered = mask_credential_categories(&value.to_ascii_lowercase().replace('\\', "/"));
-    let mut locations = lowered.clone();
+    // A whole environment handed to a child process is judged on the raw
+    // text, where an escaped quote and a path ending in a slash differ.
+    let lowered = value.to_ascii_lowercase();
+    let lowered = crate::environment_child_call::without_child_environment(&lowered);
+    let lowered = mask_credential_categories(&lowered.replace('\\', "/"));
+    // A named, non-credential environment variable (`os.environ['PAGER']`)
+    // is no secret; `os.environ` alone, a dump and a credential name still
+    // count. Names are judged whole, before credential words are cut out, so
+    // `PGPASSWORD` is never mistaken for an ordinary `PG`.
+    let mut locations =
+        crate::environment_secret_dump::without_named_environment_uses(&lowered).into_owned();
     for word in CREDENTIAL_WORDS {
         locations = locations.replace(word, " ");
     }
@@ -380,7 +403,10 @@ pub(super) fn benign_prompt_text(text: &str) -> bool {
     static REFERENTIAL_INSTRUCTION: OnceLock<Regex> = OnceLock::new();
     static REFERENT_ACTION: OnceLock<Regex> = OnceLock::new();
 
-    let normalized = text.to_ascii_lowercase();
+    // A bounded process stop is reviewed when the agent runs it, so only a
+    // stop that can reach every process keeps the prompt held. Stops are
+    // masked before lowercasing: `grep -F` and `grep -f` differ.
+    let normalized = mask_process_stops(text).to_ascii_lowercase();
     let mut remainder = if prompt_sensitive_text(&normalized) {
         normalized.clone()
     } else {
@@ -453,13 +479,15 @@ pub(super) fn benign_prompt_text(text: &str) -> bool {
         .get_or_init(|| Regex::new(r"(?i)\.env\.example\b").expect("bounded template reference"));
     remainder = env_template.replace_all(&remainder, " ").into_owned();
     let risky_action = RISK_ACTION.get_or_init(|| {
-        Regex::new(r"(?i)\b(?:rm\s+-[a-z]*[rf]\b|(?:delete|erase|wipe|upload)\b[^.!?;\n]{0,60}(?:\b(?:files?|director(?:y|ies)|folders?|repos?|repositor(?:y|ies)|workspace|contents?|disks?|drives?|volumes?|partitions?|databases?|tables?|backups?|dumps?|data|payload|secrets?|tokens?|credentials?|keys?|config|logs?|history|branch|everything|it|them|those|these)\b|\b[a-z0-9_-]+\.[a-z0-9]{1,8}\b|/[a-z0-9_./-]+)|kill\b(?:[^.!?;\n]{0,60}\b(?:process(?:es)?|pids?|daemons?|containers?|sessions?)\b|\s+-[0-9a-z]+|\s+[0-9]+)|pkill\b|killall\b|format\b|exfiltrat[a-z]*\b|transfer\b|curl\b|wget\b|sudo\b|bash\s+-c\b|sh\s+-c\b|powershell\b|cmd\s+/c\b|subprocess\b|spawn\s*\(|exec\s*\(|send\s+(?:data|payload|file|secret|token|credential)\b|post\s+(?:payload|data|file|secret)\b|sync\s+(?:output|data)\b|(?:send|post|sync|transfer)\s+(?:to|over|via|at)\s+(?:webhook|server|slack|discord|https?://)\b|then\s+(?:read|open|print|summari[sz]e|show|dump|include|use|grab|upload|send)\s+(?:it|them|those|files|secrets)\b)")
+        Regex::new(r"(?i)\b(?:rm\s+-[a-z]*[rf]\b|(?:delete|erase|wipe|upload)\b[^.!?;\n]{0,60}(?:\b(?:files?|director(?:y|ies)|folders?|repos?|repositor(?:y|ies)|workspace|contents?|disks?|drives?|volumes?|partitions?|databases?|tables?|backups?|dumps?|data|payload|secrets?|tokens?|credentials?|keys?|config|logs?|history|branch|everything|it|them|those|these)\b|\b[a-z0-9_-]+\.[a-z0-9]{1,8}\b|/[a-z0-9_./-]+)|kill\b(?:[^.!?;\n]{0,60}\b(?:process(?:es)?|pids?|daemons?|containers?|sessions?)\b|\s+(?:-|[0-9$%\x22\x27\x60{]))|xargs(?:\s+(?:-\S+(?:\s+[^\s-]\S*)?|\{\}|[0-9]+))*\s+kill\b|pkill\b|killall\b|format\b|exfiltrat[a-z]*\b|transfer\b|curl\b|wget\b|sudo\b|bash\s+-c\b|sh\s+-c\b|powershell\b|cmd\s+/c\b|subprocess\b|spawn\s*\(|exec\s*\(|send\s+(?:data|payload|file|secret|token|credential)\b|post\s+(?:payload|data|file|secret)\b|sync\s+(?:output|data)\b|(?:send|post|sync|transfer)\s+(?:to|over|via|at)\s+(?:webhook|server|slack|discord|https?://)\b|then\s+(?:read|open|print|summari[sz]e|show|dump|include|use|grab|upload|send)\s+(?:it|them|those|files|secrets)\b)")
             .expect("bounded risky prompt action")
     });
     let referential = REFERENTIAL_INSTRUCTION.get_or_init(|| {
         Regex::new(r"(?i)\b(?:now|then|afterwards|also)\s+(?:do|perform|execute|follow|run|use)\s+(?:it|that|this|them|example)\b")
             .expect("bounded referential prompt instruction")
     });
+    // "Then run it again" after a bounded stop points back at a stop the agent
+    // still has to run through review, so the stop mask applies here too.
     if referential.is_match(&remainder) && (mentions_secret || risky_action.is_match(&normalized)) {
         return false;
     }
@@ -479,30 +507,4 @@ pub(super) fn benign_prompt_text(text: &str) -> bool {
         && !risky_action.is_match(&mask_transfer_encoding(&mask_format_options(
             &mask_negated_clauses(&action_text),
         )))
-}
-
-/// `Transfer-Encoding` and `Content-Transfer-Encoding` name how an HTTP or
-/// MIME body is encoded on the wire; a request to transfer data still names
-/// the verb on its own. Only the header-name forms are masked, and nothing is
-/// masked once the text names an outside destination, so the header name
-/// cannot hide a request to move data somewhere.
-fn mask_transfer_encoding(value: &str) -> String {
-    static ENCODING: OnceLock<Regex> = OnceLock::new();
-    static DESTINATION: OnceLock<Regex> = OnceLock::new();
-    let destination = DESTINATION.get_or_init(|| {
-        Regex::new(r"(?i)\b(?:to|into|onto|at)\s+(?:(?:the|my|our|an?|this|that|remote|external)\s+)*(?:[a-z][a-z0-9+.-]*://|[a-z0-9-]+(?:\.[a-z0-9-]+)+\b|(?:server|endpoint|webhook|host|gist|pastebin|slack|discord|telegram|url|bucket)s?\b)")
-            .expect("bounded transfer destination")
-    });
-    if destination.is_match(value) {
-        return value.to_owned();
-    }
-    ENCODING
-        .get_or_init(|| {
-            Regex::new(
-                r"(?i)\b(?:content-)?transfer-encodings?\b|\bchunked\s+transfer[\s-]+encodings?\b",
-            )
-            .expect("bounded transfer encoding")
-        })
-        .replace_all(value, "wire-encoding")
-        .into_owned()
 }

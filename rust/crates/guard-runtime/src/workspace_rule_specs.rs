@@ -12,6 +12,8 @@ const MAX_PATH_BYTES: usize = 4096;
 const MAX_PATH_CHARS: usize = 4096;
 
 pub(super) struct Spec {
+    /// Snapshot field carrying the result, or None for the separate MCP probe.
+    pub(super) snapshot_field: Option<&'static str>,
     pub(super) detector: &'static str,
     pub(super) result_schema: &'static str,
     /// The coverage key that holds the scan summary.
@@ -33,8 +35,9 @@ pub(super) struct Spec {
 const FILE_SKIPS: &[&str] = &["oversize", "not_text", "unread", "linked"];
 const PARSED_FILE_SKIPS: &[&str] = &["oversize", "not_text", "unparsed", "unread", "linked"];
 
-static SPECS: [Spec; 7] = [
+pub(super) static SPECS: [Spec; 7] = [
     Spec {
+        snapshot_field: Some("skills"),
         detector: "skill_content_v1",
         result_schema: "guard.workspace-skills.v1",
         summary_key: "skills",
@@ -46,6 +49,7 @@ static SPECS: [Spec; 7] = [
         strict_counts: false,
     },
     Spec {
+        snapshot_field: None,
         detector: "mcp_config_v1",
         result_schema: "guard.workspace-mcp-config.v1",
         summary_key: "mcp_config",
@@ -57,6 +61,7 @@ static SPECS: [Spec; 7] = [
         strict_counts: false,
     },
     Spec {
+        snapshot_field: Some("hooks"),
         detector: "hook_config_v1",
         result_schema: "guard.workspace-hooks.v1",
         summary_key: "hook_config",
@@ -68,6 +73,7 @@ static SPECS: [Spec; 7] = [
         strict_counts: false,
     },
     Spec {
+        snapshot_field: Some("plugins"),
         detector: "plugin_manifest_v1",
         result_schema: "guard.workspace-plugins.v1",
         summary_key: "plugin_manifest",
@@ -84,6 +90,7 @@ static SPECS: [Spec; 7] = [
         strict_counts: false,
     },
     Spec {
+        snapshot_field: Some("workflows"),
         detector: "ci_workflow_v1",
         result_schema: "guard.workspace-workflows.v1",
         summary_key: "ci_workflow",
@@ -95,6 +102,7 @@ static SPECS: [Spec; 7] = [
         strict_counts: true,
     },
     Spec {
+        snapshot_field: Some("editor_tasks"),
         detector: "editor_task_v1",
         result_schema: "guard.workspace-editor-tasks.v1",
         summary_key: "editor_task",
@@ -106,6 +114,7 @@ static SPECS: [Spec; 7] = [
         strict_counts: true,
     },
     Spec {
+        snapshot_field: Some("instructions"),
         detector: "instruction_file_v1",
         result_schema: "guard.workspace-instructions.v1",
         summary_key: "instruction_file",
@@ -314,4 +323,17 @@ fn instruction_fields(item: &Row) -> Option<Row> {
     let path = relative_path(item.get("path"))?;
     (rule_id_in(item, &RULE_IDS) && path.len() <= MAX_PATH_BYTES && INSTRUCTION_PATH.is_match(path))
         .then(Row::new)
+}
+
+#[test]
+fn packaged_rule_sources_follow_native_projection_order() {
+    let packaged: Value = serde_json::from_str(include_str!(
+        "../../../../src/codex_plugin_scanner/guard/contracts/workspace-rule-sources.v1.json"
+    ))
+    .unwrap();
+    let expected: Vec<_> = SPECS
+        .iter()
+        .map(|spec| json!([spec.detector, spec.snapshot_field]))
+        .collect();
+    assert_eq!(packaged, Value::Array(expected));
 }

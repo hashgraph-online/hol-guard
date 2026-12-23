@@ -8,13 +8,14 @@ review's evidence to pin the identity, token and once-only reasons it proves.
 from __future__ import annotations
 
 import os
+import uuid
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 from codex_plugin_scanner.guard.native_daemon_route import _decide
+from codex_plugin_scanner.guard.native_execution import _resident_request
 from codex_plugin_scanner.guard.native_hook_edge import review_evidence_parts
-from codex_plugin_scanner.guard.native_hook_review_binding import native_review_policy_binding
 from codex_plugin_scanner.guard.native_resident_decision import ResidentOperation
 from codex_plugin_scanner.guard.runtime.extension_control_runtime import current_extension_control_binding_digest
 
@@ -79,6 +80,7 @@ def _hook_review_query(
 ) -> dict[str, object]:
     return {
         "kind": "hook_review",
+        "review_payload_facts": True,
         "harness": harness,
         "payload": dict(payload),
         "result": dict(native_result),
@@ -95,6 +97,42 @@ def _validate_exact_action(payload: dict[str, Any]) -> None:
     reason = payload["once_only_reason"]
     if reason is not None and reason not in DIAGNOSTIC_UNAVAILABLE_REASONS:
         raise NativeExactActionError(_OPERATION.invalid)
+
+
+def native_review_policy_binding(
+    *,
+    harness: str,
+    native_result: Mapping[str, object],
+    verified_receipt: Mapping[str, object] | None,
+    guard_home: Path,
+) -> dict[str, Any] | None:
+    """Exercise the standalone Rust projection without going through a queue write."""
+    request_id = uuid.uuid4().hex
+    reply = _resident_request(
+        operation="hook_review_binding",
+        request={
+            "schema": "guard-hook-review-binding-request.v1",
+            "request_id": request_id,
+            "marker": {},
+            "business_identity_hex": "",
+            "policy_binding": {
+                "harness": harness,
+                "native_result": dict(native_result),
+                "verified_receipt": dict(verified_receipt or {}),
+            },
+        },
+        guard_home=guard_home,
+        timeout_seconds=1.0,
+        required_feature="hook-review-binding-v1",
+        response_schema="guard-hook-review-binding-result.v1",
+    )
+    result = reply.get("result") if reply else None
+    if not isinstance(result, dict) or result.get("request_id") != request_id or "binding" not in result:
+        raise ValueError("native_review_policy_binding_invalid")
+    binding = result["binding"]
+    if binding is not None and not isinstance(binding, dict):
+        raise ValueError("native_review_policy_binding_invalid")
+    return binding
 
 
 def _policy_binding_valid(
@@ -147,6 +185,7 @@ def resident_review_evidence(
                 "binding": (str, type(None)),
                 "token": (str, type(None)),
                 "once_only_reason": (str, type(None)),
+                "payload_facts": dict,
             },
             _validate_exact_action,
             operation=_OPERATION,
@@ -159,7 +198,9 @@ def resident_review_evidence(
             "token": None,
             "once_only_reason": UNPROVEN_LAUNCH,
         }
-    return {key: reply[key] for key in ("policy_binding_valid", "binding", "token", "once_only_reason")}
+    return {
+        key: reply[key] for key in ("policy_binding_valid", "binding", "token", "once_only_reason", "payload_facts")
+    }
 
 
 def native_review_evidence(**kwargs: Any) -> tuple[bool, str | None, str | None, str | None]:

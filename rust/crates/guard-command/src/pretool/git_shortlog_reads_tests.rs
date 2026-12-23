@@ -33,3 +33,22 @@ fn a_date_bound_outside_the_date_grammar_keeps_its_review() {
         assert!(!read_form(&args(rest)), "shortlog {rest}");
     }
 }
+
+#[test]
+fn a_commit_format_written_on_the_command_line_is_a_read_form() {
+    for rest in [
+        "-sn --format=%an",
+        "--format=%an%x20<%ae> HEAD",
+        "-s --pretty=format:%cn",
+        "--pretty=short HEAD",
+    ] {
+        assert!(read_form(&args(rest)), "shortlog {rest}");
+    }
+}
+
+#[test]
+fn a_format_alias_or_a_separate_format_word_keeps_its_review() {
+    for rest in ["--format=mine", "--format %an", "--pretty", "--format="] {
+        assert!(!read_form(&args(rest)), "shortlog {rest}");
+    }
+}

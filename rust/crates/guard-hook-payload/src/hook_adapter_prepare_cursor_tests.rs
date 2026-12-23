@@ -26,6 +26,23 @@ fn an_mcp_result_is_offered_as_the_tool_response() {
 }
 
 #[test]
+fn an_mcp_result_with_its_error_status_is_offered_as_its_text_parts() {
+    for status in [false, true] {
+        let result = json!({"content": [{"type": "text", "text": "Guide"}], "isError": status});
+        let after = prepared(json!({
+            "hook_event_name": "afterMCPExecution",
+            "tool_name": "browser_navigate",
+            "result_json": result.to_string(),
+        }));
+        assert_eq!(
+            after["tool_response"],
+            json!({"content": [{"type": "text", "text": "Guide"}]}),
+            "{result}"
+        );
+    }
+}
+
+#[test]
 fn a_result_that_does_not_parse_is_offered_as_its_text() {
     let after = prepared(json!({
         "hook_event_name": "afterMCPExecution",
@@ -41,6 +58,9 @@ fn a_result_the_review_cannot_read_in_full_is_not_offered() {
         json!({"content": [{"type": "text", "text": "Guide"}], "structuredContent": {"note": "x"}}),
         json!({"content": [{"type": "image", "data": "AA=="}]}),
         json!({"structuredContent": {"note": "x"}}),
+        json!({"content": [{"type": "text", "text": "Guide"}], "isError": "no"}),
+        json!({"content": [{"type": "image", "data": "AA=="}], "isError": false}),
+        json!({"content": [{"type": "text", "text": "Guide"}], "isError": false, "structuredContent": {}}),
         json!(7),
     ] {
         let after = prepared(json!({

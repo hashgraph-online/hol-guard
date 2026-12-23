@@ -308,3 +308,56 @@ fn a_python_script_run_that_leaves_the_root_or_is_not_one_plain_file_is_not_read
         assert!(chain(&f, command).is_none(), "{command}");
     }
 }
+
+#[test]
+fn a_heredoc_probe_then_the_standard_library_test_runner_is_two_contained_steps() {
+    let f = fixture();
+    let command =
+        "python3 - <<'PY'\nimport os\nprint(os.path.isdir('.'))\nPY\npython3 -m unittest --help";
+    let listed = chain(&f, command).unwrap_or_else(|| panic!("{command}"));
+    assert_eq!(listed.steps.len(), 2, "{command}");
+    assert!(
+        matches!(run(&listed.steps[0]).program, Program::Python { .. }),
+        "{:?}",
+        run(&listed.steps[0]).program
+    );
+    let runner = run(&listed.steps[1]);
+    assert!(
+        matches!(
+            &runner.program,
+            Program::PythonModule { interpreter, runtime_arguments, module }
+                if interpreter == "python3" && runtime_arguments.is_empty() && module == "unittest"
+        ),
+        "{:?}",
+        runner.program
+    );
+    assert_eq!(runner.arguments, vec!["--help".to_owned()]);
+    assert_eq!(runner.cwd, f.app);
+    // Interpreter flags and the runner's own arguments are carried.
+    let alone = chain(&f, "python3 -u -m unittest discover -s tests -v").unwrap();
+    let runner = run(&alone.steps[0]);
+    assert!(
+        matches!(&runner.program, Program::PythonModule { runtime_arguments, .. } if runtime_arguments == &vec!["-u".to_owned()]),
+        "{:?}",
+        runner.program
+    );
+    assert_eq!(runner.arguments, ["discover", "-s", "tests", "-v"]);
+}
+
+#[test]
+fn modules_other_than_the_standard_library_test_runner_are_not_steps() {
+    let f = fixture();
+    for command in [
+        "python3 -m pip install requests",
+        "python3 -m pip list",
+        "python3 -m http.server 8000",
+        "python3 -m venv .venv",
+        "python3 -m pytest tests",
+        "python3 -m unittest.mock",
+        "python3 -m",
+        "python3 - <<'PY'\nprint(1)\nPY\npython3 -m pip install requests",
+        "python3 - <<'PY'\nprint(1)\nPY\npython3 -m http.server",
+    ] {
+        assert!(chain(&f, command).is_none(), "{command}");
+    }
+}

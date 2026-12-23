@@ -14,6 +14,21 @@ fn unavailable(harness: &str, event: &str) -> Value {
 }
 
 #[test]
+fn worker_failure_uses_the_same_refusal_across_upgrades() {
+    let contract: Value =
+        serde_json::from_str(crate::hook_fail_closed_envelopes::ENVELOPES).unwrap();
+    let legacy = contract["library_refusals"]["review"].as_object().unwrap();
+    assert_eq!(review_refusal(legacy), Some(WORKER_FAILURE));
+    let marker = json!({"worker_failed": true, "answer": {"decision": "allow"}});
+    assert_eq!(
+        review_refusal(marker.as_object().unwrap()),
+        Some(WORKER_FAILURE)
+    );
+    let malformed = json!({"worker_failed": "true"});
+    assert_eq!(review_refusal(malformed.as_object().unwrap()), None);
+}
+
+#[test]
 fn routes_name_the_harness_and_the_readiness_check() {
     assert_eq!(route("/v1/hooks/codex"), Some(("codex", false)));
     assert_eq!(route("/v1/hooks/pi/readiness"), Some(("pi", true)));

@@ -22,6 +22,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::browser_session_store::BROWSER_SESSION_IDLE_SECONDS;
+use crate::hook_evidence_store_gate::hold_storage_gate;
 use crate::local_store_read::{open_read_only, table_exists, STORE_FILE_NAME};
 use crate::runner_authority_op::{KindResult, ERR_INVALID};
 
@@ -52,9 +53,15 @@ pub(crate) fn holding_session_live(connection: &Connection, now_unix: i64) -> bo
 }
 
 /// Whether a live browser session under `guard_home` holds the automatic
-/// approval page. A store that is absent, has no session table, or cannot be
-/// read holds nothing, so the page opens as the surface policy says.
+/// approval page. Withhold the page while recovery fences storage because
+/// the browser session state cannot be verified.
 pub(crate) fn approval_page_held(guard_home: &Path, now_unix: i64) -> bool {
+    if !guard_home.is_dir() {
+        return false;
+    }
+    let Ok(_gate) = hold_storage_gate(guard_home, std::time::Duration::ZERO) else {
+        return true;
+    };
     let Ok(Some(connection)) = open_read_only(&guard_home.join(STORE_FILE_NAME)) else {
         return false;
     };

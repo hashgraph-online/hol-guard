@@ -39,7 +39,6 @@ from codex_plugin_scanner.guard.cli.approval_commands import run_approval_comman
 from codex_plugin_scanner.guard.cli.commands import run_guard_command
 from codex_plugin_scanner.guard.config import editable_guard_settings, load_guard_config, reset_guard_settings
 from codex_plugin_scanner.guard.consumer.service import record_policy
-from codex_plugin_scanner.guard.mcp_tool_calls import allow_tool_call
 from codex_plugin_scanner.guard.models import GuardApprovalRequest, GuardArtifact, PolicyDecision
 from codex_plugin_scanner.guard.policy_integrity import PolicyIntegrityVerificationResult
 from codex_plugin_scanner.guard.runtime import runner as guard_runner_module
@@ -48,6 +47,7 @@ from codex_plugin_scanner.guard.store import GuardStore
 from tests.claude_native_gate_fallback import queue_claude_native_approval_gate_fallback
 from tests.cloud_exception_bundle_fixtures import build_cloud_exception_policy_bundle
 from tests.guard_totp_support import read_totp_secret, totp_code_at_counter
+from tests.legacy_mcp_driver.legacy_tool_calls import allow_tool_call
 from tests.native_permission_plan_stub import write_native_allow
 from tests.policy_bundle_signing_helpers import policy_bundle_test_keyring, sign_policy_bundle
 from tests.policy_store_support import replace_remote_policies, resolve_policy
@@ -2059,10 +2059,14 @@ def test_approval_gate_allow_once_requires_password_prompt(tmp_path: Path, monke
     assert store.list_receipts(limit=5) == []
 
 
+@pytest.mark.parametrize("contended", [False, True])
 def test_approval_gate_background_sync_applies_signed_remote_policy(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    contended: bool,
 ) -> None:
+    from codex_plugin_scanner.guard.policy_bundle_activation import PolicyBundleActivationRejectionError
+
     store = _store(tmp_path)
     _enable_gate(store)
     workspace_id = "workspace-approval-gate"
@@ -2091,6 +2095,7 @@ def test_approval_gate_background_sync_applies_signed_remote_policy(
         }
     ]
     policy_bundle = sign_policy_bundle(policy_bundle, workspace_id=workspace_id)
+    response = {"syncedAt": "2026-04-19T00:00:10+00:00", "policyBundle": policy_bundle}
     monkeypatch.setattr(
         guard_runner_module,
         "_guard_device_metadata",
@@ -2107,24 +2112,32 @@ def test_approval_gate_background_sync_applies_signed_remote_policy(
             return False
 
         def read(self) -> bytes:
-            return json.dumps(
-                {
-                    "syncedAt": "2026-04-19T00:00:10+00:00",
-                    "policyBundle": policy_bundle,
-                }
-            ).encode("utf-8")
+            return json.dumps(response).encode("utf-8")
 
     def _urlopen(_request, timeout):
         return _Response()
 
     stub_authenticated_urlopen(monkeypatch, _urlopen)
 
-    auth_context = {
+    auth_context: dict[str, object] = {
         "sync_url": "https://hol.org/api/guard/receipts/sync",
         "access_token": "demo-token",
         "dpop_key_material": None,
     }
+    if contended:
+
+        def reject(*args, **kwargs):
+            raise PolicyBundleActivationRejectionError("policy_bundle_activation_contended")
+
+        with monkeypatch.context() as attempt:
+            attempt.setattr(store, "apply_policy_bundle_authority", reject)
+            failed = guard_runner_module.sync_receipts(store, auth_context=auth_context, persist_sync_summary=False)
+        assert failed["remote_policy_sync_retryable"] is True
+        assert failed["remote_policies_stored"] == 0
+        assert "remote_policy_sync_blocked" not in failed
+
     payload = guard_runner_module.sync_receipts(store, auth_context=auth_context)
+    assert "remote_policy_sync_retryable" not in payload
 
     # A background sync holds no password grant. The workspace signature is
     # the authority for these rows, so the team policy still lands.
@@ -2134,6 +2147,25 @@ def test_approval_gate_background_sync_applies_signed_remote_policy(
     assert ("codex:project:cloud-allow", "allow") in {(item["artifact_id"], item["action"]) for item in decisions}
     assert store.list_events(event_name="approval_gate/remote_policy_sync_blocked") == []
     assert not store.get_sync_payload("policy_bundle_last_error")
+
+    if contended:
+        # Falling back to a verified copy does not settle a fresh rejection.
+        with monkeypatch.context() as attempt:
+            attempt.setattr(
+                guard_runner_module,
+                "_policy_bundle_admission_rejection",
+                lambda *args, **kwargs: guard_runner_module.NATIVE_UNAVAILABLE_REJECTION,
+            )
+            fallback = guard_runner_module.sync_receipts(store, auth_context=auth_context, persist_sync_summary=False)
+        assert fallback["remote_policies_stored"] == 1
+        assert fallback["remote_policy_sync_retryable"] is True
+
+        del response["policyBundle"]
+        assert store.get_sync_payload("policy_bundle_last_error")
+        cached = guard_runner_module.sync_receipts(store, auth_context=auth_context, persist_sync_summary=False)
+        assert cached["remote_policies_stored"] == 1
+        assert "remote_policy_sync_retryable" not in cached
+        assert not store.get_sync_payload("policy_bundle_last_error")
 
 
 def test_approval_gate_still_guards_review_memory_rows_rebuilt_from_local_state(tmp_path: Path) -> None:

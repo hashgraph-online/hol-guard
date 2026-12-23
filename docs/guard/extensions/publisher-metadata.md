@@ -152,7 +152,7 @@ runtime IDs and source paths allow the additional prefix and filename characters
 
 The optional helper reads and validates an existing contribution kit, then prints
 presentation metadata. It does not modify the kit, add managed paths, upgrade a
-builder version, write files, or contact a service:
+builder version, write a listing file, or contact a service:
 
 ```bash
 uv run python -m codex_plugin_scanner.guard.extension_builder.listing_cli path/to/kit
@@ -162,6 +162,10 @@ Review the output before saving it as a sidecar. No GitHub identity is inferred.
 An accepted native homepage that is unsuitable for public presentation is omitted
 from the optional template; it does not prevent native contribution generation.
 Existing kit formats and their ownership checks are unchanged.
+A verified bundled runtime that advertises listing support renders the template.
+Source checkouts without a bundled runtime and verified older runtimes keep the
+same offline Python output. A failure from the selected runtime surfaces as an
+error rather than silently switching renderers.
 
 ## Public catalog projection
 

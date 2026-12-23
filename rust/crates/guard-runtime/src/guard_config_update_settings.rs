@@ -25,7 +25,7 @@ use crate::guard_config_update_value::{
 };
 use crate::pyjson::PyVal;
 
-pub(crate) const EDITABLE_KEYS: [&str; 31] = [
+pub(crate) const EDITABLE_KEYS: [&str; 32] = [
     "mode",
     "presentation_mode",
     "presentation_mode_explicit",
@@ -48,6 +48,7 @@ pub(crate) const EDITABLE_KEYS: [&str; 31] = [
     "blocked_request_mode",
     "approval_browser_delay_seconds",
     "approval_browser_immediate_severity",
+    "browser_ask_cap",
     "desktop_notifications",
     "update_channel",
     "update_mode",
@@ -374,13 +375,11 @@ pub(crate) fn update(
 ) -> Result<SettingsWrite, String> {
     if let Some(value) = incoming(payload, AGENT_NETWORKS_ENABLED) {
         if !network_alpha_eligible() {
-            return Err(invalid(
-                "Agent Networks requires an eligible alpha release.",
-            ));
+            return Err(invalid("Agent Clusters require an eligible alpha release."));
         }
         if matches!(value, PyVal::Bool(true)) && !agent_networks_allowed_by_managed_policy(managed)
         {
-            return Err(invalid("Managed policy disables Agent Networks."));
+            return Err(invalid("Managed policy disables Agent Clusters."));
         }
     }
     if has(payload, WATCH_STAMP_REPAIR_KEY) {

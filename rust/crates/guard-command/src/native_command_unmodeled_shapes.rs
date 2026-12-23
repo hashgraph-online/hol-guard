@@ -2,8 +2,15 @@
 //! owner: heredocs that only feed data, plain `awk` filters and lookups that
 //! print where a program is without running it.
 
-use super::stdin_python::heredoc_python;
+#[path = "native_command_unmodeled_data_heredocs.rs"]
+mod data_heredocs;
+#[path = "native_command_unmodeled_fed_program.rs"]
+mod fed_program;
 use super::SHELL_PREFIXES;
+pub(super) use data_heredocs::data_heredocs;
+#[cfg(test)]
+#[path = "native_command_unmodeled_shapes_spelled_tests.rs"]
+mod spelled_tests;
 
 /// Text a Python program needs to reach the operating system, load code it
 /// computes, or inspect its own objects. A program with none of it and no
@@ -36,6 +43,13 @@ const PYTHON_UNBOUNDED: &[&str] = &[
 /// ASCII name once Python normalizes identifiers, so either hides the words
 /// that name the programs it runs. Python ends a line at a carriage return as
 /// well as a newline, so both count when finding the first two lines.
+///
+/// Only a character whose NFKC form holds ASCII (`ｅ`, `ﬁ`, `ſ`, `K`) can
+/// stand for an ASCII name, so text such as `✓`, `é` or `—` in a printed
+/// message leaves every name as spelled. A byte order mark is the exception:
+/// Python skips one at the start of the source, so it could hide the
+/// declaration or a statement from the checks here, and it is never printed
+/// text.
 fn python_reads_as_spelled(body: &[&str]) -> bool {
     let cookie = body
         .iter()
@@ -46,7 +60,17 @@ fn python_reads_as_spelled(body: &[&str]) -> bool {
                 .starts_with('#')
                 && line.to_ascii_lowercase().contains("coding")
         });
-    !cookie && body.iter().all(|row| row.is_ascii())
+    !cookie
+        && body.iter().all(|row| {
+            row.chars()
+                .all(|c| c.is_ascii() || (c != '\u{feff}' && !folds_to_ascii(c)))
+        })
+}
+
+/// Whether Python's NFKC identifier folding can turn `c` into ASCII text.
+fn folds_to_ascii(c: char) -> bool {
+    use unicode_normalization::UnicodeNormalization;
+    std::iter::once(c).nfkc().any(|folded| folded.is_ascii())
 }
 
 /// Whether a Python program reads only builtins, so it cannot start another
@@ -77,85 +101,6 @@ pub(crate) fn python_is_builtin_only(body: &[&str]) -> bool {
                     .is_none_or(|before| before.is_whitespace() || matches!(before, ';' | ':'))
         })
     })
-}
-
-/// Every heredoc in the text feeds data, and the text without them. A heredoc
-/// is data when its delimiter is quoted or its body expands nothing and it is
-/// closed. A `python` or `python3` that reads its program from one Python
-/// reads as spelled is replaced by `true`: the program's words stay in the
-/// command text, which names the owners, so the launch adds none of its own.
-/// `None` for a heredoc that feeds anything but `cat` or such a program.
-/// The flag says whether text had any.
-pub(super) fn data_heredocs(text: &str) -> Option<(String, bool)> {
-    if !text.contains("<<") {
-        return Some((text.to_owned(), false));
-    }
-    let mut out: Vec<String> = Vec::new();
-    let mut lines = text.lines();
-    while let Some(line) = lines.next() {
-        let Some((before, after)) = line.split_once("<<") else {
-            out.push(line.to_owned());
-            continue;
-        };
-        if after.starts_with('<') {
-            return None;
-        }
-        let split = super::heredoc_lead::command_start(&out.join("\n"), before)?;
-        let strip_tabs = after.starts_with('-');
-        let after = after.strip_prefix('-').unwrap_or(after).trim_start();
-        let quoted = after.starts_with(['\'', '"']);
-        let end = after[usize::from(quoted)..]
-            .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
-            .map_or(after.len(), |at| at + usize::from(quoted));
-        let delimiter = after[..end].trim_matches(['\'', '"']);
-        let mut rest = &after[end..];
-        if quoted {
-            rest = rest.strip_prefix(after.chars().next()?)?;
-        }
-        // `<<'E'O` closes on `EO`, not `E`: a delimiter word that goes on
-        // past the part read here would end the body somewhere else.
-        let ends_word = rest
-            .chars()
-            .next()
-            .is_none_or(|c| c.is_whitespace() || ";&|<>)".contains(c));
-        if delimiter.is_empty() || !ends_word || rest.contains("<<") {
-            return None;
-        }
-        let mut body = Vec::new();
-        loop {
-            let next = lines.next()?;
-            // The shell closes a heredoc only on the delimiter alone, after
-            // leading tabs for `<<-`.
-            let candidate = if strip_tabs {
-                next.trim_start_matches('\t')
-            } else {
-                next
-            };
-            if candidate == delimiter {
-                break;
-            }
-            body.push(next);
-        }
-        if !quoted && body.iter().any(|row| row.contains(['$', '`', '\\'])) {
-            return None;
-        }
-        let (lead, command) = before.split_at(split);
-        let command = command.trim();
-        // The program Python reads here is literal text that stays in the
-        // command, so its words name the owners the way an inline
-        // `python3 -c '…'` program's words do, and approving the command
-        // approves this exact program. Refusing every body with an `import`
-        // blocked ordinary edit scripts outright, with no approval left to
-        // give them, while the same program passed with `-c` was reviewed.
-        let read = heredoc_python(command) && python_reads_as_spelled(&body);
-        // Any other program may do more than read its input.
-        if !read && command.split_whitespace().next() != Some("cat") {
-            return None;
-        }
-        let command = if read { "true" } else { command };
-        out.push(format!("{lead}{command}{rest}"));
-    }
-    Some((out.join("\n"), true))
 }
 
 /// One shell word or operator run, quoting kept, or `None` when a quote is

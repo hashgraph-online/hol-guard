@@ -30,6 +30,27 @@ fn decode(bytes: Vec<u8>) -> HookRenderResultV1 {
 }
 
 #[test]
+fn containment_review_keeps_the_review_marker_without_adding_an_approval() {
+    let mut req = request("containment_review");
+    req.harness = "omp".to_owned();
+    req.verdict = Some(json!({
+        "decision": "deny", "minimum_action": "review", "policy_action": "review",
+        "reason_code": "native_test_review", "reason": "needs review"
+    }));
+    let resident = evaluate_hook_render_request(&req).unwrap();
+    let standalone = containment_cli(&serde_json::to_vec(&req).unwrap()).unwrap();
+    assert_eq!(standalone, resident);
+    let result = decode(standalone);
+    let response = &result.payload.unwrap()["response"];
+    assert_eq!(response["decision"], "deny");
+    assert_eq!(response["policy_action"], "review");
+    assert_eq!(response["reason_code"], "native_test_review");
+    assert!(response.get("approval").is_none());
+    req.kind = "saved_approval".to_owned();
+    assert!(containment_cli(&serde_json::to_vec(&req).unwrap()).is_err());
+}
+
+#[test]
 fn review_response_uses_the_linked_reason() {
     let mut req = request("pre_tool_review");
     req.verdict = Some(json!({

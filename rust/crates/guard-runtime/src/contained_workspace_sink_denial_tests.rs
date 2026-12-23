@@ -95,7 +95,7 @@ fn a_denial_with_no_clear_cause_gets_the_generic_note() {
 }
 
 #[test]
-fn notes_carry_no_link_or_approval_request() {
+fn a_note_is_one_sentence_with_no_link_approval_or_wait() {
     for note in [
         WRITE_NOTE,
         EXEC_NOTE,
@@ -105,12 +105,16 @@ fn notes_carry_no_link_or_approval_request() {
         DOCKER_NOTE,
         GENERIC_NOTE,
     ] {
-        assert!(note.contains("HOL Guard's workspace sandbox"));
-        assert!(note.ends_with(
-            " This applies to every program the command starts, including children of an interpreter; only commands Guard proves safe run directly, outside the sandbox."
-        ));
+        assert!(note.starts_with("HOL Guard's workspace sandbox "));
+        // One sentence: the rule, then what to do instead.
+        assert!(note.ends_with(" instead."), "{note}");
+        assert_eq!(note.matches(". ").count(), 0, "{note}");
+        assert_eq!(note.matches("; ").count(), 1, "{note}");
         assert!(!note.contains("http"));
-        assert!(!note.to_ascii_lowercase().contains("approv"));
+        let lowered = note.to_ascii_lowercase();
+        for word in ["approv", "allow once", "always allow", "wait", "retry"] {
+            assert!(!lowered.contains(word), "{note}");
+        }
     }
 }
 

@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-import json
 import os
 import shlex
 from collections.abc import Sequence
-from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
@@ -23,6 +21,7 @@ from .native_package_audit_projection import (
     native_normalize_cloud_audit_response,
 )
 from .native_runner_authority import native_runner_authority
+from .native_workspace_audit_report import native_merge_workspace_evaluations
 from .native_workspace_inventory import (
     NativeWorkspaceInventoryError,
     check_audit_deadline,
@@ -36,15 +35,9 @@ from .runtime.package_intent_common import (
 from .runtime.package_protect_projection import (
     LOCAL_SUPPLY_CHAIN_HARNESS as _LOCAL_SUPPLY_CHAIN_HARNESS,
 )
-
-# The resident's artifact reply carries the intent's targets in its metadata,
-# so a workspace with a few thousand packages outgrows the reply limit and the
-# whole audit fails. Targets beyond this many serialized bytes are evaluated
-# in further intents that each fit.
-_TARGET_CHUNK_BYTES = 512 * 1024
-# The resident's own ranking (``decision_rank``); an unknown decision ranks as
-# ``monitor`` there too.
-_DECISION_RANK = {"allow": 0, "monitor": 1, "warn": 2, "ask": 3, "block": 4}
+from .workspace_audit_legacy import _TARGET_CHUNK_BYTES as _TARGET_CHUNK_BYTES
+from .workspace_audit_legacy import _merged_evaluation as _merged_evaluation
+from .workspace_audit_legacy import _target_chunks as _target_chunks
 
 
 def resolve_supply_chain_audit_workspace_dir(
@@ -194,7 +187,7 @@ def build_workspace_audit_payload(
             },
             1,
         )
-    evaluation: dict[str, object]
+    evaluation: dict[str, object] | None = None
     source = "local"
     fallback_reason: dict[str, object] | None = None
     # Background assessments pass ``allow_cloud_audit=False``: nothing leaves
@@ -222,19 +215,6 @@ def build_workspace_audit_payload(
             if cloud_response is not None:
                 evaluation = native_normalize_cloud_audit_response(store, cloud_response)
                 source = "cloud"
-            else:
-                evaluation = _workspace_local_evaluation(
-                    store=store,
-                    workspace_dir=target_workspace_dir,
-                    sbom_paths=sbom_paths,
-                    before_workspace_dir=effective_before_dir,
-                    manifest_paths=manifest_paths,
-                    lockfile_paths=lockfile_paths,
-                    command_name=command_name,
-                    inventory_digest=workspace_inventory.inventory_digest,
-                    now=now,
-                    record_evidence=record_evidence,
-                )
         except (runner.GuardSyncAuthorizationExpiredError, runner.GuardSyncNotConfiguredError, RuntimeError) as error:
             fallback_reason = (
                 {
@@ -247,19 +227,7 @@ def build_workspace_audit_payload(
                     "message": "Guard cloud authorization could not be refreshed, so Guard fell back locally.",
                 }
             )
-            evaluation = _workspace_local_evaluation(
-                store=store,
-                workspace_dir=target_workspace_dir,
-                sbom_paths=sbom_paths,
-                before_workspace_dir=effective_before_dir,
-                manifest_paths=manifest_paths,
-                lockfile_paths=lockfile_paths,
-                command_name=command_name,
-                inventory_digest=workspace_inventory.inventory_digest,
-                now=now,
-                record_evidence=record_evidence,
-            )
-    else:
+    if evaluation is None:
         evaluation = _workspace_local_evaluation(
             store=store,
             workspace_dir=target_workspace_dir,
@@ -323,11 +291,14 @@ def _workspace_local_evaluation(
         before_workspace_dir=before_workspace_dir,
         include_lockfile_warnings=True,
         targets_only=True,
+        audit_chunked=True,
     )
     if scanned.inventory_digest != inventory_digest:
         raise NativeWorkspaceInventoryError("Native workspace_inventory snapshot changed during audit")
     evaluations: list[dict[str, object]] = []
-    for targets in _target_chunks(scanned.scan_targets):
+    native_chunks = scanned.audit_target_chunks
+    chunks = native_chunks if native_chunks is not None else _target_chunks(scanned.scan_targets)
+    for targets in chunks:
         check_audit_deadline()
         intent = _workspace_scan_intent(
             command_name=command_name,
@@ -351,65 +322,13 @@ def _workspace_local_evaluation(
             record_evidence=record_evidence,
         )
         evaluations.append(evaluation.to_dict())
-    return evaluations[0] if len(evaluations) == 1 else _merged_evaluation(evaluations)
-
-
-def _target_chunks(targets: tuple[PackageIntentTarget, ...]) -> list[tuple[PackageIntentTarget, ...]]:
-    """``targets`` in order, split so each part stays within ``_TARGET_CHUNK_BYTES``.
-
-    A workspace under the bound keeps its single intent, and with it the
-    artifact id any saved decision for it was recorded under.
-    """
-
-    chunks: list[tuple[PackageIntentTarget, ...]] = []
-    current: list[PackageIntentTarget] = []
-    used = 0
-    for target in targets:
-        size = len(json.dumps(asdict(target), default=str, separators=(",", ":")).encode("utf-8"))
-        if size > _TARGET_CHUNK_BYTES:
-            # No chunk can carry it, and sending it alone would outgrow the
-            # resident's reply; the audit fails closed instead.
-            raise NativeWorkspaceInventoryError("Native workspace_inventory target exceeds the request bound")
-        if current and used + size > _TARGET_CHUNK_BYTES:
-            chunks.append(tuple(current))
-            current, used = [], 0
-        current.append(target)
-        used += size
-    chunks.append(tuple(current))
-    return chunks
-
-
-def _merged_evaluation(evaluations: list[dict[str, object]]) -> dict[str, object]:
-    """One audit evaluation from the evaluations of its target chunks.
-
-    The strictest chunk supplies the verdict and its explanation; every chunk's
-    packages are kept, list fields are joined without repeats, and a flag set
-    by any chunk stays set.
-    """
-
-    merged = dict(max(evaluations, key=lambda item: _DECISION_RANK.get(str(item.get("decision")), 1)))
-    for key, value in merged.items():
-        if isinstance(value, bool):
-            merged[key] = any(item.get(key) is True for item in evaluations)
-        elif isinstance(value, list):
-            joined = [entry for item in evaluations for entry in _list(item.get(key))]
-            merged[key] = joined if key == "packages" else _without_repeats(joined)
-    return merged
-
-
-def _list(value: object) -> list[object]:
-    return value if isinstance(value, list) else []
-
-
-def _without_repeats(items: list[object]) -> list[object]:
-    seen: set[str] = set()
-    kept: list[object] = []
-    for item in items:
-        key = json.dumps(item, sort_keys=True, default=str)
-        if key not in seen:
-            seen.add(key)
-            kept.append(item)
-    return kept
+    if len(evaluations) == 1:
+        return evaluations[0]
+    if native_chunks is not None:
+        projected = native_merge_workspace_evaluations(evaluations, store)
+        if projected is not None:
+            return projected
+    return _merged_evaluation(evaluations)
 
 
 def build_supply_chain_explain_payload(

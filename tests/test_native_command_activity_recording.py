@@ -55,14 +55,12 @@ def _valid_native_receipt() -> dict[str, object]:
 def test_native_receipt_link_records_the_edge_receipt() -> None:
     from codex_plugin_scanner.guard.hook_review.hook_worker_native import HookWorkerNativeMixin
 
-    host = SimpleNamespace(_last_native_decision_receipt=None)
+    host = SimpleNamespace()
     # The edge checked the receipt before it answered; only a non-mapping is refused here.
     assert HookWorkerNativeMixin._record_native_decision_receipt(host, ["not", "a", "receipt"]) is None
-    assert host._last_native_decision_receipt is None
     receipt = _valid_native_receipt()
     result = HookWorkerNativeMixin._record_native_decision_receipt(host, receipt)
-    assert result == receipt
-    assert host._last_native_decision_receipt == receipt
+    assert result is receipt
     assert HookWorkerNativeMixin._record_native_decision_receipt(host, None) is None
 
 
@@ -70,6 +68,7 @@ class _ReceiptWriter:
     """Records receipt submissions; every other evidence call is accepted."""
 
     supports_final_pre_tool_activity = False
+    supports_hook_edge_evidence = True
 
     def __init__(self) -> None:
         self.receipts: list[object] = []
@@ -79,6 +78,20 @@ class _ReceiptWriter:
         return True
 
     def submit_pre_tool_activity(self, **_kwargs: object) -> bool:
+        return True
+
+    def submit_hook_edge_evidence(
+        self,
+        *,
+        receipt: object,
+        receipt_recorded: bool,
+        activity: object,
+        activity_recorded: bool,
+    ) -> bool:
+        if receipt is not None and not receipt_recorded:
+            self.submit_native_decision_receipt(receipt=receipt)
+        if isinstance(activity, dict) and not activity_recorded:
+            self.submit_pre_tool_activity(**activity)
         return True
 
     def submit_post_tool_activity(self, **_kwargs: object) -> bool:
@@ -139,8 +152,9 @@ def test_the_daemon_submits_the_receipt_only_when_the_edge_did_not_queue_it(
 
 
 @pytest.mark.parametrize("recorded", [True, False, None])
+@pytest.mark.parametrize("receipt_recorded", [True, False])
 def test_the_daemon_records_a_post_tool_activity_only_when_the_edge_did_not_queue_it(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, recorded: bool | None
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, recorded: bool | None, receipt_recorded: bool
 ) -> None:
     from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 
@@ -148,6 +162,8 @@ def test_the_daemon_records_a_post_tool_activity_only_when_the_edge_did_not_queu
     guard_home.mkdir()
     (guard_home / "config.toml").write_text('mode = "observe"\nprotection_posture = "watch"\n', encoding="utf-8")
     asked: dict[str, object] = {}
+    receipt = _valid_native_receipt()
+    payload: dict[str, object] = {"hook_event_name": "PostToolUse", "tool_input": {"command": "pwd"}}
 
     def edge(*_args: object, **kwargs: object) -> dict[str, object]:
         asked.update(kwargs)
@@ -164,21 +180,24 @@ def test_the_daemon_records_a_post_tool_activity_only_when_the_edge_did_not_queu
                 "explicitly_benign": False,
             },
             "harness_response": {"decision": "allow", "policy_action": "allow"},
-            "receipt": _valid_native_receipt(),
-            "receipt_recorded": True,
+            "receipt": receipt,
+            "receipt_recorded": receipt_recorded,
         }
         if recorded is not None:
             answer["activity_recorded"] = recorded
         return answer
 
     monkeypatch.setattr("codex_plugin_scanner.guard.hook_review.hook_worker.review_raw_hook_native", edge)
-    worker = HookWorker(store=GuardStore(guard_home), activity_writer=_ReceiptWriter())  # pyright: ignore[reportArgumentType]
+    writer = _ReceiptWriter()
+    handoffs: list[dict[str, object]] = []
+    monkeypatch.setattr(
+        writer, "submit_post_tool_edge_evidence", lambda **kwargs: handoffs.append(kwargs), raising=False
+    )
+    worker = HookWorker(store=GuardStore(guard_home), activity_writer=writer)  # pyright: ignore[reportArgumentType]
     monkeypatch.setattr(worker, "_native_policy_snapshot", lambda _workspace, **_kwargs: {"mode": "observe"})
-    activities: list[object] = []
-    monkeypatch.setattr(worker, "_record_post_tool_activity", lambda **kwargs: activities.append(kwargs["harness"]))
     try:
         worker.review_http_payload(
-            payload={"hook_event_name": "PostToolUse", "tool_input": {"command": "pwd"}},
+            payload=payload,
             params={},
             default_harness="codex",
             home_dir=tmp_path / "home",
@@ -188,9 +207,44 @@ def test_the_daemon_records_a_post_tool_activity_only_when_the_edge_did_not_queu
     finally:
         worker.close()
     assert asked["record_activity"] is True
-    # An edge that queued the activity behind its receipt says so; the daemon
-    # records it otherwise, including for an older resident that never says.
-    assert activities == ([] if recorded else ["codex"])
+    expected_payload = None if recorded else asked["payload"]
+    expected_receipt = None if receipt_recorded else receipt
+    expected = {"harness": "codex", "payload": expected_payload, "receipt": expected_receipt}
+    assert handoffs == ([] if recorded and receipt_recorded else [expected])
+    assert writer.receipts == []
+
+
+def test_the_worker_does_not_submit_post_tool_evidence_after_an_uncertain_edge(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from types import SimpleNamespace
+
+    from codex_plugin_scanner.guard.hook_review import hook_worker_native as native_worker
+
+    def lost_reply(_host, *, post_tool_evidence, **_kwargs):
+        post_tool_evidence.mark_uncertain()
+        return None, False
+
+    def unexpected_evidence(**_kwargs):
+        pytest.fail("an uncertain edge must not resubmit post-tool evidence")
+
+    monkeypatch.setattr(native_worker, "native_or_daemon_edge", lost_reply)
+    monkeypatch.setattr(native_worker, "superseded_post_tool_snapshot", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(native_worker, "_record_unavailable_native", lambda *_args, **_kwargs: {"continue": True})
+    host = SimpleNamespace(_record_post_tool_activity=unexpected_evidence)
+    assert native_worker.HookWorkerNativeMixin._review_native_edge_with_snapshot(
+        host,
+        payload={"hook_event_name": "PostToolUse"},
+        harness="claude-code",
+        event_name="PostToolUse",
+        default_harness="claude-code",
+        home_dir=tmp_path,
+        guard_home=tmp_path,
+        workspace=None,
+        deadline=None,
+        policy_snapshot=None,
+        recording_only=False,
+    ) == ({"continue": True}, False)
 
 
 @pytest.mark.parametrize("recorded", [True, False, None])
@@ -226,11 +280,6 @@ def test_the_daemon_records_a_pre_tool_activity_only_when_the_edge_did_not_queue
         return answer
 
     monkeypatch.setattr("codex_plugin_scanner.guard.hook_review.hook_worker.review_raw_hook_native", edge)
-    # Evidence is submitted behind the answer; run it in line to observe it.
-    monkeypatch.setattr(
-        "codex_plugin_scanner.guard.hook_review.hook_worker_native_evidence.run_resident_evidence",
-        lambda _host, act: act(),
-    )
     activities: list[object] = []
     writer = _ReceiptWriter()
     writer.submit_pre_tool_activity = lambda **kwargs: activities.append(kwargs["response"]["policy_action"]) or True  # pyright: ignore[reportAttributeAccessIssue]
@@ -253,24 +302,20 @@ def test_the_daemon_records_a_pre_tool_activity_only_when_the_edge_did_not_queue
     assert activities == ([] if recorded else ["warn"])
 
 
-def test_final_pre_tool_activity_uses_the_rust_ordered_handoff(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_pre_tool_activity_uses_the_rust_edge_handoff() -> None:
     from codex_plugin_scanner.guard.hook_review import hook_worker_native_evidence as evidence
 
     calls: list[dict[str, object]] = []
 
     class _FinalWriter:
-        supports_final_pre_tool_activity = True
+        supports_hook_edge_evidence = True
 
-        def submit_final_pre_tool_activity(self, **kwargs: object) -> bool:
+        def submit_hook_edge_evidence(self, **kwargs: object) -> bool:
             calls.append(kwargs)
             return True
 
-        def submit_pre_tool_activity(self, **_kwargs: object) -> bool:
-            pytest.fail("legacy split handoff used")
-
     writer = _FinalWriter()
-    host = SimpleNamespace(activity_writer=writer, evidence_dispatch=None)
-    monkeypatch.setattr(evidence, "run_resident_evidence", lambda _host, action: action())
+    host = SimpleNamespace(activity_writer=writer)
 
     response = evidence._record_native_pre_activity(
         host,
@@ -283,63 +328,17 @@ def test_final_pre_tool_activity_uses_the_rust_ordered_handoff(tmp_path: Path, m
     assert response["policy_action"] == "warn"
     assert calls == [
         {
-            "harness": "codex",
-            "payload": {"tool_name": "Bash"},
-            "response": {"policy_action": "warn", "prompted": False},
-            "settled": True,
             "receipt": {"decision_id": "decision-1"},
-            "receipt_id": "decision-1",
+            "receipt_recorded": False,
+            "activity": {
+                "harness": "codex",
+                "payload": {"tool_name": "Bash"},
+                "response": {"policy_action": "warn", "prompted": False},
+                "settled": True,
+            },
+            "activity_recorded": False,
         }
     ]
-
-
-@pytest.mark.parametrize("missing_feature", [True, False])
-def test_only_an_explicitly_missing_feature_replays_evidence_to_an_older_writer(
-    monkeypatch: pytest.MonkeyPatch, missing_feature: bool
-) -> None:
-    from codex_plugin_scanner.guard.hook_review import hook_worker_native_evidence as evidence
-    from codex_plugin_scanner.guard.resident_evidence_client import ResidentEvidenceUnavailableError
-
-    calls: list[tuple[str, object]] = []
-
-    class Writer:
-        supports_hook_edge_evidence = True
-        supports_final_pre_tool_activity = True
-
-        def submit_hook_edge_evidence(self, **kwargs):
-            calls.append(("edge", kwargs["receipt"]["decision_id"]))
-            error = ResidentEvidenceUnavailableError()
-            if missing_feature:
-                error.reason = "resident_evidence_client_hook_edge_evidence_feature_missing"
-            raise error
-
-        def submit_final_pre_tool_activity(self, **kwargs):
-            calls.append(("final", kwargs["receipt_id"]))
-            error = ResidentEvidenceUnavailableError()
-            error.reason = "resident_evidence_client_final_pre_tool_feature_missing"
-            raise error
-
-        def submit_native_decision_receipt(self, *, receipt):
-            calls.append(("receipt", receipt["decision_id"]))
-            return True
-
-        def submit_pre_tool_activity(self, **kwargs):
-            calls.append(("activity", kwargs["receipt_id"]))
-
-    # Run queued work after another hook has already submitted its response.
-    queued = []
-    monkeypatch.setattr(evidence, "run_resident_evidence", lambda _host, action: queued.append(action))
-    host = type("Host", (), {"activity_writer": Writer()})()
-    for call_id in ("first", "second"):
-        evidence._record_native_pre_activity(host, "codex", {}, {}, {"decision_id": call_id})
-    for action in reversed(queued):
-        if missing_feature:
-            action()
-        else:
-            with pytest.raises(ResidentEvidenceUnavailableError):
-                action()
-    phases = ("edge", "final", "receipt", "activity") if missing_feature else ("edge",)
-    assert calls == [(phase, decision_id) for decision_id in ("second", "first") for phase in phases]
 
 
 def test_edge_handoff_links_a_previously_recorded_receipt_once(native_hook_force: Path, tmp_path: Path) -> None:

@@ -175,3 +175,79 @@ fn a_temporary_folder_away_from_the_profile_keeps_the_review() {
         );
     }
 }
+
+/// The Git steps of `command` the Windows planner starts outside the sandbox.
+fn planned_git_words(fixture: &Fixture, command: &str) -> Option<Vec<Vec<String>>> {
+    use guard_command::pretool::windows_workspace::{split_with_hosts, Action};
+    let chain = split_with_hosts(command, &fixture.repository, fixture.home.to_str())?;
+    Some(
+        chain
+            .steps
+            .iter()
+            .filter_map(|step| match &step.action {
+                Action::Host(host) if host.program == "git" => Some(host.words.clone()),
+                _ => None,
+            })
+            .collect(),
+    )
+}
+
+#[test]
+fn a_git_step_started_without_a_shell_writes_its_output_in_the_profile_temporary_folder() {
+    // Git Bash hands Git `--output=/tmp/x` as the file in the user's temporary
+    // folder. The sink starts Git with no shell, where `/tmp/x` would be
+    // `C:\tmp\x` below the drive root and the next step would not find it.
+    with_profile_temp(
+        "host-output",
+        "a_git_step_started_without_a_shell_writes_its_output_in_the_profile_temporary_folder",
+        |fixture| {
+            let temporary = format!(
+                "{}/AppData/Local/Temp",
+                fixture.home.to_string_lossy().replace('\\', "/")
+            );
+            let command =
+                "git log -p -2 --output=/tmp/hg-fixture-log.txt; tail -3 /tmp/hg-fixture-log.txt";
+            let planned = planned_git_words(fixture, command).expect("planned");
+            assert_eq!(
+                planned,
+                vec![vec![
+                    "log".to_owned(),
+                    "-p".to_owned(),
+                    "-2".to_owned(),
+                    format!("--output={temporary}/hg-fixture-log.txt"),
+                ]],
+                "{command}"
+            );
+            let host = format!("git log -p -2 --output={temporary}/hg-fixture-log.txt");
+            let result = decide(fixture, &host);
+            assert_eq!(result.decision, "allow", "{host}: {}", result.reason_code);
+            for command in [
+                "git diff --output=/etc/hg-fixture-diff.patch; tail -3 /tmp/hg-fixture-log.txt",
+                "git diff --output=/tmp/../hg-fixture-diff.patch; tail -3 /tmp/hg-fixture-log.txt",
+                "git -c core.pager=/tmp/pager log -1; tail -3 /tmp/hg-fixture-log.txt",
+                "git log -O/tmp/order -1; tail -3 /tmp/hg-fixture-log.txt",
+                "git log -1 /c/elsewhere; tail -3 /tmp/hg-fixture-log.txt",
+            ] {
+                let planned = planned_git_words(fixture, command).unwrap_or_default();
+                assert!(
+                    planned.iter().flatten().all(|word| !word.starts_with('/')
+                        && !word.contains("=/")
+                        && !(word.starts_with('-') && word.contains('/'))),
+                    "{command}: {planned:?}"
+                );
+            }
+        },
+    );
+}
+
+#[test]
+fn a_git_step_with_a_temporary_folder_away_from_the_profile_is_not_started_without_a_shell() {
+    let fixture = fixture("host-elsewhere");
+    let command = "git log -p -2 --output=/tmp/hg-fixture-log.txt; tail -3 /tmp/hg-fixture-log.txt";
+    assert!(
+        planned_git_words(&fixture, command)
+            .unwrap_or_default()
+            .is_empty(),
+        "{command}"
+    );
+}

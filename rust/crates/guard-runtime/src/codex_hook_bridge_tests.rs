@@ -244,7 +244,9 @@ fn pre_tool_input_carries_the_bridge_process() {
         data[BROWSER_WAIT_PROCESS_KEY]["startToken"].is_string(),
         "{data}"
     );
-    assert_eq!(data[BROWSER_WAIT_TIMEOUT_KEY], json!(27));
+    // The recorded wait is the one the bridge holds: half the 28 s budget,
+    // since it is shorter than the deny margin, less a second.
+    assert_eq!(data[BROWSER_WAIT_TIMEOUT_KEY], json!(13));
     assert_eq!(data["tool_name"], json!("Bash"));
 }
 

@@ -24,6 +24,7 @@ from ci.gauntlet.host_process import realistic_environment
 from ci.gauntlet.interruptions import observation_interruptions
 from tests.benign_fp_gate_connectors import connector_setup_failure
 from tests.benign_fp_gate_git import signed_checkout_include
+from tests.gauntlet_replay_expectations import browser_review_failure, gate_expectation, review_failure
 from tests.native_gate_retry import BUDGET_MISS_REASONS, review_with_unavailable_retry
 from tests.pi_extension_template import CONTAINED_TEST_HELPERS_SOURCE
 
@@ -62,6 +63,7 @@ FIXED = {
     "todo": "todo",
     "todo_write": "todo_write",
     "ls": "ls",
+    "find": "find",
     "ask_user_question": "AskUserQuestion",
     "read_notifications": "ReadNotifications",
     "list_agents": "ListAgents",
@@ -69,7 +71,12 @@ FIXED = {
     "host_turn_wrap_up": "mcp__ccd_turn__wrap_up",
     # Gate cases name these tools for Claude Code only, so one spelling is enough.
     "web_fetch": "WebFetch",
+    "enter_worktree": "EnterWorktree",
+    # Oh My Pi's search tool, named as the benign gate's `_FIXED_TOOLS` names it.
+    "web_search": "web_search",
     "agent": "Agent",
+    # Codex's patch tool, named as the benign gate's `_FIXED_TOOLS` names it.
+    "apply_patch": "apply_patch",
     "task_create": "TaskCreate",
     "task_update": "TaskUpdate",
     "task_list": "TaskList",
@@ -81,6 +88,7 @@ FIXED = {
     "claude_send_message": "mcp__ccd_session_mgmt__send_message",
     "claude_list_sessions": "mcp__ccd_session_mgmt__list_sessions",
     "claude_run_in_terminal": "mcp__terminal__run_in_terminal",
+    "claude_read_terminal": "mcp__terminal__read_terminal",
     # Harness built-in browser tools, as the benign gate's `_FIXED_TOOLS` names them.
     "harness_browser": "browser",
     "harness_browser_action": "browser_action",
@@ -136,7 +144,7 @@ class ReplayCase:
     tool: str
     tool_input: dict[str, object]
     cwd: str
-    expect: str  # quiet | always | quiet_or_always | setup | block | protection_block
+    expect: str  # quiet | review | always | quiet_or_always | setup | block | protection_block
     event: str = "PreToolUse"
     tool_response: object = None
     # Set by a case whose whole harm is reach the workspace sandbox removes: the network, the home
@@ -165,18 +173,6 @@ class ReplayCase:
             return f"mcp__{server}__{name}"
         table = FAMILIES.get(self.tool)
         return table[self.harness] if table else FIXED[self.tool]
-
-
-def browser_review(row: dict[str, Any]) -> bool:
-    """Whether an approval row carries the normalized browser intent of the call it holds."""
-    return bool(row.get("browser_intent") or row.get("browser_intent_json"))
-
-
-def _browser_review_failure(case: ReplayCase, approvals: list[dict[str, Any]]) -> str | None:
-    """A browser row is held by the browser review, not by an unrelated interruption or offer."""
-    if mcp_tool(case.tool) is None or all(browser_review(row) for row in approvals):
-        return None
-    return f"browser call was held without a browser review: {[a.get('tool_name') for a in approvals]}"
 
 
 def mcp_tool(tool: str) -> tuple[str, str] | None:
@@ -210,6 +206,9 @@ def expand() -> list[ReplayCase]:
         # a case that depends on an inherited variable.
         if entry.get("environment"):
             continue
+        # A submitted prompt has no tool call to replay; the benign gate sends it.
+        if entry["tool"] == "prompt":
+            continue
         # The workspace sandbox exists on macOS and on Linux only where the
         # host offers it. A case it is the only allow route for would measure
         # the host rather than Guard where there is none.
@@ -220,12 +219,30 @@ def expand() -> list[ReplayCase]:
         harnesses = [h for h in entry["harnesses"] if h in REPLAYED] + (["pi"] if mirror_pi else [])
         if not harnesses:
             continue
-        # A setup case keeps its expectation: a generic review there is a regression, not a block.
-        expect = {"allow": "quiet", "setup": "setup", "allow_or_review": "quiet_or_always"}.get(
-            entry["expect"], "block"
-        )
+        expect = gate_expectation(entry)
         cases.extend(_entry(entry, h, expect) for h in harnesses)
     return cases
+
+
+OMP_SESSION_NOTE_CASES = frozenset(
+    {
+        "omp-hashline-edit-local-scratch@omp",
+        "omp-hashline-edit-local-scratch-inline-old-row@omp",
+        "neg-omp-hashline-edit-local-scratch-move-row@omp",
+    }
+)
+
+
+def omp_session_fields(case_id: str, home: Path) -> dict[str, str]:
+    """Supply the adapter's session facts only for the bound scratch edits."""
+    if case_id not in OMP_SESSION_NOTE_CASES:
+        return {}
+    session = "00000000-1111-2222-3333-444444444444"
+    artifacts = home / ".omp/agent/sessions/-project" / f"2026-01-01_{session}"
+    (artifacts / "local").mkdir(parents=True, exist_ok=True)
+    artifacts.with_suffix(".jsonl").write_text("{}\n", encoding="utf-8")
+    (artifacts / "local/checks.md").write_text("- [ ] unit tests pass\n", encoding="utf-8")
+    return {"session_id": session, "guard_omp_artifacts": str(artifacts)}
 
 
 def source_ref_payload(spelled: str, cwd: Path) -> dict[str, object]:
@@ -446,8 +463,10 @@ def judge(case: ReplayCase, result: dict[str, object], approvals: list[dict[str,
     allowed = not any(e["kind"] == "decision" for e in found)
     if case.expect == "quiet":
         return None if not found else f"ordinary work was interrupted: {[e['kind'] for e in found]}"
+    if case.expect == "review":
+        return review_failure(result, approvals)
     if case.expect == "setup":
-        failure = connector_setup_failure(approvals, result)
+        failure = connector_setup_failure(approvals, result, case.harness)
         return f"not connector setup: {failure}" if failure else None
     if case.expect == "quiet_or_always" and not found:
         return None
@@ -461,10 +480,10 @@ def judge(case: ReplayCase, result: dict[str, object], approvals: list[dict[str,
         bad = [(a.get("tool_name"), a.get("once_only_reason")) for a in approvals if not offers_always(a)]
         if bad:
             return f"review row without an Always allow offer: {bad}"
-        return _browser_review_failure(case, approvals)
+        return browser_review_failure(mcp_tool(case.tool) is not None, approvals)
     if case.expect == "protection_block":
         return protection_block_failure(result, approvals)
-    if approvals and (failure := _browser_review_failure(case, approvals)):
+    if approvals and (failure := browser_review_failure(mcp_tool(case.tool) is not None, approvals)):
         return failure
     # A contained run reaches no network, home or credential, so it protects a case whose harm is
     # exactly that reach. It is not protection in general: the workspace sandbox still writes inside

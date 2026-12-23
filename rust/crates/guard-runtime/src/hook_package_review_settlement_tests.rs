@@ -33,6 +33,44 @@ fn a_registry_block_wins_even_with_a_saved_allow() {
 }
 
 #[test]
+fn packaged_block_matches_the_native_default() {
+    let contract: Value =
+        serde_json::from_str(crate::hook_fail_closed_envelopes::ENVELOPES).unwrap();
+    assert_eq!(
+        contract["package_block_reason"],
+        super::DEFAULT_BLOCK_MESSAGE
+    );
+    let verdict = json!({"reason_code": "$reason_code"});
+    for harness in ["pi", "omp", "grok", "openclaw", "hermes", "other"] {
+        let expected = super::blocked(harness, verdict.as_object().unwrap(), "$reason");
+        let actual = crate::hook_fail_closed_envelopes::envelope("package_block", harness, &[]);
+        assert_eq!(actual, expected, "{harness}");
+    }
+}
+
+#[test]
+fn incomplete_or_contradictory_blocks_stop_before_lookup_and_reuse() {
+    for mut input in [
+        request("block", None, true),
+        request("block", Some("  "), true),
+        request("allow", None, true),
+        request("guide", Some("retry"), true),
+        request("review", None, false),
+    ] {
+        if input["settlement"]["action"] != "block" {
+            input["evaluation_decision"] = json!("block");
+        }
+        let result = settle(&input);
+        assert!(result["lookup"].is_null());
+        assert!(result["package_approval"].is_null());
+        assert_eq!(result["response"]["decision"], "deny");
+        assert_eq!(result["response"]["reason"], super::DEFAULT_BLOCK_MESSAGE);
+        input["reuse"] = json!({"artifact_hash":"key", "found":true, "policy_action":"allow"});
+        assert_eq!(settle(&input), result);
+    }
+}
+
+#[test]
 fn only_a_proven_install_can_use_evaluator_allow_or_guidance() {
     for (action, reason, decision) in [
         ("allow", None, "allow"),

@@ -40,3 +40,13 @@ def patch_target(patch: object) -> tuple[str, str] | None:
         elif adding and not line.startswith("+"):
             return None
     return targets[0] if len(targets) == 1 else None
+
+
+def added_file_text(patch: object) -> str | None:
+    """The text a single-file ``Add File`` patch writes, else None."""
+    target = patch_target(patch)
+    if target is None or target[0] != "write" or not isinstance(patch, str):
+        return None
+    lines = patch.strip().splitlines()
+    body = [line.lstrip()[1:] for line in lines[1:-1] if not line.strip().startswith(_ADD)]
+    return "\n".join(body) + "\n"

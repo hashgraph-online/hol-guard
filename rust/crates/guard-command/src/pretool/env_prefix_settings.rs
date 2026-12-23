@@ -7,6 +7,7 @@ use super::{
     CREDENTIAL_MARKERS, MAX_SCALAR_CHARS, MAX_SETTING_CHARS, PRESENTATION_NAMES, QUIETING_SETTINGS,
     UNREVIEWABLE_NAMES, UNREVIEWABLE_PREFIXES,
 };
+use crate::pretool::generic::chain_literals::shell_variable::author_names::carries_marker;
 use crate::pretool::PathContext;
 
 pub(super) fn inert_assignment(name: &str, value: &str) -> bool {
@@ -296,7 +297,7 @@ fn reviewable_name(name: &str) -> bool {
         && !upper.ends_with("PROXY")
         && !CREDENTIAL_MARKERS
             .iter()
-            .any(|marker| upper.contains(marker))
+            .any(|marker| carries_marker(&upper, marker))
         && !code_loading_name(&upper)
 }
 
@@ -318,6 +319,46 @@ pub fn bindable_setting(name: &str, value: &str) -> bool {
         && reviewable_assignment(name, value, PathContext::default())
         && plain_scalar(value)
 }
+
+/// Whether the text shows all a person needs to judge `NAME=value`: a setting
+/// [`bindable_setting`] accepts, or a reviewable name with a plain path, as in
+/// `SDKROOT=/opt/sdk`. An address is no path: it can name a package registry
+/// under a name no list holds. The caller sends the command to review, never past it.
+pub(crate) fn shown_setting(name: &str, value: &str) -> bool {
+    !value.contains('$') && bindable_setting(name, value)
+        || reviewable_setting_name(name)
+            && value.len() <= MAX_SHOWN_CHARS
+            && !value.starts_with('-')
+            && !value.contains("//")
+            && value
+                .chars()
+                .all(|character| character.is_ascii_alphanumeric() || "._:+,-/".contains(character))
+}
+
+/// [`shown_setting`] in front of `program`, or a search path such as
+/// `PYTHONPATH=src` in front of a program of its own toolchain.
+pub(crate) fn shown_prefix_setting(name: &str, value: &str, program: &str) -> bool {
+    shown_setting(name, value)
+        || super::search_path::programs(name, value)
+            .is_some_and(|programs| super::search_path::admits(&[programs], program))
+}
+
+/// Whether `unset NAME` leaves every later program, loader and configuration
+/// as it was: [`inert_unset`] without the loader and shell start-up names.
+pub(crate) fn shown_cleared_setting(name: &str) -> bool {
+    let upper = name.to_ascii_uppercase();
+    inert_unset(name)
+        && !code_loading_name(&upper)
+        && !["BASH", "DYLD_", "LD_", "SHELL", "SSH_", "SUDO_", "ZSH"]
+            .iter()
+            .any(|prefix| upper.starts_with(prefix))
+        && !matches!(
+            upper.as_str(),
+            "CDPATH" | "ENV" | "FPATH" | "IFS" | "PROMPT_COMMAND" | "ZDOTDIR"
+        )
+}
+
+const MAX_SHOWN_CHARS: usize = 512;
 
 /// `NODE_PATH` as one canonical, existing `node_modules` directory inside the
 /// working directory or home, with no hidden component, symlink or list

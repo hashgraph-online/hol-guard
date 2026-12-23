@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from codex_plugin_scanner.guard import resident_evidence_client
+from codex_plugin_scanner.guard import resident_evidence_client, sqlite_recovery
 from codex_plugin_scanner.guard.resident_evidence_client import (
     ResidentEvidenceClient,
     ResidentEvidenceUnavailableError,
@@ -105,6 +105,7 @@ def writer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ResidentEvidenceC
     monkeypatch.setattr(resident_evidence_client, "native_runtime_status", lambda: _Status())
     monkeypatch.setattr(resident_evidence_client, "native_record_resident_success", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(resident_evidence_client, "native_record_resident_failure", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(sqlite_recovery, "recover_sqlite_evidence_notice", lambda *_args, **_kwargs: (False, None))
     return ResidentEvidenceClient(store=_Store(tmp_path / "guard-home"))
 
 
@@ -227,6 +228,69 @@ def test_final_pre_tool_submission_binds_receipt_before_activity(
     assert request["settled"] is True
 
 
+def test_edge_submission_falls_back_only_for_missing_writer_features(
+    writer: ResidentEvidenceClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[tuple[str, object]] = []
+
+    def queued(action: dict[str, object], *, required_feature: str = "hook-evidence-writer-v1") -> bool:
+        calls.append((required_feature, action["action"]))
+        if required_feature == "hook-edge-evidence-v1":
+            error = ResidentEvidenceUnavailableError()
+            error.reason = "resident_evidence_client_hook_edge_evidence_feature_missing"
+            raise error
+        if required_feature == "hook-evidence-final-pre-tool-v1":
+            error = ResidentEvidenceUnavailableError()
+            error.reason = "resident_evidence_client_final_pre_tool_feature_missing"
+            raise error
+        return True
+
+    monkeypatch.setattr(writer, "_queued", queued)
+    assert writer.submit_hook_edge_evidence(
+        receipt={"decision_id": "decision-1"},
+        receipt_recorded=False,
+        activity={
+            "harness": "codex",
+            "payload": {"tool_name": "Bash"},
+            "response": {"policy_action": "warn"},
+            "settled": True,
+        },
+        activity_recorded=False,
+    )
+    assert calls == [
+        ("hook-edge-evidence-v1", "submit_hook_edge_evidence"),
+        ("hook-evidence-final-pre-tool-v1", "submit_final_pre_tool_activity"),
+        ("hook-evidence-writer-v1", "submit_native_decision_receipt"),
+        ("hook-evidence-pre-tool-v1", "submit_pre_tool_activity"),
+    ]
+
+
+def test_edge_submission_does_not_replay_a_non_feature_failure(
+    writer: ResidentEvidenceClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    status = _Status()
+    status.capabilities = SimpleNamespace(features=("hook-evidence-writer-v1", "hook-edge-evidence-v1"))
+    monkeypatch.setattr(resident_evidence_client, "native_runtime_status", lambda: status)
+    sent: list[str] = []
+
+    def respond(*, required_feature: str, **_kwargs: object) -> None:
+        sent.append(required_feature)
+        assert required_feature == "hook-edge-evidence-v1"
+        # A runtime change observed after send cannot justify a retry.
+        status.capabilities = SimpleNamespace(features=("hook-evidence-writer-v1",))
+
+    _install(monkeypatch, respond)
+    with pytest.raises(ResidentEvidenceUnavailableError) as caught:
+        writer.submit_hook_edge_evidence(
+            receipt={"decision_id": "decision-1"},
+            receipt_recorded=False,
+            activity=None,
+            activity_recorded=False,
+        )
+    assert caught.value.reason == "resident_evidence_client_unavailable"
+    assert sent == ["hook-edge-evidence-v1"]
+
+
 def test_post_tool_submission_reports_a_missing_runtime_feature(
     writer: ResidentEvidenceClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -293,6 +357,75 @@ def test_a_reported_fatal_store_runs_the_store_recovery_once(
     assert len(writer._store.recovered) == 1
 
 
+def test_a_terminal_notice_keeps_its_key_and_waits_for_native_proof(
+    writer: ResidentEvidenceClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fatal = {**_FATAL, "store_key": "failed-file"}
+    stopped = _answer({"drained": True, "store_fatal": fatal})
+    _install(monkeypatch, stopped)
+    answers = iter((None, {"status": "reinitialized"}))
+
+    def recover(home: Path, code: str, key: str, *, accept_healthy: bool) -> tuple[bool, object]:
+        assert (home, code, key, accept_healthy) == (writer.guard_home, _FATAL["code"], "failed-file", True)
+        return True, next(answers)
+
+    monkeypatch.setattr(sqlite_recovery, "recover_sqlite_evidence_notice", recover)
+    monkeypatch.setattr(
+        writer._store, "_apply_native_sqlite_recovery", lambda answer, **_: answer is not None, raising=False
+    )
+    assert writer.stop()
+    assert writer._fatal_ack is None
+    assert writer._store.recovered == []
+
+    running = _answer({"running": True})
+    _install(monkeypatch, running)
+    writer.stats()
+    assert running.sent[0]["store_fatal_ack"] is None
+    assert writer._fatal_ack == _FATAL["id"]
+    assert writer._store.recovered == []
+
+
+@pytest.mark.parametrize("raises", [False, True])
+def test_drain_store_recovery_retries_locally_until_it_can_return_an_ack(
+    writer: ResidentEvidenceClient, monkeypatch: pytest.MonkeyPatch, raises: bool
+) -> None:
+    recovered: list[BaseException] = []
+
+    def recover(error: BaseException, *, accept_healthy: bool) -> bool:
+        assert accept_healthy
+        recovered.append(error)
+        if len(recovered) == 1:
+            if raises:
+                raise RuntimeError("rebuild is busy")
+            return False
+        return True
+
+    def unexpected_transport(**_kwargs: object) -> None:
+        pytest.fail("the direct-drain recovery must not request a resident")
+
+    monkeypatch.setattr(writer._store, "_recover_fatal_sqlite_store", recover)
+    _install(monkeypatch, unexpected_transport)
+    assert writer.recover_drain_store_fatal(_FATAL) is None
+    assert writer.recover_drain_store_fatal(_FATAL) == "fatal-1"
+    assert writer._fatal_ack is None
+    assert len(recovered) == 2
+    assert all(isinstance(error, sqlite3.DatabaseError) for error in recovered)
+
+
+def test_a_live_resident_owns_its_keyed_recovery(
+    writer: ResidentEvidenceClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    notice = {**_FATAL, "store_key": "fixture", "recovery_owner": "resident"}
+    respond = _answer({"running": True, "store_fatal": notice})
+    _install(monkeypatch, respond)
+
+    writer.stats()
+    writer.stats()
+
+    assert writer._store.recovered == []
+    assert all(request["store_fatal_ack"] is None for request in respond.sent)
+
+
 def test_an_ordinary_counter_read_never_recovers_the_store(
     writer: ResidentEvidenceClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -313,15 +446,19 @@ def test_stopping_sends_its_own_drain_budget_rather_than_either_default(
     assert respond.sent[0]["timeout_seconds"] == 0.5
 
 
+@pytest.mark.parametrize("raises", [False, True])
 def test_a_recovery_that_fails_is_retried_rather_than_acknowledged(
-    writer: ResidentEvidenceClient, monkeypatch: pytest.MonkeyPatch
+    writer: ResidentEvidenceClient, monkeypatch: pytest.MonkeyPatch, raises: bool
 ) -> None:
     attempts: list[BaseException] = []
 
-    def recover(error: BaseException, **_kwargs: Any) -> bool:
+    def recover(error: BaseException, *, accept_healthy: bool) -> bool:
+        assert accept_healthy
         attempts.append(error)
         if len(attempts) == 1:
-            raise OSError("quarantine failed")
+            if raises:
+                raise OSError("quarantine failed")
+            return False
         return True
 
     monkeypatch.setattr(writer._store, "_recover_fatal_sqlite_store", recover)
@@ -423,3 +560,63 @@ def test_an_unreachable_resident_reads_as_a_writer_that_stopped_running() -> Non
     assert stats["started"] is True
     assert stats["running"] is False
     assert stats["degraded"] is True
+
+
+def test_a_contained_failure_sends_the_native_sink_shape(
+    writer: ResidentEvidenceClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    respond = _answer({"queued": True})
+    _install(monkeypatch, respond)
+
+    queued = writer.submit_contained_failure(harness="omp", kind="pytest-v1", reason_code="synthetic", exit_code=126)
+
+    assert queued is True
+    request = respond.sent[0]
+    assert request["action"] == "submit_contained_failure"
+    # The resident refuses unknown fields, and an absent payload is left out.
+    assert {key: request[key] for key in ("harness", "kind", "reason_code", "exit_code")} == {
+        "harness": "omp",
+        "kind": "pytest-v1",
+        "reason_code": "synthetic",
+        "exit_code": 126,
+    }
+    assert "payload" not in request
+
+
+def test_a_contained_failure_record_waits_at_most_half_a_second(
+    writer: ResidentEvidenceClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    budgets: list[float] = []
+    respond = _answer({"queued": True})
+
+    def timed(**kwargs: Any) -> dict[str, Any]:
+        budgets.append(kwargs["timeout_seconds"])
+        return respond(**kwargs)
+
+    _install(monkeypatch, timed)
+
+    writer.submit_contained_failure(harness="omp", kind="pytest-v1", reason_code="synthetic", exit_code=126)
+    writer.submit_command_activity(harness="omp", event="PreToolUse", payload={}, succeeded=True)
+
+    # The run already failed; recording it must not hold that failure up,
+    # while every other submission keeps its ordinary budget.
+    assert budgets == [0.5, 5.0]
+
+
+def test_a_contained_failure_record_leaves_the_store_failure_to_the_long_lived_client(
+    writer: ResidentEvidenceClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    respond = _resident_holding_a_fatal_store({"queued": True})
+    _install(monkeypatch, respond)
+
+    assert writer.submit_contained_failure(harness="omp", kind="pytest-v1", reason_code="synthetic", exit_code=126)
+
+    # The recording client is one-shot: it could never send the acknowledgement
+    # a recovery owes, so it must not start one. The resident keeps reporting
+    # the failure for the daemon's own client to recover and acknowledge.
+    assert writer._store.recovered == []
+    assert writer._pending_fatal is None
+    writer.stats()
+    assert len(writer._store.recovered) == 1
+    writer.stats()
+    assert respond.sent[2]["store_fatal_ack"] == _FATAL["id"]

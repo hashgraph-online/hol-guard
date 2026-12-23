@@ -56,7 +56,31 @@ pub(super) fn site_selectors_for(
             }
         }
     }
+    let saved_elsewhere = agent_site_grants(ctx, subject, &selectors)?;
+    selectors.extend(saved_elsewhere);
+    crate::browser_own_gate::gates_first(&mut selectors);
     Ok(selectors)
+}
+
+/// The grants for the same site the user gave this agent on another route
+/// (`browser_agent_site_grants.rs`). Like the hook's, they are tried only while the call's own
+/// driver has not changed a tool, so a changed driver is still reviewed.
+fn agent_site_grants(
+    ctx: &Ctx,
+    subject: &McpToolPolicySubjectV1,
+    selectors: &[String],
+) -> Flow<Vec<String>> {
+    let Some(need) = crate::browser_agent_site_grants::need(&subject.harness, selectors) else {
+        return Ok(Vec::new());
+    };
+    match ctx.ask(need)?.get("selectors").and_then(Value::as_array) {
+        Some(found) => Ok(found
+            .iter()
+            .filter_map(Value::as_str)
+            .map(str::to_owned)
+            .collect()),
+        None => Err(Stop::Fail(ERR_OBSERVATION)),
+    }
 }
 
 /// The harness session a site selector is scoped to: the relay's own noise
@@ -96,6 +120,47 @@ fn handed_session(
             Ok(Some(digest.clone()))
         }
         Some(Value::Null) => Ok(None),
+        _ => Err(Stop::Fail(ERR_OBSERVATION)),
+    }
+}
+
+/// Whether the harness's hook allowed this exact call on the user's approval moments ago
+/// (`relay_approved_call.rs`). Only a relayed browser call (one with a noise session and a hook
+/// identity for its driver) asks, and the resident claims the hook's row for this relay.
+pub(crate) fn hook_approved_call(
+    ctx: &Ctx,
+    subject: &McpToolPolicySubjectV1,
+    intent: Option<&BrowserAutomationIntentV1>,
+) -> Flow<bool> {
+    let Some(relay) = subject.noise_session.as_deref() else {
+        return Ok(false);
+    };
+    let Some(filed) = intent.and_then(filed_intent) else {
+        return Ok(false);
+    };
+    let Some(hooked) =
+        crate::hook_direct::saved_decision::review_request::browser::as_hook_filed_from(
+            &filed,
+            &subject.harness,
+            &subject.artifact,
+        )
+    else {
+        return Ok(false);
+    };
+    let text = |key| hooked.get(key).and_then(Value::as_str);
+    let (Some(server), Some(tool)) = (text("mcp_server_identity_hash"), text("mcp_tool_name"))
+    else {
+        return Ok(false);
+    };
+    let arguments = arguments_map(&subject.arguments);
+    let Some(call) = handoff::call_digest(&subject.harness, server, tool, &arguments) else {
+        return Ok(false);
+    };
+    match ctx
+        .ask(crate::relay_approved_call::need(&call, relay, server))?
+        .get("approved")
+    {
+        Some(Value::Bool(approved)) => Ok(*approved),
         _ => Err(Stop::Fail(ERR_OBSERVATION)),
     }
 }
@@ -174,3 +239,7 @@ fn selectors_in(
 #[cfg(test)]
 #[path = "browser_grant_scope_site_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "browser_grant_scope_approved_tests.rs"]
+mod approved_tests;

@@ -20,6 +20,9 @@ const READ_ONLY_WRITE_NOTE: &str = "This run hit a denied file operation (EPERM 
 /// The fixed `localhost` answer each Node runtime of the run loads first.
 /// It supplies a local address, not a DNS or network grant: other names
 /// still use Node's ordinary resolver under the unchanged OS deny boundary.
+/// It also lets `process.memoryUsage()` answer when the sandbox refuses the
+/// `/proc` read behind it, without granting that read, and drops the refused
+/// save of Vitest's own results cache, which would fail a run that passed.
 const LOCALHOST_RESOLUTION: &str = r#"
 const dns = require('node:dns');
 const originalLookup = dns.lookup.bind(dns);
@@ -51,6 +54,70 @@ threads.Worker = class extends OriginalWorker {
     super(filename, {...options, execArgv});
   }
 };
+// The sandbox grants nothing under /proc, so libuv cannot read the resident
+// set size and process.memoryUsage() throws. Worker pools such as tinypool
+// call it after every task, and the throw drops that task's result: the run
+// finishes its tests and then waits forever. A refused read answers with
+// V8's own heap figures, which need no /proc access; any other error still
+// throws.
+const v8 = require('node:v8');
+const originalMemoryUsage = process.memoryUsage;
+const originalRss = originalMemoryUsage.rss;
+const refused = (error) => error && (error.code === 'EACCES' || error.code === 'EPERM');
+function heapUsage() {
+  const heap = v8.getHeapStatistics();
+  return {
+    rss: heap.total_physical_size,
+    heapTotal: heap.total_heap_size,
+    heapUsed: heap.used_heap_size,
+    external: heap.external_memory || 0,
+    arrayBuffers: 0,
+  };
+}
+function memoryUsage() {
+  try {
+    return originalMemoryUsage.call(process);
+  } catch (error) {
+    if (refused(error)) return heapUsage();
+    throw error;
+  }
+}
+memoryUsage.rss = function() {
+  try {
+    return originalRss.call(originalMemoryUsage);
+  } catch (error) {
+    if (refused(error)) return heapUsage().rss;
+    throw error;
+  }
+};
+process.memoryUsage = memoryUsage;
+// Vitest ends each run by saving its results cache below node_modules/.vite,
+// to order the next run. The project is read-only here, so the save is
+// refused, and Vitest then reports the run as failed although its tests
+// passed. Only that one save is dropped, the folder it would make included;
+// any other refused write still fails.
+const files = require('node:fs').promises;
+const cacheFolder = /[\\/]node_modules[\\/]\.vite([\\/]vitest)?([\\/][0-9a-f]{32,40})?$/;
+const cacheFile = /^(.*)[\\/]results\.json$/;
+function dropRefusedSave(name, saves) {
+  const original = files[name];
+  files[name] = async function(target, ...rest) {
+    try {
+      return await original.call(this, target, ...rest);
+    } catch (error) {
+      if (typeof target === 'string' && saves(target) && error && refusals.includes(error.code)) return undefined;
+      throw error;
+    }
+  };
+}
+// A refused recursive mkdir answers ENOENT when nothing is there yet, and so
+// does the save that then finds its folder missing.
+const refusals = ['EROFS', 'EACCES', 'EPERM', 'ENOENT'];
+dropRefusedSave('mkdir', (target) => cacheFolder.test(target));
+dropRefusedSave('writeFile', (target) => {
+  const file = cacheFile.exec(target);
+  return file !== null && cacheFolder.test(file[1]);
+});
 require('node:module').syncBuiltinESMExports();
 "#;
 
@@ -64,7 +131,7 @@ pub(super) fn run(
     signals: &process::Signals,
 ) -> Outcome<i32> {
     let route = readonly::VITEST_ROUTE;
-    readonly::authorize_route(authority, payload, route)?;
+    readonly::authorize_route(authority, payload, route, Stage::SinkReceipt)?;
     // Check the planned Node run too, from every directory it touches:
     // selecting another directory cannot shed the original project's denies.
     let mut contexts = vec![path_text(workspace)?];
@@ -73,12 +140,15 @@ pub(super) fn run(
     }
     for directory in &contexts {
         let asked = readonly::with_command(payload, &plan.command, Some(directory));
-        readonly::authorize_route(authority, &asked, route)?;
+        readonly::authorize_route(authority, &asked, route, Stage::SinkReceipt)?;
     }
-    let private = readonly::private_root()?;
+    // Scratch setup is profile preparation; its removal is teardown on every exit.
+    let teardown = clock::Deferred::new(Stage::Teardown);
+    let private = clock::time(Stage::Profile, readonly::private_root)?;
     signals.clean_up(private.path.clone());
-    let images = Images::create()?;
+    let images = clock::time(Stage::Profile, Images::create)?;
     signals.clean_up(images.path.clone());
+    let _teardown_on_exit = teardown.begin_on_drop();
     let required = transforms_through_esbuild(&plan.command);
     let image = transform_image(payload, authority, &mut plan, &contexts, &images, required)?;
     let mut environment = readonly::environment(&plan, &private)?;
@@ -146,7 +216,14 @@ pub(super) fn transform_image(
         let Value::String(project) = project else {
             return Err(unavailable("invalid_reply"));
         };
-        esbuild_image::snapshot(Path::new(&project), &images.path)
+        // tsx resolves esbuild from its own package. Following Vite here
+        // would hand tsx a binary whose version it refuses.
+        let follow: &[&str] = if tsx_package_dir(&plan.command).is_some() {
+            &["tsx"]
+        } else {
+            &["vitest", "vite"]
+        };
+        esbuild_image::snapshot(Path::new(&project), &images.path, follow)
     };
     let image = match snapshot() {
         Err(_) if !required => None,
@@ -175,10 +252,8 @@ pub(super) fn transform_image(
 /// Whether the resident lets the run start the transform image: allowed
 /// outright, or read as a capability of this read-only Vitest run.
 fn capability_allowed(response: &Map<String, Value>, route: readonly::Route) -> bool {
-    let text = |name: &str| response.get(name).and_then(Value::as_str);
     response.get("observe_mode") != Some(&Value::Bool(true))
-        && ((text("decision") == Some("allow") && text("policy_action") == Some("allow"))
-            || readonly::readonly_route(response) == Some(route))
+        && (super::split::proven(response) || readonly::readonly_route(response) == Some(route))
 }
 
 /// Write the `localhost` preload, read-only, into the run's private root.

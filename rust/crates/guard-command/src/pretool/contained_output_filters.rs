@@ -261,16 +261,18 @@ pub(in crate::pretool) fn rejoined_stage(program: &str, arguments: &[String]) ->
 ///
 /// `plain_source` reads the segment the way a shell does, so it lets a quoted
 /// `|`, `;`, `<`, `>` or `&` through as an ordinary character. The sink writes
-/// the stage back from its lexed words, where those characters are operators
-/// again, so it refuses the same word. Asking for both here keeps the
-/// classifier from promising a containment the sink will not build.
+/// the stage back from its lexed words and refuses a `;`, `<`, `>` or `&`
+/// there, so this refuses the same word. Asking for both here keeps the
+/// classifier from promising a containment the sink will not build. A `|`
+/// survives on POSIX: the sink single-quotes it back whole, as it does in a
+/// peeled core's words.
 pub(in crate::pretool) fn rejoined_words(program: &str, arguments: &[String]) -> bool {
     std::iter::once(program)
         .chain(arguments.iter().map(String::as_str))
         .all(|word| {
-            !word
-                .chars()
-                .any(|character| crate::pretool::sink_peel::ARGUMENT_REJECT.contains(character))
+            !word.chars().any(|character| {
+                crate::pretool::sink_peel::CORE_ARGUMENT_REJECT.contains(character)
+            })
         })
 }
 

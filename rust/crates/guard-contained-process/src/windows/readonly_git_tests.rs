@@ -8,11 +8,26 @@ use std::time::Duration;
 // Dedicated native Git CI must not count missing prerequisites as passing tests.
 // Local developers can still run the suite without the optional installed tools.
 fn skip_unavailable(reason: &str) {
+    report_unavailable(
+        reason,
+        std::env::var_os("HOL_GUARD_REQUIRE_NATIVE_GIT_TESTS").is_some(),
+    );
+}
+
+fn report_unavailable(reason: &str, required: bool) {
     assert!(
-        std::env::var_os("HOL_GUARD_REQUIRE_NATIVE_GIT_TESTS").is_none(),
+        !required,
         "required native Git regression could not execute: {reason}"
     );
     eprintln!("skipped: {reason}");
+}
+
+#[test]
+fn missing_prerequisite_fails_in_strict_mode() {
+    let result = std::panic::catch_unwind(|| {
+        report_unavailable("synthetic unavailable prerequisite", true);
+    });
+    assert!(result.is_err());
 }
 
 /// `HEAD`, the index, refs, objects and `info` only, as the runtime admits.
@@ -81,8 +96,16 @@ fn run(
     code: &str,
     git_metadata: Option<GitMetadata<'_>>,
 ) -> Option<CapturedOutput> {
-    let python = installed_python().or_else(|| {
-        skip_unavailable("no Python installed under Program Files");
+    let python = if std::env::var_os("HOL_GUARD_REQUIRE_NATIVE_GIT_TESTS").is_some() {
+        std::env::var_os("ProgramFiles")
+            .map(PathBuf::from)
+            .map(|root| root.join("Python314-HolGitFixture").join("python.exe"))
+            .filter(|path| path.is_file())
+    } else {
+        installed_python()
+    }
+    .or_else(|| {
+        skip_unavailable("required Python fixture is unavailable under Program Files");
         None
     })?;
     let cancel = AtomicBool::new(false);
@@ -100,35 +123,31 @@ fn run(
             .next()
             .is_some_and(|part| part.as_os_str() == ".git" || part.as_os_str() == ".env")
     };
-    eprintln!("native Git fixture interpreter: {}", python.display());
-    let output = run_readonly_snapshot(ReadonlySnapshotRun {
-        workspace,
-        cwd: workspace,
-        executable: &python,
-        arguments: &arguments,
-        environment: &environment,
-        withhold: &withhold,
-        max_entries: 1000,
-        max_bytes: 16 * 1024 * 1024,
-        output_cap: 64 * 1024,
-        deadline: Instant::now() + Duration::from_secs(120),
-        cancel: &cancel,
-        job_limits: guard_runtime_windows_process::ResourceLimits {
-            active_processes: Some(16),
-            ..Default::default()
-        },
-        build: None,
-        stage_executable: false,
-        staged_environment: None,
-        git_metadata,
-    })
-    .unwrap();
-    eprintln!(
-        "native Git fixture exit={:?}; stderr={}",
-        output.exit_code,
-        String::from_utf8_lossy(&output.stderr)
-    );
-    Some(output)
+    Some(
+        run_readonly_snapshot(ReadonlySnapshotRun {
+            workspace,
+            cwd: workspace,
+            executable: &python,
+            arguments: &arguments,
+            environment: &environment,
+            withhold: &withhold,
+            max_entries: 1000,
+            max_bytes: 16 * 1024 * 1024,
+            output_cap: 64 * 1024,
+            deadline: Instant::now() + Duration::from_secs(120),
+            cancel: &cancel,
+            job_limits: guard_runtime_windows_process::ResourceLimits {
+                active_processes: Some(16),
+                ..Default::default()
+            },
+            build: None,
+            stage_executable: false,
+            staged_environment: None,
+            git_metadata,
+            winsock: false,
+        })
+        .unwrap(),
+    )
 }
 
 const STATUS: &str = "import subprocess, sys; r = subprocess.run(['git', 'status', '--short'], capture_output=True, text=True); sys.stdout.write(r.stdout); sys.stderr.write(r.stderr); sys.exit(r.returncode)";
@@ -189,6 +208,12 @@ fn git_status_in_a_contained_run_reads_the_copied_repository() {
         return;
     };
     let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(
+        output.exit_code,
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     assert!(!stdout.contains("config-secret-sentinel"), "{stdout}");
     assert!(stdout.contains("repositoryformatversion"), "{stdout}");
     assert_eq!(stdout.lines().last(), Some("False"), "{stdout}");
@@ -301,6 +326,12 @@ fn git_status_in_a_linked_worktree_reads_that_worktree() {
     ) else {
         return;
     };
+    assert_eq!(
+        output.exit_code,
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "side");
 }
 

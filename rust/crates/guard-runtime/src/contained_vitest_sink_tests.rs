@@ -149,3 +149,116 @@ fn the_images_directory_goes_with_its_guard() {
     drop(images);
     assert!(!path.exists());
 }
+
+/// Run `before`, the preload and then `after` under Node, or `None` when this
+/// host has no Node.
+fn node_around_preload(before: &str, after: &str) -> Option<std::process::Output> {
+    let private = tempfile::tempdir().expect("private");
+    let preload = write_preload(private.path()).expect("preload");
+    let source = format!(
+        "{before}\nrequire({});\n{after}",
+        serde_json::to_string(&preload.to_string_lossy()).expect("path"),
+    );
+    std::process::Command::new("node")
+        .args(["-e", &source])
+        .output()
+        .ok()
+}
+
+fn node_with_preload(script: &str) -> Option<std::process::Output> {
+    node_around_preload(
+        script,
+        "console.log(JSON.stringify({usage: process.memoryUsage(), rss: process.memoryUsage.rss()}));",
+    )
+}
+
+/// The codes, or `saved`, that writing each of `paths` answers with, where
+/// making a folder fails with `folder` and writing a file with `file`.
+fn save_answers(folder: &str, file: &str, paths: &[&str]) -> Option<Vec<String>> {
+    let before = format!(
+        "const fs = require('node:fs'); const refuse = (code) => async () => {{ const e = new Error(code); e.code = code; throw e; }}; fs.promises.mkdir = refuse('{folder}'); fs.promises.writeFile = refuse('{file}');"
+    );
+    let after = format!(
+        "import('node:fs/promises').then(async ({{mkdir, writeFile}}) => {{ const answers = []; for (const path of {}) {{ try {{ await mkdir(require('node:path').dirname(path), {{recursive: true}}); await writeFile(path, '{{}}'); answers.push('saved'); }} catch (e) {{ answers.push(e.code); }} }} console.log(JSON.stringify(answers)); }});",
+        json!(paths)
+    );
+    let output = node_around_preload(&before, &after)?;
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    Some(serde_json::from_slice(&output.stdout).expect("json"))
+}
+
+#[test]
+fn a_refused_save_of_the_results_cache_does_not_fail_the_run() {
+    let cache = [
+        "/w/node_modules/.vite/results.json",
+        "/w/node_modules/.vite/vitest/results.json",
+        "/w/node_modules/.vite/vitest/da39a3ee5e6b4b0d3255bfef95601890afd80709/results.json",
+        "/w/app/node_modules/.vite/d41d8cd98f00b204e9800998ecf8427e/results.json",
+    ];
+    for (folder, file) in [
+        ("EROFS", "ENOENT"),
+        ("ENOENT", "ENOENT"),
+        ("EACCES", "EACCES"),
+        ("EPERM", "EPERM"),
+    ] {
+        let Some(answers) = save_answers(folder, file, &cache) else {
+            return;
+        };
+        assert_eq!(answers, vec!["saved"; cache.len()], "{folder} {file}");
+    }
+}
+
+#[test]
+fn any_other_refused_write_still_fails() {
+    let other = [
+        "/w/results.json",
+        "/w/coverage/results.json",
+        "/w/node_modules/.vite/deps/results.json",
+        "/w/node_modules/pkg/results.json",
+        "/w/src/node_modules/.vite.json",
+    ];
+    let Some(answers) = save_answers("EROFS", "EROFS", &other) else {
+        return;
+    };
+    assert_eq!(answers, vec!["EROFS"; other.len()]);
+    // A full disk is not the read-only project, whatever file it stops.
+    let cache = ["/w/node_modules/.vite/results.json"];
+    assert_eq!(
+        save_answers("ENOSPC", "ENOSPC", &cache).unwrap(),
+        ["ENOSPC"]
+    );
+}
+
+#[test]
+fn a_refused_memory_read_answers_with_heap_figures() {
+    // Inside the sandbox libuv's resident-set read of /proc fails EACCES;
+    // tinypool calls memoryUsage() after each task and loses the result.
+    let refuse = "const refuse = () => { const e = new Error('EACCES: permission denied, uv_resident_set_memory'); e.code = 'EACCES'; throw e; }; process.memoryUsage = refuse; refuse.rss = refuse;";
+    let Some(output) = node_with_preload(refuse) else {
+        return;
+    };
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let reply: serde_json::Value = serde_json::from_slice(&output.stdout).expect("json");
+    assert!(reply["usage"]["heapUsed"]
+        .as_u64()
+        .is_some_and(|used| used > 0));
+    assert!(reply["rss"].as_u64().is_some_and(|rss| rss > 0));
+}
+
+#[test]
+fn any_other_memory_error_still_throws() {
+    let broken = "const broken = () => { const e = new Error('boom'); e.code = 'EIO'; throw e; }; process.memoryUsage = broken; broken.rss = broken;";
+    let Some(output) = node_with_preload(broken) else {
+        return;
+    };
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("boom"));
+}

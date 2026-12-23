@@ -174,3 +174,125 @@ fn ordinary_source_is_admitted_without_reading_credential_data() {
     let metadata = fs::metadata(&source).unwrap();
     assert_eq!(grants, vec![(source, metadata.dev(), metadata.ino())]);
 }
+
+fn oversize_tree(root: &Path, subtrees: usize, files: usize) {
+    fs::create_dir(root.join("small")).unwrap();
+    fs::write(root.join("small/a.py"), "ordinary source").unwrap();
+    for subtree in 0..subtrees {
+        let directory = root.join(format!("big/d{subtree}"));
+        fs::create_dir_all(&directory).unwrap();
+        for file in 0..files {
+            fs::write(directory.join(format!("f{file}.py")), "ordinary source").unwrap();
+        }
+    }
+}
+
+#[test]
+fn a_system_folder_drops_a_subtree_over_budget_instead_of_failing_the_run() {
+    for (subtrees, files) in [(1, 25), (10, 5)] {
+        let (_directory, root) = root();
+        oversize_tree(&root, subtrees, files);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        assert_eq!(
+            paths::collect_with_candidates(&root, 20, deadline).unwrap_err(),
+            "Linux workspace discovery exceeds its entry budget.",
+            "the workspace and runtime folders still fail when they cannot grant everything"
+        );
+        let (grants, candidates) =
+            paths::collect_system_with_candidates(&root, 20, deadline, 1, 20, &[]).unwrap();
+        let metadata = fs::metadata(root.join("small/a.py")).unwrap();
+        assert_eq!(
+            grants,
+            vec![(root.join("small/a.py"), metadata.dev(), metadata.ino())],
+            "only the subtree inside the budget is granted"
+        );
+        assert_eq!(
+            candidates.keys().collect::<Vec<_>>(),
+            vec!["a.py"],
+            "a dropped subtree leaves no loader candidate behind"
+        );
+    }
+}
+
+#[test]
+fn a_system_folder_inside_its_budget_grants_every_subtree() {
+    let (_directory, root) = root();
+    oversize_tree(&root, 2, 3);
+    let (grants, _) = paths::collect_system_with_candidates(
+        &root,
+        100,
+        Instant::now() + Duration::from_secs(5),
+        1,
+        100,
+        &[],
+    )
+    .unwrap();
+    assert_eq!(grants.len(), 1 + 2 * 3);
+}
+
+#[test]
+fn a_folder_above_the_system_folders_drops_only_the_oversize_subtree_two_levels_down() {
+    for (subtrees, files) in [(1, 25), (10, 5)] {
+        let (_directory, root) = root();
+        fs::create_dir(root.join("lib")).unwrap();
+        fs::create_dir(root.join("bin")).unwrap();
+        fs::write(root.join("bin/tool.py"), "ordinary source").unwrap();
+        oversize_tree(&root.join("lib"), subtrees, files);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let (one, _) =
+            paths::collect_system_with_candidates(&root, 20, deadline, 1, 20, &[]).unwrap();
+        assert_eq!(
+            one.len(),
+            1,
+            "one level down drops the whole lib folder, keeping only bin"
+        );
+        let (two, _) =
+            paths::collect_system_with_candidates(&root, 20, deadline, 2, 20, &[]).unwrap();
+        let mut names: Vec<_> = two.iter().map(|g| g.0.clone()).collect();
+        names.sort();
+        assert_eq!(
+            names,
+            vec![root.join("bin/tool.py"), root.join("lib/small/a.py")],
+            "two levels down keeps the small sibling of the oversize subtree"
+        );
+    }
+}
+
+#[test]
+fn a_subtree_over_the_unit_limit_is_dropped_though_the_folder_fits() {
+    let (_directory, root) = root();
+    oversize_tree(&root, 2, 6);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let (grants, _) =
+        paths::collect_system_with_candidates(&root, 200, deadline, 1, 10, &[]).unwrap();
+    let metadata = fs::metadata(root.join("small/a.py")).unwrap();
+    assert_eq!(
+        grants,
+        vec![(root.join("small/a.py"), metadata.dev(), metadata.ino())],
+        "the 12-entry subtree is over the unit limit of 10 and the 1-entry one is not"
+    );
+    let (all, _) =
+        paths::collect_system_with_candidates(&root, 200, deadline, 1, 100, &[]).unwrap();
+    assert_eq!(all.len(), 1 + 2 * 6);
+}
+
+#[test]
+fn a_subtree_holding_a_required_path_is_never_dropped() {
+    let (_directory, root) = root();
+    oversize_tree(&root, 10, 5);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let inside = root.join("big/d3/f1.py");
+    assert_eq!(
+        paths::collect_system_with_candidates(&root, 20, deadline, 1, 20, &[inside]).unwrap_err(),
+        "Linux workspace discovery exceeds its entry budget.",
+        "an executable or runtime folder inside the oversize subtree keeps the strict failure"
+    );
+    let runtime = root.join("small");
+    let (grants, _) =
+        paths::collect_system_with_candidates(&root, 20, deadline, 1, 20, &[runtime]).unwrap();
+    assert_eq!(
+        grants.len(),
+        1,
+        "a required path in a kept subtree changes nothing"
+    );
+}

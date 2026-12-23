@@ -1,4 +1,4 @@
-use super::outside_script;
+use super::{outside_message_file, outside_message_file_within, outside_script};
 use crate::{parse_command, CommandModelRequestV1};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -43,7 +43,31 @@ impl Scratch {
             extraction_provenance: "pre-tool-generic".into(),
         })
         .unwrap();
-        outside_script(&model.segments[0], &self.workspace()).map(|(_, path)| path)
+        outside_script(model.segments.first()?, &self.workspace()).map(|(_, path)| path)
+    }
+
+    fn message_grant(&self, command: &str) -> Option<PathBuf> {
+        let model = parse_command(&CommandModelRequestV1 {
+            command: command.to_owned(),
+            dialect: "posix".into(),
+            transport: "shell_string".into(),
+            extraction_provenance: "pre-tool-generic".into(),
+        })
+        .unwrap();
+        let temp = [self.root.join("scratch")];
+        outside_message_file_within(&model.segments[0], &self.workspace(), &temp)
+            .map(|(_, path)| path)
+    }
+
+    fn message_grant_system_temp(&self, command: &str) -> Option<PathBuf> {
+        let model = parse_command(&CommandModelRequestV1 {
+            command: command.to_owned(),
+            dialect: "posix".into(),
+            transport: "shell_string".into(),
+            extraction_provenance: "pre-tool-generic".into(),
+        })
+        .unwrap();
+        outside_message_file(&model.segments[0], &self.workspace()).map(|(_, path)| path)
     }
 }
 
@@ -282,3 +306,165 @@ fn a_sys_path_entry_the_scan_cannot_follow_keeps_the_review() {
     );
     assert_eq!(scratch.grant(&format!("python3 {}", late.display())), None);
 }
+
+/// `git commit -F /tmp/msg.txt` reads a message an agent wrote to a temporary
+/// file. Git reads it only as message text, so the sandbox may read that one
+/// file. Standard input, a second message file, another subcommand, a link, a
+/// hidden or secret-named path and a file inside the workspace get no grant.
+#[test]
+fn a_commit_message_file_outside_the_workspace_is_granted_alone() {
+    let scratch = Scratch::new();
+    let message = scratch.write("scratch/commit_msg.txt", "Fix the window\n\nBody.\n");
+    let other = scratch.write("scratch/other_msg.txt", "Other\n");
+    let hidden = scratch.write("scratch/.cache/msg.txt", "Hidden\n");
+    let secret = scratch.write("scratch/.env", "TOKEN=1\n");
+    let link = scratch.root.join("scratch/link.txt");
+    std::os::unix::fs::symlink(&message, &link).unwrap();
+    let inside = scratch.write("workspace/msg.txt", "Inside\n");
+    for command in [
+        format!("git commit -F {}", message.display()),
+        format!("git commit --amend -F {}", message.display()),
+        format!("git commit --amend --file {}", message.display()),
+    ] {
+        assert_eq!(
+            scratch.message_grant(&command),
+            Some(message.clone()),
+            "{command}"
+        );
+    }
+    for command in [
+        "git commit -F -".to_owned(),
+        format!("git commit -F {} -F {}", message.display(), other.display()),
+        format!("git tag -F {} v1", message.display()),
+        format!("git notes add -F {}", message.display()),
+        format!("git commit -F {}", hidden.display()),
+        format!("git commit -F {}", secret.display()),
+        format!("git commit -F {}", link.display()),
+        format!("git commit -F {}", inside.display()),
+        format!(
+            "git commit -F {}/missing.txt",
+            scratch.root.join("scratch").display()
+        ),
+        "git commit -F $TMPDIR/msg.txt".to_owned(),
+    ] {
+        assert_eq!(scratch.message_grant(&command), None, "{command}");
+    }
+    // A document outside every temporary directory, such as one in the home
+    // folder, is not a scratch message: committing it would publish it.
+    let document = scratch.write("documents/meeting.txt", "Notes\n");
+    let command = format!("git commit --amend -F {}", document.display());
+    assert_eq!(scratch.message_grant(&command), None, "{command}");
+    if !super::temp_roots()
+        .iter()
+        .any(|root| document.starts_with(root))
+    {
+        assert_eq!(
+            scratch.message_grant_system_temp(&command),
+            None,
+            "{command}"
+        );
+    }
+}
+
+#[test]
+fn a_clean_shell_script_outside_the_workspace_is_granted() {
+    let scratch = Scratch::new();
+    let script = scratch.write("scratch/check.sh", "#!/bin/sh\nset -e\nls\ngit status\n");
+    let canonical = script.canonicalize().unwrap();
+    for command in [
+        format!("bash {}", script.display()),
+        format!("sh -eu {} --flag", script.display()),
+        format!("dash -o pipefail -- {}", script.display()),
+    ] {
+        assert_eq!(
+            scratch.grant(&command),
+            Some(canonical.clone()),
+            "{command}"
+        );
+    }
+}
+
+#[test]
+fn a_shell_script_with_reach_or_extra_input_is_not_granted() {
+    let scratch = Scratch::new();
+    let clean = scratch.write("scratch/check.sh", "#!/bin/sh\nls\n");
+    let network = scratch.write("scratch/net.sh", "#!/bin/sh\necho x | nc x.invalid 80\n");
+    let inside = scratch.write("workspace/check.sh", "#!/bin/sh\nls\n");
+    for command in [
+        format!("bash {}", network.display()),
+        format!("bash {}", inside.display()),
+        format!("zsh {}", clean.display()),
+        format!("bash -l {}", clean.display()),
+        format!("bash -o errexit {}", clean.display()),
+        format!("bash -c {}", clean.display()),
+        format!("bash - {}", clean.display()),
+    ] {
+        assert_eq!(scratch.grant(&command), None, "{command}");
+    }
+}
+
+#[test]
+fn a_shell_script_handing_network_code_to_an_interpreter_is_not_granted() {
+    let scratch = Scratch::new();
+    let local = scratch.write(
+        "scratch/local.sh",
+        "#!/bin/sh\npython3 -c 'import json; print(json.dumps(1))'\nnode -e 'console.log(1)'\n",
+    );
+    assert!(scratch
+        .grant(&format!("bash {}", local.display()))
+        .is_some());
+    for (name, body) in [
+        (
+            "py.sh",
+            "#!/bin/sh\npython3 -c 'import urllib.request; urllib.request.urlopen(\"https://x.invalid\")'\n",
+        ),
+        (
+            "heredoc.sh",
+            "#!/bin/sh\npython3 - <<'PY'\nimport socket\nsocket.create_connection((\"x.invalid\", 80))\nPY\n",
+        ),
+        ("node.sh", "#!/bin/sh\nnode -e 'fetch(\"https://x.invalid\")'\n"),
+        ("perl.sh", "#!/bin/sh\nperl -e 'print 1'\n"),
+        ("ruby.sh", "#!/bin/sh\n/usr/bin/ruby -e 'puts 1'\n"),
+        // A versioned interpreter name is the interpreter.
+        ("ruby31.sh", "#!/bin/sh\nruby3.1 -e 'puts 1'\n"),
+        // The shell drops these backslashes before node reads the code.
+        (
+            "node-escaped.sh",
+            "#!/bin/sh\nnode -e \"const h=require(\\\"https\\\")\"\n",
+        ),
+        // A client named right after a comment marker is still named.
+        ("comment.sh", "#!/bin/sh\n#curl https://x.invalid\nls\n"),
+        // A read of a credential-named file keeps the review it earns.
+        ("token.sh", "#!/bin/sh\ncat brand-github-token.txt\n"),
+        // The shell joins adjacent quoted fragments and continued lines.
+        ("split-token.sh", "#!/bin/sh\ncat brand-github-to''ken.txt\n"),
+        ("continued.sh", "#!/bin/sh\ncu\\\nrl x.invalid\n"),
+        ("split-py.sh", "#!/bin/sh\npython3 -c 'im''port socket'\n"),
+        ("cluster-py.sh", "#!/bin/sh\npython3 -Ic 'x=1;im''port socket'\n"),
+    ] {
+        let script = scratch.write(&format!("scratch/{name}"), body);
+        assert_eq!(scratch.grant(&format!("bash {}", script.display())), None, "{name}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_shell_script_that_is_not_a_plain_file_is_not_read() {
+    let scratch = Scratch::new();
+    let target = scratch.write("scratch/target.sh", "#!/bin/sh\nls\n");
+    let linked = target.with_file_name("linked.sh");
+    std::os::unix::fs::symlink(&target, &linked).unwrap();
+    let hard = target.with_file_name("hard.sh");
+    std::fs::hard_link(&target, &hard).unwrap();
+    for script in [&linked, &hard] {
+        assert_eq!(
+            scratch.grant(&format!("bash {}", script.display())),
+            None,
+            "{}",
+            script.display()
+        );
+    }
+}
+
+#[path = "workspace_contained_shell_script_tests.rs"]
+mod shell_script;

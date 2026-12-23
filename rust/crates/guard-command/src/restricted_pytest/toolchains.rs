@@ -3,6 +3,7 @@
 //! known version-manager directory or one of the caller's sealed tool
 //! directories, and is not writable by anyone else.
 use super::*;
+use crate::contained_path_classes::TOOLCHAIN_READ;
 use std::os::unix::fs::MetadataExt;
 
 #[path = "user_tools.rs"]
@@ -13,22 +14,11 @@ pub(super) use user_tools::{
     host_maven_wrapper_dists, host_rustup_home, is_package_tree,
 };
 
-/// Where `xcode-select -s` records the developer directory: the current
-/// location first, then the one older macOS releases used.
-const DEVELOPER_LINKS: &[&str] = &[
-    "/private/var/select/developer_dir",
-    "/private/var/db/xcode_select_link",
-];
-/// What `/usr/bin` shims use when no developer directory was selected.
-const DEFAULT_DEVELOPER_DIRS: &[&str] = &[
-    "/Applications/Xcode.app/Contents/Developer",
-    "/Library/Developer/CommandLineTools",
-];
-const DEVELOPER_PREFIXES: &[&str] = &["/Library/Developer", "/Applications"];
-/// Frameworks that a trusted prefix links its binaries into, such as
-/// python.org's `/usr/local/bin/python3`.
-const LINKED_FRAMEWORKS: &[(&str, &str)] =
-    &[("/usr/local", "/Library/Frameworks/Python.framework")];
+// The toolchain read class is data (`contained_path_classes::TOOLCHAIN_READ`).
+const DEVELOPER_LINKS: &[&str] = TOOLCHAIN_READ.developer_links;
+const DEFAULT_DEVELOPER_DIRS: &[&str] = TOOLCHAIN_READ.default_developer_dirs;
+const DEVELOPER_PREFIXES: &[&str] = TOOLCHAIN_READ.developer_prefixes;
+const LINKED_FRAMEWORKS: &[(&str, &str)] = TOOLCHAIN_READ.linked_frameworks;
 /// macOS gives the `admin` group write access to Homebrew and python.org
 /// installs. Its members can already administer the machine, so that write
 /// bit does not let anyone else plant code.
@@ -36,18 +26,8 @@ const LINKED_FRAMEWORKS: &[(&str, &str)] =
 const TRUSTED_WRITER_GROUPS: &[u32] = &[0, 80];
 #[cfg(not(target_os = "macos"))]
 const TRUSTED_WRITER_GROUPS: &[u32] = &[0];
-/// Version-manager prefixes under HOME. `true` grants the version directory
-/// that owns a `bin` entry; `false` grants only the `bin` directory, because
-/// its parent can hold credentials.
-const MANAGED_HOME_PREFIXES: &[(&str, bool)] = &[
-    (".nvm/versions", true),
-    (".pyenv/versions", true),
-    (".asdf/installs", true),
-    (".bun/bin", false),
-    (".cargo/bin", false),
-];
-/// Package-manager prefixes whose binaries are symlinks into these siblings.
-const PACKAGE_SIBLINGS: &[&str] = &["Cellar", "opt"];
+const MANAGED_HOME_PREFIXES: &[(&str, bool)] = TOOLCHAIN_READ.managed_home_prefixes;
+const PACKAGE_SIBLINGS: &[&str] = TOOLCHAIN_READ.package_siblings;
 
 /// Owned by root or the caller, not writable by others, and writable by its
 /// group only when that group is root's or the administrators'.

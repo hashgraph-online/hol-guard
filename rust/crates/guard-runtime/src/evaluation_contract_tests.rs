@@ -84,6 +84,26 @@ fn valid_records_pass() {
 }
 
 #[test]
+fn portable_profile_probe_advertises_only_on_valid_records() {
+    let mut request = json!({
+        "op": "profile",
+        "profile": profile(),
+        "portable": true,
+        "temp_root": "/tmp",
+        "probe": crate::evaluation_evidence_archive::FEATURE,
+    });
+    assert_eq!(
+        dispatch(&request).unwrap(),
+        json!({"ok": true, "feature": crate::evaluation_evidence_archive::FEATURE})
+    );
+    request["profile"]["targetScope"]["rootPath"] = json!("relative/root");
+    assert_eq!(
+        error(&dispatch(&request).unwrap()),
+        "targetScope.rootPath must be an absolute local path"
+    );
+}
+
+#[test]
 fn malformed_requests_are_refused() {
     assert!(dispatch(&json!({"op": "other", "portable": true, "temp_root": "/tmp"})).is_err());
     assert!(dispatch(&json!({"op": "profile", "profile": {}, "temp_root": "/tmp"})).is_err());

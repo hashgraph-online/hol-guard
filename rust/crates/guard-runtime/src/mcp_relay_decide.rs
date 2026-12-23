@@ -54,7 +54,6 @@ const ASK_MODE: &str = "ask";
 
 const HARNESS_UNSUPPORTED: &str = "mcp_relay_harness_unsupported";
 const RUNTIME_SUPERSEDED: &str = "mcp_relay_runtime_superseded";
-const WORKSPACE_INVALID: &str = "mcp_relay_workspace_invalid";
 const EVIDENCE_UNDRAINED: &str = "mcp_relay_evidence_undrained";
 const BINDING_INCOMPLETE: &str = "mcp_relay_binding_incomplete";
 const IDENTITY_FAILED: &str = "mcp_relay_identity_failed";
@@ -120,10 +119,17 @@ pub(crate) struct McpRelayDecideRequestV1 {
     /// site grant could cover. Sent only when set.
     #[serde(default)]
     pub(crate) browser_page_probe: bool,
+    /// BPN-T074: set when the call types a saved secret and the relay can type its value.
+    #[serde(default)]
+    pub(crate) browser_fill_ready: bool,
     /// BP-T127: the relay's random id for its agent session, sent on browser calls only. A
     /// resident that predates it rejects the field, so the call fails closed until it restarts.
     #[serde(default)]
     pub(crate) noise_session: Option<String>,
+    /// BPN-T070: how many times the user had stopped every browser session when this relay
+    /// started, sent beside `noise_session`. A later stop reaches a session no call has named yet.
+    #[serde(default)]
+    pub(crate) browser_stops: Option<i64>,
 }
 
 pub(crate) use page::BrowserPageV1;
@@ -151,6 +157,8 @@ pub(crate) struct Inline {
 enum Answer {
     Forward {
         ticket: String,
+        /// A site grant allowed the call on a page Guard confirmed.
+        site_grant: bool,
     },
     Block {
         message: String,
@@ -236,8 +244,14 @@ struct Resolved {
     mode: String,
     /// The bound `receipt_redaction_level`, which the inbox row is written with.
     redaction_level: Option<String>,
+    /// The site this navigation opens, listed for reading once the call is let through.
+    opened: Option<crate::browser_read_sites::OpenedSite>,
     /// The call's provider noise session, written once the call is answered with a review.
     noise: Option<crate::provider_noise_session::NoiseCall>,
+    /// What the ask ledger and the browser strip record about a browser call.
+    live: Option<crate::browser_live::call::Call>,
+    /// How a call that types saved secrets stands (`browser_fill.rs`).
+    fill: Option<crate::browser_fill::Fill>,
 }
 
 /// What one resolve does with the package request the gate found.
@@ -336,6 +350,7 @@ pub(crate) fn evaluate(
     request: McpRelayDecideRequestV1,
     policy_store: &PolicySnapshotStore,
 ) -> Result<Vec<u8>, String> {
+    let _producer = policy_store.direct_evidence().track_producer();
     encode(decide(&request, policy_store))
 }
 
@@ -366,11 +381,11 @@ fn admit(
         .workspace
         .as_deref()
         .unwrap_or(&request.hash_workspace);
-    let workspace = settled_directory(candidate)?;
+    let workspace = crate::mcp_relay_ready::settled_directory(candidate)?;
     let (snapshot, binding) = policy_store
         .admit_direct_hook_or_subdirectory(&workspace)
         .map_err(|defer| defer.code())?;
-    if binding.evidence_drain != Some(true) {
+    if !binding.accepts_evidence() {
         return Err(EVIDENCE_UNDRAINED);
     }
     let session = session_config::session_settings(
@@ -385,18 +400,6 @@ fn admit(
         binding,
         session,
     })
-}
-
-/// `Path.resolve(strict=True)` of a directory, as the lane settles it.
-fn settled_directory(candidate: &str) -> Result<String, &'static str> {
-    let resolved = std::fs::canonicalize(Path::new(candidate)).map_err(|_| WORKSPACE_INVALID)?;
-    if !resolved.is_dir() {
-        return Err(WORKSPACE_INVALID);
-    }
-    resolved
-        .into_os_string()
-        .into_string()
-        .map_err(|_| WORKSPACE_INVALID)
 }
 
 #[path = "mcp_relay_decide_ask.rs"]
@@ -418,6 +421,8 @@ use flow::decide;
 use flow::evaluation_leg;
 #[path = "mcp_relay_decide_inline.rs"]
 pub(crate) mod inline;
+#[path = "mcp_relay_decide_live.rs"]
+mod live;
 #[path = "mcp_relay_decide_observe.rs"]
 mod observe;
 #[path = "mcp_relay_decide_package.rs"]

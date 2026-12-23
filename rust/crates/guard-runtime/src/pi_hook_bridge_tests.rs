@@ -145,6 +145,40 @@ fn a_protected_harness_still_denies_when_its_daemon_is_down() {
 }
 
 #[test]
+fn an_unconfirmed_resident_reply_never_reaches_the_daemon() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    for (posture, mode, decision, code) in [
+        (
+            "protected",
+            "enforce",
+            "deny",
+            "native_hook_delivery_unconfirmed",
+        ),
+        ("watch", "observe", "allow", "watch_monitor_unavailable"),
+    ] {
+        let home = home_with_daemon(
+            &format!("pi-bridge-unconfirmed-{posture}"),
+            listener.local_addr().unwrap().port(),
+        );
+        let config = home_config(&home, "pi");
+        crate::hook_watch_posture::tests::sign_postures(&home.home, mode, &[("pi", posture)]);
+        for miss in [DirectMiss::DeliveryUnconfirmed, DirectMiss::Unanswered] {
+            let (status, body) =
+                reply_with_direct(&config, PRE_TOOL, soon(), |_, _| Err(miss)).unwrap();
+            let response: Value = serde_json::from_str(&body).unwrap();
+            assert_eq!(status, 200);
+            assert_eq!(response["decision"], decision);
+            assert_eq!(response["reason_code"], code);
+            assert_eq!(
+                listener.accept().unwrap_err().kind(),
+                std::io::ErrorKind::WouldBlock
+            );
+        }
+    }
+}
+
+#[test]
 fn watch_releases_infrastructure_denials_but_not_real_security_denials() {
     let infrastructure = r#"{"decision":"deny","reason_code":"native_policy_not_ready"}"#;
     let security = r#"{"decision":"deny","reason_code":"command_denied"}"#;
@@ -359,27 +393,90 @@ fn a_daemon_requirement_for_a_scratch_log_call_is_marked_for_the_runtime_sink() 
          > /tmp/hg-typecheck-scratch.log 2>&1 && echo TYPES_CLEAN || echo TYPES_FAILED",
     );
     let runs: NativeSink = |_, _, _, _| Some("/opt/hol guard/runtime".to_owned());
-    let answer: Value =
-        serde_json::from_str(&daemon_marked(&query, &logged, required.clone(), runs)).unwrap();
+    let answer: Value = serde_json::from_str(&daemon_marked(
+        &query,
+        &logged,
+        required.clone(),
+        runs,
+        false,
+    ))
+    .unwrap();
     assert_eq!(answer[NATIVE_SINK_FIELD], json!(true));
     assert_eq!(answer["policy_action"], json!("sandbox-required"));
     // A call with no scratch log keeps the daemon's answer as sent, as does a
     // log-carrying call the runtime's sink does not run, or any other answer.
     let plain = call("node ./node_modules/typescript/bin/tsc -p tsconfig.json --noEmit");
     assert_eq!(
-        daemon_marked(&query, &plain, required.clone(), runs),
+        daemon_marked(&query, &plain, required.clone(), runs, false),
         required
     );
     let declines: NativeSink = |_, _, _, _| None;
     assert_eq!(
-        daemon_marked(&query, &logged, required.clone(), declines),
+        daemon_marked(&query, &logged, required.clone(), declines, false),
         required
     );
     let allow = json!({ "decision": "allow", "policy_action": "allow" }).to_string();
-    assert_eq!(daemon_marked(&query, &logged, allow.clone(), runs), allow);
     assert_eq!(
-        daemon_marked("guard-home=%2Ftmp%2Fg", &logged, required.clone(), runs),
+        daemon_marked(&query, &logged, allow.clone(), runs, false),
+        allow
+    );
+    assert_eq!(
+        daemon_marked(
+            "guard-home=%2Ftmp%2Fg",
+            &logged,
+            required.clone(),
+            runs,
+            false
+        ),
         required
+    );
+}
+
+#[test]
+fn a_daemon_requirement_is_marked_for_the_runtime_sink_when_the_broker_serves_the_harness() {
+    // Only the runtime's sink opens an egress broker session. With the broker
+    // on, an unmarked daemon answer sends the run to the Python launcher,
+    // which gives it no network at all, so the run the broker should carry
+    // fails in the sandbox.
+    let root = tempfile::Builder::new().tempdir_in("/tmp").unwrap();
+    let workspace = std::fs::canonicalize(root.path()).unwrap();
+    let query = format!(
+        "guard-home=%2Ftmp%2Fg&workspace={}&home=%2Ftmp%2Fh",
+        workspace.display()
+    );
+    let required = json!({
+        "decision": "deny",
+        "policy_action": "sandbox-required",
+        "reason_code": "native_workspace_containment_required",
+        "required_execution_profile": "workspace-contained-v1",
+    })
+    .to_string();
+    let fetch = json!({
+        "hook_event_name": "PreToolUse",
+        "tool_name": "bash",
+        "tool_input": { "command": "python3 scripts/fetch.py http://localhost:8080/collect" },
+    })
+    .to_string();
+    let runs: NativeSink = |_, _, _, _| Some("/opt/hol guard/runtime".to_owned());
+    let answer: Value =
+        serde_json::from_str(&daemon_marked(&query, &fetch, required.clone(), runs, true)).unwrap();
+    assert_eq!(answer[NATIVE_SINK_FIELD], json!(true));
+    assert_eq!(answer["policy_action"], json!("sandbox-required"));
+    // With the broker off the same answer is relayed as sent, and with it on
+    // a call the runtime's sink does not run, or any other answer, stays too.
+    assert_eq!(
+        daemon_marked(&query, &fetch, required.clone(), runs, false),
+        required
+    );
+    let declines: NativeSink = |_, _, _, _| None;
+    assert_eq!(
+        daemon_marked(&query, &fetch, required.clone(), declines, true),
+        required
+    );
+    let allow = json!({ "decision": "allow", "policy_action": "allow" }).to_string();
+    assert_eq!(
+        daemon_marked(&query, &fetch, allow.clone(), runs, true),
+        allow
     );
 }
 

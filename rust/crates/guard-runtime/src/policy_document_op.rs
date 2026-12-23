@@ -19,6 +19,9 @@ mod wire;
 /// bundle authority as well as the document compiler, so the runtime answers
 /// it; every other query belongs to the compiler.
 fn query(name: &str, input: &Value, deadline: Instant) -> Result<Value, &'static str> {
+    if name == crate::policy_receipt_explain::QUERY {
+        return Ok(crate::policy_receipt_explain::query(input, deadline));
+    }
     if name == candidate::QUERY {
         let answer = candidate::query(input, deadline);
         return if Instant::now() >= deadline {

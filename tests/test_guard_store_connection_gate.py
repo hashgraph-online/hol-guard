@@ -7,7 +7,7 @@ Two layers:
   ``_try_hold_storage_gate``) or sits in a small, justified allowlist.
 - Deterministic unit coverage for the rename hazard: an exclusive quarantine
   must wait behind a held shared gate instead of renaming the store out from
-  under a live connection, and the heartbeat must fail fast (never block)
+  under a live connection, and registration repair must fail fast
   while the exclusive gate is held.
 """
 
@@ -23,6 +23,7 @@ import pytest
 
 from codex_plugin_scanner.guard.sqlite_tuning import sqlite_connect_timeout_override, sqlite_operation_deadline
 from codex_plugin_scanner.guard.store import GuardStore
+from tests.guard_sqlite_recovery_support import use_legacy_recovery
 
 GUARD_PACKAGE = Path(__file__).resolve().parents[1] / "src" / "codex_plugin_scanner" / "guard"
 
@@ -181,11 +182,11 @@ def test_exclusive_recovery_waits_for_a_held_shared_gate(tmp_path: Path) -> None
         assert connection.execute("pragma integrity_check").fetchone() == ("ok",)
 
 
-def test_try_touch_runtime_state_fails_fast_under_exclusive_gate(
+def test_try_repair_runtime_state_fails_fast_under_exclusive_gate(
     tmp_path: Path,
     monkeypatch,
 ) -> None:
-    """The heartbeat must return False without touching SQLite while recovery holds the store."""
+    """The repair returns without calling the native store while recovery holds the gate."""
 
     store = GuardStore(tmp_path / "guard", prime_policy_integrity=False)
     gate_held = threading.Event()
@@ -200,26 +201,22 @@ def test_try_touch_runtime_state_fails_fast_under_exclusive_gate(
     holder.start()
     assert gate_held.wait(timeout=5)
 
-    connect_calls: list[object] = []
-    monkeypatch.setattr(
-        "codex_plugin_scanner.guard.store_receipts.sqlite3.connect",
-        lambda *args, **kwargs: (
-            connect_calls.append(args)
-            or (_ for _ in ()).throw(AssertionError("sqlite3.connect reached while the exclusive storage gate is held"))
-        ),
-    )
+    def unexpected_store_call(*_args, **_kwargs):
+        pytest.fail("native store called while the exclusive storage gate is held")
+
+    monkeypatch.setattr(store, "_native_store_call", unexpected_store_call)
     try:
-        result = store.try_touch_runtime_state(
+        result = store.try_repair_runtime_state(
             session_id="session",
+            daemon_port=9100,
+            started_at="2026-01-01T00:00:00+00:00",
             last_heartbeat_at="2026-01-01T00:00:00+00:00",
-            timeout_seconds=0.1,
         )
     finally:
         release.set()
         holder.join(timeout=5)
 
-    assert result is False
-    assert connect_calls == []
+    assert result is None
 
 
 def test_storage_gate_allows_nested_reads_on_one_thread(tmp_path: Path) -> None:
@@ -235,6 +232,7 @@ def test_replacement_remains_exclusive_until_schema_is_ready(
     tmp_path: Path,
     monkeypatch,
 ) -> None:
+    use_legacy_recovery(monkeypatch)
     store = GuardStore(tmp_path / "guard", prime_policy_integrity=False)
     store.path.write_bytes(b"not-a-sqlite-database\x00gate-test")
     initializing = threading.Event()

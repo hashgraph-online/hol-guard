@@ -3,6 +3,7 @@
 use guard_command::local_supply_chain::VALID_RISK_ACTION_KEYS;
 
 use crate::guard_config_harness::canonical_harness_id;
+use crate::guard_config_load::BROWSER_ASK_CAP_MAX;
 use crate::guard_config_update_value::{
     from_toml_table, py_json_eq_int, py_json_repr, py_strip, set, Table, Tv,
 };
@@ -174,6 +175,15 @@ pub(crate) fn coerce_editable(key: &str, value: &PyVal) -> Result<Tv, String> {
             300,
             "Browser attention delay must be between 0 and 300 seconds.",
         ),
+        "browser_ask_cap" => int(
+            value,
+            BROWSER_ASK_CAP_MAX,
+            "The browser ask limit must be between 1 and 100.",
+        )
+        .and_then(|cap| match cap {
+            Tv::Int(0) => Err(invalid("The browser ask limit must be between 1 and 100.")),
+            cap => Ok(cap),
+        }),
         "approval_browser_immediate_severity" => one_of(
             value,
             &["info", "low", "medium", "high", "critical"],
@@ -201,7 +211,7 @@ pub(crate) fn coerce_editable(key: &str, value: &PyVal) -> Result<Tv, String> {
             .map(Tv::Str)
             .ok_or_else(|| format!("Invalid receipt redaction level: {}", py_json_repr(value))),
         "experimental_agent_networks_enabled" => {
-            flag(value, "Agent Networks must be true or false.")
+            flag(value, "Agent Clusters must be true or false.")
         }
         _ => Err(format!("Unsupported Guard setting: {key}")),
     }

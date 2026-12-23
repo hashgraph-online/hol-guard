@@ -1,5 +1,6 @@
 //! Hook payload facts normalized by the native runtime.
 
+use guard_contracts::GuardHookReviewPayloadFactsV1;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
@@ -8,6 +9,7 @@ use crate::resident_protocol::encode_response;
 
 pub(crate) const HOOK_PAYLOAD_FACTS_FEATURE: &str = "hook-payload-facts-v1";
 pub(crate) const CLI_ADMISSION_FEATURE: &str = "native-hook-cli-admission-v1";
+pub(crate) const CLI_ENVIRONMENT_FEATURE: &str = "native-hook-cli-environment-v1";
 pub(crate) const CLI_ADMISSION_COMMAND: &str = "hook-cli-admission";
 pub(crate) const CLI_AVAILABILITY_FEATURE: &str = "native-hook-availability-v1";
 pub(crate) const CLI_AVAILABILITY_COMMAND: &str = "hook-availability";
@@ -38,8 +40,16 @@ pub(crate) struct HookPayloadFactsRequestV1 {
     pub(crate) payload: Value,
 }
 
-const HINT_SECONDS: &str = "guard_remaining_seconds";
-const HINT_MILLISECONDS: &str = "guard_remaining_ms";
+pub(crate) const HINT_SECONDS: &str = "guard_remaining_seconds";
+pub(crate) const HINT_MILLISECONDS: &str = "guard_remaining_ms";
+pub(crate) const CLI_EVENT_KEYS: [&str; 6] = [
+    "event",
+    "eventName",
+    "hook_event_name",
+    "hookEventName",
+    "hook_name",
+    "hookName",
+];
 const MIN_HOOK_BUDGET_SECONDS: f64 = 0.1;
 const HOOK_TRANSPORT_RESERVE_SECONDS: f64 = 0.25;
 const MAX_CLI_HOOK_BUDGET_SECONDS: f64 = 10.0;
@@ -69,15 +79,70 @@ pub(crate) fn hook_budget_seconds(value: f64, maximum: f64) -> f64 {
 }
 
 pub(crate) fn cli_admission(input: &[u8]) -> Result<Value, String> {
-    const MAX_INPUT_BYTES: usize = 64 * 1024;
+    const MAX_INPUT_BYTES: usize = 512 * 1024;
     if input.len() > MAX_INPUT_BYTES {
         return Err("hook_cli_admission_request_too_large".to_owned());
     }
-    let payload: Map<String, Value> = serde_json::from_slice(input)
+    let mut payload: Map<String, Value> = serde_json::from_slice(input)
         .map_err(|_| "hook_cli_admission_request_invalid".to_owned())?;
+    let environment = payload
+        .remove("execution_environment_inputs")
+        .and_then(cli_environment_projection);
+    if environment.is_none() && input.len() > 64 * 1024 {
+        return Err("hook_cli_admission_request_too_large".to_owned());
+    }
+    Ok(cli_admission_result(&payload, environment))
+}
+
+pub(crate) fn cli_admission_result(
+    payload: &Map<String, Value>,
+    environment: Option<Value>,
+) -> Value {
     let maximum = MAX_CLI_HOOK_BUDGET_SECONDS;
-    let budget = hook_budget_seconds(remaining_hint(&payload, false).unwrap_or(maximum), maximum);
-    Ok(json!({"event_name": runtime_event(&payload), "budget_seconds": budget}))
+    let transport = remaining_hint(payload, false)
+        .unwrap_or(maximum)
+        .min(maximum);
+    // The review floor must never extend the caller's raw capture window.
+    // Only return a selector: a path may contain bytes the JSON reply cannot echo.
+    let use_cwd = payload
+        .get("cwd")
+        .and_then(Value::as_str)
+        .is_some_and(|cwd| std::path::Path::new(cwd).is_absolute());
+    let mut result = json!({
+        "event_name": runtime_event(payload),
+        "budget_seconds": hook_budget_seconds(transport, maximum),
+        "transport_seconds": transport,
+        "use_payload_cwd": use_cwd,
+    });
+    if let Some(environment) = environment {
+        result["execution_environment"] = environment;
+    }
+    result
+}
+
+/// Project the lookup fields supplied by the isolated CLI subprocess. The
+/// outer caller owns its full environment commitment.
+pub(crate) fn cli_environment_projection(input: Value) -> Option<Value> {
+    use crate::hook_env_stamp::{collect_hook_execution_environment, dumps, environment_from};
+    use std::ffi::OsString;
+
+    let values: std::collections::BTreeMap<String, String> = serde_json::from_value(input).ok()?;
+    let environment = environment_from(
+        values
+            .into_iter()
+            .map(|(name, value)| (OsString::from(name), OsString::from(value))),
+    );
+    let mut text = String::new();
+    dumps(
+        &collect_hook_execution_environment(&environment),
+        true,
+        environment.mapped,
+        &mut text,
+    );
+    let mut projection: Map<String, Value> = serde_json::from_str(&text).ok()?;
+    projection.remove("environment_digest");
+    projection.remove("environment_names");
+    Some(Value::Object(projection))
 }
 
 pub(crate) fn cli_availability(input: &[u8]) -> Result<Value, String> {
@@ -87,8 +152,82 @@ pub(crate) fn cli_availability(input: &[u8]) -> Result<Value, String> {
     }
     let payload: Map<String, Value> = serde_json::from_slice(input)
         .map_err(|_| "hook_availability_request_invalid".to_owned())?;
-    Ok(availability_response(&payload))
+    Ok(availability_query(&payload))
 }
+
+pub(crate) fn availability_query(payload: &Map<String, Value>) -> Value {
+    let mut response = availability_response(payload);
+    if let Some(query) = payload.get("runtime_harness_query").and_then(Value::as_str) {
+        response["runtime_harness"] = json!(crate::daemon_edge::runtime_harness_from_query(query));
+    } else if let Some(values) = payload
+        .get("runtime_harness_values")
+        .and_then(Value::as_array)
+    {
+        let harness = values
+            .last()
+            .and_then(Value::as_str)
+            .map(py_strip)
+            .filter(|value| !value.is_empty());
+        response["runtime_harness"] = json!(harness);
+    }
+    if let Some(route) = payload
+        .get("worker_route_request")
+        .and_then(Value::as_object)
+    {
+        if let Some(harness) = route.get("harness").and_then(Value::as_str) {
+            let event = route
+                .get("event_name")
+                .and_then(Value::as_str)
+                .or_else(|| response["worker_event_name"].as_str())
+                .unwrap_or("PreToolUse");
+            let (selected, reply) = crate::hook_worker_route::project(harness, event, route);
+            response["worker_route"] = json!(selected);
+            if let Some(reply) = reply {
+                response["worker_response"] = reply;
+            }
+        }
+    }
+    response
+}
+
+pub(crate) const PASSIVE_EVENTS: &[&str] = &[
+    "sessionstart",
+    "sessionend",
+    "subagentstart",
+    "subagentstop",
+    "subagentend",
+    "stop",
+    "notification",
+    "taskstart",
+    "taskerror",
+    "sessionshutdown",
+    "permissiondenied",
+    "postcompaction",
+    "posttool",
+    "posttooluse",
+    "posttoolcall",
+];
+pub(crate) const PASSIVE_PREFIX: &str = "after";
+pub(crate) const PRE_EVENTS: &[&str] = &[
+    "pretool",
+    "pretooluse",
+    "pretoolcall",
+    "beforeshellexecution",
+    "beforereadfile",
+    "beforewritefile",
+    "beforemcpexecution",
+];
+pub(crate) const POST_EVENTS: &[&str] = &[
+    "posttool",
+    "posttooluse",
+    "posttoolcall",
+    "aftershellexecution",
+    "afterreadfile",
+    "afterwritefile",
+    "aftermcpexecution",
+];
+pub(crate) const PERMISSION_EVENTS: &[&str] = &["permissionrequest", "permissionrequestv2"];
+pub(crate) const PROMPT_EVENTS: &[&str] = &["prompt", "userpromptsubmit", "userpromptsubmitted"];
 
 pub(crate) fn availability_response(payload: &Map<String, Value>) -> Value {
     let worker_event_name = runtime_event(payload);
@@ -97,36 +236,10 @@ pub(crate) fn availability_response(payload: &Map<String, Value>) -> Value {
     } else {
         &worker_event_name
     };
-    let compact: String = event_name
-        .to_lowercase()
-        .chars()
-        .filter(|character| *character != '_' && *character != '-')
-        .collect();
-    let pauses = if matches!(compact.as_str(), "userpromptsubmit" | "userpromptsubmitted") {
-        true
-    } else if matches!(
-        compact.as_str(),
-        "sessionstart"
-            | "sessionend"
-            | "subagentstart"
-            | "subagentstop"
-            | "subagentend"
-            | "stop"
-            | "notification"
-            | "taskstart"
-            | "taskerror"
-            | "sessionshutdown"
-            | "permissiondenied"
-            | "postcompaction"
-    ) {
-        false
-    } else {
-        !matches!(compact.as_str(), "posttooluse" | "posttool") && !compact.starts_with("after")
-    };
-    let permission_request = matches!(
-        compact.as_str(),
-        "permissionrequest" | "permissionrequestv2" | "copilotpermissionrequest"
-    );
+    let compact = compact_event(event_name);
+    let pauses =
+        !PASSIVE_EVENTS.contains(&compact.as_str()) && !compact.starts_with(PASSIVE_PREFIX);
+    let permission_request = permission_alias(&compact);
     json!({
         "event_name": event_name,
         "worker_event_name": worker_event_name,
@@ -135,43 +248,38 @@ pub(crate) fn availability_response(payload: &Map<String, Value>) -> Value {
     })
 }
 
+fn compact_event(raw: &str) -> String {
+    raw.to_lowercase()
+        .chars()
+        .filter(|character| *character != '_' && *character != '-')
+        .collect()
+}
+
+fn permission_alias(compact: &str) -> bool {
+    PERMISSION_EVENTS.contains(&compact) || compact == "copilotpermissionrequest"
+}
+
+pub(crate) fn is_permission_request(event: &str) -> bool {
+    permission_alias(&compact_event(py_strip(event)))
+}
+
 pub(crate) fn runtime_event(payload: &Map<String, Value>) -> String {
-    for key in [
-        "event",
-        "eventName",
-        "hook_event_name",
-        "hookEventName",
-        "hook_name",
-        "hookName",
-    ] {
-        let Some(raw) = payload.get(key).and_then(Value::as_str).map(py_strip) else {
+    event_from_fields(|key| payload.get(key).and_then(Value::as_str))
+}
+
+pub(crate) fn event_from_fields<'a>(get: impl Fn(&str) -> Option<&'a str>) -> String {
+    for key in CLI_EVENT_KEYS {
+        let Some(raw) = get(key).map(py_strip) else {
             continue;
         };
         if raw.is_empty() {
             continue;
         }
-        let compact: String = raw
-            .to_lowercase()
-            .chars()
-            .filter(|character| *character != '_' && *character != '-')
-            .collect();
-        return match compact.as_str() {
-            "pretool"
-            | "pretooluse"
-            | "pretoolcall"
-            | "beforeshellexecution"
-            | "beforereadfile"
-            | "beforewritefile"
-            | "beforemcpexecution" => "PreToolUse",
-            "posttool"
-            | "posttooluse"
-            | "posttoolcall"
-            | "aftershellexecution"
-            | "afterreadfile"
-            | "afterwritefile"
-            | "aftermcpexecution" => "PostToolUse",
-            "permissionrequest" | "permissionrequestv2" => "PermissionRequest",
-            "prompt" | "userpromptsubmit" | "userpromptsubmitted" => "UserPromptSubmit",
+        return match compact_event(raw).as_str() {
+            name if PRE_EVENTS.contains(&name) => "PreToolUse",
+            name if POST_EVENTS.contains(&name) => "PostToolUse",
+            name if PERMISSION_EVENTS.contains(&name) => "PermissionRequest",
+            name if PROMPT_EVENTS.contains(&name) => "UserPromptSubmit",
             _ => raw,
         }
         .to_owned();
@@ -243,24 +351,52 @@ fn launch_target(
     format!("tool:{tool_name}")
 }
 
-/// The bounded identity facts a claimed native retry needs to settle its
-/// approval. Keep this projection beside the existing payload-facts owner so
-/// store settlement and hook transport use the same grammar.
-pub(crate) struct ReviewFacts {
-    pub(crate) tool_name: String,
-    pub(crate) launch_target: String,
+pub(crate) fn receipt_only(payload: &Map<String, Value>) -> bool {
+    payload.get("guard_containment_receipt_only") == Some(&Value::Bool(true))
 }
 
-pub(crate) fn review_facts(payload: &Value) -> Option<ReviewFacts> {
-    let payload = payload.as_object()?;
+/// The field Guard's OpenCode plugin sets on a `bash` call whose command it
+/// replaces with a routed `updatedInput`. OpenCode itself has no such hook
+/// contract, so a plugin from an older release, which would run the original
+/// command instead, never sets it and keeps the call's review.
+pub(crate) const APPLIES_UPDATED_INPUT_FIELD: &str = "guard_applies_updated_input";
+
+/// Whether the caller applies a routed `updatedInput` itself. A caller that
+/// sets the field without applying it gains nothing: the call it would then
+/// run is its own, outside any hook.
+pub(crate) fn applies_updated_input(payload: &Map<String, Value>) -> bool {
+    payload.get(APPLIES_UPDATED_INPUT_FIELD) == Some(&Value::Bool(true))
+}
+
+/// Edge reviews and claimed retries use the same artifact and launch identity.
+pub(crate) fn review_facts(
+    payload: &Map<String, Value>,
+    harness: &str,
+    result: Option<&Map<String, Value>>,
+) -> GuardHookReviewPayloadFactsV1 {
     let input = tool_input(payload);
     let command = command(payload, input.as_ref());
     let tool_name = tool_name(payload);
     let launch_target = launch_target(input.as_ref(), command.as_deref(), &tool_name);
-    Some(ReviewFacts {
+    let reason_code = result
+        .and_then(|result| result.get("reason_code"))
+        .and_then(Value::as_str);
+    let package_review_reason = reason_code
+        .filter(|_| {
+            result.is_some_and(crate::package_review_plan_op::settles)
+                && crate::package_review_plan_op::planned_shape(payload, reason_code).is_some()
+        })
+        .map(str::to_owned);
+    GuardHookReviewPayloadFactsV1 {
+        artifact_id: format!("{harness}:native-pretool:{tool_name}"),
+        connector_candidate: command.is_some()
+            && crate::connector_setup::is_non_recognition(reason_code),
+        is_command: command.is_some(),
+        receipt_only: receipt_only(payload),
+        package_review_reason,
         tool_name,
         launch_target,
-    })
+    }
 }
 
 pub(crate) fn evaluate(request: &HookPayloadFactsRequestV1) -> Result<Vec<u8>, String> {

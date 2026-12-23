@@ -86,6 +86,10 @@ fn a_connector_review_answers_the_agent_with_its_setup_text() {
     let setup = &reply["connector_setup"];
     assert_eq!(setup["name"], "acme");
     assert_eq!(setup["is_local"], true);
+    assert_eq!(
+        setup["verdict_fields"],
+        json!({"reason": setup["setup_reason"]})
+    );
     assert!(setup["setup_reason"]
         .as_str()
         .is_some_and(|reason| text.contains(reason)));
@@ -101,6 +105,7 @@ fn a_local_row_only_an_exact_always_releases_keeps_the_review_text() {
         .with_response(stored_reply(), NO_TOKEN_HOME);
     assert!(reply["response"].to_string().contains("Deletes files."));
     assert_eq!(reply["connector_setup"]["setup_reason"], Value::Null);
+    assert!(reply["connector_setup"].get("verdict_fields").is_none());
     assert_eq!(reply["connector_setup"]["name"], "acme");
 }
 

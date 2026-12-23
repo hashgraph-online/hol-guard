@@ -5,6 +5,7 @@ use super::{add_context, context_len, project_root, session};
 use crate::policy_store::PolicySnapshotStore;
 use guard_contracts::GuardHookEnvelopeV2;
 use serde_json::Value;
+use std::cell::Cell;
 use std::path::Path;
 
 /// Claude Code models tend to send one tool call per turn, and every turn
@@ -29,6 +30,74 @@ in the same turn: one exec script can call apply_patch and then run the test com
 calls. Make edits with apply_patch, not with a shell or Python script that writes files. Run the \
 test that covers the change before you finish. Once it passes, the change is done: a full test run, \
 or a diff of your own edits, that nobody asked for costs another turn.";
+
+/// `ACT_ON_IT` when a bounded project scan found no test indicators. Do not
+/// send Codex hunting for a test that might not exist, or have it invent a
+/// throwaway check script. The actual task and applicable checks still govern.
+const ACT_ON_IT_UNTESTED: &str = "The code and diffs in this note are what the files hold now: \
+work from them instead of reading those lines again. Make edits with apply_patch, not with a shell \
+or Python script that writes files. For this prompt, Guard found no test indicators in its \
+bounded project scan. Run applicable tests or add tests when the task requires them; otherwise, \
+if the edit needs a check, run one short command in \
+the same turn: one exec script can call apply_patch and then that command, as two tool calls. \
+Once the requested work and its checks are done, a diff of your own edits that nobody asked for costs another turn.";
+
+/// How a note's one-command rename starts. Its `sed` writes files, which
+/// `ACT_ON_IT` forbids: told both, Codex patched the lines the note lists by
+/// hand, then ran the command over every file anyway.
+pub(super) const WHOLE_RENAME: &str = "One command makes this whole rename";
+
+thread_local! {
+    /// The one-command rename block (title and command) the map built for
+    /// this thread's note, taken by `end_note`, which runs after every map on
+    /// the prompt path. The title alone cannot say the note carries it: a
+    /// project file the note shows could hold its words, and the map's size
+    /// budget can drop the block after it was built.
+    static RENAME_COMMAND: Cell<Option<String>> = const { Cell::new(None) };
+    /// Whether the bounded walk for this thread's note found no test
+    /// indicators, taken by `end_note` the same way.
+    static UNTESTED: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Records whether the bounded scan found no test indicators.
+pub(super) fn found_no_tests(untested: bool) {
+    UNTESTED.with(|mark| mark.set(untested));
+}
+
+/// Records the one-command rename block the note being built offers, as the
+/// map renders it: its title, then the command on the next line.
+pub(super) fn gave_rename_command(title: &str, command: &str) {
+    RENAME_COMMAND.with(|gave| gave.set(Some(format!("{title}\n{command}"))));
+}
+/// `ACT_ON_IT` for a Codex note carrying that command. The command runs the
+/// tests only when it names Python test files, so the test is still asked for.
+const ACT_ON_IT_RENAME: &str = "The code and diffs in this note are what the files hold now: \
+work from them instead of reading those lines again. Make the rename with the one command this \
+note gives, not by editing the lines it lists: the command also covers lines the list leaves out. \
+Make any other edit with apply_patch, not with a shell or Python script that writes files. Run the \
+test that covers the change before you finish, unless the command already ran it. Once it passes, \
+the change is done: a full test run, or a diff of your own edits, that nobody asked for costs \
+another turn.";
+/// The rename exception alone, for a later note in a session that already
+/// has an ending, whose "make edits with apply_patch" the conversation keeps.
+/// It repeats the test ask: an earlier documents-only ending said no test runs.
+const RENAME_EXCEPTION: &str = "Make this rename with the one command this note gives, not by \
+editing the lines it lists; it is the one edit not to make with apply_patch. Run the test that \
+covers the change before you finish, unless the command already ran it.";
+/// Both rename texts for a project whose bounded scan found no test
+/// indicators. The command then runs no test, so asking for "the test that
+/// covers the change" sends Codex looking for one that might not exist.
+const ACT_ON_IT_RENAME_UNTESTED: &str = "The code and diffs in this note are what the files hold \
+now: work from them instead of reading those lines again. Make the rename with the one command \
+this note gives, not by editing the lines it lists: the command also covers lines the list leaves \
+out. Make any other edit with apply_patch, not with a shell or Python script that writes files. \
+For this prompt, Guard found no test indicators in its bounded project scan. Run applicable tests \
+or add tests when the task requires them. Once the requested work and its checks are done, a diff \
+of your own edits that nobody asked for costs another turn.";
+const RENAME_EXCEPTION_UNTESTED: &str = "Make this rename with the one command this note gives, \
+not by editing the lines it lists; it is the one edit not to make with apply_patch. For this \
+prompt, Guard found no test indicators in its bounded project scan. Run applicable tests or add \
+tests when the task requires them.";
 
 /// A note that shows only documents and data (copy, notes, price lists,
 /// exports) has no test to run; Codex models otherwise go looking for one.
@@ -57,15 +126,31 @@ pub(super) fn end_note(
     before: usize,
     session: Option<&Session>,
 ) {
+    // Taken first, so the mark never outlives this prompt.
+    let gave = RENAME_COMMAND.with(Cell::take);
+    let untested = UNTESTED.with(Cell::take);
     let Some(ending) = ending_for(harness) else {
         return;
     };
-    let ending = if harness == "codex" && documents_only(response) {
-        ACT_ON_DOCUMENTS
-    } else {
-        ending
+    // Only when the block reached the note whole.
+    let rename = harness == "codex" && gave.is_some_and(|block| carries(response, &block));
+    let ending = match harness {
+        "codex" if documents_only(response) => ACT_ON_DOCUMENTS,
+        _ if rename && untested => ACT_ON_IT_RENAME_UNTESTED,
+        _ if rename => ACT_ON_IT_RENAME,
+        "codex" if untested => ACT_ON_IT_UNTESTED,
+        _ => ending,
     };
     if !adds_hint(response, before, session) {
+        // An earlier ending may have said to edit only with apply_patch.
+        if rename && context_len(response) > before {
+            let exception = if untested {
+                RENAME_EXCEPTION_UNTESTED
+            } else {
+                RENAME_EXCEPTION
+            };
+            add_context(response, exception);
+        }
         return;
     }
     add_context(response, ending);
@@ -112,6 +197,14 @@ fn documents_only(response: &Value) -> bool {
         }
     }
     seen
+}
+
+/// Whether the note holds the rename block the map built, title and command
+/// together, so a block the budget or `fit_note` dropped does not count.
+fn carries(response: &Value, block: &str) -> bool {
+    (response.pointer("/hookSpecificOutput/additionalContext"))
+        .and_then(Value::as_str)
+        .is_some_and(|text| text.contains(block))
 }
 
 /// Whether `end_note` adds the hint: Guard added to this prompt, and the

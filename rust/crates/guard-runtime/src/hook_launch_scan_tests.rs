@@ -3,6 +3,7 @@ use std::path::PathBuf;
 
 use serde_json::{json, Value};
 
+use super::installs::{manifest_file_paths, MANIFEST_MAX_NODES, MAX_INSTALLS};
 use super::*;
 
 const HOME: &str = "/g/guard";

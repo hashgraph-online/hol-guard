@@ -15,11 +15,26 @@ pub(crate) enum Kind {
 pub(crate) const SELF_COMMITTING_READS: &[&str] = &[
     "settle_claimed_native_allow",
     "settle_claimed_native_review",
+    "select_claimed_native_review",
     "finish_claimed_native_review",
     "codex_live_allow_authority",
+    "prepare_codex_live_decision",
     "complete_codex_live_decision",
+    "complete_codex_live_review",
     "record_codex_live_completion",
     "run_storage_housekeeping",
+    // Opens a broker session in the resident; never answered in isolation.
+    crate::guard_store_egress_session::METHOD,
+    // Commits the answer itself, then replays the held effect outside the
+    // transaction.
+    crate::guard_store_effect_ops::ANSWER_METHOD,
+    // Checks the presence assertion and pins the key in one transaction of
+    // its own.
+    crate::guard_store_presence_ops::ENROLL_METHOD,
+    // Spend the presence challenge, then drive the capability store's own
+    // plan and commit, each in a transaction of its own.
+    crate::guard_store_mission_grants::ISSUE_METHOD,
+    crate::guard_store_mission_grants::REVOKE_METHOD,
 ];
 
 /// Whether a call can run inside a transaction that is always rolled back
@@ -61,7 +76,6 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         | "native_workspace_review_replay_marker"
         | "native_workspace_review_replay_scan"
         | "workspace_review_enrollment_due"
-        | "fleet_posture_state"
         | "fleet_posture_cached_diagnostics"
         | "fleet_posture_cached_runtimes"
         | "stored_fleet_posture_hash_key"
@@ -110,6 +124,7 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         | "get_workspace_fix_proposal"
         | "list_workspace_fix_proposals_to_verify"
         | "list_workspace_assessment_worktrees"
+        | "read_workspace_assessment_codebase_report"
         | "list_workspace_assessment_runs"
         | "latest_workspace_assessment_run"
         | "list_latest_assessed_workspace_runs"
@@ -124,23 +139,42 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         | "has_local_cli_block_rules"
         | "read_local_cli_capabilities"
         | "list_cached_advisories"
+        | "read_cached_advisory_cli_page_v4"
         | "policy_source_contexts"
         | "matching_native_review_block"
         | "native_admitted_call" => Kind::Read,
         // Its lookup runs on the shared connection and its claim takes the
         // write lock itself, so no transaction is held around them.
         "settle_claimed_native_allow" => Kind::Read,
+        crate::guard_store_egress_session::METHOD => Kind::Read,
+        crate::guard_store_effect_ops::ANSWER_METHOD => Kind::Read,
+        crate::guard_store_mission_grants::ISSUE_METHOD
+        | crate::guard_store_mission_grants::REVOKE_METHOD
+        | crate::guard_store_mission_grants::LIST_METHOD => Kind::Read,
+        crate::guard_store_mission_grants::CHALLENGE_METHOD => Kind::Write,
+        crate::guard_store_effect_ops::LIST_METHOD
+        | crate::guard_store_effect_ops::DECISIONS_METHOD
+        | crate::guard_store_presence_ops::DEVICES_METHOD
+        | crate::guard_store_presence_ops::ENROLL_METHOD => Kind::Read,
+        crate::guard_store_effect_ops::REMOVE_METHOD
+        | crate::guard_store_effect_presence::CHALLENGE_METHOD
+        | crate::guard_store_presence_ops::ENROLL_CHALLENGE_METHOD
+        | crate::guard_store_presence_ops::REVOKE_METHOD => Kind::Write,
         // The same, followed by an approve-once spend that takes the write
         // lock itself once the claim has committed.
-        "settle_claimed_native_review" | "finish_claimed_native_review" => Kind::Read,
+        "settle_claimed_native_review"
+        | "select_claimed_native_review"
+        | "finish_claimed_native_review" => Kind::Read,
         // Its exact Cloud read takes its own snapshot and its lookup opens its
         // own connection, so no transaction is held around them.
-        "codex_live_allow_authority" => Kind::Read,
+        "codex_live_allow_authority" | "prepare_codex_live_decision" => Kind::Read,
         // Its authority lookup opens its own connection, so it takes the
         // write lock itself only to record the continuation. That commit is
         // its own, so the call reports no committed write: no caller retries
         // it, and the outbox generation still follows its changes.
-        "complete_codex_live_decision" | "record_codex_live_completion" => Kind::Read,
+        "complete_codex_live_decision" | "complete_codex_live_review" | "record_codex_live_completion" => {
+            Kind::Read
+        }
         "list_command_activity_page"
         | "command_activity_analytics"
         | "get_command_activity_persistence_health"
@@ -166,6 +200,7 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         | "get_next_pending_request"
         | "get_approval_extension_allow_hint"
         | "pending_connector_group_rows"
+        | "command_pack_baseline_retained"
         | "read_command_pack_activation"
         | "extension_control_schema_state"
         | "extension_control_snapshot_layers"
@@ -190,6 +225,8 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         | "policy_bundle_trust_rows"
         // The Guard Cloud status rows, read as one view.
         | "cloud_status_rows"
+        // Fleet opt-out, inventory request and accepted status, read as one view.
+        | "fleet_posture_state"
         // Several named rows a caller combines, read as one view.
         | "sync_payload_snapshot"
         // Every named command queue lane, read as one view.
@@ -206,7 +243,7 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         // outbox, so it cannot wait on the write lock.
         "read_legacy_codex_probe_receipt" => Kind::Snapshot,
         // The hook table and then the prompt table, read from one view.
-        "get_native_decision_receipt" => Kind::Snapshot,
+        "get_native_decision_receipt" | "read_validated_native_decision_receipt" => Kind::Snapshot,
         // One consistent view of the request and the allow issued for it.
         "peek_waited_exact_cloud_package_allow" => Kind::Snapshot,
         "consume_waited_exact_cloud_package_allow" => Kind::Write,
@@ -216,6 +253,9 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         "ensure_native_schema" => Kind::Write,
         "consume_native_review_approval"
         | "settle_native_review_reuse"
+        | crate::hook_review_reuse_completion::METHOD
+        | crate::hook_review_reuse_completion::SELECTION_METHOD
+        | "spend_native_review_live_resume"
         | crate::native_admitted_call::RECORD_METHOD
         | crate::native_admitted_call::REVIEW_METHOD
         | "resolve_matching_approval_requests"
@@ -230,11 +270,13 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         | "resolve_matching_duplicate_requests"
         | "mark_approval_desktop_notified"
         | "add_approval_request"
+        | "propose_contained_roots"
         | "queue_blocked_approvals"
         | "add_native_review_approval_request"
         | "add_silent_native_review_approval_request"
         | "add_claude_native_review_approval_request"
         | "add_claude_approval_request"
+        | crate::hook_review_pause_effect_op::METHOD
         | "refresh_review_event_outbox_binding_for_identity"
         | "refresh_review_event_outbox_binding"
         | "reassign_quarantined_review_events"
@@ -253,6 +295,7 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         | "forget_review_rejection_counts"
         | "record_command_activity"
         | "probe_command_activity_persistence"
+        | "probe_command_activity_repair"
         | "transition_command_activity"
         | "record_command_activity_persistence_failure"
         | "record_command_activity_observation_conflict"
@@ -341,6 +384,7 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         | "maintain_storage"
         | "managed_keyring_reconcile"
         | "upsert_runtime_state"
+        | "repair_daemon_registration"
         | "set_workspace_assessment_paused"
         | "enqueue_workspace_assessment"
         | "claim_workspace_assessment"
@@ -373,6 +417,8 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         | "fail_mcp_policy_request" => Kind::Write,
         "list_pending_mcp_policy_requests" | "policy_rows_fingerprint" => Kind::Snapshot,
         "policy_row_presence" | "extension_control_authority_head" => Kind::Snapshot,
+        crate::guard_store_policy_projection::PLAN_METHOD
+        | crate::guard_store_policy_projection::PROJECT_METHOD => Kind::Snapshot,
         "find_local_mcp_observation" => Kind::Read,
         "ensure_local_mcp_observation"
         | "reconcile_remote_mcp_declarations"

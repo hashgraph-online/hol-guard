@@ -183,6 +183,20 @@ fn workspace_programs_stay_contained() {
         "from importlib import import_module\njson = import_module('json')\n",
         "def f():\n    \"\"\"Read it.\n\n    .. note:: see ../docs\n    \"\"\"\nx = getattr(f, 'name', None)\n",
         "def f():\n    \"\"\"Read it.\n\n    .. warning:: see ../docs\n    \"\"\"\n# doctest struggles here; the dict() __doc__ form differs\nprint(f.__name__)\n",
+        // A doctest continued with a backslash, a one-line string escaping
+        // its own quote and letters ending one string before the next quote
+        // (`'T', 'P'`, `"\t"`) all leave the scan in step with Python, so
+        // the comment stays prose and the markup docstrings are skipped,
+        // the module's too in the copy with the backslash line joined.
+        concat!(
+            "\"\"\"Text helpers.\n\n.. note:: see ../docs\n\"\"\"\n\n",
+            "UNITS = ('B', 'K', 'T', 'P')\n",
+            "def slug(text):\n    \"\"\"Make a slug.\n\n    .. note:: see ../docs\n\n",
+            "    >>> slug('a b') == \\\n    ...     'a_b'\n    True\n    \"\"\"\n    return text\n",
+            "def quote(arg):\n    # the following works, doctest just struggles with it\n",
+            "    if (\" \" in arg) or (\"\\t\" in arg):\n",
+            "        return \"'\" + arg.replace(\"'\", \"'\\\"'\\\"'\") + \"'\"\n    return arg\n",
+        ),
         "import json\nprint('see https://example.invalid/docs for more')\n",
         "import json\nprint('it\\'s fine', open('README.md').read())\n",
         "import json\nprint(r'\\d+\\.\\w', 'a\\tb\\n')\n",
@@ -241,7 +255,247 @@ fn only_a_computed_import_is_left_out_of_the_reach_beyond_dynamic_code() {
         "globals()['__builtins__'].eval(code)\n",
         "from importlib import import_module as load\nimport_module = lambda _: load('o' + 's')\np = import_module('json')\np.kill(4242, 15)\n",
         "import importlib\nm = importlib.import_module(name)\ngetattr(m, 'kill')(1, 9)\n",
+        // A docstring some source reads back is kept as code.
+        "import importlib\ndef f():\n    \"\"\"exec\"\"\"\nclass S:\n    def __setattr__(self, k, v):\n        pass\nS().__doc__ = f.__doc__\nm = importlib.import_module(name)\n",
     ] {
         assert!(beyond(source), "{source}");
     }
+}
+
+#[test]
+fn docstring_prose_is_no_code_run_from_a_string() {
+    let beyond = |source: &str| {
+        super::python_reaches_host_beyond_dynamic_code(source, &super::Graph::of(&[source]))
+    };
+    for source in [
+        "from importlib import import_module\ndef f(modname):\n    \"\"\"Many builtins in the standard library are also supported.\"\"\"\n    return import_module(modname)\n",
+        "\"\"\"Compile the pattern once, then eval each line.\"\"\"\nimport importlib\nm = importlib.import_module(name)\n",
+    ] {
+        assert!(!beyond(source), "{source}");
+    }
+}
+
+#[test]
+fn an_escape_table_backslash_names_no_network_share() {
+    for source in [
+        "ESCAPES = {\n    \"\\\\\\\\\": \"\\u005c\",  # backslash\n    \"\\\\n\": \"\\n\",\n}\nprint(len(ESCAPES))\n",
+        "print('a\\\\\\\\b'.split('\\\\\\\\'))\n",
+        // A method of a string literal reads no path.
+        "import json\nprint(\"\".join(\"\\x5c\"))\n",
+        // Backslashes split on are text, raw or not.
+        r#"print(r'a\\b'.split(r'\\'))"#,
+        // The escape sequence text an escape table writes, as JSON does.
+        r#"ESCAPES = {"\\\\": "\\u005c", "\\t": "\\u0009"}
+print(sorted(ESCAPES))
+"#,
+        r#"ESCAPES = {"\\\\": "\\x5c", "\\\"": "\\x22"}
+print(sorted(ESCAPES))
+"#,
+        // Text and data modules read no path.
+        r#"import json
+from collections import OrderedDict
+ESCAPES = OrderedDict({"\\\\": "\\u005c"})
+print(json.dumps(ESCAPES))
+"#,
+        r#"ESCAPES = {"\\\\": "\\u005c"}
+if __name__ == "__main__":
+    print(sorted(ESCAPES))
+"#,
+        // A string's own join is no path call.
+        r#"ESCAPES = {"\\\\": "\\u005c"}
+print("".join(sorted(ESCAPES)))
+"#,
+    ] {
+        assert!(!python_reaches_host(source), "{source}");
+    }
+    for source in [
+        "import os\nprint(os.listdir('\\\\\\\\server\\\\share'))\n",
+        "import os\nprint(os.listdir('\\\\\\\\' 'server\\\\share'))\n",
+        "import os\nprint(os.listdir('\\\\\\\\'))\n",
+        "import os\nprint(os.listdir('\\\\'))\n",
+        "import os\nprint(os.listdir('\\\\\\\\?\\\\C:\\\\'))\n",
+        "import os\nprint(os.listdir('\\\\\\\\.\\\\pipe'))\n",
+        // Backslashes kept in a name, or beside a longer dictionary value,
+        // may still be given to a path call later.
+        r#"import os
+root = r"\\"
+print(os.listdir(root.replace(chr(92), "/")))
+"#,
+        r#"import os
+roots = {"share": "\\\\"}
+print(os.listdir(roots["share"] + "srv"))
+"#,
+        // A stored value is held whatever its key, and a key passes only
+        // when its value is an escape.
+        r#"import os
+roots = {"k": r"\\"}
+print(os.listdir(roots["k"].replace(chr(92), "/")))
+"#,
+        r#"import os
+roots = {r"\\": "k"}
+for root in roots:
+    print(os.listdir(root.replace(chr(92), "/")))
+"#,
+        // An escape-table key is text only in a program that reads no path:
+        // otherwise its keys could be looked up and given to a path call.
+        r#"import os
+roots = {r"\\": "\\u005c"}
+for root in roots:
+    print(os.listdir(root.replace(chr(92), "/")))
+"#,
+        r#"import os
+roots = {r"\\": r"\u005c"}
+for root in roots:
+    print(os.listdir(root.replace(chr(92), "/")))
+"#,
+        r#"import os
+roots = {r"\\": "\n"}
+for root in roots:
+    print(os.listdir(root.replace(chr(92), "/")))
+"#,
+        // A path function held through an alias or by name counts too.
+        r#"import os
+roots = {r"\\": r"\u005c"}
+ls = os.listdir
+for root in roots:
+    print(ls(root.replace(chr(92), "/")))
+"#,
+        r#"import os
+roots = {r"\\": "\\u005c"}
+for root in roots:
+    print(getattr(os, "listdir")(root.replace(chr(92), "/")))
+"#,
+        // An escaped name or a computed lookup counts as well.
+        r#"import os
+roots = {r"\\": r"\u005c"}
+for root in roots:
+    print(getattr(os, "\x6cistdir")(root.replace(chr(92), "/")))
+"#,
+        r#"import os
+roots = {r"\\": r"\u005c"}
+for root in roots:
+    print(getattr(os, "list" + "dir")(root.replace(chr(92), "/")))
+"#,
+        // Any import beyond the in-memory text modules counts, so a path
+        // function missing from the named list is still covered.
+        r#"import os
+roots = {r"\\": r"\u005c"}
+for root in roots:
+    print(next(os.fwalk(root.replace(chr(92), "/")))[1:3])
+"#,
+        r#"import json as j, shutil
+roots = {r"\\": "\\u005c"}
+for root in roots:
+    print(shutil.disk_usage(root.replace(chr(92), "/")))
+"#,
+        // A text module's re-exported attributes reach the rest.
+        r#"import typing
+roots = {r"\\": r"\u005c"}
+for root in roots:
+    print(typing.sys.modules["o" + "s"].fwalk(root.replace(chr(92), "/")))
+"#,
+        r#"import json
+roots = {r"\\": r"\u005c"}
+for root in roots:
+    print(json.__spec__, root)
+"#,
+        // An import continued onto the next line is still read.
+        "import json, \\\n    fileinput\nroots = {r\"\\\\\": r\"\\u005c\"}\nfor root in roots:\n    print(root)\n",
+        // Text that only looks like an escape sequence is no escape.
+        r#"import os
+roots = {r"\\": "\\u005cx"}
+for root in roots:
+    print(os.listdir(root.replace(chr(92), "/")))
+"#,
+        r#"import os
+roots = {r"\\": "\\q"}
+for root in roots:
+    print(os.listdir(root.replace(chr(92), "/")))
+"#,
+        // A value that only starts with an escape is no escape-table entry.
+        r#"import os
+roots = {r"\\": "\n" + "x"}
+for root in roots:
+    print(os.listdir(root.replace(chr(92), "/")))
+"#,
+        // os.replace and Path.replace move files; only a string literal's
+        // replace takes text.
+        r#"import os
+os.replace(r"\\" + host + r"\share\f", "f")
+"#,
+        r#"from pathlib import Path
+Path("f").replace(r"\\" + host + r"\share\f")
+"#,
+    ] {
+        assert!(python_reaches_host(source), "{source}");
+    }
+}
+
+#[test]
+fn a_licence_comment_leaves_docstrings_skipped_in_the_joined_copy() {
+    // A doctest continued with a backslash adds the joined copy; the
+    // licence comment's `; ... )` must not unbalance its brackets there, or
+    // the reStructuredText target in the next docstring reads as a path.
+    let library = concat!(
+        "# DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED\n",
+        "\"\"\"Text helpers.\"\"\"\n\n",
+        "def slug(text):\n    \"\"\"Make a slug.\n\n",
+        "    >>> slug('a b') == \\\n    ...     'a_b'\n    True\n    \"\"\"\n    return text\n\n",
+        "def a10n(text):\n    \"\"\"Shorten it, a form of `numeronym`_.\n\n",
+        "    .. _numeronym: http://example.invalid/wiki/Numeronym\n    \"\"\"\n    return text\n",
+    );
+    assert!(!python_reaches_host(library), "{library}");
+    for source in [
+        // A comment line still holds no code; the line after it does.
+        "x = 1 + \\\n    2\n# PROFITS; OR INTERRUPTION)\nimport psutil\n",
+        "x = 1 + \\\n    2\n# a note\nprint(1); import psutil\n",
+        "x = '''a\\\nb'''\n# '''; import psutil\n",
+    ] {
+        assert!(python_reaches_host(source), "{source}");
+    }
+}
+
+/// What the text of an imported library says is no reach the read-only
+/// evaluation sandbox leaves open: a registry of the builtins by name, a
+/// compiled regular expression, a reStructuredText marker in a docstring some
+/// source reads back. What the library does, and what the program's own text
+/// says, are still held.
+#[test]
+fn a_librarys_text_is_left_out_of_the_reach_beyond_library_text() {
+    let library = |source: &str| {
+        super::python_reaches_host_beyond_library_text(source, &super::Graph::of(&[source]))
+    };
+    let held = |source: &str| {
+        super::python_reaches_host_beyond_dynamic_code(source, &super::Graph::of(&[source]))
+    };
+    for source in [
+        "import builtins\nsignatures = {builtins: dict(eval=[1], compile=[2])}\n",
+        "import re\nRE_NUMBER = re.compile(r'[0-9]+')\n",
+        "def f():\n    \"\"\"Run.\n\n    .. versionadded:: 1.1.0\n    \"\"\"\n\nprint(f.__doc__)\n",
+    ] {
+        assert!(!library(source), "{source}");
+        assert!(held(source), "{source}");
+    }
+    for source in [
+        "import psutil\nprint(psutil.cpu_percent())\n",
+        "import os\nos.kill(4242, 15)\n",
+        "import importlib\nm = importlib.import_module(name)\ngetattr(m, 'kill')(1, 9)\n",
+        "def stop():\n    os.system('kill -TERM 4242')\n\nstop.__doc__ += ''\n",
+        "import os\nos.system('git config user.name changed')\n",
+        "print(open('/etc/hosts').read())\n",
+        "import subprocess\nsubprocess.run(['git', 'config', 'core.hooksPath', '/dev/null'])\n",
+        "import os\nos.system('git config core.hooksPath /dev/null')\n",
+        "import os\nos.system('pkill gdm')\n",
+        // A module that reads its docstrings back may use the paths they name.
+        "\"\"\"Recipes.\n\n.. [1] ../../../../etc/passwd\n\"\"\"\n\nprint(__doc__)\n",
+        "def f():\n    \"\"\"See /etc/shadow.\"\"\"\n\nprint(f.__doc__)\n",
+        // A bare `..` is no marker: read back, it is the parent directory.
+        "\"\"\"..\nx\"\"\"\n\nprint(open(__doc__.split()[0] + chr(47) + 'x').read())\n",
+        "\"\"\"Recipes.\n\n..\n\"\"\"\n\nimport os\nprint(os.listdir(__doc__.split()[1]))\n",
+    ] {
+        assert!(library(source), "{source}");
+    }
+    // Markers alone name no path, read back or not.
+    let source = "\"\"\"Recipes.\n\n.. [1] see the guide\n.. _anchor:\n\"\"\"\n\nprint(__doc__)\n";
+    assert!(!library(source), "{source}");
 }

@@ -389,7 +389,7 @@ class AdapterSession:
             self.daemon_stop_contained = False
             try:
                 self.daemon.stop()
-                self.daemon_stop_contained = getattr(self.daemon, "_finish_service_completed", False) is True
+                self.daemon_stop_contained = self.daemon._finish_service() is True
             finally:
                 # An earlier strict failure remains authoritative even when
                 # final cleanup later succeeds. Recovery measurements still

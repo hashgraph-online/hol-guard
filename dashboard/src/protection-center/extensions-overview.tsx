@@ -52,7 +52,11 @@ import {
   ConnectorDiscoveryNotice,
   PaidCatalogRow,
 } from "./extensions-catalog-rows";
-import { BrowserAreaHeaderLink } from "../integrations/integrations-header-link";
+import {
+  COMMAND_EXTENSION_CONTRIBUTE_HREF,
+  ExtensionPromoteActions,
+  ExtensionsAreaNav,
+} from "./extensions-area";
 
 export function ExtensionsOverview(props: {
   catalogExtensions: readonly ExtensionCatalogSummary[];
@@ -295,20 +299,12 @@ export function ExtensionsOverview(props: {
         eyebrow="On this device"
         title={PROTECTION_TERMS.pageTitle}
         description="Choose an Extension to review its permissions and effective protection."
+        navigation={<ExtensionsAreaNav active="extensions" />}
         actions={
-          <>
-          <BrowserAreaHeaderLink />
-          <a
-            className="guard-extensions-chip"
-            data-testid="sponsor-extension-action"
-            href="https://hol.org/guard/extensions/advertise?source=guard_local&intent=extension-promotion&placement=extensions_header"
-            target="_blank"
-            rel="noopener noreferrer"
-            referrerPolicy="no-referrer"
-          >
-            Sponsor an extension
-          </a>
-          </>
+          <ExtensionPromoteActions
+            contributeHref={COMMAND_EXTENSION_CONTRIBUTE_HREF}
+            contributeLabel="Contribute an extension"
+          />
         }
       />
       <div data-testid="extensions-surface">

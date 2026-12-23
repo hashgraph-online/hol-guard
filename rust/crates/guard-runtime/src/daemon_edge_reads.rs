@@ -30,7 +30,7 @@ use std::net::{Shutdown, TcpStream};
 use std::os::unix::net::UnixStream as ActivitySocket;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::{Duration, Instant};
 
 use guard_contracts::{GuardStoreRequestV1, GUARD_STORE_REQUEST_SCHEMA};
@@ -43,6 +43,8 @@ use super::http::{parse_request, take_request, Request};
 use super::http::{HEAD_PEEK_WINDOW, MAX_BODY_BYTES};
 
 pub(super) const HANDSHAKE_SCHEMA: &str = "guard-daemon-edge-handshake.v1";
+/// How long a health read waits for a locked store.
+pub(super) const HEALTH_STORE_BUSY_MS: u64 = 200;
 /// The request headers the daemon names in its CORS answer.
 const CORS_ALLOW_HEADERS: &str =
     "Authorization, Content-Type, X-Guard-Dashboard-Session, X-Guard-Token";
@@ -89,6 +91,10 @@ impl ReadConfig {
         Path::new(&self.store_path)
     }
 
+    pub(super) fn store_source(&self) -> &str {
+        &self.source
+    }
+
     /// What the edge needs to run the daemon's Guard CLI: its argv prefix,
     /// the Guard home and the daemon's working directory.
     /// The dashboard bundle every response names.
@@ -129,6 +135,8 @@ pub(super) struct ReadConfig {
     /// The packaged dashboard's static directory, which the edge serves the
     /// shell and bundled files from.
     dashboard_dir: Option<PathBuf>,
+    /// Accepted evidence belongs to this daemon, even when its library restarts.
+    pub(super) evidence_dispatch: OnceLock<super::library::EvidenceDispatch>,
 }
 
 impl ReadConfig {
@@ -181,6 +189,7 @@ impl ReadConfig {
                 .dashboard_dir
                 .map(PathBuf::from)
                 .filter(|dir| dir.is_absolute()),
+            evidence_dispatch: OnceLock::new(),
         })
     }
 }
@@ -188,10 +197,22 @@ impl ReadConfig {
 /// How long after reporting ready a daemon still counts as starting.
 const STARTUP_SETTLE: Duration = Duration::from_secs(60);
 
+#[path = "daemon_edge_reads_connections.rs"]
+mod connections;
+
+pub(super) type CodexOutboxWakeSlot = Arc<Mutex<Option<(Arc<ReadConfig>, i64)>>>;
+
+pub(super) struct CodexOutboxWake {
+    pub(super) pending: CodexOutboxWakeSlot,
+    pub(super) signal: std::sync::mpsc::SyncSender<()>,
+}
+
 /// What the edge knows from its daemon: the handshake, once it arrives, and
 /// the socket that reports answered requests back.
 pub(super) struct NativeReads {
     config: RwLock<Option<Arc<ReadConfig>>>,
+    pub(super) activity_repair_schedule: Mutex<super::activity_repair::RepairSchedule>,
+    pub(super) codex_live_outbox_wake: std::sync::OnceLock<Option<CodexOutboxWake>>,
     activity: Option<ActivitySocket>,
     last_activity: Mutex<Option<Instant>>,
     request_ids: AtomicU64,
@@ -227,6 +248,8 @@ impl NativeReads {
         });
         Self {
             config: RwLock::new(None),
+            activity_repair_schedule: Mutex::default(),
+            codex_live_outbox_wake: std::sync::OnceLock::new(),
             activity,
             last_activity: Mutex::new(None),
             request_ids: AtomicU64::new(0),
@@ -239,20 +262,6 @@ impl NativeReads {
             connections: AtomicUsize::new(0),
             touched: Mutex::new(Instant::now()),
         }
-    }
-
-    pub(super) fn begin_connection(&self) {
-        self.connections.fetch_add(1, Ordering::AcqRel);
-        self.touch();
-    }
-
-    pub(super) fn end_connection(&self) {
-        self.touch();
-        self.connections.fetch_sub(1, Ordering::AcqRel);
-    }
-
-    pub(super) fn active_connections(&self) -> usize {
-        self.connections.load(Ordering::Acquire)
     }
 
     /// How long since a connection began or ended.
@@ -451,7 +460,19 @@ impl NativeReads {
         }
         // A positive remainder under a millisecond still reaches SQLite.
         let busy_timeout_ms = u64::try_from(left.as_micros().div_ceil(1_000)).unwrap_or(u64::MAX);
-        let request = GuardStoreRequestV1 {
+        let request = self.store_request(config, method, args, busy_timeout_ms);
+        let (outcome, committed) = crate::guard_store_op::evaluate_committing(&request);
+        outcome.map_err(|_| committed)
+    }
+
+    pub(super) fn store_request(
+        &self,
+        config: &ReadConfig,
+        method: &str,
+        args: serde_json::Map<String, Value>,
+        busy_timeout_ms: u64,
+    ) -> GuardStoreRequestV1 {
+        GuardStoreRequestV1 {
             schema: GUARD_STORE_REQUEST_SCHEMA.to_owned(),
             request_id: format!(
                 "daemon-edge-{}",
@@ -463,9 +484,7 @@ impl NativeReads {
             source: config.source.clone(),
             busy_timeout_ms,
             args,
-        };
-        let (outcome, committed) = crate::guard_store_op::evaluate_committing(&request);
-        outcome.map_err(|_| committed)
+        }
     }
 }
 
@@ -700,6 +719,13 @@ fn answer_request(
     {
         let response = vault::response(request, body, config, reads);
         zeroize::Zeroize::zeroize(&mut bytes);
+        return write_answer(client, &response, reads, stalled_write);
+    }
+    if let Some(request) = request
+        .as_ref()
+        .filter(|request| undo::owns(request.method, request.path))
+    {
+        let response = undo::response(request, body, config, reads);
         return write_answer(client, &response, reads, stalled_write);
     }
     if let Some(request) = request
@@ -1167,6 +1193,8 @@ mod browser;
 mod discovery;
 #[path = "daemon_edge_integrations.rs"]
 mod integrations;
+#[path = "daemon_edge_undo.rs"]
+mod undo;
 #[path = "daemon_edge_vault.rs"]
 mod vault;
 

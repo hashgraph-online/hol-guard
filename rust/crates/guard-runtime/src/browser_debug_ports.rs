@@ -36,6 +36,7 @@ use crate::browser_session_store::{
     prune_idle_browser_sessions, record_browser_session, BrowserSessionObservation,
     MAX_DEBUGGING_PORTS_PER_SESSION,
 };
+use crate::hook_evidence_store_gate::hold_storage_gate;
 use crate::local_store_read::{open_read_only, table_exists, STORE_FILE_NAME};
 use crate::policy_enforcement::ActionFloor;
 
@@ -94,33 +95,50 @@ pub(crate) fn apply(
     }
     let harness_session = harness_session_digest(harness, payload);
     let command = command_text(payload);
+    // Cursor's MCP hook carries the server's launch line as its command. That line starts the
+    // server; it is not what this call runs, so only the tool's own arguments say where it goes.
+    let mcp_launch = is_cursor_mcp_call(payload);
+    let shell_command = command.as_deref().filter(|_| !mcp_launch);
     let (launched, overflowed) = command
         .as_deref()
         .map(debugging_ports_in)
         .unwrap_or_default();
-    if let Some(harness_session) = harness_session.as_deref() {
-        if !launched.is_empty() {
-            record(guard_home, harness, harness_session, &launched, now_unix);
-        }
-    }
+    let recorded_launch = harness_session.as_deref().is_none_or(|session| {
+        launched.is_empty() || record(guard_home, harness, session, &launched, now_unix)
+    });
     if result.minimum_action == "block" {
         return result;
     }
+    const UNAVAILABLE_REASON: &str =
+        "Guard could not verify the browser debugging port records for this session.";
+    if !recorded_launch {
+        return raise(result, UNAVAILABLE_REASON);
+    }
+    let tool_arguments;
+    let targets_from = if mcp_launch {
+        tool_arguments = serde_json::json!({"tool_input": payload.get("tool_input")});
+        &tool_arguments
+    } else {
+        payload
+    };
     let mut reached: Vec<u16> =
-        guard_command::pretool::generic::network_targets(payload, MAX_TARGETS)
+        guard_command::pretool::generic::network_targets(targets_from, MAX_TARGETS)
             .iter()
             .filter_map(|target| loopback_port(target))
             .collect();
-    if let Some(command) = command.as_deref() {
+    if let Some(command) = shell_command {
         reached.extend(schemeless_loopback_ports(command));
     }
     if reached.is_empty() {
         return result;
     }
-    let recorded = harness_session
-        .as_deref()
-        .map(|session| recorded_ports(guard_home, harness, session, now_unix))
-        .unwrap_or_default();
+    let recorded = match harness_session.as_deref() {
+        Some(session) => match recorded_ports(guard_home, harness, session, now_unix) {
+            Some(ports) => ports,
+            None => return raise(result, UNAVAILABLE_REASON),
+        },
+        None => Vec::new(),
+    };
     // A session that named more ports than the store keeps may have dropped the one the browser
     // listens on, so every loopback port in it is held rather than the overflow being missed.
     if overflowed || recorded.len() >= MAX_DEBUGGING_PORTS_PER_SESSION {
@@ -143,7 +161,7 @@ pub(crate) fn apply(
         }
         return raise(result, DEBUG_PORT_REASON);
     }
-    if command.is_none()
+    if shell_command.is_none()
         && reached
             .iter()
             .any(|port| CONVENTIONAL_DEBUG_PORTS.contains(port))
@@ -151,6 +169,13 @@ pub(crate) fn apply(
         return raise(result, CONVENTIONAL_PORT_REASON);
     }
     result
+}
+
+/// Whether the payload is Cursor's `beforeMCPExecution`, as sent or as the bridge relabels it.
+fn is_cursor_mcp_call(payload: &Value) -> bool {
+    ["hook_event_name", "cursor_source_hook_event"]
+        .iter()
+        .any(|key| payload.get(*key).and_then(Value::as_str) == Some("beforeMCPExecution"))
 }
 
 /// The harness session the call belongs to, read from the keys that harness
@@ -341,20 +366,29 @@ fn lenient_ipv4(host: &str) -> Option<Ipv4Addr> {
 /// idle past the bound are dropped first, so the table stays bounded without a
 /// separate sweeper. A store that cannot be opened or written records nothing;
 /// the call is judged on the ports it names itself.
-fn record(guard_home: &Path, harness: &str, harness_session: &str, ports: &[u16], now_unix: i64) {
+fn record(
+    guard_home: &Path,
+    harness: &str,
+    harness_session: &str,
+    ports: &[u16],
+    now_unix: i64,
+) -> bool {
+    let Ok(_gate) = hold_storage_gate(guard_home, Duration::ZERO) else {
+        return false;
+    };
     let Ok(connection) = Connection::open(guard_home.join(STORE_FILE_NAME)) else {
-        return;
+        return false;
     };
     if connection.busy_timeout(WRITE_BUSY_TIMEOUT).is_err()
         || ensure_browser_session_schema(&connection).is_err()
     {
-        return;
+        return false;
     }
     let _ = prune_idle_browser_sessions(&connection, now_unix);
     let session_digest = hex_digest(&format!("{SHELL_LAUNCH_DRIVER}\0{harness_session}"));
     let driver_identity_hash = hex_digest(SHELL_LAUNCH_DRIVER);
-    for port in ports {
-        let _ = record_browser_session(
+    ports.iter().all(|port| {
+        record_browser_session(
             &connection,
             &BrowserSessionObservation {
                 session_digest: &session_digest,
@@ -366,8 +400,9 @@ fn record(guard_home: &Path, harness: &str, harness_session: &str, ports: &[u16]
                 debugging_port: Some(*port),
                 now_unix,
             },
-        );
-    }
+        )
+        .is_ok()
+    })
 }
 
 /// Ends the harness session's browser sessions when `compact_event` (the lifecycle event name,
@@ -394,6 +429,9 @@ pub(crate) fn end_harness_session(guard_home: &Path, harness: &str, payload: &Va
     let Some(harness_session) = harness_session_digest(harness, payload) else {
         return 0;
     };
+    let Ok(_gate) = hold_storage_gate(guard_home, Duration::ZERO) else {
+        return 0;
+    };
     let store = guard_home.join(STORE_FILE_NAME);
     let has_sessions = open_read_only(&store)
         .ok()
@@ -417,14 +455,15 @@ fn recorded_ports(
     harness: &str,
     harness_session: &str,
     now_unix: i64,
-) -> Vec<u16> {
-    let Ok(Some(connection)) = open_read_only(&guard_home.join(STORE_FILE_NAME)) else {
-        return Vec::new();
+) -> Option<Vec<u16>> {
+    let _gate = hold_storage_gate(guard_home, Duration::ZERO).ok()?;
+    let Some(connection) = open_read_only(&guard_home.join(STORE_FILE_NAME)).ok()? else {
+        return Some(Vec::new());
     };
-    if !table_exists(&connection, SESSIONS_TABLE).unwrap_or(false) {
-        return Vec::new();
+    if !table_exists(&connection, SESSIONS_TABLE).ok()? {
+        return Some(Vec::new());
     }
-    known_debugging_ports(&connection, harness, harness_session, now_unix).unwrap_or_default()
+    known_debugging_ports(&connection, harness, harness_session, now_unix).ok()
 }
 
 fn raise(mut result: PreToolResultV1, reason: &str) -> PreToolResultV1 {

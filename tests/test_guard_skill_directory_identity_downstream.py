@@ -298,16 +298,17 @@ def test_primary_upload_uses_exact_skill_document_not_directory_identity(
     requests: list[bytes] = []
 
     def guard_sync_request(_auth_context, *, data, **_kwargs):
-        requests.append(data)
+        if data is not None:
+            requests.append(data)
         return SimpleNamespace(data=data)
 
     runner = SimpleNamespace(
         _guard_sync_request=guard_sync_request,
-        _urlopen_json_with_timeout_retry=lambda **_kwargs: {
-            "storedCount": 1,
-            "hashOnlyCount": 0,
-            "failedCount": 0,
-        },
+        _urlopen_json_with_timeout_retry=lambda request, **_kwargs: (
+            {"enabled": True, "revision": "a" * 64}
+            if request.data is None
+            else {"storedCount": 1, "hashOnlyCount": 0, "failedCount": 0}
+        ),
     )
 
     use_runner_transport(monkeypatch, runner)
@@ -318,6 +319,7 @@ def test_primary_upload_uses_exact_skill_document_not_directory_identity(
         sources=sources,
         workspace_id="workspace-1",
     )
+    assert len(requests) == 1
     payload = json.loads(requests[0])
     uploaded = payload["items"][0]
 
