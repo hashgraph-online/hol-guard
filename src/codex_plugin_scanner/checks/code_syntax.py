@@ -14,11 +14,13 @@ from typing import NamedTuple
 
 # Text handed to one of these can run, or reach a file or page that runs it.
 _PYTHON_TEXT_SINK_RE = re.compile(
-    r"\b(?:exec|compile|subprocess|system|[Pp]open\w*|spawn\w*|run\w*|timeit|evaluate\w*|execute\w*|"
-    r"write\w*|dump\w*|send\w*|render\w*)\b"
+    r"exec|spawn|subprocess|[Pp]open|"
+    r"\b(?:compile|system|run\w*|timeit|evaluate\w*|write\w*|dump\w*|send\w*|render\w*)\b"
 )
+# A file that reads its own documentation or source can run what it says.
+_READS_OWN_TEXT_RE = re.compile(r"__doc__|getdoc|getsource|doctest")
 # Markup and legacy HTML comments follow other rules than script text.
-_MARKUP_RE = re.compile(r"</|/>|<!--|-->")
+_MARKUP_RE = re.compile(r"</|/>|<!--|--!?>")
 _REGEX_AFTER_WORDS = frozenset(
     {"return", "typeof", "instanceof", "in", "case", "do", "else", "void", "delete", "throw"}
 )
@@ -83,7 +85,7 @@ def python_dynamic_calls(content: str, eval_text: re.Pattern[str], script_text: 
     direct = any(map(uses_eval, nodes))
     if not _PYTHON_TEXT_SINK_RE.search(content):
         return PythonCalls(direct, False)
-    docstrings = _docstrings(tree)
+    docstrings = set() if _READS_OWN_TEXT_RE.search(content) else _docstrings(tree)
     texts = [
         node.value
         for node in nodes

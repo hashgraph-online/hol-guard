@@ -32,7 +32,17 @@ FUNCTION_RE = re.compile(r"new\s+Function\s*\(")
 # Workers reach the global eval through ``self``. Many scripts also use the name
 # for a saved ``this``, whose eval is an ordinary method.
 SELF_EVAL_RE = re.compile(r"(?<![\w$.#])self\s*(?:\?\.|\.)\s*eval\s*(?:\?\.)?\s*\(")
-SELF_BINDING_RE = re.compile(r"(?<![\w$.#])self\s*(?:=(?!=)|[,):]|=>)")
+# Only a declaration, an assignment or a parameter gives the name another value;
+# passing it to a call or testing it does not.
+_SELF_IN_LIST = r"[^()]{0,400}(?<![\w$.#])self(?![\w$])[^()]{0,400}"
+SELF_BINDING_RE = re.compile(
+    r"(?<![\w$.#])self\s*=(?!=)"
+    r"|(?<![\w$.#])(?:function|catch)\b[^(){};]{0,200}\(" + _SELF_IN_LIST + r"\)"
+    r"|\(" + _SELF_IN_LIST + r"\)\s*(?::[^=;{}]{0,200})?=>"
+    r"|(?<![\w$.#])(?!(?:if|while|for|switch|with)\b)[\w$]+\s*\(" + _SELF_IN_LIST + r"\)\s*\{"
+    r"|(?<![\w$.#])(?:const|let|var)\s*[{\[][^=;]{0,400}(?<![\w$.#])self(?![\w$])[^=;]{0,400}="
+    r"|(?<![\w$.#])import\b[^;'\"]{0,400}(?<![\w$.#])self(?![\w$])[^;'\"]{0,400}\bfrom\b"
+)
 DECLARATION_SUFFIX_RE = re.compile(
     r"[ \t]*(?:/\*[^\r\n]*\*/[ \t]*)?"
     r"(?:\{|:[ \t]*(?:[^={;\r\n]|=>)+[ \t]*(?:\{|;))"

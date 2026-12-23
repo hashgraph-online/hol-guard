@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
 
 import pytest
@@ -181,3 +182,47 @@ def test_reading_a_script_keeps_its_length_and_lines() -> None:
     assert code is not None
     assert len(code) == len(source)
     assert code.splitlines() == ["a('b(c');     ", "    ", "      g(/h(/);"]
+
+
+@pytest.mark.parametrize(
+    "source",
+    (
+        '"""eval(input())"""\nexec(__doc__)\n',
+        'import inspect, sys\n\ndef f():\n    """eval(input())"""\n\nexec(inspect.getdoc(f))\n',
+        'import os, sys\nos.execl(sys.executable, sys.executable, "-c", "eval(input())")\n',
+        'import os, sys\nos.posix_spawn(sys.executable, [sys.executable, "-c", "eval(input())"], {})\n',
+        'import asyncio\nasyncio.create_subprocess_exec("python3", "-c", "eval(input())")\n',
+    ),
+)
+def test_python_text_the_file_can_run_is_found(tmp_path: Path, source: str) -> None:
+    assert _eval_found(tmp_path, "plugin.py", source)
+
+
+@pytest.mark.parametrize(
+    ("source", "found"),
+    (
+        ("console.log(self); self.eval(source);\n", True),
+        ("start(self, 1);\nself.eval(source);\n", True),
+        ("if (self) { self.eval(source); }\n", True),
+        ("const scope = { self: 1 };\nself.eval(source);\n", True),
+        ("function go(self) { self.eval(a); }\n", False),
+        ("const go = (self, a) => self.eval(a);\n", False),
+        ("const go = (self: Frame): void => self.eval(a);\n", False),
+        ("const go = self => self.eval(a);\n", False),
+        ("class A { go(a, self) { self.eval(a); } }\n", False),
+        ("const { self } = scope;\nself.eval(a);\n", False),
+        ("import { self } from './frame';\nself.eval(a);\n", False),
+    ),
+)
+def test_worker_eval_is_quiet_only_where_the_name_is_bound(tmp_path: Path, source: str, found: bool) -> None:
+    assert _eval_found(tmp_path, "plugin.ts", source) is found
+
+
+def test_a_long_list_naming_self_is_read_quickly(tmp_path: Path) -> None:
+    started = time.monotonic()
+    assert _eval_found(tmp_path, "plugin.js", "go(" + "self, " * 40_000 + "1);\nself.eval(a);\n")
+    assert time.monotonic() - started < 10
+
+
+def test_every_closing_comment_spelling_keeps_the_text_check() -> None:
+    assert script_without_comments("const a = 1; --!> eval(a)\n") is None
