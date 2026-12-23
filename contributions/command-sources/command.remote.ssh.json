@@ -10002,6 +10002,190 @@
                     },
                     "op": "arguments.v1"
                   }
+                },
+                {
+                  "config": {},
+                  "matchers": [
+                    {
+                      "config": {
+                        "excluded_first_arguments": [],
+                        "executables": [
+                          "ssh",
+                          "ssh.cmd",
+                          "ssh.exe"
+                        ],
+                        "forbidden_flags": [
+                          "-V"
+                        ],
+                        "minimum_operands": 1,
+                        "options_with_values": [
+                          "-B",
+                          "-D",
+                          "-E",
+                          "-F",
+                          "-I",
+                          "-J",
+                          "-L",
+                          "-O",
+                          "-P",
+                          "-Q",
+                          "-R",
+                          "-S",
+                          "-W",
+                          "-b",
+                          "-c",
+                          "-e",
+                          "-i",
+                          "-l",
+                          "-m",
+                          "-o",
+                          "-p",
+                          "-w"
+                        ],
+                        "required_flags": [
+                          "-E"
+                        ]
+                      },
+                      "op": "operand-gated-flags.v1"
+                    },
+                    {
+                      "config": {
+                        "excluded_first_arguments": [],
+                        "executables": [
+                          "ssh",
+                          "ssh.cmd",
+                          "ssh.exe"
+                        ],
+                        "forbidden_flags": [
+                          "-V"
+                        ],
+                        "minimum_operands": 1,
+                        "options_with_values": [
+                          "-B",
+                          "-D",
+                          "-E",
+                          "-F",
+                          "-I",
+                          "-J",
+                          "-L",
+                          "-O",
+                          "-P",
+                          "-Q",
+                          "-R",
+                          "-S",
+                          "-W",
+                          "-b",
+                          "-c",
+                          "-e",
+                          "-i",
+                          "-l",
+                          "-m",
+                          "-o",
+                          "-p",
+                          "-w"
+                        ],
+                        "required_flags": [
+                          "-F"
+                        ]
+                      },
+                      "op": "operand-gated-flags.v1"
+                    },
+                    {
+                      "config": {
+                        "cluster_options_with_values": [
+                          "-B",
+                          "-D",
+                          "-E",
+                          "-F",
+                          "-I",
+                          "-J",
+                          "-L",
+                          "-O",
+                          "-P",
+                          "-Q",
+                          "-R",
+                          "-S",
+                          "-W",
+                          "-b",
+                          "-c",
+                          "-e",
+                          "-i",
+                          "-l",
+                          "-m",
+                          "-o",
+                          "-p",
+                          "-w"
+                        ],
+                        "executables": [
+                          "ssh",
+                          "ssh.cmd",
+                          "ssh.exe"
+                        ],
+                        "forbidden_flags": [],
+                        "ignored_values": [],
+                        "option_names": [
+                          "-o"
+                        ],
+                        "required_key_values": [],
+                        "value_keys": [
+                          "include"
+                        ]
+                      },
+                      "op": "option-value-key.v1"
+                    },
+                    {
+                      "config": {
+                        "cluster_options_with_values": [
+                          "-B",
+                          "-D",
+                          "-E",
+                          "-F",
+                          "-I",
+                          "-J",
+                          "-L",
+                          "-O",
+                          "-P",
+                          "-Q",
+                          "-R",
+                          "-S",
+                          "-W",
+                          "-b",
+                          "-c",
+                          "-e",
+                          "-i",
+                          "-l",
+                          "-m",
+                          "-o",
+                          "-p",
+                          "-w"
+                        ],
+                        "executables": [
+                          "ssh",
+                          "ssh.cmd",
+                          "ssh.exe"
+                        ],
+                        "forbidden_flags": [
+                          "-G",
+                          "-O",
+                          "-Q",
+                          "-V"
+                        ],
+                        "ignored_values": [
+                          "no",
+                          "none"
+                        ],
+                        "option_names": [
+                          "-o"
+                        ],
+                        "required_key_values": [],
+                        "value_keys": [
+                          "permitlocalcommand"
+                        ]
+                      },
+                      "op": "option-value-key.v1"
+                    }
+                  ],
+                  "op": "any.v1"
                 }
               ],
               "op": "all.v1"

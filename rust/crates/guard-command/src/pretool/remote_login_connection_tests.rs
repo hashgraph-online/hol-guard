@@ -35,6 +35,7 @@ fn a_login_with_its_own_settings_names_its_rule() {
         "ssh -F \\\n  ssh.conf \\\n  web-1 \\\n  2>&1",
         "ssh -F 'ssh.conf' web-1 2>&1 | head -5",
         "mosh --ssh=\"ssh -p 2222\" web-1",
+        "cat notes.txt | ssh -o SessionType=none web-1",
     ] {
         for state in [&unset, &others] {
             let (action, rules) = decide(state, command);
