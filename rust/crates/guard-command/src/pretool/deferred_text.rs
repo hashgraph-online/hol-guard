@@ -342,10 +342,15 @@ fn redirection(word: &str) -> Option<&str> {
 }
 
 /// Whether a builtin other than `trap` is given text to run later. An operand
-/// the shell expands could be the option that does so.
+/// the shell expands could be the option that does so, and a file name matching
+/// a pattern could be an alias definition.
 fn calls_back(builtin: &str, operands: &[String]) -> bool {
     let options: &[char] = match builtin {
-        "alias" => return operands.iter().any(|word| word.contains(['=', '$', '`'])),
+        "alias" => {
+            return operands
+                .iter()
+                .any(|word| word.contains(['=', '$', '`', '*', '?', '[']))
+        }
         "sched" => return !operands.is_empty(),
         "mapfile" | "readarray" => &['C'],
         "complete" | "compgen" => &['C', 'F'],
@@ -367,7 +372,10 @@ fn calls_back(builtin: &str, operands: &[String]) -> bool {
             target_follows = redirect.is_empty() && !value;
             return false;
         }
-        word.starts_with(['$', '`']) && !target || word.starts_with('-') && word.contains(options)
+        // `compgen -G '*.py'` takes the pattern as its value.
+        word.starts_with(['$', '`']) && !target
+            || word.starts_with(['*', '?', '[']) && !target && !value
+            || word.starts_with('-') && (word.contains(options) || word.contains(['*', '?', '[']))
     })
 }
 
