@@ -217,6 +217,8 @@ mod git_plan;
 mod inline_git;
 #[cfg(test)]
 mod inline_git_tests;
+#[cfg(all(test, unix))]
+mod inline_venv_tests;
 mod launch_roots;
 mod launch_shebang;
 mod mapping;

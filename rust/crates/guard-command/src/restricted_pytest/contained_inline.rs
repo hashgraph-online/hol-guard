@@ -77,7 +77,15 @@ pub(super) fn prepare_inline(input: &Input) -> Result<Value, RestrictedPytestErr
     // A program that runs Git can read the repository through it; the plan
     // names that Git so the sandbox can exec it and the run finds it on PATH.
     super::super::inline_git::grant(&mut plan, &argv[index..], &input.search_path);
-    let mut command = vec![plan["executable"].as_str().unwrap().to_owned()];
+    // Python finds its packages from the path it was started by: a virtual
+    // environment's `bin/python` names the environment, and the interpreter it
+    // links to does not. Node has no such prefix and runs as its own image.
+    let started = if node {
+        &plan["executable"]
+    } else {
+        &plan["command"][0]
+    };
+    let mut command = vec![started.as_str().unwrap().to_owned()];
     command.extend(runtime);
     command.extend_from_slice(&argv[index..]);
     plan["profile_version"] = json!(if node {
