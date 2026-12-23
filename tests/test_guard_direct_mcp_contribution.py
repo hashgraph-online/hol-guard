@@ -45,6 +45,21 @@ def test_validates_runnable_example():
     validate_mcp_contribution(payload())
 
 
+def test_delphi_breakpoint_deletion_requires_review_after_local_enable():
+    catalog_id = "command.mcp-delphi-debugger"
+    call = artifact("delphi-debugger-mcp", tool="debug_breakpoint_delete")
+    decide = extension_driver.apply_contributed_mcp_decision
+    local = _AuthorityStore((_layer(ControlLayerKind.LOCAL_ADMIN, catalog_id, ControlState.ENABLED),))
+    cloud = _AuthorityStore((_layer(ControlLayerKind.SIGNED_CLOUD, catalog_id, ControlState.ENABLED),))
+    disabled = _AuthorityStore((_layer(ControlLayerKind.LOCAL_ADMIN, catalog_id, ControlState.DISABLED),))
+
+    for store in (_AuthorityStore(), cloud, disabled):
+        assert decide(store, call, "allow") is None
+    assert decide(local, call, "allow")[:2] == ("review", "catalog-mcp-extension")
+    assert decide(local, call, "block") is None
+    assert decide(local, artifact("delphi-debugger-mcp", tool="debug_breakpoint_list"), "allow") is None
+
+
 @pytest.mark.parametrize(
     "command",
     [

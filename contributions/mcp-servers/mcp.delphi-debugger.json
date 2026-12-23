@@ -100,7 +100,7 @@
     },
     {
       "name": "debug_breakpoint_delete",
-      "state": "inherit"
+      "state": "review"
     },
     {
       "name": "debug_breakpoint_enable",
