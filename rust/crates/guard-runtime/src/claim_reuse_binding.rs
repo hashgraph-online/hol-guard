@@ -145,15 +145,24 @@ pub(crate) fn local_device(connection: &Connection) -> rusqlite::Result<Option<(
 /// one local device. A direct request cannot choose arbitrary keys or bypass
 /// the budget by racing the caller's pre-dispatch compatibility selection.
 fn snapshot_binding_budget(connection: &Connection) -> StoreResult<bool> {
-    let (count, distinct, total, widest, invalid): (i64, i64, i64, i64, i64) = connection.query_row(
-        "select count(*), count(distinct state_key), \
+    let (count, distinct, total, widest, invalid): (i64, i64, i64, i64, i64) = connection
+        .query_row(
+            "select count(*), count(distinct state_key), \
                 coalesce(sum(length(cast(payload_json as blob))), 0), \
                 coalesce(max(length(cast(payload_json as blob))), 0), \
                 coalesce(sum(case when typeof(payload_json) = 'text' then 0 else 1 end), 0) \
          from sync_state where state_key in (?, ?, ?, ?, ?, ?)",
-        rusqlite::params_from_iter(BUNDLE_STATE_KEYS.into_iter().chain([OAUTH_STATE_KEY])),
-        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
-    )?;
+            rusqlite::params_from_iter(BUNDLE_STATE_KEYS.into_iter().chain([OAUTH_STATE_KEY])),
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                ))
+            },
+        )?;
     if count > BUNDLE_STATE_KEYS.len() as i64 + 1
         || count != distinct
         || total > CLAIM_SOURCE_TOTAL_BYTES
@@ -183,10 +192,9 @@ pub(crate) fn snapshot_bundle_binding(connection: &Connection) -> StoreResult<Va
     }
     let mut binding = ClaimEvidenceBindingV1::default();
     for key in BUNDLE_STATE_KEYS {
-        binding.sync_state_sha256.insert(
-            key.to_owned(),
-            sync_state_digest(connection, key)?,
-        );
+        binding
+            .sync_state_sha256
+            .insert(key.to_owned(), sync_state_digest(connection, key)?);
     }
     if let Some(stored) = sync_state_payload(connection, OAUTH_STATE_KEY)? {
         // The Python producer rejects malformed JSON rather than reading it
@@ -199,18 +207,19 @@ pub(crate) fn snapshot_bundle_binding(connection: &Connection) -> StoreResult<Va
             .get("workspace_id")
             .and_then(Value::as_str)
             .filter(|id| {
-                !id.chars().all(|ch| {
-                    ch.is_whitespace() || matches!(ch, '\u{001c}'..='\u{001f}')
-                })
+                !id.chars()
+                    .all(|ch| ch.is_whitespace() || matches!(ch, '\u{001c}'..='\u{001f}'))
             });
         if workspace.is_some_and(|id| id.len() > CLAIM_BINDING_OUTPUT_BYTES) {
             return Err(StoreError::Invalid(CLAIM_BINDING_LIMIT));
         }
         binding.cloud_workspace_id = workspace.map(str::to_owned);
     }
-    binding.device = local_device(connection)?.map(|(installation_id, device_label)| {
-        ClaimDeviceBindingV1 { installation_id, device_label }
-    });
+    binding.device =
+        local_device(connection)?.map(|(installation_id, device_label)| ClaimDeviceBindingV1 {
+            installation_id,
+            device_label,
+        });
     let answer = serde_json::to_value(binding)
         .map_err(|_| StoreError::Invalid("native_guard_store_claim_binding_invalid"))?;
     // The binding itself must fit the existing consuming claim/lookup/Bash
