@@ -454,6 +454,7 @@ pub(crate) fn settings_current(
     let mut argv = template.command.clone();
     argv.push(config);
     let groups_current = contract.runtime_groups.iter().all(|group| {
+        let argv = crate::claude_hook_fail_closed::guarded(&group.event, &argv);
         let expected = expected_handler(group, &argv);
         group_matches(contract, group, hooks.get(&group.event), &expected)
     });

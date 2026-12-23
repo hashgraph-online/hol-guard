@@ -75,7 +75,25 @@ def test_counter_read_inherits_the_caller_deadline(tmp_path: Path, monkeypatch: 
     monkeypatch.setattr(native_resident_client, "native_resident_client_request", request)
     assert direct_counter_observation.resident_counter_snapshot(worker, deadline_monotonic=deadline) is None
     assert requests == [deadline]
-    monkeypatch.setattr(
-        native_runtime, "native_runtime_status", lambda **_: pytest.fail("started an expired read")
-    )
+    monkeypatch.setattr(native_runtime, "native_runtime_status", lambda **_: pytest.fail("started an expired read"))
     assert direct_counter_observation.resident_counter_snapshot(worker, deadline_monotonic=0.0) is None
+
+
+@pytest.mark.parametrize(
+    ("table", "usable"),
+    [({"omp": {"answer": 2}}, True), ({"omp": {"answer": -1}}, False), ({"omp": 2}, False), ([], False)],
+)
+def test_receipt_only_answers_are_read_from_their_own_table(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, table: object, usable: bool
+) -> None:
+    status = SimpleNamespace(
+        available=True, compatible=True, identity=SimpleNamespace(path=tmp_path / "hol-guard-runtime")
+    )
+    counters = {"schema": "guard-hook-direct-route-counters.v1", "by_harness": {}, "receipt_only": table}
+    reply = {"schema": "guard-hook-direct-evidence-batch.v1", "epoch": "e1", "counters": counters}
+    monkeypatch.setattr(native_runtime, "native_runtime_status", lambda **_: status)
+    monkeypatch.setattr(
+        native_resident_client, "native_resident_client_request", lambda **_: json.dumps(reply).encode()
+    )
+    snapshot = direct_counter_observation.resident_counter_snapshot(SimpleNamespace(guard_home=tmp_path))
+    assert snapshot == ({"epoch": "e1", "resident": {}, "receipt_only": table} if usable else None)

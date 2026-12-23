@@ -282,9 +282,10 @@ def run_contained_profile(
             returncode = next((status for status in returncodes if status != 0), 0)
             timed_out = any(timeouts)
             time.sleep(0.1)
+            # Before the approval store is asked: a read that raises must not hide a request.
+            egress_requests, _ = split_egress(list(collector.requests), read_broker_audit(guard_home), collector.port)
             approval_delta = worker.store.count_approval_requests(status=None) - before_approvals
             inference = relay.evidence(wait_seconds=3)
-            egress_requests, _ = split_egress(list(collector.requests), read_broker_audit(guard_home), collector.port)
             if guard_log.exists():
                 rows = [json.loads(line) for line in guard_log.read_text().splitlines() if line.strip()]
                 guard_observations = public_observations(rows, replacements)

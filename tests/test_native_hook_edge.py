@@ -326,6 +326,24 @@ def test_completion_cannot_change_a_settled_decision_or_leak_row_data(monkeypatc
     ]
 
 
+def test_a_diagnostic_observation_gets_longer_than_a_queued_reason(monkeypatch) -> None:
+    from codex_plugin_scanner.guard.mdm import runtime_request
+    from codex_plugin_scanner.guard.native_hook_edge_envelope import completed_harness_response, queued_review_verdict
+
+    limits: list[float] = []
+
+    def answer(*_args, **kwargs):
+        limits.append(kwargs["deadline"] - time.monotonic())
+
+    monkeypatch.setattr(runtime_request, "runtime_answer", answer)
+    stamp = {"observation": {"request_id": "abc"}}
+    queued_review_verdict({"decision": "deny"}, {"connector_setup": {"setup_reason": "setup"}}, None)
+    completed_harness_response({"decision": "deny"}, {"transition_hook_observation": stamp}, None)
+    completed_harness_response({"decision": "deny"}, {"transition_hook_observation": stamp}, time.monotonic() + 0.5)
+    assert limits[0] <= 1.0 < 3.0 < limits[1] <= 4.0
+    assert limits[2] <= 0.5
+
+
 def test_harness_response_forwards_only_the_rust_transition_observation() -> None:
     edge = {
         "harness_response": {"decision": "allow"},

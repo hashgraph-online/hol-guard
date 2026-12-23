@@ -135,7 +135,10 @@ fetch. The harness is the one Guard verified by its signed executable, which onl
 otherwise the one the process's own harness markers name. A marker can only add this review, never
 remove one, and the person's own terminal keeps the shim's own rules. The scripted case
 `broker-package-shim-session-hook-held` runs `npx` from a Claude Code session hook and expects the
-fetch held.
+fetch held. Where a registry settings file in the project, above it or in the home folder, or a source
+or option on the command, keeps the broker from judging the fetch, the shim asks as the hook route
+does; `broker-package-shim-registry-settings-held` runs the same hook with such a file in the home
+folder. A tool installed in the project starts without a question either way.
 
 ## Open work
 

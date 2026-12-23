@@ -7,15 +7,14 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard.native_context import context_runtime_executable_identity
 from codex_plugin_scanner.guard.runtime import approval_context as approval_context_module
 from codex_plugin_scanner.guard.runtime.approval_context import (
     APPROVAL_CONTEXT_TOKEN_PREFIX,
     NativeContextDigestUnavailableError,
     approval_context_token_is_well_formed,
-    build_approval_context_token,
     build_runtime_launch_identity,
 )
+from tests.approval_context_scenarios import build_approval_context_token, context_runtime_executable_identity
 from tests.resident_probe_support import approval_context_tokens_validation_reason
 
 

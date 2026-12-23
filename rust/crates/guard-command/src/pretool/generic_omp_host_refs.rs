@@ -118,8 +118,16 @@ fn no_reply_named_folder(cwd: Option<&str>) -> bool {
         .filter(|cwd| cwd.is_absolute())
         .is_some_and(|cwd| {
             std::fs::symlink_metadata(cwd.join("out:"))
-                .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+                .is_err_and(|error| no_such_entry(error.kind()))
         })
+}
+
+/// Windows allows no file or folder name with a colon in it, so it calls the
+/// name invalid where other systems say there is no such entry. Elsewhere an
+/// invalid name says nothing about the entry and keeps the read reviewed.
+fn no_such_entry(kind: std::io::ErrorKind) -> bool {
+    kind == std::io::ErrorKind::NotFound
+        || (cfg!(windows) && kind == std::io::ErrorKind::InvalidFilename)
 }
 
 /// `local://` lists the session's scratch root and `local://<name>` reads one

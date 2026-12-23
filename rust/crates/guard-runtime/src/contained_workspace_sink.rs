@@ -43,10 +43,17 @@ mod failure_record;
 pub(crate) use failure_record::run;
 #[path = "contained_workspace_sink_filters.rs"]
 mod filters;
+#[path = "contained_workspace_sink_folder_refusal.rs"]
+mod folder_refusal;
+#[cfg(not(target_os = "linux"))]
+#[path = "contained_workspace_sink_git_watch.rs"]
+mod git_watch;
 #[path = "contained_workspace_sink_grant.rs"]
 mod grant;
 #[path = "contained_workspace_sink_journal.rs"]
 mod journal;
+#[path = "contained_workspace_sink_launcher.rs"]
+pub(super) mod launcher;
 #[path = "contained_workspace_sink_native_reply.rs"]
 mod native_reply;
 #[path = "contained_node_build_sink.rs"]
@@ -115,6 +122,9 @@ pub(crate) use readonly::readonly_shape;
 #[cfg(test)]
 pub(crate) use split::PUBLISH_REASON;
 
+#[cfg(target_os = "macos")]
+pub(crate) use runner::{close_for_launcher, open_for_launcher};
+
 pub(crate) const SINK_COMMAND: &str = "contained-workspace-sink";
 pub(crate) const LAUNCH_COMMAND: &str = "contained-workspace-launch";
 pub(crate) const WORKSPACE_REASON: &str = "native_workspace_containment_required";
@@ -127,6 +137,7 @@ const SANDBOX_UNAVAILABLE: &str = "pytest_restricted_sandbox_unavailable";
 const RECEIPT_ONLY_FIELD: &str = "guard_containment_receipt_only";
 const PLAN_MISMATCH: &str = "The workspace sandbox plan does not match the authorized command.";
 const INVALID_PLAN: &str = "Invalid workspace sandbox plan.";
+const READS_CHANGED: &str = "A file the sandbox was to read changed before it started.";
 const PLAN_FIELDS: [&str; 20] = [
     "profile_version",
     "backend",
@@ -379,7 +390,21 @@ impl Authority<'_> {
 
 use guard_command::contained_expectation::workspace_receipt as receipt_matches;
 
+/// Run the command in the box rooted at `workspace`, noting a folder the
+/// launch could not search so the next hook reviews it.
 fn run_workspace_contained(
+    payload: &Map<String, Value>,
+    workspace: &Path,
+    authority: &Authority<'_>,
+    first_receipt: &Map<String, Value>,
+    signals: &process::Signals,
+) -> Outcome<i32> {
+    run_in_box(payload, workspace, authority, first_receipt, signals).map_err(|failure| {
+        folder_refusal::remember(failure, &authority.arguments.guard_home, workspace)
+    })
+}
+
+fn run_in_box(
     payload: &Map<String, Value>,
     workspace: &Path,
     authority: &Authority<'_>,
@@ -446,6 +471,15 @@ fn run_workspace_contained(
         }
         None => None,
     };
+    // Planning and the plan's check see what the hook's check saw.
+    let view_payload = Value::Object(payload.clone());
+    let _view = guard_command::contained_box_view::open(
+        Some(&authority.arguments.guard_home),
+        &authority.arguments.harness,
+        crate::contained_prompt_grants::session_of(&authority.arguments.harness, &view_payload),
+        Path::new(&root),
+        Some(Path::new(&home)),
+    );
     let plan = clock::time(Stage::Profile, || {
         let plan = native("prepare_workspace_contained", input)?;
         validated_plan(
@@ -507,6 +541,11 @@ fn run_workspace_contained(
         )
     })?;
     signals.clean_up(private.path.clone());
+    plan_check::link_home_reads(
+        &private.path.join("home"),
+        &authority.arguments.home,
+        &plan.pinned_reads,
+    );
     grant::link_state(&private.path, expected.as_ref(), &plan.capabilities)?;
     let egress = egress::open(authority.arguments, payload, &root);
     let session = payload
@@ -535,6 +574,7 @@ fn run_workspace_contained(
         journal: &journal,
         upstream_refused: std::cell::Cell::new(None),
         config_refused: std::cell::Cell::new(None),
+        git_unchecked: std::cell::Cell::new(false),
     };
     // Declared after the box's values, so on every exit it drops first and
     // the teardown interval covers their drops, early returns included.
@@ -545,6 +585,9 @@ fn run_workspace_contained(
         let exit_code = launch.contained(&["/bin/sh".into(), "-c".into(), prefix.clone()])?;
         if exit_code != 0 {
             return Ok(exit_code);
+        }
+        if launch.git_unchecked.get() {
+            return Err(unchecked_git());
         }
     }
     if let Some(arguments) = &plan.bootstrap {
@@ -557,6 +600,19 @@ fn run_workspace_contained(
     let ran = launch.contained(&plan.argv);
     signals.want_terminal(false);
     let mut exit_code = ran?;
+    if launch.git_unchecked.get() {
+        // Everything below may start Git outside the box.
+        return match &plan.suffix {
+            Some(_) if exit_code == 0 => Err(unchecked_git()),
+            _ => Ok(exit_code),
+        };
+    }
+    if exit_code == 0 {
+        if let Some(note) = guard_command::skipped_hook_notice(command, workspace) {
+            let _ =
+                std::io::Write::write_all(&mut std::io::stderr(), format!("{note}\n").as_bytes());
+        }
+    }
     if let Some(held) = launch.upstream_refused.get() {
         upstream::record_refused(command, workspace, &private.path, &signals.output, held);
     }
@@ -598,6 +654,14 @@ fn native(operation: &str, mut input: Value) -> Outcome<Value> {
         Ok(reply) => envelope(reply),
         Err(code) => Err(unavailable(code)),
     }
+}
+
+/// The checks of a chain ran, but Git's data after them is not known.
+fn unchecked_git() -> Failure {
+    Failure::new(
+        SANDBOX_UNAVAILABLE,
+        "The first part of this command ran. The Git steps after it did not run, because HOL Guard could not finish checking Git's data first.",
+    )
 }
 
 fn native_budget() -> crate::request_context_op::Budget {
