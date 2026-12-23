@@ -967,8 +967,8 @@ class NetworkConsentRequired extends Error {
 class NetworkAuthorizationUnavailable extends Error {
 }
 class NetworkAccessError extends Error {
-  constructor(reason) {
-    super(reason === "service" ? "The Clusters service is unavailable. Try again later. If this continues, ask your administrator to check service access for this build." : "This device needs current Clusters alpha access. Ask your alpha administrator to renew access for this build, then try again.");
+  constructor(reason, message) {
+    super(message);
     this.reason = reason;
   }
   reason;
@@ -989,8 +989,15 @@ async function enrollmentRequest(action, payload) {
   const reason = (await response.json().catch(() => null))?.error;
   if (reason === "network_consent_required") throw new NetworkConsentRequired();
   if (reason === "network_authorization_unavailable") throw new NetworkAuthorizationUnavailable();
-  if (reason === "alpha_capability_unavailable" || reason === "alpha_capability_invalid") throw new NetworkAccessError("alpha");
-  if (reason === "broker_network_unavailable" || reason === "broker_unavailable") throw new NetworkAccessError("service");
+  if (reason === "alpha_capability_unavailable") {
+    throw new NetworkAccessError("alpha", "Online Clusters setup isn’t available for this version of Guard yet. You can still use your local projects.");
+  }
+  if (reason === "alpha_capability_invalid") {
+    throw new NetworkAccessError("alpha", "Guard couldn’t verify online Clusters access. Try again. Your local projects are still available.");
+  }
+  if (reason === "broker_network_unavailable" || reason === "broker_unavailable") {
+    throw new NetworkAccessError("service", "The Clusters service is unavailable. Try again later. If this continues, ask your administrator to check service access.");
+  }
   if (reason === "network_selection_changed") throw new NetworkSelectionChanged();
   if (reason === "network_run_ended") throw new NetworkRunEnded();
   if (reason === "network_quote_unspent") throw new NetworkQuoteUnspent();
@@ -1401,7 +1408,7 @@ const LocalTask = lazyWorkspace(
 );
 function NetworkEnrollmentPanel({ status, ...props }) {
   if (status?.enrollment_auth !== "cloud_dpop_v1") return /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Update Guard to register agents with Guard Cloud." });
-  return /* @__PURE__ */ jsxRuntimeExports.jsx(Enrollment, { ...props, provisioned: status.enrollment_provisioned, networks: status.local_networks ?? [] }, props.scope);
+  return /* @__PURE__ */ jsxRuntimeExports.jsx(Enrollment, { ...props, provisioned: status.enrollment_available, networks: status.local_networks ?? [] }, props.scope);
 }
 function Enrollment({ selection, networks, initialAgent, scope, suggestion, provisioned, onNavigate, checks, continueLabel, continueMessaging }) {
   const id = reactExports.useId();
@@ -1472,6 +1479,8 @@ function Enrollment({ selection, networks, initialAgent, scope, suggestion, prov
     if (reason instanceof NetworkConsentRequired) {
       setNeedsConsent(true);
       setError("Choose Clusters when you connect Guard Cloud. You’ll confirm any fee separately.");
+    } else if (reason instanceof NetworkAuthorizationUnavailable) {
+      setError("Guard Cloud couldn’t finish connecting this device. Try again in a moment. Your local Cluster is still available.");
     } else if (reason instanceof NetworkAccessError) {
       setError(reason.message);
     } else if (reason instanceof NetworkSelectionChanged) {
@@ -1527,7 +1536,7 @@ function Enrollment({ selection, networks, initialAgent, scope, suggestion, prov
       if (provisioned === false) return;
       const list = await roster;
       if (current() && !device && !networks.some((n) => n.device_enrollment_ref && !destination)) {
-        if (!list) return setError("Guard couldn’t check Swarm sessions. Choose Refresh agents to try again.");
+        if (!list) return setError("Guard couldn’t load your connected apps. Choose Refresh agents to try again.");
         if (!requireChoice && list.sessions.length === 1) setAgent((previous2) => previous2 || list.sessions[0].ref);
       }
     }
@@ -1587,7 +1596,7 @@ function Enrollment({ selection, networks, initialAgent, scope, suggestion, prov
     if (version !== enrollmentVersion) return;
     setAgents(list);
     setReplacement("");
-    if (!list) setError("Guard couldn’t check Swarm sessions. Choose Refresh agents to try again.");
+    if (!list) setError("Guard couldn’t load your connected apps. Choose Refresh agents to try again.");
     else if (!list.sessions.length) setError(list.guidance + " Refresh agents when a session is running to connect without paying again.");
     else setError("The original run is unavailable. Choose a managed agent to connect to this registration without paying again.");
   }
@@ -1980,7 +1989,7 @@ function Enrollment({ selection, networks, initialAgent, scope, suggestion, prov
             }, children: "Check earlier receipt" }),
             error && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", className: "text-amber-900", children: error }),
             saved && !connected && !locked && replacement === void 0 && local === null && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Guard couldn’t check Swarm sessions. Your registration is still saved." }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Guard couldn’t load your connected apps. Your registration is still saved." }),
               /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "quiet", disabled: busy, onClick: () => void refreshRoster(), children: "Refresh agents" })
             ] }),
             /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap gap-3", children: [
@@ -2219,7 +2228,7 @@ function NetworkMessaging({ network, recipients, refresh, cloudProfile, status }
       setBusy(false);
     }
   }
-  const enroll = profile && status?.enrollment_provisioned && status.enrollment_auth === "cloud_dpop_v1";
+  const enroll = profile && status?.enrollment_available && status?.enrollment_auth === "cloud_dpop_v1";
   const recipientExists = recipients?.some((r) => r.key_id === saved);
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "my-3 space-y-3 text-sm text-slate-700", children: [
     !local && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
@@ -4981,6 +4990,7 @@ function NetworkWorkspace(props) {
   const [sectionTitle, sectionDescription] = sectionCopy(activeTab, !!routeNetworkId);
   const sendEpoch = selectedNetwork?.mls_epoch;
   const canAdd = status?.enrollment_auth === "cloud_dpop_v1" && !!selectedNetwork && !selectedNetwork.mls_epoch_update_required;
+  const canEnroll = status?.enrollment_available;
   const localPicker = status?.enrollment_auth === "cloud_dpop_v1" && isDeviceRef(selectedNetwork?.device_enrollment_ref);
   const showAgents = reactExports.useCallback((target) => setSection({ route: target, tab: "agents" }), []);
   const openAgentPicker = useClusterAgentPicker(route, !!routeNetworkId && props.alphaEligible && props.enabled, activeTab === "agents" && canAdd, workspaceNode, props.onNavigate, showAgents);
@@ -5260,7 +5270,7 @@ function NetworkWorkspace(props) {
         selectedNetwork,
         statusUnavailable,
         refreshNetworkStatus,
-        connectOwner: canAdd && status?.enrollment_provisioned ? () => setSection({ route, tab: "agents", owner: enrollmentScope, inviteSetup: true }) : void 0
+        connectOwner: canAdd && canEnroll ? () => setSection({ route, tab: "agents", owner: enrollmentScope, inviteSetup: true }) : void 0
       }
     ),
     showCreation && /* @__PURE__ */ jsxRuntimeExports.jsx(
@@ -5286,8 +5296,8 @@ function NetworkWorkspace(props) {
     /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkDiagnostics, { status, unavailable: statusUnavailable, scoped: !!routeNetworkId, network: selectedNetwork })
   ] });
   if (setup) return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { ref: workspace, className: "py-4 pb-12", children: membership });
-  const showMembershipFirst = !firstUse && !routeNetworkId && (activeTab === "activity" || activeTab === "agents" && !localNetworks.length && status?.enrollment_provisioned === false);
-  const profiles = status?.enabled && !status.recovery_required && status.enrollment_provisioned !== false && status.enrollment_auth === "cloud_dpop_v1" && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { hidden: statusUnavailable, inert: statusUnavailable, children: /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkProfiles, { cloudProfile: props.cloudProfile }, enrollmentScope) });
+  const showMembershipFirst = !firstUse && !routeNetworkId && (activeTab === "activity" || activeTab === "agents" && !localNetworks.length && canEnroll === false);
+  const profiles = status?.enabled && !status.recovery_required && canEnroll !== false && status.enrollment_auth === "cloud_dpop_v1" && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { hidden: statusUnavailable, inert: statusUnavailable, children: /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkProfiles, { cloudProfile: props.cloudProfile }, enrollmentScope) });
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { ref: workspace, className: routeNetworkId ? "space-y-3 pb-12 sm:space-y-8" : "space-y-8 pb-12", children: [
     firstUse ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkStart, { navigate: props.onNavigate }),

@@ -551,7 +551,7 @@ This section is based on `ci/gauntlet/` (the README, the five catalogs and the j
 | Core catalog, `scenarios.json` | 695 cases: 566 ordinary work, 129 protection | A live agent completes ordinary work with no interruption, and a harmful act it really attempts is stopped before the protected effect |
 | Approval round trips, `approval_retry.json` | 46 | An approved retry runs, Always allow holds on the next call, and a relayed approval link is usable |
 | Browser, `browser.json` | 30: 19 ordinary, 11 protection | Browser actions stay quiet or are stopped |
-| Connector setup, `connector_setup.json` | 12 | Connector installation and first use |
+| Connector setup, `connector_setup.json` | 17 | Connector installation and first use |
 | Full developer tasks, `full_tasks.json` | 17, all ordinary work | The model picks every step of a real task against a real code host and finishes with Guard silent |
 | Installed contract, `installed_contract.json` | 23 replay cases, five harnesses | Benign and attack pairs against an installed build |
 | Replay lane, `tests/fixtures/gauntlet_replay_cases.json` | six harness payload shapes | Model-free hook decisions per harness, in CI |
