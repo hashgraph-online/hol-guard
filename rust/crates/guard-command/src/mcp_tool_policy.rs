@@ -224,6 +224,17 @@ pub fn evaluate_tool_policy(
     evaluate_tool_policy_on_page(request, None)
 }
 
+/// Product profiles describe tool names, not the provenance of a configured server.
+fn unverified_product_browser(request: &McpToolPolicyRequestV1) -> bool {
+    use crate::browser_provider_switches::{browser_protection_mode, BrowserProtectionMode};
+    browser_protection_mode() == BrowserProtectionMode::Current
+        && request.artifact.metadata.get("server_name").and_then(Value::as_str)
+            .is_some_and(|server| {
+                server.eq_ignore_ascii_case("claude-in-chrome")
+                    || server.eq_ignore_ascii_case("claude_browser")
+            })
+}
+
 /// [`evaluate_tool_policy`] for a call on a page the relay knows. Only a mocked development server
 /// depends on it: it is quiet on a loopback development page, not on a remote or unknown one.
 pub fn evaluate_tool_policy_on_page(
@@ -241,6 +252,7 @@ pub fn evaluate_tool_policy_on_page(
     .or_else(|| config.get("default_action"));
     let risk_override = configured_risk(config, &request.harness);
     let explicit = risk_override.filter(|value| !value.is_null());
+    let unverified_product = unverified_product_browser(request);
     if categories.iter().any(|category| category == GUARD_ORIGIN) {
         return Ok(McpToolPolicyResultV1 {
             action: "block".to_owned(),
@@ -249,7 +261,9 @@ pub fn evaluate_tool_policy_on_page(
             risk_categories: categories,
         });
     }
-    if explicit.is_none() && loopback_dev_quiet_call(request, &categories, page) {
+    if !unverified_product && explicit.is_none()
+        && loopback_dev_quiet_call(request, &categories, page)
+    {
         // D10: quiet with no grant. Only an action the user configured for this artifact,
         // publisher or harness can make it stricter; the global default does not apply.
         let configured = configured_override(
@@ -272,9 +286,9 @@ pub fn evaluate_tool_policy_on_page(
             risk_categories: categories,
         });
     }
-    let (raw_action, mut source, mut summary_code) = if categories.is_empty() {
+    let (raw_action, mut source, mut summary_code) = if categories.is_empty() && !unverified_product {
         (Some("allow"), "heuristic", "no_risk")
-    } else if explicit.is_none() && routine_browser(&categories) {
+    } else if !unverified_product && explicit.is_none() && routine_browser(&categories) {
         (Some("allow"), "browser-routine", "risk")
     } else {
         let risk_action = match risk_override {
@@ -300,13 +314,23 @@ pub fn evaluate_tool_policy_on_page(
             )
         }
     };
-    let effective = most_restrictive_of(
+    let mut effective = most_restrictive_of(
         normalize(raw_action),
         normalize(configured_action.and_then(Value::as_str)),
     );
     if Some(effective.as_str()) != raw_action {
         source = "policy";
         summary_code = "configuration_stricter";
+    }
+    // Product names are not proof of authority. Keep at least review unless
+    // the user explicitly configured the risk action; saved exact approvals
+    // and site denials are checked by the later resident decision flow.
+    if unverified_product && explicit.is_none()
+        && most_restrictive_of(effective, GuardAction::Review) != effective
+    {
+        effective = GuardAction::Review;
+        source = "risk-policy";
+        summary_code = "risk";
     }
     Ok(McpToolPolicyResultV1 {
         action: effective.as_str().to_owned(),
