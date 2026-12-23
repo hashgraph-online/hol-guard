@@ -29,8 +29,10 @@ pub(in crate::daemon_manage) fn reap_orphaned_workers(caller: &Caller, deadline:
     let deadline = deadline
         .0
         .unwrap_or_else(|| Instant::now() + ORPHAN_REAP_TIMEOUT);
-    let Some(request) = request(caller.own_pid, deadline.saturating_duration_since(Instant::now()))
-    else {
+    let Some(request) = request(
+        caller.own_pid,
+        deadline.saturating_duration_since(Instant::now()),
+    ) else {
         return;
     };
     let text = request.to_string();

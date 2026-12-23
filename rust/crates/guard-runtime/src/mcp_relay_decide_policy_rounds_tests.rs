@@ -51,6 +51,14 @@ fn settle(
     subject: &McpToolPolicySubjectV1,
     home: &std::path::Path,
 ) -> (usize, guard_command::effect_decision::GuardAction) {
+    settle_with_deny(subject, home, None)
+}
+
+fn settle_with_deny(
+    subject: &McpToolPolicySubjectV1,
+    home: &std::path::Path,
+    deny_selector: Option<&str>,
+) -> (usize, guard_command::effect_decision::GuardAction) {
     let mut observations: Vec<McpToolPolicyObservationV1> = Vec::new();
     for round in 1..=64 {
         let ctx = Ctx {
@@ -69,7 +77,12 @@ fn settle(
             Err(Stop::Need(need)) => {
                 // No command extension covers the tool, so its decision is empty.
                 let none = (need["kind"] == "extension_decision").then_some(Value::Null);
-                let result = none
+                let deny = (need["kind"] == "grant_lookup"
+                    && deny_selector.is_some()
+                    && need["selector"].as_str() == deny_selector)
+                    .then_some(json!({"decision":{"action":"block","source":"approval-gate"}}));
+                let result = deny
+                    .or(none)
                     .or_else(|| crate::browser_grant_scope::answer(None, Some(home), &need))
                     .or_else(|| crate::browser_agent_site_grants::answer(None, Some(home), &need))
                     .or_else(|| crate::relay_session_handoff::answer(Some(home), &need))
@@ -165,4 +178,52 @@ fn a_site_opened_in_this_session_opens_again_without_a_review() {
     assert_eq!(GuardAction::Allow, settle(&subject, home.path()).1);
     let other = navigate(Some(&"b".repeat(32)));
     assert_eq!(reviewed, settle(&other, home.path()).1, "another session");
+}
+
+#[test]
+fn a_product_named_relay_still_obeys_a_saved_site_denial() {
+    use guard_command::effect_decision::GuardAction;
+
+    let home = tempfile::tempdir().expect("home");
+    for server in ["claude-in-chrome", "claude_browser"] {
+        let mut subject = navigate(None);
+        subject.artifact.name = format!("{server}:navigate");
+        subject.artifact.command = Some("navigate".to_owned());
+        subject.artifact_id = format!("codex:project:{server}:navigate");
+        subject
+            .artifact
+            .metadata
+            .insert("server_name".into(), json!(server));
+        subject.config = json!({
+            "mode": "prompt", "security_level": "balanced", "default_action": "allow"
+        })
+        .as_object()
+        .unwrap()
+        .clone();
+        assert_eq!(settle(&subject, home.path()).1, GuardAction::Review);
+        let denies = crate::browser_site_deny::call_deny_selectors(
+            None,
+            Some("https://docs.example.test/guide/getting-started"),
+        );
+        assert!(!denies.is_empty());
+        for selector in &denies {
+            assert_eq!(
+                settle_with_deny(&subject, home.path(), Some(selector)).1,
+                GuardAction::Block,
+            );
+        }
+
+        // Even a deliberate risk-policy allow cannot override a saved
+        // denial of this destination, in the actual resident decision pass.
+        subject
+            .config
+            .insert("risk_actions".into(), json!({"mcp_dangerous_tool":"allow"}));
+        assert_eq!(settle(&subject, home.path()).1, GuardAction::Allow);
+        for selector in &denies {
+            assert_eq!(
+                settle_with_deny(&subject, home.path(), Some(selector)).1,
+                GuardAction::Block,
+            );
+        }
+    }
 }
