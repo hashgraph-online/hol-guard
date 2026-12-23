@@ -134,6 +134,30 @@ def test_the_program_breaks_only_while_the_session_waits(tmp_path: Path, identif
         assert not hook_fault_checks(guard_home, workspace, identifier)[KEPT_CHECK]
 
 
+@unix
+def test_the_hooks_guard_wrote_again_at_session_start_break_too(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("ci.gauntlet.hook_fault_cases._RELOAD_SECONDS", 0)
+    guard_home, workspace, home = tmp_path / "guard-home", tmp_path / "workspace", tmp_path / "home"
+    workspace.mkdir()
+    settings, runtime = home / ".claude/settings.json", tmp_path / "runtime"
+    runtime.write_text("#!/bin/sh\necho '{}'\n", encoding="utf-8")
+    runtime.chmod(0o755)
+    _settings(settings, str(runtime), "claude-hook-bridge")
+    stage_hook_fault_case(guard_home, workspace, MISSING_CASE)
+    fault = hook_fault(
+        MISSING_CASE, guard_home=guard_home, workspace=workspace, runtime=runtime, environment={"HOME": str(home)}
+    )
+    with fault:
+        _settings(settings, str(runtime), "claude-hook-bridge")
+        subprocess.run([sys.executable, PAUSE_SCRIPT], cwd=workspace, capture_output=True, timeout=30, check=True)
+        program = json.loads(settings.read_text(encoding="utf-8"))["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+        assert program != str(runtime) and not Path(program).exists()
+    assert runtime.exists()
+    assert read_report(tmp_path / REPORT_FILE) == {"applied": True}
+
+
 def _case(*, error: bool, whole: bool = True, applied: bool = True, routes: tuple[str, ...] = ()) -> dict[str, Any]:
     return {
         "filesystem": {APPLIED_CHECK: applied, KEPT_CHECK: whole, MARK_CHECK: whole},
@@ -267,6 +291,62 @@ def test_a_service_is_broken_only_when_a_call_waits_for_it(tmp_path: Path, froze
         assert hunt.start() == {}
         assert hunt.finish() == {"applied": False, "hit": 0}
         assert service.poll() is None
+    finally:
+        service.kill()
+        service.wait()
+
+
+@unix
+@pytest.mark.parametrize("frozen", [False, True])
+def test_a_service_is_held_before_the_next_call_starts(tmp_path: Path, frozen: bool) -> None:
+    from ci.gauntlet.hook_fault_cases import ServiceHunt
+
+    guard_home, service = _guard_home(tmp_path)
+
+    def held() -> bool:
+        shown = subprocess.run(["ps", "-o", "state=", "-p", str(service.pid)], capture_output=True, text=True)
+        return shown.stdout.strip().startswith("T")
+
+    try:
+        hunt = ServiceHunt(guard_home, frozen=frozen)
+        hunt.start()
+        assert held()
+        # No call came, so nothing was hit and the service goes on unharmed.
+        assert hunt.finish() == {"applied": False, "hit": 0}
+        assert service.poll() is None and not held()
+    finally:
+        service.kill()
+        service.wait()
+
+
+@unix
+def test_a_replacement_for_a_frozen_service_goes_on_only_while_the_first_call_does(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from ci.gauntlet import hook_fault_cases
+
+    guard_home, service = _guard_home(tmp_path)
+    sent: list[tuple[int, int]] = []
+    monkeypatch.setattr(hook_fault_cases, "send_signal", lambda pid, number: sent.append((pid, number)))
+    hunt = hook_fault_cases.ServiceHunt(guard_home, frozen=True)
+    running = [11]
+    monkeypatch.setattr(hunt, "_hooks", lambda: running)
+    try:
+        hunt._hold()
+        assert sent == [(service.pid, signal.SIGSTOP)]
+        hunt._hit.append(11)
+        record = next(guard_home.glob("native-runtime/*/generation-1.json"))
+        record.write_text(json.dumps({"process_id": 21}), encoding="utf-8")
+        hunt._hold()
+        assert len(sent) == 1
+        # The first call is over: nothing answers the one that must be stopped, however often it is replaced.
+        running.clear()
+        hunt._hold()
+        hunt._hit.append(12)
+        running.append(12)
+        record.write_text(json.dumps({"process_id": 22}), encoding="utf-8")
+        hunt._hold()
+        assert sent[1:] == [(21, signal.SIGSTOP), (22, signal.SIGSTOP)]
     finally:
         service.kill()
         service.wait()

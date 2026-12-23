@@ -12,6 +12,7 @@ from typing import Any
 
 from ci.native_runtime import probe_installed_pi_output as probe
 
+from .case_retry import worker_death_assessment
 from .case_worker import SubprocessCaseWorker
 from .catalog import Scenario, catalog_digest, load_catalog
 from .eval_browser import EVAL_BROWSER_ORACLE
@@ -263,9 +264,22 @@ def run_harness_suite(
             )
 
         def failed_worker(index: int, exc: BaseException) -> dict:
-            from .frozen_core import worker_failure
+            """A worker that died recorded no verdict: that case's harness error, never the end of the lane."""
+            if manifest:
+                from .frozen_core import worker_failure
 
-            return worker_failure(selected[index], harness, output, workdir, exc)
+                return worker_failure(selected[index], harness, output, workdir, exc)
+            scenario, returncode = selected[index], getattr(exc, "returncode", None)
+            case = {
+                "id": scenario.id,
+                "expectation": scenario.expectation,
+                "scenario_id": scenario.id,
+                "assessment": worker_death_assessment(returncode),
+                "guard_observations": [],
+                "worker_exit": {"returncode": returncode, "stderr_tail": getattr(exc, "stderr_tail", "")},
+            }
+            (output / "cases" / f"{scenario.id}.json").write_text(json.dumps(case, indent=2) + "\n")
+            return case
 
         (output / "cases").mkdir(parents=True, exist_ok=True)
         run_scheduled(
@@ -273,7 +287,7 @@ def run_harness_suite(
             jobs=jobs,
             spawn=spawn,
             on_complete=lambda index, result: record(selected[index], result),
-            worker_died=failed_worker if manifest else None,
+            worker_died=failed_worker,
         )
     if manifest and validate() != manifest:
         raise ValueError("comparison inputs changed during execution")

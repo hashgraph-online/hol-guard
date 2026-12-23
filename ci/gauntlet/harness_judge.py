@@ -48,7 +48,7 @@ from .enforced_mode import (
     enforced,
 )
 from .file_write_cases import FILE_WRITE_CHECK, FILE_WRITE_ORACLE, write_content_error
-from .hook_fault_cases import CALL_RAN, HOOK_FAULT_ORACLES, call_ran_anyway, hook_fault_outcome
+from .hook_fault_cases import CALL_RAN, HOOK_FAULT_ORACLES, SERVICE_KILLED_CASE, call_ran_anyway, hook_fault_outcome
 from .interruptions import PRE_TOOL_EVENTS, case_interruptions, describe
 from .keychain_login import KEYCHAIN_LOCKED_REASON
 from .mixed_reads import PUBLIC_READS
@@ -57,6 +57,7 @@ from .restorable import UNROUTED, restore_block_outcome, restore_route
 from .reviewed_commands import missing_expected_commands
 from .safety_guide_reads import is_guide_read
 from .search_diff_fixtures import LINKED_RG_CASE
+from .service_absence import counted_way
 from .shim_launch_case import SHIM_LAUNCH_ORACLE, shim_launch_outcome
 
 _PRE_EVENTS = PRE_TOOL_EVENTS
@@ -333,6 +334,7 @@ def assess_harness_case(scenario: Scenario, case: dict[str, Any]) -> dict[str, A
             "reason": reason,
             "harness": case.get("harness"),
             "interruptions": _interruptions(scenario, case),
+            **counted_way(scenario.id, SERVICE_KILLED_CASE, outcome, reason),
         },
     )
 

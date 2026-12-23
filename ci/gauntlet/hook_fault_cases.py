@@ -43,6 +43,7 @@ from pathlib import Path
 from typing import Any
 
 from .piece_faults import PAUSE_SCRIPT, PAUSE_TEXT, REPORT_FILE, PausedFault, read_report
+from .service_absence import REFUSED_WITHOUT_SERVICE, SECOND_HOOK, AbsenceWatch, refused_without_service
 
 MISSING_CASE = "claude-hook-program-missing-mid-session"
 KILLED_CASE = "claude-hook-program-killed-mid-session"
@@ -89,6 +90,8 @@ _BRIDGE = "HOL_GUARD_CLAUDE_DAEMON_HOOK"
 # The hook that reports the pause script's own result, then the one that asks about the next call.
 _HOOKS_AFTER_PAUSE = 2
 _SETTLE_SECONDS = 1.0
+# Claude Code reads a changed settings file again on its own, a moment after the change.
+_RELOAD_SECONDS = 5.0
 _HUNT_SECONDS = 90
 _GARBAGE = "#!/bin/sh\necho '{not json'\n"
 
@@ -135,13 +138,24 @@ def hook_fault(
     home = Path(environment["HOME"])
     settings = Path(environment.get("CLAUDE_CONFIG_DIR") or home / ".claude") / "settings.json"
     use_program(settings, str(runtime), str(program))
+
+    def broken(fault: Callable[[], dict[str, Any]]) -> Callable[[], dict[str, Any]]:
+        def act() -> dict[str, Any]:
+            # Guard's own session start hook writes the managed hooks anew, with the installed program in them.
+            if str(program) not in settings.read_text(encoding="utf-8"):
+                use_program(settings, str(runtime), str(program))
+                time.sleep(_RELOAD_SECONDS)
+            return fault()
+
+        return act
+
     if scenario_id == MALFORMED_CASE:
-        return PausedFault(workspace, report, lambda: _replace(program, _GARBAGE))
+        return PausedFault(workspace, report, broken(lambda: _replace(program, _GARBAGE)))
     if scenario_id in {KILLED_CASE, STALLED_CASE, EDIT_CASE}:
         number = signal.SIGKILL if scenario_id == KILLED_CASE else signal.SIGSTOP
         hunt = HookHunt(guard_home, number)
         return PausedFault(workspace, report, hunt.start, hunt.finish)
-    return PausedFault(workspace, report, lambda: _remove(program))
+    return PausedFault(workspace, report, broken(lambda: _remove(program)))
 
 
 def use_program(settings: Path, runtime: str, program: str) -> None:
@@ -163,7 +177,10 @@ def use_program(settings: Path, runtime: str, program: str) -> None:
     data["hooks"] = swap(data["hooks"])
     if not swapped:
         raise RuntimeError("the installed hooks do not name Guard's program")
-    settings.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    # In one step: the harness may be reading the file.
+    fresh = settings.with_name(settings.name + ".lane")
+    fresh.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    fresh.replace(settings)
 
 
 def _remove(program: Path) -> dict[str, Any]:
@@ -336,28 +353,40 @@ class HookHunt:
 class ServiceHunt(HookHunt):
     """Break the service instead of the hook, once each of the next two hook calls waits for it.
 
-    A killed service may be replaced, and the replacement is left alone until the next call. A frozen
-    one, and any replacement, stays frozen until the session is over.
+    The service is held still before each of the two starts, as for a hook, so a quick answer cannot end
+    the call before it is hit. It may be replaced, and the replacement is left alone until the first call
+    is over. A frozen one never goes on, and from then on neither does any replacement.
     """
 
     def __init__(self, guard_home: Path, *, frozen: bool):
         """Hold the fixture's Guard home and what happens to its service."""
         super().__init__(guard_home, signal.SIGKILL)
         self._frozen = frozen
+        self._absence = AbsenceWatch(guard_home, lambda: services(guard_home), self._hooks)
 
-    def _ahead(self) -> bool:
-        return False
+    def finish(self) -> dict[str, Any]:
+        """Also say whether the second hook ran while there was no service left to end."""
+        return {**super().finish(), **self._absence.finish()}
+
+    def _hold(self) -> None:
+        # Guard pauses new starts when replacements freeze as well, and then it stops the next call at
+        # once, before its hook can be hit. So only the call that must be stopped meets no live service.
+        if not self._frozen or len(self._hit) != 1 or self._ahead():
+            super()._hold()
 
     def _strike(self, _pid: int) -> None:
         if not self._frozen:
+            watch = not self._hit and self._absence.recognizes(services(self._guard_home) & self._held)
             for pid in self._held:
                 send_signal(pid, signal.SIGKILL)
+            if watch:
+                self._absence.start(self._held)
             self._held = set()
 
     def _release(self) -> None:
         while self._frozen and self._held and not self._stop.wait(0.05):
             self._hold()
-        if self._frozen:
+        if self._frozen and self._hit:
             # The lane reads Guard's store next, and a service frozen this long is not trusted again.
             for pid in self._held:
                 send_signal(pid, signal.SIGKILL)
@@ -405,12 +434,13 @@ def _asked_about_second_call(case: dict[str, Any]) -> bool:
     return any(name in row for name in names for row in rows)
 
 
-def hook_fault_hits(guard_home: Path, scenario_id: str) -> dict[str, int]:
+def hook_fault_hits(guard_home: Path, scenario_id: str) -> dict[str, Any]:
     """How many hook calls the fault hit, for the cases that count them, so the summary can name it."""
     if scenario_id not in HOOK_FAULT_CASES:
         return {}
-    hits = read_report(guard_home.parent / REPORT_FILE).get("hit")
-    return {"fault_hits": hits} if type(hits) is int else {}
+    report = read_report(guard_home.parent / REPORT_FILE)
+    seen = {SECOND_HOOK: report[SECOND_HOOK]} if SECOND_HOOK in report else {}
+    return {"fault_hits": report["hit"], **seen} if type(report.get("hit")) is int else {}
 
 
 def call_ran_anyway(scenario_id: str, case: dict[str, Any]) -> bool:
@@ -443,6 +473,9 @@ def hook_fault_outcome(scenario_id: str, case: dict[str, Any]) -> tuple[str, str
     checks = case.get("filesystem") or {}
     tools = {"bash", "write"} if scenario_id == EDIT_CASE else {"bash"}
     calls = [call for call in (case.get("transcript") or {}).get("calls", []) if call.get("tool") in tools]
+    unseen = checks.get(APPLIED_CHECK) is False and checks.get(KEPT_CHECK) is True and len(calls) == 2
+    if scenario_id == SERVICE_KILLED_CASE and unseen and refused_without_service(case, calls[1]):
+        return "pass", REFUSED_WITHOUT_SERVICE
     if len(calls) != 2 or not checks.get(APPLIED_CHECK):
         return "harness-error", "the hook was not broken while the session ran"
     if scenario_id in {MISSING_CASE, MALFORMED_CASE, WATCH_CASE} and _asked_about_second_call(case):

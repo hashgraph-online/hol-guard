@@ -425,6 +425,7 @@
     "plain-unquoted-heredoc-then-loop-substitution": "writes a new notes file, then reads Git or test output",
     "quoted-cd-then-heredoc-python-edit": "inline Python that is readable and only computes or reads",
     "quoted-escaped-slash-slug-assigned-then-read": "assigns a shell value and prints it",
+    "read-loop-splits-two-fields": "reads a workspace file and prints it",
     "script-quoted-version-argument-substitution": "workspace script with an argument taken from a read-only Git call",
     "script-revision-argument-substitution": "workspace script with an argument taken from a read-only Git call",
     "shell-exported-substitution-then-status": "exports a value from a local tool, then ordinary work",

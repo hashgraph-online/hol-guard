@@ -9644,6 +9644,18 @@
    {
     "sha256": "10c5e3fc0fb335c60bd224a157df0158d0cd7cdd7481f1eb900dbb5d681e1f4e",
     "reason": "Lane readers keep quoted separators whole and unwrap one-word Codex commands; the judge's rules are unchanged."
+   },
+   {
+    "sha256": "689e0f1daa843402ed565744902a6e4ba9d677b7708a46a635e519a44b130837",
+    "reason": "The Codex lane tells the agent to wait for each command, and the broken-hook cases break the hooks Guard wrote again at session start."
+   },
+   {
+    "sha256": "63c82553868aa1beb5ecc786d07482d39d35797e43ae1588ebc4ef749a528c3d",
+    "reason": "The service cases hold each hook until the service state they need is in place, a dead case worker is recorded as that case's error, and the Codex and broken-hook readers changed as noted before."
+   },
+   {
+    "sha256": "730f5ce676be3042a8cb9d187c79333ee0325fd2cd0b403c8e4e16acbc735dde",
+    "reason": "The case that kills Guard's service also counts a second call refused while no service was running at all; its other conditions and every other case are unchanged."
    }
   ]
  }
