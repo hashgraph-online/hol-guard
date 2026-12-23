@@ -72,9 +72,9 @@ pub struct VenvRecords {
     modules: Budget,
     programs: Budget,
     protected: Option<RegexSet>,
-    /// By site-packages folder, with whether the bound of the programs cut the
-    /// reading short.
-    sites: BTreeMap<PathBuf, (Listed, bool)>,
+    /// By site-packages folder, with the kinds of file whose bound cut the
+    /// reading short: modules, programs.
+    sites: BTreeMap<PathBuf, (Listed, [bool; 2])>,
     verified: BTreeMap<PathBuf, (u64, u64)>,
 }
 
@@ -157,17 +157,21 @@ impl VenvRecords {
     }
 
     fn site(&mut self, site: &Path, program: bool) -> &Listed {
-        let known = self.sites.get(site).map(|(_, cut)| *cut);
-        // What the bound of the programs cut short is read again for a module.
-        if known.is_none_or(|cut| cut && !program) {
+        let kind = usize::from(program);
+        let cut = self.sites.get(site).map(|(_, cut)| *cut);
+        // What the bound of one kind cut short is read again for the other.
+        if cut.is_none_or(|cut| cut[1 - kind] && !cut[kind]) {
             let left = if program {
-                &mut self.programs.records
+                &mut self.programs
             } else {
-                &mut self.modules.records
+                &mut self.modules
             };
-            let (listed, whole) = read_records(site, left);
-            self.sites
-                .insert(site.to_path_buf(), (listed, program && !whole));
+            let (listed, whole) = read_records(site, &mut left.records);
+            let mut cut = cut.unwrap_or_default();
+            // A whole reading serves both.
+            cut[kind] = !whole;
+            cut[1 - kind] &= !whole;
+            self.sites.insert(site.to_path_buf(), (listed, cut));
         }
         &self.sites[site].0
     }

@@ -137,6 +137,21 @@ fn a_program_takes_nothing_from_a_module() {
     records.programs.records = 0;
     assert!(!verifies(&mut records, &sample));
     assert!(verifies(&mut records, &module));
+    assert!(verifies(&mut records, &sample));
+
+    // And the other way round.
+    let mut records = VenvRecords::default();
+    records.modules.records = 0;
+    assert!(!verifies(&mut records, &module));
+    assert!(verifies(&mut records, &sample));
+
+    // With room for neither, nothing is read twice.
+    let mut records = VenvRecords::default();
+    records.modules.records = 0;
+    records.programs.records = 0;
+    for path in [&module, &sample, &module] {
+        assert!(!verifies(&mut records, path));
+    }
 }
 
 /// A distribution or Python version left behind may list the program too.
