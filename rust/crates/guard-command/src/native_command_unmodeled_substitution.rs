@@ -49,7 +49,7 @@ mod arithmetic_value;
 mod mask;
 #[path = "native_command_unmodeled_substitution_script.rs"]
 mod script;
-pub(super) use script::expansions_are_arguments;
+pub(super) use script::{copied_files, expansions_are_arguments, substitution_bodies};
 use script::{hands_to_a_named_program, runs_a_named_script};
 
 use super::{find_exec_programs, is_assignment, named_words, INTERPRETERS, SHELL_PREFIXES};
@@ -903,26 +903,6 @@ fn receiving_program(
         return None;
     }
     Some(Some(name))
-}
-
-/// The text inside each `$(...)`. `None` when one is spelled with backticks
-/// or is left open.
-pub(super) fn substitution_bodies(text: &str) -> Option<Vec<String>> {
-    if text.contains('`') {
-        return None;
-    }
-    let chars: Vec<char> = text.chars().collect();
-    let mut bodies = Vec::new();
-    let mut index = 0;
-    while index < chars.len() {
-        if chars[index..].starts_with(&['$', '(']) {
-            let end = closing_parenthesis(&chars, index + 2)?;
-            bodies.push(chars[index + 2..end].iter().collect());
-            index = end;
-        }
-        index += 1;
-    }
-    Some(bodies)
 }
 
 /// Builtins that keep `NAME=VALUE` in this shell the way a bare assignment

@@ -1,7 +1,7 @@
 //! Which words of a launch only reach the script or module it names.
 
 use super::super::INTERPRETERS;
-use super::{program_name, LAUNCHERS, OUTPUT};
+use super::{closing_parenthesis, program_name, LAUNCHERS, OUTPUT};
 
 /// Interpreters whose first word, when it is not an option, is the file they
 /// run. Every word after that file is an argument the script receives.
@@ -66,6 +66,58 @@ pub(super) fn hands_to_a_named_program(name: &str, operands: &[String]) -> bool 
     runs_a_named_script(name, operands)
 }
 
+/// Words that can run an operand as code, name the program behind them, or
+/// evaluate an operand as arithmetic, which reads a subscript as code.
+const RUNS_OR_SETS: &[&str] = &[
+    "trap",
+    "alias",
+    ".",
+    "builtin",
+    "command",
+    "exec",
+    "noglob",
+    "nocorrect",
+    "-",
+    "coproc",
+    "mapfile",
+    "readarray",
+    "complete",
+    "compgen",
+    "bind",
+    "enable",
+    "hash",
+    "let",
+    "[[",
+    "((",
+    "declare",
+    "typeset",
+    "local",
+    "readonly",
+    "export",
+    "integer",
+    "read",
+];
+
+/// Programs that write the files their operands name.
+const COPIERS: &[&str] = &["cp", "mv", "tee", "ln", "install", "dd", "rsync", "ditto"];
+
+/// The operands of every program in `text` that copies or writes files, any
+/// of which may hold text this command made. `None` when a quote is open.
+pub(in super::super) fn copied_files(text: &str) -> Option<Vec<&str>> {
+    let ends = |character| matches!(character, ';' | '&' | '|' | '\n' | '(' | ')');
+    let mut files = Vec::new();
+    for piece in super::super::compound::split_unquoted(text, ends)? {
+        let words = super::super::compound::split_unquoted(piece, char::is_whitespace)?;
+        let copier = words
+            .iter()
+            .position(|word| COPIERS.contains(&program_name(word).as_str()));
+        if let Some(at) = copier {
+            files.extend(words[at + 1..].iter().filter(|word| !word.is_empty()));
+        }
+    }
+    Some(files)
+}
+
 /// Whether every expansion in `text`, a command whose substitutions already
 /// read as the word they print, stands as an argument of a program or of the
 /// script an interpreter names, and such a script receives one of them. `trap`
@@ -103,7 +155,27 @@ pub(in super::super) fn expansions_are_arguments(text: &str) -> bool {
             a_script_receives_one = true;
             return hands_to_a_named_program(&name, &words[1..]);
         }
-        !matches!(name.as_str(), "trap" | "alias" | ".") && !LAUNCHERS.contains(&name.as_str())
+        !RUNS_OR_SETS.contains(&name.as_str()) && !LAUNCHERS.contains(&name.as_str())
     });
     bounded && a_script_receives_one
+}
+
+/// The text inside each `$(...)` and `<(...)`. `None` when one is spelled with backticks
+/// or is left open.
+pub(in super::super) fn substitution_bodies(text: &str) -> Option<Vec<String>> {
+    if text.contains('`') {
+        return None;
+    }
+    let chars: Vec<char> = text.chars().collect();
+    let mut bodies = Vec::new();
+    let mut index = 0;
+    while index < chars.len() {
+        if matches!(chars[index..], ['$' | '<', '(', ..]) {
+            let end = closing_parenthesis(&chars, index + 2)?;
+            bodies.push(chars[index + 2..end].iter().collect());
+            index = end;
+        }
+        index += 1;
+    }
+    Some(bodies)
 }

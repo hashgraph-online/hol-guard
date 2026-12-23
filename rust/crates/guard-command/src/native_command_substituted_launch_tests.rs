@@ -183,6 +183,12 @@ fn a_script_this_scan_does_not_read_reaches_review() {
         "for p in $(git ls-files); do bash tools/gone.sh; $p; done",
         "python3 gen.py > out.sh && bash tools/gone.sh \"$(cat out.sh)\"",
         "bash tools/gone.sh $(cat build/out.txt) > build/out.txt",
+        "bash tools/gone.sh <(cat build/out.txt) > build/out.txt",
+        "cp seed.txt out.txt; bash tools/gone.sh \"$(cat out.txt)\"",
+        "git log -1 | tee out.txt; bash tools/gone.sh \"$(cat out.txt)\"",
+        "for p in $(cat f); do bash tools/gone.sh \"$p\"; builtin trap \"$p\" EXIT; done",
+        "for p in $(cat f); do bash tools/gone.sh \"$p\"; command trap \"$p\" EXIT; done",
+        "for p in $(cat f); do bash tools/gone.sh \"$p\"; [[ $p -eq 1 ]]; done",
     ] {
         let open = binding_with_layers(serde_json::json!([]));
         let result = evaluate_in(&open, command, home.path(), &project);

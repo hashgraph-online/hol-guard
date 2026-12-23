@@ -94,13 +94,15 @@ pub(super) fn substituted_launch_sources(
 /// writes either: that text is not here to be judged.
 pub(super) fn unread_script_takes_words(command: &CanonicalCommandV1) -> bool {
     let text = &command.normalized_text;
-    let (Some(written), Some(bodies), Some(bounded)) = (
+    let (Some(mut written), Some(copied), Some(bodies), Some(bounded)) = (
         written_files(text),
+        super::substitution::copied_files(text),
         super::substitution::substitution_bodies(text),
         super::substitution::bounded_substitutions(text),
     ) else {
         return false;
     };
+    written.extend(copied);
     // A glob or an expansion in the body could spell the written file too.
     let reads_one = |body: &String| {
         !written.is_empty() && could_expand(body)
