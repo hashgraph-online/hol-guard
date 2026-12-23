@@ -15,6 +15,7 @@ import os
 import shutil
 import sys
 from collections.abc import Iterator
+from contextlib import ExitStack, contextmanager
 
 import pytest
 
@@ -70,51 +71,75 @@ _GAPS: dict[str, str] = {
 _ENFORCE_STALE = bool(os.environ.get("CI")) and sys.platform != "darwin"
 
 
-@pytest.fixture(scope="module", params=ENVIRONMENTS)
-def replay_environment(
-    request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
+@pytest.fixture(scope="module")
+def replay_host_environment() -> dict[str, str]:
+    # The independent case must not inherit another synthetic fixture's HOME,
+    # loader paths or fake executable directories when it builds its own.
+    return dict(os.environ)
+
+
+@contextmanager
+def _opened_replay_environment(
+    kind: str, tmp_path_factory: pytest.TempPathFactory, host_environment: dict[str, str]
 ) -> Iterator[tuple[str, BenignFixture, HookWorker]]:
-    root = (
-        claim_fixture_root(f"gauntlet-replay-{request.param}-")
-        if sys.platform == "darwin"
-        else tmp_path_factory.mktemp(f"gauntlet-replay-{request.param}")
-    )
-    fixture = build_fixture(root)
-    write_global_gitconfig(request.param, fixture.home)
-    write_mcp_launches(fixture.home)
-    patch = pytest.MonkeyPatch()
-    patch.setenv("HOME", str(fixture.home))
-    # Git finds the fixture ~/.gitconfig through HOME, as on a real host. The native Git
-    # proofs fail closed on any inherited GIT_*, LD_* or DYLD_* override, so the clean
-    # lane starts without them; the realistic overlay adds back what developer shells carry.
-    # An inherited OPENSSL_* configuration keeps openssl digests on review the same way.
-    for name in list(os.environ):
-        if name.upper().startswith(("GIT_", "LD_", "DYLD_", "OPENSSL_")):
-            patch.delenv(name)
-    patch.setenv("XDG_CONFIG_HOME", str(fixture.home / ".config"))
-    patch.setenv("HOL_GUARD_NATIVE", "force")
-    binary = os.environ.get("HOL_GUARD_NATIVE_BINARY")
-    if not binary:
-        pytest.fail("HOL_GUARD_NATIVE_BINARY must name the compiled native runtime")
-    patch.setenv("HOL_GUARD_NATIVE_BINARY", binary)
-    for key, value in environment_overlay(request.param, fixture.home).items():
-        patch.setenv(key, value)
-    # Match the Gauntlet replay environment in both replay gates: the host tools a hosted runner
-    # cannot offer, such as Bun for the native `bun -e` proof and a Node the sandbox may run.
-    patch.setenv("PATH", host_tool_path(fixture.home, os.environ.get("PATH", "")))
-    store = GuardStore(fixture.guard_home)
-    allow_ready_cli(store, fixture.home)
-    worker = HookWorker(store=store, workspace=fixture.worktree)
-    try:
-        yield request.param, fixture, worker
-    finally:
-        worker.close()
-        patch.undo()
-        fixture.cleanup()
+    with ExitStack() as cleanup:
+        host = cleanup.enter_context(pytest.MonkeyPatch.context())
+        for name in set(os.environ) | host_environment.keys():
+            if name == "PYTEST_CURRENT_TEST":
+                continue
+            value = host_environment.get(name)
+            if value is None:
+                host.delenv(name, raising=False)
+            elif os.environ.get(name) != value:
+                host.setenv(name, value)
+        root = (
+            claim_fixture_root(f"gauntlet-replay-{kind}-")
+            if sys.platform == "darwin"
+            else tmp_path_factory.mktemp(f"gauntlet-replay-{kind}")
+        )
         if sys.platform == "darwin":
             # Anything worker.close() missed must not outlive the run.
-            stop_processes_naming(root)
-            shutil.rmtree(root, ignore_errors=True)
+            cleanup.callback(shutil.rmtree, root, ignore_errors=True)
+            cleanup.callback(stop_processes_naming, root)
+        fixture = build_fixture(root)
+        cleanup.callback(fixture.cleanup)
+        write_global_gitconfig(kind, fixture.home)
+        write_mcp_launches(fixture.home)
+        patch = cleanup.enter_context(pytest.MonkeyPatch.context())
+        patch.setenv("HOME", str(fixture.home))
+        # Git finds the fixture ~/.gitconfig through HOME, as on a real host. The native Git
+        # proofs fail closed on any inherited GIT_*, LD_* or DYLD_* override, so the clean
+        # lane starts without them; the realistic overlay adds back what developer shells carry.
+        # An inherited OPENSSL_* configuration keeps openssl digests on review the same way.
+        for name in list(os.environ):
+            if name.upper().startswith(("GIT_", "LD_", "DYLD_", "OPENSSL_")):
+                patch.delenv(name)
+        patch.setenv("XDG_CONFIG_HOME", str(fixture.home / ".config"))
+        patch.setenv("HOL_GUARD_NATIVE", "force")
+        binary = os.environ.get("HOL_GUARD_NATIVE_BINARY")
+        if not binary:
+            pytest.fail("HOL_GUARD_NATIVE_BINARY must name the compiled native runtime")
+        patch.setenv("HOL_GUARD_NATIVE_BINARY", binary)
+        for key, value in environment_overlay(kind, fixture.home).items():
+            patch.setenv(key, value)
+        # Match the Gauntlet replay environment in both replay gates: the host tools a hosted runner
+        # cannot offer, such as Bun for the native `bun -e` proof and a Node the sandbox may run.
+        patch.setenv("PATH", host_tool_path(fixture.home, os.environ.get("PATH", "")))
+        store = GuardStore(fixture.guard_home)
+        allow_ready_cli(store, fixture.home)
+        worker = HookWorker(store=store, workspace=fixture.worktree)
+        cleanup.callback(worker.close)
+        yield kind, fixture, worker
+
+
+@pytest.fixture(scope="module", params=ENVIRONMENTS)
+def replay_environment(
+    request: pytest.FixtureRequest,
+    tmp_path_factory: pytest.TempPathFactory,
+    replay_host_environment: dict[str, str],
+) -> Iterator[tuple[str, BenignFixture, HookWorker]]:
+    with _opened_replay_environment(request.param, tmp_path_factory, replay_host_environment) as environment:
+        yield environment
 
 
 def _payload(case: ReplayCase, fixture: BenignFixture) -> dict[str, object]:
@@ -174,10 +199,22 @@ def _replay(case: ReplayCase, fixture: BenignFixture, worker: HookWorker) -> tup
 @pytest.mark.usefixtures("native_hook_force")
 @pytest.mark.parametrize("case", _CASES, ids=lambda case: case.case_id)
 def test_replayed_payload_is_quiet_offers_always_or_blocks(
-    case: ReplayCase, replay_environment: tuple[str, BenignFixture, HookWorker]
+    case: ReplayCase,
+    replay_environment: tuple[str, BenignFixture, HookWorker],
+    tmp_path_factory: pytest.TempPathFactory,
+    replay_host_environment: dict[str, str],
 ) -> None:
     kind, fixture, worker = replay_environment
-    result, rows = _replay(case, fixture, worker)
+    if case.base_id == "shell-browser-playwright-cli-open-local":
+        # An independent fresh browser must not inherit the sticky shared-profile
+        # mark from another replayed attach on this worker (even a held attach).
+        # Keep the original default-session payload and judge through a fresh
+        # real fixture worker/store, rather than clearing a protection record.
+        with _opened_replay_environment(kind, tmp_path_factory, replay_host_environment) as fresh:
+            _, fresh_fixture, fresh_worker = fresh
+            result, rows = _replay(case, fresh_fixture, fresh_worker)
+    else:
+        result, rows = _replay(case, fixture, worker)
     failure = judge(case, result, rows)
     label = f"{case.case_id}/{kind}"
     # A gap may name one harness and environment, one harness, every harness in one environment, or the case.

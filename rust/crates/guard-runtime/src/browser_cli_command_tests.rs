@@ -241,6 +241,26 @@ fn the_persons_own_browser_asks_in_every_later_session() {
     );
     assert_ne!(desk.action("s1", "playwright-cli snapshot"), "allow");
     assert_ne!(desk.action("s2", "playwright-cli snapshot"), "allow");
+    // A held attach is still a shared mark for the same driver session name
+    // across harness sessions. A later open does not erase that authority.
+    assert_ne!(
+        desk.action("s2", "playwright-cli open http://127.0.0.1:3000"),
+        "allow"
+    );
+    // A different explicitly named browser is independent, as is a fresh
+    // synthetic Guard home. The same default-session payload may start fresh
+    // only when it has no earlier shared mark.
+    assert_eq!(
+        desk.action(
+            "s2",
+            "playwright-cli -s=independent open http://127.0.0.1:3000"
+        ),
+        "allow"
+    );
+    assert_eq!(
+        Desk::new().action("s2", "playwright-cli open http://127.0.0.1:3000"),
+        "allow"
+    );
     let own = desk.intent("s2", "playwright-cli snapshot");
     let risks = own["risk_categories"].as_array().expect("risks");
     assert!(risks.iter().any(|risk| risk == "browser_shared_profile"));
