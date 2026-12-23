@@ -213,6 +213,20 @@ struct Cache {
     grant: Mutex<Option<Grant>>,
 }
 
+pub(crate) fn network_epoch(home: &Path) -> Result<Option<[u8; 32]>, Failure> {
+    let path = home.join(crate::guard_config_update::io::LifecycleFile::NetworkEpoch.name());
+    match std::fs::symlink_metadata(&path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(_) => Err(unavailable()),
+        Ok(_) => guard_secure_fs::read_stable(&path, 32, false)
+            .map_err(|_| unavailable())?
+            .bytes
+            .try_into()
+            .map(Some)
+            .map_err(|_| unavailable()),
+    }
+}
+
 impl Cache {
     const fn new() -> Self {
         Self {
@@ -225,18 +239,7 @@ impl Cache {
 
     fn generation_for(&self, home: &Path) -> Result<u64, Failure> {
         let mut last = self.epoch.lock().map_err(|_| unavailable())?;
-        let path = home.join(crate::guard_config_update::io::LifecycleFile::NetworkEpoch.name());
-        let current = match std::fs::symlink_metadata(&path) {
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-            Err(_) => return Err(unavailable()),
-            Ok(_) => Some(
-                guard_secure_fs::read_stable(&path, 32, false)
-                    .map_err(|_| unavailable())?
-                    .bytes
-                    .try_into()
-                    .map_err(|_| unavailable())?,
-            ),
-        };
+        let current = network_epoch(home)?;
         if *last != current {
             self.clear();
             *last = current;
@@ -333,6 +336,13 @@ impl Owner {
             return Err((code, value));
         }
         let pairing = Pairing::read(home).inspect_err(|_| CACHE.clear())?;
+        if value["device_proof_thumbprint"]
+            .as_str()
+            .is_some_and(|thumbprint| thumbprint != pairing.thumbprint)
+        {
+            CACHE.clear();
+            return Err((503, json!({"error":"alpha_capability_invalid"})));
+        }
         CACHE.check(generation)?;
         Ok(Self {
             pairing,
