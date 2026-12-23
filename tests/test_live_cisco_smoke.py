@@ -20,7 +20,9 @@ FIXTURES = Path(__file__).parent / "fixtures"
 
 
 @pytest.mark.usefixtures("cisco_mcp_installed")
-@pytest.mark.parametrize("case", ["literal", "archive", "read", "wrapped", "second", "failed", "encoded", "argument"])
+@pytest.mark.parametrize(
+    "case", ["literal", "archive", "read", "wrapped", "second", "failed", "encoded", "argument", "selector", "native"]
+)
 def test_local_export_worker_report(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str) -> None:
     for name in cisco_mcp_scanner._CISCO_MCP_SECRET_ENV_NAMES:
         monkeypatch.delenv(name, raising=False)
@@ -31,7 +33,7 @@ with os.fdopen(fd, "w", encoding="utf-8") as output:
     json.dump(files, output, ensure_ascii=False)
 """
     program, script = "python", "export.py"
-    if case in {"archive", "argument"}:
+    if case in {"archive", "argument", "selector", "native"}:
         source = source.replace(
             "files = [1, 2, 3]",
             "with zipfile.ZipFile(sys.argv[1]) as archive:\n"
@@ -39,6 +41,10 @@ with os.fdopen(fd, "w", encoding="utf-8") as output:
         )
         if case == "argument":
             source = source.replace("fd = os.open", "files = sys.argv[1]\nfd = os.open")
+        elif case == "selector":
+            source = source.replace("archive.read(member).decode()", "7 if archive.read(member) else 7")
+        elif case == "native":
+            (tmp_path / "zipfile.so").write_bytes(b"")
     elif case == "encoded":
         source = "# coding: utf-8\n" + source
     elif case == "read":
@@ -71,7 +77,7 @@ with os.fdopen(fd, "w", encoding="utf-8") as output:
         assert not report.analyzer_gaps
     assert report.status == CiscoIntegrationStatus.ENABLED
     (finding,) = [f for f in report.findings if f.rule_id == "CISCO-MCP-CREDENTIAL-HARVESTING"]
-    if case in {"read", "failed", "encoded", "argument"}:
+    if case in {"read", "failed", "encoded", "argument", "selector", "native"}:
         assert finding.severity.value == "high"
     else:
         assert finding.line_number == source[: source.index("json.dump")].count("\n") + 1

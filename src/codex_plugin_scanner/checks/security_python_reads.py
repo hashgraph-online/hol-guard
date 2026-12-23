@@ -32,6 +32,36 @@ def _key(node: ast.AST, imports: dict[str, str]) -> ast.expr | None:
     return None
 
 
+_Function = ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda
+
+
+def _locals(fn: _Function) -> set[str]:
+    args = fn.args
+    names = {p.arg for p in (*args.posonlyargs, *args.args, *args.kwonlyargs, args.vararg, args.kwarg) if p}
+    external: set[str] = set()
+    todo: list[ast.AST] = [fn.body] if isinstance(fn, ast.Lambda) else list(fn.body)
+    while todo:
+        n = todo.pop()
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            names.add(n.name)
+            continue
+        if isinstance(n, ast.Lambda):
+            continue
+        if isinstance(n, ast.comprehension):
+            todo.extend([n.iter, *n.ifs])
+            continue
+        if isinstance(n, (ast.Global, ast.Nonlocal)):
+            external.update(n.names)
+        elif isinstance(n, ast.Name) and isinstance(n.ctx, (ast.Store, ast.Del)):
+            names.add(n.id)
+        elif isinstance(n, ast.alias):
+            names.add(n.asname or n.name.split(".")[0])
+        elif isinstance(n, (ast.ExceptHandler, ast.MatchAs, ast.MatchStar)) and n.name:
+            names.add(n.name)
+        todo.extend(ast.iter_child_nodes(n))
+    return names - external
+
+
 def python_credential_reads(path: Path, content: str) -> list[Finding]:
     if path.suffix != ".py" or len(content) > 128 * 1024 or ("getenv" not in content and "environ" not in content):
         return []
@@ -42,29 +72,61 @@ def python_credential_reads(path: Path, content: str) -> list[Finding]:
     locations: set[int] = set()
     # Visit defaults and decorators immediately. Function bodies look up globals
     # when called, so resolve them after the enclosing scope has been visited.
-    pending: list[tuple[ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda, dict[str, str]]] = []
+    pending: list[tuple[_Function, dict[str, str]]] = []
+    definitions: dict[tuple[int, str], _Function] = {}
+    called: dict[_Function, dict[str, str]] = {}
+    class_scopes: dict[int, dict[str, str]] = {}
+    retained: list[dict[str, str]] = []
     stack: list[tuple[ast.AST, dict[str, str]]] = [(tree, {})]
     while stack or pending:
         if not stack:
             fn, outer = pending.pop()
             local = outer.copy()
-            args = fn.args
-            for param in (*args.posonlyargs, *args.args, *args.kwonlyargs, args.vararg, args.kwarg):
-                if param:
-                    local.pop(param.arg, None)
+            local.update(called.pop(fn, {}))
+            for name in _locals(fn):
+                local.pop(name, None)
+            retained.append(local)
             body = [fn.body] if isinstance(fn, ast.Lambda) else fn.body
             stack.extend((child, local) for child in reversed(body))
         node, imports = stack.pop()
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
-            pending.append((node, imports))
+            pending.append((node, class_scopes.get(id(imports), imports)))
             if not isinstance(node, ast.Lambda):
-                imports.pop(node.name, None)
+                definitions[id(imports), node.name] = node
+                stack.append((ast.Name(id=node.name, ctx=ast.Store()), imports))
+                if node.returns:
+                    stack.append((node.returns, imports))
                 stack.extend((expr, imports) for expr in node.decorator_list)
             stack.append((node.args, imports))
             continue
         if isinstance(node, ast.ClassDef):
-            imports.pop(node.name, None)
-            imports = imports.copy()
+            scope = imports.copy()
+            retained.append(scope)
+            class_scopes[id(scope)] = class_scopes.get(id(imports), imports)
+            stack.append((ast.Name(id=node.name, ctx=ast.Store()), imports))
+            stack.extend((s, scope) for s in reversed(node.body))
+            stack.extend((e, imports) for e in (*node.keywords, *node.bases, *node.decorator_list))
+            continue
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+            definition = definitions.get((id(imports), node.func.id))
+            if definition:
+                called.setdefault(definition, {}).update(imports)
+        if isinstance(node, ast.If):
+            # Each alternative starts with the bindings before the conditional.
+            other = imports.copy()
+            retained.append(other)
+            stack.extend((s, other) for s in reversed(node.orelse))
+            stack.extend((s, imports) for s in reversed(node.body))
+            stack.append((node.test, imports))
+            continue
+        if isinstance(node, (ast.For, ast.AsyncFor, ast.comprehension)):
+            after = node.ifs if isinstance(node, ast.comprehension) else [*node.body, *node.orelse]
+            stack.extend((s, imports) for s in reversed(after))
+            stack.extend([(node.target, imports), (node.iter, imports)])
+            continue
+        if isinstance(node, ast.AnnAssign) and node.value is None:
+            stack.append((node.annotation, imports))
+            continue
         if isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del)):
             imports.pop(node.id, None)
         elif isinstance(node, ast.ExceptHandler) and node.name:

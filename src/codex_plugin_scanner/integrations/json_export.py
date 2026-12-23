@@ -34,6 +34,23 @@ def _output_line(body: list[ast.stmt]) -> int | None:
     return call.lineno
 
 
+def _contains_data(value: ast.expr, data: ast.expr) -> bool:
+    """Accept direct data, its decoded text, or a field containing that data."""
+    if value is data:
+        return True
+    if isinstance(value, ast.Dict):
+        keys = [key.value for key in value.keys if isinstance(key, ast.Constant) and isinstance(key.value, str)]
+        return len(set(keys)) == len(value.keys) and any(_contains_data(v, data) for v in value.values)
+    return (
+        isinstance(value, ast.Call)
+        and isinstance(value.func, ast.Attribute)
+        and value.func.value is data
+        and value.func.attr == "decode"
+        and not value.keywords
+        and [ast.unparse(a) for a in value.args] in ([], ["'utf-8'"])
+    )
+
+
 def export_line(source: str) -> int | None:
     """Only accept closed helpers whose inputs are literals or members of one input ZIP."""
     if len(source) > 32768 or source.count("json.dump") != 1 or not source.isascii() or has_source_encoding(source):
@@ -143,16 +160,19 @@ def export_line(source: str) -> int | None:
         if len(stores) != 1 or not isinstance(assignment := parents[stores[0]], ast.Assign):
             return None
         if isinstance(assignment.value, ast.ListComp):
-            return line if read in ast.walk(assignment.value.elt) else None
+            return line if _contains_data(assignment.value.elt, read) else None
         if not isinstance(assignment.value, ast.List) or assignment.value.elts:
             return None
         appends = [c for c in calls if ast.unparse(c.func) == f"{payload}.append"]
         if len(appends) != 1 or not isinstance(loops[0], ast.For) or appends[0] not in ast.walk(loops[0]):
             return None
-        if read in ast.walk(appends[0]):
+        if len(appends[0].args) != 1 or appends[0].keywords:
+            return None
+        item = appends[0].args[0]
+        if _contains_data(item, read):
             return line
         for stmt in loops[0].body:
-            if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and read in ast.walk(stmt.value):
+            if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and _contains_data(stmt.value, read):
                 target = stmt.targets[0]
                 if (
                     isinstance(target, ast.Name)
@@ -160,7 +180,10 @@ def export_line(source: str) -> int | None:
                         isinstance(n, ast.Name) and n.id == target.id and isinstance(n.ctx, ast.Store) for n in nodes
                     )
                     == 1
-                    and any(isinstance(n, ast.Name) and n.id == target.id for n in ast.walk(appends[0]))
+                    and any(
+                        isinstance(n, ast.Name) and n.id == target.id and _contains_data(item, n)
+                        for n in ast.walk(item)
+                    )
                 ):
                     return line
         return None
