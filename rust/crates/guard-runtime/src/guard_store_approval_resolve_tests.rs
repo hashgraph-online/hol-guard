@@ -152,8 +152,8 @@ fn duplicate_selection_keeps_order_and_uses_the_group_index() {
                 .unwrap();
         }
         let before = crate::guard_store_db::query_all(&connection, &original, &params).unwrap();
-        let after = crate::guard_store_db::query_all(&connection, super::DUPLICATE_QUERY, &params)
-            .unwrap();
+        let after =
+            crate::guard_store_db::query_all(&connection, super::DUPLICATE_QUERY, &params).unwrap();
         assert_eq!(before, after);
         assert_eq!(
             after
