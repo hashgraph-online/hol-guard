@@ -103,12 +103,15 @@ def _decide(
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 return None
-            if selected_status is not None and (
-                not _status_binary_unchanged(selected_status) or not _scoped_manifest_still_valid(selected_status)
-            ):
-                # The selected binary or bundled manifest changed while
-                # the request was being prepared. Refuse, never reselect.
-                return None
+            if selected_status is not None:
+                if not _status_binary_unchanged(selected_status) or not _scoped_manifest_still_valid(selected_status):
+                    # The selected binary or bundled manifest changed while
+                    # the request was being prepared. Refuse, never reselect.
+                    return None
+                # Freshness checks share the existing request deadline.
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return None
             return _resident_request(timeout_seconds=min(timeout_seconds, remaining), **size_cap, **kwargs)
         finally:
             ask_slots.release()

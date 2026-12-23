@@ -366,3 +366,57 @@ def test_resolve_replies_with_an_unknown_outcome_are_rejected(monkeypatch: pytes
 
 def _failing(*_args: object, **_kwargs: object) -> None:
     raise route.NativeDaemonRouteError("native_daemon_route_unavailable")
+
+
+@pytest.mark.parametrize("spent_seconds", [0.5, 1.0])
+def test_selected_runtime_freshness_spends_the_request_budget(
+    monkeypatch: pytest.MonkeyPatch, spent_seconds: float
+) -> None:
+    selected = SimpleNamespace(
+        available=True,
+        compatible=True,
+        identity=object(),
+        capabilities=SimpleNamespace(features={"resident-protocol-v2", route.DAEMON_ROUTE_FEATURE}),
+    )
+    budget = 1.0
+    clock = [10.0]
+    monkeypatch.setattr(route_transport, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    monkeypatch.setattr(
+        route_transport, "_OPERATION", dataclasses.replace(route_transport._OPERATION, timeout_seconds=budget)
+    )
+
+    def freshness_check(status: object) -> bool:
+        assert status is selected
+        clock[0] += spent_seconds / 2
+        return True
+
+    _resident(monkeypatch, lambda request: _good(request, dict(_ROUTE_PAYLOAD)))
+    monkeypatch.setattr(shared, "native_runtime_status", lambda: pytest.fail("selected runtime must not be replaced"))
+    monkeypatch.setattr(route_transport, "_status_binary_unchanged", freshness_check)
+    monkeypatch.setattr(route_transport, "_scoped_manifest_still_valid", freshness_check)
+    observed: list[float] = []
+
+    def transport(*, request: dict[str, object], timeout_seconds: float, **kwargs: object) -> dict[str, object]:
+        assert kwargs["status"] is selected
+        observed.append(timeout_seconds)
+        return _good(request, dict(_ROUTE_PAYLOAD))
+
+    monkeypatch.setattr(route_transport, "_resident_request", transport)
+
+    def decide() -> dict[str, object]:
+        return route_transport._decide(
+            {"kind": "route"},
+            None,
+            {"requires_header_token": bool, "session_path": bool, "route_class": str},
+            selected_status=selected,
+        )
+
+    remaining = budget - spent_seconds
+    if remaining <= 0:
+        with pytest.raises(route.NativeDaemonRouteError) as caught:
+            decide()
+        assert caught.value.code == "native_daemon_route_unavailable"
+        assert observed == []
+    else:
+        assert decide() == _ROUTE_PAYLOAD
+        assert observed == pytest.approx([remaining])
