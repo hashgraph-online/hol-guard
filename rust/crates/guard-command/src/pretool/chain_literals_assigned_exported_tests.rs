@@ -114,9 +114,54 @@ fn a_name_a_program_reads_is_never_kept() {
         "LD_PRELOAD",
         "BASH_ENV",
         "API_TOKEN",
+        "HOSTALIASES",
+        "LOCALDOMAIN",
+        "RES_OPTIONS",
+        "RESOLV_HOST_CONF",
+        "GLIBC_TUNABLES",
+        "KRB5CCNAME",
+        "KRB5_KTNAME",
+        "NETRC",
+        "IPFS_GATEWAY",
+        "NTLMUSER",
+        "LDAPCONF",
+        "LDAPURI",
+        "NIS_GROUP",
+        "DBUS_SESSION_BUS_ADDRESS",
+        "CODESPACES",
+        "GLAMOUR_STYLE",
+        "DEBUG",
+        "TZ",
+        "ZONEINFO",
+        "ICU_DATA",
+        "LANGUAGE",
+        "TEXTDOMAIN",
+        "GMON_OUT_PREFIX",
+        "MEMUSAGE_OUTPUT",
+        "LSOFDEVCACHE",
+        "STTY",
+        "FCEDIT",
+        "DISPLAY",
+        "WAYLAND_DISPLAY",
+        "FAKECHROOT_BASE",
+        "APPLE_FRAMEWORKS_ROOT",
+        "CFNETWORK_DIAGNOSTICS",
+        "NSS_SDB_USE_CACHE",
+        "P11_KIT_STRICT",
     ] {
         let command = format!("{name}=$(ls); gh run view 5; echo ${name}");
         assert!(!read(&command), "{command}");
+        let unused = format!("{name}=$(ls); curl -s https://example.com/x");
+        assert!(!read(&unused), "{unused}");
+    }
+}
+
+/// A name that only holds one of those short names stays an ordinary one.
+#[test]
+fn a_name_that_only_holds_a_steering_name_is_kept() {
+    for name in ["BUILD_DEBUG_ID", "SRC_LANGUAGES", "DISPLAYED", "DOMAIN"] {
+        let command = format!("{name}=$(ls); echo ${name}");
+        assert!(read(&command), "{command}");
     }
 }
 

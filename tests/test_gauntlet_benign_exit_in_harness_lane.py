@@ -174,3 +174,20 @@ def test_the_case_records_every_program_a_declared_pipeline_starts() -> None:
 
     stages = _stages(("git diff -- src | rg -n password", "a && b; c || d"))
     assert absent_programs(stages, "") == ["a", "b", "c", "d", "git", "rg"]
+
+
+def test_a_separator_inside_quotes_does_not_end_the_stage() -> None:
+    # A quoted `;` once cut this command inside its argument, so the missing program was
+    # never recorded and the case could not pass on a host without it.
+    from ci.gauntlet.evidence import absent_programs
+    from ci.gauntlet.harness_case import _stages
+
+    stages = _stages(("probe '--inform=Video;%Width%' out/a.mp4", 'rg "a|b" src && printf a\\;b', "x 2>&1 || y"))
+    assert [stage.strip() for stage in stages] == [
+        "probe '--inform=Video;%Width%' out/a.mp4",
+        'rg "a|b" src',
+        "printf a\\;b",
+        "x 2>&1",
+        "y",
+    ]
+    assert absent_programs(stages, "") == ["printf", "probe", "rg", "x", "y"]

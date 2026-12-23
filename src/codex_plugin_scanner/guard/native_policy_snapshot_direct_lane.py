@@ -35,7 +35,7 @@ from .native_policy_snapshot_direct_lane_owner import (
     stage_workspace_readiness,
     write_posix_ack_natively,
 )
-from .native_policy_snapshot_direct_lane_windows import WindowsAckPublication, prune_windows_ack
+from .native_policy_snapshot_direct_lane_windows import WindowsAckPublication, WindowsAckReclaim, prune_windows_ack
 from .resident_evidence_drain import EVIDENCE_SCHEDULED_RECOVERY_FEATURE, EVIDENCE_SHUTDOWN_RECOVERY_FEATURE
 
 DIRECT_LANE_ACK_DIRECTORY = "direct-lane"
@@ -315,6 +315,7 @@ class NativePolicySnapshotDirectLaneAck:
     _direct_lane_written_target: AckTarget | None = None
     _windows_ack: WindowsAckPublication | None = None
     _windows_ack_features: frozenset[str] = frozenset()
+    _windows_ack_reclaim: WindowsAckReclaim | None = None
     # A shared lock held while this publisher keeps an ACK, so a new
     # publisher can tell a live peer's ACK from one a dead process left.
     _direct_lane_liveness_fd: int | None = None
@@ -473,6 +474,10 @@ class NativePolicySnapshotDirectLaneAck:
                 return
             if self._acked_value:
                 self._write_direct_lane_ack_locked(unless_superseded=True)
+            reclaim = self._windows_ack_reclaim is not None and self._windows_ack_reclaim.due(time.monotonic())
+        rebind = getattr(self, "_rebind_direct_lane", None)
+        if reclaim and callable(rebind):
+            rebind()
 
     def _recheck_direct_lane_local_cli(self, revision: int | None) -> bool:
         """Close the lane once custom command-line rules move past the binding.
@@ -759,9 +764,13 @@ class NativePolicySnapshotDirectLaneAck:
             if answer.get("outcome") != "written" or type(expiry) is not int or expiry <= _now_ms():
                 raise OSError("native POSIX ACK write was not confirmed")
             self._direct_lane_lease_expires_at_ms = expiry
-        except (OSError, RuntimeError):
+        except (OSError, RuntimeError) as error:
             # Without a fresh ACK file the resident defers every direct hook.
             self._direct_lane_lease_expires_at_ms = 0
+            if os.name == "nt" and self._direct_evidence_drain_enabled:
+                if self._windows_ack_reclaim is None:
+                    self._windows_ack_reclaim = WindowsAckReclaim()
+                self._windows_ack_reclaim.note(error)
             self._release_workspace_readiness_lease()
 
 

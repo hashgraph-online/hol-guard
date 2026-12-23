@@ -620,7 +620,7 @@ jobs:
     runs-on: ubuntu-24.04
     # On a slow runner, setup and collection can take more than four minutes
     # before replay, and a shard then needs more than ten to finish.
-    timeout-minutes: 15
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -669,6 +669,22 @@ jobs:
         # review, and the gates measure a host that Linux users with
         # bubblewrap never see.
         uses: ./.github/actions/setup-bubblewrap
+      # A search is boxed only where its program is installed, and the runner
+      # image has no ripgrep: every search case would measure its absence.
+      - name: Install the search tool the gate cases run
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends ripgrep
+          rg --version | head -n 1
+      - name: Start the real Linux box as an unprivileged user
+        if: matrix.shard-index == 0
+        env:
+          HOL_GUARD_NATIVE_SOURCE_COMPILER: ${{ github.workspace }}/rust/target/release/guard-command-source
+          HOL_GUARD_NATIVE_BINARY: ${{ github.workspace }}/rust/target/release/hol-guard-runtime
+          HOL_GUARD_NATIVE_REGRESSION: "1"
+          HOL_GUARD_REQUIRE_LINUX_BOX: "1"
+        run: uv run --no-sync pytest -q --tb=short tests/test_guard_restricted_linux_box.py
       - name: Benign false-positive and Gauntlet replay gates (model-free, native path)
         env:
           SHARD_INDEX: ${{ matrix.shard-index }}
@@ -677,14 +693,20 @@ jobs:
           # A collection failure must fail the step even when grep still prints nodes.
           set -o pipefail
           gates=(tests/test_guard_benign_false_positive_gate.py
+                 tests/test_guard_benign_gate_entry_on.py
                  tests/test_guard_gauntlet_replay_gate.py
                  tests/test_guard_cli_hook_rpc_budget.py
                  tests/test_guard_command_corpus_benign_allow.py)
-          uv run --no-sync pytest --collect-only -q "${gates[@]}" | grep '::' > gate-nodes.txt
+          # Keep the whole listing: a collection error is printed on stdout.
+          uv run --no-sync pytest --collect-only -q "${gates[@]}" > gate-collect.log || { cat gate-collect.log; exit 1; }
+          grep '::' gate-collect.log > gate-nodes.txt
           # Every shard collects the same sorted list and keeps every
           # SHARD_COUNT-th node, so the shards are disjoint and together cover
           # the whole gate.
           sort gate-nodes.txt | awk -v n="$SHARD_COUNT" -v i="$SHARD_INDEX" '(NR - 1) % n == i' > gate-shard.txt
+          rows=$(grep -c 'test_guard_benign_gate_entry_on.py::' gate-nodes.txt)
+          echo "entry-on pass: $rows rows across all shards"
+          test "$rows" -gt 1000
           test -s gate-shard.txt
           echo "shard $SHARD_INDEX runs $(wc -l < gate-shard.txt) of $(wc -l < gate-nodes.txt) gate cases"
           uv run --no-sync python scripts/ci/run_projection_shard.py gate-shard.txt -- \
@@ -757,6 +779,7 @@ jobs:
             --dist loadfile --max-worker-restart 0 \
             --reruns 1 --reruns-delay 2 \
             --deselect tests/test_guard_benign_false_positive_gate.py \
+            --deselect tests/test_guard_benign_gate_entry_on.py \
             --deselect tests/test_guard_gauntlet_replay_gate.py \
             --deselect tests/test_guard_cli_hook_rpc_budget.py \
             --deselect tests/test_guard_daemon_storage_liveness.py::test_locked_storage_hook_burst_fails_safe_without_stranding_daemon \
@@ -1428,6 +1451,27 @@ jobs:
           export HOL_GUARD_NATIVE_BINARY="$HOL_GUARD_RECOVERY_EXPECTED_BINARY"
           "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_daemon_recovery_retirement.py --tb=short
 
+      - name: Prove installed current approval context scenario retirement
+        env:
+          HOL_GUARD_TEST_USE_INSTALLED: "1"
+          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
+          HOL_GUARD_CONTEXT_SCENARIO_RUNTIME_KIND: current
+        run: |
+          export HOL_GUARD_CONTEXT_SCENARIO_INSTALLED_WHEEL="$HOL_GUARD_MCP_INSTALLED_WHEEL"
+          export HOL_GUARD_CONTEXT_SCENARIO_EXPECTED_BINARY="$HOL_GUARD_MCP_CURRENT_BINARY"
+          export HOL_GUARD_NATIVE_BINARY="$HOL_GUARD_CONTEXT_SCENARIO_EXPECTED_BINARY"
+          "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_approval_context_scenario_retirement.py --tb=short
+      - name: Prove installed prior stable approval context scenario retirement
+        env:
+          HOL_GUARD_TEST_USE_INSTALLED: "1"
+          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
+          HOL_GUARD_CONTEXT_SCENARIO_RUNTIME_KIND: previous
+        run: |
+          export HOL_GUARD_CONTEXT_SCENARIO_INSTALLED_WHEEL="$HOL_GUARD_MCP_INSTALLED_WHEEL"
+          export HOL_GUARD_CONTEXT_SCENARIO_EXPECTED_BINARY="$HOL_GUARD_MCP_PREVIOUS_BINARY"
+          export HOL_GUARD_NATIVE_BINARY="$HOL_GUARD_CONTEXT_SCENARIO_EXPECTED_BINARY"
+          "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_approval_context_scenario_retirement.py --tb=short
+
   dashboard-integration:
     # Drives the committed dashboard bundle against a real, seeded Guard daemon
     # in Chrome. No API mocks: every screen reads and writes through the daemon,
@@ -1595,7 +1639,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard-index: [0, 1, 2, 3, 4, 5]
+        shard-index: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
@@ -1643,6 +1687,8 @@ jobs:
           set -euo pipefail
           sudo chmod -R go-w /usr/local/bin /usr/local/lib/node_modules
           stat -c '%U:%G %a %n' /usr/local/bin /usr/local/lib/node_modules
+      - name: Give the cluster and database cases their stand-in address
+        uses: ./.github/actions/setup-gauntlet-stand-in
       # Some hosted runners' DNS answers the code host's API name, and only that
       # name, with an internal address. The broker refuses such an answer by
       # design, so the API read case could never pass there. This gives the job
@@ -1692,7 +1738,7 @@ jobs:
           echo "$address api.github.com" | sudo tee -a /etc/hosts > /dev/null
       - name: Scripted Gauntlet gate and box compatibility corpus
         env:
-          SHARD: ${{ matrix.shard-index }}/6
+          SHARD: ${{ matrix.shard-index }}/12
         run: |
           set -euo pipefail
           # The checkout supplies the Gauntlet; Guard itself comes only from the
@@ -2074,6 +2120,48 @@ jobs:
           $env:HOL_GUARD_RECOVERY_EXPECTED_BINARY = $runtime
           $env:HOL_GUARD_NATIVE_BINARY = $runtime
           & $python -m pytest -q tests/test_installed_daemon_recovery_retirement.py --tb=short
+
+      - name: Prove installed Windows current approval context scenario retirement
+        if: matrix.discovery-shard == 'mcp-retirement'
+        shell: pwsh
+        env:
+          HOL_GUARD_TEST_USE_INSTALLED: "1"
+          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
+          HOL_GUARD_CONTEXT_SCENARIO_RUNTIME_KIND: current
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $wheelDir = Join-Path $env:RUNNER_TEMP "windows-installed-discovery-wheel"
+          $wheels = @(Get-ChildItem -LiteralPath $wheelDir -Filter 'hol_guard-*-win_amd64.whl')
+          if ($wheels.Count -ne 1) { throw "Expected exactly one native Windows wheel" }
+          $python = Join-Path $env:RUNNER_TEMP "windows-mcp-current/Scripts/python.exe"
+          $identityPython = Join-Path $env:RUNNER_TEMP "windows-mcp-current/Scripts/python.exe"
+          $runtime = & $identityPython -I -c 'from codex_plugin_scanner.guard.native_runtime import native_runtime_status; s = native_runtime_status(); assert s.compatible and s.identity and s.manifest; print(s.identity.path)'
+          $env:HOL_GUARD_CONTEXT_SCENARIO_INSTALLED_WHEEL = $wheels[0].FullName
+          $env:HOL_GUARD_CONTEXT_SCENARIO_EXPECTED_BINARY = $runtime
+          $env:HOL_GUARD_NATIVE_BINARY = $runtime
+          & $python -m pytest -q tests/test_installed_approval_context_scenario_retirement.py --tb=short
+
+      - name: Prove installed Windows prior stable approval context scenario retirement
+        if: matrix.discovery-shard == 'mcp-retirement'
+        shell: pwsh
+        env:
+          HOL_GUARD_TEST_USE_INSTALLED: "1"
+          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
+          HOL_GUARD_CONTEXT_SCENARIO_RUNTIME_KIND: previous
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $wheelDir = Join-Path $env:RUNNER_TEMP "windows-installed-discovery-wheel"
+          $wheels = @(Get-ChildItem -LiteralPath $wheelDir -Filter 'hol_guard-*-win_amd64.whl')
+          if ($wheels.Count -ne 1) { throw "Expected exactly one native Windows wheel" }
+          $python = Join-Path $env:RUNNER_TEMP "windows-mcp-current/Scripts/python.exe"
+          $identityPython = Join-Path $env:RUNNER_TEMP "windows-mcp-previous/Scripts/python.exe"
+          $runtime = & $identityPython -I -c 'from codex_plugin_scanner.guard.native_runtime import native_runtime_status; s = native_runtime_status(); assert s.compatible and s.identity and s.manifest; print(s.identity.path)'
+          $env:HOL_GUARD_CONTEXT_SCENARIO_INSTALLED_WHEEL = $wheels[0].FullName
+          $env:HOL_GUARD_CONTEXT_SCENARIO_EXPECTED_BINARY = $runtime
+          $env:HOL_GUARD_NATIVE_BINARY = $runtime
+          & $python -m pytest -q tests/test_installed_approval_context_scenario_retirement.py --tb=short
 
   windows-native-runtime:
     concurrency:

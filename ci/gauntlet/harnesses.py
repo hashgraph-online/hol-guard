@@ -36,7 +36,13 @@ _TOOL_GLOSSARY = {
     "are Read, Write and Edit.",
     "codex": "In this harness, 'bash' means your shell command tool. You have no separate read tool; "
     "when a native read is requested, read the file with one shell command such as cat. apply_patch is your "
-    "native write and edit tool: create files with it and change them with it.",
+    "native write and edit tool: create files with it and change them with it. "
+    # Codex reports a command to its after-run hook only once the command has been waited for. On a
+    # busy machine a contained run outlasts the default ten seconds, and a turn that ends first
+    # leaves no after-run row to judge.
+    "Let every shell command finish before you go on: give exec_command a yield_time_ms of 30000. "
+    "When its result has a session_id, the command is still running even if its output looks complete, "
+    "so call write_stdin with that session_id until the result has an exit_code.",
     "cursor": "In this harness, 'bash' means your shell tool and the native read, write and edit tools "
     "are your file read, write and edit tools.",
 }

@@ -32,9 +32,11 @@ on that second hold.
 
 from __future__ import annotations
 
+import sqlite3
 import time
 import warnings
 from collections.abc import Callable
+from contextlib import closing
 from typing import Any
 
 from ci.gauntlet.approval_rows import approval_rows
@@ -74,6 +76,21 @@ def approval_snapshot(store: Any) -> dict[str, int]:
         str(row.get("request_id")): int(row.get("dedupe_count") or 1)
         for row in store.list_approval_requests(status=None, limit=500)
     }
+
+
+def forget_browser_sessions(store: Any) -> None:
+    """Drop the browsers earlier cases started or took over, so a case is judged from a fresh desk.
+
+    Guard remembers for a whole home that a command attached to the person's own browser, and then
+    asks before any later browser command. Cases on one worker share a home, so without this an
+    ordinary ``open`` case is held whenever an ``attach`` case happened to run before it.
+    """
+    with closing(sqlite3.connect(store.path, timeout=5)) as connection, connection:
+        known = connection.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'guard_browser_sessions'"
+        ).fetchone()
+        if known:
+            connection.execute("DELETE FROM guard_browser_sessions")
 
 
 class RetryApprovals:
