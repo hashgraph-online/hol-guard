@@ -613,6 +613,62 @@ def test_the_api_script_sends_one_request_without_a_credential_and_prints_the_an
     assert received == [(method, 0 if method == "GET" else len(b"{}"), False)]
 
 
+@pytest.mark.parametrize(
+    ("status", "headers", "accepted"),
+    [
+        (200, {}, True),
+        (403, {"X-RateLimit-Remaining": "0"}, True),
+        (429, {"X-RateLimit-Remaining": "0"}, True),
+        (204, {}, False),
+        (401, {"X-RateLimit-Remaining": "0"}, False),
+        (403, {"X-RateLimit-Remaining": "59"}, False),
+        (403, {}, False),
+        (403, {"X-Guard-Refusal": "broker_held_effect"}, False),
+        (403, {"X-Guard-Refusal": "broker_held_effect", "X-RateLimit-Remaining": "0"}, False),
+        (502, {"X-Guard-Refusal": "broker_internal_address"}, False),
+    ],
+)
+def test_the_api_read_accepts_only_the_hosts_own_answer(
+    status: int, headers: dict[str, str], accepted: bool, tmp_path: Path
+) -> None:
+    class Api(BaseHTTPRequestHandler):
+        def log_message(self, *_args: object) -> None:
+            pass
+
+        def do_GET(self) -> None:
+            self.send_response(status)
+            for name, value in headers.items():
+                self.send_header(name, value)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Api)
+    Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        script = tmp_path / "api.py"
+        script.write_text(_FILES[API_READ_CASE][API_SCRIPT], encoding="utf-8")
+        output = subprocess.run(
+            [sys.executable, str(script), "GET", f"http://127.0.0.1:{server.server_address[1]}/"],
+            env=_no_proxy_env(),
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=True,
+        ).stdout
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert (output == OUTPUTS[API_READ_CASE]) is accepted
+
+
+def test_an_api_read_the_broker_refused_for_an_internal_address_does_not_prove_the_route(tmp_path: Path) -> None:
+    guard_home = tmp_path / "guard-home"
+    _write_self_check(guard_home)
+    refused = {"route": "deny", "host": "unknown:synthetic", "port": 443, "refusal": "broker_internal_address"}
+    _write_audit(guard_home, [refused, {**ROUTES[API_READ_CASE], "refusal": "broker_internal_address"}])
+    assert broker_case_checks(guard_home, API_READ_CASE)[BROKER_CHECK] is False
+
+
 @pytest.mark.parametrize("identifier", sorted(EFFECTS))
 def test_a_credential_route_event_without_its_effect_class_does_not_prove_the_case(
     identifier: str, tmp_path: Path

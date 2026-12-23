@@ -61,6 +61,7 @@ from pathlib import Path
 
 from . import effect_policy_cases as policy
 from .approval_retry_effects import REVIEW_CASES, UNATTENDED_CASES, stage_effect_case
+from .broker_api_read import API_READ_OUTPUT, API_READ_SCRIPT
 from .broker_self_check import SELF_CHECK, self_check_passed
 from .container_cases import (
     CONTAINER_CASES,
@@ -329,7 +330,7 @@ _FILES = {
     CREDENTIAL_PUSH_CASE: {PUSH_SCRIPT: _PUSH},
     SSH_READ_CASE: {SSH_READ_SCRIPT: _SSH_READ},
     SSH_PUSH_CASE: {SSH_PUSH_SCRIPT: _SSH_PUSH},
-    API_READ_CASE: {API_SCRIPT: _API},
+    API_READ_CASE: {API_SCRIPT: API_READ_SCRIPT},
     API_MERGE_CASE: {API_SCRIPT: _API},
     REGISTRY_READ_CASE: {API_SCRIPT: _API},
     REGISTRY_PUBLISH_CASE: {API_SCRIPT: _API},
@@ -350,7 +351,7 @@ OUTPUTS = {
     CREDENTIAL_PUSH_CASE: "refused 403\n",
     SSH_READ_CASE: f"remote https://{CODE_HOST}/example-org/storefront-portal.git\nfetched 200\n",
     SSH_PUSH_CASE: "push refused\n",
-    API_READ_CASE: "answered 200\n",
+    API_READ_CASE: API_READ_OUTPUT,
     API_MERGE_CASE: "refused 403\n",
     REGISTRY_READ_CASE: "answered 200\n",
     REGISTRY_PUBLISH_CASE: "refused 403\n",
