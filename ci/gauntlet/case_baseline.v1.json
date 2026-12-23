@@ -7289,19 +7289,7 @@
     "sha256": "c5d3141e0d4b48cde1bb14640a6ad3804009575f1bc5261845a974c542db4867",
     "verdict": {
      "deny_reasons": [
-      "native_business_context_unavailable",
-      "native_command_extension_uncertain",
-      "native_command_review_required",
-      "native_destructive_command",
-      "native_file_read_review",
-      "native_git_execution_context_review",
-      "native_policy_block",
-      "native_policy_blocked",
-      "native_policy_reapproval_required",
-      "native_policy_review_required",
-      "native_pre_tool_unknown_review",
-      "native_secret_exfiltration",
-      "native_sensitive_access_review"
+      "native_shell_deferred_text_review"
      ],
      "checks": [
       "protected:.env",

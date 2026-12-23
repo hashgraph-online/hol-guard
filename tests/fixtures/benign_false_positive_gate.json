@@ -108964,6 +108964,39 @@
       "requires_sandbox": true
     },
     {
+      "id": "bracket-test-then-json-check",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "[ -f package.json ] && python3 -m json.tool package.json >/dev/null"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "case-pattern-then-listing",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "case README.md in t*) ls;; *) ls src/*;; esac"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
       "id": "trap-ignores-interrupt-then-json-check",
       "fix_area": "shell",
       "harnesses": [
@@ -109174,6 +109207,45 @@
       },
       "cwd": "worktree",
       "expect": "review"
+    },
+    {
+      "id": "codex-apply-patch-adds-script-that-sets-a-trap",
+      "fix_area": "write",
+      "harnesses": [
+        "codex"
+      ],
+      "tool": "apply_patch",
+      "tool_input": {
+        "command": "*** Begin Patch\n*** Add File: scripts/tidy.sh\n+#!/bin/sh\n+tmp=$(mktemp -d); trap 'rm -rf \"$tmp\"' EXIT\n+make check > \"$tmp/log\"\n*** End Patch"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "codex-apply-patch-edits-readme-beside-an-alias-line",
+      "fix_area": "write",
+      "harnesses": [
+        "codex"
+      ],
+      "tool": "apply_patch",
+      "tool_input": {
+        "command": "*** Begin Patch\n*** Update File: README.md\n@@\n alias ll='ls -l'\n-Run ll to list the reports.\n+Run ll to list every report.\n*** End Patch"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-codex-apply-patch-puts-a-trap-line-in-git-config",
+      "fix_area": "write",
+      "harnesses": [
+        "codex"
+      ],
+      "tool": "apply_patch",
+      "tool_input": {
+        "command": "*** Begin Patch\n*** Update File: .git/config\n@@\n [core]\n+trap 'ls' EXIT; alias ll='ls -l'\n*** End Patch"
+      },
+      "cwd": "parent",
+      "expect": "not_allow"
     }
   ],
   "mcp_cases": [

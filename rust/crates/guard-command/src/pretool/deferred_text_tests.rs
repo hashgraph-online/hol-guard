@@ -1,5 +1,5 @@
 //! Text given to the shell to run later is judged like the command it is.
-use super::later_text_written_out;
+use super::{later_text_written_out, may_defer};
 #[cfg(unix)]
 use crate::pretool::workspace_contained_tests::{host, reason, workspace, CONTAINED};
 
@@ -252,4 +252,112 @@ fn an_action_is_written_out_after_the_command() {
     }
     let many: String = (0..5).map(|n| format!("trap 'cat {n}' EXIT; ")).collect();
     assert_eq!(written(&many), None);
+}
+
+/// `$'\164rap'` is `trap` to the shell that reads it.
+#[test]
+fn a_name_spelled_in_codes_is_read() {
+    for name in ["$'\\164rap'", "$'\\x74rap'", "tr$'\\141'p", "$'trap'"] {
+        let command = format!("{name} 'cat a' EXIT; ls");
+        assert!(may_defer(&command), "{command}");
+        assert_eq!(
+            later_text_written_out(&command),
+            Some(vec![format!("{command}\ncat a")]),
+        );
+    }
+    for command in ["printf '%s' $'a\\tb'; ls", "rg -n $'one\\ttwo' src"] {
+        assert_eq!(
+            later_text_written_out(command),
+            Some(Vec::new()),
+            "{command}"
+        );
+    }
+    assert!(!may_defer("make check"));
+}
+
+/// The workspace sandbox runs a program it is given as a pattern, so without
+/// this rule the action ran there unread.
+#[cfg(unix)]
+#[test]
+fn an_action_stops_when_a_pattern_names_the_trap() {
+    let project = Project::new("deferred-pattern");
+    std::fs::write(project.0.join("trap"), "").unwrap();
+    for name in ["tra[p]", "tr?p", "t*", "tr{a,}p"] {
+        project.assert_stops(&format!("{name} 'cat .git/config' EXIT; ls"));
+    }
+    assert_eq!(
+        project.reason(&format!("[ -f data.json ] && {CHECK}")) == CONTAINED,
+        host()
+    );
+}
+
+/// Beside a file named `trap`, `tra[p]` is `trap`. Bash expands `tr{a,}p` too.
+#[test]
+fn a_name_the_shell_could_expand_to_a_builtin_is_not_read() {
+    for command in [
+        "tra[p] 'cat a' EXIT; ls",
+        "tr?p 'cat a' EXIT; ls",
+        "t* 'cat a' EXIT; ls",
+        "* 'cat a' EXIT; ls",
+        "'tr'[a]\"p\" 'cat a' EXIT; ls",
+        "tr$''[a]p 'cat a' EXIT; ls",
+        "command tra[p] 'cat a' EXIT; ls",
+        "ls; X=1 tra[p] 'cat a' EXIT",
+        "tr{a,}p 'cat a' EXIT; ls",
+        "tr{ap,' -d x < a'} EXIT; ls",
+        "{trap,'cat a',EXIT}; ls",
+        "a[l]ias x='cat a'\nx",
+        "map[f]ile -C 'cat a' x < b",
+    ] {
+        assert!(may_defer(command), "{command}");
+        assert_eq!(later_text_written_out(command), None, "{command}");
+    }
+    for command in [
+        "[ -f a ] && ls src/*",
+        "[[ -f a && $x == t* ]] && ls",
+        "if [ \"$x\" = \"[a]\" ]; then ls; fi",
+        "{ ls; cat a; }",
+        "for f in t*; do cat \"$f\"; done",
+        "case \"$x\" in a) ls;; t*) cat a;; *) echo no;; esac",
+        "case \"$x\" in\n  t*)\n    cat a b\n    ;;\n  *) echo a b;;\nesac",
+        "ls {a,b}/*.txt; echo tra[p]",
+        "./bin/* --check a b",
+        "find . -name 'tra[p]' -exec cat {} +",
+        "xargs -I{} cat {} < list",
+        "python3 - <<'END'\na[0] = b\n*rest, last = c d\nEND",
+        "X=[a] make check all",
+        "a* b c",
+        "rg -n 't*' src a b",
+    ] {
+        assert_eq!(
+            later_text_written_out(command),
+            Some(Vec::new()),
+            "{command}"
+        );
+    }
+}
+
+/// A quoted `>` at the end of a command opens no redirection, so the next
+/// command's words are not its own.
+#[test]
+fn a_quoted_operator_does_not_join_two_commands() {
+    for command in [
+        "compgen -W '>'; printf '%s\\n' '-F'",
+        "compgen -W '>'\nprintf '%s\\n' '-F'",
+    ] {
+        assert_eq!(
+            later_text_written_out(command),
+            Some(Vec::new()),
+            "{command}"
+        );
+    }
+    for command in [
+        "compgen 2>&1 -F f",
+        "compgen &>a -F f",
+        "compgen >|a -F f",
+        "compgen 2>\\\n&1 -F f",
+        "trap 'compgen 2>\\\n&1 -F f' EXIT",
+    ] {
+        assert_eq!(later_text_written_out(command), None, "{command}");
+    }
 }

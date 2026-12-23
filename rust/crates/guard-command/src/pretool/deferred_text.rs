@@ -36,6 +36,9 @@ const DEFERRING: &[&str] = &[
     "trap",
 ];
 
+/// Stands for a builtin whose name the shell has yet to expand.
+const EXPANDED: &str = "*";
+
 /// Words a simple command may start with before the builtin it runs.
 const LEADING: &[&str] = &[
     "!",
@@ -83,6 +86,7 @@ pub(super) fn rejudge(
     }
     let Some(command) = super::extract_generic_signals(payload)
         .ok()
+        .filter(|signals| !is_proven_patch(signals.tool_name.as_deref(), &raw))
         .and_then(|signals| signals.command)
         .filter(|command| may_defer(command))
     else {
@@ -128,8 +132,22 @@ fn strictness(result: &PreToolResultV1) -> usize {
     .unwrap_or(usize::MAX)
 }
 
+/// Whether the call is a patch already proven to be an ordinary file edit.
+///
+/// Codex sends a patch in the field a shell command uses. Its lines go into
+/// files and no shell reads them, so a `trap` in an edited script is text.
+fn is_proven_patch(tool: Option<&str>, raw: &PreToolResultV1) -> bool {
+    tool == Some("apply_patch") && raw.reason_code == "native_exact_safe_file_write"
+}
+
 /// Whether the text could name one of the builtins, however it is quoted.
+///
+/// `$'\164rap'` spells a name in codes and `tra[p]` as a pattern, so any such
+/// word is worth a look.
 fn may_defer(command: &str) -> bool {
+    if command.contains("$'") || command.contains(['*', '?', '[', '{']) {
+        return true;
+    }
     let bare: String = command
         .chars()
         .filter(|c| !matches!(c, '\'' | '"' | '\\' | '\n' | '\r'))
@@ -140,14 +158,15 @@ fn may_defer(command: &str) -> bool {
 /// `command` once for each action it defers, with that action as its last
 /// line. `None` when some of its deferred text cannot be read in advance.
 fn later_text_written_out(command: &str) -> Option<Vec<String>> {
-    let command_segments = segments(&super::closed_input::without_line_continuations(command));
+    let text = super::closed_input::without_line_continuations(command);
+    let command_segments = segments(&text);
     let mut actions: Vec<String> = Vec::new();
-    collect(&command_segments, &mut actions)?;
+    collect(&text, &command_segments, &mut actions)?;
     // An action may set another one.
     let mut read = 0;
     while read < actions.len() {
-        let inner = segments(&actions[read]);
-        collect(&inner, &mut actions)?;
+        let text = super::closed_input::without_line_continuations(&actions[read]);
+        collect(&text, &segments(&text), &mut actions)?;
         read += 1;
     }
     actions.retain(|action| !is_plain(action));
@@ -181,15 +200,16 @@ fn later_text_written_out(command: &str) -> Option<Vec<String>> {
     Some(written)
 }
 
-/// Adds the actions `commands` defer to `actions`, each once. `None` when one
-/// cannot be read in advance or there are too many.
-fn collect(commands: &[Vec<String>], actions: &mut Vec<String>) -> Option<()> {
+/// Adds the actions that `commands`, the commands of `text`, defer to
+/// `actions`, each once. `None` when one cannot be read in advance or there are
+/// too many.
+fn collect(text: &str, commands: &[Vec<String>], actions: &mut Vec<String>) -> Option<()> {
     // Text glued to the end of a substitution (`X=$(date)y trap …`) is read as
     // a command of its own, whose first word belongs to the word before it.
     let substitutes = commands
         .iter()
         .any(|words| words.last().is_some_and(|word| word.ends_with('$')));
-    for words in commands.iter().chain(&rejoined(commands)) {
+    for words in commands.iter().chain(&rejoined(text, commands)) {
         let glued = || words.get(1..).filter(|_| substitutes).and_then(builtin);
         let Some((builtin, operands)) = builtin(words).or_else(glued) else {
             continue;
@@ -217,8 +237,15 @@ fn collect(commands: &[Vec<String>], actions: &mut Vec<String>) -> Option<()> {
 }
 
 /// `commands` with those put together again that were cut at the `&` or `|` of a
-/// redirection such as `2>&1`, `&>file` or `>|file`.
-fn rejoined(commands: &[Vec<String>]) -> Vec<Vec<String>> {
+/// redirection such as `2>&1`, `&>file` or `>|file`. A `text` without such an
+/// operator has none, and there a `>` that ends a command was quoted.
+fn rejoined(text: &str, commands: &[Vec<String>]) -> Vec<Vec<String>> {
+    if ![">&", "<&", "&>", ">|"]
+        .iter()
+        .any(|cut| text.contains(cut))
+    {
+        return Vec::new();
+    }
     let descriptor = |word: &String| {
         word.starts_with('$') || word.bytes().all(|b| b == b'-' || b.is_ascii_digit())
     };
@@ -249,8 +276,12 @@ fn builtin(words: &[String]) -> Option<(&str, &[String])> {
         }
         // `$'trap'` is the same word.
         let name = word.strip_prefix('$').unwrap_or(word);
+        let operands = &words[index + 1..];
         if DEFERRING.contains(&name) {
-            return Some((name, &words[index + 1..]));
+            return Some((name, operands));
+        }
+        if expands_to_one(word, operands) {
+            return Some((EXPANDED, operands));
         }
         if let Some(redirect) = redirection(word) {
             target_follows = redirect.is_empty();
@@ -266,6 +297,34 @@ fn builtin(words: &[String]) -> Option<(&str, &[String])> {
         }
     }
     None
+}
+
+/// Whether the shell could expand `word` to a deferring builtin that is given
+/// text to run: `tra[p]` is `trap` beside a file of that name, and `tr{a,}p` is
+/// in shells that expand braces.
+fn expands_to_one(word: &str, operands: &[String]) -> bool {
+    let closed = |open: char, close: char| {
+        let rest = word.split_once(open).map(|(_, rest)| rest);
+        rest.filter(|rest| rest.contains(close))
+    };
+    let set = closed('[', ']').is_some();
+    let braces = closed('{', '}').is_some_and(|rest| rest.contains(',') || rest.contains(".."));
+    let opens = |c: char| matches!(c, '*' | '?') || set && c == '[' || braces && c == '{';
+    let Some(start) = word.find(opens) else {
+        return false;
+    };
+    let end = word.rfind(['*', '?', ']', '}']).unwrap_or(start);
+    let (before, after) = (&word[..start], &word[end + 1..]);
+    DEFERRING.iter().any(|name| {
+        name.len() >= before.len() + after.len()
+            && name.starts_with(before)
+            && name.ends_with(after)
+            && match *name {
+                _ if braces => true,
+                "trap" => operands.len() > 1,
+                other => calls_back(other, operands),
+            }
+    })
 }
 
 /// What a redirection such as `2>file` or `{fd}<file` names, empty when the
@@ -284,6 +343,7 @@ fn calls_back(builtin: &str, operands: &[String]) -> bool {
     let options: &[char] = match builtin {
         "alias" => return operands.iter().any(|word| word.contains(['=', '$', '`'])),
         "sched" => return !operands.is_empty(),
+        EXPANDED => return true,
         "mapfile" | "readarray" => &['C'],
         "complete" | "compgen" => &['C', 'F'],
         "bind" => &['x'],
