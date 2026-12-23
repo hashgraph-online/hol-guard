@@ -212,8 +212,8 @@ pub(super) fn read(words: &[String]) -> Option<CliBrowserCall> {
     // The launch options are answered by `launch`; the call's arguments are the rest. An address
     // they name stays, so the risk screen still reads it.
     let (tool, arguments) = call(&command, words)?;
-    // A sign-in file is judged by name on its own.
-    let plain = command == "state"
+    // A sign-in file that is loaded is only read, so its folder does not matter here.
+    let plain = tool == "browser_set_storage_state"
         || arguments
             .get("filename")
             .is_none_or(|file| file.as_str().is_some_and(plain_output));

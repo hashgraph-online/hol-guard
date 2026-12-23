@@ -122,6 +122,7 @@ pub fn read_command(command: &str) -> Option<CliBrowserCall> {
         .any(|name| command.contains(name))
         || !crate::command_pattern_allow::is_simple_command(command)
         || shell_would_expand(command)
+        || cmd_would_expand(command)
     {
         return None;
     }
@@ -149,6 +150,23 @@ fn shell_would_expand(command: &str) -> bool {
         }
     }
     false
+}
+
+/// Whether the Windows command prompt could put a variable's value in place of a `%NAME%`, quoted
+/// or not. Two percent-encoded letters in a row, as in `%C3%A9`, are part of an address.
+fn cmd_would_expand(command: &str) -> bool {
+    let parts: Vec<&str> = command.split('%').collect();
+    // Only a part with a percent sign on both sides can be a name.
+    parts.len() > 2
+        && parts[1..parts.len() - 1].iter().any(|part| {
+            let name = part.split(':').next().unwrap_or_default();
+            let encoded = part.len() == 2 && part.bytes().all(|byte| byte.is_ascii_hexdigit());
+            !encoded
+                && name.starts_with(|first: char| first.is_ascii_alphabetic() || first == '_')
+                && name
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || b"_()-.".contains(&byte))
+        })
 }
 
 /// The driver a command line starts, by its bare name or through a package runner, and the words
@@ -306,7 +324,7 @@ fn place(arguments: &mut Map<String, Value>, names: &[&str], words: &[String]) -
 /// MCP server keeps its files in its own output folder; these tools write where they are told.
 fn plain_output(path: &str) -> bool {
     !path.is_empty()
-        && !path.contains(['\\', ':'])
+        && !path.contains(['\\', ':', '%'])
         && path.split('/').enumerate().all(|(index, part)| {
             (index == 0 && part == ".") || (!part.is_empty() && !part.starts_with(['.', '~']))
         })

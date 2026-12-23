@@ -160,10 +160,10 @@ pub(super) fn read(words: &[String]) -> Option<CliBrowserCall> {
     })
 }
 
-/// Whether the file a command writes, if it names one, is a plain output file. A sign-in file and
-/// a script file are read or judged by name on their own, whatever folder they are in.
+/// Whether the file a command writes, if it names one, is a plain output file. A sign-in file that
+/// is loaded and a script file are only read, whatever folder they are in.
 fn writes_plainly(command: &str, arguments: &Map<String, Value>) -> bool {
-    matches!(command, "state-save" | "state-load" | "run-code")
+    matches!(command, "state-load" | "run-code")
         || arguments
             .get("filename")
             .is_none_or(|file| file.as_str().is_some_and(plain_output))
