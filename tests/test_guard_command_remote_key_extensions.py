@@ -16,7 +16,7 @@ KEY_AND_TOOL_COMMANDS: tuple[tuple[str, str, str], ...] = (
     ("ssh-agent -s", "SSH agent session command", "agent-session"),
     ("sshfs web-1:/srv ./mnt", "SSH remote mount command", "remote-mount"),
     ("pdsh -w web-1 uptime", "Fan-out remote execution command", "fan-out-execution"),
-    ("ssh -F ./ssh.conf web-1", "SSH connection with custom settings", "custom-connection"),
+    ("ssh -E ./ssh.log web-1", "SSH connection with custom settings", "custom-connection"),
     ("ssh -N web-1", "SSH connection with custom settings", "custom-connection"),
 )
 
@@ -27,3 +27,15 @@ def test_key_agent_and_tool_commands_name_their_own_rule(tmp_path: Path) -> None
     for command, _action, rule in cases:
         evaluation = real_native_command_evaluation(command, cwd=tmp_path).evaluation
         assert {owned.match.rule.rule_id for owned in evaluation.matches} == {rule}, command
+
+
+def test_a_settings_file_login_names_both_reasons(tmp_path: Path) -> None:
+    command = "ssh -F ./ssh.conf web-1"
+    assert_reviewed_command_cases(
+        ((command, "SSH connection with custom settings", "command.remote.ssh.custom-connection"),), tmp_path
+    )
+    evaluation = real_native_command_evaluation(command, cwd=tmp_path).evaluation
+    assert {owned.match.rule.rule_id for owned in evaluation.matches} == {
+        "command.remote.ssh.custom-connection",
+        "command.remote.ssh.configured-connection",
+    }

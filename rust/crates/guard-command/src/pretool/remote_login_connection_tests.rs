@@ -47,11 +47,6 @@ fn a_login_with_its_own_settings_names_its_rule() {
 
 #[test]
 fn a_connection_another_rule_owns_is_left_to_that_rule() {
-    let execution = controls(json!([permission("execution", "enabled")]));
-    assert_eq!(
-        decide(&execution, "ssh -F ssh.conf web-1 uptime").0,
-        "allow"
-    );
     let unset = controls(json!([]));
     for (command, owner) in [
         ("ssh -F ssh.conf web-1 uptime", "execution"),
@@ -76,6 +71,37 @@ fn a_connection_another_rule_owns_is_left_to_that_rule() {
         );
         let owner = format!("command.remote.ssh.{owner}");
         assert!(rules.contains(&owner), "{command}: {rules:?}");
+    }
+}
+
+#[test]
+fn a_neighbor_permission_does_not_cover_another_settings_file() {
+    let neighbors = json!([
+        permission("execution", "enabled"),
+        permission("credential-forwarding", "enabled"),
+        permission("port-forwarding", "enabled")
+    ]);
+    let mut both = neighbors.clone();
+    both.as_array_mut()
+        .unwrap()
+        .push(permission("configured-execution", "enabled"));
+    let (neighbors, both) = (controls(neighbors), controls(both));
+    for command in [
+        "ssh -F ssh.conf web-1 uptime",
+        "ssh -vFssh.conf web-1 uptime 2>&1",
+        "ssh -F ssh.conf -A web-1",
+        "ssh -F ssh.conf -N -L 8080:db.example:80 web-1",
+        "mosh --ssh=\"ssh -p 2222\" web-1 uptime",
+    ] {
+        assert_eq!(decide(&neighbors, command).0, "review", "{command}");
+        assert_eq!(decide(&both, command).0, "allow", "{command}");
+    }
+    // The same option of the remote command is not a connection setting.
+    for command in [
+        "ssh web-1 grep -F total notes.txt",
+        "ssh -p 2222 web-1 tail -F app.log",
+    ] {
+        assert_eq!(decide(&neighbors, command).0, "allow", "{command}");
     }
 }
 
