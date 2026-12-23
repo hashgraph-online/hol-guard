@@ -139,14 +139,22 @@ pub(super) fn wrapped_command(text: &str) -> Option<String> {
                     next += 1;
                 }
                 (Some(_), Some("")) => next += 2,
+                // `taskset -c0-3` has its processor list attached.
+                _ if name == "taskset" && word.contains(|letter: char| letter.is_ascii_digit()) => {
+                    operands = 0;
+                    next += 1;
+                }
                 _ => next += 1,
             }
         } else if operands > 0 {
             // `flock ./lock -c 'command'` puts the option after the operand.
             operands -= 1;
             next += 1;
+        } else if name == "watch" {
+            // `watch 'ssh web-1' uptime` joins its words and hands them to a
+            // shell, so the quotes around one of them are gone.
+            return Some(words[next..].join(" "));
         } else if words.len() == next + 1 {
-            // `watch 'ssh web-1 uptime'` hands one word to a shell.
             return Some(word.to_owned());
         } else {
             let from = written[next].as_ptr() as usize - text.as_ptr() as usize;

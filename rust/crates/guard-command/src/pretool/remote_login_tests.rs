@@ -388,6 +388,9 @@ fn an_agent_start_under_another_meaning_stays_refused() {
         // `eval` runs every word it is given, one after a redirect too.
         "eval \"$(ssh-agent -s)\" >/dev/null '; ./run.sh'",
         "eval \"$(ssh-agent -s)\" > ./run.sh",
+        "eval \"$(ssh-agent -s)\" >&2 '; ./run.sh'",
+        "eval \"$(ssh-agent -s)\" &>/dev/null '; ./run.sh'",
+        "eval \"$(ssh-agent -s)\" >/dev/null &>/dev/null '; ./run.sh'",
         "eval \"$(cat run.sh)\"; eval \"$(ssh-agent -s)\"",
     ] {
         assert_eq!(decide(&enabled, command).0, "block", "{command}");
@@ -429,6 +432,9 @@ const WRAPPED: &[&str] = &[
     "script --log-out out.log --log-timing timing.log -c 'ssh web-1 uptime'",
     "script -t -c 'ssh web-1 uptime' out.log",
     "script -O -c -c 'ssh web-1 uptime'",
+    "taskset -c 0-3 ssh web-1 uptime",
+    "taskset -c0-3 ssh web-1 uptime",
+    "watch 'ssh web-1' uptime",
     "script --comm='ssh web-1 uptime' out.log",
 ];
 

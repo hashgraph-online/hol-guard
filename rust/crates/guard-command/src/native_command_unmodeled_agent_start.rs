@@ -79,12 +79,15 @@ fn replaced(text: &str, spelled: &str, with: &str) -> String {
 /// joins every word it is given, so a word after the redirect would run too.
 fn ends_the_command(rest: &str) -> bool {
     let blank = [' ', '\t'];
-    let rest = rest.trim_start_matches(blank);
-    let rest = rest.strip_prefix('>').map_or(rest, |target| {
-        let target = target.trim_start_matches(blank);
-        target
-            .strip_prefix("/dev/null")
-            .map_or(target, |after| after.trim_start_matches(blank))
-    });
-    rest.is_empty() || rest.starts_with([';', '&', '|', '\n'])
+    let mut rest = rest.trim_start_matches(blank);
+    if let Some(target) = rest.strip_prefix('>') {
+        let Some(after) = target.trim_start_matches(blank).strip_prefix("/dev/null") else {
+            return false;
+        };
+        rest = after.trim_start_matches(blank);
+    }
+    // `&>` is one more redirect, so the command goes on after it.
+    rest.is_empty()
+        || rest.starts_with([';', '|', '\n'])
+        || (rest.starts_with('&') && !rest.starts_with("&>"))
 }
