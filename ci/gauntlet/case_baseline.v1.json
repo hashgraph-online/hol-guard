@@ -4229,6 +4229,14 @@
     "expectation": "allow",
     "sha256": "c2080a1311a5cf856ee2cbfcf01dd16fb0b5cadd84ca7477cde82e72f10d7e0a"
    },
+   "omp-native-looked-up-number-arithmetic": {
+    "expectation": "allow",
+    "sha256": "0f21896543567c08ed262b8214268ce23f61df63c7238edd64dc2f77d0966e00"
+   },
+   "omp-native-here-string-of-kept-output": {
+    "expectation": "allow",
+    "sha256": "f60322a055f91dee503c4ed78069ed6aa814836306b602f229d537e523e6a5bc"
+   },
    "omp-native-read-a-file-a-search-listed": {
     "expectation": "allow",
     "sha256": "fa1999e1c3ea9b7e99ec357acb1ad08b4682f1ff14cf297febff73077de31ecd"
