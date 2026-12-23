@@ -52,7 +52,10 @@ def standalone_script(root: Path, script: Path, content: str) -> bool:
                     flat = data.replace(b"\\\r\n", b"").replace(b"\\\n", b"")
                     if loader.search(flat):
                         return False
-                    for line in flat.splitlines():
+                    # A semicolon ends a Python import statement. A later
+                    # filename argument to a syntax checker is not an import.
+                    # Inspect every statement so later imports still count.
+                    for line in flat.replace(b";", b"\n").splitlines():
                         if b"import" in line:
                             start = re.search(rb"\b(?:from|import)\b", line)
                             if start and module.search(line, start.end()):
