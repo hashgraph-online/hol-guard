@@ -39,14 +39,26 @@ const WRAPPERS: &[Wrapper] = &[
         long_values: &["class", "classdata"],
         ..wrapper("ionice", "cn", 0)
     },
-    wrapper("chrt", "TPD", 1),
+    Wrapper {
+        long_values: &["sched-runtime", "sched-period", "sched-deadline"],
+        ..wrapper("chrt", "TPD", 1)
+    },
     wrapper("taskset", "", 1),
     wrapper("unbuffer", "", 0),
     Wrapper {
-        long_values: &["interval"],
-        ..wrapper("watch", "nq", 0)
+        long_values: &["interval", "equexit", "shotsdir"],
+        ..wrapper("watch", "nqs", 0)
     },
     Wrapper {
+        long_values: &[
+            "echo",
+            "log-in",
+            "log-io",
+            "log-out",
+            "log-timing",
+            "logging-format",
+            "output-limit",
+        ],
         command_option: true,
         ..wrapper("script", "tTIOBEmo", 1)
     },
@@ -70,56 +82,69 @@ const WRAPPERS: &[Wrapper] = &[
 /// The command the wrapper that leads `text` runs, or `None` when no wrapper
 /// leads it or it names no command.
 pub(super) fn wrapped_command(text: &str) -> Option<String> {
-    let words = spelled_words(text);
+    let written = spelled_words(text);
+    // The shell drops quotes before it looks a word up, so `s""etsid` and
+    // `"setsid"` are `setsid`.
+    let plain: Vec<String> = written
+        .iter()
+        .map(|word| unquoted(word).unwrap_or_else(|| (*word).to_owned()))
+        .collect();
+    let words: Vec<&str> = plain.iter().map(String::as_str).collect();
     let index = super::xargs::command_index(&words)?;
     let name = command_basename(words[index]);
     let wrapper = WRAPPERS.iter().find(|wrapper| wrapper.name == name)?;
     let mut next = index + 1;
     let mut operands = wrapper.operands;
     while let Some(word) = words.get(next).copied() {
+        // A value never looks like an option here: `script -t -c 'command'`
+        // gives `-t` no value on Linux.
+        let value = words
+            .get(next + 1)
+            .is_some_and(|value| !value.starts_with('-'));
         if word == "--" {
             next += 1;
         } else if let Some(option) = word.strip_prefix("--") {
-            if wrapper.command_option && option == "command" {
-                return unquoted(words.get(next + 1)?);
+            let (option, attached) = option
+                .split_once('=')
+                .map_or((option, None), |(option, value)| (option, Some(value)));
+            // These tools accept any unambiguous start of a long option.
+            if wrapper.command_option && "command".starts_with(option) {
+                return attached
+                    .or_else(|| words.get(next + 1).copied())
+                    .map(str::to_owned);
             }
-            if let Some(command) = option
-                .strip_prefix("command=")
-                .filter(|_| wrapper.command_option)
-            {
-                return unquoted(command);
-            }
-            next += 1 + usize::from(wrapper.long_values.contains(&option));
+            let takes_a_value = attached.is_none()
+                && wrapper
+                    .long_values
+                    .iter()
+                    .any(|name| name.starts_with(option));
+            next += 1 + usize::from(takes_a_value && value);
         } else if word.len() > 1 && word.starts_with('-') {
-            match word[1..]
-                .char_indices()
-                .find(|(_, flag)| {
-                    wrapper.values.contains(*flag) || (wrapper.command_option && *flag == 'c')
-                })
-                .map(|(at, flag)| (flag, &word[1 + at + flag.len_utf8()..]))
-            {
-                Some(('c', attached)) if wrapper.command_option => {
+            let flag = word[1..].char_indices().find(|(_, flag)| {
+                wrapper.values.contains(*flag) || (wrapper.command_option && *flag == 'c')
+            });
+            let attached = flag.map(|(at, flag)| &word[1 + at + flag.len_utf8()..]);
+            match (flag, attached) {
+                (Some((_, 'c')), Some(attached)) if wrapper.command_option => {
                     return if attached.is_empty() {
-                        unquoted(words.get(next + 1)?)
+                        words.get(next + 1).map(|command| (*command).to_owned())
                     } else {
-                        unquoted(attached)
+                        Some(attached.to_owned())
                     };
                 }
-                Some((_, "")) => next += 2,
+                (Some(_), Some("")) => next += 1 + usize::from(value),
                 _ => next += 1,
             }
         } else if operands > 0 {
             // `flock ./lock -c 'command'` puts the option after the operand.
             operands -= 1;
             next += 1;
-        } else {
-            let rest = &text[word.as_ptr() as usize - text.as_ptr() as usize..];
+        } else if words.len() == next + 1 {
             // `watch 'ssh web-1 uptime'` hands one word to a shell.
-            return if words.len() == next + 1 {
-                unquoted(rest)
-            } else {
-                Some(rest.to_owned())
-            };
+            return Some(word.to_owned());
+        } else {
+            let from = written[next].as_ptr() as usize - text.as_ptr() as usize;
+            return Some(text[from..].to_owned());
         }
     }
     None
@@ -127,7 +152,11 @@ pub(super) fn wrapped_command(text: &str) -> Option<String> {
 
 /// Whether a command of `text` starts with a wrapper that names a command.
 pub(super) fn runs_a_wrapper(text: &str) -> bool {
-    WRAPPERS.iter().any(|wrapper| text.contains(wrapper.name))
+    let bare: String = text
+        .chars()
+        .filter(|letter| !matches!(letter, '"' | '\'' | '\\'))
+        .collect();
+    WRAPPERS.iter().any(|wrapper| bare.contains(wrapper.name))
         && crate::data_flow::split_top_level_commands(text)
             .iter()
             .flat_map(|command| crate::data_flow::split_top_level_pipes(command))

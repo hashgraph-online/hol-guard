@@ -277,6 +277,38 @@ fn key_and_agent_commands_follow_their_own_permission() {
     }
 }
 
+/// An option that only changes how the same thing is done must not take the
+/// command out of the permission that blocks it.
+#[test]
+fn a_disabled_key_permission_blocks_every_way_to_do_the_same_thing() {
+    for (name, command) in [
+        (
+            "agent-identity-load",
+            "ssh-add -H ./known_hosts -h web-1 key.pem",
+        ),
+        ("agent-identity-load", "ssh-add -N key.pem"),
+        ("agent-identity-load", "ssh-add -S ./provider.so key.pem"),
+        (
+            "key-generation",
+            "ssh-keygen -t ed25519-sk -O application=ssh:example -f key.pem",
+        ),
+        (
+            "key-generation",
+            "ssh-keygen -t ed25519-sk -w ./provider.so -f key.pem",
+        ),
+        (
+            "key-signing",
+            "ssh-keygen -s ca.pub -D ./provider.so -I example key.pub",
+        ),
+        ("agent-session", "ssh-agent -s -P ./provider.so"),
+        ("agent-session", "ssh-agent -D"),
+        ("remote-mount", "sshfs web-1:/srv ./mnt -o reconnect"),
+    ] {
+        let disabled = controls(json!([permission(name, "disabled")]));
+        assert_eq!(decide(&disabled, command).0, "block", "{command}");
+    }
+}
+
 #[test]
 fn an_enabled_key_permission_hides_nothing_beside_it() {
     let names = [
@@ -350,6 +382,9 @@ fn an_agent_start_under_another_meaning_stays_refused() {
         "eval \"$(ssh-agent -s; cat run.sh)\"",
         "eval \"$(ssh-agent ./run.sh)\"",
         "eval \"$(./ssh-agent -s)\"",
+        // `eval` runs every word it is given, one after a redirect too.
+        "eval \"$(ssh-agent -s)\" >/dev/null '; ./run.sh'",
+        "eval \"$(ssh-agent -s)\" > ./run.sh",
         "eval \"$(cat run.sh)\"; eval \"$(ssh-agent -s)\"",
     ] {
         assert_eq!(decide(&enabled, command).0, "block", "{command}");
@@ -387,6 +422,10 @@ const WRAPPED: &[&str] = &[
     "watch 'ssh web-1 uptime'",
     "flock ./lock ssh web-1 uptime",
     "ssh-agent ssh web-1 uptime",
+    "watch \"-n\" 5 ssh web-1 uptime",
+    "script --log-out out.log --log-timing timing.log -c 'ssh web-1 uptime'",
+    "script -t -c 'ssh web-1 uptime' out.log",
+    "script --comm='ssh web-1 uptime' out.log",
 ];
 
 #[test]
@@ -406,6 +445,30 @@ fn a_login_behind_a_wrapper_keeps_its_rule_and_its_block() {
         // The wrapper does something of its own, so the login permission
         // does not settle it.
         assert_eq!(decide(&enabled, command).0, "review", "{command}");
+        assert_eq!(decide(&disabled, command).0, "block", "{command}");
+    }
+}
+
+/// The shell drops the quotes, so the name is the wrapper all the same.
+#[test]
+fn a_wrapper_with_a_quoted_name_still_names_the_login() {
+    let enabled = controls(json!([permission("execution", "enabled")]));
+    let disabled = controls(json!([permission("execution", "disabled")]));
+    for command in [
+        "s\"\"etsid ssh web-1 uptime",
+        "\"setsid\" ssh web-1 uptime",
+        "'watch' -n 5 ssh web-1 uptime",
+    ] {
+        let (action, rules) = decide(&enabled, command);
+        assert_ne!(action, "allow", "{command}");
+        // A name split by quotes is refused before any rule is read.
+        assert!(
+            action == "block"
+                || rules
+                    .iter()
+                    .any(|rule| rule == "command.remote.ssh.execution"),
+            "{command}: {rules:?}"
+        );
         assert_eq!(decide(&disabled, command).0, "block", "{command}");
     }
 }

@@ -65,15 +65,25 @@ fn replaced(text: &str, spelled: &str, with: &str) -> String {
             .chars()
             .next_back()
             .is_none_or(|before| matches!(before, ';' | '&' | '|' | '\n'));
-        let ends = text[end..]
-            .trim_start_matches([' ', '\t'])
-            .chars()
-            .next()
-            .is_none_or(|after| matches!(after, ';' | '&' | '|' | '\n' | '>'));
+        let ends = ends_the_command(&text[end..]);
         written.push_str(&text[from..at]);
         written.push_str(if starts && ends { with } else { spelled });
         from = end;
     }
     written.push_str(&text[from..]);
     written
+}
+
+/// Whether the command stops here, with at most its output discarded. `eval`
+/// joins every word it is given, so a word after the redirect would run too.
+fn ends_the_command(rest: &str) -> bool {
+    let blank = [' ', '\t'];
+    let rest = rest.trim_start_matches(blank);
+    let rest = rest.strip_prefix('>').map_or(rest, |target| {
+        let target = target.trim_start_matches(blank);
+        target
+            .strip_prefix("/dev/null")
+            .map_or(target, |after| after.trim_start_matches(blank))
+    });
+    rest.is_empty() || rest.starts_with([';', '&', '|', '\n'])
 }

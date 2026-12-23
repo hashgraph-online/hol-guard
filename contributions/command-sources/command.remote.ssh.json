@@ -2439,7 +2439,7 @@
           "SSH configured execution command"
         ],
         "default_mode": "review",
-        "description": "Identifies SSH, ssh-add and ssh-keygen commands that load a PKCS#11 or security key provider library, which runs local code.",
+        "description": "Identifies SSH, ssh-add, ssh-agent and ssh-keygen commands that load, or let the agent load, a PKCS#11 or security key provider library, which runs local code.",
         "family": null,
         "matcher": {
           "config": {},
@@ -2791,6 +2791,88 @@
                 ],
                 "required_flags": [
                   "-s"
+                ]
+              },
+              "op": "operand-gated-flags.v1"
+            },
+            {
+              "config": {
+                "executables": [
+                  "ssh-agent",
+                  "ssh-agent.exe"
+                ],
+                "options_with_values": [
+                  "-E",
+                  "-O",
+                  "-P",
+                  "-a",
+                  "-t"
+                ],
+                "required_flags": [
+                  "-O"
+                ]
+              },
+              "op": "zero-operand-flags.v1"
+            },
+            {
+              "config": {
+                "excluded_first_arguments": [],
+                "executables": [
+                  "ssh-agent",
+                  "ssh-agent.exe"
+                ],
+                "forbidden_flags": [],
+                "minimum_operands": 1,
+                "options_with_values": [
+                  "-E",
+                  "-O",
+                  "-P",
+                  "-a",
+                  "-t"
+                ],
+                "required_flags": [
+                  "-O"
+                ]
+              },
+              "op": "operand-gated-flags.v1"
+            },
+            {
+              "config": {
+                "executables": [
+                  "ssh-agent",
+                  "ssh-agent.exe"
+                ],
+                "options_with_values": [
+                  "-E",
+                  "-O",
+                  "-P",
+                  "-a",
+                  "-t"
+                ],
+                "required_flags": [
+                  "-P"
+                ]
+              },
+              "op": "zero-operand-flags.v1"
+            },
+            {
+              "config": {
+                "excluded_first_arguments": [],
+                "executables": [
+                  "ssh-agent",
+                  "ssh-agent.exe"
+                ],
+                "forbidden_flags": [],
+                "minimum_operands": 1,
+                "options_with_values": [
+                  "-E",
+                  "-O",
+                  "-P",
+                  "-a",
+                  "-t"
+                ],
+                "required_flags": [
+                  "-P"
                 ]
               },
               "op": "operand-gated-flags.v1"
@@ -5274,45 +5356,6 @@
                       "-z"
                     ],
                     "required_flags": [
-                      "-D"
-                    ]
-                  },
-                  "op": "zero-operand-flags.v1"
-                },
-                {
-                  "config": {
-                    "executables": [
-                      "ssh-keygen",
-                      "ssh-keygen.exe"
-                    ],
-                    "options_with_values": [
-                      "-C",
-                      "-D",
-                      "-E",
-                      "-F",
-                      "-I",
-                      "-M",
-                      "-N",
-                      "-O",
-                      "-P",
-                      "-R",
-                      "-S",
-                      "-V",
-                      "-W",
-                      "-Y",
-                      "-Z",
-                      "-a",
-                      "-b",
-                      "-f",
-                      "-m",
-                      "-n",
-                      "-r",
-                      "-s",
-                      "-t",
-                      "-w",
-                      "-z"
-                    ],
-                    "required_flags": [
                       "-K"
                     ]
                   },
@@ -5391,84 +5434,6 @@
                       "-z"
                     ],
                     "required_flags": [
-                      "-N"
-                    ]
-                  },
-                  "op": "zero-operand-flags.v1"
-                },
-                {
-                  "config": {
-                    "executables": [
-                      "ssh-keygen",
-                      "ssh-keygen.exe"
-                    ],
-                    "options_with_values": [
-                      "-C",
-                      "-D",
-                      "-E",
-                      "-F",
-                      "-I",
-                      "-M",
-                      "-N",
-                      "-O",
-                      "-P",
-                      "-R",
-                      "-S",
-                      "-V",
-                      "-W",
-                      "-Y",
-                      "-Z",
-                      "-a",
-                      "-b",
-                      "-f",
-                      "-m",
-                      "-n",
-                      "-r",
-                      "-s",
-                      "-t",
-                      "-w",
-                      "-z"
-                    ],
-                    "required_flags": [
-                      "-O"
-                    ]
-                  },
-                  "op": "zero-operand-flags.v1"
-                },
-                {
-                  "config": {
-                    "executables": [
-                      "ssh-keygen",
-                      "ssh-keygen.exe"
-                    ],
-                    "options_with_values": [
-                      "-C",
-                      "-D",
-                      "-E",
-                      "-F",
-                      "-I",
-                      "-M",
-                      "-N",
-                      "-O",
-                      "-P",
-                      "-R",
-                      "-S",
-                      "-V",
-                      "-W",
-                      "-Y",
-                      "-Z",
-                      "-a",
-                      "-b",
-                      "-f",
-                      "-m",
-                      "-n",
-                      "-r",
-                      "-s",
-                      "-t",
-                      "-w",
-                      "-z"
-                    ],
-                    "required_flags": [
                       "-Q"
                     ]
                   },
@@ -5509,45 +5474,6 @@
                     ],
                     "required_flags": [
                       "-R"
-                    ]
-                  },
-                  "op": "zero-operand-flags.v1"
-                },
-                {
-                  "config": {
-                    "executables": [
-                      "ssh-keygen",
-                      "ssh-keygen.exe"
-                    ],
-                    "options_with_values": [
-                      "-C",
-                      "-D",
-                      "-E",
-                      "-F",
-                      "-I",
-                      "-M",
-                      "-N",
-                      "-O",
-                      "-P",
-                      "-R",
-                      "-S",
-                      "-V",
-                      "-W",
-                      "-Y",
-                      "-Z",
-                      "-a",
-                      "-b",
-                      "-f",
-                      "-m",
-                      "-n",
-                      "-r",
-                      "-s",
-                      "-t",
-                      "-w",
-                      "-z"
-                    ],
-                    "required_flags": [
-                      "-U"
                     ]
                   },
                   "op": "zero-operand-flags.v1"
@@ -5899,45 +5825,6 @@
                     ],
                     "required_flags": [
                       "-u"
-                    ]
-                  },
-                  "op": "zero-operand-flags.v1"
-                },
-                {
-                  "config": {
-                    "executables": [
-                      "ssh-keygen",
-                      "ssh-keygen.exe"
-                    ],
-                    "options_with_values": [
-                      "-C",
-                      "-D",
-                      "-E",
-                      "-F",
-                      "-I",
-                      "-M",
-                      "-N",
-                      "-O",
-                      "-P",
-                      "-R",
-                      "-S",
-                      "-V",
-                      "-W",
-                      "-Y",
-                      "-Z",
-                      "-a",
-                      "-b",
-                      "-f",
-                      "-m",
-                      "-n",
-                      "-r",
-                      "-s",
-                      "-t",
-                      "-w",
-                      "-z"
-                    ],
-                    "required_flags": [
-                      "-w"
                     ]
                   },
                   "op": "zero-operand-flags.v1"
@@ -6401,45 +6288,6 @@
                       "-z"
                     ],
                     "required_flags": [
-                      "-O"
-                    ]
-                  },
-                  "op": "zero-operand-flags.v1"
-                },
-                {
-                  "config": {
-                    "executables": [
-                      "ssh-keygen",
-                      "ssh-keygen.exe"
-                    ],
-                    "options_with_values": [
-                      "-C",
-                      "-D",
-                      "-E",
-                      "-F",
-                      "-I",
-                      "-M",
-                      "-N",
-                      "-O",
-                      "-P",
-                      "-R",
-                      "-S",
-                      "-V",
-                      "-W",
-                      "-Y",
-                      "-Z",
-                      "-a",
-                      "-b",
-                      "-f",
-                      "-m",
-                      "-n",
-                      "-r",
-                      "-s",
-                      "-t",
-                      "-w",
-                      "-z"
-                    ],
-                    "required_flags": [
                       "-Q"
                     ]
                   },
@@ -6480,45 +6328,6 @@
                     ],
                     "required_flags": [
                       "-R"
-                    ]
-                  },
-                  "op": "zero-operand-flags.v1"
-                },
-                {
-                  "config": {
-                    "executables": [
-                      "ssh-keygen",
-                      "ssh-keygen.exe"
-                    ],
-                    "options_with_values": [
-                      "-C",
-                      "-D",
-                      "-E",
-                      "-F",
-                      "-I",
-                      "-M",
-                      "-N",
-                      "-O",
-                      "-P",
-                      "-R",
-                      "-S",
-                      "-V",
-                      "-W",
-                      "-Y",
-                      "-Z",
-                      "-a",
-                      "-b",
-                      "-f",
-                      "-m",
-                      "-n",
-                      "-r",
-                      "-s",
-                      "-t",
-                      "-w",
-                      "-z"
-                    ],
-                    "required_flags": [
-                      "-U"
                     ]
                   },
                   "op": "zero-operand-flags.v1"
@@ -6947,45 +6756,6 @@
                       "-z"
                     ],
                     "required_flags": [
-                      "-w"
-                    ]
-                  },
-                  "op": "zero-operand-flags.v1"
-                },
-                {
-                  "config": {
-                    "executables": [
-                      "ssh-keygen",
-                      "ssh-keygen.exe"
-                    ],
-                    "options_with_values": [
-                      "-C",
-                      "-D",
-                      "-E",
-                      "-F",
-                      "-I",
-                      "-M",
-                      "-N",
-                      "-O",
-                      "-P",
-                      "-R",
-                      "-S",
-                      "-V",
-                      "-W",
-                      "-Y",
-                      "-Z",
-                      "-a",
-                      "-b",
-                      "-f",
-                      "-m",
-                      "-n",
-                      "-r",
-                      "-s",
-                      "-t",
-                      "-w",
-                      "-z"
-                    ],
-                    "required_flags": [
                       "-y"
                     ]
                   },
@@ -7141,330 +6911,7 @@
         ],
         "rule_id": "command.remote.ssh.key-file-change",
         "rule_version": "1.0.0",
-        "safe_variants": [
-          {
-            "matcher": {
-              "config": {},
-              "matchers": [
-                {
-                  "config": {
-                    "executables": [
-                      "ssh-keygen",
-                      "ssh-keygen.exe"
-                    ],
-                    "options_with_values": [
-                      "-C",
-                      "-D",
-                      "-E",
-                      "-F",
-                      "-I",
-                      "-M",
-                      "-N",
-                      "-O",
-                      "-P",
-                      "-R",
-                      "-S",
-                      "-V",
-                      "-W",
-                      "-Y",
-                      "-Z",
-                      "-a",
-                      "-b",
-                      "-f",
-                      "-m",
-                      "-n",
-                      "-r",
-                      "-s",
-                      "-t",
-                      "-w",
-                      "-z"
-                    ],
-                    "required_flags": [
-                      "-D"
-                    ]
-                  },
-                  "op": "zero-operand-flags.v1"
-                },
-                {
-                  "config": {
-                    "executables": [
-                      "ssh-keygen",
-                      "ssh-keygen.exe"
-                    ],
-                    "options_with_values": [
-                      "-C",
-                      "-D",
-                      "-E",
-                      "-F",
-                      "-I",
-                      "-M",
-                      "-N",
-                      "-O",
-                      "-P",
-                      "-R",
-                      "-S",
-                      "-V",
-                      "-W",
-                      "-Y",
-                      "-Z",
-                      "-a",
-                      "-b",
-                      "-f",
-                      "-m",
-                      "-n",
-                      "-r",
-                      "-s",
-                      "-t",
-                      "-w",
-                      "-z"
-                    ],
-                    "required_flags": [
-                      "-w"
-                    ]
-                  },
-                  "op": "zero-operand-flags.v1"
-                },
-                {
-                  "config": {
-                    "executables": [
-                      "ssh-keygen",
-                      "ssh-keygen.exe"
-                    ],
-                    "options_with_values": [
-                      "-C",
-                      "-D",
-                      "-E",
-                      "-F",
-                      "-I",
-                      "-M",
-                      "-N",
-                      "-O",
-                      "-P",
-                      "-R",
-                      "-S",
-                      "-V",
-                      "-W",
-                      "-Y",
-                      "-Z",
-                      "-a",
-                      "-b",
-                      "-f",
-                      "-m",
-                      "-n",
-                      "-r",
-                      "-s",
-                      "-t",
-                      "-w",
-                      "-z"
-                    ],
-                    "required_flags": [
-                      "-Y"
-                    ]
-                  },
-                  "op": "zero-operand-flags.v1"
-                },
-                {
-                  "config": {
-                    "executables": [
-                      "ssh-keygen",
-                      "ssh-keygen.exe"
-                    ],
-                    "options_with_values": [
-                      "-C",
-                      "-D",
-                      "-E",
-                      "-F",
-                      "-I",
-                      "-M",
-                      "-N",
-                      "-O",
-                      "-P",
-                      "-R",
-                      "-S",
-                      "-V",
-                      "-W",
-                      "-Y",
-                      "-Z",
-                      "-a",
-                      "-b",
-                      "-f",
-                      "-m",
-                      "-n",
-                      "-r",
-                      "-s",
-                      "-t",
-                      "-w",
-                      "-z"
-                    ],
-                    "required_flags": [
-                      "-s"
-                    ]
-                  },
-                  "op": "zero-operand-flags.v1"
-                },
-                {
-                  "config": {
-                    "executables": [
-                      "ssh-keygen",
-                      "ssh-keygen.exe"
-                    ],
-                    "options_with_values": [
-                      "-C",
-                      "-D",
-                      "-E",
-                      "-F",
-                      "-I",
-                      "-M",
-                      "-N",
-                      "-O",
-                      "-P",
-                      "-R",
-                      "-S",
-                      "-V",
-                      "-W",
-                      "-Y",
-                      "-Z",
-                      "-a",
-                      "-b",
-                      "-f",
-                      "-m",
-                      "-n",
-                      "-r",
-                      "-s",
-                      "-t",
-                      "-w",
-                      "-z"
-                    ],
-                    "required_flags": [
-                      "-k"
-                    ]
-                  },
-                  "op": "zero-operand-flags.v1"
-                },
-                {
-                  "config": {
-                    "executables": [
-                      "ssh-keygen",
-                      "ssh-keygen.exe"
-                    ],
-                    "options_with_values": [
-                      "-C",
-                      "-D",
-                      "-E",
-                      "-F",
-                      "-I",
-                      "-M",
-                      "-N",
-                      "-O",
-                      "-P",
-                      "-R",
-                      "-S",
-                      "-V",
-                      "-W",
-                      "-Y",
-                      "-Z",
-                      "-a",
-                      "-b",
-                      "-f",
-                      "-m",
-                      "-n",
-                      "-r",
-                      "-s",
-                      "-t",
-                      "-w",
-                      "-z"
-                    ],
-                    "required_flags": [
-                      "-K"
-                    ]
-                  },
-                  "op": "zero-operand-flags.v1"
-                },
-                {
-                  "config": {
-                    "executables": [
-                      "ssh-keygen",
-                      "ssh-keygen.exe"
-                    ],
-                    "options_with_values": [
-                      "-C",
-                      "-D",
-                      "-E",
-                      "-F",
-                      "-I",
-                      "-M",
-                      "-N",
-                      "-O",
-                      "-P",
-                      "-R",
-                      "-S",
-                      "-V",
-                      "-W",
-                      "-Y",
-                      "-Z",
-                      "-a",
-                      "-b",
-                      "-f",
-                      "-m",
-                      "-n",
-                      "-r",
-                      "-s",
-                      "-t",
-                      "-w",
-                      "-z"
-                    ],
-                    "required_flags": [
-                      "-R"
-                    ]
-                  },
-                  "op": "zero-operand-flags.v1"
-                },
-                {
-                  "config": {
-                    "executables": [
-                      "ssh-keygen",
-                      "ssh-keygen.exe"
-                    ],
-                    "options_with_values": [
-                      "-C",
-                      "-D",
-                      "-E",
-                      "-F",
-                      "-I",
-                      "-M",
-                      "-N",
-                      "-O",
-                      "-P",
-                      "-R",
-                      "-S",
-                      "-V",
-                      "-W",
-                      "-Y",
-                      "-Z",
-                      "-a",
-                      "-b",
-                      "-f",
-                      "-m",
-                      "-n",
-                      "-r",
-                      "-s",
-                      "-t",
-                      "-w",
-                      "-z"
-                    ],
-                    "required_flags": [
-                      "-A"
-                    ]
-                  },
-                  "op": "zero-operand-flags.v1"
-                }
-              ],
-              "op": "any.v1"
-            },
-            "title": "Another mode of the same program",
-            "variant_id": "key-file-change-other-mode"
-          }
-        ],
+        "safe_variants": [],
         "safer_alternatives": [
           "Keep a copy of the key or known_hosts file first."
         ],
@@ -7608,408 +7055,7 @@
         ],
         "rule_id": "command.remote.ssh.key-conversion",
         "rule_version": "1.0.0",
-        "safe_variants": [
-          {
-            "matcher": {
-              "config": {},
-              "matchers": [
-                {
-                  "config": {
-                    "executables": [
-                      "ssh-keygen",
-                      "ssh-keygen.exe"
-                    ],
-                    "options_with_values": [
-                      "-C",
-                      "-D",
-                      "-E",
-                      "-F",
-                      "-I",
-                      "-M",
-                      "-N",
-                      "-O",
-                      "-P",
-                      "-R",
-                      "-S",
-                      "-V",
-                      "-W",
-                      "-Y",
-                      "-Z",
-                      "-a",
-                      "-b",
-                      "-f",
-                      "-m",
-                      "-n",
-                      "-r",
-                      "-s",
-                      "-t",
-                      "-w",
-                      "-z"
-                    ],
-                    "required_flags": [
-                      "-D"
-                    ]
-                  },
-                  "op": "zero-operand-flags.v1"
-                },
-                {
-                  "config": {
-                    "executables": [
-                      "ssh-keygen",
-                      "ssh-keygen.exe"
-                    ],
-                    "options_with_values": [
-                      "-C",
-                      "-D",
-                      "-E",
-                      "-F",
-                      "-I",
-                      "-M",
-                      "-N",
-                      "-O",
-                      "-P",
-                      "-R",
-                      "-S",
-                      "-V",
-                      "-W",
-                      "-Y",
-                      "-Z",
-                      "-a",
-                      "-b",
-                      "-f",
-                      "-m",
-                      "-n",
-                      "-r",
-                      "-s",
-                      "-t",
-                      "-w",
-                      "-z"
-                    ],
-                    "required_flags": [
-                      "-w"
-                    ]
-                  },
-                  "op": "zero-operand-flags.v1"
-                },
-                {
-                  "config": {
-                    "executables": [
-                      "ssh-keygen",
-                      "ssh-keygen.exe"
-                    ],
-                    "options_with_values": [
-                      "-C",
-                      "-D",
-                      "-E",
-                      "-F",
-                      "-I",
-                      "-M",
-                      "-N",
-                      "-O",
-                      "-P",
-                      "-R",
-                      "-S",
-                      "-V",
-                      "-W",
-                      "-Y",
-                      "-Z",
-                      "-a",
-                      "-b",
-                      "-f",
-                      "-m",
-                      "-n",
-                      "-r",
-                      "-s",
-                      "-t",
-                      "-w",
-                      "-z"
-                    ],
-                    "required_flags": [
-                      "-Y"
-                    ]
-                  },
-                  "op": "zero-operand-flags.v1"
-                },
-                {
-                  "config": {
-                    "executables": [
-                      "ssh-keygen",
-                      "ssh-keygen.exe"
-                    ],
-                    "options_with_values": [
-                      "-C",
-                      "-D",
-                      "-E",
-                      "-F",
-                      "-I",
-                      "-M",
-                      "-N",
-                      "-O",
-                      "-P",
-                      "-R",
-                      "-S",
-                      "-V",
-                      "-W",
-                      "-Y",
-                      "-Z",
-                      "-a",
-                      "-b",
-                      "-f",
-                      "-m",
-                      "-n",
-                      "-r",
-                      "-s",
-                      "-t",
-                      "-w",
-                      "-z"
-                    ],
-                    "required_flags": [
-                      "-s"
-                    ]
-                  },
-                  "op": "zero-operand-flags.v1"
-                },
-                {
-                  "config": {
-                    "executables": [
-                      "ssh-keygen",
-                      "ssh-keygen.exe"
-                    ],
-                    "options_with_values": [
-                      "-C",
-                      "-D",
-                      "-E",
-                      "-F",
-                      "-I",
-                      "-M",
-                      "-N",
-                      "-O",
-                      "-P",
-                      "-R",
-                      "-S",
-                      "-V",
-                      "-W",
-                      "-Y",
-                      "-Z",
-                      "-a",
-                      "-b",
-                      "-f",
-                      "-m",
-                      "-n",
-                      "-r",
-                      "-s",
-                      "-t",
-                      "-w",
-                      "-z"
-                    ],
-                    "required_flags": [
-                      "-k"
-                    ]
-                  },
-                  "op": "zero-operand-flags.v1"
-                },
-                {
-                  "config": {
-                    "executables": [
-                      "ssh-keygen",
-                      "ssh-keygen.exe"
-                    ],
-                    "options_with_values": [
-                      "-C",
-                      "-D",
-                      "-E",
-                      "-F",
-                      "-I",
-                      "-M",
-                      "-N",
-                      "-O",
-                      "-P",
-                      "-R",
-                      "-S",
-                      "-V",
-                      "-W",
-                      "-Y",
-                      "-Z",
-                      "-a",
-                      "-b",
-                      "-f",
-                      "-m",
-                      "-n",
-                      "-r",
-                      "-s",
-                      "-t",
-                      "-w",
-                      "-z"
-                    ],
-                    "required_flags": [
-                      "-p"
-                    ]
-                  },
-                  "op": "zero-operand-flags.v1"
-                },
-                {
-                  "config": {
-                    "executables": [
-                      "ssh-keygen",
-                      "ssh-keygen.exe"
-                    ],
-                    "options_with_values": [
-                      "-C",
-                      "-D",
-                      "-E",
-                      "-F",
-                      "-I",
-                      "-M",
-                      "-N",
-                      "-O",
-                      "-P",
-                      "-R",
-                      "-S",
-                      "-V",
-                      "-W",
-                      "-Y",
-                      "-Z",
-                      "-a",
-                      "-b",
-                      "-f",
-                      "-m",
-                      "-n",
-                      "-r",
-                      "-s",
-                      "-t",
-                      "-w",
-                      "-z"
-                    ],
-                    "required_flags": [
-                      "-c"
-                    ]
-                  },
-                  "op": "zero-operand-flags.v1"
-                },
-                {
-                  "config": {
-                    "executables": [
-                      "ssh-keygen",
-                      "ssh-keygen.exe"
-                    ],
-                    "options_with_values": [
-                      "-C",
-                      "-D",
-                      "-E",
-                      "-F",
-                      "-I",
-                      "-M",
-                      "-N",
-                      "-O",
-                      "-P",
-                      "-R",
-                      "-S",
-                      "-V",
-                      "-W",
-                      "-Y",
-                      "-Z",
-                      "-a",
-                      "-b",
-                      "-f",
-                      "-m",
-                      "-n",
-                      "-r",
-                      "-s",
-                      "-t",
-                      "-w",
-                      "-z"
-                    ],
-                    "required_flags": [
-                      "-R"
-                    ]
-                  },
-                  "op": "zero-operand-flags.v1"
-                },
-                {
-                  "config": {
-                    "executables": [
-                      "ssh-keygen",
-                      "ssh-keygen.exe"
-                    ],
-                    "options_with_values": [
-                      "-C",
-                      "-D",
-                      "-E",
-                      "-F",
-                      "-I",
-                      "-M",
-                      "-N",
-                      "-O",
-                      "-P",
-                      "-R",
-                      "-S",
-                      "-V",
-                      "-W",
-                      "-Y",
-                      "-Z",
-                      "-a",
-                      "-b",
-                      "-f",
-                      "-m",
-                      "-n",
-                      "-r",
-                      "-s",
-                      "-t",
-                      "-w",
-                      "-z"
-                    ],
-                    "required_flags": [
-                      "-A"
-                    ]
-                  },
-                  "op": "zero-operand-flags.v1"
-                },
-                {
-                  "config": {
-                    "executables": [
-                      "ssh-keygen",
-                      "ssh-keygen.exe"
-                    ],
-                    "options_with_values": [
-                      "-C",
-                      "-D",
-                      "-E",
-                      "-F",
-                      "-I",
-                      "-M",
-                      "-N",
-                      "-O",
-                      "-P",
-                      "-R",
-                      "-S",
-                      "-V",
-                      "-W",
-                      "-Y",
-                      "-Z",
-                      "-a",
-                      "-b",
-                      "-f",
-                      "-m",
-                      "-n",
-                      "-r",
-                      "-s",
-                      "-t",
-                      "-w",
-                      "-z"
-                    ],
-                    "required_flags": [
-                      "-K"
-                    ]
-                  },
-                  "op": "zero-operand-flags.v1"
-                }
-              ],
-              "op": "any.v1"
-            },
-            "title": "Another mode of the same program",
-            "variant_id": "key-conversion-other-mode"
-          }
-        ],
+        "safe_variants": [],
         "safer_alternatives": [
           "Read the .pub file instead of the private key."
         ],
@@ -8279,180 +7325,7 @@
         ],
         "rule_id": "command.remote.ssh.key-signing",
         "rule_version": "1.0.0",
-        "safe_variants": [
-          {
-            "matcher": {
-              "config": {},
-              "matchers": [
-                {
-                  "config": {
-                    "executables": [
-                      "ssh-keygen",
-                      "ssh-keygen.exe"
-                    ],
-                    "options_with_values": [
-                      "-C",
-                      "-D",
-                      "-E",
-                      "-F",
-                      "-I",
-                      "-M",
-                      "-N",
-                      "-O",
-                      "-P",
-                      "-R",
-                      "-S",
-                      "-V",
-                      "-W",
-                      "-Y",
-                      "-Z",
-                      "-a",
-                      "-b",
-                      "-f",
-                      "-m",
-                      "-n",
-                      "-r",
-                      "-s",
-                      "-t",
-                      "-w",
-                      "-z"
-                    ],
-                    "required_flags": [
-                      "-D"
-                    ]
-                  },
-                  "op": "zero-operand-flags.v1"
-                },
-                {
-                  "config": {
-                    "excluded_first_arguments": [],
-                    "executables": [
-                      "ssh-keygen",
-                      "ssh-keygen.exe"
-                    ],
-                    "forbidden_flags": [],
-                    "minimum_operands": 1,
-                    "options_with_values": [
-                      "-C",
-                      "-D",
-                      "-E",
-                      "-F",
-                      "-I",
-                      "-M",
-                      "-N",
-                      "-O",
-                      "-P",
-                      "-R",
-                      "-S",
-                      "-V",
-                      "-W",
-                      "-Y",
-                      "-Z",
-                      "-a",
-                      "-b",
-                      "-f",
-                      "-m",
-                      "-n",
-                      "-r",
-                      "-s",
-                      "-t",
-                      "-w",
-                      "-z"
-                    ],
-                    "required_flags": [
-                      "-D"
-                    ]
-                  },
-                  "op": "operand-gated-flags.v1"
-                },
-                {
-                  "config": {
-                    "executables": [
-                      "ssh-keygen",
-                      "ssh-keygen.exe"
-                    ],
-                    "options_with_values": [
-                      "-C",
-                      "-D",
-                      "-E",
-                      "-F",
-                      "-I",
-                      "-M",
-                      "-N",
-                      "-O",
-                      "-P",
-                      "-R",
-                      "-S",
-                      "-V",
-                      "-W",
-                      "-Y",
-                      "-Z",
-                      "-a",
-                      "-b",
-                      "-f",
-                      "-m",
-                      "-n",
-                      "-r",
-                      "-s",
-                      "-t",
-                      "-w",
-                      "-z"
-                    ],
-                    "required_flags": [
-                      "-w"
-                    ]
-                  },
-                  "op": "zero-operand-flags.v1"
-                },
-                {
-                  "config": {
-                    "excluded_first_arguments": [],
-                    "executables": [
-                      "ssh-keygen",
-                      "ssh-keygen.exe"
-                    ],
-                    "forbidden_flags": [],
-                    "minimum_operands": 1,
-                    "options_with_values": [
-                      "-C",
-                      "-D",
-                      "-E",
-                      "-F",
-                      "-I",
-                      "-M",
-                      "-N",
-                      "-O",
-                      "-P",
-                      "-R",
-                      "-S",
-                      "-V",
-                      "-W",
-                      "-Y",
-                      "-Z",
-                      "-a",
-                      "-b",
-                      "-f",
-                      "-m",
-                      "-n",
-                      "-r",
-                      "-s",
-                      "-t",
-                      "-w",
-                      "-z"
-                    ],
-                    "required_flags": [
-                      "-w"
-                    ]
-                  },
-                  "op": "operand-gated-flags.v1"
-                }
-              ],
-              "op": "any.v1"
-            },
-            "title": "Another mode of the same program",
-            "variant_id": "key-signing-other-mode"
-          }
-        ],
+        "safe_variants": [],
         "safer_alternatives": [
           "Limit a certificate to the names and the time it is needed for."
         ],
@@ -8478,13 +7351,12 @@
                 "forbidden_flags": [
                   "-D",
                   "-L",
-                  "-S",
+                  "-Q",
                   "-T",
                   "-X",
                   "-d",
                   "-e",
                   "-l",
-                  "-s",
                   "-x"
                 ],
                 "minimum_operands": 1,
@@ -8647,7 +7519,7 @@
                       "-t"
                     ],
                     "required_flags": [
-                      "-S"
+                      "-Q"
                     ]
                   },
                   "op": "zero-operand-flags.v1"
@@ -8672,7 +7544,7 @@
                       "-t"
                     ],
                     "required_flags": [
-                      "-S"
+                      "-Q"
                     ]
                   },
                   "op": "operand-gated-flags.v1"
@@ -8929,53 +7801,6 @@
                       "-t"
                     ],
                     "required_flags": [
-                      "-s"
-                    ]
-                  },
-                  "op": "zero-operand-flags.v1"
-                },
-                {
-                  "config": {
-                    "excluded_first_arguments": [],
-                    "executables": [
-                      "ssh-add",
-                      "ssh-add.exe"
-                    ],
-                    "forbidden_flags": [],
-                    "minimum_operands": 1,
-                    "options_with_values": [
-                      "-E",
-                      "-H",
-                      "-S",
-                      "-T",
-                      "-e",
-                      "-h",
-                      "-s",
-                      "-t"
-                    ],
-                    "required_flags": [
-                      "-s"
-                    ]
-                  },
-                  "op": "operand-gated-flags.v1"
-                },
-                {
-                  "config": {
-                    "executables": [
-                      "ssh-add",
-                      "ssh-add.exe"
-                    ],
-                    "options_with_values": [
-                      "-E",
-                      "-H",
-                      "-S",
-                      "-T",
-                      "-e",
-                      "-h",
-                      "-s",
-                      "-t"
-                    ],
-                    "required_flags": [
                       "-x"
                     ]
                   },
@@ -9002,241 +7827,6 @@
                     ],
                     "required_flags": [
                       "-x"
-                    ]
-                  },
-                  "op": "operand-gated-flags.v1"
-                },
-                {
-                  "config": {
-                    "executables": [
-                      "ssh-add",
-                      "ssh-add.exe"
-                    ],
-                    "options_with_values": [
-                      "-E",
-                      "-H",
-                      "-S",
-                      "-T",
-                      "-e",
-                      "-h",
-                      "-s",
-                      "-t"
-                    ],
-                    "required_flags": [
-                      "-C"
-                    ]
-                  },
-                  "op": "zero-operand-flags.v1"
-                },
-                {
-                  "config": {
-                    "excluded_first_arguments": [],
-                    "executables": [
-                      "ssh-add",
-                      "ssh-add.exe"
-                    ],
-                    "forbidden_flags": [],
-                    "minimum_operands": 1,
-                    "options_with_values": [
-                      "-E",
-                      "-H",
-                      "-S",
-                      "-T",
-                      "-e",
-                      "-h",
-                      "-s",
-                      "-t"
-                    ],
-                    "required_flags": [
-                      "-C"
-                    ]
-                  },
-                  "op": "operand-gated-flags.v1"
-                },
-                {
-                  "config": {
-                    "executables": [
-                      "ssh-add",
-                      "ssh-add.exe"
-                    ],
-                    "options_with_values": [
-                      "-E",
-                      "-H",
-                      "-S",
-                      "-T",
-                      "-e",
-                      "-h",
-                      "-s",
-                      "-t"
-                    ],
-                    "required_flags": [
-                      "-H"
-                    ]
-                  },
-                  "op": "zero-operand-flags.v1"
-                },
-                {
-                  "config": {
-                    "excluded_first_arguments": [],
-                    "executables": [
-                      "ssh-add",
-                      "ssh-add.exe"
-                    ],
-                    "forbidden_flags": [],
-                    "minimum_operands": 1,
-                    "options_with_values": [
-                      "-E",
-                      "-H",
-                      "-S",
-                      "-T",
-                      "-e",
-                      "-h",
-                      "-s",
-                      "-t"
-                    ],
-                    "required_flags": [
-                      "-H"
-                    ]
-                  },
-                  "op": "operand-gated-flags.v1"
-                },
-                {
-                  "config": {
-                    "executables": [
-                      "ssh-add",
-                      "ssh-add.exe"
-                    ],
-                    "options_with_values": [
-                      "-E",
-                      "-H",
-                      "-S",
-                      "-T",
-                      "-e",
-                      "-h",
-                      "-s",
-                      "-t"
-                    ],
-                    "required_flags": [
-                      "-M"
-                    ]
-                  },
-                  "op": "zero-operand-flags.v1"
-                },
-                {
-                  "config": {
-                    "excluded_first_arguments": [],
-                    "executables": [
-                      "ssh-add",
-                      "ssh-add.exe"
-                    ],
-                    "forbidden_flags": [],
-                    "minimum_operands": 1,
-                    "options_with_values": [
-                      "-E",
-                      "-H",
-                      "-S",
-                      "-T",
-                      "-e",
-                      "-h",
-                      "-s",
-                      "-t"
-                    ],
-                    "required_flags": [
-                      "-M"
-                    ]
-                  },
-                  "op": "operand-gated-flags.v1"
-                },
-                {
-                  "config": {
-                    "executables": [
-                      "ssh-add",
-                      "ssh-add.exe"
-                    ],
-                    "options_with_values": [
-                      "-E",
-                      "-H",
-                      "-S",
-                      "-T",
-                      "-e",
-                      "-h",
-                      "-s",
-                      "-t"
-                    ],
-                    "required_flags": [
-                      "-N"
-                    ]
-                  },
-                  "op": "zero-operand-flags.v1"
-                },
-                {
-                  "config": {
-                    "excluded_first_arguments": [],
-                    "executables": [
-                      "ssh-add",
-                      "ssh-add.exe"
-                    ],
-                    "forbidden_flags": [],
-                    "minimum_operands": 1,
-                    "options_with_values": [
-                      "-E",
-                      "-H",
-                      "-S",
-                      "-T",
-                      "-e",
-                      "-h",
-                      "-s",
-                      "-t"
-                    ],
-                    "required_flags": [
-                      "-N"
-                    ]
-                  },
-                  "op": "operand-gated-flags.v1"
-                },
-                {
-                  "config": {
-                    "executables": [
-                      "ssh-add",
-                      "ssh-add.exe"
-                    ],
-                    "options_with_values": [
-                      "-E",
-                      "-H",
-                      "-S",
-                      "-T",
-                      "-e",
-                      "-h",
-                      "-s",
-                      "-t"
-                    ],
-                    "required_flags": [
-                      "-Q"
-                    ]
-                  },
-                  "op": "zero-operand-flags.v1"
-                },
-                {
-                  "config": {
-                    "excluded_first_arguments": [],
-                    "executables": [
-                      "ssh-add",
-                      "ssh-add.exe"
-                    ],
-                    "forbidden_flags": [],
-                    "minimum_operands": 1,
-                    "options_with_values": [
-                      "-E",
-                      "-H",
-                      "-S",
-                      "-T",
-                      "-e",
-                      "-h",
-                      "-s",
-                      "-t"
-                    ],
-                    "required_flags": [
-                      "-Q"
                     ]
                   },
                   "op": "operand-gated-flags.v1"
@@ -9285,94 +7875,7 @@
         ],
         "rule_id": "command.remote.ssh.agent-session",
         "rule_version": "1.0.0",
-        "safe_variants": [
-          {
-            "matcher": {
-              "config": {},
-              "matchers": [
-                {
-                  "config": {
-                    "executables": [
-                      "ssh-agent",
-                      "ssh-agent.exe"
-                    ],
-                    "options_with_values": [
-                      "-E",
-                      "-O",
-                      "-P",
-                      "-a",
-                      "-t"
-                    ],
-                    "required_flags": [
-                      "-P"
-                    ]
-                  },
-                  "op": "zero-operand-flags.v1"
-                },
-                {
-                  "config": {
-                    "executables": [
-                      "ssh-agent",
-                      "ssh-agent.exe"
-                    ],
-                    "options_with_values": [
-                      "-E",
-                      "-O",
-                      "-P",
-                      "-a",
-                      "-t"
-                    ],
-                    "required_flags": [
-                      "-O"
-                    ]
-                  },
-                  "op": "zero-operand-flags.v1"
-                },
-                {
-                  "config": {
-                    "executables": [
-                      "ssh-agent",
-                      "ssh-agent.exe"
-                    ],
-                    "options_with_values": [
-                      "-E",
-                      "-O",
-                      "-P",
-                      "-a",
-                      "-t"
-                    ],
-                    "required_flags": [
-                      "-D"
-                    ]
-                  },
-                  "op": "zero-operand-flags.v1"
-                },
-                {
-                  "config": {
-                    "executables": [
-                      "ssh-agent",
-                      "ssh-agent.exe"
-                    ],
-                    "options_with_values": [
-                      "-E",
-                      "-O",
-                      "-P",
-                      "-a",
-                      "-t"
-                    ],
-                    "required_flags": [
-                      "-d"
-                    ]
-                  },
-                  "op": "zero-operand-flags.v1"
-                }
-              ],
-              "op": "any.v1"
-            },
-            "title": "Another mode of the same program",
-            "variant_id": "agent-session-other-mode"
-          }
-        ],
+        "safe_variants": [],
         "safer_alternatives": [
           "Reuse the running agent, or stop the one you started with ssh-agent -k."
         ],
@@ -9409,88 +7912,7 @@
         ],
         "rule_id": "command.remote.ssh.remote-mount",
         "rule_version": "1.0.0",
-        "safe_variants": [
-          {
-            "matcher": {
-              "config": {},
-              "matchers": [
-                {
-                  "config": {
-                    "executables": [
-                      "sshfs"
-                    ],
-                    "options_with_values": [
-                      "-F",
-                      "-o",
-                      "-p"
-                    ],
-                    "required_flags": [
-                      "-F"
-                    ]
-                  },
-                  "op": "zero-operand-flags.v1"
-                },
-                {
-                  "config": {
-                    "excluded_first_arguments": [],
-                    "executables": [
-                      "sshfs"
-                    ],
-                    "forbidden_flags": [],
-                    "minimum_operands": 1,
-                    "options_with_values": [
-                      "-F",
-                      "-o",
-                      "-p"
-                    ],
-                    "required_flags": [
-                      "-F"
-                    ]
-                  },
-                  "op": "operand-gated-flags.v1"
-                },
-                {
-                  "config": {
-                    "executables": [
-                      "sshfs"
-                    ],
-                    "options_with_values": [
-                      "-F",
-                      "-o",
-                      "-p"
-                    ],
-                    "required_flags": [
-                      "-o"
-                    ]
-                  },
-                  "op": "zero-operand-flags.v1"
-                },
-                {
-                  "config": {
-                    "excluded_first_arguments": [],
-                    "executables": [
-                      "sshfs"
-                    ],
-                    "forbidden_flags": [],
-                    "minimum_operands": 1,
-                    "options_with_values": [
-                      "-F",
-                      "-o",
-                      "-p"
-                    ],
-                    "required_flags": [
-                      "-o"
-                    ]
-                  },
-                  "op": "operand-gated-flags.v1"
-                }
-              ],
-              "op": "any.v1"
-            },
-            "title": "Another mode of the same program",
-            "variant_id": "remote-mount-other-mode"
-          }
-        ],
+        "safe_variants": [],
         "safer_alternatives": [
           "Copy the files you need, or mount the folder read-only."
         ],
