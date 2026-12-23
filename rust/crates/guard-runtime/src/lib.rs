@@ -118,6 +118,8 @@ mod bounded_hook_bridge_render;
 mod browser_agent_site_grants;
 mod browser_ask_expiry;
 mod browser_cli;
+mod browser_cli_command;
+mod browser_cli_session;
 mod browser_connect_cli;
 mod browser_connect_guidance;
 mod browser_connect_link;
