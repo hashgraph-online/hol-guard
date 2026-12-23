@@ -23,6 +23,12 @@ class _Join:
     alternative: _Imports
 
 
+@dataclass
+class _Bind:
+    name: str
+    bindings: frozenset[str]
+
+
 def _matches(node: ast.expr, member: str, imports: _Imports) -> bool:
     if isinstance(node, ast.Name):
         return member in imports.get(node.id, ())
@@ -91,7 +97,7 @@ def python_credential_reads(path: Path, content: str) -> list[Finding]:
     called: dict[_Function, _Imports] = {}
     class_scopes: dict[int, _Imports] = {}
     retained: list[_Imports] = []
-    stack: list[tuple[ast.AST | _Join, _Imports]] = [(tree, {})]
+    stack: list[tuple[ast.AST | _Join | _Bind, _Imports]] = [(tree, {})]
     while stack or pending:
         if not stack:
             fn, outer = pending.pop()
@@ -103,6 +109,9 @@ def python_credential_reads(path: Path, content: str) -> list[Finding]:
             body = [fn.body] if isinstance(fn, ast.Lambda) else fn.body
             stack.extend((child, local) for child in reversed(body))
         node, imports = stack.pop()
+        if isinstance(node, _Bind):
+            imports[node.name] = node.bindings
+            continue
         if isinstance(node, _Join):
             imports.clear()
             imports.update(node.body)
@@ -139,9 +148,16 @@ def python_credential_reads(path: Path, content: str) -> list[Finding]:
             stack.extend((s, body) for s in reversed(node.body))
             stack.append((node.test, imports))
             continue
-        if isinstance(node, (ast.For, ast.AsyncFor, ast.comprehension)):
-            after = node.ifs if isinstance(node, ast.comprehension) else [*node.body, *node.orelse]
-            stack.extend((s, imports) for s in reversed(after))
+        if isinstance(node, (ast.For, ast.AsyncFor)):
+            body = imports.copy()
+            retained.append(body)
+            stack.extend((s, imports) for s in reversed(node.orelse))
+            stack.append((_Join(body, imports.copy()), imports))
+            stack.extend((s, body) for s in reversed(node.body))
+            stack.extend([(node.target, body), (node.iter, imports)])
+            continue
+        if isinstance(node, ast.comprehension):
+            stack.extend((s, imports) for s in reversed(node.ifs))
             stack.extend([(node.target, imports), (node.iter, imports)])
             continue
         if isinstance(node, ast.AnnAssign) and node.value is None:
@@ -167,7 +183,15 @@ def python_credential_reads(path: Path, content: str) -> list[Finding]:
                     imports.pop(name, None)
         if isinstance(node, (ast.Assign, ast.AnnAssign, ast.NamedExpr)) and node.value is not None:
             targets = node.targets if isinstance(node, ast.Assign) else [node.target]
-            stack.extend((target, imports) for target in targets)
+            bindings = (
+                imports.get(node.value.id, frozenset())
+                if isinstance(node.value, ast.Name)
+                else frozenset(member for member in ("getenv", "environ") if _matches(node.value, member, imports))
+            )
+            for target in reversed(targets):
+                stack.append(
+                    (_Bind(target.id, bindings) if bindings and isinstance(target, ast.Name) else target, imports)
+                )
             stack.append((node.value, imports))
             continue
         if isinstance(node, (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
