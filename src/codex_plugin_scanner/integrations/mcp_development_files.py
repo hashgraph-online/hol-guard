@@ -6,6 +6,7 @@ import json
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
 
 from ..checks.security_test_values import is_test_surface
@@ -36,7 +37,12 @@ _MAX_PATH_LENGTH = 4096
 _MAX_FOLLOWED_FILES = 512
 _MAX_SCRIPTS = 1000
 _MAX_LINKED_FOLDERS = 64
-_MAX_NAMES_PER_FILE = 32
+_MAX_LINKS_FOLLOWED = 40
+_MAX_INDEXED_NAMES = 400_000
+_MAX_PATH_PARTS = 64
+_MAX_TOTAL_CHARACTERS = 50_000_000
+# Deeper than any path a project holds. A name this deep is kept rather than matched span by span.
+_MAX_MATCH_DEPTH = 64
 
 _JS_COMMENT_LINE = re.compile(r"^[ \t]*(?://|/?\*[ \t/*]).*$", re.MULTILINE)
 _PY_COMMENT_LINE = re.compile(r"^[ \t]*#.*$", re.MULTILINE)
@@ -153,36 +159,36 @@ def referenced_development_files(
     if len(linked_folders) > _MAX_LINKED_FOLDERS:
         return tuple(development)
     root = scan_root.resolve()
-    links = [(_name_within(root, link.parent, link.name), _name_within(root, link)) for link in linked_folders]
-    pending: dict[Path, frozenset[str]] = {}
-    for path in (*development, *launchers):
-        names = _names(root, path, links)
-        if names is None:
-            return tuple(development)
-        pending[path] = names
-    found = _References(known=_folders_and_files(pending.values()))
     launcher_set = set(launchers)
+    found = _References(links=_folder_links(root, linked_folders))
+    for path in (*development, *launchers):
+        if not found.index(root, path, is_launcher=path in launcher_set):
+            return tuple(development)
+        if path.name == "package.json":
+            name = _read_object(path).get("name")
+            if isinstance(name, str):
+                found.packages[name] = _folder_name(root, path)
     unread = [config_path, *(path for path in shipped if path != config_path)]
     kept: list[Path] = []
-    while unread and pending:
+    characters = 0
+    while unread:
         for path in unread:
             is_config, is_launcher = path == config_path, path in launcher_set
             content = _read(path, boundary)
             if content is not None:
+                characters += len(content)
                 _collect(path, content, root, found, is_config=is_config, is_launcher=is_launcher)
             # The target checks deal with any other file that cannot be read.
-            if (content is None and (is_config or is_launcher)) or found.is_full():
+            if (
+                (content is None and (is_config or is_launcher))
+                or found.is_full()
+                or characters > _MAX_TOTAL_CHARACTERS
+            ):
                 return tuple(development)
         found.follow_scripts()
         if found.is_full():
             return tuple(development)
-        unread = [
-            path
-            for path, names in pending.items()
-            if any(found.reach(name) for name in names) or (path in launcher_set and path.name.lower() in found.files)
-        ]
-        for path in unread:
-            del pending[path]
+        unread = found.take_reached()
         kept.extend(path for path in unread if path not in launcher_set)
         if len(kept) > _MAX_FOLLOWED_FILES:
             return tuple(development)
@@ -196,76 +202,121 @@ def _name_within(root: Path, path: Path, *below: str) -> str:
         return "/".join((path.name, *below))
 
 
-def _names(root: Path, path: Path, links: Iterable[tuple[str, str]]) -> frozenset[str] | None:
-    """Return each name that leads to a file: its own, the file it links to and those through a linked folder.
-
-    Links to a folder that holds other links multiply the names. ``None`` means that there are too many.
-    """
-    names = {_name_within(root, path.parent, path.name), _name_within(root, path)}
-    for link, target in links:
-        names |= {f"{link}/{name.removeprefix(f'{target}/')}" for name in names if name.startswith(f"{target}/")}
-        if len(names) > _MAX_NAMES_PER_FILE:
-            return None
-    return frozenset(_without_suffix(name.lower()) for name in names)
+def _folder_name(root: Path, path: Path) -> tuple[str, ...]:
+    return tuple(part for part in _name_within(root, path.parent).lower().split("/") if part)
 
 
-def _folders_and_files(names: Iterable[frozenset[str]]) -> frozenset[str]:
-    known: set[str] = set()
-    for name in frozenset().union(*names):
-        while name:
-            known.add(name)
-            name = name.rpartition("/")[0]
-    return frozenset(known)
+def _folder_links(root: Path, links: Iterable[Path]) -> dict[str, tuple[str, ...]]:
+    """Map each linked folder to the folder it stands for, when both are in the scanned tree."""
+    found: dict[str, tuple[str, ...]] = {}
+    for link in links:
+        try:
+            target = link.resolve().relative_to(root).parts
+        except (OSError, RuntimeError, ValueError):
+            continue
+        found[_name_within(root, link.parent, link.name).lower()] = tuple(part.lower() for part in target)
+    return found
 
 
 @dataclass(slots=True)
 class _References:
-    """Paths named by source files, lower case and without a source suffix."""
+    """The files that can be reached, and the names that lead to them.
 
-    known: frozenset[str]
-    from_root: set[str] = field(default_factory=set)
-    anywhere: set[str] = field(default_factory=set)
-    files: set[str] = field(default_factory=set)
+    Names are lower case and without a source suffix. A name is removed once it is used,
+    so the work depends on the number of names and not on how often they are mentioned.
+    """
+
+    links: dict[str, tuple[str, ...]]
+    from_root: dict[str, list[Path]] = field(default_factory=dict)
+    anywhere: dict[str, list[Path]] = field(default_factory=dict)
+    launchers: dict[str, list[Path]] = field(default_factory=dict)
+    packages: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    indexed: int = 0
+    reached: dict[Path, None] = field(default_factory=dict)
+    taken: set[Path] = field(default_factory=set)
     commands: set[str] = field(default_factory=set)
     scripts: list[tuple[tuple[str, ...], dict[str, str]]] = field(default_factory=list)
 
-    def reach(self, name: str) -> bool:
-        """Match the file itself or a folder that contains it."""
-        parts = name.split("/")
-        if any("/".join(parts[:end]) in self.from_root for end in range(1, len(parts) + 1)):
-            return True
-        return any(
-            "/".join(parts[start:end]) in self.anywhere
-            for start in range(len(parts))
-            for end in range(start + 1, len(parts) + 1)
-        )
+    def index(self, root: Path, path: Path, *, is_launcher: bool) -> bool:
+        """Add the names of a file and of the folders that hold it. Return whether there is room for them."""
+        if is_launcher:
+            self.launchers.setdefault(path.name.lower(), []).append(path)
+        for name in {_name_within(root, path.parent, path.name), _name_within(root, path)}:
+            parts = _without_suffix(name.lower()).split("/")
+            if len(parts) > _MAX_PATH_PARTS:
+                return False
+            starts = [start for start, part in enumerate(parts) if _starts_development_path(part)]
+            self.indexed += len(parts) * (len(starts) + 1)
+            if self.indexed > _MAX_INDEXED_NAMES:
+                return False
+            for end in range(1, len(parts) + 1):
+                self.from_root.setdefault("/".join(parts[:end]), []).append(path)
+                for start in starts:
+                    if start < end:
+                        self.anywhere.setdefault("/".join(parts[start:end]), []).append(path)
+        return True
+
+    def take_reached(self) -> list[Path]:
+        paths = [path for path in self.reached if path not in self.taken]
+        self.taken.update(paths)
+        self.reached.clear()
+        return paths
+
+    def _reach(self, names: dict[str, list[Path]], name: str) -> None:
+        self.reached.update(dict.fromkeys(names.pop(name, ())))
+
+    def _reach_from_root(self, parts: Sequence[str]) -> None:
+        self._reach(self.from_root, "/".join(parts))
+        if self.links:
+            self._reach(self.from_root, "/".join(self._without_links(parts)))
+
+    def _without_links(self, parts: Sequence[str]) -> list[str]:
+        remaining = list(reversed(parts))
+        resolved: list[str] = []
+        followed = 0
+        while remaining:
+            part = remaining.pop()
+            if part == "..":
+                del resolved[-1:]
+                continue
+            resolved.append(part)
+            target = self.links.get("/".join(resolved))
+            if target is not None and followed < _MAX_LINKS_FOLLOWED:
+                followed += 1
+                resolved = list(target)
+        return resolved
 
     def add(self, token: str, *folders: tuple[str, ...]) -> None:
-        """Record a path as seen from each folder, and from its first test or CI folder on."""
-        if len(token) > _MAX_PATH_LENGTH:
+        """Follow a path as seen from each folder, and from its first test or CI folder on."""
+        # The end of a path decides where it leads, so an overlong one is cut at the start.
+        token = token.lower()[-_MAX_PATH_LENGTH:]
+        whole = [part for part in re.split(r"[/\\]+", token) if part and part != "."][-_MAX_PATH_PARTS * 2 :]
+        if not whole:
             return
-        self.files.add(re.split(r"[/\\]+", token.lower())[-1])
-        parts = [part for part in re.split(r"[/\\]+", _without_suffix(token.lower())) if part and part != "."]
-        for folder in folders:
-            resolved = list(folder)
-            for part in parts:
-                if part != "..":
-                    resolved.append(part)
-                elif resolved:
-                    resolved.pop()
-            name = "/".join(resolved)
-            if resolved != list(folder) and name in self.known:
-                self.from_root.add(name)
-        for index, part in enumerate(parts):
-            if _is_development_dir(part) or is_test_surface(Path(f"{part}.js")):
-                self.anywhere.add("/".join(parts[index:]))
-                break
+        self._reach(self.launchers, whole[-1])
+        for parts in ([*whole[:-1], _without_suffix(whole[-1])], whole):
+            for folder in folders:
+                resolved = _lexical((*folder, *parts))
+                if resolved != list(folder):
+                    self._reach_from_root(resolved)
+                if self.links and ".." in parts:
+                    # A shell and Python go up from the folder a link leads to, not from the link.
+                    self._reach(self.from_root, "/".join(self._without_links((*folder, *parts))))
+            self._add_anywhere(_lexical(parts))
+
+    def _add_anywhere(self, parts: list[str]) -> None:
+        start = next((index for index, part in enumerate(parts) if _starts_development_path(part)), None)
+        if start is None:
+            return
+        parts = parts[start:]
+        self._reach(self.anywhere, "/".join(parts))
+        for link, target in self.links.items():
+            for end in range(1, len(parts) + 1):
+                if f"/{link}".endswith("/" + "/".join(parts[:end])):
+                    self._reach_from_root((*target, *parts[end:]))
 
     def is_full(self) -> bool:
-        return (
-            max(len(self.anywhere), len(self.commands)) > _MAX_REFERENCES
-            or sum(len(scripts) for _, scripts in self.scripts) > _MAX_SCRIPTS
-        )
+        return len(self.commands) > _MAX_REFERENCES or sum(len(scripts) for _, scripts in self.scripts) > _MAX_SCRIPTS
 
     def follow_scripts(self) -> None:
         """Read the package scripts that run on install, on start or by name, and those they call."""
@@ -279,6 +330,21 @@ class _References:
                         followed = True
                         self.commands |= {f"pre{name}", f"post{name}"}
                         _collect_command(scripts.pop(name), folder, self)
+
+
+def _lexical(parts: Iterable[str]) -> list[str]:
+    resolved: list[str] = []
+    for part in parts:
+        if part == "..":
+            del resolved[-1:]
+        else:
+            resolved.append(part)
+    return resolved
+
+
+@lru_cache(maxsize=4096)
+def _starts_development_path(part: str) -> bool:
+    return _is_development_dir(part) or is_test_surface(Path(f"{part}.js"))
 
 
 def _is_development_dir(name: str) -> bool:
@@ -300,7 +366,7 @@ def _read(path: Path, boundary: Path) -> str | None:
 
 def _collect(path: Path, content: str, root: Path, found: _References, *, is_config: bool, is_launcher: bool) -> None:
     """Record what a file names."""
-    folder = tuple(part for part in _name_within(root, path.parent).lower().split("/") if part)
+    folder = _folder_name(root, path)
     suffix = path.suffix.lower()
     if is_launcher:
         _collect_command(_PY_COMMENT_LINE.sub("", content), folder, found)
@@ -376,8 +442,14 @@ def _loaded_json(name: str, content: str, folder: tuple[str, ...], found: _Refer
     except (ValueError, RecursionError):
         return content
     if not is_config and compiler:
-        # The folders a compiler reads are not run. Imports resolve through its base folder and aliases.
+        # The folders a compiler reads are not run. Imports resolve through its base config, base folder and aliases.
+        extends = value.get("extends") if isinstance(value, dict) else None
+        for base in extends if isinstance(extends, list) else [extends]:
+            if isinstance(base, str):
+                found.add(base, folder, ())
         options = value.get("compilerOptions") if isinstance(value, dict) else None
+        if isinstance(value, dict) and isinstance(value.get("extends"), str):
+            found.add(value["extends"], folder, ())
         value = _import_aliases(options, folder, found) if isinstance(options, dict) else None
     elif not is_config and name == "package.json":
         value = _package_entries(value, folder, found) if isinstance(value, dict) else None
@@ -400,9 +472,15 @@ def _package_entries(package: Mapping[str, object], folder: tuple[str, ...], fou
     if isinstance(scripts, dict):
         found.scripts.append((folder, {name: body for name, body in scripts.items() if isinstance(body, str)}))
     entries = {key: package[key] for key in _PACKAGE_ENTRIES if key in package}
+    directories = package.get("directories")
+    if isinstance(directories, dict):
+        entries["bin folder"] = directories.get("bin")
     for key in _DEPENDENCY_KEYS:
         dependencies = package.get(key)
-        for value in dependencies.values() if isinstance(dependencies, dict) else ():
+        for name, value in dependencies.items() if isinstance(dependencies, dict) else ():
+            if name in found.packages:
+                # A workspace package is found by name.
+                found.add("/".join(found.packages[name]), ())
             if isinstance(value, str) and value.startswith(_LOCAL_DEPENDENCY):
                 found.add(value.partition(":")[2], folder, ())
     return entries

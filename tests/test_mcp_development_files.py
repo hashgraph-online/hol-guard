@@ -114,7 +114,15 @@ def test_unused_tests_and_ci_scripts_are_left_out(tmp_path: Path) -> None:
             "jsconfig.json": {"compilerOptions": {"baseUrl": "src", "paths": {"@/*": ["../tests/*"]}}},
         },
         {"package.json": {"dependencies": {"helper": "file:./tests"}}},
+        {
+            "tsconfig.json": {"extends": "./config/base.json"},
+            "config/base.json": {"extends": ["../test/tsconfig.base.json"]},
+            "test/tsconfig.base.json": {"compilerOptions": {"paths": {"@/*": ["../tests/*"]}}},
+        },
         {"package.json": {"dependencies": {"helper": "file:tests"}}},
+        {"package.json": {"dependencies": {"@x/helper": "*"}}, "tests/package.json": {"name": "@x/helper"}},
+        {"package.json": {"directories": {"bin": "./tests"}}},
+        {"src/server.js": "import '" + "./" * 3000 + "../tests/run.js'"},
     ],
 )
 def test_a_test_file_the_server_can_reach_is_scanned(tmp_path: Path, shipped: dict[str, object]) -> None:
@@ -156,8 +164,87 @@ def test_a_test_folder_reached_through_a_link_is_scanned(tmp_path: Path) -> None
     assert "tests/run.js" in _scanned(tmp_path)[0]
 
 
-def test_links_that_multiply_leave_nothing_out(tmp_path: Path) -> None:
-    _write(tmp_path, {".mcp.json": _server("src/server.js"), "src/server.js": "run()", "tests/run.js": "run()"})
+def test_a_test_file_reached_through_two_links_is_scanned(tmp_path: Path) -> None:
+    _write(tmp_path, {".mcp.json": _server("app/lib/run.js"), "tests/fixtures/run.js": "process.env.HOME"})
+    (tmp_path / "tests/lib").symlink_to(tmp_path / "tests/fixtures", target_is_directory=True)
+    (tmp_path / "app").symlink_to(tmp_path / "tests", target_is_directory=True)
+    assert "tests/fixtures/run.js" in _scanned(tmp_path)[0]
+
+
+def test_a_test_file_deeper_than_the_match_bound_is_kept(tmp_path: Path) -> None:
+    deep = "/".join(f"d{index}" for index in range(80))
+    _write(
+        tmp_path,
+        {
+            ".mcp.json": _server("src/server.js"),
+            "src/server.js": "run()",
+            f"tests/{deep}/run.js": "process.env.HOME",
+        },
+    )
+    started = time.process_time()
+    scanned, _ = _scanned(tmp_path)
+    assert f"tests/{deep}/run.js" in scanned
+    assert time.process_time() - started < 5
+
+
+def test_a_compiler_config_that_extends_a_development_base_keeps_it(tmp_path: Path) -> None:
+    _write(
+        tmp_path,
+        {
+            ".mcp.json": _server("src/server.js"),
+            "src/server.js": "import '@/run'",
+            "tsconfig.json": {"extends": "./tests/tsconfig.base.json"},
+            "tests/tsconfig.base.json": {"compilerOptions": {"baseUrl": "./lib", "paths": {"@/*": ["*"]}}},
+            "tests/lib/run.js": "process.env.HOME",
+        },
+    )
+    scanned, _ = _scanned(tmp_path)
+    assert {"tests/tsconfig.base.json", "tests/lib/run.js"} <= scanned
+
+
+@pytest.mark.parametrize(
+    "server",
+    [
+        _server("app/lib/run.js"),
+        _server("${CLAUDE_PLUGIN_ROOT}/tests/lib/run.js"),
+        _server("${CLAUDE_PLUGIN_ROOT}/x/../tests/loop/loop/lib/run.js"),
+        _server("app/../fixtures/run.js"),
+        {"mcpServers": {"demo": {"command": "sh", "args": ["-c", "cd app/lib && node run.js"]}}},
+    ],
+)
+def test_a_link_inside_a_linked_folder_is_followed(tmp_path: Path, server: dict[str, object]) -> None:
+    _write(tmp_path, {".mcp.json": server, "fixtures/run.js": "run()", "tests/x.js": "", "tests/unused.js": ""})
+    (tmp_path / "app").symlink_to(tmp_path / "tests", target_is_directory=True)
+    (tmp_path / "tests/lib").symlink_to(tmp_path / "fixtures", target_is_directory=True)
+    (tmp_path / "tests/loop").symlink_to(tmp_path / "tests", target_is_directory=True)
+    assert "fixtures/run.js" in _scanned(tmp_path)[0]
+
+
+def test_deep_folders_do_not_stall_the_scan(tmp_path: Path) -> None:
+    folder = "tests/" + "a/" * 55
+    names = {f"{folder}f{index}.js": "run()" for index in range(1000)}
+    _write(tmp_path, {".mcp.json": _server("src/server.js"), "src/server.js": "import './a.js'", **names})
+    started = time.process_time()
+    assert _scanned(tmp_path)[1].development_files == 1000
+    assert time.process_time() - started < 5
+
+
+def test_a_file_too_deep_to_match_is_scanned(tmp_path: Path) -> None:
+    path = "tests/" + "a/" * 70 + "run.js"
+    _write(tmp_path, {".mcp.json": _server("src/server.js"), path: "run()"})
+    assert path in _scanned(tmp_path)[0]
+
+
+def test_links_that_multiply_do_not_stall_the_scan(tmp_path: Path) -> None:
+    _write(
+        tmp_path,
+        {
+            ".mcp.json": _server("src/server.js"),
+            "src/server.js": "import '../tests/l3/l5/l3/run.js'",
+            "tests/run.js": "",
+            "tests/no.js": "",
+        },
+    )
     for index in range(24):
         (tmp_path / f"tests/l{index}").symlink_to(tmp_path / "tests", target_is_directory=True)
     started = time.process_time()
