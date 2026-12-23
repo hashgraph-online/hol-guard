@@ -7,6 +7,7 @@ from pathlib import Path
 
 from ..models import CheckResult, Finding, Severity
 from ..path_support import resolves_within_root
+from .code_syntax import python_dynamic_calls, script_without_comments
 
 CODE_EXTS = {".py", ".js", ".ts", ".jsx", ".tsx", ".mjs", ".cjs"}
 EXCLUDED_DIRS = {"node_modules", ".git", "dist", ".next", "coverage", "__pycache__", ".venv", "venv"}
@@ -28,6 +29,10 @@ EXPLICIT_GLOBAL_EVAL_RE = re.compile(
     r"\s*(?:\?\.|\.)\s*eval\s*(?:\?\.)?\s*\("
 )
 FUNCTION_RE = re.compile(r"new\s+Function\s*\(")
+# Workers reach the global eval through ``self``. Many scripts also use the name
+# for a saved ``this``, whose eval is an ordinary method.
+SELF_EVAL_RE = re.compile(r"(?<![\w$.#])self\s*(?:\?\.|\.)\s*eval\s*(?:\?\.)?\s*\(")
+SELF_BINDING_RE = re.compile(r"(?<![\w$.#])self\s*(?:=(?!=)|[,):]|=>)")
 DECLARATION_SUFFIX_RE = re.compile(
     r"[ \t]*(?:/\*[^\r\n]*\*/[ \t]*)?"
     r"(?:\{|:[ \t]*(?:[^={;\r\n]|=>)+[ \t]*(?:\{|;))"
@@ -43,17 +48,20 @@ SHELL_RECEIVER_PATTERN = (
     r"(?<![\w$])(?:child_process|childProcess|cp|"
     r"require\s*\(\s*['\"](?:node:)?child_process['\"]\s*\))"
 )
+# ``"git log " + name`` builds the same command as a template does.
+JOINED_TEXT_PATTERN = r"""(?:"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')\s*\+\s*[A-Za-z_$(]"""
+BUILT_TEXT_PATTERN = rf"(?:{INTERPOLATED_TEMPLATE_PATTERN}|{JOINED_TEXT_PATTERN})"
 DIRECT_SHELL_TEMPLATE_RE = re.compile(
-    rf"(?<![\w.]){SHELL_CALL_PATTERN}\s*\(\s*{INTERPOLATED_TEMPLATE_PATTERN}",
+    rf"(?<![\w.]){SHELL_CALL_PATTERN}\s*\(\s*{BUILT_TEXT_PATTERN}",
     re.S,
 )
 MEMBER_SHELL_TEMPLATE_RE = re.compile(
-    rf"{SHELL_RECEIVER_PATTERN}\s*\.\s*{SHELL_CALL_PATTERN}\s*\(\s*{INTERPOLATED_TEMPLATE_PATTERN}",
+    rf"{SHELL_RECEIVER_PATTERN}\s*\.\s*{SHELL_CALL_PATTERN}\s*\(\s*{BUILT_TEXT_PATTERN}",
     re.S,
 )
 INTERPOLATED_TEMPLATE_ASSIGNMENT_RE = re.compile(
     rf"\b(?:export\s+)?(?:const|let|var)\s+(?P<name>[A-Za-z_$][\w$]*)"
-    rf"(?:\s*:\s*[^=;\n]+)?\s*=\s*{INTERPOLATED_TEMPLATE_PATTERN}"
+    rf"(?:\s*:\s*[^=;\n]+)?\s*=\s*{BUILT_TEXT_PATTERN}"
     rf"{TS_TEMPLATE_SUFFIX_PATTERN}[ \t]*;?",
     re.S,
 )
@@ -224,6 +232,25 @@ def _has_direct_eval_call(content: str) -> bool:
     return bool(EXPLICIT_GLOBAL_EVAL_RE.search(content))
 
 
+def _dynamic_calls(content: str, *, python: bool) -> tuple[bool, bool]:
+    """Whether a file calls ``eval`` and whether it calls ``new Function``."""
+    if "eval" not in content and "Function" not in content:
+        return False, False
+    labelled = _mask_dynamic_call_labels(content, script_comments=not python)
+    if python:
+        # Python cannot spell ``new Function``, so only text can hold it.
+        calls = python_dynamic_calls(content, DIRECT_EVAL_RE, FUNCTION_RE)
+        direct, constructor = _has_direct_eval_call(labelled), FUNCTION_RE.search(labelled) is not None
+        if calls is None:
+            return direct, constructor
+        return calls.direct_eval, calls.script_constructor and constructor
+    code = script_without_comments(content)
+    if code is not None:
+        labelled = _mask_dynamic_call_labels(code, script_comments=True)
+    worker = SELF_EVAL_RE.search(labelled) is not None and SELF_BINDING_RE.search(labelled) is None
+    return worker or _has_direct_eval_call(labelled), bool(FUNCTION_RE.search(labelled))
+
+
 def check_no_eval(plugin_dir: Path, files: tuple[Path, ...] | None = None) -> CheckResult:
     findings: list[str] = []
     for fpath in _find_code_files(plugin_dir, files):
@@ -231,10 +258,10 @@ def check_no_eval(plugin_dir: Path, files: tuple[Path, ...] | None = None) -> Ch
             content = fpath.read_text(encoding="utf-8", errors="ignore")
         except OSError:
             continue
-        content = _mask_dynamic_call_labels(content, script_comments=fpath.suffix != ".py")
-        if _has_direct_eval_call(content):
+        direct, constructor = _dynamic_calls(content, python=fpath.suffix == ".py")
+        if direct:
             findings.append(f"{fpath.relative_to(plugin_dir)}: eval()")
-        if FUNCTION_RE.search(content):
+        if constructor:
             findings.append(f"{fpath.relative_to(plugin_dir)}: new Function()")
     if not findings:
         return CheckResult(
@@ -265,6 +292,11 @@ def check_no_eval(plugin_dir: Path, files: tuple[Path, ...] | None = None) -> Ch
     )
 
 
+def _script_code(path: Path, content: str) -> str:
+    code = None if path.suffix == ".py" else script_without_comments(content)
+    return content if code is None else code
+
+
 def check_no_shell_injection(plugin_dir: Path, files: tuple[Path, ...] | None = None) -> CheckResult:
     findings: list[str] = []
     for fpath in _find_code_files(plugin_dir, files):
@@ -272,7 +304,7 @@ def check_no_shell_injection(plugin_dir: Path, files: tuple[Path, ...] | None = 
             content = fpath.read_text(encoding="utf-8", errors="ignore")
         except OSError:
             continue
-        if _has_shell_injection_pattern(content):
+        if _has_shell_injection_pattern(content) and _has_shell_injection_pattern(_script_code(fpath, content)):
             findings.append(str(fpath.relative_to(plugin_dir)))
     if not findings:
         return CheckResult(
