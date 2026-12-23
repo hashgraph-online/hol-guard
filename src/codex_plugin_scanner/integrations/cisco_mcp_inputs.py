@@ -7,6 +7,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
+from .mcp_development_files import is_development_file, is_published, published_paths, referenced_development_files
+
 _EXCLUDED_DIRS = {
     ".codex-plugin",
     ".git",
@@ -21,6 +23,7 @@ _EXCLUDED_DIRS = {
 _SOURCE_SUFFIXES = {".cjs", ".js", ".json", ".jsx", ".mjs", ".py", ".ts", ".tsx"}
 _MAX_TARGET_SIZE_BYTES = 1_000_000
 _MAX_STATIC_TARGETS = 512
+_MAX_DEVELOPMENT_FILES = 4096
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,6 +37,7 @@ class StaticScanTarget:
 class InputCoverage:
     skipped: bool = False
     truncated: bool = False
+    development_files: int = 0
 
     def walk_error(self, _error: OSError) -> None:
         self.skipped = True
@@ -106,14 +110,24 @@ def _append_static_source_targets_from_tree(
     except (OSError, RuntimeError, ValueError):
         coverage.skipped = True
         return
+    development: list[Path] = []
+    published = published_paths(scan_root, config_path)
     for root, dirs, files in os.walk(scan_root, topdown=True, onerror=coverage.walk_error):
         dirs[:] = sorted(dir_name for dir_name in dirs if dir_name not in _EXCLUDED_DIRS)
         current_dir = Path(root)
-        candidates = (
-            current_dir / file_name
-            for file_name in sorted(files)
-            if (current_dir / file_name).suffix.lower() in _SOURCE_SUFFIXES and current_dir / file_name != config_path
-        )
+        candidates: list[Path] = []
+        for file_name in sorted(files):
+            candidate = current_dir / file_name
+            if candidate.suffix.lower() not in _SOURCE_SUFFIXES or candidate == config_path:
+                continue
+            relative_path = candidate.relative_to(scan_root)
+            is_development = is_development_file(relative_path) or (
+                published is not None and not is_published(relative_path, published)
+            )
+            if is_development and len(development) < _MAX_DEVELOPMENT_FILES:
+                development.append(candidate)
+            else:
+                candidates.append(candidate)
         _append_static_source_targets(
             plugin_dir=plugin_dir,
             candidates=candidates,
@@ -124,6 +138,24 @@ def _append_static_source_targets_from_tree(
         )
         if coverage.truncated:
             return
+    # Tests, CI scripts and files left out of the published package are not part of
+    # the server unless something it runs leads to them. The package-wide security
+    # checks still read all of them.
+    referenced = referenced_development_files(
+        scan_root=scan_root,
+        config_path=config_path,
+        shipped=[target.read_path for target in targets],
+        development=development,
+    )
+    coverage.development_files += len(development) - len(referenced)
+    _append_static_source_targets(
+        plugin_dir=plugin_dir,
+        candidates=referenced,
+        discovered=True,
+        coverage=coverage,
+        targets=targets,
+        seen_targets=seen_targets,
+    )
 
 
 def _append_static_source_targets(
