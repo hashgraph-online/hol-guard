@@ -472,7 +472,7 @@ Status on 2026-12-14. **Live**: a Gauntlet case in `ci/gauntlet/browser.json` or
 | 9 | Headless page dump of a local page | Code | proven quiet in code | A6 |
 | 10 | Headless screenshot or PDF of a local page | Gap | refused on purpose today because it writes a file | A6 |
 | 11 | Shell-command browser drivers | Live | `shell-playwright-cli-local-preview`, `shell-playwright-cli-saves-sign-in`, `shell-agent-browser-local-preview`, `shell-agent-browser-attaches-to-running-browser` | D1 |
-| 12 | Built-in browsers of agent products, extension tools | Gap | no profile; one such call measured | D2 |
+| 12 | Built-in browsers of agent products, extension tools | Code | profiles for Claude in Chrome and the Claude desktop app's browser pane; Guard still reviews navigation until its saved site decisions can be verified, and reviews other page operations because the current page is not authenticated | D2 |
 | 13 | Profile mode cannot be read | Code | treated as a shared browser | N12 |
 | | **Sites and navigation** | | | |
 | 14 | First visit to a new site | Live | `browser-task-single-site` | X2 |
@@ -549,10 +549,10 @@ Status on 2026-12-14. **Live**: a Gauntlet case in `ci/gauntlet/browser.json` or
 | 81 | Provider caution storm | Live | `browser-task-caution-storm` | C16 |
 | 82 | A real provider, not a fixture | Gap | none ships | G4 |
 | | **Coverage** | | | |
-| 83 | Screenshot-and-mouse driver: no site known | Gap |  | D3 |
-| 84 | Cloud browser: the card does not say where it runs | Gap |  | D4 |
+| 83 | Screenshot-and-mouse driver: no site known | Code | the card says "Guard cannot see which site this click lands on"; each such step asks on its own, so no site grant or gate covers it. The relay sees only the tab its own driver opened, so it does not name a site for a screen-wide click | D3 |
+| 84 | Cloud browser: the card does not say where it runs | Code | the card, the terminal and the Browser area name the provider; `neg-browser-browserbase-act-types-secret-site-grant` | D4 |
 | 85 | Upstream driver adds or renames tools | Gap |  | D5 |
-| 86 | Firefox or WebKit: no protocol layer | Gap | not stated to the person | D7 |
+| 86 | Firefox or WebKit: no protocol layer | Code | the Browser area says "Protocol protection: not available for this browser"; the tool rules stay strict by profile mode | D7 |
 | 87 | Emulating a device, viewport, media type or network speed | Live | `browser-quiet-emulate-under-grant`; row added with B1 | B1 |
 
 Totals: 87 cases. 30 live, 29 code only, 28 gaps.

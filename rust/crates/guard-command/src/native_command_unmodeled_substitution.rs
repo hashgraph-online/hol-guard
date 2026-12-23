@@ -47,6 +47,10 @@ pub(super) use clock::{without_arithmetic_brackets, without_clock_arithmetic};
 mod arithmetic_value;
 #[path = "native_command_unmodeled_substitution_mask.rs"]
 mod mask;
+#[path = "native_command_unmodeled_substitution_script.rs"]
+mod script;
+pub(super) use script::{copied_files, expansions_are_arguments, substitution_bodies};
+use script::{hands_to_a_named_program, runs_a_named_script};
 
 use super::{find_exec_programs, is_assignment, named_words, INTERPRETERS, SHELL_PREFIXES};
 
@@ -889,7 +893,8 @@ fn receiving_program(
     let name = program_name(receiver);
     if receiver.starts_with('-')
         || name == "."
-        || (INTERPRETERS.contains(&name.as_str()) && !runs_a_named_script(&name, &words[at + 1..]))
+        || (INTERPRETERS.contains(&name.as_str())
+            && !hands_to_a_named_program(&name, &words[at + 1..]))
         || LAUNCHERS.contains(&name.as_str())
         || words
             .iter()
@@ -898,35 +903,6 @@ fn receiving_program(
         return None;
     }
     Some(Some(name))
-}
-
-/// Interpreters whose first word, when it is not an option, is the file they
-/// run. Every word after that file is an argument the script receives.
-/// `node` is left out because `node inspect` names a subcommand there.
-const SCRIPT_RUNNERS: &[&str] = &[
-    "sh", "bash", "zsh", "dash", "ksh", "ash", "python", "python2", "python3", "perl", "ruby",
-    "php", "lua",
-];
-
-/// Whether an interpreter receives the output as an argument of a script the
-/// text names, rather than as code, a script path or an option value.
-///
-/// `bash scripts/run.sh $(git rev-parse HEAD)` hands the printed SHA to
-/// `run.sh` as `$1`, exactly as the same command with the SHA typed out does,
-/// and that command reaches review. Refusing every interpreter blocked it with
-/// no approval left to give. The script must already stand before the output
-/// as a plain word with no option ahead of it: `bash -c`, `python3 -m`,
-/// `bash +O name` and `bash $(...)` leave the output where it can be code or
-/// the file that runs, so they keep the evaluation failure.
-fn runs_a_named_script(name: &str, operands: &[String]) -> bool {
-    SCRIPT_RUNNERS.contains(&name)
-        && operands.first().is_some_and(|script| {
-            // A quote or an escape can hide an option: the shell reads
-            // `''-c`, `"-c"` and `\-c` as `-c`, which runs the output as code.
-            !script.starts_with(['-', '+'])
-                && !script.contains(['$', '`', '(', ')', '<', '>', '=', '{', '\'', '"', '\\'])
-                && !script.contains(OUTPUT)
-        })
 }
 
 /// Builtins that keep `NAME=VALUE` in this shell the way a bare assignment
