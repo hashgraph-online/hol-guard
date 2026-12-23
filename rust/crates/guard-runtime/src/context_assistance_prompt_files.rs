@@ -139,6 +139,8 @@ pub(crate) struct Walk {
     pub(crate) exact: Vec<(String, usize)>,
     /// The first paths of the files holding each of `exact`, in its order.
     pub(crate) exact_in: Vec<Vec<String>>,
+    /// Whether the walk read every file and no path or text spoke of tests.
+    pub(crate) untested: bool,
 }
 
 impl Walk {
@@ -247,6 +249,7 @@ pub(crate) fn walk_in(
             if ignored(&rules, &relative, kind.is_dir()) {
                 continue;
             }
+            reading.passed(&relative);
             if kind.is_dir() {
                 reading.complete &= depth < MAX_DEPTH;
                 if depth < MAX_DEPTH
@@ -491,3 +494,6 @@ mod prose_tests;
 #[cfg(test)]
 #[path = "context_assistance_prompt_files_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "context_assistance_prompt_files_untested_tests.rs"]
+mod untested_tests;

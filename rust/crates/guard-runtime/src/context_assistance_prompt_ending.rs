@@ -31,6 +31,16 @@ calls. Make edits with apply_patch, not with a shell or Python script that write
 test that covers the change before you finish. Once it passes, the change is done: a full test run, \
 or a diff of your own edits, that nobody asked for costs another turn.";
 
+/// `ACT_ON_IT` for a project without a test. Told to run the test that covers
+/// the change, Codex wrote long check scripts of its own there, two or three
+/// per change, and threw them away.
+const ACT_ON_IT_UNTESTED: &str = "The code and diffs in this note are what the files hold now: \
+work from them instead of reading those lines again. Make edits with apply_patch, not with a shell \
+or Python script that writes files. Guard found no tests in this project, so the change needs no \
+test script unless the request asks for one. If the edit needs a check, run one short command in \
+the same turn: one exec script can call apply_patch and then that command, as two tool calls. \
+After that the change is done: a diff of your own edits that nobody asked for costs another turn.";
+
 /// How a note's one-command rename starts. Its `sed` writes files, which
 /// `ACT_ON_IT` forbids: told both, Codex patched the lines the note lists by
 /// hand, then ran the command over every file anyway.
@@ -43,6 +53,14 @@ thread_local! {
     /// project file the note shows could hold its words, and the map's size
     /// budget can drop the block after it was built.
     static RENAME_COMMAND: Cell<Option<String>> = const { Cell::new(None) };
+    /// Whether the walk for this thread's note read the whole project and saw
+    /// no test in it, taken by `end_note` the same way.
+    static UNTESTED: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Records whether the project the note is about has no test.
+pub(super) fn found_no_tests(untested: bool) {
+    UNTESTED.with(|mark| mark.set(untested));
 }
 
 /// Records the one-command rename block the note being built offers, as the
@@ -95,6 +113,7 @@ pub(super) fn end_note(
 ) {
     // Taken first, so the mark never outlives this prompt.
     let gave = RENAME_COMMAND.with(Cell::take);
+    let untested = UNTESTED.with(Cell::take);
     let Some(ending) = ending_for(harness) else {
         return;
     };
@@ -103,6 +122,7 @@ pub(super) fn end_note(
     let ending = match harness {
         "codex" if documents_only(response) => ACT_ON_DOCUMENTS,
         _ if rename => ACT_ON_IT_RENAME,
+        "codex" if untested => ACT_ON_IT_UNTESTED,
         _ => ending,
     };
     if !adds_hint(response, before, session) {

@@ -21,6 +21,14 @@ const MAX_SEARCHED: usize = 16;
 /// Paths kept per exact name, for a rename note to name the files it did not list.
 const MAX_HELD_PATHS: usize = 24;
 
+/// Files that name a project's own commands, a test run often among them.
+/// The walk reads none of them: they have no extension it knows.
+const TASK_FILES: [&str; 4] = ["makefile", "gnumakefile", "justfile", "rakefile"];
+/// Words that say a project has tests, wherever its code or settings hold one.
+const TEST_MENTIONS: [&str; 7] = [
+    "test", "tests", "testing", "pytest", "unittest", "doctest", "spec",
+];
+
 /// What the walk has read so far.
 pub(super) struct Reading<'a> {
     terms: &'a [String],
@@ -30,6 +38,8 @@ pub(super) struct Reading<'a> {
     files: usize,
     scanned: u64,
     pub(super) complete: bool,
+    /// Whether a path or a text the walk came to speaks of tests.
+    tested: bool,
     spelled_in: Vec<usize>,
     held: Vec<(String, usize)>,
     held_in: Vec<Vec<String>>,
@@ -65,6 +75,7 @@ impl<'a> Reading<'a> {
             files: 0,
             scanned: 0,
             complete: true,
+            tested: false,
             spelled_in: vec![0; terms.len()],
             held_in: vec![Vec::new(); held.len()],
             held_inside: vec![false; held.len()],
@@ -91,8 +102,20 @@ impl<'a> Reading<'a> {
             }
         }
         let complete = self.complete && !stopped;
+        let untested = complete && self.files > 0 && !self.tested;
         let counts = (self.spelled_in, (self.held, self.held_in), complete);
-        finish(self.seen, self.files, self.terms, self.phrases, counts)
+        Walk {
+            untested,
+            ..finish(self.seen, self.files, self.terms, self.phrases, counts)
+        }
+    }
+
+    /// Notes a file or folder the walk came to, whether or not it reads it.
+    pub(super) fn passed(&mut self, relative: &str) {
+        let path = relative.to_lowercase();
+        let name = path.rsplit('/').next().unwrap_or(&path);
+        self.tested |=
+            ["test", "spec"].iter().any(|word| path.contains(word)) || TASK_FILES.contains(&name);
     }
 
     /// Reads the plain file at `path`, already checked to be one the walk may
@@ -139,6 +162,12 @@ impl<'a> Reading<'a> {
             .map(|term| text.matches(term.as_str()).take(8).count() as u8)
             .collect();
         let code = !prose(path);
+        // A document's words count only at the top, where a README says how to
+        // run the tests. `>>>` is a Python doctest.
+        self.tested = self.tested
+            || (code || !relative.contains('/'))
+                && (text.contains(">>> ")
+                    || (TEST_MENTIONS.iter()).any(|word| whole_word(&text, word)));
         let whole: Vec<bool> = (terms.iter().zip(&hits))
             .map(|(term, &n)| code && n > 0 && whole_word(&text, term))
             .collect();

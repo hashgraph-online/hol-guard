@@ -286,3 +286,31 @@ fn a_later_rename_note_in_a_session_still_asks_to_run_the_command() {
     assert!(note(&rename).ends_with(RENAME_EXCEPTION));
     assert_eq!(note("map"), "notice\n\nmap");
 }
+
+/// Told to run the test that covers the change where there is none, Codex
+/// wrote check scripts of its own and threw them away. A project Guard read
+/// whole and found no test in gets an ending that asks for none; the mark
+/// never outlives its prompt, and no other harness's ending names a test.
+#[test]
+fn a_codex_note_on_a_project_without_tests_asks_for_no_test_script() {
+    let ending = |context: &str, harness: &str| {
+        let mut response = json!({"hookSpecificOutput": {"additionalContext": context}});
+        end_note(&mut response, harness, 0, None);
+        response["hookSpecificOutput"]["additionalContext"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    found_no_tests(true);
+    let note = ending("map", "codex");
+    assert!(note.ends_with(ACT_ON_IT_UNTESTED));
+    assert!(!note.contains("Run the test that covers the change"));
+    assert!(ending("map", "codex").ends_with(ACT_ON_IT));
+    found_no_tests(false);
+    assert!(ending("map", "codex").ends_with(ACT_ON_IT));
+    found_no_tests(true);
+    assert!(ending("map", "claude-code").ends_with(BATCHING));
+    // A note of documents alone already says there is no test to run.
+    found_no_tests(true);
+    assert!(ending("```markdown\n# Plans\n```", "codex").ends_with(ACT_ON_DOCUMENTS));
+}
