@@ -402,6 +402,11 @@ def test_rendering_refuses_a_bad_report_and_writes_nothing(tmp_path):
     report.write_text(json.dumps(_report([_entry(new_tools=[])])), encoding="utf-8")
     assert browser_tool_drift.main(argv) == 0
     assert body.read_text(encoding="utf-8").strip() == ""
+    assert browser_tool_drift.main([*argv, "--fail-on-drift"]) == 0
+    report.write_text(json.dumps(_report([_entry(new_tools=["hover"])])), encoding="utf-8")
+    assert browser_tool_drift.main(argv) == 0
+    assert browser_tool_drift.main([*argv, "--fail-on-drift"]) == 1
+    assert "hover" in body.read_text(encoding="utf-8")
 
 
 def test_ambiguous_names_are_incomplete_even_when_both_releases_match(tmp_path, monkeypatch):

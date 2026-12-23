@@ -443,12 +443,13 @@ def main(argv: list[str] | None = None) -> int:
             parser.error("--render-report needs --issue-body")
         try:
             report = json.loads(args.render_report.read_text(encoding="utf-8"))
-            body = issue_body(report_drifts(args.repository, report))
+            reported = report_drifts(args.repository, report)
         except (OSError, ValueError, DriftError) as error:
             print(f"refusing the drift report: {error}", file=sys.stderr)
             return 2
+        body = issue_body(reported)
         args.issue_body.write_text(body or "\n", encoding="utf-8")
-        return 0
+        return 1 if args.fail_on_drift and body is not None else 0
     drifts = check(args.repository, npx_list_tools, cli_generate)
     if args.json:
         report = {"schema": SCHEMA, "drivers": [drift.__dict__ for drift in drifts]}
