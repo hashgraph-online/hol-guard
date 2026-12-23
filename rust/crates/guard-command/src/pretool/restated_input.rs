@@ -49,7 +49,9 @@ pub(super) fn rejudge(
     if judged.minimum_action == "sandbox-required"
         && !super::chain_literals::launch::launches_as_judged(&judged, &command, context)
     {
-        return super::chain_literals::launch::reviewed(judged);
+        // The original text cannot run under the required containment.
+        // Preserve its refusal rather than offering uncontained approval.
+        return raw;
     }
     judged
 }
