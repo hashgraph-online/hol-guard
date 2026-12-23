@@ -70,6 +70,26 @@ fn a_project_not_read_to_the_end_is_not_called_untested() {
     assert!(!walk(&root, &[], &[], &[], Duration::from_secs(5)).untested);
 }
 
+/// A walk that did not run, or stopped before it saw a test indicator, says
+/// neither that the project has tests nor that it has none.
+#[test]
+fn a_walk_that_saw_nothing_leaves_open_whether_there_are_tests() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = plain(fs::canonicalize(dir.path()).unwrap());
+    fs::write(root.join("schema.sql"), SCHEMA.1).unwrap();
+    let terms = ["members".to_owned()];
+    let says = |terms: &[String], budget| {
+        let walk = walk(&root, terms, &[], &[], budget);
+        (walk.untested, walk.tested)
+    };
+    let enough = Duration::from_secs(5);
+    assert_eq!(says(&terms, enough), (true, false));
+    assert_eq!(says(&[], enough), (false, false));
+    assert_eq!(says(&terms, Duration::ZERO), (false, false));
+    fs::create_dir(root.join("tests")).unwrap();
+    assert_eq!(says(&terms, enough), (false, true));
+}
+
 /// The walk reads no Perl test and no script without an extension, so a
 /// project that has one is not known to be without tests.
 #[test]

@@ -122,19 +122,41 @@ pub(crate) fn admit_verified_context(
     package_id: &str,
     ciphertext_digest: &str,
     scope_id: &str,
+    dashboard_project: bool,
     admit: impl FnOnce(
         CigarNetworkContextAdmission,
     ) -> Result<(), guard_context_assistance::RuntimeError>,
 ) -> Result<Value, guard_context_assistance::RuntimeError> {
     gate(home).map_err(|_| guard_context_assistance::RuntimeError::ScopeDenied)?;
-    admit_verified_context_enabled(home, package_id, ciphertext_digest, scope_id, admit)
+    admit_to_scope(
+        home,
+        package_id,
+        ciphertext_digest,
+        scope_id,
+        dashboard_project,
+        admit,
+    )
 }
 
+#[cfg(test)]
 pub(super) fn admit_verified_context_enabled(
     home: &Path,
     package_id: &str,
     ciphertext_digest: &str,
     scope_id: &str,
+    admit: impl FnOnce(
+        CigarNetworkContextAdmission,
+    ) -> Result<(), guard_context_assistance::RuntimeError>,
+) -> Result<Value, guard_context_assistance::RuntimeError> {
+    admit_to_scope(home, package_id, ciphertext_digest, scope_id, true, admit)
+}
+
+fn admit_to_scope(
+    home: &Path,
+    package_id: &str,
+    ciphertext_digest: &str,
+    scope_id: &str,
+    dashboard_project: bool,
     admit: impl FnOnce(
         CigarNetworkContextAdmission,
     ) -> Result<(), guard_context_assistance::RuntimeError>,
@@ -162,6 +184,11 @@ pub(super) fn admit_verified_context_enabled(
         return Err(RuntimeError::ScopeDenied);
     };
     let proposal = &state.context_proposals[index];
+    // Work can only run from a dashboard project. Never bind it irreversibly
+    // to an app's notes, even when both point at the same folder.
+    if !dashboard_project && proposal.package.disclosure_class == "work-request-v1" {
+        return Err(RuntimeError::ScopeDenied);
+    }
     let source = proposal
         .verified_source
         .as_ref()

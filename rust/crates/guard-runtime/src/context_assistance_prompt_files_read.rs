@@ -169,10 +169,12 @@ impl<'a> Reading<'a> {
             }
         }
         let complete = self.complete && !stopped;
-        let untested = complete && self.files > 0 && !self.tested;
+        let tested = self.tested;
+        let untested = complete && self.files > 0 && !tested;
         let counts = (self.spelled_in, (self.held, self.held_in), complete);
         Walk {
             untested,
+            tested,
             ..finish(self.seen, self.files, self.terms, self.phrases, counts)
         }
     }
