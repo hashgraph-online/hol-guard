@@ -9,7 +9,8 @@ use serde_json::Value;
 use crate::command_database_matchers::check_command_bounds;
 use crate::command_option_parsing::{argument_semantics, known_option_advance};
 use crate::command_structured_matchers::{
-    check_deadline, leading_flags_and_operands, segment_matches_executable,
+    arguments_without_streams, check_deadline, leading_flags_and_operands,
+    segment_matches_executable,
 };
 use crate::{CanonicalCommandV1, CommandSegmentV1};
 
@@ -232,12 +233,7 @@ impl SpecializedMatcher {
                     if !segment_matches_executable(segment, &config.executables)? {
                         continue;
                     }
-                    let arguments: Vec<String> = segment
-                        .arguments
-                        .iter()
-                        .filter(|word| !joins_streams(word, &segment.text))
-                        .cloned()
-                        .collect();
+                    let arguments = arguments_without_streams(segment);
                     let (flags, operands) =
                         leading_flags_and_operands(&arguments, &config.options_with_values)?;
                     operands.is_empty() && config.required_flags.is_subset(&flags)
@@ -384,19 +380,6 @@ impl TuiRunnerExpansionConfig {
         }
         Ok(false)
     }
-}
-
-/// Whether an operand is only a stream duplication such as `2>&1`. The parser
-/// keeps it among the arguments, but the program never receives it. A quote or
-/// an escape can make the same text a real argument, so either one keeps the
-/// word.
-fn joins_streams(word: &str, segment: &str) -> bool {
-    let target = word
-        .trim_start_matches(|value: char| value.is_ascii_digit())
-        .strip_prefix(">&");
-    target.is_some_and(|stream| {
-        !stream.is_empty() && stream.bytes().all(|byte| byte.is_ascii_digit())
-    }) && !segment.contains(['\'', '"', '\\', '`', '$'])
 }
 
 fn after_leading_options<'a>(arguments: &'a [String], options: &BTreeSet<String>) -> &'a [String] {

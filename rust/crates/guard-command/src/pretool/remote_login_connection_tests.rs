@@ -26,6 +26,8 @@ fn a_login_with_its_own_settings_names_its_rule() {
         "ssh -G -o BatchMode=yes web-1",
         "ssh -F ssh.conf -O check web-1",
         "ssh -F ssh.conf web-1 2>/dev/null",
+        "ssh -F ssh.conf web-1 2>&1",
+        "ssh -F 'ssh.conf' web-1 2>&1 | head -5",
         "mosh --ssh=\"ssh -p 2222\" web-1",
     ] {
         for state in [&unset, &others] {
@@ -55,6 +57,9 @@ fn a_connection_another_rule_owns_is_left_to_that_rule() {
             "port-forwarding",
         ),
         ("ssh -G web-1", "client-status"),
+        ("ssh -G web-1 2>&1", "client-status"),
+        ("ssh web-1 2>&1", "interactive-login"),
+        ("ssh -F ssh.conf web-1 uptime 2>&1", "execution"),
         ("ssh -O check web-1", "client-status"),
     ] {
         let (action, rules) = decide(&unset, command);
@@ -72,7 +77,11 @@ fn a_connection_another_rule_owns_is_left_to_that_rule() {
 fn joined_streams_do_not_hide_a_status_command() {
     let enabled = controls(json!([permission("client-status", "enabled")]));
     let disabled = controls(json!([permission("client-status", "disabled")]));
-    for command in ["ssh-add -l 2>&1", "ssh-add -l 2>&1 | head -5"] {
+    for command in [
+        "ssh-add -l 2>&1",
+        "ssh-add '-l' 2>&1",
+        "ssh-add -l 2>&1 | head -5",
+    ] {
         assert_eq!(decide(&enabled, command).0, "allow", "{command}");
         assert_eq!(decide(&disabled, command).0, "block", "{command}");
     }

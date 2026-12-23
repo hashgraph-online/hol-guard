@@ -1,10 +1,73 @@
 //! Distinct Python option grammars used by the specialized matchers.
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 
 use crate::command_option_parsing::{python_is_alphanumeric, python_is_whitespace};
+use crate::CommandSegmentV1;
 
 use super::{lowercase, normalize_option_token, python_trim};
+
+/// The arguments a program receives, without stream joins such as `2>&1`.
+///
+/// The parser keeps a join among the arguments, where it would count as an
+/// operand. A quote or an escape turns the same text into a real argument, so
+/// one such word keeps the whole list as it is.
+pub(crate) fn arguments_without_streams(segment: &CommandSegmentV1) -> Cow<'_, [String]> {
+    if !segment.arguments.iter().any(|word| joins_streams(word))
+        || writes_a_join_as_text(&segment.text)
+    {
+        return Cow::Borrowed(&segment.arguments);
+    }
+    segment
+        .arguments
+        .iter()
+        .filter(|word| !joins_streams(word))
+        .cloned()
+        .collect::<Vec<_>>()
+        .into()
+}
+
+fn joins_streams(word: &str) -> bool {
+    word.trim_start_matches(|value: char| value.is_ascii_digit())
+        .strip_prefix(">&")
+        .is_some_and(|stream| {
+            !stream.is_empty() && stream.bytes().all(|byte| byte.is_ascii_digit())
+        })
+}
+
+/// Whether a quoted or escaped word reads as a stream join. Substitutions and
+/// `$'...'` strings are not followed, so either one counts as such a word.
+fn writes_a_join_as_text(source: &str) -> bool {
+    if source.contains(['`', '(']) || source.contains("$'") || source.contains("$\"") {
+        return true;
+    }
+    let (mut word, mut literal, mut quote) = (String::new(), false, None);
+    let mut characters = source.chars();
+    while let Some(character) = characters.next() {
+        match (quote, character) {
+            (Some(open), close) if open == close => quote = None,
+            (None, '\'' | '"') => (literal, quote) = (true, Some(character)),
+            (None | Some('"'), '\\') => match characters.next() {
+                // A line continuation is no part of any word.
+                Some('\n') | None => {}
+                Some(escaped) => {
+                    literal = true;
+                    word.push(escaped);
+                }
+            },
+            (None, space) if space.is_whitespace() => {
+                if literal && joins_streams(&word) {
+                    return true;
+                }
+                word.clear();
+                literal = false;
+            }
+            (_, other) => word.push(other),
+        }
+    }
+    literal && joins_streams(&word)
+}
 
 pub(crate) fn leading_flags_and_operands<'a>(
     arguments: &'a [String],
