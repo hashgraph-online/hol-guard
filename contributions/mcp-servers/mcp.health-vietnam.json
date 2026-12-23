@@ -3,7 +3,7 @@
   "id": "mcp.health-vietnam",
   "version": "1.2.0",
   "name": "Health Vietnam MCP",
-  "description": "Read-only, zero-auth Streamable HTTP MCP server at https://healthvietnam.com/mcp with 12 informational tools (multilingual medical guides, ICD-10/WHO ATC hubs, 60 clinical/nutrition calculators with WHO-APAC & international thresholds, 52 health quiz methodologies, 134,700+ Vietnam medical & BHYT facilities, Vietnam 2026 salary/PIT calculator, and healthcare jobs). Public catalog lookups inherit Guard policy; parameterized calculators and unlisted future tools require review. Non-diagnostic; do not enter identifiable health data. Off until turned on.",
+  "description": "Read-only, unauthenticated MCP server with 12 informational tools for multilingual medical guides, ICD-10 and WHO ATC, clinical and nutrition calculators, health quizzes, Vietnam medical and BHYT facilities, salary and tax calculations, and healthcare jobs. Public lookups inherit Guard policy. Parameterized calculators and unknown tools require review. For informational use only. Do not send identifiable health data. Off until enabled.",
   "trustClass": "external",
   "activation": "opt-in",
   "publisher": {
