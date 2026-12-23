@@ -61,6 +61,32 @@ fn a_held_start_leaves_the_browser_unknown() {
 }
 
 #[test]
+fn a_start_that_cannot_be_recorded_keeps_the_browser_unknown() {
+    // Use the same SQLite connection setup as the asynchronous strip writer,
+    // but hold its reservation exactly across the start. No browser executes.
+    let home = tempfile::tempdir().expect("home");
+    drop(writable(home.path()).expect("initialize session store"));
+    let mut recorder = crate::browser_live::open(home.path()).expect("strip writer");
+    let transaction = recorder
+        .connection
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .expect("reserve store write");
+    run(home.path(), "s1", "playwright-cli open https://example.com");
+    transaction.rollback().expect("release store write");
+    drop(recorder);
+
+    assert_eq!(
+        read(home.path(), "s1", "playwright-cli snapshot"),
+        BrowserProfileModeV1::Unknown
+    );
+    run(home.path(), "s1", "playwright-cli open https://example.com");
+    assert_eq!(
+        read(home.path(), "s1", "playwright-cli snapshot"),
+        BrowserProfileModeV1::Isolated
+    );
+}
+
+#[test]
 fn an_unknown_folder_counts_as_one_with_a_settings_file() {
     assert!(settings_file(CliDriver::PlaywrightCli, None, Some("/")));
     assert!(settings_file(CliDriver::AgentBrowser, Some("/"), None));

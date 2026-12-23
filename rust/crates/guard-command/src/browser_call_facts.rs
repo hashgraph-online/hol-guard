@@ -2,12 +2,11 @@
 //! BPN-T085): what a script touches, the permissions a call grants, and the sign-in file it
 //! saves or loads. The card shows these. No decision reads them.
 
-use std::collections::BTreeSet;
-use std::io::Read;
 use std::path::Path;
 
 use guard_contracts::{
-    BrowserCallFactsV1, BrowserSignInFileUseV1, BrowserSignInFileV1, BrowserUploadStrictV1,
+    BrowserCallFactsV1, BrowserCardFileV1, BrowserSignInFileUseV1, BrowserSignInFileV1,
+    BrowserUploadStrictV1,
 };
 use serde_json::{Map, Value};
 
@@ -15,9 +14,6 @@ use crate::browser_driver_compile::{CompiledBrowserOperationV1, CompiledBrowserT
 use crate::browser_driver_match::BrowserDriverMatch;
 use crate::browser_script_scan::script_touches;
 use crate::browser_sign_in_state::file_use;
-
-/// The largest sign-in file the card counts sites in.
-const MAX_STATE_BYTES: u64 = 8 * 1024 * 1024;
 
 /// Protocol commands that carry a script, and the parameter it is in.
 const SCRIPT_COMMANDS: [(&str, &str); 5] = [
@@ -34,8 +30,8 @@ pub struct CallPlaces<'a> {
     pub home: Option<&'a Path>,
     /// Whether a text was redacted or cut short before it was stored.
     pub secret: &'a dyn Fn(&str) -> bool,
-    /// Whether a sign-in file may be looked up on disk. A preview shows only the name it was given.
-    pub open_files: bool,
+    /// Whether to look up file metadata only. Neither preview nor approval reads its contents.
+    pub inspect_file_metadata: bool,
 }
 
 fn operation<'a>(
@@ -105,75 +101,44 @@ pub fn call_facts(
     facts
 }
 
+fn hidden_sign_in_file(strict: BrowserUploadStrictV1) -> BrowserCardFileV1 {
+    BrowserCardFileV1 {
+        name: "Hidden sign-in file".to_owned(),
+        size: None,
+        strict: Some(strict),
+    }
+}
+
 fn sign_in_file(
     direction: BrowserSignInFileUseV1,
     name: Option<&str>,
     places: &CallPlaces<'_>,
 ) -> BrowserSignInFileV1 {
-    if !places.open_files {
-        return BrowserSignInFileV1 {
-            direction,
-            file: name.map(|name| guard_contracts::BrowserCardFileV1 {
+    let file = name.map(|name| {
+        // Never resolve an argument the caller already redacted or cut short.
+        if (places.secret)(name) {
+            return hidden_sign_in_file(BrowserUploadStrictV1::SecretShaped);
+        }
+        if !places.inspect_file_metadata {
+            return BrowserCardFileV1 {
                 name: name.to_owned(),
                 size: None,
                 strict: None,
-            }),
-            sites: None,
-        };
-    }
-    let found =
-        name.map(|name| crate::browser_upload_files::one_file(name, places.workspace, places.home));
-    let hidden = name.is_some_and(places.secret);
-    let sites = found
-        .as_ref()
-        .filter(|_| direction == BrowserSignInFileUseV1::Load && !hidden)
-        .and_then(|(path, _)| sites_inside(path));
-    let file = found.map(|(_, mut file)| {
-        if hidden {
-            file.strict = Some(BrowserUploadStrictV1::SecretShaped);
+            };
         }
-        file
+        let (_, card) = crate::browser_upload_files::one_file(name, places.workspace, places.home);
+        match card.strict {
+            Some(strict) => hidden_sign_in_file(strict),
+            None => card,
+        }
     });
+    // This is a preapproval card, not permission to read a sign-in file.
+    // Keep the optional wire field for older consumers; never populate it here.
     BrowserSignInFileV1 {
         direction,
         file,
-        sites,
+        sites: None,
     }
-}
-
-/// How many sites a sign-in file holds cookies or storage for. Only the count leaves here.
-fn sites_inside(path: &Path) -> Option<usize> {
-    let metadata = std::fs::metadata(path).ok()?;
-    if !metadata.is_file() || metadata.len() > MAX_STATE_BYTES {
-        return None;
-    }
-    let mut text = Vec::new();
-    std::fs::File::open(path)
-        .ok()?
-        .take(MAX_STATE_BYTES)
-        .read_to_end(&mut text)
-        .ok()?;
-    let state: Value = serde_json::from_slice(&text).ok()?;
-    let list = |key: &str| state.get(key).and_then(Value::as_array);
-    if list("cookies").is_none() && list("origins").is_none() {
-        return None;
-    }
-    let cookies = list("cookies").into_iter().flatten().filter_map(|cookie| {
-        let domain = cookie.get("domain")?.as_str()?;
-        Some(domain.trim_start_matches('.').to_ascii_lowercase())
-    });
-    let stored = list("origins").into_iter().flatten().filter_map(|entry| {
-        let address = url::Url::parse(entry.get("origin")?.as_str()?).ok()?;
-        address.host_str().map(str::to_owned)
-    });
-    Some(
-        cookies
-            .chain(stored)
-            .filter(|host| !host.is_empty())
-            .map(|host| crate::browser_card_site::registrable_domain(&host).unwrap_or(host))
-            .collect::<BTreeSet<_>>()
-            .len(),
-    )
 }
 
 #[cfg(test)]

@@ -12734,7 +12734,7 @@ function IconBase(props) {
     var {
       attr,
       size,
-      title: title2
+      title
     } = props, svgProps = _objectWithoutProperties(props, _excluded);
     var computedSize = size || conf.size || "1em";
     var className;
@@ -12752,7 +12752,7 @@ function IconBase(props) {
       height: computedSize,
       width: computedSize,
       xmlns: "http://www.w3.org/2000/svg"
-    }), title2 && /* @__PURE__ */ React.createElement("title", null, title2), props.children);
+    }), title && /* @__PURE__ */ React.createElement("title", null, title), props.children);
   };
   return IconContext !== void 0 ? /* @__PURE__ */ React.createElement(IconContext.Consumer, null, (conf) => elem(conf)) : elem(DefaultContext);
 }
@@ -13538,7 +13538,7 @@ const STATES = ["not_connected", "connected", "key_invalid", "disabled"];
 const EFFECTS = ["observe", "tighten", "enforce"];
 const PROVIDER_ID$1 = /^provider\.[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
 const REASON_CODE = /^[a-z][a-z0-9_]{0,63}$/;
-function isRecord$k(value) {
+function isRecord$j(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function strings$1(value) {
@@ -13571,7 +13571,7 @@ function isReasonCode(value) {
   return REASON_CODE.test(value);
 }
 function normalizeProviderSummary(value) {
-  if (!isRecord$k(value)) throw new Error("Invalid provider summary");
+  if (!isRecord$j(value)) throw new Error("Invalid provider summary");
   const id2 = text$6(value.id);
   if (!isProviderId(id2)) throw new Error("Invalid provider id");
   const state = text$6(value.state);
@@ -13591,33 +13591,33 @@ function normalizeProviderSummary(value) {
   };
 }
 function normalizeProviderList(value) {
-  if (!isRecord$k(value) || !Array.isArray(value.providers)) throw new Error("Invalid provider list");
+  if (!isRecord$j(value) || !Array.isArray(value.providers)) throw new Error("Invalid provider list");
   return value.providers.map(normalizeProviderSummary);
 }
 function normalizeSetting(value) {
-  if (!isRecord$k(value)) throw new Error("Invalid provider setting");
+  if (!isRecord$j(value)) throw new Error("Invalid provider setting");
   const effect = text$6(value.effect);
   if (!EFFECTS.includes(effect)) throw new Error("Invalid provider effect");
   if (typeof value.require_fresh_check !== "boolean") throw new Error("Invalid fresh-check setting");
   return { capability: text$6(value.capability), effect, requireFreshCheck: value.require_fresh_check };
 }
-function count$6(value) {
+function count$5(value) {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : 0;
 }
 function normalizeProviderNoise(value) {
-  const noise = isRecord$k(value) ? value : {};
-  const codes = isRecord$k(noise.quieted_reason_codes) ? noise.quieted_reason_codes : {};
+  const noise = isRecord$j(value) ? value : {};
+  const codes = isRecord$j(noise.quieted_reason_codes) ? noise.quieted_reason_codes : {};
   return {
-    windowDays: count$6(noise.window_days) || 7,
-    reviews: count$6(noise.reviews),
-    allowedThrough: count$6(noise.allowed_through),
-    blocks: count$6(noise.blocks),
-    wouldHaveReviewed: count$6(noise.would_have_reviewed),
-    quietedReasonCodes: Object.entries(codes).map(([code, value2]) => ({ code, count: count$6(value2) })).filter((entry) => entry.count > 0).sort((left, right) => right.count - left.count || left.code.localeCompare(right.code))
+    windowDays: count$5(noise.window_days) || 7,
+    reviews: count$5(noise.reviews),
+    allowedThrough: count$5(noise.allowed_through),
+    blocks: count$5(noise.blocks),
+    wouldHaveReviewed: count$5(noise.would_have_reviewed),
+    quietedReasonCodes: Object.entries(codes).map(([code, value2]) => ({ code, count: count$5(value2) })).filter((entry) => entry.count > 0).sort((left, right) => right.count - left.count || left.code.localeCompare(right.code))
   };
 }
 function normalizeProviderDetail(value) {
-  if (!isRecord$k(value)) throw new Error("Invalid provider detail");
+  if (!isRecord$j(value)) throw new Error("Invalid provider detail");
   if (!Array.isArray(value.settings)) throw new Error("Invalid provider settings");
   const verifiedAt = value.last_verified_at_ms;
   return {
@@ -13640,7 +13640,7 @@ function normalizeProviderDetail(value) {
 function quietedReasons(settings) {
   const codes = /* @__PURE__ */ new Set();
   for (const setting of settings) {
-    const listed = isRecord$k(setting) && Array.isArray(setting.quieted_reason_codes) ? setting.quieted_reason_codes : [];
+    const listed = isRecord$j(setting) && Array.isArray(setting.quieted_reason_codes) ? setting.quieted_reason_codes : [];
     for (const code of listed) {
       if (typeof code === "string" && isReasonCode(code)) codes.add(code);
     }
@@ -13650,7 +13650,7 @@ function quietedReasons(settings) {
 async function readProviderJson(response) {
   const payload = await response.json().catch(() => null);
   if (!response.ok) {
-    const code = isRecord$k(payload) && typeof payload.error === "string" ? payload.error : "provider_request_failed";
+    const code = isRecord$j(payload) && typeof payload.error === "string" ? payload.error : "provider_request_failed";
     throw new ProviderIntegrationApiError(code, response.status);
   }
   return payload;
@@ -13664,7 +13664,7 @@ async function fetchProviderDetail(providerId) {
   return normalizeProviderDetail(await readProviderJson(response));
 }
 function normalizeConnectPreview(value) {
-  if (!isRecord$k(value)) throw new Error("Invalid connect preview");
+  if (!isRecord$j(value)) throw new Error("Invalid connect preview");
   const challenge = text$6(value.challenge);
   const expiresAtMs = value.expires_at_ms;
   if (!challenge || typeof expiresAtMs !== "number" || !Number.isFinite(expiresAtMs)) {
@@ -13705,17 +13705,17 @@ async function quietProviderReason(providerId, reasonCode) {
   if (!isReasonCode(reasonCode)) throw new ProviderIntegrationApiError("invalid_request", 400);
   const base = `/v1/integrations/providers/${providerId}/quiet`;
   const preview = await readProviderJson(await postJson(`${base}/preview`, { reason_code: reasonCode }));
-  const challenge = isRecord$k(preview) ? text$6(preview.challenge) : "";
+  const challenge = isRecord$j(preview) ? text$6(preview.challenge) : "";
   if (!challenge) throw new ProviderIntegrationApiError("provider_request_failed", 502);
   const payload = await readProviderJson(await postJson(base, { reason_code: reasonCode, proof: challenge }));
-  return isRecord$k(payload) && payload.quieted === true;
+  return isRecord$j(payload) && payload.quieted === true;
 }
 async function undoProviderQuiet(providerId, reasonCode) {
   if (!isProviderId(providerId)) throw new ProviderIntegrationApiError("provider_not_found", 404);
   if (!isReasonCode(reasonCode)) throw new ProviderIntegrationApiError("invalid_request", 400);
   const response = await postJson(`/v1/integrations/providers/${providerId}/quiet/undo`, { reason_code: reasonCode });
   const payload = await readProviderJson(response);
-  return isRecord$k(payload) && payload.undone === true;
+  return isRecord$j(payload) && payload.undone === true;
 }
 const PROVIDER_ID = /^provider\.[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
 const MAX_REASON_LABELS = 3;
@@ -13740,7 +13740,7 @@ const CAPABILITY_TEXT = {
   "browser.download-reputation": "Download reputation",
   "browser.site-policy": "Site policy"
 };
-function isRecord$j(value) {
+function isRecord$i(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function plainText(value) {
@@ -13750,7 +13750,7 @@ function plainText(value) {
   return text2;
 }
 function parseRow(value) {
-  if (!isRecord$j(value)) return null;
+  if (!isRecord$i(value)) return null;
   const id2 = value.provider_id;
   const name = plainText(value.provider_name);
   const capability = value.capability;
@@ -13780,7 +13780,7 @@ function parseQuietOffers(value) {
   if (!Array.isArray(value)) return [];
   const offers = [];
   for (const item of value) {
-    if (!isRecord$j(item)) continue;
+    if (!isRecord$i(item)) continue;
     const code = item.reason_code;
     const label = plainText(item.reason_label);
     if (typeof code !== "string" || !isReasonCode(code) || label === null) continue;
@@ -13797,10 +13797,10 @@ function providerCapabilityText(capability) {
   return CAPABILITY_TEXT[capability] ?? "Provider check";
 }
 function checkedAgo(observedAtMs, nowMs) {
-  const seconds2 = Math.max(0, Math.floor((nowMs - observedAtMs) / 1e3));
-  if (seconds2 < 5) return "checked just now";
-  if (seconds2 < 60) return `checked ${seconds2} s ago`;
-  const minutes = Math.floor(seconds2 / 60);
+  const seconds = Math.max(0, Math.floor((nowMs - observedAtMs) / 1e3));
+  if (seconds < 5) return "checked just now";
+  if (seconds < 60) return `checked ${seconds} s ago`;
+  const minutes = Math.floor(seconds / 60);
   if (minutes < 60) return `checked ${minutes} min ago`;
   const hours = Math.floor(minutes / 60);
   if (hours < 24) return `checked ${hours} h ago`;
@@ -14447,13 +14447,13 @@ function readableDate(text2) {
   const min = Number(minute);
   const s = Number(second ?? 0);
   if (h > 23 || min > 59 || s > 59) return null;
-  const time2 = { ...DAY_FORMAT, hour: "numeric", minute: "2-digit" };
+  const time = { ...DAY_FORMAT, hour: "numeric", minute: "2-digit" };
   if (zone !== void 0) {
     const date = new Date(text2.trim());
     if (Number.isNaN(date.getTime())) return null;
-    return new Intl.DateTimeFormat("en-US", { ...time2, timeZoneName: "short" }).format(date);
+    return new Intl.DateTimeFormat("en-US", { ...time, timeZoneName: "short" }).format(date);
   }
-  return new Intl.DateTimeFormat("en-US", { ...time2, timeZone: "UTC" }).format(new Date(Date.UTC(y, m, d, h, min, s)));
+  return new Intl.DateTimeFormat("en-US", { ...time, timeZone: "UTC" }).format(new Date(Date.UTC(y, m, d, h, min, s)));
 }
 const DATE_KEY = /(date|time|_at$|At$|^at$|start|end|due|deadline|until|since|when|day|scheduled|expires?)/i;
 function isDateKey(key) {
@@ -14858,12 +14858,12 @@ function codeAside(apps, unreadable) {
   const rest = unreadable > 0 ? " Some of it reaches actions in ways Guard cannot read, so read the code below." : "";
   return `The agent wrote code that Composio runs with ${account}.${rest}`;
 }
-function remoteCode(context, title2, field, label) {
+function remoteCode(context, title, field, label) {
   const code = codeOf(context.input?.[field]);
   const thought = textOf(context.input?.thought, 300);
   return {
-    headline: `${context.harness} wants to ${title2.charAt(0).toLowerCase()}${title2.slice(1)}`,
-    title: title2,
+    headline: `${context.harness} wants to ${title.charAt(0).toLowerCase()}${title.slice(1)}`,
+    title,
     aside: "Composio runs this in its remote workspace.",
     effect: "run-code",
     effectBasis: NAME_BASIS,
@@ -14871,7 +14871,7 @@ function remoteCode(context, title2, field, label) {
     steps: [],
     quotes: thought !== null ? { caption: THOUGHT_CAPTION, items: [thought] } : null,
     code: code !== null ? { label, text: code } : null,
-    queueTitle: `Composio · ${title2}`,
+    queueTitle: `Composio · ${title}`,
     queueDetail: null
   };
 }
@@ -15359,7 +15359,7 @@ const WIDE_SUFFIX = " and its subdomains";
 const NO_COOKIE_SITE = "None named, so it may cover every site";
 const UNREAD_COOKIE_SITE = "Guard could not read which sites, so treat it as every site";
 const UNUSUAL_COOKIE_NAME = "a cookie with an unusual name";
-function isRecord$i(value) {
+function isRecord$h(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function list(value) {
@@ -15410,13 +15410,13 @@ function pageHost(origin) {
 }
 function cookieInput(input, harness, mcpServer) {
   const inner = driverArguments(input, harness, mcpServer) ?? input;
-  return typeof inner.method === "string" && isRecord$i(inner.params) ? inner.params : inner;
+  return typeof inner.method === "string" && isRecord$h(inner.params) ? inner.params : inner;
 }
 function cookieFacts(verb, record2, origin, unread = false, harness = null, mcpServer = null) {
   if (!COOKIE_VERBS.has(verb)) return [];
   if (unread || record2 === null) return [{ label: "Cookie site", value: UNREAD_COOKIE_SITE, key: "browser_cookie_sites" }];
   const input = cookieInput(record2, harness, mcpServer);
-  const entries = [input, ...list(input.cookies).filter(isRecord$i)];
+  const entries = [input, ...list(input.cookies).filter(isRecord$h)];
   const names = [];
   const sites = [];
   for (const entry of entries) {
@@ -15564,8 +15564,8 @@ function decoded(text2) {
     let at = 0;
     while (at < run.length) {
       let took = 0;
-      for (let bytes2 = 4; bytes2 >= 1 && took === 0; bytes2--) {
-        const size = 3 * bytes2;
+      for (let bytes = 4; bytes >= 1 && took === 0; bytes--) {
+        const size = 3 * bytes;
         if (at + size > run.length) continue;
         try {
           out += decodeURIComponent(run.slice(at, at + size));
@@ -15707,7 +15707,7 @@ const INSTRUCTION_KEYS = ["action", "task", "prompt", "instruction", "query"];
 const INSTRUCTION_CHARS = 240;
 const CODE_KEYS = ["function", "script", "expression", "code", "text"];
 const BASIS = "Read from Guard's browser driver profile for this tool.";
-function isRecord$h(value) {
+function isRecord$g(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function stringOrNull(value) {
@@ -15730,13 +15730,13 @@ function cardLineOrNull(value, prefix) {
   return value;
 }
 function parseBrowserCard(value) {
-  if (!isRecord$h(value) || typeof value.headline !== "string" || value.headline.trim().length === 0) return null;
+  if (!isRecord$g(value) || typeof value.headline !== "string" || value.headline.trim().length === 0) return null;
   const verb = value.verb;
   if (typeof verb !== "string" || !(verb in VERBS)) return null;
   const profile = value.profile_line;
   if (typeof profile !== "string" || !(profile in PROFILES)) return null;
-  const site = isRecord$h(value.site) ? value.site : {};
-  const detail = isRecord$h(value.detail) ? value.detail : {};
+  const site = isRecord$g(value.site) ? value.site : {};
+  const detail = isRecord$g(value.detail) ? value.detail : {};
   const inputKind = detail.input_kind;
   const chips = Array.isArray(value.risk_chips) ? value.risk_chips.filter((chip) => typeof chip === "string" && Object.hasOwn(SURFACES, chip)) : [];
   return {
@@ -15927,7 +15927,7 @@ function browserSiteLabel(origin) {
 function explainBrowserCard(card, context) {
   const signInHeaders = card.verb === "cookie_read" && card.risk_chips.includes("auth_headers");
   const { effect } = VERBS[card.verb];
-  const title2 = signInHeaders ? "Read the site's cookies or sign-in headers" : VERBS[card.verb].title;
+  const title = signInHeaders ? "Read the site's cookies or sign-in headers" : VERBS[card.verb].title;
   const { input } = context;
   const harness = context.harness ?? null;
   const mcpServer = context.mcpServer ?? null;
@@ -15945,10 +15945,10 @@ function explainBrowserCard(card, context) {
   const code = script !== null && card.detail.input_masked ? maskScriptSecrets(script) : script;
   const thought = textOf(input?.thought, 300);
   const site = browserSiteLabel(card.site.origin);
-  const rowTitle = card.verb === "navigate" && site !== null ? `Open ${site}` : title2;
+  const rowTitle = card.verb === "navigate" && site !== null ? `Open ${site}` : title;
   return {
     headline: card.headline,
-    title: title2,
+    title,
     aside: null,
     effect,
     effectBasis: BASIS,
@@ -16029,12 +16029,12 @@ function hostAppTool(server, tool, evidence) {
   if (!key.startsWith(CLAUDE_SERVER_PREFIX) || !fromClaudeApp(evidence)) return null;
   const entry = CLAUDE_TOOLS.get(`${key}/${tool.toLowerCase()}`);
   if (entry !== void 0) return { ...entry, app: CLAUDE_APP, requester: CLAUDE };
-  const title2 = sentenceCase(tool);
+  const title = sentenceCase(tool);
   return {
     app: CLAUDE_APP,
     requester: CLAUDE,
-    title: title2,
-    phrase: `use its “${title2}” tool`,
+    title,
+    phrase: `use its “${title}” tool`,
     effect: classifyMcpEffect(tool),
     facts: noFacts
   };
@@ -16166,13 +16166,13 @@ function unwrapCodexApps(ref) {
 function explainGenericTool(context) {
   const { harness, connector, shortTool, input } = context;
   const effect = classifyMcpEffect(shortTool);
-  const title2 = toolTitle(connector, shortTool);
+  const title = toolTitle(connector, shortTool);
   const { facts } = scalarFacts(input, { skip: AGENT_TEXT_KEYS, tool: shortTool });
   const thought = textOf(input?.thought, 300);
   const firstValue = facts[0]?.value ?? null;
   return {
     headline: `${harness} wants to ${effectPhrase(effect, connector)}`,
-    title: title2,
+    title,
     aside: null,
     effect,
     // An unclear effect is already said in the note's first line, so it needs no second line.
@@ -16181,7 +16181,7 @@ function explainGenericTool(context) {
     steps: [],
     quotes: thought !== null ? { caption: THOUGHT_CAPTION, items: [thought] } : null,
     code: null,
-    queueTitle: `${connector} · ${title2}`,
+    queueTitle: `${connector} · ${title}`,
     queueDetail: firstValue !== null && firstValue.length > 0 ? firstValue : null
   };
 }
@@ -16710,8 +16710,8 @@ function listedMcpPreview(item) {
   const host = hostAppTool(ref.server, short, { harness: item.harness });
   if (host !== null) return `${host.requester} · ${host.title}`;
   const service = serviceDisplayName(ref.server);
-  const title2 = ref.server.toLowerCase() === "composio" ? composioToolTitle(short) ?? sentenceCase(short) : toolTitle(service, short);
-  return `${service} · ${title2}`;
+  const title = ref.server.toLowerCase() === "composio" ? composioToolTitle(short) ?? sentenceCase(short) : toolTitle(service, short);
+  return `${service} · ${title}`;
 }
 function queueMcpMarkName(item) {
   const explanation = explainMcpCall(item);
@@ -17897,16 +17897,16 @@ function resolveActionTitle(receipt) {
   return type;
 }
 function resolveActionTitleTooltip(receipt) {
-  const title2 = resolveActionTitle(receipt);
+  const title = resolveActionTitle(receipt);
   const envelopeCommand = getEnvelope(receipt)?.command?.trim();
   if (resolveActionType(receipt) === "Shell command" && envelopeCommand) {
     return envelopeCommand;
   }
   const rawCommand = receipt.raw_command_text?.trim();
-  if (rawCommand && title2 === truncate(rawCommand, 80)) {
+  if (rawCommand && title === truncate(rawCommand, 80)) {
     return rawCommand;
   }
-  return title2;
+  return title;
 }
 function resolveActionSubtitle(receipt) {
   const signals = (receipt.scanner_evidence ?? []).filter(isRiskSignalEvidence);
@@ -17960,23 +17960,23 @@ function truncate(text2, max) {
 function plainEnglishDescription(receipt) {
   const app = harnessDisplayName(receipt.harness);
   const type = resolveActionType(receipt);
-  const title2 = resolveActionTitle(receipt);
+  const title = resolveActionTitle(receipt);
   const subtitle = resolveActionSubtitle(receipt);
   if (approvalLeftActionStopped(receipt)) {
     const outcome2 = `You approved it once, but a one-time approval could not let ${app} run it, so it stayed stopped.`;
-    return subtitle ? `${app} tried to ${infinitiveVerb(type)} ${title2}. ${formatSubtitle(subtitle)}${outcome2}` : `${app} tried to ${infinitiveVerb(type)} ${title2}. ${outcome2}`;
+    return subtitle ? `${app} tried to ${infinitiveVerb(type)} ${title}. ${formatSubtitle(subtitle)}${outcome2}` : `${app} tried to ${infinitiveVerb(type)} ${title}. ${outcome2}`;
   }
   const action = guardActionPresentation(receipt.policy_decision);
   if (action.disposition === "allowed") {
     const outcome2 = action.action === "warn" ? "allowed it with a warning" : "allowed it";
     if (receipt.user_override !== null) {
-      return subtitle ? `${app} ${pastTenseVerb(type)} ${title2}. ${formatSubtitle(subtitle)} You reviewed and ${outcome2}.` : `${app} ${pastTenseVerb(type)} ${title2}. You reviewed and ${outcome2}.`;
+      return subtitle ? `${app} ${pastTenseVerb(type)} ${title}. ${formatSubtitle(subtitle)} You reviewed and ${outcome2}.` : `${app} ${pastTenseVerb(type)} ${title}. You reviewed and ${outcome2}.`;
     }
     const automaticOutcome = action.action === "warn" ? "Guard allowed it automatically with a warning." : "Guard allowed it automatically.";
-    return subtitle ? `${app} ${pastTenseVerb(type)} ${title2}. ${formatSubtitle(subtitle)} ${automaticOutcome}` : `${app} ${pastTenseVerb(type)} ${title2}. ${automaticOutcome}`;
+    return subtitle ? `${app} ${pastTenseVerb(type)} ${title}. ${formatSubtitle(subtitle)} ${automaticOutcome}` : `${app} ${pastTenseVerb(type)} ${title}. ${automaticOutcome}`;
   }
   const enforcementCopy = `${guardActionActivityCopy(action.action, "Guard", "it")}.`;
-  return subtitle ? `${app} tried to ${infinitiveVerb(type)} ${title2}. ${enforcementCopy} ${formatSubtitle(subtitle)}` : `${app} tried to ${infinitiveVerb(type)} ${title2}. ${enforcementCopy}`;
+  return subtitle ? `${app} tried to ${infinitiveVerb(type)} ${title}. ${enforcementCopy} ${formatSubtitle(subtitle)}` : `${app} tried to ${infinitiveVerb(type)} ${title}. ${enforcementCopy}`;
 }
 function pastTenseVerb(type) {
   switch (type) {
@@ -18540,8 +18540,8 @@ function requestResolutionBlockReason(item) {
   return null;
 }
 function resolveDecisionV2Title(item) {
-  const title2 = item.decision_v2_json?.user_title;
-  return title2 !== void 0 && title2.trim().length > 0 ? title2 : null;
+  const title = item.decision_v2_json?.user_title;
+  return title !== void 0 && title.trim().length > 0 ? title : null;
 }
 function buildPrimaryReviewAction(item) {
   return {
@@ -18870,7 +18870,7 @@ function computeMetrics(receipts, now2) {
     recurringMap.set(name, rEntry);
   }
   const total2 = allowed + blocked + reviewed;
-  const topRecurring = Array.from(recurringMap.entries()).map(([name, counts2]) => ({ name, ...counts2 })).sort((a, b) => b.total - a.total).slice(0, 10);
+  const topRecurring = Array.from(recurringMap.entries()).map(([name, counts]) => ({ name, ...counts })).sort((a, b) => b.total - a.total).slice(0, 10);
   const trendBuckets = computeTrendBuckets(receipts, 7);
   const insights = buildInsights(
     total2,
@@ -18989,11 +18989,11 @@ function computePeriodComparison(receipts, days, now2) {
 function nonNegativeNumber(value) {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : 0;
 }
-function isRecord$g(value) {
+function isRecord$f(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function normalizeOperatorHealth(raw) {
-  if (!isRecord$g(raw)) {
+  if (!isRecord$f(raw)) {
     return void 0;
   }
   const state = raw["state"];
@@ -19103,7 +19103,7 @@ const PROTECTION_CHECK_IDS = [
 ];
 const CORE_CHECK_IDS = PROTECTION_CHECK_IDS.filter((checkId) => checkId !== "decision_stream");
 const STABLE_ID$1 = /^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/;
-function isRecord$f(value) {
+function isRecord$e(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function copyForState(state) {
@@ -19136,7 +19136,7 @@ function deriveState(checks) {
   return byId.get("decision_stream")?.status === "pass" ? "protected" : "partial";
 }
 function normalizeCheck(value) {
-  if (!isRecord$f(value)) return null;
+  if (!isRecord$e(value)) return null;
   const checkId = value.check_id;
   const status = value.status;
   const reasonCode = value.reason_code;
@@ -19227,7 +19227,7 @@ function useProtectionPresentationState(health) {
   });
 }
 function normalizeApp(value) {
-  if (!isRecord$f(value)) return null;
+  if (!isRecord$e(value)) return null;
   const harness = value.harness;
   if (typeof harness !== "string" || harness.length > 64 || !STABLE_ID$1.test(harness)) return null;
   const checks = normalizeChecks(value.checks);
@@ -19235,7 +19235,7 @@ function normalizeApp(value) {
   return { harness, ...healthFromChecks(checks) };
 }
 function normalizeProtectionHealth(value) {
-  if (!isRecord$f(value) || value.schema_version !== "guard.protection-health.v1") {
+  if (!isRecord$e(value) || value.schema_version !== "guard.protection-health.v1") {
     return unavailableProtectionHealth();
   }
   const checks = normalizeChecks(value.checks);
@@ -19333,12 +19333,12 @@ function remainingProtectionRepairMessage(health, displayName) {
     message: `${remaining} Open the repair details below for the exact check.`
   };
 }
-function isRecord$e(value) {
+function isRecord$d(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 const REASON_CODE_ID = /^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/;
 function checkReasonMapValue(value) {
-  if (!isRecord$e(value)) return {};
+  if (!isRecord$d(value)) return {};
   const reasons2 = {};
   for (const [checkId, reason] of Object.entries(value)) {
     if (!REASON_CODE_ID.test(checkId) || checkId.length > 96) continue;
@@ -19347,7 +19347,7 @@ function checkReasonMapValue(value) {
   }
   return reasons2;
 }
-function isRecord$d(value) {
+function isRecord$c(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 function stringValue$2(value) {
@@ -19374,7 +19374,7 @@ function normalizeSupplyChainRepairResult(result) {
   const failures = [];
   if (Array.isArray(result.failed_steps)) {
     for (const candidate of result.failed_steps) {
-      if (!isRecord$d(candidate)) continue;
+      if (!isRecord$c(candidate)) continue;
       const parsed = failedStep(candidate);
       if (parsed !== null) failures.push(parsed);
     }
@@ -19382,7 +19382,7 @@ function normalizeSupplyChainRepairResult(result) {
   const remaining = [];
   if (Array.isArray(result.remaining_steps)) {
     for (const candidate of result.remaining_steps) {
-      if (!isRecord$d(candidate)) continue;
+      if (!isRecord$c(candidate)) continue;
       const parsed = remainingStep(candidate);
       if (parsed !== null) remaining.push(parsed);
     }
@@ -19551,7 +19551,7 @@ const MAX_SEGMENT_INDEX = 255;
 const CATALOG_ID$1 = /^command\.[A-Za-z0-9._-]{1,248}$/;
 const DIGEST$4 = /^[0-9a-f]{64}$/;
 const EXECUTABLE = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$/;
-function isRecord$c(value) {
+function isRecord$b(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function boundedText$1(value, limit) {
@@ -19563,7 +19563,7 @@ function catalogId$1(value) {
   return typeof value === "string" && CATALOG_ID$1.test(value) ? value : null;
 }
 function normalizeExtension(raw) {
-  if (!isRecord$c(raw)) return null;
+  if (!isRecord$b(raw)) return null;
   const extensionId = catalogId$1(raw.extension_id);
   const name = boundedText$1(raw.name, 120);
   if (extensionId === null || name === null) return null;
@@ -19574,13 +19574,13 @@ function normalizeExtension(raw) {
 const MAX_RULE_TEXT = 240;
 const MAX_SAFER_ALTERNATIVES = 2;
 function normalizeRule(raw) {
-  if (!isRecord$c(raw)) return null;
+  if (!isRecord$b(raw)) return null;
   const ruleId = catalogId$1(raw.rule_id);
-  const title2 = raw.title === null || raw.title === void 0 ? null : boundedText$1(raw.title, 120);
+  const title = raw.title === null || raw.title === void 0 ? null : boundedText$1(raw.title, 120);
   const severity = boundedText$1(raw.severity, 32);
   if (ruleId === null || severity === null) return null;
-  if (raw.title !== null && raw.title !== void 0 && title2 === null) return null;
-  const rule2 = { rule_id: ruleId, title: title2, severity };
+  if (raw.title !== null && raw.title !== void 0 && title === null) return null;
+  const rule2 = { rule_id: ruleId, title, severity };
   if (raw.description !== void 0) {
     if (raw.description !== null && typeof raw.description !== "string") return null;
     rule2.description = boundedText$1(raw.description, MAX_RULE_TEXT);
@@ -19594,7 +19594,7 @@ function normalizeRule(raw) {
   return rule2;
 }
 function normalizePermission$1(raw) {
-  if (!isRecord$c(raw)) return null;
+  if (!isRecord$b(raw)) return null;
   const permissionId = catalogId$1(raw.permission_id);
   const label = boundedText$1(raw.label, 120);
   if (permissionId === null || label === null || typeof raw.configurable !== "boolean") return null;
@@ -19607,7 +19607,7 @@ function normalizeList(raw, normalize) {
   return items.slice(0, MAX_PER_SEGMENT);
 }
 function normalizeSegment(raw) {
-  if (!isRecord$c(raw)) return null;
+  if (!isRecord$b(raw)) return null;
   const { index } = raw;
   if (typeof index !== "number" || !Number.isInteger(index) || index < 0 || index > MAX_SEGMENT_INDEX) return null;
   const executable = raw.executable === null || raw.executable === void 0 ? null : typeof raw.executable === "string" && EXECUTABLE.test(raw.executable) ? raw.executable : void 0;
@@ -19619,7 +19619,7 @@ function normalizeSegment(raw) {
   return { index, executable, extensions, rules, permissions };
 }
 function normalizeApprovalExtensionCoverage(raw) {
-  if (!isRecord$c(raw) || raw.schema !== APPROVAL_EXTENSION_COVERAGE_SCHEMA) return null;
+  if (!isRecord$b(raw) || raw.schema !== APPROVAL_EXTENSION_COVERAGE_SCHEMA) return null;
   if (typeof raw.catalog_digest !== "string" || !DIGEST$4.test(raw.catalog_digest)) return null;
   if (typeof raw.compound !== "boolean" || !Array.isArray(raw.segments)) return null;
   if (raw.segments.length === 0) return null;
@@ -19670,7 +19670,7 @@ const MAX_PERMISSIONS$1 = 3;
 const CATALOG_ID = /^command\.[A-Za-z0-9._-]{1,248}$/;
 const DIGEST$3 = /^[0-9a-f]{64}$/;
 const CAUTION_REASONS = /* @__PURE__ */ new Set(["critical", "remote_execution", "destructive", "sensitive"]);
-function isRecord$b(value) {
+function isRecord$a(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function boundedText(value, limit) {
@@ -19682,7 +19682,7 @@ function catalogId(value) {
   return typeof value === "string" && CATALOG_ID.test(value) ? value : null;
 }
 function normalizePermission(raw) {
-  if (!isRecord$b(raw)) return null;
+  if (!isRecord$a(raw)) return null;
   const permissionId = catalogId(raw.permission_id);
   const extensionId = catalogId(raw.extension_id);
   const label = boundedText(raw.label, 120);
@@ -19709,7 +19709,7 @@ function normalizePermission(raw) {
   };
 }
 function normalizeApprovalExtensionRecommendation(raw) {
-  if (!isRecord$b(raw) || raw.schema !== RECOMMENDATION_SCHEMA) return null;
+  if (!isRecord$a(raw) || raw.schema !== RECOMMENDATION_SCHEMA) return null;
   if (raw.status !== "available" && raw.status !== "authority_unavailable") return null;
   if (!Array.isArray(raw.permissions) || raw.permissions.length === 0 || raw.permissions.length > MAX_PERMISSIONS$1) {
     return null;
@@ -19776,7 +19776,7 @@ function approvalExtensionRecommendationCopy(recommendation) {
   };
 }
 const RUNTIME_UPGRADE_ADVICE_SCHEMA = "guard.runtime-upgrade-advice.v1";
-function isRecord$a(value) {
+function isRecord$9(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function text$5(value) {
@@ -19785,7 +19785,7 @@ function text$5(value) {
 const MANAGERS = ["nvm", "homebrew", "other"];
 const NODE_DOWNLOAD_URL = "https://nodejs.org/en/download";
 function normalizeRuntimeUpgradeAdvice(raw) {
-  if (!isRecord$a(raw) || raw.schema !== RUNTIME_UPGRADE_ADVICE_SCHEMA || raw.family !== "node") return null;
+  if (!isRecord$9(raw) || raw.schema !== RUNTIME_UPGRADE_ADVICE_SCHEMA || raw.family !== "node") return null;
   const currentVersion = text$5(raw.current_version);
   const currentPath = text$5(raw.current_path);
   const advisoryId = text$5(raw.advisory_id);
@@ -20090,8 +20090,8 @@ function decodeBase64Url(part) {
   const padded = part.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(part.length / 4) * 4, "=");
   try {
     const binary = atob(padded);
-    const bytes2 = Uint8Array.from(binary, (character) => character.charCodeAt(0));
-    return new TextDecoder().decode(bytes2);
+    const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
+    return new TextDecoder().decode(bytes);
   } catch {
     return null;
   }
@@ -20792,7 +20792,7 @@ function nextPulseToasts(current, detail) {
 function dropFinishedPulseToast(current, requestId) {
   return current.filter((entry) => entry.requestId !== requestId || entry.status === "pending");
 }
-function isRecord$9(value) {
+function isRecord$8(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function readString$1(value) {
@@ -20803,18 +20803,18 @@ function readString$1(value) {
   return trimmed.length > 0 ? trimmed : null;
 }
 function isSupplyChainAuditIncomplete(detail) {
-  if (!isRecord$9(detail)) {
+  if (!isRecord$8(detail)) {
     return false;
   }
   return readString$1(detail.audit_status) === "incomplete";
 }
 function resolveSupplyChainAuditFailure(detail) {
-  if (!isRecord$9(detail) || !isSupplyChainAuditIncomplete(detail)) {
+  if (!isRecord$8(detail) || !isSupplyChainAuditIncomplete(detail)) {
     return null;
   }
   const outcome2 = readString$1(detail.audit_outcome);
   const message = readString$1(detail.message);
-  const supplyChain = isRecord$9(detail.supply_chain) ? detail.supply_chain : null;
+  const supplyChain = isRecord$8(detail.supply_chain) ? detail.supply_chain : null;
   const supplyStatus = readString$1(supplyChain?.status);
   if (outcome2 === "sync_required" || supplyStatus === "sync_required") {
     return message ?? "Guard supply-chain intel is not synced on this device. Run Sync, then audit again.";
@@ -20898,7 +20898,7 @@ function fetchLocalProtectionJson(input, init, timeoutMs, message) {
 async function requestErrorMessage(response, fallback) {
   try {
     const payload = await response.clone().json();
-    if (!isRecord$8(payload)) {
+    if (!isRecord$7(payload)) {
       return fallback;
     }
     const message = payload["message"];
@@ -21084,7 +21084,7 @@ async function probeGuardDaemonHealth(origin) {
     if (!response.ok) {
       return false;
     }
-    if (!isRecord$8(payload)) {
+    if (!isRecord$7(payload)) {
       return false;
     }
     return payload.ok === true && payload.compatibility_version === 2;
@@ -21148,17 +21148,17 @@ function updateReconnectSucceeded(status, options) {
 function isHexDigest(value) {
   return typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
 }
-function randomHex(bytes2) {
-  const value = new Uint8Array(bytes2);
+function randomHex(bytes) {
+  const value = new Uint8Array(bytes);
   globalThis.crypto.getRandomValues(value);
   return [...value].map((item) => item.toString(16).padStart(2, "0")).join("");
 }
 function hexBytes(value) {
-  const bytes2 = new Uint8Array(value.length / 2);
+  const bytes = new Uint8Array(value.length / 2);
   for (let index = 0; index < value.length; index += 2) {
-    bytes2[index / 2] = Number.parseInt(value.slice(index, index + 2), 16);
+    bytes[index / 2] = Number.parseInt(value.slice(index, index + 2), 16);
   }
-  return bytes2;
+  return bytes;
 }
 function canonicalReconnectPayload(value) {
   const entries = Object.entries(value).sort(([left], [right]) => {
@@ -21193,7 +21193,7 @@ function constantTimeHexEqual(left, right) {
   return difference === 0;
 }
 function parseReconnectAuthorization(payload) {
-  if (!isRecord$8(payload)) {
+  if (!isRecord$7(payload)) {
     return null;
   }
   if (payload["protocol_version"] !== GUARD_DAEMON_RECONNECT_PROTOCOL_VERSION || payload["surface"] !== "dashboard" || !isHexDigest(payload["reconnect_id"]) || !isHexDigest(payload["verifier"]) || !isHexDigest(payload["installation_id"]) || !isHexDigest(payload["guard_home_id"]) || typeof payload["issued_at_ms"] !== "number" || typeof payload["expires_at_ms"] !== "number" || payload["expires_at_ms"] <= payload["issued_at_ms"]) {
@@ -21215,7 +21215,7 @@ function parseReconnectAuthorization(payload) {
   };
 }
 function parseReconnectChallenge(payload, authorization, candidateOrigin, clientNonce) {
-  if (!isRecord$8(payload)) {
+  if (!isRecord$7(payload)) {
     return null;
   }
   const stringFields = ["state_id"];
@@ -21351,7 +21351,7 @@ async function authenticateGuardDaemonCandidate(origin, authorization) {
       guardDaemonReconnectDiagnostic = "dashboard_reconnect_client_proof_rejected";
       return false;
     }
-    if (!isRecord$8(verificationPayload) || verificationPayload["verified"] !== true) {
+    if (!isRecord$7(verificationPayload) || verificationPayload["verified"] !== true) {
       guardDaemonReconnectDiagnostic = "dashboard_reconnect_client_proof_rejected";
       return false;
     }
@@ -21538,7 +21538,7 @@ async function isBusyRefusal(response) {
   }
   try {
     const payload = await response.clone().json();
-    return isRecord$8(payload) && payload["error"] === "native_route_policy_unavailable" && payload["reason_code"] === void 0;
+    return isRecord$7(payload) && payload["error"] === "native_route_policy_unavailable" && payload["reason_code"] === void 0;
   } catch {
     return false;
   }
@@ -21701,7 +21701,7 @@ function guardAuthHeadersForToken(guardToken) {
   return guardToken ? { "X-Guard-Dashboard-Session": guardToken } : {};
 }
 function parseDashboardSessionToken(payload) {
-  if (!isRecord$8(payload)) {
+  if (!isRecord$7(payload)) {
     return null;
   }
   const dashboardSessionToken = payload["dashboard_session_token"];
@@ -21754,7 +21754,7 @@ function guardAwareHref(href) {
   }
   return `${url.pathname}${url.search}${url.hash}`;
 }
-function isRecord$8(value) {
+function isRecord$7(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 function isGuardActionType(value) {
@@ -21776,7 +21776,7 @@ function isNonEmptyString(value) {
   return typeof value === "string" && value.trim().length > 0;
 }
 function isGuardHarnessActionErrorPayload(value) {
-  return isRecord$8(value) && isNonEmptyString(value["error"]);
+  return isRecord$7(value) && isNonEmptyString(value["error"]);
 }
 function isApprovalPageStatus(value) {
   return value === "pending" || value === "resolved" || value === "all";
@@ -21790,7 +21790,7 @@ function matchingAliasedField(raw, snakeKey, camelKey) {
   return { matches: true, value: hasSnake ? raw[snakeKey] : raw[camelKey] };
 }
 function parseActionEnvelope(raw) {
-  if (!isRecord$8(raw)) {
+  if (!isRecord$7(raw)) {
     return null;
   }
   const allowedActionFields = /* @__PURE__ */ new Set([
@@ -21850,7 +21850,7 @@ function parseActionEnvelope(raw) {
   if (!isStringArray(targetPaths) || !isStringArray(networkHosts) || packageTargets !== void 0 && !isStringArray(packageTargets)) {
     return null;
   }
-  if (!isRecord$8(rawPayloadRedacted)) {
+  if (!isRecord$7(rawPayloadRedacted)) {
     return null;
   }
   const nativeOrigin = parseNativeDecisionSelector(raw["native_origin_receipt"], harness, eventName);
@@ -21902,14 +21902,14 @@ function isRiskSignalV2Array(value) {
     return false;
   }
   return value.every((item) => {
-    if (!isRecord$8(item)) {
+    if (!isRecord$7(item)) {
       return false;
     }
     return isNonEmptyString(item["signal_id"]) && isRiskSignalV2Category(item["category"]) && isRiskSignalV2Severity(item["severity"]) && isDecisionV2Confidence(item["confidence"]) && isNonEmptyString(item["detector"]) && isNonEmptyString(item["title"]) && isNonEmptyString(item["plain_reason"]) && isStringOrNull(item["technical_detail"]) && isStringOrNull(item["evidence_ref"]) && isRiskSignalV2RedactionLevel(item["redaction_level"]) && isStringOrNull(item["false_positive_hint"]) && isStringOrNull(item["advisory_id"]);
   });
 }
 function parseDecisionV2(raw) {
-  if (!isRecord$8(raw)) {
+  if (!isRecord$7(raw)) {
     return null;
   }
   const allowedActionFields = /* @__PURE__ */ new Set(["guard_action", "action"]);
@@ -21945,7 +21945,7 @@ function parseDecisionV2(raw) {
   };
 }
 function parseLegacyPackageActionMetadata(raw) {
-  if (!isRecord$8(raw) || raw["schema_version"] !== void 0 || !("policy_action" in raw) || typeof raw["package_manager"] !== "string" || !isStringArray(raw["package_targets"]) || typeof raw["redacted_command"] !== "string") {
+  if (!isRecord$7(raw) || raw["schema_version"] !== void 0 || !("policy_action" in raw) || typeof raw["package_manager"] !== "string" || !isStringArray(raw["package_targets"]) || typeof raw["redacted_command"] !== "string") {
     return { recognized: false, action: null };
   }
   if (Object.keys(raw).some((key) => isActionBearingKey(key) && key !== "policy_action")) {
@@ -22019,9 +22019,9 @@ function normalizeApprovalRequest(item) {
   const scopeContractVersion = parseOptionalString(item.scope_contract_version);
   const scopeContractDigest = parseOptionalString(item.scope_contract_digest);
   const hasCompleteScopeContract = scopeContractVersion !== null && scopeContractDigest !== null;
-  const rawAllowedByAction = isRecord$8(item.allowed_scopes_by_action) ? item.allowed_scopes_by_action : {};
-  const rawRecommendedByAction = isRecord$8(item.recommended_scope_by_action) ? item.recommended_scope_by_action : {};
-  const rawTaskEligibility = isRecord$8(item.task_capability_eligibility) ? item.task_capability_eligibility : null;
+  const rawAllowedByAction = isRecord$7(item.allowed_scopes_by_action) ? item.allowed_scopes_by_action : {};
+  const rawRecommendedByAction = isRecord$7(item.recommended_scope_by_action) ? item.recommended_scope_by_action : {};
+  const rawTaskEligibility = isRecord$7(item.task_capability_eligibility) ? item.task_capability_eligibility : null;
   const taskReasonCodes = parseStringList(rawTaskEligibility?.reason_codes);
   const taskCapabilityEligibility = typeof rawTaskEligibility?.eligible === "boolean" && taskReasonCodes !== null ? {
     eligible: rawTaskEligibility.eligible,
@@ -22062,7 +22062,7 @@ function normalizeApprovalRequests(items) {
   return items.map(normalizeApprovalRequest);
 }
 function normalizeOptionalApprovalRequest(item) {
-  return isRecord$8(item) ? normalizeApprovalRequest(item) : null;
+  return isRecord$7(item) ? normalizeApprovalRequest(item) : null;
 }
 function normalizeApprovalPage(payload, statusFallback = "pending") {
   recordBusinessQueueReadResult(payload);
@@ -22075,7 +22075,7 @@ function normalizeApprovalPage(payload, statusFallback = "pending") {
   };
 }
 function normalizeQueueSummary(raw, pendingCount) {
-  if (!isRecord$8(raw)) {
+  if (!isRecord$7(raw)) {
     return {
       active_request_id: null,
       next_request_id: null,
@@ -22101,7 +22101,7 @@ function normalizeProcessPathStatus(value) {
   return "missing";
 }
 function normalizePackageManagerProtection(raw) {
-  if (!isRecord$8(raw)) {
+  if (!isRecord$7(raw)) {
     return void 0;
   }
   const pathStatus = raw["path_status"] === "in_path" ? "in_path" : raw["path_status"] === "restart_required" ? "restart_required" : "missing_from_path";
@@ -22126,7 +22126,7 @@ function normalizePackageManagerProtection(raw) {
   };
 }
 function normalizeSupplyChainSnapshot(raw) {
-  if (!isRecord$8(raw)) {
+  if (!isRecord$7(raw)) {
     return void 0;
   }
   const packageManagerProtection = normalizePackageManagerProtection(raw["package_manager_protection"]);
@@ -22138,7 +22138,7 @@ function normalizeSupplyChainSnapshot(raw) {
   };
 }
 function normalizeManagedInstall(raw) {
-  if (!isRecord$8(raw)) {
+  if (!isRecord$7(raw)) {
     return void 0;
   }
   const harness = raw["harness"];
@@ -22147,7 +22147,7 @@ function normalizeManagedInstall(raw) {
   }
   const active = raw["active"] === true;
   const workspace = isStringOrNull(raw["workspace"]) ? raw["workspace"] : null;
-  const manifest = isRecord$8(raw["manifest"]) ? raw["manifest"] : {};
+  const manifest = isRecord$7(raw["manifest"]) ? raw["manifest"] : {};
   const updatedAt = typeof raw["updated_at"] === "string" ? raw["updated_at"] : "";
   return {
     harness,
@@ -22171,11 +22171,11 @@ function normalizeManagedInstalls(raw) {
   return result;
 }
 function normalizeCloudCommandCapability(raw) {
-  if (!isRecord$8(raw)) {
+  if (!isRecord$7(raw)) {
     return void 0;
   }
   const pending = Array.isArray(raw["pending_commands"]) ? raw["pending_commands"].flatMap((item) => {
-    if (!isRecord$8(item)) return [];
+    if (!isRecord$7(item)) return [];
     const id2 = item["id"];
     const operation = item["operation"];
     const issuer = item["issuer"];
@@ -22226,7 +22226,7 @@ function normalizeRuntimeSnapshot(snapshot) {
   };
 }
 function normalizeRuntimeState(raw) {
-  if (!isRecord$8(raw)) {
+  if (!isRecord$7(raw)) {
     return null;
   }
   const sessionId = raw["session_id"];
@@ -22275,21 +22275,21 @@ function isMatchingRuntimeUrl(value, daemonHost, daemonPort) {
   }
 }
 function normalizeQueueCopy(raw) {
-  if (!isRecord$8(raw)) {
+  if (!isRecord$7(raw)) {
     return null;
   }
-  const title2 = raw["title"];
+  const title = raw["title"];
   const body = raw["body"];
-  if (typeof title2 !== "string" || typeof body !== "string") {
+  if (typeof title !== "string" || typeof body !== "string") {
     return null;
   }
-  return { title: title2, body };
+  return { title, body };
 }
 function isCodexResumeStatus(value) {
   return typeof value === "string" && CODEX_RESUME_STATUSES.some((s) => s === value);
 }
 function normalizeCodexResume(raw) {
-  if (!isRecord$8(raw)) {
+  if (!isRecord$7(raw)) {
     return null;
   }
   const status = raw["status"];
@@ -22970,7 +22970,7 @@ async function fetchReceipts() {
   return normalizeReceipts(payload.items);
 }
 function normalizeReceiptAnalyticsBucket(raw) {
-  if (!isRecord$8(raw)) return null;
+  if (!isRecord$7(raw)) return null;
   const dateKey = raw["date_key"];
   const label = raw["label"];
   if (typeof dateKey !== "string" || typeof label !== "string") return null;
@@ -22983,13 +22983,13 @@ function normalizeReceiptAnalyticsBucket(raw) {
   };
 }
 function normalizeReceiptAnalytics(raw) {
-  if (!isRecord$8(raw)) return null;
+  if (!isRecord$7(raw)) return null;
   const dailyRaw = raw["daily_activity"];
   const trendRaw = raw["trend_buckets"];
   const harnessRaw = raw["by_harness"];
   const artifactRaw = raw["top_artifacts"];
   const daily_activity = Array.isArray(dailyRaw) ? dailyRaw.map((entry) => {
-    if (!isRecord$8(entry) || typeof entry["date_key"] !== "string") return null;
+    if (!isRecord$7(entry) || typeof entry["date_key"] !== "string") return null;
     return {
       date_key: entry["date_key"],
       total: isNonNegativeNumber(entry["total"]) ? entry["total"] : 0
@@ -22997,7 +22997,7 @@ function normalizeReceiptAnalytics(raw) {
   }).filter((entry) => entry !== null) : [];
   const trend_buckets = Array.isArray(trendRaw) ? trendRaw.map(normalizeReceiptAnalyticsBucket).filter((entry) => entry !== null) : [];
   const by_harness = Array.isArray(harnessRaw) ? harnessRaw.map((entry) => {
-    if (!isRecord$8(entry) || typeof entry["harness"] !== "string") return null;
+    if (!isRecord$7(entry) || typeof entry["harness"] !== "string") return null;
     return {
       harness: entry["harness"],
       total: isNonNegativeNumber(entry["total"]) ? entry["total"] : 0,
@@ -23006,7 +23006,7 @@ function normalizeReceiptAnalytics(raw) {
     };
   }).filter((entry) => entry !== null) : [];
   const top_artifacts = Array.isArray(artifactRaw) ? artifactRaw.map((entry) => {
-    if (!isRecord$8(entry) || typeof entry["name"] !== "string") return null;
+    if (!isRecord$7(entry) || typeof entry["name"] !== "string") return null;
     return {
       name: entry["name"],
       total: isNonNegativeNumber(entry["total"]) ? entry["total"] : 0,
@@ -23130,7 +23130,7 @@ async function publishInsightsShare(input) {
   throw new Error("Invalid insights share response");
 }
 function normalizeGuardCloudConnectStatus(value) {
-  if (!isRecord$8(value)) {
+  if (!isRecord$7(value)) {
     return { connect_required: false, connect_flow: null };
   }
   return {
@@ -23458,7 +23458,7 @@ async function resolveRequestWithQueueResult(input) {
     let payload2 = null;
     try {
       const candidate = await response.clone().json();
-      payload2 = isRecord$8(candidate) ? candidate : null;
+      payload2 = isRecord$7(candidate) ? candidate : null;
     } catch {
       payload2 = null;
     }
@@ -23569,9 +23569,9 @@ async function repairProtectionCheck(checkId) {
   });
   const payload = await response.json().catch(() => null);
   if (!response.ok) {
-    throw new GuardProtectionRepairError(response.status, isRecord$8(payload) ? payload : null);
+    throw new GuardProtectionRepairError(response.status, isRecord$7(payload) ? payload : null);
   }
-  if (!isRecord$8(payload) || payload.repaired !== true || payload.repair_scope !== "local_integrity" || !Array.isArray(payload.check_ids)) {
+  if (!isRecord$7(payload) || payload.repaired !== true || payload.repair_scope !== "local_integrity" || !Array.isArray(payload.check_ids)) {
     throw new Error("Guard returned an invalid protection repair result.");
   }
   return {
@@ -23582,7 +23582,7 @@ async function repairProtectionCheck(checkId) {
   };
 }
 function normalizeGuardUpdateVersionCheck(raw) {
-  const value = isRecord$8(raw) ? raw : {};
+  const value = isRecord$7(raw) ? raw : {};
   return {
     source: stringValue$1(value.source) ?? "pypi",
     status: stringValue$1(value.status) ?? "unavailable",
@@ -23592,7 +23592,7 @@ function normalizeGuardUpdateVersionCheck(raw) {
   };
 }
 function normalizeGuardUpdateStatus(raw, fallbackReleaseChannel = null) {
-  const value = isRecord$8(raw) ? raw : {};
+  const value = isRecord$7(raw) ? raw : {};
   const versionCheck = normalizeGuardUpdateVersionCheck(value.version_check);
   const currentVersion = stringValue$1(value.current_version) ?? versionCheck.current_version ?? "unknown";
   const latestVersion = stringValue$1(value.latest_version) ?? versionCheck.latest_version;
@@ -23634,7 +23634,7 @@ async function fetchGuardUpdateStatus() {
     });
   }
   const payload = await readJson$1("/v1/update/status", { cache: "no-store" });
-  const declaredChannel = isRecord$8(payload) && isGuardUpdateChannel(payload.release_channel) ? payload.release_channel : null;
+  const declaredChannel = isRecord$7(payload) && isGuardUpdateChannel(payload.release_channel) ? payload.release_channel : null;
   const status = normalizeGuardUpdateStatus(payload, readRememberedGuardUpdateChannel());
   if (declaredChannel) {
     rememberGuardUpdateChannel(declaredChannel);
@@ -23723,7 +23723,7 @@ async function setGuardUpdateMode(mode, proof) {
   });
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
-    const value = isRecord$8(payload) ? payload : {};
+    const value = isRecord$7(payload) ? payload : {};
     throw new Error(stringValue$1(value.message) ?? `Update preference failed with ${response.status}`);
   }
   return fetchGuardUpdateStatus();
@@ -23742,10 +23742,10 @@ async function setGuardUpdateChannel(channel, proof) {
   });
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
-    const value = isRecord$8(payload) ? payload : {};
+    const value = isRecord$7(payload) ? payload : {};
     throw new Error(stringValue$1(value.message) ?? `Update channel failed with ${response.status}`);
   }
-  const declaredChannel = isRecord$8(payload) && isGuardUpdateChannel(payload.release_channel) ? payload.release_channel : channel;
+  const declaredChannel = isRecord$7(payload) && isGuardUpdateChannel(payload.release_channel) ? payload.release_channel : channel;
   rememberGuardUpdateChannel(declaredChannel);
   return normalizeGuardUpdateStatus(payload, declaredChannel);
 }
@@ -23805,7 +23805,7 @@ function numberValue(value) {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 function normalizePackageFirewallEntitlement(value) {
-  const record2 = isRecord$8(value) ? value : {};
+  const record2 = isRecord$7(value) ? value : {};
   return {
     allowed: booleanValue$1(record2.allowed),
     reason: stringValue$1(record2.reason) ?? "unknown",
@@ -23815,7 +23815,7 @@ function normalizePackageFirewallEntitlement(value) {
   };
 }
 function normalizePackageFirewallReceipt(value) {
-  if (!isRecord$8(value)) {
+  if (!isRecord$7(value)) {
     return null;
   }
   const id2 = stringValue$1(value.id);
@@ -23828,7 +23828,7 @@ function normalizePackageFirewallReceipt(value) {
   return { id: id2, operation, status, timestamp: timestamp2 };
 }
 function normalizePackageFirewallActions(value) {
-  if (!isRecord$8(value)) {
+  if (!isRecord$7(value)) {
     return {};
   }
   const allowedStates = /* @__PURE__ */ new Set([
@@ -23845,7 +23845,7 @@ function normalizePackageFirewallActions(value) {
   return Object.fromEntries(entries);
 }
 function normalizePackageFirewallCliFallback(value) {
-  if (!isRecord$8(value)) {
+  if (!isRecord$7(value)) {
     return null;
   }
   const fallback = {};
@@ -23868,23 +23868,23 @@ function normalizePackageFirewallCliFallback(value) {
   return Object.keys(fallback).length > 0 ? fallback : null;
 }
 function normalizePackageFirewallConnectFlow(value) {
-  if (!isRecord$8(value)) {
+  if (!isRecord$7(value)) {
     return null;
   }
   const state = value.state;
   if (state !== "idle" && state !== "starting" && state !== "running" && state !== "failed") {
     return null;
   }
-  const title2 = stringValue$1(value.title);
+  const title = stringValue$1(value.title);
   const detail = stringValue$1(value.detail);
   const actionLabel = stringValue$1(value.action_label);
   const connectUrl = stringValue$1(value.connect_url);
-  if (title2 === null || detail === null || actionLabel === null || connectUrl === null) {
+  if (title === null || detail === null || actionLabel === null || connectUrl === null) {
     return null;
   }
   return {
     state,
-    title: title2,
+    title,
     detail,
     action_label: actionLabel,
     connect_url: connectUrl,
@@ -23925,7 +23925,7 @@ function readLastInterceptProofAtByManager(status) {
     readPackageShimField(status, "last_test_at", "lastTestAt")
   ];
   for (const source of sources) {
-    if (!isRecord$8(source)) {
+    if (!isRecord$7(source)) {
       continue;
     }
     for (const [manager, timestamp2] of Object.entries(source)) {
@@ -23973,9 +23973,9 @@ function normalizePackageShimEntry(manager, detail, pathStatus, coverage) {
   };
 }
 function normalizePackageShimEntries(value, supportedManagers, pathStatus) {
-  const status = isRecord$8(value) ? value : {};
+  const status = isRecord$7(value) ? value : {};
   const managerDetailsValue = readPackageShimField(status, "manager_details", "managerDetails");
-  const detailRows = Array.isArray(managerDetailsValue) ? managerDetailsValue.filter(isRecord$8) : [];
+  const detailRows = Array.isArray(managerDetailsValue) ? managerDetailsValue.filter(isRecord$7) : [];
   const detailByManager = /* @__PURE__ */ new Map();
   for (const detail of detailRows) {
     const manager = stringValue$1(detail.manager);
@@ -23992,7 +23992,7 @@ function normalizePackageShimEntries(value, supportedManagers, pathStatus) {
   const bypassesValue = readPackageShimField(status, "bypasses", "bypasses");
   if (Array.isArray(bypassesValue)) {
     for (const entry of bypassesValue) {
-      if (!isRecord$8(entry)) {
+      if (!isRecord$7(entry)) {
         continue;
       }
       const manager = stringValue$1(entry.manager);
@@ -24035,9 +24035,9 @@ function actionResultSummary(operation, detail) {
   return `${operation} completed.`;
 }
 function normalizePackageFirewallStatus(value) {
-  const record2 = isRecord$8(value) ? value : {};
+  const record2 = isRecord$7(value) ? value : {};
   const supportedManagers = normalizeStringArray(record2.supported_managers);
-  const shimStatus = isRecord$8(record2.package_shims) ? record2.package_shims : {};
+  const shimStatus = isRecord$7(record2.package_shims) ? record2.package_shims : {};
   const installedManagers = readPackageShimStringArray(shimStatus, "installed_managers", "installedManagers");
   const activeManagers = readPackageShimStringArray(shimStatus, "active_managers", "activeManagers");
   const missingManagers = readPackageShimStringArray(shimStatus, "missing_managers", "missingManagers");
@@ -24089,8 +24089,8 @@ function normalizePackageFirewallStatus(value) {
   };
 }
 function normalizePackageFirewallAction(value) {
-  const record2 = isRecord$8(value) ? value : {};
-  const result = isRecord$8(record2.result) ? record2.result : {};
+  const record2 = isRecord$7(value) ? value : {};
+  const result = isRecord$7(record2.result) ? record2.result : {};
   const operation = stringValue$1(record2.operation) ?? "unknown";
   return {
     entitlement: normalizePackageFirewallEntitlement(record2.entitlement),
@@ -24173,7 +24173,7 @@ async function activatePackageFirewallRuntime() {
   if (response.ok) {
     return;
   }
-  if (isRecord$8(payloadBody) && typeof payloadBody.message === "string" && payloadBody.message.trim()) {
+  if (isRecord$7(payloadBody) && typeof payloadBody.message === "string" && payloadBody.message.trim()) {
     throw new Error(payloadBody.message);
   }
   throw new Error("Unable to activate package protection.");
@@ -24318,7 +24318,7 @@ async function repairSupplyChainProtection(credentials) {
       isGuardHarnessActionErrorPayload(payloadBody) ? payloadBody : null
     );
   }
-  if (!isRecord$8(payloadBody) || !isRecord$8(payloadBody.result)) {
+  if (!isRecord$7(payloadBody) || !isRecord$7(payloadBody.result)) {
     throw new Error("Guard returned an invalid supply-chain repair result.");
   }
   const result = payloadBody.result;
@@ -24338,7 +24338,7 @@ function normalizeMcpPolicyStatus(value) {
   return "pending";
 }
 function normalizeMcpPolicyApplyResult(value) {
-  const record2 = isRecord$8(value) ? value : {};
+  const record2 = isRecord$7(value) ? value : {};
   const inserted = record2["inserted"];
   const replaced = record2["replaced"];
   return {
@@ -24350,7 +24350,7 @@ function asStringList(value) {
   return Array.isArray(value) ? value.filter((item) => typeof item === "string") : [];
 }
 function normalizeMcpPolicyWritePlan(value) {
-  const record2 = isRecord$8(value) ? value : {};
+  const record2 = isRecord$7(value) ? value : {};
   return {
     additions: asStringList(record2["additions"]),
     replacements: asStringList(record2["replacements"]),
@@ -24358,7 +24358,7 @@ function normalizeMcpPolicyWritePlan(value) {
   };
 }
 function normalizeMcpPolicySemanticDiff(value) {
-  const record2 = isRecord$8(value) ? value : {};
+  const record2 = isRecord$7(value) ? value : {};
   const additionCount = record2["additionCount"];
   const replacementCount = record2["replacementCount"];
   const removalCount = record2["removalCount"];
@@ -24369,7 +24369,7 @@ function normalizeMcpPolicySemanticDiff(value) {
   };
 }
 function normalizeMcpPolicyRequest(raw) {
-  const record2 = isRecord$8(raw) ? raw : {};
+  const record2 = isRecord$7(raw) ? raw : {};
   const expectedPolicyGeneration = record2["expectedPolicyGeneration"];
   return {
     requestId: typeof record2["requestId"] === "string" ? record2["requestId"] : "",
@@ -24425,7 +24425,7 @@ async function resolveMcpPolicyRequest(input) {
       isGuardHarnessActionErrorPayload(payloadBody) ? payloadBody : null
     );
   }
-  const record2 = isRecord$8(payloadBody) ? payloadBody : {};
+  const record2 = isRecord$7(payloadBody) ? payloadBody : {};
   return {
     resolved: record2["resolved"] === true,
     requestId: typeof record2["requestId"] === "string" ? record2["requestId"] : "",
@@ -24452,7 +24452,7 @@ async function beginApprovalGatePulseEnrollment(payload) {
     let code = null;
     try {
       const refused = await response.clone().json();
-      code = isRecord$8(refused) ? refused["error"] : null;
+      code = isRecord$7(refused) ? refused["error"] : null;
     } catch {
       code = null;
     }
@@ -24754,11 +24754,11 @@ class CloudRequestTimeoutError extends Error {
     this.name = "CloudRequestTimeoutError";
   }
 }
-function isRecord$7(value) {
+function isRecord$6(value) {
   return typeof value === "object" && value !== null;
 }
 function connectFlowFromPayload(value) {
-  if (!isRecord$7(value)) return null;
+  if (!isRecord$6(value)) return null;
   const connectUrl = typeof value.connect_url === "string" ? safeCloudConnectUrl(value.connect_url) : null;
   if (!connectUrl) return null;
   return {
@@ -24774,7 +24774,7 @@ function connectFlowFromPayload(value) {
   };
 }
 function parseGuardCloudConnectHttp(status, payload) {
-  const record2 = isRecord$7(payload) ? payload : {};
+  const record2 = isRecord$6(payload) ? payload : {};
   const dashboardUrl = typeof record2.dashboard_url === "string" ? safeCloudConnectUrl(record2.dashboard_url) : null;
   if (status === 409 && record2.error === "guard_cloud_connect_not_required") {
     return {
@@ -24812,7 +24812,7 @@ async function readCloudConnect(method, signal, enrollment = false) {
     payload = null;
   }
   const status = parseGuardCloudConnectHttp(response.status, payload);
-  if (enrollment && (!status.connect_required || !isRecord$7(payload) || !isRecord$7(payload.connect_flow) || payload.connect_flow.purpose !== "network_enrollment")) {
+  if (enrollment && (!status.connect_required || !isRecord$6(payload) || !isRecord$6(payload.connect_flow) || payload.connect_flow.purpose !== "network_enrollment")) {
     throw new Error("Guard could not verify the Clusters sign-in. Try again.");
   }
   return status;
@@ -25361,11 +25361,11 @@ function approvalGateIsLocked(gate, nowMs = Date.now()) {
 function approvalGateRequiredForResolution(gate, action, scope) {
   return gate?.enabled === true && (action === "allow" || scope === "global" || gate.strict_all_decisions === true);
 }
-function approvalGateCooldownLabel(seconds2) {
-  if (seconds2 === 0) return "Every approval";
-  if (seconds2 === 900) return "15 minutes";
-  if (seconds2 === 3600) return "1 hour";
-  return `${seconds2} seconds`;
+function approvalGateCooldownLabel(seconds) {
+  if (seconds === 0) return "Every approval";
+  if (seconds === 900) return "15 minutes";
+  if (seconds === 3600) return "1 hour";
+  return `${seconds} seconds`;
 }
 function requiresApprovalPasswordPrompt(cooldownActive, strictAllDecisions, selectedScope) {
   if (selectedScope === "global") {
@@ -25651,7 +25651,7 @@ function AlphaChannelDialog({
   onApprovalTotpCodeChange,
   confirmButtonRef
 }) {
-  const title2 = useAlpha ? "Return to stable updates" : "Try alpha updates";
+  const title = useAlpha ? "Return to stable updates" : "Try alpha updates";
   const description = useAlpha ? "Stable updates receive the most thoroughly tested Guard releases. You can enable alpha updates again whenever you need early access." : "Alpha releases arrive before stable builds. They can include unfinished changes and may require a restart.";
   const confirmLabel = useAlpha ? "Use stable updates" : "Enable alpha updates";
   const confirmDisabled = pending || approvalGate?.enabled === true && isApprovalProofSubmitDisabled(approvalGate, { approvalPassword, approvalTotpCode }, false);
@@ -25662,7 +25662,7 @@ function AlphaChannelDialog({
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("form", { onSubmit: handleSubmit, className: "rounded-lg bg-white shadow-xl", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-start justify-between gap-4 border-b border-slate-100 px-5 py-4", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { className: "text-base font-semibold text-brand-dark", children: title2 }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { className: "text-base font-semibold text-brand-dark", children: title }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-sm leading-relaxed text-brand-dark/70", children: description })
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(
@@ -27382,7 +27382,7 @@ function receiptUtcDateKey(iso) {
   }
   return `${parsed.getUTCFullYear()}-${String(parsed.getUTCMonth() + 1).padStart(2, "0")}-${String(parsed.getUTCDate()).padStart(2, "0")}`;
 }
-function filterByTime(receipts, time2, day, now2) {
+function filterByTime(receipts, time, day, now2) {
   const base = /* @__PURE__ */ new Date();
   const startOfToday = new Date(base.getFullYear(), base.getMonth(), base.getDate());
   const startOfYesterday = new Date(startOfToday);
@@ -27396,14 +27396,14 @@ function filterByTime(receipts, time2, day, now2) {
   if (day) {
     return receipts.filter((r) => receiptUtcDateKey(r.timestamp) === day);
   }
-  if (time2 === "all") return receipts;
+  if (time === "all") return receipts;
   return receipts.filter((r) => {
     const d = new Date(r.timestamp);
-    if (time2 === "today") return d >= startOfToday;
-    if (time2 === "yesterday") return d >= startOfYesterday && d < startOfToday;
-    if (time2 === "week") return d >= startOfWeek;
-    if (time2 === "last7d") return d >= startOfLast7d;
-    if (time2 === "last30d") return d >= startOfLast30d;
+    if (time === "today") return d >= startOfToday;
+    if (time === "yesterday") return d >= startOfYesterday && d < startOfToday;
+    if (time === "week") return d >= startOfWeek;
+    if (time === "last7d") return d >= startOfLast7d;
+    if (time === "last30d") return d >= startOfLast30d;
     return true;
   });
 }
@@ -27437,13 +27437,13 @@ function filterBySearch(receipts, search) {
     const receiptId = r.receipt_id.toLowerCase();
     const harness = r.harness.toLowerCase();
     const caps = (r.capabilities_summary ?? "").toLowerCase();
-    const changed2 = (r.changed_capabilities ?? []).join(" ").toLowerCase();
+    const changed = (r.changed_capabilities ?? []).join(" ").toLowerCase();
     const provenance = (r.provenance_summary ?? "").toLowerCase();
     const scope = (r.source_scope ?? "").toLowerCase();
     const decision = (r.policy_decision ?? "").toLowerCase();
     const hashRaw = (r.artifact_hash ?? "").toLowerCase();
     const hashNormalized = hashRaw.replace(/^sha256:/, "");
-    return name.includes(q) || id2.includes(q) || receiptId.includes(q) || harness.includes(q) || caps.includes(q) || changed2.includes(q) || provenance.includes(q) || scope.includes(q) || decision.includes(q) || hashRaw.startsWith(q) || hashNormalized.includes(q);
+    return name.includes(q) || id2.includes(q) || receiptId.includes(q) || harness.includes(q) || caps.includes(q) || changed.includes(q) || provenance.includes(q) || scope.includes(q) || decision.includes(q) || hashRaw.startsWith(q) || hashNormalized.includes(q);
   });
 }
 function filterBySourceScope(receipts, sourceScope) {
@@ -27542,7 +27542,7 @@ const VALID_SORT = [
 const VALID_VIEW = ["actions", "commands", "insights", "apps", "export", "story", "categories"];
 const OWNED_PARAMS = ["search", "time", "decision", "harness", "category", "sourceScope", "day", "sort", "view", "selected"];
 function parseEvidenceUrlState(params) {
-  const time2 = params.get("time");
+  const time = params.get("time");
   const decision = params.get("decision");
   const sort = params.get("sort");
   const view = params.get("view");
@@ -27550,7 +27550,7 @@ function parseEvidenceUrlState(params) {
   const resolvedView = VALID_VIEW.includes(view) ? view : DEFAULT_FILTER_STATE.view;
   return {
     search: params.get("search") ?? DEFAULT_FILTER_STATE.search,
-    time: VALID_TIME.includes(time2) ? time2 : DEFAULT_FILTER_STATE.time,
+    time: VALID_TIME.includes(time) ? time : DEFAULT_FILTER_STATE.time,
     decision: VALID_DECISION.includes(decision) ? decision : DEFAULT_FILTER_STATE.decision,
     harness: params.get("harness") ?? DEFAULT_FILTER_STATE.harness,
     category: params.get("category") ?? DEFAULT_FILTER_STATE.category,
@@ -28779,10 +28779,10 @@ function ContextBriefView({ brief, scope }) {
     ] })
   ] });
 }
-const count$5 = (value, max) => Number.isSafeInteger(value) && Number(value) >= 0 && Number(value) <= max;
+const count$4 = (value, max) => Number.isSafeInteger(value) && Number(value) >= 0 && Number(value) <= max;
 function parseSavedEvidence(value) {
   const v = value;
-  if (!v || typeof v !== "object" || Array.isArray(v) || v.schema !== "guard-cigar-saved-evidence.v1" || !["empty", "saved", "busy", "repair_required", "unavailable", "unsupported"].includes(String(v.status)) || v.max_slots !== 8 || v.max_bytes !== 553648128 || v.authority_restored !== false || v.storage !== "private_posix_files" || !(v.diagnostic === null || typeof v.diagnostic === "string" && /^[a-z0-9_]{1,160}$/.test(v.diagnostic)) || !["slots", "active_slots", "unresolved_writes", "invalid_records", "expired_slots"].every((k) => v[k] === null || count$5(v[k], 8)) || !(v.bytes === null || count$5(v.bytes, 553648128)) || v.slots !== null && ["active_slots", "unresolved_writes", "invalid_records", "expired_slots"].some((k) => v[k] !== null && Number(v[k]) > Number(v.slots)) || ["empty", "saved"].includes(String(v.status)) && (v.diagnostic !== null || v.slots === null || v.bytes === null || Number(v.invalid_records) !== 0 || Number(v.unresolved_writes) !== 0 || ["active_slots", "unresolved_writes", "invalid_records", "expired_slots"].some((k) => v[k] === null) || (v.status === "empty" ? v.slots !== 0 || v.bytes !== 0 : Number(v.slots) === 0)) || !["empty", "saved"].includes(String(v.status)) && v.diagnostic === null) {
+  if (!v || typeof v !== "object" || Array.isArray(v) || v.schema !== "guard-cigar-saved-evidence.v1" || !["empty", "saved", "busy", "repair_required", "unavailable", "unsupported"].includes(String(v.status)) || v.max_slots !== 8 || v.max_bytes !== 553648128 || v.authority_restored !== false || v.storage !== "private_posix_files" || !(v.diagnostic === null || typeof v.diagnostic === "string" && /^[a-z0-9_]{1,160}$/.test(v.diagnostic)) || !["slots", "active_slots", "unresolved_writes", "invalid_records", "expired_slots"].every((k) => v[k] === null || count$4(v[k], 8)) || !(v.bytes === null || count$4(v.bytes, 553648128)) || v.slots !== null && ["active_slots", "unresolved_writes", "invalid_records", "expired_slots"].some((k) => v[k] !== null && Number(v[k]) > Number(v.slots)) || ["empty", "saved"].includes(String(v.status)) && (v.diagnostic !== null || v.slots === null || v.bytes === null || Number(v.invalid_records) !== 0 || Number(v.unresolved_writes) !== 0 || ["active_slots", "unresolved_writes", "invalid_records", "expired_slots"].some((k) => v[k] === null) || (v.status === "empty" ? v.slots !== 0 || v.bytes !== 0 : Number(v.slots) === 0)) || !["empty", "saved"].includes(String(v.status)) && v.diagnostic === null) {
     throw new ContextAssistanceApiError("saved_evidence_payload_invalid", "Guard returned incompatible saved-data status. Refresh or update Guard.");
   }
   return value;
@@ -28798,7 +28798,7 @@ function savedEvidenceCopy(value) {
 const object$2 = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const text$3 = (value) => typeof value === "string";
 const digest$4 = (value) => text$3(value) && /^[a-f0-9]{64}$/.test(value);
-const count$4 = (value) => Number.isSafeInteger(value) && value >= 0;
+const count$3 = (value) => Number.isSafeInteger(value) && value >= 0;
 function invalid$3() {
   throw new ContextAssistanceApiError("workspace_payload_invalid", "CIGAR sent back something this page does not understand. Refresh and try again.");
 }
@@ -28806,20 +28806,20 @@ function validContextBrokerRevision(value) {
   return object$2(value) && digest$4(value.epoch) && text$3(value.version) && /^(0|[1-9][0-9]{0,19})$/.test(value.version) && (value.version.length < 20 || value.version <= "18446744073709551615");
 }
 function parseContextScope(value) {
-  if (!object$2(value) || !text$3(value.scope_id) || !text$3(value.workspace) || !text$3(value.app) || !digest$4(value.policy_revision) || !count$4(value.retained_contexts) || typeof value.revoked !== "boolean" || !Array.isArray(value.sources) || value.sources.length > 32 || !value.sources.every((source) => object$2(source) && text$3(source.source_id) && text$3(source.path) && digest$4(source.sha256) && count$4(source.documents))) invalid$3();
+  if (!object$2(value) || !text$3(value.scope_id) || !text$3(value.workspace) || !text$3(value.app) || !digest$4(value.policy_revision) || !count$3(value.retained_contexts) || typeof value.revoked !== "boolean" || !Array.isArray(value.sources) || value.sources.length > 32 || !value.sources.every((source) => object$2(source) && text$3(source.source_id) && text$3(source.path) && digest$4(source.sha256) && count$3(source.documents))) invalid$3();
   if (value.native_policy_facts !== void 0 && typeof value.native_policy_facts !== "boolean") invalid$3();
   if (value.network_context_admission !== void 0 && typeof value.network_context_admission !== "boolean") invalid$3();
   if (value.network_execution_verified !== void 0 && typeof value.network_execution_verified !== "boolean") invalid$3();
   if (value.network_context_workspace_id != null && typeof value.network_context_workspace_id !== "string") invalid$3();
   if (value.sharing !== void 0) {
     const sharing = value.sharing;
-    if (!object$2(sharing) || !["private_graph", "private_broker", "shared_broker"].includes(String(sharing.mode)) || !object$2(sharing.notes) || typeof sharing.notes.read !== "boolean" || typeof sharing.notes.propose !== "boolean" || sharing.notes.propose && !sharing.notes.read || !count$4(sharing.notes.documents) || sharing.notes.documents > 32 || !(sharing.notes.revision === null || validContextBrokerRevision(sharing.notes.revision)) || (sharing.mode === "shared_broker" ? sharing.client_lease_seconds !== 300 : sharing.client_lease_seconds !== null || sharing.notes.read || sharing.notes.propose)) invalid$3();
+    if (!object$2(sharing) || !["private_graph", "private_broker", "shared_broker"].includes(String(sharing.mode)) || !object$2(sharing.notes) || typeof sharing.notes.read !== "boolean" || typeof sharing.notes.propose !== "boolean" || sharing.notes.propose && !sharing.notes.read || !count$3(sharing.notes.documents) || sharing.notes.documents > 32 || !(sharing.notes.revision === null || validContextBrokerRevision(sharing.notes.revision)) || (sharing.mode === "shared_broker" ? sharing.client_lease_seconds !== 300 : sharing.client_lease_seconds !== null || sharing.notes.read || sharing.notes.propose)) invalid$3();
   }
-  if (value.receipt_window !== void 0 && (!object$2(value.receipt_window) || typeof value.receipt_window.enabled !== "boolean" || !count$4(value.receipt_window.retained) || value.receipt_window.retained > 16 || !text$3(value.receipt_window.dropped) || !/^(0|[1-9][0-9]{0,19})$/.test(value.receipt_window.dropped) || value.receipt_window.coverage !== "bounded_recent_native_receipts")) invalid$3();
+  if (value.receipt_window !== void 0 && (!object$2(value.receipt_window) || typeof value.receipt_window.enabled !== "boolean" || !count$3(value.receipt_window.retained) || value.receipt_window.retained > 16 || !text$3(value.receipt_window.dropped) || !/^(0|[1-9][0-9]{0,19})$/.test(value.receipt_window.dropped) || value.receipt_window.coverage !== "bounded_recent_native_receipts")) invalid$3();
   return value;
 }
 function parseContextBrief(value) {
-  if (!object$2(value) || value.schema !== "guard-cigar-context-brief.v1" || value.data_role !== true || !digest$4(value.snapshot_id) || !text$3(value.policy_revision) || !count$4(value.graph_revision) || !text$3(value.rendered) || value.rendered.length > 262144 || !count$4(value.rendered_tokens) || !Array.isArray(value.excerpts) || value.excerpts.length > 16 || !value.excerpts.every((excerpt) => object$2(excerpt) && text$3(excerpt.text) && Array.isArray(excerpt.citations)) || !Array.isArray(value.citations) || value.citations.length > 1024 || !value.citations.every((citation) => object$2(citation) && text$3(citation.source) && text$3(citation.node_id) && count$4(citation.start_line) && citation.start_line > 0 && count$4(citation.end_line) && citation.end_line >= citation.start_line && digest$4(citation.document_digest))) invalid$3();
+  if (!object$2(value) || value.schema !== "guard-cigar-context-brief.v1" || value.data_role !== true || !digest$4(value.snapshot_id) || !text$3(value.policy_revision) || !count$3(value.graph_revision) || !text$3(value.rendered) || value.rendered.length > 262144 || !count$3(value.rendered_tokens) || !Array.isArray(value.excerpts) || value.excerpts.length > 16 || !value.excerpts.every((excerpt) => object$2(excerpt) && text$3(excerpt.text) && Array.isArray(excerpt.citations)) || !Array.isArray(value.citations) || value.citations.length > 1024 || !value.citations.every((citation) => object$2(citation) && text$3(citation.source) && text$3(citation.node_id) && count$3(citation.start_line) && citation.start_line > 0 && count$3(citation.end_line) && citation.end_line >= citation.start_line && digest$4(citation.document_digest))) invalid$3();
   return value;
 }
 function refusal(code, action, status, maxActiveWorkspaces) {
@@ -28887,7 +28887,7 @@ async function grantContextWorkspace(workspace, sources, proof, signal, app = "d
 }
 async function listContextAgentSessions(signal) {
   const result = await ask("workspace", { action: "list_agents" }, void 0, signal);
-  if (!Array.isArray(result.agent_sessions) || result.agent_sessions.length > 8 || !result.agent_sessions.every((item) => object$2(item) && text$3(item.session_id) && (item.scope_id === null || text$3(item.scope_id)) && ["pending", "authorized"].includes(String(item.phase)) && count$4(item.expires_in_seconds) && item.expires_in_seconds <= 3600)) invalid$3();
+  if (!Array.isArray(result.agent_sessions) || result.agent_sessions.length > 8 || !result.agent_sessions.every((item) => object$2(item) && text$3(item.session_id) && (item.scope_id === null || text$3(item.scope_id)) && ["pending", "authorized"].includes(String(item.phase)) && count$3(item.expires_in_seconds) && item.expires_in_seconds <= 3600)) invalid$3();
   return result.agent_sessions;
 }
 async function authorizeContextAgentSession(sessionId, scopeId, proof, signal) {
@@ -28943,12 +28943,12 @@ async function prepareNativeDecisionContext(scope, decisionId, harness, signal, 
 const object = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const text$2 = (value) => typeof value === "string";
 const digest$2 = (value) => text$2(value) && /^[a-f0-9]{64}$/.test(value);
-const count$3 = (value, max) => Number.isSafeInteger(value) && Number(value) >= 0 && Number(value) <= max;
+const count$2 = (value, max) => Number.isSafeInteger(value) && Number(value) >= 0 && Number(value) <= max;
 function invalid$1() {
   throw new ContextAssistanceApiError("history_payload_invalid", "Guard returned incompatible context history. Refresh its status.");
 }
 function parseContextDataSummary(value) {
-  if (!object(value) || !["guard-cigar-data-summary.v1", "guard-cigar-data-summary.v2"].includes(String(value.schema)) || value.storage !== "memory" || value.data_role !== true || !count$3(value.active_scopes, 8) || !count$3(value.selected_files, 256) || !count$3(value.current_contexts, 64) || !count$3(value.history_entries, 64) || !count$3(value.history_encoded_bytes, 4194304) || !count$3(value.agent_sessions, 8) || value.max_history_entries_per_scope !== 8 || value.max_history_encoded_bytes_per_scope !== 524288 || value.saved_context !== "unavailable" || typeof value.cleared_history !== "boolean") invalid$1();
+  if (!object(value) || !["guard-cigar-data-summary.v1", "guard-cigar-data-summary.v2"].includes(String(value.schema)) || value.storage !== "memory" || value.data_role !== true || !count$2(value.active_scopes, 8) || !count$2(value.selected_files, 256) || !count$2(value.current_contexts, 64) || !count$2(value.history_entries, 64) || !count$2(value.history_encoded_bytes, 4194304) || !count$2(value.agent_sessions, 8) || value.max_history_entries_per_scope !== 8 || value.max_history_encoded_bytes_per_scope !== 524288 || value.saved_context !== "unavailable" || typeof value.cleared_history !== "boolean") invalid$1();
   if (value.schema === "guard-cigar-data-summary.v2") {
     if (value.history_storage !== "memory" || typeof value.cleared_saved !== "boolean") invalid$1();
     parseSavedEvidence(value.saved_evidence);
@@ -28956,7 +28956,7 @@ function parseContextDataSummary(value) {
   return value;
 }
 function parseContextHistoryEntry(value) {
-  if (!object(value) || !text$2(value.history_id) || !/^history:[1-9][0-9]{0,19}$/.test(value.history_id) || !text$2(value.prepared_at_ms) || !/^(0|[1-9][0-9]{0,19})$/.test(value.prepared_at_ms) || !digest$2(value.snapshot_id) || !digest$2(value.policy_revision) || !count$3(value.graph_revision, Number.MAX_SAFE_INTEGER) || !count$3(value.rendered_tokens, 32768) || !isCigarProducerVersion(value.sdk_version) || !digest$2(value.worker_fingerprint) || value.historical !== true || value.text_retained !== true || value.observation !== "prepared_not_delivery_or_execution" || !Array.isArray(value.sources) || value.sources.length > 32 || !value.sources.every((source) => object(source) && text$2(source.source_id) && text$2(source.path) && source.path.length <= 1024 && digest$2(source.sha256))) invalid$1();
+  if (!object(value) || !text$2(value.history_id) || !/^history:[1-9][0-9]{0,19}$/.test(value.history_id) || !text$2(value.prepared_at_ms) || !/^(0|[1-9][0-9]{0,19})$/.test(value.prepared_at_ms) || !digest$2(value.snapshot_id) || !digest$2(value.policy_revision) || !count$2(value.graph_revision, Number.MAX_SAFE_INTEGER) || !count$2(value.rendered_tokens, 32768) || !isCigarProducerVersion(value.sdk_version) || !digest$2(value.worker_fingerprint) || value.historical !== true || value.text_retained !== true || value.observation !== "prepared_not_delivery_or_execution" || !Array.isArray(value.sources) || value.sources.length > 32 || !value.sources.every((source) => object(source) && text$2(source.source_id) && text$2(source.path) && source.path.length <= 1024 && digest$2(source.sha256))) invalid$1();
   parseContextBrief({ ...value, schema: "guard-cigar-context-brief.v1", data_role: true, rendered: "", excerpts: [] });
   const association = value.association === null ? null : parseNativeDecisionAssociation(value.association);
   return { ...value, association };
@@ -28975,7 +28975,7 @@ function parseContextHistory(value, expected, decisionId) {
   if (!Array.isArray(value.entries) || value.entries.length > 8) invalid$1();
   const entries = value.entries.map(parseContextHistoryEntry);
   const summary = value.summary;
-  if (!object(summary) || !count$3(summary.entries, 8) || !count$3(summary.encoded_bytes, 524288) || !text$2(summary.dropped) || !/^(0|[1-9][0-9]{0,19})$/.test(summary.dropped) || summary.max_entries !== 8 || summary.max_encoded_bytes !== 524288 || summary.storage !== "memory") invalid$1();
+  if (!object(summary) || !count$2(summary.entries, 8) || !count$2(summary.encoded_bytes, 524288) || !text$2(summary.dropped) || !/^(0|[1-9][0-9]{0,19})$/.test(summary.dropped) || summary.max_entries !== 8 || summary.max_encoded_bytes !== 524288 || summary.storage !== "memory") invalid$1();
   if (new Set(entries.map((entry) => entry.history_id)).size !== entries.length || entries.some((entry) => decisionId && entry.association?.decision_id !== decisionId)) invalid$1();
   return { scope, entries, summary };
 }
@@ -30029,7 +30029,7 @@ function HomeInsightsMetrics({ analytics }) {
   const items = buildInsightMetrics(analytics, "compact");
   return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "grid grid-cols-2 gap-px border-t border-slate-100 bg-slate-100 sm:grid-cols-4", children: items.map((item, index) => renderInsightMetric(item, index, true)) });
 }
-function isRecord$6(value) {
+function isRecord$5(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function readString(value) {
@@ -30067,13 +30067,13 @@ function parseAuditActionResult(result) {
       tone: "warning"
     };
   }
-  const evaluation = isRecord$6(result.evaluation) ? result.evaluation : null;
+  const evaluation = isRecord$5(result.evaluation) ? result.evaluation : null;
   const decision = readString(evaluation?.decision) ?? readString(result.decision) ?? "monitor";
   const manifestPaths = readStringArray(result.manifest_paths);
   const lockfilePaths = readStringArray(result.lockfile_paths);
-  const inventory = isRecord$6(result.inventory) ? result.inventory : null;
+  const inventory = isRecord$5(result.inventory) ? result.inventory : null;
   const packageCount = typeof inventory?.packages === "number" ? inventory.packages : null;
-  const lockfileWarnings = Array.isArray(result.lockfile_warnings) ? result.lockfile_warnings.filter(isRecord$6) : [];
+  const lockfileWarnings = Array.isArray(result.lockfile_warnings) ? result.lockfile_warnings.filter(isRecord$5) : [];
   const lines = [];
   if (manifestPaths.length > 0) {
     lines.push(`Manifests scanned: ${manifestPaths.join(", ")}.`);
@@ -30127,7 +30127,7 @@ function parseTestActionResult(result) {
   const interceptProved = result.intercept_proved === true;
   const testedManagers = readStringArray(result.tested_managers);
   const pathRepairRequired = readStringArray(result.path_repair_required);
-  const managerResults = Array.isArray(result.manager_results) ? result.manager_results.filter(isRecord$6) : [];
+  const managerResults = Array.isArray(result.manager_results) ? result.manager_results.filter(isRecord$5) : [];
   const lines = [];
   for (const entry of managerResults) {
     const manager = readString(entry.manager) ?? "manager";
@@ -30161,18 +30161,18 @@ function parseTestActionResult(result) {
   };
 }
 function parsePackageFirewallActionResult(op, body) {
-  if (!isRecord$6(body)) {
+  if (!isRecord$5(body)) {
     return null;
   }
   let result;
-  if (isRecord$6(body.result)) {
+  if (isRecord$5(body.result)) {
     result = body.result;
-  } else if (isRecord$6(body.result_detail)) {
+  } else if (isRecord$5(body.result_detail)) {
     result = body.result_detail;
   } else {
     result = body;
   }
-  if (!isRecord$6(result)) {
+  if (!isRecord$5(result)) {
     return null;
   }
   if (op === "audit") {
@@ -30181,7 +30181,7 @@ function parsePackageFirewallActionResult(op, body) {
   if (op === "repair") {
     const pathRepairRequired = readStringArray(result.path_repair_required);
     if (pathRepairRequired.length > 0) {
-      const profile = isRecord$6(result.profile) ? result.profile : null;
+      const profile = isRecord$5(result.profile) ? result.profile : null;
       const manualPathRequired = profile?.manual_path_required === true;
       return {
         emptyState: false,
@@ -30203,13 +30203,13 @@ function parsePackageFirewallActionResult(op, body) {
   return null;
 }
 function readActionResultRecord(body) {
-  if (!isRecord$6(body)) {
+  if (!isRecord$5(body)) {
     return null;
   }
-  if (isRecord$6(body.result_detail)) {
+  if (isRecord$5(body.result_detail)) {
     return body.result_detail;
   }
-  if (isRecord$6(body.result)) {
+  if (isRecord$5(body.result)) {
     return body.result;
   }
   return body;
@@ -30238,7 +30238,7 @@ function parseInterceptProofSnapshot(body) {
   if (result === null) {
     return null;
   }
-  const managerResultsRaw = Array.isArray(result.manager_results) ? result.manager_results.filter(isRecord$6) : [];
+  const managerResultsRaw = Array.isArray(result.manager_results) ? result.manager_results.filter(isRecord$5) : [];
   const testedManagers = readStringArray(result.tested_managers);
   const pathRepairRequired = readStringArray(result.path_repair_required);
   const interceptProved = result.intercept_proved === true;
@@ -30247,7 +30247,7 @@ function parseInterceptProofSnapshot(body) {
   if (!hasProofContext && result.intercept_proved === void 0) {
     return null;
   }
-  const receipt = isRecord$6(body) && isRecord$6(body.receipt) ? body.receipt : null;
+  const receipt = isRecord$5(body) && isRecord$5(body.receipt) ? body.receipt : null;
   const receiptId = receipt !== null ? readString(receipt.id) : null;
   const timestamp2 = receipt !== null ? readString(receipt.timestamp) : null;
   const summary = interceptProved ? "Intercept test proved Guard blocked the package manager call." : "Intercept test finished without full proof. Review manager details below.";
@@ -30476,7 +30476,7 @@ function ConnectStep({
   done,
   emphasis = "default",
   index,
-  title: title2
+  title
 }) {
   const prominent = emphasis === "prominent";
   let toneClass;
@@ -30508,7 +30508,7 @@ function ConnectStep({
       }
     ),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: titleClass, children: title2 }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: titleClass, children: title }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: bodyClass, children: body })
     ] })
   ] }) });
@@ -32149,15 +32149,15 @@ function isConnectableAppHarness(harness) {
 function Sparkline({ items, days = 7 }) {
   const buckets = reactExports.useMemo(() => {
     const now2 = /* @__PURE__ */ new Date();
-    const counts2 = new Array(days).fill(0);
+    const counts = new Array(days).fill(0);
     for (const item of items) {
       const d = new Date(item.timestamp);
       const diff = Math.floor((now2.getTime() - d.getTime()) / (1e3 * 60 * 60 * 24));
       if (diff >= 0 && diff < days) {
-        counts2[days - 1 - diff] += 1;
+        counts[days - 1 - diff] += 1;
       }
     }
-    return counts2;
+    return counts;
   }, [items, days]);
   const max = Math.max(...buckets, 1);
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-4 pt-4 border-t border-slate-100", children: [
@@ -32304,7 +32304,7 @@ function AppListCard({ harness, items, onSelect }) {
   const allowed = items.filter((r) => guardActionDisposition(r.policy_decision) === "allowed").length;
   const blocked = items.filter((r) => guardActionDisposition(r.policy_decision) === "blocked").length;
   const reviewed = items.filter((r) => guardActionDisposition(r.policy_decision) === "reviewed").length;
-  const lastActive2 = items[0]?.timestamp;
+  const lastActive = items[0]?.timestamp;
   const color = harnessColor(harness);
   const handleClick = reactExports.useCallback(() => onSelect(harness), [harness, onSelect]);
   return /* @__PURE__ */ jsxRuntimeExports.jsx(
@@ -32333,9 +32333,9 @@ function AppListCard({ harness, items, onSelect }) {
             blocked,
             " stopped"
           ] }),
-          lastActive2 && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-xs text-slate-400", children: [
+          lastActive && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-xs text-slate-400", children: [
             "Last active ",
-            formatRelativeTime(lastActive2)
+            formatRelativeTime(lastActive)
           ] })
         ] }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniChevronRight, { className: "h-4 w-4 text-slate-300 shrink-0", "aria-hidden": "true" })
@@ -32783,7 +32783,7 @@ function WorkspacePageHeaderToolbar(props) {
   ] });
 }
 function WorkspacePageHeader(props) {
-  const { eyebrow, title: title2, description, actions, navigation: navigation2 } = props;
+  const { eyebrow, title, description, actions, navigation: navigation2 } = props;
   const tabConfig = props.tabs !== void 0 ? {
     tabs: props.tabs,
     activeTab: props.activeTab,
@@ -32792,7 +32792,7 @@ function WorkspacePageHeader(props) {
   return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "guard-page-header", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "guard-page-header__layout", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "guard-page-header__copy space-y-1", children: [
       eyebrow ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-xs font-semibold uppercase tracking-[0.18em] text-slate-400", children: eyebrow }) : null,
-      /* @__PURE__ */ jsxRuntimeExports.jsx("h1", { className: "text-2xl font-semibold tracking-tight text-brand-dark", children: title2 }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("h1", { className: "text-2xl font-semibold tracking-tight text-brand-dark", children: title }),
       description ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm text-slate-500", children: description }) : null
     ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(WorkspacePageHeaderToolbar, { tabConfig, actions, navigation: navigation2 })
@@ -32932,12 +32932,12 @@ function commandTrendPoints(analytics, limit = 14) {
   if (!Number.isInteger(limit) || limit < 1 || limit > 397) return [];
   const through = /* @__PURE__ */ new Date(`${analytics.window.through}T00:00:00Z`);
   if (Number.isNaN(through.valueOf())) return analytics.trend.slice(-limit);
-  const counts2 = new Map(analytics.trend.map((point) => [point.day, point.count]));
+  const counts = new Map(analytics.trend.map((point) => [point.day, point.count]));
   return Array.from({ length: limit }, (_, index) => {
     const day = new Date(through);
     day.setUTCDate(day.getUTCDate() - (limit - index - 1));
     const key = day.toISOString().slice(0, 10);
-    return { day: key, count: counts2.get(key) ?? 0 };
+    return { day: key, count: counts.get(key) ?? 0 };
   });
 }
 function commandExecutionEvidenceCopy(harness, hasPostProof) {
@@ -34070,13 +34070,13 @@ async function readBoundedJson(response, maxBytes) {
   } finally {
     await reader.cancel().catch(() => void 0);
   }
-  const bytes2 = new Uint8Array(total2);
+  const bytes = new Uint8Array(total2);
   let offset = 0;
   for (const chunk of chunks) {
-    bytes2.set(chunk, offset);
+    bytes.set(chunk, offset);
     offset += chunk.byteLength;
   }
-  return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes2));
+  return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
 }
 async function responseError(response) {
   let code = null;
@@ -34239,7 +34239,7 @@ function record$5(value, label) {
   }
   return value;
 }
-function count$2(value, label) {
+function count$1(value, label) {
   if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
     throw new Error(`Invalid friction metrics ${label}`);
   }
@@ -34258,17 +34258,17 @@ function harnessRow(value) {
   if (typeof row.harness !== "string" || !HARNESS_NAME.test(row.harness)) return null;
   return {
     harness: row.harness,
-    toolCalls: count$2(row.toolCalls, "tool calls"),
-    asks: count$2(row.asks, "asks"),
+    toolCalls: count$1(row.toolCalls, "tool calls"),
+    asks: count$1(row.asks, "asks"),
     asksPerThousandToolCalls: rate(row.asksPerThousandToolCalls, "ask rate"),
-    reissueRoundTrips: count$2(row.reissueRoundTrips ?? 0, "re-issues")
+    reissueRoundTrips: count$1(row.reissueRoundTrips ?? 0, "re-issues")
   };
 }
 function rungSide(value, label) {
   const side = record$5(value, label);
   return {
-    toolCalls: count$2(side.toolCalls, `${label} tool calls`),
-    asks: count$2(side.asks, `${label} asks`),
+    toolCalls: count$1(side.toolCalls, `${label} tool calls`),
+    asks: count$1(side.asks, `${label} asks`),
     asksPerThousandToolCalls: rate(side.asksPerThousandToolCalls, `${label} ask rate`)
   };
 }
@@ -34294,20 +34294,20 @@ function normalizeFrictionMetrics(value) {
   const denials = record$5(contained.denials, "denials");
   const rows = Array.isArray(inWindow.harnesses) ? inWindow.harnesses : [];
   return {
-    days: count$2(window2.days, "days"),
+    days: count$1(window2.days, "days"),
     windowFullyRetained: retention.windowFullyRetained === true,
-    asks: count$2(summary.asks, "asks"),
-    toolCalls: count$2(summary.toolCalls, "tool calls"),
+    asks: count$1(summary.asks, "asks"),
+    toolCalls: count$1(summary.toolCalls, "tool calls"),
     asksPerThousandToolCalls: rate(summary.asksPerThousandToolCalls, "ask rate"),
-    reissueRoundTrips: count$2(summary.reissueRoundTrips ?? 0, "re-issues"),
+    reissueRoundTrips: count$1(summary.reissueRoundTrips ?? 0, "re-issues"),
     harnesses: rows.slice(0, MAX_HARNESS_ROWS).map(harnessRow).filter((row) => row !== null),
     byRung: byRung(inWindow.byRung),
     containedRuns: {
-      finished: count$2(contained.finished, "finished runs"),
+      finished: count$1(contained.finished, "finished runs"),
       p50Ms: rate(duration.p50, "p50"),
       p95Ms: rate(duration.p95, "p95"),
-      capturedRuns: count$2(denials.capturedRuns, "captured runs"),
-      boxInducedFailures: count$2(denials.boxInducedFailures, "box-induced failures"),
+      capturedRuns: count$1(denials.capturedRuns, "captured runs"),
+      boxInducedFailures: count$1(denials.boxInducedFailures, "box-induced failures"),
       boxInducedFailureRate: rate(denials.boxInducedFailureRate, "box-induced failure rate")
     }
   };
@@ -34466,7 +34466,7 @@ function record$4(value, label) {
   }
   return value;
 }
-function count$1(value, label) {
+function count(value, label) {
   if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
     throw new Error(`Invalid undo journal ${label}`);
   }
@@ -34486,18 +34486,18 @@ function undoCall(value) {
   if (call === null || row.origin !== "run" && row.origin !== "restore") return null;
   return {
     call,
-    createdAtUnix: count$1(row.created_at, "time"),
+    createdAtUnix: count(row.created_at, "time"),
     origin: row.origin,
-    paths: count$1(row.paths, "path count"),
-    restorePaths: total$1(row, "restore_paths", count$1(row.paths, "path count")),
-    bytes: count$1(row.bytes, "byte count")
+    paths: count(row.paths, "path count"),
+    restorePaths: total(row, "restore_paths", count(row.paths, "path count")),
+    bytes: count(row.bytes, "byte count")
   };
 }
-function newestFirst$1(a, b) {
+function newestFirst(a, b) {
   return b.createdAtUnix - a.createdAtUnix || (a.call < b.call ? 1 : a.call > b.call ? -1 : 0);
 }
-function total$1(row, name, fallback) {
-  return row[name] === void 0 ? fallback : count$1(row[name], name);
+function total(row, name, fallback) {
+  return row[name] === void 0 ? fallback : count(row[name], name);
 }
 function normalizeUndoSessions(value) {
   const rows = answer(value).sessions;
@@ -34507,25 +34507,25 @@ function normalizeUndoSessions(value) {
     const row = record$4(item, "session");
     const session = journalId(row.session);
     if (session === null) continue;
-    const all = (Array.isArray(row.calls) ? row.calls : []).map(undoCall).filter((call) => call !== null).sort(newestFirst$1);
+    const all = (Array.isArray(row.calls) ? row.calls : []).map(undoCall).filter((call) => call !== null).sort(newestFirst);
     if (all.length === 0) continue;
     const runs = all.filter((call) => call.origin === "run");
     sessions.push({
       session,
       calls: all.slice(0, MAX_CALLS),
-      startedAtUnix: total$1(row, "started_at", all[all.length - 1].createdAtUnix),
-      callCount: total$1(row, "call_count", all.length),
-      runPaths: total$1(row, "run_paths", runs.reduce((sum, call) => sum + call.paths, 0)),
-      runBytes: total$1(row, "run_bytes", runs.reduce((sum, call) => sum + call.bytes, 0))
+      startedAtUnix: total(row, "started_at", all[all.length - 1].createdAtUnix),
+      callCount: total(row, "call_count", all.length),
+      runPaths: total(row, "run_paths", runs.reduce((sum, call) => sum + call.paths, 0)),
+      runBytes: total(row, "run_bytes", runs.reduce((sum, call) => sum + call.bytes, 0))
     });
   }
-  return sessions.sort((a, b) => newestFirst$1(a.calls[0], b.calls[0])).slice(0, MAX_SESSIONS);
+  return sessions.sort((a, b) => newestFirst(a.calls[0], b.calls[0])).slice(0, MAX_SESSIONS);
 }
 function normalizeUndoRestore(value) {
   const body = answer(value);
   return {
-    restored: count$1(body.restored, "restored count"),
-    skipped: count$1(body.skipped, "skipped count"),
+    restored: count(body.restored, "restored count"),
+    skipped: count(body.skipped, "skipped count"),
     undo: journalId(body.undo)
   };
 }
@@ -34544,10 +34544,10 @@ function undoActivityKey(item) {
 function pathCountText(paths) {
   return `${paths.toLocaleString()} ${paths === 1 ? "file" : "files"}`;
 }
-function formatBytes$1(bytes2) {
-  if (bytes2 < 1024) return `${bytes2} B`;
-  if (bytes2 < 1024 * 1024) return `${(bytes2 / 1024).toFixed(1)} KB`;
-  return `${(bytes2 / (1024 * 1024)).toFixed(1)} MB`;
+function formatBytes$1(bytes) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 function ConfirmDialogPanel(props) {
   const tone = props.tone ?? "default";
@@ -34653,7 +34653,7 @@ function useConfirmDialog() {
   ) : null;
   return { confirm, dialog };
 }
-const SHOWN_SESSIONS$1 = 5;
+const SHOWN_SESSIONS = 5;
 function timeText(unix) {
   return new Date(unix * 1e3).toLocaleString(void 0, { dateStyle: "medium", timeStyle: "short" });
 }
@@ -34700,8 +34700,8 @@ function UndoJournalPanel(props) {
   }, [generation, props.activityKey]);
   const reload = reactExports.useCallback(() => setGeneration((value) => value + 1), []);
   const run = reactExports.useCallback(
-    async (target2, title2, description) => {
-      const confirmed = await confirm({ title: title2, description, confirmLabel: "Restore" });
+    async (target2, title, description) => {
+      const confirmed = await confirm({ title, description, confirmLabel: "Restore" });
       if (!confirmed) return;
       setRestore({ kind: "running", target: target2 });
       try {
@@ -34724,7 +34724,7 @@ function UndoJournalPanel(props) {
     "Guard puts back every file the session's sandboxed commands changed, as it was before the first change. It keeps what it replaces first, so you can undo this too. Rebuildable folders such as node_modules are not kept, so edits inside them are lost."
   );
   const sessions = state.kind === "ready" ? state.sessions : state.previous;
-  const shown = sessions && !showAll ? sessions.slice(0, SHOWN_SESSIONS$1) : sessions;
+  const shown = sessions && !showAll ? sessions.slice(0, SHOWN_SESSIONS) : sessions;
   const busy = restore.kind === "running";
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "min-w-0 space-y-4 rounded-lg border border-slate-200 bg-white p-4", "aria-labelledby": "undo-journal-title", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-start justify-between gap-3", children: [
@@ -34759,7 +34759,7 @@ function UndoJournalPanel(props) {
         /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "mt-2", children: session.calls.map((call) => /* @__PURE__ */ jsxRuntimeExports.jsx(CallRow, { call, busy, onRestore: restoreCall }, call.call)) })
       ] }, session.session);
     }) }) : null,
-    sessions && sessions.length > SHOWN_SESSIONS$1 ? /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", onClick: () => setShowAll((value) => !value), children: showAll ? "Show recent sessions" : `Show all ${sessions.length} sessions` }) : null,
+    sessions && sessions.length > SHOWN_SESSIONS ? /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", onClick: () => setShowAll((value) => !value), children: showAll ? "Show recent sessions" : `Show all ${sessions.length} sessions` }) : null,
     dialog
   ] });
 }
@@ -36924,14 +36924,14 @@ function ruleMatchLines(coverage) {
   return lines.slice(0, MAX_LINES);
 }
 function ruleLine(segment, rule2, showStep) {
-  const title2 = rule2.title;
+  const title = rule2.title;
   const description = rule2.description ?? null;
-  if (title2 === null && description === null) {
+  if (title === null && description === null) {
     return null;
   }
   const key = `${segment.index}:${rule2.rule_id}`;
   const step = showStep ? coverageStepLabel(segment) : segment.executable;
-  const named = title2 !== null ? `Matched the rule “${title2}”.` : "Matched a Guard rule.";
+  const named = title !== null ? `Matched the rule “${title}”.` : "Matched a Guard rule.";
   const text2 = description !== null ? `${named} ${description}` : named;
   const safer = rule2.safer_alternatives?.[0] ?? null;
   return { key, step, text: text2, safer };
@@ -40162,7 +40162,7 @@ function closeOnEscape(onClose) {
 }
 function ApprovalProofModal(props) {
   const {
-    title: title2,
+    title,
     detail,
     confirmLabel,
     approvalGate,
@@ -40218,7 +40218,7 @@ function ApprovalProofModal(props) {
       onKeyDown: closeOnEscape(handleEscape),
       children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(SectionLabel, { children: "Approval required" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { id: "approval-proof-modal-title", className: "mt-2 text-base font-semibold text-brand-dark", children: title2 }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { id: "approval-proof-modal-title", className: "mt-2 text-base font-semibold text-brand-dark", children: title }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("p", { id: "approval-proof-modal-detail", className: "mt-1 text-sm text-slate-500", children: detail }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-4", children: /* @__PURE__ */ jsxRuntimeExports.jsx(
           ApprovalProofFieldInputs,
@@ -42869,7 +42869,7 @@ function discoveryFailureMessage(error, fallback) {
 }
 const CLI_ID_PATTERN = /^local-cli\.[a-z0-9]+(?:-[a-z0-9]+){0,8}$/;
 const SHA256_PATTERN = /^[0-9a-f]{64}$/;
-function isRecord$5(value) {
+function isRecord$4(value) {
   return typeof value === "object" && value !== null;
 }
 function requiredString(value, field) {
@@ -42944,7 +42944,7 @@ function discoveryPollDelay(poll) {
 }
 async function waitForDiscoveryJob(cliId, initialJob, signal, readJson2) {
   const normalize = (body) => {
-    if (!isRecord$5(body) || typeof body.job_id !== "string" || !/^[a-f0-9]{32}$/.test(body.job_id) || body.cli_id !== cliId || !["running", "cancelling", "complete", "cancelled", "failed"].includes(String(body.state))) {
+    if (!isRecord$4(body) || typeof body.job_id !== "string" || !/^[a-f0-9]{32}$/.test(body.job_id) || body.cli_id !== cliId || !["running", "cancelling", "complete", "cancelled", "failed"].includes(String(body.state))) {
       throw new DiscoveryFailure("discovery_progress_invalid", "Guard could not read this discovery's progress. Reload this page, then try again.");
     }
     return body;
@@ -43105,7 +43105,7 @@ function normalizeCapabilityFields(value) {
   return result;
 }
 function normalizeMcpClassification(value) {
-  if (!isRecord$5(value) || value.schema_version !== "guard.mcp-classification.v1" || value.advisory_only !== true || !["reviewed-mapping", "limited"].includes(String(value.confidence))) return void 0;
+  if (!isRecord$4(value) || value.schema_version !== "guard.mcp-classification.v1" || value.advisory_only !== true || !["reviewed-mapping", "limited"].includes(String(value.confidence))) return void 0;
   const labels = [value.effect, value.data, value.destination, value.reversibility];
   if (!labels.every((label) => typeof label === "string" && /^[a-z-]{1,40}$/.test(label))) return void 0;
   const codes = (list2) => Array.isArray(list2) && list2.length <= 16 && list2.every((code) => typeof code === "string" && /^[a-z0-9:-]{1,80}$/.test(code));
@@ -43121,7 +43121,7 @@ function normalizeMcpClassification(value) {
   };
 }
 function normalizeLocalCliItem(value) {
-  if (!isRecord$5(value)) throw new Error("Invalid local CLI item");
+  if (!isRecord$4(value)) throw new Error("Invalid local CLI item");
   const cliId = requiredString(value.cli_id, "id");
   if (!isLocalCliId(cliId)) throw new Error("Invalid local CLI id");
   const identityHash = requiredString(value.identity_hash, "identity");
@@ -43164,7 +43164,7 @@ function normalizeLocalCliItem(value) {
   };
 }
 function normalizeMcpCatalog(value) {
-  if (!isRecord$5(value) || typeof value.complete !== "boolean" || typeof value.stale !== "boolean") return null;
+  if (!isRecord$4(value) || typeof value.complete !== "boolean" || typeof value.stale !== "boolean") return null;
   const count2 = (candidate) => typeof candidate === "number" && Number.isSafeInteger(candidate) && candidate >= 0 && candidate <= 1e4;
   if (!count2(value.pages) || !count2(value.listed_count) || !count2(value.known_count)) return null;
   if (value.listed_count > value.known_count) return null;
@@ -43174,7 +43174,7 @@ function normalizeMcpCatalog(value) {
   if (value.complete && reason !== null) return null;
   const changes = normalizeMcpCatalogChanges(value.changes);
   const skills = value.skills_catalog;
-  const skillsCatalog = isRecord$5(skills) && typeof skills.declared === "boolean" && typeof skills.complete === "boolean" && typeof skills.stale === "boolean" && count2(skills.known_count) && skills.known_count <= 1e3 && skills.activation_supported === false ? {
+  const skillsCatalog = isRecord$4(skills) && typeof skills.declared === "boolean" && typeof skills.complete === "boolean" && typeof skills.stale === "boolean" && count2(skills.known_count) && skills.known_count <= 1e3 && skills.activation_supported === false ? {
     declared: skills.declared,
     complete: skills.complete,
     stale: skills.stale,
@@ -43199,7 +43199,7 @@ function normalizeMcpCatalog(value) {
   };
 }
 function normalizeProviderCatalog(value) {
-  if (!isRecord$5(value) || value.provider !== "composio" || value.coverage !== "discovery-subset" || value.account_binding !== "unverified" || typeof value.known_count !== "number" || !Number.isSafeInteger(value.known_count) || value.known_count < 1 || value.known_count > 1e4 || typeof value.full_schema_count !== "number" || !Number.isSafeInteger(value.full_schema_count) || value.full_schema_count < 0 || value.full_schema_count > value.known_count || typeof value.updated_at !== "string" || !Number.isFinite(Date.parse(value.updated_at))) return void 0;
+  if (!isRecord$4(value) || value.provider !== "composio" || value.coverage !== "discovery-subset" || value.account_binding !== "unverified" || typeof value.known_count !== "number" || !Number.isSafeInteger(value.known_count) || value.known_count < 1 || value.known_count > 1e4 || typeof value.full_schema_count !== "number" || !Number.isSafeInteger(value.full_schema_count) || value.full_schema_count < 0 || value.full_schema_count > value.known_count || typeof value.updated_at !== "string" || !Number.isFinite(Date.parse(value.updated_at))) return void 0;
   return {
     provider: "composio",
     known_count: value.known_count,
@@ -43210,7 +43210,7 @@ function normalizeProviderCatalog(value) {
   };
 }
 function normalizeMcpCatalogChanges(value) {
-  if (!isRecord$5(value)) return void 0;
+  if (!isRecord$4(value)) return void 0;
   const result = { added: [], changed: [], removed: [], stale: [] };
   for (const key of ["added", "changed", "removed", "stale"]) {
     const names = value[key];
@@ -43222,7 +43222,7 @@ function normalizeMcpCatalogChanges(value) {
   return result;
 }
 function normalizeContinuity(value) {
-  if (!isRecord$5(value)) return null;
+  if (!isRecord$4(value)) return null;
   const status = value.status;
   if (status !== "applied" && status !== "pending_observation" && status !== "changed_identity" && status !== "locally_overridden" && status !== "removed" && status !== "stale") return null;
   return {
@@ -43259,7 +43259,7 @@ function optionalSourceLabel(value) {
   return value.trim().slice(0, 120) || null;
 }
 function normalizeLocalCliCommand(value) {
-  if (!isRecord$5(value)) throw new Error("Invalid local CLI command");
+  if (!isRecord$4(value)) throw new Error("Invalid local CLI command");
   const state = value.state;
   if (state !== "inherit" && state !== "allow" && state !== "review" && state !== "block") {
     throw new Error("Invalid local CLI command state");
@@ -43280,8 +43280,8 @@ function normalizeLocalCliCommand(value) {
   };
 }
 function normalizeLocalCliList(value) {
-  if (!isRecord$5(value)) throw new Error("Invalid local CLI list");
-  const cloud = isRecord$5(value.cloud) ? value.cloud : {};
+  if (!isRecord$4(value)) throw new Error("Invalid local CLI list");
+  const cloud = isRecord$4(value.cloud) ? value.cloud : {};
   const items = Array.isArray(value.items) ? value.items.flatMap((entry) => {
     try {
       return [normalizeLocalCliItem(entry)];
@@ -43301,9 +43301,9 @@ function normalizeLocalCliList(value) {
   const discoveryIssue = value.discovery_issue;
   const hostInventory = normalizeCodexHostInventory(value.host_inventory);
   let nativePublication;
-  if (isRecord$5(publication) && publication.revision === revision2 && (publication.state === "pending" || publication.state === "failed" || publication.state === "unavailable")) {
+  if (isRecord$4(publication) && publication.revision === revision2 && (publication.state === "pending" || publication.state === "failed" || publication.state === "unavailable")) {
     nativePublication = { state: publication.state, revision: revision2 };
-  } else if (isRecord$5(publication) && publication.state === "acknowledged" && publication.revision === revision2 && typeof publication.generation === "number" && Number.isSafeInteger(publication.generation) && publication.generation > 0 && typeof publication.policy_digest === "string" && /^[a-f0-9]{64}$/.test(publication.policy_digest)) {
+  } else if (isRecord$4(publication) && publication.state === "acknowledged" && publication.revision === revision2 && typeof publication.generation === "number" && Number.isSafeInteger(publication.generation) && publication.generation > 0 && typeof publication.policy_digest === "string" && /^[a-f0-9]{64}$/.test(publication.policy_digest)) {
     nativePublication = { state: "acknowledged", revision: revision2, generation: publication.generation };
   }
   return {
@@ -43504,7 +43504,7 @@ function suggestionMatchesQuery(item, needle) {
 async function readJson(response) {
   const payload = await response.json().catch(() => null);
   if (!response.ok) {
-    const record2 = isRecord$5(payload) ? payload : {};
+    const record2 = isRecord$4(payload) ? payload : {};
     const code = typeof record2.error === "string" ? record2.error : "local_cli_request_failed";
     const message = typeof record2.message === "string" && record2.message.trim() ? record2.message : response.status === 401 ? "Guard could not confirm this dashboard session. Reload this page, then try again." : "Guard could not update this custom extension.";
     throw new LocalCliApiError(code, message);
@@ -43523,7 +43523,7 @@ async function previewLocalCliMutation(payload) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload)
   }));
-  if (!isRecord$5(body)) throw new Error("Invalid local CLI preview");
+  if (!isRecord$4(body)) throw new Error("Invalid local CLI preview");
   return { summary: requiredString(body.summary, "summary") };
 }
 async function recognizeLocalCli(command, options) {
@@ -43536,7 +43536,7 @@ async function recognizeLocalCli(command, options) {
       ...options?.refresh ? { refresh: true } : {}
     })
   }));
-  if (!isRecord$5(body)) throw new Error("Invalid local CLI recognition");
+  if (!isRecord$4(body)) throw new Error("Invalid local CLI recognition");
   const item = normalizeLocalCliItem(body.item);
   return {
     item,
@@ -43618,9 +43618,9 @@ async function fetchMcpProviderActions(cliId, options) {
       ...options.catalogToken ? { catalog_token: options.catalogToken } : {}
     })
   }));
-  if (!isRecord$5(body) || body.cli_id !== cliId || body.coverage !== "discovery-subset" || !Array.isArray(body.actions) || body.actions.length > 50 || typeof body.catalog_token !== "string" || !SHA256_PATTERN.test(body.catalog_token)) throw new Error("Invalid provider action inventory");
+  if (!isRecord$4(body) || body.cli_id !== cliId || body.coverage !== "discovery-subset" || !Array.isArray(body.actions) || body.actions.length > 50 || typeof body.catalog_token !== "string" || !SHA256_PATTERN.test(body.catalog_token)) throw new Error("Invalid provider action inventory");
   const actions = body.actions.map((entry) => {
-    if (!isRecord$5(entry) || typeof entry.tool_slug !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(entry.tool_slug) || typeof entry.toolkit !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(entry.toolkit) || typeof entry.description !== "string" || entry.description.length > 2e3 || typeof entry.full_schema !== "boolean" || !["review", "block"].includes(String(entry.permission_state)) || entry.allow_supported !== false || entry.account_binding !== "unverified" || typeof entry.revision !== "number" || !Number.isSafeInteger(entry.revision) || entry.revision < 1 || typeof entry.updated_at !== "string" || !Number.isFinite(Date.parse(entry.updated_at))) {
+    if (!isRecord$4(entry) || typeof entry.tool_slug !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(entry.tool_slug) || typeof entry.toolkit !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(entry.toolkit) || typeof entry.description !== "string" || entry.description.length > 2e3 || typeof entry.full_schema !== "boolean" || !["review", "block"].includes(String(entry.permission_state)) || entry.allow_supported !== false || entry.account_binding !== "unverified" || typeof entry.revision !== "number" || !Number.isSafeInteger(entry.revision) || entry.revision < 1 || typeof entry.updated_at !== "string" || !Number.isFinite(Date.parse(entry.updated_at))) {
       throw new Error("Invalid provider action evidence");
     }
     return {
@@ -44120,7 +44120,7 @@ function ConnectorSetupCard(props) {
   const name = connectorName(group);
   const surface = connectorSurfaceLabel(group.cli?.surface ?? null);
   const gateReady = isBulkApproveGateReady(props.approvalGate);
-  const changed2 = group.cli !== null && allowedEarlierVersion(group.cli);
+  const changed = group.cli !== null && allowedEarlierVersion(group.cli);
   const doing = group.latest.trigger_summary ?? group.latest.why_now ?? null;
   const titleId = `connector-setup-${group.identityHash}`;
   const tone = group.caution ? "border-brand-attention/30 bg-brand-attention/[0.04]" : "border-brand-blue/20 bg-brand-blue/[0.04]";
@@ -44146,7 +44146,7 @@ function ConnectorSetupCard(props) {
             /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-xs font-medium text-muted-foreground", children: callCountCopy(group.callCount) })
           ] }),
           /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-sm leading-relaxed text-brand-dark/80", children: [
-            changed2 ? `You allowed an earlier version of this ${surface.toLowerCase()}. Its file has changed since, so its calls are paused until you allow this version. Always allow on one of these calls attempts to allow this version while keeping your command choices. A newer block or safety check can prevent the update; check the approval result.` : `Guard does not recognise this ${surface.toLowerCase()} and it is not set up on this device, so its calls are paused.`,
+            changed ? `You allowed an earlier version of this ${surface.toLowerCase()}. Its file has changed since, so its calls are paused until you allow this version. Always allow on one of these calls attempts to allow this version while keeping your command choices. A newer block or safety check can prevent the update; check the approval result.` : `Guard does not recognise this ${surface.toLowerCase()} and it is not set up on this device, so its calls are paused.`,
             " ",
             SETUP_COPY.scope
           ] }),
@@ -44178,7 +44178,7 @@ function ConnectorSetupCard(props) {
             ] })
           ] }),
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-2", children: [
-            gateReady ? /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { href: group.setupHref, variant: group.caution ? "outline" : "primary", children: changed2 ? "Review this version" : "Set up" }) : /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { href: "/settings?section=approval", variant: "outline", children: "Set up approval password" }),
+            gateReady ? /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { href: group.setupHref, variant: group.caution ? "outline" : "primary", children: changed ? "Review this version" : "Set up" }) : /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { href: "/settings?section=approval", variant: "outline", children: "Set up approval password" }),
             gateReady && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { href: group.setupHref, variant: "quiet", children: "Block on this device" })
           ] }),
           !gateReady && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-xs text-slate-500", children: "Setting up a tool needs an approval password so agents cannot change protection on their own." }),
@@ -46066,14 +46066,14 @@ const ANSWER_ERRORS = {
   effect_review_not_pending: "This review was already answered or is no longer waiting. Refresh to see the current list.",
   effect_request_invalid: "Guard could not read this answer. Refresh and try again."
 };
-function isRecord$4(value) {
+function isRecord$3(value) {
   return value != null && typeof value === "object" && !Array.isArray(value);
 }
 function isChoice(value) {
   return typeof value === "string" && CHOICES.includes(value);
 }
 function readEffectReview(value) {
-  if (!isRecord$4(value) || !isRecord$4(value.preview)) return null;
+  if (!isRecord$3(value) || !isRecord$3(value.preview)) return null;
   const { preview } = value;
   const items = preview.items;
   const choices = value.choices;
@@ -46099,13 +46099,13 @@ async function fetchEffectReviews() {
   const response = await fetchGuardApi("/v1/effects/reviews");
   if (response.status === 404) return [];
   const payload = await response.json().catch(() => null);
-  if (!response.ok || !isRecord$4(payload) || !Array.isArray(payload.reviews)) {
+  if (!response.ok || !isRecord$3(payload) || !Array.isArray(payload.reviews)) {
     throw new Error("Effect reviews could not be loaded. Refresh to try again.");
   }
   return payload.reviews.map(readEffectReview).filter((review) => review != null);
 }
 function failure(response, payload, fallback = "Guard could not save this answer. Nothing was released.") {
-  const code = isRecord$4(payload) && typeof payload.error === "string" && Object.hasOwn(ANSWER_ERRORS, payload.error) ? payload.error : "effect_answer_failed";
+  const code = isRecord$3(payload) && typeof payload.error === "string" && Object.hasOwn(ANSWER_ERRORS, payload.error) ? payload.error : "effect_answer_failed";
   return new GuardHarnessActionError(response.status, { error: code, message: ANSWER_ERRORS[code] ?? fallback });
 }
 function needsFreshCode(error) {
@@ -46119,8 +46119,8 @@ async function openEffectChallenge(input) {
   });
   const payload = await response.json().catch(() => null);
   if (!response.ok) throw failure(response, payload);
-  const challenge = isRecord$4(payload) ? payload.challenge : null;
-  if (!isRecord$4(challenge) || typeof challenge.requestId !== "string" || challenge.requestId !== input.reviewId || typeof challenge.schema !== "string" || typeof challenge.purpose !== "string" || typeof challenge.subject !== "string" || typeof challenge.nonce !== "string" || typeof challenge.expiresAt !== "number") {
+  const challenge = isRecord$3(payload) ? payload.challenge : null;
+  if (!isRecord$3(challenge) || typeof challenge.requestId !== "string" || challenge.requestId !== input.reviewId || typeof challenge.schema !== "string" || typeof challenge.purpose !== "string" || typeof challenge.subject !== "string" || typeof challenge.nonce !== "string" || typeof challenge.expiresAt !== "number") {
     throw new Error("Guard did not issue a confirmation for this answer. Refresh and try again.");
   }
   return {
@@ -46146,14 +46146,14 @@ async function answerEffectReview(input) {
   });
   const payload = await response.json().catch(() => null);
   if (!response.ok) throw failure(response, payload);
-  const review = isRecord$4(payload) ? readEffectReview(payload.review) : null;
-  if (!isRecord$4(payload) || payload.answered !== true || review == null || review.reviewId !== input.reviewId || typeof payload.released !== "boolean") {
+  const review = isRecord$3(payload) ? readEffectReview(payload.review) : null;
+  if (!isRecord$3(payload) || payload.answered !== true || review == null || review.reviewId !== input.reviewId || typeof payload.released !== "boolean") {
     throw new Error("Guard did not confirm this answer. Refresh before trying again.");
   }
   return { released: payload.released, review };
 }
 function readEffectDecision(value) {
-  if (!isRecord$4(value) || typeof value.decisionId !== "string" || !isChoice(value.choice) || typeof value.effectClass !== "string" || typeof value.effectKey !== "string" || value.effectDigest != null && typeof value.effectDigest !== "string" || typeof value.createdAt !== "string") {
+  if (!isRecord$3(value) || typeof value.decisionId !== "string" || !isChoice(value.choice) || typeof value.effectClass !== "string" || typeof value.effectKey !== "string" || value.effectDigest != null && typeof value.effectDigest !== "string" || typeof value.createdAt !== "string") {
     return null;
   }
   return {
@@ -46169,7 +46169,7 @@ async function fetchEffectDecisions() {
   const response = await fetchGuardApi("/v1/effects/decisions");
   if (response.status === 404) return [];
   const payload = await response.json().catch(() => null);
-  if (!response.ok || !isRecord$4(payload) || !Array.isArray(payload.decisions)) {
+  if (!response.ok || !isRecord$3(payload) || !Array.isArray(payload.decisions)) {
     throw new Error("Saved effect answers could not be loaded. Try again.");
   }
   return payload.decisions.map(readEffectDecision).filter((decision) => decision != null);
@@ -46186,7 +46186,7 @@ async function removeEffectDecision(input) {
   });
   const payload = await response.json().catch(() => null);
   if (!response.ok) throw failure(response, payload, "Guard could not remove this answer. It still applies.");
-  if (!isRecord$4(payload) || typeof payload.removed !== "boolean") {
+  if (!isRecord$3(payload) || typeof payload.removed !== "boolean") {
     throw new Error("Guard did not confirm the removal. Refresh before trying again.");
   }
   return payload.removed;
@@ -46493,199 +46493,6 @@ function EffectReviewsPanel(props) {
     decisions
   ] });
 }
-function isRecord$3(value) {
-  return value != null && typeof value === "object" && !Array.isArray(value);
-}
-function count(value) {
-  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : 0;
-}
-function counts(value) {
-  if (!isRecord$3(value)) return {};
-  const out = {};
-  for (const [name, item] of Object.entries(value)) out[name] = count(item);
-  return out;
-}
-function time(value) {
-  return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : null;
-}
-function seconds(value) {
-  const at = time(value);
-  return at == null ? null : at * 1e3;
-}
-function readChanges(value) {
-  if (!isRecord$3(value)) return null;
-  const paths = {};
-  if (isRecord$3(value.paths)) {
-    for (const [name, split2] of Object.entries(value.paths)) {
-      if (isRecord$3(split2)) paths[name] = { created: count(split2.created), replaced: count(split2.replaced) };
-    }
-  }
-  return {
-    calls: count(value.calls),
-    paths,
-    created: count(value.created),
-    replaced: count(value.replaced),
-    unsettled: count(value.unsettled),
-    lastMs: seconds(value.last_at)
-  };
-}
-function readEffectSession(value) {
-  if (!isRecord$3(value) || typeof value.session !== "string") return null;
-  return {
-    session: value.session,
-    journal: typeof value.journal === "string" ? value.journal : null,
-    firstMs: time(value.first_ms),
-    lastMs: time(value.last_ms),
-    crossings: counts(value.crossings),
-    refusals: counts(value.refusals),
-    effects: counts(value.effects),
-    hosts: counts(value.hosts),
-    sent: count(value.sent),
-    received: count(value.received),
-    changes: readChanges(value.changes)
-  };
-}
-function lastActive(session) {
-  return Math.max(session.lastMs ?? 0, session.changes?.lastMs ?? 0);
-}
-async function fetchEffectSessions() {
-  const response = await fetchGuardApi("/v1/effects/sessions");
-  if (response.status === 404) return [];
-  const payload = await response.json().catch(() => null);
-  if (!response.ok || !isRecord$3(payload) || !Array.isArray(payload.sessions)) {
-    throw new Error("Session effects could not be loaded. Try again.");
-  }
-  return payload.sessions.map(readEffectSession).filter((item) => item != null);
-}
-const SHOWN_SESSIONS = 5;
-const NAMED_HOSTS = 3;
-const REFRESH_MS = 3e4;
-const PATH_CLASS = {
-  workspace: "workspace files",
-  repository_metadata: "Git metadata files",
-  harness_configuration: "agent settings files"
-};
-function plural(count2, one, many) {
-  return `${count2} ${count2 === 1 ? one : many}`;
-}
-function total(values) {
-  return Object.values(values).reduce((sum, value) => sum + value, 0);
-}
-function bytes(count2) {
-  if (count2 < 1024) return plural(count2, "byte", "bytes");
-  if (count2 < 1024 * 1024) return `${(count2 / 1024).toFixed(1)} KB`;
-  return `${(count2 / (1024 * 1024)).toFixed(1)} MB`;
-}
-function hosts(session) {
-  const reached = Object.entries(session.hosts).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-  if (reached.length === 0) return null;
-  const named = reached.slice(0, NAMED_HOSTS).map(([host]) => host).join(", ");
-  const more = reached.length > NAMED_HOSTS ? ` and ${reached.length - NAMED_HOSTS} more` : "";
-  const connections = plural(total(session.crossings), "connection", "connections");
-  return `Reached ${plural(reached.length, "host", "hosts")} over ${connections}: ${named}${more}.`;
-}
-function changed(changes) {
-  if (changes == null || changes.calls === 0) return null;
-  const counted = Object.entries(changes.paths).filter(([, split2]) => split2.created + split2.replaced > 0);
-  if (counted.length === 0) return null;
-  const parts = counted.map(([name, split2]) => {
-    const label = PATH_CLASS[name] ?? `${name} files`;
-    return `${split2.created + split2.replaced} ${label} (${split2.created} new, ${split2.replaced} replaced or removed)`;
-  });
-  return `Changed ${parts.join("; ")} in ${plural(changes.calls, "contained call", "contained calls")}.`;
-}
-function title(session) {
-  if (session.firstMs != null) return `Session started ${new Date(session.firstMs).toLocaleString()}`;
-  const last = session.changes?.lastMs;
-  if (last != null) return `Session with no network use, last run ${new Date(last).toLocaleString()}`;
-  return "Session with no network use";
-}
-function recorded(session) {
-  const classes = Object.entries(session.effects).filter(([, count2]) => count2 > 0).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-  if (classes.length === 0) return null;
-  const named = classes.slice(0, NAMED_HOSTS).map(([name, count2]) => `${name} (${count2})`).join(", ");
-  const more = classes.length > NAMED_HOSTS ? ` and ${classes.length - NAMED_HOSTS} more` : "";
-  const sum = classes.reduce((value, [, count2]) => value + count2, 0);
-  return `Recorded ${plural(sum, "effect", "effects")}: ${named}${more}.`;
-}
-const intervals = (task, ms) => {
-  const id2 = setInterval(task, ms);
-  return () => clearInterval(id2);
-};
-function keepReading(read, everyMs, every = intervals) {
-  read();
-  return every(read, everyMs);
-}
-function SessionRow(props) {
-  const { session } = props;
-  const refused = total(session.refusals);
-  const lines = [
-    hosts(session),
-    refused > 0 ? `Guard refused ${plural(refused, "connection", "connections")}.` : null,
-    recorded(session),
-    session.sent + session.received > 0 ? `Sent ${bytes(session.sent)}, received ${bytes(session.received)}.` : null,
-    changed(session.changes),
-    session.changes != null && session.changes.unsettled > 0 ? `${plural(session.changes.unsettled, "path was", "paths were")} kept before a run and not yet narrowed to what it changed.` : null
-  ].filter((line) => line != null);
-  const id2 = session.session || session.journal || "";
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "space-y-1 rounded-lg border border-slate-200 p-3 text-sm", children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "flex flex-wrap items-baseline justify-between gap-2 text-brand-dark", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-semibold", children: title(session) }),
-      id2 ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-mono text-xs text-brand-dark/70", children: id2.slice(0, 12) }) : null
-    ] }),
-    lines.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-brand-dark/75", children: "No connections and no journaled changes." }) : lines.map((line) => /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-brand-dark/85", children: line }, line))
-  ] });
-}
-function newestFirst(sessions) {
-  return [...sessions].sort((a, b) => lastActive(b) - lastActive(a));
-}
-function EffectSessionsPanel(props) {
-  const [sessions, setSessions] = reactExports.useState(props.initial ?? []);
-  const [error, setError] = reactExports.useState(null);
-  const [generation, setGeneration] = reactExports.useState(0);
-  const load = props.load ?? fetchEffectSessions;
-  reactExports.useEffect(() => {
-    let alive = true;
-    let reading = false;
-    const read = () => {
-      if (reading) return;
-      reading = true;
-      load().then((next) => {
-        if (!alive) return;
-        setSessions(next);
-        setError(null);
-      }, (failure2) => {
-        if (alive) setError(failure2 instanceof Error ? failure2.message : "Session effects could not be loaded.");
-      }).finally(() => {
-        reading = false;
-      });
-    };
-    const stop = keepReading(read, REFRESH_MS);
-    return () => {
-      alive = false;
-      stop();
-    };
-  }, [load, generation]);
-  if (sessions.length === 0 && error == null) return null;
-  const ordered = newestFirst(sessions);
-  const hidden = ordered.length - SHOWN_SESSIONS;
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "space-y-3", "aria-labelledby": "effect-sessions-title", children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { id: "effect-sessions-title", className: "text-lg font-semibold text-brand-dark", children: "What agent sessions did" }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "max-w-prose text-sm leading-6 text-brand-dark/75", children: "Each session's network use and file changes, counted by Guard. Unknown hosts appear as a digest." }),
-    error ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { role: "alert", className: "flex flex-wrap items-center gap-3 text-sm text-brand-dark", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: error }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", onClick: () => setGeneration((value) => value + 1), children: "Try again" })
-    ] }) : null,
-    /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "space-y-2", children: ordered.slice(0, SHOWN_SESSIONS).map((session, index) => /* @__PURE__ */ jsxRuntimeExports.jsx(SessionRow, { session }, `${session.session}:${session.journal ?? ""}:${index}`)) }),
-    hidden > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-sm text-brand-dark/75", children: [
-      plural(hidden, "earlier session is", "earlier sessions are"),
-      " not shown. Run",
-      " ",
-      /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "font-mono text-xs", children: "hol-guard effects summary" }),
-      " to see every session."
-    ] }) : null
-  ] });
-}
 const OUTCOMES = ["silent", "notify", "held", "denied"];
 function isRecord$2(value) {
   return value != null && typeof value === "object" && !Array.isArray(value);
@@ -46775,7 +46582,7 @@ function EffectPolicyPanel(props) {
     };
   }, [load, generation]);
   if (error == null && (view == null || view.state === "none")) return null;
-  const changed2 = view?.classes.filter((item) => item.outcome != null && item.outcome !== item.default) ?? [];
+  const changed = view?.classes.filter((item) => item.outcome != null && item.outcome !== item.default) ?? [];
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "space-y-3", "aria-labelledby": "effect-policy-title", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { id: "effect-policy-title", className: "text-lg font-semibold text-brand-dark", children: "Your effect rules" }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "max-w-prose text-sm leading-6 text-brand-dark/75", children: [
@@ -46806,9 +46613,9 @@ function EffectPolicyPanel(props) {
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "space-y-1", children: policy.rules.map((rule2) => /* @__PURE__ */ jsxRuntimeExports.jsx("li", { className: "text-brand-dark/85", children: ruleSentence(rule2) }, rule2.id)) })
     ] }, policy.id)),
-    changed2.length > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "max-w-prose text-sm leading-6 text-brand-dark/85", children: [
+    changed.length > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "max-w-prose text-sm leading-6 text-brand-dark/85", children: [
       "Changed from the defaults for effects with no named target: ",
-      changed2.map((item) => `${item.id} (${SAID[item.outcome ?? item.default]})`).join(", "),
+      changed.map((item) => `${item.id} (${SAID[item.outcome ?? item.default]})`).join(", "),
       "."
     ] }) : null,
     view != null && view.state !== "invalid" && view.classes.length > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "text-sm text-brand-dark/85", children: [
@@ -48467,7 +48274,6 @@ function App() {
         ] }),
         homeContent: /* @__PURE__ */ jsxRuntimeExports.jsxs(reactExports.Suspense, { fallback: /* @__PURE__ */ jsxRuntimeExports.jsx(LazyFallback, {}), children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx(EffectReviewsPanel, { approvalGate }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(EffectSessionsPanel, {}),
           /* @__PURE__ */ jsxRuntimeExports.jsx(EffectPolicyPanel, {}),
           /* @__PURE__ */ jsxRuntimeExports.jsx(
             HomeWorkspace,
@@ -48738,7 +48544,7 @@ export {
   isApprovalProofSubmitDisabled as bT,
   buildApprovalProofCredentials as bU,
   changeCloudReviewSettings as bV,
-  isRecord$9 as bW,
+  isRecord$8 as bW,
   HiMiniArrowTopRightOnSquare as bX,
   engineLabel as bY,
   HiMiniPauseCircle as bZ,

@@ -80,6 +80,7 @@ pub fn upload_files_marking(
             workspace.as_deref(),
             home.as_deref(),
             guard_home.as_deref(),
+            true,
         );
         if secret(text) {
             file.strict = Some(BrowserUploadStrictV1::SecretShaped);
@@ -107,8 +108,8 @@ fn paths_of(value: Option<&Value>) -> Vec<&str> {
         .collect()
 }
 
-/// The full path and the card line of one file a call names. Only the path of an existing file is
-/// real; nothing here opens it.
+/// The full path and card metadata of a sign-in file. Never stat its size if classified strict.
+/// Nothing here opens the file.
 pub(crate) fn one_file(
     text: &str,
     workspace: Option<&Path>,
@@ -127,6 +128,7 @@ pub(crate) fn one_file(
         workspace.as_deref(),
         home.as_deref(),
         guard_home.as_deref(),
+        false,
     );
     (full, file)
 }
@@ -136,6 +138,7 @@ fn describe(
     workspace: Option<&Path>,
     home: Option<&Path>,
     guard_home: Option<&Path>,
+    include_strict_size: bool,
 ) -> BrowserCardFileV1 {
     let given = expand_home(text, home);
     let joined = match workspace {
@@ -143,10 +146,6 @@ fn describe(
         _ => given,
     };
     let path = resolved(&joined);
-    let size = std::fs::metadata(&path)
-        .ok()
-        .filter(std::fs::Metadata::is_file)
-        .map(|metadata| metadata.len());
     let inside = workspace.and_then(|root| path.strip_prefix(root).ok());
     // A link is judged by its own name and by the file it leads to: either can be secret-shaped.
     let named = folded(&joined);
@@ -166,6 +165,15 @@ fn describe(
         Some(BrowserUploadStrictV1::OutsideWorkspace)
     } else {
         None
+    };
+    // Sign-in cards do not need size metadata from restricted paths.
+    let size = if strict.is_some() && !include_strict_size {
+        None
+    } else {
+        std::fs::metadata(&path)
+            .ok()
+            .filter(std::fs::Metadata::is_file)
+            .map(|metadata| metadata.len())
     };
     BrowserCardFileV1 {
         name: display_name(&path, inside, home),
