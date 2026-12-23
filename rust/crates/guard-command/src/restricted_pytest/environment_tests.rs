@@ -401,3 +401,37 @@ fn a_plain_cloud_region_the_run_chose_is_kept() {
     );
     assert!(!environment.contains_key("AWS_DEFAULT_REGION"));
 }
+
+/// A contained `rg -g '!**/.git/**'` is read by its own options alone, which
+/// holds because the environment is an allow-list carrying no
+/// `RIPGREP_CONFIG_PATH`. Pin that, so a name added to the list later cannot
+/// give the run a config file whose options `rg` would read first.
+#[test]
+fn a_contained_run_is_never_given_a_ripgrep_config() {
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path().canonicalize().unwrap();
+    let (workspace, private) = (root.join("workspace"), root.join("private"));
+    for directory in [&workspace, &private] {
+        fs::create_dir(directory).unwrap();
+    }
+    let config = workspace.join("rc");
+    fs::write(&config, "--max-count=1\n").unwrap();
+    let source = BTreeMap::from([(
+        "RIPGREP_CONFIG_PATH".to_owned(),
+        config.to_string_lossy().into_owned(),
+    )]);
+    let environment = filter(
+        &source,
+        &workspace,
+        &workspace,
+        &private,
+        &private,
+        &[],
+        false,
+        None,
+    )
+    .unwrap();
+    for name in environment.keys() {
+        assert!(!name.to_ascii_uppercase().contains("RIPGREP"), "{name}");
+    }
+}
