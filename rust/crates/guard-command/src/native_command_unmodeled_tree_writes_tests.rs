@@ -204,11 +204,60 @@ fn a_saved_setting_that_moves_the_tree_keeps_the_failure() {
         ("[core]\n\tworktree = ..\n", false),
         ("[core]\n\tWorkTree = SCRATCH\n", true),
         ("[core] worktree=SCRATCH\n", true),
+        ("[core] worktree = SCRATCH # see [layout]\n", true),
+        ("[a] [core] worktree = SCRATCH\n", true),
+        ("[core \"x]\"] worktree = SCRATCH\n", true),
+        ("\u{feff}[core] worktree = SCRATCH\n", true),
+        ("[core]\n\tworktree = \"SCRATCH\" ; moved\n", true),
+        ("[core]\n\tworktree = \"..\n", true),
+        ("[core]\n\tworktree = \"..\"\n", false),
+        ("[core]\n\tworktree = .. # same tree\n", false),
+        ("[core]\n\t# worktree = SCRATCH\n", false),
         ("[include]\n\tpath = other\n", true),
         ("[extensions]\n\tworktreeConfig = true\n", false),
     ] {
         std::fs::write(&config, text.replace("SCRATCH", &place.scratch)).unwrap();
         let found = decision(&place, "REPO", command);
+        assert_eq!(found.1 == FAILED, moved, "{text}: {}", found.1);
+    }
+}
+
+#[test]
+fn a_moved_tree_counts_in_a_folder_the_command_leaves() {
+    let place = place();
+    let next = format!("{}/../next", place.repo);
+    std::fs::create_dir_all(format!("{next}/.git")).unwrap();
+    let next = std::fs::canonicalize(next).unwrap();
+    let next = next.to_str().unwrap();
+    let command = format!("git checkout main; cd {next}; make check > SCRATCH/o.log");
+    assert_ne!(decision(&place, "REPO", &command).1, FAILED);
+    let config = format!("{}/.git/config", place.repo);
+    std::fs::write(config, format!("[core]\n\tworktree = {}\n", place.scratch)).unwrap();
+    assert_eq!(decision(&place, "REPO", &command).1, FAILED);
+}
+
+#[test]
+fn a_linked_worktree_reads_the_settings_it_shares() {
+    let place = place();
+    let own = format!("{}/.git/worktrees/side", place.repo);
+    let side = format!("{}/../side", place.repo);
+    std::fs::create_dir_all(&own).unwrap();
+    std::fs::create_dir_all(&side).unwrap();
+    let side = std::fs::canonicalize(side).unwrap();
+    let side = side.to_str().unwrap();
+    std::fs::write(format!("{side}/.git"), format!("gitdir: {own}\n")).unwrap();
+    std::fs::write(format!("{own}/commondir"), "../..\n").unwrap();
+    let config = format!("{}/.git/config", place.repo);
+    let command = "git checkout main; make check > SCRATCH/o.log";
+    for (text, moved) in [
+        ("[core]\n\tbare = false\n".to_owned(), false),
+        (format!("[core]\n\tworktree = {}\n", place.scratch), true),
+        // Read from the worktree's own Git folder, as Git does.
+        ("[core]\n\tworktree = ../../../../side\n".to_owned(), false),
+        ("[core]\n\tworktree = ../../side\n".to_owned(), true),
+    ] {
+        std::fs::write(&config, &text).unwrap();
+        let found = decision(&place, side, command);
         assert_eq!(found.1 == FAILED, moved, "{text}: {}", found.1);
     }
 }

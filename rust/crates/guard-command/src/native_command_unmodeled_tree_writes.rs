@@ -214,7 +214,7 @@ fn roots(text: &str, folders: &[&str], context: PathContext<'_>) -> Option<Vec<P
     // only that one may lie outside every repository.
     let mut roots = Vec::new();
     for (index, place) in places.iter().enumerate() {
-        match root(place) {
+        match root(place)? {
             Some(root) => roots.push(root),
             None if index == 0 && places.len() > 1 => {}
             None => return None,
@@ -272,19 +272,28 @@ fn enter(
 /// Folders read before the scan gives up.
 const MAX_PLACES: usize = 16;
 
-/// The canonical root of the working tree that holds `folder`.
-fn root(folder: &Path) -> Option<PathBuf> {
-    let folder = std::fs::canonicalize(folder).ok()?;
-    let root = folder
+/// The canonical root of the working tree that holds `folder`: `Some(None)`
+/// outside every repository, `None` when a repository is there and its
+/// settings do not settle which tree it writes.
+fn root(folder: &Path) -> Option<Option<PathBuf>> {
+    let Ok(folder) = std::fs::canonicalize(folder) else {
+        return Some(None);
+    };
+    let Some(root) = folder
         .ancestors()
-        .find(|parent| std::fs::symlink_metadata(parent.join(".git")).is_ok())?;
-    keeps_its_tree(root).then(|| root.to_path_buf())
+        .find(|parent| std::fs::symlink_metadata(parent.join(".git")).is_ok())
+    else {
+        return Some(None);
+    };
+    keeps_its_tree(root).then(|| Some(root.to_path_buf()))
 }
 
 /// Whether the repository's own settings leave its working tree at `root`. A
 /// saved `core.worktree` makes Git write somewhere else, and an included file
 /// is not read here. A linked worktree or a submodule names its Git folder in
 /// a `.git` file; a submodule sets `core.worktree` to the folder it stands in.
+/// The settings a linked worktree shares are in the folder `commondir` names,
+/// and Git reads a relative path in them from the worktree's own Git folder.
 fn keeps_its_tree(root: &Path) -> bool {
     let git = root.join(".git");
     let folder = if git.is_dir() {
@@ -298,35 +307,92 @@ fn keeps_its_tree(root: &Path) -> bool {
         };
         root.join(named.trim())
     };
-    ["config", "config.worktree"].iter().all(|name| {
-        let file = folder.join(name);
-        if std::fs::symlink_metadata(&file).is_err() {
-            return true;
-        }
-        small_file(&file).is_some_and(|text| {
-            text.lines()
-                .all(|line| leaves_the_tree(line, &folder, root))
+    let named = folder.join("commondir");
+    let common = if std::fs::symlink_metadata(&named).is_err() {
+        folder.clone()
+    } else {
+        let Some(named) = small_file(&named) else {
+            return false;
+        };
+        folder.join(named.trim())
+    };
+    [common.join("config"), folder.join("config.worktree")]
+        .iter()
+        .all(|file| {
+            if std::fs::symlink_metadata(file).is_err() {
+                return true;
+            }
+            small_file(file).is_some_and(|text| {
+                text.trim_start_matches('\u{feff}')
+                    .lines()
+                    .all(|line| leaves_the_tree(line, &folder, root))
+            })
         })
-    })
 }
 
 /// Whether one line of a Git settings file keeps the working tree at `root`.
 fn leaves_the_tree(line: &str, folder: &Path, root: &Path) -> bool {
-    let line = line.trim();
-    let lower = line.to_ascii_lowercase();
-    if lower.starts_with("[include") {
-        return false;
-    }
+    let mut setting = line.trim();
     // A setting may stand on the line of its section heading.
-    let setting = match line.rsplit_once(']') {
-        Some((_, after)) if line.starts_with('[') => after.trim(),
-        _ => line,
-    };
-    let Some((name, value)) = setting.split_once('=') else {
-        return !setting.eq_ignore_ascii_case("worktree");
-    };
-    !name.trim().eq_ignore_ascii_case("worktree")
-        || std::fs::canonicalize(folder.join(value.trim())).is_ok_and(|place| place == root)
+    while setting.starts_with('[') {
+        if setting.to_ascii_lowercase().starts_with("[include") {
+            return false;
+        }
+        let Some(after) = after_heading(setting) else {
+            return false;
+        };
+        setting = after.trim_start();
+    }
+    let end = setting
+        .find(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
+        .unwrap_or(setting.len());
+    let (name, rest) = setting.split_at(end);
+    !name.eq_ignore_ascii_case("worktree")
+        || rest
+            .trim_start()
+            .strip_prefix('=')
+            .and_then(setting_value)
+            .and_then(|value| std::fs::canonicalize(folder.join(value)).ok())
+            .is_some_and(|place| place == root)
+}
+
+/// What follows a section heading. A quoted subsection may hold a bracket.
+fn after_heading(line: &str) -> Option<&str> {
+    let mut quoted = false;
+    let mut escaped = false;
+    for (at, c) in line.char_indices() {
+        match c {
+            _ if escaped => escaped = false,
+            '\\' => escaped = true,
+            '"' => quoted = !quoted,
+            ']' if !quoted => return Some(&line[at + 1..]),
+            _ => {}
+        }
+    }
+    None
+}
+
+/// The value of a setting as Git reads it, without its quotes and a comment
+/// after it. `None` for an escape, a line that goes on or an open quote.
+fn setting_value(text: &str) -> Option<String> {
+    let mut value = String::new();
+    let mut kept = 0;
+    let mut quoted = false;
+    for c in text.trim_start().chars() {
+        match c {
+            '\\' => return None,
+            '"' => quoted = !quoted,
+            '#' | ';' if !quoted => break,
+            _ => {
+                value.push(c);
+                if quoted || !c.is_whitespace() {
+                    kept = value.len();
+                }
+            }
+        }
+    }
+    value.truncate(kept);
+    (!quoted).then_some(value)
 }
 
 /// The most a Git settings file may hold to be read here.
