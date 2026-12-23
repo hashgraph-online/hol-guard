@@ -177,3 +177,144 @@ fn a_probe_for_git_operation_state_in_a_linked_worktree_reads_nothing() {
     }
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// A build tool keeps its cache in a hidden folder of the project, and an
+/// agent checks for one file in it before deciding whether to rebuild:
+/// `ls <project>/.next/tsconfig.tsbuildinfo 2>/dev/null`. Listing `.next`
+/// itself was already allowed, so the probe for one missing name below it
+/// says no more than that listing did.
+#[test]
+fn a_missing_name_in_a_project_build_folder_reads_nothing() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/absent-listing-fixtures")
+        .join(format!("build-folder-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    for directory in [
+        "app/.git",
+        "app/.next/cache",
+        "app/node_modules/.pnpm",
+        "work",
+    ] {
+        std::fs::create_dir_all(root.join(directory)).unwrap();
+    }
+    let root = std::fs::canonicalize(&root).unwrap();
+    std::fs::write(root.join("app/.git/HEAD"), "ref: refs/heads/main\n").unwrap();
+    std::fs::write(root.join("app/.next/build-manifest.json"), "{}\n").unwrap();
+    let home = root.to_str().unwrap();
+    let app = root.join("app");
+    let app = app.to_str().unwrap();
+    for cwd in [app.to_string(), format!("{home}/work")] {
+        for (command, allowed) in [
+            (
+                format!("ls -la {app}/.next/tsconfig.tsbuildinfo 2>/dev/null"),
+                true,
+            ),
+            (
+                "ls ~/app/.next/tsconfig.tsbuildinfo 2>/dev/null".to_string(),
+                true,
+            ),
+            (format!("ls {app}/.next/cache/webpack/missing"), true),
+            (
+                format!(
+                    "ls -la {app}/tsconfig.tsbuildinfo 2>/dev/null; \
+                     ls {app}/.next/tsconfig.tsbuildinfo 2>/dev/null; echo \"---\""
+                ),
+                true,
+            ),
+            // A dot-leaf below the folder still spells a hidden name.
+            (format!("ls {app}/.next/.env.local"), false),
+            // A package store keeps the review it always had.
+            (
+                format!("ls {app}/node_modules/.pnpm/registry.npmjs.org"),
+                false,
+            ),
+        ] {
+            let result = evaluate_pre_tool_envelope_with_context(
+                "claude-code",
+                "PreToolUse",
+                &json!({"tool_name":"Bash", "tool_input":{"command":command}}),
+                None,
+                None,
+                Some(home),
+                Some(&cwd),
+            );
+            assert_eq!(
+                result.minimum_action == "allow",
+                allowed,
+                "{cwd}: {command} => {} / {}",
+                result.minimum_action,
+                result.reason_code
+            );
+        }
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Agents inventory a toolchain by listing where its global packages would
+/// be, `ls ~/.nvm/versions/node/v24.9.0/lib/node_modules`, and a version that
+/// never had a global install has no `lib`. A listing of the existing version
+/// directory is allowed, so a missing plain name below it says no more than
+/// that listing. Stores and the shared roots keep their review whether or not
+/// the rest of the path is there.
+#[test]
+fn a_probe_below_an_existing_tool_directory_reads_nothing() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/absent-listing-fixtures")
+        .join(format!("tooldir-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join(".nvm/versions/node/v24.9.0/bin")).unwrap();
+    std::fs::create_dir_all(root.join(".nvm/versions/node/v25.2.1/lib/node_modules")).unwrap();
+    std::fs::create_dir_all(root.join(".config/toolcfg")).unwrap();
+    std::fs::create_dir_all(root.join(".config/gh")).unwrap();
+    std::fs::create_dir_all(root.join(".aws")).unwrap();
+    std::fs::create_dir_all(root.join(".ssh")).unwrap();
+    std::fs::create_dir_all(root.join(".codex/sessions")).unwrap();
+    std::fs::create_dir_all(root.join(".claude/projects")).unwrap();
+    std::fs::create_dir_all(root.join("work")).unwrap();
+    let root = std::fs::canonicalize(&root).unwrap();
+    // A link in the existing prefix is judged where it leads.
+    std::os::unix::fs::symlink(root.join(".aws"), root.join(".awslink")).unwrap();
+    let home = root.to_str().unwrap();
+    let cwd = root.join("work");
+    let cwd = cwd.to_str().unwrap();
+    let missing = format!("{home}/.nvm/versions/node/v24.9.0/lib/node_modules");
+    let missing_find = format!("find {missing} -mindepth 1 -maxdepth 1 -type d -print");
+    let missing_ls = format!("ls -la {missing}");
+    for harness in ["omp", "codex"] {
+        for (command, allowed) in [
+            ("ls -la ~/.nvm/versions/node/v24.9.0/lib/node_modules", true),
+            ("ls ~/.nvm/versions/node/v24.9.0/lib", true),
+            (missing_ls.as_str(), true),
+            (missing_find.as_str(), true),
+            ("ls -la ~/.config/toolcfg/plugins/extra", true),
+            ("ls -la ~/.aws/sso/cache", false),
+            ("ls -la ~/.awslink/sso/cache", false),
+            ("ls -la ~/.ssh/keys/extra", false),
+            ("ls -la ~/.config/gh/extra", false),
+            ("ls -la ~/.config/newtool", false),
+            ("ls -la ~/.nvm/versions/node/v24.9.0/.secrets/extra", false),
+            // The harness homes list, but a probe below them keeps its review.
+            ("ls -la ~/.codex/missing", false),
+            ("ls -la ~/.codex/sessions/2026", false),
+            ("ls -la ~/.claude/projects/missing", false),
+        ] {
+            let result = evaluate_pre_tool_envelope_with_context(
+                harness,
+                "PreToolUse",
+                &json!({"tool_name":"bash", "tool_input":{"command":command}}),
+                None,
+                None,
+                Some(home),
+                Some(cwd),
+            );
+            assert_eq!(
+                result.minimum_action == "allow",
+                allowed,
+                "{harness}: {command} => {} / {}",
+                result.minimum_action,
+                result.reason_code
+            );
+        }
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}

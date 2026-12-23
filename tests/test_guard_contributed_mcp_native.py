@@ -13,7 +13,7 @@ from codex_plugin_scanner.guard.models import GuardArtifact, PolicyDecision
 from codex_plugin_scanner.guard.runtime.extension_control_contract import ControlLayerKind, ControlState
 from codex_plugin_scanner.guard.runtime.mcp_protection import build_mcp_server_identity
 from codex_plugin_scanner.guard.store import GuardStore
-from tests.mcp_contribution_loader import load_mcp_contribution_payloads
+from tests.mcp_contribution_loader import catalog_id_for_mcp_id, load_mcp_contribution_payloads
 
 from . import mcp_extension_driver as extension_driver
 from .local_cli_native_fixture import native_local_cli_grant_resident  # noqa: F401
@@ -90,7 +90,7 @@ def test_resident_matches_the_recorded_expectations_for_every_bundled_package(
     assert sorted(native_batch) == sorted(case_batch)
     mismatches: list[str] = []
     for mcp_id, command, package, tool, state in native_batch:
-        catalog_id = "command." + mcp_id.replace(".", "-")
+        catalog_id = catalog_id_for_mcp_id(mcp_id)
         layer = _layer(ControlLayerKind.LOCAL_ADMIN, catalog_id, ControlState.ENABLED, lockdown=lockdown)
         store = _AuthorityStore((layer,))
         artifact = _artifact(_identity(command, package), tool)
@@ -105,6 +105,38 @@ def test_resident_matches_the_recorded_expectations_for_every_bundled_package(
             if expected != actual:
                 mismatches.append(f"{mcp_id} {tool} {action}: {expected} != {actual}")
     assert not mismatches, mismatches[:5]
+
+
+def test_simplelogin_github_launch_reviews_writes_only_after_local_enable() -> None:
+    catalog_id = "command.mcp-simplelogin-mcp"
+    decide = extension_driver.apply_contributed_mcp_decision
+    identity = _identity("npx", "github:enthouan/simplelogin-mcp")
+    disabled = _AuthorityStore()
+    cloud = _AuthorityStore((_layer(ControlLayerKind.SIGNED_CLOUD, catalog_id, ControlState.ENABLED),))
+    local = _AuthorityStore((_layer(ControlLayerKind.LOCAL_ADMIN, catalog_id, ControlState.ENABLED),))
+
+    for tool in ("alias_list", "alias_activity_list"):
+        call = _artifact(identity, tool)
+        assert decide(local, call, "allow") is None
+        assert decide(local, call, "review") is None
+
+    for tool in (
+        "alias_create_random",
+        "alias_create_custom",
+        "contact_create",
+        "alias_update",
+        "alias_delete",
+        "future_tool",
+    ):
+        call = _artifact(identity, tool)
+        assert decide(disabled, call, "allow") is None
+        assert decide(cloud, call, "allow") is None
+        assert decide(local, call, "allow")[:2] == ("review", "catalog-mcp-extension")
+        assert decide(local, call, "block") is None
+
+    for package in ("simplelogin-mcp", "github:enthouan/simplelogin-mcp#example"):
+        call = _artifact(_identity("npx", package), "alias_create_random")
+        assert decide(local, call, "allow") is None
 
 
 def test_recorded_matching_cases_pin_the_endpoint_identity_assertions() -> None:

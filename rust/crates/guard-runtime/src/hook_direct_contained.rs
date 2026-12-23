@@ -145,6 +145,10 @@ fn route_on(
         workspace,
         home_dir,
     );
+    // The snapshot runs pytest with quieter output; the sink judges that
+    // command again before it runs it.
+    let quiet = crate::contained_quiet_pytest::quiet_pytest(original);
+    let original = quiet.as_ref().unwrap_or(original);
     request::write_and_route(temp, payload, original, target, native.as_deref())
 }
 

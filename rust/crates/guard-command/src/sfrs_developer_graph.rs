@@ -18,8 +18,9 @@ use crate::sfrs_constants::{
     READ_ONLY_LOOKUP_COMMANDS, READ_ONLY_LOOKUP_FILTERS, SAFE_STATIC_SHELL_COMMANDS,
 };
 use crate::sfrs_developer_inspection::{
-    find_exec_ls_resolves_safely, read_only_lookup_primary_segment_is_safe,
-    ripgrep_config_is_disabled, static_shell_segment_is_safe,
+    find_exec_ls_resolves_safely, lsof_read_only_args_are_safe,
+    read_only_lookup_primary_segment_is_safe, ripgrep_config_is_disabled,
+    static_shell_segment_is_safe,
 };
 use crate::sfrs_gh_service::classify_with;
 use crate::sfrs_interpreter_scripts::{
@@ -329,6 +330,17 @@ fn segment_effect(
     {
         return done(DeveloperShellEffect::StreamFilter);
     }
+    // A recursive process probe needs an explicit original workspace, not
+    // merely a directory inferred from a leading cd or the home directory.
+    if command_name == "lsof" {
+        return (command_index == 0
+            && segment.tokens[command_index] == "lsof"
+            && read_only_lookup_may_be_primary(true, &segment.control_before, safe_pipe_filter)
+            && inputs
+                .cwd
+                .is_some_and(|root| lsof_read_only_args_are_safe(&args, &segment_root, root)))
+        .then(|| (command_name.clone(), DeveloperShellEffect::LocalRead));
+    }
     if safe_cli_metadata_segment_is_safe(
         &command_name,
         &args,
@@ -414,6 +426,12 @@ fn lookup_primary_is_safe(
         return false;
     }
     let prefix = &segment.tokens[..command_index];
+    // Docker environment prefixes can retarget the daemon or credentials.
+    // Keep those forms under review; only the plain local read shapes below
+    // qualify for automatic relaxation.
+    if matches!(command_name, "docker" | "lsof") && !prefix.is_empty() {
+        return false;
+    }
     if command_name == "rg"
         && !ripgrep_config_is_disabled(args)
         && prefix

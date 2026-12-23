@@ -70,14 +70,14 @@ _SAFE_KEY_EXCEPTIONS: Final = frozenset(
 )
 _SERIALIZERS: Final = (
     (
-        "src/codex_plugin_scanner/guard/hook_review/hook_metrics.py",
+        "src/codex_plugin_scanner/guard/route_metrics.py",
         "_snapshot_locked",
-        "HookMetricsRecorder",
+        "RouteMetricsRecorder",
     ),
     (
-        "src/codex_plugin_scanner/guard/hook_review/hook_metrics.py",
+        "src/codex_plugin_scanner/guard/route_metrics.py",
         "snapshot",
-        "HookMetricsRecorder",
+        "RouteMetricsRecorder",
     ),
 )
 
@@ -185,11 +185,11 @@ def _static_failures(root: Path) -> list[str]:
                 failure = _key_failure(key, f"{relative}:{child.lineno}")
                 if failure is not None:
                     failures.append(failure)
-    route = root / "src/codex_plugin_scanner/guard/native_route_receipt.py"
-    if not route.is_file():
-        failures.append("native route receipt module is missing")
-    elif "ContextVar" not in _read(route):
-        failures.append("native route receipt is not request-local")
+    if (root / "src/codex_plugin_scanner/guard/native_route_receipt.py").is_file():
+        failures.append("benchmark hook route markers must stay out of the runtime package")
+    route = root / "ci/native_runtime/post_tool_review.py"
+    if not route.is_file() or "ContextVar" not in _read(route):
+        failures.append("benchmark hook route tracking is not request-local")
     return failures
 
 
@@ -231,9 +231,9 @@ def _dynamic_failures() -> list[str]:
         if not validate_artifact(artifact):
             failures.append("dynamic privacy probe accepted a raw-content adversarial artifact")
     try:
-        from codex_plugin_scanner.guard.hook_review.hook_metrics import HookMetricsRecorder
+        from codex_plugin_scanner.guard.route_metrics import RouteMetricsRecorder
 
-        metrics = HookMetricsRecorder()
+        metrics = RouteMetricsRecorder()
         metrics.record_route("native_resident")
         metrics.record_failure(stage="engine", exception_type="RuntimeError")
         # The evidence record itself is serialized by the Rust writer now, so

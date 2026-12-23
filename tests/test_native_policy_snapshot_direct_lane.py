@@ -34,6 +34,7 @@ class _Publisher(NativePolicySnapshotDirectLaneAck):
     def __init__(self, guard_home: Path) -> None:
         self.guard_home = guard_home
         self._acked = False
+        self._withdraw_abandoned_direct_lane_ack()
 
 
 def _publisher(tmp_path: Path) -> _Publisher:
@@ -84,7 +85,7 @@ def test_binding_closes_the_lane_over_resident_limits() -> None:
     assert direct_lane_binding(inputs=(), workspaces=workspaces) is None
 
 
-def test_ack_follows_the_barrier(tmp_path: Path) -> None:
+def test_ack_follows_the_barrier(tmp_path: Path, native_hook_force: Path) -> None:
     publisher = _publisher(tmp_path)
     ack = publisher._direct_lane_ack_path()
 
@@ -99,7 +100,11 @@ def test_ack_follows_the_barrier(tmp_path: Path) -> None:
     assert 0 < body["lease_expires_at_ms"] - direct_lane._now_ms() <= DIRECT_LANE_ACK_LEASE_MS
     assert stat.S_IMODE(ack.stat().st_mode) == 0o600
     assert stat.S_IMODE(ack.parent.stat().st_mode) == 0o700
-    assert [entry.name for entry in ack.parent.iterdir()] == [ack.name]
+    # No temporary file is left behind; the shared lock and this writer's
+    # liveness lock for generation 3 stay.
+    assert sorted(entry.name for entry in ack.parent.iterdir()) == sorted(
+        [ack.name, f".{ack.name}.lock", f".{ack.name}.3.live"]
+    )
 
     publisher._acked = False
     assert not ack.exists()
@@ -107,35 +112,77 @@ def test_ack_follows_the_barrier(tmp_path: Path) -> None:
     assert not ack.exists()
 
 
-def test_init_withdraws_an_ack_left_by_a_previous_daemon(tmp_path: Path) -> None:
+def test_init_withdraws_an_ack_left_by_a_previous_daemon(tmp_path: Path, native_hook_force: Path) -> None:
     first = _publisher(tmp_path)
     first._acked = True
     first._publish_direct_lane_ack({"generation": 3, "policy_digest": DIGEST})
     assert first._direct_lane_ack_path().exists()
+    # The kernel releases the liveness lock when the daemon's process exits.
+    first._release_direct_lane_liveness()
 
     _Publisher(tmp_path)
 
     assert not first._direct_lane_ack_path().exists()
 
 
-def test_lease_renews_only_near_expiry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_request_process_publisher_leaves_the_live_daemon_ack_alone(tmp_path: Path, native_hook_force: Path) -> None:
+    # Request and hook processes build publishers of their own for the same
+    # Guard home. Starting one, or closing one that never wrote an ACK, used to
+    # delete the daemon's ACK and send every direct hook to the daemon.
+    daemon = _publisher(tmp_path)
+    daemon._acked = True
+    daemon._publish_direct_lane_ack({"generation": 3, "policy_digest": DIGEST})
+    ack = daemon._direct_lane_ack_path()
+    written = ack.read_bytes()
+
+    request = _Publisher(tmp_path)
+    assert ack.read_bytes() == written
+
+    request._acked = True
+    request.enable_direct_evidence_drain(False)
+    request._acked = False
+    assert ack.read_bytes() == written
+
+    daemon._acked = False
+    assert not ack.exists()
+
+
+def test_a_withdrawal_leaves_a_newer_ack_another_publisher_wrote(tmp_path: Path, native_hook_force: Path) -> None:
+    older = _publisher(tmp_path)
+    older._acked = True
+    older._publish_direct_lane_ack({"generation": 3, "policy_digest": DIGEST})
+    newer = _Publisher(tmp_path)
+    newer._acked = True
+    newer._publish_direct_lane_ack({"generation": 4, "policy_digest": "b" * 64})
+
+    older._acked = False
+    assert json.loads(newer._direct_lane_ack_path().read_bytes())["generation"] == 4
+
+    newer._acked = False
+    assert not newer._direct_lane_ack_path().exists()
+
+
+def test_lease_renews_only_near_expiry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, native_hook_force: Path
+) -> None:
     publisher = _publisher(tmp_path)
     clock = [1_000_000]
     monkeypatch.setattr(direct_lane, "_now_ms", lambda: clock[0])
     publisher._acked = True
     publisher._publish_direct_lane_ack({"generation": 3, "policy_digest": DIGEST})
     ack = publisher._direct_lane_ack_path()
+    initial_expiry = json.loads(ack.read_bytes())["lease_expires_at_ms"]
 
-    clock[0] += 1_000
+    clock[0] = initial_expiry - DIRECT_LANE_ACK_LEASE_MS + 1_000
     publisher._renew_direct_lane_ack()
-    assert json.loads(ack.read_bytes())["lease_expires_at_ms"] == 1_000_000 + DIRECT_LANE_ACK_LEASE_MS
+    assert json.loads(ack.read_bytes())["lease_expires_at_ms"] == initial_expiry
 
-    clock[0] += DIRECT_LANE_ACK_LEASE_MS
+    clock[0] = initial_expiry - 1
     publisher._renew_direct_lane_ack()
-    assert json.loads(ack.read_bytes())["lease_expires_at_ms"] == clock[0] + DIRECT_LANE_ACK_LEASE_MS
+    assert json.loads(ack.read_bytes())["lease_expires_at_ms"] > initial_expiry
 
 
-def test_ack_refuses_a_directory_it_does_not_own_as_private(tmp_path: Path) -> None:
+def test_ack_refuses_a_directory_it_does_not_own_as_private(tmp_path: Path, native_hook_force: Path) -> None:
     publisher = _publisher(tmp_path)
     target = tmp_path / "elsewhere"
     target.mkdir()
@@ -249,7 +296,7 @@ def test_local_cli_rule_probe_fails_toward_the_daemon() -> None:
     assert local_cli_block_rules_present(_Store(RuntimeError("locked"))) is True
 
 
-def test_local_cli_rule_change_closes_only_the_direct_lane(tmp_path: Path) -> None:
+def test_local_cli_rule_change_closes_only_the_direct_lane(tmp_path: Path, native_hook_force: Path) -> None:
     publisher = _publisher(tmp_path)
     ack = publisher._direct_lane_ack_path()
     publisher._acked = True
@@ -273,7 +320,7 @@ def test_local_cli_rule_change_closes_only_the_direct_lane(tmp_path: Path) -> No
     assert not ack.exists()
 
 
-def test_evidence_drain_binds_only_while_enabled(tmp_path: Path) -> None:
+def test_evidence_drain_binds_only_while_enabled(tmp_path: Path, native_hook_force: Path) -> None:
     publisher = _publisher(tmp_path)
     ack = publisher._direct_lane_ack_path()
     assert not publisher.direct_evidence_bound()
@@ -289,7 +336,7 @@ def test_evidence_drain_binds_only_while_enabled(tmp_path: Path) -> None:
     assert not publisher.direct_evidence_bound()
 
 
-def test_a_stopped_drain_rejects_an_in_flight_evidence_ack(tmp_path: Path) -> None:
+def test_a_stopped_drain_rejects_an_in_flight_evidence_ack(tmp_path: Path, native_hook_force: Path) -> None:
     publisher = _publisher(tmp_path)
     ack = publisher._direct_lane_ack_path()
     publisher.enable_direct_evidence_drain(True)

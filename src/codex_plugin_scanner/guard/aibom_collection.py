@@ -6,13 +6,14 @@ import time
 import uuid
 from datetime import timedelta
 
-from .adapters.base import HarnessContext
 from .aibom_content_upload import (
     GuardAibomPrimaryContentSource,
 )
+from .aibom_mcp_surface_runtime import mcp_surface_claims_scope
 from .aibom_models import (
     AibomCliOptions,
 )
+from .harness_context import HarnessContext
 from .harness_tool_version import tool_version_from_detection
 from .inventory_contract import (
     GuardAgentInventorySnapshot,
@@ -35,52 +36,53 @@ def collect_aibom_snapshots(
     resolved = options or api.AibomCliOptions()
     snapshots: list[api.GuardAgentInventorySnapshot] = []
     remaining_cisco_timeout_seconds = resolved.cisco_timeout_seconds
-    for detection in api.detect_all(context):
-        if not detection.installed and not detection.artifacts:
-            continue
-        cisco_started = time.monotonic()
-        cisco_runs = api.run_cisco_inventory_scans(
-            harness=str(getattr(detection, "harness", "unknown")),
-            context=context,
-            detection=detection,
-            mcp_mode=resolved.cisco_mcp_scan,
-            skill_mode=resolved.cisco_skill_scan,
-            timeout_seconds=remaining_cisco_timeout_seconds,
-        )
-        if remaining_cisco_timeout_seconds is not None:
-            remaining_cisco_timeout_seconds = max(
-                remaining_cisco_timeout_seconds - max(time.monotonic() - cisco_started, 0.0),
-                0.0,
+    with mcp_surface_claims_scope(getattr(context, "guard_home", None)):
+        for detection in api.detect_all(context):
+            if not detection.installed and not detection.artifacts:
+                continue
+            cisco_started = time.monotonic()
+            cisco_runs = api.run_cisco_inventory_scans(
+                harness=str(getattr(detection, "harness", "unknown")),
+                context=context,
+                detection=detection,
+                mcp_mode=resolved.cisco_mcp_scan,
+                skill_mode=resolved.cisco_skill_scan,
+                timeout_seconds=remaining_cisco_timeout_seconds,
             )
-        artifacts = api.cloud_inventory_artifacts_from_detection(
-            detection,
-            home_dir=context.home_dir,
-            workspace_dir=context.workspace_dir,
-        )
-        # Redaction asks the resident of the home this inventory belongs to,
-        # not whichever home the calling thread last bound.
-        with bound_context_digest_home(getattr(context, "guard_home", None)):
-            snapshot = api.inventory_snapshot_from_detection(
+            if remaining_cisco_timeout_seconds is not None:
+                remaining_cisco_timeout_seconds = max(
+                    remaining_cisco_timeout_seconds - max(time.monotonic() - cisco_started, 0.0),
+                    0.0,
+                )
+            artifacts = api.cloud_inventory_artifacts_from_detection(
                 detection,
-                generated_at=generated_at,
                 home_dir=context.home_dir,
                 workspace_dir=context.workspace_dir,
-                runtime_version=tool_version_from_detection(detection),
-                cisco_runs=cisco_runs,
-                include_symlinks=resolved.include_symlinks,
-                follow_unsafe_symlinks=resolved.follow_unsafe_symlinks,
-                trust_attestation_context=trust_attestation_context,
-                artifacts=artifacts,
             )
-        snapshots.append(snapshot)
-        if primary_content_sources is not None:
-            primary_content_sources.extend(
-                api.primary_content_sources_from_artifacts(
-                    artifacts,
-                    snapshot,
+            # Redaction asks the resident of the home this inventory belongs to,
+            # not whichever home the calling thread last bound.
+            with bound_context_digest_home(getattr(context, "guard_home", None)):
+                snapshot = api.inventory_snapshot_from_detection(
+                    detection,
+                    generated_at=generated_at,
+                    home_dir=context.home_dir,
                     workspace_dir=context.workspace_dir,
+                    runtime_version=tool_version_from_detection(detection),
+                    cisco_runs=cisco_runs,
+                    include_symlinks=resolved.include_symlinks,
+                    follow_unsafe_symlinks=resolved.follow_unsafe_symlinks,
+                    trust_attestation_context=trust_attestation_context,
+                    artifacts=artifacts,
                 )
-            )
+            snapshots.append(snapshot)
+            if primary_content_sources is not None:
+                primary_content_sources.extend(
+                    api.primary_content_sources_from_artifacts(
+                        artifacts,
+                        snapshot,
+                        workspace_dir=context.workspace_dir,
+                    )
+                )
     return tuple(snapshots)
 
 

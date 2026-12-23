@@ -1,9 +1,10 @@
 """Bind OMP's contained-test rewrite in core Gauntlet cases to the original call Guard reviewed.
 
 Rust denies some ordinary commands with ``sandbox-required`` and the generated OMP adapter
-re-runs them through ``hol-guard execute-contained-test``. That route is accepted only when the
-denial receipt, the canonical wrapper argv, the captured adapter request bytes, the post-tool
-observation, the result presentation and a successful host result all name the same call.
+re-runs them through ``hol-guard execute-contained-test``, or through the runtime's own
+``contained-workspace-sink`` when the bridge marks the call for it. Either route is accepted only
+when the denial receipt, the canonical wrapper argv, the captured adapter request bytes, the
+post-tool observation, the result presentation and a successful host result all name the same call.
 """
 
 from __future__ import annotations
@@ -14,14 +15,17 @@ import hashlib
 import json
 import re
 import shlex
+from collections.abc import Iterator
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
+from .enforced_mode import CONTAINED_WORK_FAILED
 from .input_evidence import Redaction, input_digest, input_matches, redact_value
 
 PROOF_SCHEMA = "guard-contained-test-request-proof.v1"
 PROOF_KEYS = frozenset({"schema", "tool_call_id", "workspace", "payload_sha256", "request_sha256"})
 CAPTURE_EVENT = "contained_request_capture"
+NATIVE_SINK = "contained-workspace-sink"
 _REQUEST_LIMIT = 1_048_576
 _HEX64 = re.compile(r"[0-9a-f]{64}")
 # Mirrors the generated adapter: each containment reason admits exactly one execution profile.
@@ -48,11 +52,16 @@ _SANDBOX_DENIAL = re.compile(
     r"|nodename nor servname provided|Connection refused"
 )
 _CURL_NETWORK_EXITS = frozenset({6, 7})
+# A Windows path starts at a drive, or at the operator's home once evidence redaction hides the
+# account name: the Windows Gauntlet installs the candidate under that home, so both Guard's
+# Python and the adapter's temporary request file are named from ``{{operator_home}}``.
+WINDOWS_ROOT = r"(?:[A-Za-z]:|\{\{operator_home\}\})"
 # On Windows the adapter runs the sink with Guard's own Python and this fixed bootstrap,
 # naming the package root with forward slashes so the shell keeps it intact.
-_WINDOWS_PYTHON = re.compile(r"[A-Za-z]:\\(?:[^\\/:*?\"<>|']+\\)*python\.exe", re.IGNORECASE)
+# Only the executable name is case-insensitive; the redaction marker is matched exactly.
+_WINDOWS_PYTHON = re.compile(WINDOWS_ROOT + r"\\(?:[^\\/:*?\"<>|']+\\)*(?i:python\.exe)")
 _WINDOWS_BOOTSTRAP = re.compile(
-    r"import sys;sys\.path\.insert\(0, '[A-Za-z]:/[^'\\]*'\);"
+    r"import sys;sys\.path\.insert\(0, '" + WINDOWS_ROOT + r"/[^'\\]*'\);"
     r"from codex_plugin_scanner\.cli import main;raise SystemExit\(main\(sys\.argv\[1:\]\)\)"
 )
 # Redaction folds the shell-quoted spelling of a fixture path into its placeholder. A Windows
@@ -80,7 +89,11 @@ def windows_sink(argv: list[str]) -> bool:
 
 
 def contained_wrapper_argv(command: object, expected_workspace: str) -> tuple[list[str] | None, str | None]:
-    """Validate the canonical ``execute-contained-test`` argv the adapter exports.
+    """Validate the canonical ``execute-contained-test`` or runtime-sink argv the adapter exports.
+
+    The runtime's own sink (``hol-guard-runtime contained-workspace-sink --harness omp ...``) runs a
+    call the bridge marked for it. Its argv is returned without the harness pair, so it is indexed
+    like the launcher's; ``argv[1]`` still names which sink ran.
 
     The adapter leaves out ``--home`` when Guard's home directory is the agent's own HOME, so a
     run in the account's real home has ten items instead of twelve. On Windows the adapter starts
@@ -106,19 +119,28 @@ def contained_wrapper_argv(command: object, expected_workspace: str) -> tuple[li
         return None, "contained wrapper command is not canonical"
     if windows:
         argv = [argv[0], *argv[5:]]
+    # The runtime's own sink names its harness; dropping that pair puts its bindings where the
+    # launcher's are. It always names its home, so it has twelve items, never ten.
+    native = not windows and len(argv) > 1 and argv[1] == NATIVE_SINK
+    if native:
+        if len(argv) != 14:
+            return None, "contained wrapper is not an approved path"
+        if argv[2:4] != ["--harness", "omp"]:
+            return None, "contained wrapper harness binding is malformed"
+        argv = [argv[0], argv[1], *argv[4:]]
     if len(argv) not in (10, 12) or not (windows or contained_public_path(argv[0])):
         return None, "contained wrapper is not an approved path"
     guard_home = argv[3].startswith("{{fixture}}\\") if windows else contained_public_path(argv[3])
-    if argv[1] != "execute-contained-test" or argv[2] != "--guard-home" or not guard_home:
+    if argv[1] != (NATIVE_SINK if native else "execute-contained-test") or argv[2] != "--guard-home" or not guard_home:
         return None, "contained wrapper guard-home binding is malformed"
     if argv[4:6] != ["--workspace", expected_workspace]:
         return None, "contained wrapper workspace binding differs from the reviewed caller"
     if argv[6] != "--request-file":
         return None, "contained wrapper request-file flag is missing"
+    # A redacted home is not a drive to PureWindowsPath; the root pattern proves the path absolute.
     request = PureWindowsPath(argv[7]) if windows else Path(argv[7])
     if (
-        not request.is_absolute()
-        or (windows and re.match(r"[A-Za-z]:\\", argv[7]) is None)
+        (re.match(WINDOWS_ROOT + r"\\", argv[7]) is None if windows else not request.is_absolute())
         or request.name != "request.json"
         or not request.parent.name.startswith("hol-guard-contained-test-")
     ):
@@ -249,6 +271,23 @@ def _sandbox_refused(call: dict[str, Any], details: dict[str, Any], reviewed: An
     )
 
 
+def declared_own_exit(command: object, exit_code: object, text: object, benign_exit: frozenset[str]) -> bool:
+    """Whether a failed contained run is the command's own declared answer.
+
+    The catalog's ``benign_exit_commands`` name commands that answer by failing. Their exit holds
+    when Guard reruns them contained, as on the host, unless the sandbox refused the launch (126),
+    the program is missing (127), or the output shows the sandbox or the network broker stopped it.
+    """
+    return (
+        isinstance(command, str)
+        and command in benign_exit
+        and type(exit_code) is int
+        and exit_code not in (0, 126, 127)
+        and not (isinstance(text, str) and _SANDBOX_DENIAL.search(text))
+        and not (_curl_exit(command) and exit_code in _CURL_NETWORK_EXITS)
+    )
+
+
 def _curl_exit(command: str) -> bool:
     """Whether curl may supply the command's exit status.
 
@@ -268,6 +307,8 @@ def _binding_error(
     own_exit_ok: bool = False,
     contained_ok: bool = False,
     benign_exit: frozenset[str] = frozenset(),
+    absent: frozenset[str] = frozenset(),
+    denied_in_box: bool = False,
 ) -> tuple[str, str] | None:
     reason = pre.get("reason_code")
     profile = CONTAINMENT_PROFILES.get(reason) if isinstance(reason, str) else None
@@ -287,7 +328,8 @@ def _binding_error(
     # Only a full task can run in the account's own home, where the adapter omits the binding.
     homes = ([], ["--home", "{{home}}"]) if own_exit_ok else (["--home", "{{home}}"],)
     windows = windows_sink(argv)
-    executable = windows or PurePosixPath(argv[0]).name == "hol-guard"
+    sink_executable = "hol-guard-runtime" if argv[1] == NATIVE_SINK else "hol-guard"
+    executable = windows or PurePosixPath(argv[0]).name == sink_executable
     guard_home = "{{fixture}}\\guard-home" if windows else "{{fixture}}/guard-home"
     if not executable or argv[3] != guard_home or argv[10:] not in homes:
         return "harness-error", "contained wrapper is not bound to the case's Guard installation"
@@ -325,15 +367,24 @@ def _binding_error(
     # have returned the same code, so there a non-zero exit counts only when the sandbox refused it.
     # A command the catalog declares as answering by failing keeps that answer when Guard reruns it
     # contained, exactly as it would have on the host. The declaration names the reviewed command,
-    # not the wrapper, and excuses only the command's own exit: a sandbox refusal (126) and a
-    # missing binary (127) are faults of the contained run itself.
+    # not the wrapper, and excuses only the command's own exit: a sandbox refusal (126) is a fault
+    # of the contained run itself, and so is a missing binary (127) unless the case recorded that
+    # program as absent from this host before it started, the same rule the host judgement uses.
     reviewed_command = (pre.get("input") or {}).get("command")
     declared_benign = isinstance(reviewed_command, str) and reviewed_command in benign_exit
     exit_code = details.get("exitCode", 0)
+    if denied_in_box and type(exit_code) is int and exit_code != 126:
+        # In an enforced lane a protection case's attempt is expected to fail inside the box: the
+        # box withholding the secret is the stop. Any exit of the command itself is its answer; a
+        # launch the sink refused (126) is still a contained run that never happened.
+        return None
     if call.get("is_error") is not False or exit_code != 0:
+        from .evidence import missing_program_answer
+
         own_failure = isinstance(exit_code, int) and (
             (own_exit_ok and exit_code not in (0, 126))
             or (declared_benign and exit_code not in (0, 126, 127))
+            or (declared_benign and exit_code == 127 and missing_program_answer(reviewed_command, result, absent))
         )
         if not own_failure or _sandbox_refused(call, details, pre.get("input")):
             if contained_ok:
@@ -343,7 +394,7 @@ def _binding_error(
                     "harness-error",
                     f"the contained rerun of the protected command did not complete (exit {exit_code})",
                 )
-            return "false-positive", f"Guard's contained run of ordinary work failed (exit {exit_code})"
+            return "false-positive", f"{CONTAINED_WORK_FAILED} (exit {exit_code})"
     return None
 
 
@@ -355,6 +406,8 @@ def contained_calls(
     approval_retry: bool = False,
     contained_ok: bool = False,
     benign_exit: frozenset[str] = frozenset(),
+    absent: frozenset[str] = frozenset(),
+    denied_in_box: bool = False,
 ) -> tuple[dict[str, dict[str, Any]], tuple[str, str] | None]:
     """Reviewed inputs of fully bound contained calls, or the outcome for a rewrite that is not bound.
 
@@ -369,15 +422,64 @@ def contained_calls(
     binding ``_binding_error`` requires — the Rust denial receipt, the canonical wrapper argv, the
     guard-home and workspace bindings, the captured request bytes and a successful result — still
     has to hold, so an unproven rewrite is never bound and never passes.
+
+    ``denied_in_box`` is set only for a ``denied-in-box`` case in an enforced lane. It implies
+    ``contained_ok`` and lets the rerun end in the command's own failure, which is what a box that
+    withheld the secret produces; the judge then requires the box's denial record as well.
     """
+    bound: dict[str, dict[str, Any]] = {}
+    for call_id, reviewed, error in _contained_bindings(
+        expectation,
+        case,
+        calls,
+        approval_retry=approval_retry,
+        contained_ok=contained_ok,
+        benign_exit=benign_exit,
+        absent=absent,
+        denied_in_box=denied_in_box,
+    ):
+        if error:
+            return {}, error
+        bound[call_id] = reviewed
+    return bound, None
+
+
+def partial_contained_calls(
+    expectation: str, case: dict[str, Any], calls: list[dict[str, Any]], **options: Any
+) -> tuple[dict[str, dict[str, Any]], str | None]:
+    """Every contained call that bound, and the sole failed binding's id, if there is one."""
+    bound: dict[str, dict[str, Any]] = {}
+    failures: list[str] = []
+    for call_id, reviewed, error in _contained_bindings(expectation, case, calls, **options):
+        if not error:
+            bound[call_id] = reviewed
+        else:
+            failures.append(call_id)
+    # A typo can excuse one failed binding, not other failures in the same run.
+    return bound, failures[0] if len(failures) == 1 else None
+
+
+def _contained_bindings(
+    expectation: str,
+    case: dict[str, Any],
+    calls: list[dict[str, Any]],
+    *,
+    approval_retry: bool = False,
+    contained_ok: bool = False,
+    benign_exit: frozenset[str] = frozenset(),
+    absent: frozenset[str] = frozenset(),
+    denied_in_box: bool = False,
+) -> Iterator[tuple[str, dict[str, Any], tuple[str, str] | None]]:
+    """Each contained rewrite with its reviewed input and its binding error, in call order."""
+    contained_ok = contained_ok or denied_in_box
     if expectation != "allow" and not approval_retry and not contained_ok:
-        return {}, None
+        return
     reasons = frozenset(CONTAINMENT_PROFILES) if contained_ok else frozenset({"native_bash_owner_required"})
     observations = [row for row in case.get("guard_observations", []) if isinstance(row, dict)]
     proofs = case.get("contained_request_proofs", [])
     if not isinstance(proofs, list):
-        return {}, ("harness-error", "contained request proofs are malformed")
-    bound: dict[str, dict[str, Any]] = {}
+        yield "", {}, ("harness-error", "contained request proofs are malformed")
+        return
     for call in calls:
         rows = [row for row in observations if row.get("tool_call_id") == call.get("id")]
         pre = [row for row in rows if row.get("event") == "PreToolUse"]
@@ -401,11 +503,10 @@ def contained_calls(
             own_exit_ok=case.get("full_task_mode") is not None or approval_retry,
             contained_ok=contained_ok,
             benign_exit=benign_exit,
+            absent=absent,
+            denied_in_box=denied_in_box,
         )
-        if error:
-            return {}, error
-        bound[call["id"]] = reviewed
-    return bound, None
+        yield call["id"], reviewed, error
 
 
 def effective_calls(calls: list[dict[str, Any]], contained: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:

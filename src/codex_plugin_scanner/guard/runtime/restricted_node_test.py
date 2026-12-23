@@ -59,6 +59,11 @@ def run_restricted_node_test(
     if timeout_seconds <= 0 or timeout_seconds > 86400:
         raise RestrictedPytestError(_INVALID, "Protected Node timeout must be between 1 second and 24 hours.")
     plan = prepared_plan or prepare_restricted_node_test(command, workspace=workspace, cwd=cwd)
+    if plan.profile_version == NODE_TEST_READ_ONLY_PROFILE_VERSION and plan.backend == "windows-appcontainer":
+        # The native runner stages a private copy and publishes nothing back.
+        from .restricted_node_tool import _run_windows_node_tool
+
+        return _run_windows_node_tool(plan, timeout_seconds=timeout_seconds, merge_stderr=merge_stderr)
     if plan.profile_version != NODE_TEST_READ_ONLY_PROFILE_VERSION or plan.backend not in {
         "macos-seatbelt",
         "linux-bubblewrap",

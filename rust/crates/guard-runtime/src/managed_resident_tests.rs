@@ -45,6 +45,81 @@ fn startup_wait_honors_remaining_caller_budget() {
     );
 }
 
+/// Concurrent cold callers share the start already in flight. While one
+/// caller holds the home-wide startup lock, every other caller waits within
+/// its own budget for that resident and never starts one of its own.
+#[cfg(unix)]
+#[test]
+fn concurrent_callers_share_the_start_in_flight() {
+    let root = std::env::temp_dir().join(format!(
+        "hol-guard-startup-single-flight-{}-{}",
+        std::process::id(),
+        crate::unique_nanos::unique_nanos()
+    ));
+    fs::create_dir(&root).unwrap();
+    fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
+    let lock = crate::resident_state::acquire_startup_lock(&root)
+        .unwrap()
+        .unwrap();
+    let caller_budget = Duration::from_millis(1_500);
+    let scheduling_allowance = Duration::from_millis(750);
+    let started = Instant::now();
+    let results: Vec<Result<Vec<u8>, String>> = std::thread::scope(|scope| {
+        let callers: Vec<_> = (0..8)
+            .map(|_| scope.spawn(|| client_request(&root, b"{}", caller_budget)))
+            .collect();
+        callers
+            .into_iter()
+            .map(|caller| caller.join().expect("caller thread"))
+            .collect()
+    });
+    let elapsed = started.elapsed();
+    drop(lock);
+    let spawn_marks: Vec<String> = walk_names(&root)
+        .into_iter()
+        .filter(|name| name == "restart-budget.lock" || name == "lifecycle-journal.json")
+        .collect();
+    fs::remove_dir_all(&root).unwrap();
+
+    for result in &results {
+        assert!(
+            matches!(
+                result.as_ref().map_err(String::as_str),
+                Err("native_resident_start_in_progress" | "native_client_deadline_exceeded")
+            ),
+            "a waiter must not answer or start: {result:?}"
+        );
+    }
+    assert!(
+        spawn_marks.is_empty(),
+        "a waiter reached the spawn step: {spawn_marks:?}"
+    );
+    assert!(
+        elapsed < caller_budget + scheduling_allowance,
+        "waiters outlived their budget: {elapsed:?}"
+    );
+}
+
+#[cfg(unix)]
+fn walk_names(root: &std::path::Path) -> Vec<String> {
+    // An unreadable directory fails the test: skipping it could hide a
+    // start attempt's marks.
+    let mut names = Vec::new();
+    let mut pending = vec![root.to_path_buf()];
+    while let Some(directory) = pending.pop() {
+        let entries = fs::read_dir(&directory)
+            .unwrap_or_else(|error| panic!("read {}: {error}", directory.display()));
+        for entry in entries {
+            let entry = entry.expect("directory entry");
+            if entry.file_type().expect("entry type").is_dir() {
+                pending.push(entry.path());
+            }
+            names.push(entry.file_name().to_string_lossy().into_owned());
+        }
+    }
+    names
+}
+
 #[test]
 fn zero_client_timeout_rejects_before_state_mutation() {
     let root = std::env::temp_dir().join(format!(
@@ -394,3 +469,28 @@ mod owner_lock_tests; // includes managed_owner_lock_rejects_second_process cont
 
 #[path = "managed_resident_retry_tests.rs"]
 mod retry_tests;
+
+#[test]
+fn a_generation_bound_stop_names_only_the_resident_it_checked() {
+    // Recovery checks one resident and then stops it. A replacement started
+    // in between has a new start marker and must be left alone.
+    let state = crate::resident_state::ResidentState {
+        schema: String::new(),
+        generation: 1,
+        process_id: 4242,
+        process_start_marker: "checked-start".to_owned(),
+        owner_process_id: 1,
+        owner_process_start_marker: String::new(),
+        runtime_sha256: String::new(),
+        transport: String::new(),
+        endpoint: String::new(),
+        unix_endpoint_identity: None,
+        token_hex: String::new(),
+        created_ms: 1,
+        state_mac: String::new(),
+    };
+    assert!(names_resident(None, &state));
+    assert!(names_resident(Some((4242, "checked-start")), &state));
+    assert!(!names_resident(Some((4242, "replacement-start")), &state));
+    assert!(!names_resident(Some((4243, "checked-start")), &state));
+}

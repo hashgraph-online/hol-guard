@@ -4,22 +4,24 @@
 //! The literal prefix and every literal component must be plain: no `..`
 //! after the prefix, no hidden name other than benign project metadata, and
 //! no links between the screening root and any match.
+#[path = "glob_expand_entries.rs"]
+mod entries;
 #[path = "glob_scope.rs"]
-mod glob_scope;
+pub(super) mod glob_scope;
 
 use super::{
     hidden_allowed, ReadContext, HAZARDS, MAX_GLOB_ENTRIES, MAX_GLOB_MATCHES, MAX_WALK_DEPTH,
     MAX_WALK_ENTRIES, SECRET_EXTENSIONS,
 };
-use crate::pretool::search::glob_matches;
+use crate::pretool::search::{glob_class::unmodeled_bracket_class, glob_matches};
+use entries::{component_matches, descends_through, nested_directories, traversable};
 use std::path::{Path, PathBuf};
 
 const GLOB_CHARACTERS: [char; 3] = ['*', '?', '['];
 
 /// Expand a glob. `None` when any step is ambiguous: dot components, `..`,
 /// links to directories, an absolute or `~` prefix outside a repository below
-/// home, or too many matches. A pattern matching nothing is an empty list, so
-/// a caller can tell it apart from an unsafe match.
+/// home, or too many matches. Matching nothing is an empty list, not `None`.
 ///
 /// A component made only of `*` (such as `**`) is expanded as the union of
 /// what shells do with it: zero or more nested directories with `globstar`,
@@ -36,6 +38,23 @@ pub(super) fn expand_glob_matches_strict(
     context: ReadContext<'_>,
 ) -> Option<Vec<PathBuf>> {
     expand(value, context, Mode::STRICT, Screen::Contents)
+}
+
+/// True when even [`expand_glob_matches`] folds case for `value`, as for a
+/// hidden or `../` scope, so its list can name what a shell does not match.
+pub(super) fn shell_list_folds_case(value: &str, context: ReadContext<'_>) -> bool {
+    glob_scope::glob_base(value, context).is_none_or(|scope| scope.strict)
+}
+
+/// [`expand_glob_matches_strict`] for a command that prints matched names and
+/// never their contents. A last component led by a literal `.` then stands for
+/// hidden names `ls -a` already prints, so an empty result also proves that
+/// `ls .eslintrc*` probes for an optional file that is not there.
+pub(super) fn expand_glob_matches_strict_listing(
+    value: &str,
+    context: ReadContext<'_>,
+) -> Option<Vec<PathBuf>> {
+    expand(value, context, Mode::STRICT, Screen::Names)
 }
 
 /// [`expand_glob_matches`] with the strict model's case folding but without
@@ -76,6 +95,10 @@ pub(super) enum GlobSearch {
     /// directory it expands below holds every match and no link, so a walk
     /// of that directory proves what the shell could hand the search.
     Capped(PathBuf),
+    /// As [`GlobSearch::Capped`], with every file of the directory that its
+    /// last and only pattern can name. The search opens nothing else there.
+    /// Each entry is a regular file, never a link, directly in the directory.
+    Entries(PathBuf, Vec<PathBuf>),
     /// The glob reached something unsafe or ambiguous.
     Refused,
 }
@@ -87,14 +110,45 @@ pub(super) fn expand_glob_search(value: &str, context: ReadContext<'_>) -> GlobS
     let mut capped = false;
     match expand_bounded(value, context, Mode::SHELL, Screen::Contents, &mut capped) {
         Some(matches) => GlobSearch::Matches(matches),
-        None if capped => {
-            search_glob_directory(value, context).map_or(GlobSearch::Refused, GlobSearch::Capped)
-        }
+        None if capped => match search_glob_directory(value, context) {
+            Some((directory, Some(last))) => match named_entries(&directory, &last) {
+                Some(entries) => GlobSearch::Entries(directory, entries),
+                None => GlobSearch::Capped(directory),
+            },
+            Some((directory, None)) => GlobSearch::Capped(directory),
+            None => GlobSearch::Refused,
+        },
         None => GlobSearch::Refused,
     }
 }
 
-/// The literal directory a content-search glob expands below. Every match of
+/// Every file in `directory` that `pattern` can name under any shell option,
+/// hidden (`dotglob`) or in either case (`nocaseglob`). `None` for a name
+/// that is not ASCII, where `?` means a byte or a character by locale, for
+/// more entries than an expansion lists, for no match, and for a matched
+/// directory or link, whose name (`credentials/`) only the full walk keeps.
+fn named_entries(directory: &Path, pattern: &str) -> Option<Vec<PathBuf>> {
+    let folded = pattern.to_ascii_lowercase();
+    let mut entries = Vec::new();
+    for (inspected, entry) in std::fs::read_dir(directory).ok()?.enumerate() {
+        if inspected >= MAX_GLOB_ENTRIES {
+            return None;
+        }
+        let entry = entry.ok()?;
+        let name = entry.file_name();
+        let name = name.to_str().filter(|name| name.is_ascii())?;
+        if glob_matches(pattern.as_bytes(), name.as_bytes())
+            || glob_matches(folded.as_bytes(), name.to_ascii_lowercase().as_bytes())
+        {
+            entry.file_type().ok()?.is_file().then_some(())?;
+            entries.push(directory.join(name));
+        }
+    }
+    (!entries.is_empty()).then_some(entries)
+}
+
+/// The literal directory a content-search glob expands below, with the
+/// pattern when it is the last component and the only one. Every match of
 /// `dir/*.ts` or `dir/**/*.ts` lies inside `dir`, whichever shell options
 /// pick them, unless a component steps out of it.
 ///
@@ -105,7 +159,10 @@ pub(super) fn expand_glob_search(value: &str, context: ReadContext<'_>) -> GlobS
 /// anywhere below the directory refuses as well: the walk that proves a
 /// recursive search skips links, but the shell hands a matching link to the
 /// search as an operand, and the search follows it.
-fn search_glob_directory(value: &str, context: ReadContext<'_>) -> Option<PathBuf> {
+pub(super) fn search_glob_directory(
+    value: &str,
+    context: ReadContext<'_>,
+) -> Option<(PathBuf, Option<String>)> {
     let scope = glob_scope::glob_base(value, context)?;
     if scope.siblings {
         return None;
@@ -134,7 +191,13 @@ fn search_glob_directory(value: &str, context: ReadContext<'_>) -> Option<PathBu
         return None;
     }
     no_links_below(&directory)?;
-    Some(directory)
+    // Only the walk of the whole directory answers for `**`, which reaches
+    // every depth under `globstar`, and for a pattern beyond `*` and `?` over
+    // plain names: a class such as `[[:alpha:]]`, an escape, an extglob.
+    let plain = |byte: u8| byte.is_ascii_alphanumeric() || b"*?._-".contains(&byte);
+    let last = (literal + 1 == components.len()).then(|| components[literal].to_owned());
+    let last = last.filter(|last| !last.contains("**") && last.bytes().all(plain));
+    Some((directory, last))
 }
 
 /// `Some` when nothing below `directory`, hidden names included, is a link,
@@ -234,15 +297,15 @@ fn expand_bounded(
         .split('/')
         .filter(|part| !part.is_empty() && *part != ".")
         .collect();
-    // A pattern ending in `/` matches only directories, as `src/*/` does in
-    // the shell, so its last component descends like an inner one.
-    let directories_only = scope.pattern.ends_with('/');
+    // A pattern ending in `/` or `/.` matches only directories, as `src/*/`
+    // does in the shell, so its last component descends like an inner one.
+    let directories_only = super::glob_search_cleared::directories_only(scope.pattern);
     let mut current = vec![scope.base.clone()];
     let mut inspected = 0_usize;
     for (index, component) in components.iter().enumerate() {
         let last = index + 1 == components.len();
         let is_pattern = component.contains(GLOB_CHARACTERS);
-        let keeps_files = last && !(directories_only && is_pattern);
+        let keeps_files = last && !directories_only;
         // `ls -a` already prints every hidden name a directory holds, so a
         // listing narrowed by a dot-leading pattern prints a subset of what
         // the bare listing prints. Only the last component earns that, and
@@ -259,6 +322,7 @@ fn expand_bounded(
             || (component.starts_with('.')
                 && !hidden_listing
                 && (is_pattern || !hidden_allowed(component)))
+            || (is_pattern && unmodeled_bracket_class(component.as_bytes()))
             || (mode.refuse_ambiguous
                 && is_pattern
                 && (component.contains('[') || component.contains("**")))
@@ -271,7 +335,7 @@ fn expand_bounded(
                 // The shell keeps only literal continuations that exist.
                 let path = directory.join(component);
                 let exists = std::fs::symlink_metadata(&path).is_ok();
-                if (last && exists) || traversable(&path)? {
+                if (keeps_files && exists) || traversable(&path)? {
                     next.push(path);
                 }
                 continue;
@@ -288,10 +352,13 @@ fn expand_bounded(
                 }
                 let name = entry.ok()?.file_name();
                 let name = name.to_str()?;
+                let path = directory.join(name);
+                if !keeps_files && !descends_through(&path) {
+                    continue;
+                }
                 if !component_matches(component, name, mode.fold_case, hidden_listing)? {
                     continue;
                 }
-                let path = directory.join(name);
                 if keeps_files || traversable(&path)? {
                     next.push(path);
                 }
@@ -313,32 +380,6 @@ fn expand_bounded(
         matches.push(path);
     }
     Some(matches)
-}
-
-/// Whether one directory entry matches one pattern component. A hidden entry
-/// matches only where the pattern itself leads with a literal `.` and the
-/// caller has established that the match is printed by name. Folding case
-/// matches ASCII names the way `nocaseglob` does and refuses (`None`) a hidden
-/// entry the pattern could match under `dotglob` or a non-ASCII name, where
-/// `?` means a byte or a character depending on the locale.
-fn component_matches(component: &str, name: &str, fold_case: bool, hidden: bool) -> Option<bool> {
-    if !fold_case {
-        return Some(
-            (hidden || !name.starts_with('.'))
-                && glob_matches(component.as_bytes(), name.as_bytes()),
-        );
-    }
-    if !name.is_ascii() {
-        return None;
-    }
-    let matched = glob_matches(
-        component.to_ascii_lowercase().as_bytes(),
-        name.to_ascii_lowercase().as_bytes(),
-    );
-    if matched && name.starts_with('.') && !hidden {
-        return None;
-    }
-    Some(matched)
 }
 
 /// Every match is a regular file or a real directory reached through real
@@ -403,55 +444,4 @@ fn screened_match(
             && !secret_extension
             && located,
     )
-}
-
-/// Whether the shell continues below this path: `Some(true)` for a real
-/// directory, `Some(false)` for anything it skips, `None` for a link to a
-/// directory, which a shell without `globstar` would follow.
-fn traversable(path: &Path) -> Option<bool> {
-    let Ok(metadata) = std::fs::symlink_metadata(path) else {
-        return Some(false);
-    };
-    if metadata.file_type().is_symlink() {
-        return std::fs::metadata(path)
-            .map_or(Some(false), |target| (!target.is_dir()).then_some(false));
-    }
-    Some(metadata.is_dir())
-}
-
-/// `directory` and every non-hidden real directory below it.
-fn nested_directories(
-    directory: &Path,
-    found: &mut Vec<PathBuf>,
-    inspected: &mut usize,
-    capped: &mut bool,
-) -> Option<()> {
-    let mut pending = vec![(directory.to_path_buf(), 0_usize)];
-    while let Some((path, depth)) = pending.pop() {
-        if depth > MAX_WALK_DEPTH {
-            return None;
-        }
-        if found.len() >= MAX_GLOB_MATCHES {
-            *capped = true;
-            return None;
-        }
-        for entry in std::fs::read_dir(&path).ok()? {
-            *inspected += 1;
-            if *inspected > MAX_GLOB_ENTRIES {
-                *capped = true;
-                return None;
-            }
-            let entry = entry.ok()?;
-            let name = entry.file_name();
-            if name.to_str()?.starts_with('.') {
-                continue;
-            }
-            let child = entry.path();
-            if traversable(&child)? {
-                pending.push((child, depth + 1));
-            }
-        }
-        found.push(path);
-    }
-    Some(())
 }

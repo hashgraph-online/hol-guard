@@ -8,7 +8,7 @@ export type GuardApprovalExtensionRecommendationPermission = {
   rule_id: string | null;
   risk_tier: string | null;
   caution: boolean;
-  caution_reason: "critical" | "destructive" | "sensitive" | null;
+  caution_reason: "critical" | "remote_execution" | "destructive" | "sensitive" | null;
   caution_detail: string | null;
   cli_command: string;
 };

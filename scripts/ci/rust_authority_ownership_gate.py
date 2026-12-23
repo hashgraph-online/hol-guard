@@ -246,7 +246,13 @@ def _pretool_gate() -> None:
     if "_review_pre_tool_http" in native_hook or "_mode_surface_response" in native_hook:
         raise RuntimeError("retired non-native PreToolUse mode surfaces remain in the hook worker")
     edge_region = re.search(r"def _review_native_edge_with_snapshot\([\s\S]*?(?=\n    def _)", native_hook)
-    if edge_region is None or "native_pre_tool_unavailable" not in edge_region.group(0):
+    contract = json.loads(_read(Path("src/codex_plugin_scanner/guard/contracts/hook-offline-availability.v1.json")))
+    if (
+        edge_region is None
+        or "unavailable_event_code(event_name)" not in edge_region.group(0)
+        or "reason_code=reason_code" not in edge_region.group(0)
+        or contract["codes"]["PreToolUse"] != "native_pre_tool_unavailable"
+    ):
         raise RuntimeError("PreToolUse does not fail closed when native is unavailable")
     if "evaluate_source_file_ref(" in native_hook or "self.engine.review(" in native_hook:
         raise RuntimeError("native PreToolUse worker still calls a Python semantic evaluator")
@@ -389,7 +395,6 @@ def _ordered_call_names(node: ast.AST) -> list[str]:
 
 _CONTAINMENT_ADAPTER = Path("src/codex_plugin_scanner/guard/contained_sink_command.py")
 _CONTAINMENT_DAEMON = Path("src/codex_plugin_scanner/guard/hook_review/hook_worker_native.py")
-_CONTAINMENT_TRANSPORT = Path("src/codex_plugin_scanner/guard/native_hook_containment_route.py")
 # The routing tables the resident's ``containment_route``/``containment_sink`` replaced.
 _RETIRED_CONTAINMENT_TABLES = frozenset(
     {"_PROFILES", "_ROUTED_HARNESSES", "_SINK_HARNESSES", "_WINDOWS_PROFILES", "_WINDOWS_SINK_HARNESSES"}
@@ -429,10 +434,17 @@ def _assert_containment_routed_by_resident() -> None:
             imported.add(node.module.split(".")[0])
     if imported & {"os", "tempfile", "shlex", "json", "hashlib"}:
         raise RuntimeError(f"containment adapter writes or quotes the sink request itself: {sorted(imported)}")
-    # The daemon routes by the route the resident stamped on its edge answer
-    # and never asks for, or computes, one of its own.
+    # The Rust client consumes the resident stamps even for an older peer.
     daemon = _read(_CONTAINMENT_DAEMON)
-    if 'edge.get("containment_route"' not in daemon or "native_containment_route" in daemon:
+    handoff = _read(Path("rust/crates/guard-runtime/src/resident_hook_handoff.rs")).split("#[cfg(test)]")[0]
+    client = _read(Path("rust/crates/guard-runtime/src/managed_resident_client_request.rs"))
+    if (
+        'edge["containment_route"] == "sink"' not in handoff
+        or "plan.project(reply)" not in client
+        or "route = pre_tool_handoff(" not in daemon
+        or "native_containment_route" in daemon
+        or 'edge.get("containment_route"' in daemon
+    ):
         raise RuntimeError("daemon containment does not route by the resident's stamped route")
     edge = _read(Path("rust/crates/guard-runtime/src/edge.rs"))
     if "edge_route(" not in edge:
@@ -446,20 +458,21 @@ def _assert_containment_routed_by_resident() -> None:
         raise RuntimeError("the edge's containment rewrite is not answered after its self-check")
     if "containment_rewrite_with(&inputs" not in _read(Path("rust/crates/guard-runtime/src/edge_containment.rs")):
         raise RuntimeError("the edge's containment rewrite is not the resident's rewrite")
-    if 'edge.get("containment_rewrite")' not in daemon or "_EDGE_REWRITE_UNAVAILABLE" not in daemon:
+    if (
+        'edge["containment_rewrite"].as_str()' not in handoff
+        or 'Some("routed" | "kept")' not in handoff
+        or '(true, true) => "exact_then_outage"' not in handoff
+        or '(false, true) => "outage"' not in handoff
+        or '"exact_then_outage": ["exact", "outage"]' not in handoff
+        or '"outage": ["outage"]' not in handoff
+        or "steps = handoff_steps(route)" not in daemon
+        or 'if steps[-1] != "rendered":' not in daemon
+        or "_EDGE_REWRITE_UNAVAILABLE" not in daemon
+        or 'edge.get("containment_rewrite")' in daemon
+    ):
         raise RuntimeError("daemon sink routing does not answer an unmarked edge with the outage")
     if "route_zcode_containment" in daemon or "native_containment_rewrite(" in daemon:
         raise RuntimeError("daemon sink routing asks the resident for a second rewrite")
-    transport = ast.parse(_read(_CONTAINMENT_TRANSPORT), filename=str(_CONTAINMENT_TRANSPORT))
-    retired = {
-        "native_containment_route",
-        "edge_containment_route",
-        "native_containment_sink",
-        "native_containment_rewrite",
-    }
-    defined = {node.name for node in transport.body if isinstance(node, ast.FunctionDef)}
-    if defined & retired:
-        raise RuntimeError(f"the containment transport asks the resident again: {sorted(defined & retired)}")
 
 
 def _cli_gate() -> None:

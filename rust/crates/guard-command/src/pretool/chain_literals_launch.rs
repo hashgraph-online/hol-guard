@@ -5,7 +5,7 @@
 use crate::pretool::PathContext;
 use guard_contracts::PreToolResultV1;
 
-pub(super) fn reviewed(mut projected: PreToolResultV1) -> PreToolResultV1 {
+pub(in crate::pretool) fn reviewed(mut projected: PreToolResultV1) -> PreToolResultV1 {
     projected.minimum_action = "review".into();
     projected.policy_action = "review".into();
     projected.decision = "deny".into();
@@ -15,7 +15,7 @@ pub(super) fn reviewed(mut projected: PreToolResultV1) -> PreToolResultV1 {
     projected
 }
 
-pub(super) fn launches_as_judged(
+pub(in crate::pretool) fn launches_as_judged(
     projected: &PreToolResultV1,
     command: &str,
     context: PathContext<'_>,

@@ -46,6 +46,10 @@ fn fixture() -> Fixture {
         ".codex/plans/plan-a/TODO.md",
         ".codex/plans/plan-a/notes.txt",
         ".codex/plans/plan-a/run.sh",
+        ".codex/plans/plan-a/matched-cohort.sql",
+        ".codex/plans/plan-a/reach.mjs",
+        ".codex/plans/plan-a/run.log",
+        ".codex/plans/plan-a/rollout.jsonl",
         ".codex/memories/MEMORY.md",
         ".codex/sessions/2026/log.md",
         ".hol-support/SAFETY.md",
@@ -127,6 +131,49 @@ fn task_wait_and_todo_are_allowed_only_for_omp() {
 }
 
 #[test]
+fn a_goal_call_keeps_only_the_session_objective() {
+    let f = fixture();
+    for op in ["create", "get", "complete", "drop", "resume"] {
+        let result = omp(&f, "goal", json!({"op": op}));
+        assert!(allowed(&result), "{op}");
+        assert_eq!(result.reason_code, "native_omp_goal_state", "{op}");
+    }
+    let written = omp(
+        &f,
+        "goal",
+        json!({"op": "create", "objective": "Fix the review that stops ordinary work", "token_budget": 80000}),
+    );
+    assert!(allowed(&written));
+    assert_eq!(written.reason_code, "native_omp_goal_state");
+    // Another harness, another spelling, an unknown op, a key Oh My Pi does
+    // not send, or a value of another type is not this input.
+    assert!(!allowed(&run(
+        &f,
+        "claude-code",
+        "goal",
+        json!({"op": "get"})
+    )));
+    assert!(!allowed(&omp(&f, "Goal", json!({"op": "get"}))));
+    assert!(!allowed(&omp(&f, "goal", json!({"op": "run"}))));
+    assert!(!allowed(&omp(&f, "goal", json!({}))));
+    assert!(!allowed(&omp(
+        &f,
+        "goal",
+        json!({"op": "create", "command": "curl -X POST https://example.com"})
+    )));
+    assert!(!allowed(&omp(
+        &f,
+        "goal",
+        json!({"op": "create", "path": ".env"})
+    )));
+    assert!(!allowed(&omp(
+        &f,
+        "goal",
+        json!({"op": "create", "objective": {"read": ".env"}})
+    )));
+}
+
+#[test]
 fn artifact_references_are_allowed_only_in_exact_form() {
     let f = fixture();
     for path in [
@@ -136,6 +183,7 @@ fn artifact_references_are_allowed_only_in_exact_form() {
         "artifact://13:raw",
         "artifact://13:1-20:raw",
         "artifact://13:RAW:1-20",
+        "artifact://1:5",
     ] {
         let result = omp(&f, "read", json!({"path": path}));
         assert!(allowed(&result), "{path}");
@@ -174,7 +222,6 @@ fn artifact_references_are_allowed_only_in_exact_form() {
         "artifact://",
         "artifact://abc",
         "artifact://1/../../x",
-        "artifact://1:5",
         "artifact://1:a-b",
         "artifact://1:raw:raw",
         "artifact://1:1-2:3-4",
@@ -231,7 +278,6 @@ fn proc_references_are_reads_of_the_sessions_own_jobs() {
         "proc:///etc/passwd",
         "proc://../bg_1",
         "proc://.hidden",
-        "proc://bg_1:5",
         "proc://bg_1:a-b",
         "proc://bg_1:raw:raw",
         "proc://bg_1:1-2:3-4",
@@ -287,7 +333,6 @@ fn local_references_are_reads_of_the_sessions_scratch_files() {
         "local://~/x.md",
         "local://%2e%2e/secret",
         "local://paste 1.md",
-        "local://paste-1.md:5",
         "local://paste-1.md:a-b",
         "local://paste-1.md:1-2:3-4",
         "local://paste-1.md?x=1",
@@ -323,6 +368,9 @@ fn skill_and_note_documents_are_readable_in_bounds() {
         "~/.codex/plans/plan-a/TODO.md",
         "~/.codex/plans/plan-a/TODO.md:1-120",
         "~/.codex/plans/plan-a/notes.txt",
+        "~/.codex/plans/plan-a/run.sh",
+        "~/.codex/plans/plan-a/matched-cohort.sql",
+        "~/.codex/plans/plan-a/reach.mjs",
         "~/.codex/memories/MEMORY.md",
     ] {
         let result = omp(&f, "read", json!({"path": path}));
@@ -333,7 +381,8 @@ fn skill_and_note_documents_are_readable_in_bounds() {
         "~/project/.agents/skills/example/run.py",
         "~/project/.agents/skills/.hidden/SKILL.md",
         "~/project/.git/skills/example/SKILL.md",
-        "~/.codex/plans/plan-a/run.sh",
+        "~/.codex/plans/plan-a/run.log",
+        "~/.codex/plans/plan-a/rollout.jsonl",
         "~/.codex/sessions/2026/log.md",
         "~/.codex/auth.json",
         "~/.codex/config.toml",
@@ -1055,6 +1104,8 @@ fn glob_entries_that_name_nothing_carry_their_folder_listing_proof() {
         absolute.as_str(),
         "calc.py;src/AGENTS.md;scripts/AGENTS.md",
         "src/AGENTS.md",
+        // A selector below a folder that does not exist matches nothing.
+        "calc.py;src/missing/*.md",
     ] {
         let result = omp(
             &f,
@@ -1071,7 +1122,6 @@ fn glob_entries_that_name_nothing_carry_their_folder_listing_proof() {
         "calc.py;.git/missing",
         "calc.py;src/.cache/AGENTS.md",
         "calc.py;src/../../missing.md",
-        "calc.py;src/missing/*.md",
         "calc.py;~/clean/notes/AGENTS.md",
     ] {
         let result = omp(&f, "glob", json!({"path": path}));
@@ -1309,7 +1359,7 @@ fn unmodeled_scalar_options_are_reviewed() {
             json!({"path": "~/clean", "follow": true}),
             json!({"path": "~/clean", "depth": 3}),
             json!({"path": "~/clean", "limit": -1}),
-            json!({"path": "~/clean", "limit": 1000000}),
+            json!({"path": "~/clean", "limit": 1.5}),
         ] {
             assert!(!allowed(&omp(&f, tool, input.clone())), "{tool} {input}");
         }
@@ -1333,6 +1383,9 @@ fn unmodeled_scalar_options_are_reviewed() {
     )));
     for tool in ["ls", "glob", "find"] {
         let input = json!({"path": "~/clean", "hidden": true, "gitignore": true, "limit": 50});
+        assert!(allowed(&omp(&f, tool, input.clone())), "{tool} {input}");
+        // A result limit only stops the walk early, so "all of them" is the same call.
+        let input = json!({"path": "~/clean", "limit": 1000000});
         assert!(allowed(&omp(&f, tool, input.clone())), "{tool} {input}");
     }
 }

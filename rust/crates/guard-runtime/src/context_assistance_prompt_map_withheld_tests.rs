@@ -192,8 +192,11 @@ return _detect_program_name()\n",
     );
     assert!(!map.contains("stream.current"), "{map}");
     assert!(!map.contains("utils._detect_program_name(path"), "{map}");
+    // A patch would show the kept-out line's text, so Codex gets none.
+    assert!(!map.contains("*** Begin Patch"), "{map}");
     if !cfg!(windows) {
-        let command = (map.lines()).find(|line| line.contains("perl")).unwrap();
+        let map = super::super::project_tests::app_map(home.path(), &root, prompt, "omp").unwrap();
+        let command = (map.lines()).find(|line| line.contains("sed -i")).unwrap();
         assert!(command.contains("tests/test_utils.py"), "{map}");
     }
 }
@@ -247,5 +250,57 @@ fn a_rename_cuts_long_building_lines_of_a_withheld_file() {
     let cut =
         "45: Guard keeps this file's text out of this note; edit these lines too (and more lines)";
     assert!(map.contains(cut), "{map}");
-    assert!(!map.contains("perl"), "{map}");
+    assert!(!map.contains("sed -i"), "{map}");
+}
+
+/// A prompt that names no code gets no map from one plain word its words
+/// share with source: "the last step" is not `ProgressBar.make_step`. Two
+/// such words, or the word written as code, still place it.
+#[test]
+fn one_plain_word_alone_places_nothing() {
+    let bar =
+        "class ProgressBar:\n    def make_step(self, step):\n        self.pos += step\n        \
+return step\n";
+    let (home, _project, root) = project(ON, &[("src/termui.py", bar)]);
+    for prompt in [
+        "what did you change in the last step?",
+        "list the risks of this plan and how we handle each step",
+    ] {
+        assert_eq!(prompt_map(home.path(), &root, prompt), None, "{prompt}");
+    }
+    let named = prompt_map(home.path(), &root, "why does `step` move the bar twice?");
+    assert!(named.is_some_and(|text| text.contains("src/termui.py:")));
+}
+
+/// Plain words that no one definition holds two of place nothing either:
+/// "pause this and restart it later" is not about a `pause` call in one
+/// function and a `restart` call in another. One function holding both
+/// still places them.
+#[test]
+fn plain_words_spread_over_definitions_place_nothing() {
+    let jobs = "def hold_job(job):\n    job.pause()\n    return job.pause()\n\n\n\
+def rerun_job(job):\n    job.restart()\n    return job.restart()\n";
+    let (home, _project, root) = project(ON, &[("src/jobs.py", jobs)]);
+    let prompt = "pause all of this and restart it later";
+    assert_eq!(prompt_map(home.path(), &root, prompt), None);
+    let cycle = format!("{jobs}\n\ndef cycle_job(job):\n    job.pause()\n    job.restart()\n");
+    let (home, _project, root) = project(ON, &[("src/jobs.py", cycle.as_str())]);
+    let map = prompt_map(home.path(), &root, prompt);
+    assert!(map.is_some_and(|text| text.contains("cycle_job")));
+}
+
+/// Many uses of one plain word cannot crowd out the one use that holds two
+/// prompt words: "the step and plan interaction" keeps its list.
+#[test]
+fn a_two_word_use_survives_many_one_word_uses() {
+    let mut text = String::new();
+    for n in 0..9 {
+        text.push_str(&format!(
+            "def walk_{n}(step):\n    a = step\n    b = step\n    c = step\n    return step\n\n\n"
+        ));
+    }
+    text.push_str("def combine(step, plan):\n    plan.add(step)\n    return plan\n");
+    let (home, _project, root) = project(ON, &[("src/flow.py", text.as_str())]);
+    let map = prompt_map(home.path(), &root, "explain the step and plan interaction");
+    assert!(map.is_some_and(|text| text.contains("combine")));
 }

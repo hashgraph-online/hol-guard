@@ -1,13 +1,11 @@
 import { useMemo, useRef } from "react";
-import { HiMiniArrowRight, HiMiniArrowTopRightOnSquare, HiMiniClock, HiMiniPlus } from "react-icons/hi2";
+import { HiMiniArrowRight, HiMiniArrowTopRightOnSquare, HiMiniPlus } from "react-icons/hi2";
 
 import type { ExtensionCatalogSummary } from "../extension-controls-api";
 import { ExtensionBrandMark } from "./components/extension-brand-mark";
 import { useDiscoveryMeasurement } from "./discovery-measurement";
 import {
   advertiseUrl,
-  featuredWindowLabel,
-  sponsoredCardLabel,
   type DiscoveryFeedStatus,
   type DiscoveryOffer,
   type DiscoveryPlacement,
@@ -28,6 +26,8 @@ import {
   type SpotlightActivityCount,
   type SpotlightCard,
 } from "./extensions-spotlight-model";
+import { shelfCells, useProviderPlacements } from "./provider-placements";
+import { ProviderSpotlightCard, SponsorLine } from "./provider-spotlight-card";
 
 /**
  * The spotlight shelf at the head of Extensions.
@@ -40,29 +40,6 @@ import {
  * cell is sold, the last one becomes the slot itself, at the exact size and
  * position a buyer would get.
  */
-
-function SponsorLine(props: { placement: DiscoveryPlacement; featured: boolean }) {
-  const brand = props.placement.creative.brandName?.trim();
-  const window = featuredWindowLabel(props.placement);
-  return (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-      <span className="guard-sponsor-label guard-sponsor-label-inverse" data-sponsored-label>
-        {sponsoredCardLabel(props.featured)}
-      </span>
-      {brand ? (
-        <span className="text-xs text-white/70">
-          Paid for by <span className="font-semibold text-white">{brand}</span>
-        </span>
-      ) : null}
-      {window ? (
-        <span className="inline-flex items-center gap-1 text-xs text-white/70">
-          <HiMiniClock className="size-3.5" aria-hidden="true" />
-          {window}
-        </span>
-      ) : null}
-    </div>
-  );
-}
 
 function PaidSpotlightCard(props: {
   card: SpotlightCard;
@@ -284,6 +261,8 @@ function SpotlightSkeleton() {
  * organic cell to give up keeps every bought card and lets the slot follow
  * them; nothing a maker paid for is pushed out of view to make the ask fit.
  */
+const NO_PLACEMENTS: readonly DiscoveryPlacement[] = [];
+
 function withoutWeakestOrganic(cards: readonly SpotlightCard[]): readonly SpotlightCard[] {
   if (cards.length < SPOTLIGHT_CELL_COUNT) return cards;
   let weakest = -1;
@@ -298,6 +277,8 @@ export function ExtensionsSpotlight(props: {
   catalogExtensions: readonly ExtensionCatalogSummary[];
   featured: readonly JoinedDiscoveryCard[];
   sponsored: readonly JoinedDiscoveryCard[];
+  /** Every live placement, so `provider.` placements from discovery v2 can join the shelf. */
+  placements?: readonly DiscoveryPlacement[];
   activity: readonly SpotlightActivityCount[];
   offers: readonly DiscoveryOffer[];
   status: DiscoveryFeedStatus;
@@ -318,6 +299,7 @@ export function ExtensionsSpotlight(props: {
     }),
     [isExtensionActive, props.activity, props.catalogExtensions, props.featured, props.sponsored],
   );
+  const providerCards = useProviderPlacements(props.placements ?? NO_PLACEMENTS);
   const slot = slotState({ status: props.status, offers: props.offers, products: SHELF_SLOT_PRODUCTS });
   const price = useMemo(() => slotStartingPrice(props.offers, SHELF_SLOT_PRODUCTS), [props.offers]);
   const inventory = useMemo(() => slotInventoryLabel(props.offers, SHELF_SLOT_PRODUCTS), [props.offers]);
@@ -333,9 +315,12 @@ export function ExtensionsSpotlight(props: {
   // follows the three.
   const showSlot = slot === "open" || slot === "unconfirmed";
   const cards = showSlot ? withoutWeakestOrganic(spotlight.cards) : spotlight.cards;
+  const cells = shelfCells(cards, providerCards, Math.max(cards.length, SPOTLIGHT_CELL_COUNT - (showSlot ? 1 : 0)));
+  const shown = cells.flatMap((cell) => (cell.kind === "extension" ? [cell.card] : []));
   // Read the heading off the cards that survive that slice: a card the slot
   // pushed out of view must not decide what the shelf claims about this device.
-  const heading = spotlightHeading(spotlight.lead, allCardsActive(cards, isExtensionActive));
+  const lead = providerCards.length > 0 ? "paid" : spotlight.lead;
+  const heading = spotlightHeading(lead, allCardsActive(shown, isExtensionActive));
 
   if (props.catalogExtensions.length === 0) return null;
 
@@ -353,8 +338,10 @@ export function ExtensionsSpotlight(props: {
         <SpotlightSkeleton />
       ) : (
         <div className="guard-spotlight-grid mt-5">
-          {cards.map((card) => (
-            card.placement ? (
+          {cells.map(({ kind, card }) => (
+            kind === "provider" ? (
+              <ProviderSpotlightCard key={card.provider.id} card={card} snapshotId={props.snapshotId} />
+            ) : card.placement ? (
               <PaidSpotlightCard
                 key={card.catalog.extension_id}
                 card={card}
@@ -380,7 +367,7 @@ export function ExtensionsSpotlight(props: {
               // slot in the row. One that is entirely paid has none, so the
               // slot takes the whole width underneath rather than sitting as a
               // lone stub in a three-column row.
-              full={cards.length >= SPOTLIGHT_CELL_COUNT}
+              full={cells.length >= SPOTLIGHT_CELL_COUNT}
             />
           ) : null}
         </div>

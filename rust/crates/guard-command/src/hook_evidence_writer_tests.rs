@@ -33,6 +33,7 @@ const BASE_DIGEST: &str = "9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9
 #[derive(Debug, Clone, PartialEq)]
 enum StoreCall {
     PreReplayProbe(Map<String, Value>),
+    NativeDecisionReceipt(String),
     RecordCommandActivity {
         evidence: Map<String, Value>,
         invocation_preview: Option<String>,
@@ -201,6 +202,9 @@ impl EvidenceStoreApi for StubStore {
         &self,
         receipt: &Map<String, Value>,
     ) -> Result<bool, io::Error> {
+        if let Some(decision_id) = receipt.get("decision_id").and_then(Value::as_str) {
+            self.push(StoreCall::NativeDecisionReceipt(decision_id.to_owned()));
+        }
         match &self.receipt_behaviour {
             ReceiptBehaviour::Accept => Ok(true),
             ReceiptBehaviour::Park(gate) => {
@@ -956,13 +960,61 @@ fn a_receipt_handoff_returns_before_the_store_has_written_it() {
     // Durable first: the record is in the journal before the store sees it.
     assert_eq!(handed_off.receipt_durable_pending, 1);
     assert_eq!(journal.records().len(), 1);
+    // Journaled but not stored: a caller deleting its own copy must wait.
+    assert!(!writer.settlement().settled);
 
     gate.release();
     assert!(writer.stop(DRAIN_BUDGET_SECONDS));
+    assert!(writer.settlement().settled);
     let drained = writer.stats();
     assert_eq!(drained.receipt_processed, 1);
     assert_eq!(drained.receipt_durable_pending, 0);
     assert!(journal.records().is_empty());
+}
+
+#[test]
+fn every_writer_reports_its_own_instance() {
+    // A writer that replaces a stopped one may reuse its address, so a
+    // caller tells writers apart by this instance, never by address.
+    let first = queue_writer(
+        StubStore::new(queue_home(), false),
+        RecordingJournal::new(),
+        8,
+    );
+    let second = queue_writer(
+        StubStore::new(queue_home(), false),
+        RecordingJournal::new(),
+        8,
+    );
+    assert_ne!(first.settlement().writer, second.settlement().writer);
+    assert_eq!(first.settlement().writer, first.settlement().writer);
+    assert!(first.stop(DRAIN_BUDGET_SECONDS));
+    assert!(second.stop(DRAIN_BUDGET_SECONDS));
+}
+
+#[test]
+fn receipt_handoffs_preserve_submission_order() {
+    let store = StubStore::with_receipts(queue_home(), ReceiptBehaviour::Accept);
+    let journal = RecordingJournal::new();
+    let writer = queue_writer(Arc::clone(&store), Arc::clone(&journal), 64);
+
+    for index in 0..32 {
+        assert!(writer.submit_native_decision_receipt(&receipt(&format!("decision-{index}"))));
+    }
+    assert!(writer.stop(DRAIN_BUDGET_SECONDS));
+
+    let submitted = store
+        .calls()
+        .into_iter()
+        .filter_map(|call| match call {
+            StoreCall::NativeDecisionReceipt(decision_id) => Some(decision_id),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    let expected = (0..32)
+        .map(|index| format!("decision-{index}"))
+        .collect::<Vec<_>>();
+    assert_eq!(submitted, expected);
 }
 
 /// A worker inside a store write cannot see its drain deadline pass, and a
@@ -1422,3 +1474,6 @@ fn the_writer_takes_only_the_events_it_names() {
     assert!(writer.stop(5.0), "writer drained");
     assert!(store.calls().is_empty(), "{:?}", store.calls());
 }
+
+#[path = "hook_evidence_submission_tests.rs"]
+mod submission_tests;

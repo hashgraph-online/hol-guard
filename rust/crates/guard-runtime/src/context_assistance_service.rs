@@ -36,6 +36,8 @@ mod wake;
 #[path = "context_assistance_service_workspace.rs"]
 mod workspace;
 use lifecycle::configure;
+#[cfg(all(test, feature = "agent_network_mls"))]
+pub(crate) use workspace::network_workspace_result;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Check {
@@ -78,11 +80,19 @@ struct State {
     last_used: Instant,
     woke: Option<Instant>,
     started: Option<Instant>,
+    /// Workers in a row that stopped right after starting, and when the last
+    /// one did, so a crash is retried a bounded number of times.
+    crashes: u32,
+    crashed_at: Option<Instant>,
     maintenance_started: bool,
     stopping: bool,
     epoch: guard_context_assistance::ContextEpoch,
     observations: Arc<crate::context_assistance_execution::Observations>,
     execution_ready: Arc<AtomicBool>,
+    /// Whether project context is on, readable without the lock. Kept equal
+    /// to `settings` and `closed` by [`publish_chosen`] before every unlock
+    /// that changes them.
+    chosen: Arc<AtomicBool>,
 }
 impl Default for State {
     fn default() -> Self {
@@ -101,11 +111,14 @@ impl Default for State {
             last_used: Instant::now(),
             woke: None,
             started: None,
+            crashes: 0,
+            crashed_at: None,
             maintenance_started: false,
             stopping: false,
             epoch: Default::default(),
             observations: Default::default(),
             execution_ready: Default::default(),
+            chosen: Default::default(),
         }
     }
 }
@@ -129,7 +142,16 @@ impl Drop for State {
     }
 }
 
+/// Copies whether project context is on into the lock-free flag a prompt
+/// falls back to when the lock is busy. Call after changing `settings` or
+/// `closed`, while still holding the lock.
+fn publish_chosen(state: &State) {
+    let on = !state.closed && prompt::chosen(&state.settings);
+    state.chosen.store(on, Ordering::Release);
+}
+
 fn revoke_runtime(state: &mut State) -> Option<Arc<RuntimeActor<Engine>>> {
+    publish_chosen(state);
     if let Some(upgrade) = &state.upgrade {
         upgrade.revoke();
     }
@@ -149,13 +171,29 @@ fn revoke_runtime(state: &mut State) -> Option<Arc<RuntimeActor<Engine>>> {
 #[cfg(all(test, target_os = "macos"))]
 type ExecutionTestHook = Box<dyn FnOnce(&crate::policy_store::PolicySnapshotStore) + Send>;
 
-#[derive(Default)]
 pub(crate) struct Service {
     state: Arc<Mutex<State>>,
-    updates: crate::policy_store::context_assistance_registry::Jobs,
+    /// The same flag as `State::chosen`, read when the lock is busy.
+    chosen: Arc<AtomicBool>,
+    /// Hash of the saved `config.toml` the prompt lane last followed.
+    followed: Arc<Mutex<Option<u64>>>,
     switches: upgrade::Jobs,
     #[cfg(all(test, target_os = "macos"))]
     execution_test_hook: Mutex<Option<ExecutionTestHook>>,
+}
+
+impl Default for Service {
+    fn default() -> Self {
+        let state = State::default();
+        Self {
+            chosen: Arc::clone(&state.chosen),
+            state: Arc::new(Mutex::new(state)),
+            followed: Default::default(),
+            switches: Default::default(),
+            #[cfg(all(test, target_os = "macos"))]
+            execution_test_hook: Default::default(),
+        }
+    }
 }
 
 fn lock(state: &Mutex<State>) -> Result<std::sync::MutexGuard<'_, State>, String> {
@@ -247,6 +285,7 @@ impl Service {
             });
             state.error = None;
             // Both checks may publish a new worker; its crash window starts now.
+            wake::clear_settled_streak(&mut state);
             state.started = Some(Instant::now());
             (
                 generation,

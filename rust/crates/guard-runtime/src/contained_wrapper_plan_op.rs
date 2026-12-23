@@ -84,13 +84,17 @@ fn encode(plan: &ContainedWrapperPlan) -> Value {
     })
 }
 
-fn encode_output(output: &ContainedOutput) -> Value {
+pub(crate) fn encode_output(output: &ContainedOutput) -> Value {
     json!({
         "kind": output.kind,
         "count": output.count,
         "merge_stderr": output.merge_stderr,
         "status_label": output.status_label,
+        "status_from_core": output.status_from_core,
+        "success_label": output.success_label,
+        "failure_label": output.failure_label,
         "stages": output.stages,
+        "file": output.file.as_ref().map(|file| file.to_string_lossy().into_owned()),
     })
 }
 

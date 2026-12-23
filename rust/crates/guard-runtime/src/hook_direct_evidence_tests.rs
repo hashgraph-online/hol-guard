@@ -4,6 +4,17 @@ use super::{
 };
 use serde_json::{json, Value};
 
+fn peek_as_wire(
+    queue: &DirectEvidenceQueue,
+    ack: Option<u64>,
+    epoch: Option<&str>,
+    limit: usize,
+) -> super::Peeked {
+    let page = queue.acknowledge_and_peek(ack, epoch, limit);
+    queue.note_page_issued(page.through).unwrap();
+    page
+}
+
 fn request(
     max_records: Option<usize>,
     ack_through: Option<u64>,
@@ -154,18 +165,77 @@ fn a_page_passes_over_plain_relay_records_and_the_ack_settles_them() {
     assert!(queue.offer(plain.clone()));
     assert!(queue.offer(json!({ "index": 2 })));
     assert!(queue.offer(plain.clone()));
-    let peeked = queue.acknowledge_and_peek(None, Some(&queue.epoch), 3);
+    let peeked = peek_as_wire(&queue, None, Some(&queue.epoch), 3);
     assert_eq!(
         values(&peeked.records),
         [json!({ "index": 0 }), json!({ "index": 2 })]
     );
     assert_eq!(peeked.remaining, 0);
     assert!(peeked.settled.is_empty());
-    let page = queue.acknowledge_and_peek(peeked.through, Some(&queue.epoch), 3);
+    let page = peek_as_wire(&queue, peeked.through, Some(&queue.epoch), 3);
     assert_eq!(page.settled, [plain.clone(), plain]);
     assert!(page.records.is_empty());
     assert_eq!(page.remaining, 0);
     assert_eq!(page.through, None);
+}
+
+#[test]
+fn a_bound_drain_records_an_observed_tool_forward_without_exporting_evidence() {
+    use crate::guard_store_cmd_vectors_tests::temp_home;
+    use crate::guard_store_tool_call_evidence_tests::{build_database, count, vectors};
+    use rusqlite::OptionalExtension;
+    use std::time::{Duration, Instant};
+
+    let home = temp_home("relay-observe-drain");
+    let store = home.join("guard.db");
+    let (receipts, inventory) = vectors();
+    build_database(&store, &receipts, &inventory);
+    let observe_item = json!({
+        "source": "observe_mode",
+        "observed_policy_action": "review",
+        "authoritative_action": "allow",
+    });
+    let mut forward = crate::mcp_relay_receipt::tests::record("forward", "policy-observe", "allow");
+    forward["decision"]["action"] = json!("review");
+    forward["decision"]["policy_action"] = json!("review");
+    forward["evidence_append"] = json!([observe_item]);
+    let queue = DirectEvidenceQueue::default();
+    assert!(queue.offer(forward));
+    let mut request = request(None, None, Some(&queue.epoch));
+    request.guard_home = home.to_str().unwrap().to_owned();
+    let page = |request: &HookDirectEvidenceDrainRequestV1| -> Value {
+        serde_json::from_slice(&drain(request, &queue, Some("oauth")).unwrap()).unwrap()
+    };
+    let first = page(&request);
+    assert_eq!(first["records"], json!([]));
+    request.ack_through = Some(first["through"].as_u64().unwrap());
+    assert_eq!(page(&request)["records"], json!([]));
+
+    let connection = rusqlite::Connection::open(&store).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let scanner_evidence: String = loop {
+        let evidence = connection
+            .query_row(
+                "select scanner_evidence_json from runtime_receipts",
+                [],
+                |row| row.get(0),
+            )
+            .optional()
+            .unwrap();
+        if let Some(evidence) = evidence {
+            break evidence;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the observed receipt was not recorded"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    let evidence: Value = serde_json::from_str(&scanner_evidence).unwrap();
+    assert_eq!(evidence.as_array().unwrap().last(), Some(&observe_item));
+    assert_eq!(count(&home, "runtime_receipts"), 1);
+    drop(connection);
+    let _ = std::fs::remove_dir_all(&home);
 }
 
 #[test]
@@ -178,13 +248,13 @@ fn plain_relay_records_never_leave_an_empty_page_with_more_queued() {
     for index in 0..3 {
         assert!(queue.offer(json!({ "index": index })));
     }
-    let page = queue.acknowledge_and_peek(None, Some(&queue.epoch), 2);
+    let page = peek_as_wire(&queue, None, Some(&queue.epoch), 2);
     assert_eq!(
         values(&page.records),
         [json!({ "index": 0 }), json!({ "index": 1 })]
     );
     assert_eq!(page.remaining, 1);
-    let page = queue.acknowledge_and_peek(page.through, Some(&queue.epoch), 2);
+    let page = peek_as_wire(&queue, page.through, Some(&queue.epoch), 2);
     assert_eq!(page.settled, [plain.clone(), plain.clone(), plain]);
     assert_eq!(values(&page.records), [json!({ "index": 2 })]);
     assert_eq!(page.remaining, 0);
@@ -204,12 +274,12 @@ fn a_receipt_the_resident_could_not_write_is_paged_to_the_daemon() {
     let plain = crate::mcp_relay_receipt::tests::record("forward", "policy", "allow");
     let queue = DirectEvidenceQueue::default();
     assert!(queue.offer(plain.clone()));
-    let page = queue.acknowledge_and_peek(None, Some(&queue.epoch), 3);
+    let page = peek_as_wire(&queue, None, Some(&queue.epoch), 3);
     assert!(page.records.is_empty());
-    let page = queue.acknowledge_and_peek(page.through, Some(&queue.epoch), 3);
+    let page = peek_as_wire(&queue, page.through, Some(&queue.epoch), 3);
     assert_eq!(page.settled, std::slice::from_ref(&plain));
     queue.unwritten().requeue(page.settled);
-    let page = queue.acknowledge_and_peek(page.through, Some(&queue.epoch), 3);
+    let page = peek_as_wire(&queue, page.through, Some(&queue.epoch), 3);
     assert_eq!(values(&page.records), [plain]);
     assert!(page.settled.is_empty());
 }
@@ -220,8 +290,8 @@ fn a_full_queue_still_takes_back_every_receipt_the_resident_could_not_write() {
     let queue = DirectEvidenceQueue::default();
     assert!(queue.offer(plain.clone()));
     assert!(queue.offer(plain.clone()));
-    let page = queue.acknowledge_and_peek(None, Some(&queue.epoch), 3);
-    let page = queue.acknowledge_and_peek(page.through, Some(&queue.epoch), 3);
+    let page = peek_as_wire(&queue, None, Some(&queue.epoch), 3);
+    let page = peek_as_wire(&queue, page.through, Some(&queue.epoch), 3);
     assert_eq!(page.settled.len(), 2);
     // Hooks fill the queue while the store write is in flight.
     for index in 0..MAX_QUEUED_RECORDS {
@@ -232,7 +302,7 @@ fn a_full_queue_still_takes_back_every_receipt_the_resident_could_not_write() {
     let mut handed_back = 0;
     let mut through = None;
     loop {
-        let page = queue.acknowledge_and_peek(through, Some(&queue.epoch), 256);
+        let page = peek_as_wire(&queue, through, Some(&queue.epoch), 256);
         assert!(page.settled.is_empty());
         handed_back += page
             .records
@@ -258,7 +328,7 @@ fn a_drain_with_no_store_hands_the_receipt_back_to_the_daemon() {
     // The writer thread finds no store under the request's home.
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     loop {
-        let page = queue.acknowledge_and_peek(None, Some(&queue.epoch), 3);
+        let page = peek_as_wire(&queue, None, Some(&queue.epoch), 3);
         if !page.records.is_empty() {
             assert_eq!(values(&page.records), [plain]);
             break;
@@ -307,6 +377,7 @@ fn only_a_hook_record_that_leaves_the_daemon_nothing_is_settled() {
             seq: 1,
             record: record.clone(),
             activity: true,
+            activity_progress: Default::default(),
         };
         super::record::settled(&paged, capturing)
     };
@@ -360,6 +431,29 @@ fn only_a_hook_record_that_leaves_the_daemon_nothing_is_settled() {
     for record in &finished {
         assert!(settled(record, false), "{record}");
     }
+    let receiptless = json!({
+        "harness": "codex",
+        "event": "PreToolUse",
+        "receipt": null,
+    });
+    let receiptless_page = Paged {
+        seq: 1,
+        record: receiptless,
+        activity: true,
+        activity_progress: Default::default(),
+    };
+    assert!(!super::record::settled(&receiptless_page, false));
+    let emergency = Paged {
+        seq: 1,
+        record: json!({
+            "harness": "codex",
+            "event": "PreToolUse",
+            "receipt": null,
+        }),
+        activity: false,
+        activity_progress: Default::default(),
+    };
+    assert!(super::record::settled(&emergency, false));
     let codex = edited(&|record| {
         record.insert("harness".into(), json!("codex"));
     });

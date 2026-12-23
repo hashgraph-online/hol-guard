@@ -20,8 +20,8 @@ from codex_plugin_scanner.guard.store_extension_control_authority_schema import 
     ensure_extension_control_authority_schema,
     extension_control_schema_marker_is_compatible,
 )
+from tests.native_activation_support import activation_slot_call, subset_store
 from tests.native_activation_support import compiled_lifecycle as compiled_lifecycle
-from tests.native_activation_support import subset_store
 from tests.pack_activation_writer_support import write_in_transaction
 from tests.test_extension_pack_preparation import delivery as delivery
 
@@ -83,6 +83,7 @@ def test_subset_writes_schema6_and_keeps_schema5_readable(delivery, monkeypatch)
     connection.execute("insert into extension_command_pack_activation values (1,1,?,?,?,?)", (*sealed, "unit"))
     connection.commit()
     store._connect = lambda: connection
+    store._native_store_call = activation_slot_call(lambda: connection)
     store._policy_integrity_secret_material = lambda **kwargs: (b"k" * 32, "test")
     monkeypatch.setattr("codex_plugin_scanner.guard.native_command_control_authority_store._key", lambda store: KEY)
     assert activation_store.read(store).record_digest == previous.record_digest
@@ -101,7 +102,7 @@ def test_subset_writes_schema6_and_keeps_schema5_readable(delivery, monkeypatch)
     assert activation_store.read(store).selected == {"command.core"}
     # New readers preserve the floor and baseline reservation cannot overwrite it.
     with hold_command_control_authority_lock(store.guard_home), connection:
-        assert activation_baseline.baseline_request(connection, None, recorded_at="unit") is None
+        assert activation_baseline.baseline_request(store, None, recorded_at="unit") is None
     assert activation_store.read(store).record_digest == draft.digest
     with (
         hold_command_control_authority_lock(store.guard_home),
@@ -116,7 +117,8 @@ def test_a_refused_first_activation_sends_the_baseline_again() -> None:
     connection.row_factory = sqlite3.Row
     ensure_extension_control_authority_schema(connection, activate_packs=True)
     metadata = SimpleNamespace(program_digest="1" * 64, catalog_digest="2" * 64, trust_digest="3" * 64)
-    assert activation_baseline.baseline_request(connection, metadata, recorded_at="unit") == {
+    store = SimpleNamespace(_native_store_call=activation_slot_call(lambda: connection))
+    assert activation_baseline.baseline_request(store, metadata, recorded_at="unit") == {
         "program_digest": "1" * 64,
         "catalog_digest": "2" * 64,
         "trust_digest": "3" * 64,

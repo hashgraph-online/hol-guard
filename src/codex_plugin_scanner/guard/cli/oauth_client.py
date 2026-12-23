@@ -11,9 +11,6 @@ import urllib.parse
 from dataclasses import dataclass
 from functools import lru_cache
 
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import ec
-
 PRODUCTION_GUARD_OAUTH_CLIENT_ID = "guard-local-daemon"
 STAGING_GUARD_OAUTH_CLIENT_ID = "guard-local-daemon-staging"
 LOCAL_GUARD_OAUTH_CLIENT_ID = "guard-local-daemon-local"
@@ -96,6 +93,12 @@ def _resolve_extra_staging_origins() -> tuple[frozenset[str], dict[str, str]]:
         if len(parts) == 2 and parts[1].strip():
             prefixes[origin.lower()] = parts[1].strip()
     return frozenset(origins), prefixes
+
+
+def configured_guard_staging_origins() -> frozenset[str]:
+    """Expose caller-configured staging origins without OAuth path prefixes."""
+    origins, _ = _resolve_extra_staging_origins()
+    return origins
 
 
 def _all_allowed_staging_origins() -> frozenset[str]:
@@ -211,6 +214,14 @@ def build_pkce_s256_challenge(verifier: str) -> str:
 
 
 def generate_dpop_key_pair() -> GuardDpopKeyMaterial:
+    # Loaded here, not at module import: every store imports this module for its issuer
+    # allowlist, and only key generation needs the cryptography backend.
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    # ES256 binds the DPoP proof to P-256 and 32-byte JWK coordinates.
+    # Changing curves requires negotiating a new algorithm with the issuer.
+    # nosemgrep: python.cryptography.security.insufficient-ec-key-size.insufficient-ec-key-size
     private_key = ec.generate_private_key(ec.SECP256R1())
     private_numbers = private_key.private_numbers()
     public_numbers = private_numbers.public_numbers

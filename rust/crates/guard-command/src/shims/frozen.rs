@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 
 use super::generate::{is_transient_appimage_path, needs_shell_wrapper, package_shim_interpreter};
+use super::import_root::import_root_is_current;
 use super::values::{parse_py_str_list, py_repr_list, py_splitlines, py_strip, sha256_hex};
 use super::{ShimFacts, ShimResult};
 use crate::codex_output_py::shlex_split;
@@ -57,7 +58,7 @@ pub(crate) fn wrapper_interpreter(facts: &ShimFacts, wrapper: &[u8]) -> Option<S
     None
 }
 
-fn path_aliases(facts: &ShimFacts, path: &str) -> BTreeSet<String> {
+pub(super) fn path_aliases(facts: &ShimFacts, path: &str) -> BTreeSet<String> {
     let mut names = BTreeSet::new();
     names.insert(facts.norm(path));
     if let Ok(resolved) = facts.resolve(path) {
@@ -336,6 +337,9 @@ fn integrity_ok(
     if runtime_binding_is_current(facts, shim_dir, command, installed_wrapper) != Some(true) {
         return Ok(false);
     }
+    if !import_root_is_current(facts, shim_dir, command, installed_wrapper)? {
+        return Ok(false);
+    }
     content_matches_generated(facts, python_source, shim_dir, command, installed_wrapper)
 }
 
@@ -364,7 +368,8 @@ pub(crate) fn classify_integrity(
         return Ok("stale");
     }
     let binding = runtime_binding_is_current(facts, shim_dir, command, installed_wrapper);
-    if binding == Some(false)
+    let root_is_current = import_root_is_current(facts, shim_dir, command, installed_wrapper)?;
+    if (binding == Some(false) || !root_is_current)
         && content_matches_generated(facts, python_source, shim_dir, command, installed_wrapper)?
     {
         return Ok("stale");

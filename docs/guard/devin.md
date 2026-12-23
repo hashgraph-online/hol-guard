@@ -32,15 +32,18 @@ JSONC file during install — see "Install boundaries" below.
 
 ## What Guard installs
 
-`hol-guard install devin` writes four Guard-managed hook groups into the
+`hol-guard install devin` writes seven Guard-managed hook groups into the
 `hooks` section of `~/.config/devin/config.json`:
 
 | Event | Matcher | Purpose |
 | --- | --- | --- |
 | `PreToolUse` | `^(exec\|read\|write\|edit\|apply_patch\|notebook_read\|notebook_edit\|grep\|glob\|webfetch\|mcp_call_tool\|mcp__.*)$` | Policy check before tool execution |
 | `PermissionRequest` | same | Approval resolution for permission prompts |
-| `UserPromptSubmit` | none (all prompts) | Prompt screening |
+| `UserPromptSubmit` | none (all prompts) | Prompt screening and CIGAR project context |
 | `PostToolUse` | same | Observation after tool execution |
+| `SessionStart` | none | Warm CIGAR context worker at session start |
+| `Stop` | none | Warm CIGAR context worker between turns |
+| `PostCompaction` | none | Reset CIGAR shown-excerpt state after context compaction |
 
 Each entry is a `type: "command"` hook that runs Guard's bounded CLI
 bridge (`codex_plugin_scanner.cli guard hook --harness devin`) and carries

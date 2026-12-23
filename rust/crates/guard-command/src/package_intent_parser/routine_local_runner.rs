@@ -24,33 +24,49 @@ use std::path::Path;
 use super::*;
 use crate::direct_vitest::semver_spec_matches;
 
+#[path = "routine_local_runner_browser.rs"]
+mod browser;
 #[path = "routine_local_runner_lockfiles.rs"]
 mod lockfiles;
+#[path = "routine_local_runner_platform.rs"]
+mod platform;
 
 use lockfiles::locked_versions;
 
 /// The runners whose local identity is worth establishing: the lint, test,
-/// commit-hook and TypeScript entry points a project pins in its own manifest
-/// and runs through `bunx` or `npx` on every change.
-const ROUTINE_RUNNERS: [&str; 18] = [
+/// commit-hook, TypeScript and build entry points a project pins in its own
+/// manifest and runs through `bunx` or `npx` on every change. A tool that can
+/// install another package when it starts, as `webpack` offers to fetch
+/// `webpack-cli`, stays out of the list. The browser test runners
+/// (`cypress`, `playwright`, `wdio`) can also download, so they count only
+/// for their run subcommand; see [`browser`].
+const ROUTINE_RUNNERS: [&str; 26] = [
     "ava",
+    "biome",
     "borp",
     "cucumber-js",
+    "cypress",
+    "esbuild",
     "eslint",
     "jasmine",
     "jest",
     "lab",
     "lint-staged",
     "mocha",
+    "playwright",
     "poku",
     "qunit",
+    "rollup",
     "tap",
     "tape",
     "tsc",
     "tsd",
+    "tsup",
     "tsx",
     "uvu",
+    "vite",
     "vitest",
+    "wdio",
 ];
 
 /// Declared-version prefixes that name a source outside the registry, where a
@@ -94,6 +110,7 @@ pub(super) fn routine_local_runner(intent: &PackageIntent) -> bool {
         .command_tokens
         .iter()
         .any(|token| token == "--package" || token.starts_with("--package="))
+        || !browser::browser_runner_arguments(package_name, &intent.command_tokens)
     {
         return false;
     }
@@ -119,7 +136,11 @@ pub(super) fn routine_local_runner(intent: &PackageIntent) -> bool {
         return false;
     }
 
-    if execution.manifests.is_empty() || execution.lockfiles.is_empty() {
+    // A browser runner still needs matching lockfiles when it cannot fetch: the browser
+    // build it drives came with the locked install, so drift keeps the review.
+    let local_only = install_refused(&intent.package_manager, &intent.command_tokens)
+        && !browser::is_browser_runner(package_name);
+    if execution.manifests.is_empty() || (execution.lockfiles.is_empty() && !local_only) {
         return false;
     }
     let (Some(manager), Some(executable)) = (
@@ -152,19 +173,71 @@ pub(super) fn routine_local_runner(intent: &PackageIntent) -> bool {
     let Ok(package_root) = std::fs::canonicalize(node_modules.join(dependency_name)) else {
         return false;
     };
-    if package_root.strip_prefix(&node_modules).is_err()
-        || executable_path.strip_prefix(&package_root).is_err()
+    if !(package_root.starts_with(&node_modules) || linked_install(&package_root, dependency_name))
+        || !(executable_path.starts_with(&package_root)
+            || platform::pinned_platform_binary(&node_modules, &package_root, &executable_path))
     {
         return false;
     }
 
-    intent.execution_context_reason_codes.is_empty()
-        && versions_match(
+    if !intent.execution_context_reason_codes.is_empty() {
+        return false;
+    }
+    let Some(installed_version) =
+        declared_release_installed(&workspace, dependency_name, declared_version)
+    else {
+        return false;
+    };
+    // A run that cannot fetch starts the bin checked above or nothing, so a
+    // lockfile another manager left behind has nothing to say about it.
+    local_only
+        || lockfiles_pin(
             &workspace,
             dependency_name,
             declared_version,
+            &installed_version,
             &execution.lockfiles,
         )
+}
+
+/// Whether `package_root`, already canonical, is another project's install of
+/// `dependency_name`: `<dir>/node_modules/<dependency_name>`.
+///
+/// A worktree often links single entries of its `node_modules` to the main
+/// checkout's install instead of linking the whole directory. A whole-directory
+/// link already resolves `node_modules` itself to that checkout and passes the
+/// containment check above, so an entry-level link to the same kind of
+/// location is given the same standing. A link to anywhere else, such as a
+/// workspace package's source directory, still fails. The installed
+/// `package.json` read through the link must still satisfy the declared range
+/// and this workspace's lockfiles, so the bin that runs is the pinned release.
+pub(super) fn linked_install(package_root: &Path, dependency_name: &str) -> bool {
+    let mut install_root = package_root;
+    for _ in dependency_name.split('/') {
+        let Some(parent) = install_root.parent() else {
+            return false;
+        };
+        install_root = parent;
+    }
+    install_root.file_name() == Some(std::ffi::OsStr::new("node_modules"))
+        && package_root.strip_prefix(install_root) == Ok(Path::new(dependency_name))
+}
+
+/// Whether the runner's own options forbid a registry fetch. `npx` reads
+/// `--no-install` as `--no`, and the last of `--yes`, `-y` and `--no` wins;
+/// `bunx` has only `--no-install`. Words after the executable are the tool's.
+fn install_refused(manager: &str, tokens: &[String]) -> bool {
+    let mut refused = false;
+    for token in tokens.iter().skip(1) {
+        match (manager, token.as_str()) {
+            (_, "--") => break,
+            ("npx" | "bunx", "--no-install") | ("npx", "--no") => refused = true,
+            ("npx", "--yes" | "-y") => refused = false,
+            (_, option) if option.starts_with('-') => {}
+            _ => break,
+        }
+    }
+    refused
 }
 
 /// The largest manifest or lockfile the verdict reads. The parser runs in
@@ -176,7 +249,7 @@ const MAX_VERDICT_FILE_BYTES: u64 = 32 * 1024 * 1024;
 /// `limit` bytes.
 pub(super) fn read_bounded(path: &Path, limit: u64) -> Option<String> {
     let mut text = String::new();
-    std::fs::File::open(path)
+    crate::pretool::regular_file::open_regular(path)
         .ok()?
         .take(limit.saturating_add(1))
         .read_to_string(&mut text)
@@ -213,14 +286,13 @@ fn registry_entry(entry: &Map<String, Value>) -> bool {
     }
 }
 
-/// The declared dependency pin, the installed manifest and every lockfile
-/// must name one version, and that version must satisfy the pin.
-fn versions_match(
+/// The installed release, when `package.json` declares the pin the evidence
+/// read and the package installed under that name satisfies it.
+fn declared_release_installed(
     workspace: &Path,
     dependency_name: &str,
     declared_version: &str,
-    lockfiles: &[PackageExecutionFileEvidence],
-) -> bool {
+) -> Option<String> {
     let (Some(manifest), Some(installed)) = (
         read_json_object(&workspace.join("package.json")),
         read_json_object(
@@ -230,7 +302,7 @@ fn versions_match(
                 .join("package.json"),
         ),
     ) else {
-        return false;
+        return None;
     };
 
     let declared = ["dependencies", "devDependencies"].iter().any(|group| {
@@ -242,12 +314,21 @@ fn versions_match(
             == Some(declared_version)
     });
     if !declared || installed.get("name").and_then(Value::as_str) != Some(dependency_name) {
-        return false;
+        return None;
     }
-    let Some(installed_version) = installed.get("version").and_then(Value::as_str) else {
-        return false;
-    };
+    let installed_version = installed.get("version").and_then(Value::as_str)?;
+    semver_spec_matches(declared_version, installed_version).then(|| installed_version.to_owned())
+}
 
+/// Every lockfile that still describes the declared dependency must name one
+/// version, the installed one.
+fn lockfiles_pin(
+    workspace: &Path,
+    dependency_name: &str,
+    declared_version: &str,
+    installed_version: &str,
+    lockfiles: &[PackageExecutionFileEvidence],
+) -> bool {
     let mut locked: BTreeSet<String> = BTreeSet::new();
     for evidence in lockfiles {
         let Some(resolved) = evidence.resolved_path.as_deref() else {
@@ -261,10 +342,21 @@ fn versions_match(
         else {
             return false;
         };
+        // A lockfile whose every entry for this dependency falls outside the
+        // range the manifest declares was written against an older manifest.
+        // Projects keep an abandoned manager's lockfile in the tree long after
+        // they stop running it, and a pin the manifest no longer admits cannot
+        // describe the installed tree: the installed release has to satisfy
+        // that range to get this far. Such a file neither pins the runner nor
+        // contradicts the lockfiles that do, so it is passed over rather than
+        // read as a conflict.
+        if versions
+            .iter()
+            .all(|version| !semver_spec_matches(declared_version, version))
+        {
+            continue;
+        }
         locked.extend(versions);
     }
-
-    locked.len() == 1
-        && locked.contains(installed_version)
-        && semver_spec_matches(declared_version, installed_version)
+    locked.len() == 1 && locked.contains(installed_version)
 }

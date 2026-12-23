@@ -4,7 +4,18 @@ import { HiMiniAcademicCap, HiMiniArrowRight, HiMiniChatBubbleLeftEllipsis, HiMi
 import type { CigarTab } from "./workspace-model";
 
 /** Apps whose prompts get matching files on their own. Other apps Guard protects can ask once connected. */
-export const CIGAR_PROMPT_APPS = ["Claude Code", "Codex", "Pi", "Oh My Pi"] as const;
+export const CIGAR_PROMPT_APPS = [
+  "Claude Code",
+  "Codex",
+  "Devin",
+  "Pi",
+  "Oh My Pi",
+  "Muse",
+  "ZCode",
+  "Kimi",
+  "Qoder",
+  "Cline",
+] as const;
 
 const STEPS = [
   { icon: HiMiniChatBubbleLeftEllipsis, title: "You ask", text: "Type a prompt in your AI app, the way you always do." },

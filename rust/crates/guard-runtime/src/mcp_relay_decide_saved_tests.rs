@@ -322,21 +322,33 @@ fn the_cached_bundle_is_judged_at_the_callers_time() {
 }
 
 #[test]
-fn an_unpublished_or_moved_integrity_state_defers() {
+fn an_unpublished_mismatched_or_moved_integrity_state_defers() {
     let (home, connection) = guard_home("unverifiable");
     decide(&connection, "artifact", "block", None, "approval-gate");
     let mut unbound = binding();
     unbound.integrity_key = None;
-    let mut degraded = binding();
-    if let Some(state) = degraded.policy_integrity_state.as_mut() {
-        state.degraded_reasons.push("keyring".to_owned());
+    let mut unpublished = binding();
+    unpublished.policy_integrity_state = None;
+    let mut other_key = binding();
+    if let Some(state) = other_key.policy_integrity_state.as_mut() {
+        state.key_id = Some("another-key".to_owned());
     }
-    for binding in [unbound, degraded] {
+    let mut observed = binding();
+    if let Some(state) = observed.policy_integrity_state.as_mut() {
+        state.enforcement = "observe".to_owned();
+    }
+    let mut ungenerated = binding();
+    if let Some(state) = ungenerated.policy_integrity_state.as_mut() {
+        state.generation = None;
+    }
+    for binding in [unbound, unpublished, other_key, observed, ungenerated] {
         assert_eq!(
             read(&home, &binding, |_| ()).err(),
             Some("mcp_relay_saved_policy_unverifiable")
         );
     }
+    // A store re-signed ahead of the published generation is still never
+    // read; it defers with a code the relay waits on for the republish.
     let mut moved = integrity_state();
     moved.generation = Some(2);
     sync_state(
@@ -346,60 +358,81 @@ fn an_unpublished_or_moved_integrity_state_defers() {
     );
     assert_eq!(
         read(&home, &binding(), |_| ()).err(),
+        Some("mcp_relay_saved_policy_republishing")
+    );
+    // Any other difference, or a generation behind the published one, is
+    // not a republish in flight.
+    let mut behind = binding();
+    if let Some(state) = behind.policy_integrity_state.as_mut() {
+        state.generation = Some(3);
+    }
+    let mut ahead_elsewhere = moved.clone();
+    ahead_elsewhere.key_id = Some("another-key".to_owned());
+    assert_eq!(
+        read(&home, &behind, |_| ()).err(),
+        Some("mcp_relay_saved_policy_unverifiable")
+    );
+    sync_state(
+        &connection,
+        "policy_integrity",
+        &serde_json::to_string(&ahead_elsewhere).unwrap(),
+    );
+    assert_eq!(
+        read(&home, &binding(), |_| ()).err(),
         Some("mcp_relay_saved_policy_unverifiable")
     );
 }
 
+/// The proxy's lookup evidence carries a degraded state as it is, and the
+/// lookup keeps the state the daemon published while applying protected
+/// verification semantics to local rows. Unsigned rows do not become saved
+/// decisions or degraded-mode audit allowances.
 #[test]
-fn a_saved_block_answers_the_lookups() {
-    let (home, connection) = guard_home("block");
-    decide(&connection, "artifact", "block", None, "approval-gate");
-    let (policy, grant) = read(&home, &binding(), |saved| {
+fn a_degraded_integrity_state_reads_natively_without_unsigned_row_allowance() {
+    let (home, connection) = guard_home("degraded");
+    decide(
+        &connection,
+        "artifact",
+        "block",
+        None,
+        "cloud-signed-memory",
+    );
+    let mut state = integrity_state();
+    state.degraded_reasons.push("keyring".to_owned());
+    state.mode = "degraded".to_owned();
+    let mut degraded = binding();
+    degraded.policy_integrity_state = Some(state.clone());
+    assert!(store::published_integrity(&degraded).is_err());
+    assert_eq!(
+        read(&home, &degraded, |_| ()).err(),
+        Some("mcp_relay_saved_policy_unverifiable"),
+        "the store still holds the protected state"
+    );
+    sync_state(
+        &connection,
+        "policy_integrity",
+        &serde_json::to_string(&state).unwrap(),
+    );
+    let policy = read(&home, &degraded, |saved| {
         let saved = saved.expect("saved rows");
-        let policy = saved.answer(&policy_need(ARTIFACT, None)).unwrap();
-        let grant = saved
-            .answer(&json!({"kind": "grant_lookup", "harness": HARNESS, "selector": ARTIFACT}))
-            .unwrap();
-        (policy, grant)
+        assert!(!saved.has_local_policy);
+        saved.answer(&policy_need(ARTIFACT, None)).unwrap()
     })
     .unwrap();
     assert_eq!(policy["decision"]["action"], "block");
-    assert_eq!(policy["ignored_local_integrity"], false);
-    assert!(policy.get("reuse_diagnostic").is_none());
-    assert!(grant
-        .as_object()
-        .is_some_and(|fields| fields.len() == 1 && fields.contains_key("decision")));
-}
-
-#[test]
-fn a_miss_carries_the_reuse_diagnostic() {
-    let (home, connection) = guard_home("miss");
     decide(&connection, "artifact", "block", None, "approval-gate");
-    let policy = read(&home, &binding(), |saved| {
-        saved
-            .expect("saved rows")
-            .answer(&policy_need("codex:project:files:write", None))
-            .unwrap()
+    let audit = read(&home, &degraded, |saved| {
+        let saved = saved.expect("saved rows");
+        assert!(saved.has_local_policy);
+        saved.answer(&policy_need(ARTIFACT, None)).unwrap();
+        saved.audit.borrow().clone()
     })
     .unwrap();
-    assert_eq!(policy["decision"], Value::Null);
-    assert_eq!(policy["ignored_local_integrity"], false);
-    assert!(policy["reuse_diagnostic"]
-        .as_object()
-        .is_some_and(|diagnostic| diagnostic.contains_key("reason")));
+    assert!(audit.is_empty());
 }
 
-#[test]
-fn a_need_the_proxy_would_reject_fails() {
-    let (home, connection) = guard_home("need");
-    decide(&connection, "artifact", "block", None, "approval-gate");
-    let mut need = policy_need(ARTIFACT, None);
-    need.as_object_mut().unwrap().remove("publisher");
-    let answer = read(&home, &binding(), |saved| {
-        saved.expect("saved rows").answer(&need)
-    });
-    assert_eq!(answer.unwrap(), Err(POLICY_NEED));
-}
+#[path = "mcp_relay_decide_saved_answer_tests.rs"]
+mod answers;
 
 #[cfg(unix)]
 #[path = "mcp_relay_decide_saved_portable_tests.rs"]

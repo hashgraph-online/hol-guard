@@ -13,10 +13,10 @@ use std::path::Path;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use serde_json::json;
+use serde_json::{json, Map, Value};
 
 /// `HARNESS_SLOTS` without the catch-all.
-const NAMED_SLOTS: [&str; 15] = [
+const NAMED_SLOTS: [&str; 16] = [
     "codex",
     "claude-code",
     "cursor",
@@ -32,6 +32,7 @@ const NAMED_SLOTS: [&str; 15] = [
     "pi",
     "omp",
     "muse",
+    "qoder",
 ];
 const OTHER: &str = "other";
 /// The reasons a bridge names for a hook the resident did not answer.
@@ -108,6 +109,115 @@ fn state() -> &'static Mutex<State> {
     })
 }
 
+const RESIDENT_LOG_EVENT: &str = "hook_direct_counters";
+const RESIDENT_LOG_INTERVAL: Duration = Duration::from_secs(300);
+
+#[derive(Default)]
+struct ResidentLog {
+    logged: Option<(String, Value)>,
+    attempted_at: Option<Instant>,
+}
+
+const RESIDENT_HARNESSES: [&str; 17] = [
+    "codex",
+    "claude-code",
+    "cursor",
+    "copilot",
+    "kimi",
+    "devin",
+    "zcode",
+    "openclaw",
+    "hermes",
+    "cline",
+    "opencode",
+    "grok",
+    "pi",
+    "omp",
+    "muse",
+    "qoder",
+    "other",
+];
+
+fn resident_counts(value: &Value) -> Option<Value> {
+    let by_harness = value.get("by_harness")?.as_object()?;
+    let mut normalized = Map::new();
+    for (harness, outcomes) in by_harness {
+        let slot = if RESIDENT_HARNESSES[..RESIDENT_HARNESSES.len() - 1].contains(&harness.as_str())
+        {
+            harness.as_str()
+        } else {
+            "other"
+        };
+        let outcomes = outcomes.as_object()?;
+        if outcomes.len() > 64 {
+            return None;
+        }
+        let mut cells = Map::new();
+        for (code, count) in outcomes {
+            if code.is_empty()
+                || code.len() > 64
+                || !code
+                    .bytes()
+                    .all(|byte| byte.is_ascii_lowercase() || byte == b'_')
+            {
+                return None;
+            }
+            let count = count.as_u64()?;
+            cells.insert(code.clone(), count.into());
+        }
+        normalized.insert(slot.to_owned(), Value::Object(cells));
+    }
+    Some(Value::Object(normalized))
+}
+
+/// Record changed direct-hook counts at most once per five-minute interval.
+pub(crate) fn note_resident(guard_home: &Path, epoch: &str, counters: &Value) {
+    static LOG: OnceLock<Mutex<ResidentLog>> = OnceLock::new();
+    note_resident_at(
+        LOG.get_or_init(Mutex::default),
+        guard_home,
+        epoch,
+        counters,
+        Instant::now(),
+    );
+}
+
+fn note_resident_at(
+    log: &Mutex<ResidentLog>,
+    guard_home: &Path,
+    epoch: &str,
+    counters: &Value,
+    now: Instant,
+) {
+    let Some(resident) = resident_counts(counters) else {
+        return;
+    };
+    if epoch.is_empty() || resident.as_object().is_none_or(|map| map.is_empty()) {
+        return;
+    }
+    let current = (epoch.to_owned(), resident);
+    let Ok(mut state) = log.lock() else {
+        return;
+    };
+    if state
+        .attempted_at
+        .is_some_and(|attempted| now.saturating_duration_since(attempted) < RESIDENT_LOG_INTERVAL)
+        || state.logged.as_ref() == Some(&current)
+    {
+        return;
+    }
+    state.attempted_at = Some(now);
+    drop(state);
+    let detail = json!({"epoch": current.0, "resident": current.1}).to_string();
+    if super::super::writes::record_diagnostic(guard_home, RESIDENT_LOG_EVENT, Some(&detail))
+        .is_ok()
+    {
+        if let Ok(mut state) = log.lock() {
+            state.logged = Some(current);
+        }
+    }
+}
+
 /// Counts one hook the route received, then logs the counts when they
 /// changed and the interval has passed. The interval also paces retries:
 /// a line the log refused is written again only after it.
@@ -126,10 +236,15 @@ pub(super) fn note_received(guard_home: &Path, harness: &str, miss: Option<&str>
     }
     state.logged_at = Some(now);
     let current = state.counts.clone();
+    // The log write waits on the store; every hook counts through this lock,
+    // so it is released first rather than held across the write.
+    drop(state);
     if super::super::writes::record_diagnostic(guard_home, LOG_EVENT, Some(&current.detail()))
         .is_ok()
     {
-        state.logged = Some(current);
+        if let Ok(mut state) = self::state().lock() {
+            state.logged = Some(current);
+        }
     }
 }
 
@@ -155,6 +270,7 @@ pub(super) fn capacity_harness(name: &str) -> &'static str {
         "zcode" | "zai" | "z-code" | "zai-zcode" => "zcode",
         "paseo" => "paseo",
         "muse" | "muse-code" => "muse",
+        "qoder" | "qoder-cli" | "qodercli" => "qoder",
         _ => OTHER,
     }
 }

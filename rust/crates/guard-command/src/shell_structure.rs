@@ -47,9 +47,14 @@ pub fn extract_heredocs(command: &str) -> Vec<ShellHeredoc> {
     let mut word_start = true;
     while scan_cursor < n {
         let mut line_end = find_newline(&chars, scan_cursor).unwrap_or(n);
-        let pending =
-            heredoc_declarations(&chars[scan_cursor..line_end], &mut state, &mut word_start);
-        if pending.is_empty() {
+        let mut unread = false;
+        let pending = heredoc_declarations(
+            &chars[scan_cursor..line_end],
+            &mut state,
+            &mut word_start,
+            &mut unread,
+        );
+        if pending.is_empty() && !unread {
             if line_end == n {
                 break;
             }
@@ -78,6 +83,13 @@ pub fn extract_heredocs(command: &str) -> Vec<ShellHeredoc> {
                 strip_tabs,
             });
             body_cursor = closing_end;
+        }
+        // A heredoc whose delimiter this scan cannot read has a body that
+        // ends where nothing here can tell, so no later line is known to be
+        // a command or a body. Stopping leaves every later body visible to
+        // the command readers rather than masking a line bash runs.
+        if unread {
+            break;
         }
         scan_cursor = body_cursor;
         // The line after a closing delimiter starts a fresh command.
@@ -132,6 +144,7 @@ fn heredoc_declarations(
     line: &[char],
     state: &mut ShellScanState,
     carried_word_start: &mut bool,
+    unread: &mut bool,
 ) -> Vec<HeredocDecl> {
     let mut matches = Vec::new();
     let mut index = 0usize;
@@ -195,6 +208,11 @@ fn heredoc_declarations(
                 matches.push(declaration);
                 continue;
             }
+            // `<<<` is a here-string and opens no body.
+            if line.get(operator_end) != Some(&'<') {
+                *unread = true;
+                return matches;
+            }
         }
         word_start = next_word_start;
         index += 1;
@@ -256,11 +274,14 @@ fn heredoc_declaration(
         }
         cursor += 1;
     }
+    let (tail, tail_quoted, end) = heredoc_word::word_tail(line, cursor)?;
+    let mut delimiter: String = line[delimiter_start..delimiter_end].iter().collect();
+    delimiter.push_str(&tail);
     Some(HeredocDecl {
         start: operator_start,
-        end: cursor,
-        delimiter: line[delimiter_start..delimiter_end].iter().collect(),
-        quoted: quote.is_some(),
+        end,
+        delimiter,
+        quoted: quote.is_some() || tail_quoted,
         strip_tabs,
     })
 }
@@ -396,6 +417,12 @@ fn extract_command_substitution_spans_impl(
             quote = None;
             index += 1;
             continue;
+        }
+        if quote != Some('\'') {
+            if let Some(inside) = arithmetic::transparent_start(&chars, index) {
+                index = inside;
+                continue;
+            }
         }
         if quote != Some('\'') && starts_with(&chars, index, "$(") {
             let (extracted, end_index) = heredoc_bodies::extract_parenthesized(&chars, index + 2);
@@ -565,9 +592,13 @@ fn find_newline(chars: &[char], from: usize) -> Option<usize> {
         .map(|p| from + p)
 }
 
+#[path = "shell_structure_arithmetic.rs"]
+pub(crate) mod arithmetic;
 #[path = "shell_structure_heredoc_bodies.rs"]
 mod heredoc_bodies;
-pub use heredoc_bodies::mask_closed_heredoc_bodies;
+pub use heredoc_bodies::{mask_closed_heredoc_bodies, mask_shell_comments};
+#[path = "shell_structure_heredoc_word.rs"]
+mod heredoc_word;
 
 #[cfg(test)]
 #[path = "shell_structure_tests.rs"]

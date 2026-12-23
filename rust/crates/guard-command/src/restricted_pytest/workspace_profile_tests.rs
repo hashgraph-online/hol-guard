@@ -1,6 +1,6 @@
 use super::*;
 
-fn input(workspace: &str) -> Input {
+pub(super) fn input(workspace: &str) -> Input {
     Input {
         profile_version: WORKSPACE_CONTAINED_PROFILE.into(),
         workspace: PathBuf::from(workspace),
@@ -65,6 +65,34 @@ fn protected_paths_are_denied_for_writes() {
     assert!(denied("/w/proj/.mcp.json"));
     assert!(denied("/w/proj/.github/workflows/ci.yml"));
     assert!(!denied("/w/proj/src/main.rs"));
+}
+
+#[test]
+fn attribute_files_are_host_triggers_at_any_depth() {
+    let patterns = workspace_profile::protected_patterns(Path::new("/w/proj")).unwrap();
+    let denied = |path: &str| {
+        patterns
+            .iter()
+            .any(|p| Regex::new(p).unwrap().is_match(path))
+    };
+    for path in [
+        "/w/proj/.gitattributes",
+        "/w/proj/pkg/.GitAttributes",
+        "/w/proj/a/b/.gitattributes",
+        "/w/proj/.vscode/tasks.json",
+        "/w/proj/.devcontainer/devcontainer.json",
+        "/w/proj/sub/.hg/hgrc",
+    ] {
+        assert!(denied(path), "{path}");
+    }
+    for path in [
+        "/w/proj/.gitattributes.bak",
+        "/w/proj/docs/gitattributes.md",
+        "/w/proj/.gitignore",
+        "/w/other/.gitattributes",
+    ] {
+        assert!(!denied(path), "{path}");
+    }
 }
 
 #[test]
@@ -518,4 +546,110 @@ fn a_read_grant_is_one_regular_file_and_nothing_else() {
     assert!(granted(vec![PathBuf::from("/w/proj/check.py")]).is_err());
     assert!(granted(vec![directory.join("missing.py")]).is_err());
     let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_committed_key_named_page_is_reopened_for_reading_only() {
+    use crate::pretool::search_scope_tracked::sandbox_documents_tests::{populate, HIDDEN, PAGE};
+    let root = std::env::temp_dir().join(format!("guard-wp-docs-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let workspace = root.canonicalize().unwrap();
+    populate(&workspace);
+    let profile =
+        workspace_profile::compose(&input(workspace.to_str().unwrap()), &[], &[]).unwrap();
+    let lines: Vec<&str> = profile.lines().collect();
+    let denial = lines
+        .iter()
+        .rposition(|line| line.starts_with("(deny file-read* file-write* (regex"))
+        .unwrap();
+    let page = workspace.join(PAGE).to_string_lossy().into_owned();
+    let pin = |name: &str| {
+        let path = workspace.join(name).to_string_lossy().into_owned();
+        format!("(deny file-write* (literal \"{path}\"))")
+    };
+    let reopened = format!("(allow file-read* (literal \"{page}\"))");
+    // A protected-named link points at the page, so the page is withheld
+    // under its own name as well, with its directories pinned. The reopening
+    // still comes last, so the page stays readable and no more.
+    let withheld = format!("(deny file-read* file-write* (literal \"{page}\"))");
+    let docs = workspace.join("docs").to_string_lossy().into_owned();
+    let evidence = workspace
+        .join("docs/auth-evidence")
+        .to_string_lossy()
+        .into_owned();
+    let ancestors = format!("(deny file-write* (literal \"{docs}\") (literal \"{evidence}\"))");
+    assert_eq!(
+        &lines[denial + 1..],
+        [
+            withheld.as_str(),
+            ancestors.as_str(),
+            pin("docs").as_str(),
+            pin("docs/auth-evidence").as_str(),
+            reopened.as_str()
+        ]
+    );
+    for name in HIDDEN {
+        let path = workspace.join(name).to_string_lossy().into_owned();
+        assert!(!profile.contains(&format!("\"{path}\"")), "{name}");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Runs `script` under the composed profile in `workspace`.
+#[cfg(target_os = "macos")]
+pub(super) fn contained(workspace: &Path, profile: &str, script: &str) -> bool {
+    std::process::Command::new("/usr/bin/sandbox-exec")
+        .arg("-p")
+        .arg(profile)
+        .args(["/bin/sh", "-c", script])
+        .current_dir(workspace)
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .output()
+        .unwrap()
+        .status
+        .success()
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn the_reopened_page_cannot_be_swapped_for_another_file() {
+    use crate::pretool::search_scope_tracked::sandbox_documents_tests::{populate, HIDDEN, PAGE};
+    let root = std::env::temp_dir().join(format!("guard-wp-swap-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let workspace = root.canonicalize().unwrap();
+    populate(&workspace);
+    // A key-bearing file with the page's name, ready to be moved into place.
+    std::fs::create_dir_all(workspace.join("notes")).unwrap();
+    std::fs::copy(
+        workspace.join(HIDDEN[1]),
+        workspace.join("notes/private-key-jwt-client-auth.md"),
+    )
+    .unwrap();
+    let mut value = input(workspace.to_str().unwrap());
+    value.private_root = workspace.join("../guard-wp-swap-private");
+    let profile =
+        workspace_profile::compose(&value, &existing(MAC_ROOTS), &existing(MAC_FILES)).unwrap();
+    assert!(contained(&workspace, &profile, &format!("cat {PAGE}")));
+    assert!(contained(
+        &workspace,
+        &profile,
+        "echo ok > docs/auth-evidence/notes.txt"
+    ));
+    for script in [
+        format!("echo x > {PAGE}"),
+        format!("rm {PAGE}"),
+        format!("cat {}", HIDDEN[0]),
+        "cat notes/private-key-jwt-client-auth.md".to_owned(),
+        "mv docs/auth-evidence docs/moved".to_owned(),
+        "mv docs elsewhere".to_owned(),
+        "rm -rf docs".to_owned(),
+    ] {
+        assert!(!contained(&workspace, &profile, &script), "{script}");
+    }
+    assert!(workspace.join(PAGE).is_file());
+    let _ = std::fs::remove_dir_all(&root);
 }

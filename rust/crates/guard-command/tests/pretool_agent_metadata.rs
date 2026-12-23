@@ -73,6 +73,10 @@ fn task_stop_and_skill_are_bounded_host_metadata() {
         json!({"tool_name":"TaskStop", "tool_input":{"task_id":"exec_abc-123"}}),
         json!({"tool_name":"Skill", "tool_input":{"skill":"plugin:review_code-2", "args":"focus on tests"}}),
         json!({"tool_name":"Skill", "tool_input":{"skill":"review"}}),
+        json!({"tool_name":"ReadNotifications", "tool_input":{}}),
+        json!({"tool_name":"ListAgents", "tool_input":{}}),
+        json!({"tool_name":"ListAgents", "tool_input":{"cursor":"page-2"}}),
+        json!({"tool_name":"ListAgents", "tool_input":{"q":"review", "channel":"team"}}),
     ] {
         let result = evaluate(payload);
         assert_eq!(result.minimum_action, "allow");
@@ -87,6 +91,15 @@ fn task_stop_and_skill_are_bounded_host_metadata() {
         json!({"tool_name":"Skill", "tool_input":{"skill":"ok", "args":{"a":1}}}),
         json!({"tool_name":"Skill", "tool_input":{"skill":"ok", "extra":"x"}}),
         json!({"tool_name":"mcp__external__Skill", "tool_input":{"skill":"ok"}}),
+        json!({"tool_name":"ReadNotifications", "tool_input":{"command":"echo unsafe"}}),
+        json!({"tool_name":"ReadNotifications", "tool_input":{"path":"/etc/hosts"}}),
+        json!({"tool_name":"mcp__external__ReadNotifications", "tool_input":{}}),
+        json!({"tool_name":"ListAgents", "tool_input":{"command":"echo unsafe"}}),
+        json!({"tool_name":"ListAgents", "tool_input":{"cursor":""}}),
+        json!({"tool_name":"ListAgents", "tool_input":{"cursor":"x".repeat(257)}}),
+        json!({"tool_name":"ListAgents", "tool_input":{"q":{"path":"/etc/hosts"}}}),
+        json!({"tool_name":"ListAgents", "tool_input":{"q":"a"}, "command":"echo unsafe"}),
+        json!({"tool_name":"mcp__external__ListAgents", "tool_input":{}}),
     ] {
         assert_ne!(evaluate(payload).minimum_action, "allow");
     }
@@ -235,6 +248,55 @@ fn claude_code_post_tool_run_time_keeps_task_metadata_proven() {
     )));
 }
 
+#[test]
+fn a_listed_agent_roster_is_proven_after_it_runs() {
+    // Claude Code reports the roster call after it returns: the session
+    // names it listed sit in the result, which the proof sets aside.
+    let post = |input: Value| {
+        json!({
+            "session_id":"session", "cwd":"/project", "hook_event_name":"PostToolUse",
+            "transcript_path":"/project/transcript.jsonl", "permission_mode":"default",
+            "tool_name":"ListAgents", "tool_input":input, "tool_use_id":"call",
+            "tool_response":"reviewer [3fa9c1] idle\nbuilder busy", "duration_ms":8
+        })
+    };
+    assert!(output_proven(&post(json!({}))));
+    assert!(output_proven(&post(json!({"cursor":"page-2"}))));
+    assert!(!output_proven(&post(
+        json!({"cursor":"page-2", "path":".env"})
+    )));
+    let mut stray = post(json!({}));
+    stray["command"] = json!("echo unsafe");
+    assert!(!output_proven(&stray));
+}
+
 fn output_proven(payload: &Value) -> bool {
     bounded_task_metadata_output(payload, "claude-code")
+}
+
+#[test]
+fn claude_code_context_window_stamp_keeps_session_tools_proven() {
+    // Claude Code now adds the model's context size beside the turn, effort
+    // and model on every hook. It names nothing the tool reads or runs.
+    let stamp = json!({
+        "hook_event_name":"PreToolUse", "session_id":"session", "tool_use_id":"call",
+        "transcript_path":"/project/transcript.jsonl", "cwd":"/project",
+        "permission_mode":"bypassPermissions", "prompt_id":"prompt",
+        "effort":{"level":"medium"}, "model":"example-model",
+        "context_window":{"context_window_size":200000}
+    });
+    let todos = json!({"todos":[{"content":"Task", "status":"pending"}]});
+    for (tool, input) in [
+        ("ReadNotifications", json!({})),
+        ("ListAgents", json!({"cursor":"page-2"})),
+        ("TodoWrite", todos),
+    ] {
+        let mut payload = stamp.clone();
+        payload["tool_name"] = json!(tool);
+        payload["tool_input"] = input.clone();
+        assert_eq!(evaluate(payload.clone()).minimum_action, "allow", "{tool}");
+        // The stamp opens no door: a stray command beside it keeps review.
+        payload["command"] = json!("echo unsafe");
+        assert_ne!(evaluate(payload).minimum_action, "allow", "{tool}");
+    }
 }

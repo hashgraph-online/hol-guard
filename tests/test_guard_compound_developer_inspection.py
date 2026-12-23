@@ -9,7 +9,6 @@ import pytest
 
 from tests.developer_inspection_test_support import assert_leading_cd_inspection_allowed
 from tests.live_hook_review_support import (
-    LIVE_REVIEWS_RETIRED_ALLOW,
     live_allows_retired_review_on,
     live_decision,
     live_shell_review,
@@ -122,7 +121,9 @@ def test_compound_inspection_accepts_safe_stderr_suppression(live_hook_root: Pat
     assert_leading_cd_inspection_allowed(_artifact(command, home=home))
 
 
-@pytest.mark.parametrize("redirect", ("2>report.txt", "> report.txt", "< input.txt"))
+# Reading a project file into stdin is the read `cat input.txt` gets, so a
+# redirect from an environment file is the input case that keeps review.
+@pytest.mark.parametrize("redirect", ("2>report.txt", "> report.txt", "< .env"))
 def test_compound_inspection_keeps_file_redirection_guarded(live_hook_root: Path, redirect: str) -> None:
     home = live_hook_root / "home"
     workspace = home / "projects" / "workspace"
@@ -495,7 +496,6 @@ def test_guard_removal_wrappers_keep_the_destructive_floor(
     assert artifact["reason_code"] == "native_guard_self_protection"
 
 
-@LIVE_REVIEWS_RETIRED_ALLOW
 def test_compound_shell_syntax_check_is_inspection_only(live_hook_root: Path) -> None:
     home = live_hook_root / "home"
     workspace = home / "workspace"

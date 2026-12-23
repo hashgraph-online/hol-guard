@@ -30,7 +30,7 @@ fn effective_policy() -> EffectiveNativePolicyV3 {
     }
 }
 
-fn snapshot() -> PolicySnapshotV3 {
+pub(super) fn snapshot() -> PolicySnapshotV3 {
     PolicySnapshotV3 {
         schema: POLICY_SNAPSHOT_SCHEMA.into(),
         version: 3,
@@ -62,7 +62,7 @@ fn snapshot() -> PolicySnapshotV3 {
 
 /// `envelope` writes a generation file under a fresh guard home; the anchor
 /// never reads it, so the fixture only has to clean it up again.
-struct ReviewRequest(GuardHookEnvelopeV2);
+pub(super) struct ReviewRequest(pub(super) GuardHookEnvelopeV2);
 
 impl std::ops::Deref for ReviewRequest {
     type Target = GuardHookEnvelopeV2;
@@ -85,7 +85,7 @@ fn review_envelope() -> ReviewRequest {
     ))
 }
 
-fn anchor(request: &GuardHookEnvelopeV2, snapshot: &PolicySnapshotV3) -> String {
+pub(super) fn anchor(request: &GuardHookEnvelopeV2, snapshot: &PolicySnapshotV3) -> String {
     review_anchor_digest(request, Some(snapshot)).expect("anchor the reviewed action")
 }
 
@@ -466,4 +466,35 @@ fn anchor_keeps_call_ids_for_another_harness_sending_a_conversation_id() {
     let mut retry = request.0.clone();
     retry.raw_payload["tool_use_id"] = serde_json::json!("call-retry");
     assert_ne!(anchor(&retry, &published), baseline);
+}
+
+/// The Gauntlet observer stamps each Oh My Pi hook with a transition probe
+/// whose operation id is new on every call. The probe only asks for the
+/// receipt back, so an identical retry still reaches the approval, while a
+/// probe-shaped field inside the tool input stays part of the action.
+#[test]
+fn anchor_reaches_a_probed_omp_retry() {
+    let published = snapshot();
+    let probe = |operation: &str| {
+        serde_json::json!({
+            "schema": "hol-guard.transition-hook-probe.v1",
+            "operation_id": operation,
+            "request_id": format!("transition-hook-{}", "0".repeat(32)),
+        })
+    };
+    let mut request = review_envelope();
+    request.0.harness = "omp".into();
+    request.0.raw_payload["session_id"] = serde_json::json!("session-one");
+    request.0.raw_payload["tool_call_id"] = serde_json::json!("call-first");
+    request.0.raw_payload["guard_transition_probe"] = probe("11111111-1111-1111-1111-111111111111");
+    let baseline = anchor(&request, &published);
+    let intent = execution_intent_digest(&request).expect("intent");
+    let mut retry = request.0.clone();
+    retry.raw_payload["tool_call_id"] = serde_json::json!("call-retry");
+    retry.raw_payload["guard_transition_probe"] = probe("22222222-2222-2222-2222-222222222222");
+    assert_eq!(anchor(&retry, &published), baseline);
+    assert_eq!(execution_intent_digest(&retry).expect("intent"), intent);
+    let mut nested = retry.clone();
+    nested.raw_payload["tool_input"]["guard_transition_probe"] = probe("3");
+    assert_ne!(anchor(&nested, &published), baseline);
 }

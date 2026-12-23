@@ -252,6 +252,7 @@ def uninspected_binary_check(root: Path, binaries: list[UninspectedBinary]) -> C
         passed=False,
         points=0,
         max_points=0,
+        completed=False,
         message=(
             f"{len(binaries)} packaged executable(s) were not inspected; "
             "all other files were scanned and no assurance is given for these."

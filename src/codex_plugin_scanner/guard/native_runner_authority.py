@@ -32,6 +32,9 @@ _MAX_REQUEST_BYTES = 4 * 1024 * 1024
 # The authority answer gates a launch, so a slow resident fails closed rather
 # than degrading; the budget is generous but bounded below the resident cap.
 _TIMEOUT_SECONDS = 5.0
+# Kinds that run a bounded child process (a hook canary, an interpreter probe, a
+# CLI probe) widen their budget past the default resident cap; this bounds them.
+_MAX_BUDGET_MS = 60_000
 
 
 class NativeRunnerAuthorityError(ValueError):
@@ -55,6 +58,7 @@ _CALL = BoundCall(
     # Rust bounds the ASCII-escaped request: refuse it as too large here first.
     bound_canonical=True,
     clock_after_prerequisite=True,
+    max_budget_ms=_MAX_BUDGET_MS,
 )
 
 
@@ -79,18 +83,38 @@ def native_runner_authority(
         "projection_artifact_surfaces",
     }:
         guard_home = _projection_carrier_home(guard_home)
+    # These passive reads need no host fields before dispatch. Let the bound
+    # call cap even a cold capability probe by the caller's remaining time.
+    # First-time verifier-key provisioning still has a separate allowance.
+    use_bounded_probe = deadline_monotonic is not None and kind in {
+        "continuation_application",
+        "harness_diagnostics",
+        "fleet_extension_rows",
+        "fleet_inventory_rows",
+    }
+    status = None if use_bounded_probe else _native_runtime_status_memo()
+    fields = dict(args)
+    if (
+        "windows" not in fields
+        and (kind == "codex_hook_owners" or (kind == "transition_files" and fields.get("op") == "publication_observe"))
+        and status is not None
+        and status.capabilities is not None
+    ):
+        # A newer launcher can still share a home with an older resident that
+        # requires this field. Forward the host target reported by Rust.
+        fields["windows"] = "windows" in status.capabilities.target.split("-")
     request: dict[str, Any] = {
         "schema": _REQUEST_SCHEMA,
         "request_id": uuid.uuid4().hex,
         "guard_home": str(guard_home),
         "kind": kind,
-        "args": dict(args),
+        "args": fields,
     }
     reply = bound_resident_call(
         _CALL,
         request,
         guard_home=guard_home,
-        status=_native_runtime_status_memo(),
+        status=status,
         timeout_seconds=timeout_seconds,
         deadline_monotonic=deadline_monotonic,
         cold_start=True,

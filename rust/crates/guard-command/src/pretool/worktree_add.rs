@@ -6,10 +6,13 @@ use std::time::Instant;
 pub(super) mod chain;
 #[path = "worktree_add_chain_route.rs"]
 mod chain_route;
+#[path = "worktree_add_checkout_reads.rs"]
+mod checkout_reads;
 #[path = "worktree_add_search_path.rs"]
 mod search_path;
 pub(crate) use chain::entered_checkouts;
 pub(crate) use chain::new_checkout_route;
+pub(in crate::pretool) use chain_route::stdin_stage;
 #[path = "worktree_add_destination.rs"]
 mod destination;
 #[path = "worktree_add_links.rs"]
@@ -35,6 +38,76 @@ pub(super) fn exact_safe_command(
     deadline: Option<Instant>,
     execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
 ) -> bool {
+    proven_command(model, context, deadline, execution_environment, false)
+        || without_leading_literals(model).is_some_and(|rest| {
+            proven_command(&rest, context, deadline, execution_environment, false)
+        })
+}
+
+/// The command without the shell-local literal assignments and strict-mode
+/// `set` it opens with.
+///
+/// `set -e; worktree="../report"; git worktree add -b report "../report"` is
+/// what an agent's `"$worktree"` reads as once its literal is written in. The
+/// assignment names a plain shell variable with a literal value, so nothing
+/// runs and nothing reaches Git's environment, and `set -e` only stops the
+/// script on a failure. Each step must be followed by `;` or `&&`, and the
+/// add still has to prove on its own.
+fn without_leading_literals(model: &CanonicalCommandV1) -> Option<CanonicalCommandV1> {
+    let skip = inert_literal_prefix(model, 0)?;
+    if skip == 0 {
+        return None;
+    }
+    let mut rest = model.clone();
+    rest.segments.drain(..skip);
+    Some(rest)
+}
+
+/// How far a strict-mode `set` and shell-local literal assignments extend
+/// from `from`. Each consumed step is followed by `;` or `&&`.
+///
+/// `None` means one of those steps is followed by another separator. A
+/// partial strip would hide the step that made the chain opaque, so the
+/// caller keeps the whole prefix. The index is the first segment that is
+/// not part of the prefix. These steps do not move a Git reference.
+pub(super) fn inert_literal_prefix(model: &CanonicalCommandV1, from: usize) -> Option<usize> {
+    let mut skip = from;
+    while skip + 1 < model.segments.len() {
+        let segment = &model.segments[skip];
+        let strict_set = segment.executable.as_deref() == Some("set")
+            && segment.environment_names.is_empty()
+            && segment.wrapper_chain.is_empty()
+            && !segment.path_overridden
+            && super::generic::chain_literals::strict_mode(&segment.arguments);
+        if segment.pipeline_index != 0
+            || !(strict_set || super::git_read_floor::shell_local_assignment(segment))
+        {
+            break;
+        }
+        if !matches!(
+            separator_between(model, skip, skip + 1)
+                .as_deref()
+                .map(str::trim),
+            Some(";" | "&&")
+        ) {
+            return None;
+        }
+        skip += 1;
+    }
+    Some(skip)
+}
+
+/// The proof above, told whether a step the model does not carry may already
+/// have moved the reference the add names. A `git fetch` earlier in the same
+/// command does exactly that, so an add proved on its own out of a longer
+/// command is proved as if the reference had moved.
+fn proven_command(
+    model: &CanonicalCommandV1,
+    context: super::PathContext<'_>,
+    deadline: Option<Instant>,
+    execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
+    reference_may_move: bool,
+) -> bool {
     if model.confidence != "exact"
         || model.path_overridden
         || model.segments.is_empty()
@@ -52,18 +125,23 @@ pub(super) fn exact_safe_command(
         .and_then(|cd_index| verified_worktree_cwd_context(model, cd_index, context));
     let proof_context = super::PathContext {
         literal_words: &[],
+        guard_home: context.guard_home,
         home_dir: context.home_dir,
         cdpath_unset: context.cdpath_unset,
         rustup_override_absent: context.rustup_override_absent,
+        go_toolchain_inert: context.go_toolchain_inert,
         cargo_config_inert: context.cargo_config_inert,
+        cargo_compiler_inert: context.cargo_compiler_inert,
         npm_config_inert: context.npm_config_inert,
         pip_config_inert: context.pip_config_inert,
         python_environment_inert: context.python_environment_inert,
+        perl_environment_inert: context.perl_environment_inert,
         shell_home_matches: context.shell_home_matches,
         ripgrep_config_absent: context.ripgrep_config_absent,
         gem_config_absent: context.gem_config_absent,
         http_config_absent: context.http_config_absent,
         openssl_config_absent: context.openssl_config_absent,
+        ffreport_absent: context.ffreport_absent,
         psql_environment: context.psql_environment,
         cwd: cwd_proof
             .as_ref()
@@ -72,7 +150,7 @@ pub(super) fn exact_safe_command(
         creates_nothing: false,
     };
     let mut worktree_seen = false;
-    let mut fetch_before = false;
+    let mut fetch_before = reference_may_move;
     for (index, segment) in model.segments.iter().enumerate() {
         let is_cd = segment.executable.as_deref() == Some("cd");
         if is_cd {
@@ -163,22 +241,37 @@ pub(super) fn proven_alone(
     context: super::PathContext<'_>,
     deadline: Option<Instant>,
     execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
+    reference_may_move: bool,
 ) -> bool {
     let Some(segment) = model.segments.get(index) else {
         return false;
     };
-    if segment.pipeline_index != 0
-        || model
-            .segments
-            .get(index + 1)
-            .is_some_and(|next| next.pipeline_index != 0)
-        || parse(segment).is_none()
-    {
+    if segment.pipeline_index != 0 || parse(segment).is_none() {
         return false;
     }
+    // `git worktree add ... 2>&1 | tail -3` reports what the add printed.
+    // The stages that read its output are judged with it, so the proof
+    // answers for the pipeline the shell actually runs rather than refusing
+    // every add whose output an agent trimmed.
     let mut alone = model.clone();
-    alone.segments = vec![segment.clone()];
-    exact_safe_command(&alone, context, deadline, execution_environment)
+    let mut stages = vec![segment.clone()];
+    let mut next = index + 1;
+    while let Some(stage) = model
+        .segments
+        .get(next)
+        .filter(|stage| stage.pipeline_index != 0)
+    {
+        stages.push(stage.clone());
+        next += 1;
+    }
+    alone.segments = stages;
+    proven_command(
+        &alone,
+        context,
+        deadline,
+        execution_environment,
+        reference_may_move,
+    )
 }
 
 /// A review reason for a lone `git worktree add` whose new checkout would sit

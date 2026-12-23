@@ -53,14 +53,17 @@ def test_warmer_and_ci_share_builds_profiles_and_per_commit_deduplication() -> N
             assert job["timeout-minutes"] == required["timeout-minutes"]
         assert job["concurrency"] == {
             "group": f"native-ci-build-${{{{ github.sha }}}}-{platform}",
+            "queue": "max",
             "cancel-in-progress": False,
         }
         # Other workflows can build the same SHA; they must not displace a
         # required producer from the single pending slot in the shared group.
         assert required["concurrency"] == {
-            "group": "${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') "
+            "group": "${{ ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && "
+            "github.ref == 'refs/heads/main') "
             f"&& format('native-ci-build-{{0}}-{platform}', github.sha) "
             f"|| format('native-ci-build-run-{{0}}-{platform}', github.run_id) }}}}",
+            "queue": "max",
             "cancel-in-progress": False,
         }
         assert f"./.github/actions/{action}" in [step.get("uses") for step in job["steps"]]
@@ -71,4 +74,6 @@ def test_warmer_and_ci_share_builds_profiles_and_per_commit_deduplication() -> N
         assert producer in raw_ci["jobs"]["required"]["needs"]
     # Capacity changes must not silently collapse the behavioral matrix.
     assert raw_ci["env"]["CI_PYTEST_COVERAGE_SHARDS"] == "128"
-    assert len(raw_ci["jobs"]["macos-gates"]["strategy"]["matrix"]["shard-index"]) == 12
+    gates = raw_ci["jobs"]["macos-gates"]["strategy"]
+    assert gates["max-parallel"] == 12
+    assert len(gates["matrix"]["shard-index"]) == 24

@@ -4,6 +4,8 @@ use crate::git_helper_fixture as fixture;
 
 #[path = "pretool_git_session_ops/context.rs"]
 mod context;
+#[path = "pretool_git_session_ops/dependency_symlink.rs"]
+mod dependency_symlink;
 
 use fixture::{evaluate_pre_tool_envelope_with_context, FixtureCleanup};
 use serde_json::json;
@@ -411,6 +413,48 @@ fn forged_checkout_is_not_a_push_or_removal_target() {
     ));
 }
 
+/// Tidying up from inside the linked worktree just finished with. A linked
+/// worktree marks itself with a `.git` file naming the administrative
+/// directory it shares, not a `.git` directory of its own, so reading the
+/// marker as a directory left the whole shape asking: pruning removes no file
+/// and opens no checkout wherever Git runs it.
+#[test]
+fn pruning_is_quiet_from_inside_a_linked_worktree() {
+    let session = session("maintenance-inside");
+    let worktree = session.worktree.clone();
+    for command in [
+        "git worktree prune",
+        "git worktree prune --dry-run --verbose",
+        "git worktree prune && git worktree list",
+        "git worktree prune && git worktree list --porcelain",
+    ] {
+        let result = session.evaluate_at(command, &worktree);
+        assert_eq!(
+            (result.minimum_action.as_str(), result.reason_code.as_str()),
+            ("allow", "native_exact_safe_worktree_maintenance"),
+            "{command}"
+        );
+    }
+    // The marker alone proves nothing. A directory holding a `.git` file that
+    // names something other than a registration of a real checkout is not a
+    // worktree, and pruning from it keeps its review.
+    let forged = session.home.join("forged");
+    std::fs::create_dir_all(forged.join(".vcs-meta")).unwrap();
+    std::fs::write(forged.join(".git"), "gitdir: .vcs-meta\n").unwrap();
+    for command in [
+        "git worktree prune",
+        "git worktree prune --expire=now",
+        "git worktree prune && rm -rf node_modules",
+    ] {
+        let result = session.evaluate_at(command, &forged);
+        assert_ne!(
+            result.minimum_action, "allow",
+            "{command}: {}",
+            result.reason_code
+        );
+    }
+}
+
 #[test]
 fn worktree_maintenance_is_quiet_without_force_or_lock() {
     let session = session("maintenance");
@@ -451,44 +495,6 @@ fn worktree_maintenance_is_quiet_without_force_or_lock() {
     session.assert_allow(&remove, "native_exact_safe_worktree_maintenance");
     session.config(&["core.fsmonitor", "/tmp/fsmonitor"]);
     session.assert_not_allow(&remove);
-}
-
-#[test]
-fn dependency_symlink_is_quiet_only_between_checkouts_of_one_repository() {
-    let session = session("symlink");
-    let primary = session.primary.display();
-    let worktree = session.worktree.display();
-    let link = format!("ln -s {primary}/node_modules {worktree}/node_modules");
-    session.assert_allow(&link, "native_exact_safe_command");
-    let unrelated = session.home.join("unrelated");
-    std::fs::create_dir_all(unrelated.join("node_modules")).unwrap();
-    std::fs::create_dir_all(session.primary.join(".cache")).unwrap();
-    for command in [
-        format!("ln -sf {primary}/node_modules {worktree}/node_modules"),
-        format!("ln -sn {primary}/node_modules {worktree}/node_modules"),
-        format!("ln -s -f {primary}/node_modules {worktree}/node_modules"),
-        format!("ln {primary}/node_modules {worktree}/node_modules"),
-        format!("ln -s {primary}/node_modules {worktree}/.envrc"),
-        format!("ln -s {primary}/node_modules {worktree}/src/node_modules"),
-        format!("ln -s {primary}/missing {worktree}/node_modules"),
-        format!("ln -s {primary}/tracked.txt {worktree}/tracked-link"),
-        format!("ln -s {primary}/.git {worktree}/git-dir"),
-        format!("ln -s {primary}/.cache {worktree}/cache"),
-        format!("ln -s {primary} {worktree}/primary"),
-        format!(
-            "ln -s {}/node_modules {worktree}/node_modules",
-            unrelated.display()
-        ),
-        format!("ln -s {primary}/node_modules {worktree}/tracked.txt"),
-        format!(
-            "ln -s {primary}/node_modules {}/node_modules",
-            unrelated.display()
-        ),
-        format!("ln -s {}/.ssh {worktree}/keys", session.home.display()),
-        format!("ln -s {primary}/node_modules {worktree}/node_modules && id"),
-    ] {
-        session.assert_not_allow(&command);
-    }
 }
 
 #[test]

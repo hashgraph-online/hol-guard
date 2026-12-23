@@ -4,25 +4,17 @@ from __future__ import annotations
 
 import argparse
 import importlib
+import re
 import sys
 from pathlib import Path
 from typing import Any
 
-from .argparse_utils import FriendlyArgumentParser, should_default_to_scan_target
+from .argparse_utils import should_default_to_scan_target
 from .cli_native_errors import guard_value_error_exit
-from .cli_ui import build_cli_epilog, build_plain_text, build_scan_help_epilog
+from .cli_parser import _build_parser, _guard_cli, _list_supported_ecosystems
+from .cli_ui import build_plain_text
 from .reporting import format_json as format_json
 from .version import __version__
-
-
-def _guard_cli(name: str):
-    # Deferred: importing the Guard CLI eagerly pulls the whole Guard command
-    # surface through the package __init__, which short-lived invocations
-    # must not pay for. Hook workers import their explicit hook modules before
-    # serving requests, preserving readiness semantics without package eagerness.
-    from .guard import cli as guard_cli_module
-
-    return getattr(guard_cli_module, name)
 
 
 def _load_guard_command_hub() -> None:
@@ -33,11 +25,17 @@ def _load_guard_command_hub() -> None:
 
 
 def _supported_harness_values() -> tuple[str, ...]:
-    # Deferred: product_model transitively imports the whole Guard command
+    # Deferred: the harness registry transitively imports the whole Guard command
     # surface, which short-lived invocations must not pay for.
-    from .guard.product_model import SUPPORTED_HARNESS_VALUES
+    from .guard.native_runner_authority import NativeRunnerAuthorityError
+    from .guard.setup_contract_registry import harness_names
 
-    return SUPPORTED_HARNESS_VALUES
+    try:
+        return harness_names()
+    except NativeRunnerAuthorityError:
+        # Without a runtime no argument names a harness; the scanner's
+        # doctor still runs.
+        return ()
 
 
 def _run_scan(args: argparse.Namespace) -> int:
@@ -86,22 +84,8 @@ def _run_doctor(args: argparse.Namespace) -> int:
     return run_doctor(args)
 
 
-def _list_supported_ecosystems() -> list[str]:
-    from .ecosystems.registry import list_supported_ecosystems
-
-    return list(list_supported_ecosystems())
-
-
 def format_text(result) -> str:
     return build_plain_text(result)
-
-
-def _add_common_policy_args(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--profile", choices=("default", "public-marketplace", "strict-security"))
-    parser.add_argument("--config", help="Path to a scanner config file such as .plugin-scanner.toml")
-    parser.add_argument("--baseline", help="Path to baseline suppression file")
-    parser.add_argument("--strict", action="store_true", help="Fail if any finding is present")
-    parser.add_argument("--diff-base", help="Not implemented yet. Guard exits with an error if this flag is used.")
 
 
 def _is_guard_program(program_name: str) -> bool:
@@ -118,110 +102,6 @@ def _resolve_hol_guard_help_alias(program_name: str, argv: list[str]) -> list[st
     if not _is_hol_guard_program(program_name) or argv[:1] != ["help"]:
         return argv
     return [*argv[1:], "--help"]
-
-
-def _build_parser(program_name: str, *, program_mode: str) -> argparse.ArgumentParser:
-    if program_mode in {"guard", "hol-guard"}:
-        parser = FriendlyArgumentParser(
-            prog=program_name,
-            description="Protect local harnesses before tools run.",
-            epilog=build_cli_epilog(program_name, include_guard=False),
-            formatter_class=argparse.RawDescriptionHelpFormatter,
-        )
-        parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
-        _guard_cli("add_guard_root_parser")(parser)
-        return parser
-
-    description = "Scan plugin ecosystems for CI and publish readiness."
-    if program_mode == "combined":
-        description = "Run HOL Guard locally or scan plugin ecosystems for CI and publish readiness."
-
-    parser = FriendlyArgumentParser(
-        prog=program_name,
-        description=description,
-        epilog=build_cli_epilog(program_name, include_guard=program_mode == "combined"),
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-    )
-    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
-    parser.add_argument("--list-ecosystems", action="store_true", help="List supported plugin ecosystems and exit")
-    subparsers = parser.add_subparsers(dest="command", parser_class=FriendlyArgumentParser)
-
-    scan_parser = subparsers.add_parser(
-        "scan",
-        help="Run full weighted scan",
-        epilog=build_scan_help_epilog(program_name),
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-    )
-    scan_parser.add_argument("plugin_dir")
-    scan_parser.add_argument("--json", action="store_true")
-    scan_parser.add_argument("--format", choices=("text", "json", "markdown", "sarif"), default="text")
-    scan_parser.add_argument("--output", "-o")
-    _add_common_policy_args(scan_parser)
-    scan_parser.add_argument("--min-score", type=int, default=0)
-    scan_parser.add_argument(
-        "--fail-on-severity",
-        choices=("none", "critical", "high", "medium", "low", "info"),
-        default="none",
-    )
-    scan_parser.add_argument(
-        "--cisco-skill-scan",
-        choices=("auto", "on", "off"),
-        default="auto",
-        help="Run Cisco skill scanning from the baseline install.",
-    )
-    scan_parser.add_argument(
-        "--cisco-mcp-scan",
-        choices=("auto", "on", "off"),
-        default="auto",
-        help="Run Cisco MCP static analysis. Requires the optional [cisco] extra on Python 3.11+.",
-    )
-    scan_parser.add_argument("--cisco-policy", choices=("permissive", "balanced", "strict"), default="balanced")
-    scan_parser.add_argument(
-        "--ecosystem",
-        choices=("auto", *_list_supported_ecosystems(), "dsh", "deepseek_harness"),
-        default="auto",
-        help="Target one ecosystem explicitly or auto-detect all supported ecosystems.",
-    )
-
-    lint_parser = subparsers.add_parser("lint", help="Run rule-level lint evaluation")
-    lint_parser.add_argument("plugin_dir", nargs="?", default=".")
-    _add_common_policy_args(lint_parser)
-    lint_parser.add_argument("--format", choices=("text", "json"), default="text")
-    lint_parser.add_argument("--list-rules", action="store_true")
-    lint_parser.add_argument("--explain")
-    lint_parser.add_argument("--fix", action="store_true")
-
-    verify_parser = subparsers.add_parser("verify", help="Run runtime verification checks")
-    verify_parser.add_argument("plugin_dir", nargs="?", default=".")
-    verify_parser.add_argument("--online", action="store_true")
-    verify_parser.add_argument("--format", choices=("text", "json"), default="text")
-
-    submit_parser = subparsers.add_parser("submit", help="Emit artifact after scan+verify+policy pass")
-    submit_parser.add_argument("plugin_dir", nargs="?", default=".")
-    submit_parser.add_argument("--profile", choices=("default", "public-marketplace", "strict-security"))
-    submit_parser.add_argument("--config")
-    submit_parser.add_argument("--baseline")
-    submit_parser.add_argument("--attest", required=True)
-    submit_parser.add_argument("--online", action="store_true")
-    submit_parser.add_argument(
-        "--min-score",
-        type=int,
-        default=None,
-        help="Override the minimum score gate. Defaults to the selected policy profile minimum.",
-    )
-
-    doctor_parser = subparsers.add_parser("doctor", help="Emit component diagnostics")
-    doctor_parser.add_argument("plugin_dir", nargs="?", default=".")
-    doctor_parser.add_argument(
-        "--component",
-        choices=("all", "manifest", "marketplace", "mcp", "skills", "apps", "assets"),
-        default="all",
-    )
-    doctor_parser.add_argument("--bundle")
-    if program_mode == "combined":
-        _guard_cli("add_guard_parser")(subparsers)
-
-    return parser
 
 
 def _is_hol_guard_program(program_name: str) -> bool:
@@ -283,15 +163,23 @@ def _resolve_legacy_args(
         is_hol_guard_default_doctor = _is_hol_guard_program(program_name) and (
             len(argv) == 1 or "-h" in argv[1:] or "--help" in argv[1:]
         )
-        has_harness_arg = len(argv) >= 2 and not argv[1].startswith("-") and argv[1] in _supported_harness_values()
+        # Only a bare name can be a harness; a path never asks the runtime.
+        has_harness_arg = (
+            len(argv) >= 2
+            and re.fullmatch(r"[a-z][a-z0-9-]*", argv[1]) is not None
+            and argv[1] in _supported_harness_values()
+        )
         if has_guard_doctor_flag or is_hol_guard_default_doctor or has_harness_arg:
             return ["guard", *argv]
     known_commands = {
         "scan",
         "lint",
         "verify",
+        "verify-release",
+        "verify-hosted-plugin",
         "submit",
         "doctor",
+        "init-ci",
         "--version",
         "--list-ecosystems",
         "-h",
@@ -371,15 +259,15 @@ def _run_frozen_early_dispatch(requested_argv: list[str]) -> int | None:
     if not bool(getattr(sys, "frozen", False)):
         return None
     if requested_argv[:1] == ["__guard-bounded-hook"]:
-        from .guard.adapters.bounded_cli_hook_bridge import main_from_argv
+        from .guard.bounded_cli_hook_bridge import main_from_argv
 
         return main_from_argv(requested_argv[1:])
     if requested_argv[:1] == ["__guard-cursor-hook"]:
-        from .guard.adapters.cursor import run_frozen_cursor_hook
+        from .guard.cursor_hook_ops import run_frozen_cursor_hook
 
         return run_frozen_cursor_hook(requested_argv[1:])
     if requested_argv[:1] == ["__guard-claude-hook"]:
-        from .guard.adapters.claude_code import run_frozen_claude_hook
+        from .guard.claude_hook_entry import run_frozen_claude_hook
 
         return run_frozen_claude_hook(requested_argv[1:])
     from .guard.shims import resolve_frozen_package_shim_path, run_frozen_package_shim
@@ -415,11 +303,11 @@ def main(argv: list[str] | None = None) -> int:
     argv = _frozen_module_argv(sys.argv[1:] if argv is None else argv)
     effective_argv = argv
     if bool(getattr(sys, "frozen", False)) and effective_argv[:1] == ["__guard-bounded-hook"]:
-        from .guard.adapters.bounded_cli_hook_bridge import main_from_argv
+        from .guard.bounded_cli_hook_bridge import main_from_argv
 
         return main_from_argv(effective_argv[1:])
     if bool(getattr(sys, "frozen", False)) and effective_argv[:1] == ["__guard-cursor-hook"]:
-        from .guard.adapters.cursor import run_frozen_cursor_hook
+        from .guard.cursor_hook_ops import run_frozen_cursor_hook
 
         return run_frozen_cursor_hook(effective_argv[1:])
     program_name = _program_name(sys.argv[0])
@@ -429,9 +317,11 @@ def main(argv: list[str] | None = None) -> int:
         return frozen_exit
     requested_argv = _resolve_hol_guard_help_alias(program_name, requested_argv)
     if _is_hol_guard_program(program_name) and requested_argv and requested_argv[0] == "secrets":
-        from .guard.secrets.cli import main as secrets_main
+        legacy_secret_commands = {"scan", "rules", "install-hook", "uninstall-hook"}
+        if len(requested_argv) == 1 or requested_argv[1] in (*legacy_secret_commands, "--help", "-h"):
+            from .guard.secrets.cli import main as secrets_main
 
-        return secrets_main(requested_argv[1:], program_name=f"{program_name} secrets")
+            return secrets_main(requested_argv[1:], program_name=f"{program_name} secrets")
     if _is_hol_guard_program(program_name) and list(requested_argv[:2]) == ["plugin", "updates"]:
         from .guard.plugin_telemetry.updates import main as plugin_updates_main
 
@@ -482,6 +372,16 @@ def main(argv: list[str] | None = None) -> int:
             except Exception as exc:
                 print(str(exc), file=sys.stderr)
                 return 1
+        from .guard.cli.desktop_daemon_workers import is_daemon_workers_fast_path_argv, run_daemon_workers_cli
+
+        if is_daemon_workers_fast_path_argv(requested_argv):
+            # Fast path: the native daemon starts its worker host on every cold
+            # start and is not ready until the host publishes policy.
+            try:
+                return run_daemon_workers_cli(requested_argv)
+            except Exception as exc:
+                print(str(exc), file=sys.stderr)
+                return 1
         if is_daemon_serve_fast_path_argv(requested_argv):
             # Fast path: Desktop and the isolated launcher start the
             # approval-center with `daemon --serve`. The command hub must not
@@ -521,8 +421,6 @@ def main(argv: list[str] | None = None) -> int:
         for ecosystem in _list_supported_ecosystems():
             print(ecosystem)
         return 0
-    if getattr(args, "diff_base", None):
-        parser.error("--diff-base is not implemented yet. Remove the flag and rerun without diff-aware gating.")
     return _dispatch_scanner_command(args, parser)
 
 
@@ -530,16 +428,40 @@ def _dispatch_scanner_command(
     args: argparse.Namespace,
     parser: argparse.ArgumentParser,
 ) -> int:
-    if args.command in {None, "scan"}:
-        return _run_scan(args)
-    if args.command == "lint":
-        return _run_lint(args)
+    if args.command in {None, "scan", "lint", "submit"}:
+        from .checks.manifest_native import NativeManifestValidationError
+        from .contributor_review import NativeContributorReviewUnavailableError
+        from .scanner_analyzer_availability import NativeAnalyzerAvailabilityError
+        from .score_registry import NativeScoreDimensionsUnavailableError
+
+        command = args.command or "scan"
+        dispatch = {"scan": _run_scan, "lint": _run_lint, "submit": _run_submit}
+        try:
+            return dispatch[command](args)
+        except (
+            NativeManifestValidationError,
+            NativeContributorReviewUnavailableError,
+            NativeAnalyzerAvailabilityError,
+            NativeScoreDimensionsUnavailableError,
+        ) as error:
+            print(f"{command.capitalize()} could not finish: {error}", file=sys.stderr)
+            return 2
     if args.command == "verify":
         return _run_verify(args)
-    if args.command == "submit":
-        return _run_submit(args)
+    if args.command == "verify-hosted-plugin":
+        from .hosted_plugin import run_hosted_check
+
+        return run_hosted_check(args.archive, args.metadata)
+    if args.command == "verify-release":
+        from .release_provenance import run_verify_release
+
+        return run_verify_release(args, parser)
     if args.command == "doctor":
         return _run_doctor(args)
+    if args.command == "init-ci":
+        from .ci_scaffold import run_init_ci
+
+        return run_init_ci(args.repository_dir, stdout=args.stdout)
     if args.command == "guard":
         _load_guard_command_hub()
         try:

@@ -58,6 +58,8 @@ fn the_edge_sends_a_core_the_sink_runs_from_the_root() {
         ("pytest -q | tail -5", "pytest -q"),
         ("pytest -q 2>&1 | head -c 400", "pytest -q"),
         ("pytest -q 2>&1 | grep -c passed", "pytest -q"),
+        ("pytest -q | sort", "pytest -q"),
+        ("pytest -q 2>&1 | sort -u | wc -l", "pytest -q"),
         ("pytest -q; echo \"exit=$?\"", "pytest -q"),
         (
             &format!("cd {canonical} && pytest -q | tail -3"),
@@ -69,7 +71,6 @@ fn the_edge_sends_a_core_the_sink_runs_from_the_root() {
     for command in [
         format!("cd {canonical}/sub && pytest -q"),
         "cd sub && pytest -q".to_owned(),
-        "pytest -q | sort".to_owned(),
         "pytest -q | tail -5 | head -2 | grep a | rg b".to_owned(),
     ] {
         assert_eq!(core(&command), None, "{command}");
@@ -89,4 +90,45 @@ fn a_trailing_group_is_projected() {
         Some("git status")
     );
     assert_eq!(asked(serde_json::json!({ "command": "git status" })), None);
+}
+
+#[test]
+fn a_run_stopped_at_its_deadline_still_reaches_the_report() {
+    let signals = process::Signals::idle();
+    let output = |failure: Option<&str>, status: Option<&str>| ContainedOutput {
+        kind: "all",
+        count: 0,
+        merge_stderr: false,
+        status_label: status.map(str::to_owned),
+        status_from_core: false,
+        success_label: None,
+        failure_label: failure.map(str::to_owned),
+        stages: Vec::new(),
+        file: None,
+    };
+    let deadline = || Err(Failure::with_exit(DEADLINE_REASON, "late", 124));
+    let fallback = output(Some("Timeout or error occurred"), None);
+    assert_eq!(
+        deadline_reported(deadline(), Some(&fallback), &signals),
+        Ok(124)
+    );
+    let status = output(None, Some("rc="));
+    assert_eq!(
+        deadline_reported(deadline(), Some(&status), &signals),
+        Ok(124)
+    );
+    // Through the run itself: the report's arm prints and the echo's status
+    // is the call's, as under the shell.
+    assert_eq!(bounded(Some(&fallback), &signals, deadline), Ok(0));
+    assert_eq!(bounded(Some(&status), &signals, deadline), Ok(0));
+    // With no report the shell would print nothing, so the run fails as before.
+    let bare = output(None, None);
+    assert!(bounded(Some(&bare), &signals, deadline).is_err());
+    assert!(deadline_reported(deadline(), Some(&bare), &signals).is_err());
+    assert!(deadline_reported(deadline(), None, &signals).is_err());
+    // A refusal is never turned into a status the report can swallow.
+    assert_eq!(
+        deadline_reported(Err(Failure::unauthorized()), Some(&fallback), &signals),
+        Err(Failure::unauthorized())
+    );
 }

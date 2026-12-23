@@ -4,16 +4,28 @@ Local harness protection works without signing in to Guard Cloud. Cloud adds syn
 history, visibility, and team controls around the same adapters. See
 [Local Guard vs Guard Cloud](./local-vs-cloud.md).
 
+The per-event claims, including what happens when Guard cannot answer and what is
+not covered, are generated from the harness protection contract in
+[Harness protection claims](./harness-claims.md). Where this page and that one
+differ, the generated page is current.
+
 ## Hook verdict exit codes
 
-`guard/cli/native_hook_exit_code.py::native_hook_verdict_exit_code` is the
-authority for verdict exit codes, including `--json` responses. Emitters pass
-the canonical harness, resolved policy action, and normalized hook event;
-they do not maintain independent exit-code tables.
+The Rust runtime resolves verdict exit codes in `hook_decision_directive::exit_code`.
+Claude Code reads printed CLI documents only on exit zero, including denials.
+
+When rendering fails, the CLI consults `hook-fail-closed-envelopes.v1.json`.
+Harnesses without a `cli_bridge_outage` entry use `cli_document_pause_status`
+for events that pause and exit `0` for passive events. The `render_failure`
+and `block_document` modes request a native failure document. The
+`block_stderr` mode requests a refusal on stderr. If that native request
+also fails, all three modes exit `2` for tool, permission and prompt decisions
+and stay silent with exit `0` for observations.
 
 | Harness | Blocking verdict | Nonblocking verdict |
 | --- | --- | --- |
-| Codex, Claude Code, Copilot, Pi, OMP, Muse | `0` for `PreToolUse`, `UserPromptSubmit`, and `PermissionRequest`; the JSON envelope carries the denial. `1` for other events, including `PostToolUse`. | `0` |
+| Claude Code | Printed CLI documents always exit `0`. The underlying verdict status is `0` for `PreToolUse`, `UserPromptSubmit`, and `PermissionRequest`, and `1` for other events. | `0` |
+| Codex, Copilot, Pi, OMP, Muse, Qoder | `0` for `PreToolUse`, `UserPromptSubmit`, and `PermissionRequest`; the JSON envelope carries the denial. `1` for other events, including `PostToolUse`. | `0` |
 | Cursor, Devin, Kimi, Hermes | `2` | `0` |
 | OpenCode, Superagent | `1` | `0` |
 | Grok, ZCode | Adapter-defined event/recording-mode behavior, through the shared authority. | Adapter-defined |
@@ -78,11 +90,11 @@ Current Guard support in this repo:
   - records synthetic bridge canaries separately from live Cline runtime proofs and does not mark a transport ready from file presence alone
   - reports JetBrains protection as unverified until a live pre-tool proof exists; see [Cline local protection contract](cline-local-protection-contract.md)
 - `antigravity`
-  - detects user settings in `~/.config/antigravity/user/settings.json` and `~/.config/Antigravity/User/settings.json`, macOS Application Support settings, and `%APPDATA%\Antigravity\User\settings.json`
+  - detects user settings in `~/.config/antigravity/user/settings.json` and `~/.config/Antigravity/User/settings.json`, macOS Application Support settings, and `~/AppData/Roaming/Antigravity/User/settings.json`
   - reads those two XDG paths once when the filesystem is case-insensitive; when both files exist, their MCP servers keep separate artifact ids
   - detects extension manifests in `~/.antigravity/extensions/extensions.json` and MCP configuration in `.gemini/antigravity/mcp_config.json`
   - discovers skill directories under `.gemini/antigravity/skills/` (`skills`), `.gemini/antigravity/builtin/skills/` (`builtin-skills`), and `.gemini/config/plugins/` (`plugin-skills`), plus workspace `.agents/skills/` (`agents-skills`). Home `.agents/skills/` stays with the harnesses that own it. Each prefix is one path segment, so a nested directory under the primary skills root cannot reuse another root's artifact id. See [Skill directory identity](./skill-directory-identity.md)
-  - uses Rust runner authority `antigravity_detect`
+  - uses Rust runner authority `antigravity_detect`; see [Antigravity harness support specification](./antigravity-harness-support-spec.md)
   - supports wrapper-mode management state; install smoke is `hol-guard install antigravity --dry-run`
   - uses the local approval center for blocked artifact changes
   - shell commands are not observable through the Antigravity hook surface
@@ -140,6 +152,9 @@ Current Guard support in this repo:
   - installs a Guard-managed Pi extension in `~/.pi/agent/extensions/hol-guard.ts` that screens `input` and `tool_call` events by calling `hol-guard hook --harness pi`
   - blocks by returning Pi-native stdout JSON `{"decision":"deny","reason":"..."}` and surfaces the reason inline through Pi's extension UI
   - keeps Pi package install and update flows out of band, so Guard observes configured package surfaces plus the runtime prompt and tool events the managed extension forwards
+- `omp` (Oh My Pi)
+  - installs the same managed extension in `~/.omp/agent/extensions/hol-guard.ts` and lists it under `extensions` in `~/.omp/agent/settings.json`
+  - cannot review a session that Oh My Pi starts without that extension: `--no-tools` loads no extensions, `--no-extensions` loads only the files or folders given with `-e` or `--hook`, and `--trusted-extension` loads only the exact files it names. Guard's install note says so
 - `zcode`
   - detects `~/.zcode/cli/config.json`, configured MCP servers, enabled plugins, the plugin cache under `~/.zcode/cli/plugins/cache/`, plugin manifests and provenance seeds, plugin hooks, skills, commands, and marketplace manifests, plus a project `.zcode/cli/config.json` when present
   - detects a running ZCode app through its non-secret process identity signals when no config file exists yet
@@ -160,6 +175,12 @@ Current Guard support in this repo:
   - blocks with a `hookSpecificOutput.permissionDecision: "deny"` envelope on exit `0` (Muse reads hook JSON on exit 0 and rejects a bare `permissionDecision: "allow"`, so an allow is empty stdout); prompt blocks use `{"decision":"block","reason":"..."}`
   - waits inside the pending `PreToolUse` hook for a queued approval and then lets the identical call run, like Oh My Pi's approval resume; `PostToolUse` is observation-only
   - fails closed when hook input is malformed or the Guard authority denies, so a wedged Guard cannot authorize a protected Muse tool call
+- `qoder`
+  - detects `~/.qoder/settings.json` (`$QODER_CONFIG_DIR/settings.json` when set) and the project `.qoder/settings.json` and `.qoder/settings.local.json` layers Qoder merges; Guard-managed hook handlers are excluded from the user hook inventory
+  - installs Guard-managed `PreToolUse`, `UserPromptSubmit`, and `PostToolUse` catch-all hooks in the `hooks` section of the user settings file without touching `provider`, `model`, `mcpServers`, or pre-existing hooks; refuses to rewrite a settings file that does not parse as a JSON object
+  - blocks with a `hookSpecificOutput.permissionDecision: "deny"` envelope on exit `0`; prompt blocks use `{"decision":"deny","reason":"..."}` because Qoder honors `allow`/`deny` only and never reads `decision: "block"`
+  - denies a review-tier `PreToolUse` call at exit `0` and opens the approval center because Qoder cannot ask in chat; it does not wait inside the hook (a timed-out hook would fail open), so the saved Allow once / Always allow approval answers the identical retry under the approval invariant; `PostToolUse` is observation-only
+  - fails closed when hook input is malformed or the Guard authority denies; Qoder treats any hook exit other than `0` or `2` as a non-blocking error, so a crashed or timed-out hook process fails open
 
 ## Reported to Cloud
 
@@ -189,6 +210,7 @@ plugin rows from the same local inventory. `hol-guard mcp list` prints the MCP s
 | `zcode` | `mcp_server`, `plugin`, `hook`, `skill` |
 | `devin` | `mcp_server`, `hook`, `skill` |
 | `muse` | `mcp_server`, `hook`, `skill` |
+| `qoder` | `mcp_server`, `hook` |
 | `paseo` | none |
 
 For `codex`, `claude-code`, `cursor`, `gemini`, `kimi`, `grok`, `opencode`, `pi`, `omp`, `zcode`, `devin` and `muse`, `skill`
@@ -250,7 +272,7 @@ Explicit non-support:
 
 ## Protection Contract Summary
 
-Generated from `src/codex_plugin_scanner/guard/adapters/contracts.py`.
+Generated from `src/codex_plugin_scanner/guard/setup_contracts.py`.
 
 | Harness | Install Aliases | Native Approval | Browser Fallback | Resume | Event Surfaces |
 |---------|-----------------|-----------------|------------------|--------|----------------|
@@ -271,6 +293,7 @@ Generated from `src/codex_plugin_scanner/guard/adapters/contracts.py`.
 | `zcode` | `zcode`, `zai`, `z-code`, `zai-zcode` | ❌ | ✅ | ❌ | shell, prompt, mcp_tool, file_read |
 | `devin` | `devin`, `devin-cli`, `cognition-devin` | ❌ | ✅ | ❌ | shell, prompt, mcp_tool, file_read, file_write, tool_result |
 | `muse` | `muse`, `muse-code` | ✅ | ✅ | ✅ | shell, prompt, mcp_tool, file_read, file_write, tool_result |
+| `qoder` | `qoder`, `qoder-cli`, `qodercli` | ❌ | ✅ | ✅ | shell, prompt, mcp_tool, file_read, file_write, tool_result |
 | `paseo` | `paseo` | ❌ | ❌ | ❌ | — |
 
 ## Versioned Event Capability Report

@@ -1,4 +1,4 @@
-use super::{CommandSegmentV1, CompatibilityObservations};
+use super::{git_entered::Routes, CommandSegmentV1, CompatibilityObservations};
 
 #[path = "git_allow_scope.rs"]
 mod git_allow_scope;
@@ -9,7 +9,8 @@ mod git_hooks_path;
 #[path = "git_inline_config.rs"]
 mod git_inline_config;
 pub(crate) use git_allow_scope::{
-    repository_routes_verified, runs_configured_program, subcommand_settles_uncertainty,
+    checkout_index_writes_work_tree_only, repository_routes_verified, runs_configured_program,
+    subcommand_settles_uncertainty,
 };
 pub(crate) use git_hooks_path::rooted_hooks_inert;
 use git_inline_config::inline_setting_is_inert;
@@ -36,6 +37,62 @@ const RULES: &[(&str, &str)] = &[
     ("ls-files", "command.git.ls-files"),
     ("reflog", "command.git.reflog"),
 ];
+
+/// The name Git itself resolves this subcommand to. `git-stage(1)` is
+/// documented as a synonym of `git-add(1)`: the same builtin, the same
+/// options, the same effect on the index. Every proof below reads the
+/// subcommand word, so without this a user's Git Allow covered `git add -A`
+/// and still asked about `git stage -A`.
+pub(crate) fn canonical_subcommand(word: &str) -> &str {
+    if word == "stage" {
+        "add"
+    } else {
+        word
+    }
+}
+
+/// Subcommands that only read the repository: Git runs no hook, credential
+/// helper or transport for them. A pager or an external diff tool is chosen
+/// by Git's own settings and `GIT_*` names, which assignments ahead of the
+/// read never count as plain.
+///
+/// `status`, `diff` and `describe --dirty` are left out: they refresh the
+/// index and may write it back, which runs the `post-index-change` hook, and
+/// they can start `core.fsmonitor` and clean filters on changed files.
+const USER_PROGRAM_FREE_READS: &[&str] = &[
+    "blame",
+    "cat-file",
+    "for-each-ref",
+    "grep",
+    "log",
+    "ls-files",
+    "ls-tree",
+    "merge-base",
+    "name-rev",
+    "rev-list",
+    "rev-parse",
+    "shortlog",
+    "show",
+    "show-ref",
+];
+
+/// Whether `git ARGUMENTS` is a read that starts no hook or helper, which
+/// read whatever environment names they like. `branch --show-current` only
+/// prints the name HEAD points at; any other `branch` form can move a ref,
+/// which the reference-transaction hook sees.
+pub(super) fn starts_no_user_program(arguments: &[String]) -> bool {
+    let Some(index) = command_index(arguments) else {
+        return false;
+    };
+    let Some(word) = arguments.get(index).map(|word| canonical_subcommand(word)) else {
+        return false;
+    };
+    USER_PROGRAM_FREE_READS.contains(&word)
+        || (word == "branch"
+            && arguments
+                .get(index + 1..)
+                .is_some_and(|rest| rest == ["--show-current"]))
+}
 
 pub(crate) fn command_index(arguments: &[String]) -> Option<usize> {
     let mut index = 0;
@@ -89,6 +146,10 @@ fn bounded_inspection(arguments: &[String]) -> bool {
     // read and workspace proofs remain the responsibility of the ordinary
     // command decision, not this classifier.
     (command == "apply" && crate::pretool::git_apply_check::is_check_only(rest))
+        // A printing three-way merge writes none of the files it reads.
+        || (command == "merge-file" && crate::pretool::git_merge_file_read::is_read_only(rest))
+        // A merge-tree conflict check moves no ref, index or working file.
+        || (command == "merge-tree" && crate::pretool::git_merge_tree_read::read_form(rest))
         // A stash listing and a `show` of one entry print; every other
         // stash spelling moves work and keeps its workspace attribution.
         || (command == "stash" && crate::pretool::git_stash_reads::read_form(rest))
@@ -158,15 +219,43 @@ fn bounded_cached_diff_pathspec(operand: &str, directory: Option<&std::path::Pat
 /// it there, so an operand that is present beside the shell's own working
 /// directory proves nothing about the repository git actually reads; a relative
 /// route needs that working directory to resolve at all.
-fn operand_directory(cwd: Option<&str>, route: Option<&str>) -> Option<std::path::PathBuf> {
+fn operand_directory(
+    cwd: Option<&str>,
+    route: Option<&str>,
+    home_dir: Option<&str>,
+) -> Option<std::path::PathBuf> {
     let Some(route) = route else {
         return cwd.map(std::path::PathBuf::from);
     };
-    let route = std::path::PathBuf::from(route);
+    let route = if route == "~" {
+        std::path::PathBuf::from(home_dir?)
+    } else if let Some(relative) = route.strip_prefix("~/") {
+        std::path::Path::new(home_dir?).join(relative)
+    } else {
+        std::path::PathBuf::from(route)
+    };
     if route.is_absolute() {
         return Some(route);
     }
     cwd.map(|cwd| std::path::Path::new(cwd).join(route))
+}
+
+/// Where an admitted read's bare operands resolve. A `--git-dir` route
+/// reads a repository that need not be the one around that directory, so it
+/// has no operand directory a pathspec proof can rely on.
+pub(super) fn read_operand_directory(
+    arguments: &[String],
+    context: crate::pretool::PathContext<'_>,
+) -> Option<std::path::PathBuf> {
+    let (rest, route) = routed_with_route(arguments, context, true)?;
+    let global = &arguments[..arguments.len() - rest.len()];
+    if global
+        .iter()
+        .any(|argument| argument == "--git-dir" || argument.starts_with("--git-dir="))
+    {
+        return None;
+    }
+    operand_directory(context.cwd, route.as_deref(), context.home_dir)
 }
 
 /// A staged-index diff that prints to stdout like `git diff HEAD`, which the
@@ -181,7 +270,12 @@ fn operand_directory(cwd: Option<&str>, route: Option<&str>) -> Option<std::path
 /// has to be a present in-tree pathspec. `directory` is where git resolves
 /// those operands: where the segment's native proofs ran, or the `-C` route it
 /// entered first.
+/// `-G` and `-S` with their patterns only choose which staged files are
+/// reported, so they are set aside before the rest is bounded.
 fn bounded_cached_diff(arguments: &[String], directory: Option<&std::path::Path>) -> bool {
+    let Some(arguments) = crate::sfrs_git_cached_diff::without_search_filters(arguments) else {
+        return false;
+    };
     let operands: Vec<&String> = arguments
         .iter()
         .take_while(|argument| argument.as_str() != "--")
@@ -273,9 +367,9 @@ fn read_only_plumbing(arguments: &[String]) -> bool {
         "cat-file" => crate::pretool::git_object_reads::read_form(command, rest),
         // These listings only print, and their grammars already exclude the
         // forms that run a configured program; the read proof still decides.
-        "shortlog" | "check-ignore" | "count-objects" | "check-attr" | "sparse-checkout" => {
-            crate::pretool::git_listing_reads::read_form(command, rest)
-        }
+        "shortlog" | "check-ignore" | "count-objects" | "check-attr" | "fsck"
+        | "sparse-checkout" => crate::pretool::git_listing_reads::read_form(command, rest),
+        "verify-commit" | "verify-tag" => crate::pretool::git_history_reads::verify_read_form(rest),
         "rev-list" => !rest.iter().any(|argument| {
             matches!(argument.as_str(), "--output" | "-o") || argument.starts_with("--output=")
         }),
@@ -310,12 +404,12 @@ pub(super) fn inspection_arguments<'a>(
     let subcommand = remaining.first().map(String::as_str);
     let admitted = match subcommand {
         Some(
-            "status" | "diff" | "diff-files" | "diff-index" | "diff-tree" | "log" | "cherry"
-            | "show" | "blame" | "annotate" | "describe" | "reflog" | "branch" | "hash-object"
-            | "rev-parse" | "merge-base" | "ls-files" | "remote" | "worktree" | "config" | "grep"
-            | "ls-tree" | "cat-file" | "show-ref" | "for-each-ref" | "rev-list" | "shortlog"
-            | "check-ignore" | "count-objects" | "check-attr" | "name-rev" | "show-branch"
-            | "check-ref-format" | "var" | "patch-id" | "stripspace",
+            "status" | "diff" | "diff-files" | "diff-index" | "diff-tree" | "log" | "whatchanged"
+            | "range-diff" | "cherry" | "show" | "blame" | "annotate" | "describe" | "reflog"
+            | "branch" | "hash-object" | "rev-parse" | "merge-base" | "ls-files" | "remote"
+            | "worktree" | "config" | "grep" | "ls-tree" | "cat-file" | "show-ref" | "for-each-ref"
+            | "rev-list" | "shortlog" | "check-ignore" | "count-objects" | "check-attr" | "fsck"
+            | "name-rev" | "show-branch" | "check-ref-format" | "var" | "patch-id" | "stripspace",
         ) => true,
         // Both also have a spelling that opens a file the caller names, so
         // each is admitted only on the grammar that reads its own pipe.
@@ -331,6 +425,12 @@ pub(super) fn inspection_arguments<'a>(
         Some("tag") => crate::pretool::git_tag_listing::is_listing(&remaining[1..]),
         Some("clean") => crate::pretool::git_clean_preview::is_dry_run(&remaining[1..]),
         Some("apply") => crate::pretool::git_apply_check::is_check_only(&remaining[1..]),
+        // Without `-p` a three-way merge writes over its first file, so only
+        // the printing spelling is admitted.
+        Some("merge-file") => crate::pretool::git_merge_file_read::is_read_only(&remaining[1..]),
+        // Every merge-tree spelling but the `--write-tree` check of two
+        // commits is outside the grammar.
+        Some("merge-tree") => crate::pretool::git_merge_tree_read::read_form(&remaining[1..]),
         // `stash` reaches the worktree in every spelling but the two that
         // print: a listing and a `show` of one entry.
         Some("stash") => crate::pretool::git_stash_reads::read_form(&remaining[1..]),
@@ -341,10 +441,13 @@ pub(super) fn inspection_arguments<'a>(
         Some(record @ ("bisect" | "notes" | "replace")) => {
             crate::pretool::git_side_record_reads::read_form(record, &remaining[1..])
         }
-        // `sparse-checkout` prints the patterns the tree is narrowed to in one
-        // spelling and changes that narrowing in every other.
+        // `sparse-checkout` prints in one spelling; `verify-commit`/`verify-tag`
+        // verify signatures through the configuration probe.
         Some("sparse-checkout") => {
             crate::pretool::git_listing_reads::read_form("sparse-checkout", &remaining[1..])
+        }
+        Some("verify-commit" | "verify-tag") => {
+            crate::pretool::git_history_reads::verify_read_form(&remaining[1..])
         }
         _ => false,
     };
@@ -359,6 +462,29 @@ pub(super) fn fetch_origin_shaped(arguments: &[String]) -> bool {
 /// that reach is every configured remote rather than `origin` alone.
 pub(super) fn fetch_reach(arguments: &[String]) -> Option<bool> {
     git_fetch::reach(arguments).map(|reach| reach == git_fetch::Reach::EveryRemote)
+}
+
+/// The arguments of a remote operation with the inline GitHub CLI login
+/// helpers of a push left out. The helper only picks which GitHub account the
+/// push signs in as; the native push proof checks that origin is GitHub and
+/// that `gh` is a trusted binary, so it names the push no less exactly than
+/// the bare form. Any other helper stays and keeps the rule uncertain.
+fn remote_arguments(arguments: &[String], command: &str) -> Vec<String> {
+    let mut kept = Vec::with_capacity(arguments.len());
+    let mut index = 0;
+    while let Some(argument) = arguments.get(index) {
+        if command == "push" && argument == "-c" {
+            if let Some(setting) = arguments.get(index + 1) {
+                if crate::pretool::git_push_inline_setting(setting) {
+                    index += 2;
+                    continue;
+                }
+            }
+        }
+        kept.push(argument.clone());
+        index += 1;
+    }
+    kept
 }
 
 pub(super) fn routed_arguments<'a>(
@@ -513,39 +639,29 @@ fn routed_with_route<'a>(
 /// The owner a read subcommand answers to when it has no declarative rule of
 /// its own.
 ///
-/// `diff-tree`, `diff-index` and `diff-files` print the comparison `diff` owns,
-/// `cherry`
-/// lists the commits `log` owns and `annotate` is `blame` in another output
-/// format, built from the same walk and reading the same `blame.*` settings. Without this each would fall to the catch-all
+/// `diff-tree`, `diff-index`, `diff-files` and `range-diff` print the
+/// comparison `diff` owns, `cherry` lists the commits `log` owns,
+/// `whatchanged` is `log` with each commit's raw diff attached, and `annotate`
+/// is `blame` in another output format, built from the same walk and reading
+/// the same `blame.*` settings. Without this each would fall to the catch-all
 /// below, which leaves every git rule uncertain and sends an ordinary read to
 /// review; naming the owner instead keeps the permission a user disables
 /// working on the spelling they disabled it for.
 fn read_owner(command: &str) -> &str {
     match command {
-        "diff-tree" | "diff-index" | "diff-files" => "diff",
-        "cherry" => "log",
+        "diff-tree" | "diff-index" | "diff-files" | "range-diff" => "diff",
+        "cherry" | "whatchanged" => "log",
         "annotate" => "blame",
         other => other,
     }
 }
 
-#[cfg(test)]
-pub(super) fn observe_with_context(
+/// `routes` is where a `-C` resolves, `proof_context` where native proofs ran.
+pub(super) fn observe_routed(
     segment: &CommandSegmentV1,
     index: usize,
     result: &mut CompatibilityObservations,
-    context: crate::pretool::PathContext<'_>,
-) {
-    observe_with_contexts(segment, index, result, context, context);
-}
-
-/// `proof_context` is where native proofs ran this segment: the directory a
-/// verified leading `cd` entered, or `context` itself.
-pub(super) fn observe_with_contexts(
-    segment: &CommandSegmentV1,
-    index: usize,
-    result: &mut CompatibilityObservations,
-    context: crate::pretool::PathContext<'_>,
+    routes: &Routes<'_>,
     proof_context: crate::pretool::PathContext<'_>,
 ) {
     let arguments = &segment.arguments;
@@ -564,14 +680,16 @@ pub(super) fn observe_with_contexts(
         return;
     };
     let command = arguments[command_index].as_str();
-    let inspection = inspection_arguments(arguments, context)
+    let inspection = routes
+        .admitted(arguments, inspection_arguments)
         .filter(|_| crate::pretool::directory_targets::drive_targets_quoted(segment))
         .filter(|_| crate::pretool::directory_targets::home_targets_unquoted(segment));
     // A remote operation behind proven `-C` routes names its subcommand
     // exactly, like the bare form; its own floors then apply.
     let routed_remote = command_index != 0
         && matches!(command, "push" | "fetch" | "pull")
-        && routed_arguments(arguments, context)
+        && routes
+            .admitted(&remote_arguments(arguments, command), routed_arguments)
             .filter(|_| crate::pretool::directory_targets::drive_targets_quoted(segment))
             .filter(|_| crate::pretool::directory_targets::home_targets_unquoted(segment))
             .is_some_and(|remaining| remaining.first().map(String::as_str) == Some(command));
@@ -593,7 +711,7 @@ pub(super) fn observe_with_contexts(
             crate::pretool::git_hash_object::read_operands(&remaining[1..]).is_some()
         });
     // `init` is a built-in, so no alias can replace it. Creating a repository
-    // in the current directory or one absolute target with only a quiet flag
+    // in the current directory or one target without `..` with only a quiet flag
     // or an initial branch name touches none of the porcelain owners above;
     // the native proof still decides the target. Templates, separate git
     // directories and other options keep every owner uncertain.
@@ -601,7 +719,7 @@ pub(super) fn observe_with_contexts(
         && command == "init"
         && (crate::pretool::init_arguments(&arguments[1..]).is_some()
             || crate::pretool::git_init_target::target(&arguments[1..])
-                .is_some_and(crate::pretool::git_init_target::absolute_target));
+                .is_some_and(crate::pretool::git_init_target::plain_target));
     // A proven listing of what `origin` advertises reads the remote and
     // writes nothing locally, so it owns no porcelain rule. The hook's native
     // proof already checked this repository's origin, transport and
@@ -619,10 +737,13 @@ pub(super) fn observe_with_contexts(
     let plain_config_write = command == "config"
         && crate::pretool::directory_targets::drive_targets_quoted(segment)
         && crate::pretool::directory_targets::home_targets_unquoted(segment)
-        && routed_arguments(arguments, context).is_some_and(|remaining| {
-            remaining.first().map(String::as_str) == Some("config")
-                && crate::pretool::git_config_reads::writes::plain_write(&remaining[1..]).is_some()
-        });
+        && routes
+            .admitted(arguments, routed_arguments)
+            .is_some_and(|remaining| {
+                remaining.first().map(String::as_str) == Some("config")
+                    && crate::pretool::git_config_reads::writes::plain_write(&remaining[1..])
+                        .is_some()
+            });
     if plumbing
         || plain_config_write
         || remote_listing
@@ -643,7 +764,13 @@ pub(super) fn observe_with_contexts(
             command_index != 0 && inspection.is_none() && !routed_remote,
         );
     } else if !matches!(
-        command,
+        // `git stage` is `git add` under Git's own documented second name, so
+        // it reaches the same declarative owner. Reading the word literally
+        // left it unowned here, and every Git rule was attributed as
+        // uncertain instead: a full Git Allow settled all of them and the
+        // shipped default permissions did not, so a user with the Git
+        // extension enabled had `git add -A` run and `git stage -A` ask.
+        canonical_subcommand(command),
         "switch"
             | "checkout"
             | "restore"
@@ -692,11 +819,15 @@ pub(super) fn observe_with_contexts(
             .take_while(|argument| argument.as_str() != "--")
             .any(|argument| matches!(argument.as_str(), "--cached" | "--staged"))
         && !inspection.is_some_and(|remaining| {
-            let route = routed_with_route(arguments, context, true).and_then(|(_, route)| route);
-            bounded_cached_diff(
-                &remaining[1..],
-                operand_directory(proof_context.cwd, route.as_deref()).as_deref(),
-            )
+            let route = routes
+                .admitted(arguments, |words, at| routed_with_route(words, at, true))
+                .and_then(|(_, route)| route);
+            routes.run_in(arguments).all(|at| {
+                bounded_cached_diff(
+                    &remaining[1..],
+                    operand_directory(at.cwd, route.as_deref(), at.home_dir).as_deref(),
+                )
+            })
         })
     {
         result.rule("command.git.index-inspection", index, true);

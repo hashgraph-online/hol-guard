@@ -20,6 +20,12 @@ use crate::pyjson::PyVal;
 const SETTINGS_FILE: &str = "settings.json";
 const LEGACY_OMP_NOTE: &str =
     "Guard also removed the verified legacy Oh My Pi extension from the combined Pi install.";
+/// Oh My Pi launch flags that start a session without discovered extensions,
+/// so Guard's extension does not load and Guard sees none of its tool calls.
+const OMP_LAUNCH_FLAGS_NOTE: &str =
+    "Oh My Pi skips this extension in sessions started with --no-tools, with --no-extensions \
+     unless -e or --hook names this file or its folder, or with --trusted-extension unless it \
+     names this file. Guard does not review those sessions.";
 
 struct Family {
     config_dir: &'static str,
@@ -150,7 +156,17 @@ fn with_extensions(mut payload: Object, items: Vec<String>) -> Step<Vec<u8>> {
         "extensions",
         PyVal::List(items.into_iter().map(PyVal::Str).collect()),
     );
-    Ok(format!("{}\n", payload.render()?).into_bytes())
+    Ok(payload.render_document("\n")?.into_bytes())
+}
+
+/// The settings without Guard's extension. When it was the only one listed,
+/// the `extensions` key goes too, so uninstall leaves no empty list behind.
+fn without_extension(mut payload: Object, kept: Vec<String>) -> Step<Vec<u8>> {
+    if !kept.is_empty() {
+        return with_extensions(payload, kept);
+    }
+    payload.entries.retain(|(key, _)| key != "extensions");
+    Ok(payload.render_document("\n")?.into_bytes())
 }
 
 /// The settings with the managed reference listed once and no other.
@@ -189,7 +205,7 @@ fn disabled_settings(ctx: &Ctx, settings: &Path, extension: &str) -> Step<Option
         })
         .collect();
     let rendered =
-        String::from_utf8(with_extensions(payload, kept)?).map_err(|_| Failure::Invalid)?;
+        String::from_utf8(without_extension(payload, kept)?).map_err(|_| Failure::Invalid)?;
     Ok(Some(json!({"path": path_text(settings), "text": rendered})))
 }
 
@@ -253,7 +269,11 @@ fn prepare_install(spec: &Spec, ctx: &Ctx, fields: &Map<String, Value>) -> Step<
         "Guard installed a managed {display_name} extension that reviews prompts and tool calls \
          before {display_name} executes them."
     );
-    let manifest = adapter_result(spec.harness, true, &extension, &shim, vec![text(note)]);
+    let mut notes = vec![text(note)];
+    if spec.harness == "omp" {
+        notes.push(text(OMP_LAUNCH_FLAGS_NOTE));
+    }
+    let manifest = adapter_result(spec.harness, true, &extension, &shim, notes);
     Ok(json!({
         "files": changes.iter().map(Change::wire).collect::<Vec<_>>(),
         "manifest": render(&manifest.value())?,

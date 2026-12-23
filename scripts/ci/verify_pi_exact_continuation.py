@@ -20,8 +20,8 @@ EXPECTED = {
         "sha512-m8ArJUtVcQMSe1lLE/Ei7vX/JV7O39sWmWBsXV2NOU70F0qCp8GubA24pT3LnwTmM6LL2xV80/h6sQg85n69ew==",
     ),
     OMP_PACKAGE: (
-        "18.18.6",
-        "sha512-Mq/AK/YbOCJMY6VNNZxLx5pFNuPzufcuD4RymXeH6e9U7oap6CzGWfh5x13yHSHkiDFeXxjuPCwYBex1WbEXOA==",
+        "19.4.9",
+        "sha512-qf/bQB3OM4cPIhOIsI7aeGDWV4o2kz4jKGH5nvJUOHgXjQDbkSI89upCVtH12iF0IeVhQo6zKqL2ZXZwVVipBw==",
     ),
 }
 EXPECTED_NODE = "v22.22.2"
@@ -32,6 +32,7 @@ REQUIRED_TESTS = {
     "test_installed_pi_runner_cancels_generated_pending_tool_call",
     "test_actual_pi_runner_survives_five_second_tool_call_handler",
     "test_installed_omp_runner_contract_is_outer_signal_aware",
+    "test_installed_omp_joins_completed_child_read_to_unnamed_result",
     "test_actual_omp_runner_executes_original_once_and_blocks_late_continuation",
 }
 
@@ -75,7 +76,7 @@ def verify_lock(lock_path: Path) -> None:
     root = packages.get("")
     if not isinstance(root, dict) or root.get("dependencies") != {
         PI_PACKAGE: "0.87.1",
-        OMP_PACKAGE: "18.18.6",
+        OMP_PACKAGE: "19.4.9",
     }:
         fail("root package dependencies are not the reviewed exact SDK versions")
 
@@ -177,6 +178,7 @@ def verify_installed_sdk(prefix: Path) -> dict[str, str]:
         fail("OMP CLI is unavailable from the installed SDK")
     if not str(Path(omp_cli).resolve()).startswith(str(omp_root.resolve()) + os.sep):
         fail("OMP CLI resolved outside the installed package")
+    env["HOL_GUARD_TEST_OMP_LINEAGE_CLI"] = omp_cli
     if command_version("pi", env) == "":
         fail("Pi CLI returned an empty version")
     if command_version("omp", env) == "":
@@ -195,6 +197,7 @@ def run_continuation_tests(env: dict[str, str], junit_path: Path) -> None:
         "tests/test_pi_exact_continuation_runner.py",
         "tests/test_pi_exact_continuation_omp.py",
         "tests/test_pi_exact_continuation_handlers.py",
+        "tests/test_gauntlet_task_read_lineage_installed.py",
         "--tb=short",
         f"--junitxml={junit_path}",
     ]

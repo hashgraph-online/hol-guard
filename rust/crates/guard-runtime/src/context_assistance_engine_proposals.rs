@@ -50,6 +50,8 @@ impl Engine {
             }
             Request::AdmitProposal { proposal_id, .. } => {
                 current_sources(scope)?;
+                let detail = scope.graph.proposal_detail(runtime, &proposal_id)?;
+                check_basis(scope, &detail)?;
                 let result = scope.graph.decide_proposal(runtime, &proposal_id, true)?;
                 scope.clear_contexts();
                 current_sources(scope)?;
@@ -71,14 +73,49 @@ impl Engine {
     }
 }
 
-fn proposal_source_states(scope: &Scope, detail: &Value) -> Result<Vec<Value>, RuntimeError> {
+fn check_basis<'a>(
+    scope: &Scope,
+    detail: &'a Value,
+) -> Result<&'a serde_json::Map<String, Value>, RuntimeError> {
     let basis = detail["basis"]
         .as_object()
         .ok_or(RuntimeError::ContextStale)?;
     let permitted = allowed(&scope.sources, &scope.policy);
-    if basis.keys().any(|id| !permitted.contains(id)) {
+    if !basis_allowed(basis, &permitted, scope.graph.reviewed_sources()) {
         return Err(RuntimeError::ScopeDenied);
     }
+    Ok(basis)
+}
+
+fn basis_allowed(
+    basis: &serde_json::Map<String, Value>,
+    permitted: &BTreeSet<String>,
+    reviewed: Option<&BTreeSet<String>>,
+) -> bool {
+    basis
+        .keys()
+        .all(|id| permitted.contains(id) || reviewed.is_some_and(|set| set.contains(id)))
+}
+
+#[cfg(test)]
+#[test]
+fn proposal_requires_every_reviewed_source_in_the_current_scope() {
+    let local = BTreeSet::from(["guard:policy".to_string()]);
+    let reviewed = BTreeSet::from(["network:one".to_string()]);
+    let basis = json!({"guard:policy":{}, "network:one":{}});
+    let basis = basis.as_object().unwrap();
+    assert!(basis_allowed(basis, &local, Some(&reviewed)));
+    assert!(!basis_allowed(basis, &local, None));
+    assert!(!basis_allowed(
+        basis,
+        &local,
+        Some(&BTreeSet::from(["network:two".to_string()]))
+    ));
+    assert!(!basis_allowed(basis, &BTreeSet::new(), Some(&reviewed)));
+}
+
+fn proposal_source_states(scope: &Scope, detail: &Value) -> Result<Vec<Value>, RuntimeError> {
+    let basis = check_basis(scope, detail)?;
     scope.sources.values().filter(|s|basis.contains_key(&s.source_id)).map(|source| {
         let current=scope.root.read(&source.relative_path).ok().map(|f|f.sha256);
         Ok(json!({"source_id":source.source_id,"path":source.relative_path,"current_sha256":current,

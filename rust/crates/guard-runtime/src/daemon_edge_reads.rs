@@ -30,7 +30,7 @@ use std::net::{Shutdown, TcpStream};
 use std::os::unix::net::UnixStream as ActivitySocket;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::{Duration, Instant};
 
 use guard_contracts::{GuardStoreRequestV1, GUARD_STORE_REQUEST_SCHEMA};
@@ -39,10 +39,12 @@ use serde_json::Value;
 
 use super::auth::{authorize, authorize_origin, authorize_token, session_allows};
 use super::http::{parse_request, take_request, Request};
-#[cfg(test)]
+#[cfg(all(test, unix))]
 use super::http::{HEAD_PEEK_WINDOW, MAX_BODY_BYTES};
 
 pub(super) const HANDSHAKE_SCHEMA: &str = "guard-daemon-edge-handshake.v1";
+/// How long a health read waits for a locked store.
+pub(super) const HEALTH_STORE_BUSY_MS: u64 = 200;
 /// The request headers the daemon names in its CORS answer.
 const CORS_ALLOW_HEADERS: &str =
     "Authorization, Content-Type, X-Guard-Dashboard-Session, X-Guard-Token";
@@ -82,6 +84,15 @@ impl ReadConfig {
     /// The Guard home the daemon serves.
     pub(super) fn guard_home(&self) -> &Path {
         Path::new(&self.guard_home)
+    }
+
+    /// The Guard store the daemon serves.
+    pub(super) fn store_path(&self) -> &Path {
+        Path::new(&self.store_path)
+    }
+
+    pub(super) fn store_source(&self) -> &str {
+        &self.source
     }
 
     /// What the edge needs to run the daemon's Guard CLI: its argv prefix,
@@ -124,10 +135,12 @@ pub(super) struct ReadConfig {
     /// The packaged dashboard's static directory, which the edge serves the
     /// shell and bundled files from.
     dashboard_dir: Option<PathBuf>,
+    /// Accepted evidence belongs to this daemon, even when its library restarts.
+    pub(super) evidence_dispatch: OnceLock<super::library::EvidenceDispatch>,
 }
 
 impl ReadConfig {
-    fn from_line(line: &[u8]) -> Option<Self> {
+    pub(in crate::daemon_edge) fn from_line(line: &[u8]) -> Option<Self> {
         let handshake: Handshake = serde_json::from_slice(line).ok()?;
         if handshake.schema != HANDSHAKE_SCHEMA
             || handshake.auth_token.is_empty()
@@ -176,14 +189,30 @@ impl ReadConfig {
                 .dashboard_dir
                 .map(PathBuf::from)
                 .filter(|dir| dir.is_absolute()),
+            evidence_dispatch: OnceLock::new(),
         })
     }
+}
+
+/// How long after reporting ready a daemon still counts as starting.
+const STARTUP_SETTLE: Duration = Duration::from_secs(60);
+
+#[path = "daemon_edge_reads_connections.rs"]
+mod connections;
+
+pub(super) type CodexOutboxWakeSlot = Arc<Mutex<Option<(Arc<ReadConfig>, i64)>>>;
+
+pub(super) struct CodexOutboxWake {
+    pub(super) pending: CodexOutboxWakeSlot,
+    pub(super) signal: std::sync::mpsc::SyncSender<()>,
 }
 
 /// What the edge knows from its daemon: the handshake, once it arrives, and
 /// the socket that reports answered requests back.
 pub(super) struct NativeReads {
     config: RwLock<Option<Arc<ReadConfig>>>,
+    pub(super) activity_repair_schedule: Mutex<super::activity_repair::RepairSchedule>,
+    pub(super) codex_live_outbox_wake: std::sync::OnceLock<Option<CodexOutboxWake>>,
     activity: Option<ActivitySocket>,
     last_activity: Mutex<Option<Instant>>,
     request_ids: AtomicU64,
@@ -200,6 +229,8 @@ pub(super) struct NativeReads {
     published: std::sync::OnceLock<serde_json::Map<String, Value>>,
     /// When this process began serving, for the health details' uptime.
     started: Instant,
+    /// When this daemon reported ready; unset until then.
+    ready_at: std::sync::OnceLock<Instant>,
     /// Connections being served, and when the last one began or ended: what
     /// the standalone daemon's idle shutdown reads.
     connections: AtomicUsize,
@@ -217,6 +248,8 @@ impl NativeReads {
         });
         Self {
             config: RwLock::new(None),
+            activity_repair_schedule: Mutex::default(),
+            codex_live_outbox_wake: std::sync::OnceLock::new(),
             activity,
             last_activity: Mutex::new(None),
             request_ids: AtomicU64::new(0),
@@ -225,23 +258,10 @@ impl NativeReads {
             state_id: std::sync::OnceLock::new(),
             published: std::sync::OnceLock::new(),
             started: Instant::now(),
+            ready_at: std::sync::OnceLock::new(),
             connections: AtomicUsize::new(0),
             touched: Mutex::new(Instant::now()),
         }
-    }
-
-    pub(super) fn begin_connection(&self) {
-        self.connections.fetch_add(1, Ordering::AcqRel);
-        self.touch();
-    }
-
-    pub(super) fn end_connection(&self) {
-        self.touch();
-        self.connections.fetch_sub(1, Ordering::AcqRel);
-    }
-
-    pub(super) fn active_connections(&self) -> usize {
-        self.connections.load(Ordering::Acquire)
     }
 
     /// How long since a connection began or ended.
@@ -252,7 +272,8 @@ impl NativeReads {
             .elapsed()
     }
 
-    fn touch(&self) {
+    /// Restarts the idle clock, as a connection beginning or ending does.
+    pub(super) fn touch(&self) {
         *self
             .touched
             .lock()
@@ -294,6 +315,28 @@ impl NativeReads {
     /// How long this process has served.
     pub(super) fn uptime(&self) -> Duration {
         self.started.elapsed()
+    }
+
+    /// Records that this daemon reported ready and began serving.
+    pub(super) fn mark_ready(&self) {
+        let _ = self.ready_at.set(Instant::now());
+    }
+
+    /// Whether this daemon is still settling after its start: it has not
+    /// reported ready, or did so less than `STARTUP_SETTLE` ago. The worker
+    /// host may still be migrating the installed authority and the resident
+    /// warming, so a hook that cannot be reviewed now usually can be in a
+    /// few seconds. An edge in front of another daemon is never starting.
+    pub(super) fn starting(&self) -> bool {
+        self.starting_at(Instant::now())
+    }
+
+    fn starting_at(&self, now: Instant) -> bool {
+        self.is_standalone()
+            && self
+                .ready_at
+                .get()
+                .is_none_or(|ready| now.saturating_duration_since(*ready) < STARTUP_SETTLE)
     }
 
     fn is_standalone(&self) -> bool {
@@ -417,7 +460,19 @@ impl NativeReads {
         }
         // A positive remainder under a millisecond still reaches SQLite.
         let busy_timeout_ms = u64::try_from(left.as_micros().div_ceil(1_000)).unwrap_or(u64::MAX);
-        let request = GuardStoreRequestV1 {
+        let request = self.store_request(config, method, args, busy_timeout_ms);
+        let (outcome, committed) = crate::guard_store_op::evaluate_committing(&request);
+        outcome.map_err(|_| committed)
+    }
+
+    pub(super) fn store_request(
+        &self,
+        config: &ReadConfig,
+        method: &str,
+        args: serde_json::Map<String, Value>,
+        busy_timeout_ms: u64,
+    ) -> GuardStoreRequestV1 {
+        GuardStoreRequestV1 {
             schema: GUARD_STORE_REQUEST_SCHEMA.to_owned(),
             request_id: format!(
                 "daemon-edge-{}",
@@ -429,9 +484,7 @@ impl NativeReads {
             source: config.source.clone(),
             busy_timeout_ms,
             args,
-        };
-        let (outcome, committed) = crate::guard_store_op::evaluate_committing(&request);
-        outcome.map_err(|_| committed)
+        }
     }
 }
 
@@ -547,7 +600,7 @@ fn whole_request(read: &[u8]) -> Option<usize> {
 /// Answers the request `bytes` holds, whose head is `head_len` bytes long.
 fn answer_request(
     client: &TcpStream,
-    bytes: Vec<u8>,
+    mut bytes: Vec<u8>,
     head_len: usize,
     config: &ReadConfig,
     reads: &NativeReads,
@@ -596,10 +649,13 @@ fn answer_request(
     if let Some(request) = request.as_ref().filter(|request| {
         reads.is_standalone() && request.method == "POST" && direct_hook::owns(request.path)
     }) {
+        let asked = std::time::Instant::now();
         if let Some(response) = direct_hook::respond(request, body, config) {
             return write_answer(client, &response, reads, stalled_write);
         }
-        if let Some(response) = hook_review_response(client, request, body, config, reads) {
+        // The client's clock kept running while the resident was asked.
+        let spent = asked.elapsed();
+        if let Some(response) = hook_review_response(client, request, body, config, reads, spent) {
             return write_answer(client, &response, reads, stalled_write);
         }
         return Outcome::Relay(bytes);
@@ -609,7 +665,9 @@ fn answer_request(
     }) {
         // A Codex or Claude Code hook without a redeemed proof, and every
         // hook readiness check.
-        let Some(response) = hook_review_response(client, request, body, config, reads) else {
+        let spent = std::time::Duration::ZERO;
+        let Some(response) = hook_review_response(client, request, body, config, reads, spent)
+        else {
             return Outcome::Relay(bytes);
         };
         return write_answer(client, &response, reads, stalled_write);
@@ -639,6 +697,35 @@ fn answer_request(
         .filter(|request| matches!(request.method, "GET" | "POST") && discovery::owns(request.path))
     {
         let response = discovery_response(request, body, config, reads);
+        return write_answer(client, &response, reads, stalled_write);
+    }
+    if let Some(request) = request
+        .as_ref()
+        .filter(|request| integrations::owns(request.method, request.path))
+    {
+        let response = integrations::response(request, body, config, reads);
+        return write_answer(client, &response, reads, stalled_write);
+    }
+    if let Some(request) = request
+        .as_ref()
+        .filter(|request| browser::owns(request.method, request.path))
+    {
+        let response = browser::response(request, body, config, reads);
+        return write_answer(client, &response, reads, stalled_write);
+    }
+    if let Some(request) = request
+        .as_ref()
+        .filter(|request| vault::owns(request.method, request.path))
+    {
+        let response = vault::response(request, body, config, reads);
+        zeroize::Zeroize::zeroize(&mut bytes);
+        return write_answer(client, &response, reads, stalled_write);
+    }
+    if let Some(request) = request
+        .as_ref()
+        .filter(|request| undo::owns(request.method, request.path))
+    {
+        let response = undo::response(request, body, config, reads);
         return write_answer(client, &response, reads, stalled_write);
     }
     if let Some(request) = request
@@ -960,9 +1047,10 @@ fn hook_review_response(
     body: &[u8],
     config: &ReadConfig,
     reads: &NativeReads,
+    spent: std::time::Duration,
 ) -> Option<Vec<u8>> {
     let port = client.local_addr().ok()?.port();
-    hook_review::respond(request, body, port, config, reads, false)
+    hook_review::respond(request, body, port, config, reads, false, spent)
 }
 
 pub(super) fn json_response(
@@ -1059,6 +1147,11 @@ mod identity;
 
 #[path = "daemon_edge_hook_review.rs"]
 mod hook_review;
+
+pub(super) fn note_resident_hook_counters(guard_home: &Path, epoch: &str, counters: &Value) {
+    hook_review::counters::note_resident(guard_home, epoch, counters);
+}
+
 #[path = "daemon_edge_hook_scheduler.rs"]
 mod hook_scheduler;
 pub(super) use hook_scheduler::set_warming as set_hook_worker_warming;
@@ -1094,8 +1187,21 @@ mod dashboard;
 pub(super) fn dashboard_build_id(static_dir: &Path) -> Option<String> {
     dashboard::build_id(static_dir)
 }
+#[path = "daemon_edge_browser.rs"]
+mod browser;
 #[path = "daemon_edge_discovery.rs"]
 mod discovery;
+#[path = "daemon_edge_integrations.rs"]
+mod integrations;
+#[path = "daemon_edge_undo.rs"]
+mod undo;
+#[path = "daemon_edge_vault.rs"]
+mod vault;
+
+/// Starts the daemon's provider lookup pass (BP-T122), off the decision path.
+pub(super) fn start_provider_lookup_pass(reads: &Arc<NativeReads>) {
+    integrations::start_lookup_pass(Arc::clone(reads));
+}
 #[path = "daemon_edge_network.rs"]
 mod network;
 #[path = "daemon_edge_plugin_updates.rs"]
@@ -1114,7 +1220,8 @@ mod health_details;
 #[path = "daemon_edge_streams.rs"]
 mod streams;
 #[path = "daemon_edge_writes.rs"]
-mod writes;
+pub(super) mod writes;
+pub(super) use writes::record_diagnostic;
 
 #[cfg(all(test, unix))]
 #[path = "daemon_edge_reads_tests.rs"]

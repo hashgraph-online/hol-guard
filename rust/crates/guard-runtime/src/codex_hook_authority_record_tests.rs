@@ -1,4 +1,5 @@
 use super::*;
+use base64::{engine::general_purpose::STANDARD, Engine};
 
 const KEY_HEX: &str = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f";
 const HOME: &str = "/guard-home";
@@ -116,6 +117,29 @@ fn request_round_trips_within_its_window() {
         assert_eq!(opened["signed_at"], "op-1");
         assert_eq!(opened["payload"]["subject"], "codex");
         assert!(opened["payload"].get("authentication").is_none());
+    }
+}
+
+#[test]
+fn native_review_request_assembly_preserves_the_signed_bytes_and_operation() {
+    for kind in ["repair_request", "inverse_request"] {
+        let mut request = base("seal_review_request", kind);
+        request.insert("guard_home".into(), json!(HOME));
+        request.insert("config_path".into(), json!(CONFIG));
+        request.insert("now_monotonic".into(), json!(10.0));
+        request.insert("signed_at".into(), json!("op-1"));
+        request.insert(
+            "payload".into(),
+            json!({"plan": {"operation_id": "op-1"}, "subject": "codex"}),
+        );
+        let legacy = request_payload(Kind::parse(kind).unwrap(), 10.0, 310.0);
+        assert_eq!(
+            call(Value::Object(request.clone())),
+            seal_request(kind, legacy, Some("op-1"))
+        );
+        request.insert("signed_at".into(), json!("another-operation"));
+        let encoded = Value::Object(request).to_string();
+        assert_eq!(run_command(encoded.as_bytes()).unwrap_err(), invalid());
     }
 }
 

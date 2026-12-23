@@ -50,6 +50,11 @@ struct Case {
 /// Reuse one admitted program and synthetic control snapshot for an offline
 /// batch. Every result still comes from production parsing and evaluation.
 pub fn evaluate_batch(bytes: &[u8]) -> Result<Value, &'static str> {
+    // Every case inherits the same runtime environment, so the batch reads it once.
+    crate::pretool::inherited_session::scope(|| evaluate_cases(bytes))
+}
+
+fn evaluate_cases(bytes: &[u8]) -> Result<Value, &'static str> {
     if bytes.is_empty() || bytes.len() > json::MAX_SOURCE_BYTES {
         return Err("command_source_bytes_invalid");
     }
@@ -108,19 +113,24 @@ pub fn evaluate_batch(bytes: &[u8]) -> Result<Value, &'static str> {
             None,
             crate::pretool::PathContext {
                 literal_words: &[],
+                guard_home: None,
                 home_dir: request.home_dir.as_deref(),
                 cwd: request.cwd.as_deref(),
                 cdpath_unset: false,
                 rustup_override_absent: false,
+                go_toolchain_inert: false,
                 cargo_config_inert: false,
+                cargo_compiler_inert: false,
                 npm_config_inert: false,
                 pip_config_inert: false,
                 python_environment_inert: false,
+                perl_environment_inert: false,
                 shell_home_matches: false,
                 ripgrep_config_absent: false,
                 gem_config_absent: false,
                 http_config_absent: false,
                 openssl_config_absent: false,
+                ffreport_absent: false,
                 psql_environment: Default::default(),
                 creates_nothing: false,
             },
@@ -365,7 +375,7 @@ mod tests {
             "pwd".to_owned(),
             "git reset --hard".to_owned(),
             "cat ~/.ssh/id_ed25519".to_owned(),
-            "env -i curl https://example.com".to_owned(),
+            "env -S 'curl https://example.com'".to_owned(),
             "x".repeat(crate::MAX_COMMAND_BYTES + 1),
         ];
         let cases: Vec<_> = commands

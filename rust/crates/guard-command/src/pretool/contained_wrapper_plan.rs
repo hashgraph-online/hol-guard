@@ -14,6 +14,9 @@ use std::path::PathBuf;
 /// the Python peel's `ValueError` did.
 pub const CONTAINED_WRAPPER_PLAN_UNSUPPORTED: &str = "native_contained_wrapper_plan_unsupported";
 
+/// The reason for a chain with trailing Git steps outside containment.
+pub const CONTAINED_PUBLISH_REASON: &str = super::generic::contained_publish::REASON_TEXT;
+
 /// The reason a `git worktree add <checkout> && cd <checkout> && <checks>`
 /// chain carries when Guard creates the checkout outside the sandbox and then
 /// runs the checks in it contained. A receipt naming it stays with the sink
@@ -32,8 +35,20 @@ pub struct ContainedOutput {
     pub merge_stderr: bool,
     /// The label a trailing `; echo "label$?"` prints before the status.
     pub status_label: Option<String>,
+    /// The status label was written `${PIPESTATUS[0]}`, so it asks for the
+    /// core's own status instead of the one the shell would have last read.
+    pub status_from_core: bool,
+    /// The label a trailing report prints when the core succeeds, from
+    /// `; echo <label>` or `&& echo <label>`.
+    pub success_label: Option<String>,
+    /// The label a trailing report prints when the core fails, from
+    /// `; echo <label>` or `|| echo <label>`.
+    pub failure_label: Option<String>,
     /// Each stage of a `pipe` chain, as its program followed by arguments.
     pub stages: Vec<Vec<String>>,
+    /// The scratch log a trailing `> FILE` names, which the sink writes the
+    /// captured output to instead of printing it.
+    pub file: Option<PathBuf>,
 }
 
 /// A `git worktree add <checkout> && cd <checkout> && <checks>` chain, split
@@ -207,6 +222,9 @@ fn sibling_route(
     workspace_contained::sibling::sibling_run(&model, context)
 }
 
+#[cfg(test)]
+#[path = "contained_wrapper_plan_filter_tests.rs"]
+mod filter_tests;
 #[cfg(test)]
 #[path = "contained_wrapper_plan_tests.rs"]
 mod tests;

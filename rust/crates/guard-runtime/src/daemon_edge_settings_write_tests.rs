@@ -124,6 +124,45 @@ fn a_payload_without_settings_names_the_route_error() {
 }
 
 #[test]
+fn network_toggle_writes_require_an_eligible_alpha_build() {
+    let edge = edge("network-toggle", "");
+    let save = |enabled| {
+        post(
+            &edge,
+            json!({"settings": {"experimental_agent_networks_enabled": enabled}}),
+            "invalid_settings",
+        )
+        .unwrap()
+    };
+    let (status, enabled) = save(true);
+    if !crate::guard_config_load::network_alpha_eligible() {
+        assert_eq!(status, 400, "{enabled}");
+        assert_eq!(enabled["error"], "invalid_settings");
+        assert!(!edge.home.join("config.toml").exists());
+        return;
+    }
+    assert_eq!(status, 200, "{enabled}");
+    assert_eq!(
+        enabled["settings"]["experimental_agent_networks_enabled"],
+        true
+    );
+    assert!(crate::guard_config_load::agent_networks_enabled(&edge.home));
+    let mut store = crate::encrypted_secret_store::EncryptedFileSecretStore::new(&edge.home);
+    let grant = "agent_network/broker_grant/68294d43-217b-4e5b-8fac-1ef6759653a8";
+    store.set_secret(grant, "paired").unwrap();
+    let (status, disabled) = save(false);
+    assert_eq!(status, 200, "{disabled}");
+    assert!(!store.path_for(grant).exists());
+    assert_eq!(
+        disabled["settings"]["experimental_agent_networks_enabled"],
+        false
+    );
+    assert!(!crate::guard_config_load::agent_networks_enabled(
+        &edge.home
+    ));
+}
+
+#[test]
 fn an_unset_gate_without_a_resident_still_refuses_unentitled_sync() {
     let edge = edge("relay", "mode = \"prompt\"\n");
     let answer = post(
@@ -236,4 +275,49 @@ fn only_a_cigar_change_or_a_reset_hands_settings_to_the_native_service() {
     after_write(&edge.config, &edge.reads, &previous, None, true);
     let handed = HANDOFFS.with(|handoffs| handoffs.borrow().clone());
     assert_eq!(handed, vec![edge.home.clone()]);
+}
+
+#[test]
+fn only_turning_cigar_on_can_ask_codex_for_short_replies() {
+    assert!(short_replies::turns_cigar_on(&entries(
+        json!({"context_assistance": {"enabled": true}, "mode": "observe"})
+    )));
+    for settings in [
+        json!({"context_assistance": {"enabled": false}}),
+        json!({"context_assistance": {"enabled": "true"}}),
+        json!({"context_assistance": {}}),
+        json!({"mode": "observe"}),
+    ] {
+        assert!(
+            !short_replies::turns_cigar_on(&entries(settings.clone())),
+            "{settings}"
+        );
+    }
+    // A Guard home outside the home folder (every test home) never asks.
+    let edge = edge("short-replies", "");
+    let cigar_on = entries(json!({"context_assistance": {"enabled": true}}));
+    assert!(!short_replies::ask_due(&cigar_on, &edge.home));
+}
+
+#[test]
+fn turning_cigar_on_is_answered_by_the_edge() {
+    // The edge runs the save itself; it never relays it (a relay has no daemon
+    // behind it and answers 404). A test home has no enrolled CIGAR runtime,
+    // so the edge's own check refuses it and nothing is written.
+    let edge = edge("cigar-on", "");
+    let answer = post(
+        &edge,
+        json!({"settings": {"context_assistance": {"enabled": true, "runtime_id": "cigar-test"}}}),
+        "invalid_settings",
+    );
+    let (status, body) = answer.expect("the edge answers the save itself");
+    assert_eq!(status, 400, "{body}");
+    assert_eq!(body["error"], "invalid_settings");
+    assert!(
+        body["message"]
+            .as_str()
+            .is_some_and(|text| text.contains("CPython")),
+        "{body}"
+    );
+    assert!(!edge.home.join("config.toml").exists());
 }

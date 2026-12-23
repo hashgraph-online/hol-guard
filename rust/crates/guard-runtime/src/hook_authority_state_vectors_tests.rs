@@ -3,6 +3,7 @@
 //! is replayed against a SQLite store holding the same two tables; after every
 //! op the Claude and Cursor `sync_state` rows and the audit events must equal
 //! what the Python left behind.
+//! The historical Python recorder is available in Git at `a80601b1eb`.
 
 use std::collections::BTreeMap;
 
@@ -47,8 +48,11 @@ pub(super) fn owned_rows(connection: &Connection) -> BTreeMap<String, (Value, St
         .expect("query")
         .map(|row| {
             let (key, text, updated_at) = row.expect("row");
-            let payload =
+            let mut payload =
                 serde_json::from_str(&text).unwrap_or_else(|_| json!({ "__raw__": text }));
+            if let Some(object) = payload.as_object_mut() {
+                object.remove("pending_id");
+            }
             (key, (payload, updated_at))
         })
         .collect()

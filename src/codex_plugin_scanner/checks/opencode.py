@@ -2,12 +2,19 @@
 
 from __future__ import annotations
 
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
+from ..ecosystems.opencode import OpenCodePackage
 from ..ecosystems.types import NormalizedPackage
 from ..models import CheckResult, Finding, Severity
 from ..path_support import is_safe_relative_path
 from .ecosystem_common import has_frontmatter
+
+
+def _config_file(root: Path, path: Path | None) -> str:
+    if path is None:
+        return "opencode.json"
+    return path.relative_to(root).as_posix() if path.is_relative_to(root) else path.name
 
 
 def _finding(
@@ -39,29 +46,35 @@ def check_opencode_config(package: NormalizedPackage) -> CheckResult:
             message="OpenCode workspace detected via .opencode directory.",
         )
     if package.manifest_parse_error:
-        reason = package.manifest_parse_error_reason or "invalid-json"
+        errors = (package.config_errors if isinstance(package, OpenCodePackage) else ()) or (
+            (package.manifest_path, package.manifest_parse_error_reason or "invalid-json"),
+        )
         reason_messages = {
-            "file-not-found": f"{package.manifest_path.name} was not found while scanning.",
-            "permission-denied": f"{package.manifest_path.name} could not be read due to permissions.",
-            "read-error": f"{package.manifest_path.name} could not be read.",
-            "not-object": f"{package.manifest_path.name} must contain a top-level JSON object.",
-            "invalid-json": f"{package.manifest_path.name} is not valid JSON/JSONC.",
+            "file-not-found": "was not found while scanning.",
+            "permission-denied": "could not be read due to permissions.",
+            "read-error": "could not be read.",
+            "not-object": "must contain a top-level JSON object.",
+            "invalid-json": "is not valid JSON/JSONC.",
         }
+        findings = []
+        for path, reason in errors:
+            file = _config_file(package.root_path, path)
+            findings.append(
+                _finding(
+                    "OPENCODE_CONFIG_INVALID",
+                    "OpenCode config is invalid",
+                    f"{file} {reason_messages.get(reason, 'could not be parsed.')}",
+                    "Fix opencode.json/opencode.jsonc syntax.",
+                    file_path=file,
+                )
+            )
         return CheckResult(
             name="OpenCode config discovered",
             passed=False,
             points=0,
             max_points=2,
-            message=reason_messages.get(reason, f"{package.manifest_path.name} could not be parsed."),
-            findings=(
-                _finding(
-                    "OPENCODE_CONFIG_INVALID",
-                    "OpenCode config is invalid",
-                    reason_messages.get(reason, f"{package.manifest_path.name} is not valid JSON/JSONC."),
-                    "Fix opencode.json/opencode.jsonc syntax.",
-                    file_path=package.manifest_path.name,
-                ),
-            ),
+            message=findings[0].description if len(findings) == 1 else f"{len(findings)} OpenCode config files failed.",
+            findings=tuple(findings),
         )
     return CheckResult(
         name="OpenCode config discovered",
@@ -72,11 +85,76 @@ def check_opencode_config(package: NormalizedPackage) -> CheckResult:
     )
 
 
+def _plugin_entries(configured: object) -> list[tuple[int | str, object]]:
+    if isinstance(configured, list):
+        return list(enumerate(configured))
+    if isinstance(configured, dict):
+        return list(configured.items())
+    return []
+
+
+def _plugin_reference(entry: object, *, legacy: bool) -> str | None:
+    if legacy and isinstance(entry, list) and len(entry) == 2 and isinstance(entry[1], dict):
+        entry = entry[0]
+    elif not legacy and isinstance(entry, dict):
+        entry = entry.get("package")
+    return entry if isinstance(entry, str) else None
+
+
+def _check_local_plugin(
+    root: Path,
+    source: Path | None,
+    value: str,
+    *,
+    directory_required: bool,
+) -> Finding | None:
+    private_path = (
+        value.startswith(("/", "\\")) or bool(PureWindowsPath(value).drive) or value.lower().startswith("file:")
+    )
+    if not private_path and not value.startswith("."):
+        return None
+    file = _config_file(root, source)
+    if private_path or any(ord(char) < 32 for char in value):
+        return _finding(
+            "OPENCODE_PLUGIN_PATH_UNSAFE",
+            "OpenCode plugin path is not a relative repository path",
+            "The plugin reference uses an absolute path, file URL, or invalid path characters.",
+            "Use only relative in-repository plugin paths.",
+            file_path=file,
+        )
+    base = source.parent.relative_to(root) if source is not None and source.parent.is_relative_to(root) else Path()
+    relative = base / value
+    if not is_safe_relative_path(root, relative.as_posix()):
+        return _finding(
+            "OPENCODE_PLUGIN_PATH_UNSAFE",
+            "OpenCode plugin path escapes the repository",
+            f'The plugin reference "{value}" resolves outside the repository root.',
+            "Use only relative in-repository plugin paths.",
+            file_path=file,
+        )
+    target = root / relative
+    if not target.exists():
+        return _finding(
+            "OPENCODE_PLUGIN_PATH_MISSING",
+            "OpenCode plugin path is missing",
+            f'The plugin reference "{value}" does not exist.',
+            "Fix plugin path references in opencode config.",
+            file_path=file,
+        )
+    if directory_required and not target.is_dir():
+        return _finding(
+            "OPENCODE_PLUGIN_PATH_NOT_DIRECTORY",
+            "OpenCode plugin reference must point to a directory",
+            f'The OpenCode V2 plugin reference "{value}" does not point to a directory.',
+            "Point to the plugin directory containing its server or index file.",
+            file_path=file,
+        )
+    return None
+
+
 def check_opencode_plugins(package: NormalizedPackage) -> CheckResult:
     manifest = package.raw_manifest
-    root = package.root_path
-    configured_plugins = manifest.get("plugins")
-    if configured_plugins is None:
+    if all(manifest.get(field) is None for field in ("plugin", "plugins")):
         return CheckResult(
             name="OpenCode plugin references resolve",
             passed=True,
@@ -85,28 +163,26 @@ def check_opencode_plugins(package: NormalizedPackage) -> CheckResult:
             message="No plugin references declared in OpenCode config.",
             applicable=False,
         )
-    values: list[str] = []
-    if isinstance(configured_plugins, list):
-        for item in configured_plugins:
-            if isinstance(item, str):
-                values.append(item)
-    elif isinstance(configured_plugins, dict):
-        for item in configured_plugins.values():
-            if isinstance(item, str):
-                values.append(item)
+    config_sources = package.plugin_sources if isinstance(package, OpenCodePackage) else {}
+    findings = []
+    for field in ("plugin", "plugins"):
+        configured = manifest.get(field)
+        sources = config_sources.get(field, {})
+        legacy = field == "plugin"
+        for key, entry in _plugin_entries(configured):
+            value = _plugin_reference(entry, legacy=legacy)
+            if value is None:
+                continue
+            finding = _check_local_plugin(
+                package.root_path,
+                sources.get(key, package.manifest_path),
+                value,
+                directory_required=not legacy and isinstance(configured, list),
+            )
+            if finding is not None:
+                findings.append(finding)
 
-    unsafe: list[str] = []
-    missing: list[str] = []
-    for value in values:
-        if not value.startswith((".", "/")):
-            continue
-        if not is_safe_relative_path(root, value):
-            unsafe.append(value)
-            continue
-        if not (root / Path(value)).exists():
-            missing.append(value)
-
-    if not unsafe and not missing:
+    if not findings:
         return CheckResult(
             name="OpenCode plugin references resolve",
             passed=True,
@@ -114,32 +190,12 @@ def check_opencode_plugins(package: NormalizedPackage) -> CheckResult:
             max_points=4,
             message="OpenCode plugin references resolve locally.",
         )
-    findings = [
-        _finding(
-            "OPENCODE_PLUGIN_PATH_UNSAFE",
-            "OpenCode plugin path escapes the repository",
-            f'The plugin reference "{path}" resolves outside the repository root.',
-            "Use only relative in-repository plugin paths.",
-            file_path=package.manifest_path.name if package.manifest_path else "opencode.json",
-        )
-        for path in unsafe
-    ]
-    findings.extend(
-        _finding(
-            "OPENCODE_PLUGIN_PATH_MISSING",
-            "OpenCode plugin path is missing",
-            f'The plugin reference "{path}" does not exist.',
-            "Fix plugin path references in opencode config.",
-            file_path=package.manifest_path.name if package.manifest_path else "opencode.json",
-        )
-        for path in missing
-    )
     return CheckResult(
         name="OpenCode plugin references resolve",
         passed=False,
         points=0,
         max_points=4,
-        message=f"OpenCode plugin path issues: {', '.join([*unsafe, *missing][:3])}",
+        message=f"OpenCode plugin path issues: {len(findings)}",
         findings=tuple(findings),
     )
 
@@ -214,6 +270,7 @@ def check_opencode_mcp_shape(package: NormalizedPackage) -> CheckResult:
             max_points=3,
             message="OpenCode mcp configuration is object-shaped.",
         )
+    source = package.mcp_source if isinstance(package, OpenCodePackage) else None
     return CheckResult(
         name="OpenCode MCP shape",
         passed=False,
@@ -226,7 +283,7 @@ def check_opencode_mcp_shape(package: NormalizedPackage) -> CheckResult:
                 "OpenCode mcp configuration is invalid",
                 "The mcp field in opencode config must be an object.",
                 "Update mcp to an object in opencode.json/opencode.jsonc.",
-                file_path=package.manifest_path.name if package.manifest_path else "opencode.json",
+                file_path=_config_file(package.root_path, source or package.manifest_path),
             ),
         ),
     )

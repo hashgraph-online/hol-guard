@@ -47,6 +47,12 @@
       "matcher": null,
       "timeout_seconds": 10,
       "status_message": null
+    },
+    {
+      "event": "SessionEnd",
+      "matcher": null,
+      "timeout_seconds": 5,
+      "status_message": null
     }
   ],
   "pruned_events": ["PermissionDenied"],

@@ -7,6 +7,9 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
+from .lane_verdict import verdict_lines
+from .release_budgets import budget_lines
+
 USAGE_KEYS = ("prompt_tokens", "completion_tokens", "total_tokens", "cached_tokens", "reasoning_tokens")
 
 
@@ -84,6 +87,7 @@ def render_summary_markdown(report: dict[str, Any], binding: dict[str, Any], bui
         f"Host: `{version}` / `{report['platform']}`",
         f"Full profile: {report['full_profile']}",
         f"Merge-qualified: {report['merge_qualified']}",
+        *verdict_lines(report.get("lane_verdict")),
         *(
             [
                 f"Cases executed: {coverage['executed_cases']} of {coverage['selected_cases']} selected "
@@ -103,6 +107,7 @@ def render_summary_markdown(report: dict[str, Any], binding: dict[str, Any], bui
             else []
         ),
         "",
+        *budget_lines(report.get("release_budgets")),
         "Hook HTTP round-trip latency (nearest-rank; milliseconds):",
         f"Samples: {report['hook_latency']['samples']}; missing: {report['hook_latency']['missing_samples']}; "
         f"failed attempts: {report['hook_latency']['failed_attempts']}",

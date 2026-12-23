@@ -236,3 +236,63 @@ console.log('guard-node-eval-boundary-verified');"""
     assert source.read_text() == "original"
     assert (directory / "ordinary.txt").read_text() == "original"
     assert (tmp_path / ".env").read_text() == "synthetic fixture only"
+
+
+@pytest.mark.parametrize("core_answer", ["allow", "review", "watch"])
+def test_core_after_a_leading_setting_runs_under_the_receipt_the_original_was_issued(
+    monkeypatch, tmp_path, core_answer
+):
+    resolved = "/usr/bin/python3"
+    plan = SimpleNamespace(profile_version="python-eval-readonly-v1", command=(resolved, "-c", "synthetic analysis"))
+    monkeypatch.setattr(sink, "prepare_restricted_inline_eval", lambda *args, **kwargs: plan)
+    calls, executed = [], []
+    monkeypatch.setattr(sink, "run_restricted_inline_eval", lambda *args, **kwargs: executed.append(args) or 0)
+
+    def authorize(payload):
+        command = payload["tool_input"]["command"]
+        calls.append(command)
+        if command.startswith("TZ="):
+            return {
+                "decision": "deny",
+                "policy_action": "sandbox-required",
+                "reason_code": "native_python_eval_readonly_containment_required",
+                "required_execution_profile": "python-eval-readonly-v1",
+            }
+        if core_answer == "review":
+            return {"decision": "review", "policy_action": "require-reapproval", "reason_code": "native_review"}
+        return {
+            "decision": "allow",
+            "policy_action": "allow",
+            "reason_code": "native_exact_safe_command",
+            "observe_mode": core_answer == "watch",
+        }
+
+    payload = {"tool_input": {"command": "TZ=UTC python3 -c 'synthetic analysis'"}}
+    run = lambda: sink.run_authorized_contained_test(  # noqa: E731
+        payload, workspace=tmp_path, home_dir=tmp_path / "home", authorize=authorize, timeout_seconds=20
+    )
+    if core_answer == "allow":
+        assert run() == 0
+        assert executed == [(plan,)]
+        assert calls[0] == "TZ=UTC python3 -c 'synthetic analysis'"
+        assert f"{resolved} -c 'synthetic analysis'" in calls
+    else:
+        with pytest.raises(RestrictedPytestError):
+            run()
+        assert not executed
+
+
+def test_a_plain_allow_never_stands_in_for_a_contained_receipt_without_one(monkeypatch, tmp_path):
+    plan = SimpleNamespace(profile_version="python-eval-readonly-v1", command=("/usr/bin/python3", "-c", "x"))
+    monkeypatch.setattr(sink, "prepare_restricted_inline_eval", lambda *args, **kwargs: plan)
+    executed = []
+    monkeypatch.setattr(sink, "run_restricted_inline_eval", lambda *args, **kwargs: executed.append(args) or 0)
+    with pytest.raises(RestrictedPytestError):
+        sink.run_authorized_contained_test(
+            {"tool_input": {"command": "python3 -c x"}},
+            workspace=tmp_path,
+            home_dir=tmp_path / "home",
+            authorize=lambda payload: {"decision": "allow", "policy_action": "allow"},
+            timeout_seconds=20,
+        )
+    assert not executed

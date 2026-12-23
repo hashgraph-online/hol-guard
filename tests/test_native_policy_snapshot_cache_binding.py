@@ -13,6 +13,8 @@ import pytest
 
 import codex_plugin_scanner.guard.hook_review.hook_worker as hook_worker_module
 from codex_plugin_scanner.guard import native_policy_snapshot as snapshot_api
+from codex_plugin_scanner.guard import native_policy_snapshot_acked as acked_reader
+from codex_plugin_scanner.guard.library_call_deadline import LIBRARY_CALL_DEADLINE
 from codex_plugin_scanner.guard.native_policy_snapshot import native_policy_snapshot_v3
 from codex_plugin_scanner.guard.native_policy_snapshot_acked import acked_snapshot_binding_for_store
 from codex_plugin_scanner.guard.native_policy_snapshot_codec import (
@@ -25,6 +27,7 @@ from codex_plugin_scanner.guard.native_policy_snapshot_constants import (
     POLICY_SNAPSHOT_AUTHORITY_SCHEMA,
 )
 from codex_plugin_scanner.guard.store import GuardStore
+from tests.python_oracles.native_harness_postures import write_harness_postures_sidecar
 
 from .native_policy_snapshot_test_fixtures import _config
 
@@ -33,7 +36,7 @@ class _TimeoutPublisher:
     def start(self) -> None:
         return
 
-    def register_workspace(self, workspace: Path | None) -> bool:
+    def register_workspace(self, workspace: Path | None, *, deadline: float | None = None) -> bool:
         del workspace
         return True
 
@@ -63,7 +66,7 @@ class _PoisonPublisher(_TimeoutPublisher):
     def start(self) -> None:
         raise AssertionError("CLI hook workers must not start a competing publisher")
 
-    def register_workspace(self, workspace: Path | None) -> bool:
+    def register_workspace(self, workspace: Path | None, *, deadline: float | None = None) -> bool:
         del workspace
         raise AssertionError("CLI hook workers must not request a competing publish")
 
@@ -72,7 +75,7 @@ class _StartupWorkspacePublisher(_TimeoutPublisher):
     def __init__(self) -> None:
         self.events: list[tuple[str, Path | None]] = []
 
-    def register_workspace(self, workspace: Path | None) -> bool:
+    def register_workspace(self, workspace: Path | None, *, deadline: float | None = None) -> bool:
         self.events.append(("register", workspace))
         return True
 
@@ -240,23 +243,17 @@ def test_prepare_workspace_policy_rejects_expired_resident_authority(
 ) -> None:
     guard_home = tmp_path / "guard-home"
     master = b"e" * 32
-    future_ms = int(time.time() * 1_000) + 60_000
+    expired_ms = int(time.time() * 1_000) - 60_000
     snapshot = native_policy_snapshot_v3(
         config=_config(),
         guard_home=guard_home,
         runtime_identity="a" * 64,
         rule_digest="b" * 64,
         policy_integrity_key=master,
-        issued_at_ms=future_ms,
-        expires_at_ms=future_ms + 60_000,
+        issued_at_ms=expired_ms - 60_000,
+        expires_at_ms=expired_ms,
     )
     _write_resident_authority(guard_home, snapshot, master)
-    expires_at_ms = snapshot["expires_at_ms"]
-    assert isinstance(expires_at_ms, int)
-    monkeypatch.setattr(
-        "codex_plugin_scanner.guard.native_policy_snapshot_acked.time.time",
-        lambda: (expires_at_ms / 1_000) + 1,
-    )
     worker = _ready_worker(guard_home, master, monkeypatch)
     assert worker.prepare_workspace_policy(tmp_path / "workspace") is None
 
@@ -348,9 +345,19 @@ def test_prepare_workspace_policy_binds_resident_authority_without_publishing(
         publisher=_PoisonPublisher(),
         publish_native_policy=False,
     )
+    generation = snapshot["generation"]
+    digest = snapshot["policy_digest"]
+    assert isinstance(generation, int) and isinstance(digest, str)
+    write_harness_postures_sidecar(
+        worker.store,
+        generation=generation,
+        policy_digest=digest,
+        postures={"codex": "extra_careful"},
+    )
     binding = worker.prepare_workspace_policy(tmp_path / "workspace")
     assert binding is not None
-    assert binding["generation"] == snapshot["generation"]
+    assert binding["generation"] == generation
+    assert binding["harness_postures"] == {"codex": "extra_careful"}
 
 
 def test_prepare_workspace_policy_rejects_out_of_range_generation_floor(
@@ -387,3 +394,60 @@ def test_acked_snapshot_binding_fails_closed_when_secret_material_load_raises(
     monkeypatch.setattr(store, "_policy_integrity_secret_material", _raise_secret_error)
 
     assert acked_snapshot_binding_for_store(store) is None
+
+
+@pytest.mark.parametrize("binding", [{"generation": 5, "mode": "enforce"}, None])
+@pytest.mark.parametrize("selected_has_reader", [True, False])
+def test_acked_snapshot_binding_uses_the_advertised_rust_reader(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, binding: dict[str, object] | None, selected_has_reader: bool
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    runtime = tmp_path / "runtime"
+    status = SimpleNamespace(
+        available=True,
+        compatible=True,
+        identity=SimpleNamespace(path=runtime),
+        capabilities=SimpleNamespace(features={"native-policy-snapshot-acked-binding-v1"}),
+    )
+    store = SimpleNamespace(
+        guard_home=Path("guard-home"),
+        _policy_integrity_secret_material=lambda **_kwargs: (b"x" * 32, "fixture"),
+    )
+    legacy_status = SimpleNamespace(
+        available=True,
+        compatible=True,
+        identity=SimpleNamespace(path=tmp_path / "earlier-runtime"),
+        capabilities=SimpleNamespace(features=()),
+    )
+    selected = status if selected_has_reader else legacy_status
+    monkeypatch.setattr(acked_reader, "native_runtime_status", lambda **_kwargs: selected)
+    monkeypatch.setattr(acked_reader, "time", SimpleNamespace(monotonic=lambda: 1.0))
+    deadline = 2.0
+
+    def native(path: Path, args: tuple[str, ...], **kwargs: object) -> str:
+        assert path == runtime
+        assert args == ("policy-snapshot-acked-binding", "--stdin")
+        assert kwargs["bounded_input_deadline"] == deadline
+        assert (
+            kwargs["input_text"]
+            == _canonical_json_bytes_v3(
+                {
+                    "guard_home": str(Path.cwd() / "guard-home"),
+                    "verifier_key": list(derive_native_policy_verifier_key(b"x" * 32)),
+                }
+            ).decode()
+        )
+        return _canonical_json_bytes_v3(binding).decode()
+
+    def bundled(*, deadline_monotonic: float) -> object:
+        assert not selected_has_reader
+        assert deadline_monotonic == deadline
+        return status
+
+    monkeypatch.setattr(acked_reader, "_run_native_process", native)
+    monkeypatch.setattr(acked_reader, "native_bundled_helper_status", bundled)
+    token = LIBRARY_CALL_DEADLINE.set(deadline)
+    try:
+        assert acked_snapshot_binding_for_store(store) == binding
+    finally:
+        LIBRARY_CALL_DEADLINE.reset(token)

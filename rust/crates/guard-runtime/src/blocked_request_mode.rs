@@ -15,9 +15,8 @@ pub(crate) fn approval_wait_hint(request_id: &str) -> String {
         return String::new();
     }
     format!(
-        "Wait for the decision with `hol-guard approvals wait {request_id} --json` (bounded to 120 seconds). \
-         Only after an allow decision, retry the identical action through Guard. \
-         A timeout or a block is not approval."
+        "To wait (up to 120 s): `hol-guard approvals wait {request_id} --json`. \
+         Retry the identical action only after an allow; a timeout or a block is not approval."
     )
 }
 
@@ -96,42 +95,133 @@ pub(crate) fn wait_hint_projection(
     Ok(serde_json::json!({"hint": approval_wait_hint_for_home(id, guard_home, home_dir)}))
 }
 
-#[cfg(test)]
-mod wait_hint_tests {
-    use super::approval_wait_hint;
-
-    #[test]
-    fn only_a_literal_request_id_is_a_shell_wait_hint() {
-        assert!(approval_wait_hint("req-1").contains("approvals wait req-1 --json"));
-        for id in ["", "-x", "req;id", "$(id)", "req/1", "réq"] {
-            assert!(approval_wait_hint(id).is_empty(), "{id}");
-        }
-    }
-
-    #[test]
-    fn a_custom_home_wait_names_the_store_without_weakening_its_review_gate() {
-        let hint = super::approval_wait_hint_for_home("req-1", "/custom guard", "/user");
-        assert!(hint.contains("--json --home '/custom guard'"));
-        let default = super::approval_wait_hint_for_home("req-1", "/user/.hol-guard", "/user");
-        assert!(!default.contains("--home"));
-        let projected = super::wait_hint_projection(&serde_json::json!({
-            "request_id": "req-1", "guard_home": "/custom guard", "home_dir": "/user"
-        }))
-        .unwrap();
-        assert_eq!(projected["hint"], hint);
-    }
-}
-
-/// `SAFE_ALTERNATIVE_GUIDANCE`.
 const SAFE_ALTERNATIVE_GUIDANCE: &str = "This action remains blocked. Continue with a safe, \
      permitted alternative that respects the same protection. Do not retry an equivalent \
      command, bypass Guard, or seek permission to run it. If no safe alternative can complete \
      the task, explain the limitation.";
-/// `_APPROVAL_WAIT`.
-const APPROVAL_WAIT: &str = "It is waiting for the user to approve it in the HOL Guard inbox \
-     (`hol-guard approvals`). Do not retry the same action until it is approved; continue with \
-     other work meanwhile.";
-/// `_NOT_QUEUED`.
+/// The review card lists the user's choices separately.
+const APPROVAL_WAIT: &str = "It is waiting for the user's approval in the HOL Guard inbox \
+     (`hol-guard approvals`). \
+     Do not retry it until it is approved; continue with other work meanwhile.";
+/// A replacement can finish the original task. Keep its approval binding,
+/// but never schedule a second commit on a later approval.
+#[derive(Debug, PartialEq)]
+pub(crate) enum NextStep {
+    Wait,
+    Independent,
+    Replacement,
+}
+
+pub(crate) fn suggest_next_step(
+    harness: &str,
+    ask: bool,
+    local_setup: bool,
+    code: &str,
+    guard_home: &str,
+    home_dir: &str,
+    reason: &mut String,
+) -> NextStep {
+    if ask || harness != "omp" || !reason.ends_with(APPROVAL_WAIT) {
+        return NextStep::Wait;
+    }
+    let discovery = !local_setup
+        && code == "native_command_review_required"
+        && reason.starts_with(DISCOVERY_PREFIX);
+    let step = match code {
+        _ if local_setup => {
+            "Check an independent task now. For example, read a relevant project document \
+             or glob for related tests without running the pending tool."
+        }
+        _ if discovery => {
+            "Use the path-only check above as your next tool call. It does not run the program."
+        }
+        "native_pre_tool_unknown_review" => {
+            "Choose an independent task. If project instructions would help, read a short \
+             excerpt with `head -n 12 README.md`."
+        }
+        "native_command_review_required" if reason.starts_with(guard_command::pretool::GIT_COMMIT_HOOKS) => {
+            "Keep the hooks enabled. Check `git rev-parse HEAD` once if needed, then continue \
+             in another checkout or draft the PR locally. If done, report the hook review once."
+        }
+        "native_file_read_review" => {
+            "If a broad search was held, make a narrower permitted read now. Use native glob \
+             in the same folder for only the requested document type (e.g. `*.md` for Markdown), \
+             then read the relevant match. If a single file was held, work on another task."
+        }
+        "native_command_review_required" => {
+            "Choose a narrower permitted read, such as a line range in one source file. \
+             For a held write, check an independent task instead."
+        }
+        "native_file_write_review" | "native_policy_reapproval_required" => {
+            "Read a related test or draft the change in memory and check an independent task."
+        }
+        // Inventory overrides require review. Never suggest a custom store.
+        "native_unsupported_omp_read_selector"
+            if !home_dir.is_empty()
+                && std::path::Path::new(home_dir).join(".hol-guard")
+                    == std::path::Path::new(guard_home) =>
+        {
+            "For MCP discovery, run `hol-guard mcp list` now for local inventory only. \
+             It does not confirm live resource access."
+        }
+        "native_unsupported_omp_read_selector" => {
+            "For discovery use tools already listed in this session."
+        }
+        "native_git_execution_context_review" | "native_git_helper_context_review" => {
+            "Keep the entire Git command pending, including any writes. For commit metadata, \
+             use `git rev-parse HEAD` and `git diff --no-ext-diff --no-textconv --cached --stat` in the target checkout. \
+             Verify a published signature separately through the hosting service."
+        }
+        _ => return NextStep::Wait,
+    };
+    reason.truncate(reason.len() - APPROVAL_WAIT.len());
+    if !local_setup
+        && code == "native_command_review_required"
+        && reason.starts_with(guard_command::pretool::GIT_MESSAGE_FILE)
+    {
+        reason.push_str(
+            "Leave the file request pending. Run `git rev-parse HEAD` and \
+             `git diff --no-ext-diff --no-textconv --cached --stat` in the checkout now. \
+             If the commit is still needed and its exact message and changes are authorized, \
+             submit a fresh Guard check replacing only the file option with literal -m arguments, \
+             one per verified paragraph. Preserve identity, signing and hooks. Never substitute \
+             file contents in the shell, retry the pending request or duplicate the commit.",
+        );
+        return NextStep::Replacement;
+    }
+    if !local_setup && code == "native_command_review_required" && reason.starts_with(SIGNER_PREFIX)
+    {
+        reason.push_str(
+            "Check staged changes with `git diff --no-ext-diff --no-textconv --cached --stat` now. If authorized, submit \
+             the direct signing command above with the intended message for a fresh Guard check. \
+             Do not retry the pending helper, poll, or ask the user to run it.",
+        );
+        return NextStep::Replacement;
+    }
+    if !discovery {
+        reason.push_str(
+            "If safe work remains, make your next tool call before replying, even on resume. ",
+        );
+    }
+    reason.push_str(step);
+    reason.push_str(if !local_setup && code == "native_unsupported_omp_read_selector" {
+        " If the user separately named an ordinary local source file, use native read \
+            now with a short line range on that file (example: README.md:1-10) for a fresh Guard check. \
+            Never infer a path from a URI or access protected content. Leave the original selector \
+            pending. Do not poll, retry the selector or ask the user to run it."
+    } else if !local_setup && code == "native_file_read_review" {
+        " Each narrower request gets a fresh Guard check. Leave the original pending. \
+         Do not poll, repeat the search or access a held file another way."
+    } else {
+        " Leave this action pending in HOL Guard. Do not poll or ask the user to run it. \
+         Do not retry or perform it another way without approval."
+    });
+    NextStep::Independent
+}
+
+const DISCOVERY_PREFIX: &str = "Check availability now with `type -p NAME`";
+const SIGNER_PREFIX: &str = "HOL Guard could not verify the configured Git signing helper.";
+
 const NOT_QUEUED: &str = "No approval is waiting in HOL Guard for this action. Do not retry the \
      same action or work around the block; continue with a permitted alternative or tell the user what is \
      blocked.";
@@ -155,11 +245,15 @@ const CONNECTOR_SETUP_WAIT: &str = "Setting it up is a one-time decision for the
 /// `_CONNECTOR_APPROVAL_WAIT`: a local CLI or script Guard has not been set
 /// up for is an ordinary review, which the user's Allow once or Always allow
 /// releases.
-const CONNECTOR_APPROVAL_WAIT: &str = "It is waiting for the user to approve it in the HOL Guard \
-     inbox (`hol-guard approvals`), where Allow once or Always allow lets it run. Do not retry \
-     the same action until it is approved; continue with other work meanwhile.";
-/// `CONNECTOR_SETUP_REASON_PREFIX`.
+const CONNECTOR_APPROVAL_WAIT: &str = APPROVAL_WAIT;
 const CONNECTOR_SETUP_REASON_PREFIX: &str = "HOL Guard has not been set up for `";
+/// The start every connector setup reason shares, including the one for a
+/// file that changed after the user allowed it.
+const CONNECTOR_SETUP_REASON_MARKER: &str = "HOL Guard has not been set up for ";
+/// The opening for a local CLI or script the user allowed an earlier version of.
+const CONNECTOR_CHANGED_REASON_PREFIX: &str = "HOL Guard has not been set up for this version of `";
+const CONNECTOR_CHANGED_REASON_SUFFIX: &str =
+    " on this device: the user allowed an earlier version, and the file has changed since.";
 
 /// `connector_setup_reason(name, surface, ask=..., permitted=..., approvable=...)`:
 /// a local CLI or script whose review is `approvable` says it waits for the
@@ -170,6 +264,7 @@ const CONNECTOR_SETUP_REASON_PREFIX: &str = "HOL Guard has not been set up for `
 /// the link.
 /// The daemon and the resident's review queue both render this text; the
 /// vector test keeps the two byte-identical.
+#[cfg(test)]
 pub(crate) fn connector_setup_reason(
     name: &str,
     surface: &str,
@@ -177,13 +272,34 @@ pub(crate) fn connector_setup_reason(
     permitted: &[&str],
     approvable: bool,
 ) -> String {
+    connector_setup_reason_for(name, surface, ask, permitted, approvable, false)
+}
+
+/// `connector_setup_reason(...)`, opening with the earlier allow when the user
+/// allowed an earlier version of the file. An allow is bound to the file's
+/// content, so it does not carry over; saying "not set up" alone reads as if
+/// the user's allow had been lost.
+pub(crate) fn connector_setup_reason_for(
+    name: &str,
+    surface: &str,
+    ask: bool,
+    permitted: &[&str],
+    approvable: bool,
+    allowed_earlier_version: bool,
+) -> String {
     let label = match surface {
         "cli" => "local CLI",
         "package-scripts" => "package script",
         "mcp" => "MCP server",
         other => other,
     };
-    let reason = format!("{CONNECTOR_SETUP_REASON_PREFIX}{name}` ({label}) on this device.");
+    let reason = if allowed_earlier_version {
+        format!(
+            "{CONNECTOR_CHANGED_REASON_PREFIX}{name}` ({label}){CONNECTOR_CHANGED_REASON_SUFFIX}"
+        )
+    } else {
+        format!("{CONNECTOR_SETUP_REASON_PREFIX}{name}` ({label}) on this device.")
+    };
     if approvable && matches!(surface, "cli" | "package-scripts") {
         return format!("{reason} {CONNECTOR_APPROVAL_WAIT}");
     }
@@ -215,7 +331,7 @@ pub(crate) fn connector_setup_reason(
 /// `is_unlinked_connector_setup_reason`: a default-mode connector setup
 /// reason, to which a harness renderer adds no approval link or step.
 pub(crate) fn is_unlinked_connector_setup_reason(text: &str) -> bool {
-    text.contains(CONNECTOR_SETUP_REASON_PREFIX) && text.contains(SAFE_ALTERNATIVE_GUIDANCE)
+    text.contains(CONNECTOR_SETUP_REASON_MARKER) && text.contains(SAFE_ALTERNATIVE_GUIDANCE)
 }
 
 /// `_BUILD_REVIEW_PREFIX`: a package review of a build or test says why in
@@ -226,6 +342,21 @@ const BUILD_REVIEW_PREFIX: &str = "HOL Guard requires review before this build o
 /// its own text, and the advice for narrowing a search does not apply to it.
 const READ_REVIEW_PREFIX: &str = "HOL Guard requires review before this file read";
 
+/// `_CHAIN_REVIEW_PREFIX`: a review of a chained command names the unproven
+/// step and says whether splitting helps, so the generic "split it" advice
+/// would repeat or contradict it.
+const CHAIN_REVIEW_PREFIX: &str = "HOL Guard requires review because this command chains ";
+
+/// `_UNPROVEN_REVIEW_PREFIX`: the generic review already says the command
+/// could not be confirmed read-only and, for several steps, that splitting it
+/// helps, so the hint keeps only the advice the reason does not give.
+const UNPROVEN_REVIEW_PREFIX: &str =
+    "HOL Guard requires review because this command could not be confirmed read-only.";
+
+/// `_UNPROVEN_REVIEW_HINT`: the one part of the
+/// `native_command_review_required` hint the generic reason lacks.
+const UNPROVEN_REVIEW_HINT: &str = "Use a simpler built-in tool where one fits.";
+
 /// `_REASON_CODE_HINTS`: plain-language next steps keyed by the native
 /// decision's reason code; unknown codes have none.
 fn reason_code_hint(reason_code: &str) -> &'static str {
@@ -235,13 +366,13 @@ fn reason_code_hint(reason_code: &str) -> &'static str {
              or target one specific path."
         }
         "native_package_review" => {
-            "Package installs download code from a registry, so Guard reviews them. An install \
-             that only restores the committed lockfile and runs no scripts (`bun install \
-             --frozen-lockfile --ignore-scripts`, `pnpm install --frozen-lockfile \
+            "Package installs download code from a registry, so Guard reviews them. For npm, pnpm \
+             and bun, an install that only restores the committed lockfile and runs no scripts \
+             (`bun install --frozen-lockfile --ignore-scripts`, `pnpm install --frozen-lockfile \
              --ignore-scripts --ignore-pnpmfile` or `npm ci --ignore-scripts`) can proceed once \
-             Guard has checked \
-             the lockfile and settings. If this was already that form, reuse dependencies that \
-             are already installed where you can."
+             Guard has checked the lockfile and settings; if this was already that form, reuse \
+             dependencies that are already installed where you can. Other package managers, such \
+             as pip, uv or cargo, have no form Guard passes without review."
         }
         // Cloud gave no verdict, so the lockfile-only advice above would be paused the same way.
         "native_package_cloud_unavailable" => {
@@ -267,6 +398,23 @@ fn reason_code_hint(reason_code: &str) -> &'static str {
     }
 }
 
+/// `matched_rule(reason_code)`: names the native rule that held the action,
+/// so the agent can tell holds apart. Only a plain rule identifier is named;
+/// `unknown` and anything else say nothing.
+fn matched_rule(reason_code: Option<&str>) -> String {
+    let code = reason_code.unwrap_or_default();
+    if code == "unknown"
+        || code.is_empty()
+        || code.len() > 64
+        || !code
+            .bytes()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_')
+    {
+        return String::new();
+    }
+    format!("Guard rule: `{code}`.")
+}
+
 /// `safe_alternative_reason(reason, reason_code=..., approval_queued=...)`.
 pub(crate) fn safe_alternative_reason(
     reason: &str,
@@ -287,9 +435,23 @@ pub(crate) fn safe_alternative_reason_with_retry(
     if reason_code.is_none() && approval_queued.is_none() {
         return py_strip(&format!("{reason} {SAFE_ALTERNATIVE_GUIDANCE}")).to_owned();
     }
-    let hint = if reason.starts_with(BUILD_REVIEW_PREFIX) || reason.starts_with(READ_REVIEW_PREFIX)
+    let hint = if [
+        BUILD_REVIEW_PREFIX,
+        READ_REVIEW_PREFIX,
+        CHAIN_REVIEW_PREFIX,
+        DISCOVERY_PREFIX,
+        SIGNER_PREFIX,
+        guard_command::pretool::GIT_COMMIT_HOOKS,
+        guard_command::pretool::GIT_MESSAGE_FILE,
+    ]
+    .iter()
+    .any(|prefix| reason.starts_with(prefix))
     {
         ""
+    } else if reason.starts_with(UNPROVEN_REVIEW_PREFIX)
+        && reason_code == Some("native_command_review_required")
+    {
+        UNPROVEN_REVIEW_HINT
     } else {
         reason_code_hint(reason_code.unwrap_or_default())
     };
@@ -307,7 +469,8 @@ pub(crate) fn safe_alternative_reason_with_retry(
     } else {
         reason.to_owned()
     };
-    [reason.as_str(), hint, wait]
+    let rule = matched_rule(reason_code);
+    [reason.as_str(), hint, rule.as_str(), wait]
         .into_iter()
         .filter(|part| !part.is_empty())
         .collect::<Vec<_>>()
@@ -315,138 +478,5 @@ pub(crate) fn safe_alternative_reason_with_retry(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn connector_setup_reason_matches_the_python_vectors_byte_for_byte() {
-        let vectors: serde_json::Value = serde_json::from_str(include_str!(
-            "../testdata/connector_setup_reason_vectors.json"
-        ))
-        .expect("vectors");
-        for case in vectors.as_array().expect("cases") {
-            let permitted: Vec<&str> = case["permitted"]
-                .as_array()
-                .expect("permitted")
-                .iter()
-                .filter_map(serde_json::Value::as_str)
-                .collect();
-            let text = connector_setup_reason(
-                case["name"].as_str().expect("name"),
-                case["surface"].as_str().expect("surface"),
-                case["ask"].as_bool().expect("ask"),
-                &permitted,
-                case["approvable"].as_bool().expect("approvable"),
-            );
-            assert_eq!(text, case["text"].as_str().expect("text"));
-            let unlinked = case["unlinked"].as_bool().expect("unlinked");
-            assert_eq!(
-                is_unlinked_connector_setup_reason(&text),
-                unlinked,
-                "{text}"
-            );
-            assert!(!text.contains("http"), "{text}");
-            assert_eq!(
-                text.ends_with(SAFE_ALTERNATIVE_GUIDANCE),
-                unlinked,
-                "{text}"
-            );
-            assert_eq!(
-                text.contains("hol-guard approvals"),
-                !unlinked,
-                "an unlinked text never points at the inbox: {text}"
-            );
-        }
-    }
-
-    #[test]
-    fn review_drops_the_inbox_offer_only_when_approval_cannot_let_it_run() {
-        let native = "HOL Guard requires review because this command could not be confirmed \
-             read-only. Approve it in the HOL Guard inbox (choose Always for a repeated read-only \
-             command), or split it into simpler commands.";
-        for (queued, reuses, offered) in [
-            (true, false, false),
-            (false, true, false),
-            (true, true, true),
-        ] {
-            let text = safe_alternative_reason_with_retry(
-                native,
-                Some("native_command_review_required"),
-                Some(queued),
-                reuses,
-                false,
-            );
-            assert!(text.starts_with(
-                "HOL Guard requires review because this command could not be confirmed read-only."
-            ));
-            assert_eq!(text.contains("Approve it in the HOL Guard inbox"), offered);
-        }
-    }
-
-    #[test]
-    fn a_direct_read_review_leaves_out_the_search_advice() {
-        let read = "HOL Guard requires review before this file read can execute. `src/lib/auth` \
-             is named like a credential store, so Guard holds a read of it.";
-        let text = safe_alternative_reason(read, Some("native_file_read_review"), Some(true));
-        assert!(text.starts_with(read));
-        assert!(!text.contains("A search is checked"), "{text}");
-        let search = safe_alternative_reason(
-            "HOL Guard requires review before this file action can execute.",
-            Some("native_file_read_review"),
-            Some(true),
-        );
-        assert!(search.contains("A search is checked"), "{search}");
-    }
-
-    #[test]
-    fn a_build_review_leaves_out_the_install_hint() {
-        let build = "HOL Guard requires review before this build or test command can execute, \
-             because it can download dependencies and run their build scripts.";
-        let text = safe_alternative_reason(build, Some("native_package_review"), Some(true));
-        assert!(text.starts_with(build));
-        assert!(!text.contains("--ignore-scripts"), "{text}");
-        let install = safe_alternative_reason(
-            "HOL Guard requires review before this package or script command can execute.",
-            Some("native_package_review"),
-            Some(true),
-        );
-        assert!(install.contains("--ignore-scripts"), "{install}");
-    }
-
-    /// Guard tells the agent which install form can proceed. Every form it
-    /// names has to be one the native authority actually proves script-free,
-    /// or the advice sends the agent straight back into the same review. The
-    /// pnpm form needs `--ignore-pnpmfile` as well, because a `.pnpmfile.cjs`
-    /// hook runs its own code during the install.
-    #[test]
-    fn every_install_form_the_hint_names_is_one_guard_proves_script_free() {
-        let hint = reason_code_hint("native_package_review");
-        let forms: Vec<&str> = hint
-            .split('`')
-            .skip(1)
-            .step_by(2)
-            .filter(|form| form.contains("install") || form.contains(" ci"))
-            .collect();
-        assert_eq!(forms.len(), 3, "{hint}");
-        for form in forms {
-            assert!(
-                guard_command::pretool::no_script_install_command(form),
-                "the hint offers `{form}`, which Guard does not prove script-free"
-            );
-        }
-    }
-
-    #[test]
-    fn a_cloud_outage_pause_does_not_offer_the_lockfile_form() {
-        let text = safe_alternative_reason(
-            "HOL Guard requires review before this package or script command can execute.",
-            Some("native_package_cloud_unavailable"),
-            Some(true),
-        );
-        assert!(
-            text.contains("Guard Cloud could not check this package"),
-            "{text}"
-        );
-        assert!(!text.contains("--ignore-scripts"), "{text}");
-    }
-}
+#[path = "blocked_request_mode_tests.rs"]
+mod tests;

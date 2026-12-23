@@ -10,12 +10,12 @@
 //! - `repair_request` and `inverse_request`: the private review artifacts
 //!   a repair or publication inverse is captured in.
 //!
-//! The caller reads the key and the files; the runtime decides what a record
-//! may contain and whether it opens. Ops:
+//! The runtime decides what a record may contain and whether it opens. Ops:
 //!
 //! - `seal` signs `payload` and answers `{text}`, the record's exact bytes;
 //! - `open` authenticates `text` against the expected context and answers
 //!   `{payload}` without its authentication (plus `signed_at`);
+//! - `review_request_file` authenticates or rechecks an exact private review file;
 //! - `receipt_manifest` checks an authenticated manifest against the
 //!   receipt's context;
 //! - `repair_proof` answers `{matches}` for a native verification proof
@@ -27,21 +27,24 @@
 use std::io::Read;
 use std::path::Path;
 
-use base64::engine::general_purpose::STANDARD;
-use base64::Engine;
 use guard_policy_snapshot::local_authority_integrity::sign_local_authority_payload;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
-use sha2::{Digest, Sha256};
 
 #[path = "codex_hook_authority_open.rs"]
 mod opening;
 #[path = "codex_hook_authority_json.rs"]
-mod python_json;
+pub(crate) mod python_json;
+#[path = "codex_hook_authority_review_file.rs"]
+mod review_file;
+#[path = "codex_hook_authority_review_request.rs"]
+mod review_request;
 
 use opening::*;
 use python_json::{parse_python_json, python_canonical_json};
 
+use crate::codex_hook_key;
+use crate::codex_hook_manifest_auth;
 use crate::compound_git_paths;
 use crate::local_authority_integrity_op;
 
@@ -50,6 +53,7 @@ const MAX_REQUEST_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_KEY_BYTES: usize = 1024;
 const MAX_SNAPSHOT: usize = 4 * 1024 * 1024;
 const REVIEW_SECONDS: f64 = 300.0;
+pub(crate) const REVIEW_REQUEST_ASSEMBLY_FEATURE: &str = "codex-hook-review-request-assembly-v1";
 // Canonical JSON preserves each timestamp; subtracting the loaded values can
 // exceed the signed window by a few ulps.
 const REVIEW_TIMESTAMP_SLACK_SECONDS: f64 = 1e-6;
@@ -144,11 +148,18 @@ struct Request {
     op: String,
     kind: Option<String>,
     key_hex: Option<String>,
+    key_home: Option<String>,
     key_id: Option<String>,
     installation_id: Option<String>,
     payload: Option<Map<String, Value>>,
     signed_at: Option<String>,
     text: Option<String>,
+    path: Option<String>,
+    expected_sha256: Option<String>,
+    inverse_request: Option<Map<String, Value>>,
+    budget_ms: Option<u64>,
+    #[serde(default)]
+    verify_only: bool,
     guard_home: Option<String>,
     config_path: Option<String>,
     #[serde(default)]
@@ -156,10 +167,12 @@ struct Request {
     now_monotonic: Option<f64>,
     proof: Option<Map<String, Value>>,
     manifest: Option<Map<String, Value>>,
+    spec: Option<Map<String, Value>>,
+    package_roots: Option<Vec<String>>,
 }
 
 struct Secret {
-    key: Vec<u8>,
+    key: zeroize::Zeroizing<Vec<u8>>,
     key_id: String,
     installation_id: String,
 }
@@ -178,13 +191,55 @@ pub(crate) fn run_command(reader: impl Read) -> Result<Vec<u8>, String> {
         return Err("codex_hook_authority_record_request_too_large".to_owned());
     }
     let request: Request = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
+    Ok(answer(&request)?.to_string().into_bytes())
+}
+
+/// One request from inside the runtime, as `run_command` would read it.
+pub(crate) fn ask(request: Value) -> Result<Value, String> {
+    answer(&serde_json::from_value(request).map_err(|_| invalid())?)
+}
+
+fn answer(request: &Request) -> Result<Value, String> {
     if request.schema != SCHEMA {
         return Err(invalid());
     }
-    let answer = match request.op.as_str() {
-        "seal" => seal(&request)?,
-        "open" => open(&request)?,
-        "receipt_manifest" => receipt_manifest(&request)?,
+    Ok(match request.op.as_str() {
+        "seal" | "seal_review_request" => seal(request)?,
+        "open" => open(request)?,
+        "review_request_file" => review_file::answer(request)?,
+        "create_review_request_file" => review_file::create(request)?,
+        "rebuild_reviewed_inverse" => {
+            let arguments = request.inverse_request.as_ref().ok_or_else(invalid)?;
+            crate::transition_files::rebuild_reviewed_inverse(arguments)?
+        }
+        "bind_repair_verification" => {
+            let arguments = request.payload.as_ref().ok_or_else(invalid)?;
+            crate::transition_files::bind_repair_verification(arguments)?
+        }
+        op @ ("prepare_repair" | "prepare_inverse") => {
+            let arguments = request.payload.as_ref().ok_or_else(invalid)?;
+            crate::transition_files::prepare_recovery(op, arguments)?
+        }
+        "plan_repair_inverse" => {
+            let arguments = request.payload.as_ref().ok_or_else(invalid)?;
+            crate::transition_files::plan_repair_inverse(arguments)?
+        }
+        "receipt_manifest" => receipt_manifest(request)?,
+        "manifest_build" => match secret(request)? {
+            Ok(held) => crate::codex_hook_manifest_build::answer(
+                request.spec.as_ref().ok_or_else(invalid)?,
+                request.manifest.as_ref(),
+                request.package_roots.as_deref().unwrap_or_default(),
+                &held.key,
+                (&held.key_id, &held.installation_id),
+            ),
+            Err(reason) => refused(reason),
+        },
+        "manifest_load" | "manifest_authenticate" => manifest_answer(request)?,
+        op @ ("key_identity" | "key_ensure" | "key_remove_if_unused") => {
+            let guard_home = request.guard_home.as_deref().ok_or_else(invalid)?;
+            codex_hook_key::answer(op, guard_home).ok_or_else(invalid)?
+        }
         "repair_proof" => {
             let payload = request.payload.as_ref().ok_or_else(invalid)?;
             let proof = request.proof.as_ref().ok_or_else(invalid)?;
@@ -194,8 +249,29 @@ pub(crate) fn run_command(reader: impl Read) -> Result<Vec<u8>, String> {
             }
         }
         _ => return Err(invalid()),
+    })
+}
+
+/// `load_authenticated_hook_manifest_path` (`path`) or
+/// `authenticate_hook_manifest_text` (`text`, optionally under one key).
+fn manifest_answer(request: &Request) -> Result<Value, String> {
+    let guard_home = request.guard_home.as_deref().ok_or_else(invalid)?;
+    let manifest = if request.op == "manifest_load" {
+        let path = request.path.as_deref().ok_or_else(invalid)?;
+        codex_hook_manifest_auth::load_path(guard_home, Path::new(path))
+    } else {
+        let text = request.text.as_deref().ok_or_else(invalid)?;
+        codex_hook_manifest_auth::authenticate_text(
+            guard_home,
+            text,
+            request.key_id.as_deref(),
+            request.installation_id.as_deref(),
+        )
     };
-    Ok(answer.to_string().into_bytes())
+    Ok(match manifest {
+        Ok(manifest) => json!({"manifest": manifest}),
+        Err(reason) => refused(reason),
+    })
 }
 
 fn invalid() -> String {
@@ -214,25 +290,52 @@ fn kind(request: &Request) -> Result<Kind, String> {
         .ok_or_else(invalid)
 }
 
-fn secret(request: &Request) -> Result<Secret, String> {
-    let key = match request.key_hex.as_deref() {
-        Some(text) if text.len() <= MAX_KEY_BYTES * 2 => {
-            hex::decode(text).map_err(|_| invalid())?
+/// The signing key: read from `key_home` by the runtime itself, or (for
+/// older callers) passed as `key_hex`. A key the runtime cannot read, or
+/// whose ids differ from the caller's, is a refusal with its reason.
+fn secret(request: &Request) -> Result<Result<Secret, &'static str>, String> {
+    let key_id = request.key_id.clone().ok_or_else(invalid)?;
+    let installation_id = request.installation_id.clone().ok_or_else(invalid)?;
+    let key = match (request.key_hex.as_deref(), request.key_home.as_deref()) {
+        (Some(text), None) if text.len() <= MAX_KEY_BYTES * 2 => {
+            zeroize::Zeroizing::new(hex::decode(text).map_err(|_| invalid())?)
+        }
+        (None, Some(home)) => {
+            match codex_hook_key::read_matching(home, Some(&key_id), Some(&installation_id)) {
+                Ok(held) => held.key,
+                Err(reason) => return Ok(Err(reason)),
+            }
         }
         _ => return Err(invalid()),
     };
-    Ok(Secret {
+    Ok(Ok(Secret {
         key,
-        key_id: request.key_id.clone().ok_or_else(invalid)?,
-        installation_id: request.installation_id.clone().ok_or_else(invalid)?,
-    })
+        key_id,
+        installation_id,
+    }))
 }
 
 /// Sign `payload` and answer the record's exact bytes.
 fn seal(request: &Request) -> Result<Value, String> {
     let kind = kind(request)?;
-    let secret = secret(request)?;
-    let mut payload = request.payload.clone().ok_or_else(invalid)?;
+    let secret = match secret(request)? {
+        Ok(secret) => secret,
+        Err(reason) => return Ok(refused(reason)),
+    };
+    let payload = if request.op == "seal_review_request" {
+        review_request::payload(request, kind, &secret)?
+    } else {
+        request.payload.clone().ok_or_else(invalid)?
+    };
+    seal_payload(request, kind, &secret, payload)
+}
+
+fn seal_payload(
+    request: &Request,
+    kind: Kind,
+    secret: &Secret,
+    mut payload: Map<String, Value>,
+) -> Result<Value, String> {
     if payload.contains_key("authentication")
         || text(payload.get("schema")) != Some(kind.schema())
         || text(payload.get("installation_id")) != Some(secret.installation_id.as_str())
@@ -289,30 +392,6 @@ fn seal(request: &Request) -> Result<Value, String> {
         return Ok(refused(kind.too_large()));
     }
     Ok(json!({"text": bytes}))
-}
-
-/// Authenticate a record against the context the caller expects.
-fn open(request: &Request) -> Result<Value, String> {
-    let kind = kind(request)?;
-    let secret = secret(request)?;
-    let raw = request.text.as_deref().ok_or_else(invalid)?;
-    let guard_home = request.guard_home.as_deref().ok_or_else(invalid)?;
-    let outcome = match kind {
-        Kind::Recovery => open_recovery(raw, guard_home, request.live_config_conflict, &secret),
-        Kind::Receipt => {
-            let config = request.config_path.as_deref().ok_or_else(invalid)?;
-            open_receipt(raw, guard_home, config, &secret)
-        }
-        Kind::RepairRequest | Kind::InverseRequest => {
-            let config = request.config_path.as_deref().ok_or_else(invalid)?;
-            let now = request.now_monotonic.ok_or_else(invalid)?;
-            open_request(kind, raw, guard_home, config, now, &secret)
-        }
-    };
-    Ok(match outcome {
-        Ok((payload, signed_at)) => json!({"payload": payload, "signed_at": signed_at}),
-        Err(reason) => refused(reason),
-    })
 }
 
 /// An authenticated manifest must describe the receipt's own global config.
@@ -416,47 +495,6 @@ fn repair_proof_matches(
             && text(evidence.get("manifest_sha256")) == Some(sha256_hex(&manifest).as_str())
             && observed >= published,
     )
-}
-
-fn text(value: Option<&Value>) -> Option<&str> {
-    value.and_then(Value::as_str)
-}
-
-fn is_int(value: Option<&Value>) -> bool {
-    value.is_some_and(|value| value.is_i64() || value.is_u64())
-}
-
-/// A finite JSON number; booleans are not numbers here as they are in Python.
-fn real(value: Option<&Value>) -> Option<f64> {
-    value
-        .and_then(Value::as_f64)
-        .filter(|number| number.is_finite())
-}
-
-fn keys_are(object: &Map<String, Value>, keys: &[&str]) -> bool {
-    object.len() == keys.len() && keys.iter().all(|key| object.contains_key(*key))
-}
-
-fn sha256_hex(bytes: &[u8]) -> String {
-    hex::encode(Sha256::digest(bytes))
-}
-
-/// A snapshot field: null, or base64 of at most the snapshot limit.
-fn decode(value: Option<&Value>) -> Result<Option<Vec<u8>>, &'static str> {
-    match value {
-        None | Some(Value::Null) => Ok(None),
-        Some(Value::String(text)) => {
-            if text.len() > 4 * MAX_SNAPSHOT.div_ceil(3) {
-                return Err("snapshot_invalid");
-            }
-            let bytes = STANDARD.decode(text).map_err(|_| "snapshot_invalid")?;
-            if bytes.len() > MAX_SNAPSHOT {
-                return Err("snapshot_too_large");
-            }
-            Ok(Some(bytes))
-        }
-        Some(_) => Err("snapshot_invalid"),
-    }
 }
 
 #[cfg(test)]

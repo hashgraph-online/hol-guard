@@ -16,7 +16,9 @@
 
 use std::borrow::Cow;
 
-use rusqlite::{params, params_from_iter, Connection, OptionalExtension, TransactionBehavior};
+use rusqlite::{
+    params, params_from_iter, Connection, OpenFlags, OptionalExtension, TransactionBehavior,
+};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
@@ -39,6 +41,11 @@ use crate::claim_reuse::approval_authority_revision;
 use crate::cloud_exception_lift::{cloud_exception_covers, stored_exception_bundle, LiftTarget};
 use crate::guard_store_json::dumps_sorted;
 use crate::policy_bundle_store_identities::lookup_bundle_authority;
+
+#[path = "policy_decision_lookup_deferred.rs"]
+mod deferred;
+use deferred::emit_events;
+pub(crate) use deferred::{evaluate_non_consuming_deferred, write_audit_events, AuditEvent};
 
 pub(crate) const LOCAL_ONCE_LEGACY_AUTHORITY_KIND: &str = "legacy";
 /// The ceiling a non-consuming lookup stops fetching at. The document path
@@ -1343,7 +1350,7 @@ pub(crate) fn evaluate_policy_decision_lookup_request(
 /// bundle it came from. A request that carries them, one that never
 /// reads policy rows (a local-once peek, a grant probe with nothing to lift),
 /// or one `evaluate` refuses before opening the store, is left as sent.
-fn with_bundle_identities(
+pub(crate) fn with_bundle_identities(
     request: &PolicyDecisionLookupRequestV1,
 ) -> Result<Cow<'_, PolicyDecisionLookupRequestV1>, String> {
     let grant = request
@@ -1403,26 +1410,58 @@ pub(crate) fn evaluate(request: &PolicyDecisionLookupRequestV1) -> Result<Value,
         let transaction = conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|_| "native_policy_decision_lookup_write_failed".to_owned())?;
-        let payload = evaluate_in_connection(request, &transaction, &current_time)?;
+        let payload = evaluate_in_connection(request, &transaction, &current_time, &mut None)?;
         transaction
             .commit()
             .map_err(|_| "native_policy_decision_lookup_write_failed".to_owned())?;
         Ok(payload)
     } else {
-        evaluate_in_connection(request, &conn, &current_time)
+        evaluate_in_connection(request, &conn, &current_time, &mut None)
     }
 }
 
 /// Open the store the way a stand-alone lookup does, for callers that probe it
 /// several times in one request.
-pub(crate) fn open_lookup_connection(store_path: &str) -> Result<Connection, String> {
+pub(crate) fn open_lookup_connection(store_path: &str) -> Result<LookupConnection, String> {
     let unavailable = || "native_policy_decision_lookup_store_unavailable".to_owned();
-    let conn = Connection::open(store_path).map_err(|_| unavailable())?;
+    let path = std::path::Path::new(store_path);
+    if !path.is_file() {
+        return Err(unavailable());
+    }
+    let guard_home = path
+        .parent()
+        .filter(|path| !path.as_os_str().is_empty())
+        .unwrap_or_else(|| std::path::Path::new("."));
+    let gate =
+        crate::hook_evidence_store_gate::hold_storage_gate(guard_home, std::time::Duration::ZERO)
+            .map_err(|_| unavailable())?;
+    // A policy probe must not create a new database while recovery owns its name.
+    let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)
+        .map_err(|_| unavailable())?;
     conn.busy_timeout(std::time::Duration::from_secs(5))
         .map_err(|_| unavailable())?;
     conn.execute("pragma foreign_keys = on", [])
         .map_err(|_| unavailable())?;
-    Ok(conn)
+    Ok(LookupConnection { conn, _gate: gate })
+}
+
+pub(crate) struct LookupConnection {
+    conn: Connection,
+    _gate: crate::hook_evidence_store_gate::StorageGateHold,
+}
+
+impl std::ops::Deref for LookupConnection {
+    type Target = Connection;
+
+    fn deref(&self) -> &Connection {
+        &self.conn
+    }
+}
+
+impl std::ops::DerefMut for LookupConnection {
+    fn deref_mut(&mut self) -> &mut Connection {
+        &mut self.conn
+    }
 }
 
 /// One non-consuming probe on an already open store: the `lookup_result`
@@ -1440,13 +1479,16 @@ pub(crate) fn evaluate_non_consuming(
     }
     let current_time = canonical_utc_timestamp(&request.now)
         .ok_or_else(|| "native_policy_decision_lookup_invalid_now".to_owned())?;
-    evaluate_in_connection(request, conn, &current_time)
+    evaluate_in_connection(request, conn, &current_time, &mut None)
 }
 
+/// `deferred` collects the audit events a lookup raises instead of writing
+/// them, for a caller reading on a snapshot it cannot write to.
 fn evaluate_in_connection(
     request: &PolicyDecisionLookupRequestV1,
     conn: &Connection,
     current_time: &str,
+    deferred: &mut Option<&mut Vec<AuditEvent>>,
 ) -> Result<Value, String> {
     let harness = request.harness.as_str();
     let artifact_id = request.artifact_id.as_deref();
@@ -1584,7 +1626,7 @@ fn evaluate_in_connection(
     }
     if request.local_once_only {
         // The exact local-once peek never reads policy rows or consumes.
-        flush_events(conn, &events, current_time)
+        emit_events(conn, &events, current_time, deferred)
             .map_err(|_| "native_policy_decision_lookup_write_failed".to_owned())?;
         let trust_status = trust_status_from_state(&integrity_state);
         if let Some(ref mut ignored) = ignored_local_integrity {
@@ -1673,7 +1715,7 @@ fn evaluate_in_connection(
 
     // No rows and no local-once selection → empty result.
     if rows.is_empty() && selected_payload.is_none() {
-        flush_events(conn, &events, current_time)
+        emit_events(conn, &events, current_time, deferred)
             .map_err(|_| "native_policy_decision_lookup_write_failed".to_owned())?;
         if let Some(ref mut ili) = ignored_local_integrity {
             ili["trust_status"] = cached_trust_status.clone();
@@ -1833,7 +1875,7 @@ fn evaluate_in_connection(
         }
         selected_payload = claim_local_once(&selected_payload, &local_once_decision, &mut events)
             .map_err(|_| "native_policy_decision_lookup_write_failed".to_owned())?;
-        flush_events(conn, &events, current_time)
+        emit_events(conn, &events, current_time, deferred)
             .map_err(|_| "native_policy_decision_lookup_write_failed".to_owned())?;
         if let Some(ref mut ili) = ignored_local_integrity {
             ili["trust_status"] = cached_trust_status.clone();
@@ -1958,7 +2000,7 @@ fn evaluate_in_connection(
     }
     selected_payload = claim_local_once(&selected_payload, &local_once_decision, &mut events)
         .map_err(|_| "native_policy_decision_lookup_write_failed".to_owned())?;
-    flush_events(conn, &events, current_time)
+    emit_events(conn, &events, current_time, deferred)
         .map_err(|_| "native_policy_decision_lookup_write_failed".to_owned())?;
     if let Some(ref mut ili) = ignored_local_integrity {
         ili["trust_status"] = trust_status.clone();
@@ -1999,22 +2041,6 @@ fn lookup_result(
         "trust_status": trust_status,
         "authority_revision": stable_revision,
     })
-}
-
-/// `_flush_events` — append each audit event row; a failed insert propagates
-/// and aborts the lookup rather than silently dropping the event.
-fn flush_events(
-    conn: &Connection,
-    events: &[(String, Value)],
-    current_time: &str,
-) -> rusqlite::Result<()> {
-    for (name, payload) in events {
-        conn.execute(
-            "insert into guard_events (event_name, payload_json, occurred_at) values (?, ?, ?)",
-            params![name, canonical_json(payload), current_time],
-        )?;
-    }
-    Ok(())
 }
 
 /// Consuming multi-scope `policy_decisions` select — preserves scope

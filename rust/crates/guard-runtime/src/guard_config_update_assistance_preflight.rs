@@ -108,15 +108,13 @@ pub(super) fn write(request: &UpdateRequest, value: &PyVal) -> Result<Value, Fai
                     .map_err(Failure::Error)?,
             );
             identity.check(home)?;
-            crate::guard_config_load::cigar_updates::check_target(home, &id)
-                .map_err(Failure::Error)?;
             verify_assistance_opt_in(home, stored.as_deref(), &computed.text)?;
         }
     }
     before_publish();
     let lock = io::WriteLock::acquire(home)?;
     identity.check(home)?;
-    lock.publish(stored.as_deref(), &computed.text)?;
+    lock.publish_update(stored.as_deref(), &computed.text, request.kind == "reset")?;
     drop(lease);
     Ok(computed.previous.unwrap_or(Value::Null))
 }

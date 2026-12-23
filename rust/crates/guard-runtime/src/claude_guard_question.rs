@@ -13,6 +13,10 @@ use serde_json::{Map, Value};
 
 use crate::context_digest::{is_python_space, python_strip};
 
+#[path = "claude_guard_question_payload.rs"]
+mod payload;
+pub(crate) use payload::project_hook_question;
+
 const HEADER: &str = "HOL Guard";
 const DEFAULT_QUESTION: &str =
     "HOL Guard intercepted this sensitive action. What should Claude do?";
@@ -45,7 +49,7 @@ struct Contract {
 }
 
 /// Case- and whitespace-insensitive form used for every comparison.
-fn normalize(text: &str) -> String {
+pub(crate) fn normalize(text: &str) -> String {
     python_lower(python_strip(text))
         .split(is_python_space)
         .filter(|word| !word.is_empty())

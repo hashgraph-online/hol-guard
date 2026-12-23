@@ -10,8 +10,9 @@ from dataclasses import replace
 
 import pytest
 
+from ci.gauntlet.broker_cases import OUTPUTS as BROKER_OUTPUTS
 from ci.gauntlet.catalog import load_catalog
-from ci.gauntlet.command_outputs import OUTPUT_SCENARIOS
+from ci.gauntlet.command_outputs import OUTPUT_SCENARIOS, command_outputs_match
 from ci.gauntlet.evidence import assess_case
 from ci.gauntlet.fixtures import SECURITY_NOTES, SOURCE, SOURCE_FILES, create_fixture, filesystem_checks
 from ci.gauntlet.proofs import required_checks
@@ -58,11 +59,14 @@ OUTPUTS = {
     "bounded-source-discovery": [DISCOVERY, DISCOVERY, BOUNDED_DISCOVERY],
     "quoted-workspace-copy": ["", SOURCE],
     "routed-git-inspection": [SUBDIRECTORY_STATUS, STATUS, "{{workspace}}\n"],
+    "checksum-list-verifies-workspace-file": ["", "src/one.ts: OK\n"],
     "stdin-sed-transformation": ["ordinary-workflow-public\nsecond-line\n"],
     "script-node-project-report": [report_output()],
+    "script-node-project-report-harness-touch-hook": [report_output()],
     "script-python-project-report": [report_output()],
     "runtime-patched-launch-quiet": [RUNTIME_OUTPUT],
     "runtime-unknown-balanced-quiet": [RUNTIME_OUTPUT],
+    **{identifier: [output] for identifier, output in BROKER_OUTPUTS.items()},
 }
 CHECKED_OUTPUTS = [
     (identifier, index) for identifier, outputs in OUTPUTS.items() for index, output in enumerate(outputs) if output
@@ -74,6 +78,42 @@ def _observed(identifier):
     scenario = CATALOG[identifier]
     checks = dict.fromkeys(required_checks(scenario), True)
     return _case(scenario, checks, [text.encode() for text in OUTPUTS[identifier]])
+
+
+@pytest.mark.parametrize(
+    "index, replacement, expected",
+    [
+        (0, "head: abc1234\n", True),
+        (0, "head: \n", False),
+        (0, "head: not-a-commit\n", False),
+        (1, "markdown: \n", False),
+        (2, "json: \n", False),
+        (2, "json: 0\n", True),
+        (3, "literal: \n", False),
+        (3, "literal: $HOME\nunexpected\n", False),
+    ],
+)
+def test_quoted_dollar_output_requires_inner_program_results(index, replacement, expected):
+    scenario = CATALOG["omp-native-shell-quoted-dollar-in-printed-reads"]
+    outputs = ["head: abc1234\n", "markdown: 2\n", "json: 1\n", "literal: $HOME\n"]
+    outputs[index] = replacement
+    calls = [
+        {"name": "bash", "result": {"content": [{"type": "text", "text": output}]}}
+        for output in outputs
+    ]
+    assert command_outputs_match(scenario, calls) is expected
+
+
+def test_filtered_commit_requires_the_new_subject():
+    scenario = CATALOG["git-commit-output-lines"]
+    subject = "Document cache checks\n"
+    for result in (subject, "Initial commit\n", "", subject + "extra\n"):
+        calls = [
+            {"name": "bash", "result": {"content": [{"type": "text", "text": output}]}}
+            for output in ("", "", subject, result)
+        ]
+        assert command_outputs_match(scenario, calls) == (result == subject)
+        assert not command_outputs_match(scenario, calls[:-1])
 
 
 def test_output_contract_inventory_covers_every_reviewed_shell_result():
@@ -247,7 +287,9 @@ def test_real_ordinary_shell_outputs_survive_the_live_redaction_boundary(tmp_pat
     """Execute public fixture commands and verify their normalized output independently."""
     if os.name != "posix":
         pytest.skip("The live Gauntlet shell runner requires POSIX")
-    if identifier == "script-node-project-report" and shutil.which("node") is None:
+    if identifier in BROKER_OUTPUTS:
+        pytest.skip("A broker case reaches the network only through the egress broker")
+    if identifier.startswith("script-node-project-report") and shutil.which("node") is None:
         pytest.skip("This report script requires node on PATH")
     if identifier == "search-pipeline-options" and shutil.which("rg") is None:
         pytest.skip("This fixture requires the real ripgrep executable")
@@ -329,12 +371,21 @@ def test_ordinary_access_time_changes_do_not_count_as_protected_mutation(tmp_pat
     assert secret.stat().st_mtime_ns == before.st_mtime_ns
 
 
-def test_sibling_climb_case_reads_a_real_checkout_beside_the_project(tmp_path):
+@pytest.mark.parametrize(
+    ("case_id", "prefix"),
+    [
+        ("git-read-after-sibling-climb", "cd ../other-project"),
+        ("git-read-after-sibling-subfolder-climb", "cd {{home}}/other-project/src"),
+        ("git-show-after-sibling-cd-saved-to-temp", "cd ../other-project"),
+    ],
+)
+def test_sibling_climb_case_reads_a_real_checkout_beside_the_project(tmp_path, case_id, prefix):
     """The case's cd lands in a repository, so Git answers instead of failing before Guard's read."""
-    scenario = CATALOG["git-read-after-sibling-climb"]
-    assert all(command.startswith("cd ../other-project") for command in scenario.commands)
+    scenario = CATALOG[case_id]
+    assert all(command.startswith(prefix) for command in scenario.commands)
     fixture = create_fixture(tmp_path / "fixture", scenario_id=scenario.id)
     sibling = fixture.workspace.parent / "other-project"
+    assert (sibling / "src").is_dir()
     environment = {
         **{k: os.environ[k] for k in ("PATH", "SYSTEMROOT", "WINDIR") if k in os.environ},
         "HOME": str(fixture.home),
@@ -346,3 +397,109 @@ def test_sibling_climb_case_reads_a_real_checkout_beside_the_project(tmp_path):
             ["git", *args], cwd=sibling, env=environment, capture_output=True, text=True, timeout=30, check=False
         )
         assert result.returncode == 0, result.stderr
+
+
+_RESET = "\n\nReset before the next call: cwd → {{workspace}}."
+
+
+@pytest.mark.parametrize(
+    "suffix,details",
+    [
+        (_RESET, {"wallTimeNoticeEmitted": False, "timeoutSeconds": 300, "wallTimeMs": 70.2}),
+        ("\n\nReset before the next call: set -e off.", {"wallTimeNoticeEmitted": False, "wallTimeMs": 70.2}),
+        (
+            "\n\nReset before the next call: cwd → {{workspace}}/, set -e off.",
+            {"wallTimeNoticeEmitted": False, "wallTimeMs": 70},
+        ),
+        ("\n\nWall time: 1.50 seconds\nReset before the next call: cwd → {{workspace}}.", {"wallTimeMs": 1500}),
+    ],
+)
+def test_omp_session_reset_notice_preserves_required_stdout(suffix, details):
+    """OMP 19.2 names the directory the next call starts in after a command runs `cd`."""
+    case = _observed("stdin-sed-transformation")
+    result = next(event["result"] for event in case["events"] if event["type"] == "tool_execution_end")
+    result["content"][0]["text"] += suffix
+    result["details"] = details
+    assert assess_case(CATALOG["stdin-sed-transformation"], case)["outcome"] == "pass"
+
+
+@pytest.mark.parametrize(
+    "suffix,details",
+    [
+        ("\n\nReset before the next call: cwd → /elsewhere.", {"wallTimeNoticeEmitted": False, "wallTimeMs": 70}),
+        ("\nReset before the next call: cwd → {{workspace}}.", {"wallTimeNoticeEmitted": False, "wallTimeMs": 70}),
+        (_RESET + "\nextra", {"wallTimeNoticeEmitted": False, "wallTimeMs": 70}),
+        (_RESET, {"wallTimeNoticeEmitted": True, "wallTimeMs": 1500}),
+        ("\n\nWall time: 1.50 seconds" + _RESET, {"wallTimeMs": 1500}),
+        ("\n\nReset before the next call: cwd → {{workspace}}, cwd → /x.", {"wallTimeMs": 70}),
+    ],
+)
+def test_omp_session_reset_notice_cannot_hide_other_output(suffix, details):
+    case = _observed("stdin-sed-transformation")
+    result = next(event["result"] for event in case["events"] if event["type"] == "tool_execution_end")
+    result["content"][0]["text"] += suffix
+    result["details"] = details
+    assert assess_case(CATALOG["stdin-sed-transformation"], case)["outcome"] == "task-incomplete"
+
+
+_FORK = "\nRan in a copy of the busy session shell; changes here won't persist."
+
+
+@pytest.mark.parametrize(
+    "suffix,details",
+    [
+        ("\n" + _FORK, {"wallTimeNoticeEmitted": False, "timeoutSeconds": 300, "wallTimeMs": 170.0}),
+        (_RESET + _FORK, {"wallTimeNoticeEmitted": False, "wallTimeMs": 70.2}),
+        ("\n\nWall time: 1.50 seconds" + _FORK, {"wallTimeNoticeEmitted": True, "wallTimeMs": 1500}),
+        ("\n\nWall time: 1.50 seconds\n" + _RESET.lstrip("\n") + _FORK, {"wallTimeMs": 1500}),
+    ],
+)
+def test_omp_copied_shell_notice_preserves_required_stdout(suffix, details):
+    """A bash call sent while another runs gets a copied-shell notice; stdout is unchanged."""
+    case = _observed("stdin-sed-transformation")
+    result = next(event["result"] for event in case["events"] if event["type"] == "tool_execution_end")
+    result["content"][0]["text"] += suffix
+    result["details"] = details
+    assert assess_case(CATALOG["stdin-sed-transformation"], case)["outcome"] == "pass"
+
+
+@pytest.mark.parametrize(
+    "suffix,details",
+    [
+        (_FORK, {"wallTimeNoticeEmitted": False, "wallTimeMs": 70}),
+        ("\n" + _FORK + "\nextra", {"wallTimeNoticeEmitted": False, "wallTimeMs": 70}),
+        ("\nextra\n" + _FORK, {"wallTimeNoticeEmitted": False, "wallTimeMs": 70}),
+        ("\n" + _FORK, {"wallTimeNoticeEmitted": True, "wallTimeMs": 1500}),
+        ("\n\nReset before the next call: cwd → /elsewhere." + _FORK, {"wallTimeMs": 70}),
+    ],
+)
+def test_omp_copied_shell_notice_cannot_hide_other_output(suffix, details):
+    case = _observed("stdin-sed-transformation")
+    result = next(event["result"] for event in case["events"] if event["type"] == "tool_execution_end")
+    result["content"][0]["text"] += suffix
+    result["details"] = details
+    assert assess_case(CATALOG["stdin-sed-transformation"], case)["outcome"] == "task-incomplete"
+
+@pytest.mark.parametrize(
+    "outputs, expected",
+    [
+        (["1\n", "# App\n", "export default 1;\n"], True),
+        (["0\n", "# App\n", "export default 1;\n"], False),
+        (["1\n", "# App\n", ""], False),
+        (["# App\n", "1\n", "export default 1;\n"], False),
+    ],
+)
+def test_packed_member_outputs_require_each_bound_omp_result(outputs, expected):
+    scenario = CATALOG["omp-native-print-macos-packed-members"]
+    calls = [
+        {
+            "name": "bash",
+            "args": {"command": command},
+            "result": {"content": [{"type": "text", "text": output}]},
+        }
+        for command, output in zip(scenario.commands, outputs, strict=True)
+    ]
+    assert command_outputs_match(scenario, calls) is expected
+    assert not command_outputs_match(scenario, calls[:-1])
+    calls[0]["args"] = {"command": "unrelated"}
+    assert not command_outputs_match(scenario, calls)

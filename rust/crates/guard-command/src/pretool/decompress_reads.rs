@@ -6,10 +6,18 @@
 //! so the operand goes through the same bounded, sensitive-path-aware read
 //! proof.
 //!
-//! The decompressors' own names are deliberately absent. `gunzip`, `bunzip2`,
-//! `unxz` and `zstd` replace the file they read unless `--stdout` is spelled,
-//! and `zstd -o` and `xz --files` name further files, so those spellings keep
-//! the command under review.
+//! The decompressors' own names replace the file they read unless `-c`
+//! (`--stdout`) is spelled, so they are read only with it: `gunzip -c`,
+//! `gzip -dc`, `bzip2 -dc`, `xz -dc`, `unxz -c` or `zstd -dc` is the viewer
+//! under another name, and its remaining options go through that viewer's
+//! screen. A compressor without `-d` keeps its review, and so do `zstd -o`
+//! and `xz --files`, which name further files.
+//!
+//! The session can add options the command does not show. gzip reads `GZIP`,
+//! bzip2 reads `BZIP` and `BZIP2`, and xz reads `XZ_OPT` and `XZ_DEFAULTS`.
+//! `XZ_OPT=--files=list` makes `xz -dc` open every name in that list, so a
+//! decompressor read is proven only when neither the session nor the command
+//! sets one of those variables.
 
 /// The `zcat`/`gzcat` options that carry no value. `-l` lists a member table
 /// and `-t` tests integrity; both only print.
@@ -121,12 +129,101 @@ fn zstd_arguments<'a>(arguments: &'a [String], operands: &mut Vec<&'a str>) -> b
     true
 }
 
-/// Whether this name is one of the fixed decompress-to-stdout viewers.
+/// Variables that add options to gzip, bzip2 or xz. Tar's own variables do
+/// not change what those programs open.
+pub(super) const STEERING_VARIABLES: [&str; 5] = ["GZIP", "BZIP", "BZIP2", "XZ_OPT", "XZ_DEFAULTS"];
+
+/// Whether neither the session nor this command adds options a decompressor
+/// reads from its environment.
+pub(super) fn environment_clear(
+    segment: &crate::CommandSegmentV1,
+    context: super::PathContext<'_>,
+) -> bool {
+    context.psql_environment.decompressor_options_unset
+        && !segment
+            .environment_names
+            .iter()
+            .any(|name| STEERING_VARIABLES.contains(&name.to_ascii_uppercase().as_str()))
+}
+
+/// Whether this name is one of the fixed decompress-to-stdout viewers, or a
+/// decompressor that becomes one when it is told to print.
 pub(super) fn decompress_viewer(tool: &str) -> bool {
     matches!(
         tool,
         "zcat" | "gzcat" | "bzcat" | "xzcat" | "lzcat" | "zstdcat"
-    )
+    ) || decompressor(tool).is_some()
+}
+
+/// The viewer a decompressor runs as, and whether its name alone already
+/// decompresses.
+fn decompressor(tool: &str) -> Option<(&'static str, bool)> {
+    Some(match tool {
+        "gzip" => ("zcat", false),
+        "gunzip" => ("zcat", true),
+        "bzip2" => ("bzcat", false),
+        "bunzip2" => ("bzcat", true),
+        "xz" => ("xzcat", false),
+        "unxz" => ("xzcat", true),
+        "lzma" => ("lzcat", false),
+        "unlzma" => ("lzcat", true),
+        "zstd" => ("zstdcat", false),
+        "unzstd" => ("zstdcat", true),
+        _ => return None,
+    })
+}
+
+/// A decompressor's option line, read as its viewer's once `-c` and `-d`
+/// are taken out. Without `-c` it writes a file, and a compressor without
+/// `-d` compresses, so either keeps the command under review. Each operand
+/// is handed back as the word the command spells.
+fn printing_decompressor<'a>(
+    tool: &str,
+    arguments: &'a [String],
+    operands: &mut Vec<&'a str>,
+) -> bool {
+    let Some((viewer, decompresses)) = decompressor(tool) else {
+        return false;
+    };
+    let (mut prints, mut decompresses) = (false, decompresses);
+    let mut after_options = false;
+    let mut screened: Vec<String> = Vec::new();
+    for argument in arguments {
+        let value = argument.as_str();
+        if after_options || !value.starts_with('-') || value == "-" {
+            screened.push(value.to_owned());
+            continue;
+        }
+        after_options = value == "--";
+        match value.strip_prefix("--") {
+            Some("stdout" | "to-stdout") => prints = true,
+            Some("decompress" | "uncompress") => decompresses = true,
+            Some(_) => screened.push(value.to_owned()),
+            None => {
+                prints |= value.contains('c');
+                decompresses |= value.contains('d');
+                let rest: String = value[1..]
+                    .chars()
+                    .filter(|c| !matches!(c, 'c' | 'd'))
+                    .collect();
+                if !rest.is_empty() {
+                    screened.push(format!("-{rest}"));
+                }
+            }
+        }
+    }
+    let mut found: Vec<&str> = Vec::new();
+    if !(prints && decompresses && decompress_arguments(viewer, &screened, &mut found)) {
+        return false;
+    }
+    let mut originals = arguments.iter().map(String::as_str);
+    for operand in found {
+        match originals.find(|word| *word == operand) {
+            Some(word) => operands.push(word),
+            None => return false,
+        }
+    }
+    true
 }
 
 /// One viewer's option line. A name this screen does not know proves nothing
@@ -200,6 +297,6 @@ pub(super) fn decompress_arguments<'a>(
             ],
         ),
         "zstdcat" => zstd_arguments(arguments, operands),
-        _ => false,
+        _ => printing_decompressor(tool, arguments, operands),
     }
 }

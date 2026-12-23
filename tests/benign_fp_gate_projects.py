@@ -10,13 +10,12 @@ file stays about one thing.
 from __future__ import annotations
 
 import json
-import os
 import shutil
 import sqlite3
 import sys
 from pathlib import Path
 
-from ci.gauntlet.realism_fixtures import activate_script
+from ci.gauntlet.realism_venv import activate_script
 
 # A source file the parent repository commits before any worktree exists, so
 # the shapes that read a file's history have history to read. Every other file
@@ -217,6 +216,26 @@ def _node_package(workspace: Path, name: str, version: str, binaries: tuple[str,
         shim.symlink_to(Path("..") / name / launcher)
 
 
+def _pnpm_store_package(workspace: Path, name: str, version: str) -> None:
+    """One package installed the way pnpm and Bun install: a content store below
+    ``node_modules/.pnpm``, with the project's own entry and its ``.bin`` shim
+    linked into it."""
+    project = {"name": "@acme/codegen-app", "version": "1.4.0", "devDependencies": {name: f"^{version}"}}
+    _write(workspace / "package.json", json.dumps(project, indent=2) + "\n")
+    store = workspace / "node_modules" / ".pnpm" / f"{name}@{version}" / "node_modules" / name
+    manifest = {"name": name, "version": version, "bin": {name: f"bin/{name}.js"}}
+    _write(store / "package.json", json.dumps(manifest) + "\n")
+    launcher = store / "bin" / f"{name}.js"
+    _write(launcher, f"#!/usr/bin/env node\nconsole.log('{name} {version}');\n")
+    launcher.chmod(0o755)
+    entry = workspace / "node_modules" / name
+    entry.parent.mkdir(parents=True, exist_ok=True)
+    entry.symlink_to(Path(".pnpm") / f"{name}@{version}" / "node_modules" / name)
+    shim = workspace / "node_modules" / ".bin" / name
+    shim.parent.mkdir(parents=True, exist_ok=True)
+    shim.symlink_to(Path("..") / name / "bin" / f"{name}.js")
+
+
 def _python_toolchain(workspace: Path) -> None:
     """Project virtualenv with the console scripts ``uv sync`` installs into it."""
     project = {
@@ -341,92 +360,6 @@ def _bun_lockfile(project: Path, packages: dict[str, str]) -> None:
     _write(project / "bun.lock", json.dumps(lockfile, indent=2) + "\n")
 
 
-def host_tool_path(home: Path, search_path: str) -> str:
-    """``search_path`` with the host tools the gates need but a hosted runner cannot offer.
-
-    The native ``bun -e`` proof resolves ``bun`` from PATH, and hosted runners ship no Bun, so a
-    stand-in sits where Bun's installer puts it; a real Bun earlier on PATH still wins. Hosted
-    runners keep Node in a world-writable ``/usr/local/bin``, which the workspace sandbox refuses
-    to execute from, so a package script would stay at review for the host instead of running
-    contained. Stand-ins in a version-manager directory the sandbox accepts go first, as a
-    developer's own Node does, and the sandbox finds the same file by the same name. Yarn sits beside
-    them because a project that runs ``yarn build`` is as ordinary as one that runs ``npm run build``,
-    and a runner without Yarn would measure a missing binary rather than Guard. pnpm is there for
-    the same reason, and for one of its own: a pnpm case that resolved no pnpm would be contained
-    for the absence of the program instead of for the run the case is about, which reads as a pass
-    and proves nothing. SQLite sits there
-    for the same reason from the other direction: every macOS developer has a ``sqlite3``, but where
-    a host keeps it differs, and a hosted runner's copy resolves outside the roots the sandbox
-    executes from, so the gate would be measuring that host's package layout rather than the command
-    a model ran. The synthetic connector CLIs install into ``~/.local/bin``, which a real login
-    shell has on PATH; it goes first so the fixture CLI, not a host program, is the one a grant was
-    recorded for. ``uv`` is there for the same reason as SQLite: a runner installs it wherever its
-    own setup put it, often a directory the sandbox executes nothing from, so a stand-in sits in
-    the Cargo bin directory a developer's own ``uv`` resolves from and the gate measures the
-    command rather than the runner's layout. ``fd`` sits beside it because a case that names a
-    root ``fd`` never reaches would measure the missing program, which Guard contains for a
-    reason the case is not about. Go is the same case once more: a hosted runner keeps
-    its toolchain in ``/usr/local/go/bin``, which the sandbox executes nothing from, so ``go test``
-    would record that image's layout instead of the setting the case is about.
-    """
-    stand_in = "#!/bin/sh\nexit 0\n"
-    bun = home / ".bun" / "bin"
-    node = home / ".nvm" / "versions" / "node" / "v25.2.1" / "bin"
-    sqlite = home / ".asdf" / "installs" / "sqlite" / "3.46.1" / "bin"
-    cargo = home / ".cargo" / "bin"
-    local_bin = home / ".local" / "bin"
-    php = home / ".asdf" / "installs" / "php" / "8.3.6" / "bin"
-    ruby = home / ".asdf" / "installs" / "ruby" / "3.3.0" / "bin"
-    golang = home / ".asdf" / "installs" / "golang" / "1.23.2" / "bin"
-    redis = home / ".asdf" / "installs" / "redis" / "7.4.1" / "bin"
-    cloud_sdk = home / "google-cloud-sdk" / "bin"
-    tools = (
-        (bun, ("bun",)),
-        (node, ("node", "npm", "npx", "yarn", "pnpm")),
-        (sqlite, ("sqlite3",)),
-        (cargo, ("uv", "fd")),
-        # Composer and Bundler install themselves wherever the host's PHP or
-        # Ruby setup put them, often a directory the sandbox executes nothing
-        # from. The stand-ins sit in version-manager installs, which the sandbox
-        # accepts the way it accepts a developer's own, so the gate measures the
-        # command rather than this host's package layout.
-        (php, ("composer",)),
-        (ruby, ("bundle", "bundler")),
-        (golang, ("go",)),
-        # A developer waiting on a fixture server runs `redis-cli ping`, and
-        # whether Guard reads that as a liveness check is the whole question
-        # the case asks. A runner with no Redis would answer it with an
-        # absent program instead, which Guard contains for a different
-        # reason, so a stand-in sits in a version-manager install the way
-        # the other clients do.
-        (redis, ("redis-cli",)),
-        # An unpacked cloud SDK, which is how a developer gets `kubectl` when
-        # no package manager owns it. It stays off the returned PATH on
-        # purpose: the cases that use it spell the installer's own path, and
-        # the gate would not be measuring that spelling if the same name also
-        # resolved on PATH.
-        (cloud_sdk, ("kubectl",)),
-    )
-    for directory, names in tools:
-        for name in names:
-            _write(directory / name, stand_in)
-            (directory / name).chmod(0o755)
-    return os.pathsep.join(
-        [
-            str(local_bin),
-            str(node),
-            str(sqlite),
-            str(cargo),
-            str(php),
-            str(ruby),
-            str(golang),
-            str(redis),
-            search_path,
-            str(bun),
-        ]
-    )
-
-
 def _application_database(path: Path) -> None:
     """A real SQLite file, because an agent's `.tables` and `.schema` run against one."""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -468,6 +401,52 @@ def pnpm_monorepo(root: Path) -> None:
     legacy = {"name": "@acme/legacy", "devDependencies": {"typescript": f"~{_PNPM_LEGACY_TYPESCRIPT}"}}
     _write(root / "packages" / "legacy" / "package.json", json.dumps(legacy) + "\n")
     _write(root / "pnpm-lock.yaml", _pnpm_monorepo_lockfile(version))
+    _node_package(root, "typescript", version, ("tsc",))
+
+
+def workspace_base_monorepo(root: Path) -> None:
+    """A workspace whose packages keep their type-check settings in a shared base.
+
+    This is the layout nearly every monorepo converges on: one
+    `tsconfig.base.json` at the checkout root, and a package whose own config
+    extends it and declares `"noEmit": true` beside the override it needs. The
+    type check runs from the package directory, so the answer about emitting
+    lives one directory above the run, which is the shape that turned an
+    ordinary type check into an approval prompt.
+    """
+
+    version = _NODE_TOOLS["typescript"][0]
+    manifest = {
+        "private": True,
+        "workspaces": ["packages/*"],
+        "devDependencies": {"typescript": f"^{version}"},
+    }
+    _write(root / "package.json", json.dumps(manifest) + "\n")
+    base = {"compilerOptions": {"strict": True, "skipLibCheck": True, "module": "esnext"}}
+    _write(root / "tsconfig.base.json", json.dumps(base) + "\n")
+    package = root / "packages" / "app"
+    project = {
+        "extends": "../../tsconfig.base.json",
+        "compilerOptions": {"noEmit": True},
+        "include": ["src/**/*.ts"],
+    }
+    _write(package / "tsconfig.json", json.dumps(project) + "\n")
+    _write(package / "src" / "index.ts", "export const ready = true;\n")
+    # The control for the same layout: a second base that turns on
+    # `incremental`, and a package that extends it. tsc then writes a
+    # build-info file beside the project whatever the package says about
+    # emitting, so reading the chain across the checkout root has to keep that
+    # run's review rather than admit it with the no-emit one.
+    incremental = {"compilerOptions": {"strict": True, "incremental": True}}
+    _write(root / "tsconfig.incremental.json", json.dumps(incremental) + "\n")
+    tool = root / "packages" / "tool"
+    tool_project = {
+        "extends": "../../tsconfig.incremental.json",
+        "compilerOptions": {"noEmit": True},
+        "include": ["src/**/*.ts"],
+    }
+    _write(tool / "tsconfig.json", json.dumps(tool_project) + "\n")
+    _write(tool / "src" / "index.ts", "export const ready = true;\n")
     _node_package(root, "typescript", version, ("tsc",))
 
 

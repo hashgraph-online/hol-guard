@@ -9,18 +9,22 @@ the worker and its caches outlive one hook.
 
 from __future__ import annotations
 
-import threading
 import time
 from collections.abc import Mapping
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
-from urllib.parse import parse_qs
+from typing import TYPE_CHECKING, Any
 
+from ..hook_server_registry import SERVERS as _SERVERS
+from ..hook_server_registry import SERVERS_LOCK as _SERVERS_LOCK
+from ..library_call_deadline import LIBRARY_CALL_DEADLINE
+from ..native_hook_availability import native_runtime_harness_query
 from ..store import GuardStore
+from .codex_live_prepared import apply_store_effects as _codex_live_store_effects
+from .codex_live_prepared import decode_prepared
 
-_SERVERS: dict[str, Any] = {}
-_SERVERS_LOCK = threading.Lock()
+if TYPE_CHECKING:
+    from ..hook_review.hook_worker import HookWorker
 
 
 def _server(store: GuardStore, args: Mapping[str, Any]) -> Any:
@@ -64,9 +68,12 @@ def _payload(args: Mapping[str, Any]) -> dict[str, object]:
     return dict(payload) if isinstance(payload, dict) else {}
 
 
-def _params(args: Mapping[str, Any]) -> dict[str, list[str]]:
-    query = args.get("query")
-    return parse_qs(query) if isinstance(query, str) else {}
+def _review_fail_safe(args: Mapping[str, Any]) -> dict[str, object]:
+    if args.get("accept_worker_failure") is True:
+        return {"worker_failed": True}
+    from ..hook_review.hook_fail_closed import LIBRARY_REFUSALS
+
+    return {"fail_safe": dict(LIBRARY_REFUSALS["review"]["fail_safe"])}
 
 
 def hook_warm(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]:
@@ -78,23 +85,60 @@ def hook_warm(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]:
 
 
 def hook_prepare(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]:
-    """Applies the native-policy barrier before the daemon admits the hook."""
-
-    from ..hook_review.hook_policy_admission import _native_policy_not_ready_reason
+    """Observe publication for the native daemon, or wait for an older caller."""
 
     server = _server(store, args)
-    workspace = _text(args.get("workspace"))
+    workspace_text = _text(args.get("workspace"))
+    workspace = Path(workspace_text) if workspace_text else None
     worker = server.hook_worker
-    prepared = worker.prepare_workspace_policy(Path(workspace) if workspace else None, deadline=_deadline(args))
-    if prepared is None:
-        worker.metrics.record_route("native_fail_safe")
-        return {
-            "fail_safe": {
-                "reason": _native_policy_not_ready_reason(server),
-                "reason_code": "native_policy_not_ready",
-            }
+    deadline = _deadline(args)
+    version = args.get("workspace_preparation_version")
+    if type(version) is int and version == 2:
+        from ..hook_review.hook_worker import WORKSPACE_POLICY_READINESS_TIMEOUT_SECONDS
+        from ..hook_review.hook_worker_readiness import workspace_readiness_step
+
+        step = args.get("workspace_convergence")
+        if step == {"action": "refuse"}:
+            return _hook_prepare_refusal(worker)
+        deadline = min(deadline, time.monotonic() + WORKSPACE_POLICY_READINESS_TIMEOUT_SECONDS)
+        caller_deadline = LIBRARY_CALL_DEADLINE.get()
+        if caller_deadline is not None:
+            deadline = min(deadline, caller_deadline)
+        # Malformed current steps must remain distinct from an older worker's
+        # empty success. A valid step may report observed ACKs within grace.
+        proof_version = args.get("readiness_proof_version")
+        supports_proof = type(proof_version) is int and proof_version == 1
+        return workspace_readiness_step(
+            worker,
+            workspace,
+            step,
+            deadline=deadline,
+            include_proof=supports_proof,
+            allow_late_ready=True,
+            registration_probe=args.get("workspace_registration_probe"),
+            registration=args.get("workspace_registration"),
+        ) or {"workspace_convergence": None}
+    prepared = worker.prepare_workspace_policy(workspace, deadline=deadline)
+    return _hook_prepare_refusal(worker) if prepared is None else {}
+
+
+def _hook_prepare_refusal(worker: HookWorker) -> dict[str, object]:
+    from ..hook_review.hook_fail_closed import LIBRARY_REFUSALS
+
+    worker.metrics.record_route("native_fail_safe")
+    publisher = getattr(worker, "policy_snapshot_publisher", None)
+    last_error = getattr(publisher, "last_error", None)
+    read_streak = getattr(publisher, "resident_failure_streak", None)
+    streak = read_streak() if callable(read_streak) else 0
+    return {
+        "fail_safe": {
+            **LIBRARY_REFUSALS["prepare"],
+            "policy_failure": {
+                "last_error": last_error if isinstance(last_error, str) and len(last_error) <= 128 else None,
+                "resident_failure_streak": min(max(0, streak), 1_000_000) if type(streak) is int else 0,
+            },
         }
-    return {}
+    }
 
 
 def hook_ready(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]:
@@ -106,21 +150,51 @@ def hook_ready(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]:
     workspace = _text(args.get("workspace"))
     if workspace is None:
         return {"prepared": False}
+    proof_version = args.get("readiness_proof_version")
+    supports_proof = type(proof_version) is int and proof_version == 1
+    preparation_version = args.get("workspace_preparation_version")
+    native_preparation = type(preparation_version) is int and preparation_version == 1
+    deadline = time.monotonic() + WORKSPACE_POLICY_READINESS_TIMEOUT_SECONDS
+    caller_deadline = LIBRARY_CALL_DEADLINE.get()
+    if caller_deadline is not None:
+        deadline = min(deadline, caller_deadline)
     try:
+        if type(preparation_version) is int and preparation_version == 2:
+            from ..hook_review.hook_worker_readiness import workspace_readiness_step
+
+            return workspace_readiness_step(
+                server.hook_worker,
+                Path(workspace),
+                args.get("workspace_convergence"),
+                deadline=deadline,
+                include_proof=supports_proof,
+                registration_probe=args.get("workspace_registration_probe"),
+                registration=args.get("workspace_registration"),
+            )
+        if native_preparation:
+            return server.hook_worker.workspace_readiness_facts(
+                Path(workspace), deadline=deadline, include_proof=supports_proof
+            )
         prepared = server.hook_worker.prepare_workspace_policy(
-            Path(workspace), deadline=time.monotonic() + WORKSPACE_POLICY_READINESS_TIMEOUT_SECONDS
+            Path(workspace),
+            deadline=deadline,
+            **({"for_readiness": True} if supports_proof else {}),
         )
     except Exception:
         server.diagnostics.record_exception("native_workspace_readiness_failed")
         prepared = None
-    return {"prepared": isinstance(prepared, dict)}
+    if not isinstance(prepared, dict):
+        return {"prepared": False}
+    proof = prepared.get("direct_lane_proof") if supports_proof else None
+    return {"prepared": True} if proof is None else {"prepared": True, "direct_lane_proof": proof}
 
 
 def hook_review(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]:
-    """The hook worker's answer, or the fail-safe reason when it raised."""
+    """The hook worker's answer, or the resident-rendered outage response."""
 
     from contextlib import nullcontext
 
+    from ..hook_review.hook_worker_unavailable import unavailable_event_response
     from ..sqlite_tuning import sqlite_operation_deadline
 
     server = _server(store, args)
@@ -128,85 +202,55 @@ def hook_review(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]
     home_dir = _text(args.get("home_dir_effective"))
     guard_home = _text(args.get("guard_home_effective"))
     workspace = _text(args.get("workspace"))
+    # A current daemon supplies null when it found no override. Only older
+    # daemons omit the field and need the library to interpret the raw query.
+    runtime_harness = args.get("runtime_harness")
+    if "runtime_harness" not in args and (query := _text(args.get("query"))):
+        projected_harness = native_runtime_harness_query(
+            query, guard_home=Path(guard_home) if guard_home else store.guard_home, deadline=deadline
+        )
+        if projected_harness is None or "runtime_harness" not in projected_harness:
+            return _review_fail_safe(args)
+        runtime_harness = projected_harness["runtime_harness"]
+    if runtime_harness is not None and (
+        not isinstance(runtime_harness, str) or not runtime_harness or runtime_harness != runtime_harness.strip()
+    ):
+        return _review_fail_safe(args)
+    default_harness = _text(args.get("harness")) or ""
     with sqlite_operation_deadline(deadline) if deadline is not None else nullcontext():
         try:
             answer = server.hook_worker.review_http_payload(
+                worker_route=_text(args.get("worker_route")),
                 payload=_payload(args),
-                params=_params(args),
-                default_harness=_text(args.get("harness")) or "",
+                default_harness=default_harness,
+                runtime_harness=runtime_harness,
                 home_dir=Path(home_dir) if home_dir else server.home_dir,
                 guard_home=Path(guard_home) if guard_home else store.guard_home,
                 workspace=Path(workspace) if workspace else None,
                 deadline=deadline,
+                # The current Rust daemon already projected this event.
+                event_name=_text(args.get("event_name")),
+                workspace_policy_observed=args.get("workspace_policy_observed") is True,
             )
         except Exception as error:
-            # Fail safe: deny; there is no Python semantic fallback.
             server.hook_worker.metrics.record_failure(stage="server", exception_type=type(error).__name__)
-            return {
-                "fail_safe": {
-                    "reason": "HOL Guard could not complete local hook review safely.",
-                    "reason_code": "daemon_worker_exception",
-                }
-            }
+            try:
+                unavailable = unavailable_event_response(
+                    server.hook_worker,
+                    payload=_payload(args),
+                    harness=runtime_harness or default_harness,
+                    guard_home=Path(guard_home) if guard_home else store.guard_home,
+                    workspace=Path(workspace) if workspace else None,
+                    deadline=deadline,
+                )
+            except Exception:
+                unavailable = None
+            if isinstance(unavailable, dict):
+                return {"answer": unavailable}
+            # The resident renderer is unavailable too. Keep the daemon's
+            # existing fixed refusal as the last fail-closed response.
+            return _review_fail_safe(args)
     return {"answer": answer if isinstance(answer, dict) else None}
-
-
-def hook_integrity_key(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]:
-    """The policy-integrity key the daemon signs Claude lifecycle state with.
-
-    The secret store stays in Python; the daemon runs the lifecycle ops
-    itself and only reads the existing key here. ``{}`` when there is none.
-    """
-
-    from ..native_hook_authority_state import hook_authority_integrity_key
-
-    key: dict[str, object] = dict(hook_authority_integrity_key(store) or {})
-    return key
-
-
-def hook_sink_command(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]:
-    """The argv prefix of the contained sink, for the daemon's Cursor sink admission."""
-
-    from ..contained_sink_command import contained_sink_command_prefix
-
-    return {"sink_command": list(contained_sink_command_prefix())}
-
-
-def hook_claude_question_save(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]:
-    """Saves the answer the daemon read from Claude's HOL Guard approval question.
-
-    The daemon settles the question against the session's pending review and
-    hands over the plan the op returned; the policy write holds the integrity
-    lock, so it stays here. ``valid`` is false for a plan the library refuses.
-    """
-
-    from ..cli import commands_support  # noqa: F401
-    from ..cli._commands_shared import _now
-    from ..cli.commands_support_hook_state import _remove_claude_pending_permission
-    from ..cli.commands_support_permission_store import _write_claude_native_permission_plan
-    from ..native_hook_decision import NativeHookDecisionError, validated_permission_persist_plan
-
-    session_id = _text(args.get("session_id"))
-    artifact_id = _text(args.get("artifact_id"))
-    reason = _text(args.get("reason"))
-    source = _text(args.get("source"))
-    if not (session_id and artifact_id and reason and source):
-        return {"valid": False}
-    try:
-        plan = validated_permission_persist_plan(args.get("plan"))
-    except NativeHookDecisionError:
-        return {"valid": False}
-    saved = _write_claude_native_permission_plan(
-        store=store,
-        plan=plan,
-        artifact_id=artifact_id,
-        reason=reason,
-        source=source,
-        now=_now(),
-    )
-    if saved:
-        _remove_claude_pending_permission(store, session_id=session_id, artifact_id=artifact_id)
-    return {"valid": True, "saved": bool(saved)}
 
 
 _LIVE_DECISION_REVIEW_SECONDS = 1.45
@@ -222,23 +266,86 @@ def codex_live_decision(store: GuardStore, args: Mapping[str, Any]) -> dict[str,
     then records the terminal decision the bridge answers the harness with.
     """
 
-    from ..codex_live_decision import complete_codex_live_decision, resolve_codex_live_allow_authority
-    from ..codex_live_decision_revalidation import revalidate_codex_live_allow
+    return _codex_live_decision(store, args, prepared_by_edge=False)
+
+
+def codex_live_prepared(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]:
+    """Continue a decision whose authority preparation ran in the Rust edge."""
+
+    from ..library_calls import LibraryCallError
+
+    decoded = decode_prepared(store, args)
+    if decoded.get("store_effects") is True:
+        _codex_live_store_effects(store, decoded.get("outbox_generation"), decoded.get("failure"))
+        return {"notified": True}
+    if decoded.get("probe") is True:
+        from ..project_identity import _process_directory
+
+        home_dir = _server(store, decoded).home_dir
+        if not isinstance(home_dir, Path) or decoded.get("home_dir") != str(home_dir):
+            raise LibraryCallError("invalid_arguments")
+        return {"prepared_protocol": 1, "cwd": _process_directory(), "projected_hook_payload": True}
+    return _codex_live_decision(store, decoded, prepared_by_edge=True)
+
+
+def _codex_live_decision(store: GuardStore, args: Mapping[str, Any], *, prepared_by_edge: bool) -> dict[str, object]:
+    from ..codex_live_decision_revalidation import codex_live_store_input, review_codex_live_allow
     from ..library_calls import LibraryCallError
 
     request_id = args.get("request_id")
     payload = args.get("payload")
     if not isinstance(request_id, str) or not request_id or not isinstance(payload, dict):
         raise LibraryCallError("invalid_arguments")
-    now = datetime.now(timezone.utc).isoformat()
-    request = store.get_approval_request(request_id)
-    previous = store.get_request_resume(request_id)
-    authority_resolved = False
-    if isinstance(request, Mapping) and request.get("resolution_action") == "allow":
-        authority_resolved = (
-            resolve_codex_live_allow_authority(store, request=request, request_id=request_id, now=now) is not None
-        )
     server = _server(store, args)
+    home_dir: Path = server.home_dir
+    supplied_budget = payload.get("review_budget_ms")
+    review_budget_ms = supplied_budget if type(supplied_budget) is int and supplied_budget > 0 else None
+    projected_hook_payload = (
+        prepared_by_edge
+        and args.get("review_only") is True
+        and isinstance(args.get("projected_review"), dict)
+        and isinstance(payload.get("projected_hook_payload"), list)
+        and isinstance(payload.get("event_name"), str)
+        and isinstance(payload.get("worker_route"), str)
+        and review_budget_ms is not None
+    )
+    review_budget = (
+        review_budget_ms / 1000
+        if projected_hook_payload and review_budget_ms is not None
+        else _LIVE_DECISION_REVIEW_SECONDS
+    )
+    if prepared_by_edge:
+        if not isinstance(home_dir, Path) or args.get("home_dir") != str(home_dir):
+            raise LibraryCallError("invalid_arguments")
+        now = args.get("now")
+        original = args.get("original")
+        prepared = args.get("prepared")
+        if (
+            not isinstance(now, str)
+            or not isinstance(original, dict)
+            or (not projected_hook_payload and not isinstance(payload.get("hook_input"), str))
+            or original.get("home_dir") != args.get("home_dir")
+            or "prepared" not in args
+            or (
+                prepared is not None
+                and (not isinstance(prepared, dict) or not isinstance(prepared.get("authority_resolved"), bool))
+            )
+        ):
+            raise LibraryCallError("invalid_arguments")
+        if not projected_hook_payload:
+            original = {**original, "hook_input": payload["hook_input"]}
+        _codex_live_store_effects(
+            store,
+            args.get("outbox_generation"),
+            args.get("failure"),
+            permissions_repaired=projected_hook_payload and payload.get("store_permissions_repaired") is True,
+        )
+    else:
+        now = datetime.now(timezone.utc).isoformat()
+        original = codex_live_store_input(payload, home_dir=home_dir, native_context=args.get("live_input_context"))
+        prepared = store.prepare_codex_live_decision(request_id=request_id, now=now, live_input=original)
+    reviewed_payload: dict[str, object] | None = None
+    reviewed_workspace: Path | None = None
 
     def review(
         hook_payload: dict[str, object],
@@ -246,43 +353,121 @@ def codex_live_decision(store: GuardStore, args: Mapping[str, Any]) -> dict[str,
         claimed_hash: str | None,
         claimed_request_id: str | None,
     ) -> Mapping[str, object] | None:
-        return server.hook_worker.review_http_payload(
+        nonlocal reviewed_payload, reviewed_workspace
+        now_monotonic = time.monotonic()
+        review_deadline = now_monotonic + review_budget
+        if projected_hook_payload:
+            # The daemon's resident-call budget already covers queueing. Keep
+            # the payload budget as a cap for older daemons and direct calls.
+            caller_deadline = LIBRARY_CALL_DEADLINE.get()
+            if caller_deadline is not None:
+                if caller_deadline <= now_monotonic:
+                    return None
+                review_deadline = min(review_deadline, caller_deadline)
+        result = server.hook_worker.review_http_payload(
             payload=dict(hook_payload),
             params={},
             default_harness="codex",
-            home_dir=server.home_dir,
+            home_dir=home_dir,
             guard_home=store.guard_home,
             workspace=workspace,
-            deadline=time.monotonic() + _LIVE_DECISION_REVIEW_SECONDS,
+            deadline=review_deadline,
+            event_name=payload["event_name"] if projected_hook_payload else None,
+            worker_route=payload["worker_route"] if projected_hook_payload else None,
             claim_saved_approval=False,
             claimed_saved_allow_hash=claimed_hash,
             claimed_approval_request_id=claimed_request_id,
+            workspace_policy_observed=projected_hook_payload and payload.get("workspace_policy_observed") is True,
         )
+        reviewed_payload = dict(hook_payload)
+        reviewed_workspace = workspace
+        return result
 
-    fresh_allow_authorized = revalidate_codex_live_allow(
-        request,
-        payload,
-        home_dir=server.home_dir,
-        guard_home=store.guard_home,
-        reviewer=review,
-        previous=previous,
-        request_id=request_id,
-        authority_resolved=authority_resolved,
+    if prepared_by_edge and "projected_review" in args:
+        from ..codex_live_decision_revalidation import _project_input, _unpack_native_input
+
+        reviewed_response = None
+        projected = args["projected_review"]
+        if isinstance(projected, dict):
+            try:
+                if projected_hook_payload:
+                    hook_payload, _ = _unpack_native_input(
+                        {"precheck": {}, "hook_payload": payload["projected_hook_payload"]}
+                    )
+                else:
+                    hook_payload, _ = _project_input(payload["hook_input"], guard_home=store.guard_home)
+                if hook_payload is not None:
+                    workspace = projected["workspace"]
+                    workspace_path = Path(workspace) if workspace else None
+                    if "fresh_review" in args:
+                        # The Rust edge already ran the worker for this signed input.
+                        reviewed_payload = hook_payload
+                        reviewed_workspace = workspace_path
+                        answer = args["fresh_review"]
+                    else:
+                        answer = review(
+                            hook_payload,
+                            workspace_path,
+                            projected["claimed_saved_allow_hash"],
+                            projected["claimed_approval_request_id"],
+                        )
+                    if isinstance(answer, Mapping):
+                        reviewed_response = dict(answer)
+            except Exception:
+                # Failure to decode or review must never release the waiting hook.
+                reviewed_response = None
+    else:
+        if prepared is None:
+            prepared = store.prepare_codex_live_fallback(request_id, now=now)
+        reviewed_response = review_codex_live_allow(
+            prepared.get("request"),
+            payload,
+            home_dir=home_dir,
+            guard_home=store.guard_home,
+            reviewer=review,
+            previous=prepared.get("previous"),
+            request_id=request_id,
+            authority_resolved=prepared["authority_resolved"] is True,
+            prepared=prepared,
+        )
+    if prepared_by_edge and args.get("review_only") is True:
+        return {"fresh_review": reviewed_response}
+    relay_launch = {
+        "workspace": None if reviewed_workspace is None else str(reviewed_workspace),
+        "home_dir": None if server.home_dir is None else str(server.home_dir),
+    }
+    original_review_input = (
+        {"original": original, "workspace": relay_launch["workspace"]}
+        if original is not None and reviewed_payload is not None and reviewed_response is not None
+        else None
     )
-    result = complete_codex_live_decision(
-        store,
-        request_id=request_id,
-        now=datetime.now(timezone.utc).isoformat(),
-        fresh_allow_authorized=fresh_allow_authorized,
-    )
+    if prepared_by_edge and isinstance(args.get("settled"), dict):
+        result = dict(args["settled"])
+    else:
+        result = store.complete_codex_live_decision(
+            request_id,
+            now=datetime.now(timezone.utc).isoformat(),
+            fresh_review=reviewed_response,
+            original_review_input=original_review_input,
+        )
+    if reviewed_payload is not None and reviewed_response is not None:
+        from ..native_hook_review_binding import admit_accepted_call
+
+        admit_accepted_call(
+            store,
+            harness="codex",
+            payload=reviewed_payload,
+            response=reviewed_response,
+            relay_launch=relay_launch,
+            live_result=result,
+        )
+    result.pop("review_admission_handled", None)
     return {"status": 200 if result.get("completed") is True else 409, "body": dict(result), "no_store": False}
 
 
 HOOK_CALLS = {
-    "hook.claude_question_save": hook_claude_question_save,
     "hook.codex_live_decision": codex_live_decision,
-    "hook.integrity_key": hook_integrity_key,
-    "hook.sink_command": hook_sink_command,
+    "hook.codex_live_prepared": codex_live_prepared,
     "hook.prepare": hook_prepare,
     "hook.ready": hook_ready,
     "hook.warm": hook_warm,

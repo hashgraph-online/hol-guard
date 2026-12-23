@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import {
   HiMiniShieldCheck,
   HiMiniCheckCircle,
@@ -7,6 +7,7 @@ import {
   HiMiniChevronDown,
   HiMiniMagnifyingGlass,
   HiMiniXMark,
+  HiMiniBeaker,
 } from "react-icons/hi2";
 
 import {
@@ -71,6 +72,7 @@ export {
   TotpEnrollmentQrPanel,
 } from "./totp-enrollment-qr-panel";
 import { TotpEnrollmentQrPanel } from "./totp-enrollment-qr-panel";
+import { PulseSettingsPanel } from "./pulse-settings-panel";
 import {
   SettingsSaveProofModal,
   resolveSettingsSaveProofKind,
@@ -94,6 +96,8 @@ import { SettingsFormSection, SettingsSelectRow, SettingsToggleRow } from "./set
 import { isLocalSettingsTabKey, type LocalSettingsTabKey } from "./settings/settings-ia";
 import { ApprovalPasswordSection } from "./settings/approval-password-copy";
 import { CloudReviewSettings } from "./settings/cloud-review-settings";
+import { BrowserSettings } from "./settings/browser-settings";
+import { wholeNumber } from "./settings/whole-number";
 import { CloudActionsSettings } from "./settings/cloud-actions-settings";
 import { ContextAssistanceSettings } from "./context-assistance/settings-panel";
 import { ContextDataRepairPanel } from "./context-assistance/data-repair-panel";
@@ -523,17 +527,23 @@ function saveStatusText(saveSuccess: boolean, saveError: string | null): string 
 
 type SettingsWorkspaceProps = {
   onApprovalGateChange?: (gate: GuardApprovalGatePublicConfig) => void;
+  performSettingsWrite?: (write: () => Promise<GuardSettingsPayload>) => Promise<GuardSettingsPayload>;
   contextOnly?: boolean;
   onNavigate?: (pathname: string) => void;
 };
 
-export function SettingsWorkspace({ onApprovalGateChange, contextOnly = false, onNavigate }: SettingsWorkspaceProps) {
+const writeSettingsDirectly = (write: () => Promise<GuardSettingsPayload>) => write();
+
+export function SettingsWorkspace({ onApprovalGateChange, performSettingsWrite = writeSettingsDirectly, contextOnly = false, onNavigate }: SettingsWorkspaceProps) {
   const [returnToExtensions] = useState(() => new URLSearchParams(window.location.search).get("returnTo") === "extensions");
   const approvalSetupRef = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<SettingsState>({ kind: "loading" });
   const [draft, setDraft] = useState<GuardSettings | null>(null);
   const [saving, setSaving] = useState(false);
   const [contextAssistanceBusy, setContextAssistanceBusy] = useState(false);
+  // The Watch banner saves on its own; hold the page Save while it runs so an
+  // older draft cannot land after it and turn Watch back on.
+  const [watchBannerBusy, setWatchBannerBusy] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [clearingApprovals, setClearingApprovals] = useState(false);
@@ -549,6 +559,7 @@ export function SettingsWorkspace({ onApprovalGateChange, contextOnly = false, o
   const [pendingMode, setPendingMode] = useState<GuardSettings["mode"] | null>(null);
   const [pendingPosture, setPendingPosture] = useState<ProtectionPosture | null>(null);
   const [activeTab, setActiveTab] = useState<LocalSettingsTabKey>(() => resolveInitialSettingsTab(window.location.search));
+  const [pulseSetupOpen, setPulseSetupOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   useEffect(() => {
     if (!returnToExtensions || activeTab !== "approval" || state.kind !== "ready") return;
@@ -634,12 +645,13 @@ export function SettingsWorkspace({ onApprovalGateChange, contextOnly = false, o
 
   useEffect(() => {
     const handlePopState = () => {
+      if (pulseSetupOpen) return;
       setActiveTab(resolveInitialSettingsTab(window.location.search));
       setActionMessage(null);
     };
     window.addEventListener("popstate", handlePopState);
     return () => window.removeEventListener("popstate", handlePopState);
-  }, []);
+  }, [pulseSetupOpen]);
 
   useEffect(() => {
     function handleBeforeUnload(event: BeforeUnloadEvent) {
@@ -727,8 +739,7 @@ export function SettingsWorkspace({ onApprovalGateChange, contextOnly = false, o
 
   const handleNumberChange = useCallback(
     (key: keyof GuardSettings) => (event: ChangeEvent<HTMLInputElement>) => {
-      const parsed = Number.parseInt(event.target.value, 10);
-      const value = Number.isNaN(parsed) ? 0 : parsed;
+      const value = wholeNumber(event.target.value);
       setDraft((settings) => settings === null ? settings : { ...settings, [key]: value });
       setSaveError(null);
     },
@@ -760,7 +771,15 @@ export function SettingsWorkspace({ onApprovalGateChange, contextOnly = false, o
     applyDraftPosture(posture);
   }, [applyDraftPosture]);
 
-  const handleTurnProtectionOn = useCallback(() => {
+  // The banner has already saved the change (with approval proof when the gate
+  // is on). Record the saved settings and end Watch in the draft too, keeping
+  // any other unsaved edits on the page.
+  const handleProtectionTurnedOn = useCallback((payload: GuardSettingsPayload | null) => {
+    if (payload !== null) {
+      const normalizedPayload = normalizeSettingsPayload(payload);
+      setState({ kind: "ready", payload: normalizedPayload });
+      savedSettingsRef.current = normalizedPayload.settings;
+    }
     setDraft((value) => {
       if (value === null) return value;
       const cleared = clearHarnessWatchOverrides(value);
@@ -1003,18 +1022,8 @@ export function SettingsWorkspace({ onApprovalGateChange, contextOnly = false, o
           };
         }
       }
-      const payload = await updateSettings(settingsToSave);
-      const normalizedPayload = normalizeSettingsPayload(payload);
-      setState({ kind: "ready", payload: normalizedPayload });
-      setDraft(normalizedPayload.settings);
-      savedSettingsRef.current = normalizedPayload.settings;
-      if (normalizedPayload.settings.approval_gate !== undefined) {
-        const gate = normalizedPayload.settings.approval_gate;
-        setApprovalGateEnabled(gate.enabled);
-        setApprovalGateCooldown(gate.cooldown_seconds);
-        setApprovalGateStrictAllDecisions(gate.strict_all_decisions);
-        onApprovalGateChange?.(gate);
-      }
+      const payload = await performSettingsWrite(() => updateSettings(settingsToSave));
+      applyLoadedSettingsPayload(normalizeSettingsPayload(payload));
       if (!fromModal) {
         setSaveSuccess(true);
         if (saveSuccessTimerRef.current !== null) clearTimeout(saveSuccessTimerRef.current);
@@ -1040,7 +1049,8 @@ export function SettingsWorkspace({ onApprovalGateChange, contextOnly = false, o
     approvalGateEnabled,
     approvalGateCooldown,
     approvalGateStrictAllDecisions,
-    onApprovalGateChange,
+    applyLoadedSettingsPayload,
+    performSettingsWrite,
   ]);
 
   const executeMaintenanceWithProof = useCallback(async (
@@ -1138,7 +1148,7 @@ export function SettingsWorkspace({ onApprovalGateChange, contextOnly = false, o
     setImportingSettings(true);
     setActionMessage(null);
     try {
-      const payload = await importSettings(settingsExport, buildApprovalGateWriteProof(proof));
+      const payload = await performSettingsWrite(() => importSettings(settingsExport, buildApprovalGateWriteProof(proof)));
       const normalizedPayload = normalizeSettingsPayload(payload);
       applyLoadedSettingsPayload(normalizedPayload);
       setActionMessage("Settings imported.");
@@ -1150,13 +1160,13 @@ export function SettingsWorkspace({ onApprovalGateChange, contextOnly = false, o
     } finally {
       setImportingSettings(false);
     }
-  }, [applyLoadedSettingsPayload]);
+  }, [applyLoadedSettingsPayload, performSettingsWrite]);
 
   const executeResetSettings = useCallback(async (proof?: SettingsSaveProofCredentials) => {
     setResettingSettings(true);
     setActionMessage(null);
     try {
-      const payload = await resetSettings(buildApprovalGateWriteProof(proof));
+      const payload = await performSettingsWrite(() => resetSettings(buildApprovalGateWriteProof(proof)));
       const normalizedPayload = normalizeSettingsPayload(payload);
       applyLoadedSettingsPayload(normalizedPayload);
       setActionMessage("Settings reset to defaults.");
@@ -1168,7 +1178,7 @@ export function SettingsWorkspace({ onApprovalGateChange, contextOnly = false, o
     } finally {
       setResettingSettings(false);
     }
-  }, [applyLoadedSettingsPayload]);
+  }, [applyLoadedSettingsPayload, performSettingsWrite]);
 
   const handleProofModalConfirm = useCallback(async (proof: SettingsSaveProofCredentials) => {
     if (pendingProofAction === null) {
@@ -1200,7 +1210,7 @@ export function SettingsWorkspace({ onApprovalGateChange, contextOnly = false, o
   }, [pendingProofAction, executeSave, executeImportSettings, executeResetSettings, executeMaintenanceWithProof]);
 
   const handleSave = useCallback(() => {
-    if (draft === null) {
+    if (draft === null || watchBannerBusy) {
       return;
     }
     const savedGateConfig = savedSettingsRef.current?.approval_gate ?? null;
@@ -1217,7 +1227,7 @@ export function SettingsWorkspace({ onApprovalGateChange, contextOnly = false, o
       return;
     }
     void executeSave();
-  }, [approvalGateEnabled, draft, executeSave, openProofModal]);
+  }, [approvalGateEnabled, draft, executeSave, openProofModal, watchBannerBusy]);
 
   const handleOpenPasswordChangeModal = useCallback((mode: "change-password" | "setup-gate" = "change-password") => {
     if (mode === "setup-gate") {
@@ -1318,6 +1328,23 @@ export function SettingsWorkspace({ onApprovalGateChange, contextOnly = false, o
       setTotpActionPending(null);
     }
   }, [totpActionPassword, approvalGateTotpCode, onApprovalGateChange]);
+
+  const handlePulseSettingsPayload = useCallback((payload: GuardSettingsPayload) => {
+    const normalized = normalizeSettingsPayload(payload);
+    const nextGate = normalized.settings.approval_gate;
+    if (!nextGate) return;
+    setState((current) => current.kind === "ready"
+      ? { ...current, payload: { ...current.payload, settings: { ...current.payload.settings, approval_gate: nextGate } } }
+      : current);
+    setDraft((current) => current ? { ...current, approval_gate: nextGate } : current);
+    savedSettingsRef.current = savedSettingsRef.current
+      ? { ...savedSettingsRef.current, approval_gate: nextGate }
+      : savedSettingsRef.current;
+    setApprovalGateEnabled(nextGate.enabled);
+    setApprovalGateCooldown(nextGate.cooldown_seconds);
+    setApprovalGateStrictAllDecisions(nextGate.strict_all_decisions);
+    onApprovalGateChange?.(nextGate);
+  }, [onApprovalGateChange]);
 
   const handleDisableTotp = useCallback(async () => {
     handleRequestDisableTotp();
@@ -1591,7 +1618,12 @@ export function SettingsWorkspace({ onApprovalGateChange, contextOnly = false, o
         description="Guard stops dangerous actions automatically. Choose how blocked requests are handled in Approval gate."
       />
       {watchBanner !== null ? (
-        <WatchProtectionBanner model={watchBanner} onTurnProtectionOn={handleTurnProtectionOn} />
+        <WatchProtectionBanner
+          model={watchBanner}
+          onTurnedOn={handleProtectionTurnedOn}
+          onBusyChange={setWatchBannerBusy}
+          disabled={saving || proofModalOpen}
+        />
       ) : null}
 
       <div className="relative">
@@ -1843,6 +1875,14 @@ export function SettingsWorkspace({ onApprovalGateChange, contextOnly = false, o
               onVerifyTotpEnrollment={handleVerifyTotpEnrollment}
               onDisableTotp={handleDisableTotp}
               onRevokeCooldown={handleRequestRevokeCooldown}
+              pulseSettings={
+                <PulseSettingsPanel
+                  gateConfig={draft.approval_gate ?? null}
+                  savedGateConfig={savedSettingsRef.current?.approval_gate ?? null}
+                  onSettingsPayload={handlePulseSettingsPayload}
+                  onSetupOpenChange={setPulseSetupOpen}
+                />
+              }
             />
             </div>
             <SettingsFormSection
@@ -1993,7 +2033,38 @@ export function SettingsWorkspace({ onApprovalGateChange, contextOnly = false, o
           </div>
         )}
 
+        {activeTab === "browser" && (
+          <BrowserSettings
+            askLimit={{
+              value: draft.browser_ask_cap,
+              locked: lockedSetting(draft, "browser_ask_cap"),
+              onChange: handleNumberChange("browser_ask_cap"),
+            }}
+          />
+        )}
+
         {activeTab === "cloud-actions" && <CloudActionsSettings />}
+        {activeTab === "experimental" && (
+          <div className="flex min-h-0 flex-1 flex-col space-y-6">
+            <SettingsFormSection title="Experimental features" description="Alpha capabilities are opt-in and may change. Stable Guard builds cannot use them.">
+              <div className="flex items-start gap-3 py-4">
+                <HiMiniBeaker className="mt-0.5 h-5 w-5 shrink-0 text-brand-blue" aria-hidden="true" />
+                <div>
+                  <p className="font-medium text-brand-dark">Agent Clusters <Badge tone="warning">Alpha</Badge></p>
+                  <p className="mt-1 text-sm text-slate-500">Connect trusted local, cloud, and external agents through endpoint-encrypted envelopes. Guard keeps keys and approvals local. The broker can route metadata but cannot read conversation content.</p>
+                </div>
+              </div>
+              <SettingsToggleRow
+                label="Enable Agent Clusters"
+                description={draft.network_alpha_eligible === true ? "Off by default. Turning this off stops new activity on this device and removes local relay credentials. Encrypted history stays here. Pair again to reconnect. To withdraw permission, open Guard Cloud → Settings → Security → Clusters access." : "Requires an eligible Guard alpha release. Stable builds keep this unavailable."}
+                checked={draft.experimental_agent_networks_enabled === true}
+                disabled={draft.network_alpha_eligible !== true || saving || proofModalOpen}
+                onChange={(checked) => setDraft((current) => current ? { ...current, experimental_agent_networks_enabled: checked } : current)}
+              />
+              {draft.network_alpha_eligible !== true ? <p className="pb-4 text-sm text-slate-500">This build is not eligible for the alpha capability.</p> : null}
+            </SettingsFormSection>
+          </div>
+        )}
 
         {activeTab === "maintenance" && (
           <div className="flex min-h-0 flex-1 flex-col space-y-6">
@@ -2112,7 +2183,7 @@ export function SettingsWorkspace({ onApprovalGateChange, contextOnly = false, o
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <ActionButton onClick={handleSave} disabled={saving || saveSuccess || contextAssistanceBusy}>
+            <ActionButton onClick={handleSave} disabled={saving || saveSuccess || contextAssistanceBusy || watchBannerBusy}>
               {saveSuccess ? (
                 <span className="flex items-center gap-2">
                   <HiMiniCheckCircle className="h-4 w-4" aria-hidden="true" />
@@ -2438,6 +2509,8 @@ type ApprovalGateCardProps = {
   onVerifyTotpEnrollment: () => void;
   onDisableTotp: () => void;
   onRevokeCooldown: () => void;
+  /** The Yanez Pulse card, shown below the authenticator card. */
+  pulseSettings?: ReactNode;
 };
 
 function ApprovalGateCard(props: ApprovalGateCardProps) {
@@ -2447,6 +2520,8 @@ function ApprovalGateCard(props: ApprovalGateCardProps) {
   const cooldownExpiresAt = props.gateConfig?.cooldown_expires_at ?? null;
   const totpEnabled = props.gateConfig?.totp_enabled === true;
   const totpPending = props.gateConfig?.totp_pending === true;
+  // Pulse pauses the authenticator: its secret is kept, but no codes are accepted.
+  const totpPausedByPulse = props.gateConfig?.pulse_enabled === true;
   const failClosed = props.gateConfig?.fail_closed === true;
   const effectiveCooldownSeconds = effectiveApprovalGateCooldownSeconds(props.cooldownSeconds, totpEnabled);
   const cooldownLabel = cooldownExpiresAt
@@ -2526,8 +2601,8 @@ function ApprovalGateCard(props: ApprovalGateCardProps) {
               </p>
             </div>
             <div className="px-4">
-              <Tag tone={totpEnabled ? "green" : totpPending ? "blue" : "slate"}>
-                {totpEnabled ? "Enabled" : totpPending ? "Pending verification" : "Not connected"}
+              <Tag tone={totpPausedByPulse ? "slate" : totpEnabled ? "green" : totpPending ? "blue" : "slate"}>
+                {totpPausedByPulse ? "Paused" : totpEnabled ? "Enabled" : totpPending ? "Pending verification" : "Not connected"}
               </Tag>
             </div>
           </div>
@@ -2539,7 +2614,12 @@ function ApprovalGateCard(props: ApprovalGateCardProps) {
                   : "Set an approval password first, then connect an authenticator app for high-risk approvals."}
               </p>
             )}
-            {gateActiveOnDevice && !totpEnabled && !totpPending && (
+            {gateActiveOnDevice && totpPausedByPulse && (
+              <p className="max-w-xl text-xs leading-5 text-slate-500">
+                Yanez Pulse is on, so Guard does not accept authenticator codes. An authenticator you already set up is kept and works again when you turn Pulse off.
+              </p>
+            )}
+            {gateActiveOnDevice && !totpPausedByPulse && !totpEnabled && !totpPending && (
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="max-w-xl space-y-1">
                   <p className="text-sm font-medium text-brand-dark">Add a second factor for high-risk approvals.</p>
@@ -2556,7 +2636,7 @@ function ApprovalGateCard(props: ApprovalGateCardProps) {
                 </ActionButton>
               </div>
             )}
-            {gateActiveOnDevice && totpPending && (
+            {gateActiveOnDevice && !totpPausedByPulse && totpPending && (
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="max-w-xl space-y-1">
                   <p className="text-sm font-medium text-brand-dark">Finish connecting your authenticator app.</p>
@@ -2611,6 +2691,8 @@ function ApprovalGateCard(props: ApprovalGateCardProps) {
             />
           )}
         </div>
+
+        {props.pulseSettings}
 
         {cooldownActive && cooldownLabel !== null && (
           <div className="rounded-xl border border-brand-blue/15 bg-brand-blue/[0.04] p-4">

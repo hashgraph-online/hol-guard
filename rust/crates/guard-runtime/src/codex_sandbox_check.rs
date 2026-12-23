@@ -1,5 +1,6 @@
 //! `codex-sandbox-check`: whether this process itself runs inside a macOS
-//! sandbox that confines it as tightly as a contained profile requires.
+//! or Linux sandbox that confines it as tightly as a contained profile
+//! requires.
 //!
 //! Guard leaves a contained call to Codex's own sandbox when its sink cannot
 //! start inside that sandbox (`codex_hook_bridge_contain_sandbox`). The hook
@@ -47,7 +48,7 @@ pub(crate) fn run(args: &[String]) -> i32 {
     if confirmed {
         return 0;
     }
-    eprintln!("{MESSAGE}");
+    crate::runtime_output::stderr_line(format_args!("{MESSAGE}"));
     REFUSED
 }
 
@@ -131,15 +132,32 @@ fn shared_tmp_denied(
 
 /// The home directory from both the account database and `$HOME`, resolved.
 fn home_paths() -> Vec<std::path::PathBuf> {
-    let named = [
+    named_homes().into_iter().flatten().flatten().collect()
+}
+
+/// [`home_paths`], or nothing when the account has no known home or either
+/// name does not resolve, so a caller never reads a partial list as complete.
+pub(crate) fn complete_home_paths() -> Option<Vec<std::path::PathBuf>> {
+    complete_homes(named_homes())
+}
+
+/// The account's home and `$HOME`: unnamed, named but unresolved, or resolved.
+type NamedHomes = [Option<Option<std::path::PathBuf>>; 2];
+
+fn named_homes() -> NamedHomes {
+    [
         seatbelt::account_home(),
         std::env::var_os("HOME").map(Into::into),
-    ];
-    named
-        .into_iter()
-        .flatten()
-        .filter_map(|path: std::path::PathBuf| std::fs::canonicalize(path).ok())
-        .collect()
+    ]
+    .map(|named| named.map(|path: std::path::PathBuf| std::fs::canonicalize(path).ok()))
+}
+
+fn complete_homes([account, variable]: NamedHomes) -> Option<Vec<std::path::PathBuf>> {
+    let mut homes = vec![account??];
+    if let Some(named) = variable {
+        homes.push(named?);
+    }
+    Some(homes)
 }
 
 /// `/tmp` and the per-user temporary directory from both the system and
@@ -162,9 +180,14 @@ mod seatbelt {
     pub(super) use guard_seatbelt::{account_home, denies_network, denies_write, user_temp_dir};
 }
 
-/// Only macOS is known to refuse Guard's sink inside Codex's sandbox, so
-/// the hook never asks for this check elsewhere, and it never passes there.
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "linux")]
+#[path = "codex_sandbox_check_linux.rs"]
+mod seatbelt;
+
+/// Guard leaves a contained call to Codex's sandbox only on macOS and
+/// Linux, so the hook never asks for this check elsewhere, and it never
+/// passes there.
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 mod seatbelt {
     use std::path::{Path, PathBuf};
 

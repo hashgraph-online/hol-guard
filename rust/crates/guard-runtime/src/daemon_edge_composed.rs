@@ -31,15 +31,8 @@ const PACKAGE_FIREWALL_OPERATIONS: [&str; 8] = [
 ];
 
 /// `GET` paths whose Guard library handler writes the whole reply.
-const HANDLER_READS: [&str; 11] = [
-    "/v1/context-assistance",
-    "/v1/context-assistance/installations",
-    "/v1/context-assistance/codex-lean",
-    "/v1/context-assistance/usage",
-    "/v1/context-assistance/versions",
-    "/v1/context-assistance/jobs",
-    "/v1/context-assistance/interpreters",
-    "/v1/context-assistance/catalog",
+const HANDLER_READS: [&str; 4] = [
+    "/v1/swarm",
     "/v1/policy/cloud-exception-requests",
     "/v1/supply-chain/workspace-assessments",
     "/v1/supply-chain/workspace-findings",
@@ -70,6 +63,7 @@ const SUPPLY_CHAIN_READS: [&str; 4] = [
 /// Whether the daemon composes `path` itself.
 pub(super) fn routed(path: &str) -> bool {
     HANDLER_READS.contains(&path)
+        || super::writes::context_assistance::reads(path)
         || CONTROL_READS.contains(&path)
         || SUPPLY_CHAIN_READS.contains(&path)
         || EXTENSION_CONTROL_READS.contains(&path)
@@ -142,6 +136,9 @@ pub(super) fn respond(
                 }),
             ))
         }
+        path if super::writes::context_assistance::reads(path) => {
+            super::writes::context_assistance::get(path, config)
+        }
         path if HANDLER_READS.contains(&path) || path == FIX_PROPOSALS => whole_reply(call(
             "route.handler_get",
             json!({ "path": path, "query": request.query }),
@@ -175,7 +172,8 @@ pub(super) fn respond(
                 "home_dir".to_owned(),
                 config.user_home.as_deref().map_or(Value::Null, Value::from),
             );
-            super::writes::headless::get(path, request.query, config, args)?
+            let query = runtime_query(request, path, config);
+            super::writes::headless::get(path, &query, config, reads, args)?
         }
         path if EXTENSION_CONTROL_READS.contains(&path) => whole_reply(library::call_resident(
             config,
@@ -184,6 +182,21 @@ pub(super) fn respond(
         )),
         _ => None,
     }
+}
+
+/// The query a control read runs with. A browser connect link's session never
+/// gets approval items or receipts from `GET /v1/runtime`: they belong to
+/// every AI tool and the connect page reads neither.
+fn runtime_query(request: &Request<'_>, path: &str, config: &ReadConfig) -> String {
+    if path == "/v1/runtime"
+        && super::super::auth::holds_only_connect_sessions(request, &config.token)
+    {
+        return format!(
+            "{}&include_items=false&include_receipts=false",
+            request.query
+        );
+    }
+    request.query.to_owned()
 }
 
 /// `GET /v1/capabilities` from the harness setup items.

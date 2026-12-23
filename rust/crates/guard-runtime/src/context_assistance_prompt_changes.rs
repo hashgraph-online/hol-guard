@@ -81,14 +81,14 @@ pub(super) fn since_start(
     let git = git.or_else(|| Git::find(root, home))?;
     let parent = newest(&git, prompt, until);
     let since = match (&parent, &base) {
-        (Some(parent), _) => Since::Newest(parent),
+        (Some((parent, count)), _) => Since::Newest(parent, *count),
         (None, Some(base)) => Since::Start(base),
         (None, None) => Since::Nothing,
     };
     let changed = changes(&git, since, about_others(prompt), until, |paths| {
         screened_texts(guard_home, root, app, paths, paths.len(), until)
     })?;
-    Some(fix::led(changed, parent.is_some(), prompt, root))
+    Some(fix::led(changed, parent.is_some(), prompt, root, app))
 }
 
 /// A trusted Git, run in one project with a bare environment.
@@ -112,9 +112,10 @@ impl Git {
         })
     }
 
-    /// Runs `git` with `arguments` while the note's share of the wait lasts.
-    /// A call that starts is bounded by Git's own timeout. The share is short,
-    /// so asking for part of it to be left let only the first calls start.
+    /// Runs `git` with `arguments` while the note's share of the wait lasts,
+    /// and stops a call still running when the share ends. A call left to
+    /// Git's own timeout ran past it: in a large project the change lists
+    /// took the whole hook, and the prompt got no search at all.
     fn run(&self, arguments: &[&str], until: Instant) -> Option<String> {
         if Instant::now() >= until {
             return None;
@@ -125,7 +126,7 @@ impl Git {
             cwd: &self.root,
             environment: &self.environment,
         };
-        let output = prober.run_offline(&all)?;
+        let output = prober.run_offline_until(&all, until)?;
         output
             .success()
             .then(|| output.text().map(str::to_owned))
@@ -167,14 +168,27 @@ fn started(session: &Session, git: &Git, until: Instant) -> Option<String> {
     Some(head.to_owned())
 }
 
-/// The newest commit's parent, for a prompt about someone else's change or
-/// a failure.
-fn newest(git: &Git, prompt: &str, until: Instant) -> Option<String> {
+/// The newest commit's parent, or the parent of the newest few for a prompt
+/// about several commits, for a prompt about someone else's change or a
+/// failure.
+fn newest(git: &Git, prompt: &str, until: Instant) -> Option<(String, usize)> {
     if !about_others(prompt) {
         return None;
     }
-    let parent = git.run(&["rev-parse", "--verify", "--quiet", "HEAD^"], until)?;
-    Some(parent.trim().to_owned()).filter(|parent| commit_id(parent))
+    let several = newest::several(prompt);
+    let count = newest::log_count(several);
+    // A signature check would run the repository's configured program.
+    let log = git.run(
+        &[
+            "log",
+            "--no-show-signature",
+            "--first-parent",
+            &count,
+            "--format=%H %ct",
+        ],
+        until,
+    )?;
+    newest::base(&log, several).filter(|(parent, _)| commit_id(parent))
 }
 
 fn recorded(session: &Session) -> Option<String> {
@@ -455,10 +469,16 @@ mod asked;
 mod code;
 #[path = "context_assistance_prompt_changes_fix.rs"]
 mod fix;
+#[path = "context_assistance_prompt_changes_grep.rs"]
+pub(super) mod grep;
 #[path = "context_assistance_prompt_changes_labels.rs"]
 mod labels;
+#[path = "context_assistance_prompt_changes_newest.rs"]
+mod newest;
 #[path = "context_assistance_prompt_changes_removed.rs"]
 pub(super) mod removed;
+#[path = "context_assistance_prompt_changes_reworded.rs"]
+mod reworded;
 #[path = "context_assistance_prompt_changes_used.rs"]
 pub(super) mod used;
 

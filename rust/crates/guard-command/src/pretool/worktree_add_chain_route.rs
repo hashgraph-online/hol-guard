@@ -126,7 +126,7 @@ fn checkout_relative(argument: &str) -> bool {
 /// A bounded `head`, `tail` or `wc` of the previous stage's output. A `wc`
 /// reading its standard input prints counts of what it was handed and names
 /// no file of its own, so it reveals less than the lines `head` prints.
-pub(super) fn stdin_stage(
+pub(in crate::pretool) fn stdin_stage(
     segment: &CommandSegmentV1,
     context: super::super::PathContext<'_>,
     execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
@@ -189,13 +189,21 @@ pub(super) fn cd_target(
     entered_directory(value, context)
 }
 
-/// On Windows only a drive-absolute operand is proved: the shell skips the
+/// On Windows a drive-absolute operand is proved: the shell skips the
 /// CDPATH search for it and does not resolve it against its logical
 /// directory. Its parent must be spelled exactly as its canonical path, so
 /// case, short names, junctions and links all stay reviewed, and a `:` past
-/// the drive (an alternate data stream) is refused.
+/// the drive (an alternate data stream) is refused. A `../` operand is
+/// proved as the drive path [`relative_drive_target`] spells for it.
 #[cfg(windows)]
-fn entered_directory(value: &str, _context: super::super::PathContext<'_>) -> Option<PathBuf> {
+fn entered_directory(value: &str, context: super::super::PathContext<'_>) -> Option<PathBuf> {
+    let lexical;
+    let value = if Path::new(value).is_absolute() {
+        value
+    } else {
+        lexical = relative_drive_target(value, context)?;
+        lexical.as_str()
+    };
     if value.get(2..).is_none_or(|rest| rest.contains(':')) {
         return None;
     }
@@ -206,6 +214,43 @@ fn entered_directory(value: &str, _context: super::super::PathContext<'_>) -> Op
     (supplied.is_absolute()
         && super::super::directory_targets::exact_drive_spelling(parent.to_str()?, &canonical))
     .then(|| canonical.join(leaf))
+}
+
+/// The drive path a `../` operand names from the shell's directory. Git
+/// Bash skips the CDPATH search for such an operand and PowerShell has
+/// none, and both resolve `..` against the directory they report, lexically.
+/// That lands where Git put the checkout only when the reported directory
+/// is spelled exactly as its canonical path: no junction, link, short name
+/// or case difference sits in it. A backslash, which Git Bash would read
+/// differently from PowerShell, stays reviewed.
+#[cfg(windows)]
+fn relative_drive_target(value: &str, context: super::super::PathContext<'_>) -> Option<String> {
+    if !value.starts_with("../") || value.contains('\\') {
+        return None;
+    }
+    let cwd = context.cwd?;
+    let canonical = std::fs::canonicalize(cwd).ok()?;
+    if !super::super::directory_targets::exact_drive_spelling(cwd, &canonical) {
+        return None;
+    }
+    let mut names: Vec<&str> = cwd
+        .split(['/', '\\'])
+        .filter(|name| !name.is_empty())
+        .collect();
+    for name in value.split('/') {
+        match name {
+            "" => {}
+            ".." => {
+                // The drive itself is never popped.
+                if names.len() < 2 {
+                    return None;
+                }
+                names.pop();
+            }
+            name => names.push(name),
+        }
+    }
+    (names.len() > 1).then(|| names.join("\\"))
 }
 
 #[cfg(not(windows))]
@@ -327,7 +372,7 @@ fn new_branch_name(name: &str) -> bool {
 }
 
 /// A `mkdir` the write screens admit that creates nothing in or below the
-/// new checkout. The screens read the disk before the add runs, so a
+/// new checkout, for every folder it names. The screens read the disk before the add runs, so a
 /// tracked symlink the checkout brings (`notes -> ~/.ssh`) could otherwise
 /// lead `mkdir -p` out of it.
 pub(super) fn proven_mkdir(
@@ -348,10 +393,15 @@ pub(super) fn proven_mkdir(
             &segment.arguments,
             context,
         )
-        && segment
-            .arguments
-            .last()
-            .is_some_and(|target| created_outside(target, destination, context))
+        && {
+            let mut targets = segment
+                .arguments
+                .iter()
+                .filter(|argument| !argument.starts_with('-'))
+                .peekable();
+            targets.peek().is_some()
+                && targets.all(|target| created_outside(target, destination, context))
+        }
 }
 
 /// Whether `target` resolves outside `destination`: through the deepest
@@ -389,4 +439,55 @@ fn created_outside(
     };
     resolved.extend(missing.iter().rev());
     !resolved.starts_with(destination)
+}
+
+/// A step that a permission the user enabled may cover after the `cd` into
+/// the new checkout, because nothing about it depends on the directory it
+/// runs in. It runs by bare name as a step of its own, not as a stage that
+/// reads another step's output, with no environment prefix, wrapper or
+/// shell-state change, no redirect, and no operand that names a path: a
+/// relative path would be judged against the shell's directory but opened in
+/// the checkout. It is also no program that can rewrite the checkout the later
+/// Git reads run in (see `tree_writers`).
+pub(super) fn permitted_step_shape(later: &CommandSegmentV1) -> bool {
+    let quiet = ["2>&1", "2>/dev/null", ">/dev/null"]
+        .iter()
+        .fold(later.text.clone(), |text, quiet| text.replace(quiet, ""));
+    later.pipeline_index == 0
+        && later.executable.as_deref().is_some_and(|value| {
+            super::super::executable_basename(value) == value
+                && !value.contains(['/', '\\'])
+                && !matches!(value, "cd" | "pushd" | "popd")
+        })
+        && later.environment_names.is_empty()
+        && later.wrapper_chain.is_empty()
+        && !later.path_overridden
+        && !super::super::control_flow_flatten::command_word_changes_shell_state(&later.text)
+        && !quiet.contains(['>', '<'])
+        && later
+            .arguments
+            .iter()
+            .all(|argument| !names_a_path(argument))
+        && !super::super::tree_writers::may_rewrite_tree(later)
+}
+
+/// An operand, or an option's value, that could name a file: it has a path
+/// separator, starts at the home or a dot directory, or expands.
+fn names_a_path(argument: &str) -> bool {
+    argument.contains(['/', '\\', '$', '*', '?', '[', '`'])
+        || argument.split('=').any(|part| part.starts_with(['.', '~']))
+}
+
+/// The words of a permitted step that could name a file relative to the
+/// directory it runs in: every argument, since an option's value may be the
+/// next word (`-F --config`) or attached to it (`-vFconfig`, `--name=value`).
+/// `git_worktree::tree_names_any` matches an entry at the end of a word or of
+/// any `=` part, so attached values need no expansion here.
+pub(super) fn bare_names(later: &CommandSegmentV1) -> Vec<&str> {
+    later
+        .arguments
+        .iter()
+        .map(String::as_str)
+        .filter(|argument| !matches!(*argument, "2>&1" | "2>/dev/null" | ">/dev/null"))
+        .collect()
 }

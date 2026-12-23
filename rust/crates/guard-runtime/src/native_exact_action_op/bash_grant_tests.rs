@@ -14,8 +14,6 @@ use rusqlite::{params, Connection};
 use serde_json::{json, Value};
 use std::sync::atomic::AtomicBool;
 
-#[path = "bash_context_tests.rs"]
-mod context_execution_tests;
 #[path = "bash_grant_journal_tests.rs"]
 mod journal_tests;
 #[path = "bash_grant_lifecycle_tests.rs"]
@@ -77,6 +75,7 @@ fn policy_store(request: &NativeBashCaptureV1) -> (PolicySnapshotStore, GuardHoo
         observe_local_cli: false,
         record_receipt: false,
         record_activity: false,
+        post_tool_evidence_ack: false,
         record_pre_tool_activity: false,
         structured_output_config: None,
         containment_sink: None,

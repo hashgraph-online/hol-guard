@@ -12,6 +12,7 @@ import pytest
 
 from codex_plugin_scanner.guard import native_package_authority as package_authority
 from codex_plugin_scanner.guard import native_resident_client as pools
+from codex_plugin_scanner.guard import native_resident_client_pool as pool_module
 from codex_plugin_scanner.guard import native_resident_stream as streams
 from codex_plugin_scanner.guard import native_resident_transport as transport
 
@@ -42,7 +43,7 @@ def test_package_intent_capacity_wait_uses_the_earlier_deadline(
     pool = pools._PersistentNativeClientPool(executable=runtime, state_dir=home / "native-runtime", environment={})
     pool._clients = {
         streams._PersistentNativeClient(executable=runtime, state_dir=home / "native-runtime", environment={})
-        for _ in range(pools._MAX_PERSISTENT_CLIENTS)
+        for _ in range(pool_module._MAX_PERSISTENT_CLIENTS)
     }
     status = SimpleNamespace(
         available=True,
@@ -50,7 +51,13 @@ def test_package_intent_capacity_wait_uses_the_earlier_deadline(
         identity=SimpleNamespace(path=runtime, sha256="a" * 64),
         capabilities=SimpleNamespace(features=("resident-protocol-v2", "package-authority-v1")),
     )
-    monkeypatch.setattr(package_authority, "native_runtime_status", lambda: status)
+    probe_deadlines: list[float] = []
+
+    def runtime_status(*, deadline_monotonic: float) -> SimpleNamespace:
+        probe_deadlines.append(deadline_monotonic)
+        return status
+
+    monkeypatch.setattr(package_authority, "native_runtime_status", runtime_status)
     monkeypatch.setattr(package_authority, "_isolated_environment", lambda: {})
     monkeypatch.setattr(package_authority, "native_record_resident_failure", lambda *args, **kwargs: None)
     monkeypatch.setattr(pools, "_client_pool_for", lambda *args: pool)
@@ -65,6 +72,9 @@ def test_package_intent_capacity_wait_uses_the_earlier_deadline(
             deadline_monotonic=started + inherited_budget_seconds,
         )
         assert result is None
+        assert len(probe_deadlines) == 1
+        assert started < probe_deadlines[0] <= started + inherited_budget_seconds
+        assert probe_deadlines[0] - started < 0.25
         assert pools.native_resident_client_failure_code() == "native_client_pool_exhausted"
         assert time.monotonic() - started < 0.5
     finally:

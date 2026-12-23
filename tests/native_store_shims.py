@@ -16,6 +16,7 @@ from enum import Enum
 from typing import Any, TypeVar, cast
 from uuid import uuid4
 
+from ci.command_activity_wire import activity_wire, evidence_wire, handle_wire, shadow_wire
 from codex_plugin_scanner.guard.models import GuardAction
 from codex_plugin_scanner.guard.runtime.command_activity_contract import (
     ActivityApprovalReuseStatus,
@@ -31,30 +32,27 @@ from codex_plugin_scanner.guard.runtime.command_activity_contract import (
     CorrelationKind,
     ReceiptLinkStatus,
 )
-from codex_plugin_scanner.guard.runtime.command_shadow_evaluation import (
+from codex_plugin_scanner.guard.runtime.composio_contract import composio_tool_role
+from codex_plugin_scanner.guard.runtime.effect_contract import UncertaintyKind
+from codex_plugin_scanner.guard.runtime.effect_decision import FinalDisposition
+from codex_plugin_scanner.guard.runtime.observed_mcp_tools import ObservedMcpTool
+from codex_plugin_scanner.guard.store import GuardStore
+from codex_plugin_scanner.guard.store_command_activity_display_schema import INVOCATION_PREVIEW_MAX_CHARS
+from codex_plugin_scanner.guard.store_command_activity_lifecycle import _require_utc_datetime
+from codex_plugin_scanner.guard.store_local_cli_retention import utc_now_iso
+from codex_plugin_scanner.guard.store_local_mcp import _notify_legacy_mcp_denial
+from codex_plugin_scanner.guard.store_sessions import _guard_attachment_row, _guard_item_row
+from scripts.ci.command_shadow_oracle import (
     CommandShadowCohort,
     CommandShadowComparison,
     CommandShadowObservation,
 )
-from codex_plugin_scanner.guard.runtime.composio_contract import composio_tool_role
-from codex_plugin_scanner.guard.runtime.composio_discovery import ComposioActionSchema
-from codex_plugin_scanner.guard.runtime.composio_workflows import ComposioWorkflowProposal
-from codex_plugin_scanner.guard.runtime.effect_contract import UncertaintyKind
-from codex_plugin_scanner.guard.runtime.effect_decision import FinalDisposition
-from codex_plugin_scanner.guard.runtime.observed_mcp_tools import ObservedMcpTool, observed_mcp_tool
-from codex_plugin_scanner.guard.store import GuardStore
-from codex_plugin_scanner.guard.store_command_activity import _validate_command_activity_write
-from codex_plugin_scanner.guard.store_command_activity_display_schema import INVOCATION_PREVIEW_MAX_CHARS
-from codex_plugin_scanner.guard.store_command_activity_lifecycle import _require_utc_datetime
-from codex_plugin_scanner.guard.store_command_activity_wire import (
-    activity_wire,
-    evidence_wire,
-    handle_wire,
-    shadow_wire,
+from tests.python_oracles.composio_discovery import ComposioActionSchema
+from tests.python_oracles.composio_workflows import ComposioWorkflowProposal
+from tests.python_oracles.observed_mcp_tools import observed_mcp_tool
+from tests.support.native_cloud_read_shims import (
+    list_receipts_for_command_detail_backfill as list_receipts_for_command_detail_backfill,
 )
-from codex_plugin_scanner.guard.store_local_cli_retention import utc_now_iso
-from codex_plugin_scanner.guard.store_local_mcp import _notify_legacy_mcp_denial
-from codex_plugin_scanner.guard.store_sessions import _guard_attachment_row, _guard_item_row
 
 
 def record_command_activity(
@@ -80,6 +78,42 @@ def record_command_activity(
             },
         )
     )
+
+
+def probe_command_activity_persistence(
+    store: GuardStore,
+    evidence: CommandActivityEvidence,
+    *,
+    shadow: CommandShadowObservation | None = None,
+    shadow_evaluation_succeeded: bool = True,
+) -> None:
+    """Exercise and roll back the command and shadow write path for the vectors."""
+
+    _validate_command_activity_write(evidence, shadow)
+    store._native_store_call(
+        "probe_command_activity_persistence",
+        {
+            "evidence": evidence_wire(evidence),
+            "shadow": shadow_wire(shadow),
+            "shadow_evaluation_succeeded": shadow_evaluation_succeeded,
+        },
+    )
+
+
+def _validate_command_activity_write(
+    evidence: CommandActivityEvidence,
+    shadow: CommandShadowObservation | None,
+) -> None:
+    if not isinstance(cast(object, evidence), CommandActivityEvidence):
+        raise ValueError("evidence must be a CommandActivityEvidence")
+    if shadow is None:
+        return
+    if not isinstance(cast(object, shadow), CommandShadowObservation):
+        raise ValueError("shadow must be a CommandShadowObservation")
+    if shadow.activity_id != evidence.activity.activity_id:
+        raise ValueError("shadow activity_id must match command evidence")
+    if shadow.occurred_at != evidence.activity.occurred_at:
+        raise ValueError("shadow occurred_at must match command evidence")
 
 
 def is_exact_command_activity_pre_replay(store: GuardStore, evidence: CommandActivityEvidence) -> bool:

@@ -18,7 +18,7 @@ import sysconfig
 import time
 import urllib.error
 import urllib.request
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from contextvars import ContextVar
 from pathlib import Path
 from urllib.parse import ParseResult, urlparse
@@ -27,11 +27,10 @@ from packaging.specifiers import InvalidSpecifier, SpecifierSet
 from packaging.version import InvalidVersion, Version
 
 from ... import version as package_version
-from ..adapters.base import HarnessContext
-from ..adapters.codex import CodexHarnessAdapter, codex_native_hook_state
-from ..adapters.cursor import cursor_native_hook_state
-from ..adapters.native_extension import extension_is_current, legacy_omp_extension_is_verified
+from ..codex_harness_client import codex_native_hook_state, codex_paths
 from ..config import load_guard_config, resolve_guard_home
+from ..cursor_hook_ops import cursor_native_hook_state
+from ..harness_context import HarnessContext
 from ..mdm.contracts import ManagedNetworkPolicy, ManagedPolicy
 from ..mdm.network import ManagedNetworkError, managed_urlopen
 from ..mdm.policy import load_managed_policy
@@ -40,6 +39,7 @@ from ..native_daemon_peer import (
 )
 from ..native_daemon_peer import retained_desktop_owner_note, retained_desktop_owner_payload
 from ..native_daemon_peer import retained_newer_runtime_payload as _verified_newer_guard_daemon
+from ..native_extension import extension_is_current, legacy_omp_extension_is_verified
 from ..native_resident_update_lock import (
     NativeResidentUpdateLock,
     NativeResidentUpdateLockError,
@@ -53,6 +53,7 @@ from ..store import GuardStore
 from ..updates.update_refresh_program import DAEMON_REFRESH_SCRIPT
 from .install_commands import apply_managed_install
 from .managed_install_context import managed_install_context as _repair_context_from_managed_install
+from .native_managed_update import native_update_repair
 from .native_wheel_sources import NativeWheelError, is_alpha_version
 from .update_alpha_tag_lookup import build_alpha_liveness_checker
 from .update_artifact import (
@@ -62,42 +63,70 @@ from .update_artifact import (
     recover_local_wheel_original,
     stage_trusted_wheel,
 )
-from .update_bounded_hook_refresh import refresh_bounded_hook_clients
 from .update_desktop_apply import (
     desktop_update_status_state,
     finalize_desktop_update_status,
     run_desktop_managed_update,
 )
 from .update_desktop_core import is_desktop_managed_runtime
-from .update_grok_repair import append_grok_repair
+from .update_fresh_alpha import confirm_reserved_alpha
 from .update_install_verify import verify_installed_distribution
+from .update_native_marker import (
+    forget_native_wheel_install,
+    native_wheel_install_recorded,
+    record_native_wheel_install,
+)
 from .update_native_wheel import (
     bundled_native_runtime_missing,
     github_only_platform,
     install_native_payload,
     native_platform_supported,
     native_runtime_payload,
-    native_wheel_install_recorded,
     plan_native_wheel_update,
     prepare_native_wheel,
     pypi_serves_native_wheel,
-    record_native_wheel_install,
     update_command_for,
 )
 from .update_native_wheel import (
     failure_payload as native_wheel_failure_payload,
 )
 from .update_opencode import _refresh_opencode_pretool_plugin
-from .update_release_candidates import newest_live_pypi_version, newest_pypi_version, select_live_release
+from .update_outcome_copy import (
+    _is_newer_version as _is_newer_version,
+)
+from .update_outcome_copy import (
+    _merge_version_checks as _merge_version_checks,
+)
+from .update_outcome_copy import (
+    _planned_update_message as _planned_update_message,
+)
+from .update_outcome_copy import (
+    _success_message as _success_message,
+)
+from .update_outcome_copy import (
+    already_current_update_message as already_current_update_message,
+)
+from .update_release_candidates import (
+    PLAN_UNAVAILABLE_MESSAGE,
+    PLAN_UNAVAILABLE_REASON,
+    CandidatePlanUnavailableError,
+    PublishedReleaseOverview,
+    candidate_plan_unavailable,
+    published_release_overview,
+    select_live_release,
+    unavailable_version_check,
+)
 from .update_repair_notes import attach_repair_notes
 from .update_resident_barrier import release_before_post_update_repair, subprocess_failure_summary
 from .update_retirement import retire_native_resident_for_home
+from .update_stale_daemon import restart_stale_live_daemon
 from .update_subprocess import (
     InstalledDistribution,
     TrustedUpdateContext,
     UpdateSubprocessError,
     build_trusted_update_context,
 )
+from .update_uv_layout import is_uv_tool_environment
 from .windows_arm64_python import REASON_CODE as WINDOWS_ARM64_REASON_CODE
 from .windows_arm64_python import (
     native_windows_arm64_python,
@@ -181,6 +210,9 @@ _PYPI_RESPONSE_LIMIT_BYTES = 8 * 1024 * 1024
 _PYPI_READ_CHUNK_BYTES = 64 * 1024
 _PACKAGE_SHIM_REFRESH_TIMEOUT_SECONDS = 30.0
 _last_pypi_payload: dict[str, object] | None = None
+_release_overview_cache: ContextVar[list[tuple[object, PublishedReleaseOverview]] | None] = ContextVar(
+    "guard_update_release_overview_cache", default=None
+)
 _last_pypi_stable_version: str | None = None
 _version_network_policy: ContextVar[ManagedNetworkPolicy | None] = ContextVar(
     "guard_update_version_network_policy",
@@ -193,7 +225,7 @@ import json
 import sys
 from pathlib import Path
 
-from codex_plugin_scanner.guard.adapters.base import HarnessContext
+from codex_plugin_scanner.guard.harness_context import HarnessContext
 from codex_plugin_scanner.guard.shims import package_shim_status, repair_package_shims
 
 
@@ -299,7 +331,7 @@ import json
 import sys
 from pathlib import Path
 
-from codex_plugin_scanner.guard.adapters.base import HarnessContext
+from codex_plugin_scanner.guard.harness_context import HarnessContext
 from codex_plugin_scanner.guard.cli.update_commands import _repair_supported_harnesses_in_process
 from codex_plugin_scanner.guard.store import GuardStore
 
@@ -481,7 +513,13 @@ def repair_native_runtime_if_missing(
         else:
             home = resolve_guard_home()
         # A native wheel this updater installed is recorded and can be reinstalled; other direct installs cannot.
-        if not native_wheel_install_recorded(home, archive_sha256=_direct_url_archive_sha256(direct_url)):
+        local_archive_install = _local_archive_install_payload(direct_url) or {}
+        if not native_wheel_install_recorded(
+            home,
+            archive_sha256=_direct_url_archive_sha256(direct_url),
+            archive_path=_optional_text(local_archive_install.get("path")),
+            installed_version=_current_version(),
+        ):
             return None
     return run_guard_update(
         dry_run=False,
@@ -529,6 +567,10 @@ def _run_guard_update_unlocked(
         return payload, 0
     managed_policy = managed_policy_state.policy
     network_policy = managed_policy.network if managed_policy is not None else ManagedNetworkPolicy()
+    # Without an organization policy the downloads below use the unmanaged transport, which goes direct
+    # when the OS proxy lookup cannot answer. That lookup needs the native runtime, so a strict one would
+    # stop an install without a runtime from ever downloading it.
+    transport_policy = managed_policy.network if managed_policy is not None else None
     configured_index_url = managed_policy.update.index_url if managed_policy is not None else None
     if not network_policy.allow_public_registries and configured_index_url is None:
         payload.update(
@@ -606,7 +648,10 @@ def _run_guard_update_unlocked(
     )
     vcs_install = _vcs_install_payload(direct_url)
     native_install_recorded = local_archive_install is not None and native_wheel_install_recorded(
-        resolved_guard_home, archive_sha256=_direct_url_archive_sha256(direct_url)
+        resolved_guard_home,
+        archive_sha256=_direct_url_archive_sha256(direct_url),
+        archive_path=_optional_text(local_archive_install.get("path")),
+        installed_version=current_version,
     )
     payload["current_version"] = current_version
     if direct_url is not None:
@@ -647,27 +692,45 @@ def _run_guard_update_unlocked(
         ):
             payload["status"] = "skipped"
             payload["changed"] = False
+            published = (
+                "hol-guard update --alpha --force-pypi-reinstall"
+                if include_alpha
+                else ("hol-guard update --force-pypi-reinstall")
+            )
             if bool(local_archive_install.get("path_exists")):
                 payload["error"] = (
                     "Automatic update is disabled for local wheel installs. "
                     f"Re-run `{_local_archive_update_hint(local_archive_install)}` "
-                    "or your local install workflow instead."
+                    f"or your local install workflow instead, or run `{published}` to move to the published release."
                 )
             else:
                 payload["error"] = (
                     "Automatic update is disabled for local wheel installs when the original wheel file is gone. "
-                    "Pass a new wheel with `hol-guard update --wheel <wheel-or-directory>` "
+                    "Pass a new wheel with `hol-guard update --wheel <wheel-or-directory>`, "
+                    f"run `{published}` to move to the published release, "
                     "or re-run your local install workflow instead."
                 )
+            payload["published_update_command"] = published
             return payload, 0
         if local_source_install is not None and not bool(local_source_install.get("path_exists")):
             payload["recovery_source_install"] = True
     version_check = _version_check_payload(
         current_version,
         source_kind=update_context.source.public_name,
-        network_policy=network_policy,
+        network_policy=transport_policy,
         include_alpha=include_alpha,
     )
+    if requested_wheel_path is None and not native_repair_only and candidate_plan_unavailable(version_check):
+        payload.update(
+            {
+                "version_check": version_check,
+                "status": "blocked",
+                "changed": False,
+                "reason_code": PLAN_UNAVAILABLE_REASON,
+                "message": PLAN_UNAVAILABLE_MESSAGE,
+            }
+        )
+        return payload, 1
     # A same-version runtime repair installs nothing newer, so the latest release's Python floor does not apply.
     if requested_wheel_path is None and not native_repair_only and _python_runtime_blocks_update(version_check):
         payload.update(
@@ -717,10 +780,11 @@ def _run_guard_update_unlocked(
             and not (
                 target_version is not None
                 and not is_alpha_version(target_version)
-                and pypi_serves_native_wheel(target_version, network_policy=network_policy)
+                and pypi_serves_native_wheel(target_version, network_policy=transport_policy)
             ),
+            reinstall=force_pypi_reinstall,
         )
-        if requested_wheel_path is None and not force_pypi_reinstall and configured_index_url is None
+        if requested_wheel_path is None and configured_index_url is None
         else None
     )
     if native_repair_only and native_wheel_plan is None:
@@ -744,7 +808,7 @@ def _run_guard_update_unlocked(
         try:
             native_wheel_download, native_wheel_note = prepare_native_wheel(
                 native_wheel_plan,
-                network_policy=network_policy,
+                network_policy=transport_policy,
             )
         except NativeWheelError as error:
             native_wheel_failure_payload(payload, error, version=native_wheel_plan.version, installer=installer)
@@ -922,6 +986,18 @@ def _run_guard_update_unlocked(
             return payload, 0
         # Skip force-reinstall/upgrade noise when PyPI already reports current.
         release_before_post_update_repair(resident_update_lock, _bundled_runtime_candidate())
+        if context is not None and not restart_stale_live_daemon(
+            payload,
+            guard_home=context.guard_home,
+            current_version=current_version,
+            refresh=lambda: refresh_guard_daemon_after_update(
+                context, update_context=update_context, minimum_version=current_version
+            ),
+            note=_append_payload_note,
+        ):
+            return payload, 1
+        if payload.get("runtime_artifact_owner") == "newer_runtime":
+            return payload, 0
         package_shims, package_shim_note = _refresh_package_shims_after_update(
             context=context,
             dry_run=dry_run,
@@ -1143,12 +1219,15 @@ def _run_guard_update_unlocked(
                 resolved_guard_home,
                 version=resulting_version,
                 sha256=trusted_wheel.sha256,
+                staged_path=trusted_wheel.staged_path,
             )
             trusted_wheel.cleanup()
             payload["native_runtime"] = native_runtime_payload(
                 bundled_native_runtime_missing(), version=resulting_version, installer=installer
             )
         elif trusted_wheel is not None:
+            # A wheel the user supplied replaces any wheel this updater installed earlier.
+            forget_native_wheel_install(resolved_guard_home)
             _record_verified_local_wheel_receipt(
                 payload,
                 update_context=update_context,
@@ -1175,6 +1254,7 @@ def _run_guard_update_unlocked(
             and not force_pypi_reinstall
             and requested_wheel_path is None
             and payload.get("status") == "stale"
+            and _is_stale_install(payload)
         ):
             target_version = None
             active_version_check = payload.get("version_check")
@@ -1201,7 +1281,11 @@ def _run_guard_update_unlocked(
         payload["dependency_conflict"] = True
         payload["message"] = conflict_message
         payload.pop("retry_command", None)
-    stale_retry_command = "" if payload.get("status") == "blocked" else _stale_retry_command(payload)
+    if candidate_plan_unavailable(payload.get("version_check")):
+        payload.pop("retry_command", None)
+        stale_retry_command = ""
+    else:
+        stale_retry_command = "" if payload.get("status") == "blocked" else _stale_retry_command(payload)
     if stale_retry_command:
         payload["retry_command"] = stale_retry_command
     if payload.get("status") != "blocked":
@@ -1602,6 +1686,14 @@ def _success_status(payload: dict[str, object]) -> str:
         # Same resulting version while PyPI has a newer release (pin / no-op upgrade).
         return "stale"
     if versions_equal:
+        check = payload.get("version_check")
+        if (
+            not is_local_wheel
+            and candidate_plan_unavailable(check)
+            and isinstance(check, dict)
+            and isinstance(check.get("attempted_latest_version"), str)
+        ):
+            return "stale"
         # Same version after install is "current" unless this was an explicit repair/reinstall.
         if payload.get("recovery_reinstall") is True or payload.get("recovery_source_install") is True:
             return "updated"
@@ -1629,36 +1721,6 @@ def _version_changed(current_version: str, resulting_version: str) -> bool:
     )
 
 
-def _merge_version_checks(
-    initial_version_check: object,
-    post_version_check: object,
-    resulting_version: str,
-) -> dict[str, object]:
-    if isinstance(post_version_check, dict) and post_version_check.get("update_available") is not None:
-        return post_version_check
-    if isinstance(initial_version_check, dict):
-        merged = dict(initial_version_check)
-        latest_version = merged.get("latest_version")
-        if isinstance(latest_version, str) and latest_version.strip() and resulting_version not in {"", "unknown"}:
-            try:
-                if Version(resulting_version) >= Version(latest_version.strip()):
-                    merged["update_available"] = False
-                    merged["status"] = "current"
-                    merged["current_version"] = resulting_version
-            except InvalidVersion:
-                pass
-        return merged
-    if isinstance(post_version_check, dict):
-        return post_version_check
-    return {
-        "source": "pypi",
-        "status": "unavailable",
-        "current_version": None,
-        "latest_version": None,
-        "update_available": None,
-    }
-
-
 def _stale_retry_command(payload: dict[str, object]) -> str:
     if str(payload.get("upgrade_source") or "") == "local_wheel":
         return ""
@@ -1683,62 +1745,6 @@ def _safe_update_retry_command(wheel_path: Path | None, *, include_alpha: bool =
     return _shell_command(command)
 
 
-def _success_message(
-    *,
-    status: str,
-    current_version: str,
-    resulting_version: str,
-    version_check: object = None,
-    retry_command: str = "",
-) -> str:
-    if status == "blocked":
-        return "HOL Guard update is blocked by incompatible package dependencies."
-    if status == "stale":
-        latest_version = None
-        if isinstance(version_check, dict):
-            latest = version_check.get("latest_version")
-            if isinstance(latest, str) and latest.strip():
-                latest_version = latest.strip()
-        installed_version = resulting_version or current_version
-        if latest_version and installed_version not in {"", "unknown"}:
-            message = f"HOL Guard {installed_version} is behind PyPI {latest_version} after the update attempt."
-        else:
-            message = "HOL Guard is behind the latest PyPI release."
-        if retry_command:
-            return f"{message} Run: {retry_command}"
-        return message
-    if status == "current":
-        return already_current_update_message(version_check if isinstance(version_check, dict) else None)
-    if status == "updated" and current_version == resulting_version:
-        return "HOL Guard source was repaired successfully."
-    if (
-        current_version
-        and resulting_version
-        and current_version != "unknown"
-        and resulting_version != "unknown"
-        and current_version != resulting_version
-    ):
-        return f"Updated HOL Guard from {current_version} to {resulting_version}."
-    return "HOL Guard update completed successfully."
-
-
-def _planned_update_message(
-    *,
-    version_check: dict[str, object],
-    use_pypi: bool,
-    wheel_path: Path | None = None,
-) -> str:
-    if wheel_path is not None:
-        return "Review the planned local wheel install command before updating."
-    if use_pypi:
-        if version_check.get("update_available") is True:
-            latest_version = version_check.get("latest_version")
-            if isinstance(latest_version, str) and latest_version.strip():
-                return f"Review the planned PyPI install command to update to {latest_version.strip()}."
-        return "Review the planned PyPI install command to repair the install source."
-    return "Review the planned installer command before updating."
-
-
 def _success_notes(payload: dict[str, object]) -> list[str]:
     if str(payload.get("status") or "") not in {"current", "updated"}:
         return []
@@ -1753,9 +1759,13 @@ def _version_check_payload(
     include_alpha: bool = False,
 ) -> dict[str, object]:
     policy_token = _version_network_policy.set(network_policy)
+    cache_token = _release_overview_cache.set([])
     try:
         return _version_check_payload_scoped(current_version, source_kind=source_kind, include_alpha=include_alpha)
+    except CandidatePlanUnavailableError:
+        return unavailable_version_check(current_version, source_kind)
     finally:
+        _release_overview_cache.reset(cache_token)
         _version_network_policy.reset(policy_token)
 
 
@@ -1774,6 +1784,9 @@ def _version_check_payload_scoped(
             "update_available": None,
         }
     latest_version = _latest_alpha_version_from_pypi(current_version) if include_alpha else _latest_version_from_pypi()
+    reserved_alpha: str | None = None
+    if include_alpha and latest_version is not None:
+        latest_version, reserved_alpha = _confirm_reserved_alpha(latest_version)
     if latest_version is None:
         return {
             "source": "pypi",
@@ -1822,8 +1835,6 @@ def _version_check_payload_scoped(
             "required_python": _format_python_requirements(required_python_requirements),
             "runtime_python": runtime_python,
         }
-    published_alpha = newest_pypi_version(_last_pypi_payload, include_stable=False, include_alpha=True)
-    reserved_alpha = _newest_reserved_alpha_version(latest_pypi=published_alpha) if include_alpha else None
     return {
         "source": "pypi",
         **({"release_channel": "alpha"} if include_alpha else {}),
@@ -1859,15 +1870,28 @@ def _latest_version_from_pypi() -> str | None:
         UnicodeDecodeError,
     ):
         return _cached_pypi_latest_version()
-    version = _stable_version_from_pypi_payload(payload)
-    if newest_pypi_version(payload, include_stable=True, include_alpha=True) is not None:
+    overview = _pypi_release_overview(payload)
+    version = _stable_version_from_pypi_payload(payload, overview=overview)
+    if isinstance(payload, dict) and (overview.newest_stable is not None or overview.newest_alpha is not None):
         _last_pypi_payload = payload
     if version is not None:
         _last_pypi_stable_version = version
     return version if version is not None else _cached_pypi_latest_version()
 
 
-def _stable_version_from_pypi_payload(payload: object) -> str | None:
+def _pypi_release_overview(payload: object) -> PublishedReleaseOverview:
+    cached = _release_overview_cache.get()
+    if cached is not None and cached and cached[0][0] is payload:
+        return cached[0][1]
+    overview = published_release_overview(payload)
+    if cached is not None:
+        cached[:] = [(payload, overview)]
+    return overview
+
+
+def _stable_version_from_pypi_payload(
+    payload: object, *, overview: PublishedReleaseOverview | None = None
+) -> str | None:
     """Return the newest stable release in a PyPI payload, or ``None``.
 
     ``info.version`` can name a pre-release when the newest PyPI upload is an
@@ -1886,7 +1910,7 @@ def _stable_version_from_pypi_payload(payload: object) -> str | None:
                     return version.strip()
             except InvalidVersion:
                 pass
-    return newest_pypi_version(payload, include_stable=True, include_alpha=False)
+    return (overview or _pypi_release_overview(payload)).newest_stable
 
 
 def _cached_pypi_latest_version() -> str | None:
@@ -1906,7 +1930,24 @@ def _latest_alpha_version_from_pypi(current_version: str) -> str | None:
     """Return the newest non-yanked stable release or alpha whose GitHub tag is still live."""
     _ = current_version
     _ = _latest_version_from_pypi()
-    return newest_live_pypi_version(_last_pypi_payload, alpha_is_live=_alpha_liveness_checker())
+    return _pypi_release_overview(_last_pypi_payload).newest_live(_alpha_liveness_checker())
+
+
+def _confirm_reserved_alpha(latest_version: str) -> tuple[str, str | None]:
+    global _last_pypi_payload
+    policy = _version_network_policy.get()
+    confirmation = confirm_reserved_alpha(
+        _last_pypi_payload,
+        latest_version,
+        reserved_lookup=lambda published: _newest_reserved_alpha_version(latest_pypi=published),
+        published_alpha_lookup=lambda payload: _pypi_release_overview(payload).newest_alpha,
+        opener=lambda request: managed_urlopen(request, timeout=_PYPI_TIMEOUT_SECONDS, policy=policy),
+        read_bounded=_read_bounded_pypi_response,
+        timeout=_PYPI_TIMEOUT_SECONDS,
+        network_errors=(ManagedNetworkError,),
+    )
+    _last_pypi_payload = confirmation.payload
+    return confirmation.version, confirmation.reserved_alpha
 
 
 def _alpha_liveness_checker(network_policy: ManagedNetworkPolicy | None = None) -> Callable[[str], bool]:
@@ -1918,25 +1959,6 @@ def _alpha_liveness_checker(network_policy: ManagedNetworkPolicy | None = None) 
         read_bounded=_read_bounded_pypi_response,
         timeout=_PYPI_TIMEOUT_SECONDS,
     )
-
-
-def already_current_update_message(version_check: Mapping[str, object] | None) -> str:
-    if not version_check:
-        return "HOL Guard is already current."
-    latest = version_check.get("latest_version")
-    reserved = version_check.get("reserved_alpha_version")
-    if (
-        isinstance(latest, str)
-        and latest.strip()
-        and isinstance(reserved, str)
-        and reserved.strip()
-        and _is_newer_version(reserved.strip(), latest.strip()) is True
-    ):
-        return (
-            f"HOL Guard is already current on PyPI ({latest.strip()}). "
-            f"GitHub reserved {reserved.strip()}, but that alpha is not published yet."
-        )
-    return "HOL Guard is already current."
 
 
 def select_reserved_alpha_version(refs: object, *, latest_pypi: str | None) -> str | None:
@@ -2157,15 +2179,6 @@ def _python_runtime_block_message(version_check: object) -> str:
     )
 
 
-def _is_newer_version(latest_version: str, current_version: str) -> bool | None:
-    try:
-        latest = Version(latest_version)
-        current = Version(current_version)
-    except InvalidVersion:
-        return None
-    return latest > current
-
-
 def _current_version() -> str:
     try:
         return importlib.metadata.version("hol-guard")
@@ -2192,13 +2205,15 @@ def _runtime_installer_kind() -> str | None:
             return "pipx"
         if "/uv/tools/" in normalized_parent and (parent / "pyvenv.cfg").is_file():
             return "uv"
+        if is_uv_tool_environment(parent):
+            return "uv"
     return None
 
 
 def _installer_kind() -> str:
     prefix_path = Path(sys.prefix).resolve()
     normalized_prefix = prefix_path.as_posix().lower()
-    if "/uv/tools/" in normalized_prefix:
+    if "/uv/tools/" in normalized_prefix or is_uv_tool_environment(prefix_path):
         return "uv"
     if (prefix_path / "pipx_metadata.json").exists():
         return "pipx"
@@ -2434,6 +2449,10 @@ def _recover_local_archive_install(
         "path_exists": True,
         "original_source_receipt": "verified",
     }
+
+
+def _optional_text(value: object) -> str | None:
+    return value if isinstance(value, str) and value else None
 
 
 def _direct_url_archive_sha256(direct_url: dict[str, object] | None) -> str | None:
@@ -2971,10 +2990,12 @@ def _repair_supported_harnesses_in_process(
         repaired_installs.append(repaired_cursor)
     if cursor_warning is not None:
         repair_notes.append(cursor_warning)
-    append_grok_repair(repaired_installs, repair_notes, context=context, store=store, workspace=workspace, now=now)
-    refreshed_clients, refresh_warnings = refresh_bounded_hook_clients(context=context, store=store)
-    repaired_installs.extend(refreshed_clients)
-    repair_notes.extend(refresh_warnings)
+    for repair_kind in ("grok", "bounded"):
+        repaired, warnings = native_update_repair(
+            repair_kind, context=context, store=store, workspace=workspace, now=now
+        )
+        repaired_installs.extend(repaired)
+        repair_notes.extend(warnings)
     legacy_omp_migration, legacy_omp_warning = _migrate_legacy_omp_install(
         context=context,
         store=store,
@@ -3201,7 +3222,7 @@ def _codex_repair_target(context: HarnessContext, store: GuardStore) -> tuple[Ha
 
 def _codex_backup_repair_target(context: HarnessContext) -> tuple[HarnessContext, str | None] | None:
     for repair_context in _codex_backup_repair_contexts(context):
-        if not CodexHarnessAdapter._backup_path(repair_context).is_file():
+        if not codex_paths(repair_context).backup.is_file():
             continue
         repair_workspace = str(repair_context.workspace_dir) if repair_context.workspace_dir is not None else None
         return repair_context, repair_workspace
@@ -3301,7 +3322,11 @@ def build_guard_update_status_payload(*, guard_home: Path | None = None) -> dict
         }
     )
 
-    if installer != "desktop" and auto_updatable and _python_runtime_blocks_update(version_check):
+    if candidate_plan_unavailable(version_check):
+        auto_updatable = False
+        blocked_reason = PLAN_UNAVAILABLE_MESSAGE
+        trusted_failure_reason = PLAN_UNAVAILABLE_REASON
+    elif installer != "desktop" and auto_updatable and _python_runtime_blocks_update(version_check):
         auto_updatable = False
         blocked_reason = _python_runtime_block_message(version_check)
     elif auto_updatable and isinstance(direct_url, dict):
@@ -3314,7 +3339,10 @@ def build_guard_update_status_payload(*, guard_home: Path | None = None) -> dict
             local_archive_install is not None
             and str(local_archive_install.get("archive_type") or "") == "wheel"
             and not native_wheel_install_recorded(
-                resolved_guard_home, archive_sha256=_direct_url_archive_sha256(direct_url)
+                resolved_guard_home,
+                archive_sha256=_direct_url_archive_sha256(direct_url),
+                archive_path=_optional_text(local_archive_install.get("path")),
+                installed_version=current_version,
             )
         ):
             auto_updatable = False

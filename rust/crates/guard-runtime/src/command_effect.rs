@@ -161,12 +161,15 @@ fn batch_in(
         }
         digests.push(digest_of(&bytes));
     }
-    let items = batch
-        .items
-        .iter()
-        .zip(digests)
-        .map(|(item, digest)| evaluate_to_result(item, digest, controls))
-        .collect();
+    // Every item inherits the same runtime environment, so the batch reads it once.
+    let items = guard_command::pretool::inherited_session::scope(|| {
+        batch
+            .items
+            .iter()
+            .zip(digests)
+            .map(|(item, digest)| evaluate_to_result(item, digest, controls))
+            .collect()
+    });
     match crate::encode_response(&CommandEffectBatchResultV1 {
         schema: COMMAND_EFFECT_BATCH_RESULT_SCHEMA.to_owned(),
         request_id: batch.request_id.clone(),
@@ -288,6 +291,7 @@ pub(crate) fn evaluate_composite_under(
     binding.validate().map_err(str::to_owned)?;
     if let Some(controls) = controls {
         let admitted = controls.control_binding();
+        crate::command_effect_pack_security::adopt_admitted(&mut binding, admitted)?;
         if binding.program_digest != admitted.program_digest
             || binding.catalog_digest != admitted.catalog_digest
             || binding.trust_digest != admitted.trust_digest

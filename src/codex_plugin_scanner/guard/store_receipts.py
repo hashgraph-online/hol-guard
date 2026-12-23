@@ -10,16 +10,16 @@ event, and returns raw rows that are only shaped here.
 from __future__ import annotations
 
 import json
-from contextlib import closing
+from collections.abc import Iterable, Mapping
 from datetime import datetime, timezone
 from uuid import uuid4
-
-from .models import GuardRuntimeRegistration
 
 # ruff: noqa: F403,F405
 from .store_base import *
 from .store_base import _canonical_utc_timestamp
 from .store_inventory import inventory_artifact_wire
+
+_RUNTIME_STATE_KEYS = frozenset({"session_id", "daemon_host", "daemon_port", "started_at", "last_heartbeat_at"})
 
 
 def _receipt_wire(receipt: GuardReceipt) -> dict[str, object]:
@@ -146,23 +146,36 @@ class StoreReceiptsRuntimeMixin:
             )
         )
 
-    def list_receipts_for_command_detail_backfill(
-        self,
-        *,
-        limit: int = 2000,
-        days: int = 7,
-        before_rowid: int | None = None,
-    ) -> list[dict[str, object]]:
-        return list(
-            self._native_store_call(
-                "list_receipts_for_command_detail_backfill",
-                {"limit": limit, "days": days, "before_rowid": before_rowid, "now": _now_iso()},
-            )
-        )
-
     def latest_receipt_rowid(self, *, harness: str | None = None) -> int | None:
         value = self._native_store_call("latest_receipt_rowid", {"harness": harness})
         return value if isinstance(value, int) else None
+
+    def amend_receipt_authority_evidence(
+        self,
+        *,
+        after_rowid: int,
+        artifact_ids: Iterable[str],
+        evidence: Mapping[str, object],
+        approval_source: str,
+        source_actions: Iterable[str],
+        replace_existing_source: bool = False,
+    ) -> int:
+        """Merge runner authority evidence into the receipts one evaluation emitted."""
+
+        changed = self._native_store_call(
+            "amend_receipt_authority_evidence",
+            {
+                "after_rowid": after_rowid,
+                "artifact_ids": sorted(artifact_ids),
+                "evidence": dict(evidence),
+                "approval_source": approval_source,
+                "source_actions": sorted(source_actions),
+                "replace_existing_source": replace_existing_source,
+            },
+        )
+        if not isinstance(changed, int) or isinstance(changed, bool):
+            raise RuntimeError("amend_receipt_authority_evidence returned a non-integer result")
+        return changed
 
     def get_receipt(self, receipt_id: str) -> dict[str, object] | None:
         return self._native_store_call("get_receipt", {"receipt_id": receipt_id})
@@ -231,91 +244,54 @@ class StoreReceiptsRuntimeMixin:
             },
         )
 
-    def try_touch_runtime_state(
-        self,
-        *,
-        session_id: str,
-        last_heartbeat_at: str,
-        timeout_seconds: float,
-        registration: GuardRuntimeRegistration | None = None,
-    ) -> bool:
-        """Persist a heartbeat without inheriting the store's long busy timeout.
-
-        When the runtime row is gone (for example after the store was
-        quarantined and re-initialized during uptime), a serving daemon can
-        recreate it by passing its registration identity. The insert never
-        steals a row owned by another session.
-
-        The connection is held under the shared storage gate; while the
-        exclusive gate holds the store for quarantine recovery this returns
-        False without touching the database, and the heartbeat writer retries
-        on its own cadence rather than blocking on the lock.
-        """
-
-        bounded_timeout = min(max(timeout_seconds, 0.0), 1.0)
-        try:
-            with self._try_hold_storage_gate(exclusive=False) as gate_held:
-                if not gate_held:
-                    return False
-                with closing(sqlite3.connect(self.path, timeout=bounded_timeout)) as connection:
-                    connection.execute(f"pragma busy_timeout={int(bounded_timeout * 1000)}")
-                    cursor = connection.execute(
-                        """
-                        update guard_runtime_state
-                        set last_heartbeat_at = ?
-                        where state_key = 'runtime'
-                          and session_id = ?
-                        """,
-                        (last_heartbeat_at, session_id),
-                    )
-                    if cursor.rowcount == 0 and registration is not None:
-                        connection.execute(
-                            """
-                            insert into guard_runtime_state (
-                              state_key, session_id, daemon_host, daemon_port, started_at, last_heartbeat_at
-                            )
-                            values ('runtime', ?, ?, ?, ?, ?)
-                            on conflict(state_key) do nothing
-                            """,
-                            (
-                                session_id,
-                                registration.daemon_host,
-                                registration.daemon_port,
-                                registration.started_at,
-                                last_heartbeat_at,
-                            ),
-                        )
-                    connection.commit()
-        except (OSError, sqlite3.Error):
-            return False
-        return True
+    def try_repair_runtime_state(
+        self, *, session_id: str, daemon_port: int, started_at: str, last_heartbeat_at: str
+    ) -> str | None:
+        with self._try_hold_storage_gate(exclusive=False) as gate_held:
+            if not gate_held:
+                return None
+            answer = self._native_store_call(
+                "repair_daemon_registration",
+                {
+                    "session_id": session_id,
+                    "daemon_host": "127.0.0.1",
+                    "daemon_port": daemon_port,
+                    "started_at": started_at,
+                    "last_heartbeat_at": last_heartbeat_at,
+                },
+                busy_timeout_seconds=1.0,
+            )
+        if answer is not None and not isinstance(answer, str):
+            raise RuntimeError("native repair_daemon_registration returned an invalid session")
+        return answer
 
     def get_runtime_state(self) -> dict[str, object] | None:
-        with self._connect() as connection:
-            row = connection.execute(
-                """
-                select session_id, daemon_host, daemon_port, started_at, last_heartbeat_at
-                from guard_runtime_state
-                where state_key = 'runtime'
-                """
-            ).fetchone()
-        if row is None:
+        answer = self._native_store_call("get_runtime_state", {})
+        if answer is None:
             return None
+        if not isinstance(answer, dict) or set(answer) != _RUNTIME_STATE_KEYS:
+            raise RuntimeError("native get_runtime_state returned no answer")
+        session_id = answer["session_id"]
+        daemon_host = answer["daemon_host"]
+        daemon_port = answer["daemon_port"]
+        started_at = answer["started_at"]
+        last_heartbeat_at = answer["last_heartbeat_at"]
+        if (
+            not isinstance(session_id, str)
+            or not isinstance(daemon_host, str)
+            or isinstance(daemon_port, bool)
+            or not isinstance(daemon_port, int)
+            or not isinstance(started_at, str)
+            or not isinstance(last_heartbeat_at, str)
+        ):
+            raise RuntimeError("native get_runtime_state returned no answer")
         return GuardRuntimeState(
-            session_id=str(row["session_id"]),
-            daemon_host=str(row["daemon_host"]),
-            daemon_port=int(row["daemon_port"]),
-            started_at=str(row["started_at"]),
-            last_heartbeat_at=str(row["last_heartbeat_at"]),
+            session_id=session_id,
+            daemon_host=daemon_host,
+            daemon_port=daemon_port,
+            started_at=started_at,
+            last_heartbeat_at=last_heartbeat_at,
         ).to_dict()
 
     def clear_runtime_state(self, *, session_id: str) -> None:
-        with self._connect() as connection:
-            connection.execute(
-                """
-                delete from guard_runtime_state
-                where state_key = 'runtime'
-                  and session_id = ?
-                """,
-                (session_id,),
-            )
+        self._native_store_call("clear_runtime_state", {"session_id": session_id})

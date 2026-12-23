@@ -59,6 +59,7 @@ fn description_only_claims_capability() {
     assert_eq!(
         action(&request),
         json!({
+            "basis": "request", "requestIndicators": [],
             "claimedCapabilities": ["tool_description"], "domainsContacted": [],
             "filesTouched": [], "observedCapabilities": [], "packageManagersInvoked": [],
             "sensitiveDataClasses": [], "subprocessesSpawned": [],
@@ -69,97 +70,94 @@ fn description_only_claims_capability() {
 }
 
 #[test]
-fn observed_preserves_order_and_duplicates_sensitive_dedupes() {
-    let mut request = request("runtime_action");
-    request.risk_categories = strings(&["network", "secret_access", "network"]);
-    let record = action(&request);
-    assert_eq!(
-        record["observedCapabilities"],
-        json!(["network", "secret_access", "network"])
-    );
-    assert_eq!(record["sensitiveDataClasses"], json!(["secret_access"]));
-    request.risk_categories = strings(&[
-        "secret_access",
-        "api-key_leak",
-        "outbound_network",
-        "PaymentFlow",
-    ]);
-    assert_eq!(
-        action(&request)["sensitiveDataClasses"],
-        json!(["secret_access", "api-key_leak", "PaymentFlow"])
-    );
+fn request_and_receipt_preserve_only_bounded_intent() {
+    for subop in ["runtime_action", "receipt_evidence"] {
+        let mut input = request(subop);
+        input.arguments = entries(&[("path", Some("/private/secret-file"))]);
+        input.risk_categories = strings(&[
+            "network",
+            "secret_access",
+            "network",
+            "credential-private",
+            "private-risk",
+        ]);
+        input.envelope = Some(McpRuntimeEnvelopeV1 {
+            target_paths: strings(&["/private/sensitive.txt"]),
+            network_hosts: strings(&["private.example"]),
+            package_manager: Some("private-manager".to_owned()),
+            command: Some("/private/program private-arg".to_owned()),
+        });
+        let record = action(&input);
+        assert_eq!(record["basis"], "request");
+        assert_eq!(
+            record["requestIndicators"],
+            json!([
+                "path",
+                "network",
+                "command",
+                "package_manager",
+                "sensitive_data",
+                "other_risk"
+            ])
+        );
+        for field in [
+            "filesTouched",
+            "domainsContacted",
+            "subprocessesSpawned",
+            "packageManagersInvoked",
+            "observedCapabilities",
+            "sensitiveDataClasses",
+        ] {
+            assert_eq!(record[field], json!([]), "{field}");
+        }
+        assert!(!record.to_string().contains("private"));
+    }
 }
 
 #[test]
-fn argument_paths_are_redacted_to_basename() {
-    let mut request = request("runtime_action");
-    request.arguments = entries(&[
+fn path_arguments_do_not_claim_access_or_expose_basenames() {
+    let mut input = request("runtime_action");
+    input.arguments = entries(&[
         ("file_path", Some("/home/u/.ssh/id_rsa")),
         ("Target", Some("C:\\x\\y.txt")),
         ("other", Some("/z")),
         ("path", None),
         ("source", Some("///")),
     ]);
-    assert_eq!(
-        action(&request)["filesTouched"],
-        json!(["[redacted]/id_rsa", "[redacted]/y.txt", "[redacted-path]"])
-    );
+    let record = action(&input);
+    assert_eq!(record["requestIndicators"], json!(["path"]));
+    assert!(!record.to_string().contains("id_rsa"));
+    assert!(!record.to_string().contains("y.txt"));
+    input.subop = "receipt_evidence".to_owned();
+    assert_eq!(action(&input), Value::Null);
 }
 
 #[test]
-fn envelope_contributes_hosts_subprocess_and_package_manager() {
-    let mut request = request("runtime_action");
-    request.tool_description = Some("d".to_owned());
-    request.arguments = entries(&[("path", Some("a/b/c/"))]);
-    request.risk_categories = strings(&["command_execution"]);
-    request.envelope = Some(McpRuntimeEnvelopeV1 {
-        target_paths: strings(&["/a/b", ""]),
-        network_hosts: strings(&["h.com", " h.com ", "", "x.org"]),
-        package_manager: Some("npm".to_owned()),
-        command: Some("NPM install left-pad".to_owned()),
-    });
-    assert_eq!(
-        action(&request),
-        json!({
-            "claimedCapabilities": ["tool_description"],
-            "domainsContacted": ["h.com", "x.org"],
-            "filesTouched": ["[redacted]/c", "[redacted]/b", "[redacted-path]"],
-            "observedCapabilities": ["command_execution"],
-            "packageManagersInvoked": ["npm"],
-            "sensitiveDataClasses": [],
-            "subprocessesSpawned": ["NPM"],
-        })
-    );
-}
-
-#[test]
-fn package_manager_detection_matches_word_boundaries() {
-    let mut request = request("runtime_action");
-    let envelope = |manager: Option<&str>, command: &str| {
-        Some(McpRuntimeEnvelopeV1 {
+fn package_manager_indicator_respects_word_boundaries() {
+    for (command, manager, detected) in [
+        ("cargo build", Some("cargo"), true),
+        ("  /usr/bin/python3 -c x", None, false),
+        ("brew-cask install", None, true),
+        ("npmx run", None, false),
+        ("NPM install left-pad", None, true),
+    ] {
+        let mut input = request("runtime_action");
+        input.envelope = Some(McpRuntimeEnvelopeV1 {
             target_paths: Vec::new(),
             network_hosts: Vec::new(),
             package_manager: manager.map(str::to_owned),
             command: Some(command.to_owned()),
-        })
-    };
-    request.envelope = envelope(Some("cargo"), "cargo build");
-    assert_eq!(action(&request)["packageManagersInvoked"], json!(["cargo"]));
-    request.envelope = envelope(None, "  /usr/bin/python3 -c x");
-    let record = action(&request);
-    assert_eq!(record["packageManagersInvoked"], json!([]));
-    assert_eq!(record["subprocessesSpawned"], json!(["/usr/bin/python3"]));
-    request.envelope = envelope(None, "brew-cask install");
-    assert_eq!(action(&request)["packageManagersInvoked"], json!(["brew"]));
-    request.envelope = envelope(None, "npmx run");
-    assert_eq!(
-        action(&request),
-        json!({
-            "claimedCapabilities": [], "domainsContacted": [], "filesTouched": [],
-            "observedCapabilities": [], "packageManagersInvoked": [],
-            "sensitiveDataClasses": [], "subprocessesSpawned": ["npmx"],
-        })
-    );
+        });
+        let record = action(&input);
+        let expected = if detected {
+            json!(["command", "package_manager"])
+        } else {
+            json!(["command"])
+        };
+        assert_eq!(record["requestIndicators"], expected);
+        assert_eq!(record["packageManagersInvoked"], json!([]));
+        assert_eq!(record["subprocessesSpawned"], json!([]));
+    }
 }
 
 #[test]

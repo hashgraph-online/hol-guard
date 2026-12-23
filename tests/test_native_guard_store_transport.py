@@ -50,6 +50,31 @@ def test_connect_status_reports_unavailable_outbox_instead_of_falling_back(
     assert isinstance(outbox, dict)
     assert outbox["outbox_available"] is False
     assert outbox["unavailable_reason"] == "native_guard_store_prerequisite_unavailable"
+    assert payload["sync_summary"] == {
+        "available": False,
+        "unavailable_reason": "native_guard_store_prerequisite_unavailable",
+    }
+
+
+def test_connect_status_does_not_guess_a_first_sync_it_cannot_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = GuardStore(tmp_path / "guard-home")
+    _unavailable_native(monkeypatch)
+    monkeypatch.setattr(store, "get_effective_guard_connect_state", lambda *, now: None)
+    monkeypatch.setattr(
+        store,
+        "get_cloud_sync_profile",
+        lambda: {"sync_url": "https://hol.org/api/guard/receipts/sync"},
+    )
+    monkeypatch.setattr(store, "get_oauth_local_credential_health", lambda: {"configured": True, "state": "healthy"})
+    payload = build_connect_status_payload(
+        store=store,
+        sync_url="https://hol.org/api/guard/receipts/sync",
+        connect_url="https://hol.org/guard/connect",
+    )
+    assert payload["milestone"] == "sync_status_unavailable"
+    assert payload["sync_summary"]["available"] is False  # type: ignore[index]
 
 
 def test_cloud_review_settings_status_flags_unavailable_outbox(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -251,6 +276,31 @@ def test_the_request_digest_never_covers_the_policy_integrity_key() -> None:
     assert native_guard_store._canonical_request_sha256(native_guard_store._digest_material(renamed)) != bare
     assert "integrity_key_b64" not in native_guard_store._digest_material(keyed)["args"]
     assert keyed["args"]["integrity_key_b64"] == "c2VjcmV0"
+
+    wrapped = {
+        **request,
+        "method": "hook_review_pause_effect",
+        "args": {
+            "action": "saved_decision",
+            "method": "record_native_review_admission",
+            "args": {"integrity_key_id": "key-1", "integrity_key_b64": "c2VjcmV0"},
+        },
+    }
+    wrapped_other_key = {
+        **wrapped,
+        "args": {
+            **wrapped["args"],
+            "args": {"integrity_key_id": "key-1", "integrity_key_b64": "ZGlmZmVyZW50"},
+        },
+    }
+    wrapped_material = native_guard_store._digest_material(wrapped)
+    wrapped_digest = native_guard_store._canonical_request_sha256(wrapped_material)
+    other_wrapped_digest = native_guard_store._canonical_request_sha256(
+        native_guard_store._digest_material(wrapped_other_key)
+    )
+    assert wrapped_digest == other_wrapped_digest
+    assert "integrity_key_b64" not in wrapped_material["args"]["args"]
+    assert wrapped["args"]["args"]["integrity_key_b64"] == "c2VjcmV0"
 
 
 def test_a_store_call_resolves_the_runtime_status_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

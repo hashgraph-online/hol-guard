@@ -9,12 +9,12 @@ from __future__ import annotations
 import dataclasses
 from pathlib import Path
 
-from codex_plugin_scanner.guard.mcp_tool_calls import (
+from codex_plugin_scanner.guard.models import GuardArtifact, GuardReceipt
+from codex_plugin_scanner.guard.store import GuardStore
+from tests.legacy_mcp_driver.legacy_tool_calls import (
     allow_tool_call,
     block_tool_call,
 )
-from codex_plugin_scanner.guard.models import GuardArtifact, GuardReceipt
-from codex_plugin_scanner.guard.store import GuardStore
 
 
 def _make_store(tmp_path: Path) -> GuardStore:
@@ -85,6 +85,40 @@ class TestAllowToolCallStoresRawCommandText:
 
 
 class TestBlockToolCallStoresRawCommandText:
+    def test_denied_relay_sync_shares_only_request_categories_when_enabled(self, tmp_path: Path) -> None:
+        from codex_plugin_scanner.guard.runtime.cloud_request_native import cloud_sync_receipt_payloads
+
+        store = _make_store(tmp_path)
+        now = "2025-01-01T00:00:00Z"
+        block_tool_call(
+            store=store,
+            artifact=_make_artifact(artifact_id="local:project:example:run", harness="local"),
+            artifact_hash="sha256:fixture",
+            decision_source="inline-denied",
+            now=now,
+            signals=(),
+            risk_categories=("writes_files", "network"),
+            arguments={"command": "echo private-request-marker"},
+        )
+        rows = store.list_receipts(limit=1)
+        assert rows[0]["raw_command_text"] == "echo private-request-marker"
+        for level in ("full", "partial", "none"):
+            (payload,) = cloud_sync_receipt_payloads(
+                rows, device_id="fixture", device_name="fixture", redaction_level=level, now=now
+            )
+            assert payload["policyDecision"] == "block"
+            assert "raw_command_text" not in payload
+            assert "private-request-marker" not in str(payload)
+            if level != "none":
+                assert "runtimeAction" not in payload
+                continue
+            assert payload["runtimeAction"] == {
+                "source": "mcp_tool_call",
+                "basis": "request",
+                "requestIndicators": ["path", "network"],
+                "claimedCapabilities": [],
+            }
+
     def test_block_stores_raw_command_text(self, tmp_path: Path):
         store = _make_store(tmp_path)
         artifact = _make_artifact()
@@ -141,7 +175,7 @@ class TestReceiptToDictIncludesRawCommandText:
 
 
 def _failing_native(monkeypatch, error: Exception) -> None:
-    from codex_plugin_scanner.guard import mcp_tool_call_evidence
+    from tests.legacy_mcp_driver import legacy_evidence as mcp_tool_call_evidence
 
     def fail(**_kwargs: object) -> object:
         raise error
@@ -196,9 +230,9 @@ def test_allow_keeps_receipt_event_and_local_evidence_when_native_evidence_fails
 
 
 def test_receipt_survives_native_firewall_enrichment_failure(tmp_path: Path, monkeypatch) -> None:
-    from codex_plugin_scanner.guard import mcp_tool_call_evidence
     from codex_plugin_scanner.guard.native_mcp_runtime_evidence import NativeMcpRuntimeEvidenceError
     from codex_plugin_scanner.guard.native_mcp_tool_evidence import NativeMcpToolEvidenceError
+    from tests.legacy_mcp_driver import legacy_evidence as mcp_tool_call_evidence
 
     def fail(_artifact: object) -> object:
         raise NativeMcpToolEvidenceError("native_mcp_tool_evidence_resident_unavailable")
@@ -224,7 +258,7 @@ def test_receipt_survives_native_firewall_enrichment_failure(tmp_path: Path, mon
 
 
 def test_receipt_reuses_firewall_already_on_the_artifact(tmp_path: Path, monkeypatch) -> None:
-    from codex_plugin_scanner.guard import mcp_tool_call_evidence
+    from tests.legacy_mcp_driver import legacy_evidence as mcp_tool_call_evidence
 
     def forbidden(_artifact: object) -> object:
         raise AssertionError("must not request firewall evidence a second time")
@@ -247,7 +281,7 @@ def test_receipt_reuses_firewall_already_on_the_artifact(tmp_path: Path, monkeyp
 
 
 def test_native_evidence_uses_the_store_guard_home(tmp_path: Path, monkeypatch) -> None:
-    from codex_plugin_scanner.guard import mcp_tool_call_evidence
+    from tests.legacy_mcp_driver import legacy_evidence as mcp_tool_call_evidence
 
     seen: list[object] = []
 

@@ -9,8 +9,8 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from codex_plugin_scanner.guard.adapters.base import HarnessContext
 from codex_plugin_scanner.guard.cli import update_commands
+from codex_plugin_scanner.guard.harness_context import HarnessContext
 from codex_plugin_scanner.guard.native_daemon_manage import (
     _guard_daemon_pid_identity_for_retirement,
     _retire_guard_daemon_pid,
@@ -23,6 +23,7 @@ from codex_plugin_scanner.guard.store import GuardStore
 from codex_plugin_scanner.guard.updates.dashboard_update import (
     claim_dashboard_update_lock,
     clear_dashboard_update_lock,
+    planner_update_unverified,
     write_dashboard_update_outcome,
 )
 
@@ -92,7 +93,7 @@ def main(argv: list[str] | None = None) -> int:
         if exit_code != 0:
             print(_DASHBOARD_UPDATE_FAILURE_STDERR, file=sys.stderr)
             try:
-                write_dashboard_update_outcome(guard_home, update_payload)
+                _write_scheduled_outcome(guard_home, update_payload, attempt_token=args.update_token)
             finally:
                 _restore_daemon_after_failed_update(
                     context,
@@ -117,10 +118,17 @@ def main(argv: list[str] | None = None) -> int:
                     preferred_port=args.daemon_port,
                 )
             return 1
-        write_dashboard_update_outcome(guard_home, update_payload)
+        _write_scheduled_outcome(guard_home, update_payload, attempt_token=args.update_token)
         return 0
     finally:
         clear_dashboard_update_lock(guard_home, token=args.update_token)
+
+
+def _write_scheduled_outcome(guard_home: Path, payload: dict[str, object], *, attempt_token: str) -> None:
+    if planner_update_unverified(payload):
+        write_dashboard_update_outcome(guard_home, payload, attempt_token=attempt_token)
+    else:
+        write_dashboard_update_outcome(guard_home, payload)
 
 
 def _restore_daemon_after_failed_update(context: HarnessContext, *, preferred_port: int) -> None:

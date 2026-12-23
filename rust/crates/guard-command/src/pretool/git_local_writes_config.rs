@@ -4,6 +4,31 @@
 use super::super::git_remote_config::GitConfig;
 use crate::CanonicalCommandV1;
 
+/// Whether every setting in front of the Git step only names the commit
+/// identity or adjusts output; none can choose a program Git runs.
+pub(super) fn identity_only(segment: &crate::CommandSegmentV1) -> bool {
+    segment
+        .environment_names
+        .iter()
+        .all(|name| crate::command_compatibility::inert_git_environment_name(name))
+}
+
+/// Whether the effective configuration signs commits without `-S`.
+pub(in crate::pretool) fn signs_by_default(effective: &GitConfig) -> bool {
+    effective.get("commit.gpgsign").is_some_and(|values| {
+        values
+            .iter()
+            .any(|value| !super::super::git_remote_ops::pull::disabled(value))
+    })
+}
+
+/// Whether the effective configuration lets these writes start no program.
+/// Commit signing is left to the caller: only a write that creates a commit
+/// runs the signing program, and [`signs_by_default`] reports it.
+pub(in crate::pretool) fn inert(effective: &GitConfig, repository: &GitConfig) -> bool {
+    inert_with(effective, repository, false, false)
+}
+
 /// `external_off` and `textconv_off` are set only when every write in the
 /// command is a `stash show` that keeps that driver from running.
 pub(super) fn inert_with(
@@ -26,12 +51,27 @@ pub(super) fn inert_with(
                 || (key == "diff.external" && !external_off)
                 || key == "extensions.partialclone"
                 || (key.starts_with("diff.") && key.ends_with(".command") && !external_off)
-                || (key.starts_with("diff.") && key.ends_with(".textconv") && !textconv_off)
+                || (key.starts_with("diff.")
+                    && key.ends_with(".textconv")
+                    && !textconv_off
+                    && !installer_textconv(key, values, repository))
                 || (key.starts_with("trailer.")
                     && (key.ends_with(".command") || key.ends_with(".cmd")))
                 || (key.starts_with("remote.") && key.ends_with(".promisor") && enabled)
                 || (matches!(key.as_str(), "core.fsmonitor" | "submodule.recurse") && enabled)
         })
+}
+
+/// Every Git for Windows install sets `diff.astextplain.textconv` to its own
+/// `astextplain` script in the system configuration, as the Git LFS installer
+/// writes its filter; the Git reads beside these writes already accept that
+/// exact pair (`git_config`). A repository that sets it itself, or any other
+/// value, keeps the review.
+fn installer_textconv(key: &str, values: &[String], repository: &GitConfig) -> bool {
+    cfg!(windows)
+        && key == "diff.astextplain.textconv"
+        && !repository.contains_key(key)
+        && values.iter().all(|value| value.trim() == "astextplain")
 }
 
 /// Whether every local write is a `stash show` whose flags keep the named
@@ -51,4 +91,32 @@ pub(super) fn diff_drivers_disarmed(
                 .map(|(external, textconv)| (acc.0 && external, acc.1 && textconv))
         })
         .unwrap_or((false, false))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn config(pairs: &[(&str, &str)]) -> GitConfig {
+        let mut config = GitConfig::new();
+        for (key, value) in pairs {
+            config
+                .entry((*key).to_string())
+                .or_default()
+                .push((*value).to_string());
+        }
+        config
+    }
+
+    #[test]
+    fn only_the_git_for_windows_text_conversion_is_quiet() {
+        let installer = config(&[("diff.astextplain.textconv", "astextplain")]);
+        let empty = config(&[]);
+        assert_eq!(inert_with(&installer, &empty, false, false), cfg!(windows));
+        assert!(!inert_with(&installer, &installer, false, false));
+        let other = config(&[("diff.astextplain.textconv", "astextplain; calc")]);
+        assert!(!inert_with(&other, &empty, false, false));
+        let renamed = config(&[("diff.pdf.textconv", "astextplain")]);
+        assert!(!inert_with(&renamed, &empty, false, false));
+    }
 }

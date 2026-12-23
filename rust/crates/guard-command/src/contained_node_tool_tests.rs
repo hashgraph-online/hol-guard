@@ -4,11 +4,11 @@ use super::{
     writes_or_chains, NodeToolRoute, ToolMode,
 };
 
-fn words(command: &[&str]) -> Vec<String> {
+pub(super) fn words(command: &[&str]) -> Vec<String> {
     command.iter().map(|word| (*word).to_string()).collect()
 }
 
-fn route(command: &[&str]) -> NodeToolRoute {
+pub(super) fn route(command: &[&str]) -> NodeToolRoute {
     node_tool_route(&words(command), None, false, None)
 }
 
@@ -16,7 +16,7 @@ fn windows_route(command: &[&str]) -> NodeToolRoute {
     node_tool_route(&words(command), None, true, None)
 }
 
-fn tool(route: &NodeToolRoute) -> Option<(&'static str, Vec<String>, ToolMode)> {
+pub(super) fn tool(route: &NodeToolRoute) -> Option<(&'static str, Vec<String>, ToolMode)> {
     match route {
         NodeToolRoute::Tool {
             name,
@@ -155,14 +155,12 @@ fn a_script_body_is_gated_as_the_run_it_spells() {
 }
 
 #[test]
-fn a_package_script_does_not_run_contained_on_windows_yet() {
-    let route = windows_route(&["npm", "run", "lint"]);
+fn a_package_script_is_named_the_same_way_on_windows() {
     assert_eq!(
-        refusal(&route),
-        Some((
-            "pytest_restricted_sandbox_unavailable",
-            "Package scripts do not run contained on Windows yet."
-        ))
+        windows_route(&["npm", "run", "lint"]),
+        NodeToolRoute::Script {
+            task: "lint".to_owned()
+        }
     );
 }
 

@@ -28,15 +28,72 @@
 /// Enough operands for an ordinary command line, not a fan-out.
 const MAX_INPUTS: usize = 16;
 
+/// The text filters this module screens.
+///
+/// The names live here, beside the proof that reads their arguments, so the
+/// two places that decide a filter is read-only cannot drift apart: the
+/// segment proof dispatches on this set, and the `cd` compound screen admits
+/// the same set by name before running that proof.
+pub(super) fn text_filter_program(name: &str) -> bool {
+    matches!(
+        name,
+        "sort"
+            | "uniq"
+            | "cut"
+            | "tr"
+            | "paste"
+            | "join"
+            | "column"
+            | "nl"
+            | "tac"
+            | "rev"
+            | "fold"
+            | "expand"
+            | "unexpand"
+            | "fmt"
+            | "comm"
+            | "strings"
+            | "hexdump"
+            | "xxd"
+            | "pr"
+            | "shuf"
+            | "iconv"
+            | "ul"
+            | "tsort"
+            | "zcat"
+            | "gzcat"
+            | "bzcat"
+            | "xzcat"
+            | "lzcat"
+            | "zstdcat"
+    ) || super::decompress_reads::decompress_viewer(name)
+}
+
+/// Whether a later pipeline stage only filters standard input. A decompressor
+/// also reads options from the session, so that stage is proven only when
+/// neither the session nor the command sets one of those variables.
+pub(super) fn safe_stdin_segment(
+    tool: &str,
+    segment: &crate::CommandSegmentV1,
+    context: super::PathContext<'_>,
+) -> bool {
+    safe_arguments(tool, &segment.arguments)
+        && (!super::decompress_reads::decompress_viewer(tool)
+            || super::decompress_reads::environment_clear(segment, context))
+}
+
 pub(super) fn safe_arguments(tool: &str, arguments: &[String]) -> bool {
     match tool {
         "sort" => {
             let mut operands: Vec<&str> = Vec::new();
-            safe_sort_arguments(arguments, &mut operands) && operands.is_empty()
+            super::stdin_filter_sort::safe_sort_arguments(arguments, &mut operands)
+                && operands.is_empty()
         }
-        "uniq" => arguments
-            .iter()
-            .all(|argument| short_flags(argument, "cdui")),
+        "uniq" => {
+            let mut operands: Vec<&str> = Vec::new();
+            super::stdin_filter_options::safe_uniq_arguments(arguments, &mut operands)
+                && operands.is_empty()
+        }
         "cut" => safe_cut_arguments(arguments),
         "tr" => safe_tr_arguments(arguments),
         "base64" | "base32" => safe_base64_arguments(arguments),
@@ -312,15 +369,25 @@ fn numeric_operand(operand: &str) -> bool {
         )
 }
 
-pub(super) fn safe_file_arguments(
+/// Whether `segment` runs the text filter `tool` over files that pass the
+/// read proof. A quoted `~` stays a folder of that name under the working
+/// directory, while the read proof reads it as home, so it is refused.
+pub(super) fn safe_file_segment(
     tool: &str,
-    arguments: &[String],
+    segment: &crate::CommandSegmentV1,
     context: super::PathContext<'_>,
 ) -> bool {
+    safe_file_arguments(tool, &segment.arguments, context)
+        && super::directory_targets::home_targets_unquoted(segment)
+        && (!super::decompress_reads::decompress_viewer(tool)
+            || super::decompress_reads::environment_clear(segment, context))
+}
+
+fn safe_file_arguments(tool: &str, arguments: &[String], context: super::PathContext<'_>) -> bool {
     let mut operands: Vec<&str> = Vec::new();
     let options_proven = match tool {
-        "sort" => safe_sort_arguments(arguments, &mut operands),
-        "uniq" => partition_short_flags(arguments, "cdui", &mut operands),
+        "sort" => super::stdin_filter_sort::safe_sort_arguments(arguments, &mut operands),
+        "uniq" => super::stdin_filter_options::safe_uniq_arguments(arguments, &mut operands),
         "cut" => cut_arguments(arguments, &mut operands),
         "paste" => super::stdin_filter_options::safe_paste_arguments(arguments, &mut operands),
         "join" => super::stdin_filter_options::safe_join_arguments(arguments, &mut operands),
@@ -349,9 +416,49 @@ pub(super) fn safe_file_arguments(
         && options_proven
         && !operands.is_empty()
         && operands.len() <= maximum
-        && operands
-            .iter()
-            .all(|operand| super::safe_reads::command_read_target(operand, context, false))
+        && operands.iter().all(|operand| {
+            // The proof reads a trimmed name, while the shell opens the word
+            // as spelled, so a padded name could open a different file.
+            operand.trim() == *operand
+                && retry_names(tool, operand, context)
+                    .all(|name| super::safe_reads::command_read_target(&name, context, false))
+        })
+}
+
+/// The names a viewer may open for `operand`. The gzip family retries a
+/// name that opens nothing with each of its known suffixes added, so for a
+/// missing name every one of them must pass the read proof the spelled name
+/// passes.
+fn retry_names<'a>(
+    tool: &str,
+    operand: &'a str,
+    context: super::PathContext<'_>,
+) -> impl Iterator<Item = String> + 'a {
+    const GZIP_SUFFIXES: [&str; 7] = ["", ".gz", ".z", "-z", "_z", "-gz", ".Z"];
+    let retries = matches!(tool, "zcat" | "gzcat" | "gzip" | "gunzip") && !opens(operand, context);
+    let suffixes: &[&str] = if retries {
+        &GZIP_SUFFIXES
+    } else {
+        &GZIP_SUFFIXES[..1]
+    };
+    suffixes
+        .iter()
+        .map(move |suffix| format!("{operand}{suffix}"))
+}
+
+/// Whether `operand` names something that opens now, following links as
+/// gzip does. Anything else counts as missing, so its retries are proven.
+fn opens(operand: &str, context: super::PathContext<'_>) -> bool {
+    let path = match super::read_paths::expand_home_read_path(operand, context.home_dir) {
+        Some(expanded) => std::path::PathBuf::from(expanded),
+        None if operand.starts_with('~') => return false,
+        None if std::path::Path::new(operand).is_absolute() => std::path::PathBuf::from(operand),
+        None => match context.cwd {
+            Some(cwd) => std::path::Path::new(cwd).join(operand),
+            None => return false,
+        },
+    };
+    std::fs::metadata(path).is_ok()
 }
 
 /// One delimiter character. A tab is the separator tabular output really
@@ -364,114 +471,4 @@ fn single_delimiter(value: &str) -> bool {
         return false;
     };
     characters.next().is_none() && (character == '\t' || !character.is_control())
-}
-
-/// The `sort` options that carry no value. Its one writing option is
-/// `-o`/`--output`; `-T`/`--temporary-directory` names a directory Guard has
-/// not read and `--compress-program` hands the run to another program, so the
-/// screen names the reading options instead of allowing every leading dash.
-const SORT_READING_FLAGS: &str = "bCcdfghiMmnrsuVz";
-
-/// `sort` reshapes what it reads and writes only to standard output. `-k`,
-/// `-t`, `-S` and the long `--key`, `--field-separator`, `--buffer-size` and
-/// `--parallel` take a value, attached or as the next word, so a key
-/// definition or a field separator is not mistaken for a file to read.
-fn safe_sort_arguments<'a>(arguments: &'a [String], operands: &mut Vec<&'a str>) -> bool {
-    let mut after_options = false;
-    let mut expecting_value = false;
-    for argument in arguments {
-        let value = argument.as_str();
-        if expecting_value {
-            if !super::stdin_filter_options::safe_filter_value(value) {
-                return false;
-            }
-            expecting_value = false;
-            continue;
-        }
-        if after_options || !value.starts_with('-') || value == "-" {
-            operands.push(value);
-            continue;
-        }
-        if value == "--" {
-            after_options = true;
-            continue;
-        }
-        if let Some(long) = value.strip_prefix("--") {
-            if !safe_sort_long_option(long, &mut expecting_value) {
-                return false;
-            }
-            continue;
-        }
-        if !safe_sort_short_flags(&value[1..], &mut expecting_value) {
-            return false;
-        }
-    }
-    !expecting_value
-}
-
-/// One long `sort` option, with its value attached by `=` or still to come.
-fn safe_sort_long_option(long: &str, expecting_value: &mut bool) -> bool {
-    let (name, attached) = match long.split_once('=') {
-        Some((name, attached)) => (name, Some(attached)),
-        None => (long, None),
-    };
-    match name {
-        "key" | "field-separator" | "buffer-size" | "parallel" => match attached {
-            Some(attached) => super::stdin_filter_options::safe_filter_value(attached),
-            None => {
-                *expecting_value = true;
-                true
-            }
-        },
-        // `--check` reports on its own; `--sort` always carries its word.
-        "check" => true,
-        "sort" => attached.is_some_and(super::stdin_filter_options::safe_filter_value),
-        "ignore-leading-blanks"
-        | "dictionary-order"
-        | "ignore-case"
-        | "general-numeric-sort"
-        | "ignore-nonprinting"
-        | "month-sort"
-        | "human-numeric-sort"
-        | "numeric-sort"
-        | "reverse"
-        | "stable"
-        | "unique"
-        | "version-sort"
-        | "zero-terminated"
-        | "merge"
-        | "debug" => attached.is_none(),
-        _ => false,
-    }
-}
-
-/// One short `sort` cluster, with `-k`, `-t` and `-S` as its value-taking
-/// flags.
-fn safe_sort_short_flags(cluster: &str, expecting_value: &mut bool) -> bool {
-    super::stdin_filter_options::screen_short_flags(
-        cluster,
-        SORT_READING_FLAGS,
-        "ktS",
-        expecting_value,
-    )
-}
-
-/// Split a short-flag command line into its flags and its file operands.
-fn partition_short_flags<'a>(
-    arguments: &'a [String],
-    allowed: &str,
-    operands: &mut Vec<&'a str>,
-) -> bool {
-    let mut after_options = false;
-    for argument in arguments {
-        let value = argument.as_str();
-        if after_options || !value.starts_with('-') {
-            operands.push(value);
-        } else if value == "--" {
-            after_options = true;
-        } else if !short_flags(value, allowed) {
-            return false;
-        }
-    }
-    true
 }

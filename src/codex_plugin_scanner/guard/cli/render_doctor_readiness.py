@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
-from .doctor_readiness import doctor_runtime_readiness
+from .doctor_readiness import READINESS_REASON_LABELS, doctor_display_readiness
 
 if TYPE_CHECKING:
     from rich.table import Table
@@ -36,6 +36,14 @@ def protection_state_text(state: object) -> Text:
     return Text(label, style=style)
 
 
+def _event_name(entry: Mapping[str, object]) -> str:
+    """The event name, with its tools when the contract splits the event by tool."""
+
+    tools = entry.get("tools")
+    named = [tool for tool in tools if isinstance(tool, str) and tool] if isinstance(tools, list) else []
+    return f"{entry['event']} [{', '.join(named)}]" if named else str(entry["event"])
+
+
 def protection_proof_rows(compatibility: object) -> list[tuple[str, Text]]:
     """Summary rows for one harness: the overall proof state, then each event."""
 
@@ -47,9 +55,9 @@ def protection_proof_rows(compatibility: object) -> list[tuple[str, Text]]:
         for entry in (events if isinstance(events, list) else [])
         if isinstance(entry, Mapping) and isinstance(entry.get("event"), str)
     ]
-    repeated = {entry["event"] for entry in entries if sum(other["event"] == entry["event"] for other in entries) > 1}
-    for entry in entries:
-        name = entry["event"]
+    names = [_event_name(entry) for entry in entries]
+    repeated = {name for name in names if names.count(name) > 1}
+    for entry, name in zip(entries, names, strict=True):
         transport = entry.get("transport")
         if name in repeated and isinstance(transport, str) and transport:
             name = f"{name} ({transport})"
@@ -77,25 +85,11 @@ def build_doctor_harness_table(detections: list[dict[str, object]]) -> Table:
     table.add_column("Runtime readiness")
     table.add_column("Warnings", justify="right")
     registration_labels = {"active": "Active", "broken": "Broken", "partial": "Partial", "not_found": "Not found"}
-    reason_labels = {
-        "guard_setup_broken": "Check setup warnings",
-        "hook_registration_unconfirmed": "Registration incomplete",
-        "harness_probe_failed": "CLI check failed",
-        "harness_probe_timed_out": "CLI check timed out",
-        "harness_probe_not_run": "CLI check not run",
-        "hook_evaluation_unverified": "No Guard decision verified",
-    }
     for detection in detections:
-        readiness = doctor_runtime_readiness(detection)
+        readiness = doctor_display_readiness(detection)
         reason_code = readiness["reason_code"]
-        # Global JSON keeps the classified result; it omits raw CLI output.
-        projected = detection.get("runtime_readiness")
-        if readiness["state"] == "unknown" and isinstance(projected, Mapping) and projected.get("state") == "unknown":
-            reason = projected.get("reason_code")
-            if isinstance(reason, str) and reason in reason_labels:
-                reason_code = reason
         value = readiness_text(readiness)
-        label = reason_labels.get(reason_code)
+        label = READINESS_REASON_LABELS.get(reason_code)
         if label:
             value.append(f"\n{label}")
         warnings = detection.get("warnings")

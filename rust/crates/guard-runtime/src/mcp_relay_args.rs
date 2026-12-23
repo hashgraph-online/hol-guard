@@ -126,7 +126,14 @@ pub(crate) fn parse(argv: &[String]) -> Result<RelayArgs, String> {
         server_name: required(scalars.server_name)?,
         server_id: scalars.server_id,
         source_scope: scalars.source_scope.unwrap_or_else(|| "project".to_owned()),
-        config_path: required(scalars.config_path)?,
+        // A managed Hermes server whose config entry names no file is stored
+        // with an empty `config_path`, and the launcher then leaves the flag
+        // out. The retired Python proxy accepted that, so Hermes may omit it.
+        config_path: if harness == "hermes" {
+            scalars.config_path.unwrap_or_default()
+        } else {
+            required(scalars.config_path)?
+        },
         transport: scalars
             .transport
             .unwrap_or_else(|| default_transport.to_owned()),
@@ -183,7 +190,7 @@ fn expand_user(value: &str) -> PathBuf {
 /// `Path.resolve()` (non-strict): canonical when it exists, else absolute.
 fn absolute(path: &Path) -> PathBuf {
     if let Ok(canonical) = path.canonicalize() {
-        return canonical;
+        return guard_command::windows_path_spelling::realpath_spelling(path, canonical);
     }
     if path.is_absolute() {
         return path.to_path_buf();

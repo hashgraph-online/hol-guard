@@ -24,7 +24,7 @@ export function ExtensionsLoadError(props: {
   onRetry: () => void;
 }) {
   return (
-    <div className="mx-auto max-w-4xl">
+    <div className="w-full" data-testid="extensions-load-error">
       <div className={`${EXTENSION_PANEL_CLASS} guard-extensions-tone-danger`}>
         <h1 className="text-xl font-semibold text-red-950">{props.title}</h1>
         <p role="alert" className="mt-2 text-sm text-red-800">{props.detail}</p>
@@ -52,7 +52,7 @@ export function ExtensionsNotFound(props: {
   onBack: () => void;
 }) {
   return (
-    <div className="mx-auto max-w-4xl">
+    <div className="w-full" data-testid="extensions-not-found">
       <div className={`${EXTENSION_PANEL_CLASS} guard-extensions-tone-attention`}>
         <h1 className="font-semibold text-amber-950">{props.title}</h1>
         <p className="mt-2 text-sm text-amber-900">{props.detail}</p>

@@ -33,6 +33,10 @@ _COMPONENTS = (
         "guard-runtime-policy-enforcement-facts-tools",
         Path("rust/crates/guard-runtime/src/policy_enforcement_facts_tools.rs"),
     ),
+    (
+        "guard-runtime-policy-enforcement-facts-search",
+        Path("rust/crates/guard-runtime/src/policy_enforcement_facts_search.rs"),
+    ),
     ("guard-runtime-policy-enforcement-policy", Path("rust/crates/guard-runtime/src/policy_enforcement_policy.rs")),
     ("guard-policy-snapshot", Path("rust/crates/guard-policy-snapshot/src/lib.rs")),
     ("guard-policy-snapshot-canonical", Path("rust/crates/guard-policy-snapshot/src/policy_snapshot_canonical.rs")),
@@ -83,6 +87,10 @@ _COMPONENTS = (
     (
         "guard-command-native-command-program-evaluation",
         Path("rust/crates/guard-command/src/native_command_program_evaluation.rs"),
+    ),
+    (
+        "guard-command-native-command-program-pipeline-side",
+        Path("rust/crates/guard-command/src/native_command_program_pipeline_side.rs"),
     ),
     (
         "guard-command-native-command-program-observations",

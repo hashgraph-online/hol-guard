@@ -52,7 +52,7 @@ def test_artifact_validator_rejects_raw_content_and_private_material(artifact: o
 
 def test_static_gate_rejects_new_command_field_in_serializer(tmp_path: Path) -> None:
     paths = {relative for relative, _name, _class_name in MODULE._SERIALIZERS} | {
-        "src/codex_plugin_scanner/guard/native_route_receipt.py"
+        "ci/native_runtime/post_tool_review.py"
     }
     for relative in paths:
         source = ROOT / relative
@@ -60,7 +60,7 @@ def test_static_gate_rejects_new_command_field_in_serializer(tmp_path: Path) -> 
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, destination)
 
-    metrics = tmp_path / "src/codex_plugin_scanner/guard/hook_review/hook_metrics.py"
+    metrics = tmp_path / "src/codex_plugin_scanner/guard/route_metrics.py"
     source = metrics.read_text(encoding="utf-8")
     marker = '            "counters": dict(self._counters),\n'
     assert marker in source

@@ -16,9 +16,11 @@ pub mod bound_fs;
 pub mod bound_output;
 #[cfg(unix)]
 pub mod deferred_output;
+pub mod detached;
 #[cfg(target_os = "macos")]
 pub mod host_owner;
 pub mod probe;
+pub mod process_signer;
 pub use probe::main as probe_main;
 #[cfg(target_os = "macos")]
 mod macos_code_image;
@@ -30,8 +32,23 @@ mod source_launch;
 mod unix;
 #[cfg(unix)]
 pub use source_launch::SourceLaunchGate;
+#[cfg(unix)]
+pub use unix::restricted::{RestrictedChild, RestrictedOutcome};
 #[cfg(windows)]
 mod windows;
+
+/// Read the current process's SIGTERM disposition without changing it.
+/// An unavailable query is not evidence of a default disposition.
+#[cfg(unix)]
+pub fn termination_signal_is_default() -> bool {
+    let mut action: libc::sigaction = unsafe { std::mem::zeroed() };
+    // SAFETY: a null new action queries the disposition without mutation.
+    // The zeroed old-action storage remains valid even if the query fails.
+    unsafe {
+        libc::sigaction(libc::SIGTERM, std::ptr::null(), &mut action) == 0
+            && action.sa_sigaction == libc::SIG_DFL
+    }
+}
 
 #[cfg(unix)]
 pub fn supplementary_groups() -> io::Result<Vec<libc::gid_t>> {
@@ -350,12 +367,49 @@ pub fn sealed_bytes(bytes: &[u8], expected: &str) -> io::Result<File> {
 }
 
 #[cfg(unix)]
+pub fn configure_restricted_session(
+    command: &mut std::process::Command,
+    resources: ResourceLimits,
+    node: bool,
+) -> io::Result<()> {
+    use std::os::unix::process::CommandExt;
+
+    let limits = unix::resources::prepare_restricted(resources, node)?;
+    let mut forwarded: libc::sigset_t = unsafe { std::mem::zeroed() };
+    unsafe {
+        libc::sigemptyset(&mut forwarded);
+        libc::sigaddset(&mut forwarded, libc::SIGINT);
+        libc::sigaddset(&mut forwarded, libc::SIGTERM);
+    }
+    // SAFETY: only prepared values and async-signal-safe syscalls run after fork.
+    unsafe {
+        command.pre_exec(move || {
+            if libc::setsid() < 0
+                || libc::sigprocmask(libc::SIG_UNBLOCK, &forwarded, std::ptr::null_mut()) != 0
+            {
+                return Err(io::Error::last_os_error());
+            }
+            if !unix::resources::apply(&limits) {
+                return Err(io::Error::from_raw_os_error(libc::ENOTSUP));
+            }
+            Ok(())
+        });
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
 pub fn process_ceiling(additional: u64) -> io::Result<u64> {
     unix::process_ceiling(additional)
 }
 
 #[cfg(windows)]
-pub use windows::readonly::{run_readonly_snapshot, BuildRun, ReadonlySnapshotRun};
+pub use windows::publish_changes::WorkspaceWrites;
+#[cfg(windows)]
+pub use windows::readonly::{
+    run_readonly_snapshot, BuildRun, GitMetadata, ReadonlySnapshotRun, StagedEnvironment,
+    ENVIRONMENT_FOLDER, STAGED_ENVIRONMENT, TEMPORARY_FOLDER,
+};
 #[cfg(windows)]
 pub use windows::AppContainer;
 

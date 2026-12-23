@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 
 const QUEUE_CAPACITY: usize = 4;
 const CALL_TIMEOUT: Duration = Duration::from_secs(6);
+const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(1);
 type Job<S> = Box<dyn FnOnce(&mut VerifiedRuntime, &mut S) + Send>;
 type Maintenance<S> =
     Box<dyn FnMut(&mut VerifiedRuntime, &mut S) -> Result<(), RuntimeError> + Send>;
@@ -121,8 +122,14 @@ impl<S: Send + 'static> RuntimeActor<S> {
                         }
                         Ok(_) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
                         Err(mpsc::RecvTimeoutError::Timeout) => {
-                            if last_health.elapsed() >= Duration::from_secs(1) {
-                                if runtime.check_transport().is_err() {
+                            if last_health.elapsed() >= HEARTBEAT_INTERVAL {
+                                // A scheduling pause during an idle probe would tear down every
+                                // paired session. Allow one heartbeat interval for this single
+                                // reply. Cancellation and queued request deadlines still apply.
+                                if runtime
+                                    .check_transport_with_timeout(HEARTBEAT_INTERVAL)
+                                    .is_err()
+                                {
                                     break;
                                 }
                                 last_health = Instant::now();
@@ -356,7 +363,3 @@ impl<S: Send + 'static> Drop for RuntimeActor<S> {
         }
     }
 }
-
-#[cfg(test)]
-#[path = "actor_tests.rs"]
-mod tests;

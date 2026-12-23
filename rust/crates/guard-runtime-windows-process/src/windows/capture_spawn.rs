@@ -23,37 +23,7 @@ pub struct CaptureCommand<'a> {
     pub environment: &'a [(OsString, OsString)],
 }
 
-pub fn capture(
-    command: CaptureCommand<'_>,
-    input: &[u8],
-    limit: usize,
-    deadline: Instant,
-    cancellation: &AtomicBool,
-) -> io::Result<CapturedOutput> {
-    let CaptureCommand {
-        executable,
-        args,
-        cwd,
-        environment: env,
-    } = command;
-    if cancellation.load(Ordering::Acquire) {
-        return Err(io::Error::new(
-            io::ErrorKind::Interrupted,
-            "launch cancelled",
-        ));
-    }
-    if Instant::now() >= deadline {
-        return Err(io::Error::new(io::ErrorKind::TimedOut, "launch deadline"));
-    }
-    let executable_parent = executable.parent().ok_or_else(|| {
-        io::Error::new(io::ErrorKind::InvalidInput, "executable parent unavailable")
-    })?;
-    let _executable_parent = bind_launch_directory(executable_parent)?;
-    let _executable = open_bound_executable_file(executable)?;
-    let _cwd = bind_launch_directory(cwd)?;
-    let mut line = command_line(executable.as_os_str(), args)?;
-    let executable = wide_path(executable)?;
-    let cwd = wide_path(cwd)?;
+pub(in crate::windows) fn environment_block(env: &[(OsString, OsString)]) -> io::Result<Vec<u16>> {
     let mut environment = Vec::new();
     let mut sorted: Vec<_> = env
         .iter()
@@ -95,6 +65,41 @@ pub fn capture(
     if environment.len() == 1 {
         environment.push(0);
     }
+    Ok(environment)
+}
+
+pub fn capture(
+    command: CaptureCommand<'_>,
+    input: &[u8],
+    limit: usize,
+    deadline: Instant,
+    cancellation: &AtomicBool,
+) -> io::Result<CapturedOutput> {
+    let CaptureCommand {
+        executable,
+        args,
+        cwd,
+        environment: env,
+    } = command;
+    if cancellation.load(Ordering::Acquire) {
+        return Err(io::Error::new(
+            io::ErrorKind::Interrupted,
+            "launch cancelled",
+        ));
+    }
+    if Instant::now() >= deadline {
+        return Err(io::Error::new(io::ErrorKind::TimedOut, "launch deadline"));
+    }
+    let executable_parent = executable.parent().ok_or_else(|| {
+        io::Error::new(io::ErrorKind::InvalidInput, "executable parent unavailable")
+    })?;
+    let _executable_parent = bind_launch_directory(executable_parent)?;
+    let _executable = open_bound_executable_file(executable)?;
+    let _cwd = bind_launch_directory(cwd)?;
+    let mut line = command_line(executable.as_os_str(), args)?;
+    let executable = wide_path(executable)?;
+    let cwd = wide_path(cwd)?;
+    let mut environment = environment_block(env)?;
     let pipes = capture_pipes()?;
     let mut inherited = [
         pipes.child_stdin.as_raw_handle() as HANDLE,

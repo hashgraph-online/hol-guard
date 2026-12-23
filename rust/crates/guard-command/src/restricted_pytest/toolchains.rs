@@ -3,31 +3,22 @@
 //! known version-manager directory or one of the caller's sealed tool
 //! directories, and is not writable by anyone else.
 use super::*;
+use crate::contained_path_classes::TOOLCHAIN_READ;
 use std::os::unix::fs::MetadataExt;
 
 #[path = "user_tools.rs"]
 mod user_tools;
+pub(in crate::restricted_pytest) use user_tools::{absolute_words, named_release_roots};
 pub(super) use user_tools::{
     host_cargo_caches, host_corepack_home, host_go_module_cache, host_maven_repository,
     host_maven_wrapper_dists, host_rustup_home, is_package_tree,
 };
 
-/// Where `xcode-select -s` records the developer directory: the current
-/// location first, then the one older macOS releases used.
-const DEVELOPER_LINKS: &[&str] = &[
-    "/private/var/select/developer_dir",
-    "/private/var/db/xcode_select_link",
-];
-/// What `/usr/bin` shims use when no developer directory was selected.
-const DEFAULT_DEVELOPER_DIRS: &[&str] = &[
-    "/Applications/Xcode.app/Contents/Developer",
-    "/Library/Developer/CommandLineTools",
-];
-const DEVELOPER_PREFIXES: &[&str] = &["/Library/Developer", "/Applications"];
-/// Frameworks that a trusted prefix links its binaries into, such as
-/// python.org's `/usr/local/bin/python3`.
-const LINKED_FRAMEWORKS: &[(&str, &str)] =
-    &[("/usr/local", "/Library/Frameworks/Python.framework")];
+// The toolchain read class is data (`contained_path_classes::TOOLCHAIN_READ`).
+const DEVELOPER_LINKS: &[&str] = TOOLCHAIN_READ.developer_links;
+const DEFAULT_DEVELOPER_DIRS: &[&str] = TOOLCHAIN_READ.default_developer_dirs;
+const DEVELOPER_PREFIXES: &[&str] = TOOLCHAIN_READ.developer_prefixes;
+const LINKED_FRAMEWORKS: &[(&str, &str)] = TOOLCHAIN_READ.linked_frameworks;
 /// macOS gives the `admin` group write access to Homebrew and python.org
 /// installs. Its members can already administer the machine, so that write
 /// bit does not let anyone else plant code.
@@ -35,18 +26,8 @@ const LINKED_FRAMEWORKS: &[(&str, &str)] =
 const TRUSTED_WRITER_GROUPS: &[u32] = &[0, 80];
 #[cfg(not(target_os = "macos"))]
 const TRUSTED_WRITER_GROUPS: &[u32] = &[0];
-/// Version-manager prefixes under HOME. `true` grants the version directory
-/// that owns a `bin` entry; `false` grants only the `bin` directory, because
-/// its parent can hold credentials.
-const MANAGED_HOME_PREFIXES: &[(&str, bool)] = &[
-    (".nvm/versions", true),
-    (".pyenv/versions", true),
-    (".asdf/installs", true),
-    (".bun/bin", false),
-    (".cargo/bin", false),
-];
-/// Package-manager prefixes whose binaries are symlinks into these siblings.
-const PACKAGE_SIBLINGS: &[&str] = &["Cellar", "opt"];
+const MANAGED_HOME_PREFIXES: &[(&str, bool)] = TOOLCHAIN_READ.managed_home_prefixes;
+const PACKAGE_SIBLINGS: &[&str] = TOOLCHAIN_READ.package_siblings;
 
 /// Owned by root or the caller, not writable by others, and writable by its
 /// group only when that group is root's or the administrators'.
@@ -349,6 +330,19 @@ pub(super) fn workspace_exec_roots(
             }
         }
     }
+    // A release a version manager installed that the command starts by its
+    // own path, with no PATH entry naming it.
+    if let Some(text) = text {
+        for root in named_release_roots(
+            absolute_words(text).iter().map(String::as_str),
+            home,
+            workspace,
+        ) {
+            if !roots.contains(&root) {
+                roots.push(root);
+            }
+        }
+    }
     for system in ["/usr/bin", "/bin"] {
         if !entries.iter().any(|entry| entry == system) {
             entries.push(system.to_owned());
@@ -632,6 +626,43 @@ mod tests {
                 PathBuf::from("/sandbox/.cargo/registry"),
                 host.0.join("missing")
             )]
+        );
+    }
+
+    #[test]
+    fn a_release_the_command_starts_by_its_path_is_an_executable_root() {
+        // The session PATH names another release, or none; the command
+        // starts this one by spelling its path.
+        let home = dir_with(0o755);
+        let release = home.0.join(".nvm/versions/node/v22.1.0");
+        fs::create_dir_all(release.join("bin")).unwrap();
+        let other = home.0.join("tools/bin");
+        fs::create_dir_all(&other).unwrap();
+        let workspace = Path::new("/nonexistent-workspace");
+        let roots = |text: &str| {
+            workspace_exec_roots(
+                "",
+                Some(&home.0),
+                workspace,
+                Some(text),
+                false,
+                false,
+                false,
+            )
+            .0
+        };
+        let named = format!(
+            "{}/bin/node ./node_modules/typescript/bin/tsc --noEmit",
+            release.display()
+        );
+        assert!(roots(&named).contains(&release), "{named}");
+        assert!(roots(&format!("'{}/bin/node' x.js", release.display())).contains(&release));
+        // A bare name is the PATH's to resolve, and a directory outside a
+        // version manager's prefix gets no grant from being named.
+        assert!(!roots("node ./x.js").contains(&release));
+        assert_eq!(
+            roots(&format!("{}/node x.js", other.display())),
+            roots("true")
         );
     }
 

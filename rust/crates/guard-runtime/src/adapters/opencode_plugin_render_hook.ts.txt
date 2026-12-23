@@ -24,6 +24,28 @@ async function runGuardHook(
   });
 }
 
+// A prompt lookup only adds a note, so it never takes the single Guard call
+// slot from a tool review: it skips while a review runs, and a review that
+// arrives during a lookup waits for it within the review's own deadline.
+let promptLookup: Promise<unknown> | null = null;
+
+async function waitForPromptLookup(deadlineMs: number) {
+  const pending = promptLookup;
+  if (pending === null) {
+    return;
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([
+    pending.catch(() => undefined),
+    new Promise((resolve) => {
+      timer = setTimeout(resolve, Math.max(0, deadlineMs - Date.now()));
+    }),
+  ]);
+  if (timer !== undefined) {
+    clearTimeout(timer);
+  }
+}
+
 function parseGuardPayload(stdout: string): Record<string, unknown> | null {
   const trimmed = stdout.trim();
   if (!trimmed) {
@@ -81,7 +103,7 @@ function guardReviewUrl(payload: Record<string, unknown>): string | null {
   return center || null;
 }
 
-export function guardBlockMessage(stdout: string, stderr: string): string {
+function guardBlockMessage(stdout: string, stderr: string): string {
   const payload = parseGuardPayload(stdout);
   if (payload === null) {
     return stderr.trim() || "HOL Guard blocked this OpenCode action.";
@@ -113,13 +135,41 @@ export function guardBlockMessage(stdout: string, stderr: string): string {
 }
 
 /**
+ * Guard answers a call it runs in its sandbox with the command that runs it
+ * there. OpenCode has no hook answer that replaces a call's input, so the
+ * plugin replaces the command itself. It marks every call it sends with
+ * `guard_applies_updated_input`, and Guard routes only a marked call, so a
+ * plugin that would keep the original command never gets that answer.
+ */
+const GUARD_ROUTED_REASON = "native_contained_execution_routed";
+
+function applyGuardRoute(args: Record<string, unknown>, stdout: string, tool: string): void {
+  const payload = parseGuardPayload(stdout);
+  if (payload === null || payload.reason_code !== GUARD_ROUTED_REASON) {
+    return;
+  }
+  const output = payload.hookSpecificOutput;
+  const updated =
+    output && typeof output === "object" ? (output as { updatedInput?: unknown }).updatedInput : undefined;
+  const command =
+    updated && typeof updated === "object" ? (updated as { command?: unknown }).command : undefined;
+  if (typeof command !== "string" || !command.trim()) {
+    throw new Error(
+      `HOL Guard sent this ${tool} command to its sandbox but did not say how to run it there. ` +
+        "Run `hol-guard update` in a host terminal outside OpenCode, then restart OpenCode.",
+    );
+  }
+  args.command = command;
+}
+
+/**
  * The tool input Guard reviews. OpenCode's own `bash` tool carries the
  * model's one-line `description` of the command, which the review card shows
  * as the agent's words. Only that tool sends it: Guard binds a `bash`
  * approval to the command text alone, while another intercepted tool's whole
  * input binds its approval, so a reworded description would ask again.
  */
-export function hookToolInput(
+function hookToolInput(
   tool: string,
   args: Record<string, unknown> | undefined,
   command: string,
@@ -132,12 +182,109 @@ export function hookToolInput(
   return toolInput;
 }
 
+/**
+ * CIGAR, Guard's code lookup, answers a prompt with a short note on where the
+ * code it asks about lives. OpenCode reads nothing back from a prompt hook, so
+ * the plugin adds the note to the prompt as a hidden text part the model
+ * reads. A prompt Guard cannot answer goes ahead without a note.
+ */
+const PART_ID_CHARS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+let partIdMs = 0;
+let partIdCount = 0;
+
+/** A part id in OpenCode's ascending format, so the note sorts after the prompt. */
+function promptPartId(): string {
+  const now = Date.now();
+  partIdCount = now === partIdMs ? partIdCount + 1 : 1;
+  partIdMs = now;
+  const stamp = (now * 4096 + partIdCount).toString(16).padStart(12, "0").slice(-12);
+  let suffix = "";
+  for (let index = 0; index < 14; index += 1) {
+    suffix += PART_ID_CHARS[Math.floor(Math.random() * PART_ID_CHARS.length)];
+  }
+  return `prt_${stamp}${suffix}`;
+}
+
+/** The words the user typed, without parts OpenCode or a plugin added. */
+function typedPrompt(parts: Array<Record<string, unknown>>): string {
+  return parts
+    .filter((part) => part.type === "text" && part.synthetic !== true && typeof part.text === "string")
+    .map((part) => part.text as string)
+    .join("\n")
+    .trim();
+}
+
+function guardPromptContext(stdout: string): string | null {
+  const output = parseGuardPayload(stdout)?.hookSpecificOutput;
+  const context =
+    output && typeof output === "object" ? (output as { additionalContext?: unknown }).additionalContext : undefined;
+  return typeof context === "string" && context.trim() ? context : null;
+}
+
+/** The CIGAR note for a prompt, or null when Guard has none to add. */
+async function cigarPromptNote(directory: string, prompt: string, sessionId: string): Promise<string | null> {
+  if (fallbackInFlight || promptLookup !== null) {
+    return null;
+  }
+  const workspace = directory || process.cwd();
+  let result;
+  let lookup: Promise<Awaited<ReturnType<typeof runGuardHook>>> | undefined;
+  try {
+    lookup = runGuardHook(
+      workspace,
+      {
+        hook_event_name: "UserPromptSubmit",
+        event: "UserPromptSubmit",
+        prompt,
+        session_id: sessionId,
+        cwd: workspace,
+        workspace_root: workspace,
+        source_scope: directory?.trim() ? "project" : "global",
+        guard_prompt_context: true,
+      },
+      Date.now() + GUARD_HOOK_TIMEOUT_MS,
+    );
+    promptLookup = lookup;
+    result = await lookup;
+  } catch {
+    return null;
+  } finally {
+    if (promptLookup === lookup) {
+      promptLookup = null;
+    }
+  }
+  // Only the note is taken from this answer: OpenCode prompts have never
+  // gone through Guard's review, and this plugin keeps it that way.
+  return result.exitCode === 0 ? guardPromptContext(result.stdout) : null;
+}
+
 export const HolGuardPretoolPlugin = async ({
   directory,
 }: {
   directory: string;
 }) => {
   return {
+    "chat.message": async (
+      input: { sessionID: string },
+      output: { message: { id: string; sessionID: string }; parts: Array<Record<string, unknown>> },
+    ) => {
+      const prompt = typedPrompt(output.parts);
+      if (!prompt) {
+        return;
+      }
+      const context = await cigarPromptNote(directory, prompt, input.sessionID);
+      if (context === null) {
+        return;
+      }
+      output.parts.push({
+        id: promptPartId(),
+        sessionID: output.message.sessionID,
+        messageID: output.message.id,
+        type: "text",
+        synthetic: true,
+        text: context,
+      });
+    },
     "tool.execute.before": async (
       input: { tool: string },
       output: { args: Record<string, unknown> },
@@ -151,6 +298,7 @@ export const HolGuardPretoolPlugin = async ({
       }
       const workspace = effectiveWorkingDirectory(directory, output.args?.workdir);
       const deadlineMs = Date.now() + GUARD_HOOK_TIMEOUT_MS;
+      await waitForPromptLookup(deadlineMs);
       let result;
       try {
         result = await runGuardHook(
@@ -163,6 +311,7 @@ export const HolGuardPretoolPlugin = async ({
             cwd: workspace,
             workspace_root: directory || process.cwd(),
             source_scope: directory?.trim() ? "project" : "global",
+            guard_applies_updated_input: true,
           },
           deadlineMs,
         );
@@ -177,6 +326,7 @@ export const HolGuardPretoolPlugin = async ({
         );
       }
       if (result.exitCode === 0) {
+        applyGuardRoute(output.args, result.stdout, input.tool);
         return;
       }
       if (result.exitCode === 1) {
@@ -196,12 +346,23 @@ type OpenCodeV2ToolEvent = {
   input: Record<string, unknown>;
 };
 
-// Keep the V1 server entrypoint while registering the V2 hook explicitly.
+type OpenCodeV2PromptEvent = {
+  sessionID?: string;
+  prompt?: { text?: unknown };
+};
+
+// Keep the V1 server entrypoint while registering the V2 hooks explicitly.
 export default {
   id: "hol-guard-pretool",
   server: HolGuardPretoolPlugin,
   async setup(ctx: {
     location: { directory: string };
+    session?: {
+      hook: (
+        name: "prompt",
+        handler: (event: OpenCodeV2PromptEvent) => Promise<void>,
+      ) => Promise<unknown>;
+    };
     tool: {
       hook: (
         name: "execute.before",
@@ -209,9 +370,26 @@ export default {
       ) => Promise<unknown>;
     };
   }) {
-    const hooks = await HolGuardPretoolPlugin({ directory: ctx.location.directory });
+    const directory = ctx.location.directory;
+    const hooks = await HolGuardPretoolPlugin({ directory });
     await ctx.tool.hook("execute.before", async (event) => {
       await hooks["tool.execute.before"]({ tool: event.tool }, { args: event.input });
     });
+    // OpenCode v2 never fires the V1 chat.message hook, so CIGAR's lookup
+    // registers here too. A context that cannot take the prompt hook keeps
+    // Guard's shell review rather than failing the whole plugin load.
+    if (ctx.session && typeof ctx.session.hook === "function") {
+      await ctx.session.hook("prompt", async (event) => {
+        const prompt = event?.prompt;
+        if (!prompt || typeof prompt.text !== "string" || !prompt.text.trim()) {
+          return;
+        }
+        const context = await cigarPromptNote(directory, prompt.text, event.sessionID ?? "");
+        if (context === null) {
+          return;
+        }
+        prompt.text = `${prompt.text}\n\n${context}`;
+      });
+    }
   },
 };

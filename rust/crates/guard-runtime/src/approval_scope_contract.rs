@@ -163,10 +163,12 @@ pub(crate) fn contract(view: &View<'_>) -> ScopeContract {
         persistence_eligible,
     );
     ScopeContract {
-        recommended_allow: if allow_scopes.contains(&"workspace") {
-            Some("workspace")
-        } else if allow_scopes.contains(&"artifact") {
+        // The default is the narrowest choice: the exact reviewed action.
+        // Broader scopes stay available but are never preselected.
+        recommended_allow: if allow_scopes.contains(&"artifact") {
             Some("artifact")
+        } else if allow_scopes.contains(&"workspace") {
+            Some("workspace")
         } else {
             None
         },
@@ -391,6 +393,19 @@ pub(crate) fn exact_action_allow_persistence_eligible(view: &View<'_>) -> bool {
                 && text(item.action_identity.as_ref()).is_some()
                 && raw_command_text.is_some()
                 && (context_bound || trusted_family)
+        }
+        // A folder a contained run named: the review the resident queued
+        // binds the workspace and the folder in its id and hash. Every other
+        // file read review stays closed to persistence. Contained runs are
+        // Unix only, so elsewhere no file read review persists.
+        #[cfg(unix)]
+        Some("file_read_request") => {
+            match (text(item.harness.as_ref()), artifact_id, artifact_hash) {
+                (Some(harness), Some(id), Some(hash)) => {
+                    crate::contained_root_grant::proposal_shaped(harness, id, hash)
+                }
+                _ => false,
+            }
         }
         _ => false,
     }

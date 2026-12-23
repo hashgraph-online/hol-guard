@@ -2,10 +2,8 @@
 
 Python forwards the raw harness hook payload plus the host facts the resident
 may not read (home, cwd, ``PATH``); the resident prepares the payload, builds the
-typed action envelope, and derives command text views. There is no Python
-implementation behind this module: anything but a bound, strictly decoded ``ok``
-answer raises ``NativeHookAdapterError`` (infrastructure) or the same
-``ValueError`` family the in-process adapters raised (payload rejection).
+typed action envelope, and derives command text views. Infrastructure failures
+raise ``NativeHookAdapterError`` and rejected payloads raise ``ValueError``.
 
 Payload values travel in an order-preserving tagged form (``["d", key, value,
 ...]`` objects, ``["l", item, ...]`` lists, raw scalars) because the envelope
@@ -35,6 +33,7 @@ from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
+from typing import TYPE_CHECKING
 from uuid import uuid4
 
 from .native_context import (
@@ -54,6 +53,9 @@ from .native_resident_client import (
 )
 from .native_resident_revival import RESTART_BLOCKED_CODE, restart_hold_seconds_remaining
 
+if TYPE_CHECKING:
+    from .native_runtime_values import NativeRuntimeStatus
+
 HOOK_ADAPTER_FEATURE = "hook-adapter-v1"
 _REQUEST_SCHEMA = "guard-hook-adapter-request.v1"
 _RESULT_SCHEMA = "guard-hook-adapter-result.v1"
@@ -64,7 +66,7 @@ _DEADLINE = "native_hook_adapter_deadline_expired"
 _REQUEST_TOO_LARGE = "native_hook_adapter_request_too_large"
 _TIMEOUT_SECONDS = 5.0
 _RETRY_MIN_SECONDS = 1.0
-_CLIENT_TIMED_OUT = "native_client_timed_out"
+_CLIENT_TIMEOUT_CODES = frozenset({"native_client_timed_out", "native_client_deadline_exceeded"})
 _MAX_REQUEST_BYTES = 4 * 1024 * 1024
 # Transport framing around ``request`` (operation name, deadline budget).
 _ENVELOPE_OVERHEAD_BYTES = 256
@@ -173,22 +175,22 @@ def _remaining_seconds(deadline: float | None) -> float:
     return min(_TIMEOUT_SECONDS, remaining)
 
 
-def _build_request(build: _Builder, max_bytes: int = _MAX_REQUEST_BYTES) -> tuple[dict[str, object], _Tagger]:
-    """Build the request, shrinking pass-through blobs only when it is over ``max_bytes``."""
+def _build_request(build: _Builder) -> tuple[dict[str, object], _Tagger]:
+    """Shrink pass-through blobs only when the request exceeds the adapter cap."""
 
     built = build(False)
     if built is None:
         raise NativeHookAdapterError("native_hook_adapter_request_invalid")
     query, tagger = built
     request: dict[str, object] = {"schema": _REQUEST_SCHEMA, "request_id": "", "query": query}
-    if _request_bytes(request) <= max_bytes:
+    if _request_bytes(request) <= _MAX_REQUEST_BYTES:
         return request, tagger
     shrunk = build(True)
     if shrunk is None:
         raise NativeHookAdapterError(_REQUEST_TOO_LARGE)
     query, tagger = shrunk
     request = {"schema": _REQUEST_SCHEMA, "request_id": "", "query": query}
-    if _request_bytes(request) > max_bytes:
+    if _request_bytes(request) > _MAX_REQUEST_BYTES:
         raise NativeHookAdapterError(_REQUEST_TOO_LARGE)
     return request, tagger
 
@@ -199,6 +201,9 @@ def _call(
     guard_home: Path | str | None,
     deadline: float | None,
     shape: str,
+    runtime_status: NativeRuntimeStatus | None = None,
+    required_feature: str = HOOK_ADAPTER_FEATURE,
+    operation: str = "hook_adapter",
 ) -> object:
     try:
         home = _resolve_digest_home(Path(guard_home) if guard_home is not None else None)
@@ -211,14 +216,19 @@ def _call(
     memo_key: str | None = None
     if memo is not None:
         try:
-            memo_key = _canonical_request_sha256({"shape": shape, "query": query})
+            memo_request = {"shape": shape, "operation": operation, "query": query}
+            if runtime_status is not None and runtime_status.identity is not None:
+                memo_request["runtime_sha256"] = runtime_status.identity.sha256
+            memo_key = _canonical_request_sha256(memo_request)
         except (TypeError, ValueError):
             raise NativeHookAdapterError("native_hook_adapter_request_invalid") from None
         if memo_key in memo:
             return copy.deepcopy(memo[memo_key])
     if not ensure_resident_prerequisite(home):
         raise NativeHookAdapterError(_UNAVAILABLE)
-    response, digest = _send(request, home, deadline)
+    response, digest = _send(
+        request, home, deadline, status=runtime_status, required_feature=required_feature, operation=operation
+    )
     if response is None:
         # Adapter calls have no side effects: a resident that dropped one round trip (a restart,
         # a busy socket) gets one more inside the caller's budget. A second miss fails closed.
@@ -226,7 +236,9 @@ def _call(
         if delay is not None:
             if delay > 0.0:
                 time.sleep(delay)
-            response, digest = _send(request, home, deadline)
+            response, digest = _send(
+                request, home, deadline, status=runtime_status, required_feature=required_feature, operation=operation
+            )
     if deadline is not None and time.monotonic() > deadline:
         # A late answer is as unusable as none: the caller's budget is spent.
         raise NativeHookAdapterError(_DEADLINE)
@@ -256,7 +268,15 @@ def _call(
     return decoded
 
 
-def _send(request: dict[str, object], home: Path, deadline: float | None) -> tuple[dict[str, object] | None, str]:
+def _send(
+    request: dict[str, object],
+    home: Path,
+    deadline: float | None,
+    *,
+    status: NativeRuntimeStatus | None = None,
+    required_feature: str = HOOK_ADAPTER_FEATURE,
+    operation: str = "hook_adapter",
+) -> tuple[dict[str, object] | None, str]:
     request["request_id"] = f"hook-adapter-{uuid4().hex}"
     try:
         digest = "sha256:" + _canonical_request_sha256(request)
@@ -264,14 +284,18 @@ def _send(request: dict[str, object], home: Path, deadline: float | None) -> tup
         raise NativeHookAdapterError("native_hook_adapter_request_invalid") from None
     record_native_resident_client_failure_code(None)
     record_native_resident_client_failure_hold_key(None)
+    timeout = _remaining_seconds(deadline)
+    transport_deadline = time.monotonic() + timeout
     response = _resident_request(
-        operation="hook_adapter",
+        operation=operation,
         request=request,
         guard_home=home,
-        timeout_seconds=_remaining_seconds(deadline),
-        required_feature=HOOK_ADAPTER_FEATURE,
+        timeout_seconds=timeout,
+        deadline_monotonic=transport_deadline if deadline is None else min(deadline, transport_deadline),
+        required_feature=required_feature,
         response_schema=_RESULT_SCHEMA,
         max_request_bytes=_MAX_REQUEST_BYTES,
+        status=status,
     )
     return response, digest
 
@@ -279,21 +303,17 @@ def _send(request: dict[str, object], home: Path, deadline: float | None) -> tup
 def _retry_delay(deadline: float | None) -> float | None:
     """How long to wait before one more attempt, or ``None`` to fail closed.
 
-    A timeout already spent the budget, so it gets nothing. A refused respawn is
-    different from a dropped round trip: retrying inside the hold reads the same
-    refusal back, but the hold is bounded, so a caller with budget for the rest
-    of it plus an attempt waits it out instead of reporting the runtime
-    unavailable while seconds of its own budget are still unspent. That is what
-    a digest handoff looks like from here, and failing it closed costs a hook
-    its answer for no reason. The wait is measured against the hold this request
-    was refused under, which the client records with the code; another runtime's
-    pacing is none of this hook's business and must not spend its budget.
+    An older client records its local hold so this caller can wait it out
+    when there is still time. A refusal without a hold has already been
+    handled by the native restart budget.
     """
 
     code = native_resident_client_failure_code()
-    if code == _CLIENT_TIMED_OUT:
+    if code in _CLIENT_TIMEOUT_CODES:
         return None
     key = native_resident_client_failure_hold_key()
+    if code == RESTART_BLOCKED_CODE and key is None:
+        return None
     remaining = math.inf if deadline is None else deadline - time.monotonic()
     hold = restart_hold_seconds_remaining(key) if code == RESTART_BLOCKED_CODE and key is not None else 0.0
     return hold if remaining >= hold + _RETRY_MIN_SECONDS else None
@@ -329,25 +349,26 @@ def _without_pass_through_blobs(payload: Mapping[str, object]) -> dict[str, obje
     return {key: _REDACTED if key in _PASS_THROUGH_ROOT_KEYS else value for key, value in payload.items()}
 
 
-def _envelope_call(
+def _envelope_facts(
     harness: str,
     event_name: str,
     payload: Mapping[str, object],
-    query: Callable[[dict[str, object]], dict[str, object]],
-    keys: frozenset[str],
     *,
     workspace: Path | str | None,
     home_dir: Path | str | None,
-    guard_home: Path | str | None,
-    deadline: float | None,
-) -> dict[str, object]:
-    """Send ``query(envelope)`` for one hook payload; the answer must carry exactly ``keys``."""
-
-    build = _envelope_builder(harness, event_name, payload, query, workspace=workspace, home_dir=home_dir)
-    result = _call(build, guard_home=guard_home, deadline=deadline, shape="envelope")
-    if not isinstance(result, dict) or set(result) != keys:
-        raise NativeHookAdapterError(_INVALID)
-    return result
+) -> _Built:
+    """Encode the same host and payload facts for the adapter and store."""
+    tagger = _Tagger()
+    return {
+        "harness": harness,
+        "event_name": event_name,
+        "payload": _tagged(tagger, payload),
+        "workspace": _optional_text(workspace),
+        "home_dir": _optional_text(home_dir),
+        "devin_project_dir": os.environ.get("DEVIN_PROJECT_DIR") or None,
+        "path_env": os.environ.get("PATH") or None,
+        "host": _host_facts(),
+    }, tagger
 
 
 def _envelope_builder(
@@ -359,24 +380,14 @@ def _envelope_builder(
     workspace: Path | str | None,
     home_dir: Path | str | None,
 ) -> _Builder:
-    """Build ``query(envelope)`` for one hook payload, optionally without its pass-through blobs."""
+    """Share request framing between live revalidation and action normalization."""
 
     def build(shrunk: bool) -> _Built | None:
-        source: Mapping[str, object] | None = _without_pass_through_blobs(payload) if shrunk else payload
+        source = _without_pass_through_blobs(payload) if shrunk else payload
         if source is None:
             return None
-        tagger = _Tagger()
-        envelope: dict[str, object] = {
-            "harness": harness,
-            "event_name": event_name,
-            "payload": _tagged(tagger, source),
-            "workspace": _optional_text(workspace),
-            "home_dir": _optional_text(home_dir),
-            "devin_project_dir": os.environ.get("DEVIN_PROJECT_DIR") or None,
-            "path_env": os.environ.get("PATH") or None,
-            "host": _host_facts(),
-        }
-        return query(envelope), tagger
+        facts, tagger = _envelope_facts(harness, event_name, source, workspace=workspace, home_dir=home_dir)
+        return query(facts), tagger
 
     return build
 
@@ -393,47 +404,18 @@ def native_action_envelope(
 ) -> dict[str, object]:
     """Return the resident's typed action envelope (``GuardActionEnvelope.to_dict`` shape)."""
 
-    return _envelope_call(
+    build = _envelope_builder(
         harness,
         event_name,
         payload,
-        lambda envelope: {"kind": "action_envelope", **envelope},
-        _ENVELOPE_KEYS,
-        workspace=workspace,
-        home_dir=home_dir,
-        guard_home=guard_home,
-        deadline=deadline,
-    )
-
-
-def native_review_query(
-    harness: str,
-    payload: Mapping[str, object],
-    review: Mapping[str, object],
-    *,
-    workspace: Path | str | None,
-    home_dir: Path | str | None,
-) -> dict[str, object]:
-    """Return the ``review_request`` query the resident builds one paused ``PreToolUse``'s request from.
-
-    ``review`` carries the pause's own facts (native result, receipt, request ID, binding).
-    """
-
-    build = _envelope_builder(
-        harness,
-        "PreToolUse",
-        payload,
-        lambda envelope: {"envelope": envelope, **review},
+        lambda facts: {"kind": "action_envelope", **facts},
         workspace=workspace,
         home_dir=home_dir,
     )
-    # The query rides inside a Guard store request with the same byte cap, so
-    # it leaves room for the queue call's own arguments.
-    request, _tagger = _build_request(build, _MAX_REQUEST_BYTES - _STORE_CALL_RESERVE_BYTES)
-    query = request["query"]
-    if not isinstance(query, dict):
+    result = _call(build, guard_home=guard_home, deadline=deadline, shape="envelope")
+    if not isinstance(result, dict) or set(result) != _ENVELOPE_KEYS:
         raise NativeHookAdapterError(_INVALID)
-    return query
+    return result
 
 
 def _plain(query: dict[str, object]) -> _Builder:
@@ -513,6 +495,5 @@ __all__ = [
     "hook_adapter_memo",
     "native_action_envelope",
     "native_command_text",
-    "native_review_query",
     "native_workspace_label",
 ]

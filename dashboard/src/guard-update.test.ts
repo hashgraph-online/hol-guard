@@ -1,7 +1,12 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import { buildGuardDaemonCandidatePorts, normalizeGuardUpdateStatus, updateReconnectSucceeded } from "./guard-api";
+import {
+  buildGuardDaemonCandidatePorts,
+  GuardDesktopHandoffError,
+  normalizeGuardUpdateStatus,
+  updateReconnectSucceeded,
+} from "./guard-api";
 import { AlphaChannelDialog } from "./alpha-update-channel-dialog";
 import { GuardUpdatePanel } from "./guard-update-panel";
 import {
@@ -9,7 +14,13 @@ import {
   readDismissedDesktopUpdateVersion,
   rememberDismissedDesktopUpdateVersion,
 } from "./guard-update-banner";
-import { desktopUpdateBannerModel } from "./guard-update-copy";
+import {
+  DESKTOP_HANDOFF_ALREADY_CURRENT,
+  DESKTOP_HANDOFF_FAILED,
+  desktopHandoffFailureMessage,
+  desktopUpdateBannerModel,
+  updateHelpCopy,
+} from "./guard-update-copy";
 
 function assert(condition: boolean, message: string): void {
   if (!condition) {
@@ -368,6 +379,44 @@ const suppressed = normalizeGuardUpdateStatus({
 assert(suppressed.update_suppressed === true, "update_suppressed should normalize");
 assert(suppressed.retry_command === "pipx install --force hol-guard", "retry_command should normalize");
 
+const plannerRetry = normalizeGuardUpdateStatus({
+  current_version: "2.0.741",
+  latest_version: "2.0.743",
+  auto_updatable: true,
+  update_available: true,
+  update_attempt_message: "Guard could not verify the pending release.",
+});
+assert(plannerRetry.update_suppressed !== true, "a planner refusal should still allow explicit retry");
+assert(
+  updateHelpCopy(plannerRetry, "idle") === "Guard could not verify the pending release.",
+  "the planner refusal should be visible even when a retry is available",
+);
+
+const attemptedAt = "2026-12-14T12:00:00+00:00";
+const completedPlannerAttempt = normalizeGuardUpdateStatus({
+  ...plannerRetry,
+  update_attempt_started_at: attemptedAt,
+  update_in_progress: false,
+});
+const plannerReconnect = {
+  expectedPreviousVersion: "2.0.741",
+  expectedLatestVersion: "2.0.743",
+  sawUpdateInProgress: false,
+  scheduledStartedAt: attemptedAt,
+};
+assert(
+  updateReconnectSucceeded(completedPlannerAttempt, plannerReconnect),
+  "reconnect should finish when the authenticated daemon reports this completed attempt",
+);
+assert(
+  !updateReconnectSucceeded(completedPlannerAttempt, { ...plannerReconnect, scheduledStartedAt: "older" }),
+  "an older attempt cannot complete the reconnect",
+);
+assert(
+  !updateReconnectSucceeded({ ...completedPlannerAttempt, update_in_progress: true }, plannerReconnect),
+  "a running attempt must not complete the reconnect",
+);
+
 const currentSeriesMarkup = renderToStaticMarkup(
   createElement(GuardUpdatePanel, {
     updateStatus: normalizeGuardUpdateStatus({
@@ -579,5 +628,34 @@ assert(
 );
 
 (globalThis as { window?: unknown }).window = priorWindow;
+
+// A hand-off failure names what happened. Only an unanswered request
+// "did not reach the app"; a refusal from Guard carries its own reason.
+assert(
+  desktopHandoffFailureMessage(new TypeError("Failed to fetch")) === DESKTOP_HANDOFF_FAILED,
+  "a network failure should say the request did not reach the app",
+);
+assert(
+  desktopHandoffFailureMessage(new DOMException("The operation was aborted.", "AbortError")) === DESKTOP_HANDOFF_FAILED,
+  "a timed-out request should say the request did not reach the app",
+);
+assert(
+  desktopHandoffFailureMessage(
+    new GuardDesktopHandoffError("Guard is already on the latest version.", "update_not_available", 400),
+  ) === DESKTOP_HANDOFF_ALREADY_CURRENT,
+  "an already-current refusal should not claim the request was lost",
+);
+const unmanagedMessage = desktopHandoffFailureMessage(
+  new GuardDesktopHandoffError("This install is not managed by the HOL Guard app.", "desktop_handoff_unavailable", 400),
+);
+assert(
+  unmanagedMessage.startsWith("This install is not managed by the HOL Guard app.") &&
+    !unmanagedMessage.includes("did not reach"),
+  "a daemon refusal should show the daemon's reason",
+);
+assert(
+  desktopHandoffFailureMessage(new GuardDesktopHandoffError("  ", "desktop_handoff_failed", 500)) === DESKTOP_HANDOFF_FAILED,
+  "an empty daemon reason should fall back to the menu-bar route",
+);
 
 console.log("guard-update.test.ts: all tests passed");

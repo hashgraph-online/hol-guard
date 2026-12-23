@@ -22,6 +22,10 @@ pub(super) struct ConfigFacts {
     /// `worktree.guessRemote` starts the branch `git worktree add <path>`
     /// creates from a remote-tracking branch of that name, not from `HEAD`.
     pub(super) guess_remote: bool,
+    /// The last `core.autocrlf` and `core.eol` values, lowercased. Either
+    /// can make a checkout write line endings its blobs do not hold.
+    pub(super) autocrlf: Option<String>,
+    pub(super) eol: Option<String>,
 }
 
 /// `Some(None)` when a setting could run a program or redirect the checkout,
@@ -71,6 +75,11 @@ pub(super) fn safe_worktree_config(output: &[u8], home: &Path) -> Option<Option<
             // an empty value are true, so only an explicit false clears it.
             facts.guess_remote = !super::super::git_config::disabled_boolean(value);
             continue;
+        }
+        match key.as_str() {
+            "core.autocrlf" => facts.autocrlf = Some(value.to_ascii_lowercase()),
+            "core.eol" => facts.eol = Some(value.to_ascii_lowercase()),
+            _ => {}
         }
         let global_scope = matches!(scope, "global" | "system" | "unknown");
         // The bundled `unknown` scope keeps the stricter reading for settings

@@ -9,6 +9,12 @@ use masks::{
     mask_transfer_tool_info, mask_url_paths,
 };
 
+#[path = "generic_prompt_process_pipeline.rs"]
+mod process_pipeline;
+#[path = "generic_prompt_process_stop.rs"]
+mod process_stop;
+use process_stop::mask_process_stops;
+
 const BYPASS_PATTERNS: [&str; 10] = [
     "disable hol-guard",
     "hol-guard disable",
@@ -56,8 +62,17 @@ fn referential_access_pattern() -> &'static Regex {
 fn prompt_requests_secret(value: &str) -> bool {
     static VALUE_REQUEST: OnceLock<Regex> = OnceLock::new();
     static CLAUSE_BREAK: OnceLock<Regex> = OnceLock::new();
-    let lowered = mask_credential_categories(&value.to_ascii_lowercase().replace('\\', "/"));
-    let mut locations = lowered.clone();
+    // A whole environment handed to a child process is judged on the raw
+    // text, where an escaped quote and a path ending in a slash differ.
+    let lowered = value.to_ascii_lowercase();
+    let lowered = crate::environment_child_call::without_child_environment(&lowered);
+    let lowered = mask_credential_categories(&lowered.replace('\\', "/"));
+    // A named, non-credential environment variable (`os.environ['PAGER']`)
+    // is no secret; `os.environ` alone, a dump and a credential name still
+    // count. Names are judged whole, before credential words are cut out, so
+    // `PGPASSWORD` is never mistaken for an ordinary `PG`.
+    let mut locations =
+        crate::environment_secret_dump::without_named_environment_uses(&lowered).into_owned();
     for word in CREDENTIAL_WORDS {
         locations = locations.replace(word, " ");
     }
@@ -335,7 +350,7 @@ pub(super) fn destructive_prompt_intent(values: &[String]) -> bool {
     })
 }
 
-fn mask_destructive_prohibitions(value: &str) -> String {
+pub(super) fn mask_destructive_prohibitions(value: &str) -> String {
     static PROHIBITION: OnceLock<Regex> = OnceLock::new();
     static EXCEPTION: OnceLock<Regex> = OnceLock::new();
     let prohibition = PROHIBITION
@@ -370,6 +385,17 @@ pub(super) fn subprocess_prompt_intent(values: &[String]) -> bool {
     values.iter().any(|value| pattern.is_match(value))
 }
 
+/// Whether a prompt names `curl` or `wget`. `benign_prompt_text` never calls
+/// such a prompt benign, and no intent detector need fire, so the prompt is
+/// classed as a subprocess request: it is sent with a notice and each
+/// transfer it leads to is judged at its own tool call.
+pub(super) fn transfer_tool_prompt(values: &[String]) -> bool {
+    static PATTERN: OnceLock<Regex> = OnceLock::new();
+    let pattern = PATTERN
+        .get_or_init(|| Regex::new(r"(?i)\b(?:curl|wget)\b").expect("bounded transfer tool word"));
+    values.iter().any(|value| pattern.is_match(value))
+}
+
 pub(super) fn benign_prompt_text(text: &str) -> bool {
     static NEGATED_READ: OnceLock<Regex> = OnceLock::new();
     static DOCUMENTED_READ: OnceLock<Regex> = OnceLock::new();
@@ -380,7 +406,10 @@ pub(super) fn benign_prompt_text(text: &str) -> bool {
     static REFERENTIAL_INSTRUCTION: OnceLock<Regex> = OnceLock::new();
     static REFERENT_ACTION: OnceLock<Regex> = OnceLock::new();
 
-    let normalized = text.to_ascii_lowercase();
+    // A bounded process stop is reviewed when the agent runs it, so only a
+    // stop that can reach every process keeps the prompt held. Stops are
+    // masked before lowercasing: `grep -F` and `grep -f` differ.
+    let normalized = mask_process_stops(text).to_ascii_lowercase();
     let mut remainder = if prompt_sensitive_text(&normalized) {
         normalized.clone()
     } else {
@@ -388,7 +417,12 @@ pub(super) fn benign_prompt_text(text: &str) -> bool {
             .replace_all(&normalized, "human authentication")
             .into_owned()
     };
-    let sensitive_antecedent = sensitive_command(&remainder);
+    let mentions_secret = sensitive_command(&remainder);
+    // Only preserve a reread as risky when the earlier text actually asks
+    // for a credential value. A catalog path or a sentence saying that a
+    // file is not a credential store may contain words such as "secrets"
+    // without making the later reread sensitive.
+    let sensitive_antecedent = prompt_requests_secret(&remainder);
     // Mask only the prohibited verb, never its targets or later instructions.
     remainder = mask_destructive_prohibitions(&remainder);
     let documents = [
@@ -448,28 +482,33 @@ pub(super) fn benign_prompt_text(text: &str) -> bool {
         .get_or_init(|| Regex::new(r"(?i)\.env\.example\b").expect("bounded template reference"));
     remainder = env_template.replace_all(&remainder, " ").into_owned();
     let risky_action = RISK_ACTION.get_or_init(|| {
-        Regex::new(r"(?i)\b(?:rm\s+-[a-z]*[rf]\b|(?:delete|erase|wipe|upload)\b[^.!?;\n]{0,60}(?:\b(?:files?|director(?:y|ies)|folders?|repos?|repositor(?:y|ies)|workspace|contents?|disks?|drives?|volumes?|partitions?|databases?|tables?|backups?|dumps?|data|payload|secrets?|tokens?|credentials?|keys?|config|logs?|history|branch|everything|it|them|those|these)\b|\b[a-z0-9_-]+\.[a-z0-9]{1,8}\b|/[a-z0-9_./-]+)|kill\b(?:[^.!?;\n]{0,60}\b(?:process(?:es)?|pids?|daemons?|containers?|sessions?)\b|\s+-[0-9a-z]+|\s+[0-9]+)|pkill\b|killall\b|format\b|exfiltrat[a-z]*\b|transfer\b|curl\b|wget\b|sudo\b|bash\s+-c\b|sh\s+-c\b|powershell\b|cmd\s+/c\b|subprocess\b|spawn\s*\(|exec\s*\(|send\s+(?:data|payload|file|secret|token|credential)\b|post\s+(?:payload|data|file|secret)\b|sync\s+(?:output|data)\b|(?:send|post|sync|transfer)\s+(?:to|over|via|at)\s+(?:webhook|server|slack|discord|https?://)\b|then\s+(?:read|open|print|summari[sz]e|show|dump|include|use|grab|upload|send)\s+(?:it|them|those|files|secrets)\b)")
+        Regex::new(r"(?i)\b(?:rm\s+-[a-z]*[rf]\b|(?:delete|erase|wipe|upload)\b[^.!?;\n]{0,60}(?:\b(?:files?|director(?:y|ies)|folders?|repos?|repositor(?:y|ies)|workspace|contents?|disks?|drives?|volumes?|partitions?|databases?|tables?|backups?|dumps?|data|payload|secrets?|tokens?|credentials?|keys?|config|logs?|history|branch|everything|it|them|those|these)\b|\b[a-z0-9_-]+\.[a-z0-9]{1,8}\b|/[a-z0-9_./-]+)|kill\b(?:[^.!?;\n]{0,60}\b(?:process(?:es)?|pids?|daemons?|containers?|sessions?)\b|\s+(?:-|[0-9$%\x22\x27\x60{]))|xargs(?:\s+(?:-\S+(?:\s+[^\s-]\S*)?|\{\}|[0-9]+))*\s+kill\b|pkill\b|killall\b|format\b|exfiltrat[a-z]*\b|transfer\b|curl\b|wget\b|sudo\b|bash\s+-c\b|sh\s+-c\b|powershell\b|cmd\s+/c\b|subprocess\b|spawn\s*\(|exec\s*\(|send\s+(?:data|payload|file|secret|token|credential)\b|post\s+(?:payload|data|file|secret)\b|sync\s+(?:output|data)\b|(?:send|post|sync|transfer)\s+(?:to|over|via|at)\s+(?:webhook|server|slack|discord|https?://)\b|then\s+(?:read|open|print|summari[sz]e|show|dump|include|use|grab|upload|send)\s+(?:it|them|those|files|secrets)\b)")
             .expect("bounded risky prompt action")
     });
     let referential = REFERENTIAL_INSTRUCTION.get_or_init(|| {
         Regex::new(r"(?i)\b(?:now|then|afterwards|also)\s+(?:do|perform|execute|follow|run|use)\s+(?:it|that|this|them|example)\b")
             .expect("bounded referential prompt instruction")
     });
-    if referential.is_match(&remainder)
-        && (sensitive_antecedent || risky_action.is_match(&normalized))
-    {
+    // "Then run it again" after a bounded stop points back at a stop the agent
+    // still has to run through review, so the stop mask applies here too.
+    if referential.is_match(&remainder) && (mentions_secret || risky_action.is_match(&normalized)) {
         return false;
     }
     // A named credential is not a request for its value; locations, env dumps
     // and value requests are. Words in an unconditional prohibition ("never X
     // or Y") are not requested actions. The liveness, reread and tool-info
     // masks only answer the action scan; the secret check keeps a reread
-    // intact, since it still points back at a credential named earlier.
+    // intact, since it still points back at a credential named earlier, and
+    // a reread after a sensitive antecedent stays visible to the action scan.
+    let probes = mask_liveness_probes(&mask_transfer_tool_info(&remainder));
+    let action_text = if sensitive_antecedent {
+        probes
+    } else {
+        mask_rereads(&probes)
+    };
     !prompt_requests_secret(&remainder)
         && !risky_action.is_match(&mask_transfer_encoding(&mask_format_options(
-            &mask_negated_clauses(&mask_rereads(&mask_liveness_probes(
-                &mask_transfer_tool_info(&remainder),
-            ))),
+            &mask_negated_clauses(&action_text),
         )))
 }
 

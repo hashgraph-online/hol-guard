@@ -15,19 +15,24 @@ const CWD: &str = r"C:\home\tester\project";
 fn context() -> crate::pretool::PathContext<'static> {
     crate::pretool::PathContext {
         literal_words: &[],
+        guard_home: None,
         home_dir: Some(HOME),
         cwd: Some(CWD),
         cdpath_unset: false,
         rustup_override_absent: false,
+        go_toolchain_inert: false,
         cargo_config_inert: false,
+        cargo_compiler_inert: false,
         npm_config_inert: false,
         pip_config_inert: false,
         python_environment_inert: false,
+        perl_environment_inert: false,
         shell_home_matches: false,
         ripgrep_config_absent: false,
         gem_config_absent: false,
         http_config_absent: false,
         openssl_config_absent: false,
+        ffreport_absent: false,
         psql_environment: Default::default(),
         creates_nothing: false,
     }
@@ -103,6 +108,21 @@ fn projects_literal_redirects_and_standard_input_read_as_data() {
             "cat package.json | sort  | head -3",
             false,
         ),
+        // A quoted literal target keeps its quotes, and each step of a list
+        // reads its own file.
+        ("wc -l < \"README.md\"", "cat \"README.md\" | wc -l", false),
+        ("cat <'README.md'", "cat 'README.md' | cat", false),
+        (
+            "wc -l < README.md; wc -l < CHANGELOG.md",
+            "cat README.md | wc -l ; cat CHANGELOG.md | wc -l",
+            false,
+        ),
+        // A loop over plain words is the list it writes out.
+        (
+            "for f in README.md CHANGELOG.md; do wc -l <\"$f\"; done",
+            "cat \"README.md\" | wc -l ; cat \"CHANGELOG.md\" | wc -l",
+            false,
+        ),
     ] {
         let projection = project(command, context()).unwrap_or_else(|| panic!("{command}"));
         // The test workspace does not exist, so no write is bounded.
@@ -164,7 +184,7 @@ fn keeps_redirects_that_can_execute_hide_input_or_reach_sensitive_paths_unprojec
         "echo hi > ../outside.txt",
         "echo hi > /etc/hosts",
         "echo hi > \"$HOME/notes.txt\"",
-        "echo hi >&2",
+        "echo hi >&-",
         "echo hi 3> notes.txt",
         "echo $(id) > notes.txt",
         "fd -X rm {} > /tmp/out.log",
@@ -179,6 +199,18 @@ fn keeps_redirects_that_can_execute_hide_input_or_reach_sensitive_paths_unprojec
         "wc -l < $FILE",
         "wc -l < \"$HOME/notes.txt\"",
         "wc -l < a.txt < b.txt",
+        "wc -l < \"a.txt\" < b.txt",
+        "wc -l < \"a b.txt\"",
+        "wc -l < \"-n\"",
+        "wc -l < \"a\"b.txt",
+        "wc -l < 'a'\"b\"",
+        "wc -l < \"unterminated",
+        "wc -l < \"$FILE\"",
+        "wc -l < \"`id`\"",
+        // A loop that writes keeps the construct's answer, and a pattern
+        // loop is not written out.
+        "for f in a.txt b.txt; do wc -l < $f > counts.txt; done",
+        "for f in *.txt; do wc -l < $f; done",
         "ls | wc -l < a.txt",
         "wc -l <&3",
         "cat <> notes.txt",
@@ -221,19 +253,24 @@ fn file_writes_never_follow_an_existing_symlink() {
     let cwd = root.to_str().unwrap().to_owned();
     let context = crate::pretool::PathContext {
         literal_words: &[],
+        guard_home: None,
         home_dir: Some(HOME),
         cwd: Some(&cwd),
         cdpath_unset: false,
         rustup_override_absent: false,
+        go_toolchain_inert: false,
         cargo_config_inert: false,
+        cargo_compiler_inert: false,
         npm_config_inert: false,
         pip_config_inert: false,
         python_environment_inert: false,
+        perl_environment_inert: false,
         shell_home_matches: false,
         ripgrep_config_absent: false,
         gem_config_absent: false,
         http_config_absent: false,
         openssl_config_absent: false,
+        ffreport_absent: false,
         psql_environment: Default::default(),
         creates_nothing: false,
     };
@@ -327,10 +364,13 @@ fn contained_commands_with_an_output_redirect_keep_protected_execution() {
         "review"
     };
     // The sandbox cannot keep a write outside the workspace: Linux mounts a
-    // private /tmp and macOS refuses it. That redirect stays at review.
+    // private /tmp and macOS refuses it. A scratch log directly in the
+    // temporary directory is written by the sink itself, so it stays
+    // contained; any other file there stays at review.
     for (command, action) in [
         ("pnpm test > out.log", contained),
-        ("pnpm test > /tmp/guard-test.log 2>&1", "review"),
+        ("pnpm test > /tmp/guard-test.log 2>&1", contained),
+        ("pnpm test > /tmp/guard-test.json 2>&1", "review"),
     ] {
         let result = crate::pretool::evaluate_pre_tool_envelope_with_context(
             "zcode",
@@ -440,12 +480,19 @@ fn array_and_json_encoded_command_copies_project_consistently() {
 }
 
 #[test]
-fn a_redirect_inside_shell_control_flow_keeps_the_allow_the_flat_list_earns() {
+fn a_redirect_inside_shell_control_flow_preserves_the_flat_list_safety_floor() {
+    // A shell-name lookup may print an alias or function definition. Redirection
+    // does not make the lookup itself proven metadata-only; neither shell form
+    // may silently regain unconditional Allow through redirect projection.
+    for command in [
+        "command -v rg >/dev/null; echo yes",
+        "if command -v rg >/dev/null; then echo yes; fi",
+    ] {
+        assert_ne!(evaluate(command).minimum_action, "allow", "{command}");
+    }
+
+    // Unrelated bounded, harmless shell-control-flow projections remain Allow.
     for (construct, flat) in [
-        (
-            "if command -v rg >/dev/null; then echo yes; fi",
-            "command -v rg >/dev/null; echo yes",
-        ),
         (
             "if true; then echo yes; fi >/dev/null",
             "true; echo yes >/dev/null",

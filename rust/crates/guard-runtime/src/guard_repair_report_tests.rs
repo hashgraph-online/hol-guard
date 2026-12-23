@@ -249,6 +249,39 @@ fn package_shims_and_the_queue_report_their_work() {
 }
 
 #[test]
+fn a_package_shim_dry_run_plans_only_shims_that_are_damaged_or_off_path() {
+    let states = json!([
+        {"manager": "npm", "integrity": "ok", "path_active": true},
+        {"manager": "uv", "integrity": "stale", "path_active": true},
+        {"manager": "pip", "integrity": "ok", "path_active": false},
+    ]);
+    let planned = only_step(
+        true,
+        json!({"step": "package_shims", "managers": ["npm", "uv", "pip", "go"],
+            "manager_states": states}),
+    );
+    assert_eq!(planned["status"], "planned");
+    assert_eq!(
+        planned["summary"],
+        "Would regenerate shims for: uv, pip, go."
+    );
+
+    let intact = only_step(
+        true,
+        json!({"step": "package_shims", "managers": ["npm"],
+            "manager_states": [{"manager": "npm", "integrity": "ok", "path_active": true}]}),
+    );
+    assert_eq!(intact["status"], "ok");
+    assert_eq!(
+        intact["summary"],
+        "Package-manager shims are intact and on PATH."
+    );
+
+    let unknown = only_step(true, json!({"step": "package_shims", "managers": ["npm"]}));
+    assert_eq!(unknown["status"], "planned");
+}
+
+#[test]
 fn an_unknown_step_or_op_is_refused() {
     let bytes = serde_json::to_vec(&json!({"schema": SCHEMA, "op": "report", "dry_run": false,
         "results": [{"step": "other"}]}))

@@ -17,7 +17,7 @@ use serde_json::{json, Map, Value};
 
 use super::super::auth::{
     authorize_initialize, authorize_session_write, authorize_token, authorize_write,
-    refreshed_session,
+    refreshed_session, token_matches,
 };
 use super::super::http::Request;
 use super::{read_state, NativeReads, ReadConfig};
@@ -36,6 +36,10 @@ const MAX_HANDLER_LIST_ITEMS: usize = 4_096;
 
 #[path = "daemon_edge_cloud_connect.rs"]
 pub(super) mod cloud_connect;
+#[path = "daemon_edge_context_assistance.rs"]
+pub(super) mod context_assistance;
+#[path = "daemon_edge_effects.rs"]
+mod effects;
 #[path = "daemon_edge_gate.rs"]
 mod gate;
 #[path = "daemon_edge_gate_config.rs"]
@@ -43,10 +47,12 @@ mod gate_config;
 #[path = "daemon_edge_headless.rs"]
 pub(super) mod headless;
 #[path = "daemon_edge_policy_write.rs"]
-mod policy_write;
+pub(super) mod policy_write;
+#[path = "daemon_edge_presence.rs"]
+mod presence;
 #[path = "daemon_edge_protection_repair.rs"]
 mod protection_repair;
-pub(super) use protection_repair::record_diagnostic;
+pub(in crate::daemon_edge) use protection_repair::record_diagnostic;
 #[path = "daemon_edge_reconnect.rs"]
 mod reconnect;
 #[path = "daemon_edge_resolve.rs"]
@@ -82,6 +88,182 @@ pub(super) fn respond(
     config: &ReadConfig,
     reads: &NativeReads,
 ) -> Option<(u16, Value, Option<String>, bool)> {
+    if request.method == "POST"
+        && (matches!(
+            request.path,
+            "/v1/agent-network/networks"
+                | "/v1/agent-network/join"
+                | "/v1/agent-network/envelopes"
+                | "/v1/agent-network/context/proposals"
+                | "/v1/agent-network/hooks/effect"
+                | "/v1/agent-network/work"
+                | "/v1/agent-network/agents"
+                | "/v1/agent-network/recovery"
+                | "/v1/agent-network/key-package"
+                | "/v1/agent-network/invite-preview"
+                | "/v1/agent-network/members"
+                | "/v1/agent-network/members/remove"
+                | "/v1/agent-network/commits"
+                | "/v1/agent-network/commits/rekey"
+                | "/v1/agent-network/encrypt"
+                | "/v1/agent-network/decrypt"
+                | "/v1/agent-network/broker/pair"
+                | "/v1/agent-network/connect-relay"
+                | "/v1/agent-network/broker/quote"
+                | "/v1/agent-network/broker/intent"
+                | "/v1/agent-network/broker/register"
+                | "/v1/agent-network/broker/registration"
+                | "/v1/agent-network/broker/membership/poll"
+                | "/v1/agent-network/broker/membership/queue"
+                | "/v1/agent-network/broker/membership/flush"
+                | "/v1/agent-network/broker/membership/configure"
+        ) || request
+            .path
+            .strip_prefix("/v1/agent-network/context/proposals/")
+            .is_some_and(|suffix| suffix.split('/').count() == 2)
+            || request
+                .path
+                .strip_prefix("/v1/agent-network/work/")
+                .is_some_and(|suffix| suffix.split('/').count() == 2)
+            || request
+                .path
+                .strip_prefix("/v1/agent-network/hooks/effect/")
+                .is_some_and(|suffix| suffix.split('/').count() == 2))
+    {
+        let caller = authorize_write(request, &config.token)?;
+        if !crate::guard_config_load::network_alpha_eligible() {
+            return Some((404, json!({"error":"not_found"}), caller.cors_origin, true));
+        }
+        let payload = read_body!(json_payload(request, body), caller.cors_origin.clone());
+        let payload = Value::Object(payload);
+        if !dashboard_network_payload_allowed(request.path, &payload)
+            && token_matches(request, &config.token) != Some(true)
+        {
+            return Some((
+                403,
+                json!({"error":"network_dashboard_context_only"}),
+                caller.cors_origin,
+                true,
+            ));
+        }
+        reads.report_activity();
+        let answer = if request.path.ends_with("/networks") {
+            crate::agent_network_local::create(config.guard_home(), &payload)
+        } else if request.path == "/v1/agent-network/invite-preview" {
+            crate::agent_network_local::preview_invite(config.guard_home(), &payload)
+        } else if request.path == "/v1/agent-network/key-package" {
+            crate::agent_network_local::key_package(config.guard_home())
+        } else if request.path == "/v1/agent-network/members" {
+            crate::agent_network_local::add_member(config.guard_home(), &payload)
+        } else if request.path == "/v1/agent-network/members/remove" {
+            crate::agent_network_local::remove_member(config.guard_home(), &payload)
+        } else if request.path == "/v1/agent-network/commits" {
+            crate::agent_network_local::apply_commit(config.guard_home(), &payload)
+        } else if request.path == "/v1/agent-network/commits/rekey" {
+            crate::agent_network_local::rotate_application_epoch(config.guard_home(), &payload)
+        } else if request.path == "/v1/agent-network/encrypt" {
+            crate::agent_network_local::encrypt(config.guard_home(), &payload)
+        } else if request.path == "/v1/agent-network/decrypt" {
+            crate::agent_network_local::decrypt_message(config.guard_home(), &payload)
+        } else if matches!(
+            request.path,
+            "/v1/agent-network/broker/pair" | "/v1/agent-network/connect-relay"
+        ) {
+            crate::agent_network_local::broker_pair(config.guard_home(), &payload)
+        } else if request.path == "/v1/agent-network/broker/quote" {
+            crate::agent_network_local::broker_quote(config.guard_home(), &payload)
+        } else if request.path == "/v1/agent-network/broker/intent" {
+            crate::agent_network_local::broker_intent(config.guard_home(), &payload)
+        } else if request.path == "/v1/agent-network/broker/register" {
+            crate::agent_network_local::broker_register(config.guard_home(), &payload)
+        } else if request.path == "/v1/agent-network/broker/registration" {
+            crate::agent_network_local::broker_registration_status(config.guard_home(), &payload)
+        } else if request.path == "/v1/agent-network/broker/membership/poll" {
+            crate::agent_network_local::broker_membership_poll(config.guard_home(), &payload)
+        } else if request.path == "/v1/agent-network/broker/membership/queue" {
+            crate::agent_network_local::broker_membership_queue(config.guard_home(), &payload)
+        } else if request.path == "/v1/agent-network/broker/membership/flush" {
+            crate::agent_network_local::broker_membership_flush(config.guard_home(), &payload)
+        } else if request.path == "/v1/agent-network/broker/membership/configure" {
+            crate::agent_network_local::broker_membership_configure(config.guard_home(), &payload)
+        } else if request.path.ends_with("/join") {
+            crate::agent_network_local::join(config.guard_home(), &payload)
+        } else if request.path.ends_with("/agents") {
+            crate::agent_network_local::register_agent(config.guard_home(), &payload)
+        } else if request.path == "/v1/agent-network/recovery" {
+            crate::agent_network_local::recovery(
+                config.guard_home(),
+                payload.get("action").and_then(Value::as_str),
+            )
+        } else if request.path.ends_with("/context/proposals") {
+            crate::agent_network_local::propose_context(config.guard_home(), &payload)
+        } else if request.path.ends_with("/hooks/effect") {
+            crate::agent_network_local::hook_effect(config.guard_home(), &payload)
+        } else if let Some(suffix) = request.path.strip_prefix("/v1/agent-network/hooks/effect/") {
+            let mut segments = suffix.split('/');
+            let effect_digest = segments.next().unwrap_or_default();
+            let action = segments.next().unwrap_or_default();
+            crate::agent_network_local::hook_effect_action(
+                config.guard_home(),
+                effect_digest,
+                action,
+            )
+        } else if request.path.ends_with("/work") {
+            crate::agent_network_local::work_request(config.guard_home(), &payload)
+        } else if let Some(suffix) = request.path.strip_prefix("/v1/agent-network/work/") {
+            let mut segments = suffix.split('/');
+            let encoded = segments.next().unwrap_or_default();
+            let action = segments.next().unwrap_or_default();
+            match percent_encoding::percent_decode_str(encoded).decode_utf8() {
+                Ok(work_id) => crate::agent_network_local::work_action(
+                    config.guard_home(),
+                    &work_id,
+                    action,
+                    &payload,
+                ),
+                Err(_) => (400, json!({"error":"validation_failed"})),
+            }
+        } else if let Some(suffix) = request
+            .path
+            .strip_prefix("/v1/agent-network/context/proposals/")
+        {
+            let mut segments = suffix.split('/');
+            let encoded = segments.next().unwrap_or_default();
+            let action = segments.next().unwrap_or_default();
+            match percent_encoding::percent_decode_str(encoded).decode_utf8() {
+                Ok(package_id) => crate::agent_network_local::context_action(
+                    config.guard_home(),
+                    &package_id,
+                    action,
+                    &payload,
+                ),
+                Err(_) => (404, json!({"error":"not_found"})),
+            }
+        } else {
+            crate::agent_network_local::admit(config.guard_home(), &payload)
+        };
+        return Some((answer.0, answer.1, caller.cors_origin, true));
+    }
+    if request.method == "POST"
+        && request
+            .path
+            .strip_prefix("/v1/agent-network/agents/")
+            .is_some_and(|suffix| suffix.split('/').count() == 2)
+    {
+        let caller = authorize_write(request, &config.token)?;
+        let payload = read_body!(json_payload(request, body), caller.cors_origin.clone());
+        reads.report_activity();
+        let mut segments = request.path["/v1/agent-network/agents/".len()..].split('/');
+        let agent_id = segments.next().unwrap_or_default();
+        let action = segments.next().unwrap_or_default();
+        let answer = crate::agent_network_local::review_agent(
+            config.guard_home(),
+            agent_id,
+            action,
+            &Value::Object(payload),
+        );
+        return Some((answer.0, answer.1, caller.cors_origin, true));
+    }
     if request.method == "POST"
         && matches!(
             request.path,
@@ -119,6 +301,33 @@ pub(super) fn respond(
             route_calls::respond(args, &payload, route_calls::extension_control(config))?;
         return Some((status, body, caller.cors_origin, no_store));
     }
+    if request.method == "POST" && effects::writes(request.path) {
+        let caller = authorize_write(request, &config.token)?;
+        let payload = read_body!(json_payload(request, body), caller.cors_origin.clone());
+        reads.report_activity();
+        // The gate may have run, so the edge answers and never relays.
+        let (status, body) =
+            effects::post(request.path, &payload, config, reads).unwrap_or((DROPPED, Value::Null));
+        return Some((status, body, caller.cors_origin, true));
+    }
+    if request.method == "POST" && presence::writes(request.path) {
+        let caller = authorize_write(request, &config.token)?;
+        let payload = read_body!(json_payload(request, body), caller.cors_origin.clone());
+        reads.report_activity();
+        // The gate may have run, so the edge answers and never relays.
+        let (status, body) =
+            presence::post(request.path, &payload, config, reads).unwrap_or((DROPPED, Value::Null));
+        return Some((status, body, caller.cors_origin, true));
+    }
+    if request.method == "POST" && context_assistance::writes(request.path) {
+        let caller = authorize_write(request, &config.token)?;
+        let payload = read_body!(json_payload(request, body), caller.cors_origin.clone());
+        reads.report_activity();
+        // The gate may have run, so the edge answers and never relays.
+        let (status, body, no_store) = context_assistance::post(request.path, &payload, config)
+            .unwrap_or((DROPPED, Value::Null, false));
+        return Some((status, body, caller.cors_origin, no_store));
+    }
     if let Some((name, args)) = (request.method == "POST")
         .then(|| route_calls::resident_route(request.path, config.user_home.as_deref()))
         .flatten()
@@ -127,7 +336,7 @@ pub(super) fn respond(
         let payload = read_body!(json_payload(request, body), caller.cors_origin.clone());
         reads.report_activity();
         let (status, body, no_store) =
-            route_calls::respond(args, &payload, route_calls::call_resident(config, name))?;
+            route_calls::respond_resident(config, reads, name, args, &payload)?;
         return Some((status, body, caller.cors_origin, no_store));
     }
     if request.method == "POST"
@@ -144,6 +353,16 @@ pub(super) fn respond(
         // The gate may have run, so an unanswered write closes the connection.
         let (status, body) = answer.unwrap_or((DROPPED, Value::Null));
         return Some((status, body, caller.cors_origin, false));
+    }
+    if let Some(request_id) = (request.method == "POST")
+        .then(|| super::requests::runtime_upgrade_target(request.path))
+        .flatten()
+    {
+        let caller = authorize_write(request, &config.token)?;
+        let payload = read_body!(json_payload(request, body), caller.cors_origin.clone());
+        reads.report_activity();
+        let (status, body) = super::requests::runtime_upgrade(request_id, &payload, config, reads)?;
+        return Some((status, body, caller.cors_origin, true));
     }
     if let Some((name, args)) = (request.method == "POST")
         .then(|| route_calls::route(request.path))
@@ -335,6 +554,261 @@ pub(super) fn respond(
 /// the resident library process, with the server state they share loaded
 /// from the Guard home, and `404` a path none of them names. Hook posts are
 /// the hook path's, never a control handler's.
+fn dashboard_network_payload_allowed(path: &str, body: &Value) -> bool {
+    let exact_fields = |expected: &[&str]| {
+        body.as_object().is_some_and(|fields| {
+            fields.len() == expected.len() && expected.iter().all(|key| fields.contains_key(*key))
+        })
+    };
+    match path {
+        "/v1/agent-network/broker/quote" if body.get("link_existing_uaid").is_some() => {
+            exact_fields(&[
+                "agent_ref",
+                "network_id",
+                "display_name",
+                "declared_provider",
+                "link_existing_uaid",
+            ])
+        }
+        "/v1/agent-network/broker/quote" => exact_fields(&["agent_ref", "network_id"]),
+        "/v1/agent-network/broker/intent"
+            if body["check_link"] == true && body["quote_id"].is_null() =>
+        {
+            exact_fields(&["intent_id", "quote_id", "check_link"])
+        }
+        "/v1/agent-network/broker/intent" => exact_fields(&["intent_id", "quote_id"]),
+        "/v1/agent-network/connect-relay" => exact_fields(&["pairing_code"]),
+        "/v1/agent-network/broker/register" if body.get("list_owned").is_some() => {
+            exact_fields(&["list_owned", "offset"])
+        }
+        "/v1/agent-network/broker/register" if body.get("link_existing_uaid").is_some() => {
+            exact_fields(&[
+                "intent_id",
+                "display_name",
+                "declared_provider",
+                "link_existing_uaid",
+            ])
+        }
+        "/v1/agent-network/broker/register" => exact_fields(&[
+            "intent_id",
+            "display_name",
+            "declared_provider",
+            "quote_id",
+            "accepted_fee_credits",
+        ]),
+        "/v1/agent-network/broker/registration" if body.get("legacy_runtime_id").is_some() => {
+            exact_fields(&["legacy_runtime_id"])
+        }
+        "/v1/agent-network/broker/pair" if body.get("profile_version") == Some(&json!(1)) => {
+            match body["action"].as_str() {
+                Some("list") => exact_fields(&["profile_version", "action"]),
+                Some("setup") => exact_fields(&["profile_version", "action", "scope", "name"]),
+                Some("create") => {
+                    exact_fields(&["profile_version", "action", "scope", "name", "request_id"])
+                }
+                Some("default" | "request_device" | "review_devices") => {
+                    exact_fields(&["profile_version", "action", "scope", "profile_id"])
+                }
+                Some("approve_device" | "deny_device") => exact_fields(&[
+                    "profile_version",
+                    "action",
+                    "scope",
+                    "profile_id",
+                    "request_id",
+                ]),
+                Some("remove_device") => exact_fields(&[
+                    "profile_version",
+                    "action",
+                    "scope",
+                    "profile_id",
+                    "device_id",
+                ]),
+                Some("rename") => exact_fields(&[
+                    "profile_version",
+                    "action",
+                    "scope",
+                    "profile_id",
+                    "expected_name",
+                    "name",
+                ]),
+                _ => false,
+            }
+        }
+        "/v1/agent-network/broker/pair" if body.get("agent_ref").is_some() => {
+            exact_fields(&["intent_id", "runtime_id", "agent_ref"])
+        }
+        "/v1/agent-network/broker/registration" | "/v1/agent-network/broker/pair" => {
+            exact_fields(&["intent_id", "runtime_id"])
+        }
+        "/v1/agent-network/encrypt" => body.get("context_documents").is_some(),
+        "/v1/agent-network/hooks/effect" => {
+            body.get("effect").and_then(Value::as_str) == Some("Submit")
+                && body
+                    .pointer("/binding/content_class")
+                    .and_then(Value::as_str)
+                    == Some("encrypted_context")
+        }
+        _ if path.starts_with("/v1/agent-network/hooks/effect/") => {
+            path.ends_with("/cancel") && exact_fields(&[])
+        }
+        _ if path.starts_with("/v1/agent-network/work/") => {
+            matches!(
+                path.rsplit('/').next(),
+                Some("cancel" | "pause" | "stop" | "expire")
+            ) && exact_fields(&[])
+        }
+        _ => true,
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn dashboard_broker_requests_keep_paid_and_link_payloads_separate() {
+    for (path, allowed, refused) in [
+        (
+            "/v1/agent-network/broker/register",
+            json!({"intent_id":"intent","display_name":"agent","declared_provider":"other","link_existing_uaid":"fixture"}),
+            json!({"intent_id":"intent","display_name":"agent","declared_provider":"other","link_existing_uaid":"fixture","quote_id":"id","accepted_fee_credits":7}),
+        ),
+        (
+            "/v1/agent-network/broker/quote",
+            json!({"agent_ref":"agent","network_id":"network"}),
+            json!({"owner_key":"key","runtime_id":"id"}),
+        ),
+        (
+            "/v1/agent-network/broker/register",
+            json!({"intent_id":"intent","display_name":"agent","declared_provider":"other",
+                "quote_id":"id","accepted_fee_credits":7}),
+            json!({"owner_key":"key","display_name":"agent","declared_provider":"other",
+                "link_existing_uaid":"fixture"}),
+        ),
+        (
+            "/v1/agent-network/broker/registration",
+            json!({"intent_id":"intent","runtime_id":"id"}),
+            json!({"runtime_id":"id"}),
+        ),
+        (
+            "/v1/agent-network/broker/registration",
+            json!({"legacy_runtime_id":"id"}),
+            json!({"legacy_runtime_id":"id","owner_key":"key"}),
+        ),
+        (
+            "/v1/agent-network/broker/pair",
+            json!({"profile_version":1,"action":"list"}),
+            json!({"profile_version":1,"action":"list","owner_key":"key"}),
+        ),
+        (
+            "/v1/agent-network/broker/pair",
+            json!({"profile_version":1,"action":"setup","scope":"current","name":"River"}),
+            json!({"profile_version":1,"action":"setup","profile_id":"id","name":"River"}),
+        ),
+        (
+            "/v1/agent-network/broker/pair",
+            json!({"profile_version":1,"action":"approve_device","scope":"current","profile_id":"id","request_id":"request"}),
+            json!({"profile_version":1,"action":"approve_device","scope":"current","profile_id":"id","machine_id":"machine"}),
+        ),
+        (
+            "/v1/agent-network/broker/pair",
+            json!({"profile_version":1,"action":"rename","scope":"current","profile_id":"id","expected_name":"River","name":"Studio"}),
+            json!({"profile_version":1,"action":"rename","scope":"current","profile_id":"id","name":"Studio"}),
+        ),
+        (
+            "/v1/agent-network/broker/pair",
+            json!({"intent_id":"intent","runtime_id":"id"}),
+            json!({"legacy_runtime_id":"id"}),
+        ),
+        (
+            "/v1/agent-network/broker/pair",
+            json!({"intent_id":"intent","runtime_id":"id"}),
+            json!({"pairing_code":"fixture"}),
+        ),
+        (
+            "/v1/agent-network/broker/pair",
+            json!({"intent_id":"intent","runtime_id":"id","agent_ref":"managed"}),
+            json!({"intent_id":"intent","runtime_id":"id","agent_ref":"managed","network_id":"other"}),
+        ),
+    ] {
+        assert!(dashboard_network_payload_allowed(path, &allowed), "{path}");
+        assert!(!dashboard_network_payload_allowed(path, &refused), "{path}");
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn agent_network_dashboard_cannot_use_general_encryption_or_hook_effects() {
+    let cancel = format!("/v1/agent-network/hooks/effect/{}/cancel", "a".repeat(64));
+    assert!(dashboard_network_payload_allowed(&cancel, &json!({})));
+    assert!(!dashboard_network_payload_allowed(
+        &cancel,
+        &json!({"force":true})
+    ));
+    assert!(!dashboard_network_payload_allowed(
+        &cancel.replace("cancel", "submit"),
+        &json!({})
+    ));
+    let encrypt = "/v1/agent-network/encrypt";
+    let hook = "/v1/agent-network/hooks/effect";
+    let intent = "/v1/agent-network/broker/intent";
+    assert!(dashboard_network_payload_allowed(
+        intent,
+        &json!({"intent_id":"i","quote_id":null,"check_link":true})
+    ));
+    assert!(!dashboard_network_payload_allowed(
+        intent,
+        &json!({"intent_id":"i","quote_id":"paid","check_link":true})
+    ));
+    assert!(!dashboard_network_payload_allowed(
+        intent,
+        &json!({"intent_id":"i","quote_id":null,"check_link":true,"uaid":"other"})
+    ));
+    assert!(dashboard_network_payload_allowed(
+        encrypt,
+        &json!({"context_documents":{}})
+    ));
+    assert!(!dashboard_network_payload_allowed(
+        encrypt,
+        &json!({"plaintext":"AA=="})
+    ));
+    assert!(!dashboard_network_payload_allowed(
+        encrypt,
+        &json!({"context":{}})
+    ));
+    assert!(dashboard_network_payload_allowed(
+        hook,
+        &json!({"effect":"Submit","binding":{"content_class":"encrypted_context"}})
+    ));
+    assert!(!dashboard_network_payload_allowed(
+        hook,
+        &json!({"effect":"Execute","binding":{"content_class":"encrypted_context"}})
+    ));
+    assert!(!dashboard_network_payload_allowed(
+        hook,
+        &json!({"effect":"Submit","binding":{"content_class":"work"}})
+    ));
+}
+
+#[cfg(test)]
+#[test]
+fn agent_network_dashboard_retains_work_cancellation_without_authorizing_execution() {
+    assert!(dashboard_network_payload_allowed(
+        "/v1/agent-network/work/sample/cancel",
+        &json!({})
+    ));
+    for action in [
+        "approve",
+        "start",
+        "result",
+        "control",
+        "control-receipt",
+        "unknown",
+    ] {
+        assert!(!dashboard_network_payload_allowed(
+            &format!("/v1/agent-network/work/sample/{action}"),
+            &json!({})
+        ));
+    }
+}
+
 fn control_post(
     request: &Request<'_>,
     body: &[u8],
@@ -384,12 +858,29 @@ fn control_post(
         let (status, body) = answer?;
         return Some((status, body, caller.cors_origin, false));
     }
+    if request.path == "/v1/cloud/connect" && payload.contains_key("network_enrollment") {
+        if !cfg!(feature = "agent_network_mls")
+            || !crate::guard_config_load::network_alpha_eligible()
+            || !crate::guard_config_load::agent_networks_enabled(config.guard_home())
+        {
+            return Some((404, json!({"error":"not_found"}), caller.cors_origin, true));
+        }
+        if payload.len() != 1 || payload.get("network_enrollment") != Some(&Value::Bool(true)) {
+            return Some((
+                400,
+                json!({"error":"invalid_request"}),
+                caller.cors_origin,
+                true,
+            ));
+        }
+        args.insert("network_enrollment".to_owned(), Value::Bool(true));
+    }
     if let Some(answer) = cloud_connect::post(request.path, config, args.clone()) {
         let (status, body) = answer?;
         return Some((status, body, caller.cors_origin, false));
     }
     if request.path == "/v1/protection/repair" {
-        let (status, body) = protection_repair::protection_repair(&payload, config, port)?;
+        let (status, body) = protection_repair::protection_repair(&payload, config, reads, port)?;
         return Some((status, body, caller.cors_origin, false));
     }
     if let Some(answer) = headless::post(request.path, &payload, config, args) {

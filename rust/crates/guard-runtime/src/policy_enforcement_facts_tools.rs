@@ -188,7 +188,13 @@ pub(crate) fn risk_classes(
         }
         PreToolActionTypeV1::FileWrite => {}
         PreToolActionTypeV1::Package => risks.push("package_script"),
-        PreToolActionTypeV1::McpTool if reason_code == "native_pure_constant_eval" => {}
+        // A constant-only eval, or a Claude app tool its own in-process
+        // server serves, has no third-party tool behind it.
+        PreToolActionTypeV1::McpTool
+            if matches!(
+                reason_code,
+                "native_pure_constant_eval" | "native_claude_host_tool"
+            ) => {}
         PreToolActionTypeV1::McpTool => risks.push("mcp_dangerous_tool"),
         PreToolActionTypeV1::Network => risks.push("network_egress"),
         PreToolActionTypeV1::ProcessService => risks.push("persistence"),
@@ -205,6 +211,7 @@ pub(crate) fn risk_classes(
                 reason_code,
                 "native_agent_task_metadata"
                     | "native_omp_agent_task"
+                    | "native_omp_goal_state"
                     | "native_omp_edit_without_header"
                     | "native_omp_edit_without_target"
                     | "native_pure_constant_eval"

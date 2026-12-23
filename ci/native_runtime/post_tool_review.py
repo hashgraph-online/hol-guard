@@ -14,19 +14,19 @@ import json
 import math
 import time
 from collections.abc import Mapping
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal, cast
 
 from codex_plugin_scanner.guard import native_runtime
 from codex_plugin_scanner.guard.native_resident_client import native_resident_client_request
-from codex_plugin_scanner.guard.native_response_decoder import native_error
-from codex_plugin_scanner.guard.native_route_receipt import record_native_hook_result
 from codex_plugin_scanner.guard.native_runtime_resilience import (
     native_record_overload,
     native_record_resident_failure,
     native_record_resident_success,
 )
+from codex_plugin_scanner.guard.native_transport_error import native_error
 
 ModelOutputAction = Literal[
     "allow_original",
@@ -123,6 +123,24 @@ _RESIDENT_PROTOCOL_FEATURE = "resident-protocol-v2"
 # The response decoder no longer re-checks the receipt; only a resident that
 # checks its own answer may be trusted with a PostToolUse review.
 _SELF_CHECK_FEATURE = "edge-self-check-v1"
+_BENCHMARK_ROUTE: ContextVar[Literal["native_resident", "native_fail_safe"] | None] = ContextVar(
+    "guard_benchmark_hook_route", default=None
+)
+
+
+def reset_native_hook_route() -> None:
+    _BENCHMARK_ROUTE.set(None)
+
+
+def native_hook_route() -> Literal["native_resident", "native_fail_safe"] | None:
+    return _BENCHMARK_ROUTE.get()
+
+
+def _record_route(
+    route: Literal["native_resident", "native_fail_safe"], result: HookReviewResponse | None
+) -> HookReviewResponse | None:
+    _BENCHMARK_ROUTE.set(route)
+    return result
 
 
 def response_from_payload(payload: object) -> HookReviewResponse | None:
@@ -142,7 +160,14 @@ def response_from_payload(payload: object) -> HookReviewResponse | None:
             "receipt",
         }
         if not required <= set(decoded) or set(decoded) - (
-            required | {"request_id", "harness_response", "containment_route"}
+            required
+            | {
+                "request_id",
+                "harness_response",
+                "containment_route",
+                "requires_approval",
+                "recording_only_response",
+            }
         ):
             return None
         # A PostToolUse answer is never routed into the containment sink.
@@ -157,6 +182,8 @@ def response_from_payload(payload: object) -> HookReviewResponse | None:
             or not harness
             or len(harness) > 64
             or not isinstance(decoded.get("result"), dict)
+            or ("requires_approval" in decoded and not isinstance(decoded["requires_approval"], bool))
+            or ("recording_only_response" in decoded and not isinstance(decoded["recording_only_response"], bool))
         ):
             return None
         request_id = decoded.get("request_id")
@@ -229,14 +256,14 @@ def review_post_tool_native(
     del observe_mode
     status = native_runtime.native_runtime_status()
     if not status.available or not status.compatible or status.identity is None:
-        return record_native_hook_result("native_fail_safe", None)
+        return _record_route("native_fail_safe", None)
 
     deadline_monotonic, deadline_budget_ms = _capture_native_deadline(request)
     if policy_snapshot is None:
-        return record_native_hook_result("native_fail_safe", None)
+        return _record_route("native_fail_safe", None)
     generation = policy_snapshot.get("generation")
     if isinstance(generation, bool) or not isinstance(generation, int) or generation <= 0:
-        return record_native_hook_result("native_fail_safe", None)
+        return _record_route("native_fail_safe", None)
     envelope = {
         "schema": "guard-hook-envelope.v2",
         "request_id": request.request_id,
@@ -262,7 +289,7 @@ def review_post_tool_native(
     }
     input_text = json.dumps(envelope, separators=(",", ":"), ensure_ascii=False)
     if len(encoded := input_text.encode("utf-8")) > _MAX_REQUEST_BYTES:
-        return record_native_hook_result("native_fail_safe", None)
+        return _record_route("native_fail_safe", None)
     resident_output = None
     resident_supported = status.capabilities is not None and {
         _RESIDENT_PROTOCOL_FEATURE,
@@ -284,11 +311,11 @@ def review_post_tool_native(
         resident_error = native_error(resident_payload)
         if resident_error == "native_overloaded":
             native_record_overload(status.identity.sha256, request.guard_home)
-            return record_native_hook_result("native_fail_safe", None)
+            return _record_route("native_fail_safe", None)
         response = response_from_payload(resident_payload)
         if response is not None:
             native_record_resident_success(status.identity.sha256, request.guard_home)
-            return record_native_hook_result("native_resident", response)
+            return _record_route("native_resident", response)
         failure_reason = resident_error or "native_resident_invalid_response"
     else:
         failure_reason = "native_resident_unavailable" if resident_supported else "native_resident_protocol_unsupported"
@@ -298,4 +325,4 @@ def review_post_tool_native(
         request.guard_home,
         reason=failure_reason,
     )
-    return record_native_hook_result("native_fail_safe", None)
+    return _record_route("native_fail_safe", None)

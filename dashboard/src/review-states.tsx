@@ -17,6 +17,7 @@ import {
   watchProtectedOutcome,
 } from "./approval-center-utils";
 import type {
+  GuardApprovalGatePublicConfig,
   GuardApprovalRequest,
   GuardCodexResumeResult,
   GuardProtectionState,
@@ -24,6 +25,11 @@ import type {
 } from "./guard-types";
 import { normalizeGuardAction } from "./guard-action";
 import { LoggedActionPanel } from "./logged-action-panel";
+import { explainMcpCall } from "./mcp-call/explain-mcp-call";
+import { McpCallCard } from "./mcp-call/mcp-call-card";
+import { BrowserBurstSteps } from "./browser-call/browser-burst-steps";
+import { BrowserCallCard } from "./browser-call/browser-call-card";
+import { parseBrowserCard } from "./mcp-call/browser-card";
 import { protectionHealthFor, unavailableProtectionHealth, useProtectionPresentationState } from "./protection-health";
 
 const PROTECTION_APPEARANCE = {
@@ -198,7 +204,30 @@ export function ReviewEmptyState({ runtime, resolutionMessage, codexResume, onRe
   );
 }
 
-export function PrimaryActionCard({ item }: { item: GuardApprovalRequest }) {
+export function PrimaryActionCard({
+  item,
+  approvalGate,
+}: {
+  item: GuardApprovalRequest;
+  approvalGate?: GuardApprovalGatePublicConfig | null;
+}) {
+  const mcpCall = explainMcpCall(item);
+  const browserCard = parseBrowserCard(item.browser_card);
+  if (mcpCall !== null && browserCard !== null) {
+    return <BrowserCallCard item={item} card={browserCard} explanation={mcpCall} approvalGate={approvalGate} />;
+  }
+  if (mcpCall !== null) {
+    return (
+      <>
+        <McpCallCard item={item} explanation={mcpCall} />
+        <BrowserBurstSteps requestId={item.request_id} />
+      </>
+    );
+  }
+  return <LoggedActionCard item={item} />;
+}
+
+function LoggedActionCard({ item }: { item: GuardApprovalRequest }) {
   const action = buildPrimaryReviewAction(item);
   const workingDirectory = resolveRequestWorkingDirectory(item);
   const agentIntent = resolveAgentStatedIntent(item);
@@ -261,6 +290,8 @@ export function buildWhatWouldHappen(item: GuardApprovalRequest): string | null 
   if (isWatchOnlyObservation(item)) {
     return `Watch allowed this action to continue. ${watchProtectedOutcome(item)}`;
   }
+  // The MCP card says what the call does and why Guard paused it, so it has no generic line to add.
+  if (explainMcpCall(item) !== null) return null;
   const type = item.artifact_type;
   if (type?.includes("file_write") || type?.includes("file_read")) {
     return `Without Guard, ${harnessDisplayName(item.harness)} would access "${item.artifact_name ?? item.artifact_id}" immediately. Guard paused it so you can review first.`;

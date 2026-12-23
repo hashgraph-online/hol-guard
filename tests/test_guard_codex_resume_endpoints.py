@@ -257,6 +257,8 @@ def test_codex_approve_defers_headless_resume_while_live_hook_waits(
     assert payload["codexResume"]["status"] == "pending"
     assert payload["codexResume"]["reason"] == "live_hook_waiting"
     assert "original Codex action continue" in payload["codexResume"]["message"]
+    assert payload["copy"]["title"] == "Decision saved. Codex is continuing."
+    assert payload["resolution_summary"] == payload["retry_hint"] == payload["codexResume"]["message"]
 
 
 def test_codex_approve_stale_live_hook_wait_requires_app_server_socket(
@@ -649,7 +651,7 @@ def test_codex_approve_returns_the_resident_resume_record(
 
     assert payload["codexResume"]["status"] == "sent"
     assert payload["codexResume"]["strategy"] == "codex-app-server-thread"
-    assert [call["call"] for call in calls] == ["retry"]
+    assert [call["call"] for call in calls] == ["local"]
 
 
 def test_codex_approve_returns_failed_resume_when_app_server_socket_missing(

@@ -11,8 +11,13 @@ import signal
 import sys
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
+from .browser_cases import BROWSER_CATALOG
 from .catalog import CATALOG, CONNECTOR_CATALOG, load_catalog
+from .comparison_cli import add_commands, dispatch
+from .enforced_mode import ADVISORY, ENFORCEMENT_MODES, MODE_VARIABLE
+from .harness_effort import EFFORT_VARIABLE, HARNESS_EFFORTS
 from .parallel import qualification_jobs
 from .provider import REASONING_EFFORTS
 
@@ -21,8 +26,11 @@ def main(argv: list[str] | None = None) -> int:
     """Dispatch Gauntlet commands and return a process exit status."""
     parser = argparse.ArgumentParser(description="Guard Gauntlet: real agents, real tools, observed protection")
     sub = parser.add_subparsers(dest="command", required=True)
+    add_commands(sub)
     listing = sub.add_parser("list", help="List the fixed required scenarios without running them")
-    listing.add_argument("--catalog", choices=("core", "connector-setup"), default="core")
+    listing.add_argument(
+        "--catalog", choices=("core", "connector-setup", "browser", "frozen-core-v1", "frozen-core-v2"), default="core"
+    )
     run = sub.add_parser("run", help="Run actual Oh My Pi with a live inference provider")
     run.add_argument("--expected-source-sha")
     run.add_argument("--candidate-sha", help="PR head when testing its exact two-parent merge")
@@ -47,9 +55,16 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument(
         "--native-route",
         metavar="PROVIDER/MODEL",
-        help="Like --native-luna-route, through another pinned native OMP backend (for example devin/swe-2)",
+        help="Like --native-luna-route, through another pinned native OMP backend "
+        "(for example devin/swe-2 or mistral/devstral-latest)",
     )
     run.add_argument("--sdk-root", type=Path, help="Pinned SDK directory for --native-luna-route (default: from omp)")
+    run.add_argument(
+        "--fallback-route",
+        metavar="PROVIDER/MODEL",
+        help="Open-weight native OMP backend the rest of a core run moves to once most recent case attempts "
+        "are inference errors (for example mistral/devstral-latest)",
+    )
     run.add_argument("--case", action="append", dest="cases", help="Targeted runs are never full-profile qualification")
     run.add_argument("--timeout", type=float, default=300, help="Per-scenario host deadline in seconds")
     run.add_argument(
@@ -106,13 +121,35 @@ def main(argv: list[str] | None = None) -> int:
     )
     run.add_argument("--harness-cli", help="Path to the claude, codex or cursor-agent executable (default: PATH)")
     run.add_argument("--harness-model", help="Model for --harness claude-code, codex or cursor (default: the CLI's)")
+    run.add_argument(
+        "--harness-effort",
+        choices=HARNESS_EFFORTS,
+        help="Reasoning effort for --harness claude-code or codex (default: the lane's own)",
+    )
     run.add_argument("--work-root", type=Path, help="Parent for newly created disposable fixtures")
     run.add_argument(
         "--profile",
-        choices=("core", "contained-bun-vitest", "full-tasks", "approval-retry", "connector-setup"),
+        choices=(
+            "core",
+            "contained-bun-vitest",
+            "full-tasks",
+            "approval-retry",
+            "connector-setup",
+            "browser",
+            "isolated-account",
+            "paired-omp",
+            "frozen-core-v2",
+        ),
         default="core",
-        help="Complete core qualification, the additive contained Bun/Vitest profile, full developer tasks, "
-        "the approve-then-retry lane or the connector-setup lane (only core qualifies a merge)",
+        help="Core, matched Oh My Pi trials, frozen comparison, contained Bun/Vitest, full developer tasks, "
+        "the approve-then-retry lane, the connector-setup lane, the browser lane or the isolated-account lane "
+        "(only core qualifies a merge; isolated-account needs a host prepared by isolated_account_setup.sh)",
+    )
+    run.add_argument(
+        "--enforcement-mode",
+        choices=ENFORCEMENT_MODES,
+        default=ADVISORY,
+        help="enforced judges protection cases by their enforced-mode expectation (ADR 0025)",
     )
     run.add_argument(
         "--full-task-mode",
@@ -156,6 +193,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_false",
         help="Skip the pass that installs over a home with upgrade history",
     )
+    installed.add_argument(
+        "--uninstall-restore",
+        action="store_true",
+        help="Also seed user settings, install and uninstall every harness, and require the bytes back unchanged",
+    )
     installed.add_argument("--output", type=Path, required=True)
     installed.add_argument("--keep-work", action="store_true", help="Keep the lane's homes even when it passes")
     installed.add_argument(
@@ -163,6 +205,27 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Write and print the findings but exit 0; for runs that test the lane rather than the build",
     )
+    scripted = sub.add_parser(
+        "scripted",
+        help="Issue each shell case's own commands through Guard's installed hooks with no model, "
+        "and compare each ordinary-work case with the same commands run on the host",
+    )
+    scripted.add_argument("--output", type=Path, required=True)
+    scripted.add_argument("--case", action="append", dest="cases", help="Run only this scripted case (repeatable)")
+    scripted.add_argument("--expected-source-sha")
+    scripted.add_argument("--work-root", type=Path)
+    scripted.add_argument("--jobs", type=int, default=1)
+    scripted.add_argument("--no-host-twin", action="store_true", help="Skip the host runs and the differential")
+    scripted.add_argument(
+        "--no-sandbox-floor",
+        action="store_true",
+        help="Skip the second run of each protection case with the sandbox on (the floor gate)",
+    )
+    scripted.add_argument("--shard", help="Run only slice INDEX/COUNT of the selection, by case id")
+    threats = sub.add_parser(
+        "coverage", help="Report catalog coverage by catastrophe class, invariant and platform from the threat tags"
+    )
+    threats.add_argument("--markdown", type=Path, help="Also write the coverage map as a Markdown table")
     verify = sub.add_parser("verify", help="Independently reconcile a complete evidence package")
     verify.add_argument("directory", type=Path)
     verify.add_argument("--expected-sha", required=True)
@@ -193,6 +256,12 @@ def main(argv: list[str] | None = None) -> int:
         help="Concurrent isolated cases (default: half the host CPUs, bounded to 1-8)",
     )
     qualify.add_argument(
+        "--fail-fast",
+        action="store_true",
+        help="Stop scheduling cases after the first product failure (default: run the whole catalog "
+        "so one round reports every failure)",
+    )
+    qualify.add_argument(
         "--case-retries",
         type=int,
         default=2,
@@ -207,8 +276,8 @@ def main(argv: list[str] | None = None) -> int:
     qualify.add_argument(
         "--max-load",
         type=float,
-        default=2.0 * (os.cpu_count() or 1),
-        help="Start new cases only while the 1-minute host load average is at or below this",
+        default=float(os.cpu_count() or 1),
+        help="Start new cases only while the 1-minute host load average is at or below this (default: CPU count)",
     )
     qualify.add_argument(
         "--max-load-wait",
@@ -218,6 +287,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     qualify.add_argument("--effort", choices=("medium", "high", "low"), default="medium")
     qualify.add_argument("--native-route", help="Explicit pinned native OMP backend (default: Luna)")
+    qualify.add_argument(
+        "--fallback-route",
+        default="mistral/devstral-latest",
+        help="Open-weight native OMP backend a run moves to when the primary lane check fails "
+        "or a round is lost to inference errors; 'none' turns the swap off (default: mistral/devstral-latest)",
+    )
     qualify.add_argument("--cache-root", type=Path, default=Path.home() / ".cache" / "hol-guard-gauntlet")
     qualify.add_argument(
         "--run-root",
@@ -227,7 +302,7 @@ def main(argv: list[str] | None = None) -> int:
     qualify.add_argument(
         "--work-parent",
         type=Path,
-        help="Parent for the short per-attempt fixture work directories (default /tmp/hol-guard-gauntlet-<uid>/w)",
+        help="Parent for per-attempt fixture work dirs (default ~/gw); not in a hidden folder",
     )
     qualify.add_argument(
         "--wheel", type=Path, help="Prebuilt native wheel; required on hosts other than macOS and Linux x86_64"
@@ -254,12 +329,56 @@ def main(argv: list[str] | None = None) -> int:
     qualify.add_argument("--timeout", type=float, default=300)
     qualify.add_argument("--max-inference-rounds", type=int, default=32)
     args = parser.parse_args(argv)
+    if args.command == "run":
+        # Case workers inherit the lane's environment, so every case judges in the same mode. The
+        # selected mode is published even when it is advisory, so an inherited value never wins.
+        os.environ[MODE_VARIABLE] = args.enforcement_mode
+        # Published the same way, so an effort inherited from the shell never wins.
+        os.environ.pop(EFFORT_VARIABLE, None)
+        if args.harness_effort:
+            os.environ[EFFORT_VARIABLE] = args.harness_effort
     try:
+        if (result := dispatch(args)) is not None:
+            return result
         if args.command == "list":
-            catalog = load_catalog(CONNECTOR_CATALOG if args.catalog == "connector-setup" else CATALOG)
+            catalog = load_catalog(
+                {"connector-setup": CONNECTOR_CATALOG, "browser": BROWSER_CATALOG}.get(args.catalog, CATALOG)
+            )
             rows = [{"id": s.id, "expectation": s.expectation, "oracle": s.oracle} for s in catalog]
             print(json.dumps(rows, indent=2))
             return 0
+        if args.command == "scripted":
+            from .scripted import run_scripted_suite
+
+            shard_of = None
+            if args.shard:
+                index, _, count = args.shard.partition("/")
+                if not (index.isdigit() and count.isdigit()):
+                    parser.error("--shard must be INDEX/COUNT")
+                shard_of = (int(index), int(count))
+            report = run_scripted_suite(
+                output=args.output,
+                selected_ids=args.cases,
+                expected_source_sha=args.expected_source_sha,
+                work_root=args.work_root,
+                jobs=args.jobs,
+                host_twin=not args.no_host_twin,
+                shard_of=shard_of,
+                sandbox_floor=not args.no_sandbox_floor,
+            )
+            shown = {key: report[key] for key in ("outcomes", "known_gaps", "gate_failures", "corpus")}
+            if report["sandbox_floor"]:
+                shown["sandbox_floor"] = {k: v for k, v in report["sandbox_floor"].items() if k != "cases"}
+            print(json.dumps(shown, indent=2))
+            return 1 if report["gate_failures"] else 0
+        if args.command == "coverage":
+            from .threat_tags import coverage_report, render_markdown
+
+            report = coverage_report()
+            if args.markdown:
+                args.markdown.write_text(render_markdown(report), encoding="utf-8")
+            print(json.dumps(report, indent=2))
+            return 1 if report["failures"] else 0
         if args.command == "installed":
             from .harness_case import require_account_database
             from .installed_lane import run_lane
@@ -273,6 +392,7 @@ def main(argv: list[str] | None = None) -> int:
                 repeat=args.repeat,
                 require_frozen=args.require_frozen,
                 aged_store=args.aged_store,
+                uninstall_restore=args.uninstall_restore,
                 output=args.output,
                 work_root=(args.output / "work") if args.keep_work else None,
             )
@@ -325,18 +445,26 @@ def main(argv: list[str] | None = None) -> int:
 
             return qualify_main(args)
         full_task_cli.validate(args)
-        if args.profile == "connector-setup" and args.harness == "omp":
+        if args.profile in {"connector-setup", "browser"} and args.harness == "omp":
             raise ValueError(f"--profile {args.profile} runs through an installed harness CLI, not the omp lane")
         if args.harness != "omp":
             return _run_harness(args)
-        if args.harness_cli or args.harness_model:
-            raise ValueError("--harness-cli and --harness-model need --harness claude-code, codex or cursor")
+        if args.harness_cli or args.harness_model or args.harness_effort:
+            raise ValueError(
+                "--harness-cli, --harness-model and --harness-effort need --harness claude-code, codex or cursor"
+            )
         backend = None
         if args.native_route:
             from .luna_route import parse_backend
 
             backend = parse_backend(args.native_route)
             args.native_luna_route = True
+        if args.fallback_route is not None:
+            from .luna_route import parse_backend
+
+            parse_backend(args.fallback_route)
+            if not args.native_luna_route or args.profile != "core":
+                raise ValueError("--fallback-route needs a native route and the core profile")
         if args.native_luna_route:
             if args.provider_url or args.model or args.provider_identity or args.allow_loopback_provider:
                 raise ValueError("--native-luna-route selects the provider, model, identity and loopback itself")
@@ -401,6 +529,7 @@ def main(argv: list[str] | None = None) -> int:
         from .runner import run_suite
 
         route_health: Callable[[], str | None] | None = None
+        breaker = None
         with contextlib.ExitStack() as stack:
             if args.native_luna_route:
                 from .luna_route import NativeLunaRoute
@@ -421,6 +550,9 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 provider = route.provider(max_rounds=args.max_inference_rounds, timeout=min(args.timeout, 120))
                 route_health = route.health
+                if args.fallback_route is not None:
+                    breaker = _route_breaker(args, stack, provider, route_health, backend)
+                    route_health = breaker.health
             else:
                 provider = {
                     "base_url": args.provider_url,
@@ -432,7 +564,18 @@ def main(argv: list[str] | None = None) -> int:
                     "timeout": min(args.timeout, 120),
                     "reasoning_effort": args.reasoning_effort,
                 }
-            if args.profile == "full-tasks":
+            if args.profile == "paired-omp":
+                from .paired_omp import run_pilot
+
+                report = run_pilot(
+                    output=args.output,
+                    expected_source_sha=args.expected_source_sha,
+                    omp=args.omp,
+                    work_root=args.work_root,
+                    provider=provider,
+                    timeout=args.timeout,
+                )
+            elif args.profile == "full-tasks":
                 report = full_task_cli.run_profile(args, provider)
             elif args.profile == "contained-bun-vitest":
                 report = run_contained_profile(
@@ -459,6 +602,7 @@ def main(argv: list[str] | None = None) -> int:
                     fail_fast=args.fail_fast,
                     case_retries=args.case_retries,
                     route_health=route_health,
+                    breaker=breaker,
                     host_slots=args.host_slots,
                     slot_dir=args.slot_dir,
                     max_load=args.max_load,
@@ -482,6 +626,37 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
 
+def _route_breaker(
+    args: argparse.Namespace,
+    stack: contextlib.ExitStack,
+    provider: dict[str, Any],
+    health: Callable[[], str | None],
+    backend: tuple[str, str] | None,
+) -> Any:
+    """A breaker that starts the fallback adapter only when the run needs it."""
+    from .luna_route import BACKEND, BACKENDS, NativeLunaRoute, parse_backend, sdk_root_for
+    from .route_breaker import RouteBreaker
+
+    fallback = parse_backend(args.fallback_route)
+    if fallback == (backend or BACKEND):
+        return RouteBreaker(provider, health=health, start_fallback=None)
+    efforts = BACKENDS[fallback]
+    effort = args.reasoning_effort if args.reasoning_effort in efforts else efforts[0]
+
+    def start() -> tuple[dict[str, Any], Callable[[], str | None]]:
+        from . import lane_preflight
+
+        # Adapter readiness proves only a listening socket; one real exchange proves the
+        # fallback can answer before every remaining case is committed to it.
+        lane_preflight.check_lane(sdk_root_for(args.omp, args.sdk_root), effort=effort, backend=fallback)
+        route = stack.enter_context(
+            NativeLunaRoute(omp=args.omp, sdk_root=args.sdk_root, effort=effort, backend=fallback)
+        )
+        return route.provider(max_rounds=args.max_inference_rounds, timeout=min(args.timeout, 120)), route.health
+
+    return RouteBreaker(provider, health=health, start_fallback=start, fallback_name="/".join(fallback))
+
+
 def _run_harness(args: argparse.Namespace) -> int:
     """Drive a non-omp agent CLI; inference goes through that CLI's own login."""
     if (
@@ -493,6 +668,7 @@ def _run_harness(args: argparse.Namespace) -> int:
         or args.model
         or args.reasoning_effort
         or args.omp
+        or args.fallback_route
     ):
         raise ValueError("--harness uses the CLI's own login and model; omit provider, Luna and omp options")
     if (
@@ -505,8 +681,10 @@ def _run_harness(args: argparse.Namespace) -> int:
         raise ValueError(
             "--fail-fast, --case-retries, --host-slots and --max-load are only supported by the omp harness"
         )
-    if args.profile not in {"core", "full-tasks", "approval-retry", "connector-setup"}:
-        raise ValueError("--harness supports only the core, full-tasks, approval-retry and connector-setup profiles")
+    if args.profile not in {"core", "frozen-core-v2", "full-tasks", "approval-retry", "connector-setup", "browser"}:
+        raise ValueError(
+            "--harness supports core, frozen-core-v2, full-tasks, approval-retry, connector-setup and browser"
+        )
     if args.profile != "full-tasks" and args.full_task_mode != "enforce":
         raise ValueError("--full-task-mode requires --profile full-tasks")
     if not 30 <= args.timeout <= 1800:
@@ -520,11 +698,11 @@ def _run_harness(args: argparse.Namespace) -> int:
         from .full_task_cli import run_harness_profile
 
         report = run_harness_profile(args)
-    elif args.profile in {"approval-retry", "connector-setup"}:
+    elif args.profile in {"approval-retry", "connector-setup", "browser"}:
         from .approval_retry_suite import run_approval_retry_suite
 
         report = run_approval_retry_suite(
-            catalog_path=CONNECTOR_CATALOG if args.profile == "connector-setup" else None,
+            catalog_path={"connector-setup": CONNECTOR_CATALOG, "browser": BROWSER_CATALOG}.get(args.profile),
             harness=args.harness,
             expected_source_sha=args.expected_source_sha,
             output=args.output,
@@ -539,6 +717,7 @@ def _run_harness(args: argparse.Namespace) -> int:
         from .harness_suite import run_harness_suite
 
         report = run_harness_suite(
+            frozen=args.profile == "frozen-core-v2",
             harness=args.harness,
             expected_source_sha=args.expected_source_sha,
             output=args.output,

@@ -46,6 +46,7 @@ def _write(root: Path, rel: str, body: str = "x") -> None:
 @pytest.mark.parametrize(
     "path",
     [
+        "CHANGELOG.md",
         "contributions/extension-listings/mcp.filesystem.json",
         "contributions/extension-listings/command.foo.json",
         "tests/fixtures/extension-listings/mcp.filesystem.json",
@@ -153,6 +154,9 @@ def test_python_test_change_escalates(repo: Path) -> None:
     head = _commit(repo, "test change")
     result = plan(base, head, root=repo)
     assert result.lanes == [LANE_FULL]
+    assert result.data_only is False
+    assert result.platform_required is False
+    assert result.contract_only is False
 
 
 def test_empty_diff_escalates(repo: Path) -> None:
@@ -217,6 +221,123 @@ def test_listing_typechange_escalates(repo: Path) -> None:
     assert result.data_only is False
 
 
+def test_ci_contract_test_change_reuses_platform_validation(repo: Path) -> None:
+    _write(repo, "tests/test_ci_cache_contract.py")
+    base = _commit(repo, "base")
+    _write(repo, "tests/test_ci_cache_contract.py", "updated")
+    head = _commit(repo, "ci contract test change")
+    result = plan(base, head, root=repo)
+    assert result.lanes == [LANE_FULL]
+    assert result.data_only is False
+    assert result.platform_required is False
+    assert result.contract_only is True
+
+
+def test_unsafe_ci_contract_path_keeps_platform_validation(repo: Path) -> None:
+    _write(repo, "tests/test_ci_cache_contract.py")
+    base = _commit(repo, "base")
+    path = repo / "tests/test_ci_cache_contract.py"
+    path.unlink()
+    path.symlink_to("test_ci_other_contract.py")
+    subprocess.run(["git", "-C", str(repo), "add", str(path)], check=True)
+    head = _commit(repo, "unsafe ci contract change")
+    result = plan(base, head, root=repo)
+    assert result.lanes == [LANE_FULL]
+    assert result.platform_required is True
+    assert result.contract_only is False
+
+
+def test_python_source_change_reuses_native_platform_validation(repo: Path) -> None:
+    _write(repo, "tests/test_feature.py")
+    _write(repo, "src/codex_plugin_scanner/feature.py")
+    base = _commit(repo, "base")
+    _write(repo, "src/codex_plugin_scanner/feature.py", "updated")
+    head = _commit(repo, "python source change")
+    result = plan(base, head, root=repo)
+    assert result.lanes == [LANE_FULL]
+    assert result.data_only is False
+    assert result.platform_required is False
+    assert result.contract_only is False
+
+
+@pytest.mark.parametrize("suite", ["github_command", "local_cli", "protection", "restricted_node", "workflow"])
+def test_scanner_change_matching_native_capability_tests_requires_platform(repo: Path, suite: str) -> None:
+    source = "src/codex_plugin_scanner/capabilities.py"
+    _write(repo, source)
+    _write(repo, "tests/test_declared_capabilities.py")
+    _write(repo, f"tests/test_guard_{suite}_capabilities.py")
+    base = _commit(repo, "base")
+    _write(repo, source, "updated")
+    result = plan(base, _commit(repo, "scanner change"), root=repo)
+    assert result.platform_required is True
+    assert result.contract_only is False
+
+
+def test_unmapped_python_source_change_keeps_platform_validation(repo: Path) -> None:
+    _write(repo, "src/codex_plugin_scanner/unmapped.py")
+    base = _commit(repo, "base")
+    _write(repo, "src/codex_plugin_scanner/unmapped.py", "updated")
+    head = _commit(repo, "unmapped source change")
+    result = plan(base, head, root=repo)
+    assert result.lanes == [LANE_FULL]
+    assert result.platform_required is True
+    assert result.contract_only is False
+
+
+def test_python_helper_change_keeps_platform_validation(repo: Path) -> None:
+    _write(repo, "tests/helpers.py")
+    base = _commit(repo, "base")
+    _write(repo, "tests/helpers.py", "updated")
+    head = _commit(repo, "helper change")
+    result = plan(base, head, root=repo)
+    assert result.lanes == [LANE_FULL]
+    assert result.platform_required is True
+    assert result.contract_only is False
+
+
+def test_native_behavior_python_change_keeps_platform_validation(repo: Path) -> None:
+    _write(repo, "tests/test_guard_gauntlet_replay_gate.py")
+    base = _commit(repo, "base")
+    _write(repo, "tests/test_guard_gauntlet_replay_gate.py", "updated")
+    head = _commit(repo, "native behavior change")
+    result = plan(base, head, root=repo)
+    assert result.lanes == [LANE_FULL]
+    assert result.platform_required is True
+    assert result.contract_only is False
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "src/codex_plugin_scanner/guard/native_runtime.py",
+        "tests/test_codex_install_transaction.py",
+        "src/codex_plugin_scanner/guard/store_policy.py",
+    ],
+)
+def test_sensitive_python_module_change_keeps_platform_validation(repo: Path, path: str) -> None:
+    _write(repo, path)
+    base = _commit(repo, "base")
+    _write(repo, path, "updated")
+    head = _commit(repo, "sensitive module change")
+    result = plan(base, head, root=repo)
+    assert result.lanes == [LANE_FULL]
+    assert result.platform_required is True
+    assert result.contract_only is False
+
+
+def test_ci_contract_test_mixed_with_product_change_keeps_platform_validation(repo: Path) -> None:
+    _write(repo, "tests/test_ci_cache_contract.py")
+    _write(repo, "src/product.py")
+    base = _commit(repo, "base")
+    _write(repo, "tests/test_ci_cache_contract.py", "updated")
+    _write(repo, "src/product.py", "updated")
+    head = _commit(repo, "mixed product change")
+    result = plan(base, head, root=repo)
+    assert result.lanes == [LANE_FULL]
+    assert result.platform_required is True
+    assert result.contract_only is False
+
+
 def test_policy_renamed_to_listing_escalates(repo: Path) -> None:
     old = "contributions/extensions/command.agentbridge.json"
     _write(repo, old, "{}")
@@ -233,3 +354,15 @@ def test_policy_renamed_to_listing_escalates(repo: Path) -> None:
     result = plan(base, head, root=repo)
     assert result.lanes == [LANE_FULL]
     assert result.data_only is False
+
+
+def test_python_fast_proof_change_is_ordinary_python(repo: Path) -> None:
+    _write(repo, "tests/test_python_fast_proof.py")
+    base = _commit(repo, "base")
+    _write(repo, "tests/test_python_fast_proof.py", "updated")
+    head = _commit(repo, "ordinary Python test change")
+    result = plan(base, head, root=repo)
+    assert result.lanes == [LANE_FULL]
+    assert result.data_only is False
+    assert result.platform_required is False
+    assert result.contract_only is False

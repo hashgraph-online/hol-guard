@@ -9,12 +9,7 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from ..config import GuardConfig
-from ..runtime.fleet_posture import (
-    fleet_posture_managed,
-    fleet_posture_opted_out,
-    full_inventory_requested,
-    last_sent_fleet_posture,
-)
+from ..runtime.fleet_posture import fleet_posture_managed
 from ..store import GuardStore
 
 MACHINE_SELF_PATH = "/api/guard/v1/fleet/machines/self"
@@ -22,13 +17,7 @@ _SELF_TIMEOUT_SECONDS = 8
 
 
 def _last_sync_at(store: GuardStore) -> str | None:
-    summary = store.get_sync_payload("sync_summary")
-    if isinstance(summary, dict) and isinstance(summary.get("synced_at"), str):
-        return str(summary["synced_at"])
-    cursor = store.get_sync_payload("receipt_sync_cursor")
-    if isinstance(cursor, dict) and isinstance(cursor.get("synced_at"), str):
-        return str(cursor["synced_at"])
-    return None
+    return store.cloud_status_rows().last_sync_at
 
 
 def _section(parent: Mapping[str, Any], key: str) -> dict[str, Any]:
@@ -36,12 +25,11 @@ def _section(parent: Mapping[str, Any], key: str) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
-def _last_sent_summary(store: GuardStore) -> dict[str, object] | None:
-    last = last_sent_fleet_posture(store)
-    if last is None:
+def _legacy_last_sent_status(last: object) -> dict[str, object] | None:
+    """An older resident returns the unprojected snapshot."""
+    if not isinstance(last, dict) or not last:
         return None
     summary = _section(last, "summary")
-    tools = _section(last, "tools")
     client = _section(summary, "client")
     policy = _section(summary, "policy")
     return {
@@ -51,7 +39,7 @@ def _last_sent_summary(store: GuardStore) -> dict[str, object] | None:
         "inventory_items_tracked": last.get("inventoryItemsTracked"),
         "payload_bytes": last.get("payloadBytes"),
         "client_version": client.get("version"),
-        "tools": dict(sorted((str(key), str(value)) for key, value in tools.items())),
+        "tools": _section(last, "tools"),
         "policy_status": policy.get("status"),
         "policy_bundle_version": policy.get("appliedBundleVersion"),
     }
@@ -69,7 +57,7 @@ def fetch_cloud_machine_view(store: GuardStore) -> dict[str, object]:
     status the caller prints as a plain message.
     """
 
-    from ..runtime import runner
+    from ..runtime import cloud_bundle_sync, runner
 
     try:
         auth_context = runner._resolve_guard_sync_auth_context(store)
@@ -81,9 +69,10 @@ def fetch_cloud_machine_view(store: GuardStore) -> dict[str, object]:
             "detail": type(error).__name__,
         }
     try:
-        request = runner._guard_sync_request(auth_context, request_url=request_url, method="GET")
-        machine = runner._urlopen_json_with_timeout_retry(
-            request=request,
+        machine = cloud_bundle_sync.cloud_json_request(
+            auth_context,
+            url=request_url,
+            body=None,
             timeout_seconds=_SELF_TIMEOUT_SECONDS,
             retry_timeout_seconds=_SELF_TIMEOUT_SECONDS,
         )
@@ -114,7 +103,12 @@ def build_cloud_status_payload(
     cloud_fetcher: Callable[[GuardStore], dict[str, object]] | None = None,
 ) -> dict[str, object]:
     managed = fleet_posture_managed(guard_config)
-    opted_out = fleet_posture_opted_out(store)
+    state = store.fleet_posture_state(status_projection=True)
+    opted_out = state["opted_out"]
+    last = state["last_sent_status"] if "last_sent_status" in state else _legacy_last_sent_status(state["last_sent"])
+    if last is not None:
+        tools = _section(last, "tools")
+        last = {**last, "tools": dict(sorted((str(key), str(value)) for key, value in tools.items()))}
     payload: dict[str, object] = {
         "generated_at": now,
         "last_sync_at": _last_sync_at(store),
@@ -122,8 +116,8 @@ def build_cloud_status_payload(
             "reporting": "minimal" if opted_out and not managed else "full",
             "managed": managed,
             "opt_out_ignored": bool(opted_out and managed),
-            "full_inventory_requested": full_inventory_requested(store),
-            "last_sent": _last_sent_summary(store),
+            "full_inventory_requested": state["full_inventory_requested"],
+            "last_sent": last,
         },
     }
     if fetch_cloud:

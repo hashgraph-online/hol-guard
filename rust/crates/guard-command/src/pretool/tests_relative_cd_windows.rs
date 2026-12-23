@@ -63,9 +63,11 @@ fn relative_cd_keeps_windows_spelling_checks() {
     let root = drive_path(std::path::Path::new(env!("CARGO_MANIFEST_DIR")));
     let clean = environment(&["HOME", "PATH"]);
     let drive = &root[..2];
+    // A leading climb from a canonical cwd names the physical parent, as on
+    // Unix; a `..` after a name stays reviewed.
+    assert!(allowed_in(&root, "cd .. && ls", Some(&clean)));
     for command in [
         "cd SRC && ls".to_owned(),
-        "cd .. && ls".to_owned(),
         "cd src/.. && ls".to_owned(),
         r"cd src\pretool && ls".to_owned(),
         format!("cd {drive}src && ls"),

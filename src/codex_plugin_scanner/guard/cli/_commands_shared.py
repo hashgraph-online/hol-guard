@@ -30,8 +30,6 @@ from typing import Protocol, TextIO
 from ...argparse_utils import FriendlyArgumentParser
 from ...models import ScanOptions
 from ..action_lattice import guard_action_severity
-from ..adapters import get_adapter
-from ..adapters.base import HarnessContext
 from ..aibom_cli import (
     AibomCliOptions,
     build_aibom_export_payload,
@@ -102,6 +100,7 @@ from ..desktop_notifications import (
     ensure_desktop_notification_setup,
     macos_notification_guidance,
 )
+from ..harness_context import HarnessContext
 from ..local_dashboard_session import build_local_dashboard_session_token
 from ..local_supply_chain import (
     _resolve_guard_sync_auth_context,
@@ -111,13 +110,6 @@ from ..local_supply_chain import (
     package_request_policy_hash,
     resolve_package_firewall_entitlement_with_refresh,
     sync_supply_chain_cloud_state,
-)
-from ..mcp_tool_calls import (
-    allow_tool_call,
-    block_tool_call,
-    build_tool_call_artifact,
-    build_tool_call_hash,
-    evaluate_tool_call,
 )
 from ..models import GUARD_ACTION_VALUES, SEVERITY_RANK, GuardArtifact, HarnessDetection, PolicyDecision
 from ..native_cisco_preflight import (
@@ -133,6 +125,9 @@ from ..native_daemon_manage import (
     load_guard_daemon_url,
     schedule_guard_daemon_ensure,
 )
+from ..native_harness_client import canonical_harness as resolve_harness
+from ..native_harness_ops import detect as harness_detect
+from ..native_harness_ops import diagnostics as harness_diagnostics
 from ..native_hook_artifact_compose import NativeHookComposeError
 from ..native_prompt import extract_prompt_requests
 from ..package_firewall_entitlement import (
@@ -144,7 +139,6 @@ from ..policy.engine import build_decision_v2
 from ..protect import build_protect_payload
 from ..receipts import build_receipt
 from ..risk import artifact_risk_profile, artifact_risk_summary
-from ..runtime.actions import GuardActionEnvelope, command_text_from_tool_payload, normalize_harness_payload
 from ..runtime.guard_run_evaluation import prompt_requests_to_artifacts
 from ..runtime.harness_attribution import resolve_runtime_hook_harness
 from ..runtime.package_intent_common import build_package_request_artifact
@@ -192,7 +186,6 @@ from .connect_flow import (
     run_guard_device_connect_command,
     run_guard_disconnect_command,
 )
-from .docs import build_install_connect_docs_payload
 from .install_commands import (
     apply_managed_install,
     build_harness_setup_plan,
@@ -260,12 +253,7 @@ ensure_guard_daemon = _load_lazy_export("..native_daemon_manage", "ensure_guard_
 load_guard_surface_daemon_client = _load_lazy_export("..native_daemon_client", "load_guard_surface_daemon_client")
 repair_approval_center_locator = _load_lazy_export("..native_daemon_manage", "repair_approval_center_locator")
 repair_guard_daemon_runtime = _load_lazy_export("..runtime_health.runtime_repair", "repair_guard_daemon_runtime")
-CodexMcpGuardProxy = _load_lazy_export("..proxy", "CodexMcpGuardProxy")
-CopilotMcpGuardProxy = _load_lazy_export("..proxy", "CopilotMcpGuardProxy")
-CursorMcpGuardProxy = _load_lazy_export("..proxy", "CursorMcpGuardProxy")
-OpenCodeMcpGuardProxy = _load_lazy_export("..proxy", "OpenCodeMcpGuardProxy")
 RemoteGuardProxy = _load_lazy_export("..proxy", "RemoteGuardProxy")
-ElicitationMcpGuardProxy = _load_lazy_export("..proxy", "ElicitationMcpGuardProxy")
 add_approval_parser = _load_lazy_export(".approval_commands", "add_approval_parser")
 run_approval_command = _load_lazy_export(".approval_commands", "run_approval_command")
 run_approval_open_command = _load_lazy_export(".approval_commands", "run_approval_open_command")

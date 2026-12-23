@@ -1,9 +1,12 @@
+use super::resolve::provider_catalog_hash;
 use super::subject::{connection_hash, server_identity_hash, tool_name};
 use super::view::harness_view;
 use super::*;
 use crate::mcp_tool_policy_decision::Current;
 use guard_command::effect_decision::GuardAction;
 use guard_contracts::McpToolCallArtifactV1;
+use rusqlite::Connection;
+use serde_json::json;
 
 fn artifact(metadata: Value) -> McpToolCallArtifactV1 {
     McpToolCallArtifactV1 {
@@ -152,23 +155,32 @@ fn route_defers_everything_else() {
     for kind in ["observe", "inline_approval", "package"] {
         assert_eq!(
             route(&proxy(json!({"kind": kind})), &allow, None),
-            Err(ROUTE_UNSUPPORTED)
+            Err(queue::ROUTE_KIND_UNSUPPORTED)
         );
     }
     let mut disabled = proxy(json!({"kind": "stored_block"}));
     disabled["gate"]["disable"] = Value::Bool(true);
-    assert_eq!(route(&disabled, &allow, None), Err(ROUTE_UNSUPPORTED));
+    assert_eq!(
+        route(&disabled, &allow, None),
+        Err(queue::ROUTE_GATE_DISABLED)
+    );
     let mut needs = proxy(json!({"kind": "stored_block"}));
     needs["route"]["need"] = json!({"kind": "grant_lookup"});
-    assert_eq!(route(&needs, &allow, None), Err(ROUTE_UNSUPPORTED));
+    assert_eq!(
+        route(&needs, &allow, None),
+        Err(queue::ROUTE_NEED_UNSUPPORTED)
+    );
     let mut overridden = proxy(json!({"kind": "stored_block"}));
     overridden["route"]["decision_override"] = json!({"action": "review"});
-    assert_eq!(route(&overridden, &allow, None), Err(ROUTE_UNSUPPORTED));
+    assert_eq!(
+        route(&overridden, &allow, None),
+        Err(queue::ROUTE_OVERRIDE_UNSUPPORTED)
+    );
     let mut pending = decision(GuardAction::Review);
     pending.pending = Some(Map::new());
     assert_eq!(
         route(&proxy(json!({"kind": "stored_block"})), &pending, None),
-        Err(ROUTE_UNSUPPORTED)
+        Err(queue::ROUTE_PENDING_UNSUPPORTED)
     );
     // A pending approval forwards only once it is claimed, and only when the
     // proxy would pass the decision to its claim.

@@ -74,7 +74,7 @@ pub(super) fn load_ignore_file(
         return Err(ScopeUnproven);
     }
     let mut bytes = Vec::new();
-    std::fs::File::open(path)
+    crate::pretool::regular_file::open_regular(path)
         .and_then(|file| file.take(MAX_IGNORE_FILE_BYTES + 1).read_to_end(&mut bytes))
         .map_err(|_| ScopeUnproven)?;
     let text = String::from_utf8_lossy(&bytes);

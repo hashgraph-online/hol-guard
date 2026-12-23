@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "hol-guard"
-version = "3.59.0"
-description = "Open-source antivirus and runtime protection for AI agents, tools, MCP servers, plugins, skills, and package installs."
+version = "3.62.0"
+description = "Open-source antivirus and runtime protection for AI agents, tools, MCP servers, plugins, skills, and package installs. It covers the agent events listed in its support matrix and does not cover actions an agent runs outside its hooks."
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.10"
@@ -45,23 +45,25 @@ classifiers = [
 ]
 dependencies = [
     "rich>=14.0,<15",
+    "markdown-it-py>=4.0,<5",
     "cryptography>=50.0.0",
     "sigstore>=4.5,<5",
     "keyring>=25.0",
     "packaging>=24.0",
     "jsonschema>=4.26.0",
+    "rfc3986-validator==0.1.1",
     "pyyaml>=6.0.3",
     "requests>=2.32,<3",
     "tomli>=2.0; python_version < '3.11'",
     "typing_extensions>=4.15.0",
     "mcp>=1.30.0,<2; python_version >= '3.10'",
-    "tomlkit>=0.13.3,<1",
 ]
 
 [project.optional-dependencies]
 cisco = [
-    "cisco-ai-skill-scanner~=2.0.12",
-    "litellm==1.93.2; python_version < '3.15'",
+    "cisco-ai-skill-scanner>=2.3.3,<3; python_version >= '3.11' and python_version < '3.15'",
+    "cisco-ai-skill-scanner~=2.0.12; python_version < '3.11' or python_version >= '3.15'",
+    "litellm==1.112.4; python_version < '3.15'",
 ]
 dev = [
     "basedpyright>=1.39.8",
@@ -69,6 +71,7 @@ dev = [
     "pytest>=9.0.3",
     "pytest-cov>=7.1.0",
     "ruff>=0.15.15",
+    "tomlkit>=0.13.3,<1",
 ]
 mdm-build = [
     "pyinstaller>=6.16,<7",
@@ -86,6 +89,7 @@ ci-test = [
     "pytest-xdist>=3.8.0",
     "pytest-rerunfailures>=14.0",
     "ruff>=0.15.15",
+    "tomlkit>=0.13.3,<1",
 ]
 cisco-mcp = [
     "cisco-ai-mcp-scanner==4.8.1; python_full_version >= '3.11.4'",
@@ -99,13 +103,14 @@ override-dependencies = [
     "aiohttp==3.14.4",
     "anyio==4.14.2",
     "click==8.4.1",
-    "cisco-ai-skill-scanner==2.0.12",
+    "cisco-ai-skill-scanner==2.3.3; python_version >= '3.11' and python_version < '3.15'",
+    "cisco-ai-skill-scanner==2.0.12; python_version < '3.11' or python_version >= '3.15'",
     "fastapi==0.137.1",
     "filelock==3.20.3; python_version < '3.11'",
     "filelock>=4.2.1; python_version >= '3.11'",
     "importlib-metadata==8.9.0",
     "jsonschema==4.26.0",
-    "litellm==1.93.2",
+    "litellm==1.112.4",
     "magika==1.0.3",
     "multidict>=6.9.1",
     "openai==2.41.1",
@@ -157,7 +162,6 @@ only-include = [
     "src",
     "scripts",
     "rust",
-    "integrations/cigar/bridge.py",
     "contracts",
     "contributions",
     "tests/fixtures",
@@ -175,6 +179,7 @@ only-include = [
 path = "scripts/build_command_projection_hook.py"
 
 [tool.hatch.build.targets.wheel.force-include]
+"rust/crates/guard-command/src/listing_schemas/listing-metadata.v1.json" = "codex_plugin_scanner/guard/extension_builder/listing-metadata.v1.json"
 "contracts/guard-cloud-review/v2/contract.json" = "codex_plugin_scanner/guard/contracts/data/guard-cloud-review/v2/contract.json"
 "contracts/guard-cloud-review/v2/command-result.json" = "codex_plugin_scanner/guard/contracts/data/guard-cloud-review/v2/command-result.json"
 "contracts/guard-cloud-review/v2/fixtures.json" = "codex_plugin_scanner/guard/contracts/data/guard-cloud-review/v2/fixtures.json"
@@ -183,11 +188,14 @@ path = "scripts/build_command_projection_hook.py"
 "contracts/extensions/contribution.v2.schema.json" = "codex_plugin_scanner/guard/contracts/data/extensions/contribution.v2.schema.json"
 "contracts/mcp-servers/contribution.v1.schema.json" = "codex_plugin_scanner/guard/contracts/data/mcp_servers/contribution.v1.schema.json"
 "contributions/mcp-servers" = "codex_plugin_scanner/guard/contracts/data/mcp_servers/contributions"
+"contributions/browser-drivers" = "codex_plugin_scanner/guard/contracts/data/browser_drivers/contributions"
+"contributions/provider-integrations" = "codex_plugin_scanner/guard/contracts/data/provider_integrations/contributions"
 
 [tool.hatch.build]
 artifacts = [
     "src/codex_plugin_scanner/guard/daemon/static/**",
     "src/codex_plugin_scanner/guard/schemas/**",
+    "src/codex_plugin_scanner/guard/contracts/data/trust/mcp-baseline.v1.json",
 ]
 exclude = [
     # Rust integration tests and their fixtures stay in Git; the wheel selects
@@ -233,9 +241,14 @@ markers = [
   "fault_injection: destructive store fault tests; only run with GUARD_FAULT_INJECTION=1",
   "installed: requires verification through an installed package artifact",
   "integration: verifies multiple Guard subsystems together",
-  "native_codex_hook_bridge: installs Codex hooks through the native runtime bridge when it is available",
-  "native_bounded_hook_bridge: installs bounded CLI hooks through the native runtime bridge when it is available",
-  "native_mcp_relay: installs Guard-managed MCP proxies through the native relay when it is available",
+  "native_runtime_session: posts the runtime session with the native cloud-event-sync command instead of the urllib test double",
+  "native_guard_events: uploads Guard events and pain signals with the native cloud-event-sync command instead of answering an empty queue",
+  "native_receipt_upload: uploads receipts with the native cloud-event-sync command instead of the urllib test double",
+  "native_cloud_json_request: sends Guard Cloud requests with the native cloud-event-sync command instead of the urllib test double",
+  "native_command_lease: leases Guard command jobs with the native cloud-event-sync command instead of the command queue test double",
+  "native_command_report: sends Guard command acks and results with the native cloud-event-sync command instead of the command queue test double",
+  "native_oauth_refresh: sends Guard OAuth refresh exchanges with the native cloud-event-sync command instead of the urllib test double",
+  "native_mcp_relay: retains native no-Python-handoff relay capability in managed install tests",
   "native_pi_hook_bridge: generates Pi and Oh My Pi extensions that use the native runtime hook bridge when it is available",
   "parser: verifies parsing or normalization security semantics",
   "policy: verifies policy composition or enforcement semantics",

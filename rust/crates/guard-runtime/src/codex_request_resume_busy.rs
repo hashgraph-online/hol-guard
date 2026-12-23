@@ -40,6 +40,13 @@ pub(crate) fn arm(connection: &mut Connection, busy_timeout_ms: u64) -> rusqlite
     connection.busy_handler(Some(wait_within_budget))
 }
 
+pub(crate) fn is_busy(error: &rusqlite::Error) -> bool {
+    matches!(
+        error.sqlite_error_code(),
+        Some(rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked)
+    )
+}
+
 fn wait_within_budget(_attempt: i32) -> bool {
     BUSY_BUDGET.with(|budget| {
         let remaining = budget.get();

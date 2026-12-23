@@ -129,6 +129,7 @@ fn a_command_the_two_strips_read_differently_defers() {
     assert_eq!(gate(&request("read", inner)), Ok(false));
 }
 
+#[cfg(not(windows))]
 #[test]
 fn only_a_resolved_workspace_reaches_the_parser() {
     let call = || request("bash", mapping(json!([["command", "ls"]])));
@@ -152,6 +153,40 @@ fn only_a_resolved_workspace_reaches_the_parser() {
         let mut request = call();
         request.workspace = Some(workspace.to_owned());
         assert_eq!(gate(&request), Err(WORKSPACE_UNNORMALIZED), "{workspace:?}");
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn only_settled_windows_workspaces_reach_the_package_parser() {
+    let system = std::env::var("SystemRoot").unwrap();
+    let plain = crate::mcp_relay_ready::settled_directory(&system).unwrap();
+    assert!(!plain.starts_with(r"\\?\"), "{plain}");
+    let explicit = crate::mcp_relay_ready::settled_directory(&format!(r"\\?\{plain}")).unwrap();
+    assert!(explicit.starts_with(r"\\?\"), "{explicit}");
+
+    for workspace in [&plain, &explicit] {
+        for (command, package_expected) in [("git status", false), ("npm install left-pad", true)] {
+            let mut call = request("bash", mapping(json!([["command", command]])));
+            call.workspace = Some(workspace.to_owned());
+            assert_eq!(gate(&call), Ok(package_expected), "{workspace} {command}");
+        }
+    }
+
+    let mut call = request("bash", mapping(json!([["command", "git status"]])));
+    for workspace in [
+        format!(r"{plain}\."),
+        format!(r"{plain}\..\Windows"),
+        format!(r"{plain}\\"),
+        plain.replace('\\', "/"),
+        "C:relative".to_owned(),
+        r"\Windows".to_owned(),
+        format!(r"\\.\{plain}"),
+        format!("{plain}\0"),
+        "".to_owned(),
+    ] {
+        call.workspace = Some(workspace.clone());
+        assert_eq!(gate(&call), Err(WORKSPACE_UNNORMALIZED), "{workspace:?}");
     }
 }
 
@@ -185,52 +220,8 @@ fn a_package_intent_after_the_claim_rolls_it_back() {
     }
 }
 
-#[cfg(unix)]
 #[test]
-fn a_call_sent_to_the_package_policy_hands_its_server_to_the_proxy() {
-    use crate::mcp_relay_servers::{RelayServerV1, SERVER_PROXY_TOOLS, SERVER_UNKNOWN};
-    use crate::policy_store::policy_store_direct_lane::tests::fixture;
-
-    let fixture = fixture("relay-package-server");
-    let servers = fixture.store.mcp_relay_servers();
-    let server = RelayServerV1 {
-        harness: "codex".to_owned(),
-        server_name: "files".to_owned(),
-        source_scope: "project".to_owned(),
-        config_path: "/work/.codex/config.toml".to_owned(),
-        server_id: None,
-        identity_hash: "d".repeat(64),
-    };
-    let mut call = request(
-        "bash",
-        mapping(json!([["command", "npm install left-pad"]])),
-    );
-    super::super::mark_package_server(&call, &fixture.store);
-    // A call without a server identity names no server.
-    assert_eq!(servers.relayable(&server), Err(SERVER_UNKNOWN));
-    call.build.server_identity = Some(
-        serde_json::from_value(json!({
-            "config_path": "/work/.codex/config.toml",
-            "command": "files-mcp",
-            "args_hash": "e".repeat(64),
-            "package_name": null,
-            "package_version": null,
-            "package_source": "unknown",
-            "transport": "stdio",
-            "env_keys": [],
-            "env_values_hash": "f".repeat(64),
-            "identity_hash": "d".repeat(64),
-        }))
-        .unwrap(),
-    );
-    servers.record(&server, false);
-    super::super::mark_package_server(&call, &fixture.store);
-    assert_eq!(servers.relayable(&server), Err(SERVER_PROXY_TOOLS));
-}
-
-#[test]
-fn a_package_call_the_relay_could_not_evaluate_is_refused_once_for_the_server() {
-    use super::super::PACKAGE_DEFER_PREFIX;
+fn a_package_call_the_relay_could_not_evaluate_is_refused_once() {
     use super::super::{evaluation_leg, package_leg::EVALUATION_ABSENT, Answer};
 
     let mut call = request(
@@ -252,7 +243,4 @@ fn a_package_call_the_relay_could_not_evaluate_is_refused_once_for_the_server() 
         evaluation_leg(&call, true),
         Some(Err(EVALUATION_ABSENT))
     ));
-    // And the refusal is a package-lane defer, so it hands the server to the
-    // proxy for its later sessions rather than refusing the call again.
-    assert!(EVALUATION_ABSENT.starts_with(PACKAGE_DEFER_PREFIX));
 }

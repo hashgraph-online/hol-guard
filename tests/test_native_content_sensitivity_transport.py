@@ -11,7 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from codex_plugin_scanner.guard import native_content_sensitivity as client
+from tests.support import legacy_content_sensitivity_client as client
 
 
 def _resident(monkeypatch: pytest.MonkeyPatch, mutation: str | None = None) -> list[dict[str, object]]:
@@ -166,44 +166,15 @@ def test_large_output_wire_encoding_is_lossless_and_keeps_the_callers_deadline(m
     assert json.loads(decoded) == body
 
 
-def test_unexpected_binding_recheck_logs_only_exception_class(caplog):
-    from codex_plugin_scanner.guard.hook_review import hook_worker_structured as structured
+def test_harness_presentation_is_available_without_native_runtime(monkeypatch, tmp_path):
+    from codex_plugin_scanner.guard.hook_review import hook_worker_unavailable as structured
 
-    def recheck():
-        raise LookupError("private payload must never be logged")
-
-    forward = {"structured_content_mediation": {"action": "forward"}}
-    withheld = structured.withhold_stale_forward(forward, view={}, load_config=recheck, deadline=None)
-    assert withheld["structured_content_mediation"]["reason_code"] == "structured_binding_recheck_failed"
-    assert "LookupError" in caplog.text
-    assert "private payload" not in caplog.text
-
-
-def test_harness_presentation_is_available_without_native_runtime(monkeypatch):
-    from codex_plugin_scanner.guard.hook_review import hook_worker_structured as structured
-
-    def unavailable(*args, **kwargs):
-        raise client.NativeContentSensitivityError("offline")
-
-    monkeypatch.setattr(structured, "content_query", unavailable)
-    assert structured.withholds_structured_destination(harness=" Pi_Coding_Agent ", event_name="PostToolUse")
-    assert structured.withholds_structured_destination(harness="oh-my-pi", event_name="PostToolUse")
-
-
-def test_expired_mediation_projects_transport_failure_without_opening_a_client(monkeypatch):
-    from codex_plugin_scanner.guard.hook_review import hook_worker_structured as structured
-
-    calls = _resident(monkeypatch)
-    response = {"decision": "allow", "structured_content_mediation": {"action": "forward"}}
-    result = structured.withhold_stale_forward(
-        response,
-        view={},
-        load_config=lambda: pytest.fail("an expired deadline reads nothing"),
-        deadline=0.0,
-    )
-    assert result["structured_content_mediation"]["action"] == "withhold"
-    assert result["structured_content_mediation"]["reason_code"] == "structured_review_deadline_exceeded"
-    assert not calls
+    monkeypatch.setattr(structured, "native_render_cli", lambda *_args, **_kwargs: None)
+    for harness in (" Pi_Coding_Agent ", "oh-my-pi"):
+        overlay = structured.structured_outage_overlay(
+            harness=harness, event_name="PostToolUse", guard_home=tmp_path, deadline=None
+        )
+        assert overlay == structured.withhold_structured_destination({})
 
 
 def test_status_probe_has_request_deadline_and_memo_expires_on_binary_or_manifest_change(monkeypatch, tmp_path):
@@ -293,3 +264,18 @@ def test_bound_native_errors_preserve_deadline_and_resident_health(monkeypatch, 
     with pytest.raises(exception):
         client.content_query("content_version", {})
     assert len(recorded) == failures
+
+
+def test_installed_adapter_retains_only_live_risk_wire_contract() -> None:
+    from codex_plugin_scanner.guard import native_content_sensitivity as wire
+
+    # Current artifact-risk clients retain the same wire and error contracts;
+    # the old request-context transport must not return to the installed tree.
+    body = b'{"name":"synthetic"}'
+    packed = wire.pack_json_body(body)
+    assert packed["decoded_bytes"] == len(body)
+    assert gzip.decompress(base64.b64decode(packed["packed_json_gzip_v1"])) == body
+    assert wire.NativeContentSensitivityError is client.NativeContentSensitivityError
+    assert wire.NativeContentSensitivityDeadlineError is client.NativeContentSensitivityDeadlineError
+    assert not hasattr(wire, "content_query")
+    assert not hasattr(wire, "_status_memo")

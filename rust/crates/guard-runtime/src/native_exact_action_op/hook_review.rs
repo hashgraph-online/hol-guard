@@ -41,6 +41,7 @@ pub(super) fn derive(query: &NativeExactActionQueryV1) -> Result<HookReview, &'s
         environment,
         extension_control_digest,
         budget_ms,
+        ..
     } = query
     else {
         return Err(INVALID);
@@ -100,6 +101,26 @@ pub(super) fn policy_binding_valid(query: &NativeExactActionQueryV1) -> bool {
     policy_binding(harness, result, receipt.as_ref()) != NativePolicyBindingV1::Invalid
 }
 
+pub(super) fn payload_facts(
+    query: &NativeExactActionQueryV1,
+) -> Option<guard_contracts::GuardHookReviewPayloadFactsV1> {
+    let NativeExactActionQueryV1::HookReview {
+        harness,
+        payload,
+        result,
+        review_payload_facts: true,
+        ..
+    } = query
+    else {
+        return None;
+    };
+    Some(crate::hook_payload_facts_op::review_facts(
+        payload,
+        harness,
+        Some(result),
+    ))
+}
+
 /// Whether a queued review's receipt holds the policy binding its verdict
 /// claims, as a `HookReview` query checks it.
 pub(crate) fn policy_binding_holds(
@@ -108,6 +129,15 @@ pub(crate) fn policy_binding_holds(
     receipt: Option<&Map<String, Value>>,
 ) -> bool {
     policy_binding(harness, result, receipt) != NativePolicyBindingV1::Invalid
+}
+
+/// Return the validated policy binding for a resident transport caller.
+pub(crate) fn policy_binding_value(
+    harness: &str,
+    result: &Map<String, Value>,
+    receipt: Option<&Map<String, Value>>,
+) -> NativePolicyBindingV1 {
+    policy_binding(harness, result, receipt)
 }
 
 /// A verdict that claims no extension policy, on either the verdict or its

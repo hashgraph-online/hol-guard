@@ -1,0 +1,5 @@
+{
+  "extension": "command.mcp-spechatch",
+  "schemaVersion": "guard.extension-trust-binding.v1",
+  "trustClass": "external"
+}

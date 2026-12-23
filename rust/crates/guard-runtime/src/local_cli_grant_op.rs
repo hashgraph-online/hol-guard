@@ -130,10 +130,12 @@ fn decide(request: &LocalCliGrantRequestV1) -> Result<Value, &'static str> {
         request.source,
         LocalCliIdentitySourceV1::RegistryPackage { .. }
     );
+    let accepted = crate::context_digest_local_cli::grant_identity_hashes(&request.source)
+        .map_err(|_| "native_local_cli_grant_identity_invalid")?;
     let state = grant_decision(
         &connection,
         &identity.cli_id,
-        &identity.identity_hash,
+        &accepted,
         registry_package,
         request.command_id.as_deref().unwrap_or(OTHER_COMMAND_ID),
         &request.options,
@@ -179,23 +181,40 @@ pub(crate) fn decide_launch(
     })
 }
 
-/// Whether this device has no allow or block decision for the CLI: no grant
-/// row, a row in neither state, or one recorded for another identity. A
-/// missing store has none; an unreadable one is an error.
+/// Why this device has no allow or block decision for a CLI identity.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Undecided {
+    /// No grant row, a row in neither state, or a block recorded for another
+    /// identity.
+    Never,
+    /// The user allowed an earlier version of the file. The allow is bound to
+    /// that content, so it does not cover this one.
+    AllowedEarlierVersion,
+}
+
+/// `Some` when this device has no allow or block decision for the CLI: no
+/// grant row, a row in neither state, or one recorded for another identity.
+/// A missing store has none; an unreadable one is an error.
 pub(crate) fn grant_unset(
     guard_home: &str,
     cli_id: &str,
     identity_hash: &str,
-) -> Result<bool, &'static str> {
+    source: &LocalCliIdentitySourceV1,
+) -> Result<Option<Undecided>, &'static str> {
+    let mut accepted =
+        crate::context_digest_local_cli::grant_identity_hashes(source).unwrap_or_default();
+    if !accepted.iter().any(|hash| hash == identity_hash) {
+        accepted = vec![identity_hash.to_owned()];
+    }
     let store_path = local_store_read::require_store_path(&store_text(guard_home), guard_home)
         .map_err(store_error)?;
     let Some(connection) = local_store_read::open_read_only(&store_path).map_err(store_error)?
     else {
-        return Ok(true);
+        return Ok(Some(Undecided::Never));
     };
     require_supported_schema(&connection)?;
     if !table_exists(&connection, "local_cli_grant")? {
-        return Ok(true);
+        return Ok(Some(Undecided::Never));
     }
     let row: Option<(String, String)> = connection
         .query_row(
@@ -205,9 +224,16 @@ pub(crate) fn grant_unset(
         )
         .optional()
         .map_err(|_| STORE_UNAVAILABLE)?;
-    Ok(row.is_none_or(|(stored_hash, state)| {
-        stored_hash != identity_hash || !matches!(state.as_str(), "allowed" | "blocked")
-    }))
+    Ok(match row {
+        Some((stored_hash, state))
+            if accepted.contains(&stored_hash)
+                && matches!(state.as_str(), "allowed" | "blocked") =>
+        {
+            None
+        }
+        Some((_, state)) if state == "allowed" => Some(Undecided::AllowedEarlierVersion),
+        _ => Some(Undecided::Never),
+    })
 }
 
 fn store_text(guard_home: &str) -> String {
@@ -305,7 +331,7 @@ fn store_error(error: StoreReadError) -> &'static str {
 fn grant_decision(
     connection: &Connection,
     cli_id: &str,
-    identity_hash: &str,
+    accepted_hashes: &[String],
     registry_package: bool,
     command_id: &str,
     options: &[String],
@@ -330,7 +356,7 @@ fn grant_decision(
         "blocked" => false,
         _ => return Ok(GrantState::None),
     };
-    if stored_hash != identity_hash {
+    if !accepted_hashes.contains(&stored_hash) {
         return Ok(GrantState::None);
     }
     if !allowed {

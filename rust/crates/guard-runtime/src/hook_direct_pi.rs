@@ -22,7 +22,7 @@ use serde_json::{json, Value};
 use std::time::{Duration, Instant};
 
 /// The harnesses the daemon treats as Oh My Pi.
-const PI_HARNESSES: [&str; 2] = ["pi", "omp"];
+pub(crate) const PI_HARNESSES: [&str; 2] = ["pi", "omp"];
 /// The keys of the managed-policy view `_config_wire` builds.
 const CONFIG_VIEW_KEYS: [&str; 4] = [
     "managed_policy_status",
@@ -35,7 +35,7 @@ const RESOLUTION_BUDGET: Duration = Duration::from_millis(100);
 /// The schema every disposition carries.
 const MEDIATION_SCHEMA: &str = "guard-structured-content-mediation.v1";
 /// The spellings the daemon maps onto them.
-const PI_ALIASES: [(&str, &str); 3] = [
+pub(crate) const PI_ALIASES: [(&str, &str); 3] = [
     ("pi-agent", "pi"),
     ("pi-coding-agent", "pi"),
     ("oh-my-pi", "omp"),
@@ -52,10 +52,8 @@ fn normalized(value: &str) -> String {
         .replace('_', "-")
 }
 
-/// `default_harness.strip().lower().replace("_", "-") in {"pi", "omp"}`, the
-/// `source_ref_external_allowed` that `_review_native_edge_with_snapshot`
-/// passes the edge.
-pub(super) fn source_ref_external_allowed(harness: &str) -> bool {
+/// Only the Pi and OMP hook routes may review a source reference outside the workspace.
+pub(crate) fn source_ref_external_allowed(harness: &str) -> bool {
     PI_HARNESSES.contains(&normalized(harness).as_str())
 }
 
@@ -96,6 +94,70 @@ pub(crate) fn resolution(harness: &str, view: Option<&Value>) -> Option<Value> {
     guard_command::content_sensitivity::evaluate("resolution", &query, deadline)
         .ok()
         .map(|result| result["ok"].clone())
+}
+
+/// A missing edge decision can release a destination only if the managed
+/// view explicitly says it requires no mediation.
+pub(crate) fn outage_overlay(
+    harness: &str,
+    event: &str,
+    view: Option<&Value>,
+) -> serde_json::Map<String, Value> {
+    let mut overlay = serde_json::Map::new();
+    if structured_mediation(harness, event)
+        && resolution(harness, view)
+            .is_none_or(|resolved| resolved["required"].as_bool() != Some(false))
+    {
+        overlay.insert(
+            "structured_content_mediation".to_owned(),
+            json!({
+                "schema": MEDIATION_SCHEMA,
+                "action": "withhold",
+                "reason_code": "structured_native_edge_unavailable",
+            }),
+        );
+    }
+    overlay
+}
+
+/// Render an outage overlay when the resident has a bound policy view.
+///
+/// A bound `None` view is an explicit optional destination and stays open.
+/// An unbound view remains fail-closed through `outage_overlay` above.
+pub(crate) fn outage_overlay_with_binding(
+    harness: &str,
+    event: &str,
+    view: Option<&Value>,
+    binding_known: bool,
+) -> serde_json::Map<String, Value> {
+    if !binding_known {
+        return outage_overlay(harness, event, view);
+    }
+    let mut overlay = serde_json::Map::new();
+    if structured_mediation(harness, event)
+        && resolution(harness, view)
+            .is_none_or(|resolved| resolved["required"].as_bool() != Some(false))
+    {
+        overlay.insert(
+            "structured_content_mediation".to_owned(),
+            json!({
+                "schema": MEDIATION_SCHEMA,
+                "action": "withhold",
+                "reason_code": "structured_native_edge_unavailable",
+            }),
+        );
+    }
+    overlay
+}
+
+/// A native managed-policy read that found no authority leaves the destination
+/// open. This is distinct from a bound lane whose view is absent, which stays
+/// fail-closed in `outage_overlay_with_binding` above.
+pub(crate) fn outage_overlay_without_managed_policy(
+    _harness: &str,
+    _event: &str,
+) -> serde_json::Map<String, Value> {
+    serde_json::Map::new()
 }
 
 /// The binding a resolution names, as the recheck reads it.

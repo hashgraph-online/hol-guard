@@ -64,6 +64,18 @@ pub(super) fn budget_bound_review(edge: &[u8]) -> Option<HookDirectDefer> {
             Some(HookDirectDefer::GitContextReview)
         }
         "native_command_extension_evaluation_timed_out" => Some(HookDirectDefer::ExtensionTimedOut),
+        "native_command_extension_evaluation_failed"
+            if parsed
+                .pointer("/result/command_extensions/deadline_expired")
+                .and_then(Value::as_bool)
+                == Some(true)
+                && parsed
+                    .pointer("/result/minimum_action")
+                    .and_then(Value::as_str)
+                    == Some("review") =>
+        {
+            Some(HookDirectDefer::ExtensionTimedOut)
+        }
         _ => None,
     }
 }

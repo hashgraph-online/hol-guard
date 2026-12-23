@@ -240,6 +240,15 @@ fn context_is_appended_after_any_existing_context() {
 }
 
 #[test]
+fn an_advisory_panic_keeps_the_settled_harness_response() {
+    let fallback = json!({"decision": "allow", "reason_code": "guard_settled"});
+    let response = advisory_or_fallback(Some(fallback.clone()), || -> Option<Value> {
+        panic!("CIGAR fixture failure")
+    });
+    assert_eq!(response, Some(fallback));
+}
+
+#[test]
 fn the_wait_leaves_the_hook_time_to_answer() {
     assert_eq!(waiting_time(None), DEFAULT_WAIT);
     assert_eq!(waiting_time(Some(9_000)), MAX_WAIT);
@@ -294,7 +303,7 @@ fn a_test_an_earlier_prompt_loaded_gives_way_to_the_source() {
 fn pi_gets_context_only_from_an_extension_that_passes_it_on() {
     let flagged = json!({"prompt": "fix the cart", "guard_prompt_context": true});
     let older = json!({"prompt": "fix the cart"});
-    for harness in ["pi", "omp"] {
+    for harness in ["pi", "omp", "opencode", "gemini"] {
         assert!(takes_context(harness, &flagged));
         assert!(!takes_context(harness, &older));
         assert!(!takes_context(

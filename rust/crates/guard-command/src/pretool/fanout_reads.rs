@@ -10,7 +10,9 @@
 //!   `cat src/a.js`;
 //! - the expression is flat and has `-type f`. Under find's default `-P` a
 //!   symlink has type `l`, so a workspace symlink to a secret is never listed,
-//!   and `-L`, `-H` and `-follow` are not part of the shape;
+//!   and `-L`, `-H` and `-follow` are not part of the shape. A metadata child
+//!   that describes a link where it is (`ls -l`, `stat`) needs no `-type f`
+//!   (`fanout_metadata`);
 //! - a child that reads file contents needs a `-name '*.ext'` test with a
 //!   source or documentation extension, so `.env`, `.env.local`, `.npmrc`
 //!   and key files are not reachable by a broad `find`;
@@ -24,6 +26,7 @@
 //! `xargs -I`, `sh -c`, `-delete`, `-fprint`, `-ok` and non-`find` producers
 //! never reach this module; the parser leaves them uncertain.
 
+use super::fanout_metadata as metadata;
 use super::safe_reads::{bounded_read_target, verified_path_context};
 use super::segment_proof::exact_safe_segment_with_context;
 use super::PathContext;
@@ -34,7 +37,7 @@ fn plain_extension_pattern(pattern: &str) -> bool {
     pattern.strip_prefix("*.").is_some_and(source_extension)
 }
 
-fn contained_roots(shape: &FindShape<'_>, context: PathContext<'_>) -> bool {
+pub(super) fn contained_roots(shape: &FindShape<'_>, context: PathContext<'_>) -> bool {
     roots_contained(shape.roots, context)
 }
 
@@ -69,14 +72,27 @@ fn roots_contained<R: AsRef<str>>(roots: &[R], context: PathContext<'_>) -> bool
     })
 }
 
-fn producer_allowed(shape: &FindShape<'_>, child: &[String], context: PathContext<'_>) -> bool {
-    shape.regular_files_only
+fn producer_allowed(
+    shape: &FindShape<'_>,
+    producer: &CommandSegmentV1,
+    child: &[String],
+    context: PathContext<'_>,
+) -> bool {
+    // A file passes a group of names by matching any one of them, so a group
+    // bounds what the child reads only when each of its names does.
+    (shape.regular_files_only || metadata::lists_entries_in_place(child))
         && (!fanout::child_reads_contents(child)
             || shape
                 .patterns
                 .iter()
-                .any(|pattern| plain_extension_pattern(pattern)))
-        && contained_roots(shape, context)
+                .any(|pattern| plain_extension_pattern(pattern))
+            || shape
+                .name_groups
+                .iter()
+                .any(|names| names.iter().all(|pattern| plain_extension_pattern(pattern))))
+        && (contained_roots(shape, context)
+            || (metadata::metadata_child(child)
+                && metadata::metadata_roots(shape.roots, producer, context)))
 }
 
 /// The child as it will run, with one stand-in file operand last.
@@ -132,7 +148,7 @@ fn child_segment(
     }
 }
 
-fn plain(segment: &CommandSegmentV1) -> bool {
+pub(super) fn plain(segment: &CommandSegmentV1) -> bool {
     segment.environment_names.is_empty()
         && segment.wrapper_chain.is_empty()
         && !segment.path_overridden
@@ -145,7 +161,7 @@ fn plain(segment: &CommandSegmentV1) -> bool {
 /// +` is read here as one pattern and a `cat` child, while `find` receives a
 /// `-delete` action of its own. A segment whose words the shell would split,
 /// or whose expansion this reader does not follow, keeps review.
-fn words_as_written(segment: &CommandSegmentV1) -> bool {
+pub(super) fn words_as_written(segment: &CommandSegmentV1) -> bool {
     segment
         .arguments
         .iter()
@@ -161,9 +177,10 @@ pub(super) fn safe_find_exec(
     plain(segment)
         && words_as_written(segment)
         && fanout::find_exec(&segment.arguments).is_some_and(|exec| {
-            producer_allowed(&exec.shape, exec.child, context)
+            producer_allowed(&exec.shape, segment, exec.child, context)
                 && child_proven(model, segment, exec.child, context)
         })
+        || metadata::safe_find_ls(segment, context)
 }
 
 /// `fd ... -x CHILD` with a proven producer scope and child.
@@ -227,7 +244,7 @@ pub(super) fn safe_xargs(
     xargs.null_separated
         && (xargs.no_run_if_empty || fanout::bounded_without_operands(xargs.child))
         && shape.print0
-        && producer_allowed(&shape, xargs.child, context)
+        && producer_allowed(&shape, previous, xargs.child, context)
         && child_proven(model, segment, xargs.child, context)
 }
 

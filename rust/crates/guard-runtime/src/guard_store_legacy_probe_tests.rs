@@ -62,7 +62,11 @@ fn receipt(action: &str, variant: char) -> Value {
 /// One stored row as the probe's statement returns it.
 fn row(receipt: &Value, activity: &[(&str, Value)]) -> Row {
     let mut row = receipt.as_object().unwrap().clone();
-    for name in super::BOOL_FIELDS {
+    for name in [
+        "workspace_bound",
+        "source_ref_external_allowed",
+        "observe_mode",
+    ] {
         let flag = row[name].as_bool().unwrap();
         row.insert(name.to_owned(), Value::from(i64::from(flag)));
     }
@@ -262,7 +266,7 @@ fn a_busy_window_is_capped_instead_of_choosing_the_newest_row() {
     );
 }
 
-fn build_database(path: &Path) {
+pub(crate) fn build_database(path: &Path) {
     let vectors: Value = serde_json::from_str(VECTORS).unwrap();
     let connection = Connection::open(path).unwrap();
     connection

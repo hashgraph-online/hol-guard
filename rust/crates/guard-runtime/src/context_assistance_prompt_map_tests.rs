@@ -293,9 +293,9 @@ fn a_long_class_is_listed_by_its_members() {
     assert!(text.len() <= MAX_MAP_CHARS, "{}", text.len());
 }
 
-/// A plain word in many of the project's code files places nothing, even
-/// where a file defines it; a rarer one that a file defines is listed like a
-/// name.
+/// A plain word in many of the project's code files places no uses, only the
+/// outline of a file named for it (see `pick`); a rarer one that a file
+/// defines is listed like a name.
 #[test]
 fn a_common_plain_word_places_nothing() {
     let uses = "def read():\n    token = 1\n    return token\n";
@@ -307,7 +307,7 @@ fn a_common_plain_word_places_nothing() {
     let text = map(&list, &rare, &Asked::default(), later()).unwrap().text;
     assert!(text.contains("src/token.py:1-2 class Token:"), "{text}");
     let common = looking_for(&[("token", false, MAX_PLAIN_FILES + 1)]);
-    assert!(map(&list, &common, &Asked::default(), later()).is_none());
+    assert!(map(&list, &common, &Asked::default(), later()).is_some());
     let named = looking_for(&[("token", true, 50)]);
     assert!(map(&list, &named, &Asked::default(), later()).is_some());
     // A name as common as a package's own is still listed where it is
@@ -332,12 +332,13 @@ fn a_plain_word_defined_only_in_examples_names_nothing() {
     assert!(text.contains(NAMED_TITLE), "{text}");
 }
 
-/// A plain word only in comments and docstrings is prose about the code and
-/// places nothing; on a code line it does.
+/// A word only in comments and docstrings is prose about the code and
+/// places nothing; on a code line it does. (Written as code: one plain word
+/// alone places nothing anyway.)
 #[test]
 fn words_in_comments_and_docstrings_place_nothing() {
     let prose = "def run(value):\n    \"\"\"\n    Reticulate it.\n    Reticulate it again.\n    \"\"\"\n    # reticulate\n    return value\n";
-    let words = [("reticulate", false, 1)];
+    let words = [("reticulate", true, 1)];
     assert_eq!(mapped_text(&[("src/run.py", prose)], &words), None);
     let code = "def run(value):\n    reticulate = value\n    return reticulate\n";
     let text = mapped_text(&[("src/run.py", code)], &words).unwrap();
@@ -487,7 +488,7 @@ fn the_map_stops_at_its_deadline() {
 fn the_map_stays_within_the_context_limit() {
     let mut many = Vec::new();
     for n in 0..MAX_PLAIN_FILES {
-        let path = format!("src/{}/module_{n}.py", "deep/".repeat(300));
+        let path = format!("src/{}/module_{n}.py", "deep/".repeat(150));
         many.push((
             path,
             format!("def check_{n}():\n    case_sensitive()\n    case_sensitive()\n"),

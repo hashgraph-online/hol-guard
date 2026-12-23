@@ -4,6 +4,17 @@
 /// leading `</dev/null`, `2>&1`, `>&log` or `>|log` cannot hide the program
 /// it feeds once the text is split at `&` and `|`.
 pub(super) fn without_redirections(shell: &str) -> String {
+    blank_redirections(shell, true)
+}
+
+/// `shell` with every unquoted output redirection and its target blanked, and
+/// each input redirection kept, so `ssh web-1 'bash -s' < run.sh > out.txt`
+/// still reads its script from standard input.
+pub(super) fn without_output_redirections(shell: &str) -> String {
+    blank_redirections(shell, false)
+}
+
+fn blank_redirections(shell: &str, input_too: bool) -> String {
     let chars: Vec<char> = shell.chars().collect();
     let mut kept = String::with_capacity(shell.len());
     let mut quote = None;
@@ -39,6 +50,11 @@ pub(super) fn without_redirections(shell: &str) -> String {
             index += 1;
             continue;
         }
+        if !input_too && chars[operator] == '<' {
+            kept.push(character);
+            index += 1;
+            continue;
+        }
         let mut end = operator;
         while end < chars.len() && matches!(chars[end], '<' | '>') {
             end += 1;
@@ -63,6 +79,43 @@ pub(super) fn without_redirections(shell: &str) -> String {
         }
         kept.push(' ');
         index = end;
+    }
+    kept
+}
+
+/// `text` without each unquoted word that only discards or merges output,
+/// such as `2>/dev/null` or `2>&1`. Such a word writes nowhere a review would
+/// need to see and starts nothing. A word that carries any quote or escape,
+/// or is glued to an operator, is kept as written.
+pub(super) fn without_discarded_output(text: &str) -> String {
+    let mut kept = String::with_capacity(text.len());
+    let mut word = String::new();
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    for character in text.chars() {
+        if quote.is_none() && !escaped && character.is_whitespace() {
+            if !super::DISCARDED_OUTPUT.contains(&word.as_str()) {
+                kept.push_str(&word);
+            }
+            word.clear();
+            kept.push(character);
+            continue;
+        }
+        word.push(character);
+        if escaped {
+            escaped = false;
+        } else if quote == Some('\'') {
+            quote = (character != '\'').then_some('\'');
+        } else if character == '\\' {
+            escaped = true;
+        } else if let Some(open) = quote {
+            quote = (character != open).then_some(open);
+        } else if matches!(character, '\'' | '"') {
+            quote = Some(character);
+        }
+    }
+    if !super::DISCARDED_OUTPUT.contains(&word.as_str()) {
+        kept.push_str(&word);
     }
     kept
 }

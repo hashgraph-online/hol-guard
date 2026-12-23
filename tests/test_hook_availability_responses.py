@@ -2,10 +2,9 @@
 
 from pathlib import Path
 
-from codex_plugin_scanner.guard.hook_review.hook_availability_policy import (
+from codex_plugin_scanner.guard.native_hook_render import (
     availability_harness_response,
-    cursor_unparseable_input_permission,
-    hook_event_pauses_when_unavailable,
+    canonical_hook_event_name,
 )
 
 
@@ -143,26 +142,130 @@ def test_availability_blocks_grok_prompt_and_tools_but_continues_passive_lifecyc
     assert alias["hookSpecificOutput"]["permissionDecision"] == "deny"
 
 
-def test_cursor_unparseable_input_denies_actions_and_preserves_known_observation() -> None:
-    allow, allow_code = cursor_unparseable_input_permission("beforeReadFile")
-    assert allow_code == 2
-    assert allow["permission"] == "deny"
-    deny, deny_code = cursor_unparseable_input_permission("beforeShellExecution")
-    assert deny_code == 2
-    assert deny["permission"] == "deny"
-    after, after_code = cursor_unparseable_input_permission("afterShellExecution")
-    assert after_code == 0
-    assert after == {}
-    empty, empty_code = cursor_unparseable_input_permission("")
-    assert empty_code == 2
-    assert empty["permission"] == "deny"
+def test_canonical_event_uses_only_the_resident_event_projection(monkeypatch, tmp_path: Path) -> None:
+    from codex_plugin_scanner.guard import native_hook_availability as availability
+
+    calls = []
+
+    def project(fields, *, guard_home, deadline):
+        calls.append((fields, guard_home, deadline))
+        return {"event_name": "PermissionRequest", "worker_event_name": "copilotPermissionRequest"}
+
+    monkeypatch.setattr(availability, "_native_availability", project)
+    payload = {"hook_event_name": "copilotPermissionRequest", "tool_input": {"body": "unrelated"}}
+    assert canonical_hook_event_name(payload, guard_home=tmp_path, deadline=4.0) == "PermissionRequest"
+    assert calls == [({"hook_event_name": "copilotPermissionRequest"}, tmp_path, 4.0)]
 
 
-def test_only_events_that_can_still_protect_pause_the_turn() -> None:
-    # The prompt and anything that gates a tool call pause: Guard can still
-    # keep the action from happening.
-    for event in ("UserPromptSubmit", "user_prompt_submitted", "PreToolUse", "beforeShellExecution"):
-        assert hook_event_pauses_when_unavailable(event) is True
-    # The tool already ran, and lifecycle events never gated one.
-    for event in ("PostToolUse", "post_tool", "afterShellExecution", "SessionStart", "Stop"):
-        assert hook_event_pauses_when_unavailable(event) is False
+def test_complete_native_outage_preserves_wire_event_and_safe_fallback(monkeypatch) -> None:
+    from codex_plugin_scanner.guard import native_hook_availability as policy
+
+    monkeypatch.setattr(policy, "_runtime_availability", lambda *_args, **_kwargs: None)
+    assert canonical_hook_event_name({"hook_event_name": "PostToolUse"}) == "PostToolUse"
+    assert canonical_hook_event_name({"hook_event_name": "post_toolcall"}) == "post_toolcall"
+
+
+def test_prompt_alias_stays_blocked_when_rust_is_unavailable(monkeypatch) -> None:
+    from codex_plugin_scanner.guard import native_hook_availability as policy
+
+    monkeypatch.setattr(policy, "_runtime_availability", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(policy, "_standalone_unavailable_response", lambda *_args, **_kwargs: None)
+    event_name = canonical_hook_event_name({"hook_event_name": "prompt"})
+    assert event_name == "UserPromptSubmit"
+    response = availability_harness_response(
+        harness="claude-code",
+        event_name=event_name,
+        reason_code="native_hook_event_unavailable",
+        reason="Native review unavailable.",
+    )
+    assert response["decision"] == "block"
+
+
+def test_offline_worker_delivery_is_independent_across_calls(monkeypatch) -> None:
+    from codex_plugin_scanner.guard import native_hook_availability as policy
+
+    monkeypatch.setattr(policy, "native_render_fail_closed_response", lambda *args, **kwargs: None)
+
+    def offline(host, event="PostToolUse"):
+        return availability_harness_response(
+            harness=host, event_name=event, reason="Unavailable", reason_code="$reason", missing_worker=True
+        )
+
+    for host in ("pi", "omp", "pi-agent", "pi_coding_agent", " OH_MY_PI "):
+        answer = offline(host)
+        assert answer["reason_code"] == "$reason"
+        mediation = answer["structured_content_mediation"]
+        assert isinstance(mediation, dict) and mediation["action"] == "withhold"
+        mediation.clear()
+        assert offline(host)["structured_content_mediation"]
+        assert "structured_content_mediation" not in offline(host, "PreToolUse")
+    assert "structured_content_mediation" not in offline("codex")
+
+
+def test_missing_worker_uses_complete_delivery_for_an_earlier_resident(monkeypatch) -> None:
+    from codex_plugin_scanner.guard import native_hook_availability as policy
+    from codex_plugin_scanner.guard import native_hook_render
+
+    legacy = {"policy_action": "observe", "structured_outage": {}}
+    monkeypatch.setattr(native_hook_render, "native_render_cli", lambda *_args, **_kwargs: ("document", legacy))
+    delivery = {"policy_action": "observe", "structured_content_mediation": {"action": "withhold"}}
+
+    def bundled(feature, request, *, deadline):
+        assert feature == "native-hook-availability-delivery-v1"
+        assert request["delivery"] and request["missing_worker"]
+        assert deadline == 1.0
+        return {"delivery": delivery}
+
+    monkeypatch.setattr(policy, "_standalone_unavailable_response", bundled)
+    assert (
+        availability_harness_response(
+            harness="pi-agent",
+            event_name="PostToolUse",
+            reason="Worker unavailable.",
+            reason_code="native_hook_worker_unavailable",
+            missing_worker=True,
+            deadline=1.0,
+        )
+        == delivery
+    )
+    assert "structured_outage" in legacy
+
+
+def test_missing_resident_uses_standalone_availability_response(monkeypatch) -> None:
+    from codex_plugin_scanner.guard import native_hook_render
+    from codex_plugin_scanner.guard.mdm import runtime_request
+
+    monkeypatch.setattr(native_hook_render, "native_render_cli", lambda *_args, **_kwargs: None)
+
+    def answer(feature, command, request, *, output_limit, deadline, bounded_input, allow_bundled_helper):
+        assert feature == "native-hook-availability-delivery-v1"
+        assert command == "hook-unavailable-event"
+        assert request == {
+            "harness": "pi-agent",
+            "event_name": "PostToolUse",
+            "reason": "Worker unavailable.",
+            "reason_code": "native_hook_worker_unavailable",
+            "prompt_reason": None,
+            "missing_worker": True,
+            "delivery": True,
+        }
+        assert output_limit == 64 * 1024
+        assert deadline == 1.0
+        assert bounded_input is True
+        assert allow_bundled_helper is True
+        return {
+            "delivery": {"policy_action": "observe", "structured_content_mediation": {"action": "withhold"}},
+        }
+
+    monkeypatch.setattr(runtime_request, "runtime_answer", answer)
+    assert availability_harness_response(
+        harness="pi-agent",
+        event_name="PostToolUse",
+        reason="Worker unavailable.",
+        reason_code="native_hook_worker_unavailable",
+        missing_worker=True,
+        deadline=1.0,
+    ) == {
+        "policy_action": "observe",
+        "structured_content_mediation": {"action": "withhold"},
+    }

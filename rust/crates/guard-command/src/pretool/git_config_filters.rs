@@ -3,9 +3,19 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Scope {
+    Ordinary,
+    Status,
+    Patch,
+}
+
 // Attribute inspection never invokes clean/smudge/process filters. Check every
 // tracked and untracked path, or only the `named` operands when the command
 // reads nothing else; a global filter definition alone cannot execute.
+//
+// Share identical questions within one evaluation. Repeating the same
+// attribute scan for every diff can exhaust the hook deadline.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn unused(
     binary: &Path,
@@ -15,8 +25,94 @@ pub(super) fn unused(
     environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
     deadline: Instant,
     named: &[&str],
-    repository_optional: bool,
-    tracked_only: bool,
+    scope: Scope,
+    tracked_only: Option<&[String]>,
+) -> Option<bool> {
+    let inspect = || {
+        inspect_unused(
+            binary,
+            leading,
+            cwd,
+            home,
+            environment,
+            deadline,
+            named,
+            scope,
+            tracked_only,
+        )
+    };
+    match memo_key(
+        binary,
+        leading,
+        cwd,
+        home,
+        environment,
+        named,
+        scope,
+        tracked_only,
+    ) {
+        Some(key) => super::super::git_probe::memoized(key, inspect),
+        None => inspect(),
+    }
+}
+
+/// Everything the filter answer depends on besides the repository itself:
+/// the Git that answers, its leading options, the directories and the
+/// configuration locations it reads, and the question asked. A path that is
+/// not text is never shared.
+#[allow(clippy::too_many_arguments)]
+fn memo_key(
+    binary: &Path,
+    leading: &[String],
+    cwd: &Path,
+    home: &Path,
+    environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
+    named: &[&str],
+    scope: Scope,
+    tracked_only: Option<&[String]>,
+) -> Option<super::super::git_probe::MemoKey> {
+    let configuration = match environment {
+        Some(value) => format!(
+            "{}\0{}",
+            value.xdg_config_home.as_deref().unwrap_or_default(),
+            value.git_config_no_system
+        ),
+        None => format!(
+            "ambient\0{}",
+            std::env::var_os("XDG_CONFIG_HOME")
+                .map(|directory| directory.into_string())
+                .transpose()
+                .ok()?
+                .unwrap_or_default()
+        ),
+    };
+    let mut arguments = leading.to_vec();
+    // A leading option holds no NUL, so the question cannot read as one.
+    arguments.push("\0named".to_owned());
+    arguments.extend(named.iter().map(|path| (*path).to_owned()));
+    Some((
+        format!(
+            "{}\0filters-unused\0{scope:?}\0{tracked_only:?}\0{configuration}",
+            binary.to_str()?
+        ),
+        arguments,
+        Some(home.to_str()?.to_owned()),
+        Some(cwd.to_str()?.to_owned()),
+        false,
+    ))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn inspect_unused(
+    binary: &Path,
+    leading: &[String],
+    cwd: &Path,
+    home: &Path,
+    environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
+    deadline: Instant,
+    named: &[&str],
+    scope: Scope,
+    tracked_only: Option<&[String]>,
 ) -> Option<bool> {
     let query = |arguments: &[&str], input: Option<Vec<u8>>, root: Option<&Path>| {
         let mut command = Command::new(binary);
@@ -55,7 +151,11 @@ pub(super) fn unused(
         command.args(arguments);
         bounded_output(command, input, deadline)
     };
-    if named.is_empty() && tracked_only && sources::none_named(&query, deadline) {
+    if named.is_empty()
+        && tracked_only
+            .is_some_and(|words| super::diff_tracked::no_blob_named(&query, words, deadline))
+        && sources::none_named(&query, deadline)
+    {
         return Some(true);
     }
     if !named.is_empty() {
@@ -82,7 +182,7 @@ pub(super) fn unused(
         // queries failing is that case; a bare repository or a git directory
         // still answers `--git-dir` and stays unproven.
         // A probe cut off by the deadline proves nothing.
-        return (repository_optional
+        return (scope == Scope::Status
             && Instant::now() < deadline
             && query(&["rev-parse", "--git-dir"], None, None).is_none()
             && query(&["rev-parse", "--is-inside-work-tree"], None, None).is_none())
@@ -93,67 +193,20 @@ pub(super) fn unused(
         return None;
     }
     let root = std::fs::canonicalize(root).ok()?;
-    let paths = query(
-        &[
-            "ls-files",
-            "--cached",
-            "--others",
-            "--exclude-standard",
-            "-z",
-        ],
-        None,
-        Some(&root),
-    )?;
-    if paths.is_empty() {
-        return Some(true);
-    }
-    if paths.last() != Some(&0) {
-        return None;
-    }
-    // Untracked nested repositories and linked worktrees are listed as `dir/`.
-    // Status reports them as one untracked entry and never descends into them,
-    // so they cannot run filters. Tracked gitlinks (mode 160000) are listed
-    // without a trailing slash and can make status inspect another repository,
-    // whose filter configuration this proof does not cover.
-    let mut covered = Vec::with_capacity(paths.len());
-    let mut candidates = Vec::new();
-    for path in paths
-        .split(|byte| *byte == 0)
-        .filter(|path| !path.is_empty())
-    {
-        if path.ends_with(b"/") {
-            continue;
-        }
-        candidates.push(root.join(std::str::from_utf8(path).ok()?));
-        covered.extend_from_slice(path);
-        covered.push(0);
-    }
-    if covered.is_empty() {
-        return Some(true);
-    }
-    // The attribute query and the populated-gitlink check read the same
-    // listing and answer on their own, so the file checks run while Git
-    // reports attributes. Together they used to take more than a hook's
-    // whole budget in a checkout of a few tens of thousands of files.
-    std::thread::scope(|scope| {
-        let attributes = scope
-            .spawn(|| filters_unset_in(&query, &covered, &root, deadline, ATTRIBUTE_BATCH_BYTES));
-        let nested = populated_gitlink(&candidates, deadline);
-        let attributes = attributes.join().ok()?;
-        match nested? {
-            true => Some(false),
-            false => attributes,
-        }
-    })
+    listing::inspect(&query, &root, scope, deadline)
 }
 
 /// Whether any listed path is a directory holding its own `.git`, which a
 /// tracked gitlink checked out in place looks like. `None` past the deadline.
-fn populated_gitlink(candidates: &[std::path::PathBuf], deadline: Instant) -> Option<bool> {
+fn populated_gitlink(
+    candidates: impl IntoIterator<Item = impl AsRef<Path>>,
+    deadline: Instant,
+) -> Option<bool> {
     for candidate in candidates {
         if Instant::now() >= deadline {
             return None;
         }
+        let candidate = candidate.as_ref();
         if candidate.is_dir() && candidate.join(".git").exists() {
             return Some(true);
         }
@@ -167,7 +220,8 @@ fn populated_gitlink(candidates: &[std::path::PathBuf], deadline: Instant) -> Op
 const ATTRIBUTE_BATCH_BYTES: usize = (super::super::git_probe::LISTING_LIMIT / 2) as usize;
 
 /// A git invocation with optional standard input and working directory.
-type GitQuery<'a> = dyn Fn(&[&str], Option<Vec<u8>>, Option<&Path>) -> Option<Vec<u8>> + Sync + 'a;
+pub(super) type GitQuery<'a> =
+    dyn Fn(&[&str], Option<Vec<u8>>, Option<&Path>) -> Option<Vec<u8>> + Sync + 'a;
 
 /// Whether no path in the NUL-separated `paths` has a filter attribute.
 fn filters_unset_in(
@@ -245,6 +299,8 @@ fn bounded_output(
     if Instant::now() >= deadline {
         return None;
     }
+    #[cfg(test)]
+    super::super::git_probe::count_spawn();
     let mut child = command
         .stdin(if input.is_some() {
             Stdio::piped()
@@ -388,6 +444,9 @@ fn takes_no_separate_value(word: &str) -> bool {
         && (short.starts_with(['M', 'C', 'B'])
             || short.bytes().all(|flag| b"puszRabwWD".contains(&flag)))
 }
+
+#[path = "git_config_filter_listing.rs"]
+mod listing;
 
 #[path = "git_config_filter_sources.rs"]
 mod sources;

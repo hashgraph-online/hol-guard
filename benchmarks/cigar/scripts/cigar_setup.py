@@ -3,7 +3,7 @@
 Run with the rig venv's python and HOME set to the rig Guard home:
     HOME=$W/ghome $W/gvenv/bin/python -I cigar_setup.py <work dir>
 Installs Guard's Codex hooks into <work>/ghome/.codex/config.toml (make_arms.py copies the prompt hook
-from there), sets up the private Python and the CIGAR runtime from the signed catalog, saves the
+from there), selects the CIGAR engine built into Guard, saves the
 preferences and activates. Touches nothing outside <work>.
 """
 
@@ -20,7 +20,7 @@ from pathlib import Path
 work = Path(sys.argv[1]).resolve()
 home = work / "ghome"
 guard = home / ".hol-guard"
-exe = str(work / "gvenv/bin/hol-guard")
+exe = str(work / ("gvenv/Scripts/hol-guard.exe" if os.name == "nt" else "gvenv/bin/hol-guard"))
 assert Path(os.environ.get("HOME", "")).resolve() == home, "run with HOME=<work>/ghome"
 env = dict(os.environ, HOME=str(home), USERPROFILE=str(home))
 
@@ -74,7 +74,10 @@ def post(url, body, session):
 
 def dash(path, body):
     from codex_plugin_scanner.guard.local_dashboard_session import build_local_dashboard_session_token
-    from codex_plugin_scanner.guard.native_daemon_client import load_guard_surface_daemon_client
+    try:
+        from codex_plugin_scanner.guard.native_daemon_client import load_guard_surface_daemon_client
+    except ImportError:  # published wheels keep it in the daemon package
+        from codex_plugin_scanner.guard.daemon.client import load_guard_surface_daemon_client
 
     client = load_guard_surface_daemon_client(guard)
     seed = build_local_dashboard_session_token(auth_token=client.auth_token, surface="dashboard")
@@ -93,44 +96,23 @@ def dash(path, body):
     return post(f"{client.daemon_url}{path}", body, init["dashboard_session_token"])
 
 
-def builds():
-    found = set()
-
-    def walk(o):
-        if isinstance(o, dict):
-            if "build_id" in o:
-                found.add(o["build_id"])
-            for v in o.values():
-                walk(v)
-        elif isinstance(o, list):
-            for v in o:
-                walk(v)
-
-    walk(ctx("versions"))
-    return found
-
-
-from codex_plugin_scanner.guard.adapters.base import HarnessContext  # noqa: E402
-from codex_plugin_scanner.guard.adapters.codex import CodexHarnessAdapter  # noqa: E402
+from codex_plugin_scanner.guard.harness_context import HarnessContext  # noqa: E402
+from codex_plugin_scanner.guard.native_harness_install_ops import install as install_harness  # noqa: E402
+from codex_plugin_scanner.guard.native_owned import owner_request  # noqa: E402
 
 guard.mkdir(parents=True, exist_ok=True)
-CodexHarnessAdapter().install(HarnessContext(home_dir=home, workspace_dir=None, guard_home=guard))
+# Installing hooks asks the resident daemon, so start it first on a fresh home.
+subprocess.run([exe, "daemon", "ensure", "--guard-home", str(guard)], env=env, capture_output=True, timeout=300)
+install_harness(
+    "codex",
+    HarnessContext(home_dir=home, workspace_dir=None, guard_home=guard),
+    owner=owner_request(guard, actor="adapter.codex.adapter_install"),
+)
 log("codex hooks installed in rig home")
 subprocess.run([exe, "daemon", "ensure", "--guard-home", str(guard)], env=env, capture_output=True, timeout=300)
 if ctx("status").get("requested_enabled") is not True:
-    ids = builds()
-    machine = "darwin-arm64" if os.uname().machine == "arm64" else "darwin-x64"
-    py = sorted(b for b in ids if b.startswith("cpython-") and b.endswith(machine))[-1]
-    cigar = sorted(b for b in ids if b.startswith("cigar-"))[-1]
-    log("builds", py, cigar)
     job = f"cli:{uuid.uuid4()}"
-    ctx("setup-python", py, "--job-id", job)
-    interp = wait_job(job, "interpreter_id")
-    job = f"cli:{uuid.uuid4()}"
-    ctx("install", cigar, "--job-id", job, "--interpreter-id", interp)
-    runtime = wait_job(job, "runtime_id")
-    job = f"cli:{uuid.uuid4()}"
-    ctx("switch", runtime, "--job-id", job, "--generation", str(ctx("status").get("generation")))
+    ctx("switch", "builtin", "--job-id", job, "--generation", str(ctx("status").get("generation")))
     expected = wait_job(job, "expected_generation")
     ctx("commit", job, "--generation", str(expected))
     wait_job(job, "phase")

@@ -35,6 +35,7 @@ fancy-regex = "0.19"
 fs2 = "0.4.3"
 serde = { version = "1.0.219", features = ["derive"] }
 serde_json = { version = "1.0.143", features = ["raw_value"] }
+sha1 = "0.10.6"
 sha2 = "0.10.9"
 hmac = "0.12.1"
 hex = "0.4.3"
@@ -50,17 +51,18 @@ rsa = "0.9.8"
 base64ct = "1.6.0"
 caseless = "0.2.2"
 ureq = { version = "=3.3.0", default-features = false, features = ["rustls"] }
-url = "=2.5.8"
+url = "=2.5.9"
+jsonschema = { version = "=0.33.0", default-features = false }
 unicode-normalization = "0.1.25"
 tree-sitter = "=0.25.10"
 tree-sitter-bash = "=0.25.1"
 # Match guard-command and preserve the workspace MSRV.
 tree-sitter-language = "=0.1.5"
+ruzstd = { version = "=0.9.1", default-features = false, features = ["std"] }
+flate2 = { version = "1.1.9", default-features = false, features = ["rust_backend"] }
 
 [target.'cfg(unix)'.dependencies]
 nix = { version = "0.31.3", features = ["process", "signal", "user"] }
-
-[target.'cfg(target_os = "linux")'.dependencies]
 rustix = { version = "1.1.5", features = ["fs"] }
 
 [build-dependencies]

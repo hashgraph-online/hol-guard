@@ -12,11 +12,11 @@ import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, cast
 
 import pytest
 
 from codex_plugin_scanner.guard import native_resident_client as client_module
+from codex_plugin_scanner.guard import native_resident_client_pool as pool_module
 from codex_plugin_scanner.guard import native_resident_revival as revival
 from codex_plugin_scanner.guard import native_resident_watchdog as watchdog
 from codex_plugin_scanner.guard.cli import commands_lifecycle_gate as lifecycle_gate
@@ -53,7 +53,7 @@ def _fake_clients(monkeypatch: pytest.MonkeyPatch, responses: list[bytes]) -> li
             del deadline_monotonic
             return True
 
-    monkeypatch.setattr(client_module, "_PersistentNativeClient", Client)
+    monkeypatch.setattr(pool_module, "_PersistentNativeClient", Client)
     return clients
 
 
@@ -87,6 +87,24 @@ def test_hold_expires_so_the_pool_probes_the_respawn_again(tmp_path: Path, monke
     assert pool.request(b"probe", deadline_monotonic=deadline) == b'{"schema":"ok"}'
     assert len(clients) == 2
     assert not revival.restart_hold_active(pool._hold_key)
+
+
+def test_native_restart_wait_reuses_the_stream_during_a_python_hold(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clients = _fake_clients(monkeypatch, [_BLOCKED, _BLOCKED, _BLOCKED])
+    pool = _pool(tmp_path)
+    deadline = time.monotonic() + 5
+    assert pool.request(b"legacy", deadline_monotonic=deadline) == _BLOCKED
+    held_until = revival._HOLDS[pool._hold_key]
+    client_module.record_native_resident_client_failure_hold_key(None)
+
+    assert pool.request(b"native", deadline_monotonic=deadline, native_restart_wait=True) == _BLOCKED
+    assert pool.request(b"native-again", deadline_monotonic=deadline, native_restart_wait=True) == _BLOCKED
+    assert len(clients) == 2
+    assert client_module.native_resident_client_failure_code() == revival.RESTART_BLOCKED_CODE
+    assert client_module.native_resident_client_failure_hold_key() is None
+    assert revival._HOLDS[pool._hold_key] == held_until
 
 
 def test_a_refused_runtime_does_not_hold_another_runtime_for_the_same_home(
@@ -368,36 +386,3 @@ def test_watchdog_thread_respawns_repeatedly_and_survives_errors(tmp_path: Path)
     assert not thread.is_alive()
     assert errors == ["native_resident_watchdog_failed"]
     assert attempts >= 2
-
-
-def _unavailable_denial(tmp_path: Path, failure_code: str | None, event_name: str = "PreToolUse") -> str:
-    from codex_plugin_scanner.guard.hook_review.hook_worker_native import _record_unavailable_native
-    from codex_plugin_scanner.guard.native_resident_client import record_native_resident_client_failure_code
-
-    host = SimpleNamespace(metrics=SimpleNamespace(record_route=lambda _route: None), activity_writer=None)
-    record_native_resident_client_failure_code(failure_code)
-    try:
-        response = _record_unavailable_native(
-            cast(Any, host),
-            {"hook_event_name": event_name, "tool_name": "Bash", "tool_input": {"command": "ls"}, "prompt": "hi"},
-            harness="codex",
-            event_name=event_name,
-            reason_code="native_pre_tool_unavailable",
-            guard_home=tmp_path,
-        )
-    finally:
-        record_native_resident_client_failure_code(None)
-    return json.dumps(response)
-
-
-def test_pre_tool_denial_names_repair_when_the_runtime_will_not_restart(tmp_path: Path) -> None:
-    assert "hol-guard repair" in _unavailable_denial(tmp_path, "native_resident_restart_circuit_open")
-    assert "hol-guard repair" not in _unavailable_denial(tmp_path, "native_client_timed_out")
-
-
-def test_prompt_denial_names_repair_when_the_runtime_will_not_restart(tmp_path: Path) -> None:
-    refused = _unavailable_denial(tmp_path, "native_resident_restart_circuit_open", "UserPromptSubmit")
-    assert "hol-guard repair" in refused
-    timed_out = _unavailable_denial(tmp_path, "native_client_timed_out", "UserPromptSubmit")
-    assert "hol-guard repair" not in timed_out
-    assert "could not check this prompt, so it was blocked" in timed_out

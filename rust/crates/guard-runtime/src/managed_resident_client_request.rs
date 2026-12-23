@@ -4,17 +4,55 @@ use std::path::Path;
 use std::thread;
 use std::time::{Duration, Instant};
 
+#[path = "managed_resident_client_delivery.rs"]
+mod delivery;
+#[path = "managed_resident_evidence_route.rs"]
+mod evidence_route;
+#[path = "managed_resident_store_fallback.rs"]
+mod fallback;
+#[path = "managed_resident_client_restart_wait.rs"]
+mod restart_wait;
 #[path = "managed_resident_start_wait.rs"]
 mod start_wait;
 
-use super::handoff_record::Retirement;
-use super::{containment, handoff, handoff_record, lease, restart_budget, CLIENT_RETRY_DELAY};
-use crate::resident_diagnostics::{note, observe, Phase};
+use self::delivery::try_home_states;
+use super::{containment, lease, restart_budget, CLIENT_RETRY_DELAY};
+use crate::resident_diagnostics::{observe, Phase};
 use crate::resident_state::{
     acquire_startup_lock, clear_stale_startup_lock, discover_home_states_prefer, next_generation,
-    runtime_digest, state_scope, token_from_state, validate_package_process_identity,
-    validate_runtime_process_identity,
+    runtime_digest, state_scope,
 };
+
+/// Ask an existing policy owner without starting a replacement or interpreting
+/// its reply in the caller. An uncertain delivery is terminal.
+pub(crate) fn request_existing_owner(
+    state_base: &Path,
+    payload: &[u8],
+    deadline: Instant,
+) -> Result<Option<Vec<u8>>, String> {
+    // Release the caller's storage gate even if a lease heartbeat is flushing.
+    let client_lease = lease::acquire_until(state_base, deadline)?.finish_in_background();
+    let digest = runtime_digest()?;
+    try_home_states(state_base, payload, deadline, &digest, &client_lease, true)
+}
+
+/// Submit daemon evidence to this build's writer, starting it if the home is
+/// provisioned and no other resident holds the owner lock.
+pub(crate) fn request_evidence_owner(
+    state_base: &Path,
+    payload: &[u8],
+    deadline: Instant,
+) -> Result<Vec<u8>, String> {
+    let client_lease = lease::acquire_until(state_base, deadline)?.finish_in_background();
+    client_request_with_deadline_inner(
+        state_base,
+        payload,
+        deadline,
+        &client_lease,
+        &mut None,
+        true,
+    )
+}
 
 // Ordinary startup may use the caller's remaining budget, never more than nine
 // seconds. Daemon lifecycle cold start may use the caller's budget up to the
@@ -40,30 +78,40 @@ fn startup_limit(payload: &[u8]) -> Duration {
     }
 }
 
-/// Operations that only observe a resident, and so must never cause one to
-/// exist. A resident that is not already serving answers nothing, and the
-/// caller reads that silence as the whole answer: starting one to produce a
-/// reply would make the diagnostic the event it is reporting on, and would
-/// spend restart budget that belongs to real work.
-fn observes_only(payload: &[u8]) -> bool {
-    crate::strict_json_value(payload)
-        .ok()
-        .as_ref()
-        .and_then(|value| value.get("operation")?.as_str())
-        .is_some_and(|operation| operation == "resident_health")
+fn live_evidence_command(envelope: &serde_json::Value) -> bool {
+    envelope["operation"] == "hook_direct_evidence_commit"
+        && (!envelope["request"]["batch"]["consumer"].is_null()
+            || !envelope["request"]["batch"]["consumer_candidates"].is_null()
+            || envelope["request"]["batch"]["observe_only"] == true)
 }
 
-fn try_live_or_restart(
-    state_base: &Path,
-    payload: &[u8],
-    deadline: Instant,
-    preferred_digest: &str,
-    last_failure: &mut Option<String>,
-) -> Result<Option<Vec<u8>>, String> {
-    retain_live_failure(
-        try_home_states(state_base, payload, deadline, preferred_digest),
-        last_failure,
+fn opportunistic_config_command(envelope: &serde_json::Value) -> bool {
+    matches!(
+        envelope["operation"].as_str(),
+        Some("guard_config_load" | "policy_effective")
     )
+}
+
+fn needs_same_live_runtime(envelope: &serde_json::Value) -> bool {
+    live_evidence_command(envelope) || opportunistic_config_command(envelope)
+}
+
+fn swarm_lookup(envelope: &serde_json::Value) -> bool {
+    envelope["operation"] == "swarm"
+        && matches!(
+            envelope["request"]["query"]["input"]["action"].as_str(),
+            Some("launch_receipt" | "enrollment_target" | "sync_network_work")
+        )
+}
+
+/// Diagnostics and publication handoffs need the existing resident. Config
+/// and policy commands can fall back to their one-shot equivalents.
+fn requires_live_resident(payload: &[u8]) -> bool {
+    crate::strict_json_value(payload).is_ok_and(|envelope| {
+        envelope["operation"] == "resident_health"
+            || needs_same_live_runtime(&envelope)
+            || swarm_lookup(&envelope)
+    })
 }
 
 fn retain_live_failure(
@@ -77,118 +125,6 @@ fn retain_live_failure(
         }
         other => other,
     }
-}
-
-fn try_home_states(
-    state_base: &Path,
-    payload: &[u8],
-    deadline: Instant,
-    preferred_digest: &str,
-) -> Result<Option<Vec<u8>>, String> {
-    let runtime_digest = runtime_digest()?;
-    let states = discover_home_states_prefer(state_base, Some(preferred_digest))?;
-    note("client_states", states.len());
-    for (scope, _digest, state) in states {
-        if deadline.saturating_duration_since(Instant::now()).is_zero() {
-            return Ok(None);
-        }
-        // Hand the home over from an older resident nothing of its runtime
-        // still uses; this client then starts its own resident.
-        if handoff::retire_orphaned_foreign_resident(
-            state_base,
-            &scope,
-            &state,
-            &runtime_digest,
-            deadline,
-        ) {
-            note("client_state_foreign_retired", 1);
-            handoff_record::record(
-                state_base,
-                &runtime_digest,
-                &state.runtime_sha256,
-                Retirement::Orphaned,
-            );
-            continue;
-        }
-        let same_runtime = runtime_digest == state.runtime_sha256;
-        if observe(Phase::ClientIdentity, || {
-            if same_runtime {
-                validate_package_process_identity(state.process_id, &state.process_start_marker)
-            } else {
-                validate_runtime_process_identity(
-                    state.process_id,
-                    &state.process_start_marker,
-                    &state.runtime_sha256,
-                )
-            }
-        })
-        .is_err()
-        {
-            continue;
-        }
-        let token = token_from_state(&state)?;
-        let identity = crate::resident_client::ExpectedProcessIdentity {
-            process_id: state.process_id,
-            start_marker: &state.process_start_marker,
-            runtime: if same_runtime {
-                crate::resident_client::ExpectedRuntime::Package
-            } else {
-                crate::resident_client::ExpectedRuntime::Digest(&state.runtime_sha256)
-            },
-        };
-        let timeout = deadline.saturating_duration_since(Instant::now());
-        if timeout.is_zero() {
-            return Ok(None);
-        }
-        match crate::resident_client::send_request_for_digest_detailed(
-            &state.transport,
-            &state.endpoint,
-            &token,
-            payload,
-            timeout,
-            &identity,
-        ) {
-            // A foreign resident that rejects this runtime's policy snapshot or
-            // a request it predates never will admit it; replace it with a
-            // resident of our runtime.
-            Ok(response)
-                if handoff::retire_foreign_resident_rejecting_request(
-                    &scope,
-                    &state,
-                    &runtime_digest,
-                    &response,
-                    deadline,
-                ) =>
-            {
-                note("client_state_foreign_rejected", 1);
-                handoff_record::record(
-                    state_base,
-                    &runtime_digest,
-                    &state.runtime_sha256,
-                    Retirement::Rejected,
-                );
-            }
-            Ok(response) => return Ok(Some(response)),
-            Err(error)
-                if containment::skip_failed_home_state_request(&error, same_runtime, &state) =>
-            {
-                note("client_state_request_skipped", 1);
-            }
-            Err(error) => {
-                let code = if error.code.len() <= 96
-                    && !error.code.is_empty()
-                    && error.code.bytes().all(|byte| {
-                        byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_'
-                    }) {
-                    error.code.as_str()
-                } else {
-                    "native_client_request_failed"
-                };
-                return Err(format!("native_resident_live_request_failed:{code}"));
-            }
-        }
-    }
-    Ok(None)
 }
 
 /// What holds the home-wide owner lock, as far as discovery can tell.
@@ -291,21 +227,50 @@ pub(super) fn client_request_with_deadline(
     overall_deadline: Instant,
     client_lease: &lease::ClientLease,
 ) -> Result<Vec<u8>, String> {
+    let handoff = crate::resident_hook_handoff::prepare(payload)?;
+    let payload = handoff
+        .as_ref()
+        .map_or(payload, |plan| plan.payload.as_slice());
     let mut last_failure = None;
-    client_request_with_deadline_inner(
+    let mut result = client_request_with_deadline_inner(
         state_base,
         payload,
         overall_deadline,
         client_lease,
         &mut last_failure,
-    )
-    .inspect_err(|_| {
+        false,
+    );
+    let retry_deadline = result
+        .as_ref()
+        .err()
+        .filter(|error| error.as_str() == restart_budget::CIRCUIT_OPEN)
+        .and_then(|_| restart_wait::wait_if_budgeted(state_base, payload, overall_deadline));
+    if let Some(deadline) = retry_deadline {
+        result = client_request_with_deadline_inner(
+            state_base,
+            payload,
+            deadline,
+            client_lease,
+            &mut last_failure,
+            false,
+        );
+    }
+    if let Some(plan) = &handoff {
+        result = result.and_then(|reply| plan.project(reply));
+    }
+    let result = result.map(|reply| {
+        crate::codex_request_resume_worker::project(payload, &reply, overall_deadline)
+            .unwrap_or(reply)
+    });
+    result.inspect_err(|_| {
         if let Some(cause) = last_failure.as_deref() {
             // Keep the finite wire error vocabulary unchanged. The native CLI
             // exposes this bounded diagnostic separately on stderr, followed
             // by the original registered failure from main(). No request data
             // or filesystem paths are included.
-            eprintln!("native_resident_recovery_previous_failure={cause}");
+            crate::runtime_output::stderr_line(format_args!(
+                "native_resident_recovery_previous_failure={cause}"
+            ));
         }
     })
 }
@@ -315,8 +280,9 @@ fn client_request_with_deadline_inner(
     state_base: &Path,
     payload: &[u8],
     overall_deadline: Instant,
-    _client_lease: &lease::ClientLease,
+    client_lease: &lease::ClientLease,
     last_failure: &mut Option<String>,
+    preserve_evidence_owner: bool,
 ) -> Result<Vec<u8>, String> {
     // Keep the caller's budget intact. Windows spawn already has
     // CLIENT_START_TIMEOUT; shrinking every live request by 300ms makes the
@@ -324,18 +290,33 @@ fn client_request_with_deadline_inner(
     if Instant::now() >= overall_deadline {
         return Err("native_client_deadline_exceeded".to_owned());
     }
-    let (digest, _update_lock, scope) = observe(Phase::ClientPrepare, || -> Result<_, String> {
+    // The runtime scope is only needed to start a resident, so a request a
+    // live resident answers skips creating and checking it.
+    let (digest, _update_lock) = observe(Phase::ClientPrepare, || -> Result<_, String> {
         let digest = runtime_digest()?;
         let update_lock = crate::resident_update_lock::acquire_shared(state_base, &digest)?;
-        let scope = state_scope(state_base, &digest)?;
-        Ok((digest, update_lock, scope))
+        Ok((digest, update_lock))
     })?;
-    if let Some(response) = observe(Phase::ClientDiscovery, || {
-        try_live_or_restart(state_base, payload, overall_deadline, &digest, last_failure)
-    })? {
+    if let Some(answer) = crate::runner_authority_op::client_identity(state_base, payload) {
+        return answer;
+    }
+    let mut ask_owner = || {
+        retain_live_failure(
+            try_home_states(
+                state_base,
+                payload,
+                overall_deadline,
+                &digest,
+                client_lease,
+                preserve_evidence_owner,
+            ),
+            last_failure,
+        )
+    };
+    if let Some(response) = observe(Phase::ClientDiscovery, &mut ask_owner)? {
         return Ok(response);
     }
-    if observes_only(payload) {
+    if requires_live_resident(payload) {
         // Nothing is serving, which is the answer. Stop before the startup
         // lock, the restart budget and the spawn below them.
         return Err("native_resident_not_serving".to_owned());
@@ -343,6 +324,10 @@ fn client_request_with_deadline_inner(
     if Instant::now() >= overall_deadline {
         return Err("native_client_deadline_exceeded".to_owned());
     }
+    if preserve_evidence_owner {
+        crate::policy_store::read_verifier_key(state_base)?;
+    }
+    let scope = observe(Phase::ClientPrepare, || state_scope(state_base, &digest))?;
     // Older per-digest launchers left their startup marker in the runtime
     // scope.  Retire only an authenticated stale marker before taking the
     // home-wide lock; a live marker remains an active startup signal.
@@ -360,13 +345,7 @@ fn client_request_with_deadline_inner(
             || -> Result<Option<Vec<u8>>, String> {
                 let deadline = overall_deadline.min(Instant::now() + startup_limit(payload));
                 while Instant::now() < deadline {
-                    if let Some(response) = try_live_or_restart(
-                        state_base,
-                        payload,
-                        overall_deadline,
-                        &digest,
-                        last_failure,
-                    )? {
+                    if let Some(response) = ask_owner()? {
                         return Ok(Some(response));
                     }
                     thread::sleep(
@@ -387,9 +366,7 @@ fn client_request_with_deadline_inner(
     if Instant::now() >= overall_deadline {
         return Err("native_client_deadline_exceeded".to_owned());
     }
-    if let Some(response) = observe(Phase::ClientDiscovery, || {
-        try_live_or_restart(state_base, payload, overall_deadline, &digest, last_failure)
-    })? {
+    if let Some(response) = observe(Phase::ClientDiscovery, &mut ask_owner)? {
         return Ok(response);
     }
     let (generation, token, mut spawned) = observe(Phase::ClientSpawn, || -> Result<_, String> {
@@ -422,72 +399,34 @@ fn client_request_with_deadline_inner(
     })?;
     let deadline = overall_deadline.min(Instant::now() + startup_limit(payload));
     let request_result = observe(Phase::ClientSpawnWait, || {
-        start_wait::wait_for_response(&mut spawned, deadline, || {
-            try_live_or_restart(state_base, payload, overall_deadline, &digest, last_failure)
-        })
+        start_wait::wait_for_response(&mut spawned, deadline, ask_owner)
     });
-    start_wait::finish_request(request_result, || {
-        containment::abort_spawned_managed(
-            &mut spawned,
-            &scope,
-            &digest,
-            generation,
-            &token,
-            overall_deadline,
-        )
-    })
+    start_wait::finish_request(
+        request_result,
+        preserve_evidence_owner,
+        spawned,
+        start_wait::reap_writer,
+        |mut spawned| {
+            containment::abort_spawned_managed(
+                &mut spawned,
+                &scope,
+                &digest,
+                generation,
+                &token,
+                overall_deadline,
+            )
+        },
+    )
 }
 
 #[cfg(test)]
-mod startup_limit_tests {
-    use super::{client_request_with_deadline, lease, observes_only, startup_limit};
-    use std::time::{Duration, Instant};
-
-    #[test]
-    fn only_the_health_question_observes_without_starting_anything() {
-        assert!(observes_only(br#"{"operation":"resident_health"}"#));
-        assert!(!observes_only(br#"{"operation":"prompt_analyze"}"#));
-        assert!(!observes_only(br"{}"));
-        assert!(!observes_only(br"not json"));
-    }
-
-    #[test]
-    fn a_health_question_with_no_resident_serving_is_answered_by_the_silence() {
-        let root = std::env::temp_dir().join(format!(
-            "hol-guard-observe-{}-{}",
-            std::process::id(),
-            crate::unique_nanos::unique_nanos()
-        ));
-        std::fs::create_dir(&root).unwrap();
-        let client_lease = lease::acquire(&root).unwrap();
-        let result = client_request_with_deadline(
-            &root,
-            br#"{"operation":"resident_health"}"#,
-            Instant::now() + Duration::from_secs(4),
-            &client_lease,
-        );
-        drop(client_lease);
-        std::fs::remove_dir_all(&root).unwrap();
-        // A work request on this empty root reaches the spawn admission gate
-        // and fails there with `native_policy_verifier_key_missing`. The health
-        // question stops earlier, before the startup lock and the budget.
-        assert_eq!(result.unwrap_err(), "native_resident_not_serving");
-    }
-
-    #[test]
-    fn daemon_lifecycle_startup_keeps_the_cold_start_budget() {
-        assert_eq!(
-            startup_limit(br#"{"operation":"daemon_lifecycle_decide"}"#),
-            Duration::from_secs(30)
-        );
-        assert_eq!(
-            startup_limit(br#"{"operation":"prompt_analyze","deadline_budget_ms":30000}"#),
-            Duration::from_secs(9)
-        );
-        assert_eq!(startup_limit(br"{}"), Duration::from_secs(9));
-    }
-}
+#[path = "managed_resident_client_startup_tests.rs"]
+mod startup_limit_tests;
 
 #[cfg(test)]
 #[path = "managed_resident_live_failure_tests.rs"]
 mod tests;
+
+#[cfg(all(test, unix))]
+#[path = "managed_resident_codex_prepare_tests.rs"]
+mod codex_prepare_tests;

@@ -29,7 +29,94 @@ const OTHER_CONSTRUCTS: &[&str] = &[
 /// The command list with each top-level conditional replaced by the lists it
 /// holds, or `None` when the command holds no such conditional or anything
 /// around it is outside the plain list grammar.
-pub(super) fn spliced(command: &str) -> Option<String> {
+pub(super) fn spliced(command: &str, home_dir: Option<&str>) -> Option<String> {
+    spliced_conditionals(command)
+        .or_else(|| loops::spliced_loops(command, home_dir))
+        .or_else(|| spliced_wait(command))
+        .or_else(|| spliced_counted_poll(command))
+}
+
+/// A `while` or `until` loop written after a plain list, as in
+/// `sleep 20; until grep -q ready server.log; do sleep 5; done; tail server.log`.
+///
+/// `control_flow_flatten` reads the loop and whatever list follows it once
+/// the loop opens the text. The commands in front of it run once, before the
+/// loop, so writing them out ahead of the flattened loop keeps every command
+/// in the order the shell runs it, and a directory or option they change is
+/// the one the flat list reads as well. The list in front stays in the plain
+/// list grammar that `next_construct` reads, with no pipe into the loop and
+/// no background job.
+///
+/// The loop may expand nothing. A `while read line` loop binds `line` from a
+/// file, and its flat list reads `$line`, so a list in front that assigns
+/// `line` would give the flat list a value the loop never reads.
+pub(super) fn spliced_wait(command: &str) -> Option<String> {
+    if command
+        .chars()
+        .any(|c| c.is_control() && !matches!(c, '\n' | '\t'))
+    {
+        return None;
+    }
+    let text = command.trim();
+    // Each scan stops at the other keyword, so run both and take the one
+    // that reaches its construct.
+    let start = match (next_construct(text, "until"), next_construct(text, "while")) {
+        (Some(Some(start)), _) | (_, Some(Some(start))) => start,
+        _ => return None,
+    };
+    let (before, construct) = text.split_at(start);
+    if before.trim().is_empty() || construct.contains(['$', '`']) {
+        return None;
+    }
+    let flat = super::control_flow_flatten::flatten(construct)?;
+    let out = format!("{before}{flat}");
+    (out.len() <= MAX_FLATTENED_BYTES).then_some(out)
+}
+
+/// The steps a conditional or polling loop runs, read the way the substitution
+/// proofs open one: the loop at the start of the text, or a counted poll
+/// written after a plain list (see [`spliced_counted_poll`]).
+pub(crate) fn flattened_poll(command: &str) -> Option<String> {
+    super::control_flow_flatten::flatten(command).or_else(|| spliced_counted_poll(command))
+}
+
+/// A counted poll written after a plain list, as in
+/// `sleep 1; for i in 1 2 3; do b=$(git branch --show-current); [ -n "$b" ] && break; sleep 1; done; echo "on: $b"`.
+///
+/// `control_flow_flatten` reads the poll and the list after it once the loop
+/// opens the text. The commands in front run once, before the loop, so they
+/// are written out ahead of the flattened poll in the order the shell runs
+/// them, as for a wait after a list (see [`spliced_wait`]).
+///
+/// A poll's body reads the values it binds, so unlike a wait the loop may
+/// expand names. The list in front then may neither assign nor expand
+/// anything: every value the flat list reads comes from the loop itself. It
+/// ends in `;` or a line break, so the poll always runs after it.
+fn spliced_counted_poll(command: &str) -> Option<String> {
+    if command
+        .chars()
+        .any(|c| c.is_control() && !matches!(c, '\n' | '\t'))
+    {
+        return None;
+    }
+    let text = command.trim();
+    let start = next_construct(text, "for")??;
+    let (before, construct) = text.split_at(start);
+    if before.trim().is_empty() || before.contains(['$', '`', '=']) {
+        return None;
+    }
+    // A poll behind `&&` or `||` may not run at all, and a list that leaves
+    // it out says nothing the flat list can.
+    let joined = before.trim_end();
+    if joined.ends_with("&&") || joined.ends_with("||") {
+        return None;
+    }
+    let flat = super::control_flow_flatten::flatten(construct)?;
+    let out = format!("{before}{flat}");
+    (out.len() <= MAX_FLATTENED_BYTES).then_some(out)
+}
+
+fn spliced_conditionals(command: &str) -> Option<String> {
     if command
         .chars()
         .any(|c| c.is_control() && !matches!(c, '\n' | '\t'))
@@ -39,7 +126,7 @@ pub(super) fn spliced(command: &str) -> Option<String> {
     let mut rest = command.trim();
     let mut out = String::new();
     let mut spliced_any = false;
-    while let Some(start) = next_conditional(rest)? {
+    while let Some(start) = next_construct(rest, "if")? {
         let (before, construct) = rest.split_at(start);
         out.push_str(before);
         let (parts, after) = conditional_parts(keyword(construct, "if")?)?;
@@ -79,9 +166,10 @@ pub(super) fn spliced(command: &str) -> Option<String> {
     (spliced_any && out.len() <= MAX_FLATTENED_BYTES).then_some(out)
 }
 
-/// The byte offset of the first `if` in command position, `Some(None)` when
-/// there is none, or `None` when the text leaves the plain list grammar.
-fn next_conditional(text: &str) -> Option<Option<usize>> {
+/// The byte offset of the first `target` keyword (`if` or `for`) in command
+/// position, `Some(None)` when there is none, or `None` when the text leaves
+/// the plain list grammar or another construct comes first.
+fn next_construct(text: &str, target: &str) -> Option<Option<usize>> {
     let bytes = text.as_bytes();
     let mut command_position = true;
     // A conditional read from a pipe gives its stdin to every list inside it,
@@ -144,12 +232,13 @@ fn next_conditional(text: &str) -> Option<Option<usize>> {
             _ => {
                 if command_position {
                     let word = &text[i..];
-                    if starts_with_word(word, "if") {
+                    if starts_with_word(word, target) {
                         return (!piped).then_some(Some(i));
                     }
-                    if OTHER_CONSTRUCTS
-                        .iter()
-                        .any(|keyword| starts_with_word(word, keyword))
+                    if starts_with_word(word, "if")
+                        || OTHER_CONSTRUCTS
+                            .iter()
+                            .any(|keyword| starts_with_word(word, keyword))
                     {
                         return None;
                     }
@@ -193,14 +282,31 @@ fn starts_with_word(text: &str, word: &str) -> bool {
 /// a state builtin at the head of any stage, a nested construct's keyword, or
 /// a head word the shell would rewrite first (quoted, escaped or expanded), so
 /// its real name is unknown here.
-fn changes_shell_state(item: &str) -> bool {
-    item.split('|').any(|stage| {
+///
+/// Only an unquoted `|` starts a stage. A `|` inside a quoted word, as in
+/// `jq -c '.[]?|select(.c)'`, is text the command receives, and reading the
+/// rest of that word as a command head would see a quote and refuse an
+/// ordinary read. An item that ends inside a quote counts as a change.
+pub(super) fn changes_shell_state(item: &str) -> bool {
+    let Some(stages) = super::for_loop_unroll::body::pipeline_stages(item) else {
+        return true;
+    };
+    stages.into_iter().any(|stage| {
         let first = command_head(stage);
         command_word_changes_shell_state(stage)
             || first == "if"
             || OTHER_CONSTRUCTS.contains(&first)
     })
 }
+
+/// Where the first `for` in a plain list starts, when everything in front of
+/// it is in the list grammar [`next_construct`] reads.
+pub(super) fn first_loop(command: &str) -> Option<usize> {
+    next_construct(command, "for")?
+}
+
+#[path = "control_flow_chain_loop.rs"]
+pub(super) mod loops;
 
 #[cfg(test)]
 #[path = "control_flow_chain_tests.rs"]

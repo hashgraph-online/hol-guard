@@ -5,11 +5,10 @@
 //! with the scrubbed environment, and relays JSON-RPC between the host on
 //! stdio and the child without a Python process or per-frame resident round
 //! trips. Every `tools/call` is decided in one round trip to the resident's
-//! `mcp_relay_decide` op, and anything it does not decide is blocked. A
-//! session that needs a feature the relay has not ported yet never reaches
-//! that point: at startup the relay hands it to the Python proxy
-//! (`mcp_relay_lane`), so installers select the relay wherever the runtime
-//! advertises it. Any other lane that is not ready keeps the session native.
+//! `mcp_relay_decide` op, and anything it does not decide is blocked. A lane
+//! that is not ready at startup keeps the session native as well
+//! (`mcp_relay_lane`): its first call waits for a lane the daemon is still
+//! preparing, and each call the lane cannot decide is refused.
 //!
 //! The child session runs in its own process group on unix and in a
 //! kill-on-close JobObject on Windows.
@@ -19,6 +18,10 @@ pub(crate) const RELAY_COMMAND: &str = "mcp-relay";
 
 /// Capability string installers gate relay selection on.
 pub(crate) const RELAY_FEATURE: &str = "mcp-stdio-relay-v1";
+/// This relay never hands a session to the retired Python proxy.
+pub(crate) const NO_PYTHON_HANDOFF_FEATURE: &str = "mcp-stdio-relay-no-python-handoff-v1";
+/// Capabilities advertised together for the native-only MCP relay.
+pub(crate) const RELAY_FEATURES: [&str; 2] = [RELAY_FEATURE, NO_PYTHON_HANDOFF_FEATURE];
 
 /// Run the relay; returns the process exit status.
 pub(crate) fn run(python_argv: &[String]) -> i32 {
@@ -29,20 +32,57 @@ mod session {
     use std::io;
 
     use crate::guard_config_load::approval_wait_timeout_seconds;
-    use crate::mcp_relay_args::parse;
+    use crate::mcp_relay_args::{parse, RelayArgs};
+    use crate::mcp_relay_box_failure::{launch_refused, Shared, BOX_REFUSED};
+    use crate::mcp_relay_browser_managed::manage;
     use crate::mcp_relay_core::{
         child_response_timeout, inline_approval_timeout, ChildLink, Relay, RelayExit,
     };
-    use crate::mcp_relay_host::LineHost;
-    use crate::mcp_relay_lane::{
-        hand_off, hands_off, note, startup, DaemonKick, Gate, STARTUP_BUDGET,
-    };
-    use crate::mcp_relay_launch::{inherited_environment, prepare, spawn};
+    use crate::mcp_relay_host::{HostLink, LineHost};
+    use crate::mcp_relay_lane::{note, startup, DaemonKick, Gate, STARTUP_BUDGET};
+    use crate::mcp_relay_launch::{inherited_environment, prepare, spawn, Launch};
     use crate::mcp_relay_resident::{ProcessFacts, ResidentRelayAuthority};
 
     fn fail(reason: &str, status: i32) -> i32 {
-        eprintln!("hol-guard mcp-relay: {reason}");
+        crate::runtime_output::stderr_line(format_args!("hol-guard mcp-relay: {reason}"));
         status
+    }
+
+    /// A server that qualified for the box and could not be launched in it is
+    /// never started outside it. The client's requests get the reason by name.
+    fn refuse_unboxed_start<H: HostLink>(
+        args: &RelayArgs,
+        open_host: impl FnOnce() -> Result<H, String>,
+    ) -> i32 {
+        let message = launch_refused(&args.server_name, args.harness);
+        fail(&message, 1);
+        match open_host() {
+            Ok(host) => Shared::new(host).refuse_all(&message),
+            Err(reason) => fail(&reason, 1),
+        }
+    }
+
+    fn stdio_host() -> Result<LineHost<io::Stdout>, String> {
+        LineHost::spawn(io::stdin(), io::stdout())
+    }
+
+    /// Gate all subsequent startup side effects on the prepared launch.
+    /// The injected host and continuation let tests exercise the actual
+    /// refusal path without requiring a Linux namespace or starting a daemon.
+    pub(super) fn start<H: HostLink>(
+        args: &RelayArgs,
+        launch: Launch,
+        check: impl FnOnce(&RelayArgs, &Launch) -> Result<Vec<String>, String>,
+        open_host: impl FnOnce() -> Result<H, String>,
+        continue_start: impl FnOnce(Launch) -> i32,
+    ) -> i32 {
+        if let Err(reason) = check(args, &launch) {
+            if reason == BOX_REFUSED {
+                return refuse_unboxed_start(args, open_host);
+            }
+            return fail(&reason, 1);
+        }
+        continue_start(launch)
     }
 
     pub(super) fn run(python_argv: &[String]) -> i32 {
@@ -66,32 +106,55 @@ mod session {
                 Err(_) => return fail("mcp_relay_cwd_unavailable", 1),
             },
         };
-        let launch = match prepare(&args, &inherited_environment(), &cwd) {
+        let inherited = inherited_environment();
+        let launch = match prepare(&args, &inherited, &cwd) {
             Ok(launch) => launch,
             Err(reason) => return fail(&reason, 1),
         };
-        let mut authority = ResidentRelayAuthority::new(&args, &launch, &ProcessFacts::current());
-        // Before any stdin byte is read or the child exists: a session the
-        // lane cannot serve runs as the Python proxy, on untouched stdio.
+        start(
+            &args,
+            launch,
+            crate::mcp_relay_box::argv,
+            stdio_host,
+            |launch| serve(&args, launch, &inherited, &cwd, python_argv, configured),
+        )
+    }
+
+    fn serve(
+        args: &RelayArgs,
+        mut launch: Launch,
+        inherited: &std::collections::BTreeMap<String, String>,
+        cwd: &std::path::Path,
+        python_argv: &[String],
+        configured: i64,
+    ) -> i32 {
+        // Only the spawned arguments change; the identity above keeps the configured ones.
+        let managed = match manage(args, &mut launch, inherited, cwd) {
+            Ok(managed) => managed,
+            Err(reason) => return fail(&reason, 1),
+        };
+        let mut authority = ResidentRelayAuthority::new(args, &launch, &ProcessFacts::current());
+        // Before any stdin byte is read or the child exists, so a session
+        // whose lane the daemon is still preparing starts warming.
         let workspace = authority.lane_workspace().unwrap_or_default().to_owned();
-        let mut kick = DaemonKick::new(&args, python_argv, std::path::Path::new(&workspace));
+        let mut kick = DaemonKick::new(args, python_argv, std::path::Path::new(&workspace));
         let gate = startup(
             &mut |deadline| authority.lane_ready(deadline),
             &mut kick,
             STARTUP_BUDGET,
         );
         note(&gate);
-        let warming = match gate {
-            Gate::NotReady(code) if hands_off(&code) => return hand_off(python_argv),
-            Gate::NotReady(_) => true,
-            Gate::Relay { .. } => false,
-        };
-        let authority = authority.with_kick(Box::new(kick)).warming(warming);
-        let mut child = match spawn(&args, &launch) {
+        let warming = matches!(gate, Gate::NotReady(_));
+        let authority = authority
+            .with_kick(Box::new(kick))
+            .warming(warming)
+            .covering(managed.coverage);
+        let mut child = match spawn(args, &launch) {
             Ok(child) => child,
+            Err(reason) if reason == BOX_REFUSED => return refuse_unboxed_start(args, stdio_host),
             Err(reason) => return fail(&reason, 1),
         };
-        let host = match LineHost::spawn(io::stdin(), io::stdout()) {
+        let host = match stdio_host() {
             Ok(host) => host,
             Err(reason) => {
                 child.quarantine();

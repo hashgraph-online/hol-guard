@@ -18,10 +18,14 @@
 
 use super::script_content::foreground_job;
 
+#[path = "listed_names.rs"]
+mod names;
+
 const MAX_COMMAND_BYTES: usize = 8192;
 
-/// The command list a `!`-negated or `&`-backgrounded command runs, or `None`
-/// when the command carries neither wrapper or the text is not understood.
+/// The command list a `!`-negated or `&`-backgrounded command runs, or the
+/// `xargs` pipeline a read over listed names does the work of. `None` when the
+/// command is neither or the text is not understood.
 pub(crate) fn unwrapped(command: &str) -> Option<String> {
     let command = command.trim();
     if command.len() > MAX_COMMAND_BYTES
@@ -34,8 +38,11 @@ pub(crate) fn unwrapped(command: &str) -> Option<String> {
     }
     let foreground = foreground_job(command).map_or(command, str::trim);
     let unnegated = unnegated(foreground).unwrap_or(foreground);
-    if unnegated == command || super::guard_diagnostics::names_launcher(unnegated) {
+    if super::guard_diagnostics::names_launcher(unnegated) {
         return None;
+    }
+    if unnegated == command {
+        return names::piped(command);
     }
     Some(unnegated.to_owned())
 }

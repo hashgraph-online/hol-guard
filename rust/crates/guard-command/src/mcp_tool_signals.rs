@@ -42,6 +42,8 @@ pub fn browser_arguments(arguments: &McpToolArgumentsV1) -> BrowserMcpArgumentsV
 struct BrowserSignalContext {
     target: String,
     surfaces: Vec<String>,
+    step_kind: Option<guard_contracts::BrowserStepKindV1>,
+    secret_kind: Option<guard_contracts::BrowserSecretKindV1>,
 }
 
 fn browser_context(
@@ -67,8 +69,9 @@ fn browser_context(
             target_origin: intent.target_origin.clone(),
         },
         arguments,
+        card: None,
     })?;
-    let BrowserMcpResultV1::Display { target } = displayed else {
+    let BrowserMcpResultV1::Display { target, .. } = displayed else {
         return Err("native_mcp_tool_evidence_browser_display_invalid");
     };
     let surfaces = intent
@@ -77,8 +80,24 @@ fn browser_context(
         .filter_map(|flag| serde_json::to_value(flag).ok())
         .filter_map(|flag| flag.as_str().map(str::to_owned))
         .collect();
-    Ok(Some(BrowserSignalContext { target, surfaces }))
+    Ok(Some(BrowserSignalContext {
+        target,
+        surfaces,
+        step_kind: intent.step_kind,
+        secret_kind: intent.secret_kind,
+    }))
 }
+
+/// The reason an agent and the dashboard read for an R-SELF block. It names no address: the
+/// approval center's URL must never reach the agent that was stopped from opening it.
+/// The signal an R-SELF block records. Receipts carry it in `changed_capabilities`, which is
+/// how the block message and the dashboard recognise the block.
+pub const GUARD_ORIGIN_SIGNAL: &str = "browser action on Guard's own approval center";
+
+pub const GUARD_ORIGIN_SUMMARY: &str = "Guard blocked this browser action because it reaches \
+     Guard's own approval center. Only the person using this computer answers Guard's requests; \
+     do not open, click or read the approval center from an agent. Ask the user to review any \
+     pending request themselves.";
 
 fn signal_for(category: &str, browser: Option<&BrowserSignalContext>) -> Option<String> {
     let fixed = match category {
@@ -89,6 +108,7 @@ fn signal_for(category: &str, browser: Option<&BrowserSignalContext>) -> Option<
         "secret_access" => Some("call arguments mention sensitive local files or secrets"),
         "privileged_system_mutation" => Some("call arguments imply privileged system mutation"),
         "tool_schema_mismatch" => Some("tool name understates dangerous schema capabilities"),
+        "browser_guard_origin" => Some(GUARD_ORIGIN_SIGNAL),
         "browser_shared_profile" => {
             browser.map(|_| "browser MCP uses a shared or remote-debugging profile")
         }
@@ -109,6 +129,43 @@ fn signal_for(category: &str, browser: Option<&BrowserSignalContext>) -> Option<
         "browser_sensitive_surface" => format!(
             "browser action touches sensitive surfaces: {}",
             browser.surfaces.join(", ")
+        ),
+        "browser_lookalike_site" => format!(
+            "{target} looks like a known site but is a different site, or mixes letters of more than one script"
+        ),
+        "browser_special_address" => format!(
+            "{target} is a file on this computer, a page held in the address, a browser settings \
+             page, or an address that hid direction controls or sign-in details"
+        ),
+        "browser_local_after_public" => format!(
+            "browser step opens {target} on this computer or its local network after a page on \
+             the open web"
+        ),
+        "browser_cloud_metadata" => {
+            format!("browser step reaches {target}, a cloud metadata address")
+        }
+        "browser_change" => format!(
+            "browser step on {target} changes the browser itself: its extensions, profile, \
+             passkeys, certificates, proxy, download folder, page security rules or request headers"
+        ),
+        "browser_sign_in_state" => {
+            "browser step saves or loads a file that holds the browser's sign-ins".to_owned()
+        }
+        "browser_device_permission" => format!(
+            "browser step on {target} gives pages the camera, microphone, screen, a connected \
+             device, or a permission Guard cannot name"
+        ),
+        "browser_high_stakes_step" => format!(
+            "browser step on {target} is high stakes: {}",
+            browser
+                .step_kind
+                .map_or("unknown", crate::browser_step_kind::step_kind_label)
+        ),
+        "browser_typed_secret" => format!(
+            "browser step types {} on {target}",
+            browser
+                .secret_kind
+                .map_or("a secret", crate::browser_secret_kind::secret_kind_label)
         ),
         _ => return None,
     })
@@ -152,6 +209,10 @@ pub fn evaluate_risk_evidence(input: &McpToolRiskInputV1) -> Result<Value, &'sta
     let summary = match input.summary_code.as_deref() {
         None | Some("risk") => risk_summary(&signals),
         Some("no_risk") => "Guard did not detect a high-risk signal in this tool call.".to_owned(),
+        Some("guard_origin") => GUARD_ORIGIN_SUMMARY.to_owned(),
+        Some("loopback_dev") => {
+            "Guard allowed this routine browser action on a local development server.".to_owned()
+        }
         Some("configuration_stricter") => {
             "Local Guard's current configuration is stricter than the tool-call-specific recommendation."
                 .to_owned()
@@ -163,4 +224,9 @@ pub fn evaluate_risk_evidence(input: &McpToolRiskInputV1) -> Result<Value, &'sta
         "signals": signals,
         "summary": summary,
     }))
+}
+
+#[cfg(test)]
+pub(crate) fn guard_origin_signal_for_test() -> String {
+    signal_for("browser_guard_origin", None).unwrap_or_default()
 }

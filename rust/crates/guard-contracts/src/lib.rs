@@ -3,6 +3,16 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+mod agent_network_capability;
+pub use agent_network_capability::*;
+mod agent_network_envelope;
+pub use agent_network_envelope::*;
+mod agent_network_hooks;
+pub use agent_network_hooks::*;
+mod agent_network_context;
+pub use agent_network_context::*;
+mod agent_network_work;
+pub use agent_network_work::*;
 mod adapter_state_integrity;
 pub use adapter_state_integrity::*;
 mod aibom_report_summaries;
@@ -15,6 +25,20 @@ mod approval_gate;
 pub use approval_gate::*;
 mod approval_reuse;
 pub use approval_reuse::*;
+mod effect_bounds;
+pub use effect_bounds::valid_selector;
+mod effect_documents;
+pub use effect_documents::*;
+mod effect_model;
+pub use effect_model::*;
+mod effect_policy;
+pub use effect_policy::*;
+mod effect_registry;
+pub use effect_registry::*;
+mod effect_review;
+pub use effect_review::*;
+mod presence;
+pub use presence::*;
 mod composio_role;
 pub use composio_role::*;
 mod extension_allow_hint;
@@ -31,6 +55,8 @@ mod extension_control_terminal;
 pub use extension_control_terminal::*;
 mod github_cli_classify;
 pub use github_cli_classify::*;
+mod command_job_plan;
+pub use command_job_plan::*;
 mod github_workflow_prepare;
 pub use github_workflow_prepare::*;
 mod protect_advisory_merge;
@@ -140,6 +166,8 @@ mod connector_setup;
 pub use connector_setup::*;
 mod local_cli_grant;
 pub use local_cli_grant::*;
+mod local_cli_reallow;
+pub use local_cli_reallow::*;
 mod artifact_risk;
 pub use artifact_risk::*;
 mod local_tool_eligibility;
@@ -164,6 +192,28 @@ mod skill_directory_identity;
 pub use skill_directory_identity::*;
 mod browser_mcp_intent;
 pub use browser_mcp_intent::*;
+mod browser_action;
+pub use browser_action::*;
+mod browser_call_facts;
+pub use browser_call_facts::*;
+mod browser_action_steps;
+pub use browser_action_steps::*;
+mod browser_secret_input;
+pub use browser_secret_input::*;
+mod provider_signal;
+pub use provider_signal::*;
+mod provider_integration;
+pub use provider_integration::*;
+mod credential_adapter;
+pub use credential_adapter::*;
+mod secret_delivery;
+pub use secret_delivery::*;
+mod secret_lease;
+pub use secret_lease::*;
+mod secret_provider;
+pub use secret_provider::*;
+mod secret_request;
+pub use secret_request::*;
 mod risk_action_config;
 pub use risk_action_config::*;
 mod harness_posture_config;
@@ -397,10 +447,14 @@ pub struct GuardHookEnvelopeV2 {
     /// request identity.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub record_activity: bool,
-    /// With `record_receipt`, the daemon asks the edge to queue a
-    /// `PreToolUse` answer's command activity behind its receipt when the
-    /// daemon returns that answer as the edge rendered it. It never changes
-    /// the verdict, receipt, or request identity.
+    /// The caller understands acknowledgements for partially queued post-tool evidence.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub post_tool_evidence_ack: bool,
+    /// The daemon asks the edge to queue a `PreToolUse` answer's command
+    /// activity when the daemon returns that answer as the edge rendered it.
+    /// The edge may queue it behind a receipt when `record_receipt` is also
+    /// set, or independently when only this flag is set. It never changes the
+    /// verdict, receipt, or request identity.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub record_pre_tool_activity: bool,
     /// The managed-policy view the daemon holds for a Pi or Oh My Pi
@@ -449,6 +503,9 @@ pub struct GuardHookLocalCliRulesV1 {
     /// (`GuardHookEdgeResultV2::review_evidence`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exact_action_control_digest: Option<String>,
+    /// Include normalized review identity for daemons that consume it here.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub review_payload_facts: bool,
 }
 
 /// The custom extension rule for a reviewed `PreToolUse`: a block the
@@ -480,6 +537,23 @@ pub struct GuardHookEdgeResultV2 {
     pub event_name: String,
     pub payload_kind: GuardHookPayloadKindV2,
     pub result: Value,
+    /// Whether the native `PreToolUse` result requires the Python adapter to
+    /// pause for an approval. Rust derives this from `minimum_action` and
+    /// checks it before the edge is returned, so the adapter never classifies
+    /// policy actions itself.
+    #[serde(default)]
+    pub requires_approval: bool,
+    /// Whether a recording-only `PreToolUse` answer is returned as-is instead
+    /// of entering the daemon's approval and containment control path. Rust
+    /// derives this from the envelope posture and the checked result, so the
+    /// adapter does not classify Watch outcomes from policy fields.
+    #[serde(default)]
+    pub recording_only_response: bool,
+    /// The custom extension-rule outcome the edge returned for this
+    /// `PreToolUse`, when one was evaluated. The adapter uses this stamp to
+    /// route a blocked rule response without reinterpreting the rule object.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local_cli_rule_blocked: Option<bool>,
     /// The harness-specific JSON a hook must print for `result`, rendered by
     /// the resident so no other layer interprets the verdict.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -518,6 +592,13 @@ pub struct GuardHookEdgeResultV2 {
     /// not record it again.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub activity_recorded: bool,
+    /// Discovery was queued but command activity was refused. Resume only the activity.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub post_tool_discovery_recorded: bool,
+    /// The Rust-owned transition probe observation, when this answer carries
+    /// a valid diagnostic probe and receipt.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transition_hook_observation: Option<Value>,
     /// The retry binding and exact-action token of a reviewed `PreToolUse`,
     /// answered as a `HookReview` query would, when the daemon sent its
     /// extension-control digest.

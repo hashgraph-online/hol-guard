@@ -45,7 +45,10 @@ export type AppView =
   | "fleet"
   | "evidence"
   | "settings"
+  | "vault"
   | "cigar"
+  | "swarm"
+  | "clusters"
   | "extensions"
   | "app-detail"
   | "supply-chain"
@@ -170,6 +173,7 @@ const sidebarLinks = [
   { href: "/inbox", label: "Inbox", view: "inbox", icon: HiMiniInbox },
   { href: "/protect", label: "Protect", view: "fleet", icon: HiMiniShieldCheck },
   { href: "/cigar", label: "CIGAR", view: "cigar", icon: HiMiniCircleStack },
+  { href: "/swarm", label: "Swarm", view: "swarm", icon: HiMiniSquares2X2 },
   { href: "/extensions", label: "Extensions", view: "extensions", icon: HiMiniPuzzlePiece },
   { href: "/supply-chain", label: "Supply chain", view: "supply-chain", icon: HiMiniSquares2X2 },
   { href: "/policy", label: "Policy", view: "policy", icon: HiMiniClipboardDocumentList },
@@ -924,6 +928,7 @@ export function SegmentedControl<T extends string>(props: {
         <button
           key={opt.value}
           type="button"
+          aria-pressed={props.value === opt.value}
           onClick={() => props.onChange(opt.value)}
           className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
             props.value === opt.value

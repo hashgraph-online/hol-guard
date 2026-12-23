@@ -8,7 +8,12 @@
 use serde_json::{Map, Value};
 
 use super::super::super::library::{self, CallError};
+use super::super::{NativeReads, ReadConfig};
 use super::DROPPED;
+
+#[path = "daemon_edge_codex_live.rs"]
+mod codex_live;
+use codex_live::CODEX_LIVE_DECISION;
 
 /// The library call that answers `POST path`, with its path arguments.
 pub(in crate::daemon_edge) fn route(path: &str) -> Option<(&'static str, Map<String, Value>)> {
@@ -24,6 +29,14 @@ pub(in crate::daemon_edge) fn route(path: &str) -> Option<(&'static str, Map<Str
         "/v1/cloud-actions/status" => "route.cloud_actions_check",
         "/v1/protection/repair/approval-gate/setup" => "route.approval_gate_setup",
         "/v1/update/channel" => "route.update_channel",
+        _ if pulse_action(path).is_some() => {
+            let mut args = Map::new();
+            args.insert(
+                "action".to_owned(),
+                Value::String(pulse_action(path).unwrap_or_default().to_owned()),
+            );
+            return Some(("route.approval_gate_pulse", args));
+        }
         "/v1/repair" | "/v1/protection/remove-hooks" => {
             let mut args = Map::new();
             args.insert("path".to_owned(), Value::String(path.to_owned()));
@@ -58,7 +71,7 @@ pub(in crate::daemon_edge) fn resident_route(
         let mut args = Map::new();
         args.insert("request_id".to_owned(), Value::from(*request_id));
         args.insert("home_dir".to_owned(), user_home.into());
-        return Some(("hook.codex_live_decision", args));
+        return Some((CODEX_LIVE_DECISION, args));
     }
     if crate::daemon_route_paths::route_class(path) != "local_cli" {
         return None;
@@ -90,12 +103,22 @@ fn local_cli_op(path: &str) -> &'static str {
     }
 }
 
-/// Runs `name` with its arguments in the resident library process.
-pub(in crate::daemon_edge) fn call_resident<'a>(
-    config: &'a super::super::ReadConfig,
-    name: &'a str,
-) -> impl FnOnce(Value) -> Result<Value, CallError> + 'a {
-    move |args| library::call_resident(config, name, args)
+/// Complete a waiting Codex hook's terminal block at the edge. An allow
+/// needs the hook worker to review the original action before spending it.
+/// Answer a resident route, invoking its library worker for any remaining work.
+pub(super) fn respond_resident(
+    config: &ReadConfig,
+    reads: &NativeReads,
+    name: &str,
+    args: Map<String, Value>,
+    payload: &Map<String, Value>,
+) -> Option<(u16, Value, bool)> {
+    if name == CODEX_LIVE_DECISION {
+        return codex_live::respond(config, reads, args, payload);
+    }
+    respond(args, payload, |args| {
+        library::call_resident(config, name, args)
+    })
 }
 
 /// `POST` paths the extension-control service answers in the resident
@@ -128,18 +151,6 @@ pub(in crate::daemon_edge) fn extension_control_args(
     args
 }
 
-/// `/v1/context-assistance/...` writes, run before the daemon's route classes.
-const CONTEXT_ASSISTANCE_WRITES: [&str; 9] = [
-    "/v1/context-assistance/versions",
-    "/v1/context-assistance/recheck",
-    "/v1/context-assistance/activate",
-    "/v1/context-assistance/stop",
-    "/v1/context-assistance/workspace",
-    "/v1/context-assistance/workspace-access",
-    "/v1/context-assistance/workspace-grant",
-    "/v1/context-assistance/folders",
-    "/v1/context-assistance/codex-lean",
-];
 const HARNESS_VERSION_WRITES: [&str; 3] = [
     "/v1/harness-versions/refresh",
     "/v1/harness-versions/acknowledge",
@@ -155,11 +166,20 @@ const WORKSPACE_ASSESSMENT_WRITES: [&str; 7] = [
     "/v1/supply-chain/workspace-assessments/resume",
 ];
 const FIX_PROPOSALS_PREFIX: &str = "/v1/supply-chain/workspace-fix-proposals/";
+const SWARM_WRITES: [&str; 3] = ["/v1/swarm/launch", "/v1/swarm/action", "/v1/swarm/events"];
 
 /// Whether `route.handler_post` runs the daemon's own handler for `path`
 /// (`routes/calls.py`).
+/// The Yanez Pulse setup action of `POST /v1/approval-gate/pulse/<action>`.
+fn pulse_action(path: &str) -> Option<&str> {
+    path.strip_prefix("/v1/approval-gate/pulse/")
+        .filter(|action| PULSE_ACTIONS.contains(action))
+}
+
+const PULSE_ACTIONS: [&str; 5] = ["enroll", "confirm", "poll", "disable", "recover"];
+
 fn runs_handler(path: &str) -> bool {
-    if CONTEXT_ASSISTANCE_WRITES.contains(&path)
+    if SWARM_WRITES.contains(&path)
         || HARNESS_VERSION_WRITES.contains(&path)
         || WORKSPACE_ASSESSMENT_WRITES.contains(&path)
     {

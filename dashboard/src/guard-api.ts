@@ -99,8 +99,27 @@ import {
 } from "./guard-demo";
 import { normalizeApprovalExtensionCoverage } from "./approval-extension-coverage";
 import { normalizeApprovalExtensionRecommendation } from "./approval-extension-recommendation";
+import { normalizeRuntimeUpgradeAdvice } from "./runtime-upgrade-advice";
 import { observeDashboardBuild } from "./dashboard-build";
+import {
+  decisionRefusedSession,
+  decisionSessionCandidates,
+  decisionSessionVerdict,
+  GuardDecisionSignInRequiredError,
+  markAnonymousDecisionRefused,
+  markSessionRefused,
+  rememberLinkedGuardSession,
+  type GuardDecisionSessionVerdict,
+} from "./dashboard-decision-session";
 import { applyHarnessCigarPatch } from "./fleet-app-modes";
+import {
+  pulseEnrollmentBody,
+  pulseSetupRefusalMessage,
+  pulseShowCommandBody,
+  sendWithPulseApproval,
+  type PulseMinTier,
+  type PulseWaitTiming,
+} from "./pulse-approval";
 
 const GUARD_TOKEN_PARAM = "guard-token";
 const GUARD_DAEMON_PARAM = "guardDaemon";
@@ -137,9 +156,11 @@ type RawGuardApprovalRequest = Omit<
   | "task_capability_eligibility"
   | "extension_recommendation"
   | "extension_coverage"
+  | "runtime_upgrade"
 > & {
   extension_recommendation?: unknown;
   extension_coverage?: unknown;
+  runtime_upgrade?: unknown;
   action_envelope_json?: unknown;
   decision_v2_json?: unknown;
   policy_action?: unknown;
@@ -232,22 +253,47 @@ export class GuardOperationTimeoutError extends Error {
   }
 }
 
-function withLocalProtectionDeadline<T>(
-  operation: (signal: AbortSignal) => Promise<T>,
+/** Pause and restart a local-protection deadline around a wait on the user. */
+export type LocalProtectionDeadline = {
+  /** Stop counting: the operation is waiting on the user, not on Guard. */
+  pause: () => void;
+  /** Count a fresh `timeoutMs` from now: the operation is waiting on Guard again. */
+  restart: () => void;
+};
+
+/**
+ * Run `operation` under a deadline. While a Pulse approval waits on the YID
+ * app the operation pauses the deadline (that wait has its own 16-minute
+ * window and fails closed), and restarts it for the resubmission, so every
+ * call to Guard stays bounded.
+ */
+export function withLocalProtectionDeadline<T>(
+  operation: (signal: AbortSignal, deadline: LocalProtectionDeadline) => Promise<T>,
   timeoutMs: number,
   message: string,
 ): Promise<T> {
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let expire: () => void = () => undefined;
+  const pause = () => {
+    if (timer !== undefined) clearTimeout(timer);
+    timer = undefined;
+  };
+  const restart = () => {
+    pause();
+    timer = setTimeout(expire, timeoutMs);
+  };
   const deadline = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => {
+    expire = () => {
       reject(new GuardOperationTimeoutError(message));
       controller.abort();
-    }, timeoutMs);
+    };
   });
-  return Promise.race([Promise.resolve().then(() => operation(controller.signal)), deadline]).finally(() => {
-    if (timer !== undefined) clearTimeout(timer);
-  });
+  restart();
+  return Promise.race([
+    Promise.resolve().then(() => operation(controller.signal, { pause, restart })),
+    deadline,
+  ]).finally(pause);
 }
 
 function fetchLocalProtectionJson(
@@ -256,8 +302,12 @@ function fetchLocalProtectionJson(
   timeoutMs: number,
   message: string,
 ): Promise<{ response: Response; payload: unknown }> {
-  return withLocalProtectionDeadline(async (signal) => {
-    const response = await fetchGuardApi(input, { ...init, signal });
+  return withLocalProtectionDeadline(async (signal, deadline) => {
+    const response = await fetchWithGuardAuth(
+      input,
+      { ...init, signal },
+      { onPending: deadline.pause, onApproved: deadline.restart },
+    );
     const payload = (await response.json().catch(() => null)) as unknown;
     return { response, payload };
   }, timeoutMs, message);
@@ -376,10 +426,57 @@ export function readGuardToken(): string | null {
   }
   const guardToken = guardParam(GUARD_TOKEN_PARAM);
   if (guardToken) {
-    saveGuardStorage(GUARD_TOKEN_PARAM, guardToken);
-    return guardToken;
+    return rememberLinkedGuardSession(guardToken);
   }
   return readGuardStorage(GUARD_TOKEN_PARAM);
+}
+
+export { GuardDecisionSignInRequiredError, type GuardDecisionSessionVerdict } from "./dashboard-decision-session";
+
+/** The session this tab should decide `requestId` with, or why it cannot. */
+export function guardDecisionSession(requestId: string): GuardDecisionSessionVerdict {
+  if (isGuardDemoMode()) {
+    return { kind: "ready", token: null };
+  }
+  return decisionSessionVerdict(requestId, readGuardToken());
+}
+
+/**
+ * A decision call sent with each session that may decide its request in
+ * turn. A session the daemon refuses is remembered and the next one is
+ * tried; when none is left the card asks the user to sign in. A 401 that
+ * carries an approval-gate code is the gate's answer and is returned as is.
+ */
+async function fetchDecisionWithSession(
+  requestId: string,
+  input: string,
+  init: (guardToken: string | null) => RequestInit,
+): Promise<Response> {
+  const verdict = guardDecisionSession(requestId);
+  if (verdict.kind === "sign_in") {
+    throw new GuardDecisionSignInRequiredError(requestId, verdict.reason);
+  }
+  const candidates = isGuardDemoMode() ? [] : decisionSessionCandidates(requestId, readGuardToken());
+  const tokens: Array<string | null> = candidates.length > 0 ? candidates : [null];
+  for (const token of tokens) {
+    // The tab's own session may be renewed by the first call; every Pulse
+    // continuation then sends the renewed one, not the session it replaced.
+    const tabSession = token !== null && token === readGuardToken();
+    const send = (sendInput: RequestInfo, sendInit?: RequestInit): Promise<Response> =>
+      tabSession
+        ? fetchWithGuardAuthOnce(sendInput, sendInit)
+        : daemonFetch(guardApiInput(sendInput), withGuardAuthForToken(sendInit, token));
+    const response = await sendWithPulseApproval(send, input, init(token));
+    if (!(await decisionRefusedSession(response))) {
+      return response;
+    }
+    if (token === null) {
+      markAnonymousDecisionRefused();
+      throw new GuardDecisionSignInRequiredError(requestId, "no_session");
+    }
+    markSessionRefused(token);
+  }
+  throw new GuardDecisionSignInRequiredError(requestId, "expired");
 }
 
 function saveGuardToken(guardToken: string): void {
@@ -523,6 +620,13 @@ export function updateReconnectSucceeded(
     return true;
   }
   if (status.current_version !== options.expectedPreviousVersion) {
+    return true;
+  }
+  if (
+    options.scheduledStartedAt &&
+    status.update_attempt_started_at === options.scheduledStartedAt &&
+    status.update_attempt_message?.trim()
+  ) {
     return true;
   }
   return options.sawUpdateInProgress === true;
@@ -1082,11 +1186,24 @@ function withGuardAuthForToken(
   };
 }
 
-export async function fetchWithGuardAuth(input: RequestInfo, init?: RequestInit): Promise<Response> {
+export async function fetchWithGuardAuth(
+  input: RequestInfo,
+  init?: RequestInit,
+  pulse?: PulseWaitTiming,
+): Promise<Response> {
+  // Every gated request goes through the Pulse flow when the gate asks for it.
+  return sendWithPulseApproval(fetchWithGuardAuthOnce, input, init, pulse);
+}
+
+async function fetchWithGuardAuthOnce(input: RequestInfo, init?: RequestInit): Promise<Response> {
   const requestInput = guardApiInput(input);
   const guardToken = readGuardToken();
   const response = await daemonFetch(requestInput, withGuardAuthForToken(init, guardToken));
   if (response.status !== 401 || !guardToken || input instanceof Request) {
+    return response;
+  }
+  if (typeof input === "string" && input.startsWith("/v1/agent-network/broker/")
+    && (await response.clone().json().catch(() => null))?.error === "network_consent_required") {
     return response;
   }
   const refreshedGuardToken = await refreshGuardDashboardSession(guardToken, init?.signal);
@@ -1109,12 +1226,32 @@ export async function fetchCommandActivityApi(input: RequestInfo, init?: Request
   return fetchWithGuardAuth(input, init);
 }
 
+/** The friction report read: one window length from the panel's fixed choices. */
+export async function fetchFrictionMetricsApi(input: RequestInfo, init?: RequestInit): Promise<Response> {
+  if (typeof input !== "string" || !/^\/v1\/metrics\/friction\?days=(?:7|30|90)$/.test(input)) {
+    throw new Error("Invalid friction metrics API path");
+  }
+  return fetchWithGuardAuth(input, init);
+}
+
 export async function fetchExtensionControlApi(input: RequestInfo, init?: RequestInit): Promise<Response> {
   const approvedPath =
     typeof input === "string" &&
     /^\/v1\/extension-controls\/(?:catalog|effective|history|preview|test|apply|refresh|recover-authority|acknowledge-degraded)$/.test(input);
   if (!approvedPath) {
     throw new Error("Invalid extension-control API path");
+  }
+  return fetchWithGuardAuth(input, init);
+}
+
+/** Provider integration routes: the list, one provider, and its preview/apply/test actions. */
+export async function fetchProviderIntegrationApi(input: string, init?: RequestInit): Promise<Response> {
+  const approvedPath =
+    /^\/v1\/integrations\/providers(?:\/provider\.[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?(?:\/(?:connect|settings|disconnect)(?:\/preview)?|\/quiet(?:\/preview|\/undo)?|\/test)?)?$/.test(
+      input,
+    );
+  if (!approvedPath) {
+    throw new Error("Invalid provider integration API path");
   }
   return fetchWithGuardAuth(input, init);
 }
@@ -1148,12 +1285,12 @@ export async function fetchLocalCliApi(input: RequestInfo, init?: RequestInit): 
 /**
  * Sponsored extension discovery: authenticated daemon routes only. The
  * browser never calls Guard Cloud directly (connect-src stays 'self'), and
- * these fixed paths are the whole allowlist.
+ * these fixed paths, in the v1 and v2 families, are the whole allowlist.
  */
 export async function fetchExtensionDiscoveryApi(input: RequestInfo, init?: RequestInit): Promise<Response> {
   const approvedPath =
     typeof input === "string" &&
-    /^\/v1\/discovery\/extensions\/(?:placements|renders|events|settings)$/.test(input);
+    /^\/v1\/discovery\/extensions\/(?:(?:v2\/)?(?:placements|renders|events)|settings)$/.test(input);
   if (!approvedPath) {
     throw new Error("Invalid extension discovery API path");
   }
@@ -1171,6 +1308,22 @@ export async function fetchReleaseFeedApi(input: RequestInfo, init?: RequestInit
     /^\/v1\/releases\/(?:index|release)(?:\?[A-Za-z0-9=&_.-]*)?$/.test(input);
   if (!approvedPath) {
     throw new Error("Invalid release feed API path");
+  }
+  return fetchWithGuardAuth(input, init);
+}
+
+/** The browser protection routes (BP-T073, BP-T074): reads, and previewed proof-bound changes. */
+export async function fetchBrowserProtectionApi(input: string, init?: RequestInit): Promise<Response> {
+  if (!/^\/v1\/browser\/(?:sessions|grants|drivers|sites|live|live\/control|drivers\/connections|drivers\/updates|asks\/(?:expired|again)|(?:grants\/revoke|sites\/(?:forget|block)|drivers\/connect)(?:\/preview)?)$/.test(input)) {
+    throw new Error("Invalid browser protection API path");
+  }
+  return fetchWithGuardAuth(input, init);
+}
+
+/** The undo journal routes (GSB-T134): the counts list and a call or session restore. */
+export async function fetchUndoJournalApi(input: RequestInfo, init?: RequestInit): Promise<Response> {
+  if (input !== "/v1/undo" && input !== "/v1/undo/restore") {
+    throw new Error("Invalid undo journal API path");
   }
   return fetchWithGuardAuth(input, init);
 }
@@ -1585,8 +1738,10 @@ export function normalizeApprovalRequest(item: RawGuardApprovalRequest): GuardAp
     decision_contract_error: rawContractError,
     extension_recommendation: rawExtensionRecommendation,
     extension_coverage: rawExtensionCoverage,
+    runtime_upgrade: rawRuntimeUpgrade,
     ...baseItem
   } = item;
+  const runtimeUpgrade = normalizeRuntimeUpgradeAdvice(rawRuntimeUpgrade);
   const extensionRecommendation = normalizeApprovalExtensionRecommendation(rawExtensionRecommendation);
   const extensionCoverage = normalizeApprovalExtensionCoverage(rawExtensionCoverage);
   const policyAction = normalizeGuardAction(item.policy_action);
@@ -1690,6 +1845,7 @@ export function normalizeApprovalRequest(item: RawGuardApprovalRequest): GuardAp
       ? { extension_recommendation: extensionRecommendation }
       : {}),
     ...(extensionCoverage !== null && !hasDecisionContractError ? { extension_coverage: extensionCoverage } : {}),
+    ...(runtimeUpgrade !== null ? { runtime_upgrade: runtimeUpgrade } : {}),
     ...(hasDecisionContractError
       ? { decision_contract_error: AUTHORITATIVE_DECISION_INCONSISTENT }
       : {}),
@@ -2345,7 +2501,7 @@ export async function fetchInventory(): Promise<GuardInventoryItem[]> {
   return normalizeInventory(payload.items);
 }
 
-export async function fetchSettings(): Promise<GuardSettingsPayload> {
+export async function fetchSettings(init?: Pick<RequestInit, "signal">): Promise<GuardSettingsPayload> {
   if (isGuardDemoMode()) {
     return {
       guard_home: "~/.hol-guard",
@@ -2381,7 +2537,417 @@ export async function fetchSettings(): Promise<GuardSettingsPayload> {
       }
     };
   }
-  return readJson<GuardSettingsPayload>("/v1/settings");
+  return readJson<GuardSettingsPayload>("/v1/settings", init);
+}
+
+export type AgentNetworkContextRecipient = { key_id: string; uaid: string };
+export type AgentNetworkContextApproval = Record<string, unknown> & { effect_digest: string };
+export type AgentNetworkPendingContextSend = {
+  can_cancel?: boolean;
+  message_id: string;
+  expires_at?: string;
+  state: "approved" | "accepted";
+  recipient_uaid: string;
+  binding: AgentNetworkContextApproval;
+};
+
+export type AgentNetworkLocalStatus = {
+  desktop_apps?: ("muse" | "grok_bot")[];
+  enrollment_auth?: "cloud_dpop_v1";
+  schema_version: string;
+  alpha_eligible: boolean;
+  enabled: boolean;
+  device_key_id: string | null;
+  networks: number;
+  enrollment_provisioned?: boolean;
+  local_networks?: {
+    network_id: string;
+    device_enrollment_ref?: string;
+    display_name: string;
+    can_invite: boolean;
+    mls_epoch?: number | null;
+    mls_epoch_update_required?: boolean;
+    context_recipients?: AgentNetworkContextRecipient[];
+    pending_context_sends?: AgentNetworkPendingContextSend[];
+  }[];
+  pending_envelopes: number;
+  agents?: number;
+  work?: number;
+  hook_effects?: number;
+  audit?: number;
+  recovery_required?: boolean;
+  secure_storage?: string;
+  capability?: string;
+  broker: string;
+};
+
+export async function fetchAgentNetworkStatus(): Promise<AgentNetworkLocalStatus> {
+  return readJson<AgentNetworkLocalStatus>("/v1/agent-network/status");
+}
+
+export async function fetchAgentNetworkCapability(): Promise<Record<string, unknown>> {
+  return readJson<Record<string, unknown>>("/v1/agent-network/capability");
+}
+
+export type AgentNetworkInvite = {
+  network_id: string;
+  display_name: string;
+  invite_id: string;
+  expires_at: string;
+  owner_public_key: string;
+  owner_fingerprint_sha256: string;
+  signature: string;
+};
+
+export type AgentNetworkJoinInvite = AgentNetworkInvite & {
+  mls_welcome: string;
+  mls_ratchet_tree: string;
+  mls_material_signature: string;
+};
+
+export type AgentNetworkMembershipUpdate = {
+  network_id: string;
+  commit: string;
+  mls_commit_signature: string;
+};
+
+export type AgentNetworkPreparedInvite = {
+  inviteQueued?: boolean;
+  invite: AgentNetworkJoinInvite;
+  membershipUpdate: AgentNetworkMembershipUpdate;
+  relayEnabled: boolean;
+  relayQueued: boolean;
+};
+
+export type AgentNetworkJoinRequest = { key_package: string; relay_uaid?: string };
+
+export async function connectAgentNetworkRelay(pairingCode: string): Promise<{ relay_uaid: string | null }> {
+  return readJson("/v1/agent-network/connect-relay", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ pairing_code: pairingCode }),
+  });
+}
+
+export async function createAgentNetworkJoinRequest(): Promise<AgentNetworkJoinRequest> {
+  return readJson("/v1/agent-network/key-package", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: "{}",
+  });
+}
+
+export async function prepareAgentNetworkInvite(
+  networkId: string,
+  keyPackage: string,
+  confirmedRelayUaid?: string,
+): Promise<AgentNetworkPreparedInvite | "queue_full"> {
+  type Prepared = AgentNetworkMembershipUpdate & {
+    invite: AgentNetworkInvite;
+    welcome: string;
+    ratchet_tree: string;
+    mls_material_signature: string;
+    relay_enabled?: boolean;
+    invite_queued?: boolean;
+    relay_queued?: boolean;
+  };
+  const result = await fetchWithGuardAuth("/v1/agent-network/members", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      network_id: networkId,
+      key_package: keyPackage,
+      confirmed_relay_uaid: confirmedRelayUaid,
+      deliver_invite: confirmedRelayUaid ? true : undefined,
+    }),
+  });
+  if (!result.ok) {
+    if (confirmedRelayUaid && result.status === 429) {
+      const payload: unknown = await result.json();
+      if (payload && typeof payload === "object" && "error" in payload &&
+          payload.error === "network_membership_outbox_full") return "queue_full";
+    }
+    throw new Error("Invite failed");
+  }
+  const response = await result.json() as Prepared;
+  return {
+    relayEnabled: response.relay_enabled === true,
+    inviteQueued: response.invite_queued === true,
+    relayQueued: response.relay_queued !== false,
+    invite: {
+      ...response.invite,
+      mls_welcome: response.welcome,
+      mls_ratchet_tree: response.ratchet_tree,
+      mls_material_signature: response.mls_material_signature,
+    },
+    membershipUpdate: {
+      network_id: response.network_id,
+      commit: response.commit,
+      mls_commit_signature: response.mls_commit_signature,
+    },
+  };
+}
+
+export async function applyAgentNetworkMembershipUpdate(update: AgentNetworkMembershipUpdate): Promise<{ mls_epoch: number }> {
+  return readJson("/v1/agent-network/commits", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(update),
+  });
+}
+
+export function refreshAgentNetworkKeys(networkId: string, epoch: number) {
+  return readJson<AgentNetworkMembershipUpdate & { mls_epoch: number; relay_queued: boolean }>(
+    "/v1/agent-network/commits/rekey", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ network_id: networkId, mls_epoch: epoch }),
+    },
+  );
+}
+
+export async function listAgentNetworkMembershipUpdates(networkId: string): Promise<{
+  items: (AgentNetworkMembershipUpdate & { mls_epoch: number })[];
+}> {
+  const query = new URLSearchParams({ network_id: networkId });
+  return readJson(`/v1/agent-network/membership-updates?${query}`);
+}
+
+export async function createAgentNetwork(displayName: string): Promise<{ network_id: string; device_key_id: string; device_fingerprint: string; join_uri: string; invite: AgentNetworkInvite }> {
+  return readJson("/v1/agent-network/networks", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ display_name: displayName }),
+  });
+}
+
+export type AgentNetworkContextProposal = {
+  package: {
+    package_id: string;
+    source_digest: string;
+    revision: number;
+    disclosure_class: string;
+    expires_at: string;
+  };
+  state: "quarantined" | "admitted" | "rejected" | "reported";
+  verified_source?: { network_id: string; sender_key_id: string; ciphertext_digest: string };
+  cigar_scope_id?: string | null;
+  contains_local_evidence?: boolean;
+};
+
+export async function fetchAgentNetworkContextProposals(): Promise<{ items: AgentNetworkContextProposal[] }> {
+  return readJson<{ items: AgentNetworkContextProposal[] }>("/v1/agent-network/context/proposals", {
+    signal: AbortSignal.timeout(20_000),
+  });
+}
+
+export type NetworkSenderSelection = { scope: string; profile_id: string; name: string };
+
+export function prepareAgentNetworkContext(input: {
+  sender?: NetworkSenderSelection;
+  disclosure?: "work-request-v1";
+  networkId: string;
+  recipientKeyId: string;
+  packageId: string;
+  expiresAt: string;
+  text: string;
+}) {
+  return readJson<{ envelope: Record<string, unknown> }>("/v1/agent-network/encrypt", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      network_id: input.networkId,
+      context_documents: {
+        sender: input.sender,
+        recipient_key_id: input.recipientKeyId, package_id: input.packageId,
+        disclosure_class: input.disclosure ?? "summary", expires_at: input.expiresAt,
+        documents: [{ id: "context-note", text: input.text, start_line: 1 }],
+      },
+    }),
+  });
+}
+
+export type NetworkWorkPreview = {
+  mode: "plan" | "run";
+  budget_units: number;
+  deadline_at: string;
+  capability_pack_digest: string;
+  network_id: string;
+  sender_key_id: string;
+  source_digest: string;
+};
+
+export function previewAgentNetworkContext(packageId: string, signal: AbortSignal) {
+  return readJson<{ package_id: string; ciphertext_digest: string; documents: { id: string; text: string }[]; work?: NetworkWorkPreview; sender?: { name: string; profile_tag: string } | null }>(
+    `/v1/agent-network/context/proposals/${encodeURIComponent(packageId)}/preview`,
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}", signal, cache: "no-store" },
+  );
+}
+
+export async function updateAgentNetworkContextProposal(
+  packageId: string,
+  action: "admit" | "reject" | "report",
+  ciphertext_digest?: string,
+  reason?: string,
+): Promise<{ package_id: string; state: string }> {
+  return readJson(`/v1/agent-network/context/proposals/${encodeURIComponent(packageId)}/${action}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ciphertext_digest, reason }),
+  });
+}
+
+export class AgentNetworkContextApprovalStaleError extends Error {
+  constructor() {
+    super("This approval expired. Review and approve the note again before sending.");
+    this.name = "AgentNetworkContextApprovalStaleError";
+  }
+}
+
+export type AgentNetworkDeliveryState = "accepted" | "acknowledged" | "peer_verified" | "expired";
+
+export async function submitAgentNetworkHookEffect(effect: Record<string, unknown>): Promise<"rate_limited" | {
+  review: { decision: string; reason_code: string };
+  dispatch?: { message_id: string; state: AgentNetworkDeliveryState };
+}> {
+  const response = await fetchWithGuardAuth("/v1/agent-network/hooks/effect", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(effect),
+  });
+  if (response.status === 409) throw new AgentNetworkContextApprovalStaleError();
+  if (response.status === 429) return "rate_limited";
+  if (!response.ok) throw new Error(await requestErrorMessage(response, "Guard is waiting for relay confirmation."));
+  return response.json();
+}
+
+export type AgentNetworkWorkItem = {
+  work_id: string;
+  origin?: { network_id: string; sender_key_id: string; epoch: number; package_id: string; scope_id?: string } | null;
+  capability_pack_digest?: string;
+  pending_control?: { action: "pause" | "stop" | "cancel" | "expire"; requested_at: string } | null;
+  mode: "plan" | "run";
+  state: "awaiting_approval" | "approved" | "dispatching" | "running" | "paused" | "stopped" | "canceled" | "expired" | "completed" | "failed";
+  budget_units: number;
+  deadline_at: string;
+  result_digest: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export async function fetchAgentNetworkWork(): Promise<{ items: AgentNetworkWorkItem[] }> {
+  return readJson<{ items: AgentNetworkWorkItem[] }>("/v1/agent-network/work", {
+    signal: AbortSignal.timeout(20_000),
+  });
+}
+
+export async function requestAgentNetworkWork(request: {
+  schema_version: "guard-agent-network-work/v1";
+  work_id: string;
+  mode: "plan" | "run";
+  capability_pack_digest: string;
+  budget_units: number;
+  deadline_at: string;
+  cancellation_digest: string;
+}): Promise<{ work_id: string; mode: string; state: string; deduplicated: boolean }> {
+  return readJson("/v1/agent-network/work", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(request),
+  });
+}
+
+export async function updateAgentNetworkWork(
+  workId: string,
+  action: "pause" | "stop" | "cancel" | "expire",
+): Promise<{ work_id: string; state: string; result_digest: string | null }> {
+  return readJson(`/v1/agent-network/work/${encodeURIComponent(workId)}/${action}`, {
+    method: "POST",
+    signal: AbortSignal.timeout(20_000),
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({}),
+  });
+}
+
+export type AgentNetworkAgent = {
+  agent_id: string;
+  network_id: string;
+  display_name: string;
+  provider: string;
+  fingerprint_prefix: string;
+  capability_state: "verified" | "pending";
+  state: "pending_pairing" | "paired" | "paused" | "revoked" | "local";
+  registered_at: string;
+  last_seen_at: string;
+};
+
+export async function fetchAgentNetworkAgents(): Promise<{ items: AgentNetworkAgent[]; recovery_required: boolean }> {
+  return readJson<{ items: AgentNetworkAgent[]; recovery_required: boolean }>("/v1/agent-network/agents");
+}
+
+export async function registerAgentNetworkAgent(input: { network_id: string; device_ref: string; local_app: string } | {
+  network_id: string;
+  agent_id: string;
+  display_name: string;
+  provider: string;
+  fingerprint_sha256: string;
+  capability_digest: string;
+  public_key: string;
+}): Promise<{ agent_id: string; network_id: string; state: string; deduplicated: boolean }> {
+  return readJson("/v1/agent-network/agents", {
+    method: "POST",
+    signal: AbortSignal.timeout(20_000),
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+export async function updateAgentNetworkAgent(
+  agentId: string,
+  action: "approve" | "pause" | "revoke",
+  body: Record<string, unknown> = {},
+): Promise<{ agent_id: string; state: string }> {
+  return readJson(`/v1/agent-network/agents/${encodeURIComponent(agentId)}/${action}`, {
+    method: "POST",
+    signal: AbortSignal.timeout(20_000),
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export type AgentNetworkAuditRecord = {
+  event_id: string;
+  action: string;
+  target_digest: string;
+  outcome: string;
+  at: string;
+};
+
+export async function fetchAgentNetworkAudit(): Promise<{ items: AgentNetworkAuditRecord[]; recovery_required: boolean }> {
+  const audit = await readJson<{ items: AgentNetworkAuditRecord[]; recovery_required: boolean }>("/v1/agent-network/audit");
+  if (!Array.isArray(audit?.items) || !audit.items.every(event =>
+    event && [event.event_id, event.action, event.target_digest, event.outcome, event.at].every(field => typeof field === "string")
+  )) throw new Error("Invalid Cluster audit response");
+  return audit;
+}
+
+export type AgentNetworkRecovery = {
+  required: boolean;
+  reason_code: string | null;
+  acknowledged_at: string | null;
+  action: string;
+};
+
+export async function fetchAgentNetworkRecovery(): Promise<AgentNetworkRecovery> {
+  return readJson<AgentNetworkRecovery>("/v1/agent-network/recovery");
+}
+
+export async function acknowledgeAgentNetworkRecovery(): Promise<AgentNetworkRecovery> {
+  return readJson<AgentNetworkRecovery>("/v1/agent-network/recovery", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "acknowledge" }),
+  });
 }
 
 export type CloudReviewSettingsStatus = {
@@ -3313,7 +3879,7 @@ export async function resolveRequestWithQueueResult(
   }
   const actionPath = input.action === "allow" ? "approve" : "block";
   const path = `/v1/requests/${encodeURIComponent(input.requestId)}/${actionPath}`;
-  const init = (guardToken: string | null = readGuardToken()): RequestInit => ({
+  const init = (guardToken: string | null): RequestInit => ({
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -3344,7 +3910,7 @@ export async function resolveRequestWithQueueResult(
       ...(input.approval_gate_use_cooldown !== undefined ? { approval_gate_use_cooldown: input.approval_gate_use_cooldown } : {})
     })
   });
-  const response = await fetchGuardApi(path, init());
+  const response = await fetchDecisionWithSession(input.requestId, path, init);
   if (!response.ok) {
     let payload: Record<string, unknown> | null = null;
     try {
@@ -3374,6 +3940,7 @@ export async function bulkAllowReadOnce(input: {
   approval_password?: string;
   approval_totp_code?: string;
   approval_gate_use_cooldown?: boolean;
+  approval_gate_pulse?: boolean;
 }): Promise<BulkAllowReadOnceResult> {
   if (isGuardDemoMode()) {
     return {
@@ -3393,6 +3960,7 @@ export async function bulkAllowReadOnce(input: {
       ...(input.approval_password !== undefined ? { approval_password: input.approval_password } : {}),
       ...(input.approval_totp_code !== undefined ? { approval_totp_code: input.approval_totp_code } : {}),
       approval_gate_use_cooldown: input.approval_gate_use_cooldown ?? false,
+      ...(input.approval_gate_pulse === true ? { approval_gate_pulse: true } : {}),
     }),
   });
   return {
@@ -3543,6 +4111,7 @@ export function normalizeGuardUpdateStatus(
     retry_command: typeof value.retry_command === "string" ? value.retry_command : undefined,
     update_attempt_message:
       typeof value.update_attempt_message === "string" ? value.update_attempt_message : undefined,
+    update_attempt_started_at: stringValue(value.update_attempt_started_at) ?? undefined,
     release_channel: isGuardUpdateChannel(value.release_channel)
       ? value.release_channel
       : (fallbackReleaseChannel ?? "stable"),
@@ -3609,6 +4178,7 @@ export async function scheduleGuardUpdate(
   }
   return {
     scheduled: booleanValue(payload.scheduled),
+    started_at: stringValue(payload.started_at) ?? undefined,
     message: stringValue(payload.message) ?? undefined,
     error: stringValue(payload.error) ?? undefined,
   };
@@ -3625,7 +4195,22 @@ export type GuardDesktopHandoffResult = {
  * Desktop watches for the request and opens its own visible update flow,
  * which re-verifies the release before installing anything.
  */
-export async function requestGuardDesktopHandoff(): Promise<GuardDesktopHandoffResult> {
+/** A refusal or failure answered by the daemon: the request reached Guard. */
+export class GuardDesktopHandoffError extends Error {
+  readonly code: string | null;
+  readonly status: number;
+
+  constructor(message: string, code: string | null, status: number) {
+    super(message);
+    this.name = "GuardDesktopHandoffError";
+    this.code = code;
+    this.status = status;
+  }
+}
+
+export async function requestGuardDesktopHandoff(
+  offeredVersion: string | null = null,
+): Promise<GuardDesktopHandoffResult> {
   if (isGuardDemoMode()) {
     return { handoff_requested: false, latest_version: null };
   }
@@ -3639,7 +4224,14 @@ export async function requestGuardDesktopHandoff(): Promise<GuardDesktopHandoffR
       method: "POST",
       redirect: "error",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ handoff_to_desktop: true }),
+      // The version the banner offered: when Guard's own re-check briefly
+      // cannot confirm it, the daemon still hands it to the app, which
+      // re-verifies the release before installing anything.
+      body: JSON.stringify(
+        offeredVersion
+          ? { handoff_to_desktop: true, latest_version: offeredVersion }
+          : { handoff_to_desktop: true },
+      ),
       signal: controller.signal,
     });
   } finally {
@@ -3651,7 +4243,7 @@ export async function requestGuardDesktopHandoff(): Promise<GuardDesktopHandoffR
       stringValue(payload.message) ??
       stringValue(payload.error) ??
       `Guard update failed with ${response.status}`;
-    throw new Error(message);
+    throw new GuardDesktopHandoffError(message, stringValue(payload.error), response.status);
   }
   return {
     handoff_requested: payload.handoff_requested === true,
@@ -3759,15 +4351,22 @@ export async function retryResume(requestId: string): Promise<GuardCodexResumeRe
     return null;
   }
   const path = `/v1/requests/${encodeURIComponent(requestId)}/resume`;
-  const init = (guardToken: string | null = readGuardToken()): RequestInit => ({
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      ...guardAuthHeadersForToken(guardToken)
-    },
-    body: JSON.stringify({})
-  });
-  const response = await fetchGuardApi(path, init());
+  let response: Response;
+  try {
+    response = await fetchDecisionWithSession(requestId, path, (guardToken) => ({
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...guardAuthHeadersForToken(guardToken)
+      },
+      body: JSON.stringify({})
+    }));
+  } catch (error) {
+    if (error instanceof GuardDecisionSignInRequiredError) {
+      throw new Error("Sign in to retry resuming: open this request from Guard on this device.");
+    }
+    throw error;
+  }
   if (!response.ok) {
     throw new Error(`Resume retry failed with ${response.status}`);
   }
@@ -4665,9 +5264,10 @@ export async function resolveMcpPolicyRequest(input: {
   approval_password?: string;
   approval_totp_code?: string;
 }): Promise<McpPolicyDecisionResult> {
-  const response = await fetchGuardApi(
+  const response = await fetchDecisionWithSession(
+    input.requestId,
     `/v1/mcp-policy/requests/${encodeURIComponent(input.requestId)}/decision`,
-    {
+    () => ({
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -4675,7 +5275,7 @@ export async function resolveMcpPolicyRequest(input: {
         ...(input.approval_password ? { approval_password: input.approval_password } : {}),
         ...(input.approval_totp_code ? { approval_totp_code: input.approval_totp_code } : {}),
       }),
-    },
+    }),
   );
   const payloadBody = (await response.json().catch(() => null)) as unknown;
   if (!response.ok) {
@@ -4702,3 +5302,115 @@ export {
   packageWorkbenchEcosystems,
   sortPackageWorkbenchFindings,
 } from "./supply-chain-audit-normalize";
+
+export type GuardPulseEnrollment = {
+  status: "pending";
+  request_id: string;
+  match_code: string;
+  yid_hint: string;
+  decide_by: string;
+};
+
+/** Step 1 of Pulse setup: check the approval password (and authenticator code) only. */
+export async function authorizeApprovalGatePulseSetup(payload: {
+  approval_password: string;
+  approval_totp_code?: string;
+}): Promise<{ status: "authorized"; expires_at: string }> {
+  return readJson("/v1/approval-gate/pulse/enroll", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ...payload, step: "authorize" }),
+  });
+}
+
+/**
+ * Send the enrollment request to the YID app. After step 1, the same session
+ * needs only the agent key for 15 minutes.
+ */
+export async function beginApprovalGatePulseEnrollment(payload: {
+  pulse_agent_key: string;
+  min_tier: PulseMinTier;
+}): Promise<GuardSettingsPayload & { pulse_enrollment: GuardPulseEnrollment }> {
+  const response = await fetchWithGuardAuth("/v1/approval-gate/pulse/enroll", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(pulseEnrollmentBody(payload.pulse_agent_key, payload.min_tier)),
+  });
+  if (!response.ok) {
+    let code: unknown = null;
+    try {
+      const refused: unknown = await response.clone().json();
+      code = isRecord(refused) ? refused["error"] : null;
+    } catch {
+      code = null;
+    }
+    throw new Error(
+      pulseSetupRefusalMessage(code, payload.min_tier)
+        ?? (await requestErrorMessage(response, `Request failed with ${response.status}`)),
+    );
+  }
+  return (await response.json()) as GuardSettingsPayload & { pulse_enrollment: GuardPulseEnrollment };
+}
+
+/** One bounded poll of a Pulse request. */
+export async function pollApprovalGatePulse(requestId: string): Promise<{ status: "pending" | "approved" | "rejected" | "expired" }> {
+  return readJson("/v1/approval-gate/pulse/poll", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ request_id: requestId }),
+  });
+}
+
+/** Finish Pulse setup. The response carries the one-time recovery code. */
+export async function confirmApprovalGatePulseEnrollment(payload: {
+  request_id: string;
+  cooldown_seconds: 0 | 900 | 3600;
+}): Promise<GuardSettingsPayload & { pulse_recovery_code: string }> {
+  return readJson("/v1/approval-gate/pulse/confirm", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+/**
+ * Return to the approval password. The Pulse layer asks the YID app first;
+ * aborting `signal` stops waiting for it.
+ */
+export async function disableApprovalGatePulse(signal?: AbortSignal): Promise<GuardSettingsPayload> {
+  return readJson("/v1/approval-gate/pulse/disable", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({}),
+    signal,
+  });
+}
+
+/**
+ * Show or hide the agent's command in the YID app. It is a settings save, so
+ * the Pulse layer asks the YID app first and the approval covers exactly this
+ * change; aborting `signal` stops waiting for it.
+ */
+export async function setApprovalGatePulseShowCommand(
+  show: boolean,
+  signal?: AbortSignal,
+): Promise<GuardSettingsPayload> {
+  return readJson("/v1/settings", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...guardAuthHeaders() },
+    body: JSON.stringify(pulseShowCommandBody(show)),
+    signal,
+  });
+}
+
+/** Lost the YID app: the approval password and the one-time recovery code turn Pulse off. */
+export async function recoverApprovalGatePulse(payload: {
+  approval_password: string;
+  pulse_recovery_code: string;
+}): Promise<GuardSettingsPayload> {
+  return readJson("/v1/approval-gate/pulse/recover", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}

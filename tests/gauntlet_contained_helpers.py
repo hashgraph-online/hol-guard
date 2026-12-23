@@ -61,23 +61,43 @@ WINDOWS_SINK = [
 ]
 
 
+# The Windows Gauntlet installs the candidate under the operator's home, which evidence redacts.
+OPERATOR_HOME_WINDOWS_SINK = [
+    "{{operator_home}}\\hgw-gauntlet\\s\\2bc553099a\\.venv\\Scripts\\python.exe",
+    "-I",
+    "-c",
+    "import sys;sys.path.insert(0, '{{operator_home}}/hgw-gauntlet/s/2bc553099a/.venv/Lib/site-packages');"
+    "from codex_plugin_scanner.cli import main;raise SystemExit(main(sys.argv[1:]))",
+    "guard",
+]
+
+
+SINK_RECEIPTS = 2
+NATIVE_RUNTIME = "/candidate/.venv/lib/python3.12/site-packages/codex_plugin_scanner/_native/hol-guard-runtime"
+
+
 def _wrapper(
     request_sha256: str,
     *,
     guard_home: str = "{{fixture}}/guard-home",
     home: str | None = "{{home}}",
     windows: bool = False,
+    operator_home: bool = False,
+    native: bool = False,
 ) -> str:
+    sink = OPERATOR_HOME_WINDOWS_SINK if operator_home else WINDOWS_SINK
+    temp = "{{operator_home}}" if operator_home else "C:\\Users\\agent"
+    # The runtime's own sink, for a call the bridge marked for it.
+    launcher = [*(sink if windows else ["/candidate/.venv/bin/hol-guard"]), "execute-contained-test"]
     argv = [
-        *(WINDOWS_SINK if windows else ["/candidate/.venv/bin/hol-guard"]),
-        "execute-contained-test",
+        *([NATIVE_RUNTIME, "contained-workspace-sink", "--harness", "omp"] if native else launcher),
         "--guard-home",
         guard_home,
         "--workspace",
         "{{workspace}}",
         "--request-file",
         (
-            "C:\\Users\\agent\\AppData\\Local\\Temp\\hol-guard-contained-test-abc123\\request.json"
+            temp + "\\AppData\\Local\\Temp\\hol-guard-contained-test-abc123\\request.json"
             if windows
             else "/tmp/hol-guard-contained-test-abc123/request.json"
         ),
@@ -166,6 +186,11 @@ def _contained(
             )
         else:
             row.update(input={"command": wrapper}, input_sha256=input_digest({"command": wrapper}))
+    if wrapper_options.get("native"):
+        # The runtime sink asks the daemon again, receipt-only, before it runs.
+        case["native_routes"]["native_resident"] += SINK_RECEIPTS
+        case["sink_receipt_routes"] = {"native_resident": SINK_RECEIPTS}
+        case["sink_receipt_calls"] = {call_id: SINK_RECEIPTS}
     return case
 
 

@@ -43,6 +43,8 @@ const harness = {json.dumps(harness)};
 const GUARD_CONFIG_PATH = '/fixture/settings.json';
 let approvalContinuationGeneration = 0;
 const GUARD_TIMEOUT_MS = 4250, GUARD_DEADLINE_RESERVE_MS = 250;
+const GUARD_TOOL_HOOK_TIMEOUT_MS = GUARD_TIMEOUT_MS, GUARD_TOOL_HOOK_DAEMON_MS = undefined;
+const GUARD_DAEMON_TIMEOUT_MS = GUARD_TIMEOUT_MS;
 const openedApprovalUrls = new Set();
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 let activeScenario;
@@ -286,6 +288,8 @@ const GUARD_CONFIG_PATH = '/fixture/settings.json';
 function loadGuardDaemonConnection() {{ return {{stateId: 'fixture-daemon'}}; }}
 async function daemonWorkspaceReadiness() {{ return {{ready: true, daemonStateId: 'fixture-daemon'}}; }}
 const GUARD_TIMEOUT_MS = 4250, GUARD_DEADLINE_RESERVE_MS = 250;
+const GUARD_TOOL_HOOK_TIMEOUT_MS = GUARD_TIMEOUT_MS, GUARD_TOOL_HOOK_DAEMON_MS = undefined;
+const GUARD_DAEMON_TIMEOUT_MS = GUARD_TIMEOUT_MS;
 function handlerAbortSignal(ctx) {{ return ctx.signal; }}
 let activeScenario;
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));

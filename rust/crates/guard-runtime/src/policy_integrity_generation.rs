@@ -29,6 +29,9 @@ use serde_json::{json, Map, Value};
 use crate::local_store_read::{open_read_only, require_store_path, table_exists};
 use crate::policy_integrity_resolver::normalize_policy_integrity_control_state;
 
+#[path = "policy_generation_lock.rs"]
+pub(crate) mod lock;
+
 const POLICY_INTEGRITY_VERSION: i64 = 2;
 const CONTROL_STATE_VERSION: i64 = 1;
 pub(crate) const ROW_COLUMNS: [&str; 19] = [
@@ -324,11 +327,9 @@ fn load_local_rows(
             |row| row.get::<_, bool>(0),
         )
         .map_err(|_| UNAVAILABLE)?;
-    let sql = format!(
-        "select {} from policy_decisions where source not in ({remote}) order by updated_at desc",
-        ROW_COLUMNS.join(", ")
-    );
-    let mut statement = connection.prepare(&sql).map_err(|_| UNAVAILABLE)?;
+    let mut statement = connection
+        .prepare(&local_rows_sql(&remote))
+        .map_err(|_| UNAVAILABLE)?;
     let mut cursor = statement
         .query(rusqlite::params_from_iter(REMOTE_POLICY_SOURCES.iter()))
         .map_err(|_| UNAVAILABLE)?;
@@ -342,6 +343,15 @@ fn load_local_rows(
         rows.push(Value::Object(object));
     }
     Ok(LocalRows { rows, has_legacy })
+}
+
+/// Reads the rows in stored order: the decision only counts them, and sorting a large store
+/// makes SQLite write a temporary file on every call.
+fn local_rows_sql(remote: &str) -> String {
+    format!(
+        "select {} from policy_decisions where source not in ({remote})",
+        ROW_COLUMNS.join(", ")
+    )
 }
 
 fn cell_value(cell: ValueRef<'_>) -> Result<Value, &'static str> {

@@ -1,7 +1,7 @@
 //! Native Claude Code SessionStart hook (`claude-session-start-v1`).
 //!
 //! The Python SessionStart hook (`_run_session_start_from_argv` in
-//! `adapters/claude_code.py`) starts the Guard daemon when it is down,
+//! `claude_hook_entry.py`) starts the Guard daemon when it is down,
 //! rewrites the managed hook entries in `~/.claude/settings.json` inside the
 //! owned installation transaction, and prints the SessionStart context. On
 //! most session starts the daemon is already live and the entries are
@@ -12,7 +12,7 @@
 //! a reboot or a crash. It requires every one of these, in process:
 //! - the installer's config parses, it was written for this runtime build,
 //!   and the session environment matches the one the installer described
-//!   (same home, not running inside Cursor);
+//!   (same home; the bridge, not the settings, says whether Cursor runs it);
 //! - the Guard entries of the settings file already equal what the Python
 //!   refresh would write, per `claude_session_start_contract`;
 //! - the daemon is verified live by `claude_session_start_live`: the
@@ -27,16 +27,17 @@
 //! own `recovery_command` once, the same start a hook bridge runs when its
 //! daemon is unreachable, and prints the context when it exits zero. That
 //! command only schedules the start; the first tool hook's bridge waits for
-//! the daemon as it always does. A daemon restarted on another port is
-//! drift at the next session start, which hands off and rewrites the URL.
+//! the daemon as it always does. A same-build source install can also refresh
+//! drift against an authenticated live daemon under installation ownership.
 //!
-//! Any other failure, including a parse error, a pid that still runs but
-//! does not answer, or a start that fails, replaces this process with the
-//! installer's Python SessionStart command (same argv, same environment,
-//! same stdin), so the Python transaction runs exactly as before inside the
-//! same hook timeout. Windows has no `exec`, so there it runs that command
-//! as a child on the same stdio and exits with its status. This lane never writes settings, never reads or
-//! writes the installation journal, and never mints the auth token.
+//! A pre-publication miss, including a parse error, a running pid that
+//! does not answer, or a start that fails, hands off to the installer's
+//! Python SessionStart command (same argv, same environment, and the event
+//! this lane read from stdin written to its stdin), so the Python transaction
+//! runs exactly as before inside the same hook timeout. It runs as a child
+//! that this lane exits with; with no event read, Unix replaces this process
+//! and Windows runs the child on the same stdio. SessionStart never mints the
+//! auth token.
 //!
 //! The config pins the runtime build (`PACKAGE_VERSION+BUILD_SHA`) that
 //! described the hook entries. After a Guard upgrade the bundled runtime
@@ -61,11 +62,13 @@ use std::time::{Duration, Instant};
 use serde_json::{Map, Value};
 
 use crate::claude_hook_bridge::home_directory;
-use crate::claude_hook_bridge_render::py_strip;
 use crate::claude_session_start_contract::{contract, settings_current, DaemonHookTemplate};
 use crate::claude_session_start_live::{stopped_daemon_url, verified_daemon_url};
 use crate::hook_bridge_daemon_start::{start_daemon, TRANSPORT_FAILURE};
 use crate::hook_bridge_fallback::{self, Fallback};
+
+#[path = "claude_session_start_refresh.rs"]
+mod refresh;
 use crate::hook_env_stamp::json_string;
 
 /// argv mode and marker that select this lane, after `claude-hook-bridge`.
@@ -81,14 +84,8 @@ const CHECK_BUDGET: Duration = Duration::from_secs(2);
 /// fallback four seconds of the hook timeout.
 const START_BUDGET: Duration = Duration::from_secs(6);
 const MAX_SETTINGS_BYTES: u64 = 4 * 1024 * 1024;
-const CURSOR_ENV_MARKERS: [&str; 5] = [
-    "CURSOR_VERSION",
-    "CURSOR_PROJECT_DIR",
-    "CURSOR_TRACE_ID",
-    "CURSOR_SESSION_ID",
-    "CURSOR_TRANSCRIPT_PATH",
-];
 const INVALID_CONFIG: &str = "claude session start configuration is invalid";
+const SETTINGS_DRIFT: &str = "managed hook entries differ from the contract";
 /// The resident's state base under the Guard home, as the Python client
 /// derives it (`native_resident_client._client_pool_for`).
 const RESIDENT_STATE_DIRECTORY: &str = "native-runtime";
@@ -170,19 +167,12 @@ pub(crate) fn runtime_build() -> String {
 pub(crate) struct SessionEnvironment {
     /// The session's `Path.home()`.
     pub(crate) home: Option<PathBuf>,
-    /// `cursor_runtime_detected()`: the Python refresh adds Cursor
-    /// attribution to the hook query, which this lane does not reproduce.
-    pub(crate) cursor: bool,
 }
 
 impl SessionEnvironment {
     fn current() -> Self {
         Self {
             home: home_directory(),
-            cursor: CURSOR_ENV_MARKERS.iter().any(|key| {
-                std::env::var_os(key)
-                    .is_some_and(|value| !py_strip(&value.to_string_lossy()).is_empty())
-            }),
         }
     }
 }
@@ -245,9 +235,6 @@ pub(crate) fn session_output(
     if config.runtime_build != runtime_build() {
         return Err("hook entries were described by another runtime build".to_owned());
     }
-    if environment.cursor {
-        return Err("Cursor attribution needs the Python refresh".to_owned());
-    }
     if !home_matches(&config, environment.home.as_deref()) {
         return Err("session home differs from the installed home".to_owned());
     }
@@ -267,7 +254,10 @@ pub(crate) fn session_output(
             Err(error) => (stopped_daemon_url(state_path).map_err(|_| error)?, true),
         };
     if !settings_current(&contract, &settings, &config.daemon_hook, &daemon_url) {
-        return Err("managed hook entries differ from the contract".to_owned());
+        if stopped {
+            return Err("stopped daemon has outdated managed hook entries".to_owned());
+        }
+        return Err(SETTINGS_DRIFT.to_owned());
     }
     if stopped {
         let command = recovery_command(&config.daemon_hook.bridge_config).ok_or(INVALID_CONFIG)?;
@@ -289,9 +279,43 @@ pub(crate) fn fallback_process(argv: &[String]) -> Command {
     command
 }
 
+/// Hand off to the Python SessionStart command with the event this lane read
+/// on its stdin, the late reader's bytes once a slow caller closes stdin, or,
+/// with neither, this process's stdin.
+fn hand_off(argv: &[String], event: &[u8], late: Option<LateEvent>) -> i32 {
+    if event.is_empty() && late.is_none() {
+        return replace(argv);
+    }
+    let mut command = fallback_process(argv);
+    command.stdin(Stdio::piped());
+    let mut child = match command.spawn() {
+        Ok(child) => child,
+        Err(error) => {
+            let _ = writeln!(
+                io::stderr(),
+                "claude session start fallback could not start: {error}"
+            );
+            return 1;
+        }
+    };
+    if let Some(mut stdin) = child.stdin.take() {
+        let event = event.to_vec();
+        std::thread::spawn(move || {
+            if let Ok(Ok(event)) = late.map_or(Ok(Ok(event)), |late| late.recv()) {
+                let _ = stdin.write_all(&event);
+            }
+        });
+    }
+    child
+        .wait()
+        .ok()
+        .and_then(|status| status.code())
+        .unwrap_or(1)
+}
+
 /// Replace this process with the Python SessionStart command.
 #[cfg(unix)]
-fn hand_off(argv: &[String]) -> i32 {
+fn replace(argv: &[String]) -> i32 {
     use std::os::unix::process::CommandExt;
 
     let error = fallback_process(argv).exec();
@@ -305,7 +329,7 @@ fn hand_off(argv: &[String]) -> i32 {
 /// Windows has no `exec`: run the Python SessionStart command with this
 /// process's stdin, stdout and stderr, and exit with its status.
 #[cfg(not(unix))]
-fn hand_off(argv: &[String]) -> i32 {
+fn replace(argv: &[String]) -> i32 {
     match fallback_process(argv).status() {
         Ok(status) => status.code().unwrap_or(1),
         Err(error) => {
@@ -328,25 +352,35 @@ fn hand_off(argv: &[String]) -> i32 {
 /// answer, its budget and its hand-off are exactly what they were without
 /// it. A resident another client already holds, a runtime whose restart
 /// budget is paused, and a spawn that fails all end the same way, silently.
-fn prewarm_resident(config_text: &str) {
+fn prewarm_resident(config_text: &str, restarted: Option<&str>) {
     let Ok(executable) = std::env::current_exe() else {
         return;
     };
-    let Some(mut command) = prewarm_command(config_text, &executable) else {
+    let Some(mut command) = prewarm_command(config_text, &executable, restarted) else {
         return;
     };
     let _ = command.spawn();
 }
 
 /// The detached prewarm for this session's Guard home, or `None` when the
-/// configuration names no home to warm.
-fn prewarm_command(config_text: &str, executable: &Path) -> Option<Command> {
+/// configuration names no home to warm. `restarted` names a session Claude
+/// Code just compacted or cleared, so the resident forgets which code it
+/// already showed that session.
+fn prewarm_command(
+    config_text: &str,
+    executable: &Path,
+    restarted: Option<&str>,
+) -> Option<Command> {
     let state_directory = guard_home(config_text)?.join(RESIDENT_STATE_DIRECTORY);
     let mut command = Command::new(executable);
     command
         .arg(PREWARM_MODE)
         .arg("--state-dir")
-        .arg(state_directory)
+        .arg(state_directory);
+    if let Some(session) = restarted {
+        command.arg(RESTARTED_SESSION_FLAG).arg(session);
+    }
+    command
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
@@ -360,6 +394,52 @@ fn prewarm_command(config_text: &str, executable: &Path) -> Option<Command> {
     Some(command)
 }
 
+/// The prewarm argument that carries a restarted session's id.
+pub(crate) const RESTARTED_SESSION_FLAG: &str = "--restarted-session";
+/// Claude Code's SessionStart event is a few hundred bytes.
+const EVENT_LIMIT: u64 = 64 * 1024;
+/// Claude Code writes the event and closes stdin before it waits on the
+/// hook; a caller that leaves stdin open costs the hook no more than this.
+const EVENT_WAIT: Duration = Duration::from_millis(200);
+
+/// The reader of an event that took longer than `EVENT_WAIT`.
+type LateEvent = std::sync::mpsc::Receiver<io::Result<Vec<u8>>>;
+
+/// The SessionStart event on stdin, or nothing when stdin is a terminal or
+/// unreadable; past `EVENT_WAIT`, nothing plus the reader still holding it.
+fn read_event() -> (Vec<u8>, Option<LateEvent>) {
+    use std::io::{IsTerminal, Read};
+    if io::stdin().is_terminal() {
+        return (Vec::new(), None);
+    }
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut event = Vec::new();
+        let read = io::stdin().take(EVENT_LIMIT).read_to_end(&mut event);
+        let _ = sender.send(read.map(|_| event));
+    });
+    match receiver.recv_timeout(EVENT_WAIT) {
+        Ok(read) => (read.unwrap_or_default(), None),
+        Err(_) => (Vec::new(), Some(receiver)),
+    }
+}
+
+/// The id of a session Claude Code compacted or cleared, from its
+/// SessionStart event. The agent no longer holds what the session was shown,
+/// so CIGAR must send that code again. A resumed or new session gives none.
+pub(crate) fn restarted_session(event: &[u8]) -> Option<String> {
+    let event: Value = serde_json::from_slice(event).ok()?;
+    if !matches!(
+        event.get("source").and_then(Value::as_str),
+        Some("compact" | "clear")
+    ) {
+        return None;
+    }
+    let id = event.get("session_id")?.as_str()?.trim();
+    (!id.is_empty() && id.len() <= 128 && id.bytes().all(|byte| byte.is_ascii_graphic()))
+        .then(|| id.to_owned())
+}
+
 pub(crate) fn run(config_text: &str) -> i32 {
     let started = Instant::now();
     let deadline = started + CHECK_BUDGET;
@@ -368,7 +448,9 @@ pub(crate) fn run(config_text: &str) -> i32 {
         return 2;
     };
     // Before the checks, so a session that hands off to Python warms too.
-    prewarm_resident(config_text);
+    // The hand-off passes the event on to the Python command.
+    let (event, late) = read_event();
+    prewarm_resident(config_text, restarted_session(&event).as_deref());
     let home = guard_home(config_text);
     let start = |command: &[String]| {
         start_daemon(
@@ -378,23 +460,36 @@ pub(crate) fn run(config_text: &str) -> i32 {
             home.as_deref(),
         )
     };
-    match session_output(config_text, &SessionEnvironment::current(), deadline, start) {
-        Ok(output) => {
-            let mut stdout = io::stdout().lock();
-            match stdout
-                .write_all(output.as_bytes())
-                .and_then(|()| stdout.flush())
-            {
-                Ok(()) => 0,
-                Err(_) => 1,
+    let environment = SessionEnvironment::current();
+    match session_output(config_text, &environment, deadline, start) {
+        Ok(output) => write_output(&output),
+        Err(reason) => {
+            if reason == SETTINGS_DRIFT {
+                match refresh::run(config_text, &environment, deadline) {
+                    Some(Ok(output)) => return write_output(&output),
+                    Some(Err(())) => {
+                        let _ = writeln!(io::stderr(), "claude managed hook refresh failed");
+                        return 2;
+                    }
+                    None => {}
+                }
             }
-        }
-        Err(_) => {
             if let Some(home) = &home {
                 hook_bridge_fallback::note(home, "claude-code", Fallback::ContractDrift);
             }
-            hand_off(&fallback)
+            hand_off(&fallback, &event, late)
         }
+    }
+}
+
+fn write_output(output: &str) -> i32 {
+    let mut stdout = io::stdout().lock();
+    match stdout
+        .write_all(output.as_bytes())
+        .and_then(|()| stdout.flush())
+    {
+        Ok(()) => 0,
+        Err(_) => 1,
     }
 }
 

@@ -228,11 +228,15 @@ pub(crate) fn require_policy_clear(
     )
 }
 
-/// `require_settings_write` (:630-637).
+/// `require_settings_write` (:630-637). When the caller names the operation
+/// (`action`, `subject`), the grant must have been issued for exactly that
+/// operation, so an approval for one settings change cannot apply another.
 pub(crate) fn require_settings_write(
     guard_home: &Path,
     grants: &ApprovalGateGrants,
     approval_gate_grant: Option<&ApprovalGateGrantV1>,
+    action: Option<&str>,
+    subject: Option<&str>,
     now: Option<&str>,
 ) -> Result<(), ApprovalGateErrorV1> {
     if !enabled(&load_state(guard_home)) {
@@ -244,9 +248,9 @@ pub(crate) fn require_settings_write(
         approval_gate_grant,
         Some("settings_write"),
         true,
+        action,
         None,
-        None,
-        None,
+        subject,
         None,
         now,
     )
@@ -331,6 +335,42 @@ pub(crate) fn require_extension_control(
         Some(subject),
         Some(session_nonce),
         now,
+    )
+}
+
+#[cfg(feature = "agent_network_mls")]
+pub(crate) fn consume_network_launch(
+    home: &Path,
+    wire: &guard_contracts::ApprovalGateGrantWireV1,
+    digest: &str,
+    nonce: &str,
+) -> Result<(), ApprovalGateErrorV1> {
+    let state = load_state(home);
+    if !enabled(&state)
+        || state["fail_closed"] == true
+        || crate::approval_gate_state::verifier(&state).is_none()
+        || wire.used_cooldown
+    {
+        return Err(err(
+            "approval_gate_required",
+            "Approve this launch once.",
+            403,
+        ));
+    }
+    crate::approval_gate_op::grants().validate_and_consume(
+        &home.to_string_lossy(),
+        &crate::approval_gate_op::grant_from_wire(wire),
+        epoch(Some(&wire.expires_at)),
+        Some("network_launch"),
+        true,
+        Some("allow"),
+        Some("once"),
+        Some(digest),
+        Some(nonce),
+        factor_generation(&state),
+        totp_enabled(&state),
+        totp_state_valid(home, &state),
+        epoch(None),
     )
 }
 

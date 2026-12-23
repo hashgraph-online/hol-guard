@@ -46,6 +46,7 @@ fn a_routine_intent_offers_the_bounded_card() {
             "server_identity_hash": IDENTITY,
             "category": "browser_interaction",
             "target_label": "example.test",
+            "verb": null,
             "allowed_targets": ["exact", "category", "server"],
             "allowed_durations": ["once", "15m", "1h", "5h"],
             "hard_risk_exclusions": HARD_RISK_EXCLUSIONS,
@@ -207,3 +208,209 @@ fn malformed_requests_are_invalid() {
         assert_eq!(dispatch(&args), Err(ERR_INVALID), "{args}");
     }
 }
+
+fn site_intent(session: bool) -> Value {
+    let mut filed = intent(json!(["browser_interaction"]));
+    filed["driver_identity_hash"] = json!("d".repeat(64));
+    if session {
+        filed["session_ref_digest"] = json!("5".repeat(64));
+    }
+    filed
+}
+
+#[test]
+fn a_driver_and_site_named_intent_also_offers_site_targets() {
+    let answer = dispatch(&json!({
+        "browser_intents": [site_intent(true), site_intent(false)],
+    }))
+    .expect("answer");
+    assert_eq!(
+        answer["approvals"][0]["allowed_targets"],
+        json!([
+            "exact",
+            "category",
+            "server",
+            "session-site",
+            "site-category",
+            "site"
+        ])
+    );
+    assert_eq!(
+        answer["approvals"][0]["allowed_durations"],
+        json!(["once", "15m", "1h", "5h", "session"])
+    );
+    assert_eq!(
+        answer["approvals"][1]["allowed_targets"],
+        json!(["exact", "category", "server", "site-category", "site"])
+    );
+    assert_eq!(
+        answer["approvals"][1]["allowed_durations"],
+        json!(["once", "15m", "1h", "5h"])
+    );
+}
+
+#[test]
+fn a_site_pick_is_filed_under_the_driver_identity_hash() {
+    let answer = select_one(site_intent(true), pick("site", "1h"));
+    let selector = answer["selection"]["artifact_id"]
+        .as_str()
+        .expect("selector");
+    let driver = "d".repeat(64);
+    assert!(
+        selector.starts_with(&format!("browser-grant:v2:{driver}:site:")),
+        "{selector}"
+    );
+    let session = select_one(site_intent(true), pick("session-site", "session"));
+    assert_eq!(session["refusal"], Value::Null);
+    assert_eq!(
+        session["selection"]["expires_at"],
+        json!("2026-07-21T17:00:00+00:00")
+    );
+}
+
+#[test]
+fn site_picks_the_card_does_not_offer_are_refused() {
+    let refused = |filed: Value, target: &str, duration: &str| {
+        select_one(filed, pick(target, duration))["refusal"].clone()
+    };
+    // No driver identity: no site targets at all.
+    assert_eq!(
+        refused(intent(json!(["browser_interaction"])), "site", "1h"),
+        json!("invalid_mcp_grant_target")
+    );
+    // No session: no session-site, and `session` is not a timed duration.
+    assert_eq!(
+        refused(site_intent(false), "session-site", "1h"),
+        json!("invalid_mcp_grant_target")
+    );
+    assert_eq!(
+        refused(site_intent(true), "site", "session"),
+        json!("invalid_mcp_grant_duration")
+    );
+    assert_eq!(
+        refused(site_intent(true), "site-group", "1h"),
+        json!("invalid_mcp_grant_target")
+    );
+}
+
+/// BP-T061: `site_intent` with `risks` and extra filed fields.
+fn tiered_intent(session: bool, risks: Value, extra: Value) -> Value {
+    let mut filed = site_intent(session);
+    filed["risk_categories"] = risks;
+    for (key, value) in extra.as_object().expect("extra") {
+        filed[key] = value.clone();
+    }
+    filed
+}
+
+#[test]
+fn offers_follow_the_tier_and_the_surface() {
+    let shared = json!(["browser_interaction", "browser_shared_profile"]);
+    let routine = json!(["browser_interaction"]);
+    let password = json!({"element": {"is_password": true}});
+    let secret = json!({"input": {"preview_class": "looks_like_secret"}});
+    let legacy = json!(["exact", "category", "server"]);
+    let rows = [
+        (
+            tiered_intent(true, shared.clone(), json!({})),
+            json!(["session-site"]),
+        ),
+        (tiered_intent(false, shared.clone(), json!({})), Value::Null),
+        (
+            tiered_intent(true, shared.clone(), password.clone()),
+            Value::Null,
+        ),
+        (
+            tiered_intent(true, shared.clone(), secret.clone()),
+            Value::Null,
+        ),
+        (
+            tiered_intent(
+                true,
+                shared,
+                json!({"sensitive_surface_flags": ["cookies"]}),
+            ),
+            Value::Null,
+        ),
+        (
+            tiered_intent(
+                true,
+                json!([
+                    "browser_interaction",
+                    "browser_shared_profile",
+                    "browser_privileged"
+                ]),
+                json!({}),
+            ),
+            Value::Null,
+        ),
+        (
+            tiered_intent(true, routine.clone(), password),
+            legacy.clone(),
+        ),
+        (tiered_intent(true, routine, secret), legacy),
+    ];
+    for (filed, targets) in rows {
+        let answer = dispatch(&json!({ "browser_intents": [filed.clone()] })).expect("answer");
+        let approval = &answer["approvals"][0];
+        let offered = if approval.is_null() {
+            Value::Null
+        } else {
+            approval["allowed_targets"].clone()
+        };
+        assert_eq!(offered, targets, "{filed}");
+    }
+}
+
+#[test]
+fn a_shared_profile_call_may_pick_session_site_and_nothing_else() {
+    let filed = tiered_intent(
+        true,
+        json!(["browser_interaction", "browser_shared_profile"]),
+        json!({}),
+    );
+    let picked = select_one(filed.clone(), pick("session-site", "session"));
+    assert_eq!(picked["refusal"], Value::Null);
+    for target in ["exact", "category", "server", "site", "site-category"] {
+        assert_eq!(
+            select_one(filed.clone(), pick(target, "15m"))["refusal"],
+            json!("invalid_mcp_grant_target"),
+            "{target}"
+        );
+    }
+}
+
+#[test]
+fn a_card_offering_session_site_does_not_call_the_risk_it_covers_uncoverable() {
+    let shared = json!(["browser_interaction", "browser_shared_profile"]);
+    let answer = dispatch(&json!({
+        "browser_intents": [
+            tiered_intent(true, shared, json!({})),
+            site_intent(false),
+            site_intent(true),
+        ],
+    }))
+    .expect("answer");
+    let named = |index: usize| answer["approvals"][index]["hard_risk_exclusions"].clone();
+    assert_eq!(
+        answer["approvals"][0]["allowed_targets"],
+        json!(["session-site"])
+    );
+    assert!(!named(0)
+        .as_array()
+        .expect("list")
+        .contains(&json!("browser_shared_profile")));
+    assert!(named(0)
+        .as_array()
+        .expect("list")
+        .contains(&json!("browser_transfer")));
+    assert_eq!(named(1), json!(HARD_RISK_EXCLUSIONS));
+    assert!(answer["approvals"][2]["allowed_targets"]
+        .as_array()
+        .expect("targets")
+        .contains(&json!("session-site")));
+    assert_eq!(named(2), named(0));
+}
+
+#[path = "temporary_mcp_grant_durable_tests.rs"]
+mod durable;

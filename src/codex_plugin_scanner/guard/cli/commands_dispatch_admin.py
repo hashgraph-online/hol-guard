@@ -28,10 +28,11 @@ if TYPE_CHECKING:
     )
 
 
-from ..adapters.diagnostic_probes import without_command_probes
 from ..approval_gate_nudge import approval_gate_posture
+from ..command_probes import without_command_probes
 from ..harness_version_api import compatibility_or_unknown
 from ..native_aibom_summaries import NativeAibomSummariesError
+from ..native_command_state import CommandStateRefusedError, CommandStateUnavailableError
 from ..native_daemon_peer import load_guard_daemon_endpoint_url
 from ..runtime.command_queue import command_queue_status, repair_command_queue_state
 from ..runtime.connector_setup_items import connector_setup_status
@@ -102,28 +103,18 @@ def _run_guard_advisories_command(
             )
         else:
             _emit("advisories_sync", payload, getattr(args, "json", False))
-    elif adv_sub == "explain":
-        target_id = getattr(args, "advisory_id", None)
-        all_advs = store.list_cached_advisories(limit=None)
-        match = next(
-            (a for a in all_advs if a.get("advisory_id") == target_id or a.get("id") == target_id),
-            None,
-        )
-        if match:
-            _emit("advisory_explain", match, getattr(args, "json", False))
-        else:
-            _emit("advisory_explain", {"error": f"advisory {target_id!r} not found"}, getattr(args, "json", False))
     else:
-        all_advs = store.list_cached_advisories()
-        sev_filter = getattr(args, "severity", None)
-        if sev_filter and sev_filter in SEVERITY_RANK:
-            min_rank = SEVERITY_RANK[sev_filter]
-            all_advs = [a for a in all_advs if SEVERITY_RANK.get(str(a.get("severity", "")).lower(), -1) >= min_rank]
-        _emit(
-            "advisories",
-            {"generated_at": _now(), "items": all_advs},
-            getattr(args, "json", False),
+        from .advisory_cache_read import read_advisory_command
+
+        read = read_advisory_command(
+            store,
+            advisory_id=getattr(args, "advisory_id", None) if adv_sub == "explain" else None,
+            min_severity=getattr(args, "severity", None) if adv_sub != "explain" else None,
         )
+        if adv_sub == "explain":
+            _emit("advisory_explain", read, getattr(args, "json", False))
+        else:
+            _emit("advisories", {"generated_at": _now(), "items": read["items"]}, getattr(args, "json", False))
     return 0
 
 
@@ -196,10 +187,7 @@ def _run_guard_explain_command(
     output_stream: TextIO | None = None,
 ) -> int:
     store = _require_guard_store(store)
-    if str(args.target).strip().lower() == "install-connect":
-        payload = build_install_connect_docs_payload()
-    else:
-        payload = _build_explain_payload_with_mode(store, args.target, cisco_mode=args.cisco_mode)
+    payload = _build_explain_payload_with_mode(store, args.target, cisco_mode=args.cisco_mode)
     _emit("explain", payload, getattr(args, "json", False))
     return 0
 
@@ -321,7 +309,7 @@ def _run_guard_doctor_command(
             stream.write(render_runtime_status(section))
         return 0
     if getattr(args, "harnesses", False):
-        from ..adapters.contracts import HARNESS_CONTRACTS
+        from ..setup_contracts import HARNESS_CONTRACTS
 
         contracts_payload = [
             {
@@ -344,12 +332,12 @@ def _run_guard_doctor_command(
         )
         return 0
     if args.harness:
-        adapter = get_adapter(args.harness)
-        payload: dict[str, object] = adapter.diagnostics(context)
+        harness = resolve_harness(args.harness)
+        payload: dict[str, object] = harness_diagnostics(harness, context)
         payload["runtime_readiness"] = doctor_runtime_readiness(payload)
         # The native runtime decides the per-event proof states; a failure
         # reports version_unknown, never a proven state.
-        payload["version_compatibility"] = compatibility_or_unknown(adapter.harness, context)
+        payload["version_compatibility"] = compatibility_or_unknown(harness, context)
         payload["runtime_detector_registry"] = _runtime_detector_registry_payload(config)
         payload["connect_health"] = _guard_doctor_connect_health_payload(store)
         if args.harness == "codex":
@@ -359,7 +347,7 @@ def _run_guard_doctor_command(
         with without_command_probes():
             for detection in detect_all(context):
                 item = detection.to_dict()
-                diagnostics = get_adapter(detection.harness).diagnostics(context)
+                diagnostics = harness_diagnostics(detection.harness, context)
                 item["setup_status"] = diagnostics.get("setup_status")
                 item["warnings"] = diagnostics.get("warnings", [])
                 item["runtime_readiness"] = doctor_runtime_readiness(diagnostics)
@@ -411,7 +399,11 @@ def _run_guard_doctor_command(
     payload["package_shims"] = package_shims_payload
     command_queue_payload = command_queue_status(store)
     if getattr(args, "repair", False):
-        command_queue_payload["repair"] = repair_command_queue_state(store)
+        try:
+            command_queue_payload["repair"] = repair_command_queue_state(store)
+        except (CommandStateRefusedError, CommandStateUnavailableError) as error:
+            code = error.code if isinstance(error, CommandStateRefusedError) else error.reason
+            command_queue_payload["repair"] = {"repaired": [], "repaired_count": 0, "error": code}
     payload["command_queue"] = command_queue_payload
     if getattr(args, "repair", False):
         # `doctor --repair` and `hol-guard repair` share one engine. Shims and

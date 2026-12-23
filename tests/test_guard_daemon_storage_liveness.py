@@ -117,39 +117,6 @@ def test_locked_storage_hook_burst_fails_safe_without_stranding_daemon(
         daemon.stop()
 
 
-def test_bounded_runtime_heartbeat_connection_closes_after_write_error(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    store = GuardStore(tmp_path / "guard-home")
-    closed = False
-
-    @final
-    class FailingConnection:
-        def execute(
-            self,
-            _statement: str,
-            _parameters: tuple[object, ...] = (),
-        ) -> None:
-            raise sqlite3.OperationalError("database is locked")
-
-        def close(self) -> None:
-            nonlocal closed
-            closed = True
-
-    def failing_connect(*_args: object, **_kwargs: object) -> FailingConnection:
-        return FailingConnection()
-
-    monkeypatch.setattr(sqlite3, "connect", failing_connect)
-
-    assert not store.try_touch_runtime_state(
-        session_id="session",
-        last_heartbeat_at="2026-07-25T00:00:00+00:00",
-        timeout_seconds=0.01,
-    )
-    assert closed
-
-
 def test_internal_hook_sqlite_timeout_is_bounded_without_changing_default() -> None:
     assert sqlite_connect_timeout_seconds({}) == 30.0
     assert sqlite_connect_timeout_seconds({"HOL_GUARD_INTERNAL_HOOK_SQLITE_TIMEOUT_MS": "125"}) == 0.125

@@ -12,13 +12,13 @@ from pathlib import Path
 import pytest
 
 from codex_plugin_scanner.cli import main
-from codex_plugin_scanner.guard.adapters.base import HarnessContext
 from codex_plugin_scanner.guard.cli import commands_support_workspace, update_commands
 from codex_plugin_scanner.guard.cli.commands import (
     _resolve_default_install_workspace,
     _resolve_guard_workspace,
 )
 from codex_plugin_scanner.guard.config import resolve_guard_home
+from codex_plugin_scanner.guard.harness_context import HarnessContext
 from codex_plugin_scanner.guard.launcher import merge_guard_launcher_env
 from codex_plugin_scanner.guard.models import HarnessDetection
 from codex_plugin_scanner.guard.store import GuardStore
@@ -48,18 +48,17 @@ def test_workspace_detection_uses_selected_home_and_explicit_marker(
     guard_home = tmp_path / "guard-home"
     seen: list[HarnessContext] = []
 
-    class _Adapter:
-        def detect(self, context: HarnessContext) -> HarnessDetection:
-            seen.append(context)
-            return HarnessDetection(
-                harness="codex",
-                installed=True,
-                command_available=False,
-                config_paths=(str(cwd / ".codex" / "config.toml"),),
-                artifacts=(),
-            )
+    def detect(_harness: str, context: HarnessContext) -> HarnessDetection:
+        seen.append(context)
+        return HarnessDetection(
+            harness="codex",
+            installed=True,
+            command_available=False,
+            config_paths=(str(cwd / ".codex" / "config.toml"),),
+            artifacts=(),
+        )
 
-    monkeypatch.setattr(commands_support_workspace, "get_adapter", lambda _harness: _Adapter())
+    monkeypatch.setattr(commands_support_workspace, "harness_detect", detect)
     monkeypatch.chdir(cwd)
     monkeypatch.delenv("CURSOR_PROJECT_DIR", raising=False)
 
@@ -87,17 +86,16 @@ def test_workspace_detection_rejects_config_paths_outside_current_project(
     candidate_home.mkdir()
     guard_home = tmp_path / "guard-home"
 
-    class _Adapter:
-        def detect(self, context: HarnessContext) -> HarnessDetection:
-            return HarnessDetection(
-                harness="codex",
-                installed=True,
-                command_available=False,
-                config_paths=(str(context.home_dir / ".codex" / "config.toml"),),
-                artifacts=(),
-            )
+    def detect(_harness: str, context: HarnessContext) -> HarnessDetection:
+        return HarnessDetection(
+            harness="codex",
+            installed=True,
+            command_available=False,
+            config_paths=(str(context.home_dir / ".codex" / "config.toml"),),
+            artifacts=(),
+        )
 
-    monkeypatch.setattr(commands_support_workspace, "get_adapter", lambda _harness: _Adapter())
+    monkeypatch.setattr(commands_support_workspace, "harness_detect", detect)
     monkeypatch.chdir(cwd)
     monkeypatch.delenv("CURSOR_PROJECT_DIR", raising=False)
 
@@ -315,6 +313,64 @@ def test_launcher_drops_relative_pythonpath_when_current_directory_is_unavailabl
     monkeypatch.delenv("HOL_GUARD_NATIVE_DIAGNOSTIC", raising=False)
     monkeypatch.delenv("HOL_GUARD_TEST_MODE", raising=False)
     assert merge_guard_launcher_env() == {"PYTHONPATH": str(absolute_entry)}
+
+
+@pytest.mark.parametrize("instruction", ["AGENTS.md", "CLAUDE.md"])
+def test_grok_hook_check_does_not_bind_global_hooks_to_instructions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, instruction: str
+) -> None:
+    monkeypatch.delenv("GROK_HOME", raising=False)
+    home = tmp_path / "home"
+    (home / ".grok").mkdir(parents=True)
+    (home / ".grok/config.toml").touch()
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / instruction).touch()
+    monkeypatch.chdir(project)
+    args = argparse.Namespace(guard_command="apps", apps_command="test", harness="grok", workspace=None)
+
+    def resolve() -> Path | None:
+        return _resolve_guard_workspace(
+            args, guard_home=tmp_path / "guard-home", home_dir=home, home_override_explicit=True
+        )
+
+    assert resolve() is None
+    args.workspace = str(project)
+    assert resolve() == project.resolve()
+    args.workspace = None
+    (project / ".grok").mkdir()
+    (project / ".grok/config.toml").touch()
+    assert resolve() == project.resolve()
+    monkeypatch.chdir(home)
+    assert resolve() is None
+
+
+@pytest.mark.skipif(os.name == "nt", reason="requires directory symlinks")
+def test_grok_workspace_accepts_only_in_project_config_links(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("GROK_HOME", raising=False)
+    project = tmp_path / "project"
+    project.mkdir()
+    monkeypatch.chdir(project)
+    args = argparse.Namespace(guard_command="apps", apps_command="test", harness="grok", workspace=None)
+    link = project / ".grok"
+    for target in (project / "settings", tmp_path / "external"):
+        target.mkdir()
+        link.symlink_to(target, target_is_directory=True)
+        (target / "instructions.md").touch()
+        for filename in ("AGENTS.md", "CLAUDE.md"):
+            instruction = project / filename
+            instruction.symlink_to(target / "instructions.md")
+            actual = _resolve_guard_workspace(args, guard_home=tmp_path / "guard-home", home_dir=tmp_path / "home")
+            assert actual is None
+            instruction.unlink()
+        (target / "config.toml").touch()
+        actual = _resolve_guard_workspace(args, guard_home=tmp_path / "guard-home", home_dir=tmp_path / "home")
+        assert actual == (project.resolve() if target.parent == project else None)
+        link.unlink()
+    instruction = project / "AGENTS.md"
+    instruction.touch()
+    link.symlink_to(instruction)
+    assert _resolve_guard_workspace(args, guard_home=tmp_path / "guard-home", home_dir=tmp_path / "home") is None
 
 
 def test_resolve_guard_workspace_explicit_flag_wins(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

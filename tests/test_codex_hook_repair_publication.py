@@ -1,5 +1,7 @@
 """Provisional repair is crash reversible and cannot claim native completion."""
 
+import hashlib
+import json
 import multiprocessing
 import os
 import time
@@ -9,15 +11,15 @@ import pytest
 
 from codex_plugin_scanner.guard import codex_hook_repair as repair
 from codex_plugin_scanner.guard.codex_hook_file_integrity import CodexHookIntegrityError
-from codex_plugin_scanner.guard.codex_hook_integrity import hook_authority_receipt_path, hook_secret_path
 from codex_plugin_scanner.guard.codex_hook_manifest import CODEX_AUTHORITY_REPAIR_ACTION
 from codex_plugin_scanner.guard.codex_hook_recovery import (
-    commit_hook_publication,
     hook_publication_pending,
     recover_hook_publication,
 )
-from codex_plugin_scanner.guard.codex_install_transaction import codex_install_transaction
+from codex_plugin_scanner.guard.native_owned import codex_install_transaction
 from codex_plugin_scanner.guard.runtime_transition import TransitionError
+from tests.codex_hook_paths_support import hook_authority_receipt_path, hook_secret_path
+from tests.codex_publication_steps import commit_hook_publication
 
 from .test_codex_hook_recovery import installed  # noqa: F401 -- shared isolated fixture
 from .test_codex_hook_repair_authorization import _grant, prepared_repair  # noqa: F401 -- shared isolated fixture
@@ -52,6 +54,18 @@ def test_provisional_manifest_only_and_ordinary_commit_refused(prepared_repair):
             replace(pending, publication_monotonic=0).compare("after")
         assert wrong_time.value.reason == "codex_hook_recovery_repair_owner_mismatch"
         assert manifest.read_bytes() == prepared.manifest_change.after
+        journal = context.guard_home / "managed/codex/authority-mutations.jsonl"
+        manifest_digest = hashlib.sha256(manifest.read_bytes()).hexdigest()
+        manifest_records = [
+            event
+            for event in map(json.loads, journal.read_text(encoding="utf-8").splitlines())
+            if event["operation_id"] == owner.operation_id and event["after_digest"] == manifest_digest
+        ]
+        assert len(manifest_records) == 1
+        assert manifest_records[0]["operation"] == "publish"
+        assert manifest_records[0]["actor"] == CODEX_AUTHORITY_REPAIR_ACTION
+        assert manifest_records[0]["before_present"] is False
+        assert manifest_records[0]["after_present"] is True
         assert hook_publication_pending(context.guard_home)
         with pytest.raises(CodexHookIntegrityError) as refusal:
             commit_hook_publication(context.guard_home)
@@ -64,15 +78,67 @@ def test_provisional_manifest_only_and_ordinary_commit_refused(prepared_repair):
     assert [_unchanged_identity(path) for path in preserved] == before
 
 
+def test_legacy_resident_consumes_claim_only_once(prepared_repair, monkeypatch):  # noqa: F811
+    context, config, manifest, prepared = prepared_repair
+    original = repair.publication_record
+    publications = []
+
+    def legacy(op, home, **fields):
+        if op == "repair_publish":
+            assert fields["prepare_inverse"] is True
+            publications.append(fields["publication"])
+            return original(op, home, grant_id=fields["grant_id"], publication=fields["publication"])
+        return original(op, home, **fields)
+
+    monkeypatch.setattr(repair, "publication_record", legacy)
+    with codex_install_transaction(context.guard_home, config, actor=CODEX_AUTHORITY_REPAIR_ACTION) as owner:
+        pending = repair.publish_codex_hook_repair(_authorize(prepared, owner))
+        assert publications == [pending.publication_monotonic]
+        assert manifest.read_bytes() == prepared.manifest_change.after
+        assert recover_hook_publication(context.guard_home)
+        assert not manifest.exists()
+
+
+@pytest.mark.parametrize("changed", [False, True], ids=["missing-planner", "changed-manifest"])
+def test_legacy_inverse_refusal_never_replays_or_writes(prepared_repair, monkeypatch, changed):  # noqa: F811
+    context, config, manifest, prepared = prepared_repair
+    original = repair.publication_record
+    calls = []
+
+    def legacy(op, home, **fields):
+        if op == "repair_publish":
+            calls.append(op)
+            result = original(op, home, grant_id=fields["grant_id"], publication=fields["publication"])
+            if changed:
+                manifest.write_bytes(b"replacement")
+            return result
+        return original(op, home, **fields)
+
+    monkeypatch.setattr(repair, "publication_record", legacy)
+    if not changed:
+        monkeypatch.setattr(
+            "codex_plugin_scanner.guard.codex_hook_authority_record.plan_repair_inverse", lambda *_: None
+        )
+    with codex_install_transaction(context.guard_home, config, actor=CODEX_AUTHORITY_REPAIR_ACTION) as owner:
+        with pytest.raises(TransitionError, match="generation_changed" if changed else "native_transition_invalid"):
+            repair.publish_codex_hook_repair(_authorize(prepared, owner))
+        assert calls == ["repair_publish"]
+        if changed:
+            assert manifest.read_bytes() == b"replacement"
+        else:
+            assert not manifest.exists()
+        assert not hook_publication_pending(context.guard_home)
+
+
 def test_post_publication_failure_restores_absence(prepared_repair, monkeypatch):  # noqa: F811
     context, config, manifest, prepared = prepared_repair
-    original_write = repair.atomic_write_bytes
+    original_write = repair._publish_repair_manifest
 
     def failing_write(*args, **kwargs):
         original_write(*args, **kwargs)
         raise OSError("isolated write failure after publication")
 
-    monkeypatch.setattr(repair, "atomic_write_bytes", failing_write)
+    monkeypatch.setattr(repair, "_publish_repair_manifest", failing_write)
     with (
         codex_install_transaction(context.guard_home, config, actor=CODEX_AUTHORITY_REPAIR_ACTION) as owner,
         pytest.raises(OSError, match="isolated write failure"),
@@ -84,7 +150,7 @@ def test_post_publication_failure_restores_absence(prepared_repair, monkeypatch)
 
 def test_foreign_config_is_preserved_and_both_causes_retained(prepared_repair, monkeypatch):  # noqa: F811
     context, config, manifest, prepared = prepared_repair
-    original_write = repair.atomic_write_bytes
+    original_write = repair._publish_repair_manifest
     foreign_config = config.read_bytes() + b"\n# foreign fixture generation\n"
 
     def intervening_write(*args, **kwargs):
@@ -92,7 +158,7 @@ def test_foreign_config_is_preserved_and_both_causes_retained(prepared_repair, m
         config.write_bytes(foreign_config)
         raise OSError("first publication cause")
 
-    monkeypatch.setattr(repair, "atomic_write_bytes", intervening_write)
+    monkeypatch.setattr(repair, "_publish_repair_manifest", intervening_write)
     with (
         codex_install_transaction(context.guard_home, config, actor=CODEX_AUTHORITY_REPAIR_ACTION) as owner,
         pytest.raises(repair.CodexHookRepairError) as failure,
@@ -109,7 +175,7 @@ def test_foreign_config_is_preserved_and_both_causes_retained(prepared_repair, m
 
 def test_expired_parent_retains_inverse_without_resetting_budget(prepared_repair, monkeypatch):  # noqa: F811
     context, config, manifest, prepared = prepared_repair
-    original_write = repair.atomic_write_bytes
+    original_write = repair._publish_repair_manifest
     original_monotonic = repair.time.monotonic
     with codex_install_transaction(context.guard_home, config, actor=CODEX_AUTHORITY_REPAIR_ACTION) as owner:
         authorization = _authorize(prepared, owner)
@@ -118,7 +184,7 @@ def test_expired_parent_retains_inverse_without_resetting_budget(prepared_repair
             original_write(*args, **kwargs)
             monkeypatch.setattr(repair.time, "monotonic", lambda: authorization.deadline_monotonic + 1)
 
-        monkeypatch.setattr(repair, "atomic_write_bytes", expire_after_write)
+        monkeypatch.setattr(repair, "_publish_repair_manifest", expire_after_write)
         with pytest.raises(repair.CodexHookRepairError) as failure:
             repair.publish_codex_hook_repair(authorization)
         assert isinstance(failure.value.first_error, TransitionError)
@@ -130,7 +196,7 @@ def test_expired_parent_retains_inverse_without_resetting_budget(prepared_repair
         # Restore only this test's patches; undo() would also drop the
         # suite's native runtime pins, which recovery needs to verify.
         monkeypatch.setattr(repair.time, "monotonic", original_monotonic)
-        monkeypatch.setattr(repair, "atomic_write_bytes", original_write)
+        monkeypatch.setattr(repair, "_publish_repair_manifest", original_write)
         assert recover_hook_publication(context.guard_home)
     assert not manifest.exists()
 
@@ -146,7 +212,7 @@ def test_process_exit_keeps_only_inverse_not_forward_replay(prepared_repair, pha
         with codex_install_transaction(context.guard_home, config, actor=CODEX_AUTHORITY_REPAIR_ACTION) as owner:
             authorization = _authorize(prepared, owner)
             if phase == "prepared":
-                repair.atomic_write_bytes = lambda *args, **kwargs: os._exit(0)
+                repair._publish_repair_manifest = lambda *args, **kwargs: os._exit(0)
             repair.publish_codex_hook_repair(authorization)
             os._exit(0)
 

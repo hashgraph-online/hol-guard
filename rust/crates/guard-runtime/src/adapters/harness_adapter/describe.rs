@@ -1,8 +1,6 @@
 //! What each adapter this kind owns is: its names, launcher, approval flow and
 //! which generic steps Python runs for it.
 
-use serde_json::{json, Value};
-
 /// How Python installs a harness.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Install {
@@ -47,59 +45,20 @@ const CENTER: &str = "approval-center";
 pub(crate) const PASEO_DELEGATES: [&str; 6] =
     ["claude-code", "codex", "copilot", "opencode", "pi", "omp"];
 
-/// Every variable a request's `env` may carry.
-pub(crate) const ENV_NAMES: [&str; 30] = [
-    "PATH",
-    "PATHEXT",
-    "NoDefaultCurrentDirectoryInExePath",
-    "KIMI_CODE_HOME",
-    "APPDATA",
-    "XDG_CONFIG_HOME",
-    "PASEO_HOME",
-    "GROK_HOME",
-    "ProgramFiles",
-    "ProgramFiles(x86)",
-    "LOCALAPPDATA",
-    "ZCODE_HOME",
-    "__CFBundleIdentifier",
-    "ZCODE_BASE_URL",
-    "ZCODE_APP_VERSION",
-    "ZCODE_ENV",
-    "ZCODE_RUNTIME_ENV",
-    "ZCODE_PROCESS_LABEL",
-    "ZCODE_RG_BINARY",
-    "ZAI_OAUTH_ORIGIN",
-    "ZAI_OAUTH_CLIENT_ID",
-    "HOL_GUARD_DESKTOP_RUNTIME_OWNER",
-    "XDG_DATA_HOME",
-    "CLINE_DATA_DIR",
-    "CLINE_DIR",
-    "CLINE_MCP_SETTINGS_PATH",
-    "HOL_GUARD_CURSOR_HOOK_BRIDGE",
-    "HOL_GUARD_TEST_MODE",
-    "HERMES_HOME",
-    "HERMES_HOST_HOME",
+/// Copilot ops that read or rewrite Guard's hook entries.
+const COPILOT_HOOK_OPS: [&str; 7] = [
+    "install_detection",
+    "prepare_install",
+    "apply_install",
+    "apply_uninstall",
+    "adapter_install",
+    "adapter_uninstall",
+    "managed_install",
 ];
 
-/// Prefixes of the variables that redirect Paseo's native runtimes.
-pub(crate) const ENV_PREFIXES: [&str; 14] = [
-    "CLAUDE_CONFIG_DIR",
-    "CLAUDE_CODE_DISABLE_HOOKS",
-    "CLAUDE_CODE_SIMPLE",
-    "CODEX_HOME",
-    "COPILOT_HOME",
-    "COPILOT_CONFIG_DIR",
-    "XDG_CONFIG_HOME",
-    "OPENCODE_CONFIG",
-    "OPENCODE_DISABLE",
-    "PI_CODING_AGENT_DIR",
-    "PI_CONFIG_DIR",
-    "PI_PROFILE",
-    "OMP_AGENT_DIR",
-    "OMP_PROFILE",
-];
+pub(crate) use super::describe_env::{ENV_NAMES, ENV_PREFIXES};
 
-pub(crate) const SPECS: [Spec; 18] = [
+pub(crate) const SPECS: [Spec; 19] = [
     Spec {
         harness: "devin",
         aliases: &["devin", "devin-cli", "cognition-devin"],
@@ -151,8 +110,8 @@ pub(crate) const SPECS: [Spec; 18] = [
         channel: "browser",
         auto_open: true,
         workspace_aibom: true,
-        hook: Hook::None,
-        install: Install::Shim,
+        hook: Hook::Shell,
+        install: Install::Plan,
         dynamic: false,
     },
     Spec {
@@ -432,65 +391,40 @@ pub(crate) const SPECS: [Spec; 18] = [
         install: Install::Plan,
         dynamic: false,
     },
+    Spec {
+        harness: "qoder",
+        aliases: &["qoder", "qoder-cli", "qodercli"],
+        executable: "qoder",
+        launcher_name: "qoder",
+        display_name: Some("qoder"),
+        tier: CENTER,
+        summary: "Guard intercepts every Qoder tool call, including Agent and MCP tools, through \
+                  a catch-all PreToolUse hook and routes blocked actions to the local approval \
+                  center.",
+        fallback: "Guard screens submitted prompts and intercepts tool calls on PreToolUse. Use \
+                   the Guard approval center when a tool call is denied.",
+        channel: "browser",
+        auto_open: true,
+        workspace_aibom: true,
+        hook: Hook::Shell,
+        install: Install::Plan,
+        dynamic: false,
+    },
 ];
 
 pub(crate) fn spec(harness: &str) -> Option<&'static Spec> {
     SPECS.iter().find(|spec| spec.harness == harness)
 }
 
-impl Spec {
-    /// The default approval flow, as `HarnessAdapter.approval_flow` answers it.
-    pub(crate) fn approval_flow(&self) -> Value {
-        json!({
-            "tier": self.tier,
-            "summary": self.summary,
-            "fallback_hint": self.fallback,
-            "prompt_channel": self.channel,
-            "auto_open_browser": self.auto_open,
-        })
-    }
-
-    fn describe(&self) -> Value {
-        json!({
-            "harness": self.harness,
-            "aliases": self.aliases,
-            "executable": self.executable,
-            "launcher_name": self.launcher_name,
-            "display_name": self.display_name,
-            "approval": self.approval_flow(),
-            "workspace_aibom": self.workspace_aibom,
-            "hook": match self.hook {
-                Hook::None => Value::Null,
-                Hook::Shell => json!("shell"),
-                Hook::Argv => json!("argv"),
-            },
-            "install": match self.install {
-                Install::Shim => "shim",
-                Install::Plan => "plan",
-                Install::Delegated => "delegated",
-            },
-            "dynamic": self.dynamic,
-            // Grok resolves its own trusted executable and retires stale hook
-            // commands the CLI's validator names.
-            "trusted_launcher": self.harness == "grok",
-            "retired_hooks": self.harness == "grok",
-            // Paseo and the Pi family add to the generic doctor report.
-            "diagnostics": matches!(self.harness, "paseo" | "pi" | "omp" | "claude-code" | "hermes"),
-            // The Pi family renders an extension that runs this Guard process.
-            "extension": matches!(self.harness, "pi" | "omp"),
-            "delegates": if self.install == Install::Delegated {
-                json!(PASEO_DELEGATES)
-            } else {
-                json!([])
-            },
-        })
-    }
+/// `get_adapter`: the adapter a harness name or alias selects.
+pub(crate) fn resolve(name: &str) -> Option<&'static Spec> {
+    SPECS
+        .iter()
+        .find(|spec| spec.harness == name || spec.aliases.contains(&name))
 }
 
-pub(crate) fn describe() -> Value {
-    json!({
-        "adapters": SPECS.iter().map(Spec::describe).collect::<Vec<_>>(),
-        "env_names": ENV_NAMES,
-        "env_prefixes": ENV_PREFIXES,
-    })
-}
+#[path = "describe_facts.rs"]
+mod facts;
+#[path = "describe_wire.rs"]
+mod wire;
+pub(crate) use wire::describe;

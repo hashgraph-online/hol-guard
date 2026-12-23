@@ -62,7 +62,7 @@ mod git_push;
 #[allow(dead_code)]
 mod git_windows;
 mod hook_review;
-pub(crate) use hook_review::policy_binding_holds;
+pub(crate) use hook_review::{policy_binding_holds, policy_binding_value};
 mod launch;
 mod launch_evidence;
 pub(crate) use launch::is_safe_single_invocation;
@@ -248,21 +248,21 @@ pub(crate) fn hook_review_evidence(
             binding,
             token,
             once_only_reason,
+            payload_facts,
         }) => {
-            // Exactly one of a token and a once-only reason.
-            let (token, once_only_reason) = match (token, once_only_reason) {
-                (Some(token), None) => (Some(token), None),
-                (None, Some(reason)) => (None, Some(reason)),
-                _ => (None, Some(reasons::UNPROVEN_LAUNCH.to_owned())),
-            };
+            let (token, once_only_reason) = reasons::review_identity(token, once_only_reason);
             GuardHookReviewEvidenceV1 {
                 policy_binding_valid,
                 binding,
                 token,
                 once_only_reason,
+                payload_facts,
             }
         }
-        _ => unproven_review_evidence(hook_review::policy_binding_valid(query)),
+        _ => GuardHookReviewEvidenceV1 {
+            payload_facts: hook_review::payload_facts(query),
+            ..unproven_review_evidence(hook_review::policy_binding_valid(query))
+        },
     }
 }
 
@@ -273,6 +273,7 @@ pub(crate) fn unproven_review_evidence(policy_binding_valid: bool) -> GuardHookR
         binding: None,
         token: None,
         once_only_reason: Some(reasons::UNPROVEN_LAUNCH.to_owned()),
+        payload_facts: None,
     }
 }
 
@@ -375,6 +376,7 @@ fn decide_query(
             };
             NativeExactActionPayloadV1::HookReview {
                 policy_binding_valid: review.policy_binding_valid,
+                payload_facts: hook_review::payload_facts(query),
                 binding,
                 token,
                 once_only_reason,

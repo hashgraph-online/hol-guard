@@ -95,6 +95,18 @@ fn a_bounded_harness_hook_is_answered_as_codex_is() {
         page["records"][0]["harness_response"],
         result["edge"]["harness_response"]
     );
+    // Qoder's bounded bridge asks the resident too. A Qoder hook the resident
+    // refused went to the daemon on every call and ran out its deadline
+    // whenever the daemon was slow.
+    let qoder = allowing_lane("bounded-qoder", json!({}));
+    let result = run_as(&qoder, "qoder", Some(HOME), allowed_payload(&qoder));
+    assert_eq!(result["outcome"], "answer", "{result}");
+    let page = drain(&qoder, None);
+    assert_eq!(page["records"][0]["harness"], "qoder");
+    assert_eq!(
+        page["records"][0]["harness_response"],
+        result["edge"]["harness_response"]
+    );
 }
 
 #[test]
@@ -144,6 +156,7 @@ fn a_claude_code_hook_answers_with_the_daemon_home_it_left_out() {
     bound["harness_postures"] = json!({});
     bound["local_cli_block_rules"] = json!(false);
     bound["evidence_drain"] = json!(true);
+    bound["review_oauth_source"] = json!("default");
     push(&homeless.fixture, Some(bound)).unwrap();
     assert_eq!(
         deferred(&run_as(
@@ -188,4 +201,30 @@ fn a_post_tool_use_is_answered_where_the_daemon_only_records_it() {
     let result = run_as(&watch, "claude-code", None, post_tool_payload(&watch));
     assert_eq!(result["outcome"], "answer", "{result}");
     assert_eq!(drain(&watch, None)["records"][0]["harness"], "claude-code");
+}
+
+#[test]
+fn the_native_commit_page_includes_and_writes_plain_relay_records() {
+    use crate::guard_store_cmd_vectors_tests::temp_home;
+    use crate::guard_store_tool_call_evidence_tests::{build_database, count, vectors};
+    use serde_json::Value;
+
+    let home = temp_home("relay-native-commit");
+    let store = home.join("guard.db");
+    let (receipts, inventory) = vectors();
+    build_database(&store, &receipts, &inventory);
+    let queue = crate::hook_direct_evidence::DirectEvidenceQueue::default();
+    let record = crate::mcp_relay_receipt::tests::record("block", "policy-block", "block");
+    assert!(queue.offer(record));
+
+    let page: Value = serde_json::from_slice(
+        &crate::hook_direct_evidence::commit_test_batch(home.to_str().unwrap(), &queue, None)
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(page["record_count"], 1);
+    assert_eq!(page["failed"], false);
+    assert_eq!(count(&home, "runtime_receipts"), 1);
+
+    let _ = std::fs::remove_dir_all(&home);
 }

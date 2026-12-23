@@ -50,6 +50,39 @@ fn global_native_only_policy_prevents_codex_browser_fallback() {
         );
         assert_eq!(opened.get(), expected);
     }
+    // R-SURFACE: a live session in a shared profile keeps the page closed even
+    // where the policy would open it.
+    let connection = rusqlite::Connection::open(home.join("guard.db")).unwrap();
+    crate::browser_session_store::ensure_browser_session_schema(&connection).unwrap();
+    let seen = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    crate::browser_session_store::record_browser_session(
+        &connection,
+        &crate::browser_session_store::BrowserSessionObservation {
+            session_digest: &"a".repeat(64),
+            harness: "codex",
+            harness_session_digest: &"1".repeat(64),
+            driver_identity_hash: &"2".repeat(64),
+            profile_mode: guard_contracts::BrowserProfileModeV1::Shared,
+            origin: None,
+            debugging_port: None,
+            now_unix: seen,
+        },
+    )
+    .unwrap();
+    let opened = Cell::new(false);
+    open_pending_with_source(
+        Some("http://127.0.0.1:4781/requests/request_123"),
+        &home.join("daemon.json"),
+        |_| {
+            opened.set(true);
+            true
+        },
+        &source,
+    );
+    assert!(!opened.get());
     std::fs::remove_file(token).unwrap();
     std::fs::remove_file(config).unwrap();
     std::fs::remove_dir_all(home).unwrap();
@@ -457,4 +490,24 @@ fn a_broken_stderr_does_not_stop_a_notice_caller() {
     let mut written = Vec::new();
     notify(&mut written, &notice);
     assert_eq!(String::from_utf8(written).unwrap(), format!("{notice}\n"));
+}
+
+#[test]
+fn the_browser_wait_ends_well_before_codex_gives_up_on_the_hook() {
+    let ready = Instant::now();
+    // Codex's 125 s PreToolUse budget less the bridge's 2 s grace.
+    let deadline = super::super::approval_deadline(ready, Duration::from_secs(123));
+    assert_eq!(deadline - ready, Duration::from_secs(103));
+    // A budget shorter than the margin still waits, for half of it.
+    let short = super::super::approval_deadline(ready, Duration::from_secs(8));
+    assert_eq!(short - ready, Duration::from_secs(4));
+}
+
+#[test]
+fn an_installed_budget_with_the_margin_waits_the_whole_configured_time() {
+    let ready = Instant::now();
+    // A 45 s configured wait installs 45 + 5 + 20 = 70 s; the bridge keeps
+    // 68 s of it and the browser wait lasts the 45 s the person chose.
+    let deadline = super::super::approval_deadline(ready, Duration::from_secs(68));
+    assert!(deadline - ready >= Duration::from_secs(45));
 }

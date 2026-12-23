@@ -25,12 +25,15 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from . import lane_preflight, qualify_setup
+from . import qualify_roots, qualify_setup
 from .case_retry import MAX_CASE_RETRIES
+from .case_retry import interrupted as case_interrupted
 from .extension_adapters import RELEASE_ASSETS_ENV
 from .fixtures import create_numbered_dir
 from .lane_coverage import lane_coverage
+from .macos_sdk import ensure_linkable_macos_sdk
 from .parallel import terminate_as_exit
+from .qualify_route import Route
 from .source_identity import SHA
 from .timing import PhaseTimings
 
@@ -84,8 +87,16 @@ def attempt_argv(
     timeout: float,
     max_rounds: int,
     native_route: str | None = None,
+    fail_fast: bool = False,
+    fallback_route: str | None = None,
 ) -> list[str]:
-    """The candidate's own runner invocation for one complete fresh attempt."""
+    """The candidate's own runner invocation for one complete fresh attempt.
+
+    The attempt runs the whole catalog unless ``fail_fast`` is asked for. Stopping at
+    the first product failure leaves every later case unexecuted, so a run that fails
+    reports one defect per round instead of all of them; the retry rules are the same
+    either way, and a product failure still ends the loop.
+    """
     argv = [
         str(python),
         "-m",
@@ -106,7 +117,8 @@ def attempt_argv(
         str(max_load),
         "--max-load-wait",
         str(max_load_wait),
-        "--fail-fast",
+        *(["--fail-fast"] if fail_fast else []),
+        *(["--fallback-route", fallback_route] if fallback_route else []),
         "--expected-source-sha",
         sha,
         "--output",
@@ -135,13 +147,12 @@ def attempt_env(base: dict[str, str], *, venv_bin: Path, sdk_root: Path, gnu_sed
 
 def attempt_work_root(parent: Path) -> Path:
     """Allocate a short copy-safe attempt workspace; never reuse an existing entry."""
-    return create_numbered_dir(qualify_setup.private_dir(parent, tighten=qualify_setup.driver_owned(parent)))
+    return create_numbered_dir(qualify_roots.private_dir(parent, tighten=qualify_roots.driver_owned(parent)))
 
 
 def _interrupted(case: dict[str, Any]) -> bool:
-    """Ordinary work that raised any interruption event; protection denies are expected and do not count."""
-    record = case.get("interruptions")
-    return isinstance(record, dict) and record.get("benign") is True and bool(record.get("events"))
+    """The rule ``case_retry.interrupted`` applies, so attempts and case re-runs agree."""
+    return case_interrupted(case)
 
 
 def summarize_attempt(
@@ -173,8 +184,10 @@ def summarize_attempt(
             and interruptions["benign_cases"] > 0,
             "interruptions": interruptions,
             "known_gaps": summary.get("known_gaps", []),
+            "release_budgets": summary.get("release_budgets"),
             "merge_qualified": summary.get("merge_qualified") is True,
             "stopped_early": summary.get("stopped_early") is True,
+            "route_swap": summary.get("route_swap") if isinstance(summary.get("route_swap"), dict) else None,
             "outcomes": dict(Counter(case.get("outcome") for case in cases)),
             "failed": [
                 {
@@ -241,6 +254,8 @@ def prepare_candidate(repo: Path, sha: str, run_root: Path, wheel: Path) -> Path
     """Create a pristine detached worktree and install the exact-source wheel into it."""
     candidate = run_root / "candidate"
     setup_log = run_root / "logs" / "setup.log"
+    # A run root deleted by hand leaves its worktree registered, and `add` then refuses the path.
+    qualify_setup.git(repo, "worktree", "prune")
     qualify_setup.run_logged(
         ["git", "worktree", "add", "--detach", str(candidate), sha],
         cwd=repo,
@@ -325,12 +340,7 @@ def main(args: Any) -> int:
     started = time.monotonic()
     timings = PhaseTimings()
     sha = args.sha
-    native_route = getattr(args, "native_route", None)
-    if native_route:
-        from .luna_route import BACKENDS, parse_backend
-
-        if args.effort not in BACKENDS[parse_backend(native_route)]:
-            raise ValueError("unsupported effort for --native-route")
+    route = Route(getattr(args, "native_route", None), args.effort, getattr(args, "fallback_route", None))
     if SHA.fullmatch(sha) is None:
         raise ValueError("--sha must be a full 40-character commit")
     if args.candidate_sha is not None and SHA.fullmatch(args.candidate_sha) is None:
@@ -359,11 +369,11 @@ def main(args: Any) -> int:
         if value is not None:
             setattr(args, field, Path(value).resolve())
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    run_root = (args.run_root or qualify_setup.default_tmp_root() / f"{sha[:12]}-{stamp}").resolve()
-    work_parent = (args.work_parent or qualify_setup.default_tmp_root() / "w").resolve()
+    run_root = (args.run_root or qualify_roots.default_tmp_root() / f"{sha[:12]}-{stamp}").resolve()
+    work_parent = qualify_roots.work_parent(args.work_parent, args.cache_root)
     if run_root.exists():
         raise ValueError("run root must not already exist: " + str(run_root))
-    qualify_setup.private_dir(run_root.parent, tighten=qualify_setup.driver_owned(run_root.parent))
+    qualify_roots.private_dir(run_root.parent, tighten=qualify_roots.driver_owned(run_root.parent))
     run_root.mkdir(mode=0o700, parents=True)
     (run_root / "logs").mkdir()
 
@@ -376,14 +386,29 @@ def main(args: Any) -> int:
     wheel_info: dict[str, Any] | None = None
     sdk_info: dict[str, Any] | None = None
     info: dict[str, Any] = {}
+    macos_sdk: str | None = None
     qualified = False
     prepared = False
     error = None
     try:
         with terminate_as_exit():
-            qualify_setup.private_dir(args.cache_root, tighten=qualify_setup.driver_owned(args.cache_root))
+            qualify_roots.private_dir(args.cache_root, tighten=qualify_roots.driver_owned(args.cache_root))
             with timings.measure("preflight"):
                 info = qualify_setup.preflight(REPO)
+                # Hold the verifier and its trusted catalog as preflight saw them. Other agents
+                # advance this shared checkout to newer main during a long run; judging the
+                # candidate against a catalog that changed mid-run rejects a passing run for a
+                # case the candidate never touched.
+                from .catalog import load_catalog
+                from .interruptions import pin_trusted_catalog
+                from .verify import verify_report
+
+                trusted_catalog = load_catalog()
+                pin_trusted_catalog(trusted_catalog)
+                # The wheel build and every cargo case link through the host's SDK.
+                macos_sdk = ensure_linkable_macos_sdk(os.environ)
+            if macos_sdk:
+                progress(f"macos sdk {macos_sdk}")
             progress(f"preflight independent_verifier={info['independent_verifier']}")
             with timings.measure("source"):
                 qualify_setup.ensure_commit(REPO, sha)
@@ -406,11 +431,7 @@ def main(args: Any) -> int:
             # --prepare-only runs no case, so it needs no lane and must not want one.
             if not args.prepare_only:
                 with timings.measure("lane"):
-                    lane = lane_preflight.check_lane(
-                        Path(sdk_info["root"]),
-                        effort=args.effort,
-                        backend=lane_preflight.backend_for(native_route),
-                    )
+                    lane = route.first_lane(Path(sdk_info["root"]), progress)
                 progress(f"lane {lane['identity']} total_tokens={lane['total_tokens']}")
             with timings.measure("wheel"):
                 wheel_info = qualify_setup.ensure_wheel(
@@ -434,8 +455,8 @@ def main(args: Any) -> int:
                 work = attempt_work_root(work_parent)
                 argv = attempt_argv(
                     python=candidate / ".venv" / "bin" / "python",
-                    effort=args.effort,
-                    native_route=native_route,
+                    effort=route.effort,
+                    native_route=route.native_route,
                     sdk_root=Path(sdk_info["root"]),
                     jobs=args.jobs,
                     case_retries=args.case_retries,
@@ -448,6 +469,9 @@ def main(args: Any) -> int:
                     work_root=work,
                     timeout=args.timeout,
                     max_rounds=args.max_inference_rounds,
+                    fail_fast=getattr(args, "fail_fast", False),
+                    # Older candidates' runners have no mid-round switch and reject the option.
+                    fallback_route=route.fallback if (candidate / "ci/gauntlet/route_breaker.py").is_file() else None,
                 )
                 env = attempt_env(
                     dict(os.environ),
@@ -469,6 +493,8 @@ def main(args: Any) -> int:
                     )
                 record = summarize_attempt(k, evidence, rc, time.monotonic() - t0, _read_summary(evidence))
                 record["work_root"] = str(work)
+                record["native_route"], record["effort"] = route.name, route.effort
+                route.during_round(record.get("route_swap"), k)
                 attempts.append(record)
                 covered = record.get("case_coverage") or {}
                 reached = (
@@ -481,13 +507,12 @@ def main(args: Any) -> int:
                     break
                 if record["pass"]:
                     try:
-                        from .verify import verify_report
-
                         with timings.measure("verify"):
                             verify_result = verify_report(
                                 evidence,
                                 expected_sha=args.candidate_sha or sha,
                                 source_root=candidate,
+                                trusted=trusted_catalog,
                             )
                     except ValueError as exc:
                         record["verify_error"] = str(exc)
@@ -499,6 +524,8 @@ def main(args: Any) -> int:
                     break
                 if not retryable(record["failed"], k, args.attempts):
                     break
+                with timings.measure("lane"):
+                    route.after_round(record["failed"], k, Path(sdk_info["root"]), progress)
     except BaseException as exc:
         error = f"{type(exc).__name__}: {exc}"
         progress(f"aborted: {error}")
@@ -537,7 +564,11 @@ def main(args: Any) -> int:
             "platform": platform.system().lower(),
             "wheel": wheel_info,
             "sdk": sdk_info,
-            "effort": args.effort,
+            "effort": route.effort,
+            # The backend of the last round and every move off the primary.
+            "native_route": route.name,
+            "route_swaps": route.swaps,
+            "macos_sdk": macos_sdk,
             "jobs": args.jobs,
             "host_slots": args.host_slots,
             "max_load": args.max_load,
@@ -557,6 +588,13 @@ def main(args: Any) -> int:
             "known_gaps": verify_result.get("known_gaps") if verify_result else None,
             "unverified_interruptions": None if verify_result or not attempts else attempts[-1].get("interruptions"),
             "unverified_known_gaps": None if verify_result or not attempts else attempts[-1].get("known_gaps"),
+            # Safety and usability regressions graded against explicit budgets. A latency
+            # overrun does not change `qualified`, because a loaded host can cause one, but
+            # it is published here so a release report has to name it.
+            "release_budgets": verify_result.get("release_budgets") if verify_result else None,
+            "unverified_release_budgets": (
+                None if verify_result or not attempts else attempts[-1].get("release_budgets")
+            ),
             "verify": verify_result,
             "elapsed_seconds": round(time.monotonic() - started, 3),
             "phase_seconds": timings.report(),

@@ -28,7 +28,8 @@ def prepare_restricted_git(
             "platform": sys.platform,
             "backend_executable": None,
             "account_home": Path.home(),
-            "groups": sorted(os.getgroups()),
+            # Windows has no process groups; the resident reads none there.
+            "groups": sorted(getattr(os, "getgroups", list)()),
         },
         dict,
     )

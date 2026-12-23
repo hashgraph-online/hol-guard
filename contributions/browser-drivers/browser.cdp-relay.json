@@ -1,0 +1,37 @@
+{
+  "schemaVersion": "guard.browser-driver.v1",
+  "id": "browser.cdp-relay",
+  "name": "HOL Guard protocol relay",
+  "publisher": {
+    "name": "HOL Guard",
+    "url": "https://github.com/hashgraph-online/hol-guard",
+    "verified": true
+  },
+  "referenceUrls": [
+    "https://github.com/hashgraph-online/hol-guard/blob/main/docs/guard/adr/0017-browser-cdp-relay.md"
+  ],
+  "match": {
+    "mcpServerNames": [
+      "hol-guard-cdp-relay"
+    ],
+    "packages": [],
+    "toolNamespaces": [],
+    "harnessTools": []
+  },
+  "profileMode": {
+    "default": "remote-debugging"
+  },
+  "tools": [
+    {
+      "name": "protocol",
+      "cdpPassthrough": {
+        "method": [
+          "method"
+        ],
+        "params": [
+          "params"
+        ]
+      }
+    }
+  ]
+}

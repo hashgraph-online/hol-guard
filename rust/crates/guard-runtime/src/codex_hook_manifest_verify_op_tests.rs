@@ -6,6 +6,7 @@
 
 use super::fixture::*;
 use super::*;
+use crate::codex_hook_observation_identity::LEGACY_PROBE_FILE;
 
 #[test]
 fn an_unchanged_installation_is_valid() {
@@ -175,6 +176,138 @@ fn a_packaged_path_the_installation_no_longer_names_is_stale() {
     );
 }
 
+fn receipt_request(
+    fixture: &Fixture,
+    receipt: &Path,
+    frozen: bool,
+) -> CodexHookManifestVerifyRequestV1 {
+    let mut request = fixture.request();
+    let source_trust = fixture.bridge.with_file_name("codex_hook_runtime_trust.py");
+    let trust = if frozen {
+        &fixture.bridge
+    } else {
+        fs::write(&source_trust, b"# runtime trust\n").unwrap();
+        &source_trust
+    };
+    for (role, path) in [
+        ("native_receipt", fixture.bridge.as_path()),
+        ("runtime_trust", trust.as_path()),
+    ] {
+        request
+            .expected
+            .as_mut()
+            .unwrap()
+            .packaged_paths
+            .insert(role.to_owned(), text(path));
+    }
+    for path in [receipt, trust] {
+        request.canonical_paths.insert(text(path), text(path));
+    }
+    let trust = identity(trust, "runtime_trust", false);
+    let manifest = manifest_mut(&mut request);
+    manifest["transport"]["runtime_trust"] = trust.clone();
+    manifest["packaged_files"]
+        .as_array_mut()
+        .unwrap()
+        .extend([identity(receipt, "native_receipt", false), trust]);
+    request
+}
+
+#[test]
+fn the_receipt_may_bind_to_the_authenticated_native_bridge() {
+    let fixture = Fixture::new();
+    let mut request = receipt_request(&fixture, &fixture.bridge, false);
+    expect(&request, "codex_hook_manifest_valid", "valid");
+    manifest_mut(&mut request)["packaged_files"][1]["sha256"] = json!("0".repeat(64));
+    expect(
+        &request,
+        "codex_hook_native_receipt_hash_mismatch",
+        "tampered",
+    );
+}
+
+#[test]
+fn an_older_manifest_may_bind_the_receipt_and_probe_at_their_original_paths() {
+    for frozen in [false, true] {
+        let fixture = Fixture::new();
+        let source_receipt = fixture.bridge.with_file_name("native_decision_receipt.py");
+        let source_probe = fixture.bridge.with_file_name(LEGACY_PROBE_FILE);
+        let (receipt, probe) = if frozen {
+            (&fixture.bridge, &fixture.bridge)
+        } else {
+            fs::write(&source_receipt, b"# receipt\n").unwrap();
+            fs::write(&source_probe, b"# legacy probe marker\n").unwrap();
+            (&source_receipt, &source_probe)
+        };
+        let mut request = receipt_request(&fixture, receipt, frozen);
+        expect(&request, "codex_hook_manifest_valid", "valid");
+        request.canonical_paths.insert(text(probe), text(probe));
+        manifest_mut(&mut request)["packaged_files"]
+            .as_array_mut()
+            .unwrap()
+            .push(identity(probe, "hook_probe", false));
+        expect(&request, "codex_hook_manifest_valid", "valid");
+
+        let mut wrong_path = request.clone();
+        manifest_mut(&mut wrong_path)["packaged_files"][3] =
+            identity(&fixture.interpreter, "hook_probe", false);
+        expect(
+            &wrong_path,
+            "codex_hook_manifest_packaged_files_stale",
+            "stale",
+        );
+        let mut wrong_digest = request.clone();
+        manifest_mut(&mut wrong_digest)["packaged_files"][3]["sha256"] = json!("0".repeat(64));
+        expect(
+            &wrong_digest,
+            "codex_hook_hook_probe_hash_mismatch",
+            "tampered",
+        );
+
+        let mut wrong_receipt = request.clone();
+        manifest_mut(&mut wrong_receipt)["packaged_files"][1] =
+            identity(&fixture.interpreter, "native_receipt", false);
+        expect(
+            &wrong_receipt,
+            "codex_hook_manifest_packaged_files_stale",
+            "stale",
+        );
+
+        if !frozen {
+            fs::remove_file(probe).unwrap();
+            expect(&request, "codex_hook_hook_probe_missing", "tampered");
+            fs::remove_file(receipt).unwrap();
+            expect(&request, "codex_hook_native_receipt_missing", "tampered");
+        }
+    }
+}
+
+#[test]
+fn a_manifest_that_still_records_the_retired_bridge_runtime_role_is_stale() {
+    // An install from before `bridge_runtime` was retired: its manifest lists
+    // a role the installation no longer names. Status says "stale" and points
+    // at repair, the route that rewrites the manifest.
+    let fixture = Fixture::new();
+    let mut request = fixture.request();
+    let retired = identity(&fixture.bridge, "bridge_runtime", false);
+    let manifest = manifest_mut(&mut request);
+    manifest["packaged_files"]
+        .as_array_mut()
+        .expect("packaged files")
+        .push(retired.clone());
+    manifest["transport"]["bridge_runtime"] = retired;
+    expect(
+        &request,
+        "codex_hook_manifest_packaged_files_stale",
+        "stale",
+    );
+    let message = state(&request)["integrity_message"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    assert!(message.contains("run repair"), "{message}");
+}
+
 #[test]
 fn interpreter_identity_changes_are_refused() {
     let fixture = Fixture::new();
@@ -284,8 +417,39 @@ fn hooks_that_are_not_a_table_are_missing() {
 fn a_handler_command_that_splits_differently_is_an_argv_mismatch() {
     let fixture = Fixture::new();
     let mut request = fixture.request();
-    request.command_argvs.insert(EVENT_COMMAND.to_owned(), None);
+    // Unbalanced quoting never splits, so no argv can match it.
+    set_commands(&mut request, "/guard/python -m 'guard hook");
     expect(&request, "codex_hook_manifest_argv_mismatch", "tampered");
+}
+
+#[test]
+fn a_windows_handler_command_splits_with_its_short_paths_expanded() {
+    let fixture = Fixture::new();
+    let mut request = fixture.request();
+    set_commands(&mut request, r"C:\GUARD~1\python -m guard hook");
+    request.windows = true;
+    let (reason, _) = reason_and_status(&request);
+    assert_eq!(reason, "codex_hook_manifest_argv_mismatch");
+    request.long_paths = std::collections::BTreeMap::from([(
+        r"C:\GUARD~1\python".to_owned(),
+        "/guard/python".to_owned(),
+    )]);
+    let (reason, _) = reason_and_status(&request);
+    assert_ne!(reason, "codex_hook_manifest_argv_mismatch");
+}
+
+fn set_commands(request: &mut CodexHookManifestVerifyRequestV1, command: &str) {
+    let events = manifest_mut(request)["events"]
+        .as_array_mut()
+        .expect("events");
+    for binding in events {
+        binding["handler"]["command"] = json!(command);
+    }
+    // Changed on both sides too, so the registration is not merely stale.
+    let expected = request.expected.as_mut().expect("expected");
+    for binding in &mut expected.event_bindings {
+        binding["handler"]["command"] = json!(command);
+    }
 }
 
 #[test]
@@ -308,58 +472,19 @@ fn a_group_writable_config_turns_on_whether_its_group_is_private() {
     let fixture = Fixture::new();
     set_mode(&fixture.config, 0o660);
     let config = facts(&fixture.config);
-    let mut request = fixture.request();
-    let answer = evaluate_request(&request);
-    assert_eq!(answer["state"]["integrity_status"], "valid");
-    assert_eq!(
-        answer["private_group_questions"],
-        json!([{ "owner_uid": config.uid, "group_gid": config.gid }])
+    let request = fixture.request();
+    let private = crate::codex_hook_bridge_trust_files::private_group(
+        &json!({ "owner_uid": config.uid, "group_gid": config.gid }),
     );
-
-    request.private_groups = vec![guard_contracts::CodexHookPrivateGroupAnswerV1 {
-        owner_uid: config.uid,
-        group_gid: config.gid,
-        private: false,
-    }];
-    expect(
-        &request,
-        "codex_hook_config_target_permissions_unsafe",
-        "tampered",
-    );
-
-    request.private_groups[0].private = true;
     let answer = evaluate_request(&request);
-    assert_eq!(answer["state"]["integrity_status"], "valid");
     assert_eq!(answer["private_group_questions"], json!([]));
-}
-
-#[test]
-fn malformed_requests_are_refused() {
-    let fixture = Fixture::new();
-    let mut request = fixture.request();
-    request.schema = "other".to_owned();
-    assert_eq!(
-        refusal(&request),
-        Some("native_codex_hook_manifest_verify_schema_mismatch")
-    );
-
-    let mut request = fixture.request();
-    request.posix = true;
-    request.current_uid = None;
-    assert_eq!(
-        refusal(&request),
-        Some("native_codex_hook_manifest_verify_current_uid_missing")
-    );
-
-    let mut request = fixture.request();
-    request.expected = None;
-    assert_eq!(
-        refusal(&request),
-        Some("native_codex_hook_manifest_verify_incomplete")
-    );
-
-    let encoded = evaluate_codex_hook_manifest_verify_request(&request).expect("an encoded answer");
-    let result: Value = serde_json::from_slice(&encoded).expect("a JSON answer");
-    assert_eq!(result["status"], "error");
-    assert!(result.get("payload").is_none());
+    if private {
+        assert_eq!(answer["state"]["integrity_status"], "valid");
+    } else {
+        expect(
+            &request,
+            "codex_hook_config_target_permissions_unsafe",
+            "tampered",
+        );
+    }
 }

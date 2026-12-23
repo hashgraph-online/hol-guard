@@ -174,6 +174,11 @@ const BUILD_OUTPUT_DOT_DIRECTORIES: &[&str] = &[
     ".turbo",
 ];
 
+/// Whether `lowered` names a build output directory a framework regenerates.
+pub(in crate::pretool) fn build_output_dot_directory(lowered: &str) -> bool {
+    BUILD_OUTPUT_DOT_DIRECTORIES.contains(&lowered)
+}
+
 /// Tool caches installed packages keep inside `node_modules`. Only that
 /// parent makes them cache directories; the same name elsewhere stays reviewed.
 const NODE_MODULES_DOT_DIRECTORIES: &[&str] = &[".cache", ".vite", ".vite-temp"];
@@ -183,6 +188,27 @@ fn regenerated_dot_directory(lowered: &str, in_node_modules: bool) -> bool {
     SCRATCH_DOT_DIRECTORIES.contains(&lowered)
         || BUILD_OUTPUT_DOT_DIRECTORIES.contains(&lowered)
         || (in_node_modules && NODE_MODULES_DOT_DIRECTORIES.contains(&lowered))
+}
+
+/// Whether every hidden name in `names`, a relative path below a directory
+/// called `parent`, is scratch or regenerated build output. Any other part
+/// than a plain name, such as `..`, fails.
+pub(in crate::pretool) fn regenerated_hidden_names(
+    parent: Option<&std::ffi::OsStr>,
+    names: &Path,
+) -> bool {
+    let mut parent = parent.map(std::ffi::OsStr::to_os_string);
+    names.components().all(|part| {
+        let Component::Normal(name) = part else {
+            return false;
+        };
+        let lowered = name.to_string_lossy().to_ascii_lowercase();
+        let in_node_modules = parent
+            .as_deref()
+            .is_some_and(|parent| parent == "node_modules");
+        parent = Some(name.to_os_string());
+        !lowered.starts_with('.') || regenerated_dot_directory(&lowered, in_node_modules)
+    })
 }
 
 /// A write whose hidden components are plain scratch names, such as
@@ -227,6 +253,7 @@ pub(super) fn home_execution_control_target(
     path: &std::path::Path,
     home: &std::path::Path,
     workspace: &std::path::Path,
+    structured: bool,
 ) -> bool {
     if path.starts_with(workspace) {
         return false;
@@ -257,7 +284,41 @@ pub(super) fn home_execution_control_target(
                 if first == "library"
                     && matches!(second.as_str(), "application support" | "application scripts" | "python")
                     || (first == ".local" && second == "bin")
-                    || (first == ".github" && second == "workflows")
+                    || (first == ".github" && second == "workflows"
+                        && !(structured && registered_workflow(path, workspace)))
         )
     })
+}
+
+/// A folder of checkouts can have a sibling worktree of a direct child.
+/// Only a structured file tool editing an existing workflow gets this proof.
+/// Checkout destinations and shell writes keep the home execution floor.
+fn registered_workflow(path: &Path, workspace: &Path) -> bool {
+    use super::super::worktree_writes::{bounded_git_metadata, linked_worktree_dirs};
+
+    let Some(root) = path.ancestors().nth(3) else {
+        return false;
+    };
+    if root.parent() != workspace.parent()
+        || path.parent() != Some(root.join(".github/workflows").as_path())
+        || !matches!(
+            path.extension().and_then(|s| s.to_str()),
+            Some("yml" | "yaml")
+        )
+        || !path.is_file()
+        || path.ancestors().skip(1).take(2).any(|dir| {
+            !matches!(
+                dir.join(".git").symlink_metadata(),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound
+            )
+        })
+    {
+        return false;
+    }
+    let Some((common, admin)) = linked_worktree_dirs(root) else {
+        return false;
+    };
+    common.parent().and_then(Path::parent) == Some(workspace)
+        && bounded_git_metadata(&admin.join("HEAD")).is_some()
+        && bounded_git_metadata(&common.join("HEAD")).is_some()
 }

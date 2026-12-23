@@ -8,7 +8,6 @@ from pathlib import Path
 import pytest
 
 from codex_plugin_scanner.guard.native_hook_edge import review_raw_hook_native
-from codex_plugin_scanner.guard.native_route_receipt import native_hook_route
 from codex_plugin_scanner.guard.native_runtime import (
     NativeRuntimeCapabilities,
     NativeRuntimeIdentity,
@@ -107,10 +106,8 @@ def test_only_an_answer_naming_this_request_is_read_as_its_verdict(
     result = _review(tmp_path, request_id=VECTORS["request_id"])
     if vector["bound"]:
         assert result == vector["edge"], vector["why"]
-        assert native_hook_route() == "native_resident"
     else:
         assert result is None, vector["why"]
-        assert native_hook_route() == "native_fail_safe"
 
 
 def test_a_review_that_was_given_no_request_id_mints_one(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -131,10 +128,55 @@ def test_a_review_that_was_given_no_request_id_mints_one(tmp_path: Path, monkeyp
     assert minted[0] != minted[1]
 
 
+def test_transition_probe_identity_is_derived_by_rust(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    request_id = "transition-hook-0123456789abcdef0123456789abcdef"
+    payload = {
+        "hook_event_name": "PreToolUse",
+        "tool_input": {"command": "pwd"},
+        "guard_transition_probe": {
+            "schema": "hol-guard.transition-hook-probe.v1",
+            "operation_id": "12345678-1234-5678-1234-567812345678",
+            "request_id": request_id,
+        },
+    }
+
+    def answer(envelope: dict[str, object]) -> dict[str, object]:
+        edge = json.loads(json.dumps(VECTORS["vectors"][0]["edge"]))
+        edge["request_id"] = request_id
+        edge["receipt"]["request_id"] = request_id
+        return edge
+
+    sent = _install_resident(tmp_path, monkeypatch, answer)
+    result = _review(tmp_path, payload=payload)
+    assert result is not None
+    assert sent[0]["request_id"] is None
+
+
+def test_transition_probe_rejects_a_foreign_rust_answer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    request_id = "transition-hook-0123456789abcdef0123456789abcdef"
+    payload = {
+        "hook_event_name": "PreToolUse",
+        "tool_input": {"command": "pwd"},
+        "guard_transition_probe": {
+            "schema": "hol-guard.transition-hook-probe.v1",
+            "operation_id": "12345678-1234-5678-1234-567812345678",
+            "request_id": request_id,
+        },
+    }
+
+    def answer(_envelope: dict[str, object]) -> dict[str, object]:
+        edge = json.loads(json.dumps(VECTORS["vectors"][0]["edge"]))
+        edge["request_id"] = "transition-hook-fedcba9876543210fedcba9876543210"
+        edge["receipt"]["request_id"] = edge["request_id"]
+        return edge
+
+    _install_resident(tmp_path, monkeypatch, answer)
+    assert _review(tmp_path, payload=payload) is None
+
+
 def test_a_minted_id_still_refuses_another_request_s_answer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _install_resident(tmp_path, monkeypatch, lambda envelope: VECTORS["vectors"][0]["edge"])
     assert _review(tmp_path) is None
-    assert native_hook_route() == "native_fail_safe"
 
 
 def test_a_resident_that_predates_the_echo_keeps_the_caller_s_own_binding(

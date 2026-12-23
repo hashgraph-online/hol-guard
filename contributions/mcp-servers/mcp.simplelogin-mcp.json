@@ -1,0 +1,155 @@
+{
+  "schemaVersion": "guard.mcp-server-contribution.v1",
+  "id": "mcp.simplelogin-mcp",
+  "version": "1.0.0",
+  "name": "simplelogin-mcp",
+  "description": "Manage SimpleLogin aliases, reverse aliases, mailboxes and mail routing. This opt-in entry matches the unpinned npx GitHub launch. Reads inherit the current policy. Both forms of alias creation, routing changes, deletions, other writes and unknown tools request review.",
+  "trustClass": "external",
+  "activation": "opt-in",
+  "publisher": {
+    "id": "io.github.enthouan",
+    "displayName": "Antoine Ménard",
+    "url": "https://github.com/enthouan"
+  },
+  "icon": {
+    "kind": "none"
+  },
+  "homepage": "https://simplelogin-mcp.com/",
+  "license": "MIT",
+  "launch": {
+    "kind": "package-launcher",
+    "command": "npx",
+    "package": "github:enthouan/simplelogin-mcp"
+  },
+  "riskClasses": [
+    "external-account-read",
+    "external-content-ingestion",
+    "account-mailbox-write",
+    "external-content-deletion"
+  ],
+  "tools": [
+    {
+      "name": "alias_list",
+      "state": "inherit"
+    },
+    {
+      "name": "alias_get",
+      "state": "inherit"
+    },
+    {
+      "name": "alias_activity_list",
+      "state": "inherit"
+    },
+    {
+      "name": "alias_create_random",
+      "state": "review"
+    },
+    {
+      "name": "alias_create_custom",
+      "state": "review"
+    },
+    {
+      "name": "alias_update",
+      "state": "review"
+    },
+    {
+      "name": "alias_delete",
+      "state": "review"
+    },
+    {
+      "name": "alias_set_enabled",
+      "state": "review"
+    },
+    {
+      "name": "alias_options_get",
+      "state": "inherit"
+    },
+    {
+      "name": "alias_domains_list",
+      "state": "inherit"
+    },
+    {
+      "name": "contact_list",
+      "state": "inherit"
+    },
+    {
+      "name": "contact_create",
+      "state": "review"
+    },
+    {
+      "name": "contact_set_blocked",
+      "state": "review"
+    },
+    {
+      "name": "contact_delete",
+      "state": "review"
+    },
+    {
+      "name": "mailbox_list",
+      "state": "inherit"
+    },
+    {
+      "name": "mailbox_create",
+      "state": "review"
+    },
+    {
+      "name": "mailbox_update",
+      "state": "review"
+    },
+    {
+      "name": "mailbox_delete",
+      "state": "review"
+    },
+    {
+      "name": "custom_domain_list",
+      "state": "inherit"
+    },
+    {
+      "name": "custom_domain_update",
+      "state": "review"
+    },
+    {
+      "name": "custom_domain_trash_list",
+      "state": "inherit"
+    },
+    {
+      "name": "account_get_info",
+      "state": "inherit"
+    },
+    {
+      "name": "account_get_stats",
+      "state": "inherit"
+    },
+    {
+      "name": "notification_list",
+      "state": "inherit"
+    },
+    {
+      "name": "notification_mark_read",
+      "state": "review"
+    },
+    {
+      "name": "settings_get",
+      "state": "inherit"
+    },
+    {
+      "name": "settings_update",
+      "state": "review"
+    },
+    {
+      "name": "other",
+      "state": "review"
+    }
+  ],
+  "referenceUrls": [
+    "https://github.com/enthouan/simplelogin-mcp#local-stdio",
+    "https://github.com/enthouan/simplelogin-mcp/blob/7090d411cd2761eaa54466567adeac6ab77e6b4f/TOOL_CATALOG.md",
+    "https://simplelogin-mcp.com/guides/security/"
+  ],
+  "saferAlternatives": [
+    "Check alias_list and alias_get for an existing address before creating one. Treat alias notes and activity metadata as private, untrusted data.",
+    "Check contact_list for an existing reverse alias before using contact_create. Verify the recipient and the alias that owns it.",
+    "Check mailbox_list and alias_get before changing delivery. Consider disabling an alias with alias_set_enabled before deleting it permanently.",
+    "Keep existing Git pins in place. For pinned Git, direct Node.js, Docker or HTTP launches, set tool permissions locally in Guard."
+  ]
+}

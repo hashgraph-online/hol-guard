@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import type { AppView } from "./approval-center-primitives";
 import { ShellFooter } from "./shell-footer";
 import { ShellNavigation } from "./shell-navigation";
+import { navigateFromAnchor, shellHref } from "./shell-navigation-link";
 import { ReceiptsWorkspace } from "./receipts-workspace";
 import { ReviewWorkspace } from "./review-workspace";
 import { QueueConnectionError } from "./queue-connection-error";
@@ -23,12 +24,11 @@ import type {
   DecisionScope,
 } from "./guard-types";
 import { useGuardUpdate } from "./guard-update-panel";
-import { updateSettings } from "./guard-api";
 import { dashboardEmbedsInDesktop } from "./desktop-embed";
 import { GuardUpdateBanner, readDismissedDesktopUpdateVersion } from "./guard-update-banner";
 import { desktopUpdateBannerModel } from "./guard-update-copy";
 import { WatchProtectionBanner } from "./watch-protection-banner";
-import { turnProtectionOnUpdate, watchBannerModel } from "./harness-posture-ui";
+import { watchBannerModel } from "./harness-posture-ui";
 
 const McpPolicyRequestPanel = lazyWorkspace("mcp-policy-request-panel", () =>
   import("./mcp-policy-request-panel").then((m) => ({ default: m.McpPolicyRequestPanel })),
@@ -78,8 +78,12 @@ type LayoutProps = {
   codexResume: GuardCodexResumeResult | null;
   approvalGate?: GuardApprovalGatePublicConfig | null;
   homeContent: ReactNode;
+  swarmContent?: ReactNode;
+  networkContent?: ReactNode;
+  networkAvailable?: boolean;
   fleetContent: ReactNode;
   settingsContent: ReactNode;
+  vaultContent?: ReactNode;
   extensionsContent: ReactNode;
   appDetailContent: ReactNode;
   supplyChainHubContent?: ReactNode;
@@ -116,17 +120,17 @@ function InboxWatchBanner(props: {
   onRestored?: () => void;
   onOpenSettings: () => void;
 }) {
-  const { snapshot } = props;
-  const handleTurnOn = useCallback(() => {
-    void updateSettings(turnProtectionOnUpdate(snapshot))
-      .then(() => {
-        props.onRestored?.();
-      })
-      .catch(() => {
-        props.onOpenSettings();
-      });
-  }, [props.onOpenSettings, props.onRestored, snapshot]);
-  return <WatchProtectionBanner model={watchBannerModel(snapshot)} onTurnProtectionOn={handleTurnOn} />;
+  const { snapshot, onRestored } = props;
+  const handleTurnedOn = useCallback(() => {
+    onRestored?.();
+  }, [onRestored]);
+  return (
+    <WatchProtectionBanner
+      model={watchBannerModel(snapshot)}
+      onTurnedOn={handleTurnedOn}
+      onOpenSettings={props.onOpenSettings}
+    />
+  );
 }
 
 function renderInboxContent(props: LayoutProps): ReactNode {
@@ -174,6 +178,7 @@ function renderInboxContent(props: LayoutProps): ReactNode {
       activeRequestId={props.activeRequestId}
       detailError={props.detail.kind === "error" ? props.detail.message : null}
       detailLoading={props.detail.kind === "loading"}
+      detailGone={props.detail.kind === "stale"}
       onRetryDetail={props.onRetryDetail}
       detail={
         props.detail.kind === "ready"
@@ -199,7 +204,26 @@ function renderInboxContent(props: LayoutProps): ReactNode {
   );
 }
 
+function NetworkScope(props: Pick<LayoutProps, "view" | "onNavigate">) {
+  return (
+    <nav aria-label="Swarm scope" className="mb-5 flex gap-4 border-b border-slate-200">
+      {([["swarm", "This device"], ["clusters", "Browse Clusters"]] as const).map(([view, label]) => (
+        <a
+          key={view}
+          href={shellHref("/" + view)}
+          aria-current={view === props.view ? "location" : undefined}
+          className={`inline-flex min-h-11 items-center border-b-2 px-1 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-brand-blue ${
+            view === props.view ? "border-brand-blue text-brand-blue" : "border-transparent text-slate-600 hover:text-brand-dark"
+          }`}
+          onClick={event => navigateFromAnchor(event, "/" + view, props)}
+        >{label}</a>
+      ))}
+    </nav>
+  );
+}
+
 function renderViewContent(props: LayoutProps): ReactNode {
+  if (props.view === "swarm") return props.swarmContent ?? null;
   if (props.view === "home") {
     return props.homeContent;
   }
@@ -227,6 +251,10 @@ function renderViewContent(props: LayoutProps): ReactNode {
   }
   if (props.view === "settings" || props.view === "cigar") {
     return props.settingsContent;
+  }
+  if (props.view === "clusters") return props.networkContent ?? null;
+  if (props.view === "vault") {
+    return props.vaultContent ?? null;
   }
   if (props.view === "about") {
     return props.aboutContent ?? null;
@@ -307,7 +335,7 @@ export function ApprovalCenterLayout(props: LayoutProps) {
   );
 
   return (
-    <div className="min-h-screen bg-white text-brand-dark">
+    <div className="min-h-dvh bg-white text-brand-dark">
       <ShellNavigation
         queuedCount={queuedCount}
         view={props.view}
@@ -338,6 +366,7 @@ export function ApprovalCenterLayout(props: LayoutProps) {
             ? props.runtime.snapshot.cloud_pairing_state.plan_id ?? null
             : null
         }
+        networkAvailable={props.networkAvailable}
       />
       <div
         className="guard-shell-content flex flex-col"
@@ -364,6 +393,9 @@ export function ApprovalCenterLayout(props: LayoutProps) {
                 />
               </div>
             ) : null}
+            {props.networkAvailable && (props.view === "swarm" || props.view === "clusters") && (
+              <NetworkScope view={props.view} onNavigate={props.onNavigate} />
+            )}
             <ErrorBoundary key={props.view} onReset={props.onGoHome}>
               {renderViewContent(props)}
             </ErrorBoundary>

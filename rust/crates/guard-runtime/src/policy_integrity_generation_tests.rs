@@ -12,7 +12,7 @@ use guard_contracts::{
 use rusqlite::{params_from_iter, types::Value as SqlValue, Connection};
 use serde_json::{json, Value};
 
-use super::{decide, reconcile, ROW_COLUMNS};
+use super::{decide, local_rows_sql, reconcile, ROW_COLUMNS};
 use crate::policy_integrity_rows_op::evaluate;
 
 const VECTORS: &str = include_str!("../testdata/policy_integrity_generation/vectors.json");
@@ -424,4 +424,20 @@ fn reconcile_without_key_fails_the_request() {
         evaluate(&request),
         Err("native_policy_integrity_key_unavailable")
     );
+}
+
+#[test]
+fn reading_the_rows_sorts_nothing() {
+    let home = home_with_rows(&[]);
+    let connection = Connection::open(home.path().join("guard.db")).unwrap();
+    let mut statement = connection
+        .prepare(&format!("explain query plan {}", local_rows_sql("'cloud'")))
+        .unwrap();
+    let plan: Vec<String> = statement
+        .query_map([], |row| row.get("detail"))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert!(!plan.is_empty());
+    assert!(plan.iter().all(|step| !step.contains("TEMP")), "{plan:?}");
 }

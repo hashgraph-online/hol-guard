@@ -42,6 +42,60 @@ fn connector_call() -> Map<String, Value> {
     unrecognised(json!({}))
 }
 
+#[test]
+fn a_raw_review_uses_the_agents_path_and_keeps_the_write_reserve() {
+    let cwd = std::env::current_dir().unwrap();
+    for (reason, left, lookup) in [
+        ("native_command_review_required", 2_000, true),
+        (
+            "native_workspace_containment_executable_outside_roots",
+            2_000,
+            true,
+        ),
+        ("native_network_review", 2_000, false),
+        ("native_command_review_required", 350, false),
+        ("native_command_review_required", 0, false),
+    ] {
+        let review = super::tests::query(json!({
+            "toolName": "Shell", "arguments": {"shellCommand": " catalog list "},
+            "cwd": cwd, "guard_execution_environment": {"path": "/agent/bin"},
+        }));
+        let mut input = review.as_object().unwrap().clone();
+        let envelope = input.remove("envelope").unwrap();
+        input.extend(envelope.as_object().unwrap().clone());
+        input.insert(
+            "connector_env".to_owned(),
+            json!({"PATH": "/daemon/bin", "LANG": "C"}),
+        );
+        input["result"]["reason_code"] = json!(reason);
+        let mut call = args(json!({"hint": {"deadline_left_ms": left}}));
+        call.remove("review");
+        call.insert("review_input".to_owned(), json!(input));
+        let mut called = false;
+        let queued = super::delegate_with_request_id(
+            super::METHOD,
+            &call,
+            None,
+            10_000,
+            None,
+            |ask, budget| {
+                called = true;
+                assert!(budget > 0 && budget <= 250);
+                let launch = serde_json::to_value(ask).unwrap();
+                assert_eq!(launch["command"], " catalog list ");
+                assert_eq!(launch["cwd"], json!(cwd));
+                assert_eq!(launch["env"], json!({"PATH": "/agent/bin", "LANG": "C"}));
+                None
+            },
+        )
+        .unwrap();
+        assert_eq!(called, lookup);
+        assert_eq!(queued.args["request"]["request_id"], "req1");
+        assert!(queued.args["request"]["queue_group_id"].is_null());
+        assert!(!queued.args.contains_key("connector_env"));
+    }
+}
+
 fn lanectl() -> Value {
     let mut connector = local_cli();
     connector["cli_id"] = json!("local-cli.lanectl-1");
@@ -60,6 +114,25 @@ fn connector_reply(summary: &str, why_now: &str) -> Value {
         "trigger_summary": summary,
         "why_now": why_now,
     }})
+}
+
+#[test]
+fn a_committed_connector_request_can_notify_without_a_returned_row() {
+    let reply = json!({"request_id": "req-1"});
+    let connector = connector_review(&connector_call());
+    assert_eq!(
+        connector.connector_notice(&reply),
+        Some(("req-1", "lanectl"))
+    );
+    assert_eq!(
+        connector.connector_notice(&json!("req-1")),
+        Some(("req-1", "lanectl"))
+    );
+    assert_eq!(connector.connector_notice(&json!({"request_id": ""})), None);
+    assert_eq!(
+        delegate(&args(json!({}))).unwrap().connector_notice(&reply),
+        None
+    );
 }
 
 #[test]

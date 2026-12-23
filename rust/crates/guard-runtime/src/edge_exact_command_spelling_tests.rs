@@ -185,10 +185,11 @@ fn a_comment_does_not_start_a_heredoc_or_quote() {
         assert!(has(command, "npm publish"), "{command:?}");
         assert!(spellings(command).complete, "{command:?}");
     }
-    // A quote only the plain reading opens may be real, so the line asks.
+    // The exact parse reads the comment; with comments off the quote never
+    // closes and the shell runs nothing, so the line is still read through.
     let apostrophe = "(true) # it's done\nnpm publish";
     assert!(has(apostrophe, "npm publish"));
-    assert!(!spellings(apostrophe).complete);
+    assert!(spellings(apostrophe).complete);
 }
 
 #[test]
@@ -207,4 +208,99 @@ fn arithmetic_that_lists_itself_is_complete() {
 fn a_hash_inside_an_expansion_is_also_read_as_text() {
     let command = "(true); echo ${x:- #'}\n<<EOF '}\nEOF\nnpm publish\nEOF";
     assert!(has(command, "npm publish"), "{command:?}");
+}
+
+#[test]
+fn a_comment_after_an_exact_command_keeps_its_spellings() {
+    for command in [
+        "npm publish # note",
+        "npm publish #note",
+        "true # x; npm publish",
+        // Bash runs this first line before it meets the open quote below.
+        "true # x; npm publish\necho # it's fine",
+    ] {
+        assert!(has(command, "npm publish"), "{command:?}");
+        assert!(spellings(command).complete, "{command:?}");
+    }
+    // A shell with comments off would leave this quote open and run nothing.
+    for command in ["git status # it's fine", "ls # don't recurse"] {
+        assert!(spellings(command).complete, "{command:?}");
+    }
+    // A quoted or escaped `#` is text, so the step is not cut there.
+    for command in ["npm publish '#x'", "npm publish \"#x\"", "npm publish \\#x"] {
+        assert!(!has(command, "npm publish"), "{command:?}");
+    }
+    // With a real comment after it, the cut lands on the comment.
+    assert!(!has("npm publish '#a' #b", "npm publish"));
+    assert!(has("npm publish '#a' #b", "npm publish '#a'"));
+}
+
+#[test]
+fn a_comment_cut_reads_each_word_as_bash_unquotes_it() {
+    // `'$#release'` starts with `$`, so it is not counted as a `#` argument.
+    assert!(has("git show '$#release' #note", "git show '$#release'"));
+    assert!(spellings("git show '$#release' #note").complete);
+    // Empty quotes vanish, so `''#a` is the argument `#a` and not a comment.
+    assert!(has("npm publish ''#a #b", "npm publish '#a'"));
+    // An escape inside ANSI-C quotes can spell `#` or hide a quote, and an
+    // empty `$''` vanishes; none of these lines is read through.
+    for command in [
+        "npm publish $'\\x23a' #b",
+        "git show $'#a\\'b' #note",
+        "npm publish $''#a #b",
+    ] {
+        assert!(!spellings(command).complete, "{command:?}");
+    }
+    // Bash starts a comment at a `#` glued to `;|&()<>`.
+    assert!(has("npm publish x;#b", "npm publish x"));
+    assert!(has("npm publish x&&#b", "npm publish x"));
+}
+
+/// Inside quotes an operator is ordinary text, so a `#` written right after
+/// one starts no comment. Reading the whole line for the two characters next
+/// to each other sent every pull request number and every alternation that
+/// spells a Markdown heading to review as an unreadable line.
+#[test]
+fn a_hash_after_a_quoted_operator_still_reads_as_text() {
+    for command in [
+        "gh pr merge 12 --squash --subject \"feat(scope): a change (#12)\"",
+        "rg -n \"Remaining risks|## Remaining\" docs/notes.md",
+        "grep -n \"Section 7\\|## Remaining risks\" -A 1 docs/notes.md",
+        "git grep -n \"len()\\|#\\[test\\]\" -- src",
+        "grep -naE \"FAILED|##\\[error\\]\" build.log",
+        "git commit -m 'docs: count three routes (#54)'",
+    ] {
+        assert!(spellings(command).complete, "{command:?}");
+    }
+    // Outside quotes the pair still reads as bash's comment, and the line is
+    // left unread the way it was before.
+    assert!(!spellings("npm publish x|#b").complete);
+}
+
+/// A `$` that ends a quoted regex sits right before the closing quote, and a
+/// `$'` inside double or single quotes is plain text. Neither opens an ANSI-C
+/// or locale string, so a search for build-log lines such as `#12 3.4 ` is read
+/// through like any other quoted pattern.
+#[test]
+fn a_dollar_before_a_closing_quote_is_not_a_dollar_quote() {
+    for command in [
+        "sed -n 10,20p build.log | cut -c1-200 | rg -v \"^#\\d+ \\d+\\.\\d+ +$\" | head -40",
+        "rg -v \"^#\\d+ +$\" build.log",
+        "grep -E '^#[0-9]+ +$' build.log",
+        "rg \"#total$'\" notes.md",
+        "grep -n '#a$\"' notes.md",
+    ] {
+        assert!(spellings(command).complete, "{command:?}");
+    }
+    let cut = "rg -v \"^#\\d+ +$\" build.log #note";
+    assert!(
+        has(cut, "rg -v '^#\\d+ +$' build.log"),
+        "{:?}",
+        spellings(cut).texts
+    );
+    // Outside quotes `$'…'` still opens a string whose escapes this reader
+    // does not follow, so a line holding a `#` with one is left unread.
+    for command in ["npm publish x$'#a' #b", "rg \"x\" $'\\x23' #b"] {
+        assert!(!spellings(command).complete, "{command:?}");
+    }
 }

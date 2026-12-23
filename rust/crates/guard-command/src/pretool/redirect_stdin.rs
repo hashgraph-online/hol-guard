@@ -29,6 +29,9 @@
 use super::Quote;
 use crate::{CanonicalCommandV1, CommandSegmentV1};
 
+#[path = "redirect_stdin_python_text.rs"]
+mod python_text;
+
 /// Programs that read standard input as data. Each prints, counts, filters or
 /// reshapes what it reads; none runs, applies or installs it.
 const FILTERS: &[&str] = &[
@@ -132,16 +135,20 @@ fn segment_reads_data(segment: &CommandSegmentV1) -> bool {
 /// untouched, so dropping the body in front of one of those would project a
 /// command the shell never ran.
 ///
-/// The subcommand is the first word, so a global option such as `-C` or `-c`
-/// in front of it leaves the segment unrecognised and the projection closed.
-/// That is deliberate: those options choose the repository and the
-/// configuration the commit runs under, and this test answers only for what
-/// the bytes on standard input become.
+/// The subcommand must come first, after at most the `-c user.name=<v>` and
+/// `-c user.email=<v>` pairs that name the commit's author. Agents commit
+/// that way when the checkout has no identity configured, and those two
+/// settings change only the author recorded, not what the bytes on standard
+/// input become. Any other global option, such as `-C` or another `-c`,
+/// leaves the segment unrecognised and the projection closed: those choose
+/// the repository and the configuration the commit runs under. The projected
+/// command keeps the pairs, so the commit itself is still proved with them.
 fn records_a_commit_message(executable: &str, segment: &CommandSegmentV1) -> bool {
     if executable != "git" {
         return false;
     }
     let words: Vec<&str> = segment.arguments.iter().map(String::as_str).collect();
+    let words = crate::pretool::git_local_writes::forms::after_named_author(&words);
     matches!(
         words.split_first(),
         Some((&"commit", rest))
@@ -154,9 +161,42 @@ fn records_a_commit_message(executable: &str, segment: &CommandSegmentV1) -> boo
 /// left for the command itself to do. Every other filter, and `cat` with
 /// arguments, still has the files it names read.
 pub(super) fn is_bare_cat(model: &CanonicalCommandV1) -> bool {
-    model.segments.len() == 1
-        && model.segments[0].executable.as_deref() == Some("cat")
-        && model.segments[0].arguments.is_empty()
+    model.segments.len() == 1 && bare_cat(&model.segments[0])
+}
+
+/// A plain `cd DIR` and then the bare `cat` of [`is_bare_cat`], each a
+/// pipeline of its own: `cd /repo && cat > /tmp/t.py <<'EOF'`. The caller
+/// takes this only for absolute temporary targets, which a `cd` cannot move,
+/// and keeps the `cd` in the projected text so its directory is still proven.
+pub(super) fn is_cd_then_bare_cat(model: &CanonicalCommandV1) -> bool {
+    let [cd, cat] = model.segments.as_slice() else {
+        return false;
+    };
+    cd.executable.as_deref() == Some("cd")
+        && cd.pipeline_index == 0
+        && cd.wrapper_chain.is_empty()
+        && cd.environment_names.is_empty()
+        && !cd.path_overridden
+        && matches!(cd.arguments.as_slice(), [operand] if !operand.starts_with('-'))
+        && cat.pipeline_index == 0
+        && bare_cat(cat)
+}
+
+/// A chain whose last command is the bare `cat` of [`is_bare_cat`], in a
+/// pipeline of its own: `mkdir -p DIR && cat > DIR/notes.md <<'EOF'`.
+pub(super) fn ends_with_bare_cat(model: &CanonicalCommandV1) -> bool {
+    model
+        .segments
+        .last()
+        .is_some_and(|segment| segment.pipeline_index == 0 && bare_cat(segment))
+}
+
+fn bare_cat(segment: &crate::CommandSegmentV1) -> bool {
+    segment.executable.as_deref() == Some("cat")
+        && segment.arguments.is_empty()
+        && segment.wrapper_chain.is_empty()
+        && segment.environment_names.is_empty()
+        && !segment.path_overridden
 }
 
 /// Read a `<<< WORD` here-string off the text, leaving the command behind.
@@ -288,6 +328,7 @@ pub(in crate::pretool) fn skip_bodies(
     heredocs: &mut Vec<(String, bool)>,
     programs: &mut Vec<bool>,
     wide: &mut bool,
+    workspace: Option<&std::path::Path>,
 ) -> Option<usize> {
     if heredocs.len() != programs.len() {
         return None;
@@ -305,12 +346,28 @@ pub(in crate::pretool) fn skip_bodies(
             };
             // Apply physical-line safety even to builtins-only programs:
             // the fast path otherwise skips python_program_fits entirely.
-            if !python_has_no_bare_cr(&format!("{}\n", body.join("\n"))) {
+            let source = format!("{}\n", body.join("\n"));
+            if !python_has_no_bare_cr(&source) {
                 return None;
             }
+            // Non-ASCII text in comments and plain strings is read masked;
+            // anywhere else it keeps the hold (`python_text`).
+            let view = if source.is_ascii() {
+                None
+            } else {
+                Some(python_text::ascii_view(&source)?)
+            };
+            let body: Vec<&str> = match &view {
+                Some(view) => view
+                    .strip_suffix('\n')
+                    .unwrap_or(view)
+                    .split('\n')
+                    .collect(),
+                None => body,
+            };
             if !crate::native_command_controls::python_is_builtin_only(&body) {
                 *wide = true;
-                if !python_program_fits(&body) {
+                if !python_program_fits(&body, workspace) {
                     return None;
                 }
             }
@@ -325,11 +382,16 @@ pub(in crate::pretool) fn skip_bodies(
 /// meets: it may import modules, the project's own included, but needs
 /// neither the network nor a credential store. The sandbox, not this scan,
 /// bounds what it does; the scan keeps a program that would fail there on
-/// review. The source has to be plain ASCII with no coding declaration, so
-/// the text scanned is the text Python runs.
+/// review. It must also stay inside the workspace: a program that observes
+/// or signals other processes, runs code built at run time, or names a path
+/// outside the checkout or inside its `.git` directory keeps its review,
+/// since the sandbox still exposes those (`script_content::host_reach`). The text
+/// scanned has to be plain ASCII with no coding declaration, so it is the text
+/// Python runs; `skip_bodies` passes non-ASCII text in comments and plain
+/// strings masked (`python_text`).
 /// Such a program is only taken when it is the whole command
 /// (`script_content::fed::python_alone`).
-fn python_program_fits(body: &[&str]) -> bool {
+fn python_program_fits(body: &[&str], workspace: Option<&std::path::Path>) -> bool {
     // skip_bodies strips the LF before the closing heredoc delimiter.
     // Restore it so final CRLF and Python physical lines are represented exactly.
     let source = format!("{}\n", body.join("\n"));
@@ -342,6 +404,10 @@ fn python_program_fits(body: &[&str]) -> bool {
         && crate::pretool::script_content::fed::source_clean(
             crate::pretool::script_content::Language::Python,
             &source,
+        )
+        && !crate::pretool::script_content::host_reach::python_reaches_host(
+            &source,
+            &crate::pretool::script_content::host_reach::Graph::of(&[&source]).within(workspace),
         )
 }
 

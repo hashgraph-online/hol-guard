@@ -1,9 +1,6 @@
 //! File-tool writes that put a live credential into a file.
 //!
-//! A key, token or password written into source, configuration or notes is
-//! out of the user's hands from then on: it is committed, synced, pasted into
-//! a review or read back by another tool. Guard reviews such a write instead
-//! of treating it as an ordinary workspace edit.
+//! Review credentials before an ordinary edit can put them into source or notes.
 //!
 //! A credential is recognised by its own shape (a private key body, a JWT, a
 //! vendor token prefix, credentials inside a URL, an `otpauth` secret) or by
@@ -18,10 +15,22 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde_json::{Map, Value};
 
+#[path = "literal_secret_address.rs"]
+mod address;
+#[path = "literal_secret_bare.rs"]
+mod bare;
+#[path = "literal_secret_code.rs"]
+mod code;
+#[path = "literal_secret_letters.rs"]
+mod letters;
+#[path = "literal_secret_oauth.rs"]
+mod oauth;
 #[path = "literal_secret_pairs.rs"]
 mod pairs;
 #[path = "literal_secret_strong.rs"]
 mod strong;
+#[path = "literal_secret_tail.rs"]
+mod tail;
 #[path = "literal_secret_value.rs"]
 mod value;
 
@@ -110,9 +119,57 @@ fn url_password(found: &regex::Captures<'_>) -> bool {
             || secret.chars().count() >= 8)
 }
 
+/// Whether `value` is an OpenPGP key ID/fingerprint (8, 16 or 40 hex digits
+/// with optional `0x` and `!`) or a plain email UID (`local@domain.tld`).
+/// A generated-looking address may itself be a key.
+pub(super) fn is_git_signing_key_value(value: &str) -> bool {
+    let id = value
+        .strip_prefix("0x")
+        .or_else(|| value.strip_prefix("0X"))
+        .unwrap_or(value);
+    let id = id.strip_suffix('!').unwrap_or(id);
+    (matches!(id.len(), 8 | 16 | 40) && id.bytes().all(|byte| byte.is_ascii_hexdigit()))
+        || (is_plain_email_uid(value) && address::identity_address("user.signingkey", value))
+}
+
+fn is_plain_email_uid(value: &str) -> bool {
+    let Some((local, domain)) = (3..=254)
+        .contains(&value.len())
+        .then(|| value.split_once('@'))
+        .flatten()
+    else {
+        return false;
+    };
+    !local.is_empty()
+        && !local.starts_with(['-', '.'])
+        && !local.ends_with('.')
+        && !local.contains("..")
+        && local
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'+' | b'-'))
+        && domain.contains('.')
+        && domain.split('.').all(|label| {
+            !label.is_empty()
+                && label
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                && label.as_bytes()[0].is_ascii_alphanumeric()
+                && label.as_bytes()[label.len() - 1].is_ascii_alphanumeric()
+        })
+}
+
+/// Bare `signingKey` keeps its literal-secret screen.
+fn git_signing_key_id(name: &str, value: &str) -> bool {
+    name.eq_ignore_ascii_case("user.signingkey") && is_git_signing_key_value(value)
+}
+
 /// Whether `text` holds a credential that looks real.
 pub(super) fn holds_literal_secret(text: &str) -> bool {
-    let text = match text.char_indices().nth(SCAN_LIMIT) {
+    holds_literal_secret_up_to(text, SCAN_LIMIT)
+}
+
+pub(super) fn holds_literal_secret_up_to(text: &str, limit: usize) -> bool {
+    let text = match text.char_indices().nth(limit) {
         Some((end, _)) => &text[..end],
         None => text,
     };
@@ -218,8 +275,18 @@ fn holds_spelled_secret(text: &str) -> bool {
         let value = found.name("v").or_else(|| found.name("b"));
         !text[whole.end()..].starts_with('(')
             && !NOT_A_SECRET_NAME.is_match(&found["k"])
-            && value.is_some_and(|value| looks_random(value.as_str()))
+            && value.is_some_and(|value| {
+                let (name, value) = (&found["k"], value.as_str());
+                (looks_random(value) || address::generated_address(name, value))
+                    && !(git_signing_key_id(name, value)
+                        || address::identifier(text, whole.range(), name, value)
+                        || address::identity_address(name, value))
+            })
     }) || strong::holds_proven_secret(text)
+        || oauth::holds_oauth_credential(text)
+        || bare::holds_bare_secret(text)
+        || code::holds_code_secret(text)
+        || tail::holds_tail_secret(text)
 }
 
 /// The rows a patch adds: a Codex `apply_patch` body in `command`, or an Oh
@@ -406,7 +473,18 @@ pub(super) fn review_command(
     request: &crate::CommandModelRequestV1,
     decision: super::PreToolDecisionV1,
 ) -> super::PreToolDecisionV1 {
-    if decision.minimum_action != "allow" || !holds_literal_secret(&request.command) {
+    if decision.minimum_action != "allow" {
+        return decision;
+    }
+    if super::literal_ssn_echo::echoes_ssn(&request.command) {
+        return super::pretool_decision(
+            decision.command_model,
+            "review",
+            "native_command_review_required",
+            "This command prints what looks like a real Social Security number. Once it runs, the number is in the transcript and the shell history.",
+        );
+    }
+    if !holds_literal_secret(&request.command) {
         return decision;
     }
     super::pretool_decision(

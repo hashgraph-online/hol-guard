@@ -4,7 +4,6 @@ import { extensionEffectiveState } from "../extension-control-center-model";
 import type { CatalogReadModel } from "../extension-catalog-v2";
 import type { EffectiveExtensionControls, ExtensionCatalogSummary } from "../extension-controls-api";
 import { CODEX_HOST_FALLBACK, CONFIGURED_CONNECTIONS_FALLBACK, discoveryFailureMessage } from "../discovery-failure";
-import { fetchExtensionDiscoveryApi } from "../guard-api";
 import {
   connectorWorkspaceItems,
   customExtensionNeedsReview,
@@ -13,6 +12,7 @@ import {
   type LocalCliItem,
 } from "../local-cli-api";
 import { WorkspacePageHeader } from "../workspace-page-header";
+import { fetchDiscoveryPlacements } from "./discovery-family";
 import { useDiscoveryFeed, useJoinedDiscovery } from "./extensions-discovery-feed";
 import { inFeedSlotIndexes, MIN_ORGANIC_ROWS_BEFORE_IN_FEED, orderCatalogRows } from "./extensions-discover-model";
 import { CatalogSlotRow, ExtensionsSpotlight } from "./extensions-spotlight";
@@ -52,6 +52,11 @@ import {
   ConnectorDiscoveryNotice,
   PaidCatalogRow,
 } from "./extensions-catalog-rows";
+import {
+  COMMAND_EXTENSION_CONTRIBUTE_HREF,
+  ExtensionPromoteActions,
+  ExtensionsAreaNav,
+} from "./extensions-area";
 
 export function ExtensionsOverview(props: {
   catalogExtensions: readonly ExtensionCatalogSummary[];
@@ -77,11 +82,7 @@ export function ExtensionsOverview(props: {
   // One surface, one feed. Featured extensions lead the spotlight and the
   // catalog list. A device that turned sponsored discovery off gets nothing
   // back, and the page still works in full.
-  const fetchPlacements = useCallback(
-    () => fetchExtensionDiscoveryApi("/v1/discovery/extensions/placements"),
-    [],
-  );
-  const discoveryFeed = useDiscoveryFeed(props.active, fetchPlacements);
+  const discoveryFeed = useDiscoveryFeed(props.active, fetchDiscoveryPlacements);
   const joinedDiscovery = useJoinedDiscovery(discoveryFeed, props.catalogExtensions);
   const discoverySnapshotId = discoveryFeed.projection?.snapshot.snapshotId || null;
   const discoveryOffers = discoveryFeed.projection?.snapshot.offers ?? [];
@@ -298,17 +299,12 @@ export function ExtensionsOverview(props: {
         eyebrow="On this device"
         title={PROTECTION_TERMS.pageTitle}
         description="Choose an Extension to review its permissions and effective protection."
+        navigation={<ExtensionsAreaNav active="extensions" />}
         actions={
-          <a
-            className="guard-extensions-chip"
-            data-testid="sponsor-extension-action"
-            href="https://hol.org/guard/extensions/advertise?source=guard_local&intent=extension-promotion&placement=extensions_header"
-            target="_blank"
-            rel="noopener noreferrer"
-            referrerPolicy="no-referrer"
-          >
-            Sponsor an extension
-          </a>
+          <ExtensionPromoteActions
+            contributeHref={COMMAND_EXTENSION_CONTRIBUTE_HREF}
+            contributeLabel="Contribute an extension"
+          />
         }
       />
       <div data-testid="extensions-surface">
@@ -342,6 +338,7 @@ export function ExtensionsOverview(props: {
           catalogExtensions={props.catalogExtensions}
           featured={joinedDiscovery.featured}
           sponsored={joinedDiscovery.sponsored}
+          placements={discoveryFeed.projection?.snapshot.placements ?? []}
           activity={popularity.counts}
           offers={discoveryOffers}
           status={discoveryFeed.status}

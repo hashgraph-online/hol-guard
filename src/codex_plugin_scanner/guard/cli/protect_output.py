@@ -2,31 +2,15 @@
 
 from __future__ import annotations
 
-import re
 from collections.abc import Mapping
 from pathlib import Path
 
-from ..approval_hook_copy import (
-    _SIGNED_APPROVAL_LINK_UNAVAILABLE,
-    authenticated_approval_review_url,
-    is_loopback_approval_url,
-)
-from ..desktop_review_link import desktop_review_url
+from ..desktop_review_link import protect_review_urls
 
 _EPHEMERAL_SIGNED_APPROVAL_PLACEHOLDER = "__HOL_GUARD_EPHEMERAL_SIGNED_APPROVAL_URL__"
-_REVIEW_REQUEST_ID = re.compile(r"/requests/([0-9a-f]{32})$")
-
-
-def _desktop_approval_url(review_url: str, *, guard_home: Path) -> str | None:
-    """The HOL Guard Desktop link for a loopback review link, when Desktop opens requests."""
-
-    match = _REVIEW_REQUEST_ID.search(review_url)
-    if match is None:
-        return None
-    try:
-        return desktop_review_url(guard_home, match.group(1))
-    except OSError:
-        return None
+_SIGNED_APPROVAL_LINK_UNAVAILABLE = (
+    "HOL Guard could not create a signed approval link; open Inbox from Guard on this device, then retry."
+)
 
 
 def _protect_payload_for_human_output(payload: dict[str, object], *, guard_home: Path) -> dict[str, object]:
@@ -42,28 +26,27 @@ def _protect_payload_for_human_output(payload: dict[str, object], *, guard_home:
     harness_message = user_copy.get("harness_message")
     if not isinstance(review_url, str) or not review_url or not isinstance(harness_message, str):
         return payload
-    browser_url = authenticated_approval_review_url(review_url, guard_home=guard_home)
+    browser_url, desktop_url = protect_review_urls(review_url, guard_home)
+    if browser_url == review_url:
+        return payload
     output_user_copy = dict(user_copy)
     if browser_url is None:
         output_user_copy["dashboard_url"] = None
         output_user_copy["harness_message"] = _SIGNED_APPROVAL_LINK_UNAVAILABLE
-    elif is_loopback_approval_url(review_url):
+    else:
         output_user_copy["dashboard_url"] = browser_url
         output_user_copy["harness_message"] = harness_message.replace(
             review_url,
             _EPHEMERAL_SIGNED_APPROVAL_PLACEHOLDER,
         )
-    else:
-        return payload
     output_evaluation = dict(supply_chain_evaluation)
     output_evaluation["user_copy"] = output_user_copy
     output_payload = dict(payload)
     output_payload["supply_chain_evaluation"] = output_evaluation
-    if browser_url is not None and is_loopback_approval_url(review_url):
+    if browser_url is not None:
         output_payload["_ephemeral_signed_approval"] = True
         output_payload["_ephemeral_signed_approval_url"] = browser_url
         output_payload["_ephemeral_signed_approval_placeholder"] = _EPHEMERAL_SIGNED_APPROVAL_PLACEHOLDER
-        desktop_url = _desktop_approval_url(review_url, guard_home=guard_home)
         if desktop_url is not None:
             output_payload["_ephemeral_desktop_approval_url"] = desktop_url
     return output_payload

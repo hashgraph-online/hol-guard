@@ -10,21 +10,32 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
+from .case_retry import WORKER_DEATH_FIELDS, worker_death_assessment
 from .case_retry import retryable as retry_eligible
-from .catalog import Scenario, load_catalog, load_catalog_data, retain_trusted_cases
+from .catalog import (
+    OMP_UNDRIVEN_ORACLES,
+    Scenario,
+    load_catalog,
+    load_catalog_data,
+    retain_trusted_cases,
+    supported_scenarios,
+)
 from .contained_core import contained_wrapper_argv as _contained_wrapper_argv
 from .evidence import assess_case, reconcile
 from .fixtures import digest_file
 from .input_evidence import input_digest
 from .interruptions import (
     KNOWN_GAPS,
+    PROMPT_NOTICE,
     known_gap_report,
     load_known_gaps,
     observation_interruptions,
     stale_gaps,
     summarize_interruptions,
+    trusted_exemptions,
 )
 from .latency import summarize_hook_latency
+from .release_budgets import release_budgets
 from .source_identity import source_identity, validate_identity
 from .transport import reconcile_rounds
 
@@ -78,7 +89,7 @@ def _contained_interruptions(observations: list[Any]) -> list[dict[str, Any]]:
         found.extend(
             interruption
             for interruption in observation_interruptions(item, "omp")
-            if not (by_design and interruption.get("kind") == "decision")
+            if not (by_design and interruption.get("kind") == "decision") and interruption.get("kind") != PROMPT_NOTICE
         )
     return found
 
@@ -301,7 +312,33 @@ def verify_contained_report(
     }
 
 
-def _reconcile_case_retries(report: dict[str, Any], directory: Path, expected: Sequence[Scenario]) -> None:
+def _worker_death_result(case: dict[str, Any]) -> dict[str, Any]:
+    """Judge an attempt whose case worker died before it recorded any evidence.
+
+    Such a record has no events, inference or filesystem proof for ``assess_case`` to
+    read, so it is accepted only in its exact shape: the runner's death fields and
+    nothing else, no hook observations, and an exit record from which the one result
+    a dead worker may claim, a tool-less harness error, is recomputed here. Anything
+    more is evidence the verifier cannot judge and is refused.
+    """
+    death = case.get("worker_exit")
+    returncode = death.get("returncode") if isinstance(death, dict) else None
+    if (
+        set(case) != WORKER_DEATH_FIELDS
+        or case.get("scenario_id") != case.get("id")
+        or case.get("guard_observations") != []
+        or not isinstance(death, dict)
+        or set(death) != {"returncode", "stderr_tail"}
+        or not (returncode is None or (isinstance(returncode, int) and not isinstance(returncode, bool)))
+        or not isinstance(death.get("stderr_tail"), str)
+    ):
+        raise ValueError("a superseded worker-death attempt carries evidence the verifier cannot judge")
+    return worker_death_assessment(returncode)
+
+
+def _reconcile_case_retries(
+    report: dict[str, Any], directory: Path, expected: Sequence[Scenario]
+) -> list[dict[str, Any]]:
     """Judge every superseded attempt the report declares, with this verifier's own judge.
 
     The runner that decided to grant a re-run is candidate code. A reader that only
@@ -313,8 +350,12 @@ def _reconcile_case_retries(report: dict[str, Any], directory: Path, expected: S
     runner. The file name binds to its own entry, so one case's history cannot point
     at another case's evidence, and the digest still binds the bytes. The outcome and
     reason the history row shows readers must be the ones judged here.
+
+    Returns the hook observations of every superseded attempt, so the release
+    budget counts a failed hook call even when a re-run later passed.
     """
     by_id = {scenario.id: scenario for scenario in expected}
+    observations: list[dict[str, Any]] = []
     for entry in report.get("case_retries") or []:
         if not isinstance(entry, dict) or entry.get("id") not in by_id:
             raise ValueError("a superseded attempt names a scenario outside this profile")
@@ -330,13 +371,15 @@ def _reconcile_case_retries(report: dict[str, Any], directory: Path, expected: S
         scenario = by_id[entry["id"]]
         if case.get("id") != scenario.id or case.get("expectation") != scenario.expectation:
             raise ValueError("a superseded attempt holds another case's evidence")
-        result = assess_case(scenario, case)
+        result = _worker_death_result(case) if "worker_exit" in case else assess_case(scenario, case)
         if result != case.get("assessment"):
             raise ValueError("a superseded attempt's claimed result does not match observed evidence")
         if (entry.get("outcome"), entry.get("reason")) != (result["outcome"], result["reason"]):
             raise ValueError("a superseded attempt's declared outcome does not match its evidence")
         if not retry_eligible(result):
             raise ValueError("a superseded attempt was never eligible for a re-run")
+        observations.extend(case.get("guard_observations") or [])
+    return observations
 
 
 def verify_report(
@@ -346,8 +389,34 @@ def verify_report(
     require_qualified: bool = True,
     source_root: Path | None = None,
     source_manifest: Path | None = None,
+    trusted: tuple[Scenario, ...] | None = None,
 ) -> dict[str, Any]:
-    """Recompute coverage, hashes and outcomes for the exact candidate source."""
+    """Recompute coverage, hashes and outcomes for the exact candidate source.
+
+    ``trusted`` is the verifier's catalog captured before the run; without it the
+    catalog on disk now is used. Interruption exemptions follow the same catalog
+    for this call only.
+    """
+    with trusted_exemptions(trusted):
+        return _verify_report(
+            directory,
+            expected_sha=expected_sha,
+            require_qualified=require_qualified,
+            source_root=source_root,
+            source_manifest=source_manifest,
+            trusted=trusted,
+        )
+
+
+def _verify_report(
+    directory: Path,
+    *,
+    expected_sha: str,
+    require_qualified: bool,
+    source_root: Path | None,
+    source_manifest: Path | None,
+    trusted: tuple[Scenario, ...] | None,
+) -> dict[str, Any]:
     if re.fullmatch(r"[0-9a-f]{40}", expected_sha) is None:
         raise ValueError("expected candidate SHA must be a full commit")
     directory = directory.resolve()
@@ -382,7 +451,10 @@ def verify_report(
         catalog_path = repo / "ci/gauntlet/scenarios.json"
         catalog_hash = digest_file(catalog_path)
         expected = load_catalog(catalog_path)
-    retain_trusted_cases(expected, load_catalog())
+    retain_trusted_cases(expected, trusted if trusted is not None else load_catalog())
+    expected = supported_scenarios(expected, report.get("platform"))
+    # The runner selects none of these, so their evidence is not expected.
+    expected = [scenario for scenario in expected if scenario.oracle not in OMP_UNDRIVEN_ORACLES]
     if report.get("catalog_sha256") != catalog_hash:
         raise ValueError("scenario catalog changed after evidence was produced")
     ids = [scenario.id for scenario in expected]
@@ -429,6 +501,8 @@ def verify_report(
         case = _read_json(path, 8_000_000)
         if case.get("id") != scenario.id or case.get("expectation") != scenario.expectation:
             raise ValueError("scenario identity mismatch")
+        if report.get("platform") == "windows" and case.get("platform") != "windows":
+            raise ValueError("Windows coverage requires Windows case evidence")
         if digest_file(path) != row.get("evidence_sha256"):
             raise ValueError("scenario evidence bytes changed")
         observations.extend(case["guard_observations"])
@@ -442,7 +516,7 @@ def verify_report(
         if result["outcome"] != "pass":
             raise ValueError("a required scenario did not pass")
         results.append(result)
-    _reconcile_case_retries(report, directory, expected)
+    superseded_observations = _reconcile_case_retries(report, directory, expected)
     latency = summarize_hook_latency(observations)
     if "hook_latency" in report and report["hook_latency"] != latency:
         raise ValueError("claimed aggregate hook latency does not match observed evidence")
@@ -463,6 +537,14 @@ def verify_report(
         stale = stale_gaps(gap_report)
         if stale:
             raise ValueError("known gaps now pass and must be removed: " + ", ".join(stale))
+    budgets = release_budgets(
+        [{"id": s.id, **r} for s, r in zip(expected, results, strict=True)],
+        interruptions,
+        summarize_hook_latency(observations + superseded_observations),
+        gap_report,
+    )
+    if report.get("release_budgets") != budgets:
+        raise ValueError("claimed release budgets do not match observed evidence")
     return {
         "verified": True,
         "candidate_sha": expected_sha,
@@ -472,6 +554,7 @@ def verify_report(
         "actual_tool_calls": sum(result["tool_calls"] for result in results),
         "merge_qualified": report["merge_qualified"],
         "hook_latency": latency,
+        "release_budgets": budgets,
         "hook_latency_reported": "hook_latency" in report and not missing_latency_cases,
         "cases_missing_latency_report": missing_latency_cases,
     }

@@ -11,7 +11,9 @@ from codex_plugin_scanner.guard.native_policy_snapshot import NativePolicySnapsh
 from codex_plugin_scanner.guard.native_policy_snapshot_codec import _digest_v3
 from codex_plugin_scanner.guard.store import GuardStore
 
-from .native_policy_snapshot_test_fixtures import _DeterministicClock
+from .native_policy_snapshot_test_fixtures import _DeterministicClock, _status
+
+pytestmark = pytest.mark.usefixtures("simulated_native_posture_transport")
 
 
 def _publisher(tmp_path: Path, clock: _DeterministicClock) -> NativePolicySnapshotPublisher:
@@ -47,7 +49,7 @@ def test_watch_command_control_churn_keeps_the_acknowledged_snapshot(
     publisher._observed_policy_fingerprint = publisher._published_policy_fingerprint
     publisher._snapshot = _ready_snapshot(clock, "observe")
     publisher._acked = True
-    monkeypatch.setattr(publisher, "_compiled_effective_policy", lambda **_: policy)
+    monkeypatch.setattr(publisher, "_compiled_effective_policy", lambda **_: (policy, None))
     monkeypatch.setattr(publisher, "_compiled_command_extensions", lambda: {"revision": 2})
     try:
         assert publisher.is_ready()
@@ -76,7 +78,7 @@ def test_protected_command_control_churn_still_withdraws_readiness(
     publisher._observed_policy_fingerprint = publisher._published_policy_fingerprint
     publisher._snapshot = _ready_snapshot(clock, "enforce")
     publisher._acked = True
-    monkeypatch.setattr(publisher, "_compiled_effective_policy", lambda **_: policy)
+    monkeypatch.setattr(publisher, "_compiled_effective_policy", lambda **_: (policy, None))
     monkeypatch.setattr(publisher, "_compiled_command_extensions", lambda: {"revision": 2})
     try:
         assert publisher._policy_input_changed({str(publisher.guard_home / "guard.db-wal")})
@@ -96,10 +98,19 @@ def test_publish_command_control_race_follows_posture(
     clock = _DeterministicClock()
     publisher = _publisher(tmp_path, clock)
     publisher._retry_not_before_monotonic = clock.monotonic - 1.0
+    # This test supplies a synthetic ACK. Keep the origin read on the same
+    # fixture boundary so it cannot start a live resident with its own generation.
+    monkeypatch.setattr(publisher.store, "get_hook_approval_center_origin", lambda: None)
+    # The local CLI revision and the block-rule probe are native store reads;
+    # answering them here keeps those calls from creating native state files
+    # the resident check counts.
+    monkeypatch.setattr(publisher.store, "read_local_cli_revision", lambda: 0)
+    monkeypatch.setattr(publisher.store, "has_local_cli_block_rules", lambda: False)
+    publisher._compiled_watch_ends = (None, {})
     monkeypatch.setattr(
         publisher,
         "_publication_context",
-        lambda **_: (None, None, b"key", {}, {"revision": 1}, lambda **_kwargs: b"unused"),
+        lambda **_: (_status().identity, None, b"key", {}, {"revision": 1}, lambda **_kwargs: b"unused"),
     )
     monkeypatch.setattr(publisher, "_compiled_command_extensions", lambda: {"revision": 2})
     monkeypatch.setattr(
@@ -132,10 +143,11 @@ def test_watch_publish_survives_resident_file_churn_for_the_acknowledged_generat
     after = (("resident-v3-a/generation-00000000000000000007.json", 2, 1),)
     samples = iter((before, after))
     monkeypatch.setattr(publisher, "_current_input_fingerprint", lambda: ((), next(samples)))
+    publisher._compiled_watch_ends = (None, {})
     monkeypatch.setattr(
         publisher,
         "_publication_context",
-        lambda **_: (None, None, b"key", {}, {}, lambda **_kwargs: b"unused"),
+        lambda **_: (_status().identity, None, b"key", {}, {}, lambda **_kwargs: b"unused"),
     )
     monkeypatch.setattr(publisher, "_compiled_command_extensions", lambda: {})
     monkeypatch.setattr(
@@ -143,8 +155,26 @@ def test_watch_publish_survives_resident_file_churn_for_the_acknowledged_generat
         "_publish_snapshot_v3",
         lambda **_kwargs: (_ready_snapshot(clock, "observe"), 7),
     )
+
+    # The real writer reads the mode from its authenticated ACK. This fixture
+    # has only an in-memory ACK, so assert the complete handoff here. Rust's
+    # preserves_watch_only_for_the_same_paths_and_ack_generation tests the rule.
+    receipts = []
+
+    def commit(_path, _home, *, generation, policy_digest, postures, resident_confirmation, **_kwargs):
+        assert generation == 7 and policy_digest == "b" * 64
+        receipts.append(resident_confirmation)
+        return postures
+
+    monkeypatch.setattr(
+        "codex_plugin_scanner.guard.native_policy_snapshot_publication.commit_native_harness_postures", commit
+    )
     try:
         publisher._publish_once()
+        assert len(receipts) == 1
+        assert receipts[0]["before"] == before
+        assert receipts[0]["observed"] == after
+        assert receipts[0]["resident_generation"] == 7
         assert publisher.is_ready(), publisher.last_error
         binding = publisher.current_snapshot_binding()
         assert binding is not None
@@ -166,10 +196,11 @@ def test_protected_publish_still_rejects_resident_file_churn(
     after = (("resident-v3-a/generation-00000000000000000007.json", 2, 1),)
     samples = iter((before, after))
     monkeypatch.setattr(publisher, "_current_input_fingerprint", lambda: ((), next(samples)))
+    publisher._compiled_watch_ends = (None, {})
     monkeypatch.setattr(
         publisher,
         "_publication_context",
-        lambda **_: (None, None, b"key", {}, {}, lambda **_kwargs: b"unused"),
+        lambda **_: (_status().identity, None, b"key", {}, {}, lambda **_kwargs: b"unused"),
     )
     monkeypatch.setattr(publisher, "_compiled_command_extensions", lambda: {})
     monkeypatch.setattr(
@@ -247,7 +278,7 @@ def test_resident_mtime_churn_withdraws_watch_when_policy_moves_to_enforce(
     monkeypatch.setattr(
         publisher,
         "_compiled_effective_policy",
-        lambda **_: {"mode": "enforce", "blocked_capabilities": ["network"]},
+        lambda **_: ({"mode": "enforce", "blocked_capabilities": ["network"]}, None),
     )
     monkeypatch.setattr(publisher, "_compiled_command_extensions", lambda: {"revision": 1})
     try:

@@ -59,6 +59,8 @@ use super::opencode_launch;
 use super::opencode_plugin_render;
 use super::pi_detect;
 use super::pi_extension_render;
+use super::qoder_detect;
+use super::qoder_hook_config;
 use super::runner_authority_signature as signature;
 use super::zcode_detect;
 use super::zcode_hook_surface;
@@ -74,14 +76,14 @@ use super::{
 pub(crate) const ERR_INVALID: &str = "native_runner_authority_invalid";
 const ERR_SCHEMA: &str = "native_runner_authority_schema_mismatch";
 pub(crate) const ERR_TOO_LARGE: &str = "native_runner_authority_request_too_large";
-const ERR_RESPONSE_TOO_LARGE: &str = "native_runner_authority_response_too_large";
-const ERR_KIND: &str = "native_runner_authority_unknown_kind";
+pub(crate) const ERR_RESPONSE_TOO_LARGE: &str = "native_runner_authority_response_too_large";
+pub(crate) const ERR_KIND: &str = "native_runner_authority_unknown_kind";
 
 /// Result of one kind: its payload, or a stable failure code.
 pub(crate) type KindResult = Result<Value, &'static str>;
 
 /// Digest of the canonical request, matching Python `_canonical_request_sha256`.
-fn request_digest(request: &RunnerAuthorityRequestV1) -> Result<String, &'static str> {
+pub(crate) fn request_digest(request: &RunnerAuthorityRequestV1) -> Result<String, &'static str> {
     let material = serde_json::to_value(request).map_err(|_| ERR_INVALID)?;
     let mut canonical = Vec::with_capacity(4096);
     if write_canonical_json_with_limit(&material, &mut canonical, RUNNER_AUTHORITY_MAX_BYTES)
@@ -101,16 +103,48 @@ fn request_digest(request: &RunnerAuthorityRequestV1) -> Result<String, &'static
 
 pub(crate) fn dispatch(kind: &str, args: &Value) -> KindResult {
     match kind {
+        "hook_launch_approval" => crate::hook_launch_approval::dispatch(args),
         "approval_wait_hint" => crate::blocked_request_mode::wait_hint_projection(args),
         "approval_link" => crate::approval_link::dispatch(args),
         "protect_approval_plan" => crate::protect_approval_plan::dispatch(args),
         "protect_guidance" => crate::protect_guidance::dispatch(args),
         "runtime_cloud_status" => crate::runtime_cloud_status::dispatch(args),
         "runtime_headline" => crate::runtime_headline::dispatch(args),
+        "policy_delivery_status" => crate::policy_delivery_status::dispatch(args),
         "developer_inspection_authority" => {
             crate::developer_inspection_authority_op::dispatch(args)
         }
+        "continuation_correlation" => {
+            let id = args["request_id"].as_str().ok_or(ERR_INVALID)?;
+            let correlation = crate::guard_store_outbox_identity::continuation_correlation(
+                &args["request"],
+                &args["operation_metadata"],
+                id,
+            )
+            .ok_or(ERR_INVALID)?;
+            Ok(serde_json::json!({"correlation_id":correlation}))
+        }
+        "continuation_validate_snapshot" => {
+            let snapshot = crate::guard_store_outbox_identity::validated_continuation_snapshot(
+                &args["snapshot"],
+            );
+            Ok(serde_json::json!({"snapshot":snapshot}))
+        }
         "continuation_authority" => crate::continuation_authority_op::evaluate(args),
+        "continuation_resolution_copy" => crate::continuation_resolution_copy::dispatch(args),
+        "continuation_store_coordinate" => crate::continuation_authority_op::coordinate_store(args),
+        "continuation_replay_plan" | "continuation_replay_source_plan" => {
+            crate::continuation_authority_op::replay_plan(args)
+        }
+        "continuation_legacy_frozen_offer" => {
+            crate::continuation_authority_op::legacy_frozen_offer(args)
+        }
+        "continuation_application" => crate::continuation_authority_op::application::project(args),
+        "continuation_request_offer" => crate::continuation_authority_op::request_offer(args),
+        "continuation_public_offer" => crate::continuation_authority_op::public::public_offer(args),
+        "continuation_pending_claim" => {
+            crate::continuation_authority_op::public::pending_claim(args)
+        }
         "projection_approval"
         | "projection_receipt"
         | "projection_surfaces"
@@ -129,11 +163,15 @@ pub(crate) fn dispatch(kind: &str, args: &Value) -> KindResult {
         "cli_profiles" => crate::cli_profiles::dispatch(args),
         "catalog_provenance" => crate::catalog_provenance::dispatch(args),
         "evaluation_contract" => crate::evaluation_contract::dispatch(args),
+        "evaluation_evidence_archive_layout" => crate::evaluation_evidence_archive::dispatch(args),
         "connector_regroup" => crate::connector_regroup::dispatch(args),
         "harness_adapter" => crate::harness_adapter::dispatch(args),
+        "codex_hook_owners" => crate::harness_adapter::codex_owners(args),
+        "codex_hook_file_integrity" => crate::codex_hook_file_integrity_op::dispatch(args),
         "hermes_install_plan" => crate::hermes_install_plan::dispatch(args),
         "harness_shim_refresh" => crate::harness_shim_refresh::dispatch(args),
         "cloud_actions_access" => crate::cloud_actions_access::dispatch(args),
+        "oauth_token_claims" => crate::oauth_token_claims::dispatch(args),
         "mcp_policy_input" => crate::mcp_policy_input::dispatch(args),
         "mcp_tool_inventory" => crate::mcp_tool_inventory::dispatch(args),
         "approval_copy" => crate::approval_copy::dispatch(args),
@@ -155,9 +193,10 @@ pub(crate) fn dispatch(kind: &str, args: &Value) -> KindResult {
         "local_cli_recognize" => crate::local_cli_identify::recognize_dispatch(args),
         "network_status_build" => crate::network_status_build::dispatch(args),
         "business_review_page" => crate::business_review_page::dispatch(args),
-        "mcp_registry_page" => crate::mcp_registry_page::dispatch(args),
+        "mcp_registry_search" => crate::mcp_registry_search::dispatch(args),
         "mcp_registry_setup" => crate::mcp_registry_setup::dispatch(args),
         "connector_setup_rows" => crate::connector_setup_rows::dispatch(args),
+        "connector_mcp_report" => crate::connector_setup_rows::mcp_report(args),
         "review_event_decode" => crate::review_event_decode::dispatch(args),
         "review_policy_memory_plan" => crate::review_policy_memory_plan::dispatch(args),
         "contained_denial_note" => crate::contained_denial_note::dispatch(args),
@@ -175,6 +214,8 @@ pub(crate) fn dispatch(kind: &str, args: &Value) -> KindResult {
         "authority_signature" => signature::authority_signature(args),
         "authority_gate" => signature::authority_gate(args),
         "policy_shadow_mismatch" => signature::policy_shadow_mismatch(args),
+        "policy_shadow_verdict" => crate::policy_shadow_verdict::dispatch(args),
+        "policy_shadow_source" => crate::policy_shadow_source::dispatch(args),
         "sync_url" => sync_url::sync_url(args),
         "insights_share_payload" => crate::insights_share_payload::dispatch(args),
         "cloud_http_error" => super::runner_cloud_http_error::cloud_http_error(args),
@@ -207,7 +248,10 @@ pub(crate) fn dispatch(kind: &str, args: &Value) -> KindResult {
         "oci_bundle_digest" => oci::oci_bundle_digest(args),
         "oci_bundle_plan" => oci::oci_bundle_plan(args),
         "isolation_provider" => crate::isolation_provider_registry::dispatch(args),
+        "policy_authoring_examples" => crate::policy_examples_op::dispatch(args),
         "aibom_trust_claims" => crate::aibom_trust_claims::dispatch(args),
+        "aibom_instruction_trust_claims" => crate::aibom_trust_claims::dispatch_instruction(args),
+        "aibom_mcp_surface_trust_claims" => crate::aibom_trust_claims::dispatch_mcp_surface(args),
         "aibom_workspace_artifacts" => aibom::workspace_artifacts(args),
         "aibom_workspace_plan" => aibom::workspace_merge_plan(args),
         "aibom_codex_skills" => aibom::codex_skills(args),
@@ -241,10 +285,22 @@ pub(crate) fn dispatch(kind: &str, args: &Value) -> KindResult {
         "antigravity_detect" => antigravity_detect::detect(args),
         "devin_detect" => devin_detect::detect(args),
         "devin_jsonc" => devin_jsonc::document(args),
+        "harness_attribution" => crate::harness_attribution::dispatch(args),
         "harness_hook_settings" => harness_hook_settings::dispatch(args),
         "harness_settings_file" => harness_settings_file::dispatch(args),
+        "harness_contract_registry" => crate::harness_contract_registry::dispatch(args),
         "harness_diagnostics" => crate::harness_diagnostics::dispatch(args),
+        "hook_failure" => crate::hook_failure_op::dispatch(args),
+        "harness_setup_contract" => crate::harness_setup_contract::dispatch(args),
+        "harness_setup_preview" => crate::harness_setup_contract::dispatch_preview(args),
         "harness_mcp_discovery" => crate::harness_mcp_discovery::dispatch(args),
+        "hook_python_identity" => crate::hook_python_identity::dispatch(args),
+        "isolated_hook_python" => crate::harness_adapter::isolated_python(args),
+        "transition_files" => crate::transition_files::dispatch(args),
+        "command_probe" => crate::command_probe::dispatch(args),
+        "desktop_hook_proxy" => crate::desktop_hook_proxy::dispatch(args),
+        "codex_toml_read" => crate::codex_toml_read::dispatch(args),
+        "codex_toml_render" => crate::codex_toml_render::dispatch(args),
         "hermes_hook_config" => crate::hermes_hook_config::dispatch(args),
         "opencode_command_replace" => crate::opencode_command_replace::dispatch(args),
         "local_cli_change_request" => crate::local_cli_change_request::dispatch(args),
@@ -252,12 +308,16 @@ pub(crate) fn dispatch(kind: &str, args: &Value) -> KindResult {
         "user_command_lookup" => crate::user_command_lookup::dispatch(args),
         "local_cli_script_source" => crate::local_cli_script_source::dispatch(args),
         "local_mcp_probe" => crate::local_mcp_probe::dispatch(args),
+        "local_identity" => crate::local_identity::dispatch(args),
         "hook_approval_wait" => crate::hook_approval_wait::dispatch(args),
+        "approval_browser_surface" => crate::approval_browser_surface::dispatch(args),
         "grok_detect" => grok_detect::detect(args),
         "grok_legacy_settings" => grok_legacy_settings::dispatch(args),
         "grok_user_config" => grok_user_config_op::dispatch(args),
         "kimi_detect" => kimi_detect::detect(args),
         "kimi_hook_config" => kimi_hook_config::dispatch(args),
+        "qoder_detect" => qoder_detect::detect(args),
+        "qoder_hook_config" => qoder_hook_config::dispatch(args),
         "muse_detect" => muse_detect::detect(args),
         "openclaw_detect" => openclaw_detect::detect(args),
         "cursor_detect" => cursor_detect::detect(args),
@@ -266,6 +326,7 @@ pub(crate) fn dispatch(kind: &str, args: &Value) -> KindResult {
         "cursor_editor_plan" => cursor_editor_plan::plan(args),
         "cursor_hook_script" => cursor_hook_script::dispatch(args),
         "fleet_inventory_rows"
+        | "fleet_extension_rows"
         | "fleet_inventory_items"
         | "fleet_posture_build"
         | "fleet_aibom_rows"
@@ -279,6 +340,50 @@ pub(crate) fn dispatch(kind: &str, args: &Value) -> KindResult {
         "opencode_install_plan" => opencode_install_plan::dispatch(args),
         _ => Err(ERR_KIND),
     }
+}
+
+/// Project continuation fields in the pinned client before discovery, including
+/// transient evidence for a pending claim. Store and delivery calls stay resident.
+pub(crate) fn client_identity(
+    state_base: &std::path::Path,
+    payload: &[u8],
+) -> Option<Result<Vec<u8>, String>> {
+    let wire = std::str::from_utf8(payload).ok()?;
+    if !wire.contains("continuation_correlation")
+        && !wire.contains("continuation_validate_snapshot")
+        && !wire.contains("continuation_public_offer")
+        && !wire.contains("continuation_pending_claim")
+        && !wire.contains("continuation_application")
+        && !wire.contains("continuation_legacy_frozen_offer")
+    {
+        return None;
+    }
+    let mut envelope = crate::strict_json_value(payload).ok()?;
+    if envelope["operation"] != "runner_authority" {
+        return None;
+    }
+    let request: RunnerAuthorityRequestV1 =
+        serde_json::from_value(envelope.get_mut("request")?.take()).ok()?;
+    if !matches!(
+        request.kind.as_str(),
+        "continuation_correlation"
+            | "continuation_validate_snapshot"
+            | "continuation_public_offer"
+            | "continuation_pending_claim"
+            | "continuation_application"
+            | "continuation_legacy_frozen_offer"
+    ) {
+        return None;
+    }
+    let home = std::path::Path::new(&request.guard_home);
+    let same_home = state_base.parent().is_some_and(|expected| {
+        home == expected
+            || matches!((home.canonicalize(), expected.canonicalize()), (Ok(a), Ok(b)) if a == b)
+    });
+    if !home.is_absolute() || !same_home {
+        return Some(Err(ERR_INVALID.to_owned()));
+    }
+    Some(evaluate_runner_authority(&request))
 }
 
 fn evaluate(request: &RunnerAuthorityRequestV1) -> KindResult {
@@ -300,9 +405,33 @@ fn evaluate(request: &RunnerAuthorityRequestV1) -> KindResult {
         "dashboard_reconnect" => {
             crate::dashboard_reconnect::dispatch(&request.args, &request.guard_home)
         }
+        "review_target" => {
+            crate::native_review_link::review_target(&request.args, &request.guard_home)
+        }
         // The saved Cloud actions check lives in that home.
         "cloud_actions_status" => {
             crate::cloud_actions_status::dispatch(&request.args, &request.guard_home)
+        }
+        // The usage meter keeps how far it read each record in that home.
+        "context_usage" => crate::context_usage_meter::dispatch(&request.args, &request.guard_home),
+        // The Codex config switches take the Codex install lock as that home's owner.
+        "codex_config" => crate::codex_config_switch::dispatch(&request.args, &request.guard_home),
+        // The detector debug trace is written under that home.
+        "detector_debug_trace" => {
+            detector::trace::detector_debug_trace(&request.args, &request.guard_home)
+        }
+        "codex_live_hook_target" => {
+            crate::codex_request_resume_live::dispatch_target(&request.args, &request.guard_home)
+        }
+        "continuation_offer_target" => crate::codex_request_resume_live::dispatch_offer_target(
+            &request.args,
+            &request.guard_home,
+        ),
+        "continuation_store_begin" => {
+            crate::continuation_store::admission::dispatch(&request.args, &request.guard_home)
+        }
+        "continuation_store_finalize" => {
+            crate::continuation_store::finalize_current(&request.args, &request.guard_home)
         }
         _ => dispatch(&request.kind, &request.args),
     }
@@ -311,12 +440,19 @@ fn evaluate(request: &RunnerAuthorityRequestV1) -> KindResult {
 pub(crate) fn evaluate_runner_authority(
     request: &RunnerAuthorityRequestV1,
 ) -> Result<Vec<u8>, String> {
+    evaluate_runner_authority_with_encoder(request, crate::encode_response)
+}
+
+fn evaluate_runner_authority_with_encoder(
+    request: &RunnerAuthorityRequestV1,
+    encode: impl Fn(&RunnerAuthorityResultV1) -> Result<Vec<u8>, String>,
+) -> Result<Vec<u8>, String> {
     // Digest/size failures are this op's own typed error result, not a
     // transport error (which the resident would redact to invalid-json).
     let request_sha256 = match request_digest(request) {
         Ok(digest) => digest,
         Err(code) => {
-            return crate::encode_response(&RunnerAuthorityResultV1 {
+            return encode(&RunnerAuthorityResultV1 {
                 schema: RUNNER_AUTHORITY_RESULT_SCHEMA.to_owned(),
                 request_id: request.request_id.clone(),
                 request_sha256: String::new(),
@@ -330,7 +466,7 @@ pub(crate) fn evaluate_runner_authority(
         Ok(payload) => ("ok".to_owned(), "ok".to_owned(), Some(payload)),
         Err(code) => ("error".to_owned(), code.to_owned(), None),
     };
-    let encoded = crate::encode_response(&RunnerAuthorityResultV1 {
+    let encoded = encode(&RunnerAuthorityResultV1 {
         schema: RUNNER_AUTHORITY_RESULT_SCHEMA.to_owned(),
         request_id: request.request_id.clone(),
         request_sha256: request_sha256.clone(),
@@ -342,16 +478,14 @@ pub(crate) fn evaluate_runner_authority(
     // (2 MiB). A result past that bound is this op's own typed refusal, never
     // a bare transport error and never a partial answer.
     match encoded {
-        Err(reason) if reason == "native_response_too_large" => {
-            crate::encode_response(&RunnerAuthorityResultV1 {
-                schema: RUNNER_AUTHORITY_RESULT_SCHEMA.to_owned(),
-                request_id: request.request_id.clone(),
-                request_sha256,
-                status: "error".to_owned(),
-                code: ERR_RESPONSE_TOO_LARGE.to_owned(),
-                payload: None,
-            })
-        }
+        Err(reason) if reason == "native_response_too_large" => encode(&RunnerAuthorityResultV1 {
+            schema: RUNNER_AUTHORITY_RESULT_SCHEMA.to_owned(),
+            request_id: request.request_id.clone(),
+            request_sha256,
+            status: "error".to_owned(),
+            code: ERR_RESPONSE_TOO_LARGE.to_owned(),
+            payload: None,
+        }),
         other => other,
     }
 }

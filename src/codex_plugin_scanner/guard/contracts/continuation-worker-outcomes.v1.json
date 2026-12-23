@@ -1,0 +1,10 @@
+{
+  "already_resumed": null,
+  "blocked_not_resumed": [null, "timeout", "cancelled", "cancelled"],
+  "failed": [null, "timeout", "cancelled", "cancelled"],
+  "manual_retry_required": [null, "timeout", "cancelled", "cancelled"],
+  "no_reply": ["adapter_error", "timeout", "cancelled", "cancelled"],
+  "resumed": null,
+  "unsupported": [null, "timeout", "cancelled", "cancelled"],
+  "waiting": [null, "timeout", "cancelled", "cancelled"]
+}

@@ -2,15 +2,19 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from .adapters.base import HarnessContext
 from .aibom_models import (
     _AIBOM_AUTO_SYNC_INTERVAL_SECONDS,
     AibomCliOptions,
     AibomExportFormat,
 )
+from .aibom_report_compat import aggregate_redaction_report
+from .harness_context import HarnessContext
+from .native_aibom_stored_export import project_stored_export
+from .native_aibom_summaries import project_report
 
 
 def build_inventory_json_payload(
@@ -51,7 +55,7 @@ def build_inventory_json_payload(
         if extensions:
             enriched.update(extensions)
         items.append(enriched)
-    redaction_report = api._aggregate_redaction_report(snapshots)
+    redaction_report = aggregate_redaction_report(snapshots)
     return {
         "generated_at": generated_at,
         "items": items,
@@ -77,17 +81,14 @@ def build_aibom_status_payload(
         trust_attestation_context=api._resolve_trust_attestation_context(store, generated_at=generated_at),
     )
     sync_summary = api._sync_summary(store)
-    layer_summary, trust_summary, drift_summary = api.summarize_aibom_layers(
-        snapshots,
-        generated_at=generated_at,
-    )
+    projected = project_report(snapshots, generated_at=generated_at, guard_home=context.guard_home)
     return {
         "generated_at": generated_at,
         "status": api._aibom_connection_status(store),
-        "layer_summary": layer_summary,
-        "trust_summary": trust_summary,
-        "drift_summary": drift_summary,
-        "redaction_report": api._aggregate_redaction_report(snapshots),
+        "layer_summary": projected.layer,
+        "trust_summary": projected.trust,
+        "drift_summary": projected.drift,
+        "redaction_report": projected.redaction_report,
         "last_sync_at": sync_summary.get("synced_at"),
         "snapshot_count": len(snapshots),
         "artifact_inventory_count": len(store.list_inventory()),
@@ -112,10 +113,14 @@ def build_aibom_export_payload(
         trust_attestation_context=api._resolve_trust_attestation_context(store, generated_at=generated_at),
     )
     serialized_snapshots = [api.serialize_inventory_snapshot(snapshot) for snapshot in snapshots]
-    artifacts = api._artifact_rows_from_store(store, snapshots, context=context, generated_at=generated_at)
-    layer_summary, trust_summary, drift_summary = api.summarize_aibom_layers(
+    artifacts = project_stored_export(store, snapshots, context, generated_at=generated_at)
+    if artifacts is None:
+        artifacts = api._artifact_rows_from_store(store, snapshots, context=context, generated_at=generated_at)
+    projected = project_report(
         snapshots,
         generated_at=generated_at,
+        guard_home=context.guard_home,
+        markdown_rows=artifacts if export_format == "markdown" else None,
     )
     sync_summary = api._sync_summary(store)
     payload: dict[str, object] = {
@@ -123,18 +128,15 @@ def build_aibom_export_payload(
         "artifact_count": len(artifacts),
         "artifacts": artifacts,
         "snapshots": serialized_snapshots,
-        "layer_summary": layer_summary,
-        "trust_summary": trust_summary,
-        "drift_summary": drift_summary,
-        "redaction_report": api._aggregate_redaction_report(snapshots),
+        "layer_summary": projected.layer,
+        "trust_summary": projected.trust,
+        "drift_summary": projected.drift,
+        "redaction_report": projected.redaction_report,
         "last_sync_at": sync_summary.get("synced_at"),
     }
     if export_format == "markdown":
-        payload["markdown"] = api._render_aibom_markdown(payload)
+        payload["markdown"] = projected.markdown
     return payload
-
-
-_AIBOM_USER_INVENTORY_KEY = "aibom_user_inventory_collection"
 
 
 def remember_user_inventory_if_due(
@@ -153,15 +155,11 @@ def remember_user_inventory_if_due(
     from . import aibom_cli as api
     from .runtime.fleet_posture_aibom import remember_aibom_items
 
-    prior = store.get_sync_payload(_AIBOM_USER_INVENTORY_KEY)
-    collected_at = prior.get("collected_at") if isinstance(prior, dict) else None
-    if isinstance(collected_at, str) and collected_at.strip():
-        try:
-            elapsed = (api._aware_utc_timestamp(generated_at) - api._aware_utc_timestamp(collected_at)).total_seconds()
-        except (ValueError, OverflowError, TypeError):
-            elapsed = None
-        if elapsed is not None and 0 <= elapsed < min_interval_seconds:
-            return {"collected": False, "skipped": True, "reason": "recently_collected", "collected_at": collected_at}
+    recent, collected_at = store.aibom_user_inventory_recency(
+        generated_at=generated_at, min_interval_seconds=min_interval_seconds
+    )
+    if recent:
+        return {"collected": False, "skipped": True, "reason": "recently_collected", "collected_at": collected_at}
     context = HarnessContext(
         home_dir=api._resolve_operator_home_dir(home_dir),
         workspace_dir=None,
@@ -180,7 +178,7 @@ def remember_user_inventory_if_due(
         "snapshots": len(snapshots),
         "items": items,
     }
-    store.set_sync_payload(_AIBOM_USER_INVENTORY_KEY, summary, generated_at)
+    store.record_aibom_user_inventory(summary, now=generated_at)
     return summary
 
 
@@ -212,23 +210,19 @@ def sync_aibom_snapshots_if_due(
             "error": "Guard Cloud workspace changed before AIBOM inventory sync.",
         }
     bound_workspace_id = expected_workspace_id or current_workspace_id
-    if api._aibom_guard_events_endpoint_unavailable_recently(store):
+    if store.aibom_guard_events_backoff_active(now=datetime.now(timezone.utc).isoformat()):
         return {
             "synced": False,
             "skipped": True,
             "reason": "guard_events_endpoint_unavailable",
         }
-    if not force and not api._aibom_sync_is_due(
-        store,
-        generated_at=generated_at,
-        min_interval_seconds=min_interval_seconds,
-    ):
-        prior = store.get_sync_payload("aibom_sync_summary")
+    due, last_sync_at = store.aibom_sync_schedule(generated_at=generated_at, min_interval_seconds=min_interval_seconds)
+    if not force and not due:
         return {
             "synced": False,
             "skipped": True,
             "reason": "recently_synced",
-            "last_sync_at": prior.get("synced_at") if isinstance(prior, dict) else None,
+            "last_sync_at": last_sync_at,
         }
     context = api.HarnessContext(
         home_dir=api._resolve_operator_home_dir(home_dir),

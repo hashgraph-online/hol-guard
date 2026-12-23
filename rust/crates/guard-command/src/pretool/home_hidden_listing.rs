@@ -23,6 +23,9 @@ use crate::credential_store_names::{
 };
 pub(super) use crate::credential_store_names::{CREDENTIAL_STORE_NAMES, HARNESS_HOME_NAMES};
 
+#[path = "home_checkout_file.rs"]
+mod checkout;
+
 /// Whether `value` names an existing directory below a hidden component of
 /// the home directory that is not, and is not inside, a credential store.
 pub(in crate::pretool) fn home_hidden_directory(
@@ -73,7 +76,17 @@ pub(in crate::pretool) fn home_hidden_size_summary(
     let Some((canonical, _)) = resolved_home_entry(value, home_dir, cwd) else {
         return false;
     };
-    let mut pending = vec![canonical];
+    size_walk_succeeds(canonical)
+}
+
+/// Whether `du` without `-L` can open every directory below `root` and stat
+/// every entry, so its walk prints no error naming a nested entry. A regular
+/// file has nothing below it. See [`home_hidden_size_summary`].
+pub(in crate::pretool) fn size_walk_succeeds(root: std::path::PathBuf) -> bool {
+    if root.is_file() {
+        return true;
+    }
+    let mut pending = vec![root];
     let mut inspected = 0_usize;
     while let Some(directory) = pending.pop() {
         let Ok(entries) = std::fs::read_dir(directory.join(".")) else {
@@ -229,6 +242,37 @@ pub(in crate::pretool) fn absent_home_hidden_tool_path(
     }
 }
 
+/// Whether `expanded` is a missing path whose deepest existing part,
+/// `ancestor`, is a tool's own directory in the home directory, such as
+/// `~/.nvm/versions/node/v24.9.0` before its first global install created
+/// `lib`.
+///
+/// A present-path listing of `ancestor` already prints its entries, so a
+/// missing name below it says no more than that listing does. The whole
+/// spelled path goes through [`absent_home_hidden_tool_path`]'s store
+/// screens. The harness homes (`~/.codex`, `~/.claude`) are left out: their
+/// entry names list, but a probe for a session, log or plugin path that is
+/// not there answers what the agent has done, so it keeps its review.
+pub(in crate::pretool) fn absent_below_home_tool_directory(
+    expanded: &Path,
+    ancestor: &Path,
+    home_dir: Option<&str>,
+    cwd: Option<&str>,
+) -> bool {
+    let Some(parent) = ancestor.to_str() else {
+        return false;
+    };
+    let Some((_, relative)) = resolved_home_entry(parent, home_dir, cwd) else {
+        return false;
+    };
+    let harness_home = lowered_names(&relative)
+        .first()
+        .is_some_and(|first| HARNESS_HOME_NAMES.contains(&first.as_str()));
+    !harness_home
+        && absent_home_hidden_tool_path(expanded, ancestor, home_dir)
+        && home_hidden_tool_directory(parent, home_dir, cwd)
+}
+
 /// How many entries of a tool directory are read before the screen below
 /// gives up. A tool keeps tens of entries at its top level; a root holding
 /// thousands is not the inventory this proof is for.
@@ -367,8 +411,8 @@ pub(in crate::pretool) fn home_hidden_content_read(
     };
     let lowered = lowered_names(&relative);
     canonical.is_file()
-        && hidden_content_read_allowed(&lowered)
-        && !narrow_guidance_rule_owns(&lowered)
+        && ((hidden_content_read_allowed(&lowered) && !narrow_guidance_rule_owns(&lowered))
+            || checkout::committed_file(&canonical, &lowered, home_dir))
         && super::super::resolved_location_allowed(&canonical, home_dir, cwd, false)
 }
 
@@ -397,8 +441,8 @@ pub(in crate::pretool) fn resolved_home_hidden_content_read(
     // A listing asks a different question and has its own screen: this rule
     // answers for the bytes of one file.
     canonical.is_file()
-        && hidden_content_read_allowed(&lowered)
-        && !narrow_guidance_rule_owns(&lowered)
+        && ((hidden_content_read_allowed(&lowered) && !narrow_guidance_rule_owns(&lowered))
+            || checkout::committed_file(canonical, &lowered, home_dir))
 }
 
 /// The listing screen for a path a caller has already resolved.

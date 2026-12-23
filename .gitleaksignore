@@ -263,5 +263,52 @@ b6926bac2ef58d0794d1df6e2bb9ee401d8ac18b:tests/test_guard_runtime.py:generic-api
 029f6e816d3bfda39fc459be662433da45d922b0:rust/crates/guard-runtime/testdata/inventory_item_description/description_vectors.json:generic-api-key:787
 # Resume handle variable in the daemon edge session writes, renamed in a follow-up commit; not a credential.
 a3d54c9b6298f3905bfb176744259c771d72364c:rust/crates/guard-runtime/src/daemon_edge_sessions.rs:generic-api-key:270
+0e020fd16a9337cbdfffff2e0a48b56b39e645b5:contributions/authoring/command.secret-blast-radius/record.json:generic-api-key:9
+0e020fd16a9337cbdfffff2e0a48b56b39e645b5:contributions/authoring/command.secret-blast-radius/record.json:generic-api-key:10
+538fefd8906198efe479da55528ae299a0a4be2f:contributions/authoring/command.secret-blast-radius/record.json:generic-api-key:9
+538fefd8906198efe479da55528ae299a0a4be2f:contributions/authoring/command.secret-blast-radius/record.json:generic-api-key:10
+6fcf7e37361c9e0da39fecde6c13e0473a3a0580:contributions/authoring/command.secret-blast-radius/record.json:generic-api-key:9
+6fcf7e37361c9e0da39fecde6c13e0473a3a0580:contributions/authoring/command.secret-blast-radius/record.json:generic-api-key:10
 # Hook key variable in the Codex hook repair request, renamed in a follow-up commit; not a credential.
 812a4ae4cfb328a2044b47ad03630cbb51e30e20:src/codex_plugin_scanner/guard/codex_hook_repair_request.py:generic-api-key:213
+# Synthetic test value in a redaction test, replaced in a later commit.
+476446b7a103dba46e2378de5ae361286614e5f5:rust/crates/guard-runtime/src/cloud_event_sync_tests.rs:generic-api-key:78
+# Synthetic test values in scanner unit tests, replaced with runtime-built values in a later commit.
+b197d4bdc2d5810feb5475c3d5f5f3884e97fda1:rust/crates/guard-scanner/src/path_segment.rs:generic-api-key:48
+b197d4bdc2d5810feb5475c3d5f5f3884e97fda1:rust/crates/guard-scanner/src/path_segment.rs:generic-api-key:49
+b197d4bdc2d5810feb5475c3d5f5f3884e97fda1:rust/crates/guard-scanner/src/result_pass.rs:generic-api-key:86
+b197d4bdc2d5810feb5475c3d5f5f3884e97fda1:rust/crates/guard-scanner/src/result_pass.rs:generic-api-key:87
+
+# Synthetic Git signing key IDs in signing-key test vectors: a key ID is a public identifier, not a credential.
+a2746004b391051a55a13e9195a73b247303fdd2:tests/fixtures/benign_false_positive_gate.json:generic-api-key:30129
+a2746004b391051a55a13e9195a73b247303fdd2:rust/crates/guard-command/src/pretool/literal_secrets_tests.rs:generic-api-key:416
+a2746004b391051a55a13e9195a73b247303fdd2:rust/crates/guard-command/src/pretool/literal_secrets_tests.rs:generic-api-key:417
+a2746004b391051a55a13e9195a73b247303fdd2:rust/crates/guard-command/src/pretool/literal_secrets_tests.rs:generic-api-key:419
+a2746004b391051a55a13e9195a73b247303fdd2:rust/crates/guard-command/src/pretool/literal_secrets_tests.rs:generic-api-key:424
+a2746004b391051a55a13e9195a73b247303fdd2:rust/crates/guard-command/src/pretool/literal_secrets_tests.rs:generic-api-key:425
+a2746004b391051a55a13e9195a73b247303fdd2:rust/crates/guard-command/src/pretool/literal_secrets_tests.rs:generic-api-key:426
+a2746004b391051a55a13e9195a73b247303fdd2:rust/crates/guard-command/tests/pretool_extension_allow_git_signing_key.rs:generic-api-key:140
+a2746004b391051a55a13e9195a73b247303fdd2:rust/crates/guard-command/tests/pretool_extension_allow_git_signing_key.rs:generic-api-key:158
+a2746004b391051a55a13e9195a73b247303fdd2:rust/crates/guard-command/tests/pretool_extension_allow_git_signing_key.rs:generic-api-key:159
+4489ef6eb9c9645e97fabb9b544fcb6d3572e7d6:tests/fixtures/benign_false_positive_gate.json:generic-api-key:43437
+9389d016c315b1145f697a2668e052baa6e27a14:tests/fixtures/benign_false_positive_gate.json:generic-api-key:43389
+9389d016c315b1145f697a2668e052baa6e27a14:tests/fixtures/benign_false_positive_gate.json:generic-api-key:43410
+5d4d1b4bef20baf9f0a45645aa8f812b131cd54d:rust/crates/guard-scanner/src/case_label.rs:generic-api-key:113
+5d4d1b4bef20baf9f0a45645aa8f812b131cd54d:tests/fixtures/benign_false_positive_gate.json:generic-api-key:43105
+33494e0b00ed3d274ab97b4ffbe66def1a6b3d39:tests/fixtures/benign_false_positive_gate.json:generic-api-key:43569
+# Scanner test fixture value, split in the next commit; not a secret.
+3ca18d5160eb1132a7e6663345c1bc8fcd35c0ee:rust/crates/guard-scanner/src/type_alias_tests.rs:generic-api-key:58
+# Scanner test value, built at run time in the next commit; not a secret.
+f0566e71450b681b18abb517f2ecbf756ec77d67:rust/crates/guard-scanner/src/status_value.rs:generic-api-key:165
+# Synthetic scanner fixture values, replaced in the next commit; not secrets.
+014c9b546bb81730a6e2eb5f21b61e65cb083d3a:tests/fixtures/benign_false_positive_gate.json:generic-api-key:57912
+014c9b546bb81730a6e2eb5f21b61e65cb083d3a:rust/crates/guard-scanner/src/source_annotation_tests.rs:generic-api-key:48
+014c9b546bb81730a6e2eb5f21b61e65cb083d3a:rust/crates/guard-scanner/src/source_annotation_tests.rs:generic-api-key:55
+014c9b546bb81730a6e2eb5f21b61e65cb083d3a:rust/crates/guard-scanner/src/source_annotation_tests.rs:generic-api-key:56
+# Synthetic Authorization header in a command explain test; the value is a placeholder, not a credential.
+876b73571de24097d33fadb0912764d5f459bc8e:rust/crates/guard-command/src/command_effect_reach_tests.rs:curl-auth-header:136
+91692efc85ff2923493a21d6f0f519ce3f292142:rust/crates/guard-command/src/command_effect_reach_tests.rs:curl-auth-header:136
+# Invented values in the number token scanner tests, not credentials.
+549b48d5c460a13a32fec949eb7c866b10e2bac7:rust/crates/guard-scanner/src/number_token.rs:generic-api-key:89
+549b48d5c460a13a32fec949eb7c866b10e2bac7:rust/crates/guard-scanner/src/number_token.rs:generic-api-key:101
+98c23232de22d072babd8d7a234ec0ef82a935cb:rust/crates/guard-scanner/src/number_token.rs:generic-api-key:166

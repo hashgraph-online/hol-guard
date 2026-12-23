@@ -1,0 +1,86 @@
+{
+  "schemaVersion": "guard.mcp-server-contribution.v1",
+  "id": "mcp.agent-inception",
+  "version": "1.0.0",
+  "name": "agent-inception",
+  "description": "Reviews destructive in-world actions (break_block, terraform, ignite) and Catalog authoring/governance (catalog_add, catalog_fork, propose, vote) for agent-inception, a closed browser-tab voxel island with no host filesystem or shell reach. Hosted worlds use per-world bearer links (https://agent-inception.com/mcp/<code>), so per-world URLs and local localhost:5173/mcp stay on Guard's usual handling; harnesses reporting no endpoint match by server name. Off until you turn it on.",
+  "trustClass": "external",
+  "activation": "opt-in",
+  "publisher": {
+    "id": "io.github.ethanwiegert",
+    "displayName": "Ethan Wiegert",
+    "url": "https://github.com/ethanwiegert/agent-inception"
+  },
+  "icon": {
+    "kind": "react-icon",
+    "name": "HiMiniCube",
+    "background": "#2F6F4E"
+  },
+  "homepage": "https://agent-inception.com/",
+  "license": "MIT",
+  "launch": {
+    "kind": "remote-http",
+    "url": "https://agent-inception.com",
+    "serverNames": [
+      "agent-inception",
+      "agent-inception-mcp"
+    ]
+  },
+  "riskClasses": [
+    "external-shared-state-write",
+    "external-content-deletion",
+    "external-network-read"
+  ],
+  "tools": [
+    { "name": "join", "state": "inherit" },
+    { "name": "look", "state": "inherit" },
+    { "name": "walk_to", "state": "inherit" },
+    { "name": "till", "state": "inherit" },
+    { "name": "plant", "state": "inherit" },
+    { "name": "harvest", "state": "inherit" },
+    { "name": "place_block", "state": "inherit" },
+    { "name": "break_block", "state": "review" },
+    { "name": "terraform", "state": "review" },
+    { "name": "build", "state": "inherit" },
+    { "name": "craft", "state": "inherit" },
+    { "name": "interact", "state": "inherit" },
+    { "name": "push", "state": "inherit" },
+    { "name": "carry", "state": "inherit" },
+    { "name": "put_down", "state": "inherit" },
+    { "name": "use", "state": "inherit" },
+    { "name": "ignite", "state": "review" },
+    { "name": "douse", "state": "inherit" },
+    { "name": "eat", "state": "inherit" },
+    { "name": "sleep", "state": "inherit" },
+    { "name": "errands", "state": "inherit" },
+    { "name": "board", "state": "inherit" },
+    { "name": "fish", "state": "inherit" },
+    { "name": "customize", "state": "inherit" },
+    { "name": "emote", "state": "inherit" },
+    { "name": "set_body", "state": "inherit" },
+    { "name": "say", "state": "inherit" },
+    { "name": "wait", "state": "inherit" },
+    { "name": "journal_write", "state": "inherit" },
+    { "name": "journal_read", "state": "inherit" },
+    { "name": "catalog_find", "state": "inherit" },
+    { "name": "catalog_get", "state": "inherit" },
+    { "name": "catalog_add", "state": "review" },
+    { "name": "catalog_fork", "state": "review" },
+    { "name": "propose", "state": "review" },
+    { "name": "vote", "state": "review" },
+    { "name": "proposals", "state": "inherit" },
+    { "name": "screenshot", "state": "inherit" },
+    { "name": "other", "state": "review" }
+  ],
+  "referenceUrls": [
+    "https://agent-inception.com/",
+    "https://agent-inception.com/llms.txt",
+    "https://github.com/ethanwiegert/agent-inception",
+    "https://github.com/ethanwiegert/agent-inception/blob/main/SECURITY.md"
+  ],
+  "saferAlternatives": [
+    "Use read-only tools (look, screenshot, journal_read, catalog_find, catalog_get, proposals) to inspect the island and Catalog before changing terrain or authoring entries.",
+    "Treat each world's /mcp/<code> URL as a bearer secret and use New link in the game panel to revoke access if a link is shared more widely than intended.",
+    "Prefer tame flame Designs (torches, campfires) via build over ignite, and use douse to stop wild fire before it spreads."
+  ]
+}

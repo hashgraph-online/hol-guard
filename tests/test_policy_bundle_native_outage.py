@@ -76,6 +76,37 @@ def test_request_ids_are_unique_across_threads() -> None:
     assert len(set(seen)) == 4000
 
 
+def test_policy_bundle_retries_one_transient_native_outage(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = 0
+
+    def flaky(*_args: object, **_kwargs: object) -> dict[str, object]:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise PolicyBundleNativeUnavailableError(bridge.UNAVAILABLE)
+        return {"error": "invalid_receipt_redaction_level"}
+
+    monkeypatch.setattr(bridge, "_native_policy_bundle_once", flaky)
+    assert bridge.native_policy_bundle("validate_v1", {}) == {
+        "error": "invalid_receipt_redaction_level"
+    }
+    assert calls == 2
+
+
+def test_policy_bundle_does_not_retry_overload_or_framed_refusals(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = 0
+
+    def overloaded(*_args: object, **_kwargs: object) -> dict[str, object]:
+        nonlocal calls
+        calls += 1
+        raise PolicyBundleNativeUnavailableError("native_overloaded")
+
+    monkeypatch.setattr(bridge, "_native_policy_bundle_once", overloaded)
+    with pytest.raises(PolicyBundleNativeUnavailableError, match="native_overloaded"):
+        bridge.native_policy_bundle("validate_v1", {})
+    assert calls == 1
+
+
 def test_self_referential_input_is_rejected_not_followed() -> None:
     cyclic_list: list[object] = []
     cyclic_list.append(cyclic_list)
@@ -289,13 +320,14 @@ def test_runner_downgrade_check_raises_on_an_unavailable_transition(monkeypatch:
         "bundleVersion": 3,
         "bundleHash": "sha256:" + "a" * 64,
     }
-    monkeypatch.setattr(
-        guard_runner_module,
-        "validate_policy_bundle_v2_transition",
-        lambda *_args, **_kwargs: NATIVE_UNAVAILABLE_REJECTION,
-    )
-    with pytest.raises(PolicyBundleNativeUnavailableError):
+    with _resident_outage(monkeypatch), pytest.raises(PolicyBundleNativeUnavailableError):
         guard_runner_module._policy_bundle_is_version_downgrade(None, v2)
+
+
+def test_candidate_admission_raises_on_an_outage(monkeypatch: pytest.MonkeyPatch) -> None:
+    candidate: dict[str, object] = {"contractVersion": "guard-policy-bundle.v2", "bundleVersion": 3}
+    with _resident_outage(monkeypatch), pytest.raises(PolicyBundleNativeUnavailableError):
+        parser.policy_bundle_admission_rejection(candidate, None)
 
 
 def _signed_policy_bundle(store: GuardStore) -> dict[str, object]:

@@ -15,6 +15,7 @@ from codex_plugin_scanner.guard.extension_builder.errors import BuilderError
 from codex_plugin_scanner.guard.extension_builder.listing import (
     LISTING_SCHEMA_V1,
     LISTING_SCHEMA_V2,
+    LISTING_SCHEMA_V3,
     listing_schema,
     listing_template,
     validate_listing,
@@ -85,13 +86,15 @@ def test_directory_rejects_unbounded_dependent_fields() -> None:
 def test_listing_contract_distinguishes_presentation_from_claim_authority() -> None:
     v1 = listing_schema(LISTING_SCHEMA_V1)
     v2 = listing_schema(LISTING_SCHEMA_V2)
+    v3 = listing_schema(LISTING_SCHEMA_V3)
     assert v1["title"] == "HOL Guard extension publisher listing metadata"
     assert "maintainerGithubIds is reviewed claim-authority input" in v1["description"]
     assert "Validation does not itself grant authority" in v1["description"]
     assert v2["title"] == "HOL Guard extension contributor listing metadata"
     assert "contributors is attribution only" in v2["description"]
     assert "maintainerGithubIds remains separately reviewed claim-authority input" in v2["description"]
-    for version, schema in (("v1", v1), ("v2", v2)):
+    assert v3["properties"]["icon"]["required"] == ["url", "alt"]
+    for version, schema in (("v1", v1), ("v2", v2), ("v3", v3)):
         packaged = json.loads(
             (REPOSITORY / f"src/codex_plugin_scanner/guard/extension_builder/listing.{version}.schema.json").read_text()
         )

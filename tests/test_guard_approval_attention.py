@@ -5,8 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard.adapters import list_adapters
 from codex_plugin_scanner.guard.models import GuardArtifact
+from codex_plugin_scanner.guard.native_harness_ops import list_harnesses
 from codex_plugin_scanner.guard.runtime.approval_attention import (
     ApprovalAttentionCoordinator,
     request_max_severity,
@@ -128,9 +128,9 @@ def _schedule(
 
 
 def test_attention_policy_is_harness_agnostic(tmp_path: Path) -> None:
-    for adapter in list_adapters():
-        root = tmp_path / adapter.harness
-        store, runtime, result = _queue_operation(root, harness=adapter.harness, severity="medium")
+    for harness in list_harnesses():
+        root = tmp_path / harness
+        store, runtime, result = _queue_operation(root, harness=harness, severity="medium")
         now = [100.0]
         opened_urls: list[str] = []
         coordinator = _schedule(store, runtime, result, now=now, opened_urls=opened_urls)
@@ -185,6 +185,31 @@ def test_attention_policy_opens_critical_request_without_delay(tmp_path: Path) -
     coordinator.process_due()
 
     assert opened_urls == ["http://127.0.0.1:5474/requests/pending"]
+
+
+def test_attention_policy_opens_nothing_while_a_browser_session_holds_the_page(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from codex_plugin_scanner.guard.runtime import approval_attention
+
+    store, runtime, result = _queue_operation(tmp_path, harness="pi", severity="critical")
+    held = [True]
+    monkeypatch.setattr(approval_attention, "approval_page_held", lambda _home: held[0])
+    now = [100.0]
+    opened_urls: list[str] = []
+    coordinator = _schedule(store, runtime, result, now=now, opened_urls=opened_urls)
+
+    coordinator.process_due()
+
+    assert opened_urls == []
+    # The held item stays pending and opens once the session lets go.
+    held[0] = False
+    now[0] += approval_attention._HELD_RECHECK_SECONDS - 1
+    coordinator.process_due()
+    assert opened_urls == []
+    now[0] += 1
+    coordinator.process_due()
+    assert len(opened_urls) == 1
 
 
 def test_attention_policy_does_not_reopen_same_critical_request(tmp_path: Path) -> None:

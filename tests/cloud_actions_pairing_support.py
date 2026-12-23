@@ -15,7 +15,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from codex_plugin_scanner.guard.cli import cloud_actions_access, cloud_actions_saved_pairing
+from codex_plugin_scanner.guard.cli import (
+    cloud_actions_access,
+    cloud_actions_saved_pairing,
+    commands_dispatch_cloud_actions_status,
+)
 from codex_plugin_scanner.guard.cli.cloud_actions_access import (
     CloudActionsAccess,
     CloudActionsAccessError,
@@ -110,6 +114,13 @@ def pair(monkeypatch: pytest.MonkeyPatch, cloud: FakeCloud | None = None) -> Fak
 
     monkeypatch.setattr(cloud_actions_access, "open_paired_store", open_store)
     monkeypatch.setattr(cloud_actions_saved_pairing, "read_saved_pairing", read_saved)
+
+    # This fixture supplies no database and exercises the legacy pairing seam.
+    # The native offline route has independent tests with real synthetic rows.
+    def use_legacy_offline(_args: object, _reply: object, _guard_home: Path) -> None:
+        return None
+
+    monkeypatch.setattr(commands_dispatch_cloud_actions_status, "_native_offline_status", use_legacy_offline)
     monkeypatch.setattr(cloud_actions_access, "read_cloud_actions_pairing", read_pairing)
     monkeypatch.setattr(cloud_actions_access, "exchange_cloud_actions_access", exchange)
     monkeypatch.setattr(cloud_actions_access, "revoke_cloud_actions_access", revoke)
@@ -123,3 +134,9 @@ def guard_home_for(home: Path) -> Path:
     from codex_plugin_scanner.guard.config import resolve_guard_home_for_user_home
 
     return resolve_guard_home_for_user_home(home)
+
+
+def backups_dir(guard_home: Path, ai_tool: str) -> Path:
+    """Where Guard's native runtime keeps the copies it takes before a settings write."""
+
+    return guard_home / "cloud-actions" / "settings-backups" / ai_tool

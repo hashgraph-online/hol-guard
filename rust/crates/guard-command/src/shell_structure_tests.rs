@@ -1,6 +1,8 @@
 //! Heredoc scanner regression tests.
 
-use crate::shell_structure::{extract_heredocs, mask_complete_heredocs, mask_heredoc_bodies};
+use crate::shell_structure::{
+    extract_heredocs, mask_complete_heredocs, mask_heredoc_bodies, mask_shell_comments,
+};
 
 #[test]
 fn here_strings_do_not_mask_following_package_commands() {
@@ -11,6 +13,33 @@ fn here_strings_do_not_mask_following_package_commands() {
             assert!(heredocs.is_empty(), "{command}");
             assert_eq!(mask_heredoc_bodies(&command, &heredocs), command);
         }
+    }
+}
+
+/// Bash joins every part of the delimiter word, quoted or not, so the
+/// heredoc closes only on the whole word.
+#[test]
+fn a_delimiter_joins_every_part_of_its_word() {
+    for (declaration, delimiter, quoted) in [
+        ("'EOF'foo", "EOFfoo", true),
+        ("EOF'foo'", "EOFfoo", true),
+        ("EOF\"foo\"", "EOFfoo", true),
+        ("E\\OF", "EOF", true),
+        ("EOF.txt", "EOF.txt", false),
+        ("'EOF'", "EOF", true),
+        ("EOF", "EOF", false),
+    ] {
+        let command = format!("cat <<{declaration} > f\nEOF\nbody\n{delimiter}\nls");
+        let heredocs = extract_heredocs(&command);
+        assert_eq!(heredocs.len(), 1, "{command}");
+        assert_eq!(heredocs[0].delimiter, delimiter, "{command}");
+        assert_eq!(heredocs[0].quoted, quoted, "{command}");
+        let body = if delimiter == "EOF" {
+            ""
+        } else {
+            "EOF\nbody\n"
+        };
+        assert_eq!(heredocs[0].body, body, "{command}");
     }
 }
 
@@ -69,16 +98,21 @@ fn here_string_before_real_heredoc_does_not_consume_its_body() {
 }
 
 #[test]
-fn delimiter_prefixes_preserve_unmatched_header_suffixes() {
-    for (header, delimiter, quoted, strip_tabs, declaration_end, masked_prefix) in [
-        ("cat <<EOF-tail", "EOF", false, false, 9, "cat      -tail\n"),
-        ("cat <<EOFé", "EOF", false, false, 9, "cat      é\n"),
-        ("cat <<_9.name", "_9", false, false, 8, "cat     .name\n"),
-        ("cat <<--9-A_.", "-9-A_", false, true, 12, "cat         .\n"),
-        ("cat <<---END", "--END", false, true, 12, "cat         \n"),
-        ("cat << 'EOF'x", "EOF", true, false, 12, "cat         x\n"),
-        ("cat <<\t\"EOF\"", "EOF", true, false, 12, "cat         \n"),
+fn delimiter_words_end_at_shell_metacharacters() {
+    // Bash reads the whole word, joining quoted and unquoted parts, so only a
+    // metacharacter leaves a suffix outside the declaration.
+    for (header, delimiter, quoted, strip_tabs, declaration_end, suffix) in [
+        ("cat <<EOF-tail", "EOF-tail", false, false, 14, ""),
+        ("cat <<EOFé", "EOFé", false, false, 10, ""),
+        ("cat <<_9.name", "_9.name", false, false, 13, ""),
+        ("cat <<--9-A_.", "-9-A_.", false, true, 13, ""),
+        ("cat <<---END", "--END", false, true, 12, ""),
+        ("cat << 'EOF'x", "EOFx", true, false, 13, ""),
+        ("cat <<\t\"EOF\"", "EOF", true, false, 12, ""),
+        ("cat <<EOF>out", "EOF", false, false, 9, ">out"),
+        ("cat <<'EOF';x", "EOF", true, false, 11, ";x"),
     ] {
+        let masked_prefix = format!("cat{}{suffix}\n", " ".repeat(declaration_end - 3));
         let command = format!("{header}\nprivate\n{delimiter}\nnpm install visible");
         let heredocs = extract_heredocs(&command);
         assert_eq!(heredocs.len(), 1, "{header}");
@@ -90,7 +124,7 @@ fn delimiter_prefixes_preserve_unmatched_header_suffixes() {
         assert_eq!(heredoc.operator_start, 4, "{header}");
         assert_eq!(heredoc.declaration_end, declaration_end, "{header}");
         let masked = mask_complete_heredocs(&command, &heredocs);
-        assert!(masked.starts_with(masked_prefix), "{header}: {masked:?}");
+        assert!(masked.starts_with(&masked_prefix), "{header}: {masked:?}");
         assert!(!masked.contains("private"), "{header}");
         assert!(masked.ends_with("\nnpm install visible"), "{header}");
     }
@@ -292,6 +326,15 @@ fn heredoc_bodies_inside_a_substitution_are_text() {
             "git commit -m \"$(cat <<'EOF'\nit's done\nEOF\n)\" && ls",
             vec!["cat <<'EOF'\nit's done\nEOF"],
         ),
+        // The delimiter word ends at the newline, so the body's `)` is text.
+        (
+            "echo \"$(cat <<'EOF'\nline )\nEOF\n)\"",
+            vec!["cat <<'EOF'\nline )\nEOF"],
+        ),
+        (
+            "echo \"$(cat <<EOF\nline )\nEOF\n)\"",
+            vec!["cat <<EOF\nline )\nEOF"],
+        ),
         (
             "x=$(cat <<-EOF\n\t) it's\n\tEOF\n) && ls",
             vec!["cat <<-EOF\n\t) it's\n\tEOF"],
@@ -389,4 +432,67 @@ fn heredoc_bodies_inside_a_substitution_are_text() {
         all.extend(nested);
         assert_eq!(all, expected, "{command}");
     }
+}
+
+#[test]
+fn word_start_comments_are_blanked_in_place() {
+    for (command, expected) in [
+        ("# list\ngh pr list", "       gh pr list"),
+        ("ls\n  # c\npwd", "ls\n      pwd"),
+        ("ls # a; b", "ls       "),
+        ("ls # a\nrm y", "ls    \nrm y"),
+        ("ls;#x\npwd", "ls;   pwd"),
+        ("ls \\\n# x\nrm y", "ls \\\n   \nrm y"),
+        ("ls|# x\nwc", "ls|   \nwc"),
+        ("ls\t# x", "ls\t   "),
+        ("ls #\npwd", "ls  \npwd"),
+        ("echo #x '\nrm y\n#x '", "echo     \nrm y\n    "),
+        ("ls #x\"y\nrm y", "ls     \nrm y"),
+    ] {
+        let masked = mask_shell_comments(command);
+        assert_eq!(masked, expected, "{command:?}");
+        assert_eq!(masked.chars().count(), command.chars().count());
+    }
+}
+
+#[test]
+fn a_hash_that_opens_no_comment_is_kept() {
+    for command in [
+        "echo a#b; rm y",
+        "echo $#; rm y",
+        "echo 'x'#y; rm y",
+        "echo \\#y; rm y",
+        "echo a\\\n#x; rm y",
+        "ls \\\n#x; rm y",
+        "agi-memory delete #3 --hard",
+        "ls \u{a0}#; rm y",
+        "echo ok\r#; rm y",
+        "echo 'a # b'; rm y",
+        "echo \"a # b\"; rm y",
+        "echo $'a\\'b # x'; rm y",
+        "ls *(#q.); rm y",
+        "(( 1 # 2 )); rm y",
+        "echo $(ls) # x; rm y",
+        "echo ${#x} # x; rm y",
+        "echo `ls` # x; rm y",
+        "echo $[1] # x; rm y",
+        "echo 'open # x; rm y",
+    ] {
+        assert_eq!(mask_shell_comments(command), command, "{command:?}");
+    }
+}
+
+#[test]
+fn an_unreadable_delimiter_leaves_every_later_body_visible() {
+    // Bash reads the second line as body text of the first heredoc, so the
+    // read after `EOFfoo` runs. A scan that skipped the first declaration
+    // would read the second line as a heredoc and mask that read.
+    let command = "true && cat <<'EOF'$'foo'\ntrue && cat <<'Z'\nEOFfoo\ncat secret.txt\nZ\n";
+    assert!(extract_heredocs(command).is_empty());
+    assert!(mask_heredoc_bodies(command, &extract_heredocs(command)).contains("cat secret.txt"));
+    // A heredoc read before the unreadable one keeps its body.
+    let earlier = "cat <<A\nbody\nA\ncat <<$'B'\ncat secret.txt\n";
+    let heredocs = extract_heredocs(earlier);
+    assert_eq!(heredocs.len(), 1);
+    assert_eq!(heredocs[0].body, "body\n");
 }

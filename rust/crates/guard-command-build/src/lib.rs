@@ -15,6 +15,8 @@ pub mod action_lattice;
 pub mod approval_reuse;
 #[path = "../../guard-command/src/audit_receipt.rs"]
 pub mod audit_receipt;
+#[path = "../../guard-command/src/browser_guard_origin.rs"]
+pub mod browser_guard_origin;
 #[path = "../../guard-command/src/bundle_metadata.rs"]
 mod bundle_metadata;
 #[path = "../../guard-command/src/canonical_command.rs"]
@@ -81,6 +83,10 @@ mod command_structured_matchers;
 mod command_tokens;
 #[path = "../../guard-command/src/contained_argv.rs"]
 pub mod contained_argv;
+#[path = "../../guard-command/src/contained_entry.rs"]
+pub mod contained_entry;
+#[path = "../../guard-command/src/contained_expectation.rs"]
+mod contained_expectation;
 #[path = "../../guard-command/src/contained_git.rs"]
 mod contained_git;
 #[path = "../../guard-command/src/contained_inline_target.rs"]
@@ -89,13 +95,23 @@ mod contained_inline_target;
 mod contained_node_tool;
 #[path = "../../guard-command/src/contained_package_test.rs"]
 pub mod contained_package_test;
+#[path = "../../guard-command/src/contained_path_classes.rs"]
+pub mod contained_path_classes;
 #[path = "../../guard-command/src/contained_prefix.rs"]
 mod contained_prefix;
+#[cfg(unix)]
+#[path = "../../guard-command/src/contained_prompt_reads.rs"]
+pub mod contained_prompt_reads;
 #[path = "../../guard-command/src/contained_run_prefix.rs"]
 mod contained_run_prefix;
 #[cfg(unix)]
 #[path = "../../guard-command/src/contained_runner/mod.rs"]
 pub mod contained_runner;
+#[cfg(unix)]
+#[path = "../../guard-command/src/contained_session_tmp.rs"]
+pub mod contained_session_tmp;
+#[path = "../../guard-command/src/contained_stage_clock.rs"]
+pub mod contained_stage_clock;
 #[path = "../../guard-command/src/containment_compatibility.rs"]
 mod containment_compatibility;
 #[path = "../../guard-command/src/contributed_mcp_decision.rs"]
@@ -128,6 +144,8 @@ pub mod egress_broker;
 mod egress_spool;
 #[path = "../../guard-command/src/env_wrapper.rs"]
 mod env_wrapper;
+#[path = "../../guard-command/src/environment_child_call.rs"]
+pub mod environment_child_call;
 #[path = "../../guard-command/src/environment_name_filters.rs"]
 pub(crate) mod environment_name_filters;
 #[path = "../../guard-command/src/environment_secret_dump.rs"]
@@ -165,6 +183,9 @@ pub mod harness_identity;
 mod home_path_text;
 #[path = "../../guard-command/src/homebrew_intent.rs"]
 pub mod homebrew_intent;
+#[cfg(unix)]
+#[path = "../../guard-command/src/host_trigger_catalog.rs"]
+mod host_trigger_catalog;
 #[path = "../../guard-command/src/inline_shell_quoting.rs"]
 mod inline_shell_quoting;
 #[path = "../../guard-command/src/install_time_event.rs"]
@@ -227,10 +248,18 @@ mod packaged_blob;
 mod parser_brace_command;
 #[path = "../../guard-command/src/parser_executables.rs"]
 mod parser_executables;
+#[path = "../../guard-command/src/parser_find_removal.rs"]
+mod parser_find_removal;
 #[path = "../../guard-command/src/parser_segments.rs"]
 mod parser_segments;
 #[path = "../../guard-command/src/parser_wrappers.rs"]
 mod parser_wrappers;
+#[path = "../../guard-command/src/parser_xargs_edit.rs"]
+mod parser_xargs_edit;
+#[path = "../../guard-command/src/parser_xargs_signal.rs"]
+mod parser_xargs_signal;
+#[path = "../../guard-command/src/passthrough_launcher.rs"]
+pub mod passthrough_launcher;
 #[path = "../../guard-command/src/powershell_command.rs"]
 mod powershell_command;
 #[path = "../../guard-command/src/powershell_effects.rs"]
@@ -247,6 +276,8 @@ pub mod pretool;
 pub mod prompt_analysis;
 #[path = "../../guard-command/src/pytest_argv.rs"]
 pub mod pytest_argv;
+#[path = "../../guard-command/src/python_heredoc_eval.rs"]
+pub mod python_heredoc_eval;
 #[path = "../../guard-command/src/read_only_fanout.rs"]
 mod read_only_fanout;
 #[path = "../../guard-command/src/redacted_command_tokens.rs"]
@@ -353,12 +384,20 @@ pub mod shell_execution_context;
 mod shell_execution_context_support;
 #[path = "../../guard-command/src/shell_model_limits.rs"]
 mod shell_model_limits;
+#[path = "../../guard-command/src/shell_plain_ansi_c.rs"]
+mod shell_plain_ansi_c;
 #[path = "../../guard-command/src/shell_secret_read_glob.rs"]
 mod shell_secret_read_glob;
+#[path = "../../guard-command/src/shell_secret_read_links.rs"]
+mod shell_secret_read_links;
+#[path = "../../guard-command/src/shell_secret_read_stdin_search.rs"]
+mod shell_secret_read_stdin_search;
 #[path = "../../guard-command/src/shell_secret_read_support.rs"]
 mod shell_secret_read_support;
 #[path = "../../guard-command/src/shell_structure.rs"]
 mod shell_structure;
+#[path = "../../guard-command/src/shell_template_reads.rs"]
+mod shell_template_reads;
 #[path = "../../guard-command/src/source_cli.rs"]
 pub mod source_cli;
 #[path = "../../guard-command/src/supply_chain_package_eval.rs"]
@@ -371,6 +410,11 @@ mod tsc_project;
 pub mod typescript_launch_evidence;
 #[path = "../../guard-command/src/vite_output.rs"]
 pub mod vite_output;
+#[path = "../../guard-command/src/windows_path_spelling.rs"]
+pub mod windows_path_spelling;
+#[cfg(windows)]
+#[path = "../../guard-command/src/windows_script_ops.rs"]
+pub mod windows_script_ops;
 #[path = "../../guard-command/src/workspace_inventory.rs"]
 pub mod workspace_inventory;
 #[cfg(unix)]
@@ -386,6 +430,10 @@ pub use guard_hook_payload::{
 
 #[path = "../../guard-command/src/command_parse_surface.rs"]
 mod command_parse_surface;
+#[path = "../../guard-command/src/harness_delivery.rs"]
+pub mod harness_delivery;
+#[path = "../../guard-command/src/harness_profile_set.rs"]
+pub mod harness_profile_set;
 #[path = "../../guard-command/src/adapters/hook/hook_adapter_envelope_tables.rs"]
 mod hook_adapter_envelope_tables;
 #[path = "../../guard-command/src/adapters/hook/hook_adapter_envelope_text.rs"]
@@ -407,6 +455,12 @@ pub mod restricted_command;
 pub mod restricted_pytest;
 #[path = "../../guard-command/src/safe_decode/mod.rs"]
 pub mod safe_decode;
+#[path = "../../guard-command/src/shell_comment_lines.rs"]
+mod shell_comment_lines;
+#[path = "../../guard-command/src/shell_conditional.rs"]
+mod shell_conditional;
+#[path = "../../guard-command/src/shell_conditional_windows.rs"]
+mod shell_conditional_windows;
 #[path = "../../guard-command/src/shims/mod.rs"]
 pub mod shims;
 #[path = "../../guard-command/src/strict_json.rs"]
@@ -431,4 +485,6 @@ pub use command_parse_surface::{
     MAX_COMMAND_BYTES, MAX_COMMAND_SEGMENTS, MAX_COMMAND_TOKENS,
 };
 use parser_executables::*;
+use parser_find_removal::find_regenerated_removal;
 use parser_segments::*;
+use parser_xargs_edit::xargs_sed_edit;

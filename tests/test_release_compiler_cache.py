@@ -52,9 +52,26 @@ def test_release_compiler_cache_is_written_only_by_trusted_main_pushes(ref, even
     ],
 )
 def test_fast_alpha_compiler_cache_warms_from_main_in_its_own_namespace(ref, event, mode):
-    (_, prepare), _ = _release_compile_steps()
+    (prepare_steps, prepare), _ = _release_compile_steps()
     env = prepare["env"]
+    assert "github.event_name == 'push'" in env["SCCACHE_GHA_RW_MODE"]
     assert _evaluate(env["SCCACHE_GHA_RW_MODE"], ref=ref, event=event, fast_codegen=True) == mode
+    if ref == "refs/heads/main" and event == "push":
+        # Direct push events do not populate workflow_call inputs.
+        assert (
+            _evaluate(
+                env["SCCACHE_GHA_RW_MODE"],
+                ref=ref,
+                event=event,
+                fast_codegen=True,
+                allow_cache_write="",
+            )
+            == "READ_WRITE"
+        )
+        warm_cache = next(step for step in prepare_steps if step.get("name") == "Cache trusted release compilation")
+        save_binary = next(step for step in prepare_steps if step.get("name") == "Save verified release binaries")
+        assert "github.event_name == 'push' || inputs.allow_cache_write" in warm_cache["with"]["save-if"]
+        assert "github.event_name == 'push' || inputs.allow_cache_write" in save_binary["if"]
     if ref == "refs/heads/main" and event == "workflow_dispatch":
         assert (
             _evaluate(
@@ -103,7 +120,7 @@ def test_release_compilation_is_content_addressed_and_feature_unified():
     for steps in (prepare_steps, publish_steps, wheel_steps):
         cache = next(item for item in steps if "rust-cache@" in item.get("uses", ""))
         # The prepare workflow adds "-fast" only for alpha fast-codegen builds; wheel jobs and
-        # every stable build keep the shared fat-profile key.
+        # every stable build keep the shared release-profile key.
         assert cache["with"]["prefix-key"] in {
             "release-native-v1",
             "release-native-v1${{ inputs.fast_codegen == true && '-fast' || '' }}",
@@ -121,6 +138,16 @@ def test_release_compilation_is_content_addressed_and_feature_unified():
         script.index("prepared_native.py pack"),
     ]
     assert order == sorted(order)
+
+
+def test_stable_release_compile_uses_parallel_thin_lto():
+    prepare = load_workflow(ROOT / ".github/workflows/release-native-prepare.yml")["jobs"]["compile"]
+    assert prepare["env"]["CARGO_PROFILE_RELEASE_LTO"] == "${{ inputs.fast_codegen == true && 'false' || 'thin' }}"
+    assert prepare["env"]["CARGO_PROFILE_RELEASE_CODEGEN_UNITS"] == "16"
+    script = next(step for step in prepare["steps"] if step.get("name") == "Compile canonical release inputs")["run"]
+    assert "CARGO_PROFILE_RELEASE_LTO=thin" in script
+    assert "CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16" in script
+    assert 'if [[ "$FAST_CODEGEN" != "true" ]]' in script
 
 
 def test_determinism_gate_compares_cached_and_cold_binaries_without_writing_caches():

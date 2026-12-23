@@ -68,6 +68,22 @@ const GRAMMARS: &[Grammar] = &[
         numeric_flag: false,
         duration_operand: false,
     },
+    // `env` in front of a program clears or unsets what that program
+    // inherits and runs it, the way `timeout` runs it with a deadline. Only
+    // options that change nothing else are counted: `-S` splits its value
+    // into a command of its own, `-C` moves the program to another
+    // directory, and a signal option changes how the program dies. An
+    // assignment after the options is refused in `program_index`, because a
+    // name such as `LD_PRELOAD` loads code the floor never reads.
+    Grammar {
+        prefix: "env",
+        short_flags: "iv",
+        short_values: "u",
+        long_flags: &["ignore-environment", "debug"],
+        long_values: &["unset"],
+        numeric_flag: false,
+        duration_operand: false,
+    },
     Grammar {
         prefix: "nice",
         short_flags: "",
@@ -231,7 +247,7 @@ fn wrapper_names_its_program(piece: &str) -> bool {
         return false;
     };
     if command_basename(first) == "env" || command_basename(first) == "env.exe" {
-        return !env_runs_a_program(&words[1..]);
+        return !env_runs_a_program(&words[1..]) || program_index(&words).is_some();
     }
     is_launcher(first)
 }
@@ -253,7 +269,9 @@ fn command_reads_a_program_file(piece: &str) -> bool {
     let Some(program) = words.first() else {
         return false;
     };
-    if is_launcher(program) {
+    // A transparent `env NAME=value` keeps the reading it had before `env`
+    // had a grammar, which refuses every assignment it meets.
+    if is_launcher(program) && transparent_env_program(&words).is_none() && !env_dump(&words) {
         return prefix_reads_a_program_file(&words, Handover::Floor);
     }
     reads_a_program_file(&words, 0, Handover::Floor)
@@ -287,11 +305,18 @@ fn reads_behind_a_prefix(words: &[&str], handover: Handover) -> bool {
     // the shell behind `timeout`, and reading only the word `timeout` would
     // miss it. Walk a stacked launcher down to the program it runs, and keep
     // the failure for any other prefix standing in that position.
-    if is_launcher(program) {
-        return prefix_reads_a_program_file(words, handover);
-    }
+    // A transparent `env NAME=value` is read before the launcher grammar,
+    // which refuses every assignment it meets.
     if let Some(next) = transparent_env_program(words) {
         return reads_behind_a_prefix(&words[next..], handover);
+    }
+    // An `env` that only writes the environment out runs no program, so the
+    // launcher grammar, which lists no dump options, must not read it.
+    if env_dump(words) {
+        return false;
+    }
+    if is_launcher(program) {
+        return prefix_reads_a_program_file(words, handover);
     }
     if SHELL_PREFIXES.contains(&command_basename(program).as_str()) {
         return true;
@@ -377,6 +402,29 @@ pub(crate) fn launcher_body(text: &str) -> Option<&str> {
     (index > 0).then(|| &text[spans[index].0..])
 }
 
+/// The text behind a leading launcher prefix, whatever that text holds.
+///
+/// [`launcher_body`] hands back a body only when the whole command is plain
+/// words. A screen that only adds reviews can read further: in
+/// `timeout 30 python3 - <<'EOF'` the launcher words are plain, and the
+/// program and its heredoc behind them are the command that runs. Only the
+/// words before the first operator, redirect, quote or expansion are walked,
+/// so the prefix itself is still one this scan can count past.
+pub(crate) fn behind_launcher_prefix(text: &str) -> Option<&str> {
+    let head = text
+        .find([
+            ';', '&', '|', '(', ')', '{', '}', '<', '>', '\n', '`', '$', '\'', '"', '\\',
+        ])
+        .map_or(text, |end| &text[..end]);
+    let spans = word_spans(head);
+    let words: Vec<&str> = spans.iter().map(|(_, word)| *word).collect();
+    let mut index = 0;
+    while is_launcher(words.get(index)?) {
+        index += program_index(&words[index..])?;
+    }
+    (index > 0).then(|| &text[spans[index].0..])
+}
+
 /// Each word of the text with the byte offset it starts at, so a word can be
 /// handed back as a slice of the text it came from.
 fn word_spans(text: &str) -> Vec<(usize, &str)> {
@@ -419,6 +467,14 @@ fn reads_a_program_file(words: &[&str], index: usize, handover: Handover) -> boo
         return INTERPRETERS.contains(&program.as_str());
     }
     !python_module_launch(&words[index + 1..])
+}
+
+/// Whether `words` are an `env` that runs no program and only writes the
+/// environment out.
+fn env_dump(words: &[&str]) -> bool {
+    words
+        .split_first()
+        .is_some_and(|(first, rest)| command_basename(first) == "env" && !env_runs_a_program(rest))
 }
 
 /// Whether this `env` hands its environment to a program, or only prints it.
@@ -540,6 +596,17 @@ fn program_index(words: &[&str]) -> Option<usize> {
             return None;
         }
         index += 1;
+    }
+    // An assignment ends `env`'s options and is not its program. `env` takes
+    // any word holding `=` as one, not only a shell name, and the names it
+    // sets are not screened here, so the program stays unknown, and so does a
+    // program spelled like an option after `--`.
+    if grammar.prefix == "env"
+        && words
+            .get(index)
+            .is_some_and(|word| word.contains('=') || word.starts_with('-'))
+    {
+        return None;
     }
     (index < words.len()).then_some(index)
 }

@@ -24,6 +24,7 @@
 //! daemon's acknowledgement like any paged record, and a page sent again
 //! leaves it out again.
 
+use std::collections::VecDeque;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -34,17 +35,19 @@ use guard_command::local_supply_chain::Timestamp;
 use serde_json::{json, Value};
 
 use super::{DirectEvidenceQueue, Paged, RECEIPT_VALID};
-use crate::edge_receipt::{DIRECT_ACTIVITY_RECORDED, DIRECT_RECEIPT_RECORDED};
+use crate::edge_receipt::{
+    DirectActivityProgress, DIRECT_ACTIVITY_RECORDED, DIRECT_RECEIPT_RECORDED,
+};
 use crate::hook_direct::CONNECTOR_NOTICE_FIELD;
 
 /// The writer took the fence window this record's wait reports.
 const FENCE_WAIT_RECORDED: &str = "fence_wait_recorded";
 /// The binding capture sealed this record's Codex receipt.
 const CAPTURE_RECORDED: &str = "capture_recorded";
-/// `native_codex_binding_capture._MARKER_PARTS`.
+/// Private marker that opts into Codex binding capture.
 #[cfg(unix)]
 const CAPTURE_MARKER: [&str; 2] = ["diagnostics", "codex-binding-capture.v2.json"];
-/// `native_codex_binding_capture._MAX_TEXT_BYTES`.
+/// Maximum encoded size for each capture input.
 #[cfg(unix)]
 const CAPTURE_TEXT_BYTES: usize = 64 * 1024;
 /// How long one page may spend on captures. A capture waits on the capture
@@ -76,9 +79,7 @@ fn fence_wait_ms(record: &Value) -> Option<u64> {
 }
 
 fn receipt_pending(paged: &Paged) -> bool {
-    flagged(&paged.record, RECEIPT_VALID)
-        && (!flagged(&paged.record, DIRECT_RECEIPT_RECORDED)
-            || (paged.activity && !flagged(&paged.record, DIRECT_ACTIVITY_RECORDED)))
+    flagged(&paged.record, RECEIPT_VALID) && !flagged(&paged.record, DIRECT_RECEIPT_RECORDED)
 }
 
 /// Whether the binding capture still wants this record: a checked Codex
@@ -91,8 +92,24 @@ fn capture_pending(paged: &Paged, capturing: bool) -> bool {
         && paged.record.get("receipt").is_some_and(Value::is_object)
 }
 
-/// `CodexBindingCaptureWriter.submit_native_capture`, sealed in process. The
-/// capture is diagnostics only, so one it cannot seal is left unrecorded.
+/// Whether the resident still has evidence work for this page. A record with
+/// no requested activity may remain visible until its cursor is acknowledged,
+/// but it does not block that acknowledgement once its receipt is written.
+pub(super) fn needs_work(paged: &Paged, guard_home: &str) -> bool {
+    // A record exposed to the old client is still unsettled, even if no
+    // native writer work remains. Only that client's issued cursor can
+    // retire it; the native consumer must not speculate on its outcome.
+    paged.activity_progress.legacy_exposed
+        || receipt_pending(paged)
+        || paged
+            .activity_progress
+            .pending(&paged.record, paged.activity)
+        || fence_wait_ms(&paged.record).is_some()
+        || capture_pending(paged, capture_marker_present(Path::new(guard_home)))
+}
+
+/// Seal the optional diagnostic capture in process. Records the runtime
+/// cannot seal remain pending.
 #[cfg(unix)]
 fn capture(guard_home: &Path, record: &Value) -> bool {
     let (Some(payload), Some(receipt)) = (record.get("payload"), record.get("receipt")) else {
@@ -120,7 +137,7 @@ fn capture(guard_home: &Path, record: &Value) -> bool {
     )
 }
 
-/// Python never captures on Windows.
+/// Capture requires Unix private-file support.
 #[cfg(not(unix))]
 fn capture(_guard_home: &Path, _record: &Value) -> bool {
     false
@@ -170,7 +187,10 @@ pub(super) fn leftovers(
     // The notice needs no writer, so it is raised whatever the writer does.
     let mut notices = Vec::new();
     let mut noticed = Vec::new();
-    for paged in paged.iter() {
+    for paged in paged
+        .iter()
+        .filter(|item| !item.activity_progress.legacy_exposed)
+    {
         if let Some((request_id, connector_name)) = super::notice::pending(&paged.record) {
             notices.push(super::notice::Notice::Connector {
                 request_id,
@@ -182,11 +202,8 @@ pub(super) fn leftovers(
     super::notice::raise(guard_home, source, notices);
     let capturing = capture_marker_present(home);
     let capture_deadline = Instant::now() + CAPTURE_PAGE_BUDGET;
-    let pending = |paged: &Paged| {
-        receipt_pending(paged)
-            || fence_wait_ms(&paged.record).is_some()
-            || capture_pending(paged, capturing)
-    };
+    let pending =
+        |paged: &Paged| !paged.activity_progress.legacy_exposed && needs_work(paged, guard_home);
     if !paged.iter().any(pending) {
         // The writer saves on its own thread, so a store failure can follow
         // the page that gave it the last record.
@@ -195,33 +212,67 @@ pub(super) fn leftovers(
     }
     let recorded = crate::hook_evidence_writer_op::record_drained(home, source, |writer| {
         let mut marks = Vec::new();
+        let mut activity_marks = Vec::new();
+        // The writer slot serializes native submissions; the queue sequence
+        // decides which activity can enter next, including records outside
+        // this page. Keep that predecessor until accepted or terminal.
+        let mut ordered: VecDeque<u64> = queue.state.lock().map_or_else(
+            |_| VecDeque::new(),
+            |state| {
+                state
+                    .records
+                    .iter()
+                    .filter(|queued| {
+                        queued
+                            .activity_progress
+                            .orders_activity(&queued.record, queued.activity)
+                    })
+                    .map(|queued| queued.seq)
+                    .collect()
+            },
+        );
         for paged in paged.iter().filter(|paged| pending(paged)) {
             let mut recorded = Vec::new();
+            let mut receipt_taken = flagged(&paged.record, DIRECT_RECEIPT_RECORDED);
             if fence_wait_ms(&paged.record)
                 .is_some_and(|waited| submit_fence_window(writer, waited))
             {
                 recorded.push(FENCE_WAIT_RECORDED);
             }
             if receipt_pending(paged) {
-                let mut receipt_taken = flagged(&paged.record, DIRECT_RECEIPT_RECORDED);
-                if !receipt_taken {
-                    receipt_taken = paged
-                        .record
-                        .get("receipt")
-                        .and_then(Value::as_object)
-                        .is_some_and(|receipt| writer.submit_native_decision_receipt(receipt));
-                    if receipt_taken {
-                        recorded.push(DIRECT_RECEIPT_RECORDED);
-                    }
+                receipt_taken = paged
+                    .record
+                    .get("receipt")
+                    .and_then(Value::as_object)
+                    .is_some_and(|receipt| writer.submit_native_decision_receipt(receipt));
+                if receipt_taken {
+                    recorded.push(DIRECT_RECEIPT_RECORDED);
                 }
-                // The activity cites the receipt, so it follows one the writer took.
-                if receipt_taken
-                    && paged.activity
-                    && !flagged(&paged.record, DIRECT_ACTIVITY_RECORDED)
-                    && crate::edge_receipt::submit_activity(writer, &paged.record)
-                {
+            }
+            // Receipt authority precedes activity. A transient refusal keeps
+            // it pending without a false recorded marker. The independent
+            // discovery step, if any, is remembered only in the native queue.
+            if paged
+                .activity_progress
+                .pending(&paged.record, paged.activity)
+                && ordered.front() == Some(&paged.seq)
+                && (receipt_taken
+                    || !flagged(&paged.record, RECEIPT_VALID)
+                    || !paged.record.get("receipt").is_some_and(Value::is_object))
+            {
+                let mut progress = paged.activity_progress;
+                let accepted = crate::edge_receipt::submit_direct_activity(
+                    writer,
+                    &paged.record,
+                    &mut progress,
+                );
+                if accepted {
                     recorded.push(DIRECT_ACTIVITY_RECORDED);
                 }
+                if accepted || progress.terminal {
+                    ordered.pop_front();
+                }
+                activity_marks.push((paged.seq, progress));
             }
             if capture_pending(paged, capturing)
                 && Instant::now() < capture_deadline
@@ -231,11 +282,12 @@ pub(super) fn leftovers(
             }
             marks.push((paged.seq, recorded));
         }
-        marks
+        (marks, activity_marks)
     });
     mark(queue, paged, &noticed);
-    let (marks, fatal) = recorded?;
+    let ((marks, activity_marks), fatal) = recorded?;
     mark(queue, paged, &marks);
+    mark_activity(queue, paged, &activity_marks);
     Some(fatal)
 }
 
@@ -252,6 +304,9 @@ pub(super) fn drop_settled(paged: &mut Vec<Paged>, guard_home: &str) {
 /// activity recorded and no connector-setup notice left to raise. A relayed
 /// MCP record, and an event the drain does not know, stay on the page.
 pub(super) fn settled(paged: &Paged, capturing: bool) -> bool {
+    if paged.activity_progress.legacy_exposed {
+        return false;
+    }
     let record = &paged.record;
     let event = match record.get("event") {
         None => PRE_TOOL_USE,
@@ -275,7 +330,16 @@ pub(super) fn settled(paged: &Paged, capturing: bool) -> bool {
         // The daemon records no activity for a prompt it answers.
         return true;
     }
-    flagged(record, DIRECT_ACTIVITY_RECORDED)
+    if event == PRE_TOOL_USE
+        && record.get(CONNECTOR_NOTICE_FIELD).is_some()
+        && !flagged(record, super::notice::NOTICE_RAISED)
+    {
+        return false;
+    }
+    if !paged.activity {
+        return !record.get("receipt").is_some_and(Value::is_object);
+    }
+    !paged.activity_progress.pending(record, paged.activity)
         && (event == POST_TOOL_USE
             || flagged(record, super::notice::NOTICE_RAISED)
             || record.get(CONNECTOR_NOTICE_FIELD).is_none())
@@ -293,6 +357,23 @@ fn mark(queue: &DirectEvidenceQueue, paged: &mut [Paged], marks: &[(u64, Vec<&st
             for marker in recorded {
                 fields.insert((*marker).to_owned(), Value::Bool(true));
             }
+        }
+    }
+}
+
+/// Native-only completion facts, never serialized as a wire acknowledgement.
+fn mark_activity(
+    queue: &DirectEvidenceQueue,
+    paged: &mut [Paged],
+    marks: &[(u64, DirectActivityProgress)],
+) {
+    let mut state = queue.state.lock().ok();
+    for &(seq, progress) in marks {
+        if let Some(state) = state.as_mut() {
+            state.mark_activity_progress(seq, progress);
+        }
+        if let Some(page) = paged.iter_mut().find(|paged| paged.seq == seq) {
+            page.activity_progress = progress;
         }
     }
 }

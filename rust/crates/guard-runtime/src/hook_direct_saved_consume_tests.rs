@@ -153,6 +153,7 @@ fn consume_with(
     tag: &str,
     seed: bool,
     block: bool,
+    between: impl FnOnce(SpendLedger),
 ) -> (
     Result<Value, HookDirectDefer>,
     Result<Value, HookDirectDefer>,
@@ -188,16 +189,181 @@ fn consume_with(
         binding: &full,
         hint: None,
     };
-    (
-        super::super::answer(&edge, &context),
-        super::super::answer(&edge, &context),
-    )
+    let ledger = SpendLedger::begin();
+    let first = super::super::answer(&edge, &context);
+    between(ledger);
+    let second = super::super::answer(&edge, &context);
+    drop(SpendLedger::begin());
+    (first, second)
+}
+
+/// The answer the hook receives spends the approval.
+#[cfg(unix)]
+fn final_answer(_ledger: SpendLedger) {
+    assert!(
+        commit(None),
+        "the final answer could not spend its approval"
+    );
+}
+
+/// A spend that reaches the store after the bridge's answer-by time leaves the
+/// approval for the daemon's retry instead of spending it on a lost answer.
+#[cfg(unix)]
+#[test]
+fn a_spend_past_the_answer_by_time_leaves_the_approval() {
+    let (first, second) = consume_with("consume-late", true, false, |_ledger| {
+        assert!(!commit(Some(std::time::Instant::now())));
+    });
+    assert!(first.is_ok());
+    assert!(second.is_ok());
+}
+
+/// A final answer whose evidence has no room defers with its approval
+/// unspent; once there is room it spends the approval and queues the record.
+#[cfg(unix)]
+#[test]
+fn a_full_evidence_queue_leaves_the_approval_unspent() {
+    let (first, second) = consume_with("consume-full", true, false, |_ledger| {
+        let queue = crate::hook_direct_evidence::DirectEvidenceQueue::default();
+        let held: Vec<_> = std::iter::from_fn(|| queue.reserve()).collect();
+        assert!(!held.is_empty());
+        let guard_home = PENDING
+            .with(|pending| pending.borrow().clone())
+            .unwrap()
+            .guard_home;
+        let home = Path::new(&guard_home);
+        let record = || json!({"event": "PreToolUse"});
+        let full = spend_and_offer(&queue, home, record(), false, None);
+        assert!(matches!(full, Err(HookDirectDefer::EvidenceFull)));
+        assert!(PENDING.with(|pending| pending.borrow().is_some()));
+        drop(held);
+        assert!(spend_and_offer(&queue, home, record(), false, None).is_ok());
+        assert!(PENDING.with(|pending| pending.borrow().is_none()));
+    });
+    assert!(first.is_ok());
+    assert!(matches!(second, Err(HookDirectDefer::ReviewQueue)));
+}
+
+/// A record larger than any the queue takes defers before the spend, so the
+/// approval stays for the daemon's retry.
+#[cfg(unix)]
+#[test]
+fn an_oversized_record_leaves_the_approval_unspent() {
+    let (first, second) = consume_with("consume-oversized", true, false, |_ledger| {
+        let queue = crate::hook_direct_evidence::DirectEvidenceQueue::default();
+        let guard_home = PENDING
+            .with(|pending| pending.borrow().clone())
+            .unwrap()
+            .guard_home;
+        let padding = "x".repeat(crate::hook_direct_evidence::MAX_RECORD_BYTES);
+        let record = json!({"event": "PreToolUse", "padding": padding});
+        let oversized = spend_and_offer(&queue, Path::new(&guard_home), record, false, None);
+        assert!(matches!(oversized, Err(HookDirectDefer::EvidenceFull)));
+        assert!(PENDING.with(|pending| pending.borrow().is_some()));
+    });
+    assert!(first.is_ok());
+    assert!(second.is_ok());
+}
+
+/// What an answer may do only once its approval is spent runs after the spend
+/// that answer made, and never after one the daemon won.
+#[cfg(unix)]
+#[test]
+fn a_staged_step_runs_only_after_this_answer_spends() {
+    use std::{cell::Cell, rc::Rc};
+    let ran = Rc::new(Cell::new(false));
+    let staged = Rc::clone(&ran);
+    let (first, _) = consume_with("consume-staged", true, false, move |_ledger| {
+        let flag = Rc::clone(&staged);
+        after_spend(move || flag.set(true));
+        assert!(!staged.get(), "the step ran before the spend");
+        assert!(commit(None));
+        assert!(staged.get(), "the step did not run after the spend");
+    });
+    assert!(first.is_ok());
+    assert!(ran.get());
+
+    let ran = Rc::new(Cell::new(false));
+    let staged = Rc::clone(&ran);
+    let (first, _) = consume_with("consume-staged-raced", true, false, move |ledger| {
+        let flag = Rc::clone(&staged);
+        after_spend(move || flag.set(true));
+        let mut daemon = PENDING.with(|pending| pending.borrow().clone()).unwrap();
+        daemon.request_id = "daemon-settle".to_owned();
+        assert!(crate::guard_store_op::evaluate(&daemon).is_ok());
+        assert!(!commit(None));
+        drop(ledger);
+    });
+    assert!(first.is_ok());
+    assert!(!ran.get(), "a daemon-answered call was handed over");
+}
+
+/// A staged write may wait out its busy timeout after the spend. With less
+/// time left than that, the spend is refused and the step dropped, so the
+/// approval stays for the daemon instead of being spent on an answer the
+/// bridge stops waiting for.
+#[cfg(unix)]
+#[test]
+fn a_spend_leaves_room_for_its_staged_writes() {
+    use std::time::{Duration, Instant};
+    let answer_by = Instant::now() + Duration::from_secs(5);
+    assert_eq!(spend_deadline(Some(answer_by), 0), Some(answer_by));
+    assert_eq!(
+        spend_deadline(Some(answer_by), 2),
+        Some(answer_by - STAGED_STEP_RESERVE * 2)
+    );
+    assert_eq!(spend_deadline(None, 3), None);
+
+    use std::{cell::Cell, rc::Rc};
+    let ran = Rc::new(Cell::new(false));
+    let staged = Rc::clone(&ran);
+    let (first, second) = consume_with("consume-staged-late", true, false, move |_ledger| {
+        let flag = Rc::clone(&staged);
+        after_spend(move || flag.set(true));
+        let close = Instant::now() + STAGED_STEP_RESERVE / 2;
+        assert!(!commit(Some(close)), "spent with no room for its write");
+    });
+    assert!(!ran.get(), "a refused spend ran its staged write");
+    assert!(first.is_ok());
+    assert!(second.is_ok(), "the refused spend lost the approval");
+}
+
+/// Building an answer only looks at the approval: one that then defers to the
+/// daemon leaves it unspent, so the retry the daemon settles is still allowed
+/// instead of being asked about again.
+#[cfg(unix)]
+#[test]
+fn a_deferred_answer_leaves_its_approve_once() {
+    let (first, second) = consume_with("consume-deferred", true, false, drop);
+    for answer in [first, second] {
+        let answered = answer.unwrap_or_else(|_| panic!("the deferred approval was lost"));
+        let response = &answered["harness_response"];
+        assert_eq!(response["approval_reuse_status"], json!("accepted"));
+    }
+}
+
+/// When the daemon spent the approval first, as it does once a stalled
+/// direct call lets the bridge start it, the late direct answer cannot spend
+/// it again and defers.
+#[cfg(unix)]
+#[test]
+fn an_answer_the_daemon_beat_defers() {
+    let (first, second) = consume_with("consume-raced", true, false, |ledger| {
+        let mut daemon = PENDING.with(|pending| pending.borrow().clone()).unwrap();
+        daemon.request_id = "daemon-settle".to_owned();
+        let settled = crate::guard_store_op::evaluate(&daemon).map(|(payload, _)| payload);
+        assert!(matches!(settled, Ok(Value::String(outcome)) if outcome == "allowed"));
+        assert!(!commit(None));
+        drop(ledger);
+    });
+    assert!(first.is_ok());
+    assert!(matches!(second, Err(HookDirectDefer::ReviewQueue)));
 }
 
 #[cfg(unix)]
 #[test]
 fn an_approve_once_answers_one_retry() {
-    let (first, second) = consume_with("consume-once", true, false);
+    let (first, second) = consume_with("consume-once", true, false, final_answer);
     let answered = first.unwrap_or_else(|_| panic!("the approve-once retry deferred"));
     let response = &answered["harness_response"];
     assert_eq!(response["approval_reuse_status"], json!("accepted"));
@@ -213,7 +379,7 @@ fn an_approve_once_answers_one_retry() {
 #[cfg(unix)]
 #[test]
 fn a_review_without_an_approval_defers() {
-    let (first, second) = consume_with("consume-none", false, false);
+    let (first, second) = consume_with("consume-none", false, false, final_answer);
     assert!(matches!(first, Err(HookDirectDefer::SavedDecision)));
     assert!(matches!(second, Err(HookDirectDefer::SavedDecision)));
 }
@@ -221,7 +387,7 @@ fn a_review_without_an_approval_defers() {
 #[cfg(unix)]
 #[test]
 fn a_keep_blocked_answers_repeated_retries_without_queueing() {
-    let (first, second) = consume_with("consume-block", true, true);
+    let (first, second) = consume_with("consume-block", true, true, final_answer);
     for answer in [first, second] {
         let response = answer.expect("a matching refusal must not defer");
         let response = &response["harness_response"];

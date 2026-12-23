@@ -112,8 +112,8 @@ fn every_recorded_case_replays() {
 fn install_plans_name_events_in_their_final_order() {
     let request = json!({
         "harness": "devin",
-        "hooks": {"Stop": null, "PreToolUse": [{"hooks": [{"command": "x # HOL_GUARD_MANAGED_DEVIN"}]}]},
-        "hooks_keys": ["Stop", "PreToolUse"],
+        "hooks": {"SessionEnd": null, "PreToolUse": [{"hooks": [{"command": "x # HOL_GUARD_MANAGED_DEVIN"}]}]},
+        "hooks_keys": ["SessionEnd", "PreToolUse"],
         "wait_seconds": u64::MAX,
     });
     let answer = ask("install", &request).expect("answer");
@@ -123,11 +123,14 @@ fn install_plans_name_events_in_their_final_order() {
     assert_eq!(
         answer["hooks"],
         json!([
-            ["Stop", null, null],
+            ["SessionEnd", null, null],
             ["PreToolUse", [{"matcher": tools}], wait],
             ["PermissionRequest", [{"matcher": tools}], short],
             ["UserPromptSubmit", [{"matcher": null}], short],
             ["PostToolUse", [{"matcher": tools}], wait],
+            ["SessionStart", [{"matcher": null}], short],
+            ["Stop", [{"matcher": null}], short],
+            ["PostCompaction", [{"matcher": null}], short],
         ])
     );
 }
@@ -211,4 +214,19 @@ fn refusals_name_the_first_event_that_is_not_a_list() {
         answer,
         json!({"error": "harness_hook_settings_hooks_not_object", "event": null})
     );
+}
+
+#[test]
+fn the_native_runtime_command_is_guard_managed() {
+    for harness in ["muse", "devin"] {
+        let command = format!(
+            r#"/opt/guard/hol-guard-runtime bounded-hook-bridge '{{"harness":"{harness}"}}'"#
+        );
+        let other = r#"/opt/guard/hol-guard-runtime bounded-hook-bridge '{"harness":"kimi"}'"#;
+        let request = json!({"harness": harness, "commands": [command, other]});
+        assert_eq!(
+            ask("managed", &request).expect("answer"),
+            json!({"managed": [true, false]})
+        );
+    }
 }

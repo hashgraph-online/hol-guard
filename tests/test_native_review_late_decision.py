@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import threading
 import time
+from contextlib import nullcontext
+from pathlib import Path
 from typing import Any
 
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
@@ -22,7 +24,7 @@ _PAYLOAD = {
 }
 
 
-def _worker(tmp_path: Any, monkeypatch: Any, action: str) -> HookWorker:
+def _worker(tmp_path: Any, monkeypatch: Any, action: str, *, leased: bool = True) -> HookWorker:
     worker = HookWorker(
         store=GuardStore(tmp_path / "guard-home"),
         wait_for_native_policy=False,
@@ -41,6 +43,17 @@ def _worker(tmp_path: Any, monkeypatch: Any, action: str) -> HookWorker:
         lambda _host, _payload, *, reason_code, **_k: {"unavailable": reason_code},
     )
     monkeypatch.setattr(worker, "_apply_structured_unavailable_overlay", lambda response, **_k: response)
+    # The posture question is its own resident call; with no runtime to spawn
+    # inside this test's 0.2 s budget it would spend the deadline under test.
+    monkeypatch.setattr(
+        "codex_plugin_scanner.guard.hook_review.hook_worker_native_review.native_recording_only_for_binding",
+        lambda *_a, **_k: False,
+    )
+    if leased:
+        monkeypatch.setattr(
+            "codex_plugin_scanner.guard.hook_review.hook_worker_native_review.native_review_fence",
+            lambda **_kwargs: nullcontext(True),
+        )
     return worker
 
 
@@ -79,7 +92,7 @@ def test_a_deny_reached_after_the_deadline_is_not_downgraded(tmp_path, monkeypat
 def _unleased_worker(tmp_path: Any, monkeypatch: Any, tokens: list[object]) -> HookWorker:
     """A worker whose review runs without the lease, over the given bindings."""
 
-    worker = _worker(tmp_path, monkeypatch, "allow")
+    worker = _worker(tmp_path, monkeypatch, "allow", leased=False)
     monkeypatch.setattr(
         worker,
         "_review_native_edge_with_snapshot",
@@ -87,7 +100,7 @@ def _unleased_worker(tmp_path: Any, monkeypatch: Any, tokens: list[object]) -> H
     )
     monkeypatch.setattr(
         "codex_plugin_scanner.guard.hook_review.hook_worker_native_review.published_binding_token",
-        lambda _publisher: tokens.pop(0),
+        lambda _publisher, **_kwargs: tokens.pop(0),
     )
     return worker
 
@@ -124,12 +137,27 @@ def test_an_unleased_allow_on_an_unchanged_binding_is_delivered(tmp_path, monkey
     assert response["policy_action"] == "allow"
 
 
-def test_durable_control_token_changes_without_a_publisher_generation_change() -> None:
-    from codex_plugin_scanner.guard.hook_review.hook_native_review_fence import published_binding_token
+def test_durable_control_token_changes_without_a_publisher_generation_change(monkeypatch) -> None:
+    import codex_plugin_scanner.guard.native_policy_fence_window as fence
+
+    def published(marker, identity, revision, _home, **_kwargs):
+        return (
+            marker.get("epoch"),
+            marker.get("mutation_revision"),
+            marker.get("phase"),
+            marker.get("effective_digest"),
+            marker.get("authority_key_id"),
+            marker.get("pack_program_digest"),
+            identity,
+            revision,
+        )
+    monkeypatch.setattr(fence, "native_hook_review_binding", published)
+    published_binding_token = fence.published_binding_token
 
     committed = {"epoch": 1, "mutation_revision": 7, "phase": "committed", "effective_digest": "digest-1"}
 
     class Publisher:
+        guard_home = Path("guard-home")
         business_source = None
         revision = 3
 
@@ -158,7 +186,7 @@ def test_durable_control_token_changes_without_a_publisher_generation_change() -
 
 
 def test_a_durable_control_read_that_fails_leaves_no_token() -> None:
-    from codex_plugin_scanner.guard.hook_review.hook_native_review_fence import published_binding_token
+    from codex_plugin_scanner.guard.native_policy_fence_window import published_binding_token
 
     class Publisher:
         def _committed_control_authority(self) -> dict[str, object]:
@@ -173,12 +201,22 @@ def test_a_durable_control_read_that_fails_leaves_no_token() -> None:
     assert published_binding_token(Publisher()) is None
 
 
-def test_a_marker_frozen_mid_mutation_leaves_no_token() -> None:
-    from codex_plugin_scanner.guard.hook_review.hook_native_review_fence import published_binding_token
+def test_a_marker_frozen_mid_mutation_leaves_no_token(monkeypatch) -> None:
+    import codex_plugin_scanner.guard.native_policy_fence_window as fence
+
+    monkeypatch.setattr(
+        fence,
+        "native_hook_review_binding",
+        lambda marker, identity, revision, _home, **_kwargs: None
+        if marker.get("phase") != "committed"
+        else (marker.get("epoch"), marker.get("mutation_revision"), marker.get("phase"), identity, revision),
+    )
+    published_binding_token = fence.published_binding_token
 
     marker = {"epoch": 1, "mutation_revision": 8, "phase": "closed", "effective_digest": None}
 
     class Publisher:
+        guard_home = Path("guard-home")
         def _committed_control_authority(self) -> dict[str, object]:
             return dict(marker)
 
@@ -197,10 +235,18 @@ def test_a_marker_frozen_mid_mutation_leaves_no_token() -> None:
     assert published_binding_token(publisher) is not None
 
 
-def test_a_home_without_control_authority_still_has_a_token() -> None:
-    from codex_plugin_scanner.guard.hook_review.hook_native_review_fence import published_binding_token
+def test_a_home_without_control_authority_still_has_a_token(monkeypatch) -> None:
+    import codex_plugin_scanner.guard.native_policy_fence_window as fence
+
+    monkeypatch.setattr(
+        fence,
+        "native_hook_review_binding",
+        lambda marker, identity, revision, _home, **_kwargs: (None, None, None, None, None, None, identity, revision),
+    )
+    published_binding_token = fence.published_binding_token
 
     class Publisher:
+        guard_home = Path("guard-home")
         def _committed_control_authority(self) -> None:
             # A fresh install has no control authority at all.
             return None

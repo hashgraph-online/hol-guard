@@ -8,18 +8,18 @@ use std::time::{Duration, Instant};
 use nix::errno::Errno;
 use nix::poll::{poll, PollFd, PollFlags, PollTimeout};
 
-use super::{Input, MAX_HOOK_INPUT_BYTES, READ_CHUNK};
+use super::{Input, READ_CHUNK};
 use crate::claude_hook_bridge_http::remaining;
 
 const MAX_POLL_WAIT: Duration = Duration::from_secs(60);
 
 /// `_read_hook_input`: at most one byte past the limit, every read inside
 /// the hook deadline.
-pub(crate) fn read_hook_input(deadline: Instant) -> Input {
+pub(crate) fn read_hook_input(deadline: Instant, limit: usize) -> Input {
     let stdin = io::stdin();
     let mut raw = Vec::new();
     let mut chunk = vec![0_u8; READ_CHUNK];
-    while raw.len() <= MAX_HOOK_INPUT_BYTES {
+    while raw.len() <= limit {
         let left = remaining(deadline);
         if left.is_zero() {
             return Input::Failed;
@@ -36,7 +36,7 @@ pub(crate) fn read_hook_input(deadline: Instant) -> Input {
         if Instant::now() >= deadline {
             return Input::Failed;
         }
-        let want = READ_CHUNK.min(MAX_HOOK_INPUT_BYTES + 1 - raw.len());
+        let want = READ_CHUNK.min(limit + 1 - raw.len());
         match nix::unistd::read(stdin.as_fd(), &mut chunk[..want]) {
             Ok(0) => break,
             Ok(count) => raw.extend_from_slice(&chunk[..count]),

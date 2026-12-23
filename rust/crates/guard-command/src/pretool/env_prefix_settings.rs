@@ -7,6 +7,7 @@ use super::{
     CREDENTIAL_MARKERS, MAX_SCALAR_CHARS, MAX_SETTING_CHARS, PRESENTATION_NAMES, QUIETING_SETTINGS,
     UNREVIEWABLE_NAMES, UNREVIEWABLE_PREFIXES,
 };
+use crate::pretool::generic::chain_literals::shell_variable::author_names::carries_marker;
 use crate::pretool::PathContext;
 
 pub(super) fn inert_assignment(name: &str, value: &str) -> bool {
@@ -68,10 +69,133 @@ pub(super) fn inert_assignment(name: &str, value: &str) -> bool {
 /// and a contained run of the projected command would repeat a cached test
 /// the caller asked to rerun. Keeping it on the proof side leaves the
 /// value screen in `env_prefix_values` free to say so.
-pub(super) fn ordinary_project_setting(name: &str, value: &str) -> bool {
+pub(super) fn ordinary_project_setting(
+    name: &str,
+    value: &str,
+    context: PathContext<'_>,
+    first_command: bool,
+) -> bool {
     inert_tool_setting(name, value)
-        || plain_project_value(value)
-            && crate::command_compatibility::environment::ordinary_setting_name(name)
+        || (plain_project_value(value) || workspace_path_value(value, context, first_command))
+            && (crate::command_compatibility::environment::ordinary_setting_name(name)
+                || crate::command_compatibility::data_file_setting::data_file_path_setting(
+                    name, value,
+                ))
+}
+
+/// A value that spells a location inside the working directory, written in
+/// the characters [`plain_project_value`] already admits plus the separator
+/// that keeps it out of them.
+///
+/// The name screens above have already removed every family a program reads
+/// as a path of its own: program lookup, code loading, configuration, a home,
+/// a credential, the trust anchor and the endpoint. What is left is a name
+/// whose value the command reads for itself, and the separator alone said
+/// nothing about whether reading it reaches past the command's own work. It
+/// reaches nothing new while every file the value can name sits in the
+/// directory the command already runs in, which is what this screen checks:
+/// an absolute value only under the working directory, a relative one only
+/// while no component climbs out of it. A credential directory is refused
+/// wherever it sits, because a setting may name one inside a workspace too;
+/// the screen reads the location the value resolves to rather than the value
+/// as written, so `DATA_DIR=.aws/credentials` is refused for the same reason
+/// `DATA_DIR=/work/site/.aws/credentials` is.
+///
+/// A relative value names a location only once the directory it is read from
+/// is known. The caller's working directory is the one the command line
+/// started in, so it answers for the first simple command alone: after
+/// `cd /etc &&` the shell has moved, and `ssl/private` no longer names
+/// anything inside the workspace. `first_command` carries that, and a
+/// relative value is read only while it holds. An absolute value needs no
+/// such care, because it names the same location wherever it is read.
+fn workspace_path_value(value: &str, context: PathContext<'_>, first_command: bool) -> bool {
+    if value.len() > MAX_SCALAR_CHARS
+        || value.starts_with('-')
+        || !value.contains('/')
+        || !value.chars().all(|character| {
+            character == '/' || character.is_ascii_alphanumeric() || "._-".contains(character)
+        })
+        // A leading separator other than `/` is the program's own notation,
+        // not a path component: `TZ=:/zoneinfo/UTC` names a file through a
+        // colon the screens above never read.
+        || !value
+            .chars()
+            .next()
+            .is_some_and(|first| first == '/' || first == '.' || first == '_' || first.is_ascii_alphanumeric())
+    {
+        return false;
+    }
+    // Without a working directory there is nothing to measure the value
+    // against, so a literal or offline context reads no path value here.
+    let Some(workspace) = context.cwd.and_then(workspace_root) else {
+        return false;
+    };
+    let workspace = workspace.as_str();
+    let relative = if value.starts_with('/') {
+        let Some(rest) = value.strip_prefix(workspace) else {
+            return false;
+        };
+        // `/work/site` is not a path under `/work/sit`; only a separator or
+        // the end of the value says the prefix was a whole component.
+        match rest.strip_prefix('/') {
+            Some(rest) => rest,
+            None if rest.is_empty() => rest,
+            None => return false,
+        }
+    } else {
+        value
+    };
+    if !(value.starts_with('/') || first_command) {
+        return false;
+    }
+    if !(relative.is_empty()
+        || relative
+            .split('/')
+            .all(|component| !component.is_empty() && component != ".."))
+    {
+        return false;
+    }
+    let resolved = if relative.is_empty() {
+        workspace.to_owned()
+    } else {
+        format!("{workspace}/{relative}")
+    };
+    // `sensitive_location_text` looks for a credential's spelling inside the
+    // text, so it reads `vendor/.ssh/id_rsa` but not a value that stops at
+    // the store itself (`vendor/.ssh`, `vendor/.gnupg`) or names a key by a
+    // spelling its needles do not carry (`vendor/id_ecdsa`). A setting hands
+    // the program a location to read, so the resolved value faces the same
+    // screen a read argument does, which answers for the store and for the
+    // key file's own name.
+    !crate::pretool::sensitive_location_text(&resolved)
+        && !crate::pretool::sensitive_read_path_argument(&resolved)
+}
+
+/// The working directory as an absolute location [`workspace_path_value`]
+/// can measure a value against: a Unix path below `/`, or a Windows drive
+/// path below its drive root (`C:\work\site`, as a Windows harness reports
+/// it), spelled with `/` so the value joins it the same way.
+///
+/// A drive root, a drive-relative spelling (`C:work`), a UNC or device path
+/// (`\\server\share`, `\\?\C:\work`) and a name carrying a stream
+/// (`C:\work:data`) name no single folder the command is known to run in.
+fn workspace_root(cwd: &str) -> Option<String> {
+    if cwd.starts_with('/') {
+        let trimmed = cwd.trim_end_matches('/');
+        return (trimmed.len() > 1).then(|| trimmed.to_owned());
+    }
+    let bytes = cwd.as_bytes();
+    if !(bytes.len() > 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && matches!(bytes[2], b'\\' | b'/'))
+        || cwd[2..].contains(':')
+    {
+        return None;
+    }
+    let unified = cwd.replace('\\', "/");
+    let trimmed = unified.trim_end_matches('/');
+    (trimmed.len() > 3 && !trimmed[2..].contains("//")).then(|| trimmed.to_owned())
 }
 
 /// [`crate::pretool::generic::inert_tool_settings::inert_tool_setting`], reachable
@@ -155,10 +279,16 @@ pub(super) fn reviewable_assignment(name: &str, value: &str, context: PathContex
     if inert_tool_setting(name, value) {
         return true;
     }
-    let upper = name.to_ascii_uppercase();
-    if upper == "NODE_PATH" {
+    if name.eq_ignore_ascii_case("NODE_PATH") {
         return trusted_node_path(value, context);
     }
+    reviewable_name(name)
+}
+
+/// The name half of [`reviewable_assignment`]: no lookup, loading, tool
+/// family, proxy or credential name, whatever value it carries.
+fn reviewable_name(name: &str) -> bool {
+    let upper = name.to_ascii_uppercase();
     name.len() <= MAX_SETTING_CHARS
         && !UNREVIEWABLE_NAMES.contains(&upper.as_str())
         && !UNREVIEWABLE_PREFIXES
@@ -167,8 +297,16 @@ pub(super) fn reviewable_assignment(name: &str, value: &str, context: PathContex
         && !upper.ends_with("PROXY")
         && !CREDENTIAL_MARKERS
             .iter()
-            .any(|marker| upper.contains(marker))
+            .any(|marker| carries_marker(&upper, marker))
         && !code_loading_name(&upper)
+}
+
+/// Whether an environment prefix could carry a setting of this name into a
+/// review, judged by the name alone because the value is not in the text:
+/// a plain identifier that passes [`reviewable_assignment`]'s name test. No
+/// value can make a name pass here, as the closed value lists can there.
+pub fn reviewable_setting_name(name: &str) -> bool {
+    assignment_name_shape(name) && !name.eq_ignore_ascii_case("NODE_PATH") && reviewable_name(name)
 }
 
 /// Whether `NAME=value` is a setting a one-time approval may bind by its
@@ -181,6 +319,46 @@ pub fn bindable_setting(name: &str, value: &str) -> bool {
         && reviewable_assignment(name, value, PathContext::default())
         && plain_scalar(value)
 }
+
+/// Whether the text shows all a person needs to judge `NAME=value`: a setting
+/// [`bindable_setting`] accepts, or a reviewable name with a plain path, as in
+/// `SDKROOT=/opt/sdk`. An address is no path: it can name a package registry
+/// under a name no list holds. The caller sends the command to review, never past it.
+pub(crate) fn shown_setting(name: &str, value: &str) -> bool {
+    !value.contains('$') && bindable_setting(name, value)
+        || reviewable_setting_name(name)
+            && value.len() <= MAX_SHOWN_CHARS
+            && !value.starts_with('-')
+            && !value.contains("//")
+            && value
+                .chars()
+                .all(|character| character.is_ascii_alphanumeric() || "._:+,-/".contains(character))
+}
+
+/// [`shown_setting`] in front of `program`, or a search path such as
+/// `PYTHONPATH=src` in front of a program of its own toolchain.
+pub(crate) fn shown_prefix_setting(name: &str, value: &str, program: &str) -> bool {
+    shown_setting(name, value)
+        || super::search_path::programs(name, value)
+            .is_some_and(|programs| super::search_path::admits(&[programs], program))
+}
+
+/// Whether `unset NAME` leaves every later program, loader and configuration
+/// as it was: [`inert_unset`] without the loader and shell start-up names.
+pub(crate) fn shown_cleared_setting(name: &str) -> bool {
+    let upper = name.to_ascii_uppercase();
+    inert_unset(name)
+        && !code_loading_name(&upper)
+        && !["BASH", "DYLD_", "LD_", "SHELL", "SSH_", "SUDO_", "ZSH"]
+            .iter()
+            .any(|prefix| upper.starts_with(prefix))
+        && !matches!(
+            upper.as_str(),
+            "CDPATH" | "ENV" | "FPATH" | "IFS" | "PROMPT_COMMAND" | "ZDOTDIR"
+        )
+}
+
+const MAX_SHOWN_CHARS: usize = 512;
 
 /// `NODE_PATH` as one canonical, existing `node_modules` directory inside the
 /// working directory or home, with no hidden component, symlink or list

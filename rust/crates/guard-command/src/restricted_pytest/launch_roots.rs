@@ -37,18 +37,38 @@ pub(crate) fn launches_outside_exec_roots<'a>(
     // Maven repository and every workspace venv stay in view and such a run
     // is not judged unreachable before the plan decides whether to grant
     // them.
+    let launches: Vec<_> = launches.into_iter().collect();
     let (roots, sandbox_path) =
         workspace_exec_roots(search_path, home, workspace, None, true, true, true);
     let mut executable = executable_roots(workspace, roots);
     executable.extend(linked_checkout(workspace, home));
+    // The plan grants a version manager's release the command starts by its
+    // own path, so the check reaches it too.
+    executable.extend(super::toolchains::named_release_roots(
+        launches.iter().map(|(program, _)| *program),
+        home,
+        workspace,
+    ));
     let reaches = |path: &Path| path_is_within_any(path, &executable);
-    let shimless = without_package_shims(search_path, workspace);
+    // The `rm-guard` folder is stepped past only when resolving `rm`, its one
+    // stand-in. Another program found there, or behind it, keeps the PATH
+    // order the session has.
+    let shimless = without_package_shims(search_path, workspace, false);
+    let shimless_for_rm = without_package_shims(search_path, workspace, true);
     launches.into_iter().any(|(program, places)| {
         places.iter().any(|place| {
             unreachable_from(
                 program,
                 place.as_deref(),
-                (search_path, shimless.as_str(), sandbox_path.as_str()),
+                (
+                    search_path,
+                    if program == "rm" {
+                        shimless_for_rm.as_str()
+                    } else {
+                        shimless.as_str()
+                    },
+                    sandbox_path.as_str(),
+                ),
                 workspace,
                 &reaches,
             )
@@ -80,6 +100,25 @@ fn is_guard_package_shim(entry: &Path, workspace: &Path) -> bool {
     is_package_shim_dir(entry) && !path_is_within(entry, workspace)
 }
 
+/// Whether `entry` is the directory Claude Code puts first on its shells'
+/// `PATH` to hold its `rm` stand-in: a hex-named folder below `rm-guard` in
+/// its configuration directory. The stand-in is a shell script that runs the
+/// next `rm` on `PATH`. It lives under the home folder, which the sandbox does
+/// not execute from and which `workspace_exec_roots` keeps off the sandbox
+/// `PATH`, so inside the sandbox a bare `rm` already reaches that next `rm`.
+/// Reading the stand-in as the program would send every contained `rm` in a
+/// Claude Code session to review. One inside the workspace is a project path.
+fn is_harness_rm_guard(entry: &Path, workspace: &Path) -> bool {
+    let name = entry
+        .file_name()
+        .and_then(OsStr::to_str)
+        .unwrap_or_default();
+    (16..=128).contains(&name.len())
+        && name.bytes().all(|byte| byte.is_ascii_hexdigit())
+        && entry.parent().and_then(Path::file_name) == Some(OsStr::new("rm-guard"))
+        && !path_is_within(entry, workspace)
+}
+
 /// `search_path` without Guard's package-shim directories. Guard's own shims
 /// sit first on the PATH of every session it supervises, so a bare `npm`
 /// resolves to a shim rather than to the Node install behind it. The sandbox
@@ -90,11 +129,16 @@ fn is_guard_package_shim(entry: &Path, workspace: &Path) -> bool {
 /// Resolving past them asks the question the sandbox actually faces: which
 /// program the run reaches once the shim layer is gone. A `package-shims/bin`
 /// inside the workspace is left in place: that is a project path, not the
-/// shim layer.
-fn without_package_shims(search_path: &str, workspace: &Path) -> String {
+/// shim layer. With `rm_guard`, Claude Code's `rm` stand-in folder is left
+/// out as well; only a lookup of `rm` itself passes it.
+fn without_package_shims(search_path: &str, workspace: &Path, rm_guard: bool) -> String {
     search_path
         .split(':')
-        .filter(|entry| !is_guard_package_shim(Path::new(entry), workspace))
+        .filter(|entry| {
+            let entry = Path::new(entry);
+            let rm_stand_in = rm_guard && is_harness_rm_guard(entry, workspace);
+            !(is_guard_package_shim(entry, workspace) || rm_stand_in)
+        })
         .collect::<Vec<_>>()
         .join(":")
 }
@@ -112,9 +156,10 @@ fn unreachable_from(
     let (search_path, shimless_path, sandbox_path) = paths;
     let found = match locate(program, search_path, place) {
         Lookup::Found(path)
-            if path
-                .parent()
-                .is_some_and(|dir| is_guard_package_shim(dir, workspace)) =>
+            if path.parent().is_some_and(|dir| {
+                is_guard_package_shim(dir, workspace)
+                    || (program == "rm" && is_harness_rm_guard(dir, workspace))
+            }) =>
         {
             match locate(program, shimless_path, place) {
                 Lookup::Found(path) => path,

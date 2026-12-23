@@ -29,6 +29,42 @@ fn settings_without_the_daemon_session_are_left_to_the_daemon() {
     assert_eq!(export(&config), None);
 }
 
+#[test]
+fn settings_report_the_network_toggle_only_for_an_eligible_release() {
+    let home = temp_home("edge-settings-network-toggle");
+    let config = config(&home);
+    let mut loaded = Loaded::read(&home).unwrap();
+    loaded.config.remove("network_alpha_eligible");
+    loaded
+        .config
+        .insert(AGENT_NETWORKS_ENABLED.into(), json!(true));
+    let (_, response_body) = response(&config, &loaded).unwrap();
+    assert!(response_body["settings"]
+        .get("network_alpha_eligible")
+        .is_none());
+    assert!(response_body["settings"]
+        .get(AGENT_NETWORKS_ENABLED)
+        .is_none());
+
+    loaded
+        .config
+        .insert("network_alpha_eligible".into(), json!(true));
+    for enabled in [false, true] {
+        loaded
+            .config
+            .insert(AGENT_NETWORKS_ENABLED.into(), json!(enabled));
+        let (_, response_body) = response(&config, &loaded).unwrap();
+        assert_eq!(
+            response_body["settings"]["network_alpha_eligible"],
+            json!(true)
+        );
+        assert_eq!(
+            response_body["settings"][AGENT_NETWORKS_ENABLED],
+            json!(enabled)
+        );
+    }
+}
+
 fn with_home(value: Value, home: &Path) -> Value {
     let text = serde_json::to_string(&value).unwrap();
     serde_json::from_str(&text.replace(home.to_str().unwrap(), "{HOME}")).unwrap()
@@ -45,12 +81,69 @@ fn settings_match_the_recorded_daemon_answers() {
             std::fs::write(home.join("config.toml"), toml).unwrap();
         }
         let config = config(&home);
-        let (status, body) = settings(&config).expect(name);
+        let (status, mut body) = settings(&config).expect(name);
         assert_eq!(status, 200, "{name}");
-        assert_eq!(with_home(body, &home), case["settings"], "{name}");
+        // No browser session is recorded under a fresh home.
+        let held = body.as_object_mut().unwrap().remove("approval_page_held");
+        assert_eq!(held, Some(Value::Bool(false)), "{name}");
+        let mut expected = case["settings"].clone();
+        if crate::guard_config_load::network_alpha_eligible() {
+            expected["settings"]["network_alpha_eligible"] = json!(true);
+            expected["settings"][AGENT_NETWORKS_ENABLED] = json!(false);
+        }
+        assert_eq!(with_home(body, &home), expected, "{name}");
         let (status, body) = export(&config).expect(name);
         assert_eq!(status, 200, "{name}");
         assert_eq!(with_home(body, &home), case["export"], "{name}");
+    }
+}
+
+#[test]
+fn authenticated_settings_export_omits_local_assistance_state() {
+    use super::super::super::http::parse_get;
+    use super::super::{routes, NativeReads};
+
+    let home = temp_home("edge-settings-portable-assistance");
+    let config = config(&home);
+    let reads = NativeReads::new(None);
+    let request = parse_get(
+        b"GET /v1/settings/export HTTP/1.1\r\nHost: localhost\r\nX-Guard-Token: settings-test-value\r\n\r\n",
+    )
+    .unwrap();
+    let unauthorized =
+        parse_get(b"GET /v1/settings/export HTTP/1.1\r\nHost: localhost\r\n\r\n").unwrap();
+    assert!(routes::respond(&unauthorized, None, &config, &reads).is_none());
+
+    let (status, default_export, _, _) = routes::respond(&request, None, &config, &reads).unwrap();
+    assert_eq!(status, 200);
+    assert_eq!(default_export["settings"]["mode"], "prompt");
+    assert_eq!(default_export["settings"]["security_level"], "balanced");
+    assert!(default_export["settings"]
+        .get("context_assistance")
+        .is_none());
+
+    let configured = "[context_assistance]\nenabled=true\nruntime_id='fixture-runtime'\n[context_assistance.sources]\nworkspace_documents=true\nsource_set_id='fixture-source-set'\n";
+    for body in [
+        configured.to_owned(),
+        configured.replace("enabled=true", "enabled='invalid'"),
+    ] {
+        std::fs::write(home.join("config.toml"), &body).unwrap();
+        let (status, exported, _, _) = routes::respond(&request, None, &config, &reads).unwrap();
+        assert_eq!(status, 200);
+        let settings = &exported["settings"];
+        let portable = &settings["context_assistance"];
+        assert_eq!(portable["enabled"], false);
+        assert_eq!(portable["runtime_id"], "");
+        assert_eq!(portable["sources"]["workspace_documents"], false);
+        assert_eq!(portable["sources"]["source_set_id"], "");
+        assert!(settings.get("context_assistance_diagnostic").is_none());
+        assert!(settings.get("context_assistance_requested").is_none());
+        assert!(!exported.to_string().contains("fixture-runtime"));
+        assert!(!exported.to_string().contains("fixture-source-set"));
+        assert_eq!(
+            std::fs::read_to_string(home.join("config.toml")).unwrap(),
+            body
+        );
     }
 }
 

@@ -1,5 +1,117 @@
 //! Rename notes for names a line builds on.
-use super::project_tests::{project, prompt_map, ON};
+use super::project_tests::{app_map, app_map_in, project, ON};
+use super::rename_long_tests::sed;
+use std::path::Path;
+
+/// A harness that runs the rename command; Codex gets a patch instead.
+fn prompt_map(home: &Path, root: &Path, prompt: &str) -> Option<String> {
+    app_map(home, root, prompt, "omp")
+}
+
+/// Codex is told to edit only through apply_patch, and in 17 of 17 seeded
+/// renames it searched and patched by hand instead of running the command.
+/// Its note gives the rename as a patch it can apply as it stands: every
+/// whole-word line, old then new, and the tests to run after.
+#[cfg(not(windows))]
+#[test]
+fn a_codex_rename_opens_with_the_patch_making_it() {
+    let cache = "class Cache:
+    def _evict(self):
+        self.items.clear()
+
+    def put(self, key, value):
+        if len(self.items) > 8:
+            self._evict()
+        self._evict_later = None
+";
+    let list = [
+        ("src/pkg/cache.py", cache),
+        (
+            "tests/test_cache.py",
+            "def test_evict():\n    Cache()._evict()\n",
+        ),
+    ];
+    let (home, _project, root) = project(ON, &list);
+    let prompt = "Rename the private method `_evict` to `_evict_all` everywhere in the project.";
+    let text = app_map(home.path(), &root, prompt, "codex").unwrap();
+    let first = text.split("\n\n").nth(1).unwrap();
+    assert_eq!(
+        first,
+        "This patch makes the whole rename: each line holding `_evict` as a whole word, in every \
+file holding it, with `_evict_all` in its place; paths are from the project root. Pass it to \
+apply_patch as it stands instead of searching or opening the files, then run \
+`python -m pytest -q tests/test_cache.py`:\n\
+*** Begin Patch\n\
+*** Update File: src/pkg/cache.py\n\
+@@\n-    def _evict(self):\n+    def _evict_all(self):\n\
+@@\n-            self._evict()\n+            self._evict_all()\n\
+*** Update File: tests/test_cache.py\n\
+@@\n-    Cache()._evict()\n+    Cache()._evict_all()\n\
+*** End Patch",
+        "{text}"
+    );
+    assert!(!text.contains("sed -i"), "{text}");
+    assert!(text.contains("Every line naming `_evict`; no other project file holds it:"));
+}
+
+/// Codex reads a patch's paths from the folder it works in, so a session
+/// started in `src/` gets paths from there: `pkg/cache.py`, not
+/// `src/pkg/cache.py`, which it would read as `src/src/pkg/cache.py`.
+#[cfg(not(windows))]
+#[test]
+fn a_codex_rename_patch_reads_from_the_folder_codex_works_in() {
+    let list = [
+        ("src/pkg/cache.py", "def _evict():\n    pass\n"),
+        ("tests/test_cache.py", "def test_evict():\n    _evict()\n"),
+    ];
+    let (home, _project, root) = project(ON, &list);
+    let prompt = "Rename the function `_evict` to `_evict_all` everywhere in the project.";
+    let cwd = root.join("src");
+    let text = app_map_in(home.path(), (&root, &cwd), prompt, "codex").unwrap();
+    assert!(
+        text.contains("paths are from your working folder"),
+        "{text}"
+    );
+    assert!(text.contains("*** Update File: pkg/cache.py\n"), "{text}");
+    assert!(
+        text.contains("*** Update File: ../tests/test_cache.py\n"),
+        "{text}"
+    );
+    // Tests still run from the root, where their imports resolve.
+    let run = format!(
+        "`cd '{}' && python -m pytest -q tests/test_cache.py`",
+        root.display()
+    );
+    assert!(text.contains(&run), "{text}");
+    let at_root = app_map_in(home.path(), (&root, &root), prompt, "codex").unwrap();
+    assert!(
+        at_root.contains("*** Update File: src/pkg/cache.py\n"),
+        "{at_root}"
+    );
+    assert!(
+        at_root.contains("`python -m pytest -q tests/test_cache.py`"),
+        "{at_root}"
+    );
+}
+
+/// No patch where no command would be right either: a line building a
+/// longer name from the old one.
+#[test]
+fn a_codex_rename_gives_no_patch_where_one_replacement_is_wrong() {
+    let compiler = "class CodeGenerator:
+    def visit_Import(self, node):
+        self.write(f\"_get_default_module{self.choose_async('_async')}(context)\")
+";
+    let list = [
+        ("src/pkg/environment.py", ENVIRONMENT),
+        ("src/pkg/compiler.py", compiler),
+    ];
+    let (home, _project, root) = project(ON, &list);
+    let prompt = "Rename the internal method `_get_default_module` to `_get_default_module_impl` \
+everywhere in the project, including tests.";
+    let text = app_map(home.path(), &root, prompt, "codex").unwrap();
+    assert!(!text.contains("*** Begin Patch"), "{text}");
+}
 
 const ENVIRONMENT: &str = "class Template:
     def _get_default_module(self, ctx=None):
@@ -176,9 +288,9 @@ fn a_whole_rename_opens_with_the_command_making_it() {
             "One command makes this whole rename: it writes `_evict_all` in place of every \
 `_evict` written as a whole word, in each file holding it, then runs the tests named in it. Run \
 it instead of opening and editing each file, then check its output:\n\
-cd '{}' && perl -pi -e 's/(?<![\\w-])_evict(?![\\w-])/_evict_all/g' src/pkg/cache.py \
-tests/test_cache.py && python -m pytest -q tests/test_cache.py",
-            root.display()
+cd '{}' && {} src/pkg/cache.py tests/test_cache.py && python -m pytest -q tests/test_cache.py",
+            root.display(),
+            sed("_evict", "_evict_all")
         ),
         "{text}"
     );
@@ -209,10 +321,10 @@ def dot(a, b):
 project, including tests.";
     let text = prompt_map(home.path(), &root, prompt).unwrap();
     assert!(
-        text.contains(
-            "perl -pi -e 's/(?<![\\w-])_sumprod(?![\\w-])/_sumprod_impl/g' src/pkg/maths.py \
-&& python -m pytest -q tests/test_maths.py\n"
-        ),
+        text.contains(&format!(
+            "{} src/pkg/maths.py && python -m pytest -q tests/test_maths.py\n",
+            sed("_sumprod", "_sumprod_impl")
+        )),
         "{text}"
     );
 }
@@ -246,13 +358,13 @@ everywhere in the project, including tests.";
     assert!(!text.contains("One command makes"), "{text}");
 }
 
-/// No command where `perl` would change a line the list does not name, or
+/// No command where `sed` would change a line the list does not name, or
 /// one it should not: a changelog's released entry, a name touching a letter
-/// past ASCII, which `perl` reads as a break, or a name a string part before
+/// past ASCII, which `sed` reads as a break, or a name a string part before
 /// it builds into a longer one.
 #[cfg(not(windows))]
 #[test]
-fn a_rename_gives_no_command_where_perl_reads_the_name_apart() {
+fn a_rename_gives_no_command_where_sed_reads_the_name_apart() {
     let cache = "class Cache:\n    def _evict(self):\n        pass\n\n    def put(self):\n        self._evict()\n";
     let prompt = "Rename the private method `_evict` to `_evict_all` everywhere in the project.";
     for (path, text) in [
@@ -338,7 +450,7 @@ fn a_rename_list_is_whole_when_only_longer_names_are_left_unread() {
         ),
         "{text}"
     );
-    assert!(text.contains("perl -pi -e"), "{text}");
+    assert!(text.contains("sed -i"), "{text}");
 }
 
 /// In reStructuredText `.. _cache algorithm:` opens a link labelled
@@ -364,7 +476,7 @@ fn a_rename_leaves_a_link_label_alone() {
     );
     assert!(!text.contains("README.rst:6"), "{text}");
     assert!(
-        text.contains("perl -pi -e") && !text.contains("README.rst "),
+        text.contains("sed -i") && !text.contains("README.rst "),
         "{text}"
     );
     // Renaming `cache`, the label's `_cache` is a longer word, not the name.

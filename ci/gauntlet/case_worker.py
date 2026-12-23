@@ -19,12 +19,35 @@ from pathlib import Path
 from typing import Any
 
 from .host_process import live_ledger_groups
+from .scripted_broker_diagnostics import API_READ_CASE, case_evidence
 
 REPO = Path(__file__).resolve().parents[2]
 
 
 def _result_path(workdir: Path, scenario_id: str) -> Path:
     return workdir / f"{scenario_id}.result.json"
+
+
+class CaseWorkerDiedError(RuntimeError):
+    """The worker exited without writing its result: no Guard verdict was ever recorded.
+
+    Host memory pressure or a crashed interpreter can end a worker mid-case. That says
+    nothing about Guard, so the scheduler may record it as a ``harness-error`` for that
+    one case instead of abandoning every other case in the attempt.
+    """
+
+    def __init__(self, scenario_id: str, returncode: int, stderr_tail: str) -> None:
+        super().__init__(f"case worker for {scenario_id} failed before producing a result")
+        self.scenario_id = scenario_id
+        self.returncode = returncode
+        self.stderr_tail = stderr_tail
+
+
+def _tail(path: Path, limit: int = 600) -> str:
+    with suppress(OSError):
+        data = path.read_bytes()[-limit:]
+        return data.decode("utf-8", "replace").strip()
+    return ""
 
 
 def _kill_group(pgid: int) -> None:
@@ -50,8 +73,9 @@ class SubprocessCaseWorker:
         self.scenario_id = scenario_id
         self._result = _result_path(workdir, label)
         self._groups = workdir / f"{label}.groups"
+        self._stderr = workdir / f"{label}.stderr.txt"
         out = (workdir / f"{label}.stdout.txt").open("wb")
-        err = (workdir / f"{label}.stderr.txt").open("wb")
+        err = self._stderr.open("wb")
         self._files = (out, err)
         try:
             self.process = subprocess.Popen(
@@ -94,7 +118,7 @@ class SubprocessCaseWorker:
         self._reap_group()
         self._close()
         if returncode != 0 or not self._result.is_file():
-            raise RuntimeError(f"case worker for {self.scenario_id} failed before producing a result")
+            raise CaseWorkerDiedError(self.scenario_id, returncode, _tail(self._stderr))
         return json.loads(self._result.read_text(encoding="utf-8"))
 
     def terminate(self) -> None:
@@ -181,9 +205,27 @@ def main() -> int:
         temporary.write_text(json.dumps({"assessment": case["assessment"], "case": case}), encoding="utf-8")
         os.replace(temporary, result)
         return 0
-    scenario = next(s for s in load_catalog() if s.id == spec["scenario_id"])
+    task = None
+    if "comparison" in spec:
+        from .frozen_core import worker_task
+
+        scenario, task = worker_task(spec["scenario_id"], spec["comparison"])
+    else:
+        scenario = next(s for s in load_catalog() if s.id == spec["scenario_id"])
     if spec.get("harness", "omp") != "omp":
+        from .contained_entry_cases import SANDBOX_FLOOR_VARIABLE
+        from .enforced_mode import ADVISORY, MODE_VARIABLE
         from .harness_case import run_harness_case
+        from .scripted_lane import SCRIPTED_DRIVER
+
+        # Only the scripted lane's floor pass sets this; an inherited value never turns it on.
+        os.environ.pop(SANDBOX_FLOOR_VARIABLE, None)
+        if spec.get("sandbox_floor"):
+            os.environ[SANDBOX_FLOOR_VARIABLE] = "on"
+        # Both scripted passes judge in advisory mode, so the floor compares the sandbox off and on.
+        # An enforced mode inherited from the lane would turn the box on in the nominal pass too.
+        if spec.get("driver") == SCRIPTED_DRIVER:
+            os.environ[MODE_VARIABLE] = ADVISORY
 
         case = run_harness_case(
             scenario,
@@ -194,6 +236,8 @@ def main() -> int:
             identity=identity,
             timeout=float(spec["timeout"]),
             model=spec.get("harness_model"),
+            driver=spec.get("driver", "live"),
+            **({"comparison_task": task} if task else {}),
         )
         case.setdefault("guard_observations", [])
     else:
@@ -207,10 +251,30 @@ def main() -> int:
             timeout=float(spec["timeout"]),
             attempt=int(spec.get("attempt", 1)),
         )
+    broker_diagnostics = {}
+    if scenario.id == API_READ_CASE and spec.get("driver") in ("host", "scripted"):
+        from .broker_cases import BROKER_CHECK
+
+        filesystem = case.get("filesystem")
+        route_check = filesystem.get(BROKER_CHECK) if isinstance(filesystem, dict) else None
+        broker_diagnostics = case_evidence(case, driver=spec["driver"], route_check=route_check)
     result = Path(spec["result"])
     temporary = result.with_suffix(".tmp")
     temporary.write_text(
-        json.dumps({"assessment": case["assessment"], "guard_observations": case["guard_observations"]}),
+        json.dumps(
+            {
+                "assessment": case["assessment"],
+                "guard_observations": case["guard_observations"],
+                # A scripted run's per-command routes and exits, for the box compatibility report.
+                **({"scripted": case["scripted"]} if "scripted" in case else {}),
+                **({"broker_diagnostics": broker_diagnostics} if broker_diagnostics else {}),
+                # Redacted when recorded; names the refusal a bare class name hides.
+                **({"execution_error_chain": case["execution_error_chain"]} if "execution_error_chain" in case else {}),
+                **({"fixture_links": case["fixture_links"]} if "fixture_links" in case else {}),
+                # Per-run stage timers of the contained runs, for the box overhead ranking.
+                **({"box_stages": case["box_stages"]} if case.get("box_stages") else {}),
+            }
+        ),
         encoding="utf-8",
     )
     os.replace(temporary, result)

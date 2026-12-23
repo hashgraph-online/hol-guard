@@ -45,6 +45,9 @@ fn is_mcp_tool(tool: &str) -> bool {
         || lowered == "mcp"
         || lowered == "mcptool"
         || lowered == "mcp_tool"
+        // Grok's MCP dispatchers: the tool they call is in their input.
+        || lowered == "use_tool"
+        || lowered == "callmcptool"
         || lowered.contains("filesystem__")
         || (tool.contains('/') && !tool.starts_with('/'))
 }
@@ -415,6 +418,12 @@ pub(super) fn infer_action_type(
     if is_config_tool(tool) {
         return (PreToolActionTypeV1::Config, PreToolOperationV1::Set);
     }
+    // Oh My Pi names its search tool `web_search`. Its `search` token is also a
+    // file-read term, so the read branch below typed every web query as a local
+    // file read and sent it to review instead of the plain-search proof.
+    if tool_matches(tool, &["web_search", "websearch"]) {
+        return (PreToolActionTypeV1::Network, PreToolOperationV1::Request);
+    }
     if is_file_write_tool(tool) {
         return (PreToolActionTypeV1::FileWrite, PreToolOperationV1::Write);
     }
@@ -434,7 +443,10 @@ pub(super) fn infer_action_type(
     if is_network_tool(tool) || !signals.url_values.is_empty() {
         return (PreToolActionTypeV1::Network, PreToolOperationV1::Request);
     }
-    if signals.command.is_some() && (tool.is_empty() || is_command_tool(tool)) {
+    // Claude Code's and Qoder's `Monitor` runs its `command` in the shell
+    // and streams the output back, so the command is judged as one.
+    if signals.command.is_some() && (tool.is_empty() || tool == "Monitor" || is_command_tool(tool))
+    {
         return (PreToolActionTypeV1::Command, PreToolOperationV1::Execute);
     }
     if event_compact.contains("beforeshellexecution") {

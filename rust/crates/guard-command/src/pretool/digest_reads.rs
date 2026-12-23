@@ -7,8 +7,10 @@
 //! exactly as `wc` operands are, and a digest tells less about a file than the
 //! bytes `od` already prints.
 //!
-//! The check forms stay reviewed: `-c` makes the operand a list of other files
-//! to open, which is a different reach from the paths the proof screened.
+//! The check form, `-c`, makes each operand a list of other files to open.
+//! Each list and every name it holds pass the same screen as an operand
+//! (see `digest_check_list`), and a list piped in on standard input, which
+//! the proof cannot read, keeps the review.
 
 use super::safe_reads::{command_read_target, verified_path_context};
 
@@ -98,7 +100,7 @@ pub(in crate::pretool) fn safe_openssl_digest_arguments(
         operands = true;
         if argument == "-"
             || (argument.starts_with('-') && !separator)
-            || !digest_target(argument, context)
+            || !print_target(argument, context)
         {
             return false;
         }
@@ -136,6 +138,44 @@ fn digest_target(argument: &str, context: super::PathContext<'_>) -> bool {
         && command_read_target(argument, context, false)
 }
 
+fn print_target(argument: &str, context: super::PathContext<'_>) -> bool {
+    digest_target(argument, context) || note_patch(argument, context).is_some()
+}
+
+// Keep removed lines out of document reads and checksum lists. A Git
+// preview must additionally screen the contents before parsing the patch.
+pub(super) fn note_patch(
+    argument: &str,
+    context: super::PathContext<'_>,
+) -> Option<(std::path::PathBuf, Vec<u8>)> {
+    if !verified_path_context(context.home_dir, context.cwd)
+        || !argument.ends_with(".patch") && !argument.ends_with(".diff")
+        || argument.split('/').any(|part| part == "..")
+    {
+        return None;
+    }
+    let path = super::digest_check_list::resolve(argument, context)?;
+    let home =
+        crate::runtime_read_paths::canonicalize_text(std::path::Path::new(context.home_dir?))
+            .ok()?;
+    if !super::read_paths::allowances::agent_notes::note_location(&path, &home)
+        || guard_secure_fs::contains_symlink_component(&path)
+        || !super::read_paths::resolved_location_allowed(
+            &path,
+            context.home_dir,
+            context.cwd,
+            false,
+        )
+    {
+        return None;
+    }
+    let bytes = guard_secure_fs::read_stable(&path, 1024 * 1024, false)
+        .ok()?
+        .bytes;
+    (!bytes.contains(&0) && (bytes.starts_with(b"diff --git ") || bytes.starts_with(b"--- ")))
+        .then_some((path, bytes))
+}
+
 fn safe_digest_with_targets(
     arguments: &[String],
     piped_input: bool,
@@ -146,6 +186,13 @@ fn safe_digest_with_targets(
     let mut separator = false;
     let mut algorithm = false;
     let mut saw_target = false;
+    let check = arguments
+        .iter()
+        .take_while(|argument| argument.as_str() != "--")
+        .any(|argument| matches!(argument.as_str(), "-c" | "--check"));
+    if check && !allow_targets {
+        return false;
+    }
     for argument in arguments {
         if algorithm {
             algorithm = false;
@@ -160,25 +207,42 @@ fn safe_digest_with_targets(
             continue;
         }
         if !operands && argument.starts_with('-') && argument != "-" {
-            if !printing_option(argument, &mut algorithm) {
+            if !(printing_option(argument, &mut algorithm) || (check && check_option(argument))) {
                 return false;
             }
             continue;
         }
         operands = true;
         if argument == "-" {
-            if !piped_input {
+            if !piped_input || check {
                 return false;
             }
         } else if !allow_targets
             || (argument.starts_with('-') && !separator)
-            || !digest_target(argument, context)
+            || if check {
+                !digest_target(argument, context) || !listed_targets(argument, context)
+            } else {
+                !print_target(argument, context)
+            }
         {
             return false;
         }
         saw_target = true;
     }
-    !algorithm && (saw_target || piped_input)
+    !algorithm && (saw_target || (piped_input && !check))
+}
+
+/// `-c` and the options that only change how a check reports.
+fn check_option(argument: &str) -> bool {
+    matches!(
+        argument,
+        "-c" | "--check" | "-s" | "--status" | "-w" | "--warn" | "--strict" | "--ignore-missing"
+    )
+}
+
+fn listed_targets(list: &str, context: super::PathContext<'_>) -> bool {
+    super::digest_check_list::listed_files(list, context)
+        .is_some_and(|names| names.iter().all(|name| digest_target(name, context)))
 }
 
 /// Options that only choose how the digest is printed. `-c`, and the options

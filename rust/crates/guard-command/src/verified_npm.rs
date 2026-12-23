@@ -75,6 +75,9 @@ pub struct ExecutionEnvironment {
     pub library_search_paths: BTreeMap<String, String>,
     /// Whether the stamped environment was a well-formed object at all.
     pub well_formed: bool,
+    /// `node_options_inert`: the hook saw `NODE_OPTIONS` holding only heap
+    /// and diagnostic flags.
+    pub node_options_inert: bool,
 }
 
 impl ExecutionEnvironment {
@@ -111,6 +114,8 @@ impl ExecutionEnvironment {
         if let Some(Value::String(home)) = object.get("home") {
             environment.home = Some(home.clone());
         }
+        environment.node_options_inert =
+            object.get("node_options_inert") == Some(&Value::Bool(true));
         if let Some(Value::Object(stamped)) = object.get("library_search_paths") {
             for (name, item) in stamped {
                 match item {
@@ -250,7 +255,7 @@ pub fn npmrc_redirects_fetch(path: &Path) -> bool {
     if !metadata.is_file() || metadata.len() > MAX_NPMRC_BYTES {
         return true;
     }
-    let Ok(text) = fs::read_to_string(path) else {
+    let Ok(text) = crate::pretool::regular_file::read_regular_to_string(path) else {
         return true;
     };
     // Python's `splitlines` also ends a line at a bare `\r`, and npm's ini
@@ -374,7 +379,10 @@ pub fn verified_npm_version(
     if fs::metadata(&package_json).ok()?.len() > MAX_PACKAGE_JSON_BYTES {
         return None;
     }
-    let manifest: Value = serde_json::from_str(&fs::read_to_string(&package_json).ok()?).ok()?;
+    let manifest: Value = serde_json::from_str(
+        &crate::pretool::regular_file::read_regular_to_string(&package_json).ok()?,
+    )
+    .ok()?;
     let manifest = manifest.as_object()?;
     if manifest.get("name").and_then(Value::as_str) != Some("npm") {
         return None;

@@ -4,11 +4,13 @@ members = [
     "crates/guard-alloc-probe",
     "crates/guard-adapter-detection",
     "crates/guard-archive",
+    "crates/guard-browser-relay",
     "crates/guard-contained-process",
     "crates/guard-context-assistance",
+    "crates/guard-egress-broker",
     "crates/guard-cigar-release",
-    "crates/guard-cigar-install",
     "crates/guard-cigar-artifacts",
+    "crates/guard-cigar-native",
     "crates/guard-command",
     "crates/guard-command-catalog-data",
     "crates/guard-contracts",
@@ -17,10 +19,13 @@ members = [
     "crates/guard-scanner",
     "crates/guard-seatbelt",
     "crates/guard-secure-fs",
+    "crates/guard-swarm",
+    "crates/guard-undo-journal",
     "crates/guard-hook-core",
     "crates/guard-hook-payload",
     "crates/guard-policy-snapshot",
     "crates/guard-policy-bundle",
+    "crates/guard-provider-integrations",
     "crates/guard-pack-compiler",
     "crates/guard-plugin-kit",
     "crates/guard-plugin-telemetry",
@@ -146,6 +151,8 @@ scrypt = "0.11.0"
 base32ct = { version = "0.2.0", features = ["alloc"] }
 sysinfo = "=0.37.2"
 thiserror = "2.0.16"
+# Keep synthetic certificate tests on a single release compatible with Rust 1.89.
+time = "=0.3.53"
 windows-permissions = "0.2.4"
 toml = { version = "0.8.23", features = ["preserve_order"] }
 roxmltree = "0.21.1"

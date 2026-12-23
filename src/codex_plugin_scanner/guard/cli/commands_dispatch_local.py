@@ -21,12 +21,19 @@ if TYPE_CHECKING:
     from .protect_approvals import _queue_local_protect_approvals, _suppress_package_shim_allow_output
 
 
+from ...models import RequiredScanEvidenceUnavailableError
 from ..approval_gate_nudge import approval_gate_posture
 from ..package_shim_status import PACKAGE_SHIM_STATUS_FD_ENV_VAR
 from . import protect_output as _protect_output
 from ._commands_shared import *
+from .commands_dispatch_contained import (
+    _run_guard_execute_contained_test_command,
+    _run_guard_pytest_contained_command,
+)
 from .commands_parser_helpers import *
+from .install_failure import report_install_failure
 from .network_status_command import load_network_status_payload
+from .update_preload import emit_update_result
 
 _EPHEMERAL_SIGNED_APPROVAL_PLACEHOLDER = _protect_output._EPHEMERAL_SIGNED_APPROVAL_PLACEHOLDER
 _protect_payload_for_human_output = _protect_output._protect_payload_for_human_output
@@ -85,104 +92,6 @@ def _migrate_legacy_macos_secrets(store: GuardStore) -> None:
                 method(allow_interactive=allow_interactive)
             allow_interactive = False
 
-
-def _run_guard_pytest_contained_command(
-    args: argparse.Namespace,
-    *,
-    input_text: str | None = None,
-    output_stream: TextIO | None = None,
-) -> int:
-    """Run pytest only after the versioned OS containment profile is active."""
-
-    del input_text, output_stream
-    from ..runtime.restricted_pytest import RestrictedPytestError, run_restricted_pytest
-
-    command = list(getattr(args, "pytest_command", []) or [])
-    try:
-        return run_restricted_pytest(
-            command,
-            workspace=Path(str(args.workspace)) if getattr(args, "workspace", None) else Path.cwd(),
-            cwd=Path(str(args.cwd)) if getattr(args, "cwd", None) else Path.cwd(),
-            timeout_seconds=int(args.timeout_seconds),
-            read_only_workspace=bool(getattr(args, "read_only_workspace", False)),
-        )
-    except RestrictedPytestError as error:
-        print(f"{error.reason_code}: {error}", file=sys.stderr)
-        return error.exit_code
-
-def _run_guard_execute_contained_test_command(
-    args: argparse.Namespace,
-    *,
-    guard_home: Path | None = None,
-    workspace: Path | None = None,
-    context: HarnessContext | None = None,
-    store: GuardStore | None = None,
-    **_kwargs: object,
-) -> int:
-    from ..desktop_core_currency import OUT_OF_SYNC_REASON, superseded_desktop_core
-    from ..hook_execution_environment import HOOK_EXECUTION_ENVIRONMENT_KEY, collect_hook_execution_environment
-    from ..runtime.contained_test_hook import read_contained_test_request, run_authorized_contained_test
-    from ..runtime.restricted_pytest import RestrictedPytestError
-    from ..runtime.restricted_workspace_grant_lookup import grant_store
-    from .commands_hook_native_authority import try_native_hook_authority
-
-    if guard_home is None or workspace is None or context is None or store is None:
-        return 126
-
-    def execution_workspace(original: dict[str, object]) -> Path:
-        if "cwd" not in original:
-            return workspace
-        try:
-            return Path(str(original["cwd"])).resolve(strict=True)
-        except (OSError, RuntimeError) as error:
-            raise RestrictedPytestError(
-                "guard_contained_test_rejected", f"Execution directory is unavailable: {error}",
-            ) from error
-
-    request_validated = False
-    try:
-        payload = read_contained_test_request(
-            Path(args.request_file), str(args.request_sha256), workspace=workspace,
-        )
-        request_validated = True
-        # A CLI that Desktop has replaced cannot reach the resident that
-        # follows the new Core. Say so now instead of after every
-        # acknowledgement window has run out.
-        superseded = superseded_desktop_core()
-        if superseded is not None:
-            raise RestrictedPytestError(OUT_OF_SYNC_REASON, superseded.message())
-        # The workspace sandbox asks this store for the grant it is widened by.
-        with grant_store(store):
-            return run_authorized_contained_test(
-                payload, workspace=workspace, timeout_seconds=int(args.timeout_seconds),
-                home_dir=context.home_dir,
-                authorize=lambda original: try_native_hook_authority(
-                    # The adapter snapshots the hook payload before stamping it, so
-                    # declare the environment this process will launch the command
-                    # from rather than letting Rust fall back to the resident's.
-                    payload={
-                        **original,
-                        "guard_containment_receipt_only": True,
-                        HOOK_EXECUTION_ENVIRONMENT_KEY: collect_hook_execution_environment(),
-                    },
-                    harness=str(getattr(args, "harness", "omp")), home_dir=context.home_dir,
-                    guard_home=guard_home,
-                    workspace=execution_workspace(original),
-                    store=store,
-                ),
-            )
-    except RestrictedPytestError as error:
-        print(f"{error.reason_code}: {error}", file=sys.stderr)
-        return error.exit_code
-    finally:
-        # A validated request is single-use. The sink removes it for every
-        # harness because an OMP or Pi call that moves to the background settles
-        # before its job reads the request, so the extension cannot.
-        if request_validated:
-            with suppress(OSError):
-                request_file = Path(args.request_file)
-                request_file.unlink(missing_ok=True)
-                request_file.parent.rmdir()
 
 def _run_guard_ack_bound_bash_command(
     args: argparse.Namespace, *, guard_home: Path | None = None,
@@ -260,8 +169,6 @@ def _run_guard_command_inspection_command(
 
         guard_home = resolve_guard_home(getattr(args, "guard_home", None) or getattr(args, "home", None))
         return run_extension_controls_command(args, guard_home=guard_home, output_stream=output_stream)
-    from ..native_daemon_client import GuardDaemonRequestError
-    from ..runtime.command_inspection import unavailable_command_inspection
     from .extension_controls_commands import _client
 
     command_command = str(getattr(args, "command_command", ""))
@@ -295,27 +202,21 @@ def _run_guard_command_inspection_command(
             raise ValueError("Command text cannot be empty")
         guard_home = resolve_guard_home(getattr(args, "guard_home", None) or getattr(args, "home", None))
         workspace, home = Path.cwd(), Path.home()
-        try:
-            from ..native_daemon_manage import ensure_guard_daemon
+        from ..native_daemon_manage import ensure_guard_daemon
+        from .command_inspection_client import inspect_through_daemon
 
-            try:
-                payload = _client(guard_home).inspect_command({
-                    "command": command_text, "cwd": str(workspace), "home_dir": str(home),
-                })
-            except GuardDaemonRequestError:
-                try:
-                    ensure_guard_daemon(guard_home, home_dir=home)
-                except RuntimeError as error:
-                    raise GuardDaemonRequestError(str(error)) from error
-                payload = _client(guard_home).inspect_command({
-                    "command": command_text, "cwd": str(workspace), "home_dir": str(home),
-                })
-        except GuardDaemonRequestError:
-            payload = unavailable_command_inspection(command_text, cwd=workspace, home_dir=home)
+        payload = inspect_through_daemon(
+            command_text, guard_home=guard_home, workspace=workspace, home=home,
+            client_for=_client, ensure_daemon=ensure_guard_daemon,
+        )
     except ValueError as error:
         print(f"Error: {error}", file=sys.stderr)
         return 2
     payload["mode"] = command_command
+    if command_command == "explain" and payload.get("status") != "native_unavailable":
+        from .command_inspection_client import effect_reach
+
+        payload["effect_reach"] = effect_reach(command_text)
     _emit("command-inspection", payload, bool(getattr(args, "json", False)))
     return 2 if payload.get("status") == "native_unavailable" else 0
 
@@ -330,6 +231,24 @@ def _run_guard_scan_command(
     input_text: str | None = None,
     output_stream: TextIO | None = None,
 ) -> int:
+    revision = getattr(args, "source_revision", None)
+    commit = getattr(args, "commit_object", None)
+    if revision is not None or commit is not None:
+        from ..schemas.release_scan import scan_release
+
+        if not revision or not commit or getattr(args, "deep", False):
+            print("Use --source-revision and --commit-object together without --deep.", file=sys.stderr)
+            return 2
+        try:
+            payload = scan_release(Path(args.target), revision, Path(commit), args.cisco_mode)
+        except RequiredScanEvidenceUnavailableError:
+            # The shared dispatch renders the fixed scan-evidence error.
+            raise
+        except (OSError, RuntimeError, ValueError):
+            print("Cannot verify this source. Check the commit, clean text files and native runtime.", file=sys.stderr)
+            return 2
+        _emit("scan", payload, args.json or args.consumer_mode)
+        return 0
     if getattr(args, "deep", False):
         scan_type = str(args.target)
         if scan_type not in {"skills", "mcp"}:
@@ -386,11 +305,9 @@ def _run_guard_update_command(
         )
         return 0
     dry_run = bool(getattr(args, "dry_run", False))
-    store: GuardStore | None
+    store: GuardStore | None = None
     update_store_error: OSError | RuntimeError | sqlite3.Error | None = None
-    if dry_run:
-        store = None
-    else:
+    if not dry_run:
         try:
             store = GuardStore(guard_home)
             _migrate_legacy_macos_secrets(store)
@@ -420,7 +337,7 @@ def _run_guard_update_command(
         notes = [str(item) for item in (notes_value if isinstance(notes_value, list) else []) if isinstance(item, str)]
         notes.append(f"Skipped local Guard repair during update: {update_store_error}")
         payload["notes"] = notes
-    _emit("update", payload, getattr(args, "json", False))
+    emit_update_result(_emit, payload, getattr(args, "json", False))
     return exit_code
 
 def _run_guard_protect_command(
@@ -475,6 +392,7 @@ def _run_guard_protect_command(
             config=config,
             current_config_provider=current_protect_config,
             unsafe_raw_output=bool(getattr(args, "unsafe_raw_output", False)),
+            package_shim=bool(getattr(args, "package_shim_ui", False)),
         )
     except NativeProtectRequestError as error:
         return _emit_protect_resident_failure(error)
@@ -489,6 +407,7 @@ def _run_guard_protect_command(
             response_payload,
             harness=harness,
         ),
+        requested_dry_run=bool(getattr(args, "dry_run", False)),
     )
     wait_result: dict[str, object] | None = None
     if (
@@ -542,6 +461,7 @@ def _run_guard_protect_command(
                         # here, by the install that waited on them, and only
                         # here.
                         waited_request_ids=tuple(request_ids),
+                        package_shim=bool(getattr(args, "package_shim_ui", False)),
                     )
                 except NativeProtectRequestError as error:
                     return _emit_protect_resident_failure(error)
@@ -694,10 +614,7 @@ def _run_guard_dashboard_command(
         "dashboard",
         {
             "generated_at": _now(),
-            "approval_center_url": result.approval_center_url,
-            "browser_url": result.browser_url,
-            "opened": result.opened,
-            "reason": result.reason,
+            **{key: value for key, value in result.to_payload().items() if key != "error"},
             **({"error": result.error} if result.error else {}),
         },
         getattr(args, "json", False),
@@ -816,14 +733,23 @@ def _run_guard_install_command(
                 _now(),
             )
     except ValueError as error:
-        print(str(error), file=sys.stderr)
+        report_install_failure(error, bool(getattr(args, "json", False)), output_stream)
         return 2
+    except RuntimeError as error:
+        if not getattr(args, "json", False):
+            raise
+        # A JSON caller (Desktop's harness rebind) reads stdout only.
+        report_install_failure(error, True, output_stream)
+        return 1
     if native_repair is not None:
         payload["native_runtime_repair"] = native_repair
     if not bool(getattr(args, "dry_run", False)):
-        from ..adapters.harness_mcp_discovery import observe_configured_mcp_servers
+        from ..mcp_discovery_client import observe_configured_mcp_servers
 
         observe_configured_mcp_servers(store, context=context, seen_at=_now())
+        from .install_daemon_prewarm import prewarm_after_install
+
+        prewarm_after_install(context.guard_home, home_dir=context.home_dir)
     _emit("install", payload, getattr(args, "json", False))
     return 0
 

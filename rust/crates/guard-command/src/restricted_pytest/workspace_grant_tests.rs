@@ -331,12 +331,38 @@ fn an_invalid_grant_or_unlocatable_program_is_refused() {
         "darwin",
     )
     .is_err());
-    // A shared directory name grants no state, though the network grant holds.
-    let mut shared = grant(&["state-dir-read"]);
-    shared.name = "ssh".to_owned();
-    assert!(widened(&layout, &shared, "darwin").is_err());
-    shared.capabilities = vec!["loopback-network".to_owned()];
-    assert!(widened(&layout, &shared, "darwin").is_ok());
+}
+
+#[test]
+fn a_name_with_no_state_directory_runs_without_the_state_capabilities() {
+    let layout = Layout::new("stateless");
+    // A shared or credential home name, a script name and a name that is not
+    // plain have no `~/.<name>`: the grant still runs, with the state
+    // capabilities dropped and denied, and only the network grant kept.
+    for name in ["ssh", "git", "check.sh", "Lanectl"] {
+        let mut stateless = grant(&GRANT_CAPABILITIES);
+        stateless.name = name.to_owned();
+        let plan = widened(&layout, &stateless, "darwin").unwrap();
+        assert_eq!(plan["capabilities"], json!(["loopback-network"]), "{name}");
+        assert_eq!(plan["read_only_roots"], json!([]), "{name}");
+        assert_eq!(plan["grant_identity_hash"], HASH, "{name}");
+        // The profile rules accept the plan as it stands.
+        let kept: Vec<String> = serde_json::from_value(plan["capabilities"].clone()).unwrap();
+        let rules = rules(&kept, &[], Some(&layout.home)).unwrap();
+        assert!(rules.reads.is_empty() && rules.writes.is_empty(), "{name}");
+        assert!(!rules.network.is_empty(), "{name}");
+        stateless.capabilities = vec!["state-dir-read".to_owned()];
+        let plan = widened(&layout, &stateless, "darwin").unwrap();
+        assert_eq!(plan["capabilities"], json!([]), "{name}");
+        assert_eq!(plan["read_only_roots"], json!([]), "{name}");
+    }
+    // A plain name keeps its state directory.
+    let plan = widened(&layout, &grant(&GRANT_CAPABILITIES), "darwin").unwrap();
+    assert_eq!(plan["capabilities"], json!(GRANT_CAPABILITIES));
+    assert_eq!(
+        plan["read_only_roots"],
+        json!([layout.home.join(".lanectl")])
+    );
 }
 
 #[test]

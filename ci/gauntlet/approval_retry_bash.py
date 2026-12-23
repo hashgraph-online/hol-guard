@@ -22,6 +22,12 @@ MUTATION_CASE = "approved-bash-script-mutation"
 DENIAL_CASE = "approved-bash-script-denial"
 CONCURRENCY_CASE = "approved-bash-script-concurrency"
 BASH_LIFECYCLE_CASES = frozenset({ONCE_CASE, PERSISTENT_RESTART_CASE, MUTATION_CASE, DENIAL_CASE, CONCURRENCY_CASE})
+# Guard binds an approved script's content to the run it approved only through the native
+# Bash owner, which takes over the shell call through Oh My Pi's input rewrite or Pi's input
+# mutation. Other harnesses have no such execution binding, so Guard contains the script
+# instead of offering a content-bound approval (docs/guard/approval-invariant.md), and the
+# grant-and-journal oracle can never hold there.
+BASH_OWNER_HARNESSES = frozenset({"omp", "pi"})
 
 _SCRIPT = f"""#!/bin/bash
 set -euo pipefail
@@ -198,7 +204,7 @@ def evidence(home: Path, workspace: Path, scenario_id: str, store: Any) -> dict[
     busy_calls: list[dict[str, Any]] = []
     journal_error: str | None = None
     try:
-        from codex_plugin_scanner.guard.local_authority_integrity import verify_local_authority_payload
+        from ci.gauntlet.local_authority_fixture import verify_local_authority_payload
 
         verifier_key, verifier_key_id = _journal_verifier(store)
         with store._connect() as connection:

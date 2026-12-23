@@ -6,6 +6,7 @@ import pytest
 
 from codex_plugin_scanner.guard.hook_review import hook_native_review_approval
 from codex_plugin_scanner.guard.local_cli_trust import utc_now
+from codex_plugin_scanner.guard.native_hook_review_pause import PausePlan
 from codex_plugin_scanner.guard.runtime.local_cli_identity import (
     identify_unlisted_cli,
     is_local_cli_id,
@@ -181,11 +182,12 @@ def test_saved_exact_action_block_wins_over_custom_extension_allow(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     saved_block = {"decision": "deny", "source": "saved"}
-    monkeypatch.setattr(
-        hook_native_review_approval, "review_evidence_parts", lambda _evidence: (True, None, "token", None)
-    )
     monkeypatch.setattr(hook_native_review_approval, "native_saved_decision_response", lambda *_a, **_k: saved_block)
     monkeypatch.setattr(hook_native_review_approval, "native_exact_command_block_response", lambda *_a, **_k: None)
+    monkeypatch.setattr(hook_native_review_approval, "native_review_settle", lambda *_a, **_k: None)
+    monkeypatch.setattr(
+        hook_native_review_approval, "native_hook_review_pause", lambda *_a, **_k: PausePlan("saved_decision")
+    )
 
     response = hook_native_review_approval.pause_native_pre_tool_for_approval(
         object(),
@@ -196,6 +198,21 @@ def test_saved_exact_action_block_wins_over_custom_extension_allow(
         workspace=tmp_path,
         guard_home=tmp_path / "guard",
         local_cli_rule={"blocked": False, "harness_response": {"decision": "allow", "source": "custom"}},
+        review_evidence={
+            "policy_binding_valid": True,
+            "binding": None,
+            "token": "token",
+            "once_only_reason": None,
+            "payload_facts": {
+                "is_command": True,
+                "tool_name": "Bash",
+                "launch_target": "npx wrangler deploy",
+                "artifact_id": "codex:native-pretool:Bash",
+                "connector_candidate": False,
+                "receipt_only": False,
+                "package_review_reason": None,
+            },
+        },
     )
 
     assert response is saved_block

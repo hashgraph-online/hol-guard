@@ -8,13 +8,14 @@ the Rust command model into the Python type and is not a PreToolUse authority.
 from __future__ import annotations
 
 import json
+import re
+import shlex
 import time
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 from .native_resident_client import native_resident_client_request
-from .native_route_receipt import record_native_hook_result
 from .native_runtime import _isolated_environment, _native_error, native_runtime_status
 from .native_runtime_resilience import (
     native_record_overload,
@@ -102,6 +103,26 @@ _ALLOWING_POLICY_ACTIONS = {"allow", "warn"}
 # and `command test`) report the floor and enforce nothing, so a reapproval or
 # containment floor is an answer to show, not a missing one.
 _COMMAND_REVIEW_ACTIONS = {"allow", "review", "require-reapproval", "sandbox-required", "block"}
+# A reapproval or containment floor is a hold; a reply that pairs one with an
+# allow decision is malformed.
+REVIEW_TIER_ACTIONS = frozenset({"require-reapproval", "sandbox-required"})
+# ``sh [options] -c script`` as the runtime reads it in ``shell_options::carries_script``.
+# Matching the raw text keeps an operator, a quoted option or a second word from
+# passing as part of the script.
+_INLINE_SCRIPT = re.compile(
+    r"""
+    (?:sh|bash|dash|ash)[ \t]+
+    (?:--(?:norc|noprofile)[ \t]+)*
+    (?:
+        [-+][euxvfCET]+[ \t]+
+        | [-+][euxvfCET]*o[ \t]+(?:errexit|nounset|xtrace|verbose|noglob|noclobber|errtrace|functrace|pipefail)[ \t]+
+        | [-+][euxvfCET]*O[ \t]+(?:extglob|globstar|failglob|inherit_errexit|lastpipe)[ \t]+
+    )*
+    -[euxvfCET]*c[euxvfCET]*[ \t]+
+    (?P<script>(?:'[^']*' | "(?:[^"\\]|\\.)*" | \\' | [\w./-])+)
+    """,
+    re.VERBOSE | re.ASCII,
+)
 
 
 def _valid_generic_result_fields(payload: dict[str, Any]) -> bool:
@@ -165,6 +186,31 @@ def _decode_generic_pre_tool(payload: object) -> dict[str, Any] | None:
     return payload if payload["decision"] == expected_decision else None
 
 
+def _model_answers_command(model: dict[str, Any], command: str) -> bool:
+    """Whether the reply models ``command``, or the one script an inline shell in it runs.
+
+    The runtime models ``bash -c 'git status'`` as ``git status``. That text is
+    accepted only as the literal last word of the requested shell command, so a
+    reply about any other command is still refused.
+    """
+    text = model.get("normalized_text")
+    if not isinstance(text, str):
+        return False
+    if text == command:
+        return True
+    if model.get("confidence") != "exact":
+        return False
+    return text == _inline_script(command)
+
+
+def _inline_script(command: str) -> str | None:
+    """The script of ``sh [options] -c script``, or None for any other shape."""
+    match = _INLINE_SCRIPT.fullmatch(command)
+    if match is None or any(character in command for character in "$`\n\r"):
+        return None
+    return shlex.split(match["script"])[0].strip() or None
+
+
 def _decode_pre_tool(payload: object, *, command: str) -> dict[str, Any] | None:
     if isinstance(payload, dict) and "action" in payload:
         return _decode_generic_pre_tool(payload)
@@ -187,11 +233,13 @@ def _decode_pre_tool(payload: object, *, command: str) -> dict[str, Any] | None:
         or not reason
         or not isinstance(explicitly_benign, bool)
         or not isinstance(model, dict)
-        or model.get("normalized_text") != command.strip()
+        or not _model_answers_command(model, command.strip())
     ):
-        return record_native_hook_result("native_fail_safe", None)
+        return None
     if explicitly_benign != (decision == "allow" and action == "allow"):
-        return record_native_hook_result("native_fail_safe", None)
+        return None
+    if action in REVIEW_TIER_ACTIONS and decision != "deny":
+        return None
     return payload
 
 
@@ -205,6 +253,7 @@ def review_pre_tool_native(
     timeout_seconds: float = 0.5,
     record_health: bool = True,
     extension_evidence: bool = False,
+    timeout_ceiling_seconds: float = 1.0,
 ) -> dict[str, Any] | None:
     """Return the Rust PreToolUse decision, or None when native cannot decide.
 
@@ -229,6 +278,10 @@ def review_pre_tool_native(
     ``command_extensions`` evidence with the decision. A caller that resolves
     the review against those controls needs it, and fails closed on a reply
     that carries none.
+
+    ``timeout_ceiling_seconds`` bounds ``timeout_seconds``. A hook keeps the
+    one-second default; a diagnostic caller that enforces nothing, such as
+    command inspection, may raise it to wait for a warming runtime.
     """
     status = native_runtime_status()
     if (
@@ -239,8 +292,8 @@ def review_pre_tool_native(
         or _PRETOOL_AUTHORITY_FEATURE not in status.capabilities.features
         or timeout_seconds <= 0
     ):
-        return record_native_hook_result("native_fail_safe", None)
-    timeout_seconds = min(timeout_seconds, 1.0)
+        return None
+    timeout_seconds = min(timeout_seconds, max(0.0, min(timeout_ceiling_seconds, 9.0)))
     deadline_started = time.monotonic()
     deadline_monotonic = deadline_started + timeout_seconds
     deadline_budget_ms = max(1, min(9_000, int(timeout_seconds * 1_000)))
@@ -273,7 +326,7 @@ def review_pre_tool_native(
         request.pop("execution_environment", None)
         encoded = json.dumps(request, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
         if len(encoded) > _MAX_REQUEST_BYTES:
-            return record_native_hook_result("native_fail_safe", None)
+            return None
     environment = _isolated_environment()
     resident = json.dumps(
         {
@@ -296,22 +349,22 @@ def review_pre_tool_native(
             payload = json.loads(output)
         except (UnicodeDecodeError, json.JSONDecodeError):
             payload = None
-        if _native_error(payload) == "native_overloaded":
+        if _native_error(payload, deadline_monotonic=deadline_monotonic) == "native_overloaded":
             if record_health:
                 native_record_overload(status.identity.sha256, guard_home)
-            return record_native_hook_result("native_fail_safe", None)
+            return None
         decoded = _decode_pre_tool(payload, command=command)
         if decoded is not None:
             if record_health:
                 native_record_resident_success(status.identity.sha256, guard_home)
-            return record_native_hook_result("native_resident", decoded)
+            return decoded
     if record_health:
         native_record_resident_failure(
             status.identity.sha256,
             guard_home,
             reason="native_pre_tool_resident_unavailable",
         )
-    return record_native_hook_result("native_fail_safe", None)
+    return None
 
 
 __all__ = ["review_pre_tool_native"]

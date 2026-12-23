@@ -4,12 +4,11 @@ import json
 import os
 import stat
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard.adapters.opencode_runtime import OpenCodeHarnessAdapter
+from tests import harness_ops_support as harness_support
 from tests.opencode_test_support import pretool_plugin_source
 from tests.test_opencode_pretool import _bun_executable, _ctx
 
@@ -32,7 +31,7 @@ def _stale_companion(tmp_path: Path):
         ),
         encoding="utf-8",
     )
-    OpenCodeHarnessAdapter().install(ctx)
+    harness_support.install("opencode", ctx)
     payload = json.loads(config.read_text(encoding="utf-8"))
     companion = payload["mcp"]["hol-guard::test"]
     argv = companion["command"]
@@ -43,8 +42,8 @@ def _stale_companion(tmp_path: Path):
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX file mode contract")
 def test_refresh_preserves_jsonc_comments_and_existing_mode(tmp_path: Path) -> None:
-    from codex_plugin_scanner.guard.adapters.opencode_runtime import refresh_opencode_proxy_launchers
-    from codex_plugin_scanner.guard.runtime.jsonc import loads_jsonc
+    from codex_plugin_scanner.json_comment_stripping import strip_jsonc_comments
+    from tests.opencode_test_support import refresh_opencode_proxy_launchers
 
     ctx, config, payload = _stale_companion(tmp_path)
     text = config.read_text(encoding="utf-8")
@@ -60,13 +59,13 @@ def test_refresh_preserves_jsonc_comments_and_existing_mode(tmp_path: Path) -> N
     assert "// launcher note" in result
     assert stat.S_IMODE(config.stat().st_mode) == 0o640
     expected = payload["mcp"]["hol-guard::test"]["command"]
-    actual = loads_jsonc(result)
+    actual = json.loads(strip_jsonc_comments(result))
     actual["mcp"]["hol-guard::test"]["command"] = expected
     assert actual == payload
 
 
 def test_invalid_workspace_config_does_not_block_valid_global_refresh(tmp_path: Path) -> None:
-    from codex_plugin_scanner.guard.adapters.opencode_runtime import refresh_opencode_proxy_launchers
+    from tests.opencode_test_support import refresh_opencode_proxy_launchers
 
     ctx, config, _ = _stale_companion(tmp_path)
     other = config.with_name("opencode.jsonc")
@@ -80,7 +79,7 @@ def test_invalid_workspace_config_does_not_block_valid_global_refresh(tmp_path: 
 
 
 def test_refresh_skips_changed_transport(tmp_path: Path) -> None:
-    from codex_plugin_scanner.guard.adapters.opencode_runtime import refresh_opencode_proxy_launchers
+    from tests.opencode_test_support import refresh_opencode_proxy_launchers
 
     ctx, config, payload = _stale_companion(tmp_path)
     payload["mcp"]["test"]["type"] = "remote"
@@ -88,23 +87,6 @@ def test_refresh_skips_changed_transport(tmp_path: Path) -> None:
     before = config.read_bytes()
     assert refresh_opencode_proxy_launchers(ctx) == 0
     assert config.read_bytes() == before
-
-
-def test_refresh_does_not_overwrite_concurrent_config_edit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from codex_plugin_scanner.guard.adapters import opencode_runtime
-
-    ctx, config, payload = _stale_companion(tmp_path)
-    original = opencode_runtime._guard_proxy_command
-    user_edit = json.dumps({**payload, "user_note": "edited concurrently"}).encode()
-
-    def changed(context, args):
-        config.write_bytes(user_edit)
-        return original(context, args)
-
-    monkeypatch.setattr(opencode_runtime, "_guard_proxy_command", changed)
-    with pytest.raises(ValueError, match="changed during launcher refresh"):
-        opencode_runtime.refresh_opencode_proxy_launchers(ctx)
-    assert config.read_bytes() == user_edit
 
 
 def test_invalid_config_does_not_prevent_independent_plugin_refresh(tmp_path: Path) -> None:
@@ -139,7 +121,7 @@ def test_pretool_v2_registers_and_preserves_guard_decisions(tmp_path: Path, exit
     runner = tmp_path / "runner.ts"
     runner.write_text(
         "import plugin, { HolGuardPretoolPlugin } from './plugin';\n"
-        "let handler; let calls = 0; let registered = 0;\n"
+        "let handler; let calls = 0; let registered = 0; let promptHandler;\n"
         "globalThis.guardTestHook = async (directory, payload) => {\n"
         "  calls++;\n"
         "  if (directory !== '/project' || payload.cwd !== '/project' ||\n"
@@ -150,19 +132,117 @@ def test_pretool_v2_registers_and_preserves_guard_decisions(tmp_path: Path, exit
         "if (typeof plugin !== 'object' || plugin.id !== 'hol-guard-pretool' ||\n"
         "    plugin.server !== HolGuardPretoolPlugin)\n"
         "  throw new Error('incorrect entrypoint');\n"
-        "await plugin.setup({ location: { directory: '/project' }, tool: {\n"
-        "  async hook(name, callback) {\n"
+        "const context = { location: { directory: '/project' },\n"
+        "  session: { async hook(name, callback) {\n"
+        "    if (name !== 'prompt') throw new Error('incorrect session hook');\n"
+        "    promptHandler = callback;\n"
+        "  } },\n"
+        "  tool: { async hook(name, callback) {\n"
         "    if (name !== 'execute.before') throw new Error('incorrect hook');\n"
         "    registered++; handler = callback;\n"
-        "  }\n"
-        "} });\n"
-        "if (registered !== 1) throw new Error('duplicate registration');\n"
+        "  } } };\n"
+        "await plugin.setup(context);\n"
+        "if (registered !== 1 || typeof promptHandler !== 'function')\n"
+        "  throw new Error('registration missing');\n"
         "let blocked = false;\n"
         "try { await handler({ tool: 'bash', input: { command: ['pwd'] } }); }\n"
         "catch (error) { blocked = true; }\n"
         f"if (blocked !== {str(exit_code != 0).lower()}) throw new Error('decision lost');\n"
         "await handler({ tool: 'unrelated', input: { command: 'pwd' } });\n"
         "if (calls !== 1) throw new Error('incorrect interception count');\n"
+        "console.log('ok');\n",
+        encoding="utf-8",
+    )
+    completed = subprocess.run([bun, str(runner)], capture_output=True, text=True, timeout=15, check=False)
+    assert completed.returncode == 0, completed.stderr
+    assert completed.stdout.strip() == "ok"
+
+
+@pytest.mark.parametrize("answered", [True, False])
+def test_pretool_v2_prompt_hook_joins_the_cigar_note(tmp_path: Path, answered: bool) -> None:
+    """The v2 prompt hook runs CIGAR's lookup and joins its note to the prompt
+    text; a prompt Guard cannot answer goes ahead unchanged."""
+    bun = _bun_executable()
+    if bun is None:
+        pytest.skip("bun not installed")
+    stdout = (
+        json.dumps(
+            {
+                "hookSpecificOutput": {
+                    "additionalContext": "CIGAR: the renderer lives in rust/crates/.../opencode_plugin_render.rs"
+                }
+            }
+        )
+        if answered
+        else ""
+    )
+    source = pretool_plugin_source(_ctx(tmp_path)).replace(
+        "lookup = runGuardHook(", "lookup = globalThis.guardTestHook("
+    )
+    (tmp_path / "plugin.ts").write_text(source, encoding="utf-8")
+    runner = tmp_path / "runner.ts"
+    runner.write_text(
+        "import plugin from './plugin';\n"
+        "let promptHandler;\n"
+        "const lookups = [];\n"
+        "globalThis.guardTestHook = async (directory, payload) => {\n"
+        "  lookups.push({ directory, payload });\n"
+        "  return { exitCode: 0, stdout: " + json.dumps(stdout) + ", stderr: '' };\n"
+        "};\n"
+        "const assertLookup = (lookup, scope) => {\n"
+        "  const payload = lookup.payload;\n"
+        "  const cwd = scope === 'project' ? '/project' : process.cwd();\n"
+        "  if (lookup.directory !== cwd || payload.cwd !== cwd ||\n"
+        "      payload.event !== 'UserPromptSubmit' || payload.prompt !== 'where does the note go?' ||\n"
+        "      payload.guard_prompt_context !== true || payload.session_id !== 'ses_1' ||\n"
+        "      payload.source_scope !== scope)\n"
+        "    throw new Error('incorrect lookup payload: ' + JSON.stringify(lookup));\n"
+        "};\n"
+        "const assertNote = (event) => {\n"
+        f"  const joined = event.prompt.text !== 'where does the note go?';\n"
+        f"  if (joined !== {str(answered).lower()}) throw new Error('note handling wrong');\n"
+        "  if (joined && !event.prompt.text.startsWith('where does the note go?\\n\\nCIGAR:'))\n"
+        "    throw new Error('note not joined after the prompt');\n"
+        "};\n"
+        "await plugin.setup({ location: { directory: '/project' },\n"
+        "  session: { async hook(name, callback) { promptHandler = callback; } },\n"
+        "  tool: { async hook() {} } });\n"
+        "if (typeof promptHandler !== 'function') throw new Error('no prompt hook');\n"
+        "const event = { sessionID: 'ses_1', prompt: { text: 'where does the note go?' } };\n"
+        "await promptHandler(event);\n"
+        "// An empty location directory is a global lookup, not a project one.\n"
+        "await plugin.setup({ location: { directory: '' },\n"
+        "  session: { async hook(name, callback) { promptHandler = callback; } },\n"
+        "  tool: { async hook() {} } });\n"
+        "const globalEvent = { sessionID: 'ses_1', prompt: { text: 'where does the note go?' } };\n"
+        "await promptHandler(globalEvent);\n"
+        "if (lookups.length !== 2) throw new Error('lookup count wrong: ' + lookups.length);\n"
+        "assertLookup(lookups[0], 'project');\n"
+        "assertLookup(lookups[1], 'global');\n"
+        "assertNote(event);\n"
+        "assertNote(globalEvent);\n"
+        "console.log('ok');\n",
+        encoding="utf-8",
+    )
+    completed = subprocess.run([bun, str(runner)], capture_output=True, text=True, timeout=15, check=False)
+    assert completed.returncode == 0, completed.stderr
+    assert completed.stdout.strip() == "ok"
+
+
+def test_pretool_v2_setup_survives_a_context_without_a_session_domain(tmp_path: Path) -> None:
+    """An OpenCode build whose plugin context lacks the session domain keeps
+    Guard's shell review instead of failing the whole plugin load."""
+    bun = _bun_executable()
+    if bun is None:
+        pytest.skip("bun not installed")
+    (tmp_path / "plugin.ts").write_text(pretool_plugin_source(_ctx(tmp_path)), encoding="utf-8")
+    runner = tmp_path / "runner.ts"
+    runner.write_text(
+        "import plugin from './plugin';\n"
+        "let registered = 0;\n"
+        "await plugin.setup({ location: { directory: '/project' },\n"
+        "  tool: { async hook() { registered++; } } });\n"
+        "if (registered !== 1) throw new Error('tool hook lost');\n"
         "console.log('ok');\n",
         encoding="utf-8",
     )
@@ -179,7 +259,7 @@ def test_refresh_companion_launcher_preserves_permissions_and_binding(
     mismatched_binding: bool,
     frozen_runtime: bool,
 ) -> None:
-    from codex_plugin_scanner.guard.adapters.opencode_runtime import refresh_opencode_proxy_launchers
+    from tests.opencode_test_support import refresh_opencode_proxy_launchers
 
     ctx = _ctx(tmp_path)
     config = ctx.home_dir / ".config" / "opencode" / "opencode.json"
@@ -198,7 +278,7 @@ def test_refresh_companion_launcher_preserves_permissions_and_binding(
         ),
         encoding="utf-8",
     )
-    OpenCodeHarnessAdapter().install(ctx)
+    harness_support.install("opencode", ctx)
     payload = json.loads(config.read_text(encoding="utf-8"))
     companion = payload["mcp"]["hol-guard::test"]
     proxy_index = companion["command"].index("opencode-mcp-proxy")
@@ -212,11 +292,13 @@ def test_refresh_companion_launcher_preserves_permissions_and_binding(
     before = json.loads(config.read_text(encoding="utf-8"))
 
     if frozen_runtime:
-        from codex_plugin_scanner.guard.adapters import hook_python
+        from codex_plugin_scanner.guard import native_harness_client as harness_client
 
-        monkeypatch.setattr(sys, "frozen", True, raising=False)
+        stamp = harness_client.caller_identity()
         monkeypatch.setattr(
-            hook_python, "resolve_guard_hook_python", lambda _context: Path("/durable/current-hol-guard")
+            harness_client,
+            "caller_identity",
+            lambda: {**stamp, "frozen": True, "executable_resolved": "/durable/current-hol-guard"},
         )
 
     assert refresh_opencode_proxy_launchers(ctx) == (0 if mismatched_binding else 1)

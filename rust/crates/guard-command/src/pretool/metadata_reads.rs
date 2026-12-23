@@ -40,6 +40,14 @@
 //! chain-local temporary file proof, so a credential path stays reviewed.
 use super::{safe_reads, search};
 
+#[path = "du_flags.rs"]
+mod du_flags;
+use du_flags::digits;
+#[path = "metadata_lookups.rs"]
+mod lookups;
+pub(in crate::pretool) use lookups::inert_format;
+pub(super) use lookups::{safe_file_arguments, safe_stat_arguments};
+
 const MAX_OPERANDS: usize = 16;
 
 pub(super) fn safe_du_arguments(arguments: &[String], context: super::PathContext<'_>) -> bool {
@@ -58,10 +66,16 @@ pub(super) fn safe_du_arguments(arguments: &[String], context: super::PathContex
         Err(_) => false,
     };
     let mut operands = Vec::new();
+    // Operands before this index were not behind a `--`.
+    let mut options_end = usize::MAX;
     let mut values = arguments.iter();
     while let Some(argument) = values.next() {
         let option = argument.as_str();
-        if option == "-d" || option == "--max-depth" {
+        if option == "--" {
+            // Every word after the end of the options is an operand.
+            options_end = operands.len();
+            operands.extend(values.by_ref().map(String::as_str));
+        } else if option == "-d" || option == "--max-depth" {
             match values.next() {
                 Some(level) if digits(level) && limit(level) => {}
                 _ => return false,
@@ -74,21 +88,21 @@ pub(super) fn safe_du_arguments(arguments: &[String], context: super::PathContex
             match long.split_once('=') {
                 Some(("max-depth", level)) if digits(level) && limit(level) => {}
                 Some(("exclude", pattern)) if !pattern.is_empty() => {}
+                Some((name, size)) if du_flags::sized_long(name, size) => {}
                 None if long == "all" => all = true,
                 None if long == "summarize" => summarize = true,
-                None if matches!(
-                    long,
-                    "human-readable"
-                        | "total"
-                        | "apparent-sizes"
-                        | "si"
-                        | "one-file-system"
-                        | "bytes"
-                ) => {}
+                None if du_flags::inert_long(long) => {}
                 _ => return false,
             }
+        } else if let Some(next) = du_flags::sized_short(option) {
+            if next && !values.next().is_some_and(|size| du_flags::size(size)) {
+                return false;
+            }
         } else if let Some(flags) = option.strip_prefix('-').filter(|flags| !flags.is_empty()) {
-            if !flags.bytes().all(|flag| b"abchkmsxAHP".contains(&flag)) {
+            if !flags
+                .bytes()
+                .all(|flag| du_flags::INERT_SHORT.contains(&flag))
+            {
                 return false;
             }
             summarize |= flags.contains('s');
@@ -110,23 +124,72 @@ pub(super) fn safe_du_arguments(arguments: &[String], context: super::PathContex
     } else {
         depth.is_none_or(|level| level > 1)
     };
+    let options_end = options_end.min(operands.len());
     operands.len() <= MAX_OPERANDS
-        && operands.iter().all(|operand| {
+        && operands.iter().enumerate().all(|(index, operand)| {
+            // A pattern such as `du -sh *` sizes the names the shell expands
+            // it to, which are the names `ls` of the same pattern prints. Each
+            // match takes that listing's proof, and a walk below a match takes
+            // the recursive one. A pattern that matches nothing stays
+            // reviewed, because the shell may hand over its literal spelling.
+            // Before a `--`, a match named like an option would be read as
+            // one, so such a match keeps the review. A summary that walks
+            // nothing below its operands takes the metadata glob proof, as
+            // `stat` of the same pattern does (see `metadata_globs`).
+            // A quoted route path such as `"app/(group)/items/[slug]"` is
+            // handed over as typed, so it names one entry, screened as the
+            // same path without brackets would be. Only a quoted spelling
+            // takes this proof: unquoted, a bracket that matches nothing
+            // vanishes under `nullglob` and `du` sizes the working directory.
+            if operand.contains('[')
+                && !operand.starts_with('-')
+                && context.literal_words.iter().any(|word| word == operand)
+                && (if walks_tree {
+                    search::safe_literal_bracket_search_target(operand, context)
+                } else {
+                    search::safe_literal_bracket_metadata_target(operand, context, true)
+                })
+            {
+                return true;
+            }
+            if operand.contains(['*', '?', '[']) && !walks_tree {
+                return super::metadata_globs::metadata_glob_operand(
+                    operand,
+                    context,
+                    index >= options_end,
+                    dereference_arguments,
+                    true,
+                );
+            }
+            if operand.contains(['*', '?', '[']) {
+                return (index >= options_end
+                    || !search::glob_matches_option_word(operand, context))
+                    && search::safe_glob_operand(operand, context, true)
+                    && search::listable_spelling(operand, context, true, false);
+            }
             let present = if walks_tree {
                 search::safe_recursive_target(operand, context)
             } else {
                 safe_reads::bounded_read_target(operand, context.home_dir, context.cwd, true)
                     || (!dereference_arguments
-                        && super::read_paths::home_hidden_size_summary(
+                        && (super::read_paths::home_hidden_size_summary(
                             operand,
                             context.home_dir,
                             context.cwd,
-                        ))
+                        ) || super::read_paths::hidden_listing::repository_hidden_size_summary(
+                            operand,
+                            context.home_dir,
+                            context.cwd,
+                        )))
             };
             present || super::listing_reads::absent_listing_operand(operand, context)
         })
 }
 
+/// `df` with display flags and plain path operands. Besides the shared
+/// flags, macOS `df` takes `-g` (1 GiB blocks), `-c` (a grand total) and
+/// `-I` (no inode columns); each only changes what is printed. Flags that
+/// take a value, such as `-t`, keep the review.
 pub(super) fn safe_df_arguments(arguments: &[String]) -> bool {
     let mut operands = 0_usize;
     for argument in arguments {
@@ -139,7 +202,7 @@ pub(super) fn safe_df_arguments(arguments: &[String]) -> bool {
                 return false;
             }
         } else if let Some(flags) = option.strip_prefix('-') {
-            if flags.is_empty() || !flags.bytes().all(|flag| b"aHhiklmP".contains(&flag)) {
+            if flags.is_empty() || !flags.bytes().all(|flag| b"acgHhIiklmP".contains(&flag)) {
                 return false;
             }
         } else if plain_path(option) {
@@ -192,9 +255,12 @@ pub(super) fn safe_diff_arguments(
         return false;
     }
     // A chain may diff a temporary copy it makes first, which is absent when
-    // the hook runs; reading it can only report a missing file.
+    // the hook runs; reading it can only report a missing file. The null
+    // device reads as empty, so `diff -u /dev/null FILE` prints FILE.
     [left, right].iter().all(|operand| {
-        safe_reads::bounded_read_target(operand, context.home_dir, context.cwd, false)
+        super::git_hook_files::is_null_device(operand)
+            || safe_reads::bounded_read_target(operand, context.home_dir, context.cwd, false)
+            || search::safe_literal_bracket_read_target(operand, context)
             || super::chain_temporary::absent_temporary_read_target(
                 operand,
                 context.home_dir,
@@ -309,6 +375,7 @@ fn piped_comparison_file<'a>(left: &'a str, right: &'a str, piped_input: bool) -
 /// it can only report a missing file.
 fn compared_file_readable(operand: &str, context: super::PathContext<'_>) -> bool {
     safe_reads::bounded_read_target(operand, context.home_dir, context.cwd, false)
+        || search::safe_literal_bracket_read_target(operand, context)
         || super::chain_temporary::absent_temporary_read_target(
             operand,
             context.home_dir,
@@ -338,135 +405,6 @@ fn cmp_count(value: &str) -> bool {
     }
 }
 
-pub(super) fn safe_stat_arguments(arguments: &[String], context: super::PathContext<'_>) -> bool {
-    let mut operands = Vec::new();
-    // GNU stat can interpret BSD formatting flags as bare file options.
-    let mut format_operands = Vec::new();
-    let mut after_options = false;
-    let mut values = arguments.iter();
-    while let Some(argument) = values.next() {
-        let option = argument.as_str();
-        if after_options || !option.starts_with('-') || option == "-" {
-            operands.push(option);
-        } else if option == "--" {
-            after_options = true;
-        } else if option == "-c"
-            || (matches!(option, "-f" | "-t")
-                && cfg!(any(
-                    target_os = "macos",
-                    target_os = "freebsd",
-                    target_os = "netbsd",
-                    target_os = "openbsd",
-                    target_os = "dragonfly"
-                )))
-        {
-            // BSD stat takes a format operand for -f/-t, GNU stat does not.
-            let Some(format) = values.next().filter(|format| stat_format(format)) else {
-                return false;
-            };
-            if option != "-c" {
-                format_operands.push(format.as_str());
-            }
-        } else if matches!(option, "-f" | "-t") {
-            // GNU stat: -f prints filesystem data, -t is terse. The *next*
-            // argument is a file operand and must pass its own path proof.
-        } else if let Some(long) = option.strip_prefix("--") {
-            let allowed = match long.split_once('=') {
-                Some(("format" | "printf", format)) => stat_format(format),
-                Some(_) => false,
-                None => matches!(long, "dereference" | "terse"),
-            };
-            if !allowed {
-                return false;
-            }
-        } else if !option[1..].bytes().all(|flag| b"FLlnqrsx".contains(&flag)) {
-            return false;
-        }
-    }
-    !operands.is_empty()
-        && operands.len() <= MAX_OPERANDS
-        && operands.iter().any(|operand| !inert_format(operand))
-        && operands
-            .iter()
-            .chain(format_operands.iter())
-            .all(|operand| {
-                inert_format(operand)
-                    || safe_reads::bounded_read_target(operand, context.home_dir, context.cwd, true)
-                    || super::chain_temporary::absent_temporary_read_target(
-                        operand,
-                        context.home_dir,
-                        context.cwd,
-                    )
-            })
-}
-
-/// A format such as `"%N %Sm"` that GNU stat would take as a file name. Read
-/// that way it is a metadata lookup of one name in the working directory,
-/// never a content read. It names no other directory, no home path and no
-/// glob, and the `%` keeps it from naming an ordinary file such as `.env` or
-/// a key the working directory holds.
-fn inert_format(value: &str) -> bool {
-    stat_format(value)
-        && value.contains('%')
-        && !value.starts_with(['~', '-'])
-        && !value.contains(['/', '\\', '*', '?', '[', '$', '`'])
-}
-
-/// An output format is printed, never run: bounded, single-line text.
-fn stat_format(value: &str) -> bool {
-    !value.is_empty() && value.len() <= 256 && !value.contains(['\n', '\r', '\0'])
-}
-
-pub(super) fn safe_file_arguments(arguments: &[String], context: super::PathContext<'_>) -> bool {
-    let mut operands = Vec::new();
-    let mut after_options = false;
-    for argument in arguments {
-        let option = argument.as_str();
-        if after_options || !option.starts_with('-') {
-            operands.push(option);
-        } else if option == "--" {
-            after_options = true;
-        } else if let Some(long) = option.strip_prefix("--") {
-            if !matches!(
-                long,
-                "brief"
-                    | "mime"
-                    | "mime-type"
-                    | "mime-encoding"
-                    | "keep-going"
-                    | "dereference"
-                    | "no-dereference"
-                    | "no-pad"
-                    | "no-buffer"
-                    | "raw"
-                    | "print0"
-                    | "extension"
-                    | "apple"
-                    | "version"
-            ) {
-                return false;
-            }
-        } else if option == "-"
-            || !option[1..]
-                .bytes()
-                .all(|flag| b"bhiIkLNnrv0E".contains(&flag))
-        {
-            return false;
-        }
-    }
-    !operands.is_empty()
-        && operands.len() <= MAX_OPERANDS
-        && operands.iter().all(|operand| {
-            *operand != "-"
-                && (safe_reads::bounded_read_target(operand, context.home_dir, context.cwd, true)
-                    || super::listing_reads::absent_listing_operand(operand, context))
-        })
-}
-
-fn digits(value: &str) -> bool {
-    !value.is_empty() && value.len() <= 6 && value.bytes().all(|byte| byte.is_ascii_digit())
-}
-
 /// `df` reads no file content, so an operand only has to be a literal path.
 fn plain_path(value: &str) -> bool {
     !value.is_empty()
@@ -476,28 +414,6 @@ fn plain_path(value: &str) -> bool {
         ])
 }
 
-#[cfg(all(test, target_os = "linux"))]
-mod stat_operand_regression_tests {
-    use super::*;
-
-    #[test]
-    fn gnu_short_flags_do_not_hide_the_next_file_operand() {
-        let root = env!("CARGO_MANIFEST_DIR");
-        let context = super::super::PathContext {
-            home_dir: Some(root),
-            cwd: Some(root),
-            ..Default::default()
-        };
-        for flag in ["-f", "-t"] {
-            let operands = vec![
-                flag.to_owned(),
-                "/etc/shadow".to_owned(),
-                "Cargo.toml".to_owned(),
-            ];
-            assert!(
-                !safe_stat_arguments(&operands, context),
-                "{flag} must prove every file"
-            );
-        }
-    }
-}
+#[cfg(all(test, windows))]
+#[path = "metadata_reads_windows_tests.rs"]
+mod windows_tests;

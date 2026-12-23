@@ -1,11 +1,85 @@
 use super::super::tests::{binding, fixture, push, write_current_ack, Fixture};
 use super::super::{DirectLaneDefer, DIRECT_LANE_ACK_DIRECTORY, DIRECT_LANE_ACK_FILE_NAME};
+use super::WorkspaceOverlayReadiness::{DirectoryAndAncestors, DirectoryOnly, Unproven};
+use super::{
+    evaluate_workspace_overlay_readiness, legacy_overlay_plan, registration_probe_from_reply,
+    workspace_overlay_readiness, WorkspaceOverlayReadinessRequest, REQUEST_SCHEMA, RESULT_SCHEMA,
+};
 use serde_json::json;
 use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 const OVERLAYS: [&str; 2] = [".ai-plugin-scanner-guard.toml", ".hol-guard.toml"];
+
+#[test]
+fn ack_matching_requires_a_settled_strict_parent_with_an_eligible_byte_length() {
+    let mut request = json!({
+        "request_id": "check",
+        "workspace": "/é/project/sub",
+        "ancestor_prefix_bytes": [1, 3, 4, 11, 15],
+        "settled": ["/é/project/sub", "/é/projec", "/é/", "/é", "/"]
+    });
+    let plan = |input: &serde_json::Value| {
+        legacy_overlay_plan(&serde_json::to_vec(input).unwrap()).unwrap()
+    };
+    assert_eq!(plan(&request)["ancestor"], "/é");
+    request["ancestor_prefix_bytes"] = json!([4, 10, 11, 15]);
+    assert!(plan(&request)["ancestor"].is_null());
+    request["settled"] = json!(["/é/project"]);
+    assert_eq!(plan(&request)["ancestor"], "/é/project");
+}
+
+#[test]
+fn workspace_registration_probe_binds_the_reply_and_obeys_its_deadline() {
+    let request = WorkspaceOverlayReadinessRequest {
+        schema: REQUEST_SCHEMA.to_owned(),
+        request_id: "registration-probe".to_owned(),
+        workspace: "/example/workspace".to_owned(),
+    };
+    let mut reply = json!({
+        "schema": RESULT_SCHEMA,
+        "status": "ok",
+        "request_id": request.request_id,
+        "reuse_with": ["settled_ancestor"],
+    });
+    let now = Instant::now();
+    let deadline = now + Duration::from_secs(2);
+    let convert = |reply: &serde_json::Value, deadline| {
+        registration_probe_from_reply(&request, &serde_json::to_vec(reply).unwrap(), 100, deadline)
+    };
+    assert_eq!(
+        convert(&reply, deadline),
+        Some(json!({
+            "workspace": "/example/workspace",
+            "observed_at_unix_ns": 100,
+            "expires_at_unix_ns": 150_000_100,
+            "binding": {
+                "workspace": "/example/workspace",
+                "registration": "defer_until_probed",
+                "snapshot": false,
+                "ancestor_prefix_bytes": [8, 1],
+                "watch_absent": OVERLAYS.map(|name| format!("/example/workspace/{name}")),
+            },
+            "reuse_with": ["settled_ancestor"],
+        }))
+    );
+    assert!(convert(&reply, now).is_none());
+    reply["request_id"] = json!("another-request");
+    assert!(convert(&reply, deadline).is_none());
+    reply["request_id"] = json!(request.request_id);
+    reply["readiness"] = json!("directory_and_ancestors");
+    reply["reuse_with"] = json!(["unknown-basis"]);
+    assert!(convert(&reply, deadline).is_none());
+    reply["reuse_with"] = serde_json::Value::Null;
+    assert!(convert(&reply, deadline).is_none());
+    reply.as_object_mut().unwrap().remove("reuse_with");
+    assert_eq!(
+        convert(&reply, deadline).unwrap()["reuse_with"],
+        json!(["settled_ancestor", "acknowledged_snapshot"])
+    );
+}
 
 /// A bound lane whose settled workspaces are `bound`, each a directory under
 /// the fixture's canonical root.
@@ -52,6 +126,120 @@ impl Lane {
 }
 
 const UNKNOWN: Option<DirectLaneDefer> = Some(DirectLaneDefer::WorkspaceUnknown);
+
+#[test]
+fn publisher_overlay_readiness_checks_fresh_evidence_and_spelling() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = fs::canonicalize(directory.path()).unwrap();
+    let workspace = root.join("workspace");
+    let missing = workspace.join("missing");
+    fs::create_dir(&workspace).unwrap();
+    assert_eq!(workspace_overlay_readiness(&missing), DirectoryAndAncestors);
+
+    let root_overlay = root.join(OVERLAYS[0]);
+    symlink(root.join("absent"), &root_overlay).unwrap();
+    assert_eq!(workspace_overlay_readiness(&missing), DirectoryOnly);
+    fs::remove_file(root_overlay).unwrap();
+
+    symlink(root.join("absent"), workspace.join(OVERLAYS[1])).unwrap();
+    assert_eq!(workspace_overlay_readiness(&workspace), Unproven);
+
+    let linked = root.join("linked");
+    symlink(&workspace, &linked).unwrap();
+    // A trailing separator or dot must not hide the link from metadata.
+    for suffix in ["/", "/."] {
+        let spelling = format!("{}{suffix}", linked.display());
+        assert_eq!(workspace_overlay_readiness(Path::new(&spelling)), Unproven);
+    }
+    assert_eq!(
+        workspace_overlay_readiness(&linked.join("missing")),
+        Unproven
+    );
+    assert_eq!(workspace_overlay_readiness(&linked.join("..")), Unproven);
+    assert_eq!(
+        workspace_overlay_readiness(Path::new("workspace")),
+        Unproven
+    );
+}
+
+#[test]
+fn publisher_overlay_response_names_the_eligible_ack_bases() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = fs::canonicalize(directory.path()).unwrap();
+    let workspace = root.join("workspace");
+    fs::create_dir(&workspace).unwrap();
+    let request = WorkspaceOverlayReadinessRequest {
+        schema: REQUEST_SCHEMA.to_owned(),
+        request_id: "request-1".to_owned(),
+        workspace: workspace.to_str().unwrap().to_owned(),
+    };
+    let response = || {
+        serde_json::from_slice::<serde_json::Value>(
+            &evaluate_workspace_overlay_readiness(&request).unwrap(),
+        )
+        .unwrap()
+    };
+
+    assert_eq!(
+        response()["reuse_with"],
+        json!(["settled_ancestor", "acknowledged_snapshot"])
+    );
+    fs::write(root.join(OVERLAYS[0]), "").unwrap();
+    assert_eq!(response()["reuse_with"], json!(["settled_ancestor"]));
+    fs::write(workspace.join(OVERLAYS[0]), "").unwrap();
+    let result = response();
+    assert_eq!(result["reuse_with"], json!([]));
+    assert_eq!(result["readiness"], json!("unproven"));
+}
+
+#[test]
+fn earlier_overlay_replies_bind_strict_parent_bytes_and_watched_inputs() {
+    let request = json!({
+        "workspace": "/é/project",
+        "request_id": "probe",
+        "readiness": "directory_and_ancestors",
+    });
+    let translate = |input: &serde_json::Value| legacy_overlay_plan(input.to_string().as_bytes());
+    let binding = &translate(&request).unwrap()["binding"];
+    assert_eq!(binding["ancestor_prefix_bytes"], json!([3, 1]));
+    assert_eq!(binding["registration"], "defer_and_retain");
+    assert_eq!(binding["snapshot"], true);
+    assert_eq!(
+        binding["watch_absent"],
+        json!(OVERLAYS.map(|name| format!("/é/project/{name}")))
+    );
+    let mut earlier = request;
+    earlier["reuse_with"] = json!(["settled_ancestor"]);
+    assert!(translate(&earlier).is_err());
+    earlier.as_object_mut().unwrap().remove("readiness");
+    assert_eq!(translate(&earlier).unwrap()["binding"]["snapshot"], false);
+    earlier["reuse_with"] = json!([]);
+    let invalidated = translate(&earlier).unwrap();
+    assert_eq!(invalidated["binding"]["registration"], "publish");
+    assert_eq!(invalidated["binding"]["snapshot"], false);
+    assert_eq!(invalidated["binding"]["ancestor_prefix_bytes"], json!([]));
+    earlier["reuse_with"] = json!(["unknown"]);
+    assert!(translate(&earlier).is_err());
+}
+
+#[test]
+fn legacy_overlay_plan_preserves_each_resident_observation_and_request_id() {
+    for (readiness, expected) in [
+        ("directory_only", json!(["settled_ancestor"])),
+        (
+            "directory_and_ancestors",
+            json!(["settled_ancestor", "acknowledged_snapshot"]),
+        ),
+        ("unproven", json!([])),
+    ] {
+        let request = json!({"request_id": "old-probe", "readiness": readiness});
+        let answer = legacy_overlay_plan(request.to_string().as_bytes()).unwrap();
+        assert_eq!(answer["reuse_with"], expected);
+        assert_eq!(answer["schema"], RESULT_SCHEMA);
+        assert_eq!(answer["request_id"], "old-probe");
+    }
+    assert!(legacy_overlay_plan(br#"{"request_id":"old-probe","readiness":"unknown"}"#).is_err());
+}
 
 #[test]
 fn a_bound_workspace_is_admitted_by_exact_match() {

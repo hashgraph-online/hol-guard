@@ -41,7 +41,6 @@ from .native_resident_prerequisite_reason import (
     prerequisite_unavailable_code,
     record_prerequisite_failure,
 )
-from .native_response_decoder import native_error as _native_error
 from .native_runtime import NativeRuntimeStatus, _isolated_environment, native_runtime_status
 from .native_runtime_request_scope import _status_binary_unchanged
 from .native_runtime_resilience import (
@@ -49,6 +48,7 @@ from .native_runtime_resilience import (
     native_record_resident_failure,
     native_record_resident_success,
 )
+from .native_transport_error import native_error as _native_error
 
 _CONTEXT_DIGEST_FEATURE = "context-digest-v1"
 _RESIDENT_PROTOCOL_FEATURE = "resident-protocol-v2"
@@ -84,6 +84,8 @@ _RESULT_OPTIONAL_KEYS = {
     "memory_pattern",
     "guard_run_launch",
     "package_runner_target",
+    "transition_hook_observation",
+    "publication_inverse_claim",
 }
 _RESULT_CODES = {
     "ok",
@@ -127,6 +129,8 @@ _UNCACHEABLE_DIGEST_KINDS = frozenset(
         "runtime_launch_identity_projection",
         "package_json_scripts",
         "local_cli_identify",
+        # A claim is resident state: a replayed answer would hide a spent grant.
+        "publication_inverse_claim",
     }
 )
 _MAX_REQUEST_BYTES = 2 * 1024 * 1024
@@ -289,7 +293,7 @@ def _resolve_existing_digest_home(guard_home: Path | None) -> Path:
     return _resolve_digest_home(None)
 
 
-def ensure_resident_prerequisite(guard_home: Path, *, store: Any | None = None) -> bool:
+def ensure_resident_prerequisite(guard_home: Path, *, store: Any | None = None, provision: bool = True) -> bool:
     """Establish the resident's on-disk prerequisite for ``guard_home``.
 
     The resident refuses every request until the owner-private verifier key
@@ -320,7 +324,7 @@ def ensure_resident_prerequisite(guard_home: Path, *, store: Any | None = None) 
     except OSError:
         key = str(guard_home)
     with _RESIDENT_PREREQUISITE_LOCK:
-        if key in _RESIDENT_PREREQUISITE_HOMES:
+        if provision and key in _RESIDENT_PREREQUISITE_HOMES:
             return True
     from .native_policy_snapshot_constants import (
         NATIVE_POLICY_VERIFIER_KEY_NAME,
@@ -331,6 +335,9 @@ def ensure_resident_prerequisite(guard_home: Path, *, store: Any | None = None) 
         with _RESIDENT_PREREQUISITE_LOCK:
             _RESIDENT_PREREQUISITE_HOMES.add(key)
         return True
+    # Spawned workers can require the parent to have prepared this home.
+    if not provision:
+        return False
     phase = "open_store"
     try:
         from .native_policy_snapshot_publisher import provision_native_verifier_key_for_store
@@ -625,7 +632,7 @@ def native_context_digest(
             reason="native_context_digest_result_invalid",
         )
         return _digest_failed(f"native_context_digest_result_invalid:response_not_json bytes={len(output)}")
-    error_code = _native_error(payload)
+    error_code = _native_error(payload, deadline_monotonic=deadline_monotonic)
     if error_code is not None:
         # A resident that answers with its own error envelope is not an invalid
         # result: it is a request the resident refused, and its code is both the
@@ -992,6 +999,9 @@ _MCP_RISK_CATEGORIES = frozenset(
         "browser_external_domain",
         "browser_shared_profile",
         "browser_sensitive_surface",
+        "browser_guard_origin",
+        "browser_lookalike_site",
+        "browser_special_address",
     }
 )
 

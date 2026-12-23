@@ -201,7 +201,7 @@ test("one tap allows the extension permission, then approves the request", async
   await page.goto(`/requests/ext-rec-e2e?${DAEMON}`);
 
   const card = page.getByTestId("approval-extension-recommendation");
-  await expect(card.getByRole("heading", { name: "Git protection asks before Git add" })).toBeVisible();
+  await expect(card.getByRole("heading", { name: "Git protection asks before every Git add" })).toBeVisible();
   await card.getByRole("button", { name: "Approve & always allow Git add" }).click();
 
   const dialog = page.getByRole("dialog");
@@ -298,7 +298,7 @@ test("destructive permissions name the rule without offering a one-tap allow", a
   await page.goto(`/requests/ext-rec-e2e?${DAEMON}`);
 
   const card = page.getByTestId("approval-extension-recommendation");
-  await expect(card.getByRole("heading", { name: "Git protection asks before Forced Git push" })).toBeVisible();
+  await expect(card.getByRole("heading", { name: "Guard keeps asking before Forced Git push" })).toBeVisible();
   await expect(card.getByText("Forced Git push can destroy work or history. Rewrites remote history.")).toBeVisible();
   await expect(card.getByRole("button", { name: /Approve & always allow/ })).toHaveCount(0);
   await expect(card.getByRole("link", { name: "Set up approval password" })).toHaveCount(0);
@@ -316,7 +316,7 @@ test("a device that never enrolled walks through setup, then offers always allow
   await page.goto(`/requests/ext-rec-e2e?${DAEMON}`);
 
   const card = page.getByTestId("approval-extension-recommendation");
-  await expect(card.getByRole("heading", { name: "Git protection asks before Git add" })).toBeVisible();
+  await expect(card.getByRole("heading", { name: "Git protection asks before every Git add" })).toBeVisible();
   const steps = card.getByRole("list", { name: "One-time setup" });
   await expect(steps.getByText("Local approval is on.")).toBeVisible();
   await expect(steps.getByText("hol-guard command controls enroll", { exact: true })).toBeVisible();

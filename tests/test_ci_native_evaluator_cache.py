@@ -11,9 +11,15 @@ import pytest
 from tests.support.ci_workflow import composite_action_steps, load_ci_workflow
 
 MISS = "steps.evaluator-cache.outputs.cache-hit != 'true'"
-WRITE = f"{MISS} && github.event_name == 'push' && github.ref == 'refs/heads/main'"
+TRUSTED_MAIN = (
+    "(github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'"
+)
+WRITE = (
+    f"{MISS} && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') "
+    "&& github.ref == 'refs/heads/main'"
+)
 PREVIOUS_MISS = "steps.previous-cache.outputs.cache-hit != 'true'"
-PREVIOUS_WRITE = f"{PREVIOUS_MISS} && github.event_name == 'push' && github.ref == 'refs/heads/main'"
+PREVIOUS_WRITE = f"{PREVIOUS_MISS} && {TRUSTED_MAIN}"
 
 
 def test_linux_cache_skips_only_compilation_and_always_verifies_current_sources() -> None:
@@ -41,6 +47,9 @@ def test_linux_cache_skips_only_compilation_and_always_verifies_current_sources(
         "'spec/**'",
         "'src/codex_plugin_scanner/guard/contracts/**'",
         "'.cargo/**'",
+        # The runtime reports the package version, and a release PR changes only
+        # version files: without this the release head reuses main's runtime.
+        "'src/codex_plugin_scanner/version.py'",
         "'scripts/ci/native_cache_environment.py'",
         "'scripts/refresh_extension_artifacts.py'",
         "'.github/actions/ci-job-native-command-build/action.yml'",
@@ -166,7 +175,7 @@ def test_native_offline_previous_caches_pinned_artifacts_and_verifies_executable
     )
     key = restore["with"]["key"]
     for required in (
-        "native-offline-previous-v1-",
+        "native-offline-previous-v2-",
         "runner.arch",
         "steps.previous-platform.outputs.image",
         "steps.previous-platform.outputs.compiler-env",
@@ -180,6 +189,7 @@ def test_native_offline_previous_caches_pinned_artifacts_and_verifies_executable
     assert "restore-keys" not in restore["with"]
     assert build["if"] == PREVIOUS_MISS
     assert build["env"]["RUSTC_WORKSPACE_WRAPPER"] == "sccache"
+    assert build["env"]["HOL_GUARD_BUILD_SHA"] == "${{ env.NATIVE_OFFLINE_PREVIOUS_SHA }}"
     assert "if" not in require
     assert "test -x rust/target/previous-client/release/guard-command-source" in require["run"]
     assert "test -x rust/target/previous-client/release/hol-guard-runtime" in require["run"]

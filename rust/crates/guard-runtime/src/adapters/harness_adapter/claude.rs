@@ -4,16 +4,20 @@
 //!
 //! Python answers `{"reply": {"facts": null}}` with what only the Guard
 //! process knows (see `claude_argv`), merges it into the request and asks
-//! again. It keeps the shim, the daemon start the SessionStart hook runs, the
-//! `claude --help` probe and the file publication.
+//! again. The SessionStart refresh writes the settings here; Python keeps
+//! the daemon start the SessionStart hook runs.
 
+use std::fmt::Write as _;
 use std::path::PathBuf;
 
 use serde_json::{json, Map, Value};
 
 use super::claude_argv::{self as argv, Facts};
+use super::claude_install_target as install_target;
+use super::claude_sandbox_exclusion as sandbox_exclusion;
 use super::claude_settings as settings;
 use super::files::{self, Change, Doc, Object};
+use super::shell_shim_wiring as shim;
 use super::{
     common, detection, kimi, path_answer, path_text, resolved_executable, which, Ctx, Failure,
     Spec, Step,
@@ -23,6 +27,7 @@ use crate::claude_session_start_contract::{contract, HookGroupsContract};
 use crate::pyjson::PyVal;
 
 const LABEL: &str = "Claude Code";
+const HARNESS: &str = "claude-code";
 const NOT_JSON: &str = "Claude Code settings are not valid JSON.";
 const NOT_OBJECT: &str = "Claude Code settings must be a JSON object before installation.";
 const INSTALL_NOTE: &str = "Guard hook entries added to ~/.claude/settings.json";
@@ -30,7 +35,7 @@ const UNINSTALL_NOTE: &str = "Guard hook entries removed from ~/.claude/settings
 const SESSION_START_ERROR: &str =
     "claude_session_start_argv_invalid: reinstall the managed Claude hooks with \
      `hol-guard install claude`";
-const UNINSTALL_EVENTS: [&str; 7] = [
+const UNINSTALL_EVENTS: [&str; 8] = [
     "SessionStart",
     "PreToolUse",
     "PermissionRequest",
@@ -38,6 +43,7 @@ const UNINSTALL_EVENTS: [&str; 7] = [
     "UserPromptSubmit",
     "Notification",
     "Stop",
+    "SessionEnd",
 ];
 
 /// `claude_managed_settings_path`: hooks are always installed globally.
@@ -145,17 +151,23 @@ fn prepare_install(spec: &Spec, ctx: &Ctx, fields: &Map<String, Value>) -> Step<
             Some(Ok(object)) => object,
         },
     };
-    let facts = argv::facts(fields)?;
+    let facts = argv::facts(ctx, fields)?;
     let mut hooks = hooks_of(&payload).unwrap_or_default();
     synced(ctx, &facts, &contract, &mut hooks)?;
     payload.set("hooks", hooks.value());
-    let after = payload.render()?.into_bytes();
+    wire_shim(ctx, &mut payload)?;
+    let after = payload.render_document("")?.into_bytes();
     let mode = match before {
         Some(_) => files::mode(ctx, &path).ok_or_else(|| Failure::Os(path_text(&path)))?,
         None => 0o644,
     };
     let change = Change::at(ctx, &path, before, Some(after), mode);
     let mut notes = vec![files::text(INSTALL_NOTE)];
+    notes.extend(
+        install_target::notes(&install_target::target(ctx, &path))
+            .into_iter()
+            .map(files::text),
+    );
     if let Some(workspace) = &ctx.workspace {
         notes.push(files::text(format!(
             "Hooks are installed globally (not in {}/.claude); the workspace only scopes the \
@@ -176,13 +188,23 @@ fn prepare_uninstall(ctx: &Ctx) -> Step<Value> {
     files::within_root(ctx, &ctx.home, &path, LABEL)?;
     let mut payload = read_lenient(ctx, &path)?;
     let mut writes = Vec::new();
-    if let Some(mut hooks) = hooks_of(&payload) {
+    let installed = hooks_of(&payload);
+    let had_hooks = installed.is_some();
+    if let Some(mut hooks) = installed {
         settings::prune_events(&contract, &mut hooks, &UNINSTALL_EVENTS)?;
         settings::remove_unsupported(&contract, &mut hooks)?;
-        payload.set("hooks", hooks.value());
+        if hooks.0.is_empty() {
+            payload.entries.retain(|(key, _)| key != "hooks");
+        } else {
+            payload.set("hooks", hooks.value());
+        }
+    }
+    let unshimmed = shim::settings_env(ctx, HARNESS, &mut payload, None, None)?;
+    let unexcluded = sandbox_exclusion::wire(ctx, &mut payload, false, None)?;
+    if unshimmed || unexcluded || had_hooks {
         writes.push(json!({
             "path": path_text(&path),
-            "text": payload.render()?,
+            "text": payload.render_document("")?,
             "parents": true,
         }));
     }
@@ -194,7 +216,8 @@ fn prepare_uninstall(ctx: &Ctx) -> Step<Value> {
 }
 
 /// `refresh_runtime_hook_urls`: rewrite Guard's entries with this build's
-/// argv. `text` is `null` when the settings hold no hooks object.
+/// argv and write the settings back. `text` is `null`, and nothing is
+/// written, when the settings hold no hooks object.
 fn refresh(ctx: &Ctx, fields: &Map<String, Value>) -> Step<Value> {
     let contract = hook_contract()?;
     let path = settings_path(ctx);
@@ -203,10 +226,30 @@ fn refresh(ctx: &Ctx, fields: &Map<String, Value>) -> Step<Value> {
     let Some(mut hooks) = hooks_of(&payload) else {
         return Ok(json!({ "path": path_text(&path), "text": null }));
     };
-    let facts = argv::facts(fields)?;
+    let facts = argv::facts(ctx, fields)?;
     synced(ctx, &facts, &contract, &mut hooks)?;
     payload.set("hooks", hooks.value());
-    Ok(json!({ "path": path_text(&path), "text": payload.render()? }))
+    wire_shim(ctx, &mut payload)?;
+    let text = payload.render_document("")?;
+    let target = ctx.absolute(&path);
+    if let Some(parent) = target.parent() {
+        std::fs::create_dir_all(parent).map_err(|error| Failure::Os(error.to_string()))?;
+    }
+    std::fs::write(&target, text.as_bytes()).map_err(|error| Failure::Os(error.to_string()))?;
+    Ok(json!({ "path": path_text(&path), "text": text }))
+}
+
+/// Points Claude Code's shell at Guard's shim when the harness profile
+/// selects it, and takes a shim Guard wired back out when it does not
+/// (GSB-T047), and lets Guard's box calls out of Claude Code's own sandbox
+/// (GSB-T050). Install and the post-update refresh both run it, so the
+/// links and entries follow the runtime that answers them.
+fn wire_shim(ctx: &Ctx, payload: &mut Object) -> Step<()> {
+    let selection = guard_command::harness_delivery::shim_selection(HARNESS);
+    let runtime = std::env::current_exe().ok();
+    shim::settings_env(ctx, HARNESS, payload, selection, runtime.as_deref())?;
+    // Guard routes no call into its box on Windows.
+    sandbox_exclusion::wire(ctx, payload, !ctx.windows, runtime.as_deref()).map(drop)
 }
 
 /// One of the hook argv vectors, for the callers that still build it alone.
@@ -216,12 +259,12 @@ fn hook_argv(ctx: &Ctx, fields: &Map<String, Value>) -> Step<Value> {
         .and_then(Value::as_str)
         .ok_or(Failure::Invalid)?;
     let contract = hook_contract()?;
-    let facts = argv::facts(fields)?;
+    let facts = argv::facts(ctx, fields)?;
     let argv = match which {
         "hook" => argv::hook_argv(ctx, &facts)?,
         "daemon" => argv::daemon_argv(ctx, &facts, &contract)?,
         "session_start" => argv::session_start_argv(ctx, &facts, &contract)?,
-        "python_session_start" => argv::python_session_start_argv(ctx, &facts, &contract)?,
+        "python_session_start" => argv::python_session_start_argv(ctx, &contract)?,
         _ => return Err(Failure::Invalid),
     };
     Ok(json!({ "argv": argv }))
@@ -229,7 +272,41 @@ fn hook_argv(ctx: &Ctx, fields: &Map<String, Value>) -> Step<Value> {
 
 /// `_run_session_start_from_argv`'s path vector: the Guard home, the home,
 /// then the workspace when the hooks were installed for one.
-fn session_start(fields: &Map<String, Value>) -> Step<Value> {
+/// `json.dumps(text)`: quoted, with every character outside ASCII escaped.
+fn python_quoted(text: &str) -> String {
+    let mut quoted = String::from("\"");
+    for character in text.chars() {
+        match character {
+            '"' => quoted.push_str("\\\""),
+            '\\' => quoted.push_str("\\\\"),
+            '\n' => quoted.push_str("\\n"),
+            '\r' => quoted.push_str("\\r"),
+            '\t' => quoted.push_str("\\t"),
+            '\u{8}' => quoted.push_str("\\b"),
+            '\u{c}' => quoted.push_str("\\f"),
+            ' '..='~' => quoted.push(character),
+            _ => {
+                let mut units = [0u16; 2];
+                for unit in character.encode_utf16(&mut units) {
+                    let _ = write!(quoted, "\\u{unit:04x}");
+                }
+            }
+        }
+    }
+    quoted.push('"');
+    quoted
+}
+
+/// What the SessionStart hook prints: the hook output naming `context`, as the
+/// compact JSON the Python entry used to print.
+pub(super) fn session_start_output(context: &str) -> String {
+    format!(
+        "{{\"hookSpecificOutput\":{{\"hookEventName\":\"SessionStart\",\"additionalContext\":{}}}}}",
+        python_quoted(context)
+    )
+}
+
+pub(super) fn session_start(fields: &Map<String, Value>) -> Step<Value> {
     let argv = fields
         .get("argv")
         .and_then(Value::as_array)
@@ -244,11 +321,13 @@ fn session_start(fields: &Map<String, Value>) -> Step<Value> {
     {
         return Err(Failure::Refusal(SESSION_START_ERROR.to_owned()));
     }
+    let context = hook_contract()?.session_start_context;
     Ok(json!({
         "guard_home": argv[0],
         "home": argv[1],
         "workspace": argv.get(2),
-        "context": hook_contract()?.session_start_context,
+        "output": session_start_output(&context),
+        "context": context,
     }))
 }
 
@@ -260,6 +339,7 @@ pub(crate) fn dispatch(
 ) -> Step<Value> {
     match op {
         "policy_path" => path_answer(&policy_path(ctx)),
+        "install_target" => Ok(install_target::target(ctx, &settings_path(ctx))),
         "resolved_executable" => resolved_executable(spec, ctx, &[candidate(ctx)]),
         "detect" => detect(spec, ctx),
         "diagnostics" => diagnostics(ctx, fields),

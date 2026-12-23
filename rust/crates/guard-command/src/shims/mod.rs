@@ -17,6 +17,7 @@ mod audit_manifest;
 mod digest_binding_sink;
 mod frozen;
 mod generate;
+mod import_root;
 mod manifest;
 mod path_order;
 mod probe;
@@ -47,6 +48,7 @@ pub use status::{
     package_shim_cloud_coverage, package_shim_dashboard_status, package_shim_protection,
     package_shim_protection_from_status, package_shim_status,
 };
+pub use template::TRUSTED_CLI_LAUNCHER;
 pub use values::parse_py_str_list;
 pub(crate) use values::py_json_dumps;
 

@@ -167,6 +167,13 @@ fn harness_login_store(name: &str) -> bool {
         && !HARNESS_HOME_NAMES.contains(&name)
 }
 
+/// Grok keeps its login (`~/.grok/auth.json`) and transcripts beside the
+/// memory notes it writes, so only the notes folder is set apart. A file in it
+/// is still screened by name.
+fn harness_note_root(name: &str, child: Option<&String>) -> bool {
+    name == ".grok" && child.is_some_and(|child| child == "memory-v2")
+}
+
 /// Whether any component of `names` is a credential store, where `names` is
 /// already lowercased. Shared by the listing and content screens so a store
 /// added to one list is refused by both.
@@ -177,7 +184,9 @@ pub fn names_hold_credential_store(names: &[String]) -> bool {
         let config_child =
             parent == Some(".config") || (parent == Some("share") && grandparent == Some(".local"));
         CREDENTIAL_STORE_NAMES.contains(&name.as_str())
-            || (harness_login_store(name) && !names[index + 1..].iter().any(|n| n == "plugins"))
+            || (harness_login_store(name)
+                && !names[index + 1..].iter().any(|n| n == "plugins")
+                && !harness_note_root(name, names.get(index + 1)))
             || name.starts_with(".env")
             || (config_child && NESTED_CREDENTIAL_STORE_NAMES.contains(&name.as_str()))
     })
@@ -411,6 +420,30 @@ pub fn hidden_content_read_allowed(lowered: &[String]) -> bool {
         && !curated_tree_owns(parents)
         && !tool_configuration_slot(parents, name)
         && !program_directory(parents, name)
+        && !names_hold_credential_store(lowered)
+        && !secret_bearing_file_name(name)
+}
+
+/// Whether a metadata read (`stat`, `file`) may name a program a tool
+/// installed below a hidden directory of home.
+///
+/// [`hidden_content_read_allowed`] sets these aside through
+/// [`program_directory`]: the bytes of `~/.cargo/bin/cargo` are a program, not
+/// content a task reads. A metadata read returns none of those bytes. `stat`
+/// prints size, owner and dates, and `file` prints a one-line type, the same
+/// answer a listing of that path gives. Every other screen of the content rule
+/// stands: one hidden directory directly below home, nothing hidden deeper,
+/// no tree a narrower rule owns, no credential store at any depth and no name
+/// a secret is written under.
+pub fn hidden_program_metadata_allowed(lowered: &[String]) -> bool {
+    let Some((name, parents)) = lowered.split_last() else {
+        return false;
+    };
+    program_directory(parents, name)
+        && parents.first().is_some_and(|first| first.starts_with('.'))
+        && !parents.iter().skip(1).any(|part| part.starts_with('.'))
+        && !name.starts_with('.')
+        && !curated_tree_owns(parents)
         && !names_hold_credential_store(lowered)
         && !secret_bearing_file_name(name)
 }

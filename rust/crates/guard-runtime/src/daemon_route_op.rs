@@ -62,7 +62,7 @@ pub(crate) fn decide(request: &DaemonRouteRequestV1) -> Result<DaemonRoutePayloa
             method,
             path,
             claims,
-            payload: payload.as_ref(),
+            payload: payload.as_deref(),
             header_nonce: header_nonce.as_deref(),
             request_origin: request_origin.as_deref(),
         }),

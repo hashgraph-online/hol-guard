@@ -18,34 +18,14 @@
   "unparsed_templates": [],
   "sites": [
     {
-      "file": "src/codex_plugin_scanner/guard/adapters/bounded_cli_hook_failure.py",
-      "func": "_observe_payload",
-      "root": "hook",
-      "reading": "acknowledges-observation",
+      "file": "src/codex_plugin_scanner/guard/approvals.py",
+      "func": "_save_package_decision",
+      "root": "none",
+      "reading": "records-approval",
       "actions": [
         "allow"
       ],
-      "note": "The reply to an observation event, which reports activity that already finished; failure_payload only routes here when hook_event_pauses_when_unavailable is false, so nothing is being authorized."
-    },
-    {
-      "file": "src/codex_plugin_scanner/guard/adapters/bounded_cli_hook_failure.py",
-      "func": "_pause_payload",
-      "root": "hook",
-      "reading": "fails-closed",
-      "actions": [
-        "block"
-      ],
-      "note": "The reply to an event that pauses when review cannot finish."
-    },
-    {
-      "file": "src/codex_plugin_scanner/guard/adapters/claude_daemon_hook_bridge.py",
-      "func": "_deny_event",
-      "root": "hook",
-      "reading": "fails-closed",
-      "actions": [
-        "block"
-      ],
-      "note": "The bridge's deny rendering for each Claude event shape."
+      "note": "Files the package-key half of the user's Always allow; written only when the resident's resolution plan names a package decision."
     },
     {
       "file": "src/codex_plugin_scanner/guard/approvals.py",
@@ -57,6 +37,16 @@
         "block"
       ],
       "note": "Applies the resident's resolution plan; allow only when the plan the resident built says allow."
+    },
+    {
+      "file": "src/codex_plugin_scanner/guard/browser_site_deny.py",
+      "func": "record_browser_site_deny",
+      "root": "mcp",
+      "reading": "records-approval",
+      "actions": [
+        "block"
+      ],
+      "note": "Files the block for a \"Block on this site\" pick the user made at the approval gate; the resident names its selector and expiry."
     },
     {
       "file": "src/codex_plugin_scanner/guard/cli/commands_dispatch_desktop.py",
@@ -77,17 +67,6 @@
         "block"
       ],
       "note": "The protect command's reply when the resident request fails."
-    },
-    {
-      "file": "src/codex_plugin_scanner/guard/cli/commands_hook_native_authority.py",
-      "func": "emit_hook_review",
-      "root": "hook",
-      "reading": "acknowledges-observation",
-      "actions": [
-        "allow",
-        "block"
-      ],
-      "note": "The outage path: a pausing event blocks, an observation does not. The allow is only ever the observation branch."
     },
     {
       "file": "src/codex_plugin_scanner/guard/cli/prompt.py",
@@ -131,127 +110,6 @@
       "note": "Picks the sentence that describes a verdict already rendered; the default is only the text for an unreadable payload."
     },
     {
-      "file": "src/codex_plugin_scanner/guard/continuation_runtime.py",
-      "func": "_continuation_action",
-      "root": "shim-launch",
-      "reading": "fails-closed",
-      "actions": [
-        "block"
-      ],
-      "note": "Blocks a continuation it cannot settle."
-    },
-    {
-      "file": "src/codex_plugin_scanner/guard/hook_review/cursor_shell_route.py",
-      "func": "cursor_shell_route_response",
-      "root": "hook",
-      "reading": "routes-guard-own-sink",
-      "actions": [
-        "allow"
-      ],
-      "note": "Same route: an argv shape that matches Guard's own sink is passed through to it, and the sink does the authorizing."
-    },
-    {
-      "file": "src/codex_plugin_scanner/guard/hook_review/cursor_shell_route.py",
-      "func": "_probe_response",
-      "root": "hook",
-      "reading": "renders-native",
-      "actions": [
-        "allow"
-      ],
-      "note": "The edge's own route: a probe the native edge does not route to the sink gets the plain allow the resident would have answered, and the shell call itself is still judged at execution."
-    },
-    {
-      "file": "src/codex_plugin_scanner/guard/hook_review/hook_fail_closed.py",
-      "func": "render_silent_review_block",
-      "root": "hook",
-      "reading": "fails-closed",
-      "actions": [
-        "block"
-      ],
-      "note": "The fixed deny render_pre_tool falls back to when the resident cannot compose the silent block."
-    },
-    {
-      "file": "src/codex_plugin_scanner/guard/hook_review/hook_native_package_review.py",
-      "func": "_blocked",
-      "root": "hook",
-      "reading": "fails-closed",
-      "actions": [
-        "block"
-      ],
-      "note": "Renders the block response."
-    },
-    {
-      "file": "src/codex_plugin_scanner/guard/hook_review/hook_native_package_review.py",
-      "func": "native_package_review_response",
-      "root": "hook",
-      "reading": "renders-native",
-      "actions": [
-        "allow"
-      ],
-      "note": "Renders the resident's review_settlement: an allow only where the resident settled the review as allow and the package review plan's may_allow still holds. Closed MAJ-AC-01 finding: the script-free watch widening now lives in the resident."
-    },
-    {
-      "file": "src/codex_plugin_scanner/guard/hook_review/hook_native_review_approval.py",
-      "func": "_policy_binding_failed",
-      "root": "hook",
-      "reading": "fails-closed",
-      "actions": [
-        "block"
-      ],
-      "note": "Renders a block when a review cannot be bound to its native policy."
-    },
-    {
-      "file": "src/codex_plugin_scanner/guard/hook_review/hook_native_review_approval.py",
-      "func": "_policy_binding_failed",
-      "root": "hook",
-      "reading": "fails-closed",
-      "actions": [
-        "block"
-      ],
-      "note": "Renders a block when a review cannot be bound to its native policy."
-    },
-    {
-      "file": "src/codex_plugin_scanner/guard/hook_review/hook_native_review_approval.py",
-      "func": "_policy_binding_failed",
-      "root": "hook",
-      "reading": "fails-closed",
-      "actions": [
-        "block"
-      ],
-      "note": "Blocks when a native review cannot be bound to its native policy."
-    },
-    {
-      "file": "src/codex_plugin_scanner/guard/hook_review/hook_native_review_approval.py",
-      "func": "pause_native_pre_tool_for_approval",
-      "root": "hook",
-      "reading": "records-approval",
-      "actions": [
-        "allow",
-        "block"
-      ],
-      "note": "Blocks while the review is pending, and allows only on the two saved-approval matches native_review_settle finds in the store."
-    },
-    {
-      "file": "src/codex_plugin_scanner/guard/hook_review/hook_native_saved_approval.py",
-      "func": "_saved_block_response",
-      "root": "hook",
-      "reading": "fails-closed",
-      "actions": [
-        "block"
-      ],
-      "note": "Renders the saved block."
-    },
-    {
-      "file": "src/codex_plugin_scanner/guard/hook_review/hook_native_saved_approval.py",
-      "func": "native_saved_decision_response",
-      "root": "hook",
-      "reading": "records-approval",
-      "actions": [
-        "allow"
-      ],
-      "note": "Replays the user's saved exact-action decision, bound to the artifact hash and gated on the resident having marked the review approvable."
-    },
-    {
       "file": "src/codex_plugin_scanner/guard/local_clis/local_cli_connector_group.py",
       "func": "_continuation",
       "root": "hook",
@@ -260,16 +118,6 @@
         "allow"
       ],
       "note": "Builds the retry copy for an approval the user already allowed."
-    },
-    {
-      "file": "src/codex_plugin_scanner/guard/cloud_control/server_control_connect_flow.py",
-      "func": "_repair_command_activity_persistence_health",
-      "root": "guard-run",
-      "reading": "health-probe",
-      "actions": [
-        "allow"
-      ],
-      "note": "Writes an ordinary probe row inside a savepoint and rolls it back; it proves the evidence write path and evaluates no policy."
     },
     {
       "file": "src/codex_plugin_scanner/guard/harness_resume.py",
@@ -291,16 +139,6 @@
         "block"
       ],
       "note": "Projects the unidentified-package block when package evaluation was stubbed. The only verdict it writes is block."
-    },
-    {
-      "file": "src/codex_plugin_scanner/guard/mcp_tool_calls.py",
-      "func": "allow_tool_call",
-      "root": "mcp",
-      "reading": "renders-native",
-      "actions": [
-        "allow"
-      ],
-      "note": "Files the policy row and receipt for a call the native route already allowed; `policy_action` is the caller's native action."
     },
     {
       "file": "src/codex_plugin_scanner/guard/native_package_evaluation_compose.py",
@@ -355,68 +193,6 @@
       "note": "Blocks when the authority cannot be refreshed."
     },
     {
-      "file": "src/codex_plugin_scanner/guard/proxy/runtime_mcp.py",
-      "func": "_allow_and_forward",
-      "root": "mcp",
-      "reading": "fails-closed",
-      "actions": [
-        "require-reapproval"
-      ],
-      "note": "Raises the action to require-reapproval; never lowers one."
-    },
-    {
-      "file": "src/codex_plugin_scanner/guard/proxy/runtime_mcp.py",
-      "func": "_deny_inline_tool_call",
-      "root": "mcp",
-      "reading": "fails-closed",
-      "actions": [
-        "block"
-      ],
-      "note": "Renders the inline denial."
-    },
-    {
-      "file": "src/codex_plugin_scanner/guard/proxy/runtime_mcp.py",
-      "func": "_handle_message_serialized",
-      "root": "mcp",
-      "reading": "fails-closed",
-      "actions": [
-        "block",
-        "require-reapproval"
-      ],
-      "note": "The serialized message path's stop and queue replies."
-    },
-    {
-      "file": "src/codex_plugin_scanner/guard/proxy/runtime_mcp.py",
-      "func": "_handle_package_request",
-      "root": "mcp",
-      "reading": "fails-closed",
-      "actions": [
-        "block",
-        "require-reapproval"
-      ],
-      "note": "Raises the action to require-reapproval or block; never lowers one."
-    },
-    {
-      "file": "src/codex_plugin_scanner/guard/proxy/runtime_mcp.py",
-      "func": "_render_package_postclaim",
-      "root": "mcp",
-      "reading": "renders-native",
-      "actions": [
-        "require-reapproval"
-      ],
-      "note": "Labels the queue disposition the resident returned."
-    },
-    {
-      "file": "src/codex_plugin_scanner/guard/proxy/runtime_mcp.py",
-      "func": "_tool_decision_after_runtime_allow",
-      "root": "mcp",
-      "reading": "renders-native",
-      "actions": [
-        "allow"
-      ],
-      "note": "Carries the native route's `decision_policy_action` onto the decision it forwards."
-    },
-    {
       "file": "src/codex_plugin_scanner/guard/review_contracts.py",
       "func": "_request_recommended_scope",
       "root": "none",
@@ -458,17 +234,6 @@
         "block"
       ],
       "note": "Decodes a signed one-time cloud decision."
-    },
-    {
-      "file": "src/codex_plugin_scanner/guard/runtime/extension_directory_operations.py",
-      "func": "_default_action",
-      "root": "none",
-      "reading": "presentation",
-      "actions": [
-        "block",
-        "review"
-      ],
-      "note": "Describes what an extension rule does for `scripts/export_extension_directory.py`; nothing in the runtime calls it."
     },
     {
       "file": "src/codex_plugin_scanner/guard/runtime/local_cli_commands.py",
@@ -521,17 +286,6 @@
         "allow"
       ],
       "note": "Files the receipt for an app action the user already ran from the dashboard; the stored decision labels history and no hook reads it."
-    },
-    {
-      "file": "src/codex_plugin_scanner/guard/adapters/bounded_cli_hook_script_template.py",
-      "func": "BOUNDED_HOOK_SCRIPT_TEMPLATE:_decide",
-      "root": "hook",
-      "reading": "acknowledges-observation",
-      "actions": [
-        "allow",
-        "block"
-      ],
-      "note": "The standalone Grok client's own fail-safe when no native runtime answers: a prompt blocks, a tool or permission event denies, and a lifecycle or completed-tool event is acknowledged, matching the shared failure_payload contract. The allow is only ever the acknowledgement branch."
     }
   ]
 }

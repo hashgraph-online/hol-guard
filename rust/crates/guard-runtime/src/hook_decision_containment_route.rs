@@ -14,7 +14,8 @@
 //!
 //! The host table is explicit: macOS runs every contained profile, Linux the
 //! workspace sandbox and every read-only profile, Windows installed Python and
-//! Node scripts, a project's own pytest, Vite builds and local tool checks, and
+//! Node scripts, a project's own pytest and Node test runners, Vite builds and
+//! local tool checks, and
 //! only for Claude Code and Codex. Any other host has no sink and says so;
 //! nothing here allows a call.
 //!
@@ -41,10 +42,14 @@ const SHELL_TOOLS: [&str; 5] = [
 ];
 /// Harnesses whose hook applies `updatedInput` on its own. Codex is routed
 /// only by its bridge, which first confirms the running Codex applies it,
-/// and Cursor only by its silent `preToolUse` probe for `Shell`, whose
-/// `updated_input` Cursor applies before `beforeShellExecution` runs.
-const ROUTED_HARNESSES: [&str; 3] = ["zcode", "claude-code", "grok"];
-const BRIDGE_HARNESSES: [&str; 2] = ["codex", "cursor"];
+/// Cursor only by its silent `preToolUse` probe for `Shell`, whose
+/// `updated_input` Cursor applies before `beforeShellExecution` runs, and
+/// OpenCode only for a call Guard's plugin marks as one it rewrites itself.
+/// Devin applies `updatedInput` on an allow for its `exec` tool (ADR 0028).
+const ROUTED_HARNESSES: [&str; 5] = ["zcode", "claude-code", "grok", "qoder", "devin"];
+/// Devin's shell tool. Only Devin names it, so it is matched for Devin alone.
+const DEVIN_SHELL_TOOL: &str = "exec";
+const BRIDGE_HARNESSES: [&str; 3] = ["codex", "cursor", "opencode"];
 /// The sink command is quoted for Git Bash, or PowerShell for Codex; any
 /// other harness on Windows keeps its single review.
 const WINDOWS_SINK_HARNESSES: [&str; 2] = ["claude-code", "codex"];
@@ -64,12 +69,15 @@ pub(crate) const LINUX_PROFILES: [&str; 10] = [
     "pytest-readonly-v2",
     "package-test-readonly-v1",
 ];
-const WINDOWS_PROFILES: [&str; 5] = [
+const WINDOWS_PROFILES: [&str; 8] = [
     "python-eval-readonly-v1",
     "node-eval-readonly-v1",
     "node-build-output-v1",
     "node-tool-readonly-v1",
+    "node-test-readonly-v1",
+    "vitest-readonly-v1",
     "pytest-readonly-v2",
+    "package-test-readonly-v1",
 ];
 
 /// The host a hook runs on.
@@ -154,6 +162,12 @@ fn route(inputs: &ContainmentRouteInputsV1) -> &'static str {
     "none"
 }
 
+/// Whether `platform`'s sink runs `profile`, for a bridge that checks the
+/// host before it asks the resident to route a call.
+pub(crate) fn host_runs(platform: &str, profile: &str) -> bool {
+    Host::parse(platform).is_some_and(|host| host.runs(profile))
+}
+
 pub(crate) fn containment_sink(
     inputs: &ContainmentSinkInputsV1,
 ) -> Result<ContainmentSinkV1, String> {
@@ -202,7 +216,9 @@ fn sink(inputs: &ContainmentSinkInputsV1, host: Host) -> Result<&'static str, &'
         return Err("platform_has_no_sink");
     }
     let event = text(&inputs.event_name).is_some_and(|event| PRE_TOOL_EVENTS.contains(&event));
-    let tool = text(&inputs.tool_name).is_some_and(|tool| SHELL_TOOLS.contains(&tool));
+    let tool = text(&inputs.tool_name).is_some_and(|tool| {
+        SHELL_TOOLS.contains(&tool) || (harness == "devin" && tool == DEVIN_SHELL_TOOL)
+    });
     if !(event && tool && inputs.command_is_text) {
         return Err("not_shell_call");
     }
@@ -225,3 +241,7 @@ fn sink_profile(reason_code: &str) -> Option<&'static str> {
 #[cfg(test)]
 #[path = "hook_decision_containment_route_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "hook_decision_containment_route_devin_tests.rs"]
+mod devin_tests;

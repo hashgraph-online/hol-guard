@@ -2,8 +2,114 @@
 //! or is quarantined. The optional floor extends the existing authenticated
 //! authority record while retaining the base generation-floor MAC when it is absent.
 
-use guard_policy_snapshot::{canonical_json_bytes, generation_floor_mac, PolicySnapshotV3};
+use guard_policy_snapshot::{
+    canonical_json_bytes, generation_floor_mac, snapshot_bytes, PolicySnapshotV3,
+};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::path::Path;
+
+use super::policy_store_persistence::read_private_json;
+use super::{
+    is_lower_hex, now_ms, snapshot_error, PolicyAuthorityRecordV3, AUTHORITY_RECORD_MAX_BYTES,
+    AUTHORITY_RECORD_SCHEMA, SNAPSHOT_FILE_NAME, VERIFIER_KEY_BYTES,
+};
+
+pub(super) fn authenticate_authority_record(
+    value: &Value,
+    bytes: &[u8],
+    verifier_key: &[u8; VERIFIER_KEY_BYTES],
+) -> Result<PolicyAuthorityRecordV3, String> {
+    let record: PolicyAuthorityRecordV3 = serde_json::from_value(value.clone())
+        .map_err(|_| "native_policy_snapshot_state_invalid".to_owned())?;
+    let canonical = canonical_json_bytes(value).map_err(snapshot_error)?;
+    if bytes != canonical
+        || record.schema != AUTHORITY_RECORD_SCHEMA
+        || record.generation_floor == 0
+        || !is_lower_hex(&record.policy_digest, 64)
+        || !is_lower_hex(&record.floor_mac, 64)
+        || !crate::constant_time_eq(
+            super::policy_store_business_floor::authority_floor_mac(
+                record.generation_floor,
+                &record.policy_digest,
+                record.command_control_floor.as_ref(),
+                record.business_policy_floor.as_deref(),
+                verifier_key,
+            )?
+            .as_bytes(),
+            record.floor_mac.as_bytes(),
+        )
+    {
+        return Err("native_policy_snapshot_state_invalid".to_owned());
+    }
+    Ok(record)
+}
+
+/// Read the authenticated ACK binding without recovering or publishing state.
+pub(crate) fn read_hook_acked_snapshot(
+    guard_home: &Path,
+    state_base: &Path,
+    verifier_key: &[u8; VERIFIER_KEY_BYTES],
+) -> Option<PolicySnapshotV3> {
+    let (value, bytes) = read_private_json(
+        &state_base.join(SNAPSHOT_FILE_NAME),
+        AUTHORITY_RECORD_MAX_BYTES,
+        "state",
+        guard_home,
+    )
+    .ok()??;
+    let snapshot = match value.get("schema")?.as_str()? {
+        AUTHORITY_RECORD_SCHEMA => {
+            let record = authenticate_authority_record(&value, &bytes, verifier_key).ok()?;
+            let candidate = record.snapshot?;
+            if record.generation_floor != candidate.generation
+                || record.policy_digest != candidate.policy_digest
+                || (record.business_policy_floor.is_some()
+                    && super::policy_store_business_floor::snapshot_floor(Some(&candidate)).ok()?
+                        != record.business_policy_floor)
+            {
+                return None;
+            }
+            candidate
+        }
+        guard_policy_snapshot::POLICY_SNAPSHOT_SCHEMA => {
+            let candidate: PolicySnapshotV3 = serde_json::from_value(value).ok()?;
+            if snapshot_bytes(&candidate).ok()? != bytes {
+                return None;
+            }
+            candidate
+        }
+        _ => return None,
+    };
+    let expected = guard_policy_snapshot::integrity_mac(&snapshot, verifier_key).ok()?;
+    (snapshot.generation > 0
+        && snapshot.expires_at_ms > now_ms().ok()?
+        && snapshot.integrity.key_id == guard_policy_snapshot::verifier_key_id(verifier_key)
+        && crate::constant_time_eq(expected.as_bytes(), snapshot.integrity.mac.as_bytes()))
+    .then_some(snapshot)
+}
+
+/// Authenticate the retained generations without recovering or publishing them.
+#[cfg(any(target_os = "linux", all(test, unix)))]
+pub(crate) fn authenticate_retained_floors(
+    state_base: &std::path::Path,
+    verifier_key: &[u8; VERIFIER_KEY_BYTES],
+) -> Result<(), String> {
+    use super::policy_store_persistence::{read_generation_floor, read_private_json};
+    use super::{AUTHORITY_RECORD_MAX_BYTES, GENERATION_FLOOR_FILE_NAME, SNAPSHOT_FILE_NAME};
+
+    read_generation_floor(&state_base.join(GENERATION_FLOOR_FILE_NAME), verifier_key)?;
+    let private_root = crate::resident_state::private_root_for_state_base(state_base)?;
+    if let Some((value, bytes)) = read_private_json(
+        &state_base.join(SNAPSHOT_FILE_NAME),
+        AUTHORITY_RECORD_MAX_BYTES,
+        "state",
+        &private_root,
+    )? {
+        authenticate_authority_record(&value, &bytes, verifier_key)?;
+    }
+    Ok(())
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]

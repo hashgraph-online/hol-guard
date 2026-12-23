@@ -3,7 +3,7 @@
 //! the risk evidence), answered in one round trip.
 
 use guard_command::browser_mcp_intent::evaluate_browser_mcp;
-use guard_command::mcp_arguments::mcp_safe_arguments;
+use guard_command::mcp_arguments::{mcp_safe_arguments, mcp_safe_intent};
 use guard_command::mcp_tool_signals::evaluate_risk_evidence;
 use guard_contracts::{
     BrowserMcpArgumentsV1, BrowserMcpRequestV1, BrowserMcpResultV1, McpCallProjectionQueryV1,
@@ -63,8 +63,29 @@ fn browser_projection(input: &McpToolRiskInputV1) -> Result<Value, &'static str>
         .map_or("unknown", String::as_str);
     let launch_target = format!("{} {} {target}", intent.mcp_server_name, intent.operation);
     let intent = serde_json::to_value(&intent).map_err(|_| ERR_BROWSER)?;
-    let intent = mcp_safe_arguments(&intent).map_err(|_| ERR_ARGUMENTS)?;
+    let intent = mcp_safe_intent(&intent).map_err(|_| ERR_ARGUMENTS)?;
     Ok(json!({"launch_target": launch_target, "intent": intent}))
+}
+
+/// The masked intent `browser_projection` files, for a call a harness hook
+/// carries (`hook_direct_review_browser.rs`).
+pub(crate) fn browser_intent(
+    artifact: guard_contracts::BrowserMcpArtifactV1,
+    arguments: &serde_json::Map<String, Value>,
+) -> Option<Value> {
+    let input = McpToolRiskInputV1 {
+        artifact,
+        arguments: McpToolArgumentsV1::Mapping {
+            entries: arguments
+                .iter()
+                .map(|(key, value)| (key.clone(), value.clone()))
+                .collect(),
+        },
+        risk_categories: None,
+        summary_code: None,
+    };
+    let projected = browser_projection(&input).ok()?;
+    projected.get("intent").cloned()
 }
 
 fn risk_projection(input: &McpToolRiskInputV1) -> Result<Value, &'static str> {

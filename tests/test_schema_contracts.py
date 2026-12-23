@@ -10,6 +10,7 @@ from codex_plugin_scanner.cli import main
 from codex_plugin_scanner.models import IntegrationResult
 from codex_plugin_scanner.reporting import build_json_payload
 from codex_plugin_scanner.scanner import scan_plugin
+from codex_plugin_scanner.verification import RuntimeTrace, VerificationCase, VerificationResult
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -56,6 +57,33 @@ def test_scan_output_with_multiple_integrations_matches_schema() -> None:
     payload = build_json_payload(result)
     schema = json.loads((ROOT / "schemas" / "scan-result.v1.json").read_text(encoding="utf-8"))
     validate(instance=payload, schema=schema)
+
+
+def test_scan_output_with_behavior_evidence_matches_schema() -> None:
+    result = scan_plugin(FIXTURES / "good-plugin")
+    verification = VerificationResult(
+        verify_pass=True,
+        cases=(VerificationCase("mcp", "stdio protocol:fixture", True, "supported"),),
+        workspace=str(FIXTURES / "good-plugin"),
+        traces=(
+            RuntimeTrace(
+                component="mcp",
+                name="stdio:fixture",
+                command=("/usr/bin/python", "-c", "<inline-code-redacted>"),
+                returncode=0,
+                stdout='[{"id":1,"protocolVersion":"2026-07-28"}]',
+                stderr="",
+                protocol_version="2026-07-28",
+                transport="stdio",
+                capabilities=("tools",),
+                evidence_hash="a" * 64,
+            ),
+        ),
+    )
+    payload = build_json_payload(result, verification=verification)
+    schema = json.loads((ROOT / "schemas" / "scan-result.v1.json").read_text(encoding="utf-8"))
+    validate(instance=payload, schema=schema)
+    assert [entry["type"] for entry in payload["universal"]["evidence"]] == ["static", "behavior"]
 
 
 def test_verify_output_matches_schema_required_keys(capsys):

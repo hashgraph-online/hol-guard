@@ -1,17 +1,11 @@
-"""Control-plane persistence for privacy-safe native hook decision receipts."""
+"""Store bootstrap and diagnostic reads for native hook decision receipts."""
 
 from __future__ import annotations
 
-import json
 import re
 import sqlite3
 from collections.abc import Mapping
-from contextlib import AbstractContextManager
-from datetime import datetime, timezone
-from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final, Protocol
-
-from .native_decision_receipt import validate_native_decision_receipt
+from typing import TYPE_CHECKING, Any, Final
 
 NATIVE_DECISION_RECEIPT_MIGRATION_VERSION: Final = 26
 NATIVE_COMMAND_RECEIPT_BINDING_MIGRATION_VERSION: Final = 28
@@ -22,10 +16,6 @@ _COMMAND_BINDING_COLUMN: Final = (
     "command_extensions_json text check (command_extensions_json is null "
     f"or length(command_extensions_json) between 2 and {_MAX_COMMAND_BINDING_CHARACTERS})"
 )
-
-
-class _ConnectionOwner(Protocol):
-    def _connect(self) -> AbstractContextManager[sqlite3.Connection]: ...
 
 
 def native_decision_receipt_schema_statement(*, prompt: bool = False) -> str:
@@ -121,84 +111,16 @@ class StoreNativeDecisionReceiptsMixin:
             self, method: str, args: Mapping[str, object], *, busy_timeout_seconds: float | None = None
         ) -> Any: ...
 
-    def record_native_decision_receipt(self, receipt: Mapping[str, object]) -> bool:
-        """Store one validated receipt; duplicate decision IDs are harmless."""
-
-        # The decision ID commits to a canonical encoding of the receipt's own
-        # fields, so the resident validates the wire text rather than a shape
-        # this process has already rebuilt.
-        self._native_store_call(
-            "record_native_decision_receipt",
-            {"receipt": _receipt_wire(receipt), "now": datetime.now(timezone.utc).isoformat()},
-        )
-        return True
-
-    def get_native_decision_receipt(self: _ConnectionOwner, decision_id: str) -> dict[str, object] | None:
+    def get_native_decision_receipt(self, decision_id: str) -> dict[str, object] | None:
         """Read one complete receipt and reject changed identity or binding data."""
         if re.fullmatch(r"[0-9a-f]{64}", decision_id) is None:
             return None
-        with self._connect() as connection:
-            row = connection.execute(
-                "select * from native_hook_decision_receipts where decision_id = ?",
-                (decision_id,),
-            ).fetchone()
-            if row is None:
-                row = connection.execute(
-                    "select * from native_prompt_decision_receipts where decision_id = ?",
-                    (decision_id,),
-                ).fetchone()
-        if row is None:
+        receipt = self._native_store_call("read_validated_native_decision_receipt", {"decision_id": decision_id})
+        if receipt is None:
             return None
-        return validate_stored_native_decision_receipt(dict(row), guard_home=getattr(self, "guard_home", None))
-
-
-def _receipt_wire(receipt: Mapping[str, object]) -> str:
-    """Encode one receipt as the JSON text the resident validates."""
-    try:
-        return json.dumps(receipt, ensure_ascii=False, allow_nan=False, default=_mapping_as_object)
-    except (TypeError, ValueError) as error:
-        raise ValueError("native decision receipt is invalid") from error
-
-
-def _mapping_as_object(value: object) -> dict[str, object]:
-    # Callers hand us any mapping, and the command binding nested inside one is
-    # a mapping of its own. JSON only knows how to write a dict, and a receipt
-    # that reads like an object has always been storable whatever type carried
-    # it, so keep that true rather than rejecting the carrier.
-    if isinstance(value, Mapping):
-        return dict(value)
-    raise TypeError("native decision receipt is not JSON data")
-
-
-def validate_stored_native_decision_receipt(
-    row: Mapping[str, object], *, guard_home: Path | None = None, deadline_monotonic: float | None = None
-) -> dict[str, object] | None:
-    """Validate one complete stored row, including its content-bound decision ID."""
-    result = dict(row)
-    result.pop("recorded_at", None)
-    raw_binding = result.pop("command_extensions_json", None)
-    if raw_binding is not None:
-        if not isinstance(raw_binding, str) or len(raw_binding) > _MAX_COMMAND_BINDING_CHARACTERS:
-            return None
-        try:
-            result["command_extensions"] = json.loads(raw_binding)
-        except (ValueError, RecursionError):
-            return None
-    raw_risks = result.pop("prompt_risk_classes_json", None)
-    if raw_risks is not None:
-        if not isinstance(raw_risks, str) or len(raw_risks) > _MAX_PROMPT_RISK_CHARACTERS:
-            return None
-        try:
-            classes = json.loads(raw_risks)
-        except (ValueError, RecursionError):
-            return None
-        if classes:
-            result["prompt_risk_classes"] = classes
-    for field in ("workspace_bound", "source_ref_external_allowed", "observe_mode"):
-        if result.get(field) not in (0, 1):
-            return None
-        result[field] = bool(result[field])
-    return validate_native_decision_receipt(result, guard_home=guard_home, deadline_monotonic=deadline_monotonic)
+        if not isinstance(receipt, dict) or not all(isinstance(key, str) for key in receipt):
+            raise RuntimeError("native decision receipt read returned no answer")
+        return receipt
 
 
 __all__ = [

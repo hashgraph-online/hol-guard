@@ -12,6 +12,8 @@ use std::time::Instant;
 
 #[path = "worktree_maintenance_chain.rs"]
 pub(super) mod chain;
+#[path = "worktree_maintenance_sources.rs"]
+mod sources;
 
 enum Maintenance<'a> {
     Prune,
@@ -24,6 +26,15 @@ pub(super) fn exact_safe_command(
     deadline: Option<Instant>,
     execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
 ) -> bool {
+    // `cd <checkout> && git worktree remove <path>` runs the maintenance in
+    // the checkout the `cd` provably enters, so it is judged from there.
+    if let Some((cwd, rest)) = super::safe_reads::leading_and_cd_only(model, context) {
+        let entered = super::PathContext {
+            cwd: Some(&cwd),
+            ..context
+        };
+        return exact_safe_command(&rest, entered, deadline, execution_environment);
+    }
     if model.segments.len() > 1 {
         return chain::proven(model, context, deadline, execution_environment);
     }
@@ -50,14 +61,25 @@ pub(super) fn exact_safe_command(
     ) else {
         return false;
     };
-    let Some(repository) = routed_directory(leading, &probe.cwd)
-        .filter(|directory| fs::symlink_metadata(directory.join(".git")).is_ok_and(|m| m.is_dir()))
-    else {
+    let Some(repository) = routed_directory(leading, &probe.cwd) else {
         return false;
     };
+    let main_checkout = fs::symlink_metadata(repository.join(".git")).is_ok_and(|m| m.is_dir());
     match maintenance {
-        Maintenance::Prune => true,
+        // Pruning drops the administrative record of a worktree whose
+        // directory has already gone; it opens no checkout and removes no
+        // file. Git does that work from a linked worktree exactly as from the
+        // main checkout, and a linked worktree marks itself with a `.git` file
+        // naming the administrative directory it shares rather than a `.git`
+        // directory of its own. Reading the marker as a directory alone left
+        // every agent that tidies up from inside the worktree it just finished
+        // with -- the usual place to do it -- asking about a command that
+        // cannot touch a file.
+        Maintenance::Prune => main_checkout || super::git_routes::linked_worktree(&repository),
         Maintenance::Remove(target) => {
+            if !main_checkout {
+                return false;
+            }
             let placed = repository.join(target);
             if absent(&placed) {
                 // Nothing stands at the named path, so the removal takes away no
@@ -101,6 +123,32 @@ pub(super) fn exact_safe_command(
                 ) == Some(true)
         }
     }
+}
+
+/// Segment `index` of a longer command, on its own: a prune, or a removal
+/// that passes the single-command proof. This alone says nothing about the
+/// configuration a later step sees after the cleanup; the chain must prove
+/// that separately.
+pub(super) fn proven_alone(
+    model: &CanonicalCommandV1,
+    index: usize,
+    context: super::PathContext<'_>,
+    deadline: Option<Instant>,
+    execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
+) -> bool {
+    let Some(segment) = model.segments.get(index) else {
+        return false;
+    };
+    if parse(segment, context).is_none() {
+        return false;
+    }
+    let mut alone = model.clone();
+    alone.segments = vec![segment.clone()];
+    exact_safe_command(&alone, context, deadline, execution_environment)
+}
+
+pub(super) fn is_cleanup(segment: &CommandSegmentV1, context: super::PathContext<'_>) -> bool {
+    parse(segment, context).is_some()
 }
 
 fn parse<'a>(

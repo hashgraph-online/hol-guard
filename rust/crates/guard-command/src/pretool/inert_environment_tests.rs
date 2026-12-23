@@ -32,6 +32,47 @@ fn a_locale_pinned_search_runs_without_review() {
     assert!(allowed("export LC_ALL=C && rg -n \"needle\" src"));
 }
 
+/// A prefixed command inside parentheses keeps the verdict of the same words
+/// without them. The `(` hid the settings from the projection, so a redirect
+/// behind them left a block with no approval to give, where the bare spelling
+/// reached its ordinary verdict.
+#[test]
+fn a_subshell_keeps_the_verdict_of_its_prefixed_command() {
+    for (bare, subshell) in [
+        (
+            "LC_ALL=C ls src > /tmp/listing.log 2>&1",
+            "(LC_ALL=C ls src > /tmp/listing.log 2>&1)",
+        ),
+        (
+            "NO_COLOR=1 ls src > /tmp/listing.log",
+            "( NO_COLOR=1 ls src > /tmp/listing.log )",
+        ),
+        (
+            "LC_ALL=C rg -n \"needle\" src",
+            "(LC_ALL=C rg -n \"needle\" src)",
+        ),
+        (
+            "LC_ALL=C ls src > /dev/null 2>&1",
+            "(LC_ALL=C ls src > /dev/null 2>&1)",
+        ),
+    ] {
+        let expected = decide(bare);
+        assert_ne!(expected, "block", "{bare}");
+        assert_eq!(decide(subshell), expected, "{subshell}");
+    }
+    assert!(allowed("(LC_ALL=C rg -n \"needle\" src)"));
+    assert!(allowed("(LC_ALL=C ls src > /dev/null 2>&1)"));
+    assert!(allowed("(LC_ALL=C ls -la > /dev/null 2>&1) && echo listed"));
+    // A setting that can swap the program keeps the subshell unprojected.
+    for command in [
+        "(PATH=/tmp/shim ls src > /tmp/listing.log 2>&1)",
+        "(LD_PRELOAD=/tmp/x.so ls src > /tmp/listing.log 2>&1)",
+        "(PATH=/tmp/shim ls -la > /dev/null 2>&1) && echo listed",
+    ] {
+        assert!(!allowed(command), "{command}");
+    }
+}
+
 #[test]
 fn colour_and_width_settings_run_without_review() {
     assert!(allowed("export NO_COLOR=1; ls"));

@@ -61,7 +61,7 @@ from ..runtime.extension_control_runtime import (
     ExtensionControlRuntimeSnapshot,
     ExtensionControlSnapshotUnavailableError,
 )
-from .extension_control_errors import ExtensionControlApiError
+from .extension_control_errors import ExtensionControlApiError, approval_gate_api_error
 from .extension_control_preparation_failure import preparation_unavailable
 from .extension_control_prepared import (
     MAX_CANDIDATES,
@@ -88,7 +88,6 @@ EFFECTIVE_LOCK_WAIT_SECONDS = 0.5
 _EXTENSION_CONTROL_API_SCHEMA = "guard.daemon.extension-controls.v1"
 _MAX_PENDING_PROOFS = 128
 _MAX_APPLIED_MUTATIONS = 128
-_MAX_INSPECTION_COMMAND_CHARS = 4096
 # Why the resident names no digest for an apply request itself: no preview was
 # ever issued for a request that could not be encoded or sent whole.
 _UNDIGESTABLE_REQUEST_CODES = frozenset(
@@ -324,7 +323,7 @@ class ExtensionControlApiService:
     def inspect_command(self, payload: dict[str, object]) -> dict[str, object]:
         raw_command = payload.get("command")
         command = raw_command.strip() if isinstance(raw_command, str) else ""
-        if not command or len(command) > _MAX_INSPECTION_COMMAND_CHARS or "\x00" in command:
+        if not command or command_inspection.exceeds_inspection_limit(command) or "\x00" in command:
             raise ExtensionControlApiError(400, "invalid_inspection_command")
         paths: dict[str, Path] = {}
         for field in ("cwd", "home_dir"):
@@ -390,7 +389,7 @@ class ExtensionControlApiService:
                 session_nonce=session_nonce,
             )
         except ApprovalGateError as exc:
-            raise ExtensionControlApiError(exc.status, exc.code) from exc
+            raise approval_gate_api_error(exc, status=exc.status, code=exc.code) from exc
 
     def recover_authority(self, payload: dict[str, object], *, require_fresh_totp: bool = False) -> dict[str, object]:
         current = self._store.read_extension_control_authority_for_registry(self._registry)
@@ -555,7 +554,7 @@ class ExtensionControlApiService:
                     session_nonce=session_nonce,
                 )
             except (ApprovalGateError, ExtensionControlProofError) as exc:
-                raise ExtensionControlApiError(423, "approval_required") from exc
+                raise approval_gate_api_error(exc, status=423, code="approval_required") from exc
             self._remember_proof(mutation, proof, request_digest=digest, candidate=candidate)
             response["proof_id"] = proof.proof_id
         return response

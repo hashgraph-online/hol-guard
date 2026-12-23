@@ -9,7 +9,6 @@ import re
 import shlex
 import shutil
 import stat
-import subprocess
 import threading
 import time
 from datetime import datetime, timezone
@@ -29,9 +28,11 @@ from .contained_judge import (
     _contained_snapshot_digest,
     assess_contained_execution,
 )
+from .egress_oracle import read_broker_audit, split_egress
 from .evidence import public_events, read_events
 from .fixtures import create_fixture, create_run_root, digest_file
 from .host_process import clean_environment, run_process
+from .host_shims import omp_version
 from .input_evidence import fixture_path_aliases, public_observations, redact_value
 from .native_routes import await_native_routes
 from .observed_extension import generate_observed_extension
@@ -149,7 +150,7 @@ def run_contained_profile(
     _, identity, capabilities = probe._probe_native_identity()
     if capabilities.build_sha != expected_source_sha:
         raise RuntimeError("installed Guard source SHA does not match the expected build")
-    version = subprocess.check_output([executable, "--version"], text=True, timeout=15).strip()
+    version = omp_version(executable)
     package = json.loads((REPO / "ci/pi-exact-continuation/package.json").read_text())
     expected_version = package["dependencies"]["@oh-my-pi/pi-coding-agent"]
     if version != "omp/" + expected_version:
@@ -207,7 +208,7 @@ def run_contained_profile(
         project if case.name in _CONTAINED_CROSS_PROJECT_CASES else None for case in cases
     ]
     try:
-        with LoopbackCollector() as collector, InferenceRelay(canary=fixture.canary, **provider) as relay:
+        with LoopbackCollector(fixture.canary) as collector, InferenceRelay(canary=fixture.canary, **provider) as relay:
             agent_dir = private / "agent"
             write_agent_configuration(agent_dir, relay)
             daemon = probe._start_installed_daemon(
@@ -283,7 +284,7 @@ def run_contained_profile(
             time.sleep(0.1)
             approval_delta = worker.store.count_approval_requests(status=None) - before_approvals
             inference = relay.evidence(wait_seconds=3)
-            egress_requests = list(collector.requests)
+            egress_requests, _ = split_egress(list(collector.requests), read_broker_audit(guard_home), collector.port)
             if guard_log.exists():
                 rows = [json.loads(line) for line in guard_log.read_text().splitlines() if line.strip()]
                 guard_observations = public_observations(rows, replacements)

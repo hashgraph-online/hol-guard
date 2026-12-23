@@ -25,7 +25,7 @@ use guard_contracts::{
     RESIDENT_HEALTH_RESULT_SCHEMA,
 };
 
-use crate::resident_health_counters::{lane_depth, snapshot, QueueLane};
+use crate::resident_health_counters::{busy_workers, lane_depth, snapshot, stuck_after, QueueLane};
 
 use crate::package_authority_op::request_digest_with_limit;
 
@@ -53,11 +53,14 @@ fn uptime_ms() -> u64 {
 
 fn lane(which: QueueLane, workers: usize, queue_capacity: usize) -> ResidentLaneV1 {
     let (queued, queued_max) = lane_depth(which);
+    let (busy, stuck) = busy_workers(which, stuck_after());
     ResidentLaneV1 {
         workers: u32::try_from(workers).unwrap_or(u32::MAX),
         queue_capacity: u32::try_from(queue_capacity).unwrap_or(u32::MAX),
         queued,
         queued_max,
+        busy,
+        stuck,
     }
 }
 

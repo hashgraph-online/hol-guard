@@ -26,6 +26,37 @@ const XARGS_VALUE_OPTIONS: &[&str] = &[
     "--process-slot-var",
 ];
 
+/// The text with each double-quoted home directory read as a fixed path.
+///
+/// `"$HOME/.github/workflows"` names one directory the user owns: the
+/// shell does not split or glob it, and it cannot become a program or an
+/// option. Any other parameter is left in place, so `"$HOME/$DIR"` and a
+/// bare `$HOME` keep the `$` the callers refuse. Bash can bind `HOME`
+/// without writing `HOME=` (`read HOME`, `printf -v HOME`, `for HOME in`,
+/// `HOME+=`), and quoting or escaping can split the name (`HO''ME`,
+/// `HO\ME`). A text that still spells `HOME` once the quoted reads are
+/// replaced and the quote, backslash and newline characters are dropped is
+/// returned unchanged.
+pub(super) fn with_fixed_home(text: &str) -> String {
+    let mut out = text.to_owned();
+    for (quoted, fixed) in [
+        ("\"$HOME\"", "\"/home\""),
+        ("\"${HOME}\"", "\"/home\""),
+        ("\"$HOME/", "\"/home/"),
+        ("\"${HOME}/", "\"/home/"),
+    ] {
+        out = out.replace(quoted, fixed);
+    }
+    let unquoted: String = out
+        .chars()
+        .filter(|c| !matches!(c, '\'' | '"' | '\\' | '\n'))
+        .collect();
+    if unquoted.contains("HOME") {
+        return text.to_owned();
+    }
+    out
+}
+
 /// Whether every `xargs` in the text names the program it runs.
 ///
 /// `xargs` reads standard input as arguments for a program the command
@@ -185,6 +216,19 @@ pub(super) fn xargs_programs(shell: &str) -> Option<BTreeSet<String>> {
         programs.insert(program);
     }
     found.then_some(programs)
+}
+
+/// The command an `xargs` stage runs, from the program it names to the end of
+/// the stage, or `None` when `stage` is not an `xargs` that names one.
+pub(super) fn xargs_command(stage: &str) -> Option<&str> {
+    let words: Vec<&str> = stage.split_whitespace().collect();
+    let index = command_index(&words)?;
+    if command_basename(words[index]) != "xargs" {
+        return None;
+    }
+    let program = xargs_operand(&words[index + 1..])?;
+    // `program` is a slice of `stage`, so its address gives its offset.
+    stage.get(program.as_ptr() as usize - stage.as_ptr() as usize..)
 }
 
 /// Words that may precede the command in a piece without being it.

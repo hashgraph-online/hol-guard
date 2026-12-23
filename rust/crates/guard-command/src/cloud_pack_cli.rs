@@ -10,12 +10,13 @@
 //! | `test`     | `pack`                             | fixture report             |
 //! | `compile`  | `pack`                             | artifact                   |
 //! | `diff`     | `old`, `new` (pack or artifact)    | pack diff                  |
-//! | `render`   | pack, `actionId`, `arguments`      | exact request              |
+//! | `render`   | pack, `actionId`, `arguments`, `connection` values | exact request |
 //! | `extract`  | pack, `actionId`, `arguments`      | action facts v2            |
 //! | `project`  | pack, `actionId`, `response` text  | projection and labels      |
 //! | `explain`  | `actionId`, `arguments`, optional pack | facts and preset decisions |
 //! | `policy`   | `preset` name or `policyPack`      | fact rules and pack digest |
 //! | `simulate` | `preset` or `policyPack`, stored `calls` | decision and matched rules per call |
+//! | `reach`    | `command` text                     | effect classes in enforced mode |
 //! | `classify` | `name`, optional `inputSchema`, `class`, `preset` or `policyPack` | class proposal, facts and unclassified action |
 //!
 //! Results are `{"ok":true,...}` or `{"ok":false,"error":{"code":..}}`. A
@@ -30,7 +31,7 @@ use crate::cloud_pack_diff::diff;
 use crate::cloud_pack_explain::{explain, shipped_pack_for};
 use crate::cloud_pack_facts::extract;
 use crate::cloud_pack_fixtures::run;
-use crate::cloud_pack_request::{check_arguments, render, ArgumentError};
+use crate::cloud_pack_request::{check_arguments, render_connected, ArgumentError};
 use crate::cloud_pack_response::project;
 use crate::cloud_pack_simulate::simulate;
 use crate::cloud_policy_pack::{policy_pack_from_value, shipped, PolicyPack, Preset};
@@ -155,6 +156,12 @@ fn answer_op(op: &str, mut request: Map<String, Value>) -> Result<Value, Value> 
             }
             result
         }
+        "reach" => {
+            let Some(Value::String(command)) = request.remove("command") else {
+                return Err(refuse("request_invalid", Some("/command")));
+            };
+            crate::command_effect_reach::command_effect_reach(&command)
+        }
         "render" | "extract" | "project" | "explain" => return answer_action(op, request),
         _ => return Err(refuse("op_unsupported", Some("/op"))),
     };
@@ -190,7 +197,15 @@ fn answer_action(op: &str, mut request: Map<String, Value>) -> Result<Value, Val
             if op == "explain" {
                 Value::Object(explain(&pack, action, &arguments).map_err(argument_error)?)
             } else if op == "render" {
-                json!({ "request": render(action, &arguments).map_err(argument_error)? })
+                let values = match request.remove("connection") {
+                    None => Map::new(),
+                    Some(Value::Object(values)) => values,
+                    Some(_) => return Err(refuse("request_invalid", Some("/connection"))),
+                };
+                let rendered =
+                    render_connected(pack.connection.as_ref(), action, &arguments, &values)
+                        .map_err(argument_error)?;
+                json!({ "request": rendered })
             } else {
                 let record = check_arguments(action, &arguments).map_err(argument_error)?;
                 json!({ "facts": extract(action, record) })

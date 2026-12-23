@@ -55,6 +55,79 @@ pub(in crate::pretool) fn private_temporary_parent(
     owned_temporary_directory(parent, context) || private_temporary_root(parent, context)
 }
 
+/// Whether canonical `file` sits directly in a sticky shared temporary root
+/// and belongs to the home owner, with no group or other write access. The
+/// sticky bit keeps another user from renaming, removing or replacing it, and
+/// its mode keeps them from changing what it holds.
+#[cfg(unix)]
+pub(in crate::pretool) fn owned_file_in_shared_root(
+    file: &std::path::Path,
+    context: super::super::PathContext<'_>,
+) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let (Some(parent), Some(owner)) = (file.parent(), home_owner(context)) else {
+        return false;
+    };
+    owned_temporary_roots()
+        .iter()
+        .any(|root| root == parent && sticky_shared_root(root, context))
+        && std::fs::symlink_metadata(file).is_ok_and(|metadata| {
+            metadata.is_file() && metadata.uid() == owner && metadata.mode() & 0o022 == 0
+        })
+}
+
+/// Whether canonical `file` sits directly in a drive's top-level `tmp`
+/// folder (`C:\tmp`, where a shell that passes argv through unchanged sends
+/// a `/tmp/...` operand) and neither that folder nor the file can be changed
+/// by any account but the current user, LocalSystem and Administrators. The
+/// drive root must not let another account rename the folder away. A default
+/// `C:\tmp` inherits a modify grant for every signed-in user from the drive
+/// root, so it fails here and the file stays reviewed: anyone could rewrite
+/// it between the check and `gh` reading it.
+#[cfg(windows)]
+pub(in crate::pretool) fn owned_file_in_shared_root(
+    file: &std::path::Path,
+    _context: super::super::PathContext<'_>,
+) -> bool {
+    use guard_runtime_windows_process as process;
+    use std::path::{Component, Prefix};
+    let Some(parent) = file.parent() else {
+        return false;
+    };
+    let mut parts = parent.components();
+    let drive = matches!(
+        parts.next(),
+        Some(Component::Prefix(prefix))
+            if matches!(prefix.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_))
+    );
+    let rooted = matches!(parts.next(), Some(Component::RootDir));
+    let tmp =
+        matches!(parts.next(), Some(Component::Normal(name)) if name.eq_ignore_ascii_case("tmp"));
+    let Some(drive_root) = parent.parent() else {
+        return false;
+    };
+    let trusted = |path: &std::path::Path| {
+        process::owned_by_current_user(path) && process::writable_only_by_trusted(path)
+    };
+    drive
+        && rooted
+        && tmp
+        && parts.next().is_none()
+        && process::closed_to_replacement(drive_root)
+        && std::fs::symlink_metadata(parent).is_ok_and(|metadata| metadata.is_dir())
+        && trusted(parent)
+        && trusted(file)
+        && process::regular_file_id(file, false).is_ok_and(|(_, links)| links == 1)
+}
+
+#[cfg(not(any(unix, windows)))]
+pub(in crate::pretool) fn owned_file_in_shared_root(
+    _file: &std::path::Path,
+    _context: super::super::PathContext<'_>,
+) -> bool {
+    false
+}
+
 /// A sticky shared root owned by root or the home owner, so entries another
 /// user creates there can never be renamed or removed out from under ours.
 #[cfg(unix)]
@@ -159,6 +232,49 @@ fn private_temporary_root(
                 matches!(part, std::path::Component::Normal(name) if !name.to_string_lossy().starts_with('.'))
             })
         })
+}
+
+/// The profile's own Windows temporary directory, or a non-hidden directory
+/// below it, when every directory from the temporary root down to it,
+/// inclusive, belongs to the home owner and only the owner, LocalSystem and
+/// the Administrators group can add an entry to it. A folder below the root
+/// whose ACL lets another account add entries could gain a junction after
+/// the check, so it is refused like a looser root. The directory sits
+/// inside the home, so callers that keep the home tree's answers for paths
+/// inside it ask for this one by name.
+#[cfg(windows)]
+pub(in crate::pretool) fn profile_temporary_directory(
+    path: &std::path::Path,
+    context: super::super::PathContext<'_>,
+) -> bool {
+    let trusted = |directory: &std::path::Path| {
+        guard_runtime_windows_process::owned_by_current_user(directory)
+            && guard_runtime_windows_process::writable_only_by_trusted(directory)
+    };
+    private_temporary_root(path, context)
+        && context
+            .home_dir
+            .and_then(|home| std::fs::canonicalize(home).ok())
+            .is_some_and(|home| {
+                let root = home.join("AppData").join("Local").join("Temp");
+                let Ok(relative) = path.strip_prefix(&root) else {
+                    return false;
+                };
+                let mut directory = root.clone();
+                trusted(&directory)
+                    && relative.components().all(|part| {
+                        directory.push(part);
+                        trusted(&directory)
+                    })
+            })
+}
+
+#[cfg(not(windows))]
+pub(in crate::pretool) fn profile_temporary_directory(
+    _path: &std::path::Path,
+    _context: super::super::PathContext<'_>,
+) -> bool {
+    false
 }
 
 #[cfg(not(any(target_os = "macos", windows)))]

@@ -1,0 +1,393 @@
+import { fetchBrowserProtectionApi } from "../guard-api";
+import { normalizeConnections, type BrowserConnectionRow } from "./browser-area-connections";
+
+/** Mirrors the `profile_mode` text of `/v1/browser/sessions`. */
+export type BrowserProfileMode = "isolated" | "dedicated" | "remote-debugging" | "shared" | "unknown";
+
+export type BrowserSessionRow = {
+  sessionDigest: string;
+  harness: string;
+  driverIdentityHash: string;
+  profileMode: BrowserProfileMode;
+  sharedProfile: boolean;
+  currentOrigin: string | null;
+  debuggingPorts: number[];
+  firstSeenUnix: number;
+  lastSeenUnix: number;
+};
+
+export type BrowserGrantRow = {
+  decisionId: number;
+  harness: string;
+  target: string;
+  site: string | null;
+  category: string | null;
+  driverIdentityHash: string | null;
+  serverIdentityHash: string | null;
+  expiresAt: string | null;
+  remainingSeconds: number | null;
+};
+
+export type BrowserSiteRow = {
+  decisionId: number;
+  harness: string;
+  target: string;
+  decision: "allow" | "block";
+  site: string | null;
+  siteGroup: string | null;
+  category: string | null;
+  verb: string | null;
+  profileMode: string | null;
+  driverIdentityHash: string | null;
+  expiresAt: string | null;
+};
+
+export type BrowserDriverRow = {
+  id: string;
+  name: string;
+  publisherName: string;
+  publisherVerified: boolean;
+  trustClass: string;
+  profileModeDefault: string;
+  toolCount: number;
+  profileDigest: string | null;
+};
+
+/** BP-T171: how often Guard asked on a site a live session names, and how the user answered. */
+export type BrowserPromptCountRow = {
+  site: string;
+  raised: number;
+  allowed: number;
+  denied: number;
+  expired: number;
+  suggestSiteGrant: boolean;
+};
+
+/** BPN-T031: a browser card nobody answered before Guard retired it. */
+export type BrowserExpiredAsk = {
+  requestId: string;
+  harness: string;
+  intent: string;
+  site: string | null;
+  expiredAt: string | null;
+  canAskAgain: boolean;
+};
+
+export class BrowserProtectionApiError extends Error {
+  readonly code: string;
+  readonly status: number;
+
+  constructor(code: string, status: number) {
+    super(code);
+    this.name = "BrowserProtectionApiError";
+    this.code = code;
+    this.status = status;
+  }
+}
+
+const PROFILE_MODES: readonly BrowserProfileMode[] = ["isolated", "dedicated", "remote-debugging", "shared", "unknown"];
+
+type Json = Record<string, unknown>;
+
+function isRecord(value: unknown): value is Json {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function text(value: unknown): string | null {
+  return typeof value === "string" && value.trim() !== "" ? value : null;
+}
+
+function whole(value: unknown): number | null {
+  return typeof value === "number" && Number.isSafeInteger(value) ? value : null;
+}
+
+/** Rows with a missing required field are dropped, so one bad row never hides the rest. */
+function rows<T>(payload: unknown, key: string, read: (row: Json) => T | null): T[] {
+  if (!isRecord(payload) || !Array.isArray(payload[key])) {
+    throw new BrowserProtectionApiError("browser_answer_invalid", 200);
+  }
+  return payload[key].flatMap((row) => {
+    const parsed = isRecord(row) ? read(row) : null;
+    return parsed === null ? [] : [parsed];
+  });
+}
+
+export function normalizeSessions(payload: unknown): BrowserSessionRow[] {
+  return rows(payload, "sessions", (row) => {
+    const sessionDigest = text(row.session_digest);
+    const harness = text(row.harness);
+    const firstSeenUnix = whole(row.first_seen_unix);
+    const lastSeenUnix = whole(row.last_seen_unix);
+    if (sessionDigest === null || harness === null || firstSeenUnix === null || lastSeenUnix === null) return null;
+    const mode = PROFILE_MODES.find((candidate) => candidate === row.profile_mode) ?? "unknown";
+    const ports = Array.isArray(row.debugging_ports) ? row.debugging_ports.flatMap((port) => (whole(port) === null ? [] : [port as number])) : [];
+    return {
+      sessionDigest,
+      harness,
+      driverIdentityHash: text(row.driver_identity_hash) ?? "",
+      profileMode: mode,
+      sharedProfile: row.shared_profile === true || mode === "shared" || mode === "remote-debugging",
+      currentOrigin: text(row.current_origin),
+      debuggingPorts: ports,
+      firstSeenUnix,
+      lastSeenUnix,
+    };
+  });
+}
+
+export function normalizeGrants(payload: unknown): BrowserGrantRow[] {
+  return rows(payload, "grants", (row) => {
+    const decisionId = whole(row.decision_id);
+    const harness = text(row.harness);
+    const target = text(row.target);
+    if (decisionId === null || harness === null || target === null) return null;
+    const remaining = whole(row.remaining_seconds);
+    return {
+      decisionId,
+      harness,
+      target,
+      site: text(row.site),
+      category: text(row.category),
+      driverIdentityHash: text(row.driver_identity_hash),
+      serverIdentityHash: text(row.server_identity_hash),
+      expiresAt: text(row.expires_at),
+      remainingSeconds: remaining === null ? null : Math.max(0, remaining),
+    };
+  });
+}
+
+export function normalizeSites(payload: unknown): BrowserSiteRow[] {
+  return rows(payload, "sites", (row) => {
+    const decisionId = whole(row.decision_id);
+    const harness = text(row.harness);
+    const target = text(row.target);
+    const decision = row.decision === "allow" || row.decision === "block" ? row.decision : null;
+    if (decisionId === null || harness === null || target === null || decision === null) return null;
+    return {
+      decisionId,
+      harness,
+      target,
+      decision,
+      site: text(row.site),
+      siteGroup: text(row.site_group),
+      category: text(row.category),
+      verb: text(row.verb),
+      profileMode: text(row.profile_mode),
+      driverIdentityHash: text(row.driver_identity_hash),
+      expiresAt: text(row.expires_at),
+    };
+  });
+}
+
+export function normalizeDrivers(payload: unknown): BrowserDriverRow[] {
+  return rows(payload, "drivers", (row) => {
+    const id = text(row.id);
+    const name = text(row.name);
+    if (id === null || name === null) return null;
+    return {
+      id,
+      name,
+      publisherName: text(row.publisher_name) ?? "",
+      publisherVerified: row.publisher_verified === true,
+      trustClass: text(row.trust_class) ?? "unprofiled",
+      profileModeDefault: text(row.profile_mode_default) ?? "unknown",
+      toolCount: Math.max(0, whole(row.tool_count) ?? 0),
+      profileDigest: text(row.profile_digest),
+    };
+  });
+}
+
+/** Counts ride on the site list. A Core without them sends none, which is not an error. */
+export function normalizePromptCounts(payload: unknown): BrowserPromptCountRow[] {
+  if (!isRecord(payload) || !Array.isArray(payload.prompt_counts)) return [];
+  return rows(payload, "prompt_counts", (row) => {
+    const site = text(row.site);
+    const raised = whole(row.raised);
+    if (site === null || raised === null || raised < 1) return null;
+    return {
+      site,
+      raised,
+      allowed: Math.max(0, whole(row.allowed) ?? 0),
+      denied: Math.max(0, whole(row.denied) ?? 0),
+      expired: Math.max(0, whole(row.expired) ?? 0),
+      suggestSiteGrant: row.suggest_site_grant === true,
+    };
+  });
+}
+
+/** A Core without the expired-ask route answers nothing, which is not an error. */
+export function normalizeExpiredAsks(payload: unknown): BrowserExpiredAsk[] {
+  if (!isRecord(payload) || !Array.isArray(payload.asks)) return [];
+  return rows(payload, "asks", (row) => {
+    const requestId = text(row.request_id);
+    const intent = text(row.intent);
+    if (requestId === null || intent === null) return null;
+    return {
+      requestId,
+      harness: text(row.harness) ?? "an agent",
+      intent,
+      site: text(row.site),
+      expiredAt: text(row.expired_at),
+      canAskAgain: row.can_ask_again === true,
+    };
+  });
+}
+
+async function readJson(response: Response): Promise<unknown> {
+  const payload: unknown = await response.json().catch(() => null);
+  if (!response.ok) {
+    const code = isRecord(payload) && typeof payload.error === "string" ? payload.error : "browser_request_failed";
+    throw new BrowserProtectionApiError(code, response.status);
+  }
+  return payload;
+}
+
+async function get(path: string): Promise<unknown> {
+  return readJson(await fetchBrowserProtectionApi(path));
+}
+
+async function post(path: string, body: Json): Promise<Json> {
+  const response = await fetchBrowserProtectionApi(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const payload = await readJson(response);
+  if (!isRecord(payload)) throw new BrowserProtectionApiError("browser_answer_invalid", response.status);
+  return payload;
+}
+
+export type BrowserAreaData = {
+  sessions: BrowserSessionRow[];
+  grants: BrowserGrantRow[];
+  sites: BrowserSiteRow[];
+  drivers: BrowserDriverRow[];
+  promptCounts: BrowserPromptCountRow[];
+  expiredAsks: BrowserExpiredAsk[];
+  /** Why the expired asks could not be read, or null. A Core without the route lists nothing. */
+  expiredAsksError: string | null;
+  connections: BrowserConnectionRow[];
+  /** Why the connected drivers could not be read, or null. */
+  connectionsError: string | null;
+};
+
+/** Read a list newer than the page's other ones. Only a Core without the route (404) answers an empty list. */
+async function getOptional(path: string): Promise<{ present: boolean; payload: unknown; error: string | null }> {
+  try {
+    return { present: true, payload: await get(path), error: null };
+  } catch (failure: unknown) {
+    if (failure instanceof BrowserProtectionApiError && failure.status === 404) {
+      return { present: false, payload: null, error: null };
+    }
+    return { present: false, payload: null, error: failure instanceof BrowserProtectionApiError ? failure.code : "browser_request_failed" };
+  }
+}
+
+/** The connected drivers. A list this page cannot read never hides the rest of the page. */
+async function getConnections(): Promise<Pick<BrowserAreaData, "connections" | "connectionsError">> {
+  const { present, payload, error } = await getOptional("/v1/browser/drivers/connections");
+  if (!present) return { connections: [], connectionsError: error };
+  try {
+    return { connections: normalizeConnections(payload), connectionsError: null };
+  } catch {
+    return { connections: [], connectionsError: "browser_answer_invalid" };
+  }
+}
+
+export async function fetchBrowserArea(): Promise<BrowserAreaData> {
+  const [sessions, grants, sites, drivers, expiredAsks, connected] = await Promise.all([
+    get("/v1/browser/sessions"),
+    get("/v1/browser/grants"),
+    get("/v1/browser/sites"),
+    get("/v1/browser/drivers"),
+    getOptional("/v1/browser/asks/expired"),
+    getConnections(),
+  ]);
+  return {
+    sessions: normalizeSessions(sessions),
+    grants: normalizeGrants(grants),
+    sites: normalizeSites(sites),
+    drivers: normalizeDrivers(drivers),
+    promptCounts: normalizePromptCounts(sites),
+    expiredAsks: normalizeExpiredAsks(expiredAsks.payload),
+    expiredAsksError: expiredAsks.error,
+    ...connected,
+  };
+}
+
+/** Put an expired card back in the queue. Guard does this once per card. */
+export async function askAgain(requestId: string): Promise<void> {
+  await post("/v1/browser/asks/again", { request_id: requestId });
+}
+
+/** The installed driver profiles alone, for the Settings Browser tab. */
+export async function fetchBrowserDrivers(): Promise<BrowserDriverRow[]> {
+  return normalizeDrivers(await get("/v1/browser/drivers"));
+}
+
+/** A change Guard previewed: what it will do and the one-use proof that applies exactly that. */
+export type BrowserChangePreview = {
+  kind: "revoke" | "forget" | "block";
+  subject: string;
+  /** Nothing to change: the site has nothing remembered, or is already blocked. */
+  settled: boolean;
+  rowCount: number;
+  challenge: string | null;
+  /** The grant id a revoke applies to; the site text a forget or block applies to. */
+  body: Json;
+};
+
+function challengeOf(payload: Json): string | null {
+  return text(payload.challenge);
+}
+
+export async function previewRevoke(decisionId: number): Promise<BrowserChangePreview> {
+  const payload = await post("/v1/browser/grants/revoke/preview", { decision_id: decisionId });
+  const grant = isRecord(payload.grant) ? payload.grant : {};
+  return {
+    kind: "revoke",
+    subject: text(grant.site) ?? text(grant.target) ?? `grant ${decisionId}`,
+    settled: false,
+    rowCount: 1,
+    challenge: challengeOf(payload),
+    body: { decision_id: decisionId },
+  };
+}
+
+export async function previewForget(site: string): Promise<BrowserChangePreview> {
+  const payload = await post("/v1/browser/sites/forget/preview", { site });
+  return {
+    kind: "forget",
+    subject: text(payload.site) ?? site,
+    settled: payload.nothing_remembered === true,
+    rowCount: Array.isArray(payload.rows) ? payload.rows.length : 0,
+    challenge: challengeOf(payload),
+    body: { site },
+  };
+}
+
+export async function previewBlock(site: string): Promise<BrowserChangePreview> {
+  const payload = await post("/v1/browser/sites/block/preview", { site });
+  return {
+    kind: "block",
+    subject: text(payload.site) ?? site,
+    settled: payload.already_blocked === true,
+    rowCount: 1,
+    challenge: challengeOf(payload),
+    body: { site },
+  };
+}
+
+const APPLY_PATHS: Record<BrowserChangePreview["kind"], string> = {
+  revoke: "/v1/browser/grants/revoke",
+  forget: "/v1/browser/sites/forget",
+  block: "/v1/browser/sites/block",
+};
+
+/** Applies a preview with its proof. A spent or expired proof answers `browser_proof_invalid`. */
+export async function applyBrowserChange(preview: BrowserChangePreview): Promise<Json> {
+  if (preview.settled || preview.challenge === null) {
+    throw new BrowserProtectionApiError("browser_nothing_to_change", 400);
+  }
+  return post(APPLY_PATHS[preview.kind], { ...preview.body, proof: preview.challenge });
+}

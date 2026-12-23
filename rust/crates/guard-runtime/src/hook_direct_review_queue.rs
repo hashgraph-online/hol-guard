@@ -59,7 +59,7 @@ const WRITE_METHOD: &str = "add_native_review_approval_request";
 const SILENT_WRITE_METHOD: &str = "add_silent_native_review_approval_request";
 const CLAUDE_WRITE_METHOD: &str = "add_claude_native_review_approval_request";
 /// `asks_for_approval`: the mode that pauses the hook for the inbox.
-const ASK_MODE: &str = "ask";
+pub(super) const ASK_MODE: &str = "ask";
 /// The harness whose paused review also records a permission notice.
 const CLAUDE_CODE: &str = "claude-code";
 /// The harness whose native bridge can hold a paused hook open.
@@ -101,6 +101,7 @@ pub(super) fn answer(
         payload: context.recorded_payload,
         workspace: context.workspace,
         home_dir: context.home_dir,
+        guard_home: context.guard_home,
         environment: facts.environment,
         host_cwd: Some(facts.host_cwd),
         request_id: &request_id,
@@ -135,8 +136,6 @@ pub(super) fn answer(
         .ok_or(HookDirectDefer::ReviewQueue)?
         .to_owned();
     let exact_action_allowable = token.is_ok();
-    let auth_token =
-        crate::daemon_policy_authority::load_guard_daemon_auth_token(Path::new(context.guard_home));
     // `render_pre_tool_review` with the agent text: the review's own reason,
     // or the connector-setup reason in its place.
     let pause = |setup_reason: Option<&str>, request_id: &str, approval_url: &str| {
@@ -152,11 +151,11 @@ pub(super) fn answer(
             Some(Value::String(text)) if !text.is_empty() => text.as_str(),
             _ => DEFAULT_REASON,
         };
-        let linked = crate::native_review_link::native_review_reason(
+        let linked = crate::native_review_link::agent_review_reason(
             &canonical_harness(context.harness),
             reason,
             approval_url,
-            auth_token.as_deref(),
+            Path::new(context.guard_home),
             now_micros()?,
         )?;
         let linked = crate::desktop_review_link::with_desktop_link(

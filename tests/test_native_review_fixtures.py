@@ -20,6 +20,8 @@ def _edge(harness: str, *, url: str = "https://example.test", action_type: str =
         "harness": harness,
         "event_name": "PreToolUse",
         "payload_kind": "inline",
+        "requires_approval": True,
+        "recording_only_response": False,
         "result": {
             "schema": "guard-pre-tool-result.v1",
             "version": 1,
@@ -67,6 +69,17 @@ def request_digest_for_fixture(harness: str, payload: object, workspace: object)
         if any(isinstance(semantic.get(key), str) and semantic[key] for key in session_keys):
             for key in TRANSPORT_CALL_ID_KEYS.get(harness, ()):
                 semantic.pop(key, None)
+            # Claude Code's Bash and PowerShell `description` is a label for
+            # the person watching; the shell never sees it. Rust's
+            # `drop_retry_label`.
+            tool_input = semantic.get("tool_input")
+            if (
+                harness == "claude-code"
+                and semantic.get("tool_name") in {"Bash", "PowerShell"}
+                and isinstance(tool_input, dict)
+                and isinstance(tool_input.get("description"), str)
+            ):
+                semantic["tool_input"] = {key: value for key, value in tool_input.items() if key != "description"}
         for key in (
             "event",
             "eventName",

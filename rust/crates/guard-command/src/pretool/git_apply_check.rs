@@ -83,6 +83,178 @@ pub(crate) fn patch_targets(arguments: &[String]) -> Option<Vec<&str>> {
     (checking && !patches.is_empty()).then_some(patches)
 }
 
+/// Git can print rejected lines, so a patch in private notes needs a
+/// stronger proof than a checksum. Keep the ordinary operand screen for
+/// workspace and temporary files.
+pub(super) fn safe_inputs(
+    arguments: &[String],
+    context: super::PathContext<'_>,
+    directory: &std::path::Path,
+) -> bool {
+    let Some(patches) = patch_targets(arguments) else {
+        return false;
+    };
+    let Some(cwd) = directory.to_str() else {
+        return false;
+    };
+    let routed = super::PathContext {
+        cwd: Some(cwd),
+        ..context
+    };
+    // Only the default prefix stripping maps a/name and b/name to name.
+    let default_depth = !arguments
+        .iter()
+        .any(|arg| arg.starts_with("-p") && arg != "-p1");
+    patches.iter().all(|patch| {
+        super::read_paths::bounded_file_read_target(patch, context.home_dir, Some(cwd))
+            || (patches.len() <= 8
+                && default_depth
+                && super::digest_reads::note_patch(patch, routed).is_some_and(|(path, bytes)| {
+                    super::digest_check_list::closed_input(&path)
+                        && patch_root(directory).is_some_and(|root| {
+                            std::str::from_utf8(&bytes).is_ok_and(|text| safe_diff(text, &root))
+                        })
+                }))
+    })
+}
+
+// Git opens the patch relative to the selected directory but resolves
+// paths inside it from the worktree root, even when invoked below it.
+fn patch_root(directory: &std::path::Path) -> Option<std::path::PathBuf> {
+    let start = std::fs::canonicalize(directory).ok()?;
+    for root in start.ancestors() {
+        match root.join(".git").symlink_metadata() {
+            Ok(marker) => {
+                return (marker.is_dir()
+                    || (marker.is_file() && super::git_routes::linked_worktree(root)))
+                .then(|| root.to_owned());
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(_) => return None,
+        }
+    }
+    None
+}
+
+// Accept ordinary text edits, additions and deletions. Git has other
+// grammars for quoted paths, renames, mode changes and binary patches.
+// Leave those to review instead of guessing which files Git will read.
+fn safe_diff(text: &str, directory: &std::path::Path) -> bool {
+    let Some(changes) = text.strip_prefix("diff --git ") else {
+        return false;
+    };
+    if text.contains('\r')
+        || changes.matches("\ndiff --git ").count() >= 128
+        || super::document_holds_literal_secret(text)
+        || !guard_scanner::secret_detection::scan_secret_text(text, "", "patch", None, 1)
+            .findings
+            .is_empty()
+    {
+        return false;
+    }
+    changes.split("\ndiff --git ").all(|part| {
+        let mut lines = part.lines().peekable();
+        let Some((old, new)) = lines.next().and_then(|line| line.split_once(' ')) else {
+            return false;
+        };
+        let Some(name) = old.strip_prefix("a/") else {
+            return false;
+        };
+        if new.strip_prefix("b/") != Some(name) || !safe_name(name, directory) {
+            return false;
+        }
+        let mut before = old;
+        let mut after = new;
+        if lines
+            .next_if(|s| matches!(*s, "new file mode 100644" | "new file mode 100755"))
+            .is_some()
+        {
+            before = "/dev/null";
+        } else if lines
+            .next_if(|s| matches!(*s, "deleted file mode 100644" | "deleted file mode 100755"))
+            .is_some()
+        {
+            after = "/dev/null";
+        }
+        if let Some(index) = lines.next_if(|line| line.starts_with("index ")) {
+            let hashes = match index[6..].split_once(' ') {
+                Some((pair, "100644" | "100755")) => pair,
+                Some(_) => return false,
+                None => &index[6..],
+            };
+            let hex =
+                |s: &str| (4..=64).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_hexdigit());
+            if !hashes
+                .split_once("..")
+                .is_some_and(|(a, b)| hex(a) && hex(b))
+            {
+                return false;
+            }
+        }
+        lines.next().and_then(|line| line.strip_prefix("--- ")) == Some(before)
+            && lines.next().and_then(|line| line.strip_prefix("+++ ")) == Some(after)
+            && valid_hunks(lines)
+    })
+}
+
+// A deleted line can itself start with two dashes. Only the declared
+// counts distinguish that content from a second pair of file headers.
+fn valid_hunks<'a>(lines: impl Iterator<Item = &'a str>) -> bool {
+    let mut seen = false;
+    let mut lines = lines.peekable();
+    while let Some(header) = lines.next() {
+        let Some((mut old, mut new)) = hunk_counts(header) else {
+            return false;
+        };
+        seen = true;
+        while old != 0 || new != 0 {
+            match lines.next().and_then(|line| line.as_bytes().first()) {
+                Some(b' ') if old > 0 && new > 0 => {
+                    old -= 1;
+                    new -= 1;
+                }
+                Some(b'-') if old > 0 => old -= 1,
+                Some(b'+') if new > 0 => new -= 1,
+                _ => return false,
+            }
+            lines.next_if_eq(&"\\ No newline at end of file");
+        }
+    }
+    seen
+}
+
+fn hunk_counts(header: &str) -> Option<(u32, u32)> {
+    fn count(range: &str) -> Option<u32> {
+        let (start, length) = range.split_once(',').unwrap_or((range, "1"));
+        if !start
+            .bytes()
+            .chain(length.bytes())
+            .all(|b| b.is_ascii_digit())
+        {
+            return None;
+        }
+        start.parse::<u32>().ok()?;
+        length.parse().ok()
+    }
+    let (ranges, _) = header.strip_prefix("@@ -")?.split_once(" @@")?;
+    let (old, new) = ranges.split_once(" +")?;
+    let counts = (count(old)?, count(new)?);
+    (counts != (0, 0)).then_some(counts)
+}
+
+fn safe_name(name: &str, directory: &std::path::Path) -> bool {
+    let path = std::path::Path::new(name);
+    plain_path(name)
+        && !name.starts_with('/')
+        && !name.contains(':')
+        && !name.split('/').any(|part| part.starts_with('.'))
+        && !guard_secure_fs::credential_named_path(path)
+        && !guard_secure_fs::credential_directory_path(path)
+        && !guard_secure_fs::sensitive_external_filename(path)
+        && guard_secure_fs::sensitive_path_family(path).is_none()
+        && !guard_secure_fs::contains_symlink_component(&directory.join(path))
+}
+
 /// A patch the caller names as a plain file path. Git quotes the offending
 /// line of whatever it was handed, so a `..` segment is not one, and neither
 /// is an option this grammar does not know, including a bare `-` for standard
@@ -94,6 +266,13 @@ pub(crate) fn patch_targets(arguments: &[String]) -> Option<Vec<&str>> {
 /// here: the caller sends every target through the ordinary read screen,
 /// which resolves the path and refuses a link to a private file.
 fn patch_target(value: &str) -> bool {
+    plain_path(value)
+}
+
+/// A file the caller names as a plain path: no option, no glob, no `..`
+/// segment and no empty or `.` component. Whether it may be read is decided
+/// by the caller's read screen.
+pub(crate) fn plain_path(value: &str) -> bool {
     let relative = value
         .strip_prefix('/')
         .or_else(|| drive_root(value))

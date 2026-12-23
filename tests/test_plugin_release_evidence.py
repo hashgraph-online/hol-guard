@@ -5,6 +5,7 @@ import io
 import json
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from datetime import datetime, timezone
 from email.message import Message
 from pathlib import Path
@@ -14,10 +15,13 @@ import pytest
 from codex_plugin_scanner import plugin_release_runner
 from codex_plugin_scanner.plugin_release_evidence import (
     build_plugin_release_evidence,
+    mcp_server_surface,
     plugin_release_evidence_json,
     plugin_release_evidence_sha256,
 )
 from codex_plugin_scanner.plugin_release_registration import oidc_audience
+from codex_plugin_scanner.plugin_release_runner import _scanner_score_evidence
+from codex_plugin_scanner.score_registry import SCORE_DIMENSION_WEIGHTS
 
 ROOT = Path(__file__).resolve().parents[1]
 SHA = "a" * 40
@@ -177,6 +181,121 @@ def test_runner_builds_evidence_skips_registration_and_passes_gate(
     assert "not sent" in summary
 
 
+def test_runner_carries_weighted_score_dimensions_from_scanner_json(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    output = _runner_env(monkeypatch, tmp_path, CHECK_REPORT)
+    scanner_path = tmp_path / "scanner.json"
+    scanner_path.write_text(
+        json.dumps(
+            {
+                "universal": {
+                    "decision": {
+                        "weightedScore": 87,
+                        "scoreDimensions": {
+                            key: {
+                                "score": 91 if key == "securityBehavior" else 82,
+                                "weight": weight,
+                                "evidence": "static-findings" if key == "securityBehavior" else "manifest",
+                            }
+                            for key, weight in SCORE_DIMENSION_WEIGHTS.items()
+                        },
+                    },
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("SCANNER_JSON_PATH", str(scanner_path))
+
+    assert plugin_release_runner.main(["evidence"]) == 0
+
+    evidence = json.loads((tmp_path / "evidence.json").read_text(encoding="utf-8"))
+    assert evidence["weighted_score"] == 87
+    assert evidence["score_dimensions"]["securityBehavior"]["score"] == 91
+    assert set(evidence["score_dimensions"]) == set(SCORE_DIMENSION_WEIGHTS)
+    assert "weighted_score=87" in output.read_text(encoding="utf-8").splitlines()
+    assert "scanner.json" not in (tmp_path / "evidence.json").read_text(encoding="utf-8")
+
+
+def _dimensions() -> dict[str, dict[str, object]]:
+    return {
+        key: {"score": 91, "weight": weight, "evidence": "e" * 200} for key, weight in SCORE_DIMENSION_WEIGHTS.items()
+    }
+
+
+def test_evidence_bounds_score_dimension_content() -> None:
+    evidence = _build(score_dimensions=_dimensions())
+    serialized = json.loads(plugin_release_evidence_json(evidence))
+    assert serialized["score_dimensions"]["securityBehavior"]["evidence"] == "e" * 64
+    assert set(serialized["score_dimensions"]) == set(SCORE_DIMENSION_WEIGHTS)
+
+
+def _remove_dimension(dimensions: dict[str, dict[str, object]]) -> None:
+    dimensions.pop("transparency")
+
+
+def _add_unknown_dimension(dimensions: dict[str, dict[str, object]]) -> None:
+    dimensions["unknown"] = {"score": 1, "weight": 1, "evidence": "x"}
+
+
+def _change_weight(dimensions: dict[str, dict[str, object]]) -> None:
+    dimensions["securityBehavior"]["weight"] = 35
+
+
+def _change_score_type(dimensions: dict[str, dict[str, object]]) -> None:
+    dimensions["securityBehavior"]["score"] = True
+
+
+@pytest.mark.parametrize(
+    "mutate",
+    [_remove_dimension, _add_unknown_dimension, _change_weight, _change_score_type],
+    ids=["missing", "unknown", "mismatched-weight", "invalid-score"],
+)
+def test_evidence_rejects_noncanonical_score_dimensions(
+    mutate: Callable[[dict[str, dict[str, object]]], None],
+) -> None:
+    dimensions = _dimensions()
+    mutate(dimensions)
+
+    with pytest.raises(ValueError, match="score_dimensions"):
+        _build(score_dimensions=dimensions)
+
+
+@pytest.mark.parametrize(
+    "malformed",
+    [{}, {"securityBehavior": "invalid"}],
+)
+def test_runner_preserves_malformed_breakdowns_for_rejection(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    malformed: dict[str, object],
+) -> None:
+    scanner_path = tmp_path / "scanner.json"
+    scanner_path.write_text(json.dumps({"universal": {"decision": {"scoreDimensions": malformed}}}), encoding="utf-8")
+    monkeypatch.setenv("SCANNER_JSON_PATH", str(scanner_path))
+
+    _, dimensions = _scanner_score_evidence()
+
+    assert dimensions == malformed
+    with pytest.raises(ValueError, match="score_dimensions"):
+        _build(score_dimensions=dimensions)
+
+
+@pytest.mark.parametrize("malformed", [[], "invalid"])
+def test_runner_rejects_non_object_breakdowns(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    malformed: object,
+) -> None:
+    scanner_path = tmp_path / "scanner.json"
+    scanner_path.write_text(json.dumps({"universal": {"decision": {"scoreDimensions": malformed}}}), encoding="utf-8")
+    monkeypatch.setenv("SCANNER_JSON_PATH", str(scanner_path))
+
+    with pytest.raises(ValueError, match="scoreDimensions"):
+        _scanner_score_evidence()
+
+
 def test_runner_summary_fails_when_the_kit_check_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     _runner_env(monkeypatch, tmp_path, {**CHECK_REPORT, "passed": False, "summary": {"errors": 1, "warnings": 0}})
     assert plugin_release_runner.main(["evidence"]) == 0
@@ -265,6 +384,57 @@ def test_composite_action_keeps_registration_off_and_pins_dependencies() -> None
             assert "@" in line and len(line.rsplit("@", 1)[1].strip()) == 40, line
 
 
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["--registry", "privateCanary", "server"],
+        ["-p", "privateCanary", "server"],
+        ["--", "--token", "privateCanary"],
+        [None, "privateCanary"],
+        ["ghp_privateCanary"],
+        ["server@sk-privateCanary"],
+    ],
+)
+def test_release_does_not_publish_option_operands_or_credentials(args) -> None:
+    assert mcp_server_surface("test", {"command": "npx", "args": args}).package is None
+
+
+def test_release_retains_only_safe_launcher_and_reference_metadata() -> None:
+    servers = {
+        "test": {"command": "privateCanary " + "x" * 210, "env": {"KEY": "ghp_privateCanary"}},
+        "long": {"command": "x" * 210 + "/npx.cmd", "args": ["--yes", "--", "server@1"]},
+        "privateCanary/dir": {"command": "node --token privateCanary"},
+        "remote": {"url": "https://Public.example.com.:443/path", "headers": {"Key": "${KEY}"}},
+    }
+    evidence = _build(check_report={**CHECK_REPORT, "plugin": {"mcp_servers": servers}})
+    assert "privateCanary" not in plugin_release_evidence_json(evidence)
+    entries = {entry.name: entry for entry in evidence.mcp_servers}
+    assert entries["test"].transport == "stdio"
+    assert entries["test"].command is None
+    assert entries["long"].package == "server@1"
+    assert entries["remote"].host == "public.example.com"
+    assert entries["remote"].env_vars == ("KEY",)
+
+
+@pytest.mark.parametrize(
+    "authority",
+    [
+        "localhost",
+        "host.local",
+        "db.internal.",
+        "10.0.0.2",
+        "[::1]",
+        "user:pass@api.example.com",
+        "bad port.example.com",
+        "api.example.com:bad",
+    ],
+)
+def test_release_withholds_private_and_malformed_destinations(authority) -> None:
+    surface = mcp_server_surface("test", {"transport": "sse", "url": f"https://{authority}/events"})
+    assert surface.host is None
+    assert surface.transport == "sse"
+
+
 def test_package_is_recorded_only_for_known_launchers_and_package_shaped_values() -> None:
     report = {
         **CHECK_REPORT,
@@ -325,6 +495,9 @@ def test_composite_action_attests_before_gating_and_tolerates_check_errors() -> 
     check = text[text.index("- name: Check with the Plugin Kit") : text.index("- name: Build release evidence")]
 
     assert 'FAIL_ON: "none"' in scan
+    assert "UNIVERSAL_OUTPUT:" in scan
+    assert "SCANNER_JSON_PATH: ${{ steps.scan.outputs.universal_path }}" in text
+    assert "weighted_score:" in text.split("outputs:", 1)[1]
     assert check.index("set +e") < check.index("hol-guard plugin check")
     assert "FAIL_ON_SEVERITY: ${{ inputs.fail_on_severity }}" in text.split("- name: Summarize", 1)[1]
 

@@ -18,12 +18,51 @@ use serde_json::{Map, Value};
 
 #[path = "search_scope_claude.rs"]
 mod claude;
-pub(super) use claude::claude_grep_directory_scope_proven;
+pub(super) use claude::{
+    claude_glob_scope_proven, claude_grep_directory_scope_proven, glob_selector_names_proven,
+};
+#[path = "search_scope_devin.rs"]
+mod devin;
+use devin::{devin_glob_scope_proven, devin_grep_directory_scope_proven};
+#[path = "search_scope_grok.rs"]
+mod grok;
+use grok::grok_grep_directory_scope_proven;
+#[path = "search_scope_cursor.rs"]
+mod cursor;
+use cursor::cursor_grep_directory_scope_proven;
+#[path = "search_scope_absent.rs"]
+mod absent;
+pub(super) use absent::absent_search_root;
 #[path = "search_scope_grep_include.rs"]
 mod grep_include;
-pub(super) use grep_include::{grep_include_scope_proven, grep_include_walk_proven};
+pub(super) use grep_include::{
+    grep_include_scope_proven, grep_include_walk_proven, grep_skill_tree_proven, note_tree_proven,
+    path_glob_grep_proven, rg_note_tree_proven, rg_unverified_root_proven,
+};
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
+
+/// True when a harness's own search tool provably reaches no sensitive file.
+pub(super) fn harness_search_scope_proven(
+    harness: &str,
+    tool: Option<&str>,
+    payload: &Value,
+    home_dir: Option<&str>,
+    cwd: Option<&str>,
+) -> bool {
+    match (harness, tool) {
+        // Qoder sends Claude Code's `Grep` and `Glob` with the same inputs.
+        ("claude-code" | "qoder", Some("Grep")) => {
+            claude_grep_directory_scope_proven(payload, home_dir, cwd)
+        }
+        ("claude-code" | "qoder", Some("Glob")) => claude_glob_scope_proven(payload, home_dir, cwd),
+        ("devin", Some("grep")) => devin_grep_directory_scope_proven(payload, home_dir, cwd),
+        ("devin", Some("glob")) => devin_glob_scope_proven(payload, home_dir, cwd),
+        ("grok", Some("Grep" | "grep")) => grok_grep_directory_scope_proven(payload, home_dir, cwd),
+        ("cursor", Some("Grep")) => cursor_grep_directory_scope_proven(payload, home_dir, cwd),
+        _ => false,
+    }
+}
 
 /// Links into the main checkout one names-only walk may follow and prove.
 const MAX_CHECKOUT_LINK_WALKS: usize = 8;
@@ -46,44 +85,6 @@ const CLAUDE_GREP_KEYS: &[&str] = &[
     "multiline",
 ];
 
-/// True when a Grok `Grep` directory search cannot reach a sensitive file.
-/// Grok's search includes hidden files and searches a gitignored file its
-/// `glob` matches, so neither the glob nor any ignore file narrows the walk:
-/// any sensitive file below the directory fails the proof unless the search
-/// pattern provably cannot match it. A single-file target returns false so
-/// the file-read proof decides.
-pub(super) fn grok_grep_directory_scope_proven(
-    payload: &Value,
-    home_dir: Option<&str>,
-    cwd: Option<&str>,
-) -> bool {
-    let Some(input) = grep_input(payload, true) else {
-        return false;
-    };
-    let target = match input.get("path") {
-        None => ".",
-        Some(Value::String(path)) if !path.is_empty() => path.as_str(),
-        Some(_) => return false,
-    };
-    // A glob is matched below the searched folder; one spelled as an
-    // absolute path or climbing out of it is not modeled.
-    let contained = |glob: &str| {
-        !glob.starts_with(['/', '~', '\\'])
-            && glob.as_bytes().get(1) != Some(&b':')
-            && !glob.split(['/', '\\']).any(|part| part == "..")
-    };
-    // A plain pattern that no reachable sensitive file contains cannot print
-    // a line from one, so those files need not hold the search.
-    let clearance = input
-        .get("pattern")
-        .and_then(Value::as_str)
-        .and_then(PatternClearance::new);
-    input
-        .get("glob")
-        .is_none_or(|glob| glob.as_str().is_some_and(contained))
-        && content_search_scope_proven(target, home_dir, cwd, clearance.as_ref())
-}
-
 /// Shell `rg` with `-g` inclusions the name screen cannot clear, such as
 /// `*.md` or `README*`: true when below each directory root no sensitive
 /// file matches one of them. ripgrep searches such a file even when it is
@@ -92,11 +93,16 @@ pub(super) fn grok_grep_directory_scope_proven(
 /// screened already and can only add safe files or remove some. A root that
 /// is a regular file was screened as a path, and ripgrep reads it whatever
 /// the globs say.
+///
+/// `listing` marks `rg --files`, which prints names and opens no file, so its
+/// walk passes over what a names-only listing may: installed dependencies and
+/// links to files no glob selects.
 pub(super) fn rg_glob_scope_proven(
     roots: &[&str],
     globs: &[&str],
     home_dir: Option<&str>,
     cwd: Option<&str>,
+    listing: bool,
 ) -> bool {
     let Some(filter) = SearchFilter::from_rg_inclusions(globs) else {
         return false;
@@ -104,76 +110,42 @@ pub(super) fn rg_glob_scope_proven(
     roots.iter().all(
         |target| match verified_directory_root(target, home_dir, cwd) {
             Some(root) => {
-                // ripgrep matches a path-shaped glob against the path from
-                // its match base, the working directory. Only a walk that
-                // starts there renders the same path, so a search target of
-                // its own leaves such a glob unmodeled.
-                (!filter.is_path_shaped()
-                    || working_directory_root(home_dir, cwd).as_deref() == Some(root.as_path()))
-                    && !super::read_paths::inside_agent_state_tree(&root, home_dir)
-                    && walk_scope(
-                        &root,
-                        &filter,
-                        Ignores::RipgrepGlob,
-                        false,
-                        home_dir,
-                        &mut None,
-                    )
-                    .is_ok()
+                // ripgrep matches a path-shaped glob against the path from its
+                // match base, the working directory, so the walk renders each
+                // entry under the root's own path from there.
+                let Some(base) = super::search_scope_glob::glob_match_base(
+                    target,
+                    &root,
+                    filter.is_path_shaped(),
+                    verified_directory_root(".", home_dir, cwd).as_deref(),
+                ) else {
+                    return false;
+                };
+                // Every reading of the submission asks the same tree with the
+                // same globs from the same base, so the walk runs once. Its
+                // refusal is kept too: one that ran out of time would run out
+                // again for every later reading of the same submission.
+                let key = format!(
+                    "rg-glob-walk\0{listing}\0{root:?}\0{}\0{base:?}\0{home_dir:?}",
+                    globs.join("\0")
+                );
+                !super::read_paths::inside_agent_state_tree(&root, home_dir)
+                    && super::search::memoized_keyed(key, || {
+                        #[cfg(test)]
+                        super::search::count_walk("rg-glob-walk", &root);
+                        super::search_scope_walk::walk_rg_glob_scope(
+                            &root,
+                            &filter.rooted_at(base),
+                            home_dir,
+                            listing,
+                            super::search_scope_budget::submission_walk_stop(),
+                        )
+                        .is_ok()
+                    })
             }
-            None => cwd.is_some_and(|cwd| {
-                std::fs::symlink_metadata(Path::new(cwd).join(target))
-                    .is_ok_and(|metadata| metadata.is_file())
-            }),
+            None => rg_unverified_root_proven(target, &filter, home_dir, cwd),
         },
     )
-}
-
-/// True when a Claude `Glob` returns only names under a verified directory
-/// whose whole reachable tree holds no sensitive file. The pattern must stay
-/// inside that directory: relative, no `..`, no alternation or escapes.
-pub(super) fn claude_glob_scope_proven(
-    payload: &Value,
-    home_dir: Option<&str>,
-    cwd: Option<&str>,
-) -> bool {
-    let Some(root) = payload.as_object() else {
-        return false;
-    };
-    if root.get("tool_name").and_then(Value::as_str) != Some("Glob")
-        || ["toolInput", "tool_args", "arguments", "input", "parameters"]
-            .iter()
-            .any(|key| root.contains_key(*key))
-    {
-        return false;
-    }
-    let Some(input) = root.get("tool_input").and_then(Value::as_object) else {
-        return false;
-    };
-    if input
-        .keys()
-        .any(|key| !matches!(key.as_str(), "pattern" | "path"))
-    {
-        return false;
-    }
-    let Some(pattern) = input.get("pattern").and_then(Value::as_str) else {
-        return false;
-    };
-    if pattern.is_empty()
-        || pattern.len() > 1024
-        || pattern.starts_with(['/', '~', '\\'])
-        || pattern.contains(['\0', '\n', '\r', '$', '`', '\\', '{', '}', '(', ')', '!'])
-        || pattern.split('/').any(|part| part == "..")
-        || pattern.as_bytes().get(1) == Some(&b':')
-    {
-        return false;
-    }
-    let target = match input.get("path") {
-        None => ".",
-        Some(Value::String(path)) if !path.is_empty() => path.as_str(),
-        Some(_) => return false,
-    };
-    unfiltered_directory_scope_proven(target, home_dir, cwd)
 }
 
 /// Content search (`grep`) variant of the unfiltered proof. Inside agent-state
@@ -190,24 +162,43 @@ pub(super) fn content_search_scope_proven(
     cwd: Option<&str>,
     clearance: Option<&PatternClearance>,
 ) -> bool {
-    unfiltered_directory_root(target, home_dir, cwd).is_some_and(|root| {
-        (!super::read_paths::inside_agent_state_tree(&root, home_dir)
-            || super::read_paths::agent_state_tree_holds_only_documents(&root, home_dir))
-            && unfiltered_walk_cleared(&root, clearance, home_dir)
+    SearchFilter::from_input(&Map::new()).is_some_and(|filter| {
+        filtered_content_search_scope_proven(target, &filter, home_dir, cwd, clearance)
     })
 }
 
-/// Host-neutral variant for hosts whose search semantics are not modeled
-/// (Oh My Pi `grep`). No filter or ignore file narrows the scope: any
-/// sensitive file reachable below the directory fails the proof, so the
-/// result is at least as strict as the host's real search.
+/// [`content_search_scope_proven`] for a host that opens only the files
+/// `filter` selects. Every directory is still entered, hidden and ignored
+/// ones included, so a selected file anywhere below the root is screened.
+fn filtered_content_search_scope_proven(
+    target: &str,
+    filter: &SearchFilter,
+    home_dir: Option<&str>,
+    cwd: Option<&str>,
+    clearance: Option<&PatternClearance>,
+) -> bool {
+    let Some(root) = listing_root(target, home_dir, cwd) else {
+        return absent_search_root(target, home_dir, cwd)
+            || note_tree_proven(target, Some(filter), home_dir, cwd);
+    };
+    (!super::read_paths::inside_agent_state_tree(&root, home_dir)
+        || super::read_paths::agent_state_tree_holds_only_documents(&root, home_dir))
+        && walk_scope_cleared(&root, filter, Ignores::None, clearance, home_dir, &mut None).is_ok()
+}
+
+/// Names-only variant for a host that lists the directory, such as Claude
+/// `Glob`. No filter or ignore file narrows the scope: any sensitive file the
+/// listing could name below the directory fails the proof. It prints names
+/// only, so it must never stand in for a content search.
 pub(super) fn unfiltered_directory_scope_proven(
     target: &str,
     home_dir: Option<&str>,
     cwd: Option<&str>,
 ) -> bool {
-    unfiltered_directory_root(target, home_dir, cwd)
-        .is_some_and(|root| unfiltered_walk_proven(&root, home_dir))
+    match listing_root(target, home_dir, cwd) {
+        Some(root) => unfiltered_walk_proven(&root, home_dir),
+        None => absent_search_root(target, home_dir, cwd),
+    }
 }
 
 /// The first sensitive file an unfiltered content search of `target` would
@@ -219,7 +210,7 @@ pub(super) fn content_search_blocker(
     cwd: Option<&str>,
     clearance: Option<&PatternClearance>,
 ) -> Option<PathBuf> {
-    let root = unfiltered_directory_root(target, home_dir, cwd)?;
+    let root = listing_root(target, home_dir, cwd)?;
     let filter = SearchFilter::from_input(&Map::new())?;
     let mut blocker = None;
     walk_scope_cleared(
@@ -236,7 +227,7 @@ pub(super) fn content_search_blocker(
 
 fn unfiltered_walk_proven(root: &Path, home: Option<&str>) -> bool {
     SearchFilter::from_input(&Map::new())
-        .is_some_and(|filter| walk_listing_scope(root, &filter, home).is_ok())
+        .is_some_and(|filter| walk_listing_scope(root, &filter, home, None).is_ok())
 }
 
 /// The unfiltered content walk, where a sensitive file the `clearance`
@@ -262,7 +253,31 @@ pub(super) fn omp_glob_scope_proven(
     cwd: Option<&str>,
     gitignore: bool,
 ) -> bool {
-    let Some(root) = unfiltered_directory_root(target, home_dir, cwd) else {
+    omp_glob_scope(target, home_dir, cwd, gitignore, true)
+}
+
+/// Whether a walk below `target` follows a link out of it.
+///
+/// A grep whose glob never opens a sensitive file still has to refuse a link
+/// that leaves the folder. Outside the session folder the names listing also
+/// refuses any sensitive name, which is the right answer for a tool that
+/// prints every name and the wrong one for a search that does not open them.
+pub(super) fn omp_glob_links_proven(
+    target: &str,
+    home_dir: Option<&str>,
+    cwd: Option<&str>,
+) -> bool {
+    omp_glob_scope(target, home_dir, cwd, false, false)
+}
+
+fn omp_glob_scope(
+    target: &str,
+    home_dir: Option<&str>,
+    cwd: Option<&str>,
+    gitignore: bool,
+    clean_names_outside_workspace: bool,
+) -> bool {
+    let Some(root) = listing_root(target, home_dir, cwd) else {
         return false;
     };
     let workspace = cwd.zip(home_dir).and_then(|(cwd, home)| {
@@ -270,7 +285,7 @@ pub(super) fn omp_glob_scope_proven(
         let home = std::fs::canonicalize(home).ok()?;
         (!home.starts_with(&cwd)).then_some(cwd)
     });
-    let names_walk = |ignores, outside_link: &dyn Fn(&Path) -> bool| {
+    let names_walk = |ignores, outside_link: &dyn Fn(&Path, &Path) -> bool| {
         SearchFilter::from_input(&Map::new()).is_some_and(|filter| {
             walk_scope_with(
                 &root,
@@ -280,6 +295,7 @@ pub(super) fn omp_glob_scope_proven(
                 outside_link,
                 home_dir,
                 &mut None,
+                None,
             )
             .is_ok()
         })
@@ -293,7 +309,8 @@ pub(super) fn omp_glob_scope_proven(
                 .is_some_and(|checkout| checkout.starts_with(&cwd))
     });
     if !in_workspace {
-        return unfiltered_walk_proven(&root, home_dir) && names_walk(Ignores::None, &|_| false);
+        return (!clean_names_outside_workspace || unfiltered_walk_proven(&root, home_dir))
+            && names_walk(Ignores::None, &|_, _| false);
     }
     // A linked worktree often borrows its gitignored dependencies through a
     // link into the main checkout. Without ignore rules the host may list
@@ -303,7 +320,7 @@ pub(super) fn omp_glob_scope_proven(
         .and_then(|common| common.parent().map(Path::to_path_buf));
     let home = home_dir.and_then(|home| std::fs::canonicalize(home).ok());
     let walks = Cell::new(0_usize);
-    let checkout_link = |target: &Path| {
+    let checkout_link = |_: &Path, target: &Path| {
         walks.set(walks.get() + 1);
         walks.get() <= MAX_CHECKOUT_LINK_WALKS
             && checkout
@@ -324,7 +341,7 @@ pub(super) fn omp_glob_scope_proven(
     };
     // Without ignore rules the walk covers every entry the host can reach,
     // so it still proves the scope when a `.ignore` file stops the first.
-    gitignore && names_walk(Ignores::Gitignore, &|_| false)
+    gitignore && names_walk(Ignores::Gitignore, &|_, _| false)
         || names_walk(Ignores::None, &checkout_link)
 }
 
@@ -343,7 +360,7 @@ pub(super) fn omp_grep_scope_proven(
     gitignore: bool,
     clearance: Option<&PatternClearance>,
 ) -> bool {
-    unfiltered_directory_root(target, home_dir, cwd).is_some_and(|root| {
+    listing_root(target, home_dir, cwd).is_some_and(|root| {
         (!super::read_paths::inside_agent_state_tree(&root, home_dir)
             || super::read_paths::agent_state_tree_holds_only_documents(&root, home_dir))
             && if gitignore {
@@ -366,16 +383,30 @@ pub(super) fn omp_grep_scope_proven(
 
 /// Canonical directory an unfiltered search walks, with `~/` expanded the
 /// way the host does. Both the walk and the agent-state gate use this root.
+/// The folder a names walk or content walk may start in: one the directory
+/// listing proof admits, or one a Claude `Grep` may already search. A listing
+/// prints less than a content search of the same folder, so it is never held
+/// to a narrower set of starting folders, such as a crate unpacked under
+/// `~/.cargo/registry/src`. The walk below still decides what it may reach.
+fn listing_root(target: &str, home_dir: Option<&str>, cwd: Option<&str>) -> Option<PathBuf> {
+    unfiltered_directory_root(target, home_dir, cwd)
+        .or_else(|| verified_directory_root(target, home_dir, cwd))
+        .or_else(|| super::search::committed_hidden_search_root(target, home_dir, cwd))
+}
+
 fn unfiltered_directory_root(
     target: &str,
     home_dir: Option<&str>,
     cwd: Option<&str>,
 ) -> Option<PathBuf> {
-    if !super::safe_reads::bounded_omp_directory_read_target(target, home_dir, cwd) {
+    if !(super::safe_reads::bounded_omp_directory_read_target(target, home_dir, cwd)
+        || super::search::metadata_directory_target(target, home_dir, cwd)
+        || super::search::agent_search_root(target, home_dir, cwd))
+    {
         return None;
     }
     let candidate = if Path::new(target).is_absolute() {
-        PathBuf::from(target)
+        super::directory_targets::tmp_alias::unaliased_root(target)
     } else if let Some(stripped) = target.strip_prefix("~/") {
         Path::new(home_dir?).join(stripped)
     } else if target == "~" {
@@ -383,7 +414,7 @@ fn unfiltered_directory_root(
     } else {
         Path::new(cwd?).join(target)
     };
-    if guard_secure_fs::contains_symlink_component(&candidate) {
+    if super::search::unadmitted_link(&candidate, home_dir) {
         return None;
     }
     std::fs::canonicalize(candidate)
@@ -417,7 +448,9 @@ fn claude_grep_input(payload: &Value) -> Option<&Map<String, Value>> {
 /// the snake-case values and the input was not truncated.
 fn grep_input(payload: &Value, mirrored: bool) -> Option<&Map<String, Value>> {
     let root = payload.as_object()?;
-    if root.get("tool_name").and_then(Value::as_str) != Some("Grep") {
+    // Grok names its tool `grep`; Claude Code names it `Grep`.
+    let name = root.get("tool_name").and_then(Value::as_str);
+    if name != Some("Grep") && !(mirrored && name == Some("grep")) {
         return None;
     }
     let input = root.get("tool_input")?.as_object()?;
@@ -466,27 +499,29 @@ fn verified_directory_root(
         return None;
     }
     // A recursive search through `..` reaches a sibling tree whose ignore
-    // rules were never inspected.
-    if target.split(['/', '\\']).any(|part| part == "..")
-        || !super::safe_reads::bounded_read_target(target, home_dir, cwd, true)
+    // rules were never inspected. A `~` spelling is left out: this root joins
+    // it to the working folder, while the host expands it to the home folder.
+    if target.starts_with('~')
+        || target.split(['/', '\\']).any(|part| part == "..")
+        || !(super::safe_reads::bounded_read_target(target, home_dir, cwd, true)
+            || super::search::metadata_directory_target(target, home_dir, cwd)
+            || super::search::agent_search_root(target, home_dir, cwd))
     {
         return None;
     }
     let candidate = if Path::new(target).is_absolute() {
-        PathBuf::from(target)
+        super::directory_targets::tmp_alias::unaliased_root(target)
     } else {
-        Path::new(cwd?).join(target)
+        // The shell already resolved its working directory, so a link in the
+        // spelling the harness reports, such as macOS's `/tmp`, redirects
+        // nothing. Only the target's own components can.
+        std::fs::canonicalize(cwd?).ok()?.join(target)
     };
-    if guard_secure_fs::contains_symlink_component(&candidate) {
+    if super::search::unadmitted_link(&candidate, home_dir) {
         return None;
     }
     let canonical = std::fs::canonicalize(candidate).ok()?;
     canonical.is_dir().then_some(canonical)
-}
-
-/// The directory ripgrep matches a path-shaped glob against.
-fn working_directory_root(home_dir: Option<&str>, cwd: Option<&str>) -> Option<PathBuf> {
-    verified_directory_root(".", home_dir, cwd)
 }
 
 #[cfg(test)]

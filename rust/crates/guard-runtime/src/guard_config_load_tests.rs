@@ -6,6 +6,24 @@ const FIXTURE: &str = include_str!(concat!(
     "/../../../tests/fixtures/guard_config_parity.json"
 ));
 
+#[test]
+fn resident_rejects_oversized_requests_and_relative_workspaces() {
+    let mut request = json!({
+        "schema": SCHEMA,
+        "guard_home": std::env::temp_dir(),
+        "workspace": "project",
+    });
+    assert_eq!(
+        evaluate_resident(&request).unwrap_err(),
+        "guard_config_resident_workspace_not_absolute"
+    );
+    request["workspace"] = json!("a".repeat(MAX_REQUEST_BYTES as usize));
+    assert_eq!(
+        evaluate_resident(&request).unwrap_err(),
+        "guard_config_request_too_large"
+    );
+}
+
 fn scratch(label: &str) -> PathBuf {
     let nonce = crate::unique_nanos::unique_nanos();
     let root = std::env::temp_dir().join(format!(
@@ -45,7 +63,7 @@ fn python_parity_vectors_match() {
     for case in &cases {
         let name = case["name"].as_str().unwrap();
         let root = scratch("vector");
-        let outcome = load(&request_for(&root, case));
+        let outcome = load(&request_for(&root, case)).map(python_view);
         let expected = &case["expected"];
         let matched = match (&outcome, expected.get("config")) {
             (Ok(actual), Some(config)) => actual == config,
@@ -168,5 +186,78 @@ fn canonical_workspace_rejects_symlinked_ancestors() {
     let mut lenient = request(root.join("alias/project"));
     lenient.require_canonical_workspace = false;
     assert!(load(&lenient).is_ok());
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn resident_load_answers_with_the_command_bytes() {
+    let root = scratch("resident");
+    fs::write(root.join("home/config.toml"), "mode = \"observe\"\n").unwrap();
+    fs::write(
+        root.join("ws/.hol-guard.toml"),
+        "security_level = \"strict\"\n",
+    )
+    .unwrap();
+    for request in [
+        json!({"schema": SCHEMA, "guard_home": root.join("home")}),
+        json!({"schema": SCHEMA, "guard_home": root.join("home"), "workspace": root.join("ws"),
+            "require_canonical_workspace": false, "managed": null}),
+    ] {
+        let command = run_command(request.to_string().as_bytes()).unwrap();
+        assert_eq!(evaluate_resident(&request).unwrap(), command);
+    }
+    fs::write(root.join("home/config.toml"), "mode = = x").unwrap();
+    let failing = json!({"schema": SCHEMA, "guard_home": root.join("home")});
+    assert_eq!(
+        evaluate_resident(&failing).unwrap(),
+        run_command(failing.to_string().as_bytes()).unwrap()
+    );
+    for invalid in [
+        json!({"schema": "other", "guard_home": root.join("home")}),
+        json!({"schema": SCHEMA, "guard_home": root.join("home"), "extra": 1}),
+    ] {
+        assert!(evaluate_resident(&invalid).is_err());
+    }
+    let _ = fs::remove_dir_all(root);
+}
+
+/// The cap comes from the managed policy, else the person's own settings. A project file is ignored,
+/// because the agent the cap holds back can write it, and so is a value out of range.
+#[test]
+fn the_browser_ask_cap_never_comes_from_a_project_file() {
+    let root = scratch("browser-ask-cap");
+    fs::write(root.join("ws/.hol-guard.toml"), "browser_ask_cap = 90\n").unwrap();
+    let cap = |home: &str, managed: Value| {
+        fs::write(root.join("home/config.toml"), home).unwrap();
+        let request = json!({"schema": SCHEMA, "guard_home": root.join("home"),
+            "workspace": root.join("ws"), "require_canonical_workspace": false,
+            "managed": managed});
+        load(&serde_json::from_value(request).unwrap()).unwrap()["browser_ask_cap"].clone()
+    };
+    assert_eq!(cap("", Value::Null), Value::Null);
+    assert_eq!(cap("browser_ask_cap = 8\n", Value::Null), 8);
+    assert_eq!(cap("browser_ask_cap = 0\n", Value::Null), Value::Null);
+    assert_eq!(cap("browser_ask_cap = 101\n", Value::Null), Value::Null);
+    let managed = |value: i64| json!({"settings": {"browser_ask_cap": value}, "locked_settings": ["browser_ask_cap"]});
+    assert_eq!(cap("browser_ask_cap = 80\n", managed(3)), 3);
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn an_unset_browser_ask_cap_is_five() {
+    let root = scratch("browser-ask-cap-default");
+    // A machine root of the test's own, so a policy on this machine does not answer.
+    let source = super::ManagedPolicySource {
+        machine_root: Some(root.join("machine")),
+        registry: crate::managed_policy_registry::RegistryAuthority::Fixed(
+            crate::managed_policy_registry::RegistryRead::Missing,
+        ),
+        write_cache: false,
+        ..super::ManagedPolicySource::native()
+    };
+    assert_eq!(
+        super::browser_cap::browser_ask_cap_under(&root.join("home"), &source),
+        5
+    );
     let _ = fs::remove_dir_all(root);
 }

@@ -84,8 +84,8 @@ fn value_safe(name: &str, value: &str) -> bool {
     }
 }
 
-/// A container name.
-fn target_name(word: &str) -> bool {
+/// A container or volume name.
+pub(super) fn target_name(word: &str) -> bool {
     !word.is_empty()
         && word.len() <= 128
         && word

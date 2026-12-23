@@ -3,9 +3,11 @@
 //! Codex sends the whole patch as `tool_input.command`. That text is an edit
 //! description, not a shell command, so it gets its own bounded proof: every
 //! header must name an added or updated file that the native file write
-//! proof accepts and that is not agent instruction or VCS metadata. Deletes,
-//! moves, environment selectors, unknown lines and malformed or oversized
-//! patches stay unproven.
+//! proof accepts and that is not agent instruction or VCS metadata. A delete
+//! is held to those screens and must also name one regular file inside the
+//! workspace, which is what the workspace sandbox already lets a plain `rm`
+//! take. Moves, environment selectors, unknown lines and malformed or
+//! oversized patches stay unproven.
 //!
 //! The parser mirrors the grammar of Codex's own streaming `apply_patch`
 //! parser, including where it trims lines before matching hunk headers, so
@@ -14,11 +16,12 @@
 
 use std::path::{Component, Path};
 
-const MAX_PATCH_TARGETS: usize = 64;
-const BEGIN_PATCH: &str = "*** Begin Patch";
+pub(super) const MAX_PATCH_TARGETS: usize = 64;
+pub(super) const BEGIN_PATCH: &str = "*** Begin Patch";
 const END_PATCH: &str = "*** End Patch";
 const ADD_FILE: &str = "*** Add File: ";
 const UPDATE_FILE: &str = "*** Update File: ";
+const DELETE_FILE: &str = "*** Delete File: ";
 const END_OF_FILE: &str = "*** End of File";
 const AGENT_INSTRUCTION_FILE_NAMES: &[&str] = &[
     "agents.md",
@@ -31,39 +34,50 @@ const AGENT_INSTRUCTION_FILE_NAMES: &[&str] = &[
 const PROTECTED_DIRECTORIES: &[&str] = &[".bzr", ".git", ".hg", ".jj", ".pijul", ".svn", "_darcs"];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Mode {
+pub(super) enum Mode {
     Started,
     AddFile,
     UpdateFile,
+    DeleteFile,
     Ended,
 }
 
-enum Header<'a> {
+pub(super) enum Header<'a> {
     Add(&'a str),
     Update(&'a str),
+    Delete(&'a str),
     End,
-    // Deletes and remote environment selectors are never proven.
+    // Remote environment selectors are never proven.
     Unprovable,
     Content,
 }
 
-fn header(line: &str) -> Header<'_> {
+pub(super) fn header(line: &str) -> Header<'_> {
     if line == END_PATCH {
         Header::End
     } else if let Some(path) = line.strip_prefix(ADD_FILE) {
         Header::Add(path)
     } else if let Some(path) = line.strip_prefix(UPDATE_FILE) {
         Header::Update(path)
-    } else if line.starts_with("*** Delete File: ") || line.starts_with("*** Environment ID:") {
+    } else if let Some(path) = line.strip_prefix(DELETE_FILE) {
+        Header::Delete(path)
+    } else if line.starts_with("*** Environment ID:") {
         Header::Unprovable
     } else {
         Header::Content
     }
 }
 
-/// Files an `apply_patch` body adds or updates, or `None` when the body is
-/// not a well-formed patch limited to those two operations.
-pub(super) fn apply_patch_targets(patch: &str) -> Option<Vec<String>> {
+/// One file an `apply_patch` body names, and whether it removes that file.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct PatchTarget {
+    pub(super) path: String,
+    pub(super) deleted: bool,
+}
+
+/// Files an `apply_patch` body adds, updates or deletes, or `None` when the
+/// body is not a well-formed patch limited to those operations.
+pub(super) fn apply_patch_targets(patch: &str) -> Option<Vec<PatchTarget>> {
     // The generic extractor already rejects longer strings; keep the same cap.
     if patch.len() > crate::MAX_COMMAND_BYTES || patch.contains('\0') {
         return None;
@@ -95,6 +109,7 @@ pub(super) fn apply_patch_targets(patch: &str) -> Option<Vec<String>> {
             }
             Header::Add(path) => (path, Mode::AddFile),
             Header::Update(path) => (path, Mode::UpdateFile),
+            Header::Delete(path) => (path, Mode::DeleteFile),
             Header::Unprovable => return None,
             Header::Content => {
                 let content = match mode {
@@ -106,7 +121,8 @@ pub(super) fn apply_patch_targets(patch: &str) -> Option<Vec<String>> {
                             || line.is_empty()
                             || line.starts_with([' ', '+', '-'])
                     }
-                    Mode::Started | Mode::Ended => false,
+                    // A delete is its header alone.
+                    Mode::Started | Mode::DeleteFile | Mode::Ended => false,
                 };
                 if !content {
                     return None;
@@ -117,7 +133,10 @@ pub(super) fn apply_patch_targets(patch: &str) -> Option<Vec<String>> {
         if path.trim().is_empty() || targets.len() == MAX_PATCH_TARGETS {
             return None;
         }
-        targets.push(path.to_owned());
+        targets.push(PatchTarget {
+            path: path.to_owned(),
+            deleted: next == Mode::DeleteFile,
+        });
         mode = next;
     }
     (mode == Mode::Ended && !targets.is_empty()).then_some(targets)
@@ -135,17 +154,36 @@ pub(super) fn routine_apply_patch(patch: &str, home_dir: Option<&str>, cwd: Opti
     let Some(targets) = apply_patch_targets(patch) else {
         return false;
     };
-    targets.iter().all(|target| {
+    targets.iter().all(|PatchTarget { path, deleted }| {
+        let target = path.as_str();
         // Codex resolves patch paths literally against cwd and never expands
         // `~`, so a tilde target would be screened as a different file.
         !target.starts_with('~')
             && (super::safe_writes::bounded_native_file_write_target(target, home_dir, cwd)
                 || super::safe_writes::bounded_native_temporary_write_target(target, home_dir, cwd))
-            && !protected_target(target, &workspace, cwd)
+            && !protected_target(target, &workspace, home_dir, cwd)
+            && (!deleted || deletes_workspace_file(target, &workspace))
     })
 }
 
-pub(super) fn protected_target(target: &str, workspace: &Path, cwd: Option<&str>) -> bool {
+/// Whether `target` is one regular file inside the workspace, itself and not
+/// a link to it. A file elsewhere, a folder or a missing name keeps the
+/// review, as it would for `rm` outside the workspace sandbox.
+fn deletes_workspace_file(target: &str, workspace: &Path) -> bool {
+    let joined = workspace.join(target);
+    joined
+        .symlink_metadata()
+        .is_ok_and(|metadata| metadata.is_file())
+        && super::worktree_writes::canonical_write_target(&joined)
+            .is_some_and(|canonical| canonical.starts_with(workspace))
+}
+
+pub(super) fn protected_target(
+    target: &str,
+    workspace: &Path,
+    home_dir: Option<&str>,
+    cwd: Option<&str>,
+) -> bool {
     let supplied = Path::new(target);
     let joined = if supplied.is_absolute() {
         supplied.to_path_buf()
@@ -155,6 +193,27 @@ pub(super) fn protected_target(target: &str, workspace: &Path, cwd: Option<&str>
     let Some(canonical) = super::worktree_writes::canonical_write_target(&joined) else {
         return true;
     };
+    // A plan note has already passed the file-write checks. Exempt only the
+    // harness directory at the verified home root. Keep the patch-specific
+    // instruction, configuration and VCS screens on the rest of the path.
+    if let Some(home) = home_dir.map(Path::new).filter(|_| supplied.is_absolute()) {
+        for harness in [".codex", ".claude"] {
+            let prefix = Path::new(harness).join("plans");
+            if let Ok(note) = supplied.strip_prefix(home.join(&prefix)) {
+                let Ok(resolved_home) = std::fs::canonicalize(home) else {
+                    return true;
+                };
+                return resolved_home.join(prefix).join(note) != canonical
+                    || !super::safe_writes::plan_note_path(&canonical, &resolved_home)
+                    || !super::safe_writes::bounded_native_file_write_target(
+                        target, home_dir, cwd,
+                    )
+                    || protected_name(home)
+                    || protected_name(&resolved_home)
+                    || protected_name(note);
+            }
+        }
+    }
     // Inside the workspace only its own components count; a registered
     // sibling worktree is checked along its whole path, which fails closed.
     let scope = canonical.strip_prefix(workspace).unwrap_or(&canonical);

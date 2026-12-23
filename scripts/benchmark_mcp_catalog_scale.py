@@ -1,6 +1,7 @@
 """Measure rich catalogs and bounded permission publication with disposable data.
 
 Run with ``uv run --no-sync python scripts/benchmark_mcp_catalog_scale.py [connections]``.
+Run from a source checkout: decision timing uses the historical resident-op test driver, not the production relay.
 Each connection advertises 100 tools; ten have explicit choices by default.
 Pass --native with explicit built runtime/compiler paths to verify a real ACK.
 No installed Guard state is read or written.
@@ -16,17 +17,15 @@ import sys
 import tempfile
 import time
 from contextlib import contextmanager
+from hashlib import sha256
 from pathlib import Path
 from typing import cast
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from codex_plugin_scanner.guard.config import GuardConfig
 from codex_plugin_scanner.guard.local_cli_trust import utc_now
 from codex_plugin_scanner.guard.local_clis.local_cli_api import LocalCliApiService
-from codex_plugin_scanner.guard.mcp_tool_calls import (
-    build_tool_call_artifact,
-    build_tool_call_hash,
-    evaluate_tool_call,
-)
 from codex_plugin_scanner.guard.native_policy_snapshot import NativePolicySnapshotPublisher
 from codex_plugin_scanner.guard.native_policy_snapshot_constants import (
     POLICY_SNAPSHOT_MAX_BYTES,
@@ -36,10 +35,25 @@ from codex_plugin_scanner.guard.native_policy_snapshot_publisher import provisio
 from codex_plugin_scanner.guard.native_resident_client import close_native_residents
 from codex_plugin_scanner.guard.runtime.local_cli_commands import LocalCliCommand
 from codex_plugin_scanner.guard.runtime.local_mcp_stdio import McpCatalogResult
-from codex_plugin_scanner.guard.runtime.observed_mcp_tools import observed_mcp_tool
+from codex_plugin_scanner.guard.runtime.observed_mcp_tools import ObservedMcpTool
 from codex_plugin_scanner.guard.store import GuardStore
+from tests.legacy_mcp_driver.legacy_tool_calls import (
+    build_tool_call_artifact,
+    build_tool_call_hash,
+    evaluate_tool_call,
+)
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+def fixture_tool(index: int, name: str) -> ObservedMcpTool:
+    server = f"fixture_{index:03}"
+    namespace = f"mcp__{server}__"
+    return ObservedMcpTool("codex", namespace, name, namespace + name, server)
+
+
+def observed_command_id(tool: ObservedMcpTool) -> str:
+    """The command id the native discovery gives an observed tool."""
+
+    return "tool-" + sha256(tool.qualified_name.encode()).hexdigest()[:24]
 
 
 def p95(samples: list[float]) -> float:
@@ -94,12 +108,13 @@ with tempfile.TemporaryDirectory(prefix="guard-mcp-scale-") as scratch, isolated
     servers = []
     setup_start = time.perf_counter()
     for index in range(connection_count):
-        observed = [observed_mcp_tool("codex", f"mcp__fixture_{index:03}__{name}") for name in names]
-        assert all(tool is not None for tool in observed)
-        tools = [tool for tool in observed if tool is not None]
+        tools = [fixture_tool(index, name) for name in names]
         server, identity = tools[0].server_identity, tools[0].identity
         commands = (
-            *(LocalCliCommand(tool.command_id, tool.name, tool.qualified_name, "Fixture tool") for tool in tools),
+            *(
+                LocalCliCommand(observed_command_id(tool), tool.name, tool.qualified_name, "Fixture tool")
+                for tool in tools
+            ),
             LocalCliCommand("other", "Other tools", "fixture ...", "Unknown tools need review"),
         )
         catalog = McpCatalogResult(
@@ -131,7 +146,7 @@ with tempfile.TemporaryDirectory(prefix="guard-mcp-scale-") as scratch, isolated
             expected_revision=store.read_local_cli_revision(),
             updated_at=seen_at,
             command_states={
-                tool.command_id: "allow" if tool_index % 2 == 0 else "block"
+                observed_command_id(tool): "allow" if tool_index % 2 == 0 else "block"
                 for tool_index, tool in enumerate(tools[: options.permissions_per_connection])
             },
         )
@@ -223,6 +238,7 @@ with tempfile.TemporaryDirectory(prefix="guard-mcp-scale-") as scratch, isolated
             "api_list_median_ms": round(statistics.median(list_times), 2),
             "api_list_p95_ms": round(p95(list_times), 2),
             "publish_ms": round(publish_ms, 2),
+            "decision_route": "legacy-resident-test-driver",
             "decision_median_ms": round(statistics.median(decision_times), 3),
             "decision_p95_ms": round(p95(decision_times), 3),
         }

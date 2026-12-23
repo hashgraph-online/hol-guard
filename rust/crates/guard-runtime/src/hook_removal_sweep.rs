@@ -1,6 +1,5 @@
 //! `hook-removal-sweep --stdin`: find and strip Guard-owned hook handlers
-//! from harness config files (`guard/hook_removal_sweep.py` frames the
-//! request and lists the candidate paths).
+//! from harness config files. The caller supplies the harness and its roots.
 //!
 //! The per-harness adapters remove what Guard recorded at install time. This
 //! sweep is the backstop for hooks the store no longer knows about: it scans
@@ -13,21 +12,28 @@
 //!   pruned payload; anything else is refused as `rewrite_not_lossless`.
 //! - A symlinked config is reported, never edited through the link.
 
-use std::fs::{self, OpenOptions};
-use std::io::{Read, Write};
-use std::path::{Path, PathBuf};
+use std::fs;
+use std::io::Read;
+use std::path::{Component, Path, PathBuf};
 
 use serde::Deserialize;
 use serde_json::{json, Value};
 use toml_edit::DocumentMut;
 
-use crate::encrypted_secret_store::random_bytes;
 use crate::hook_removal_prune::{
     prune_document, prune_guard_hooks, same, table_value, write_indented,
 };
 use crate::pyjson::{parse, parse_mapping_lone_surrogates, PyVal};
 
 const SCHEMA: &str = "hook-removal-sweep.v1";
+const REINSTALL_COMMAND: &str = "hol-guard install --all";
+pub(crate) const DISCOVERY_FEATURE: &str = "native-hook-removal-discovery-v1";
+pub(crate) const PLAN_FEATURE: &str = "native-hook-removal-plan-v1";
+pub(crate) const POST_STATE_FEATURE: &str = "native-hook-removal-post-state-v1";
+pub(crate) const REPORT_FEATURE: &str = "native-hook-removal-report-v1";
+pub(crate) const FULL_REPORT_FEATURE: &str = "native-hook-removal-full-report-v1";
+pub(crate) const FINISH_REPORT_FEATURE: &str = "native-hook-removal-finish-report-v1";
+pub(crate) const SCOPED_ACTIONS_FEATURE: &str = "native-hook-removal-scoped-actions-v1";
 const MAX_REQUEST_BYTES: u64 = 1024 * 1024;
 const MAX_CANDIDATES: usize = 512;
 const MAX_CONFIG_BYTES: u64 = 8 * 1024 * 1024;
@@ -41,6 +47,17 @@ struct Request {
     candidates: Vec<String>,
     #[serde(default)]
     roots: Vec<String>,
+    scope: Option<HarnessScope>,
+    plan: Option<plan::PlanRequest>,
+    start: Option<plan::preflight::Start>,
+    report: Option<plan::ReportRequest>,
+    finish_report: Option<plan::FinishReport>,
+    report_check: Option<progress::report_check::Check>,
+    next_target: Option<progress::Progress>,
+    target_answer: Option<Value>,
+    summary: Option<summary::Report>,
+    control: Option<control::Control>,
+    controller: Option<controller::Controller>,
     #[serde(default)]
     path: Option<String>,
     #[serde(default)]
@@ -55,6 +72,66 @@ struct Request {
     entries: Vec<backup::BackupEntry>,
     #[serde(default)]
     stamp: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct HarnessScope {
+    pub(crate) harness: String,
+    pub(crate) home: String,
+    pub(crate) workspace: Option<String>,
+}
+
+pub(crate) use scoped::remove_target;
+
+impl HarnessScope {
+    fn candidates(&self) -> Result<(Candidates, Vec<PathBuf>), String> {
+        let home = absolute(&self.home)?;
+        let workspace = self.workspace.as_deref().map(absolute).transpose()?;
+        let extra: &[&str] = match self.harness.as_str() {
+            "codex" => &["~/.codex/hooks.json"],
+            "claude-code" => &["~/.claude/settings.json", "~/.claude/settings.local.json"],
+            "copilot" => &["~/.copilot/hooks.json", "~/.copilot/config.json"],
+            _ => &[],
+        };
+        let contract =
+            crate::harness_contract_registry::config_paths(&self.harness).unwrap_or_default();
+        let mut paths = Vec::new();
+        for spec in contract
+            .iter()
+            .map(String::as_str)
+            .chain(extra.iter().copied())
+        {
+            let path = Path::new(spec);
+            let mut parts = path.components();
+            if matches!(parts.next(), Some(Component::Normal(first)) if first == "~") {
+                paths.push(home.join(parts.as_path()));
+            } else if path.is_absolute() {
+                paths.push(path.to_path_buf());
+            } else {
+                paths.push(home.join(path));
+                if let Some(workspace) = &workspace {
+                    paths.push(workspace.join(path));
+                }
+            }
+        }
+        if let Some(workspace) = &workspace {
+            let workspace_extra: &[&str] = match self.harness.as_str() {
+                "codex" => &[".codex/config.toml", ".codex/hooks.json"],
+                "claude-code" => &[".claude/settings.json", ".claude/settings.local.json"],
+                "cursor" => &[".cursor/hooks.json"],
+                "devin" => &[".devin/hooks.v1.json"],
+                "muse" => &[".muse/settings.json"],
+                _ => &[],
+            };
+            paths.extend(workspace_extra.iter().map(|spec| workspace.join(spec)));
+        }
+        let candidates = paths
+            .into_iter()
+            .map(|path| (path.to_string_lossy().into_owned(), path))
+            .collect();
+        Ok((candidates, std::iter::once(home).chain(workspace).collect()))
+    }
 }
 
 impl Request {
@@ -98,10 +175,33 @@ fn absolute(value: &str) -> Result<PathBuf, String> {
 }
 
 fn answer(request: &Request) -> Result<Value, String> {
-    if request.schema != SCHEMA {
+    if request.schema != SCHEMA
+        || request.plan.is_some()
+            != matches!(request.op.as_str(), "plan" | "preflight" | "post-state")
+        || (request.start.is_some() && (request.op != "preflight" || request.dry_run))
+        || request.report.is_some() != (request.op == "report")
+        || request.finish_report.is_some() != (request.op == "finish-report")
+        || request.report_check.is_some() != (request.op == "check-report")
+        || request.next_target.is_some() != (request.op == "next-target")
+        || (request.target_answer.is_some() && request.next_target.is_none())
+        || request.summary.is_some() != (request.op == "render-summary")
+        || request.control.is_some() != (request.op == "control")
+        || request.controller.is_some()
+            != matches!(
+                request.op.as_str(),
+                "run-workflow" | "run-workflow-local" | "recover-workflow"
+            )
+        || (request.scope.is_some()
+            && (!matches!(
+                request.op.as_str(),
+                "files" | "sweep" | "prepare-backup" | "sweep-summary"
+            ) || !request.candidates.is_empty()
+                || !request.roots.is_empty()))
+    {
         return Err(invalid());
     }
     match request.op.as_str() {
+        "prepare-backup" => scoped::backup(request),
         "backup" if request.path.is_none() && request.roots.is_empty() && !request.dry_run => {
             backup::backup(request)
         }
@@ -111,40 +211,94 @@ fn answer(request: &Request) -> Result<Value, String> {
             backup::finalize(request)
         }
         _ if request.has_backup_fields() => Err(invalid()),
+        "offline-reports"
+            if request.path.is_none()
+                && request.candidates.is_empty()
+                && request.roots.is_empty()
+                && !request.dry_run =>
+        {
+            Ok(plan::preflight::offline_reports())
+        }
+        "render-summary" => summary::answer(request),
+        "control" => control::answer(request),
+        "run-workflow" | "run-workflow-local" | "recover-workflow"
+            if request.path.is_none()
+                && request.candidates.is_empty()
+                && request.roots.is_empty()
+                && !request.dry_run =>
+        {
+            let controller = request.controller.as_ref().ok_or_else(invalid)?;
+            match request.op.as_str() {
+                "run-workflow" => controller.run(false),
+                "run-workflow-local" => controller.run(true),
+                _ => controller.recover(),
+            }
+        }
+        "next-target"
+            if request.path.is_none()
+                && request.candidates.is_empty()
+                && request.roots.is_empty()
+                && !request.dry_run =>
+        {
+            request
+                .next_target
+                .as_ref()
+                .ok_or_else(invalid)?
+                .target_request(request.target_answer.as_ref())
+        }
+        "plan" | "preflight" | "post-state" | "report" | "finish-report" | "check-report"
+            if request.path.is_none()
+                && request.candidates.is_empty()
+                && request.roots.is_empty()
+                && (!request.dry_run || request.op == "preflight") =>
+        {
+            if let Some(check) = &request.report_check {
+                check.verify()
+            } else if let Some(finish) = &request.finish_report {
+                plan::finish(finish)
+            } else if let Some(plan) = &request.plan {
+                plan::answer(plan, request)
+            } else {
+                plan::report(request.report.as_ref().ok_or_else(invalid)?)
+            }
+        }
         "sweep-file" if request.candidates.is_empty() && request.roots.is_empty() => {
             let path = absolute(request.path.as_deref().ok_or_else(invalid)?)?;
             let text = request.path.clone().unwrap_or_default();
             Ok(json!({ "file": sweep_config_file(&text, &path, request.dry_run).to_json() }))
         }
+        "sweep-summary" if request.path.is_none() => scoped::summarize(request),
         "files" | "sweep" if request.path.is_none() => {
             if request.candidates.len() > MAX_CANDIDATES || request.roots.len() > 2 {
                 return Err(invalid());
             }
-            let candidates = request
-                .candidates
-                .iter()
-                .map(|text| absolute(text).map(|path| (text.clone(), path)))
-                .collect::<Result<Vec<_>, _>>()?;
-            let roots = request
-                .roots
-                .iter()
-                .map(|text| absolute(text.as_str()))
-                .collect::<Result<Vec<_>, _>>()?;
-            let (files, links) = split_candidates(candidates, &roots);
+            let (candidates, roots) = match &request.scope {
+                Some(scope) => scope.candidates()?,
+                None => {
+                    let candidates = request
+                        .candidates
+                        .iter()
+                        .map(|text| absolute(text).map(|path| (text.clone(), path)))
+                        .collect::<Result<Vec<_>, _>>()?;
+                    let roots = request
+                        .roots
+                        .iter()
+                        .map(|text| absolute(text))
+                        .collect::<Result<Vec<_>, _>>()?;
+                    (candidates, roots)
+                }
+            };
+            if candidates.len() > MAX_CANDIDATES {
+                return Err(invalid());
+            }
+            let (files, links, _) = split_candidates(candidates, &roots);
             if request.op == "files" {
                 let names: Vec<&str> = files.iter().map(|(text, _)| text.as_str()).collect();
                 return Ok(json!({ "files": names }));
             }
-            let mut results: Vec<Value> = files
-                .iter()
-                .map(|(text, path)| sweep_config_file(text, path, request.dry_run).to_json())
+            let results: Vec<Value> = sweep_results(&files, &links, request.dry_run)
+                .map(|result| result.to_json())
                 .collect();
-            results.extend(
-                links
-                    .iter()
-                    .filter_map(|(text, path)| inspect_symlinked(text, path, request.dry_run))
-                    .map(|result| result.to_json()),
-            );
             Ok(json!({ "files": results }))
         }
         _ => Err(invalid()),
@@ -154,38 +308,22 @@ fn answer(request: &Request) -> Result<Value, String> {
 /// Candidate paths, each with the text the request spelled it as.
 type Candidates = Vec<(String, PathBuf)>;
 
-/// Existing candidates with a sweepable suffix, split into regular files
-/// inside a root and symlinks, each kept once in request order.
-fn split_candidates(candidates: Candidates, roots: &[PathBuf]) -> (Candidates, Candidates) {
-    let roots: Vec<PathBuf> = roots
+fn sweep_results<'a>(
+    files: &'a Candidates,
+    links: &'a Candidates,
+    dry_run: bool,
+) -> impl Iterator<Item = SweepResult<'a>> {
+    files
         .iter()
-        .filter_map(|root| fs::canonicalize(root).ok())
-        .collect();
-    let mut files: Candidates = Vec::new();
-    let mut links: Candidates = Vec::new();
-    for (text, path) in candidates {
-        let sweepable = matches!(
-            path.extension().and_then(|suffix| suffix.to_str()),
-            Some("json" | "toml")
-        );
-        let seen = files.iter().chain(&links).any(|(_, known)| *known == path);
-        if !sweepable || seen {
-            continue;
-        }
-        if fs::symlink_metadata(&path).is_ok_and(|metadata| metadata.file_type().is_symlink()) {
-            links.push((text, path));
-        } else if fs::metadata(&path).is_ok_and(|metadata| metadata.is_file())
-            && inside(&path, &roots)
-        {
-            files.push((text, path));
-        }
-    }
-    (files, links)
+        .map(move |(text, path)| sweep_config_file(text, path, dry_run))
+        .chain(links.iter().filter_map(move |(text, path)| {
+            plan::inspect_symlinked(text, path, dry_run).ok().flatten()
+        }))
 }
 
-fn inside(path: &Path, roots: &[PathBuf]) -> bool {
-    fs::canonicalize(path).is_ok_and(|resolved| roots.iter().any(|root| resolved.starts_with(root)))
-}
+#[path = "hook_removal_candidates.rs"]
+mod candidates;
+use candidates::split_candidates;
 
 struct SweepResult<'a> {
     path: &'a str,
@@ -338,56 +476,26 @@ fn render(config: Config, pruned: &PyVal, removed: usize) -> Option<String> {
     }
 }
 
-fn inspect_symlinked<'a>(text: &'a str, path: &Path, dry_run: bool) -> Option<SweepResult<'a>> {
-    let target = fs::canonicalize(path).ok()?;
-    let config = load(&target).ok()?;
-    let (_, removed) = prune_guard_hooks(&config.payload())?;
-    Some(SweepResult {
-        path: text,
-        removed: if dry_run { removed.len() } else { 0 },
-        wrote: false,
-        error: Some("symlink_not_followed"),
-        events: event_names(&removed),
-    })
-}
-
-/// Write `bytes` beside `path` and rename it over the original, keeping the
-/// original's permissions.
-fn replace(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let metadata = fs::symlink_metadata(path)?;
-    let parent = path.parent().ok_or(std::io::ErrorKind::InvalidInput)?;
-    let name = path
-        .file_name()
-        .ok_or(std::io::ErrorKind::InvalidInput)?
-        .to_string_lossy();
-    let temporary = parent.join(format!(".{name}.{}.tmp", hex::encode(random_bytes(8))));
-    let result = write_temporary(&temporary, bytes, metadata.permissions())
-        .and_then(|()| fs::rename(&temporary, path));
-    if result.is_err() {
-        let _ = fs::remove_file(&temporary);
-    }
-    result
-}
-
-fn write_temporary(
-    temporary: &Path,
-    bytes: &[u8],
-    permissions: fs::Permissions,
-) -> std::io::Result<()> {
-    let mut options = OpenOptions::new();
-    options.write(true).create_new(true);
-    // Owner-only until the rewrite is complete, as `mkstemp` created it.
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    let mut file = options.open(temporary)?;
-    file.write_all(bytes)?;
-    file.sync_all()?;
-    drop(file);
-    fs::set_permissions(temporary, permissions)
-}
-
 #[path = "hook_removal_backup.rs"]
 mod backup;
+#[path = "hook_removal_control.rs"]
+pub(crate) mod control;
+#[path = "hook_removal_controller.rs"]
+pub(crate) mod controller;
+#[path = "hook_removal_sweep_replace.rs"]
+mod replacement;
+use replacement::replace;
+#[path = "hook_removal_plan.rs"]
+mod plan;
+pub(crate) use plan::{
+    preflight::FEATURE as PREFLIGHT_FEATURE, preflight::START_FEATURE, PlanRequest,
+};
+#[path = "hook_removal_progress.rs"]
+pub(crate) mod progress;
+#[path = "hook_removal_scoped.rs"]
+mod scoped;
+#[path = "hook_removal_summary.rs"]
+pub(crate) mod summary;
 
 #[cfg(test)]
 #[path = "hook_removal_sweep_tests.rs"]

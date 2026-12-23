@@ -1,11 +1,13 @@
 //! The rest of the prompt map: the test files that already test what the
 //! prompt names, where a new test goes; the doc sections about it; and the
 //! changelog section an entry for the change belongs in.
-use super::super::sections::{headed_sections, marked_test, members, written_name, Section};
-use super::super::seen::Span;
-use super::{
-    docstring, Asked, Entry, File, Kind, Pick, LONG_SECTION, MAX_LINE_CHARS, MAX_MEMBERS_CHARS,
+use super::super::sections::{
+    headed_sections, inheriting_test_class, marked_test, members, named_test, test_name,
+    written_name, Section,
 };
+use super::super::seen::Span;
+use super::{docstring, pick, Asked, Entry, File, Kind, Pick};
+use super::{LONG_SECTION, MAX_LINE_CHARS, MAX_MEMBERS_CHARS};
 use crate::context_assistance_engine::prose;
 use crate::context_assistance_prompt_words::term_form;
 use std::collections::BTreeSet;
@@ -22,7 +24,7 @@ const MAX_OUTLINE: usize = 8;
 /// The most lines of a definition shown whole.
 const MAX_SHOWN_LINES: usize = 80;
 /// The most characters of code one map shows whole for their tests.
-const MAX_SHOWN_CHARS: usize = 1_600;
+const MAX_SHOWN_CHARS: usize = 3_200;
 /// The most characters of named definitions one map shows whole. The agent
 /// opens a named definition before editing it, and that read costs a whole
 /// request, so even a long one is cheaper to show.
@@ -61,7 +63,6 @@ pub(super) fn member(file: &File, name: &str, names: &[(&str, bool)]) -> Option<
     )
 }
 
-/// Whether `path` is in a folder of examples or demos.
 /// The first top-level definitions of a file the prompt names, for a prompt
 /// that names nothing in it: a file name gives no search words, so its
 /// outline is what the map can point at.
@@ -71,6 +72,7 @@ pub(super) fn outline<'a>(file: &'a File) -> impl Iterator<Item = usize> + 'a {
         .take(MAX_OUTLINE)
 }
 
+/// Whether `path` is in a folder of examples or demos.
 pub(super) fn sample(path: &str) -> bool {
     (path.split('/').rev().skip(1)).any(|folder| {
         matches!(
@@ -116,14 +118,14 @@ pub(super) fn changelog_file(path: &str) -> bool {
 /// close matches and the last of its best ones, where a new test fits. A test
 /// scores the rarity of the words it uses, so the few tests that use a rare
 /// word outrank the many that say "option". The best file's short close
-/// tests are shown whole, as a named function is, since an agent fixing or
-/// writing the code reads them next; not for a rename, a review or a question, nor when
-/// `earlier` holds them, shown by an earlier prompt or above.
+/// tests are shown whole, as a named function is, since an agent fixing or writing
+/// the code reads them next; not for a rename, review, question, or when shown earlier.
 pub(super) fn tests(
     files: &[File],
     mentioned: &[String],
     asked: &Asked,
     earlier: &[Span],
+    sources: &[String],
 ) -> Vec<Entry> {
     if mentioned.is_empty() {
         return Vec::new();
@@ -132,9 +134,7 @@ pub(super) fn tests(
     let mut using: Vec<(&File, usize, BTreeSet<&String>)> = Vec::new();
     for file in files.iter().filter(|file| file.kind == Kind::Test) {
         let named_test = |at: &usize| {
-            marked_test(&file.lines, &file.sections[*at])
-                || written_name(file.opening(*at))
-                    .is_some_and(|name| name.to_lowercase().starts_with("test"))
+            marked_test(&file.lines, &file.sections[*at]) || named_test(file.opening(*at))
         };
         let named: Vec<usize> = (0..file.sections.len()).filter(named_test).collect();
         let above = |at: usize| std::iter::successors(file.parent[at], |&outer| file.parent[outer]);
@@ -143,9 +143,14 @@ pub(super) fn tests(
         let tests: Vec<usize> = (named.iter().copied())
             .filter(|&at| !above(at).any(|outer| test(outer) && !file.container(outer)))
             .collect();
-        // A test class counts by the tests inside it.
+        // A test class counts by its tests, or by its own body when it inherits
+        // them and is not inside a test; in file order, so the last is last.
         let holds: BTreeSet<usize> = tests.iter().flat_map(|&at| above(at)).collect();
-        for at in tests.iter().copied().filter(|at| !holds.contains(at)) {
+        let heir = |at: usize| {
+            !test(at) && !above(at).any(&test) && inheriting_test_class(file.opening(at))
+        };
+        let unheld = (0..file.sections.len()).filter(|&at| !holds.contains(&at));
+        for at in unheld.filter(|&at| tests.binary_search(&at).is_ok() || heir(at)) {
             let section = &file.sections[at];
             let body = file
                 .lines
@@ -162,11 +167,8 @@ pub(super) fn tests(
     let count = using.len() as f64;
     let rarity: Vec<f64> = (mentioned.iter())
         .map(|word| {
-            let holding = using
-                .iter()
-                .filter(|(_, _, used)| used.contains(&word))
-                .count();
-            ((count + 1.0) / holding.max(1) as f64).ln()
+            let holding = (using.iter()).filter(|(_, _, used)| used.contains(&word));
+            ((count + 1.0) / holding.count().max(1) as f64).ln()
         })
         .collect();
     let weight = |word: &String| {
@@ -182,11 +184,8 @@ pub(super) fn tests(
         let own: Vec<&(&File, usize, f64)> = (scored.iter())
             .filter(|(of, _, _)| std::ptr::eq(*of, file))
             .collect();
-        let Some(best) = own
-            .iter()
-            .map(|(_, _, score)| *score)
-            .max_by(f64::total_cmp)
-        else {
+        let scores = own.iter().map(|(_, _, score)| *score);
+        let Some(best) = scores.max_by(f64::total_cmp) else {
             continue;
         };
         let mut near: Vec<(&File, usize, f64)> = (own.iter().map(|test| **test))
@@ -204,10 +203,10 @@ pub(super) fn tests(
             Some(outer) if outer.starts_with("Test") || outer.ends_with("Tests") => {
                 file.qualified(*at)
             }
-            _ => written_name(file.opening(*at)).unwrap_or_default(),
+            _ => test_name(file.opening(*at)).unwrap_or_default(),
         };
         found.push((
-            best,
+            super::tested::boosted(file.path, sources, best),
             close,
             format!(
                 "{}: {close} related tests, last {name} {}-{}",
@@ -222,11 +221,13 @@ pub(super) fn tests(
     } else {
         MAX_SHOWN_CHARS
     };
+    let top = (scored.iter()).fold(0.0, |top, (.., score)| f64::max(top, *score));
     let mut listed = Vec::new();
     for (_, _, line, near) in found.into_iter().take(MAX_TEST_FILES) {
         let mut entry = Entry::plain(line);
-        for (file, at, _) in near.into_iter().take(MAX_SHOWN_TESTS) {
-            let Some((span, code)) = whole(file, at) else {
+        for (file, at, score) in near.into_iter().take(MAX_SHOWN_TESTS) {
+            // Room left goes to other files' tests that match nearly as well.
+            let Some((span, code)) = whole(file, at).filter(|_| score * 2.0 >= top) else {
                 continue;
             };
             if code.len() <= room && !earlier.contains(&span) {
@@ -243,8 +244,6 @@ pub(super) fn tests(
                 entry.shown.push(span);
             }
         }
-        // Only the best file's tests are shown.
-        room = 0;
         listed.push(entry);
     }
     listed
@@ -446,11 +445,8 @@ pub(super) fn entry(files: &[File], pick: &Pick) -> String {
     entry
 }
 
-/// Each named definition's entry and the spans shown whole. A short function
-/// or method the prompt names is shown whole, even when the prompt asks about
-/// changes, since a diff shows only the lines that changed; but not for a
-/// rename, which asks where code is, nor when an earlier prompt of the
-/// session was shown it.
+/// Each named definition's entry and the spans shown whole: a short named
+/// function, even about changes, not for a rename nor when shown earlier.
 pub(super) fn listed(files: &[File], chosen: &[Pick], asked: &Asked) -> Vec<Entry> {
     let mut listed = Vec::new();
     let mut room = if asked.everywhere {
@@ -459,11 +455,14 @@ pub(super) fn listed(files: &[File], chosen: &[Pick], asked: &Asked) -> Vec<Entr
         MAX_SHOWN_DEFINITION_CHARS
     };
     let mut said = docstring::Said::default();
-    for pick in chosen {
-        let mut item = Entry::plain(entry(files, pick));
+    let mut shown_any = false;
+    for (at, pick) in chosen.iter().enumerate() {
+        let note = pick::overriding(files, &chosen[..at], pick).unwrap_or_default();
+        let mut item = Entry::plain(entry(files, pick) + &note);
         let code = (pick.whole).then(|| docstring::shown(&files[pick.file], pick.at, asked, said));
         if let Some((span, code, note)) = code.flatten() {
-            if code.len() <= room && !asked.earlier.contains(&span) {
+            let first = docstring::whole_here(asked, shown_any, &code);
+            if first && code.len() <= room && !asked.earlier.contains(&span) {
                 said = said.and(&note);
                 room -= code.len();
                 let shown = fenced(&code);
@@ -471,6 +470,7 @@ pub(super) fn listed(files: &[File], chosen: &[Pick], asked: &Asked) -> Vec<Entr
                 item.text.push_str(&shown);
                 item.text.push_str(&note);
                 item.shown.push(span);
+                shown_any = true;
             }
         }
         listed.push(item);

@@ -3,6 +3,33 @@ use std::fs;
 use std::time::{Duration, Instant};
 
 #[test]
+fn network_dispatch_needs_project_authority_and_opt_in_before_worker_activation() {
+    let fixture = Fixture::new();
+    let mut input = json!({
+        "action":"prepare_network_work","scope_id":"dashboard","work_id":"peer-request",
+        "launch":{"request_id":"operator","epoch":"resident","harness":"codex",
+            "workspace":fixture.home,"task":"Local draft"}
+    });
+    let invalid = "native_context_assistance_workspace_input_invalid";
+    for kind in ["workspace", "workspace_grant"] {
+        assert_eq!(fixture.ask_input(kind, input.clone())["code"], invalid);
+    }
+    let result = fixture.ask_input("workspace_access", input.clone());
+    #[cfg(feature = "agent_network_mls")]
+    assert_eq!(result["code"], "native_context_assistance_scope_denied");
+    #[cfg(not(feature = "agent_network_mls"))]
+    assert_eq!(result["code"], invalid);
+    input["approval"] = json!({"granted":true});
+    assert_eq!(
+        fixture.ask_input("workspace_access", input.clone())["code"],
+        invalid
+    );
+    input["action"] = json!("launch_network_work");
+    assert_eq!(fixture.ask_input("workspace_grant", input)["code"], invalid);
+    assert!(!fixture.home.join("context-assistance").exists());
+}
+
+#[test]
 fn read_operations_cannot_create_grants_and_disabled_content_never_reads_sources() {
     let fixture = Fixture::new();
     assert_eq!(
@@ -47,28 +74,9 @@ pub(super) fn candidate_with_storage(
     shared_agents: bool,
     persistent: bool,
 ) {
-    let selection: serde_json::Value = serde_json::from_slice(
-        &fs::read(
-            std::env::var_os("GUARD_CIGAR_TEST_SELECTION").expect("explicit candidate selection"),
-        )
-        .unwrap(),
-    )
-    .unwrap();
-    let approval: serde_json::Value = serde_json::from_slice(
-        &fs::read(
-            std::env::var_os("GUARD_CIGAR_TEST_APPROVAL")
-                .expect("independently approved candidate"),
-        )
-        .unwrap(),
-    )
-    .unwrap();
-    let enrolled: serde_json::Value = serde_json::from_slice(&crate::policy_store::context_assistance_registry::run_enroll_command(
-        json!({"schema":"guard-cigar-enroll-local.v1", "guard_home":fixture.home, "runtime_id":"source-candidate",
-        "local_candidate_approved":true, "source_revision":"b47380e5a5cbeaaad5a61cab3372e9e67368732f", "selection":selection, "approval":approval}).to_string().as_bytes()).unwrap()).unwrap();
-    assert_eq!(enrolled["ok"], true);
     let updated: serde_json::Value = serde_json::from_slice(&crate::guard_config_update::run_command(
         json!({"schema":"guard-config-update.v1", "guard_home":fixture.home, "kind":"settings", "value_text":json!({
-            "context_assistance":{"enabled":true, "runtime_id":"source-candidate", "features":{"agent_context":agent_context,"shared_agents":shared_agents},
+            "context_assistance":{"enabled":true, "runtime_id":"builtin", "features":{"agent_context":agent_context,"shared_agents":shared_agents},
                 "storage":{"mode":if persistent {"sqlite"}else{"memory"}},
                 "sources":{"workspace_documents":true, "source_set_id":"selected-files"}}
         }).to_string()}).to_string().as_bytes()).unwrap()).unwrap();
@@ -139,6 +147,15 @@ fn installed_native_sources_currentness_withdrawal_workspace_policy_and_opt_out(
             input,
         )
     };
+    for (keep, expected) in [
+        (id, "native_context_assistance_context_scope_denied"),
+        ("already-removed", "native_context_assistance_context_stale"),
+    ] {
+        assert_eq!(
+            ask("revoke", json!({"keep_scope_id":keep}))["code"],
+            expected
+        );
+    }
     let first = data(ask("compile", json!({"query":"deployment procedure"})));
     let brief = first["brief"].clone();
     assert!(brief["rendered"]

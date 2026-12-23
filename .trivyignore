@@ -8,6 +8,18 @@
 CVE-2026-109869 exp:2027-01-01
 CVE-2023-54404 exp:2027-01-01
 
+# ws 8.21.0 via the same ci/pi-exact-continuation/package-lock.json, nested
+# under the Oh My Pi SDK and puppeteer-core. The advisory is a denial of
+# service: a WebSocket peer that floods pings drives unbounded automatic pong
+# replies until memory is exhausted. It needs an attacker-chosen peer, and the
+# Gauntlet lane only opens SDK sockets to our own catalog and fixtures. The
+# lock is CI-only tooling and ships in no release artifact. The fixed 8.23.0
+# keeps the pinned major, but moving it means regenerating the exact SDK lock
+# and re-running the actual-SDK qualification lane (see that fixture's README),
+# so it rides the next SDK refresh rather than this ignore. Revisit when the
+# pin moves.
+CVE-2026-140009 exp:2027-01-01
+
 # filelock 3.25.2 via huggingface-hub in the evaluation dependency group.
 # Nothing in the published wheel depends on it, so the insecure temporary file
 # is only reachable on a developer or CI machine that already runs our own
@@ -16,18 +28,15 @@ CVE-2023-54404 exp:2027-01-01
 # 4.1.0 for 3.10. Revisit when the floor rises to 3.11.
 CVE-2026-112940 exp:2027-01-01
 
-# litellm 1.93.2, reached only through the optional `cisco` extra and the Cisco
-# scanner's action runtime, and dnspython 2.8.0, which outlives that extra: see
-# its own paragraph below.
-#
-# The litellm advisories are both against the LiteLLM proxy server: a
-# privilege escalation to proxy admin through a cookie reused across domains,
-# and an arbitrary local file read through the proxy's `internal_user_viewer`
-# role. Nothing here imports litellm directly or starts a proxy; it arrives as
-# a dependency of cisco-ai-skill-scanner, so neither surface exists. The fixed
-# releases start at 1.95.0, and the pin is an override that holds the resolve
-# together for cisco-ai-skill-scanner 2.0.12; moving it is a dependency change
-# of its own.
+# GHSA-hc3c-63hc-2r9f affects libcrux-chacha20poly1305 0.0.7, which is
+# retained only in Cargo.lock through the optional OpenMLS libcrux provider.
+# Guard's Agent Clusters feature selects openmls_rust_crypto and never enables
+# openmls/libcrux-provider. Revisit when OpenMLS removes the optional provider
+# or publishes a compatible backend update.
+GHSA-hc3c-63hc-2r9f exp:2027-01-01
+
+# dnspython 2.8.0, which outlives the optional `cisco` extra that first pulled
+# it in.
 #
 # dnspython's denial of service needs an attacker-chosen DNS response, and the
 # only consumer is email-validator's deliverability check, which nothing in
@@ -45,9 +54,7 @@ CVE-2026-112940 exp:2027-01-01
 # already takes 2.9.2 on 3.11 and above. CVE-2026-128089 is a second denial of
 # service in the same resolver code and is held to the same reasoning.
 #
-# Revisit when the cisco pins move or the Python floor rises to 3.11, which
-# retires the dnspython entry outright.
+# Revisit when the Python floor rises to 3.11, which retires these entries
+# outright.
 CVE-2026-114605 exp:2027-01-01
-CVE-2026-114612 exp:2027-01-01
-GHSA-g5ff-637f-6q2m exp:2027-01-01
 CVE-2026-128089 exp:2027-01-01

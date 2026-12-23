@@ -5,12 +5,29 @@ pub(super) fn git_helper_context_required(
     model: &CanonicalCommandV1,
     context: PathContext<'_>,
 ) -> bool {
-    if !exact_safe_command_with_context(model, true, context) {
-        return false;
-    }
+    exact_safe_command_with_context(model, true, context) && runs_helpers(model, context)
+}
+
+/// Whether any Git read in `model` can start a configured helper in a
+/// directory it can run in.
+///
+/// The directories are the ones [`helper_proof`] probes. `cd <dir> && <head>;
+/// git -C app log` finds `app` below `<dir>` and nothing by that name where
+/// the command started, so a check of the starting directory alone would call
+/// the read helper-free and the probe that clears it would never run.
+fn runs_helpers(model: &CanonicalCommandV1, context: PathContext<'_>) -> bool {
     // A proven read prefix holds no Git segment; judge from its `cd` onward.
     let rest = super::segment_proof::after_read_prefix(model, context);
     let model = rest.as_ref().unwrap_or(model);
+    if let Some(parts) = directory_parts(model, context) {
+        return parts.iter().any(|(part, cwd)| {
+            let there = PathContext {
+                cwd: cwd.as_deref().or(context.cwd),
+                ..context
+            };
+            runs_helpers(part, there)
+        });
+    }
     // A relative `-C` after a verified `cd` resolves against the destination.
     let destination = super::segment_proof::git_read_cwd_compound_context(model, context);
     let context = PathContext {
@@ -21,6 +38,29 @@ pub(super) fn git_helper_context_required(
         let child = super::fanout_reads::git_xargs_child(model, index);
         segment_runs_helpers(child.as_ref().unwrap_or(&model.segments[index]), context)
     })
+}
+
+/// The parts of a command that a `cd` sends to different directories, each
+/// with the directory it runs in (`None` for the one the command started in).
+///
+/// `cd <dir>; <rest>` and `cd <dir> && <head>; <tail>` leave their later
+/// reads running in the new directory when the `cd` succeeded and in the
+/// original one when it failed, the split the Git execution-context floor
+/// already makes. In `cd <a> && git status && cd <b> && git log` each run of
+/// steps between `cd`s runs only in the directory it entered. Every part is
+/// split again by its reader, so a later `cd` in a part moves that part's
+/// reads in turn.
+fn directory_parts(
+    model: &CanonicalCommandV1,
+    context: PathContext<'_>,
+) -> Option<Vec<(CanonicalCommandV1, Option<String>)>> {
+    if let Some((cwd, rest)) = super::safe_reads::leading_semicolon_cd_nested(model, context) {
+        return Some(vec![(rest.clone(), Some(cwd)), (rest, None)]);
+    }
+    if let Some((cwd, rest, tail)) = super::safe_reads::leading_and_cd_nested(model, context) {
+        return Some(vec![(rest, Some(cwd)), (tail, None)]);
+    }
+    super::safe_reads::and_chained_cds(model, context)
 }
 
 /// Whether this segment's one `-C` route lands where Git discovers no
@@ -101,7 +141,11 @@ fn segment_runs_helpers(original: &crate::CommandSegmentV1, context: PathContext
                         .unwrap_or(arguments.len());
                     let active_options = &arguments[1..option_end];
                     match arguments[0].as_str() {
-                        "diff" | "diff-files" | "diff-index" | "diff-tree" | "log" | "show" => {
+                        // A comparison between two trees starts an
+                        // external driver and a textconv filter and nothing
+                        // else, so turning both off leaves it no helper to
+                        // run.
+                        "diff" | "diff-files" | "diff-index" | "diff-tree" => {
                             !(active_options
                                 .iter()
                                 .any(|argument| argument == "--no-ext-diff")
@@ -109,6 +153,15 @@ fn segment_runs_helpers(original: &crate::CommandSegmentV1, context: PathContext
                                     .iter()
                                     .any(|argument| argument == "--no-textconv"))
                         }
+                        // A commit walk reads past that pair.
+                        // `log.showSignature`, a `%G` placeholder and a
+                        // `pretty.*` alias carrying one each start the
+                        // configured verification program, which neither
+                        // switch touches, and `range-diff` assembles an inner
+                        // `git log -p` that is never given the switches at
+                        // all. The probe screens all of it, so the walks ask
+                        // for it however they are spelled.
+                        "log" | "whatchanged" | "show" | "range-diff" => true,
                         // A clean filter is the only helper hash-object runs.
                         "hash-object" => {
                             !super::git_hash_object::filters_disabled(&arguments[1..])
@@ -150,7 +203,7 @@ fn segment_runs_helpers(original: &crate::CommandSegmentV1, context: PathContext
                         // and every listing reads the repository's
                         // configuration.
                         "shortlog" | "check-ignore" | "count-objects" | "check-attr"
-                        | "sparse-checkout" => true,
+                        | "fsck" | "sparse-checkout" => true,
                         // A bisect log replays through the pager, a note
                         // prints through it too, and a replacement listing
                         // reads the repository's configuration to print the
@@ -162,12 +215,19 @@ fn segment_runs_helpers(original: &crate::CommandSegmentV1, context: PathContext
                         // Reading the files the patch names refreshes the
                         // index, which starts a configured core.fsmonitor.
                         "apply" => true,
+                        // A printed merge starts no driver and refreshes no
+                        // index, but pager.merge-file can still name a program.
+                        "merge-file" => true,
+                        // A conflict check runs Git's merge in memory, which
+                        // can start a configured merge driver, and
+                        // pager.merge-tree can name a program.
+                        "merge-tree" => true,
                         // A status line is printed from the superproject,
                         // whose index it reads, so a configured
                         // core.fsmonitor there can start. The read forms are
                         // the only ones that reach here, because the proof
                         // that admits the subcommand screens them first.
-                        "submodule" => true,
+                        "submodule" | "verify-commit" | "verify-tag" => true,
                         _ => false,
                     }
                 })
@@ -237,26 +297,20 @@ fn helper_proof(
     };
     let rest = super::segment_proof::after_read_prefix(model, context);
     let model = rest.as_ref().unwrap_or(model);
-    // `cd <dir>; <rest>` and `cd <dir> && <head>; <tail>` leave their later
-    // reads running in the new directory when the `cd` succeeded and in the
-    // original one when it failed. Inspect each read in every directory it
-    // can run in, the split the Git execution-context floor already makes,
-    // and keep the strongest answer any of them produced.
-    if let Some((cwd, rest)) = super::safe_reads::leading_semicolon_cd(model, context) {
-        let moved = PathContext {
-            cwd: Some(&cwd),
-            ..context
-        };
-        let moved_proof = segments_proof(&rest, moved, deadline, environment);
-        return moved_proof.max(segments_proof(&rest, context, deadline, environment));
-    }
-    if let Some((cwd, rest, tail)) = super::safe_reads::leading_and_cd(model, context) {
-        let moved = PathContext {
-            cwd: Some(&cwd),
-            ..context
-        };
-        let moved_proof = segments_proof(&rest, moved, deadline, environment);
-        return moved_proof.max(segments_proof(&tail, context, deadline, environment));
+    // Inspect each read in every directory it can run in, and keep the
+    // strongest answer any of them produced.
+    if let Some(parts) = directory_parts(model, context) {
+        return parts
+            .iter()
+            .map(|(part, cwd)| {
+                let there = PathContext {
+                    cwd: cwd.as_deref().or(context.cwd),
+                    ..context
+                };
+                helper_proof(part, there, deadline, execution_environment)
+            })
+            .max()
+            .unwrap_or(HelperProof::Refused);
     }
     // After a verified `cd`, the Git process reads configuration from the new
     // directory, so the probe must run there rather than in the reported cwd.

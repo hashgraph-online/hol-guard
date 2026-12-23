@@ -23,7 +23,8 @@ use crate::command_database_matchers::DatabaseMatcher;
 use crate::command_operand_matchers::OperandMatcher;
 use crate::command_option_parsing::{
     argument_semantics, flags_present_in_all_option_parses_with_deadline, known_option_advance,
-    matches_subcommands_conservatively_with_deadline, ArgumentSemantics,
+    matches_subcommands_conservatively_with_deadline, valid_variadic_options,
+    variadic_option_advance, ArgumentSemantics,
 };
 use crate::command_specialized_matchers::SpecializedMatcher;
 use crate::command_structured_matchers::StructuredMatcher;
@@ -270,10 +271,15 @@ struct VersionedPackageSubcommandNode {
     leading_subcommands: Vec<String>,
     #[serde(default)]
     subcommands: Vec<String>,
+    /// Literal tokens in the target path that must precede its option terminator.
+    #[serde(default)]
+    subcommand_flags: BTreeSet<String>,
     #[serde(default)]
     required_flags: BTreeSet<String>,
     #[serde(default)]
     interspersed_options_with_values: BTreeSet<String>,
+    #[serde(default)]
+    interspersed_variadic_options: BTreeSet<String>,
     #[serde(default)]
     interspersed_flags: BTreeSet<String>,
 }
@@ -314,6 +320,20 @@ pub struct NativeCommandProgram {
     rule_indices: BTreeMap<String, usize>,
     extension_rule_indices: Vec<Vec<usize>>,
     baseline_allow_permissions: BTreeSet<String>,
+    /// Each extension's names, worked out from its rules on first use. The
+    /// program never changes once admitted, so neither do they.
+    extension_name_sets: OnceLock<Vec<ExtensionNameSet>>,
+}
+
+/// The program names an extension's own rules settle.
+#[derive(Debug)]
+struct ExtensionNameSet {
+    /// Its executables and every name a rule's matcher must run.
+    known: BTreeSet<String>,
+    /// Some rule's matcher can run a program it does not name.
+    unbounded: bool,
+    /// Some rule has no matcher and stands for the compatibility names.
+    compatibility: bool,
 }
 
 pub fn packaged_command_program() -> Result<Arc<NativeCommandProgram>, &'static str> {
@@ -336,6 +356,22 @@ pub fn packaged_program_digests() -> (String, String, String) {
             )
         })
         .unwrap_or_default()
+}
+
+/// Build-time binding identities without parsing the program in a short-lived publisher.
+pub fn packaged_program_binding_digests() -> Option<(&'static str, &'static str, &'static str)> {
+    #[cfg(not(guard_source_bootstrap))]
+    {
+        Some((
+            PACKAGED_COMMAND_PROGRAM_ID,
+            guard_command_catalog_data::PROGRAM_CATALOG_ID,
+            guard_command_catalog_data::PROGRAM_TRUST_ID,
+        ))
+    }
+    #[cfg(guard_source_bootstrap)]
+    {
+        None
+    }
 }
 
 pub fn digest_value(domain: &[u8], value: &impl serde::Serialize) -> Result<String, &'static str> {
@@ -425,18 +461,11 @@ impl NativeCommandProgram {
         extension_index: usize,
         compatibility: Option<&[&str]>,
     ) -> Option<BTreeSet<String>> {
-        let mut names: BTreeSet<String> = self.extensions[extension_index]
-            .executables
-            .iter()
-            .map(|name| lowercase_for_ascii_comparison(basename(name)))
-            .collect();
-        for rule in self.extension_rules(extension_index) {
-            match rule.matcher {
-                Some(node) => names.extend(self.required_executables(node, 0)?),
-                None => names.extend(compatibility?.iter().map(|name| (*name).to_owned())),
-            }
+        let set = &self.extension_name_sets()[extension_index];
+        if set.unbounded || (set.compatibility && compatibility.is_none()) {
+            return None;
         }
-        Some(names)
+        Some(self.extension_known_names(extension_index, compatibility))
     }
 
     /// The names `extension_names` lists, leaving out rules that can match
@@ -446,23 +475,45 @@ impl NativeCommandProgram {
         extension_index: usize,
         compatibility: Option<&[&str]>,
     ) -> BTreeSet<String> {
-        let mut names: BTreeSet<String> = self.extensions[extension_index]
-            .executables
-            .iter()
-            .map(|name| lowercase_for_ascii_comparison(basename(name)))
-            .collect();
-        for rule in self.extension_rules(extension_index) {
-            match rule.matcher {
-                Some(node) => names.extend(self.required_executables(node, 0).unwrap_or_default()),
-                None => names.extend(
-                    compatibility
-                        .unwrap_or_default()
-                        .iter()
-                        .map(|name| (*name).to_owned()),
-                ),
-            }
+        let set = &self.extension_name_sets()[extension_index];
+        let mut names = set.known.clone();
+        if set.compatibility {
+            names.extend(
+                compatibility
+                    .unwrap_or_default()
+                    .iter()
+                    .map(|name| (*name).to_owned()),
+            );
         }
         names
+    }
+
+    fn extension_name_sets(&self) -> &[ExtensionNameSet] {
+        self.extension_name_sets.get_or_init(|| {
+            (0..self.extensions.len())
+                .map(|index| {
+                    let mut set = ExtensionNameSet {
+                        known: self.extensions[index]
+                            .executables
+                            .iter()
+                            .map(|name| lowercase_for_ascii_comparison(basename(name)))
+                            .collect(),
+                        unbounded: false,
+                        compatibility: false,
+                    };
+                    for rule in self.extension_rules(index) {
+                        match rule.matcher {
+                            Some(node) => match self.required_executables(node, 0) {
+                                Some(names) => set.known.extend(names),
+                                None => set.unbounded = true,
+                            },
+                            None => set.compatibility = true,
+                        }
+                    }
+                    set
+                })
+                .collect()
+        })
     }
 
     /// Executables one of which a match of `node` must run. Alternatives need

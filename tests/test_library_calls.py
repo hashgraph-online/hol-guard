@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from codex_plugin_scanner.guard import store_secret_policy_integrity
+from codex_plugin_scanner.guard.library_call_deadline import LIBRARY_CALL_DEADLINE
 from codex_plugin_scanner.guard.library_calls import run_library_call
 from codex_plugin_scanner.guard.models import GuardApprovalRequest
 from codex_plugin_scanner.guard.store import GuardStore
@@ -169,6 +172,54 @@ def test_policy_integrity_begin_answers_the_mode_without_signing(tmp_path: Path)
     assert set(answer["ok"]) == {"mode"}  # type: ignore[arg-type]
 
 
+@pytest.mark.parametrize("name", ["policy.integrity_material", "hook.integrity_key"])
+def test_policy_integrity_material_only_reads_an_existing_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    def material(*, create: bool) -> tuple[bytes, str]:
+        assert not create
+        return b"test-key", "test-key-id"
+
+    store = SimpleNamespace(_policy_integrity_secret_material=material)
+    monkeypatch.setattr("codex_plugin_scanner.guard.library_calls.GuardStore", lambda _home: store)
+    assert _call(tmp_path, name, {}) == {"ok": {"integrity_key_b64": "dGVzdC1rZXk", "integrity_key_id": "test-key-id"}}
+
+
+@pytest.mark.parametrize(
+    ("name", "reply_key"),
+    [("policy.integrity_finalize_locked", "ok"), ("hook.integrity_finalize", "finalized")],
+)
+def test_locked_policy_finalization_honors_the_library_deadline(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, reply_key: str
+) -> None:
+    calls = []
+    next_state = {"cutover_complete": True, "generation": 8, "pending_generation": None, "version": 1}
+
+    def finalize(state: dict[str, object], *, deadline: float) -> bool:
+        calls.append((state, deadline))
+        return True
+
+    store = SimpleNamespace(_finalize_policy_integrity_control_state=finalize)
+    monkeypatch.setattr("codex_plugin_scanner.guard.library_calls.GuardStore", lambda _home: store)
+    deadline = time.monotonic() + 30.0
+    token = LIBRARY_CALL_DEADLINE.set(deadline)
+    try:
+        assert _call(tmp_path, name, {"next_control_state": next_state}) == {"ok": {reply_key: True}}
+    finally:
+        LIBRARY_CALL_DEADLINE.reset(token)
+
+    token = LIBRARY_CALL_DEADLINE.set(time.monotonic() - 1.0)
+    try:
+        result = _call(tmp_path, name, {"next_control_state": next_state})
+    finally:
+        LIBRARY_CALL_DEADLINE.reset(token)
+    if reply_key == "finalized":
+        assert result == {"ok": {"finalized": False}}
+    else:
+        assert result["error"]["message"] == "policy_integrity_finalize_failed"  # type: ignore[index]
+    assert calls == [(next_state, deadline)]
+
+
 class _MemorySecretStore:
     def __init__(self) -> None:
         self.values: dict[str, str] = {}
@@ -271,20 +322,21 @@ def test_handler_post_records_the_reply_each_handler_writes(tmp_path: Path) -> N
         assert answer["ok"] == {"status": status, "body": body, "no_store": False}, path
 
 
-def test_handler_post_keeps_the_no_store_header(tmp_path: Path) -> None:
-    answer = _handler_post(tmp_path, "/v1/context-assistance/codex-lean", {"enabled": "yes"})
-    assert answer["ok"]["status"] == 400  # type: ignore[index]
-    assert answer["ok"]["no_store"] is True  # type: ignore[index]
-
-
 def test_handler_post_refuses_paths_it_does_not_run(tmp_path: Path) -> None:
     assert "error" in _handler_post(tmp_path, "/v1/settings", {})
     assert _handler_post(tmp_path, "/v1/context-assistance/stop", [])["error"]["kind"] == "library_call"  # type: ignore[index]
 
 
-def test_handler_post_runs_version_administration(tmp_path: Path) -> None:
-    answer = _handler_post(tmp_path, "/v1/context-assistance/versions", {"input": "releases"})
-    assert answer["ok"] == {"status": 400, "body": {"error": "invalid_context_input"}, "no_store": False}
+def test_handler_post_leaves_the_engine_routes_to_the_daemon(tmp_path: Path) -> None:
+    # The Rust daemon answers these itself; Python no longer runs them.
+    for path in (
+        "/v1/context-assistance/versions",
+        "/v1/context-assistance/workspace-grant",
+        "/v1/context-assistance/codex-lean",
+        "/v1/context-assistance/codex-short-replies",
+    ):
+        answer = _handler_post(tmp_path, path, {"input": {"action": "jobs"}})
+        assert answer["error"]["kind"] == "library_call"  # type: ignore[index]
 
 
 def _handler_get(home: Path, path: str, query: str = "") -> dict[str, object]:
@@ -332,9 +384,16 @@ def test_control_library_steps_read_the_daemon_state(tmp_path: Path) -> None:
 
 
 def test_native_daemon_worker_passes_are_not_library_calls(tmp_path: Path) -> None:
-    # The native daemon runs the heartbeat, the idle hold and storage
-    # maintenance itself.
-    for name in ("worker.idle_holds", "worker.maintain_activity", "worker.runtime_heartbeat"):
+    # The native daemon runs the heartbeat, the idle hold, storage
+    # maintenance, the one-file extraction sweep and the sync-profile lookup
+    # behind the idle hold itself.
+    for name in (
+        "worker.cloud_workspace",
+        "worker.idle_holds",
+        "worker.maintain_activity",
+        "worker.onefile_reclaim",
+        "worker.runtime_heartbeat",
+    ):
         assert _call(tmp_path, name, {})["error"]["message"] == "unknown_call"  # type: ignore[index]
 
 
@@ -344,25 +403,73 @@ def test_worker_reconcile_leaves_an_unmanaged_home_untouched(tmp_path: Path) -> 
     assert reconciled["ok"]["repaired_harnesses"] == []  # type: ignore[index]
 
 
-def test_worker_aibom_and_onefile_passes_answer(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("daemon_url", "bound"),
+    [
+        ("http://127.0.0.1:4781", "http://127.0.0.1:4781"),
+        ("http://example.com:4781", None),
+        ("http://127.0.0.1:4781/x", None),
+        (4781, None),
+    ],
+)
+def test_worker_reconcile_answers_claude_with_the_daemon_it_runs_inside(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, daemon_url: object, bound: str | None
+) -> None:
+    # The daemon has not reported ready while its reconcile runs, so a live
+    # check against it waits out the health probe on every cold start.
+    from codex_plugin_scanner.guard import claude_hook_entry, runtime_artifact_reconciliation
+    from codex_plugin_scanner.guard.runtime_artifact_reconciliation import RuntimeArtifactReconciliation
+
+    seen: list[str] = []
+    monkeypatch.setattr(claude_hook_entry, "load_guard_daemon_url", lambda _home: "http://127.0.0.1:9")
+
+    def reconcile(store: GuardStore, *, home_dir: Path | None = None) -> RuntimeArtifactReconciliation:
+        del home_dir
+        seen.append(json.loads(claude_hook_entry.claude_facts(store.guard_home))["daemon_url"])
+        return RuntimeArtifactReconciliation((), (), (), (), ())
+
+    monkeypatch.setattr(runtime_artifact_reconciliation, "reconcile_runtime_artifacts", reconcile)
+
+    reconciled = _call(tmp_path, "worker.reconcile_artifacts", {"home": None, "daemon_url": daemon_url})
+
+    assert reconciled["ok"]["ok"] is True  # type: ignore[index]
+    assert seen == [bound or "http://127.0.0.1:9"]
+
+    home = tmp_path / "home"
+    workspace = str(home / "workspace")
+
+    def materialize(store: GuardStore, harness: str, directory: str, *, home_dir: Path) -> dict[str, object]:
+        assert (harness, directory, home_dir) == ("claude-code", workspace, home)
+        return {"claude": json.loads(claude_hook_entry.claude_facts(store.guard_home))}
+
+    monkeypatch.setattr(runtime_artifact_reconciliation, "managed_hook_repair_facts", materialize)
+    args = {"home": str(home), "daemon_url": daemon_url, "harness": "claude-code", "workspace": workspace}
+    facts = _call(tmp_path, "worker.artifact_facts", args)
+    if bound is None:
+        assert facts["error"]["type"] == "ValueError"  # type: ignore[index]
+    else:
+        assert facts == {"ok": {"claude": {"daemon_url": bound}}}
+    # Nothing stays bound once the call ends.
+    assert json.loads(claude_hook_entry.claude_facts(tmp_path))["daemon_url"] == "http://127.0.0.1:9"
+
+
+def test_worker_aibom_pass_answers(tmp_path: Path) -> None:
     aibom = _call(tmp_path, "worker.aibom_inventory", {})
     assert aibom["ok"]["status"] == "missing_workspace_context"  # type: ignore[index]
     payload = GuardStore(tmp_path).get_sync_payload("aibom_inventory_daemon")
     assert isinstance(payload, dict) and payload["status"] == "missing_workspace_context"
-    assert _call(tmp_path, "worker.onefile_reclaim", {})["ok"] == {"ok": True, "skipped": True}
-    assert _call(tmp_path, "worker.cloud_workspace", {})["ok"] == {"ok": True, "workspace_id": None}
 
 
 def test_replayed_attention_reaches_the_worker_host_without_the_daemon_key(tmp_path: Path) -> None:
-    from codex_plugin_scanner.guard.workers.host import DurableApprovalAttention, _take_attention
+    from codex_plugin_scanner.guard.workers.host import DurableApprovalAttention
 
     store = GuardStore(tmp_path)
     requests: list[dict[str, object]] = [{"request_id": "req-1", "approval_url": "http://127.0.0.1:1/approve/req-1"}]
     DurableApprovalAttention(store).schedule(operation_id="op-1", requests=requests, browser_url="http://x/?k=secret")
-    taken = _take_attention(store)
+    taken = store.take_approval_attention()
     assert taken == [{"operation_id": "op-1", "requests": requests}]
     assert "secret" not in json.dumps(taken)
-    assert _take_attention(store) == []
+    assert store.take_approval_attention() == []
 
 
 def test_hook_removal_needs_its_confirmation(tmp_path: Path) -> None:

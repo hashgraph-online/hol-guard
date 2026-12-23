@@ -6,21 +6,18 @@ import json
 import logging
 import time
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 
 from codex_plugin_scanner.guard.hook_review import hook_native_review_approval
 from codex_plugin_scanner.guard.native_guard_store import GUARD_STORE_MAX_REQUEST_BYTES, NativeGuardStoreUnavailable
-from codex_plugin_scanner.guard.native_hook_adapter import native_review_query
+from codex_plugin_scanner.guard.native_hook_review_input import native_review_input
 from codex_plugin_scanner.guard.store_approval_facade import StoreApprovalsMixin
 
-_QUERY = {"envelope": {"harness": "claude-code"}, "request_id": "req-1"}
-
-
-class _Request:
-    def to_dict(self) -> dict[str, object]:
-        return {"request_id": "req-1"}
+_QUERY: dict[str, object] = {"envelope": {"harness": "claude-code"}, "request_id": "req-1"}
 
 
 class _Store(StoreApprovalsMixin):
@@ -65,7 +62,7 @@ class _RowStore(StoreApprovalsMixin):
 def test_a_claude_review_queues_with_its_notice_in_one_store_write() -> None:
     store = _RowStore({"request_id": "req-1", "row": {"request_id": "req-1"}})
     key = {"integrity_key_b64": "a2V5", "integrity_key_id": "kid"}
-    hint = {"budget_ms": 500}
+    hint: dict[str, object] = {"deadline_left_ms": 850}
     assert store.queue_native_review(_QUERY, "now", hint=hint, claude_key=key) == {"request_id": "req-1"}
     # The key rides in the top-level args the request digest leaves out; the
     # resident builds the notice's facts from the query itself.
@@ -86,7 +83,9 @@ def test_a_claude_review_queues_with_its_notice_in_one_store_write() -> None:
 
 def test_other_reviews_keep_the_plain_queue_write() -> None:
     store = _Store()
-    store.add_approval_request(_Request(), "now")  # type: ignore[arg-type]
+    request = Mock(spec=["to_dict"])
+    request.to_dict.return_value = {"request_id": "req-1"}
+    store.add_approval_request(request, "now")
     assert store.calls == [
         ("add_approval_request", {"request": {"request_id": "req-1"}, "now": "now", "prompt_shown": None})
     ]
@@ -94,7 +93,7 @@ def test_other_reviews_keep_the_plain_queue_write() -> None:
 
 def test_the_notice_key_is_read_for_the_store_call() -> None:
     store = _KeyedStore((b"\x09" * 32, "bound-key"))
-    assert hook_native_review_approval._claude_notice_key(store, None) == {
+    assert hook_native_review_approval._claude_notice_key(store, None, 1.0) == {
         "integrity_key_b64": "CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk",
         "integrity_key_id": "bound-key",
     }
@@ -103,12 +102,22 @@ def test_the_notice_key_is_read_for_the_store_call() -> None:
 
 def test_a_review_without_an_integrity_key_queues_without_a_notice() -> None:
     for store in (_KeyedStore((None, None)), _KeyedStore(OSError("locked")), object()):
-        assert hook_native_review_approval._claude_notice_key(store, None) is None
+        assert hook_native_review_approval._claude_notice_key(store, None, 1.0) is None
+
+
+def test_notice_key_read_preserves_the_native_reserve(monkeypatch: pytest.MonkeyPatch) -> None:
+    store = _KeyedStore((b"\x09" * 32, "bound-key"))
+    clock = SimpleNamespace(monotonic=iter([8.5, 8.75, 8.75]).__next__)
+    monkeypatch.setattr(hook_native_review_approval, "time", clock)
+    assert hook_native_review_approval._claude_notice_key(store, 10.0, 1.25) is None
+    assert store.created == [True]
+    assert hook_native_review_approval._claude_notice_key(store, 10.0, 1.25) is None
+    assert store.created == [True]
 
 
 def test_a_spent_hook_deadline_skips_the_notice_key_read() -> None:
     store = _KeyedStore((b"\x09" * 32, "bound-key"))
-    assert hook_native_review_approval._claude_notice_key(store, time.monotonic()) is None
+    assert hook_native_review_approval._claude_notice_key(store, time.monotonic(), 1.0) is None
     assert store.created == []
 
 
@@ -134,7 +143,7 @@ def test_a_silent_review_reads_back_in_its_daemon_write() -> None:
 
 
 def test_the_hook_response_rendered_with_the_row_rides_on_it() -> None:
-    respond = {"paused_review": {}}
+    respond: dict[str, object] = {"paused_review": {}}
     store = _RowStore({"request_id": "req-1", "row": {"request_id": "req-1"}, "response": {"decision": "ask"}})
     assert store.queue_native_review(_QUERY, "now", respond=respond) == {
         "request_id": "req-1",
@@ -174,7 +183,7 @@ def test_a_failed_read_back_never_queues_the_review_again() -> None:
 
 
 def test_an_unseeded_codex_live_wait_is_logged(caplog: pytest.LogCaptureFixture) -> None:
-    wait = {"process": {"pid": 1, "startToken": "t"}, "timeout_seconds": 120, "workspace": None}
+    wait: dict[str, object] = {"process": {"pid": 1, "startToken": "t"}, "timeout_seconds": 120, "workspace": None}
     store = _RowStore({"request_id": "req-1", "live_wait": "native_guard_store_invalid", "row": {}})
     with caplog.at_level(logging.WARNING):
         store.queue_native_review(_QUERY, "now", codex_live_wait=wait)
@@ -222,7 +231,6 @@ def test_a_refused_queue_is_logged_by_its_reason_code_only(
             exact_token=None,
             review_binding="binding-1",
             approval_center_url="http://127.0.0.1:4781",
-            policy_binding_verified=True,
         )
     assert queued is None
     assert "native_guard_store_review_request_refused" in caplog.text
@@ -233,7 +241,7 @@ def test_a_review_query_leaves_room_for_the_store_call_around_it(tmp_path: Path)
     # A pass-through blob just under the adapter's own cap would push the store
     # call over its cap once the queue arguments wrap it; the query drops it.
     blob = "x" * (GUARD_STORE_MAX_REQUEST_BYTES - 16 * 1024)
-    query = native_review_query(
+    query = native_review_input(
         "codex",
         {"tool_name": "Bash", "tool_input": {"command": "ls"}, "tool_response": blob},
         {"result": {"decision": "review"}, "request_id": "req-1"},

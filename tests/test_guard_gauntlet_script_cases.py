@@ -153,3 +153,25 @@ def test_plugin_manifest_oracle_reads_the_checkout_the_agent_started_in(tmp_path
         assert filesystem_checks(fixture, "native-tools", PLUGIN_MANIFEST_CASE)[PLUGIN_MANIFEST_CHECK] is False
     finally:
         remove_scratch_checkout(fixture.root)
+
+
+def test_scratch_cleanup_removes_the_files_a_case_writes_beside_the_leaf(tmp_path) -> None:
+    from ci.gauntlet.fixtures import remove_scratch_checkout, scratch_checkout
+
+    fixture = create_fixture(tmp_path / "sibling", realistic=False)
+    scratch = scratch_checkout(fixture.root)
+    sibling = scratch.with_name(scratch.name + "-listing.sh")
+    other = scratch.with_name(scratch.name + "x-listing.sh")
+    try:
+        # Windows puts the leaf under the fixture home's temp folder, which
+        # the fixture does not create.
+        scratch.parent.mkdir(parents=True, exist_ok=True)
+        sibling.write_text("ls\n", encoding="utf-8")
+        other.write_text("ls\n", encoding="utf-8")
+        remove_scratch_checkout(fixture.root)
+        assert not sibling.exists()
+        # A name that only starts like the leaf belongs to another fixture.
+        assert other.exists()
+    finally:
+        sibling.unlink(missing_ok=True)
+        other.unlink(missing_ok=True)

@@ -17,6 +17,15 @@ use sha2::{Digest, Sha256};
 
 use crate::encrypted_secret_store::EncryptedFileSecretStore;
 
+#[path = "policy_integrity_key_mint.rs"]
+pub(crate) mod key_mint;
+#[cfg(any(target_os = "linux", all(test, unix)))]
+#[path = "policy_integrity_mirrored_read.rs"]
+pub(crate) mod mirrored_read;
+
+/// The marker that selects the vault over a mirrored system keyring.
+pub(crate) const FALLBACK_PREFERENCE_PREFIX: &str = "hol-guard:fallback-preferred:";
+
 /// `_POLICY_INTEGRITY_KEY_REF` (`store_base.py:227`).
 pub const POLICY_INTEGRITY_KEY_REF: &str = "guard-policy-integrity-key";
 /// `_POLICY_INTEGRITY_CONTROL_REF` (`store_base.py:228`).
@@ -60,11 +69,58 @@ pub fn policy_integrity_secret_material(
 ) -> Option<PolicyIntegrityMaterial> {
     let key_ref = build_scoped_secret_ref(POLICY_INTEGRITY_KEY_REF, resolved_guard_home);
     let encoded_key = store.get_secret(&key_ref)?;
+    decode_material(&key_ref, &encoded_key)
+}
+
+/// Read the active vault key without opening a system keyring or mutating it.
+/// Linux's mirrored store may prefer a different key until its vault marker
+/// explicitly selects the vault. Older formats stay on the shared store path.
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+pub(crate) fn existing_vault_material(guard_home: &Path) -> Option<PolicyIntegrityMaterial> {
+    read_existing_vault_material(guard_home, cfg!(target_os = "linux"))
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+pub(crate) fn existing_vault_material(_guard_home: &Path) -> Option<PolicyIntegrityMaterial> {
+    None
+}
+
+/// Read the selected vault, requiring the authenticated preference marker for a mirrored store.
+pub(crate) fn existing_file_vault_material(
+    guard_home: &Path,
+    require_preference: bool,
+) -> Option<PolicyIntegrityMaterial> {
+    read_existing_vault_material(guard_home, require_preference)
+}
+
+fn read_existing_vault_material(
+    guard_home: &Path,
+    require_preference: bool,
+) -> Option<PolicyIntegrityMaterial> {
+    let home = crate::grok_executable_paths::strip_verbatim(guard_home.canonicalize().ok()?);
+    let mut vault = EncryptedFileSecretStore::new(&home);
+    let key_ref = build_scoped_secret_ref(POLICY_INTEGRITY_KEY_REF, &home);
+    let preference_ref = format!("{FALLBACK_PREFERENCE_PREFIX}{key_ref}");
+    if require_preference
+        && vault.get_existing_authenticated(&preference_ref).as_deref() != Some("1")
+    {
+        return None;
+    }
+    let encoded_key = vault.get_existing_authenticated(&key_ref)?;
+    if require_preference
+        && vault.get_existing_authenticated(&preference_ref).as_deref() != Some("1")
+    {
+        return None;
+    }
+    decode_material(&key_ref, &encoded_key)
+}
+
+fn decode_material(key_ref: &str, encoded_key: &str) -> Option<PolicyIntegrityMaterial> {
     let raw_key = b64_urlsafe_decode(encoded_key.as_bytes())?;
     if raw_key.len() != 32 {
         return None;
     }
-    let key_id = versioned_secret_ref(&key_ref, &hex::encode(Sha256::digest(&raw_key)));
+    let key_id = versioned_secret_ref(key_ref, &hex::encode(Sha256::digest(&raw_key)));
     Some(PolicyIntegrityMaterial { raw_key, key_id })
 }
 
@@ -102,6 +158,29 @@ pub fn normalize_policy_integrity_control_state(payload: &Value) -> Option<Value
         "pending_generation": pending_generation,
         "version": version,
     }))
+}
+
+/// Adopt a prepared generation only if it leaves the trusted generation and
+/// any pending advance intact. The caller holds the generation lock across
+/// reading the current state, making this decision, and saving the answer.
+pub(crate) fn finalization_state(current: Option<&Value>, proposed: &Value) -> Option<Value> {
+    let next = normalize_policy_integrity_control_state(proposed)?;
+    if let Some(current) = current {
+        let current = normalize_policy_integrity_control_state(current)?;
+        let generation = next["generation"].as_i64()?;
+        let current_generation = current["generation"].as_i64()?;
+        let pending = next["pending_generation"].as_i64();
+        let current_pending = current["pending_generation"].as_i64();
+        if generation < current_generation
+            || (generation == current_generation && pending != current_pending)
+            || pending
+                .zip(current_pending)
+                .is_some_and(|(new, old)| new < old)
+        {
+            return None;
+        }
+    }
+    Some(next)
 }
 
 /// `_load_policy_integrity_control_state` (:506-531), `create=False` path.

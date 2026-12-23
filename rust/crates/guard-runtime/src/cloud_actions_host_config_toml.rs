@@ -4,7 +4,12 @@ use serde_json::Value;
 
 use super::{Fields, Tool, EDIT_ERROR, SERVER_NAME};
 
-pub(super) fn toml_edit_entry(tool: &Tool, text: &str, fields: &Fields) -> Result<String, String> {
+pub(super) fn toml_edit_entry(
+    tool: &Tool,
+    text: &str,
+    name: &str,
+    fields: &Fields,
+) -> Result<String, String> {
     let edit_error = || EDIT_ERROR.to_owned();
     let mut document: toml_edit::DocumentMut = text.parse().map_err(|_| edit_error())?;
     let mut values = Vec::new();
@@ -23,7 +28,7 @@ pub(super) fn toml_edit_entry(tool: &Tool, text: &str, fields: &Fields) -> Resul
         .and_then(toml_edit::Item::as_table_like_mut)
         .ok_or_else(edit_error)?;
     let dotted = servers.is_dotted();
-    match servers.get_mut(SERVER_NAME) {
+    match servers.get_mut(name) {
         Some(existing) => {
             let existing = existing.as_table_like_mut().ok_or_else(edit_error)?;
             let stale: Vec<String> = existing
@@ -44,7 +49,7 @@ pub(super) fn toml_edit_entry(tool: &Tool, text: &str, fields: &Fields) -> Resul
             for (key, value) in values {
                 entry.insert(key, toml_edit::Item::Value(value));
             }
-            servers.insert(SERVER_NAME, toml_edit::Item::Table(entry));
+            servers.insert(name, toml_edit::Item::Table(entry));
         }
         None if inline => {
             let mut entry = toml_edit::InlineTable::new();
@@ -52,7 +57,7 @@ pub(super) fn toml_edit_entry(tool: &Tool, text: &str, fields: &Fields) -> Resul
                 entry.insert(key, value);
             }
             servers.insert(
-                SERVER_NAME,
+                name,
                 toml_edit::Item::Value(toml_edit::Value::InlineTable(entry)),
             );
         }
@@ -61,7 +66,7 @@ pub(super) fn toml_edit_entry(tool: &Tool, text: &str, fields: &Fields) -> Resul
             for (key, value) in values {
                 entry.insert(key, toml_edit::Item::Value(value));
             }
-            servers.insert(SERVER_NAME, toml_edit::Item::Table(entry));
+            servers.insert(name, toml_edit::Item::Table(entry));
         }
     }
     Ok(collapse_trailing_blank(document.to_string(), text))

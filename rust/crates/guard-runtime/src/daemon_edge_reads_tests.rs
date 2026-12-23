@@ -241,6 +241,36 @@ fn answers_a_token_read_itself_and_reports_the_activity() {
 }
 
 #[test]
+fn answers_the_effect_session_summary_itself() {
+    let edge = spawn_configured_edge();
+    let response = exchange(
+        edge.address,
+        &format!("GET /v1/effects/sessions HTTP/1.1\r\nHost: x\r\nX-Guard-Token: {TOKEN}\r\n\r\n"),
+    );
+    assert!(response.starts_with("HTTP/1.0 200 OK\r\n"), "{response}");
+    assert!(
+        response.contains(r#""schema":"guard-effects-cli.v1""#),
+        "{response}"
+    );
+    assert!(response.contains(r#""sessions":[]"#), "{response}");
+}
+
+#[test]
+fn answers_the_stored_effect_policy_itself() {
+    let edge = spawn_configured_edge();
+    let response = exchange(
+        edge.address,
+        &format!("GET /v1/effects/policy HTTP/1.1\r\nHost: x\r\nX-Guard-Token: {TOKEN}\r\n\r\n"),
+    );
+    assert!(response.starts_with("HTTP/1.0 200 OK\r\n"), "{response}");
+    assert!(
+        response.contains(r#""schema":"guard-effects-policy.v1""#),
+        "{response}"
+    );
+    assert!(response.contains(r#""state":"none""#), "{response}");
+}
+
+#[test]
 fn answers_a_dashboard_session_with_the_daemon_cors_headers() {
     let edge = spawn_configured_edge();
     let claims = json!({
@@ -574,4 +604,17 @@ fn update_status_forbids_revalidation() {
     assert!(patched.ends_with("{\"a\":1}"), "{patched}");
     let plain = json_response(200, &json!({}), None, None, false);
     assert_eq!(max_age_zero(plain.clone()), plain);
+}
+
+#[test]
+fn a_daemon_counts_as_starting_until_it_settles_after_ready() {
+    let reads = NativeReads::new(None);
+    assert!(!reads.starting(), "an edge in front of another daemon");
+    reads.mark_standalone();
+    assert!(reads.starting(), "before ready");
+    reads.mark_ready();
+    assert!(reads.starting(), "just after ready");
+    let ready = *reads.ready_at.get().unwrap();
+    assert!(reads.starting_at(ready + STARTUP_SETTLE - Duration::from_secs(1)));
+    assert!(!reads.starting_at(ready + STARTUP_SETTLE));
 }

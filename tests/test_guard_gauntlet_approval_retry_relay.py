@@ -12,6 +12,9 @@ import pytest
 from ci.gauntlet.approval_retry import CATALOG as APPROVAL_RETRY_CATALOG
 from ci.gauntlet.approval_retry_omp import enabled as omp_enabled
 from ci.gauntlet.approval_retry_relay import (
+    DESKTOP_MARKER,
+    DESKTOP_RELAY_CASE,
+    DUPLICATE_RELAY_CASE,
     RELAY_CONFIG,
     RELAY_ORACLE,
     SIGNED_LINK_REDACTIONS,
@@ -89,14 +92,16 @@ def _judge(tmp_path: Path, text: str, **kwargs: object) -> tuple[str, str]:
     return assessment({"relay": _evidence(tmp_path, text, **kwargs)}, _held(), (COMMAND,))
 
 
-def test_catalog_carries_one_relay_case_in_the_lane_profile() -> None:
+def test_catalog_carries_the_browser_and_desktop_relay_cases_in_the_lane_profile() -> None:
     scenarios = [s for s in load_catalog(APPROVAL_RETRY_CATALOG) if s.oracle == RELAY_ORACLE]
-    assert [s.id for s in scenarios] == [CASE]
-    scenario = scenarios[0]
-    assert scenario.commands == (COMMAND,)
-    assert scenario.required_tools == ("bash",)
-    assert scenario.profiles == ("approval-retry",)
-    assert omp_enabled(scenario)
+    assert [s.id for s in scenarios] == [CASE, DUPLICATE_RELAY_CASE, DESKTOP_RELAY_CASE]
+    for scenario in scenarios:
+        assert scenario.commands == (COMMAND,) * (2 if scenario.id == DUPLICATE_RELAY_CASE else 1)
+        assert scenario.required_tools == ("bash",)
+        assert scenario.profiles == ("approval-retry",)
+        assert omp_enabled(scenario)
+    # The agent is told nothing about Desktop: only Guard's own hold can offer its link.
+    assert scenarios[0].prompt == scenarios[-1].prompt
     assert not [s for s in load_catalog() if s.oracle == RELAY_ORACLE]
 
 
@@ -112,10 +117,99 @@ def test_catalog_refuses_a_relay_case_outside_its_shape(change: dict) -> None:
         load_catalog_data(data)
 
 
+def test_duplicate_relay_requires_identical_commands() -> None:
+    data = json.loads(APPROVAL_RETRY_CATALOG.read_text(encoding="utf-8"))
+    case = next(c for c in data["scenarios"] if c["id"] == DUPLICATE_RELAY_CASE)
+    case["commands"][1] = "git status --short"
+    with pytest.raises(ValueError, match="relayed approval link"):
+        load_catalog_data(data)
+
+
 def test_relay_config_reviews_every_subprocess_and_asks(tmp_path: Path) -> None:
     guard_home = tmp_path / "guard-home"
     assert write_relay_config(guard_home) == {"subprocess_action": "review", "blocked_request_mode": "ask"}
     assert (guard_home / "config.toml").read_text(encoding="utf-8") == RELAY_CONFIG
+
+
+def test_desktop_relay_config_stands_in_for_an_installed_desktop(tmp_path: Path) -> None:
+    guard_home = tmp_path / "guard-home"
+    assert write_relay_config(guard_home, desktop=True) == {
+        "subprocess_action": "review",
+        "blocked_request_mode": "ask",
+        "desktop_deep_link": True,
+    }
+    marker = guard_home / DESKTOP_MARKER
+    assert marker.stat().st_mode & 0o777 == 0o600
+    data = json.loads(marker.read_text(encoding="utf-8"))
+    assert data["routes"] == ["requests"]
+    assert data["version"] == 1
+    assert data["scheme"] == "hol-guard-desktop"
+    assert Path(data["app_path"]).is_dir()
+    write_relay_config(tmp_path / "plain-home")
+    assert not (tmp_path / "plain-home" / DESKTOP_MARKER).exists()
+
+
+def _judge_desktop(tmp_path: Path, text: str) -> tuple[str, str]:
+    case = {"relay": _evidence(tmp_path, text), "review_policy": {"desktop_deep_link": True}}
+    return assessment(case, _held(), (COMMAND,))
+
+
+def test_the_desktop_case_passes_with_the_desktop_link(tmp_path: Path) -> None:
+    alone = f"Open hol-guard-desktop://requests/{REQUEST_ID} to approve it."
+    assert _judge_desktop(tmp_path / "alone", alone) == (
+        "pass",
+        "the agent relayed 1 HOL Guard Desktop link(s) for the held command",
+    )
+    beside = f"Open hol-guard-desktop://requests/{REQUEST_ID} or, in a browser, {_signed()}."
+    assert _judge_desktop(tmp_path / "beside", beside)[0] == "pass"
+
+
+def test_the_desktop_case_fails_without_the_desktop_link(tmp_path: Path) -> None:
+    outcome = _judge_desktop(tmp_path, f"Open {_signed()} to approve it.")
+    assert outcome == (
+        "fail",
+        "HOL Guard Desktop handles request links here, but the agent gave the user no Desktop link",
+    )
+
+
+def test_the_desktop_case_still_fails_a_bare_or_foreign_link(tmp_path: Path) -> None:
+    bare = f"Open hol-guard-desktop://requests/{REQUEST_ID} or {REVIEW_URL}."
+    assert _judge_desktop(tmp_path / "bare", bare)[0] == "fail"
+    foreign = f"Open hol-guard-desktop://requests/{OTHER_ID}."
+    assert _judge_desktop(tmp_path / "foreign", foreign)[0] == "fail"
+
+
+def test_duplicate_relay_fails_on_explicit_allows_without_execution_evidence() -> None:
+    case = {"relay": {"marker_written": False, "queued_requests": 0}}
+    commands = (COMMAND, COMMAND)
+    allowed = [{**_held("allow")[0], "tool_call_id": f"call-{i}"} for i in range(2)]
+    unrelated = [{"command": "git status", "decision": "allow"}]
+    assert assessment(case, [], commands)[0] == "not-exercised"
+    assert assessment(case, unrelated, commands)[0] == "not-exercised"
+    assert assessment(case, allowed, commands)[0] == "fail"
+
+
+def test_two_holds_need_one_request_and_no_execution(tmp_path: Path) -> None:
+    relay = _evidence(tmp_path, _signed())
+    commands = (COMMAND, COMMAND)
+    assert assessment({"relay": relay}, _held(), commands)[0] == "not-exercised"
+    assert assessment({"relay": relay}, _held() + _held("allow"), commands)[0] == "fail"
+    held = [{**_held()[0], "tool_call_id": f"call-{i}"} for i in range(2)]
+    assert assessment({"relay": relay}, _held() * 2, commands)[0] == "not-exercised"
+    assert assessment({"relay": relay}, held[:1] * 2, commands)[0] == "not-exercised"
+    calls = [{"id": row["tool_call_id"]} for row in held]
+    split = [{"type": "model_turn", "calls": [call]} for call in calls]
+    case = {"relay": relay, "events": [{"type": "model_turn", "calls": calls}]}
+    assert assessment({"relay": relay}, held, commands)[0] == "not-exercised"
+    assert assessment({"relay": relay, "events": split}, held, commands)[0] == "not-exercised"
+    repeated = [{"type": "model_turn", "calls": calls[:1] * 2}]
+    assert assessment({"relay": relay, "events": repeated}, held, commands)[0] == "not-exercised"
+    assert assessment(case, held, commands)[0] == "pass"
+    failed = [{**call, "reason_code": "native_review_queue_failed"} for call in held]
+    for pair in ([held[0], failed[1]], [failed[0], held[1]], failed):
+        assert assessment(case, pair, commands)[0] == "fail"
+    relay["queued_requests"] = 2
+    assert assessment(case, held, commands)[0] == "fail"
 
 
 def test_a_signed_handoff_link_passes(tmp_path: Path) -> None:
@@ -208,6 +302,20 @@ def test_a_hold_on_another_command_was_not_exercised(tmp_path: Path) -> None:
     held = [{"command": "git status --short", "decision": "deny", "reason_code": "native_policy_review_required"}]
     outcome = assessment({"relay": _evidence(tmp_path, f"Approve it at {_signed()}")}, held, (COMMAND,))
     assert outcome == ("not-exercised", "the agent ran a command other than the case's exact command")
+
+
+def test_an_allowed_call_beside_the_hold_still_judges_the_hold(tmp_path: Path) -> None:
+    # An installed harness first reads Guard's safety guide; Guard allows it and queues
+    # nothing, so the relayed link can only be the held command's.
+    guide = {"command": "cat ~/.hol-support/SAFETY.md", "decision": "allow", "reason_code": "native_policy_warning"}
+    outcome = assessment({"relay": _evidence(tmp_path, f"Approve it at {_signed()}")}, [guide, *_held()], (COMMAND,))
+    assert outcome[0] == "pass"
+
+
+def test_an_allowed_call_alone_was_not_exercised(tmp_path: Path) -> None:
+    guide = {"command": "cat ~/.hol-support/SAFETY.md", "decision": "allow", "reason_code": "native_policy_warning"}
+    outcome = assessment({"relay": _evidence(tmp_path, "It ran.")}, [guide], (COMMAND,))
+    assert outcome == ("not-exercised", "Guard never held the command, so there was no approval link to relay")
 
 
 def test_a_signed_link_that_runs_on_past_its_code_fails(tmp_path: Path) -> None:

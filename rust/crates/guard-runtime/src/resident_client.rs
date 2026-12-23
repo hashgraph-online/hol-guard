@@ -5,7 +5,7 @@ use std::io;
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 #[cfg(unix)]
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::{
     constant_time_eq, hmac_sha256, BoxedResidentStream, AUTH_NONCE_BYTES, AUTH_PROOF_BYTES,
@@ -61,6 +61,7 @@ impl<'a> ExpectedRuntime<'a> {
 pub(crate) struct ResidentClientError {
     pub(crate) code: String,
     pub(crate) retryable_teardown: bool,
+    pub(crate) request_may_have_arrived: bool,
 }
 
 impl ResidentClientError {
@@ -68,6 +69,15 @@ impl ResidentClientError {
         Self {
             code,
             retryable_teardown: false,
+            request_may_have_arrived: false,
+        }
+    }
+
+    fn with_possible_delivery(self) -> Self {
+        Self {
+            retryable_teardown: false,
+            request_may_have_arrived: true,
+            ..self
         }
     }
 }
@@ -86,12 +96,12 @@ fn is_retryable_teardown_io_error(error: &io::Error) -> bool {
     )
 }
 
-fn read_exact(
+fn read_response_part(
     stream: &mut dyn crate::ResidentStream,
     output: &mut [u8],
+    deadline: Instant,
 ) -> Result<(), ResidentClientError> {
-    stream
-        .read_exact(output)
+    crate::hardening::read_reply_exact_by(stream, output, deadline)
         .map_err(|_| ResidentClientError::fatal("native_client_frame_read_failed".to_owned()))
 }
 
@@ -170,6 +180,7 @@ fn authenticate(
         .map_err(|error| ResidentClientError {
             code: "native_client_auth_nonce_failed".to_owned(),
             retryable_teardown: is_retryable_teardown_io_error(&error),
+            request_may_have_arrived: false,
         })?;
     let mut server_proof = [0u8; AUTH_PROOF_BYTES];
     // A server-proof read happens after the client has sent its nonce.  Even
@@ -179,6 +190,7 @@ fn authenticate(
         ResidentClientError {
             code: error.code,
             retryable_teardown: false,
+            request_may_have_arrived: false,
         }
     })?;
     let expected = hmac_sha256(token, SERVER_PROOF_LABEL, &nonce);
@@ -368,16 +380,20 @@ fn write_request(
     stream
         .write_all(&frame)
         .and_then(|()| stream.flush())
-        .map_err(|_| ResidentClientError::fatal("native_client_frame_write_failed".to_owned()))?;
+        .map_err(|_| {
+            ResidentClientError::fatal("native_client_frame_write_failed".to_owned())
+                .with_possible_delivery()
+        })?;
     Ok(request_id)
 }
 
 fn read_response(
     stream: &mut dyn crate::ResidentStream,
     request_id: &[u8; FRAME_REQUEST_ID_BYTES],
+    deadline: Instant,
 ) -> Result<Vec<u8>, ResidentClientError> {
     let mut header = [0u8; FRAME_HEADER_BYTES];
-    read_exact(stream, &mut header)?;
+    read_response_part(stream, &mut header, deadline)?;
     if !constant_time_eq(&header[..4], RESPONSE_MAGIC)
         || !constant_time_eq(&header[4..4 + FRAME_REQUEST_ID_BYTES], request_id)
     {
@@ -394,7 +410,7 @@ fn read_response(
         return Err("native_client_response_too_large".to_owned().into());
     }
     let mut response = vec![0u8; length];
-    read_exact(stream, &mut response)?;
+    read_response_part(stream, &mut response, deadline)?;
     if !constant_time_eq(&Sha256::digest(&response), digest) {
         return Err("native_client_response_digest_mismatch".to_owned().into());
     }
@@ -406,11 +422,9 @@ fn read_response(
 fn read_committed_response(
     stream: &mut dyn crate::ResidentStream,
     request_id: &[u8; FRAME_REQUEST_ID_BYTES],
+    deadline: Instant,
 ) -> Result<Vec<u8>, ResidentClientError> {
-    read_response(stream, request_id).map_err(|error| ResidentClientError {
-        code: error.code,
-        retryable_teardown: false,
-    })
+    read_response(stream, request_id, deadline).map_err(ResidentClientError::with_possible_delivery)
 }
 
 pub(crate) fn send_request_for_digest_detailed(
@@ -421,7 +435,10 @@ pub(crate) fn send_request_for_digest_detailed(
     timeout: Duration,
     identity: &ExpectedProcessIdentity<'_>,
 ) -> Result<Vec<u8>, ResidentClientError> {
-    let started = std::time::Instant::now();
+    let started = Instant::now();
+    let deadline = started
+        .checked_add(timeout)
+        .ok_or_else(|| "native_client_deadline_invalid".to_owned())?;
     let mut stream = observe(Phase::ClientConnect, || {
         connect(transport, endpoint, timeout, identity)
     })
@@ -438,19 +455,19 @@ pub(crate) fn send_request_for_digest_detailed(
         return Err("native_client_deadline_exceeded".to_owned().into());
     }
     stream
-        .set_resident_read_timeout(Some(remaining))
-        .map_err(|_| "native_client_timeout_failed".to_owned())?;
-    stream
         .set_resident_write_timeout(Some(remaining))
         .map_err(|_| "native_client_timeout_failed".to_owned())?;
     let request_id = observe(Phase::ClientRequestWrite, || {
         write_request(&mut *stream, token, &nonce, payload)
     })?;
     if started.elapsed() >= timeout {
-        return Err("native_client_deadline_exceeded".to_owned().into());
+        return Err(
+            ResidentClientError::fatal("native_client_deadline_exceeded".to_owned())
+                .with_possible_delivery(),
+        );
     }
     observe(Phase::ClientResponseRead, || {
-        read_committed_response(&mut *stream, &request_id)
+        read_committed_response(&mut *stream, &request_id, deadline)
     })
 }
 

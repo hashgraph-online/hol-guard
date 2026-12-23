@@ -20,16 +20,11 @@ fn every_app_whose_prompt_hook_reaches_the_model_takes_context() {
         assert!(takes_context(harness, &plain), "{harness}");
     }
     // Copilot CLI and Grok drop an allowing prompt hook's output; Cursor's
-    // prompt hook can only allow or block; Hermes has no prompt hook.
+    // prompt hook can only allow or block; Hermes and Antigravity have no
+    // prompt hook. Gemini takes context through its flagged `BeforeAgent`
+    // hook, which the pi/omp/OpenCode test covers.
     let flagged = json!({"prompt": "fix the cart", "guard_prompt_context": true});
-    for harness in [
-        "copilot",
-        "grok",
-        "cursor",
-        "hermes",
-        "gemini",
-        "antigravity",
-    ] {
+    for harness in ["copilot", "grok", "cursor", "hermes", "antigravity"] {
         assert!(!takes_context(harness, &flagged), "{harness}");
     }
 }
@@ -58,4 +53,6 @@ fn cline_prompts_are_read_from_their_nested_field() {
     assert_eq!(prompt_text(&cline), Some("fix the cart total"));
     assert_eq!(prompt_text(&json!({"prompt": "fix it"})), Some("fix it"));
     assert_eq!(prompt_text(&json!({"hookName": "UserPromptSubmit"})), None);
+    let finished = "<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>";
+    assert_eq!(prompt_text(&json!({"prompt": finished})), None);
 }

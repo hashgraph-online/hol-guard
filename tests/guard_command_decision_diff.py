@@ -149,9 +149,7 @@ _EVIDENCE_SOURCE_PATHS: Final = (
     REPO_ROOT / "src" / "codex_plugin_scanner" / "guard" / "cli" / "commands_support.py",
     REPO_ROOT / "src" / "codex_plugin_scanner" / "guard" / "cli" / "commands_verified_read.py",
     REPO_ROOT / "src" / "codex_plugin_scanner" / "guard" / "cli" / "commands_contained_write.py",
-    REPO_ROOT / "src" / "codex_plugin_scanner" / "guard" / "contained_package_script_execution.py",
     REPO_ROOT / "src" / "codex_plugin_scanner" / "guard" / "contained_workspace_write_execution.py",
-    REPO_ROOT / "src" / "codex_plugin_scanner" / "guard" / "durable_harness_launcher.py",
     REPO_ROOT / "src" / "codex_plugin_scanner" / "guard" / "package_shim_gate.py",
     REPO_ROOT / "src" / "codex_plugin_scanner" / "guard" / "package_shim_frozen.py",
     REPO_ROOT / "src" / "codex_plugin_scanner" / "guard" / "shims.py",
@@ -166,7 +164,6 @@ _EVIDENCE_SOURCE_PATHS: Final = (
     REPO_ROOT / "tests" / "native_command_effect_batch.py",
     REPO_ROOT / "tests" / "test_native_command_test_support_batch.py",
     REPO_ROOT / "tests" / "test_guard_native_classification_baseline.py",
-    REPO_ROOT / "tests" / "test_guard_contained_package_script_execution.py",
     REPO_ROOT / "tests" / "test_guard_contained_workspace_write_cli.py",
     REPO_ROOT / "tests" / "test_guard_contained_workspace_write_contract.py",
     REPO_ROOT / "tests" / "test_guard_package_shims.py",
@@ -211,10 +208,10 @@ def _evaluate_native_diff() -> tuple[str, str, int, tuple[DecisionDiffShard, ...
 
     state = _install_evaluator_packages()
     try:
-        from codex_plugin_scanner.guard.runtime.command_shadow_evaluation import (
+        from codex_plugin_scanner.guard.runtime.effect_decision import EFFECT_DECISION_SCHEMA_VERSION
+        from scripts.ci.command_shadow_oracle import (
             COMMAND_SHADOW_BASELINE_PROPOSAL_VERSION,
         )
-        from codex_plugin_scanner.guard.runtime.effect_decision import EFFECT_DECISION_SCHEMA_VERSION
         from tests.guard_command_decision_diff_runner import (
             MAX_CONCURRENT_WORKERS,
             evaluate_decision_diff_shards,

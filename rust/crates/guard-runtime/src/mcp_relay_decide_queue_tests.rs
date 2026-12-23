@@ -42,11 +42,14 @@ fn route_queues_a_decided_call_with_its_policy_action() {
     assert_eq!(route(&unnamed, &review, None), Err(ROUTE_UNSUPPORTED));
     let mut pending = decision(GuardAction::Review);
     pending.pending = Some(Map::new());
-    assert_eq!(route(&queued, &pending, None), Err(ROUTE_UNSUPPORTED));
+    assert_eq!(
+        route(&queued, &pending, None),
+        Err(ROUTE_PENDING_UNSUPPORTED)
+    );
     // The `ask` mode names a prompt need, which the resident cannot answer.
     let mut prompted = queued;
     prompted["route"]["need"] = json!({"kind": "native_prompt"});
-    assert_eq!(route(&prompted, &review, None), Err(ROUTE_UNSUPPORTED));
+    assert_eq!(route(&prompted, &review, None), Err(ROUTE_NEED_UNSUPPORTED));
 }
 
 #[test]
@@ -74,17 +77,13 @@ fn only_a_bound_safe_alternative_mode_blocks_in_place() {
             None,
             "review".to_owned()
         ),
-        Ok(Routed::SafeAlternative {
-            policy_action: "review".to_owned(),
-            redaction_level: "full".to_owned(),
-            center: None,
-        })
+        Err(ROUTE_CENTER_UNBOUND)
     );
     assert_eq!(blocked(Some("ask"), Some("full")), Err(ROUTE_UNSUPPORTED));
-    assert_eq!(blocked(None, Some("full")), Err(ROUTE_UNSUPPORTED));
+    assert_eq!(blocked(None, Some("full")), Err(ROUTE_MODE_UNBOUND));
     assert_eq!(
         blocked(Some("safe-alternative"), None),
-        Err(ROUTE_UNSUPPORTED)
+        Err(ROUTE_REDACTION_UNBOUND)
     );
 }
 
@@ -119,7 +118,7 @@ fn the_relay_gathers_the_inline_prompt_and_no_other_need() {
     let mut held = asked;
     // Every other need is a fact only the Python proxy holds.
     held["route"]["need"] = json!("package_policy");
-    assert_eq!(route(&held, &review, None), Err(ROUTE_UNSUPPORTED));
+    assert_eq!(route(&held, &review, None), Err(ROUTE_NEED_UNSUPPORTED));
 }
 
 #[test]
@@ -149,7 +148,7 @@ fn a_refused_prompt_blocks_with_its_own_reason() {
     pending.pending = Some(Map::new());
     assert_eq!(
         route(&denied, &pending, Some(inline::Reply::Denied)),
-        Err(ROUTE_UNSUPPORTED)
+        Err(ROUTE_PENDING_UNSUPPORTED)
     );
 }
 
@@ -197,4 +196,38 @@ fn only_an_approved_prompt_saves_the_allow_it_forwards() {
         route(&forward(INLINE_APPROVED_SOURCE, Value::Null), &review, None),
         Err(ROUTE_UNSUPPORTED)
     );
+}
+
+#[test]
+fn a_gated_saved_approval_routes_the_decision_the_gate_leaves() {
+    let mut pending = decision(GuardAction::Allow);
+    pending.pending = Some(Map::new());
+    let gate =
+        crate::mcp_proxy_catalog::saved_allow_gate(&guard_contracts::McpSavedAllowGateQueryV1 {
+            catalog_state: "partial".to_owned(),
+            decision: crate::mcp_tool_policy_proxy::facts(&pending),
+        });
+    let mut gated = proxy(json!({"kind": "queue", "policy_action": "review"}));
+    gated["gate"] = gate;
+    assert_eq!(route(&gated, &pending, None), Err(ROUTE_GATE_DISABLED));
+    apply_gate(&mut gated, &mut pending).unwrap();
+    assert!(pending.pending.is_none());
+    assert_eq!(pending.action, GuardAction::Allow);
+    assert_eq!(pending.source, "tool-catalog-state");
+    assert_eq!(pending.approval_reuse_status, Some("rejected"));
+    assert_eq!(
+        route(&gated, &pending, None),
+        Ok(Routed::Queue {
+            policy_action: "review".to_owned(),
+        })
+    );
+    // A gate that names no rejected catalog reuse is not one the resident applies.
+    let mut odd = proxy(json!({"kind": "queue", "policy_action": "review"}));
+    odd["gate"] = json!({"disable": true, "action": "review"});
+    let mut review = decision(GuardAction::Review);
+    assert_eq!(apply_gate(&mut odd, &mut review), Err(ROUTE_GATE_DISABLED));
+    // An open gate leaves the decision as it is.
+    let mut open = proxy(json!({"kind": "queue", "policy_action": "review"}));
+    apply_gate(&mut open, &mut review).unwrap();
+    assert_eq!(review.source, "policy");
 }

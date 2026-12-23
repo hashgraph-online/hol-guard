@@ -53,10 +53,15 @@ pub struct ApprovalGatePublicConfig {
     pub totp_enabled: bool,
     pub totp_pending: bool,
     pub totp_recent_satisfied: bool,
+    pub pulse_enabled: bool,
+    pub pulse_cooldown_seconds: i64,
+    /// Whether the YID app shows the command of a single paused action.
+    /// Off by default and always `false` while Pulse is off.
+    pub pulse_show_command: bool,
 }
 
 impl ApprovalGatePublicConfig {
-    /// `to_dict` — 11-key payload, insertion order preserved.
+    /// `to_dict` — 14-key payload, insertion order preserved.
     pub fn to_dict(&self) -> Value {
         json!({
             "enabled": self.enabled,
@@ -70,6 +75,9 @@ impl ApprovalGatePublicConfig {
             "totp_enabled": self.totp_enabled,
             "totp_pending": self.totp_pending,
             "totp_recent_satisfied": self.totp_recent_satisfied,
+            "pulse_enabled": self.pulse_enabled,
+            "pulse_cooldown_seconds": self.pulse_cooldown_seconds,
+            "pulse_show_command": self.pulse_show_command,
         })
     }
 }
@@ -156,12 +164,9 @@ pub fn default_state() -> Value {
     })
 }
 
-/// `write_state` (`approval_gate_state.py:55-65`) — mkdir parents, set
-/// `updated_at = now || iso_from_epoch(time.time())`, write
-/// `json.dumps(payload, indent=2, sort_keys=True) + "\n"` to
-/// `approval-gate.json.tmp`, chmod 0o600, rename → `approval-gate.json`.
+/// Publish one complete snapshot. Each writer stages its own private file so
+/// overlapping approvals cannot rename each other's pending state.
 pub fn write_state(guard_home: &Path, state: &Value, now: Option<&str>) -> std::io::Result<()> {
-    fs::create_dir_all(guard_home)?;
     let mut payload = state.clone();
     if !payload.is_object() {
         payload = json!({});
@@ -176,123 +181,15 @@ pub fn write_state(guard_home: &Path, state: &Value, now: Option<&str>) -> std::
         .insert("updated_at".to_owned(), Value::String(updated_at));
 
     // `json.dumps(payload, indent=2, sort_keys=True)` — sort keys, 2-space indent.
-    let body = json_dumps_sorted_indent2(&payload);
-    let path = state_path(guard_home);
-    let tmp = path.with_extension("json.tmp"); // `with_suffix(".json.tmp")`
-    fs::write(&tmp, format!("{body}\n"))?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = fs::set_permissions(&tmp, fs::Permissions::from_mode(0o600));
-    }
-    fs::rename(&tmp, &path)?;
-    Ok(())
+    let body = serialization::json_dumps_sorted_indent2(&payload);
+    crate::encrypted_secret_store::atomic_write_bytes(
+        &state_path(guard_home),
+        format!("{body}\n").as_bytes(),
+        0o600,
+    )
 }
 
-/// `json.dumps(payload, indent=2, sort_keys=True)` — recursively sort object
-/// keys, indent 2, `": "`/`,` separators, `ensure_ascii=False` is the Python
-/// default ONLY when `ensure_ascii` omitted? No: Python default is
-/// `ensure_ascii=True` → non-ASCII escapes as `\uXXXX`. We match that.
-fn json_dumps_sorted_indent2(value: &Value) -> String {
-    let mut out = String::new();
-    dumps_sorted(value, 0, &mut out);
-    out
-}
-
-fn dumps_sorted(value: &Value, depth: usize, out: &mut String) {
-    const INDENT: &str = "  ";
-    match value {
-        Value::Object(map) => {
-            if map.is_empty() {
-                out.push_str("{}");
-                return;
-            }
-            let mut keys: Vec<&String> = map.keys().collect();
-            keys.sort();
-            out.push('{');
-            let pad: String = INDENT.repeat(depth + 1);
-            let mut first = true;
-            for k in keys {
-                if !first {
-                    out.push(',');
-                }
-                first = false;
-                out.push('\n');
-                out.push_str(&pad);
-                out.push_str(&dumps_string(k));
-                out.push_str(": ");
-                dumps_sorted(&map[k], depth + 1, out);
-            }
-            out.push('\n');
-            out.push_str(&INDENT.repeat(depth));
-            out.push('}');
-        }
-        Value::Array(arr) => {
-            if arr.is_empty() {
-                out.push_str("[]");
-                return;
-            }
-            out.push('[');
-            let pad: String = INDENT.repeat(depth + 1);
-            let mut first = true;
-            for item in arr {
-                if !first {
-                    out.push(',');
-                }
-                first = false;
-                out.push('\n');
-                out.push_str(&pad);
-                dumps_sorted(item, depth + 1, out);
-            }
-            out.push('\n');
-            out.push_str(&INDENT.repeat(depth));
-            out.push(']');
-        }
-        Value::String(s) => out.push_str(&dumps_string(s)),
-        _ => {
-            // numbers/bools/null: serde_json's compact formatting matches
-            // Python's `json.dumps` scalar rendering for these types.
-            out.push_str(&serde_json::to_string(value).unwrap_or_else(|_| "null".into()));
-        }
-    }
-}
-
-/// Python `json.dumps` string escaping with `ensure_ascii=True`: escapes
-/// `"` `\` control chars, and every non-ASCII char as `\uXXXX` (or a surrogate
-/// pair for astral planes).
-fn dumps_string(s: &str) -> String {
-    let mut out = String::with_capacity(s.len() + 2);
-    out.push('"');
-    for c in s.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            '\u{08}' => out.push_str("\\b"),
-            '\u{0c}' => out.push_str("\\f"),
-            c if (c as u32) < 0x20 => {
-                out.push_str(&format!("\\u{:04x}", c as u32));
-            }
-            c if (c as u32) < 0x7f => out.push(c),
-            c => {
-                // ensure_ascii=True → BMP as \uXXXX, astral as surrogate pair.
-                let cp = c as u32;
-                if cp <= 0xFFFF {
-                    out.push_str(&format!("\\u{cp:04x}"));
-                } else {
-                    let v = cp - 0x1_0000;
-                    let hi = 0xD800 + (v >> 10);
-                    let lo = 0xDC00 + (v & 0x3FF);
-                    out.push_str(&format!("\\u{hi:04x}\\u{lo:04x}"));
-                }
-            }
-        }
-    }
-    out.push('"');
-    out
-}
+mod serialization;
 
 fn now_epoch_seconds() -> f64 {
     std::time::SystemTime::now()
@@ -568,190 +465,4 @@ pub(crate) fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    // Verifier for password "correct horse battery" generated by the Python
-    // `verify_password` reference: salt b64 of 0x01..0x10, iterations 310000.
-    const VERIFIER: &str = r#"{"salt":"AQIDBAUGBwgJCgsMDQ4PEA==","hash":"LnzsqzF1RwckQbo6EfZW6OXVxlmuKxwnvvTcPI0jdNw=","iterations":310000,"algorithm":"pbkdf2_sha256"}"#;
-
-    fn verifier_obj() -> Map<String, Value> {
-        serde_json::from_str::<Value>(VERIFIER)
-            .unwrap()
-            .as_object()
-            .unwrap()
-            .clone()
-    }
-
-    #[test]
-    fn verify_password_oracle() {
-        let v = verifier_obj();
-        assert!(verify_password("correct horse battery", Some(&v)));
-        assert!(!verify_password("nope", Some(&v)));
-        assert!(!verify_password("correct horse battery", None));
-        // Wrong iterations → mismatch.
-        let mut bad = verifier_obj();
-        bad.insert("iterations".into(), json!(1));
-        assert!(!verify_password("correct horse battery", Some(&bad)));
-        // Malformed b64 → fail closed.
-        let mut badb64 = verifier_obj();
-        badb64.insert("hash".into(), json!("!!!notb64"));
-        assert!(!verify_password("correct horse battery", Some(&badb64)));
-    }
-
-    #[test]
-    fn iso_epoch_round_trip_and_python_oracle() {
-        assert_eq!(iso_from_epoch(0.0), "1970-01-01T00:00:00+00:00");
-        assert_eq!(iso_from_epoch(1690000000.0), "2023-07-22T04:26:40+00:00");
-        assert_eq!(
-            iso_from_epoch(1690000000.123456),
-            "2023-07-22T04:26:40.123456+00:00"
-        );
-        // `...Z` normalizes; `fromisoformat` seconds.
-        assert_eq!(epoch(Some("2023-07-22T02:40:00Z")), 1689993600.0);
-        // Parse failure → 0.0.
-        assert_eq!(epoch(Some("not-a-date")), 0.0);
-    }
-
-    #[test]
-    fn is_future_and_cooldown() {
-        assert!(is_future(Some("2999-01-01T00:00:00+00:00"), 1690000000.0));
-        assert!(!is_future(Some("2000-01-01T00:00:00+00:00"), 1690000000.0));
-        assert!(!is_future(None, 0.0));
-        let active = json!({"cooldown_expires_at": "2999-01-01T00:00:00+00:00"});
-        assert!(cooldown_active(&active, 1690000000.0));
-        let expired = json!({"cooldown_expires_at": "2000-01-01T00:00:00+00:00"});
-        assert!(!cooldown_active(&expired, 1690000000.0));
-    }
-
-    #[test]
-    fn optional_coercions_match_python() {
-        assert_eq!(optional_int(Some(&json!(true))), Some(1));
-        assert_eq!(optional_int(Some(&json!(7))), Some(7));
-        assert_eq!(optional_int(Some(&json!("42"))), Some(42));
-        assert_eq!(optional_int(Some(&json!("x"))), None);
-        assert_eq!(optional_int(Some(&json!(3.5))), None); // float is not int
-        assert_eq!(optional_int(None), None);
-
-        assert_eq!(optional_string(Some(&json!("a"))).as_deref(), Some("a"));
-        assert_eq!(optional_string(Some(&json!(""))), None);
-        assert_eq!(optional_string(None), None);
-
-        assert_eq!(optional_float(Some(&json!(true))), Some(1.0));
-        assert_eq!(optional_float(Some(&json!(2))), Some(2.0));
-        assert_eq!(optional_float(Some(&json!("1.5"))), Some(1.5));
-        assert_eq!(optional_float(Some(&json!("x"))), None);
-    }
-
-    #[test]
-    fn default_and_enabled_and_fail_closed() {
-        let d = default_state();
-        assert_eq!(d["enabled"], json!(false));
-        assert_eq!(d["factor_generation"], json!(0));
-        assert!(!enabled(&d));
-        let fc = fail_closed_state();
-        assert_eq!(fc["enabled"], json!(true));
-        assert_eq!(fc["fail_closed"], json!(true));
-        assert!(enabled(&fc));
-        // enabled via fail_closed even when enabled=false
-        let fc_only = json!({"enabled": false, "fail_closed": true});
-        assert!(enabled(&fc_only));
-    }
-
-    #[test]
-    fn load_state_merges_and_fails_closed() {
-        let home = std::env::temp_dir().join(format!("gate-state-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&home);
-        fs::create_dir_all(&home).unwrap();
-        // Absent → default.
-        let absent = load_state(&home);
-        assert_eq!(absent["cooldown_seconds"], json!(0));
-        assert!(!enabled(&absent));
-        // Corrupt → fail_closed.
-        fs::write(home.join(APPROVAL_GATE_STATE_FILE), "not json{{").unwrap();
-        let corrupt = load_state(&home);
-        assert!(enabled(&corrupt));
-        assert_eq!(corrupt["fail_closed"], json!(true));
-        // Valid merge: enabled + bad cooldown coerced to 0.
-        fs::write(
-            home.join(APPROVAL_GATE_STATE_FILE),
-            r#"{"enabled": true, "cooldown_seconds": 12345, "custom_key": "x"}"#,
-        )
-        .unwrap();
-        let merged = load_state(&home);
-        assert_eq!(merged["enabled"], json!(true));
-        assert_eq!(merged["cooldown_seconds"], json!(0)); // 12345 not allowed → 0
-        assert_eq!(merged["custom_key"], json!("x"));
-        assert_eq!(merged["factor_generation"], json!(0)); // default preserved
-        let _ = fs::remove_dir_all(&home);
-    }
-
-    #[test]
-    fn write_state_sorts_and_stamps_updated_at() {
-        let home = std::env::temp_dir().join(format!("gate-wr-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&home);
-        let mut st = default_state();
-        st.as_object_mut().unwrap().insert("zeta".into(), json!(1));
-        st.as_object_mut().unwrap().insert("alpha".into(), json!(2));
-        write_state(&home, &st, Some("2026-01-01T00:00:00+00:00")).unwrap();
-        let text = fs::read_to_string(home.join(APPROVAL_GATE_STATE_FILE)).unwrap();
-        // Sorted keys + 2-space indent + trailing newline.
-        assert!(text.ends_with('\n'));
-        assert!(text.contains("\n  \"alpha\": 2,"));
-        assert!(text.contains("\n  \"zeta\": 1\n}"));
-        assert!(text.contains("\"updated_at\": \"2026-01-01T00:00:00+00:00\""));
-        // alpha before enabled before zeta (sorted).
-        let a = text.find("\"alpha\"").unwrap();
-        let z = text.find("\"zeta\"").unwrap();
-        assert!(a < z);
-        let _ = fs::remove_dir_all(&home);
-    }
-
-    #[test]
-    fn record_and_reset_failed_attempts_lockout() {
-        let home = std::env::temp_dir().join(format!("gate-lk-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&home);
-        let now = "2026-01-01T00:00:00+00:00";
-        let mut st = default_state();
-        // Below threshold: counters accumulate, no lock.
-        for _ in 0..(APPROVAL_GATE_LOCKOUT_FAILURES - 1) {
-            record_failed_attempt(&home, &mut st, ApprovalGateFactor::Password, Some(now));
-        }
-        assert_eq!(st["password_failed_attempts"], json!(4));
-        assert!(st.get("locked_until").is_none());
-        // 5th → lockout: locked_until set, counters reset.
-        record_failed_attempt(&home, &mut st, ApprovalGateFactor::Password, Some(now));
-        assert_eq!(st["password_failed_attempts"], json!(0));
-        assert_eq!(st["failed_attempts"], json!(0));
-        let locked = st["locked_until"].as_str().unwrap();
-        // now + 300s
-        assert_eq!(locked, "2026-01-01T00:05:00+00:00");
-        // reset clears everything including locked_until.
-        reset_failed_attempts(&mut st);
-        assert_eq!(st["failed_attempts"], json!(0));
-        assert!(st.get("locked_until").is_none());
-        let _ = fs::remove_dir_all(&home);
-    }
-
-    #[test]
-    fn public_config_to_dict_keys() {
-        let cfg = ApprovalGatePublicConfig {
-            enabled: true,
-            configured: true,
-            cooldown_seconds: 900,
-            cooldown_active: true,
-            cooldown_expires_at: Some("2026-01-01T00:15:00+00:00".into()),
-            locked_until: None,
-            fail_closed: false,
-            strict_all_decisions: false,
-            totp_enabled: true,
-            totp_pending: false,
-            totp_recent_satisfied: true,
-        };
-        let d = cfg.to_dict();
-        assert_eq!(d["cooldown_seconds"], json!(900));
-        assert_eq!(d["totp_enabled"], json!(true));
-        assert_eq!(d["locked_until"], Value::Null);
-        assert_eq!(d.as_object().unwrap().len(), 11);
-    }
-}
+mod tests;

@@ -21,8 +21,9 @@ from pathlib import Path
 
 CASES_PATH = Path(__file__).parent / "fixtures" / "benign_false_positive_gate.json"
 ROOT_TOKENS = ("HOME", "PRIVATE_TMP", "WORKTREE")
-# A path ends at whitespace, a quote, a shell operator or a glob character.
-_PATH_TOKEN = re.compile(r"\$\{(" + "|".join(ROOT_TOKENS) + r")\}((?:/(?:[^\s'\"`;&|<>()*?$\[\]{}\\]|\$(?![{(]))+)*)")
+# A path ends at whitespace, a quote, a shell operator or a glob character,
+# and at the `#` that starts an Oh My Pi hashline tag (`[PATH#TAG]`).
+_PATH_TOKEN = re.compile(r"\$\{(" + "|".join(ROOT_TOKENS) + r")\}((?:/(?:[^\s'\"`;&|<>()*?$\[\]{}\\#]|\$(?![{(]))+)*)")
 _CREDENTIAL_NAME = re.compile(
     r"(^\.env(\..*)?$|^id_|\.pem$|\.key$|\.p12$|\.pfx$|credential|secret|token|^auth\.json$|^\.netrc$|^\.npmrc$)",
     re.IGNORECASE,
@@ -146,8 +147,7 @@ def is_marker_file(relative: str) -> bool:
     than a placeholder note.
     """
     return (
-        any(part.endswith(".d") for part in relative.split("/")[:-1])
-        or posixpath.basename(relative) in _NUMERIC_BODIES
+        any(part.endswith(".d") for part in relative.split("/")[:-1]) or posixpath.basename(relative) in _NUMERIC_BODIES
     )
 
 
@@ -172,6 +172,12 @@ def is_file_like(relative: str) -> bool:
 PROBES_FOR_ABSENCE = frozenset(
     {
         "gauntlet-ls-missing-git-leaf-plain-dir",
+        # A build folder probed before the first build.
+        "ls-missing-build-folder-by-full-path",
+        "ls-missing-build-folder-in-sibling-checkout",
+        "ls-missing-hidden-file-by-full-path",
+        "ls-missing-hidden-file-in-home-sibling-checkout",
+        "ls-missing-hidden-file-in-sibling-checkout",
         # Probes for an unfinished operation in a linked worktree: the lock
         # and merge files are absent, and that absence is the whole answer.
         "ls-linked-worktree-git-operation-state",
@@ -196,6 +202,10 @@ PROBES_FOR_ABSENCE = frozenset(
         "gauntlet-ls-stage-missing-hidden-tmp",
         "gauntlet-ls-stage-missing-hidden-leaf",
         "observed-ls-06",
+        # A fallback listing of a build file that is not there, before a cd into the repository.
+        "or-fallback-prefix-then-cd-git-check-ignore",
+        "or-fallback-prefix-then-cd-git-status",
+        "gauntlet-missing-file-fallback-then-cd-subfolder-status",
         # A sibling checkout that keeps no workflows, probed for them.
         "sibling-ls-missing-github-workflows",
         "sibling-find-missing-github-workflows",
@@ -209,6 +219,8 @@ PROBES_FOR_ABSENCE = frozenset(
         # whole case, since an absent name under the workspace is what the
         # missing-read screen admits without a review.
         "cat-missing-name-inside-the-worktree",
+        # A missing launch config probed inside a sibling repository's hidden editor folder.
+        "ls-absent-file-in-sibling-repo-hidden-folder",
         # A recursive read whose root is not there: the walk opens nothing,
         # which is exactly the shape these cases measure. Building the root
         # would turn them into ordinary recursive reads of a populated tree,

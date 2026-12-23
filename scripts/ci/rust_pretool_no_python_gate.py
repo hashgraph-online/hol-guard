@@ -120,10 +120,6 @@ def _exception_handler(node: ast.FunctionDef, exception_name: str) -> ast.Except
     )
 
 
-def _keyword_value(call: ast.Call, name: str) -> ast.AST | None:
-    return next((keyword.value for keyword in call.keywords if keyword.arg == name), None)
-
-
 def _server_graph_failures(root: Path) -> list[str]:
     # The native daemon owns the hook route; the resident library steps it
     # calls must not hydrate a payload or answer without a fail-safe.
@@ -141,8 +137,15 @@ def _server_graph_failures(root: Path) -> list[str]:
     if (root / "src/codex_plugin_scanner/guard/daemon/server_runtime_hook.py").exists():
         failures.append("the retired Python hook route is back")
     generic = _exception_handler(review, "Exception")
-    if generic is None or not any(
-        isinstance(node, ast.Constant) and node.value == "daemon_worker_exception" for node in ast.walk(generic)
+    fallback = generic.body[-1] if generic and generic.body else None
+    if not (
+        isinstance(fallback, ast.Return)
+        and isinstance(fallback.value, ast.Call)
+        and isinstance(fallback.value.func, ast.Name)
+        and fallback.value.func.id == "_review_fail_safe"
+        and len(fallback.value.args) == 1
+        and isinstance(fallback.value.args[0], ast.Name)
+        and fallback.value.args[0].id == "args"
     ):
         failures.append("daemon hook review worker exception has no fail-safe response")
     return failures
@@ -162,7 +165,15 @@ def _native_cli_graph_failures(root: Path) -> list[str]:
             failures.append(f"CLI native route still calls retired Python route {retired}")
     if "_native_mode_requires_rust" in function_calls(native_route):
         failures.append("CLI native route still consults a retired native-mode predicate")
-    if not _has_typed_fail_safe(native_route):
+    unavailable_response = _function_node_or_none(native_cli, "_unavailable_cli_response")
+    if not (
+        _has_typed_fail_safe(native_route)
+        or (
+            "_unavailable_cli_response" in function_calls(native_route)
+            and unavailable_response is not None
+            and _has_typed_fail_safe(unavailable_response)
+        )
+    ):
         failures.append("CLI native route has no fail-safe native terminal")
     return failures
 
@@ -174,16 +185,25 @@ def _hook_cli_graph_failures(root: Path) -> list[str]:
     if hook_command is None:
         failures.append("CLI hook command entrypoint is missing")
         return failures
-    load_call = _called_node(hook_command, "_load_hook_payload")
     native_call = _called_node(hook_command, "route_native_hook")
-    normalize_value = _keyword_value(load_call, "normalize") if load_call is not None else None
-    if load_call is None or normalize_value is None:
-        failures.append("CLI hook command does not load an explicit raw payload")
-    elif not isinstance(normalize_value, ast.Constant) or normalize_value.value is not False:
+    inputs = [
+        child
+        for child in ast.walk(hook_command)
+        if isinstance(child, ast.Call) and isinstance(child.func, ast.Name) and child.func.id == "native_cli_hook_input"
+    ]
+    if not {"event_file", "raw_text"} <= {kw.arg for call in inputs for kw in call.keywords}:
+        failures.append("CLI hook command does not send both input sources to Rust")
+    if any(kw.arg in {"normalize", "harness"} for call in inputs for kw in call.keywords):
         failures.append("CLI hook command normalizes payload before native authority")
+    if {"load_hook_payload", "read_hook_payload_text", "read_text", "loads", "open"} & function_calls(hook_command):
+        failures.append("CLI hook command still loads a payload in Python")
     if native_call is None:
         failures.append("CLI hook command does not route through native authority")
-    for retired in ("hydrate_hook_payload_reference", "_normalize_hook_payload"):
+    elif not {"payload", "admission", "started_at"} <= {
+        kw.arg for kw in native_call.keywords if isinstance(kw.value, ast.Name) and kw.arg == kw.value.id
+    }:
+        failures.append("CLI hook command does not forward native admission and timing")
+    for retired in ("hydrate_hook_payload_reference", "_normalize_hook_payload", "normalize_harness_payload"):
         if _called_node(hook_command, retired) is not None:
             failures.append(f"CLI hook command still calls retired Python helper {retired}")
     return failures
@@ -191,12 +211,9 @@ def _hook_cli_graph_failures(root: Path) -> list[str]:
 
 def _payload_graph_failures(root: Path) -> list[str]:
     failures: list[str] = []
-    payload_support = root / "src/codex_plugin_scanner/guard/cli/commands_support_hook_payload.py"
-    payload_loader = _function_node_or_none(payload_support, "_load_hook_payload")
-    if payload_loader is None:
-        failures.append("CLI hook payload loader is missing")
-    elif _called_node(payload_loader, "hydrate_hook_payload_reference") is not None:
-        failures.append("CLI hook payload loader still hydrates payload references in Python")
+    payload_support = root / "src/codex_plugin_scanner/guard/cli/commands_support_hook_payload_loader.py"
+    if payload_support.exists():
+        failures.append("Retired Python CLI hook payload loader is present")
     return failures
 
 
@@ -250,7 +267,13 @@ def _contract_failures(root: Path) -> list[str]:
         ),
         (
             root / "rust/crates/guard-runtime/src/edge.rs",
-            ("evaluate_pre_tool_envelope", "edge_result_check::validate_pre_tool_result"),
+            ("evaluate_pre_tool_chain(", "edge_result_check::validate_pre_tool_result"),
+        ),
+        (
+            # The native review and the policy join the edge runs before its
+            # session stop; chained command steps are judged through it too.
+            root / "rust/crates/guard-runtime/src/edge_pre_tool_chain.rs",
+            ("evaluate_pre_tool_envelope", "apply_pre_tool_policy_for_hook"),
         ),
         (
             # PostToolUse is decided by the same native edge: the Rust review,
@@ -336,7 +359,7 @@ def _worker_failures(root: Path) -> list[str]:
             ("from ..native_hook_edge import review_raw_hook_native",),
         )
     )
-    failures.extend(required_tokens(native_hook, ("native_pre_tool_unavailable",)))
+    failures.extend(required_tokens(native_hook, ("unavailable_event_code(event_name)", "_record_unavailable_native(")))
     native_review = root / "src/codex_plugin_scanner/guard/hook_review/hook_worker_native_review.py"
     review_chain = (
         (native_hook, "_review_native_edge", "HookWorkerNativeMixin", "review_native_edge"),
@@ -352,8 +375,13 @@ def _worker_failures(root: Path) -> list[str]:
     native_edge_snapshot = function_node(
         native_hook, "_review_native_edge_with_snapshot", class_name="HookWorkerNativeMixin"
     )
-    if "_review_raw_hook_native" not in function_calls(native_edge_snapshot):
+    if "native_or_daemon_edge" not in function_calls(native_edge_snapshot):
         failures.append("HookWorkerNativeMixin._review_native_edge_with_snapshot does not invoke the native hook edge")
+    direct_route_path = root / "src/codex_plugin_scanner/guard/native_hook_direct_route.py"
+    if direct_route_path.exists():
+        direct_route = function_node(direct_route_path, "native_or_daemon_edge")
+        if "_review_raw_hook_native" not in function_calls(direct_route):
+            failures.append("native_or_daemon_edge does not invoke the daemon edge fallback")
     # The resident renders the harness response for the edge decision; the
     # worker returns that rendering instead of building PostToolUse output.
     edge_calls = function_calls(native_edge_snapshot)

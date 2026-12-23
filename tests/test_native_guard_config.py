@@ -127,8 +127,11 @@ def test_concurrent_first_loads_share_one_native_process(tmp_path: Path, monkeyp
     real_spawn = native_guard_config._spawn
 
     def slow_spawn(request_text: str, *args: object) -> dict[str, object]:
-        calls.append(request_text)
-        time.sleep(0.2)
+        # A background thread left by an earlier test on this worker can load its
+        # own Guard home through the same patched spawn; count only this test's.
+        if json.loads(request_text)["guard_home"] == str(tmp_path):
+            calls.append(request_text)
+            time.sleep(0.2)
         return real_spawn(request_text, *args)
 
     monkeypatch.setattr(native_guard_config, "_spawn", slow_spawn)
@@ -156,7 +159,10 @@ def test_freshly_written_config_is_never_memoized(tmp_path: Path, monkeypatch: p
     load_native_guard_config(tmp_path, None, require_canonical_workspace=False, managed=None)
     load_native_guard_config(tmp_path, None, require_canonical_workspace=False, managed=None)
 
-    assert len(calls) == 2
+    # A daemon thread left by an earlier test on this worker may load its own
+    # home meanwhile; count only this test's loads.
+    own = [text for text in calls if json.loads(text).get("guard_home") == str(tmp_path)]
+    assert len(own) == 2
 
 
 def test_unreadable_config_metadata_is_never_memoized(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -209,7 +215,7 @@ def test_directory_permission_change_invalidates_memo(tmp_path: Path, monkeypatc
 
 
 def test_every_harness_id_and_alias_keeps_its_posture_override(tmp_path: Path) -> None:
-    from codex_plugin_scanner.guard.adapters.contracts import HARNESS_CONTRACTS, contract_for
+    from codex_plugin_scanner.guard.setup_contracts import HARNESS_CONTRACTS, contract_for
 
     names = {contract.harness for contract in HARNESS_CONTRACTS}
     for contract in HARNESS_CONTRACTS:
@@ -331,3 +337,90 @@ def test_a_well_formed_overlay_answer_is_applied(tmp_path: Path, monkeypatch: py
     _answer_with(monkeypatch, {"config": {**_overlay_answer(config), "mode": "enforce"}})
 
     assert overlay_synced_guard_policy(config, {}).mode == "enforce"
+
+
+def _resident_double(monkeypatch: pytest.MonkeyPatch, reply: bytes | None) -> tuple[list[dict], list[str]]:
+    from codex_plugin_scanner.guard import native_resident_client, native_runtime
+
+    sent: list[dict] = []
+    spawned: list[str] = []
+    status = SimpleNamespace(
+        available=True,
+        compatible=True,
+        identity=SimpleNamespace(path=Path("/runtime"), sha256="a" * 64),
+        capabilities=SimpleNamespace(
+            features=(
+                native_guard_config.GUARD_CONFIG_LOAD_FEATURE,
+                native_guard_config.GUARD_CONFIG_LOAD_RESIDENT_FEATURE,
+            )
+        ),
+    )
+    monkeypatch.setattr(native_runtime, "native_runtime_status", lambda **_: status)
+
+    def request(**kwargs: object) -> bytes | None:
+        assert kwargs["idle_only"] is True
+        sent.append(json.loads(kwargs["payload"]))  # type: ignore[arg-type]
+        return reply
+
+    def run(_path: Path, args: tuple[str, ...], *, input_text: str, **_kwargs: object) -> str:
+        spawned.append(args[0])
+        return json.dumps({"ok": True, "config": {"mode": "spawned"}})
+
+    monkeypatch.setattr(native_resident_client, "native_resident_client_request", request)
+    monkeypatch.setattr(native_runtime, "_run_native_process", run)
+    return sent, spawned
+
+
+def test_an_idle_resident_loads_the_config_without_a_spawn(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    sent, spawned = _resident_double(monkeypatch, b'{"ok":true,"config":{"mode":"resident"}}')
+
+    config = load_native_guard_config(tmp_path, None, require_canonical_workspace=False, managed=None)
+
+    assert config == {"mode": "resident"}
+    assert spawned == []
+    assert sent[0]["operation"] == "guard_config_load"
+    assert sent[0]["request"]["guard_home"] == str(tmp_path)
+
+
+@pytest.mark.parametrize("reply", [None, b'{"error":"native_guard_config_resident_required"}', b"[]", b'{"ok":true}'])
+def test_the_loader_spawns_when_the_resident_cannot_answer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reply: bytes | None
+) -> None:
+    _sent, spawned = _resident_double(monkeypatch, reply)
+
+    config = load_native_guard_config(tmp_path, None, require_canonical_workspace=False, managed=None)
+
+    assert config == {"mode": "spawned"}
+    assert spawned == [native_guard_config.GUARD_CONFIG_LOAD_COMMAND]
+
+
+def test_a_resident_load_failure_fails_closed_like_the_command(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _sent, spawned = _resident_double(monkeypatch, b'{"ok":false,"error":"config_malformed"}')
+
+    with pytest.raises(ConfigFileTrustError, match="config_malformed"):
+        load_native_guard_config(tmp_path, None, require_canonical_workspace=False, managed=None)
+    assert spawned == []
+
+
+@pytest.mark.parametrize("budget", [0.2, 10.0])
+def test_a_silent_resident_leaves_time_for_the_config_command(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, budget: float
+) -> None:
+    from codex_plugin_scanner.guard import native_resident_client, native_resident_command
+
+    _sent, spawned = _resident_double(monkeypatch, None)
+    now = [100.0]
+    clock = SimpleNamespace(monotonic=lambda: now[0])
+    deadline = now[0] + budget
+    monkeypatch.setattr(native_guard_config, "time", clock)
+    monkeypatch.setattr(native_resident_command, "time", clock)
+
+    def silent(*, deadline_monotonic: float, **_kwargs: object) -> None:
+        now[0] = deadline_monotonic
+
+    monkeypatch.setattr(native_resident_client, "native_resident_client_request", silent)
+    config = native_guard_config._spawn("{}", Path("/runtime"), "a" * 64, deadline, tmp_path)
+
+    assert config == {"mode": "spawned"}
+    assert spawned == [native_guard_config.GUARD_CONFIG_LOAD_COMMAND]
+    assert now[0] == pytest.approx(100.0 + min(0.25, budget / 4))
