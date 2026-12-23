@@ -40,14 +40,14 @@ impl Typed {
                     && (self.rest().contains(',') || self.rest().contains(".."))))
     }
 
-    /// Whether the word is a single bracket set, as the separator `[,:]` is.
-    /// Every name it matches is one character long, which no program and no
-    /// option with a value is.
-    fn is_one_character(&self) -> bool {
+    /// Whether the word is a set of punctuation, as in `awk -F [,:]`. File
+    /// names it matches are one of these characters each, and none of them is
+    /// a program `awk` runs, so a second match ends in a syntax error.
+    fn is_punctuation_set(&self) -> bool {
         self.rest()
             .strip_prefix('[')
             .and_then(|set| set.strip_suffix(']'))
-            .is_some_and(|set| !set.is_empty() && !set.contains([']', '[', '\\', '$', '`']))
+            .is_some_and(|set| !set.is_empty() && set.chars().all(|c| ",:|=%@".contains(c)))
     }
 
     /// The name of the variable the word starts with. `$'\t'` and `$"text"`
@@ -104,7 +104,7 @@ fn awk_program_may_be_an_option(words: &[Typed], command: &str) -> bool {
             "-F" | "-v" => {
                 if words
                     .next()
-                    .is_some_and(|word| word.starts_with_pattern() && !word.is_one_character())
+                    .is_some_and(|word| word.starts_with_pattern() && !word.is_punctuation_set())
                 {
                     return true;
                 }
@@ -137,12 +137,15 @@ fn search_word_may_be_an_option(words: &[Typed], fd: bool, command: &str) -> boo
     // is a file its reader checks.
     let mut pattern_seen = !fd && words.iter().any(|word| word.rest() == "--files");
     let mut previous = "";
-    // `rg -e WORD` reads the word as a pattern whatever it says.
+    // `rg -e WORD` reads the word as a pattern whatever it says, unless
+    // an option such as `-r` ahead of `-e` took `-e` as its value.
     let mut pattern_value = false;
     for word in words {
         let rest = word.rest();
         let value = pattern_value;
-        pattern_value = !fd && !value && matches!(rest, "-e" | "--regexp");
+        pattern_value = !fd
+            && !previous.starts_with('-')
+            && matches!(rest, "-e" | "--regexp" | "-g" | "--glob" | "--iglob");
         if rest == "--" && !value {
             return false;
         }
