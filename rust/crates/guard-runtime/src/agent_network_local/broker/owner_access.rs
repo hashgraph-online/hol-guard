@@ -423,11 +423,11 @@ impl Owner {
         // Release renewal can perform network I/O. Fetch the short-lived token after it.
         let token = CACHE.get(self.generation, self.binding(), || self.pairing.exchange())?;
         self.verify(home)?;
-        let reserved_link = before_send()?;
+        let reservation = before_send()?;
         if let Err(error) = self.verify(home) {
-            // This failure precedes transport, so the link was never spent.
-            if let Some(link) = reserved_link {
-                link.retire_unspent(home)?;
+            // The Broker has never received this registration or link.
+            if let Some(intent) = reservation {
+                intent.retire_unspent(home)?;
             }
             return Err(error);
         }
