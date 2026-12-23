@@ -343,7 +343,9 @@ fn context_growth_after_plan_omits_only_optional_context() {
     tx.commit().unwrap();
 
     // Separately force the actual context row-count cap, not just width.
-    connection.execute("delete from runtime_receipts", []).unwrap();
+    connection
+        .execute("delete from runtime_receipts", [])
+        .unwrap();
     connection
         .execute_batch(
         "with recursive n(i) as (select 1 union all select i+1 from n where i < 4097)
