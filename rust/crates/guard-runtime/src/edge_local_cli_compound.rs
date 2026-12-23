@@ -33,11 +33,31 @@ const STEPS_BUDGET: Duration = Duration::from_secs(2);
 /// How long the grant reads wait for a writer's exclusive storage hold.
 const STORAGE_GATE_WAIT: Duration = Duration::from_secs(2);
 /// Steps that change the shell the next step runs in.
-const STATE_STEPS: [&str; 24] = [
+pub(super) const STATE_STEPS: [&str; 24] = [
     "cd", "pushd", "popd", "export", "source", ".", "eval", "exec", "alias", "unalias", "set",
     "unset", "shopt", "hash", "trap", "umask", "ulimit", "builtin", "command", "declare",
     "typeset", "local", "readonly", "enable",
 ];
+
+/// A step and the verdict it has alone.
+pub(super) struct Judged {
+    pub(super) payload: Map<String, Value>,
+    pub(super) verdict: Map<String, Value>,
+    /// The step passes a value only the shell knows, which could name any
+    /// command or option, so its grant counts only when it allows them all.
+    pub(super) every_command: bool,
+}
+
+/// What the grants say of one step.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Answer {
+    /// It passes alone and no grant blocks it.
+    Passes,
+    /// It is reviewed alone and its grant lifts that review.
+    Lifted,
+    /// It is reviewed alone and no grant answers.
+    Open,
+}
 
 /// One step judged alone: its payload and a time budget in, its verdict out.
 pub(super) type Step<'a> = dyn Fn(&Value, u64) -> Option<Map<String, Value>> + 'a;
@@ -83,11 +103,15 @@ pub(super) fn lifts(
         let Some(verdict) = step(&Value::Object(alone.clone()), budget) else {
             return false;
         };
-        steps.push((alone, verdict));
+        steps.push(Judged {
+            payload: alone,
+            verdict,
+            every_command: false,
+        });
     }
     // A chain whose every step passes alone was reviewed for something no
     // single step shows; no grant answers that.
-    if steps.iter().all(|(_, verdict)| allowed(verdict)) {
+    if steps.iter().all(|step| allowed(&step.verdict)) {
         return false;
     }
     granted(envelope, steps, deadline)
@@ -95,9 +119,20 @@ pub(super) fn lifts(
 
 /// Whether a step runs alone with nothing more asked of it. A step that runs
 /// only inside the sandbox does not pass: the chain would run it outside.
-fn allowed(verdict: &Map<String, Value>) -> bool {
+///
+/// Guard ships with a `warn` default, which marks every step it proves safe
+/// with this one silent code. Any other warning is a finding of its own.
+pub(super) fn allowed(verdict: &Map<String, Value>) -> bool {
     let text = |key: &str| verdict.get(key).and_then(Value::as_str);
-    text("minimum_action") == Some("allow") && text("policy_action") != Some("sandbox-required")
+    match text("minimum_action") {
+        Some("allow") => text("policy_action") != Some("sandbox-required"),
+        Some("warn") => {
+            text("decision") == Some("allow")
+                && text("policy_action") == Some("warn")
+                && text("reason_code") == Some("native_policy_warning")
+        }
+        _ => false,
+    }
 }
 
 /// The text of each step of a plain list of simple commands, or `None` when
@@ -142,29 +177,32 @@ fn step_texts(command: &str, cwd: Option<&str>, home_dir: &str) -> Option<Vec<St
 
 /// `payload` with the command the hook reads replaced by `text`, or `None`
 /// when the replaced payload would not read back as `text`.
-fn with_command(payload: &Map<String, Value>, text: &str) -> Option<Map<String, Value>> {
+pub(super) fn with_command(payload: &Map<String, Value>, text: &str) -> Option<Map<String, Value>> {
     let current = crate::local_store_read::pre_tool_command(payload)?;
     let mut alone = payload.clone();
-    let input = ["tool_input", "toolInput"]
-        .into_iter()
-        .find(|key| alone.get(*key).is_some_and(Value::is_object));
-    let containers = [input, Some("arguments"), None];
-    let replaced = containers.into_iter().any(|container| {
+    let mut replaced = false;
+    // Some agents send the command twice, beside the tool input and in it. A
+    // copy left behind contradicts the step, which is then refused unread.
+    for container in [
+        Some("tool_input"),
+        Some("toolInput"),
+        Some("arguments"),
+        None,
+    ] {
         let target = match container {
             Some(key) => match alone.get_mut(key).and_then(Value::as_object_mut) {
                 Some(object) => object,
-                None => return false,
+                None => continue,
             },
             None => &mut alone,
         };
-        let field = ["command", "cmd", "shell_command", "shellCommand"]
-            .into_iter()
-            .find(|key| target.get(*key).and_then(Value::as_str) == Some(current));
-        field.is_some_and(|key| {
-            target.insert(key.to_owned(), Value::String(text.to_owned()));
-            true
-        })
-    });
+        for key in ["command", "cmd", "shell_command", "shellCommand"] {
+            if target.get(key).and_then(Value::as_str) == Some(current) {
+                target.insert(key.to_owned(), Value::String(text.to_owned()));
+                replaced = true;
+            }
+        }
+    }
     (replaced && crate::local_store_read::pre_tool_command(&alone) == Some(text)).then_some(alone)
 }
 
@@ -172,18 +210,28 @@ fn with_command(payload: &Map<String, Value>, text: &str) -> Option<Map<String, 
 /// no allowed step is a script the user blocked, read under the shared
 /// storage hold. A hold or read that does not finish by `deadline` keeps the
 /// review.
-fn granted(
+fn granted(envelope: &GuardHookEnvelopeV2, steps: Vec<Judged>, deadline: Instant) -> bool {
+    answers(envelope, steps, deadline)
+        .is_some_and(|answers| answers.iter().all(|answer| *answer != Answer::Open))
+}
+
+/// What the grants say of each step, or `None` when the user blocks one, a
+/// grant no longer matches its file, or the grants cannot be read in time.
+pub(super) fn answers(
     envelope: &GuardHookEnvelopeV2,
-    steps: Vec<(Map<String, Value>, Map<String, Value>)>,
+    steps: Vec<Judged>,
     deadline: Instant,
-) -> bool {
-    let Some(rules) = envelope.local_cli_rules.as_ref() else {
-        return false;
-    };
+) -> Option<Vec<Answer>> {
+    let rules = envelope.local_cli_rules.as_ref()?;
     let guard_home = envelope.source.guard_home.clone();
-    let requests: Vec<(bool, HookLocalCliRuleRequestV1)> = steps
+    let requests: Vec<(bool, bool, HookLocalCliRuleRequestV1)> = steps
         .into_iter()
-        .map(|(payload, verdict)| {
+        .map(|step| {
+            let Judged {
+                payload,
+                verdict,
+                every_command,
+            } = step;
             let reviewed = !allowed(&verdict);
             let request = HookLocalCliRuleRequestV1 {
                 schema: guard_contracts::HOOK_LOCAL_CLI_RULE_REQUEST_SCHEMA.to_owned(),
@@ -198,7 +246,7 @@ fn granted(
                 user_home: Some(rules.user_home.clone()),
                 env: Some(rules.env.clone()),
             };
-            (reviewed, request)
+            (reviewed, every_command, request)
         })
         .collect();
     let (sender, receiver) = mpsc::sync_channel(1);
@@ -212,17 +260,40 @@ fn granted(
             ) else {
                 return;
             };
-            let _ = sender.send(requests.iter().all(|(reviewed, request)| {
-                if *reviewed {
-                    rule_op::review_verdict(request) == RuleVerdict::Allowed
-                } else {
-                    matches!(
-                        rule_op::allowed_verdict(request),
-                        RuleVerdict::None | RuleVerdict::Allowed
-                    )
-                }
-            }));
+            let blocks = requests.first().is_some_and(|(_, _, request)| {
+                crate::local_cli_hook_contained::has_block_rules_at(
+                    &request.store_path,
+                    &request.guard_home,
+                )
+            });
+            let answers: Option<Vec<Answer>> = requests
+                .iter()
+                .map(|(reviewed, every_command, request)| {
+                    if *reviewed {
+                        match rule_op::review_verdict(request) {
+                            RuleVerdict::Allowed
+                                if !every_command || rule_op::allows_every_command(request) =>
+                            {
+                                Some(Answer::Lifted)
+                            }
+                            RuleVerdict::Allowed | RuleVerdict::None => Some(Answer::Open),
+                            RuleVerdict::Blocked(_) | RuleVerdict::Unverified => None,
+                        }
+                    } else {
+                        // A step passing on the silent warning can be one the
+                        // user blocked just as an allowed one can.
+                        let clear = !blocks
+                            || matches!(
+                                rule_op::allowed_verdict_with_block_rules(request),
+                                RuleVerdict::None | RuleVerdict::Allowed
+                            );
+                        clear.then_some(Answer::Passes)
+                    }
+                })
+                .collect();
+            let _ = sender.send(answers);
         });
     let wait = deadline.saturating_duration_since(Instant::now());
-    spawned.is_ok() && receiver.recv_timeout(wait).unwrap_or(false)
+    spawned.ok()?;
+    receiver.recv_timeout(wait).ok().flatten()
 }
