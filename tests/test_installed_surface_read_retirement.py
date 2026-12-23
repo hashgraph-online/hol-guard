@@ -49,8 +49,11 @@ def _selected_identity(kind: str):
     identity, caps = status.identity, status.capabilities
     expected = Path(os.environ["HOL_GUARD_SURFACE_EXPECTED_BINARY"]).resolve()
     assert identity.path.resolve() == expected == Path(os.environ["HOL_GUARD_NATIVE_BINARY"]).resolve()
+    digest = hashlib.sha256()
     with expected.open("rb") as binary:
-        assert hashlib.file_digest(binary, "sha256").hexdigest() == identity.sha256
+        for chunk in iter(lambda: binary.read(1024 * 1024), b""):
+            digest.update(chunk)
+    assert digest.hexdigest() == identity.sha256
     assert "guard-store-v1" in caps.features
     runtime_name = "hol-guard-runtime.exe" if sys.platform == "win32" else "hol-guard-runtime"
     candidate = (package / "_native" / runtime_name).resolve()
