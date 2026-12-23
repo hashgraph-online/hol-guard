@@ -98,6 +98,8 @@ struct Launch {
 struct Line {
     text: Vec<char>,
     launches: Vec<Launch>,
+    /// The commands its substitutions run, which the user may have blocked.
+    nested: Vec<String>,
     /// A leading `cd DIR &&` as written, and the directory it leaves the
     /// steps in.
     change: Option<(String, String)>,
@@ -154,6 +156,20 @@ pub(super) fn lifts(
             payload,
             verdict,
             every_command: launch.dynamic,
+        });
+    }
+    // The rest of the line judges these; here they only meet a saved Block.
+    for text in &line.nested {
+        let Some(mut payload) = compound::with_command(payload, text) else {
+            return false;
+        };
+        if let Some(directory) = directory {
+            payload.insert("cwd".to_owned(), Value::String(directory.to_owned()));
+        }
+        steps.push(Judged {
+            payload,
+            verdict: Map::from_iter([("minimum_action".to_owned(), Value::from("allow"))]),
+            every_command: false,
         });
     }
     let Some(answers) = compound::answers(envelope, steps, deadline) else {
@@ -238,12 +254,14 @@ fn read(command: &str, envelope: &GuardHookEnvelopeV2) -> Option<Line> {
     }
     let text: Vec<char> = model.normalized_text.chars().collect();
     let mut launches = Vec::new();
+    let mut nested = Vec::new();
     let mut change = None;
     let mut end = 0;
     for (index, segment) in model.segments.iter().enumerate() {
         if !segment.execution_context.starts_with("top:") {
             // Substitutions stay in the rest of the line; one that changes
             // its own shell cannot reach this one.
+            nested.push(segment.text.trim().to_owned());
             continue;
         }
         if segment.start < end || segment.end > text.len() || !segment.wrapper_chain.is_empty() {
@@ -264,6 +282,7 @@ fn read(command: &str, envelope: &GuardHookEnvelopeV2) -> Option<Line> {
     Some(Line {
         text,
         launches,
+        nested,
         change,
     })
 }
@@ -356,7 +375,7 @@ fn read_segment(
     let Some(program) = found.first() else {
         return Some(None);
     };
-    if program.expands {
+    if program.expands && program.value != "[" {
         return None;
     }
     let program = program.value.as_str();

@@ -215,7 +215,11 @@ pub(super) fn read(
                     words.push(std::mem::replace(&mut word, Word::new()));
                 }
             }
-            (None, _) => word.push_value(character),
+            (None, _) => {
+                // A file name pattern or a list in braces can become an option.
+                word.expands |= matches!(character, '*' | '?' | '[' | '{');
+                word.push_value(character);
+            }
         }
         at += 1;
     }

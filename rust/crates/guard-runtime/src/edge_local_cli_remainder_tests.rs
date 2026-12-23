@@ -6,6 +6,7 @@ use guard_contracts::{
     GuardHookSourceMetadataV2, GUARD_HOOK_ENVELOPE_V2_SCHEMA,
 };
 use serde_json::{json, Map, Value};
+use std::collections::BTreeMap;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
@@ -144,6 +145,27 @@ struct Fixture {
     _root: tempfile::TempDir,
 }
 
+fn identity(
+    script: &str,
+    cwd: &str,
+    home: &str,
+    env: &BTreeMap<String, String>,
+) -> guard_contracts::UnlistedCliV1 {
+    crate::local_cli_identify::identify(&crate::local_cli_identify::Request {
+        command_text: script,
+        cwd,
+        home_dir: Some(home),
+        user_home: home,
+        compound: false,
+        env,
+        budget_ms: 2_000,
+    })
+    .unwrap()
+    .into_iter()
+    .next()
+    .unwrap()
+}
+
 /// A home with a project in it and `tool.sh` outside that project, allowed
 /// with the command states in `commands`.
 fn fixture(state: &str, commands: &[(&str, &str)]) -> Fixture {
@@ -187,19 +209,7 @@ fn fixture(state: &str, commands: &[(&str, &str)]) -> Fixture {
     let env = [("PATH".to_owned(), "/usr/bin:/bin".to_owned())]
         .into_iter()
         .collect();
-    let identity = crate::local_cli_identify::identify(&crate::local_cli_identify::Request {
-        command_text: &tool,
-        cwd: &workspace,
-        home_dir: Some(&home),
-        user_home: &home,
-        compound: false,
-        env: &env,
-        budget_ms: 2_000,
-    })
-    .unwrap()
-    .into_iter()
-    .next()
-    .unwrap();
+    let identity = identity(&tool, &workspace, &home, &env);
     let store_path = guard_home.join("guard.db");
     let connection = rusqlite::Connection::open(&store_path).unwrap();
     connection.execute_batch(SCHEMA).unwrap();
@@ -365,6 +375,89 @@ fn a_value_only_the_shell_knows_needs_every_command_allowed() {
     assert!(!settles(&fixture, "@TOOL@ 12 --body \"$(cat notes.md)\"").1);
     assert!(settles(&fixture, "MODE=fast @TOOL@ 12 --body one").1);
     assert!(!settles(&fixture, "MODE=fast @TOOL@ 12 --force").1);
+    // A pattern can match a file named like an option.
+    for word in ["*", "--f?rce", "--[f]orce", "{--force,one}"] {
+        assert!(
+            !settles(&fixture, &format!("MODE=fast @TOOL@ 12 {word}")).1,
+            "{word}"
+        );
+    }
+    for word in ["'*'", "\"f?rce\"", "\\*"] {
+        let command = format!("MODE=fast @TOOL@ 12 --title {word}");
+        assert!(settles(&fixture, &command).1, "{word}");
+    }
+}
+
+/// Whether the grant lifts `command` when every other command in it passes
+/// on the one silent warning of the shipped default.
+fn lifts_beside_warnings(fixture: &Fixture, command: &str) -> bool {
+    let mut envelope = fixture.envelope.clone();
+    let review = |code: &str| {
+        json!({
+            "decision": "deny",
+            "minimum_action": "require-reapproval",
+            "policy_action": "require-reapproval",
+            "reason_code": code,
+        })
+    };
+    envelope.raw_payload = json!({
+        "tool_name": "Bash",
+        "tool_input": { "command": command.replace("@TOOL@", &fixture.tool) },
+        "cwd": fixture.envelope.source.cwd,
+    });
+    let step = |payload: &Value, _budget: u64| {
+        let asked = payload.pointer("/tool_input/command")?.as_str()?;
+        let verdict = if asked.contains(&fixture.tool) {
+            review("native_command_review_required")
+        } else {
+            json!({
+                "decision": "allow",
+                "minimum_action": "warn",
+                "policy_action": "warn",
+                "reason_code": "native_policy_warning",
+            })
+        };
+        verdict.as_object().cloned()
+    };
+    super::super::settle_within(
+        &envelope,
+        "claude-code",
+        "PreToolUse",
+        &review("native_command_review_required"),
+        &step,
+        WAIT,
+    )
+    .unwrap()
+    .is_some_and(|rule| !rule.blocked)
+}
+
+#[test]
+fn a_blocked_script_stops_the_line_it_would_pass_in_under_the_warn_default() {
+    let commands = [
+        "@TOOL@ 12 ; ./other.sh",
+        "MODE=fast @TOOL@ 12 ; ./other.sh",
+        "@TOOL@ 12 --body \"$(./other.sh)\"",
+        "@TOOL@ 12 --body \"$(cat notes.md | ./other.sh)\"",
+    ];
+    let fixture = fixture("allowed", &ALL);
+    for command in commands {
+        assert!(lifts_beside_warnings(&fixture, command), "{command}");
+    }
+    let source = &fixture.envelope.source;
+    let rules = fixture.envelope.local_cli_rules.as_ref().unwrap();
+    let cwd = source.cwd.as_deref().unwrap();
+    let other = identity("./other.sh", cwd, &source.home_dir, &rules.env);
+    rusqlite::Connection::open(&rules.store_path)
+        .unwrap()
+        .execute(
+            "insert into local_cli_grant values (?1, ?2, 'blocked')",
+            [&other.cli_id, &other.identity_hash],
+        )
+        .unwrap();
+    for command in commands {
+        assert!(!lifts_beside_warnings(&fixture, command), "{command}");
+    }
+    assert!(lifts_beside_warnings(&fixture, "MODE=fast @TOOL@ 12 ; ls"));
 }
 
 #[test]

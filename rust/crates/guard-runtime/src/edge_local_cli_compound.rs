@@ -260,6 +260,12 @@ pub(super) fn answers(
             ) else {
                 return;
             };
+            let blocks = requests.first().is_some_and(|(_, _, request)| {
+                crate::local_cli_hook_contained::has_block_rules_at(
+                    &request.store_path,
+                    &request.guard_home,
+                )
+            });
             let answers: Option<Vec<Answer>> = requests
                 .iter()
                 .map(|(reviewed, every_command, request)| {
@@ -274,11 +280,14 @@ pub(super) fn answers(
                             RuleVerdict::Blocked(_) | RuleVerdict::Unverified => None,
                         }
                     } else {
-                        matches!(
-                            rule_op::allowed_verdict(request),
-                            RuleVerdict::None | RuleVerdict::Allowed
-                        )
-                        .then_some(Answer::Passes)
+                        // A step passing on the silent warning can be one the
+                        // user blocked just as an allowed one can.
+                        let clear = !blocks
+                            || matches!(
+                                rule_op::allowed_verdict_with_block_rules(request),
+                                RuleVerdict::None | RuleVerdict::Allowed
+                            );
+                        clear.then_some(Answer::Passes)
                     }
                 })
                 .collect();
