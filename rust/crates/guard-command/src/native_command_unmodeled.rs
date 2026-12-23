@@ -95,6 +95,8 @@ mod pieces;
 mod quoted_angles;
 #[path = "native_command_unmodeled_quotes.rs"]
 mod quotes;
+#[path = "native_command_unmodeled_read_names.rs"]
+mod read_names;
 #[path = "native_command_unmodeled_redirections.rs"]
 mod redirections;
 #[path = "native_command_unmodeled_shapes.rs"]
@@ -1014,6 +1016,11 @@ fn reviewable_structure(
                 && (heredoc::input_heredoc(&text)
                     || here_string::input_here_string(&text)
                     || literal_redirects_only(&text)
+                    // `n="${f##*/}"` keeps its redirect as the uncertainty.
+                    // It is read as the plain `"$f"` it takes its value from,
+                    // which this arm already admits.
+                    || (expansion::expansions_are_inert(&text)
+                        && bare_literal_redirects_only(&text))
                     || data_heredocs(&text).is_some_and(|(shell, _)| plain_after_heredocs(&shell))
                     || heredoc_after_plain_commands(&text))
         }

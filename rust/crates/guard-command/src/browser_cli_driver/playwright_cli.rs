@@ -1,6 +1,8 @@
 //! `playwright-cli` subcommands as Playwright MCP calls.
 
-use super::{place, plain_output, CliBrowserCall, CliDriver, CliLaunch, Words};
+use super::{
+    place, plain_output, plain_sign_in_output, CliBrowserCall, CliDriver, CliLaunch, Words,
+};
 use serde_json::{json, Map, Value};
 
 const SWITCHES: &[&str] = &[
@@ -124,6 +126,10 @@ const COMMANDS: &[(&str, &str, &[&str])] = &[
 
 pub(super) fn read(words: &[String]) -> Option<CliBrowserCall> {
     let mut words = Words::read(words, SWITCHES, VALUED)?;
+    // The driver and this parser need not choose the same repeated flag.
+    if words.repeated(&["s", "session"]) {
+        return None;
+    }
     let session = words.take(&["s", "session"]);
     if words.plain.is_empty() {
         return None;
@@ -163,6 +169,12 @@ pub(super) fn read(words: &[String]) -> Option<CliBrowserCall> {
 /// Whether the file a command writes, if it names one, is a plain output file. A sign-in file that
 /// is loaded and a script file are only read, whatever folder they are in.
 fn writes_plainly(command: &str, arguments: &Map<String, Value>) -> bool {
+    if command == "state-save" {
+        return arguments
+            .get("filename")
+            .and_then(Value::as_str)
+            .is_some_and(plain_sign_in_output);
+    }
     matches!(command, "state-load" | "run-code")
         || arguments
             .get("filename")

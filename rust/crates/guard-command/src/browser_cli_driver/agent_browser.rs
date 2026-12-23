@@ -1,6 +1,8 @@
 //! `agent-browser` subcommands as Playwright MCP calls.
 
-use super::{place, plain_output, CliBrowserCall, CliDriver, CliLaunch, Words};
+use super::{
+    place, plain_output, plain_sign_in_output, CliBrowserCall, CliDriver, CliLaunch, Words,
+};
 use base64::Engine as _;
 use serde_json::{json, Map, Value};
 
@@ -198,6 +200,10 @@ const NESTED: &[(&str, &str, &str, &[&str])] = &[
 
 pub(super) fn read(words: &[String]) -> Option<CliBrowserCall> {
     let mut words = Words::read(words, SWITCHES, VALUED)?;
+    // Resolve each selector once; do not guess which duplicate the driver uses.
+    if words.repeated(&["session"]) || words.repeated(&["namespace"]) {
+        return None;
+    }
     let session = words.take(&["session"]);
     let namespace = words.take(&["namespace"]);
     let session = match (namespace, session) {
@@ -213,10 +219,17 @@ pub(super) fn read(words: &[String]) -> Option<CliBrowserCall> {
     // they name stays, so the risk screen still reads it.
     let (tool, arguments) = call(&command, words)?;
     // A sign-in file that is loaded is only read, so its folder does not matter here.
-    let plain = tool == "browser_set_storage_state"
-        || arguments
+    let plain = if tool == "browser_storage_state" {
+        arguments
             .get("filename")
-            .is_none_or(|file| file.as_str().is_some_and(plain_output));
+            .and_then(Value::as_str)
+            .is_some_and(plain_sign_in_output)
+    } else {
+        tool == "browser_set_storage_state"
+            || arguments
+                .get("filename")
+                .is_none_or(|file| file.as_str().is_some_and(plain_output))
+    };
     plain.then_some(CliBrowserCall {
         driver: CliDriver::AgentBrowser,
         session,
