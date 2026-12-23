@@ -172,6 +172,11 @@ fn lean_on_without_a_size_leaves_room_above_the_users_own_chats() {
     assert!(text.contains("passes 130,000 tokens"), "{text}");
     assert!(text.contains("up to 84,120 tokens"), "{text}");
     assert!(config_text(&homes).contains("model_auto_compact_token_limit = 130000"));
+    let off = ask("disable");
+    assert_eq!(off["state"]["suggested_limit"], 130_000, "{off}");
+    let text = off["text"].as_str().unwrap();
+    assert!(text.contains("To sum up at 130,000 tokens"), "{text}");
+    assert!(!config_text(&homes).contains("model_auto_compact_token_limit"));
 }
 
 #[test]
