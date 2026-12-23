@@ -9425,6 +9425,30 @@
    "approved-retry-quiet-setting-beside-git": {
     "expectation": "allow",
     "sha256": "32c708d5fa38a185accaa1e74c4904299ccfe95717cabf795271355f4ad457de"
+   },
+   "approved-retry-looked-up-setting": {
+    "expectation": "allow",
+    "sha256": "a09c1c2e0faba36149e6c34cdf61da92f618aa536d0ad2a5ef0872704f14f408"
+   },
+   "approved-retry-loop-built-value": {
+    "expectation": "allow",
+    "sha256": "6bce61218ca6786b5a022b9a3fa56283817e523ba3ac419e41b891d94af76734"
+   },
+   "approved-retry-exported-folder": {
+    "expectation": "allow",
+    "sha256": "612aa1ea3ea30763d9141667bde5d394840b68a6339a390c9e07e4608ceabd73"
+   },
+   "approved-retry-looped-script": {
+    "expectation": "allow",
+    "sha256": "7c865b963278bcd4f3978bfe87a349074cd1568f2eac3b56d3bd47c12fec30a5"
+   },
+   "approved-retry-copy-then-status": {
+    "expectation": "allow",
+    "sha256": "ba43bf9b35d398556b0ffdfa0146830e750536f482eb10dac301f0de8e9d1b4e"
+   },
+   "approved-retry-wait-with-deadline": {
+    "expectation": "allow",
+    "sha256": "bdf189f7b467c3018212821ccf53f20c5396685956aeec14be4c551f969a760d"
    }
   },
   "connector_setup.json": {
@@ -9862,6 +9886,10 @@
    {
     "sha256": "b18af8fd1bd41ec9b85879a125f7b8a4929098bb5f810974d1559e047022766d",
     "reason": "Combine the sandbox lane checks with main's file digest and approval retry fixtures."
+   },
+   {
+    "sha256": "b18af8fd1bd41ec9b85879a125f7b8a4929098bb5f810974d1559e047022766d",
+    "reason": "Cases that type at a page through a browser command tool name their own stop reason; no existing case changes its verdict"
    }
   ]
  }
