@@ -22,6 +22,7 @@ from ci.gauntlet.input_evidence import redact_value
 from codex_plugin_scanner.guard.hook_execution_environment import collect_hook_execution_environment
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 from codex_plugin_scanner.guard.store import GuardStore
+from tests.benign_fp_gate_case import contained_entry
 from tests.benign_fp_gate_claude_outputs import GATE_SESSION
 from tests.benign_fp_gate_connectors import allow_ready_cli
 from tests.benign_fp_gate_fixture import BenignFixture, build_fixture, route_codex
@@ -143,6 +144,11 @@ def _payload(case: ReplayCase, fixture: BenignFixture) -> dict[str, object]:
 
 
 def _replay(case: ReplayCase, fixture: BenignFixture, worker: HookWorker) -> tuple[dict[str, object], list[dict]]:
+    with contained_entry(case, fixture.guard_home):
+        return _replay_once(case, fixture, worker)
+
+
+def _replay_once(case: ReplayCase, fixture: BenignFixture, worker: HookWorker) -> tuple[dict[str, object], list[dict]]:
     forget_browser_sessions(worker.store)
     approvals = RetryApprovals(worker.store)
     payload = _payload(case, fixture)
