@@ -76,7 +76,10 @@ const SECRET_REVIEWS: [&str; 2] = [
 struct Launch {
     /// The launch alone: no environment, redirect, substitution or prose.
     alone: String,
-    /// What stands in the line instead of it once its grant answers.
+    /// The `NAME=value` words before it that hold no expansion.
+    settings: Vec<String>,
+    /// What stands in the line instead of it once its grant answers, without
+    /// `settings`.
     stand_in: String,
     /// `stand_in` without the substitutions among its arguments.
     bare: String,
@@ -172,11 +175,20 @@ pub(super) fn lifts(
     }
     let passes =
         |text: &str| judge(text, None).is_some_and(|(_, verdict)| compound::allowed(&verdict));
+    let change = line.change.as_ref().map_or("", |(change, _)| change);
+    // A setting reaches the granted launch alone, so the rest of the line is
+    // judged without it, and its name and value before a no-op.
+    if !granted
+        .iter()
+        .flat_map(|launch| &launch.settings)
+        .all(|setting| passes(&format!("{change}{setting} {NO_OP}")))
+    {
+        return false;
+    }
     if passes(&without(&line.text, &granted, |launch| &launch.stand_in)) {
         return true;
     }
     let mut bodies = granted.iter().flat_map(|launch| &launch.bodies).peekable();
-    let change = line.change.as_ref().map_or("", |(change, _)| change);
     bodies.peek().is_some()
         && passes(&without(&line.text, &granted, |launch| &launch.bare))
         && bodies.all(|body| {
@@ -242,7 +254,12 @@ fn read(command: &str, envelope: &GuardHookEnvelopeV2) -> Option<Line> {
             change = Some(leading_change(&model, &text, envelope)?);
             continue;
         }
-        launches.extend(read_segment(&model, &text, segment)?);
+        let directory = change
+            .as_ref()
+            .map(|(_, directory): &(String, String)| directory.as_str());
+        let bases = [directory, cwd, Some(envelope.source.home_dir.as_str())];
+        let names_file = |value: &str| names_file(value, &bases);
+        launches.extend(read_segment(&model, &text, segment, &names_file)?);
     }
     Some(Line {
         text,
@@ -278,12 +295,27 @@ fn leading_change(
     Some((change, directory))
 }
 
+/// Whether `value` is the name of a file in one of `bases` or a directory
+/// above it, where a script may look for it. A directory it starts with
+/// counts too, since the file may be made before the script opens it.
+fn names_file(value: &str, bases: &[Option<&str>]) -> bool {
+    let value = value.trim();
+    let first = value.split('/').next().unwrap_or(value);
+    bases
+        .iter()
+        .flatten()
+        .flat_map(|base| Path::new(base).ancestors())
+        .flat_map(|base| [base.join(value), base.join(first)])
+        .any(|path| std::fs::symlink_metadata(path).is_ok())
+}
+
 /// The launch `segment` holds, nothing when it is only syntax or assigns
 /// ordinary variables, or `None` when the line cannot be read.
 fn read_segment(
     model: &CanonicalCommand,
     text: &[char],
     segment: &CommandSegment,
+    names_file: &dyn Fn(&str) -> bool,
 ) -> Option<Option<Launch>> {
     let substitutions: Vec<(usize, usize)> = model
         .embedded_commands
@@ -301,6 +333,7 @@ fn read_segment(
         return named.then_some(None);
     }
     let mut stand_in = Vec::new();
+    let mut settings = Vec::new();
     let mut values = Vec::new();
     if BODY_KEYWORDS.contains(&first.value.as_str()) {
         stand_in.push(found.remove(0).raw);
@@ -314,8 +347,10 @@ fn read_segment(
         // argument; the no-op takes it there.
         if word.value.contains(char::is_whitespace) {
             values.push(word.raw);
-        } else {
+        } else if word.expands {
             stand_in.push(word.raw);
+        } else {
+            settings.push(word.raw);
         }
     }
     let Some(program) = found.first() else {
@@ -362,7 +397,7 @@ fn read_segment(
             .checked_sub(1)
             .and_then(|before| found.get(before))
             .map(|before| before.value.as_str());
-        if let Some(text) = word.prose(option) {
+        if let Some(text) = word.prose(option, names_file) {
             prose = true;
             alone.push(text);
         } else {
@@ -371,6 +406,7 @@ fn read_segment(
     }
     Some(Some(Launch {
         alone: alone.join(" "),
+        settings,
         stand_in: stand_in.join(" "),
         bare: bare.join(" "),
         bodies,

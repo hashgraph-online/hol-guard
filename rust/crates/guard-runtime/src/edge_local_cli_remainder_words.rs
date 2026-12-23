@@ -103,8 +103,13 @@ impl Word {
     }
 
     /// The word with its text dropped, when it is the prose value of a text
-    /// option: written after `option`, or as `--option=value`.
-    pub(super) fn prose(&self, option: Option<&str>) -> Option<String> {
+    /// option: written after `option`, or as `--option=value`. `names_file`
+    /// tells whether the whole value is the name of a file.
+    pub(super) fn prose(
+        &self,
+        option: Option<&str>,
+        names_file: &dyn Fn(&str) -> bool,
+    ) -> Option<String> {
         let (name, value) = match option {
             Some(option) if TEXT_OPTIONS.contains(&option) => (None, self.value.as_str()),
             _ => {
@@ -115,11 +120,13 @@ impl Word {
             }
         };
         // A path or an `@file` operand is a file the script may open, and a
-        // variable can hold a secret.
+        // variable can hold a secret. A substitution can complete a path.
         let prose = self.quoted
             && !self.variable
+            && self.substitutions.is_empty()
             && value.trim().contains(char::is_whitespace)
-            && !value.starts_with(['/', '~', '.', '@', '-']);
+            && !value.starts_with(['/', '~', '.', '@', '-'])
+            && !names_file(value);
         prose.then(|| match name {
             Some(name) => format!("{name}={PLACEHOLDER}"),
             None => PLACEHOLDER.to_owned(),

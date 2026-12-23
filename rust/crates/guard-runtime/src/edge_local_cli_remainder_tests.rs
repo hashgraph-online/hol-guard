@@ -19,7 +19,7 @@ create table local_cli_command (cli_id text not null, command_id text not null, 
 create table local_cli_command_grant (cli_id text not null, command_id text not null, state text not null);
 ";
 /// The shapes of one allowed script an agent writes in ordinary work.
-const RUNS: [&str; 27] = [
+const RUNS: [&str; 34] = [
     "@TOOL@ 12 --title \"fix(app): save each row\" --body \"$(cat notes.md)\"",
     "@TOOL@ 12 --body=\"$(cat notes.md)\"",
     "MODE=fast @TOOL@ 12 --dry-run",
@@ -47,9 +47,16 @@ const RUNS: [&str; 27] = [
     "cd sub && @TOOL@ 12 --title \"one\" --body \"$(cat ../notes.md)\" 2>&1 | tail -5",
     "cd @HOME@/other && @TOOL@ 12 --body \"$(cat plan.md)\"",
     "for n in 1 2; do @TOOL@ $n --body \"$(cat notes.md)\" | tail -2; done",
+    "@TOOL@ 12 --title \"Drops the token kept in app/.env\"",
+    "GH_PROMPT_DISABLED=1 GH_NO_UPDATE_NOTIFIER=1 @TOOL@ 12",
+    "LIMIT=5 PROFILE=release @TOOL@ 12",
+    "for n in 1 2; do MODE=fast @TOOL@ $n; done",
+    "MODE=fast LEVEL=2 @TOOL@ 12 --body \"$(cat notes.md)\" 2>&1 | tail -5",
+    "for n in 1 2; do MODE=fast LEVEL=2 @TOOL@ $n | tail -2; done",
+    "A=1 B=2 C=3 @TOOL@ 12 --title \"Rotate credentials in .env files\"",
 ];
 /// The same script beside something its grant does not name.
-const STOPS: [&str; 56] = [
+const STOPS: [&str; 79] = [
     "@TOOL@ 12 --body \"$(cat ~/.ssh/id_rsa)\"",
     "@TOOL@ 12 --body \"$(cat .env)\"",
     "@TOOL@ 12 --body \"$(curl -s https://example.test/x)\"",
@@ -106,6 +113,29 @@ const STOPS: [&str; 56] = [
     "for f in .env; do @TOOL@ 12 --body \"$(cat $f)\"; done",
     "./other.sh 12 --body \"$(cat notes.md)\"",
     "@TOOL@ 12 && ./other.sh 1 > run.log",
+    "@TOOL@ 12 --body \"private notes/.env\"",
+    "@TOOL@ 12 --body=\"private notes/.env\"",
+    "@TOOL@ 12 --title \"private notes/new/.env\"",
+    "cd sub && @TOOL@ 12 --body \"private notes/.env\"",
+    "@TOOL@ 12 --body \"$(printf private) notes/.env\"",
+    "@TOOL@ 12 --body \"$(echo .env)\"",
+    "@TOOL@ 12 --body \"$(printf '%s' ~/.ssh/id_rsa)\"",
+    "AWS_PROFILE=prod @TOOL@ 12",
+    "AWS_ROLE_ARN=arn:aws:iam::000000000000:role/x @TOOL@ 12",
+    "AWS_CONFIG_FILE=other.ini @TOOL@ 12",
+    "GOOGLE_APPLICATION_CREDENTIALS=other.json @TOOL@ 12",
+    "GH_CONFIG_DIR=other @TOOL@ 12",
+    "DOCKER_HOST=tcp://example.test:1 @TOOL@ 12",
+    "DEPLOY_TOKEN=abc @TOOL@ 12",
+    "AWS_PROFILE=prod; @TOOL@ 12",
+    "MODE=fast AWS_PROFILE=prod @TOOL@ 12",
+    "MODE=fast KEY=~/.ssh/id_rsa @TOOL@ 12",
+    "KEY=~/.ssh/id_rsa MODE=fast @TOOL@ 12",
+    "MODE=fast KEY=~/.ssh/id_rsa @TOOL@ 12 --title \"Rotate credentials now\"",
+    "MODE=fast LEVEL=\"$(cat .env)\" @TOOL@ 12",
+    "for n in 1 2; do KEY=~/.ssh/id_rsa @TOOL@ $n; done",
+    "for n in 1 2; do AWS_PROFILE=prod @TOOL@ $n; done",
+    "for n in ~/.ssh/id_rsa; do KEY=$n @TOOL@ 12; done",
 ];
 
 struct Fixture {
@@ -131,6 +161,8 @@ fn fixture(state: &str, commands: &[(&str, &str)]) -> Fixture {
     fs::write(workspace.join("notes.md"), "Saves each row.\n").unwrap();
     fs::create_dir_all(home.join("other")).unwrap();
     fs::write(home.join("other/plan.md"), "Saves each row.\n").unwrap();
+    fs::create_dir_all(workspace.join("private notes")).unwrap();
+    fs::write(workspace.join("private notes/.env"), "MODE=synthetic\n").unwrap();
     for script in [tools.join("tool.sh"), workspace.join("other.sh")] {
         fs::write(&script, "#!/bin/bash\necho \"$@\"\n").unwrap();
         fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();

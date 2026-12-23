@@ -1,8 +1,9 @@
 //! Which variables a line may set before a script the user allowed.
 //!
 //! The grant names a file, so a variable that picks another program, loads
-//! code into it, or sends its traffic elsewhere is not the launch the user
-//! allowed. Any other name is an input to the script, as an argument is.
+//! code into it, sends its traffic elsewhere or lends it another identity is
+//! not the launch the user allowed. Any other name is an input to the script,
+//! as an argument is.
 
 const REFUSED: [&str; 33] = [
     "PATH",
@@ -23,10 +24,6 @@ const REFUSED: [&str; 33] = [
     "EDITOR",
     "VISUAL",
     "PAGER",
-    "GH_PAGER",
-    "GH_EDITOR",
-    "GH_BROWSER",
-    "GH_HOST",
     "BROWSER",
     "LESSOPEN",
     "LESSCLOSE",
@@ -38,6 +35,10 @@ const REFUSED: [&str; 33] = [
     "SSH_AUTH_SOCK",
     "TAR_OPTIONS",
     "KUBECONFIG",
+    "PGPASSWORD",
+    "PGPASSFILE",
+    "PGSERVICEFILE",
+    "MYSQL_PWD",
 ];
 /// Families a loader, interpreter, package manager, Git or Guard reads.
 const REFUSED_PREFIXES: [&str; 22] = [
@@ -65,7 +66,46 @@ const REFUSED_PREFIXES: [&str; 22] = [
     "HOL_GUARD",
 ];
 
-/// Whether setting `name` leaves the program a later step runs as it was.
+/// Families that pick the account, role or endpoint a cloud, registry or
+/// code host client uses.
+const IDENTITY_PREFIXES: [&str; 11] = [
+    "AWS_",
+    "CLOUDSDK_",
+    "GOOGLE_",
+    "GCLOUD_",
+    "AZURE_",
+    "ARM_",
+    "DOCKER_",
+    "HELM_",
+    "VAULT_",
+    "GH_",
+    "GITHUB_",
+];
+/// Names of those families that only turn off prompts or notices.
+const SWITCHES: [&str; 2] = ["GH_PROMPT_DISABLED", "GH_NO_UPDATE_NOTIFIER"];
+/// Parts of a name that holds or points at a credential in any family.
+const CREDENTIAL_PARTS: [&str; 7] = [
+    "TOKEN",
+    "SECRET",
+    "PASSWORD",
+    "PASSWD",
+    "PASSPHRASE",
+    "CREDENTIAL",
+    "CREDENTIALS",
+];
+
+/// Whether `name` gives the script another identity than its usual one.
+fn picks_identity(name: &str) -> bool {
+    !SWITCHES.contains(&name)
+        && (IDENTITY_PREFIXES
+            .iter()
+            .any(|prefix| name.starts_with(prefix))
+            || name.ends_with("_KEY")
+            || name.split('_').any(|part| CREDENTIAL_PARTS.contains(&part)))
+}
+
+/// Whether setting `name` leaves the program a later step runs, and the
+/// identity it runs under, as they were.
 pub(super) fn ordinary(name: &str) -> bool {
     let valid = name
         .chars()
@@ -78,6 +118,7 @@ pub(super) fn ordinary(name: &str) -> bool {
         && !REFUSED_PREFIXES
             .iter()
             .any(|prefix| upper.starts_with(prefix))
+        && !picks_identity(&upper)
         && !upper.ends_with("_PROXY")
         && !upper.ends_with("_PRELOAD")
         && (!upper.starts_with("NODE_") || upper == "NODE_ENV")
