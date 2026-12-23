@@ -44,18 +44,9 @@ const SETTINGS: [&str; 9] = [
     "properties",
     "service",
 ];
-const MAX_SETTINGS_BYTES: usize = 64 * 1024;
-/// Hidden files and folders that run a project's checks. The walk opens none.
-const CHECK_RUNNERS: [&str; 8] = [
-    ".circleci",
-    ".github",
-    ".gitlab-ci.yml",
-    ".husky",
-    ".mocharc.json",
-    ".mocharc.yml",
-    ".pre-commit-config.yaml",
-    ".travis.yml",
-];
+/// Hidden entries known not to be project test configuration. All other
+/// hidden entries may contain test evidence, so retain the ordinary hint.
+const NON_RUNNER_HIDDEN_FILES: [&str; 2] = [".gitignore", ".editorconfig"];
 
 /// Kinds of file the walk does not read and that hold no tests. Any other kind
 /// it does not know (`t/basic.t`, a script without an extension) could.
@@ -187,19 +178,26 @@ impl<'a> Reading<'a> {
     }
 
     /// Notes a file or folder the walk came to, whether or not it reads it.
-    pub(super) fn passed(&mut self, path: &Path, relative: &str, folder: bool) {
+    pub(super) fn passed(&mut self, relative: &str, folder: bool) {
         let relative = relative.to_lowercase();
         let name = relative.rsplit('/').next().unwrap_or(&relative);
         self.tested = self.tested
             || speaks_of_tests(&relative)
             || TASK_FILES.contains(&name)
-            || !folder && (!known_kind(name) || settings_may_run_tests(path, name));
+            || !folder && (!known_kind(name) || settings_kind(name));
     }
 
     /// Notes a hidden file or folder, which the walk leaves unopened.
-    pub(super) fn hidden(&mut self, name: &str) {
-        let name = name.to_lowercase();
-        self.tested |= speaks_of_tests(&name) || CHECK_RUNNERS.contains(&name.as_str());
+    pub(super) fn hidden(&mut self, name: &str, kind: fs::FileType) {
+        let known = (name == ".git" && (kind.is_dir() || kind.is_file()))
+            || (kind.is_file() && NON_RUNNER_HIDDEN_FILES.contains(&name));
+        self.tested |= !known;
+    }
+
+    /// An omitted entry might hold a test. Do not change the candidate walk's
+    /// own completeness, ranking, file permissions or read budget.
+    pub(super) fn omitted(&mut self) {
+        self.tested = true;
     }
 
     /// Reads the plain file at `path`, already checked to be one the walk may
@@ -249,9 +247,9 @@ impl<'a> Reading<'a> {
         // A document's words count only at the top, where a README says how to
         // run the tests. `>>>` is a Python doctest.
         self.tested = self.tested
+            || text.contains(">>> ")
             || (code || !relative.contains('/'))
-                && (text.contains(">>> ")
-                    || (TEST_MENTIONS.iter()).any(|word| whole_word(&text, word)));
+                && (TEST_MENTIONS.iter()).any(|word| whole_word(&text, word));
         let whole: Vec<bool> = (terms.iter().zip(&hits))
             .map(|(term, &n)| code && n > 0 && whole_word(&text, term))
             .collect();
@@ -347,20 +345,11 @@ fn speaks_of_tests(path: &str) -> bool {
     ["test", "spec"].iter().any(|word| path.contains(word))
 }
 
-/// Whether the settings file at `path` names a test run, or cannot be read to
-/// tell. One named for credentials is left alone.
-fn settings_may_run_tests(path: &Path, name: &str) -> bool {
+/// An unsearched settings kind might name a test run. Do not open an extra
+/// file (including a credential or link), or consume a separate byte budget.
+fn settings_kind(name: &str) -> bool {
     let kind = name.rsplit('.').next().unwrap_or(name);
-    if !SETTINGS.contains(&kind) || credential_named_path(Path::new(name)) {
-        return false;
-    }
-    let text = guard_secure_fs::read_bounded(path, MAX_SETTINGS_BYTES)
-        .ok()
-        .and_then(|read| String::from_utf8(read.bytes).ok());
-    text.is_none_or(|text| {
-        let text = text.to_lowercase();
-        (TEST_MENTIONS.iter()).any(|word| whole_word(&text, word))
-    })
+    SETTINGS.contains(&kind)
 }
 
 /// Whether the walk reads files of this kind, or knows that they hold no tests.

@@ -31,15 +31,16 @@ calls. Make edits with apply_patch, not with a shell or Python script that write
 test that covers the change before you finish. Once it passes, the change is done: a full test run, \
 or a diff of your own edits, that nobody asked for costs another turn.";
 
-/// `ACT_ON_IT` for a project without a test. Told to run the test that covers
-/// the change, Codex wrote long check scripts of its own there, two or three
-/// per change, and threw them away.
+/// `ACT_ON_IT` when a bounded project scan found no test indicators. Do not
+/// send Codex hunting for a test that might not exist, or have it invent a
+/// throwaway check script. The actual task and applicable checks still govern.
 const ACT_ON_IT_UNTESTED: &str = "The code and diffs in this note are what the files hold now: \
 work from them instead of reading those lines again. Make edits with apply_patch, not with a shell \
-or Python script that writes files. Guard found no tests in this project, so the change needs no \
-test script unless the request asks for one. If the edit needs a check, run one short command in \
+or Python script that writes files. For this prompt, Guard found no test indicators in its \
+bounded project scan. Run applicable tests or add tests when the task requires them; otherwise, \
+if the edit needs a check, run one short command in \
 the same turn: one exec script can call apply_patch and then that command, as two tool calls. \
-After that the change is done: a diff of your own edits that nobody asked for costs another turn.";
+Once the requested work and its checks are done, a diff of your own edits that nobody asked for costs another turn.";
 
 /// How a note's one-command rename starts. Its `sed` writes files, which
 /// `ACT_ON_IT` forbids: told both, Codex patched the lines the note lists by
@@ -53,12 +54,12 @@ thread_local! {
     /// project file the note shows could hold its words, and the map's size
     /// budget can drop the block after it was built.
     static RENAME_COMMAND: Cell<Option<String>> = const { Cell::new(None) };
-    /// Whether the walk for this thread's note read the whole project and saw
-    /// no test in it, taken by `end_note` the same way.
+    /// Whether the bounded walk for this thread's note found no test
+    /// indicators, taken by `end_note` the same way.
     static UNTESTED: Cell<bool> = const { Cell::new(false) };
 }
 
-/// Records whether the project the note is about has no test.
+/// Records whether the bounded scan found no test indicators.
 pub(super) fn found_no_tests(untested: bool) {
     UNTESTED.with(|mark| mark.set(untested));
 }

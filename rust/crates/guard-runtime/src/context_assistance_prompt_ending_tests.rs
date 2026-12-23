@@ -289,10 +289,11 @@ fn a_later_rename_note_in_a_session_still_asks_to_run_the_command() {
 
 /// Told to run the test that covers the change where there is none, Codex
 /// wrote check scripts of its own and threw them away. A project Guard read
-/// whole and found no test in gets an ending that asks for none; the mark
-/// never outlives its prompt, and no other harness's ending names a test.
+/// within its bounds and found no test indicators in gets an ending that
+/// avoids inventing a script but still asks for the task's actual checks.
+/// The mark never outlives its prompt or changes another harness's ending.
 #[test]
-fn a_codex_note_on_a_project_without_tests_asks_for_no_test_script() {
+fn a_codex_note_without_test_indicators_still_requires_applicable_tests() {
     let ending = |context: &str, harness: &str| {
         let mut response = json!({"hookSpecificOutput": {"additionalContext": context}});
         end_note(&mut response, harness, 0, None);
@@ -304,6 +305,9 @@ fn a_codex_note_on_a_project_without_tests_asks_for_no_test_script() {
     found_no_tests(true);
     let note = ending("map", "codex");
     assert!(note.ends_with(ACT_ON_IT_UNTESTED));
+    assert!(note.contains("Guard found no test indicators in its bounded project scan"));
+    assert!(note.contains("Run applicable tests or add tests when the task requires them"));
+    assert!(!note.contains("the change needs no test script"));
     assert!(!note.contains("Run the test that covers the change"));
     assert!(ending("map", "codex").ends_with(ACT_ON_IT));
     found_no_tests(false);

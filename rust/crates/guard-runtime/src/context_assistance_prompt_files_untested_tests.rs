@@ -1,6 +1,6 @@
 use super::*;
 
-/// Whether the walk calls a project of these files one without tests.
+/// Whether the bounded walk on these files found no test indicators.
 fn untested(files: &[(&str, &str)]) -> bool {
     let dir = tempfile::tempdir().unwrap();
     let root = plain(fs::canonicalize(dir.path()).unwrap());
@@ -45,6 +45,7 @@ fn a_test_in_any_place_or_language_counts() {
             "def f():\n    \"\"\"\n    >>> f()\n    \"\"\"\n",
         ),
         ("members.zig", "test \"adds\" {}\n"),
+        ("docs/guide.rst", ">>> 1 + 1\n2\n"),
         (
             "package.json",
             "{\"scripts\": {\"test\": \"node check.js\"}}\n",
@@ -76,13 +77,13 @@ fn a_kind_of_file_guard_does_not_read_may_be_a_test() {
     for path in ["t/basic.t", "check/members.bats", "bin/check", "members.pl"] {
         assert!(!untested(&[SCHEMA, (path, "members\n")]), "{path}");
     }
-    for path in ["go.mod", "prune.cron", "LICENSE", "assets/logo.png"] {
+    for path in ["go.mod", "LICENSE", "assets/logo.png"] {
         assert!(untested(&[SCHEMA, (path, "members\n")]), "{path}");
     }
 }
 
-/// The walk opens no hidden folder and searches no settings file, so what
-/// either says about tests is looked at on its own.
+/// Hidden entries and unread settings are uncertain even without visible tests.
+/// Do not open their contents solely to choose an ending.
 #[test]
 fn hidden_and_settings_files_can_speak_of_tests() {
     for path in [
@@ -90,10 +91,17 @@ fn hidden_and_settings_files_can_speak_of_tests() {
         "src/.spec/plan.py",
         ".github/workflows/ci.yml",
         ".gitlab-ci.yml",
+        ".drone.yml",
+        ".ci/tests/check.py",
+        ".vscode/settings.json",
+        "credential.ini",
+        "my_credentials.ini",
+        "secrets.cfg",
+        "prune.cron",
     ] {
         assert!(!untested(&[SCHEMA, (path, "members\n")]), "{path}");
     }
-    for path in [".gitignore", ".editorconfig", ".vscode/settings.json"] {
+    for path in [".gitignore", ".editorconfig"] {
         assert!(untested(&[SCHEMA, (path, "members\n")]), "{path}");
     }
     let runs = "[testenv]\ncommands = pytest check.py\n";
@@ -101,6 +109,50 @@ fn hidden_and_settings_files_can_speak_of_tests() {
     for path in ["tox.ini", "sub/setup.cfg", "Dockerfile"] {
         assert!(!untested(&[SCHEMA, (path, runs)]), "{path}");
         assert!(!untested(&[SCHEMA, (path, &big)]), "{path}");
-        assert!(untested(&[SCHEMA, (path, "port = 8080\n")]), "{path}");
+        // We do not open settings content to decide this hint. Even a benign
+        // setting is uncertain, and retains ordinary test guidance.
+        assert!(!untested(&[SCHEMA, (path, "port = 8080\n")]), "{path}");
     }
+}
+
+#[test]
+fn ignored_or_excluded_paths_do_not_prove_absence_of_tests() {
+    assert!(!untested(&[
+        SCHEMA,
+        (".gitignore", "tests/\n"),
+        ("tests/test_app.py", "def test_app(): pass\n"),
+    ]));
+    assert!(!untested(&[SCHEMA, ("vendor/check.py", "pass\n")]));
+    assert!(!untested(&[SCHEMA, ("secrets.py", "pass\n")]));
+}
+
+#[cfg(unix)]
+#[test]
+fn links_are_not_opened_and_do_not_prove_absence_of_tests() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = plain(fs::canonicalize(dir.path()).unwrap());
+    fs::write(root.join("schema.sql"), SCHEMA.1).unwrap();
+    std::os::unix::fs::symlink(root.join("missing"), root.join("config.ini")).unwrap();
+    let terms = ["members".to_owned()];
+    assert!(!walk(&root, &terms, &[], &[], Duration::from_secs(5)).untested);
+}
+
+#[test]
+fn omitted_entries_only_change_test_guidance_not_the_walk_results() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = plain(fs::canonicalize(dir.path()).unwrap());
+    fs::write(root.join("schema.sql"), SCHEMA.1).unwrap();
+    let terms = ["members".to_owned()];
+    let run = || walk(&root, &terms, &[], &[], Duration::from_secs(5));
+    let before = run();
+    assert!(before.untested && before.complete);
+    fs::create_dir(root.join("vendor")).unwrap();
+    fs::write(root.join("vendor/check.py"), "members\n").unwrap();
+    fs::write(root.join("config.ini"), "members\n").unwrap();
+    let after = run();
+    assert!(!after.untested);
+    assert_eq!(after.files, before.files);
+    assert_eq!(after.tests, before.tests);
+    assert_eq!(after.checked, before.checked);
+    assert_eq!(after.complete, before.complete);
 }
