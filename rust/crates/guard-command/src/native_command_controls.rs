@@ -800,6 +800,7 @@ use floor::{add_authority_repair_hint, evaluation_error_reason, rank, rule_floor
 pub(crate) use floor::{explain_expired_proof, TIMED_OUT_REVIEW_REASON};
 pub(crate) use floor::{explain_timed_out_review, strengthen};
 pub(crate) use precedence::settle_with_explicit_allow;
+pub(crate) use unmodeled::hands_over_a_looked_up_setting;
 pub(crate) use unmodeled::without_output_redirections;
 pub(crate) use unmodeled::{
     behind_launcher_prefix, bounds_its_owners, launcher_body, literal_inherited_pythonpath,
