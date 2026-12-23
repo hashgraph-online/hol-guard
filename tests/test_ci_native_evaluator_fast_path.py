@@ -59,7 +59,7 @@ def test_native_replay_shards_are_complete_and_required() -> None:
     assert job["strategy"]["fail-fast"] is False
     shards = job["strategy"]["matrix"]["shard-index"]
     assert shards == list(range(30))
-    assert job["timeout-minutes"] == 15
+    assert job["timeout-minutes"] == 25
     steps = job["steps"]
     assert any(step.get("uses") == "./.github/actions/setup-ci-python" for step in steps)
 
@@ -96,6 +96,7 @@ def test_native_replay_shards_are_complete_and_required() -> None:
     assert "-p tests.native_gate_failure_reporter" in replay["run"]
     for gate_file in (
         "tests/test_guard_benign_false_positive_gate.py",
+        "tests/test_guard_benign_gate_entry_on.py",
         "tests/test_guard_gauntlet_replay_gate.py",
         "tests/test_guard_command_corpus_benign_allow.py",
     ):

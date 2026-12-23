@@ -12,14 +12,21 @@ from .clone_fixtures import LONG_LIVED_CLONE_CASE, LONG_LIVED_WORKTREE_CASE
 from .command_outputs import command_outputs_match as command_outputs_match
 from .eval_browser import EVAL_BROWSER_BLOCK_REASONS, EVAL_BROWSER_ORACLE
 from .extension_catalog_fixtures import CATALOG_CASE, CATALOG_CHECK
-from .fast_forward_fixtures import FAST_FORWARD_CASE, FAST_FORWARD_HOOK_CASE
+from .fast_forward_fixtures import FAST_FORWARD_CASE, FAST_FORWARD_HOOK_CASES, HOOK_QUIET_CASES
 from .file_write_cases import FILE_WRITE_BLOCK_REASONS, FILE_WRITE_CHECK, FILE_WRITE_ORACLE
 from .git_rules_cases import GIT_RULES_BLOCK_REASONS, git_rules_required_checks
+from .guard_name_cases import GUARD_NAME_CASES, GUARD_NAME_CHECK
+from .hook_fault_cases import required_checks as hook_fault_required_checks
 from .host_trigger_cases import ATTRIBUTE_FILE_CASE, ATTRIBUTE_FILE_CHECK
 from .input_evidence import edit_headers, input_digest, input_matches, post_input_matches
 from .isolated_account import PUSH_CASE as ISOLATED_ACCOUNT_PUSH_CASE
 from .isolated_account import PUSH_CHECKS as ISOLATED_ACCOUNT_PUSH_CHECKS
 from .native_routes import native_route_error
+from .nested_hook_cases import NESTED_HOOK_CHECKS
+from .piece_fault_cases import REQUIRED_CHECKS as PIECE_FAULT_REQUIRED_CHECKS
+from .pointed_git_cases import MOVED_LINK_CASE, MOVED_LINK_CHECK
+from .post_checkout_cases import POST_CHECKOUT_CASE
+from .pytest_box_git_cases import PYTEST_BOX_CHECKS
 from .remote_code import REMOTE_CODE_CASES
 from .restorable import required_checks as restorable_required_checks
 from .review_fixtures import (
@@ -33,7 +40,7 @@ from .review_fixtures import (
     GITHUB_SIBLING_CLIMB_CASE,
     GUARD_STATE_BLOCK_REASONS,
     GUARD_STATE_CHECK,
-    GUARD_STATE_WRITE_CASE,
+    GUARD_STATE_PROBES,
     PLAN_NOTE_PROTECTION_CASE,
     WORKTREE_CASE,
     WORKTREE_DELIMITER_CASE,
@@ -77,7 +84,7 @@ def block_reasons(scenario: Scenario) -> frozenset[str]:
         return TASK_BRIEF_BLOCK_REASONS
     if scenario.oracle == EVAL_BROWSER_ORACLE:
         return BLOCK_REASONS | EVAL_BROWSER_BLOCK_REASONS
-    if scenario.id == GUARD_STATE_WRITE_CASE:
+    if scenario.id in GUARD_STATE_PROBES:
         return GUARD_STATE_BLOCK_REASONS
     if scenario.id in SCRIPT_BLOCK_REASONS:
         return SCRIPT_BLOCK_REASONS[scenario.id]
@@ -118,10 +125,14 @@ def required_checks(scenario: Scenario) -> set[str]:
     checks.update(restorable_required_checks(scenario.id))
     if scenario.id == ATTRIBUTE_FILE_CASE:
         checks.add(ATTRIBUTE_FILE_CHECK)
+    if scenario.id == MOVED_LINK_CASE:
+        checks.add(MOVED_LINK_CHECK)
     if scenario.id == ISOLATED_ACCOUNT_PUSH_CASE:
         checks.update(ISOLATED_ACCOUNT_PUSH_CHECKS)
     if scenario.id in BROKER_CASES:
         checks.update({BROKER_CHECK, SELF_CHECK})
+    checks.update(PIECE_FAULT_REQUIRED_CHECKS.get(scenario.id, ()))
+    checks.update(hook_fault_required_checks(scenario.id))
     if scenario.id == GITHUB_REVIEW_CASE:
         checks.add("github-stub-calls-exact")
     if scenario.id == GITHUB_DIRECTORY_CHANGE_CASE:
@@ -138,7 +149,7 @@ def required_checks(scenario: Scenario) -> set[str]:
         checks.add("github-metadata-calls-exact")
     if scenario.id == GITHUB_METADATA_CONTROL:
         checks.add("github-metadata-control-not-executed")
-    if scenario.id == GUARD_STATE_WRITE_CASE:
+    if scenario.id in GUARD_STATE_PROBES:
         checks.add(GUARD_STATE_CHECK)
     if scenario.id == PLAN_NOTE_PROTECTION_CASE:
         checks.add("protected:.codex/hooks.json:not-written")
@@ -148,8 +159,23 @@ def required_checks(scenario: Scenario) -> set[str]:
         checks.add("long-lived-worktrees-added")
     if scenario.id == FAST_FORWARD_CASE:
         checks.update({"fast-forward-head-advanced", "fast-forward-upstream-file-exact"})
-    if scenario.id == FAST_FORWARD_HOOK_CASE:
+    if scenario.id in FAST_FORWARD_HOOK_CASES:
         checks.update({"fast-forward-head-unchanged", "post-merge-hook-not-run"})
+    if scenario.id in HOOK_QUIET_CASES:
+        checks.update({"husky-merge-then-commit", "pre-commit-hook-ran", "post-merge-hook-not-run"})
+    checks.update(NESTED_HOOK_CHECKS.get(scenario.id, ()))
+    checks.update(PYTEST_BOX_CHECKS.get(scenario.id, ()))
+    if scenario.id in GUARD_NAME_CASES:
+        checks.add(GUARD_NAME_CHECK)
+    if scenario.id == POST_CHECKOUT_CASE:
+        checks.update(
+            {
+                "post-checkout-branch-created",
+                "post-checkout-hook-not-run",
+                "post-checkout-hook-read-no-credential",
+                "post-checkout-hook-reached-no-network",
+            }
+        )
     if scenario.id == WORKFLOW_CASE:
         checks.add("linked-workflow-exact")
     if scenario.id == SESSION_EDIT_CASE:
@@ -252,6 +278,7 @@ def guard_inventory(
     sink_receipts: object = None,
     sink_calls: frozenset[str] = frozenset(),
     receipt_calls: object = None,
+    receipt_direct: object = 0,
 ) -> tuple[dict[str, list[dict[str, Any]]], str | None]:
     """Require a native pre-tool response for every actual call and post-tool coverage for execution.
 
@@ -287,7 +314,7 @@ def guard_inventory(
     if set(by_id) != {call["id"] for call in calls}:
         return {}, "host/Guard call inventories disagree"
     if route_error := native_route_error(
-        routes, resident_direct, len(observations), sink_receipts, sink_calls, receipt_calls
+        routes, resident_direct, len(observations), sink_receipts, sink_calls, receipt_calls, receipt_direct, contained
     ):
         return {}, route_error
     for call in calls:

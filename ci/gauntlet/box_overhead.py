@@ -44,8 +44,18 @@ def load_baseline(path: Path = BASELINE) -> dict[str, Any]:
     return data
 
 
-def overheads(summaries: list[dict[str, Any]], platform: str) -> list[int]:
-    """Box minus host milliseconds for every contained command that behaved the same in both runs."""
+def overheads(
+    summaries: list[dict[str, Any]],
+    platform: str,
+    listed: frozenset[str] = frozenset(),
+    *,
+    only_listed: bool = False,
+) -> list[int]:
+    """Box minus host milliseconds for every contained command that behaved the same in both runs.
+
+    ``listed`` names launches with a limit of their own, as ``case:command index``. They are left
+    out, or, with ``only_listed``, they are the only ones returned.
+    """
     values: list[int] = []
     for summary in summaries:
         if summary.get("platform") != platform:
@@ -58,6 +68,7 @@ def overheads(summaries: list[dict[str, Any]], platform: str) -> list[int]:
                     and row.get("verdict") == "same"
                     and type(box) is int
                     and type(host) is int
+                    and (f"{case.get('id')}:{row.get('index')}" in listed) is only_listed
                 ):
                     values.append(box - host)
     return values
@@ -85,21 +96,30 @@ def missing_shards(summaries: list[dict[str, Any]]) -> str | None:
 
 
 def build_report(summaries: list[dict[str, Any]], platform: str, baseline: dict[str, Any]) -> dict[str, Any]:
-    values = overheads(summaries, platform)
-    p50, p95 = percentile(values, 0.5), percentile(values, 0.95)
     recorded = baseline["platforms"].get(platform) or {}
+    apart = recorded.get("listed_launches") or {}
+    listed = frozenset(apart.get("commands", ()))
+    values = overheads(summaries, platform, listed)
+    p50, p95 = percentile(values, 0.5), percentile(values, 0.95)
+    apart_values = overheads(summaries, platform, listed, only_listed=True)
+    apart_p50, apart_p95 = percentile(apart_values, 0.5), percentile(apart_values, 0.95)
     failures: list[str] = []
     incomplete = missing_shards(summaries)
     if incomplete:
         failures.append(f"the benchmark needs every shard: {incomplete}")
     if len(values) < MIN_COMMANDS:
         failures.append(f"only {len(values)} contained commands were timed; the benchmark needs {MIN_COMMANDS}")
-    for name, measured in (("p50_ms", p50), ("p95_ms", p95)):
-        base = recorded.get(name)
+    for source, label, name, measured in (
+        (recorded, "", "p50_ms", p50),
+        (recorded, "", "p95_ms", p95),
+        (apart, "listed launches ", "p50_ms", apart_p50),
+        (apart, "listed launches ", "p95_ms", apart_p95),
+    ):
+        base = source.get(name)
         if type(base) is int and measured is not None and measured > limit(base, baseline["margin"]):
             failures.append(
-                f"{name} {measured} is past the limit {limit(base, baseline['margin'])} "
-                f"(baseline {base}, recorded {recorded.get('recorded', 'unknown')})"
+                f"{label}{name} {measured} is past the limit {limit(base, baseline['margin'])} "
+                f"(baseline {base}, recorded {source.get('recorded', 'unknown')})"
             )
     ranking = rank_stages([case for summary in summaries for case in summary.get("cases", [])])
     costliest = next((row for row in ranking if row["p50_ms"] is not None), None)
@@ -120,6 +140,7 @@ def build_report(summaries: list[dict[str, Any]], platform: str, baseline: dict[
         "costliest_stage": costliest["stage"] if costliest else None,
         "stage_ranking": ranking,
         "floor": recorded.get("floor"),
+        "listed_launches": {"commands": len(apart_values), "p50_ms": apart_p50, "p95_ms": apart_p95},
         "failures": failures,
     }
 
@@ -154,6 +175,12 @@ def render(report: dict[str, Any]) -> str:
     lines += [
         f"| {row['stage']} | {row['runs']} | {row['p50_ms']} | {row['p95_ms']} |" for row in report["stage_ranking"]
     ]
+    if report["listed_launches"]["commands"]:
+        apart = report["listed_launches"]
+        lines += [
+            "",
+            f"Launches with their own limit: {apart['commands']}. p50 {apart['p50_ms']} ms, p95 {apart['p95_ms']} ms.",
+        ]
     if report["floor"]:
         lines += ["", f"Recorded floor: {report['floor']}"]
     lines += [""] + [f"FAIL: {failure}" for failure in report["failures"]]
