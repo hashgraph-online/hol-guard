@@ -42,6 +42,7 @@ pub(super) use login::holds_a_stored_login;
 mod export;
 pub(super) use arithmetic_value::arithmetic_reads_unbounded_text;
 pub(super) use clock::{without_arithmetic_brackets, without_clock_arithmetic};
+pub(super) use export::names_an_ordinary_setting;
 
 #[path = "native_command_unmodeled_arithmetic_value.rs"]
 mod arithmetic_value;
@@ -363,8 +364,11 @@ fn scan(text: &str, flow: ValueFlow) -> Option<BoundedSubstitutions> {
                 index = close + 1;
                 continue;
             }
-            let argument =
-                arithmetic.is_some() && is_assignment(&word) && follows_a_program(&words, &quoted);
+            let argument = is_assignment(&word)
+                && follows_a_program(&words, &quoted)
+                && (arithmetic.is_some()
+                    || (flow == ValueFlow::Assignments
+                        && export::hands_a_setting(&words, &quoted, &word)));
             let receiver = receiving_program(
                 &words,
                 &quoted,
@@ -384,6 +388,9 @@ fn scan(text: &str, flow: ValueFlow) -> Option<BoundedSubstitutions> {
                         ))
             });
             exports.record(&words, &word, receiver.is_some(), number);
+            if receiver.is_none() && command_continues(&chars, close + 1, double) {
+                programs.insert(exports.prefixed(&chars, close + 1, double)?);
+            }
             // Arithmetic prints a number and reaches no program of its own,
             // so it leaves the owner set the rest of the text names.
             //
@@ -427,6 +434,9 @@ fn scan(text: &str, flow: ValueFlow) -> Option<BoundedSubstitutions> {
                 command_continues(&chars, close + 1, double),
             )?;
             exports.record(&words, &word, receiver.is_some(), false);
+            if receiver.is_none() && command_continues(&chars, close + 1, double) {
+                programs.insert(exports.prefixed(&chars, close + 1, double)?);
+            }
             let inner: String = chars[index + 2..close].iter().collect();
             programs.extend(inner_programs(&inner, flow)?);
             programs.extend(receiver.clone());
@@ -879,7 +889,15 @@ fn receiving_program(
         let standalone = words.iter().zip(quoted).all(|(word, quoted)| {
             !quoted && matches!(word.as_str(), "do" | "then" | "else" | "elif")
         }) || declares(words, quoted);
-        return (flow == ValueFlow::Assignments && standalone && !followed).then_some(None);
+        // `SHA=$(git rev-parse HEAD) make check` puts the output in the
+        // environment of the program behind it, as `export SHA=$(...)` in
+        // front of the same command does.
+        let kept = if followed {
+            export::leads_a_program(words, quoted) && export::names_an_ordinary_setting(word)
+        } else {
+            standalone
+        };
+        return (flow == ValueFlow::Assignments && kept).then_some(None);
     }
     let start = words
         .iter()

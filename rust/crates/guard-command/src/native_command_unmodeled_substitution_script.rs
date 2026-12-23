@@ -98,6 +98,13 @@ const RUNS_OR_SETS: &[&str] = &[
     "read",
 ];
 
+/// Whether the program `name` only receives its operands: it runs none of
+/// them as code and sets nothing from them.
+pub(in super::super) fn only_receives(name: &str) -> bool {
+    let name = program_name(name);
+    !RUNS_OR_SETS.contains(&name.as_str()) && !LAUNCHERS.contains(&name.as_str())
+}
+
 /// Programs that write the files their operands name.
 const COPIERS: &[&str] = &["cp", "mv", "tee", "ln", "install", "dd", "rsync", "ditto"];
 
@@ -155,7 +162,7 @@ pub(in super::super) fn expansions_are_arguments(text: &str) -> bool {
             a_script_receives_one = true;
             return hands_to_a_named_program(&name, &words[1..]);
         }
-        !RUNS_OR_SETS.contains(&name.as_str()) && !LAUNCHERS.contains(&name.as_str())
+        only_receives(&name)
     });
     bounded && a_script_receives_one
 }

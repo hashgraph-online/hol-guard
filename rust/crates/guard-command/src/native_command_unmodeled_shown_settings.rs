@@ -26,13 +26,16 @@ const BINDERS: &[&str] = &[
 ///   [`crate::pretool::shown_prefix_setting`] accepts for that program. No
 ///   name that steers lookup, loading, a compiler, Git, a home or a
 ///   credential does (`PATH`, `LD_PRELOAD`, `CC`, `GIT_SSH_COMMAND`), and a
-///   search path such as `PYTHONPATH` only in front of its own toolchain;
+///   search path such as `PYTHONPATH` only in front of its own toolchain.
+///   `NODE_OPTIONS` passes when it only sizes the engine or changes what it
+///   prints, as it does behind `export`;
 /// - `unset` of names whose absence changes no program, loader or
 ///   configuration ([`crate::pretool::shown_cleared_setting`]);
 /// - a statement of quoted literals for ordinary shell variables, such as
 ///   `M="two words"`, which the unquoted spelling already passes.
 ///
-/// A value that keeps a substitution's output is not shown, one that expands
+/// A value that keeps a substitution's output passes only as the whole value
+/// of an ordinary setting in front of a program, one that expands
 /// a parameter only as the `$PWD` or `$HOME` root of such a search path, and an option (`unset -f`) or a program built from an expansion is
 /// not read here.
 pub(super) fn shows_its_settings(piece: &str) -> bool {
@@ -47,13 +50,18 @@ pub(super) fn shows_its_settings(piece: &str) -> bool {
         return words.peek().is_some() && words.all(crate::pretool::shown_cleared_setting);
     }
     let mut settings = Vec::new();
+    let mut any_looked_up = false;
     while let Some(word) = words.next_if(|word| is_assignment(word)) {
         let Some((name, value)) = word.split_once('=') else {
             return false;
         };
-        let Some(value) = plain(value) else {
+        // The text shows the command an ordinary setting's value comes from.
+        let looked_up = value.trim_matches('"') == substitution::OUTPUT
+            && substitution::names_an_ordinary_setting(word);
+        let Some(value) = plain(value).or(looked_up.then_some("1")) else {
             return false;
         };
+        any_looked_up |= looked_up;
         settings.push((name, value));
     }
     if settings.is_empty() {
@@ -68,11 +76,14 @@ pub(super) fn shows_its_settings(piece: &str) -> bool {
                     && !BINDERS.contains(&program)
                     && settings.iter().all(|(name, value)| {
                         crate::pretool::shown_prefix_setting(name, value, program)
+                            || (*name == "NODE_OPTIONS"
+                                && guard_contracts::node_options_inert(value))
                     })
             })
         }
         None => settings.iter().all(|(name, value)| {
-            !value.contains('$')
+            !any_looked_up
+                && !value.contains('$')
                 && crate::pretool::generic::chain_literals::shell_variable::ordinary_shell_variable(
                     name,
                 )

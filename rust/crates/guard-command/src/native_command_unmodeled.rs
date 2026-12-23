@@ -2103,6 +2103,10 @@ mod locate_read_tests;
 mod export_redirect_tests;
 
 #[cfg(test)]
+#[path = "native_command_unmodeled_looked_up_settings_tests.rs"]
+mod looked_up_settings_tests;
+
+#[cfg(test)]
 #[path = "native_command_unmodeled_env_prefix_line_tests.rs"]
 mod env_prefix_line_tests;
 
