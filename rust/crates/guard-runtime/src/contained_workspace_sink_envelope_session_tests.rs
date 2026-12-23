@@ -96,15 +96,22 @@ fn a_sync_applies_a_new_file_and_holds_a_git_hook() {
         "record": session.path.join("record.json").to_str().unwrap(),
     });
     let keeper = journal::Keeper::open(&guard_home, &session.id).unwrap();
-    let mut leftover = std::collections::BTreeSet::new();
-    let totals = sync(&base, &workspace, &keeper, &mut leftover).unwrap();
-    assert!(leftover.is_empty());
+    let mut progress = SyncProgress::default();
+    let totals = sync(&base, &workspace, &keeper, &mut progress).unwrap();
+    assert!(progress.leftover.is_empty());
+    assert!(progress.can_sync());
     assert_eq!(
         std::fs::read_to_string(workspace.join("notes.txt")).unwrap(),
         "kept"
     );
     assert!(!workspace.join(".git/hooks/pre-commit").exists());
     assert_eq!((totals.held, totals.conflicts, totals.failed), (1, 0, 0));
+    // Replaying a confirmed sync still holds the protected hook, with no
+    // uncertainty latch or duplicate mutation of the applied file.
+    let replay = sync(&base, &workspace, &keeper, &mut progress).unwrap();
+    assert_eq!((replay.held, replay.conflicts, replay.failed), (1, 0, 0));
+    assert!(progress.can_sync());
+    assert!(!workspace.join(".git/hooks/pre-commit").exists());
     drop(session);
     let _ = std::fs::remove_dir_all(&root);
 }
