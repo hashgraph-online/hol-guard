@@ -13115,10 +13115,8 @@
         "command.remote.ssh"
       ],
       "expected_action": "review",
-      "expected_effective_segments": [
-        0
-      ],
-      "id": "ssh_custom_connection_6",
+      "expected_effective_segments": [],
+      "id": "ssh_custom_connection_miss_settings_1",
       "rule_id": "command.remote.ssh.custom-connection"
     },
     {
@@ -13128,10 +13126,30 @@
         "command.remote.ssh"
       ],
       "expected_action": "review",
-      "expected_effective_segments": [
-        0
+      "expected_effective_segments": [],
+      "id": "ssh_custom_connection_miss_settings_2",
+      "rule_id": "command.remote.ssh.custom-connection"
+    },
+    {
+      "command": "ssh -N web-1 uptime",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
       ],
-      "id": "ssh_custom_connection_7",
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "ssh_custom_connection_miss_settings_3",
+      "rule_id": "command.remote.ssh.custom-connection"
+    },
+    {
+      "command": "ssh -o PermitLocalCommand=no -o LocalCommand=./run.sh web-1",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "ssh_custom_connection_miss_settings_4",
       "rule_id": "command.remote.ssh.custom-connection"
     },
     {

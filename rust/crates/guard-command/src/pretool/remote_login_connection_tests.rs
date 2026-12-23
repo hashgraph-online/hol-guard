@@ -23,7 +23,6 @@ fn a_login_with_its_own_settings_names_its_rule() {
         "ssh -N web-1",
         "ssh -F ssh.conf -fN web-1",
         "ssh -G -F ssh.conf web-1",
-        "ssh -G -o BatchMode=yes web-1",
         "ssh -F ssh.conf -O check web-1",
         "ssh -F ssh.conf web-1 2>/dev/null",
         "ssh -F ssh.conf web-1 2>&1",
