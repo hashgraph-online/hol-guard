@@ -113,9 +113,10 @@ fn program(own: &str) -> Option<(String, Vec<String>)> {
     Some((name, words.collect()))
 }
 
-/// Whether `sed` or `perl` edits in place with nothing but substitutions that
-/// leave the rest of each file as it was. Options that print only some lines,
-/// scripts read from a file and any other command are not told apart here.
+/// Whether `sed` or `perl` edits one plainly named file in place with nothing
+/// but substitutions of literal text, which leave the rest of it as it was.
+/// BSD `sed` takes the word behind `-i` as a suffix and the next one as its
+/// script, so a second name is not told apart from a script here.
 fn edits_part(name: &str, words: &[&str]) -> bool {
     let options: &[&str] = match name {
         "sed" => &["-i", "-E", "-r", "-e", "-Ei", "-ri", "--in-place"],
@@ -126,42 +127,48 @@ fn edits_part(name: &str, words: &[&str]) -> bool {
     let mut operands = Vec::new();
     let mut words = words.iter().copied();
     while let Some(word) = words.next() {
-        // `-i.bak` keeps a copy as well.
-        let option = word.split('.').next().unwrap_or(word);
-        let backup = option != word && matches!(option, "-i" | "-pi" | "-Ei" | "-ri");
         if !word.starts_with('-') {
             operands.push(word);
             continue;
         }
-        if !options.contains(&option) || (option != word && !backup) {
+        // `-i.bak` keeps a copy as well. A suffix can name another path.
+        let (option, suffix) = word.split_once('.').unwrap_or((word, "bak"));
+        let backup = option == word || matches!(option, "-i" | "-pi" | "-Ei" | "-ri");
+        if !options.contains(&option)
+            || !backup
+            || !suffix.chars().all(|own| own.is_ascii_alphanumeric())
+        {
             return false;
         }
         in_place |= option.contains('i');
         prints |= option.contains('p');
         if option.ends_with('e') && option != "--in-place" {
-            scripted = true;
-            if !words.next().is_some_and(substitutes_part) {
+            if scripted || !words.next().is_some_and(substitutes_part) {
                 return false;
             }
+            scripted = true;
         }
     }
     operands.retain(|word| !word.is_empty());
-    let script = operands.first().copied().filter(|_| name == "sed");
-    in_place && prints && (scripted || script.is_some_and(substitutes_part))
+    if !scripted && (name != "sed" || operands.is_empty() || !substitutes_part(operands.remove(0)))
+    {
+        return false;
+    }
+    // `perl` runs a name such as `make |`.
+    let plain = |own: char| own.is_ascii_alphanumeric() || "._-/".contains(own);
+    in_place && prints && matches!(operands[..], [file] if file.chars().all(plain))
 }
 
-/// Whether a script holds only substitutions of a pattern that starts with two
-/// plain characters, so that a line without them stays.
+/// Whether a script holds only a few substitutions of literal text, so that a
+/// line keeps everything but that text.
 fn substitutes_part(script: &str) -> bool {
-    let named = |pair: &[char]| {
-        pair[0] == '$' && (pair[1].is_ascii_alphanumeric() || "_({!?*@#$-".contains(pair[1]))
-    };
-    let characters: Vec<char> = script.chars().collect();
-    if script.contains(['`', '{', '@', '\n']) || characters.windows(2).any(named) {
+    if script.contains(['`', '$', '{', '}', '[', ']', '@', '\n']) {
         return false;
     }
     let mut rest = script.trim();
+    let mut count = 0;
     while !rest.is_empty() {
+        count += 1;
         // The lines it is limited to.
         let from = rest.trim_start_matches(|own: char| own.is_ascii_digit() || own == ',');
         let Some(own) = from.strip_prefix('s') else {
@@ -173,12 +180,10 @@ fn substitutes_part(script: &str) -> bool {
         let Some((pattern, after)) = up_to(&own[1..], mark) else {
             return false;
         };
-        let Some((_, after)) = up_to(after, mark) else {
+        let Some((new, after)) = up_to(after, mark) else {
             return false;
         };
-        let start = pattern.strip_prefix('^').unwrap_or(pattern);
-        let plain = |own: char| own.is_alphanumeric() || " _-=:\"'<>/,".contains(own);
-        if pattern.contains('|') || start.chars().take_while(|own| plain(*own)).count() < 2 {
+        if count > 3 || !literal(pattern) || new.replace("\\/", "").contains('\\') {
             return false;
         }
         let after =
@@ -191,7 +196,17 @@ fn substitutes_part(script: &str) -> bool {
             rest = next.trim();
         }
     }
-    !script.trim().is_empty()
+    count > 0
+}
+
+/// Whether a pattern matches its own text and no other, in every dialect.
+fn literal(pattern: &str) -> bool {
+    let text = pattern.strip_prefix('^').unwrap_or(pattern);
+    let text = text.replace("\\.", "_").replace("\\/", "/");
+    let plain = |own: char| own.is_alphanumeric() || " _-=:\"'<>/,".contains(own);
+    text.chars().count() > 1
+        && text.chars().all(plain)
+        && text.chars().any(|own| own.is_alphanumeric())
 }
 
 /// What stands before the next `mark` without a backslash, and what follows it.
@@ -260,11 +275,22 @@ mod tests {
         for (edit, held) in [
             ("sed -i 's/port = 1/port = 2/' spare.txt", false),
             ("sed -i '' 's/port = 1/port = 2/' spare.txt", false),
-            ("sed -i.bak -e 's|^port = .*|port = 2|g' spare.txt", false),
+            ("sed -i.bak -e 's|^port = 1|port = 2|g' spare.txt", false),
+            ("sed -i 's/a\\.b/a\\/b/' ./spare.txt", false),
             ("sed -E -i '1s/port/host/; s/one/two/' spare.txt", false),
             ("perl -pi -e 's/port = 1/port = 2/' spare.txt", false),
             ("perl -i -pe 's/port = 1/port = 2/g' spare.txt", false),
-            // These lose what the file held.
+            // These lose what the file held, or may.
+            ("sed -i 's/^port = .*//' spare.txt", true),
+            ("sed -i 's/  .*//' spare.txt", true),
+            ("sed -i 's/ab[/]/;s|xy/;d;#|zz|' spare.txt", true),
+            ("sed -i 's/ab/cd/' d spare.txt", true),
+            ("sed -i 's/ab/c'$'\\x2f;d;#'/ spare.txt", true),
+            ("sed -i -e 's/ab/cd/' {-e,d} spare.txt", true),
+            ("sed -i.a/b -e 's/ab/cd/' spare.txt", true),
+            ("sed -i 's/ab//;s/cd//;s/ef//;s/gh//' spare.txt", true),
+            ("perl -pi.keep/* -e 's/ab/cd/' spare.txt", true),
+            ("perl -pi -e 's/ab/cd/' spare.txt 'make |'", true),
             ("sed -i d spare.txt", true),
             ("sed -i 's/.*//' spare.txt", true),
             ("sed -i 's/p*.*//' spare.txt", true),
