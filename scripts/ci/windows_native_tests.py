@@ -108,11 +108,13 @@ SUITES: dict[str, tuple[Target, ...]] = {
 }
 
 
-def cargo_command(target: Target) -> list[str]:
+def cargo_command(target: Target, configs: list[str]) -> list[str]:
     """Return the locked release build of one test executable."""
+    overrides = [part for config in configs for part in ("--config", config)]
     return [
         "cargo",
         "test",
+        *overrides,
         "--manifest-path",
         "rust/Cargo.toml",
         "--locked",
@@ -141,12 +143,12 @@ def built_executable(messages: str) -> tuple[Path, Path]:
     return found[0]
 
 
-def build(suite: str, directory: Path) -> None:
+def build(suite: str, directory: Path, configs: list[str]) -> None:
     """Compile a suite and copy its executables with a manifest of where each runs."""
     directory.mkdir(parents=True, exist_ok=True)
     manifest = {}
     for target in SUITES[suite]:
-        command = cargo_command(target)
+        command = cargo_command(target, configs)
         completed = subprocess.run(command, cwd=ROOT, stdout=subprocess.PIPE, encoding="utf-8", check=True)
         executable, package = built_executable(completed.stdout)
         kept = f"{target.name}{executable.suffix}"
@@ -199,9 +201,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("action", choices=("build", "run"))
     parser.add_argument("--suite", choices=tuple(SUITES), required=True)
     parser.add_argument("--directory", type=Path, required=True)
+    parser.add_argument("--config", action="append", default=[], help="Extra cargo config file for the build")
     arguments = parser.parse_args(argv)
     if arguments.action == "build":
-        build(arguments.suite, arguments.directory)
+        build(arguments.suite, arguments.directory, arguments.config)
         return 0
     return 1 if run(arguments.suite, arguments.directory) else 0
 
