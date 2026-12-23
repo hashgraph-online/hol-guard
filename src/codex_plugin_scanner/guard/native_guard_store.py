@@ -30,6 +30,8 @@ from .native_runtime_resilience import native_record_resident_failure, native_re
 
 GUARD_STORE_FEATURE = "guard-store-v1"
 CONSUMER_HISTORY_FEATURE = "guard-store-consumer-history-v1"
+POLICY_PROJECTION_FEATURE = "guard-store-policy-decision-projection-v1"
+_POLICY_PROJECTION_METHODS = frozenset({"policy_decision_projection_plan", "policy_decision_projection"})
 GUARD_STORE_MAX_REQUEST_BYTES = 4 * 1024 * 1024
 _REQUEST_SCHEMA = "guard-store-request.v1"
 _RESULT_SCHEMA = "guard-store-result.v1"
@@ -155,7 +157,14 @@ def native_guard_store_call(
     against; callers that have a store pass it rather than let one be opened.
     """
 
-    if not ensure_resident_prerequisite(guard_home, store=prerequisite_store):
+    projection = method in _POLICY_PROJECTION_METHODS
+    # These read-only methods must not mint the master signing key as a
+    # side effect of transport preparation. A lost verifier fails the call.
+    if projection:
+        prerequisite_ready = ensure_resident_prerequisite(guard_home, store=prerequisite_store, provision=False)
+    else:
+        prerequisite_ready = ensure_resident_prerequisite(guard_home, store=prerequisite_store)
+    if not prerequisite_ready:
         raise _unavailable(prerequisite_unavailable_code("native_guard_store_prerequisite_unavailable", guard_home))
     remaining_seconds = deadline_monotonic - time.monotonic()
     if remaining_seconds <= 0:
@@ -186,7 +195,11 @@ def native_guard_store_call(
     # One status serves the request and the health record: resolving it walks
     # and stats the runtime path, and every store call pays for it.
     runtime_status = native_runtime_status()
-    required_feature = GUARD_STORE_FEATURE
+    if projection and (
+        runtime_status.capabilities is None or GUARD_STORE_FEATURE not in runtime_status.capabilities.features
+    ):
+        raise _unavailable("native_guard_store_policy_projection_unavailable")
+    required_feature = POLICY_PROJECTION_FEATURE if projection else GUARD_STORE_FEATURE
     if method == "consumer_artifact_history":
         required_feature = CONSUMER_HISTORY_FEATURE
         capabilities = runtime_status.capabilities
