@@ -52,7 +52,11 @@ pub(super) fn spells_a_value(value: &str, bound: impl Fn(&str) -> bool) -> bool 
 pub(in super::super) fn starts_a_statement_value(text: &str, at: usize) -> bool {
     let splits =
         |character: char| character.is_whitespace() || matches!(character, ';' | '&' | '|');
-    let start = text[..at].rfind(splits).map_or(0, |before| before + 1);
+    // A separator can be a space of more than one byte.
+    let start = text[..at]
+        .char_indices()
+        .rfind(|(_, character)| splits(*character))
+        .map_or(0, |(before, character)| before + character.len_utf8());
     let end = text[at..]
         .find(splits)
         .map_or(text.len(), |after| at + after);

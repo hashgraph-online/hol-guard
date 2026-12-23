@@ -95,8 +95,9 @@ pub(super) fn without_own_tree_writes(text: &str, context: PathContext<'_>) -> O
 }
 
 /// The subcommand of a Git command that writes only its own tree. A folder
-/// `-C` names joins `folders`, and `-c` may set anything `moves_the_tree` does
-/// not name. No option after the subcommand moves the tree. `rebase` can run a
+/// `-C` names joins `folders`, and `-c` may set only what `sets_no_program`
+/// lists: `core.hooksPath` or a filter runs a program that can leave a link
+/// anywhere. No option after the subcommand moves the tree. `rebase` can run a
 /// program between its steps, so its operands are read in full, and any other
 /// option in front of the subcommand leaves the command to the general rule.
 fn own_tree_verb<'a>(rest: &[&'a str], folders: &mut Vec<&'a str>) -> Option<&'a str> {
@@ -107,7 +108,7 @@ fn own_tree_verb<'a>(rest: &[&'a str], folders: &mut Vec<&'a str>) -> Option<&'a
                 folders.push(*folder);
                 rest = after;
             }
-            ["-c", setting, after @ ..] if !setting.starts_with(['$', '"', '\'', '`']) => {
+            ["-c", setting, after @ ..] if sets_no_program(setting) => {
                 rest = after;
             }
             ["--no-pager", after @ ..] => rest = after,
@@ -126,6 +127,14 @@ fn own_tree_verb<'a>(rest: &[&'a str], folders: &mut Vec<&'a str>) -> Option<&'a
                         && word.contains(['x', 'i']))
     };
     (OWN_TREE.contains(verb) && !operands.iter().any(runs_a_program)).then_some(*verb)
+}
+
+/// Whether a `-c` setting only names a person, a colour or a message.
+fn sets_no_program(setting: &str) -> bool {
+    let setting = setting.to_ascii_lowercase();
+    ["user.", "color.", "advice.", "commit.gpgsign="]
+        .iter()
+        .any(|known| setting.starts_with(known))
 }
 
 /// Whether the text can point Git at another working tree, or at one an
@@ -222,7 +231,10 @@ fn root(folder: &Path) -> Option<PathBuf> {
 }
 
 /// Whether a redirect target is an absolute literal path outside every root.
-/// The part of the path that already exists is read through its links.
+/// The part of the path that already exists is read through its links. A
+/// target that is a link itself, dangling or not, names a file this path does
+/// not show, and a link on the way to it must lead straight to its folder: a
+/// second link behind it could stand in the tree Git writes.
 fn stands_outside(target: &str, roots: &[PathBuf]) -> bool {
     let Some(target) = plain(target).map(Path::new) else {
         return false;
@@ -231,6 +243,26 @@ fn stands_outside(target: &str, roots: &[PathBuf]) -> bool {
         || target
             .components()
             .any(|part| matches!(part, Component::ParentDir))
+    {
+        return false;
+    }
+    let is_link = |path: &Path| {
+        std::fs::symlink_metadata(path).is_ok_and(|found| found.file_type().is_symlink())
+    };
+    let leads_straight = |link: &Path| {
+        let place = std::fs::canonicalize(link).ok();
+        let hop = link
+            .parent()
+            .and_then(|parent| std::fs::canonicalize(parent).ok())
+            .zip(std::fs::read_link(link).ok())
+            .map(|(parent, to)| parent.join(to));
+        place.is_some() && place == hop
+    };
+    if is_link(target)
+        || !target
+            .ancestors()
+            .skip(1)
+            .all(|parent| !is_link(parent) || leads_straight(parent))
     {
         return false;
     }

@@ -18,8 +18,9 @@ use super::command_words;
 /// -l b > n.txt` copies a file and counts lines, yet the `-l` of `wc` made the
 /// copy a hard link and blocked the line outright, with no approval left to
 /// give it. A command whose words this split may not hold whole is read with
-/// the words of the entire text (see `holds_its_words`).
-pub(super) fn creates_links(literal: &str) -> bool {
+/// the words of the entire text (see `holds_its_words`). `text` is the command
+/// as written, whose quotes `literal` may have lost.
+pub(super) fn creates_links(literal: &str, text: &str) -> bool {
     let separator = |character: char| {
         matches!(
             character,
@@ -32,25 +33,77 @@ pub(super) fn creates_links(literal: &str) -> bool {
         at += piece.len();
         let next = literal[at..].chars().next();
         at += next.map_or(0, char::len_utf8);
-        let whole = !renamed && holds_its_words(piece, next);
+        let whole = !renamed && holds_its_words(piece, next, text);
         command_words(piece).any(|word| makes_links(word, if whole { piece } else { literal }))
     })
 }
 
 /// Whether `piece`, cut from its text at `next`, spells every word its command
 /// receives. A quote left open, an escape, a brace, a glob or a line that goes
-/// on can each add an option this piece does not show, and so can a value; one
-/// with a path behind it, as in `$out/a.txt`, is a file.
-fn holds_its_words(piece: &str, next: Option<char>) -> bool {
+/// on can each add an option this piece does not show, and so can a value. One
+/// with a path beside it, as in `"$out/a.txt"`, is a file. The shell splits a
+/// bare `$out/a.txt` at the blanks its value holds, so without the quotes
+/// `text` must not give the name such a value (see `may_hold_a_blank`).
+fn holds_its_words(piece: &str, next: Option<char>, text: &str) -> bool {
     !matches!(next, Some('(' | '{' | '}' | '`'))
         && !piece.contains(['\\', '*', '?', '['])
         && !["xargs", "parallel"]
             .iter()
             .any(|word| piece.contains(word))
-        && piece
-            .split_whitespace()
-            .all(|word| !word.contains('$') || word.contains('/'))
+        && piece.split_whitespace().all(|word| {
+            !word.contains('$')
+                || word.contains('/') && (in_double_quotes(word) || !may_split(word, text))
+        })
         && !leaves_a_quote_open(piece)
+}
+
+/// Whether one pair of double quotes holds the whole of `word`.
+fn in_double_quotes(word: &str) -> bool {
+    word.strip_prefix('"')
+        .and_then(|rest| rest.strip_suffix('"'))
+        .is_some_and(|inner| !inner.contains('"'))
+}
+
+/// Whether a value in `word` can add words of its own: anything but a plain
+/// `$NAME` or `${NAME}`, or a name `text` may give a value with a blank.
+fn may_split(word: &str, text: &str) -> bool {
+    word.split('$').skip(1).any(|part| {
+        let braced = part.strip_prefix('{');
+        let part = braced.unwrap_or(part);
+        let name = &part[..name_length(part)];
+        name.is_empty()
+            || braced.is_some() && !part[name.len()..].starts_with('}')
+            || may_hold_a_blank(name, text)
+    })
+}
+
+fn name_length(text: &str) -> usize {
+    text.find(|character: char| !(character.is_ascii_alphanumeric() || character == '_'))
+        .unwrap_or(text.len())
+}
+
+/// Whether `text` names `name` anywhere but in an expansion or in front of a
+/// value of plain path characters or `$(mktemp -d)`. A `for`, a `read`, a
+/// quoted value and one another variable builds can each hold a blank.
+fn may_hold_a_blank(name: &str, text: &str) -> bool {
+    text.match_indices(name).any(|(at, _)| {
+        let after = &text[at + name.len()..];
+        let before = &text[..at];
+        let part_of_a_longer_name = name_length(after) > 0
+            || before.ends_with(|c: char| c.is_ascii_alphanumeric() || c == '_');
+        if part_of_a_longer_name || before.ends_with('$') || before.ends_with("${") {
+            return false;
+        }
+        let Some(value) = after.strip_prefix('=') else {
+            return true;
+        };
+        let value = value.strip_prefix("$(mktemp -d)").unwrap_or(value);
+        let end = value
+            .find(|c: char| !(c.is_ascii_alphanumeric() || "/._-+,@:".contains(c)))
+            .unwrap_or(value.len());
+        value.starts_with('-')
+            || !value[end..].is_empty() && !value[end..].starts_with([' ', '\n', ';', '&'])
+    })
 }
 
 fn leaves_a_quote_open(piece: &str) -> bool {
@@ -149,7 +202,7 @@ fn makes_links(word: &str, text: &str) -> bool {
 /// link is written out once per pass, so that a later pass's write is read
 /// after the link an earlier pass left.
 pub(crate) fn may_leave_a_link(text: &str) -> bool {
-    creates_links(&without_angles(&super::unquoted_literal(text)))
+    creates_links(&without_angles(&super::unquoted_literal(text)), text)
 }
 
 /// Whether a program that can leave a link (see `creates_links`) may run
@@ -168,7 +221,7 @@ pub(crate) fn may_leave_a_link(text: &str) -> bool {
 /// before `git checkout` writes after it. Every `>` counts as a write here,
 /// quoted or not, so the part read can only grow.
 pub(super) fn link_precedes_a_write(text: &str, literal: &str) -> bool {
-    if !creates_links(literal) {
+    if !creates_links(literal, text) {
         return false;
     }
     // Read from the words with quotes removed: the shell strips them before
@@ -187,9 +240,10 @@ pub(super) fn link_precedes_a_write(text: &str, literal: &str) -> bool {
         return true;
     };
     repeats_or_overlaps
-        || creates_links(&without_angles(&super::unquoted_literal(
-            &text[..last_write],
-        )))
+        || creates_links(
+            &without_angles(&super::unquoted_literal(&text[..last_write])),
+            text,
+        )
 }
 
 /// Whether a Git subcommand group lays down a working tree. `worktree` and

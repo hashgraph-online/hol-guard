@@ -108,6 +108,9 @@ fn a_write_the_tree_could_redirect_keeps_the_failure() {
         "export GIT_WORK_TREE=SCRATCH; git checkout main; make check > SCRATCH/o.log",
         "git -c Core.WorkTree=SCRATCH checkout main; make check > SCRATCH/o.log",
         "git -c include.path=SCRATCH/c checkout main; make check > SCRATCH/o.log",
+        "git -c core.hooksPath=SCRATCH/h checkout main; make check > SCRATCH/o.log",
+        "git -c Core.HooksPath=SCRATCH/h checkout main; make check > SCRATCH/o.log",
+        "git -c filter.x.smudge=tool checkout main; make check > SCRATCH/o.log",
         "git -c \"$setting\" checkout main; make check > SCRATCH/o.log",
         "eval cd SCRATCH; git checkout main; make check > SCRATCH/o.log",
         "cd REPO/missing; git checkout main; make check > SCRATCH/o.log",
@@ -121,6 +124,32 @@ fn a_write_the_tree_could_redirect_keeps_the_failure() {
         "git checkout main; tar -xf a.tar; make check > SCRATCH/o.log",
     ] {
         assert_eq!(decision(&place, "REPO", command).1, FAILED, "{command}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_target_that_is_a_link_keeps_the_failure() {
+    use std::os::unix::fs::symlink;
+    let place = place();
+    let at = |path: &str| format!("{}/{path}", place.scratch);
+    symlink(format!("{}/o.log", place.repo), at("into.log")).unwrap();
+    std::fs::write(at("real.log"), "").unwrap();
+    symlink(at("real.log"), at("beside.log")).unwrap();
+    // A folder reached through a link that stands in the tree.
+    std::fs::create_dir(at("far")).unwrap();
+    symlink(at("far"), format!("{}/src/hop", place.repo)).unwrap();
+    symlink(format!("{}/src/hop", place.repo), at("near")).unwrap();
+    symlink(at("far"), at("direct")).unwrap();
+    for target in ["into.log", "beside.log", "near/o.log"] {
+        let command = format!("git checkout main; make check > SCRATCH/{target}");
+        assert_eq!(decision(&place, "REPO", &command).1, FAILED, "{command}");
+    }
+    for target in ["real.log", "far/o.log", "direct/o.log"] {
+        let command = format!("git checkout main; make check > SCRATCH/{target}");
+        let found = decision(&place, "REPO", &command);
+        assert_eq!(found.0, "review", "{command}: {}", found.1);
+        assert_ne!(found.1, FAILED, "{command}");
     }
 }
 
@@ -201,5 +230,28 @@ fn a_relative_folder_is_read_from_every_folder_before_it() {
         "cd $there; git checkout main; make check > SCRATCH/o.log",
     ] {
         assert!(!read(command, true), "{command}");
+    }
+}
+
+#[test]
+fn a_copy_whose_words_may_split_keeps_the_failure() {
+    let place = place();
+    for command in [
+        "args=\"-s REPO/a\"; cp $args/.profile out; wc -l out; echo changed > out",
+        "f=\"a -s\"; cp src/$f/b out; wc -l out; echo changed > out",
+        "f='a -s'; cp src/$f/b out; wc -l out; echo changed > out",
+        "f=a\\ -s; cp src/$f/b out; wc -l out; echo changed > out",
+        "f=a; f+=' -s'; cp src/$f/b out; wc -l out; echo changed > out",
+        "read -r f; cp src/$f/b out; wc -l out; echo changed > out",
+    ] {
+        assert_eq!(decision(&place, "REPO", command).1, FAILED, "{command}");
+    }
+    for command in [
+        "cp \"$out/a.txt\" b; wc -l b > n.txt",
+        "cp a.txt b; wc -l b > n.txt",
+        "D=/srv/w; cp a.txt $D/b; wc -l a.txt > n.txt",
+        "D=$(mktemp -d); cp a.txt $D/b; wc -l a.txt > n.txt",
+    ] {
+        assert_ne!(decision(&place, "REPO", command).1, FAILED, "{command}");
     }
 }

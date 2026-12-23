@@ -85,21 +85,38 @@ fn program_position(words: &[(usize, &str)]) -> Option<Option<usize>> {
     let Some((_, program)) = words.get(at) else {
         return Some(None);
     };
-    let operands = words[at + 1..].iter().map(|(_, word)| *word);
+    let mut operands = without_redirects(words[at + 1..].iter().map(|(_, word)| *word));
     let ordinary = match *program {
         "for" | "select" => operands.take(1).all(ordinary_shell_variable),
         "read" => operands
-            .take_while(|word| !word.contains(['<', '>']))
             .filter(|word| !word.starts_with('-'))
             .all(ordinary_shell_variable),
-        "export" | "declare" | "typeset" | "readonly" | "local" => operands
-            .take_while(|word| !word.contains(['<', '>']) || is_assignment(word))
-            .all(|word| is_assignment(word) && sets_an_ordinary_name(word)),
+        "export" | "declare" | "typeset" | "readonly" | "local" => {
+            operands.all(|word| is_assignment(word) && sets_an_ordinary_name(word))
+        }
         "unset" | "mapfile" | "readarray" | "getopts" | "enable" | "hash" | "set" | "setopt"
         | "shopt" => false,
         _ => true,
     };
     ordinary.then_some(Some(at))
+}
+
+/// The operands without the redirects between them. A redirect ends no
+/// command: `read -r < list.txt PATH` still sets `PATH`. A word that glues one
+/// to other text, as in `PATH<list.txt`, stays, and no check accepts it.
+fn without_redirects<'a>(words: impl Iterator<Item = &'a str>) -> impl Iterator<Item = &'a str> {
+    let mut target = false;
+    words.filter(move |word| {
+        if std::mem::take(&mut target) {
+            return false;
+        }
+        let redirect = word.trim_start_matches(|c: char| c.is_ascii_digit());
+        if !redirect.starts_with(['<', '>']) || redirect.starts_with("<(") {
+            return true;
+        }
+        target = redirect.trim_start_matches(['<', '>', '|', '&']).is_empty();
+        false
+    })
 }
 
 /// Whether `NAME=...` sets a name no shell or program reads for itself.

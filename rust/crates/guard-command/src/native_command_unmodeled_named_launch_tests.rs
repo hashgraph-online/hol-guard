@@ -60,6 +60,8 @@ fn a_name_that_steers_programs_keeps_the_failure() {
         "for f in $(cat p); do PYTHONPATH=$f python3 -m pytest -q; done",
         "export LD_PRELOAD=$(cat p); for j in 1 2; do python3 -m pytest -q; done",
         "s=$(cat a); for j in 1 2; do read PATH < l; python3 -m pytest -q $s; done",
+        "s=$(cat a); for j in 1 2; do read -r < l PATH; python3 -m pytest -q $s; done",
+        "s=$(cat a); for j in 1 2; do read -r <l PATH; python3 -m pytest -q $s; done",
     ] {
         assert_eq!(
             decision(&controls, command),
@@ -86,6 +88,13 @@ fn only_a_launch_that_names_its_script_first_is_left_out() {
         ("do timeout 60 bash -c x", Some("do bash -c x")),
         ("bash a.sh; sh -c \"$s\"", Some("true a.sh; sh -c \"$s\"")),
         ("bash $s", None),
+        ("read -r < l PATH; bash a.sh", None),
+        ("read -r 0<l PATH; bash a.sh", None),
+        ("export > l PATH=/srv/bin; bash a.sh", None),
+        (
+            "read -r < l name; bash a.sh",
+            Some("read -r < l name; true a.sh"),
+        ),
         ("bash", None),
         ("bash -s a.sh", None),
         ("\"bash\" a.sh", None),

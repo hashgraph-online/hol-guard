@@ -80,3 +80,12 @@ fn a_built_value_keeps_the_stop_of_what_it_reaches() {
         assert_ne!(decision(&controls, command).0, "allow", "{command}");
     }
 }
+
+#[test]
+fn a_wide_space_in_front_of_a_value_is_read_whole() {
+    for space in ['\u{2003}', '\u{a0}', '\u{3000}'] {
+        let text = format!("echo a{space}g=src/$f");
+        let at = text.find('$').unwrap();
+        assert!(!super::starts_a_statement_value(&text, at), "{space:?}");
+    }
+}
