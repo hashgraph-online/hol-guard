@@ -16,6 +16,10 @@ fn a_statement_that_runs_the_control_command_is_found() {
         // Quotes that spell a word another way.
         "for f in $D; do hol-guard $'uninstall'; done",
         "for f in $D; do hol-guard $'un\\x69nstall'; done",
+        "for f in $D; do hol-guard $'uninstall\\0'; done",
+        "for f in $D; do hol-guard $'uninstall\\x00 now'; done",
+        "for f in $D; do hol-guard $'un\\x69nstall\\c@'; done",
+        "for f in $D; do hol-guard $'unin\\u0000'stall; done",
         "for f in $D; do $'hol-gu\\141rd' uninstall; done",
         "for f in $D; do hol-guard $\"uninstall\"; done",
         "for f in $D; do hol-gu\"\"ard un\\install; done",

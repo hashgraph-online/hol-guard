@@ -137,7 +137,7 @@ pub(super) fn without_inert_text(text: &str) -> Option<String> {
 /// with a quote of its own, or an escape that is not read, is left alone.
 fn write_spelled(chars: &[char], quote: usize, out: &mut [char]) -> Option<usize> {
     let dollar = quote - 1;
-    let (word, close) = ansi_c_word(chars, dollar)?;
+    let (word, close) = ansi_c_word(chars, dollar).or_else(|| word_cut_at_nul(chars, dollar))?;
     let word: Vec<char> = word.chars().collect();
     let end = quote + word.len();
     if word.contains(&'\'') || end > close {
@@ -148,4 +148,40 @@ fn write_spelled(chars: &[char], quote: usize, out: &mut [char]) -> Option<usize
     out[quote..end].copy_from_slice(&word);
     out[end] = '\'';
     Some(close)
+}
+
+/// The word `$'…'` spells when it holds an escaped NUL: Bash ends the word
+/// there, so `$'uninstall\0 now'` is `uninstall`. Gives the place of the
+/// closing quote too.
+fn word_cut_at_nul(chars: &[char], dollar: usize) -> Option<(String, usize)> {
+    let (mut at, mut nul) = (dollar + 2, None);
+    while *chars.get(at)? != '\'' {
+        if chars[at] == '\\' {
+            if nul.is_none() && spells_nul(&chars[at + 1..]) {
+                nul = Some(at);
+            }
+            at += 1;
+        }
+        at += 1;
+    }
+    let mut kept = chars[dollar..nul?].to_vec();
+    kept.push('\'');
+    Some((ansi_c_word(&kept, 0)?.0, at))
+}
+
+/// Whether the escape whose backslash stands before `rest` is a NUL.
+fn spells_nul(rest: &[char]) -> bool {
+    let (digits, radix, most) = match rest {
+        ['c', '@', ..] => return true,
+        ['x', digits @ ..] => (digits, 16, 2),
+        ['u', digits @ ..] => (digits, 16, 4),
+        ['U', digits @ ..] => (digits, 16, 8),
+        digits => (digits, 8, 3),
+    };
+    let mut read = digits
+        .iter()
+        .take(most)
+        .take_while(|c| c.is_digit(radix))
+        .peekable();
+    read.peek().is_some() && read.all(|digit| *digit == '0')
 }
