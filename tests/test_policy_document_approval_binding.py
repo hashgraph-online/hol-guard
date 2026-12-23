@@ -10,6 +10,7 @@ from codex_plugin_scanner.guard.approval_gate import (
     require_high_risk,
     update_settings,
 )
+from codex_plugin_scanner.guard.cli import commands as command
 from codex_plugin_scanner.guard.policy_document import GuardPolicyDocument
 from codex_plugin_scanner.guard.policy_document_authority import policy_import_approval_binding
 from codex_plugin_scanner.guard.policy_document_compile import compile_policy_document
@@ -27,7 +28,6 @@ def test_cli_issues_document_bound_grant(
     import json
 
     from codex_plugin_scanner.cli import main
-    from codex_plugin_scanner.guard.cli import commands as command
     from codex_plugin_scanner.guard.policy_document_io import write_private_policy_text
 
     home = tmp_path / "cli-home"

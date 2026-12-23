@@ -4,48 +4,95 @@ use crate::browser_first_party_drivers::first_party_browser_drivers;
 use guard_contracts::BrowserScriptTouchV1;
 use serde_json::json;
 
+fn sign_in_load(
+    workspace: &Path,
+    name: &str,
+    hidden: bool,
+    inspect_file_metadata: bool,
+) -> BrowserSignInFileV1 {
+    let secret = move |_: &str| hidden;
+    let places = CallPlaces {
+        workspace: Some(workspace),
+        home: None,
+        secret: &secret,
+        inspect_file_metadata,
+    };
+    sign_in_file(BrowserSignInFileUseV1::Load, Some(name), &places)
+}
+
 #[test]
-fn a_loaded_file_counts_its_sites_and_nothing_else() {
+fn a_loaded_file_shows_metadata_without_reading_sites() {
     let folder = tempfile::tempdir().expect("folder");
     let path = folder.path().join("state.json");
     let state = json!({
         "cookies": [
             {"name": "a", "value": "synthetic", "domain": ".example.test"},
-            {"name": "b", "value": "synthetic", "domain": "app.example.test"},
-            {"name": "c", "value": "synthetic", "domain": "other.test"}
+            {"name": "b", "value": "synthetic", "domain": "other.test"}
         ],
         "origins": [{"origin": "https://third.test", "localStorage": []}]
-    });
-    std::fs::write(&path, state.to_string()).expect("written");
-    assert_eq!(sites_inside(&path), Some(3));
-    std::fs::write(&path, "{\"theme\": \"dark\"}").expect("written");
-    assert_eq!(sites_inside(&path), None);
-    std::fs::write(&path, "not json").expect("written");
-    assert_eq!(sites_inside(&path), None);
-    assert_eq!(sites_inside(folder.path()), None);
+    })
+    .to_string();
+    std::fs::write(&path, &state).expect("written");
+    let facts = sign_in_load(folder.path(), "state.json", false, true);
+    assert_eq!(facts.sites, None);
+    let file = facts.file.expect("file");
+    assert_eq!(file.name, "state.json");
+    assert_eq!(file.size, Some(state.len() as u64));
+    assert_eq!(file.strict, None);
 }
 
 #[test]
-fn a_secret_shaped_file_name_is_marked_and_never_opened() {
+fn a_redacted_file_name_is_hidden_in_cards_and_previews() {
     let folder = tempfile::tempdir().expect("folder");
     std::fs::write(folder.path().join("state.json"), "{\"cookies\": []}").expect("written");
-    let facts = |hidden: bool| {
-        let secret = move |_: &str| hidden;
-        let places = CallPlaces {
-            workspace: Some(folder.path()),
-            home: None,
-            secret: &secret,
-            open_files: true,
-        };
-        sign_in_file(BrowserSignInFileUseV1::Load, Some("state.json"), &places)
-    };
-    assert_eq!(facts(false).sites, Some(0));
-    let hidden = facts(true);
-    assert_eq!(hidden.sites, None);
-    assert_eq!(
-        hidden.file.expect("file").strict,
-        Some(BrowserUploadStrictV1::SecretShaped)
-    );
+    for inspect_file_metadata in [false, true] {
+        let facts = sign_in_load(folder.path(), "state.json", true, inspect_file_metadata);
+        assert_eq!(facts.sites, None);
+        let file = facts.file.expect("file");
+        assert_eq!(file.name, "Hidden sign-in file");
+        assert_eq!(file.size, None);
+        assert_eq!(file.strict, Some(BrowserUploadStrictV1::SecretShaped));
+    }
+}
+
+#[test]
+fn secret_shaped_and_outside_files_have_no_path_size_or_sites() {
+    let folder = tempfile::tempdir().expect("workspace");
+    let outside = tempfile::tempdir().expect("outside");
+    let outside_file = outside.path().join("state.json");
+    let state = r#"{"cookies":[{"domain":"example.test"}]}"#;
+    std::fs::write(folder.path().join(".env"), state).expect("written");
+    std::fs::write(&outside_file, state).expect("written");
+    for (name, strict) in [
+        (".env", BrowserUploadStrictV1::SecretShaped),
+        (
+            outside_file.to_str().expect("path"),
+            BrowserUploadStrictV1::OutsideWorkspace,
+        ),
+    ] {
+        let facts = sign_in_load(folder.path(), name, false, true);
+        assert_eq!(facts.sites, None);
+        let file = facts.file.expect("file");
+        assert_eq!(file.name, "Hidden sign-in file");
+        assert_eq!(file.size, None);
+        assert_eq!(file.strict, Some(strict));
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_sign_in_symlink_outside_the_workspace_shows_no_target_metadata() {
+    let folder = tempfile::tempdir().expect("workspace");
+    let outside = tempfile::tempdir().expect("outside");
+    let outside_file = outside.path().join("state.json");
+    std::fs::write(&outside_file, r#"{"cookies":[{"domain":"example.test"}]}"#).expect("written");
+    std::os::unix::fs::symlink(&outside_file, folder.path().join("state.json")).expect("link");
+    let facts = sign_in_load(folder.path(), "state.json", false, true);
+    assert_eq!(facts.sites, None);
+    let file = facts.file.expect("file");
+    assert_eq!(file.name, "Hidden sign-in file");
+    assert_eq!(file.size, None);
+    assert_eq!(file.strict, Some(BrowserUploadStrictV1::OutsideWorkspace));
 }
 
 fn facts_of(server: &str, tool: &str, arguments: Value) -> BrowserCallFactsV1 {
@@ -66,7 +113,7 @@ fn facts_with(
         workspace: None,
         home: None,
         secret,
-        open_files: true,
+        inspect_file_metadata: true,
     };
     call_facts(&matched, arguments.as_object().expect("object"), &places)
 }

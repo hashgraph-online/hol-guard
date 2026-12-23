@@ -2,7 +2,7 @@ use std::fs;
 
 use serde_json::{json, Map, Value};
 
-use super::upload_files;
+use super::{one_file, upload_files};
 use guard_contracts::BrowserUploadStrictV1;
 
 fn args(value: Value) -> Map<String, Value> {
@@ -20,6 +20,35 @@ fn tree() -> (tempfile::TempDir, std::path::PathBuf, std::path::PathBuf) {
     fs::write(home.join(".ssh/id_ed25519"), b"k").expect("key");
     fs::write(home.join("notes.txt"), b"notes").expect("notes");
     (root, home, workspace)
+}
+
+#[test]
+fn a_sign_in_metadata_lookup_omits_strict_sizes_without_changing_uploads() {
+    let (_root, home, workspace) = tree();
+    let (_, benign) = one_file("reports/summary.pdf", Some(&workspace), Some(&home));
+    assert_eq!(benign.size, Some(10));
+    assert_eq!(benign.strict, None);
+
+    let notes = home.join("notes.txt");
+    let outside = notes.to_str().expect("path");
+    for (name, strict, size) in [
+        (".env", BrowserUploadStrictV1::SecretShaped, 3),
+        (outside, BrowserUploadStrictV1::OutsideWorkspace, 5),
+    ] {
+        let (_, restricted) = one_file(name, Some(&workspace), Some(&home));
+        assert_eq!(restricted.strict, Some(strict));
+        assert_eq!(restricted.size, None);
+
+        // The upload card retains its preexisting file-size behavior.
+        let uploaded = upload_files(
+            &args(json!({"paths": [name]})),
+            Some(&workspace),
+            Some(&home),
+        );
+        assert_eq!(uploaded.files.len(), 1);
+        assert_eq!(uploaded.files[0].strict, Some(strict));
+        assert_eq!(uploaded.files[0].size, Some(size));
+    }
 }
 
 #[test]

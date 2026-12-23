@@ -8,8 +8,8 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import cast
 
-from codex_plugin_scanner.guard.runtime.command_activity_api_contract import CommandActivityAnalyticsQuery
 from codex_plugin_scanner.guard.store import GuardStore
+from scripts.ci.command_activity_api_oracle import CommandActivityAnalyticsQuery
 from tests.guard_command_activity_api_support import evidence, seed
 from tests.guard_command_activity_read_shims import command_activity_analytics
 from tests.native_store_shims import record_command_activity
