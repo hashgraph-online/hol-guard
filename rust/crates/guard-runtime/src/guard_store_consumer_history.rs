@@ -52,7 +52,9 @@ fn fits_legacy_response(value: &Value) -> bool {
             }
             Ok(bytes.len())
         }
-        fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
     }
     serde_json::to_writer(&mut Count(0), value).is_ok()
 }
@@ -73,7 +75,11 @@ fn push_bounded(items: &mut Vec<Value>, used: &mut usize, item: Value) -> bool {
     true
 }
 
-fn events(connection: &Connection, artifact_id: &str, limits: &DecodeLimits) -> StoreResult<Option<Vec<Value>>> {
+fn events(
+    connection: &Connection,
+    artifact_id: &str,
+    limits: &DecodeLimits,
+) -> StoreResult<Option<Vec<Value>>> {
     let mut names = Vec::new();
     let mut used = 0;
     let mut remaining = EVENT_LIMIT;
@@ -83,7 +89,9 @@ fn events(connection: &Connection, artifact_id: &str, limits: &DecodeLimits) -> 
         // masking. Never move the artifact filter ahead of this limit.
         let args = json!({"limit": remaining, "before": before});
         let page = crate::guard_store_cloud_events::list_log(
-            connection, "list_events", &Args(args.as_object().ok_or(INVALID)?),
+            connection,
+            "list_events",
+            &Args(args.as_object().ok_or(INVALID)?),
         )?;
         if !fits_legacy_response(&page) {
             return Ok(None);
@@ -141,7 +149,10 @@ fn advisory_projection(payload: &Value, publisher: &str) -> Option<Option<Value>
     };
     let signature = optional_bool(payload.get("signatureVerified"))?;
     let attestation = optional_bool(payload.get("attestationVerified"))?;
-    let advisory_id = payload.get("advisoryId").and_then(Value::as_str).filter(|s| !s.is_empty());
+    let advisory_id = payload
+        .get("advisoryId")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty());
     Some(Some(json!({
         "severity": severity,
         "signature_verified": signature,
@@ -150,7 +161,11 @@ fn advisory_projection(payload: &Value, publisher: &str) -> Option<Option<Value>
     })))
 }
 
-fn advisories(connection: &Connection, publisher: Option<&str>, limits: &DecodeLimits) -> StoreResult<Option<Vec<Value>>> {
+fn advisories(
+    connection: &Connection,
+    publisher: Option<&str>,
+    limits: &DecodeLimits,
+) -> StoreResult<Option<Vec<Value>>> {
     let mut selected = Vec::new();
     let mut used = 0;
     let Some(publisher) = publisher else {
@@ -163,7 +178,8 @@ fn advisories(connection: &Connection, publisher: Option<&str>, limits: &DecodeL
          length(cast(payload_json as blob)) + length(cast(updated_at as blob)) as raw_bytes \
          from publisher_cache order by updated_at desc, rowid asc limit ?) \
          where raw_bytes > ?)",
-        (ADVISORY_LIMIT as i64, ADVISORY_RAW_ROW_BYTES), |row| row.get(0),
+        (ADVISORY_LIMIT as i64, ADVISORY_RAW_ROW_BYTES),
+        |row| row.get(0),
     )?;
     if oversized {
         return Ok(None);
@@ -173,7 +189,10 @@ fn advisories(connection: &Connection, publisher: Option<&str>, limits: &DecodeL
     while remaining > 0 {
         // Same raw pagination and tie ordering as list_cached_advisories.
         let args = json!({"limit": remaining, "after": after});
-        let page = crate::guard_store_advisory_cache::cli_raw_page(connection, &Args(args.as_object().ok_or(INVALID)?))?;
+        let page = crate::guard_store_advisory_cache::cli_raw_page(
+            connection,
+            &Args(args.as_object().ok_or(INVALID)?),
+        )?;
         if !fits_legacy_response(&page) {
             return Ok(None);
         }
