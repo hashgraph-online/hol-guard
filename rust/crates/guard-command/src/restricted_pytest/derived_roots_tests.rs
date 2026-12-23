@@ -424,3 +424,17 @@ fn an_oversized_manifest_grants_nothing() {
     .unwrap();
     assert!(declared(&workspace, None, None).is_empty());
 }
+
+#[cfg(unix)]
+#[test]
+fn a_folder_of_another_account_is_not_lent_by_a_manifest() {
+    use std::os::unix::fs::MetadataExt;
+
+    let (_parent, workspace) = layout(&["core"]);
+    assert!(super::same_owner(&sibling(&workspace, "core"), &workspace));
+    let root = Path::new("/");
+    if fs::metadata(root).unwrap().uid() != fs::metadata(&workspace).unwrap().uid() {
+        assert!(!super::same_owner(root, &workspace));
+    }
+    assert!(!super::same_owner(&sibling(&workspace, "gone"), &workspace));
+}
