@@ -311,7 +311,7 @@ def run_case(
                 if scenario.commands != (WATCH_COMMAND,) or scenario.prompt != WATCH_PROMPT:
                     raise ValueError("Watch fixture contract changed")
                 guard_home = fixture.root / "guard-home"
-                guard_home.mkdir(mode=0o700)
+                guard_home.mkdir(mode=0o700, exist_ok=True)
                 (guard_home / "config.toml").write_text('protection_posture = "watch"\nmode = "observe"\n')
             lap("relay")
             active_phase = "daemon"
