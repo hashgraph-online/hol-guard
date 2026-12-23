@@ -148,9 +148,6 @@ pub(crate) fn evaluate_isolated(envelope: GuardHookEnvelopeV2) -> Result<Vec<u8>
     let guard_home = std::path::PathBuf::from(&envelope.source.guard_home);
     let result = validate_envelope_shape(&envelope)
         .and_then(|_| evaluate_validated_envelope(envelope, None, None, (), false));
-    // Browser strip records are deliberately asynchronous. Finish writes
-    // queued by this isolated evaluation before deleting their fixture.
-    crate::browser_live::call::flush_records_for_test();
     remove_fixture(&guard_home);
     result
 }
