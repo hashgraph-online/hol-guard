@@ -1,6 +1,7 @@
 //! Ctrl-C while `browser-driver draft` waits for a tool list stops the server it started.
 #![cfg(unix)]
 
+use std::ffi::OsString;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::process::{Command, Stdio};
@@ -9,6 +10,17 @@ use std::time::{Duration, Instant};
 
 use nix::sys::signal::{kill, Signal};
 use nix::unistd::Pid;
+
+/// See `optional_command_authoring.rs`: nextest archives move the binary.
+fn runtime_binary() -> OsString {
+    [
+        "NEXTEST_BIN_EXE_hol-guard-runtime",
+        "NEXTEST_BIN_EXE_hol_guard_runtime",
+    ]
+    .into_iter()
+    .find_map(std::env::var_os)
+    .unwrap_or_else(|| env!("CARGO_BIN_EXE_hol-guard-runtime").into())
+}
 
 fn wait_for<T>(what: &str, mut ready: impl FnMut() -> Option<T>) -> T {
     let deadline = Instant::now() + Duration::from_secs(20);
@@ -38,7 +50,7 @@ fn an_interrupt_while_listing_stops_the_server_and_writes_nothing() {
     fs::set_permissions(&server, fs::Permissions::from_mode(0o755)).unwrap();
     let output = folder.path().join("drafted.json");
     // A relative command also proves the server starts from the caller's folder.
-    let mut draft = Command::new(env!("CARGO_BIN_EXE_hol-guard-runtime"))
+    let mut draft = Command::new(runtime_binary())
         .args(["browser-driver", "draft", "--command", "./silent-server"])
         .args(["--slug", "silent", "--server", "silent", "--output"])
         .arg(&output)
