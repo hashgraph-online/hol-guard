@@ -15,6 +15,9 @@
 /// Options of `rg` whose value is a file pattern, often left unquoted.
 const PATTERN_OPTIONS: &[&str] = &["-g", "--glob", "--iglob"];
 
+#[path = "option_patterns_expansion.rs"]
+mod expansion;
+
 /// One word as typed, and where its first character that is not a quote sits.
 struct Typed {
     text: String,
@@ -37,6 +40,16 @@ impl Typed {
                     && (self.rest().contains(',') || self.rest().contains(".."))))
     }
 
+    /// Whether the word is a set of punctuation, as in `awk -F [,:]`. File
+    /// names it matches are one of these characters each, and none of them is
+    /// a program `awk` runs, so a second match ends in a syntax error.
+    fn is_punctuation_set(&self) -> bool {
+        self.rest()
+            .strip_prefix('[')
+            .and_then(|set| set.strip_suffix(']'))
+            .is_some_and(|set| !set.is_empty() && set.chars().all(|c| ",:|=%@".contains(c)))
+    }
+
     /// The name of the variable the word starts with. `$'\t'` and `$"text"`
     /// are quoted text.
     fn starting_variable(&self) -> Option<&str> {
@@ -56,7 +69,7 @@ pub(super) fn may_become_an_option(
     command: &str,
     segment: &crate::CommandSegmentV1,
 ) -> bool {
-    if !matches!(basename, "awk" | "rg" | "fd") {
+    if !matches!(basename, "awk" | "rg" | "fd" | "git") {
         return false;
     }
     let words = typed_words(&segment.text);
@@ -67,6 +80,8 @@ pub(super) fn may_become_an_option(
     let words = &words[start..];
     if basename == "awk" {
         awk_program_may_be_an_option(words, command)
+    } else if basename == "git" {
+        git_word_may_be_an_option(words, command)
     } else {
         search_word_may_be_an_option(words, basename == "fd", command)
     }
@@ -78,6 +93,7 @@ fn awk_program_may_be_an_option(words: &[Typed], command: &str) -> bool {
     let mut words = words.iter();
     while let Some(word) = words.next() {
         if word.starts_with_pattern()
+            || !word.literal && expansion::has_an_operator(word.rest())
             || word
                 .starting_variable()
                 .is_some_and(|name| word.bare || !shows_its_value(command, name))
@@ -86,7 +102,10 @@ fn awk_program_may_be_an_option(words: &[Typed], command: &str) -> bool {
         }
         match word.rest() {
             "-F" | "-v" => {
-                if words.next().is_some_and(Typed::starts_with_pattern) {
+                if words
+                    .next()
+                    .is_some_and(|word| word.starts_with_pattern() && !word.is_punctuation_set())
+                {
                     return true;
                 }
             }
@@ -98,13 +117,36 @@ fn awk_program_may_be_an_option(words: &[Typed], command: &str) -> bool {
     false
 }
 
+/// `git` starts a program or writes a file for options such as `git grep -O`
+/// and `git log --output`, which it takes anywhere before `--`. Its readers
+/// check a whole variable and a pattern, so only an option that an expansion
+/// spells out is refused here.
+fn git_word_may_be_an_option(words: &[Typed], command: &str) -> bool {
+    words
+        .iter()
+        .take_while(|word| word.rest() != "--")
+        .filter(|word| !word.literal)
+        .map(Typed::rest)
+        .filter(|rest| rest.starts_with('-') || expansion::has_an_operator(rest))
+        .any(|rest| expansion::gives_an_option(rest, false, command))
+}
+
 /// `rg` and `fd` read options anywhere before `--`.
 fn search_word_may_be_an_option(words: &[Typed], fd: bool, command: &str) -> bool {
-    let mut pattern_seen = false;
+    // `rg --files` lists files and takes no search pattern, so every operand
+    // is a file its reader checks.
+    let mut pattern_seen = !fd && words.iter().any(|word| word.rest() == "--files");
     let mut previous = "";
+    // `rg -e WORD` reads the word as a pattern whatever it says, unless
+    // an option such as `-r` ahead of `-e` took `-e` as its value.
+    let mut pattern_value = false;
     for word in words {
         let rest = word.rest();
-        if rest == "--" {
+        let value = pattern_value;
+        pattern_value = !fd
+            && !previous.starts_with('-')
+            && matches!(rest, "-e" | "--regexp" | "-g" | "--glob" | "--iglob");
+        if rest == "--" && !value {
             return false;
         }
         if word.starts_with_pattern() {
@@ -119,10 +161,7 @@ fn search_word_may_be_an_option(words: &[Typed], fd: bool, command: &str) -> boo
             if !ordinary {
                 return true;
             }
-        } else if word
-            .starting_variable()
-            .is_some_and(|name| set_to_an_option(command, name))
-        {
+        } else if !word.literal && !value && expansion::gives_an_option(rest, fd, command) {
             return true;
         }
         pattern_seen |= !rest.starts_with('-') && !takes_a_pattern(previous, fd);

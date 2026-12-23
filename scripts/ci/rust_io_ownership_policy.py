@@ -134,8 +134,6 @@ _TRANSPORT_INTEGRITY_PATHS: Final = frozenset(
         "src/codex_plugin_scanner/guard/native_shim_admin.py",
         # Decodes the bounded resident MCP proxy decision envelope; verdicts stay Rust.
         "src/codex_plugin_scanner/guard/native_mcp_proxy_decision.py",
-        # Decodes the bounded resident daemon-lifecycle verdict; decisions stay Rust.
-        "src/codex_plugin_scanner/guard/native_daemon_lifecycle.py",
     }
 )
 _TRANSPORT_AUTHORITY_PATHS: Final = frozenset(
@@ -225,8 +223,6 @@ _TRANSPORT_DECODE_PATHS: Final = frozenset(
         "src/codex_plugin_scanner/guard/native_shim_admin.py",
         # Decodes the bounded resident MCP proxy decision envelope; verdicts stay Rust.
         "src/codex_plugin_scanner/guard/native_mcp_proxy_decision.py",
-        # Decodes the bounded resident daemon-lifecycle verdict; decisions stay Rust.
-        "src/codex_plugin_scanner/guard/native_daemon_lifecycle.py",
         # Decodes the bounded resident runtime-detector-run response envelope.
         "src/codex_plugin_scanner/guard/native_runtime_detectors.py",
         # Decodes the bounded resident runner-authority response envelope and
