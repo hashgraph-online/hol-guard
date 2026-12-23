@@ -144,14 +144,9 @@ def test_rust_shards_preserve_full_target_selection(
     tmp_path: Path, check: str, packages: list[str], partition: list[str], archive_hit: bool
 ) -> None:
     """Execute each shard's shell branch and inspect the exact Cargo arguments."""
-    job = workflow("ci.yml")["jobs"]["native-workspace"]
-    assert job["strategy"]["matrix"]["check"] == [
-        "clippy",
-        "test-core",
-        "test-command",
-        "test-runtime-1",
-        "test-runtime-2",
-    ]
+    jobs = workflow("ci.yml")["jobs"]
+    job = jobs["native-workspace-runtime" if check.startswith("test-runtime-") else "native-workspace"]
+    assert check in job["strategy"]["matrix"]["check"]
     assert job["strategy"]["fail-fast"] is False
     assert "continue-on-error" not in job
     validate = next(step["run"] for step in job["steps"] if step.get("name") == "Validate the locked Rust workspace")

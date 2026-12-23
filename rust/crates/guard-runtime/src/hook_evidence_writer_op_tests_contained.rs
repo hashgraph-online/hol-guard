@@ -31,13 +31,26 @@ fn call_payload() -> Value {
 #[test]
 fn a_contained_failure_is_recorded_as_a_failed_activity_and_an_event() {
     let home = store_home("writer-op-contained", "record_basic");
-    let started = call(&home, json!({"action": "start"}));
-    assert_eq!(started["status"], json!("ok"));
+    // Use the real writer without starting its competing slot watcher,
+    // as the fatal-carry test below does. Live submission never waits on
+    // a busy slot, so starting the watcher here makes this test racy.
+    super::super::registry::install_unwatched_test_writer(&home, "guard");
+    super::super::while_slot_busy(&home, || {
+        let busy = call(&home, failure(Some(call_payload())));
+        assert_eq!(busy["status"], json!("ok"), "{busy}");
+        assert_eq!(busy["payload"]["queued"], json!(false), "{busy}");
+        assert_eq!(busy["payload"]["activity_queued"], json!(false), "{busy}");
+        assert_eq!(busy["payload"]["store_fatal"], Value::Null, "{busy}");
+    });
 
     let recorded = call(&home, failure(Some(call_payload())));
     assert_eq!(recorded["status"], json!("ok"), "{recorded}");
-    assert_eq!(recorded["payload"]["queued"], json!(true));
-    assert_eq!(recorded["payload"]["activity_queued"], json!(true));
+    assert_eq!(recorded["payload"]["queued"], json!(true), "{recorded}");
+    assert_eq!(
+        recorded["payload"]["activity_queued"],
+        json!(true),
+        "{recorded}"
+    );
 
     let stopped = call(&home, json!({"action": "stop", "timeout_seconds": 10.0}));
     assert_eq!(stopped["payload"]["drained"], json!(true));

@@ -21,16 +21,24 @@ on:
       - 'tests/test_fleet_native_store_projection.py'
       - 'rust/crates/guard-runtime/src/fleet_posture*.rs'
       - 'rust/crates/guard-runtime/src/guard_store_inventory.rs'
-      - 'rust/crates/guard-runtime/src/resident_op_features.rs'
       - 'src/codex_plugin_scanner/guard/store_inventory.py'
       - 'src/codex_plugin_scanner/guard/store_fleet_posture_state.py'
       - 'src/codex_plugin_scanner/guard/store_secret_policy_integrity.py'
       - 'src/codex_plugin_scanner/guard/runtime/fleet_posture*.py'
-      - 'src/codex_plugin_scanner/guard/native_guard_store.py'
       - 'src/codex_plugin_scanner/guard/store_review_event_outbox.py'
       - 'rust/crates/guard-runtime/src/guard_store_fleet_inventory_projection*.rs'
       - 'rust/crates/guard-runtime/src/guard_store_fleet_prepared_v3*.rs'
       - 'rust/crates/guard-runtime/src/guard_store_op*.rs'
+      - 'tests/test_store_policy_projection.py'
+      - 'tests/store_policy_projection_support.py'
+      - 'src/codex_plugin_scanner/guard/native_guard_store.py'
+      - 'src/codex_plugin_scanner/guard/store_policy_integrity_runtime.py'
+      - 'rust/crates/guard-runtime/src/guard_store_op_dispatch.rs'
+      - 'rust/crates/guard-runtime/src/guard_store_op_kind.rs'
+      - 'rust/crates/guard-runtime/src/resident_op_features.rs'
+      - 'tests/test_installed_policy_projection.py'
+      - 'src/codex_plugin_scanner/guard/store_policy_projection*.py'
+      - 'rust/crates/guard-runtime/src/guard_store_policy_projection*.rs'
       - 'tests/test_installed_daemon_lifecycle_scenario_retirement.py'
       - 'tests/test_installed_command_activity_retirement.py'
       - 'scripts/ci/command_activity*oracle.py'
@@ -179,8 +187,10 @@ jobs:
           export HOL_GUARD_MCP_INSTALLED_WHEEL="${wheels[0]}"
           HOL_GUARD_MCP_RUNTIME_KIND=current HOL_GUARD_NATIVE_BINARY="$current_runtime" "$installed" -m pytest -q tests/test_installed_mcp_retirement.py::test_installed_mcp_relay_uses_real_native_decisions --tb=short
           HOL_GUARD_MCP_PREVIOUS_BINARY="$previous_runtime" HOL_GUARD_MCP_RUNTIME_KIND=current HOL_GUARD_NATIVE_BINARY="$current_runtime" "$installed" -m pytest -q tests/test_installed_fleet_inventory_projection.py --tb=short
+          HOL_GUARD_MCP_RUNTIME_KIND=current HOL_GUARD_NATIVE_BINARY="$current_runtime" "$installed" -m pytest -q tests/test_installed_policy_projection.py --tb=short
           HOL_GUARD_MCP_RUNTIME_KIND=previous HOL_GUARD_NATIVE_BINARY="$previous_runtime" "$installed" -m pytest -q tests/test_installed_mcp_retirement.py::test_installed_mcp_relay_uses_real_native_decisions --tb=short
           HOL_GUARD_MCP_RUNTIME_KIND=previous HOL_GUARD_NATIVE_BINARY="$previous_runtime" "$installed" -m pytest -q tests/test_installed_fleet_inventory_projection.py --tb=short
+          HOL_GUARD_MCP_RUNTIME_KIND=previous HOL_GUARD_NATIVE_BINARY="$previous_runtime" "$installed" -m pytest -q tests/test_installed_policy_projection.py --tb=short
       - name: Prove installed macOS current daemon lifecycle scenario retirement
         shell: bash
         env:
