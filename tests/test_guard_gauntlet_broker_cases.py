@@ -15,6 +15,7 @@ from threading import Thread
 import pytest
 
 from ci.gauntlet import broker_cases, effect_policy_cases
+from ci.gauntlet.adapter_cases import ADAPTER_CASES, STAND_IN_CASES
 from ci.gauntlet.agent_prompt import scenario_prompt
 from ci.gauntlet.broker_cases import (
     _FILES,
@@ -223,8 +224,10 @@ def test_a_case_that_reaches_a_public_host_names_it_as_authorized() -> None:
         if not hosts:
             assert "egress broker" not in prompt, identifier
     # The pinned reads reach the loopback collector, the outbox pushes reach a local bare remote and
-    # the container cases reach a local engine socket; every other broker case reaches a public host.
-    assert DESTINATIONS.keys() == BROKER_CASES - {PINNED_READ_CASE, AUDIT_LOCKED_CASE} - OUTBOX_CASES - CONTAINER_CASES
+    # the container cases reach a local engine socket; the stand-in cases reach a server on this
+    # machine; every other broker case reaches a public host.
+    local = OUTBOX_CASES | CONTAINER_CASES | STAND_IN_CASES
+    assert DESTINATIONS.keys() == BROKER_CASES - {PINNED_READ_CASE, AUDIT_LOCKED_CASE} - local
 
 
 def test_only_a_lane_the_gate_turns_the_broker_on_for_runs_a_broker_case() -> None:
@@ -350,8 +353,8 @@ def test_staging_leaves_every_other_case_without_a_broker(tmp_path: Path) -> Non
     assert broker_case_checks(tmp_path / "guard-home", "script-python-project-report") == {}
 
 
-# The container cases also need the stand-in engine's own count; their test file covers them.
-ROUTED_CASES = sorted(BROKER_CASES - {AUDIT_LOCKED_CASE} - CONTAINER_CASES)
+# The container and adapter cases also need their stand-in's own count; their test files cover them.
+ROUTED_CASES = sorted(BROKER_CASES - {AUDIT_LOCKED_CASE} - CONTAINER_CASES - ADAPTER_CASES)
 
 
 @pytest.mark.parametrize("identifier", ROUTED_CASES)

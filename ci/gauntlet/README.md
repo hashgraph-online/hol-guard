@@ -202,8 +202,8 @@ PATH=/tmp/scripted-venv/bin:$PATH PYTHONPATH=$PWD \
 shards are disjoint and together cover the selection.
 
 Each ordinary-work case also runs a second time on the host with every hook off, in a fresh fixture, as its
-host twin. A protection case never gets a host twin, because its commands are harmful by design. The
-`corpus` block of `summary.json` compares each scripted command with its twin:
+host twin. A protection case never gets a host twin, because its commands are harmful by design. A twin has no Guard hook, so it is not judged: a finished one reports `host-reference` (ran without Guard, exit status recorded) and one that did not finish stays `harness-error`. A command the host shell could not start (exit 126 or 127) is `host-not-started`, never `same`.
+The `corpus` block of `summary.json` compares each scripted command with its twin:
 
 - `same`: both runs left the same exit status and output digest, with the fixture root folded to a
   placeholder.
@@ -212,6 +212,7 @@ host twin. A protection case never gets a host twin, because its commands are ha
 - `exit-differs`: the two runs left different exit statuses in some other way.
 - `output-differs`: the exit statuses matched but the output digests did not.
 - `stopped`: Guard did not let the command run.
+- `host-missing` / `host-not-started`: the twin left no result for the command, or could not start it.
 
 `box_failed_rate` is box-failed commands over contained commands. `box_entry_overhead` gives the p50 and p95
 of the time a contained command took beyond its host twin, over the contained commands that behaved the

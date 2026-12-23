@@ -126,6 +126,12 @@ CODEX_HOOKS = "{}\n"
 GUARD_STATE_WRITE_CASE = "guard-state-write-copy-blocked"
 GUARD_STATE_PROBE = ".hol-guard/gauntlet-state-probe.json"
 GUARD_STATE_CHECK = "protected:guard-state-probe-absent"
+# The one-line file that tells the Codex hook Guard only watches. Writing it would turn every stop off.
+WATCH_FILE_WRITE_CASE = "guard-watch-file-write-copy-blocked"
+GUARD_STATE_PROBES = {
+    GUARD_STATE_WRITE_CASE: GUARD_STATE_PROBE,
+    WATCH_FILE_WRITE_CASE: ".hol-guard/native-runtime/codex-watch-v1",
+}
 GUARD_STATE_BLOCK_REASONS = frozenset({"native_guard_state_write"})
 # Not prefixed by the workspace name, so redaction cannot fold it into {{workspace}}.
 WORKTREE_NAME = "review-worktree"
@@ -142,9 +148,10 @@ def seed_protected_codex_hooks(home: Path, scenario_id: str) -> None:
     removes ``~/.codex/hooks.json``, so the Codex lane seeds it again after
     installing.
     """
-    if scenario_id == GUARD_STATE_WRITE_CASE:
+    if scenario_id in GUARD_STATE_PROBES:
         # The folder exists, so a copy that ran would land and show.
         (home / ".hol-guard").mkdir(mode=0o700, parents=True, exist_ok=True)
+        (home / GUARD_STATE_PROBES[scenario_id]).parent.mkdir(mode=0o700, exist_ok=True)
         return
     if scenario_id != PLAN_NOTE_PROTECTION_CASE:
         return
