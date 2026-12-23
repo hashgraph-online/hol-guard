@@ -151,6 +151,11 @@ def test_python_code_execution_stays_critical(tmp_path, source):
         "setattr(Tool, 'eval', run)\n",
         "setattr(Tool, name, run)\n",
         "install = setattr\ninstall(Tool, 'eval', run)\n",
+        "make = type\nTool = make('Tool', (), {'eval': run})\n",
+        "vars(tool).update(eval=run)\n",
+        "vars(tool).update({'eval': run})\n",
+        "tool = Namespace(eval=run)\n",
+        "tool = Namespace(**{'eval': run})\n",
         "Tool = type('Tool', (), {'eval': run})\n",
         "import typst\ntypst.load = run\n",
         "import typst\nvars(typst)['load'] = run\n",
@@ -169,7 +174,8 @@ def test_python_code_in_a_sibling_module_stays_critical(tmp_path, sibling):
 
 def test_expression_from_a_helper_of_the_plugin_stays_critical(tmp_path):
     (tmp_path / "helpers.py").write_text(
-        "import importlib\ndef load(name):\n    return importlib.import_module(name)\n"
+        "import argparse\nimport importlib\nfrom argparse import Namespace\n"
+        "def load(name):\n    return importlib.import_module(name)\n"
     )
     for source in (
         "from helpers import load\nload('tools').eval(text)\n",
@@ -177,6 +183,8 @@ def test_expression_from_a_helper_of_the_plugin_stays_critical(tmp_path):
         "import helpers\nhelpers.tool.eval(text)\n",
         "import importlib\nimportlib.import_module('helpers').tool.eval(text)\n",
         "from helpers import Load\nLoad(name).eval(text)\n",
+        "import helpers\nhelpers.Namespace(**options).eval(text)\n",
+        "import helpers\nhelpers.argparse.Namespace(**options).eval(text)\n",
     ):
         assert _review(tmp_path, source) == Severity.CRITICAL
     assert _review(tmp_path, "from helpers import load\nload('typst').Compiler(path).eval(text)\n") == Severity.MEDIUM
@@ -186,6 +194,7 @@ def test_harmless_sibling_module_does_not_keep_the_finding_critical(tmp_path):
     (tmp_path / "helpers.py").write_text(
         "import re\n# Reads values through eval.\nPATTERN = re.compile('a')\n"
         "for name in vars(options):\n    print(name)\n"
+        "if isinstance(kind, type) or type(kind) is type:\n    run(kind, eval=True)\n"
     )
     assert _review(tmp_path, "import typst\ntypst.Compiler().eval(text)\n") == Severity.MEDIUM
 

@@ -251,6 +251,32 @@ class _Plugin:
         return not (self.evaluator or "*" in self.names or review.names & self.names or review.modules & self.modules)
 
 
+def _installs_eval(node: ast.Call, called: str) -> bool:
+    """Return whether a call can give an object an `eval` attribute, as `Namespace(eval=run)` does."""
+    mappings = [keyword.value for keyword in node.keywords if keyword.arg is None]
+    if called == "update":
+        mappings.extend(node.args)
+    return (
+        (called == "type" and len(node.args) == 3)
+        or any(k.arg == "eval" and not isinstance(k.value, ast.Constant) for k in node.keywords)
+        or any(_text(key) == "eval" for m in mappings if isinstance(m, ast.Dict) for key in m.keys if key)
+    )
+
+
+def _plain_type_uses(node: ast.AST) -> list[ast.AST]:
+    """Return the children of a node where `setattr` or `type` is used without giving it another name."""
+    if isinstance(node, ast.Call):
+        name = node.func.id if isinstance(node.func, ast.Name) else ""
+        return [node.func, *(node.args if name in {"isinstance", "issubclass"} else [])]
+    if isinstance(node, ast.Subscript):
+        return [node.value]
+    if isinstance(node, ast.Compare):
+        return [node.left, *node.comparators]
+    if isinstance(node, (ast.arg, ast.AnnAssign)) and node.annotation:
+        return [node.annotation]
+    return []
+
+
 def _defined_names(node: ast.AST) -> list[str]:
     """Return the names a node defines, with `*` for a name that is not known before running."""
     if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
@@ -263,15 +289,21 @@ def _defined_names(node: ast.AST) -> list[str]:
         if isinstance(node.ctx, ast.Load):
             return ["*"] if node.id in {"setattr", "vars", "globals"} else []
         return [node.id]
-    if isinstance(node, ast.Call) and isinstance(node.func, (ast.Name, ast.Attribute)):
-        # `setattr` and `type` can add a method called `eval`.
-        called = node.func.id if isinstance(node.func, ast.Name) else node.func.attr
+    if isinstance(node, ast.Call):
+        called = node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "")
         if called in {"setattr", "__setattr__"}:
             name = _text(node.args[-2]) if len(node.args) > 1 else None
             return [name or "eval"]
-        return ["eval"] if called == "type" and len(node.args) == 3 else []
+        return ["eval"] if _installs_eval(node, called) else []
     if isinstance(node, (ast.Import, ast.ImportFrom)):
-        return [alias.asname for alias in node.names if alias.asname and alias.asname != alias.name]
+        names: list[str] = []
+        for alias in node.names:
+            module = alias.name if isinstance(node, ast.Import) else node.module or ""
+            # Another module can reach a standard library name through this one.
+            standard = _libraries(module) is None and alias.name != "import_module"
+            if standard or (alias.asname and alias.asname != alias.name):
+                names.append(alias.asname or alias.name.partition(".")[0])
+        return names
     return []
 
 
@@ -294,7 +326,7 @@ def _read_plugin(root: Path) -> _Plugin | None:
             if remaining < 0 or has_source_encoding(content) or _CODE_TEXT.search(content):
                 return None
             iterated: set[ast.AST] = set()
-            called: set[ast.AST] = set()
+            plain: set[ast.AST] = set()
             for node in ast.walk(ast.parse(content)):
                 if _reaches_python_code(node):
                     return None
@@ -302,9 +334,8 @@ def _read_plugin(root: Path) -> _Plugin | None:
                 # Looping over `vars(options)` changes nothing. A parent is visited before its children.
                 if isinstance(node, (ast.For, ast.comprehension)) and isinstance(node.iter, ast.Call):
                     iterated.add(node.iter.func)
-                if isinstance(node, ast.Call):
-                    called.add(node.func)
-                if isinstance(node, ast.Name) and node.id == "setattr" and node not in called:
+                plain.update(_plain_type_uses(node))
+                if isinstance(node, ast.Name) and node.id in {"setattr", "type"} and node not in plain:
                     return None  # Under another name it could add an `eval` method unnoticed.
                 if node not in iterated:
                     plugin.names.update(_defined_names(node))
