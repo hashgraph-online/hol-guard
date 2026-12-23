@@ -26,6 +26,7 @@ from .security_approval_defaults import RISKY_APPROVAL_PATTERNS, is_sandbox_mode
 from .security_archives import ArchiveCoverage, exclude_binary
 from .security_binaries import UninspectedBinary, inspect_packaged_binary, uninspected_binary_check
 from .security_failures import ScanInputUnreadableError, unreadable_scan_input_failure
+from .security_python_reads import python_credential_reads
 from .security_secret_patterns import (
     DOCUMENTATION_EXTS,
     SECRET_PATTERNS,
@@ -749,11 +750,13 @@ def _check_no_hardcoded_secrets(
                     "No hardcoded secrets", max_points=7, path=relative_path.as_posix()
                 )
             shell_reads = _shell_credential_reads(relative_path, content)
-            if len(shell_reads) > MAX_SECRET_MATCHES_PER_FILE:
+            python_reads = python_credential_reads(relative_path, content)
+            if len(shell_reads) + len(python_reads) > MAX_SECRET_MATCHES_PER_FILE:
                 raise ScanBudgetExceededError(
                     f"runtime reads exceeded {MAX_SECRET_MATCHES_PER_FILE} in {relative_path}"
                 )
             runtime_findings.extend(_runtime_credential_findings(relative_path, content, shell_reads))
+            runtime_findings.extend(python_reads)
             line_number = _first_hardcoded_secret_line(relative_path, content, shell_reads=shell_reads)
             if line_number is not None:
                 findings.append((relative_path.as_posix(), line_number))

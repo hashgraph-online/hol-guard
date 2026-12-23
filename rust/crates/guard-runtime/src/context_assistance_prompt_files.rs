@@ -116,6 +116,9 @@ pub(crate) struct Walk {
     pub(crate) exact_in: Vec<Vec<String>>,
     /// Whether the bounded walk found no test indicators or uncertain entries.
     pub(crate) untested: bool,
+    /// Whether it saw a test indicator or an entry that may hide one. Neither
+    /// holds for a walk that did not run, or stopped before it saw any.
+    pub(crate) tested: bool,
 }
 
 impl Walk {

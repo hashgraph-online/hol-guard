@@ -126,6 +126,7 @@ fn admissible(
         && within_reach(&root, workspace, home)
         && !hidden(&root, workspace)
         && project(&root, markers)
+        && same_owner(&root, workspace)
         && !crate::workspace_roots::workspace_is_broad_or_sensitive_for_home(&root, home)
         && !crate::secret_path_probe::is_request_secret_path(text, None, home)
         && !guard_secure_fs::credential_named_path(&root))
@@ -178,6 +179,19 @@ fn hidden(root: &Path, workspace: &Path) -> bool {
                 _ => false,
             }
     })
+}
+
+/// Whether one account owns both: another account's folder is not lent.
+#[cfg(unix)]
+fn same_owner(root: &Path, workspace: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let owner = |path: &Path| fs::metadata(path).ok().map(|metadata| metadata.uid());
+    owner(workspace).is_some_and(|user| owner(root) == Some(user))
+}
+
+#[cfg(not(unix))]
+fn same_owner(_root: &Path, _workspace: &Path) -> bool {
+    true
 }
 
 /// Whether `root` holds one of `markers` as a regular file.

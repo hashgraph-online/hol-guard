@@ -238,12 +238,14 @@ pub(crate) fn basename(segment: &CommandSegmentV1) -> String {
 /// Neither is a reviewable steer of that program.
 fn assignment_prefix_is_unsupported(segment: &CommandSegmentV1) -> bool {
     use crate::pretool::generic::inert_tool_settings::inert_tool_setting;
+    use crate::pretool::quiet_setting;
     use data_file_setting::data_file_path_setting;
     segment.environment_names.iter().any(|name| {
         environment::credential_routing_environment_name(name)
             || (environment::code_loading_environment_name(name)
                 && !prefix_values_pass(segment, name, inert_tool_setting)
-                && !prefix_values_pass(segment, name, data_file_path_setting))
+                && !prefix_values_pass(segment, name, data_file_path_setting)
+                && !prefix_values_pass(segment, name, quiet_setting))
     })
 }
 
@@ -268,7 +270,9 @@ fn assignment_prefix_is_unsupported(segment: &CommandSegmentV1) -> bool {
 /// the run never sees.
 ///
 /// A `*_PATH` setting naming one data file passes the same way; see
-/// [`data_file_setting`].
+/// [`data_file_setting`]. So does a value that only quiets a program, such as
+/// `GIT_PAGER=cat` or `NODE_OPTIONS=--max-old-space-size=4096`; see
+/// [`crate::pretool::quiet_setting`].
 fn prefix_values_pass(
     segment: &CommandSegmentV1,
     name: &str,
