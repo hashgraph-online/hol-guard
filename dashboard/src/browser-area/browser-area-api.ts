@@ -1,5 +1,6 @@
 import { fetchBrowserProtectionApi } from "../guard-api";
 import { normalizeConnections, type BrowserConnectionRow } from "./browser-area-connections";
+import { normalizeUnlistedTools, type UnlistedToolRow } from "./browser-area-unlisted";
 
 /** Mirrors the `profile_mode` text of `/v1/browser/sessions`. */
 export type BrowserProfileMode = "isolated" | "dedicated" | "remote-debugging" | "shared" | "unknown";
@@ -269,6 +270,8 @@ export type BrowserAreaData = {
   connections: BrowserConnectionRow[];
   /** Why the connected drivers could not be read, or null. */
   connectionsError: string | null;
+  /** Driver tools Guard cannot name yet. A list this page cannot read shows nothing. */
+  unlistedTools: UnlistedToolRow[];
 };
 
 /** Read a list newer than the page's other ones. Only a Core without the route (404) answers an empty list. */
@@ -295,13 +298,14 @@ async function getConnections(): Promise<Pick<BrowserAreaData, "connections" | "
 }
 
 export async function fetchBrowserArea(): Promise<BrowserAreaData> {
-  const [sessions, grants, sites, drivers, expiredAsks, connected] = await Promise.all([
+  const [sessions, grants, sites, drivers, expiredAsks, connected, unlisted] = await Promise.all([
     get("/v1/browser/sessions"),
     get("/v1/browser/grants"),
     get("/v1/browser/sites"),
     get("/v1/browser/drivers"),
     getOptional("/v1/browser/asks/expired"),
     getConnections(),
+    getOptional("/v1/browser/drivers/unlisted"),
   ]);
   return {
     sessions: normalizeSessions(sessions),
@@ -312,6 +316,7 @@ export async function fetchBrowserArea(): Promise<BrowserAreaData> {
     expiredAsks: normalizeExpiredAsks(expiredAsks.payload),
     expiredAsksError: expiredAsks.error,
     ...connected,
+    unlistedTools: normalizeUnlistedTools(unlisted.payload),
   };
 }
 

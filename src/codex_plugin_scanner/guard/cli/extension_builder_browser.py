@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 from pathlib import Path
 from typing import TextIO
 
@@ -75,6 +76,35 @@ def gate_rows_path(output: Path, gate_output: Path | None) -> Path:
         return gate_output
     stem = output.name.removesuffix(".json")
     return output.with_name(f"{stem}.gate-rows.json")
+
+
+def run_live_browser_draft(args: argparse.Namespace) -> int:
+    """Hand ``--from-tools`` to the native drafter with the terminal attached; it asks and writes the files."""
+    from ..native_runtime import native_runtime_status
+
+    if not args.browser or args.output is None or args.input is not None:
+        raise BuilderError("browser_source", "--from-tools needs --browser and --output, and takes no --input.")
+    status = native_runtime_status()
+    if not status.available or not status.compatible or status.identity is None:
+        raise BuilderError(
+            "native_runtime_unavailable", "The HOL Guard native runtime is required for browser drivers."
+        )
+    words = [str(status.identity.path), "browser-driver", "draft"]
+    for flag, value in (
+        ("--command", args.from_tools),
+        ("--output", args.output),
+        ("--gate-output", args.gate_output),
+        ("--slug", args.slug),
+        ("--server", args.server),
+        ("--name", args.name),
+        ("--publisher", args.publisher_name or args.publisher),
+        ("--package", args.package),
+    ):
+        if value is not None:
+            words += [flag, str(value)]
+    if args.json:
+        words.append("--json")
+    return subprocess.run(words, check=False).returncode
 
 
 def generate_browser_draft(args: argparse.Namespace) -> dict[str, object]:

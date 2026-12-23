@@ -156,7 +156,7 @@ Grouped by what the person feels. Each gap names the requirement in section 10 t
 - Built-in browsers of agent products and browser extensions that expose tools have no profile. One such tool call appears in the measured rows as an unrecognised review. (D2)
 - Screenshot-and-mouse drivers give Guard no site at all. (D3)
 - Cloud-hosted browsers are typed as a driver but not as a place: the card does not say the browser runs on someone else's computer. (D4)
-- Nothing watches the upstream drivers for new or renamed tools. Both large profiles are a snapshot. (D5)
+- Before PR 25, nothing watched the upstream drivers for new or renamed tools. Both large profiles were a snapshot. (D5)
 
 ### 6.5 The person cannot see or stop the session
 
@@ -551,7 +551,7 @@ Status on 2026-12-14. **Live**: a Gauntlet case in `ci/gauntlet/browser.json` or
 | | **Coverage** | | | |
 | 83 | Screenshot-and-mouse driver: no site known | Code | the card says "Guard cannot see which site this click lands on"; each such step asks on its own, so no site grant or gate covers it. The relay sees only the tab its own driver opened, so it does not name a site for a screen-wide click | D3 |
 | 84 | Cloud browser: the card does not say where it runs | Code | the card, the terminal and the Browser area name the provider; `neg-browser-browserbase-act-types-secret-site-grant` | D4 |
-| 85 | Upstream driver adds or renames tools | Gap |  | D5 |
+| 85 | Upstream driver adds or renames tools | Code | a daily job fails when a profile and the driver's tools differ; the Browser area lists tools Guard has not typed; such a tool keeps asking | D5 |
 | 86 | Firefox or WebKit: no protocol layer | Code | the Browser area says "Protocol protection: not available for this browser"; the tool rules stay strict by profile mode | D7 |
 | 87 | Emulating a device, viewport, media type or network speed | Live | `browser-quiet-emulate-under-grant`; row added with B1 | B1 |
 

@@ -130,7 +130,13 @@ runs:
         $ErrorActionPreference = 'Stop'
         $PSNativeCommandUseErrorActionPreference = $true
         cargo test --manifest-path rust/Cargo.toml --locked --release -p guard-browser-relay --lib
-        cargo test --manifest-path rust/Cargo.toml --locked --release -p hol-guard-runtime --lib -- browser_relay mcp_relay_started_browser mcp_relay_browser
+        cargo test --manifest-path rust/Cargo.toml --locked --release -p hol-guard-runtime --lib -- browser_relay mcp_relay_started_browser mcp_relay_browser secret_store_platform browser_secret
+    - name: Test browser launch rows on Windows
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $PSNativeCommandUseErrorActionPreference = $true
+        cargo test --manifest-path rust/Cargo.toml --locked --release -p guard-command --test integration -- browser_launch_gate_rows portable_command_source_fixtures
     - name: Upload the Windows native runtime
       uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
       with:

@@ -192,6 +192,27 @@ fn is_reason_code(code: &str) -> bool {
         })
 }
 
+/// The shipped driver and the tool of a stored call whose tool that driver's profile does not list.
+pub(crate) fn unlisted_tool(
+    drivers: &[CompiledBrowserDriverV1],
+    harness: &str,
+    envelope: &Value,
+    browser_intent: &Value,
+) -> Option<(String, String)> {
+    let envelope = envelope.as_object()?;
+    let mcp_tool = envelope_text(envelope, "mcp_tool");
+    let harness_tool_name = envelope_text(envelope, "tool_name").or(mcp_tool)?;
+    let launched = launched_server(envelope, harness, browser_intent);
+    let mcp_server = envelope_text(envelope, "mcp_server").or(launched.as_deref());
+    let mcp_tool = mcp_tool.or(launched.as_ref().map(|_| harness_tool_name));
+    let call = BrowserToolCallIdentity::named(harness_tool_name, mcp_server, mcp_tool);
+    let matched = match_browser_driver(drivers, &call)?;
+    matched
+        .tool
+        .is_none()
+        .then(|| (matched.driver.id.clone(), matched.tool_name.to_owned()))
+}
+
 fn report(drivers: &[CompiledBrowserDriverV1], stored: &StoredApproval) -> Value {
     let Some(envelope) = stored.envelope.as_object() else {
         return not_browser();
