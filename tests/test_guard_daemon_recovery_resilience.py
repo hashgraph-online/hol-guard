@@ -52,7 +52,9 @@ def test_recovery_lock_serializes_separate_processes(tmp_path: Path) -> None:
                     "native recovery did not enter the transaction"
                 )
                 time.sleep(0.01)
-            assert not recovery.done()
+            # The event precedes lock acquisition; observe actual contention.
+            time.sleep(0.5)
+            assert not recovery.done(), "native recovery finished while the recovery lock was held"
         answer = recovery.result(timeout=10)
     # With the same file lock now released the actual native transaction advances.
     # No launch command was supplied, so it must fail without starting a daemon.
