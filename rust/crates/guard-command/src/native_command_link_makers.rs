@@ -85,13 +85,17 @@ fn name_length(text: &str) -> usize {
 /// Whether `text` names `name` anywhere but in an expansion or in front of a
 /// value of plain path characters or `$(mktemp -d)`. A `for`, a `read`, a
 /// quoted value and one another variable builds can each hold a blank, and so
-/// can a name the text never sets, which comes from the session.
+/// can a name no statement sets first, which comes from the session.
 fn may_hold_a_blank(name: &str, text: &str) -> bool {
     let set_here = matches!(name, "HOME" | "PWD" | "OLDPWD" | "TMPDIR")
-        || text.match_indices(name).any(|(at, _)| {
-            text[at + name.len()..].starts_with('=')
-                && !text[..at].ends_with(|c: char| c.is_ascii_alphanumeric() || c == '_')
-        });
+        || text
+            .match_indices(name)
+            .map(|(at, _)| (&text[..at], &text[at + name.len()..]))
+            .find(|(before, after)| {
+                name_length(after) == 0
+                    && !before.ends_with(|c: char| c.is_ascii_alphanumeric() || c == '_')
+            })
+            .is_some_and(|(before, after)| binds_for_the_rest(before, after));
     !set_here
         || text.match_indices(name).any(|(at, _)| {
             let after = &text[at + name.len()..];
@@ -111,6 +115,53 @@ fn may_hold_a_blank(name: &str, text: &str) -> bool {
             value.starts_with('-')
                 || !value[end..].is_empty() && !value[end..].starts_with([' ', '\n', ';', '&'])
         })
+}
+
+/// Whether the name between `before` and `after` is set by a statement of its
+/// own that always runs in the shell the rest of the text runs in. Printed
+/// text, a comment, a heredoc body, a branch, a function or loop body, a
+/// subshell, a pipe, a background job and a setting in front of a command may
+/// each leave the session's value in place.
+fn binds_for_the_rest(before: &str, after: &str) -> bool {
+    let words = || before.split(|c: char| c.is_whitespace() || c == ';');
+    let count = |names: &[&str]| words().filter(|word| names.contains(word)).count();
+    let opened = count(&["if", "for", "while", "until", "case", "select", "{"]);
+    let closed = count(&["fi", "done", "esac", "}"]);
+    let statement = before
+        .rsplit(['\n', ';', '&', '|'])
+        .next()
+        .unwrap_or(before);
+    let gate = &before[..before.len() - statement.len()];
+    let starts = statement
+        .split_whitespace()
+        .all(|word| word == "export" || is_plain_setting(word));
+    let value = after
+        .find(['\n', ';', '&', '|'])
+        .map_or(after, |end| &after[..end]);
+    let rest = &after[value.len()..];
+    let alone = value
+        .replace("$(mktemp -d)", "")
+        .split_whitespace()
+        .skip(1)
+        .all(is_plain_setting);
+    after.starts_with('=')
+        && starts
+        && alone
+        && opened == closed
+        && before.matches('(').count() == before.matches(')').count()
+        && !before.contains("<<")
+        && !before.contains('#')
+        && !leaves_a_quote_open(before)
+        && !gate.ends_with('|')
+        && !rest.starts_with('|')
+        && (!rest.starts_with('&') || rest.starts_with("&&"))
+        // Behind `&&` it runs only where what follows it does.
+        && (!gate.ends_with('&') || rest.is_empty() || rest.starts_with("&&"))
+}
+
+fn is_plain_setting(word: &str) -> bool {
+    let name = name_length(word);
+    name > 0 && word[name..].starts_with('=')
 }
 
 fn leaves_a_quote_open(piece: &str) -> bool {

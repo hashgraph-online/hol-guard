@@ -120,6 +120,11 @@ fn a_write_the_tree_could_redirect_keeps_the_failure() {
         "git -c include.path=SCRATCH/c checkout main; make check > SCRATCH/o.log",
         "git -c commit.gpgsign=true merge topic; make check > SCRATCH/o.log",
         "git -c commit.gpgsign merge topic; make check > SCRATCH/o.log",
+        "git -c commit.gpgsign=false merge --no-ff --no-edit -S topic; make check > SCRATCH/o.log",
+        "git merge -Skey topic; make check > SCRATCH/o.log",
+        "git merge \"-S\" topic; make check > SCRATCH/o.log",
+        "git merge --gpg-sign=key topic; make check > SCRATCH/o.log",
+        "git merge --gpg topic; make check > SCRATCH/o.log",
         "git -c core.hooksPath=SCRATCH/h checkout main; make check > SCRATCH/o.log",
         "git -c Core.HooksPath=SCRATCH/h checkout main; make check > SCRATCH/o.log",
         "git -c filter.x.smudge=tool checkout main; make check > SCRATCH/o.log",
@@ -304,6 +309,14 @@ fn a_copy_whose_words_may_split_keeps_the_failure() {
         "read -r f; cp src/$f/b out; wc -l out; echo changed > out",
         "cp $args/a.txt out; wc -l out; echo changed > out",
         "cp a.txt $out/b.txt; git status -s > o.log",
+        "echo args=/srv/w; cp $args/a.txt out; wc -l out; echo changed > out",
+        "echo '; args=/srv/w;'; cp $args/a.txt out; wc -l out; echo changed > out",
+        "args=/srv/w ls; cp $args/a.txt out; wc -l out; echo changed > out",
+        "cp $args/a.txt out; args=/srv/w; wc -l out; echo changed > out",
+        "(args=/srv/w); cp $args/a.txt out; wc -l out; echo changed > out",
+        "args=/srv/w | ls; cp $args/a.txt out; wc -l out; echo changed > out",
+        "test -d x && args=/srv/w; cp $args/a.txt out; wc -l out; echo changed > out",
+        "if test -d x; then args=/srv/w; fi; cp $args/a.txt out; wc -l out; echo changed > out",
     ] {
         assert_eq!(decision(&place, "REPO", command).1, FAILED, "{command}");
     }
@@ -312,6 +325,10 @@ fn a_copy_whose_words_may_split_keeps_the_failure() {
         "cp a.txt b; wc -l b > n.txt",
         "D=/srv/w; cp a.txt $D/b; wc -l a.txt > n.txt",
         "D=$(mktemp -d); cp a.txt $D/b; wc -l a.txt > n.txt",
+        "cd src && D=/srv/w && cp a.txt $D/b && wc -l a.txt > n.txt",
+        "export D=/srv/w; cp a.txt $D/b; wc -l a.txt > n.txt",
+        "A=/srv/v D=/srv/w; cp $A/a.txt $D/b; wc -l a.txt > n.txt",
+        "for j in 1 2; do ls; done; D=/srv/w; cp a.txt $D/b; wc -l a.txt > n.txt",
     ] {
         assert_ne!(decision(&place, "REPO", command).1, FAILED, "{command}");
     }

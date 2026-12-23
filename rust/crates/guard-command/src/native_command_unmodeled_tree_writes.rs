@@ -134,6 +134,7 @@ fn own_tree_verb<'a>(rest: &[&'a str], folders: &mut Vec<&'a str>) -> Option<&'a
     let (verb, operands) = rest.split_first()?;
     let runs_a_program = |word: &&str| {
         word.contains("--ext-diff")
+            || signs(word)
             || *verb == "rebase"
                 && (word.contains(['$', '`', '\\', '\'', '"', '{', '*', '?', '['])
                     || word.starts_with("--e")
@@ -143,6 +144,15 @@ fn own_tree_verb<'a>(rest: &[&'a str], folders: &mut Vec<&'a str>) -> Option<&'a
                         && word.contains(['x', 'i']))
     };
     (OWN_TREE.contains(verb) && !operands.iter().any(runs_a_program)).then_some(*verb)
+}
+
+/// Whether an option turns signing on, which runs the program `gpg.program`
+/// names whatever `commit.gpgsign` says: `-S`, `-Skey`, `-nS`, `--gpg-sign`
+/// and what Git reads as short for it.
+fn signs(word: &str) -> bool {
+    let word = word.replace(['"', '\'', '\\'], "");
+    word.starts_with("--g")
+        || word.starts_with('-') && !word.starts_with("--") && word.contains('S')
 }
 
 /// Whether a `-c` setting only names a person, a colour or a message.

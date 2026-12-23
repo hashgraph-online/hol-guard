@@ -56,7 +56,13 @@ pub(super) fn without_named_launches(text: &str) -> Option<String> {
             copied = begins;
             dropped = true;
         }
-        if INTERPRETERS.contains(&name) && hands_to_a_named_program(name, &operands) {
+        // A glob can expand to an option: `bash ?c "$s"` runs `$s` as code
+        // beside a file named `-c`.
+        let globbed = operands
+            .iter()
+            .find(|word| !word.starts_with('-'))
+            .is_some_and(|script| script.contains(['*', '?', '[']));
+        if !globbed && INTERPRETERS.contains(&name) && hands_to_a_named_program(name, &operands) {
             read.push_str(&text[copied..begins]);
             read.push_str("true");
             copied = begins + word.len();
@@ -73,6 +79,11 @@ pub(super) fn without_named_launches(text: &str) -> Option<String> {
 fn program_position(words: &[(usize, &str)]) -> Option<Option<usize>> {
     let mut at = 0;
     while let Some((_, word)) = words.get(at) {
+        // `> log read PATH` runs `read`: a redirect may stand first.
+        if let Some(names_its_target) = redirect(word) {
+            at += if names_its_target { 1 } else { 2 };
+            continue;
+        }
         if is_assignment(word) {
             sets_an_ordinary_name(word).then_some(())?;
         } else if *word == "timeout" && words.get(at + 1).is_some_and(|(_, time)| duration(time)) {
@@ -114,13 +125,19 @@ fn without_redirects<'a>(words: impl Iterator<Item = &'a str>) -> impl Iterator<
         if std::mem::take(&mut target) {
             return false;
         }
-        let redirect = word.trim_start_matches(|c: char| c.is_ascii_digit());
-        if !redirect.starts_with(['<', '>']) || redirect.starts_with("<(") {
+        let Some(names_its_target) = redirect(word) else {
             return true;
-        }
-        target = redirect.trim_start_matches(['<', '>', '|', '&']).is_empty();
+        };
+        target = !names_its_target;
         false
     })
+}
+
+/// Whether `word` is a redirect and, if so, whether it holds its own target.
+fn redirect(word: &str) -> Option<bool> {
+    let redirect = word.trim_start_matches(|c: char| c.is_ascii_digit());
+    (redirect.starts_with(['<', '>']) && !redirect.starts_with("<("))
+        .then(|| !redirect.trim_start_matches(['<', '>', '|', '&']).is_empty())
 }
 
 /// Whether `NAME=...` sets a name no shell or program reads for itself.
