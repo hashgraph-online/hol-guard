@@ -35,10 +35,7 @@ pub(super) fn own_word(masked: &[char], begin: usize, start: usize) -> bool {
         words.push(head[index..end].iter().collect::<String>());
         index = end;
     }
-    let words = words
-        .iter()
-        .skip_while(|word| matches!(word.as_str(), "do" | "then" | "else"))
-        .collect::<Vec<_>>();
+    let words = super::display::after_openers(&words);
     words.len() >= 2 && words[0] == "printf"
 }
 
