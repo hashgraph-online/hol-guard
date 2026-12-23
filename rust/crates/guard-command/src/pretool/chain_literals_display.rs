@@ -135,15 +135,7 @@ pub(super) fn display_slot(
     let Some(words) = words else {
         return false;
     };
-    // Keywords that open a body leave the command after them.
-    let mut words = words.as_slice();
-    while let Some((first, rest)) = words.split_first() {
-        if matches!(first.as_str(), "do" | "then" | "else" | "!") {
-            words = rest;
-        } else {
-            break;
-        }
-    }
+    let words = after_openers(&words);
     let printf = match words.split_first() {
         Some((program, _)) if program == "echo" => false,
         Some((program, arguments))
@@ -158,6 +150,19 @@ pub(super) fn display_slot(
     };
     label::labelled(chars, spans, begins, substitution, printf)
         || label::whole_quoted_value(chars, spans, substitution)
+}
+
+/// `words` without the keywords ahead of the command they lead to. Each of
+/// them runs that command as it stands and only reads its status.
+pub(super) fn after_openers(words: &[String]) -> &[String] {
+    let opens = |word: &String| {
+        matches!(
+            word.as_str(),
+            "if" | "elif" | "while" | "until" | "do" | "then" | "else" | "!"
+        )
+    };
+    let start = words.iter().position(|word| !opens(word));
+    &words[start.unwrap_or(words.len())..]
 }
 
 /// Whether `substitution` is printed from inside one complete double-quoted
