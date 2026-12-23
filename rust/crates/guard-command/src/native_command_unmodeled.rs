@@ -542,7 +542,11 @@ impl CompiledNativeCommandControls {
                 // names count toward the owners as they do there. A script this
                 // scan does not read is the one a listed launch may name too:
                 // `bash run.sh $rev` reviews it, and so does this.
-                None if compound::substituted_launch(command, context) => {
+                // Words for another program of the list are no part of the
+                // launch, so that one is read with the list below.
+                None if compound::substituted_launch(command, context)
+                    && !substitution::only_other_programs_take_words(text) =>
+                {
                     match compound::substituted_launch_sources(command, context) {
                         Some(sources) => {
                             named.extend(sources.iter().flat_map(|source| named_words(source)));

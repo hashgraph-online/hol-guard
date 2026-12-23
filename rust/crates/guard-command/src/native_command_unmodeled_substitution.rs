@@ -49,7 +49,9 @@ mod arithmetic_value;
 mod mask;
 #[path = "native_command_unmodeled_substitution_script.rs"]
 mod script;
-pub(super) use script::{copied_files, expansions_are_arguments, substitution_bodies};
+pub(super) use script::{
+    copied_files, expansions_are_arguments, only_other_programs_take_words, substitution_bodies,
+};
 use script::{hands_to_a_named_program, runs_a_named_script};
 
 use super::{find_exec_programs, is_assignment, named_words, INTERPRETERS, SHELL_PREFIXES};
