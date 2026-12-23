@@ -466,6 +466,7 @@
       "src/pretool/chain_literals_arithmetic.rs",
       "src/pretool/chain_literals_assigned.rs",
       "src/pretool/chain_literals_assigned_exported.rs",
+      "src/pretool/chain_literals_assigned_filtered.rs",
       "src/pretool/chain_literals_assigned_globs.rs",
       "src/pretool/chain_literals_assigned_number.rs",
       "src/pretool/chain_literals_assigned_number_places.rs",
