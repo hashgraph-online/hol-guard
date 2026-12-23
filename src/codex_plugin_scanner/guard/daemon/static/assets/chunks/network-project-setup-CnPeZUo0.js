@@ -1,11 +1,11 @@
-import { r as reactExports, j as jsxRuntimeExports, A as ActionButton, S as SettingsSaveProofModal, t as ask, F as listContextAgentSessions, o as harnessDisplayName, q as fetchWithGuardAuth, f as fetchContextAssistance, x as fetchSettings, a4 as controlContextAssistance, l as listContextWorkspaces, c9 as manageContextWorkspace, c8 as grantContextWorkspace, E as ContextAssistanceApiError } from "../guard-dashboard.js";
-import { N as CopyStep, O as NoteRequest, P as ConnectionCodeInput, h as readRecentProjects, j as forgetProject, F as FolderPickerDialog, n as ContextAgentsPanel, C as ContextNotesPanel, x as loadCigarVersionsData, Q as cigarBusyHold, K as sameCigarPreferences, s as saveCigarPreference, R as activateAndVerifyCigar, S as isCigarProofError, m as rememberProject } from "./selection-settings-C0Z1OluZ.js";
-import { a as approvedNoteText } from "./index-CiwPU_Qu.js";
-import { l as localName } from "./network-workspace-Bpw4AgmA.js";
+import { r as reactExports, j as jsxRuntimeExports, A as ActionButton, S as SettingsSaveProofModal, z as ask, t as listContextAgentSessions, o as harnessDisplayName, w as fetchWithGuardAuth, f as fetchContextAssistance, F as fetchSettings, a4 as controlContextAssistance, l as listContextWorkspaces, c9 as manageContextWorkspace, c8 as grantContextWorkspace, C as ContextAssistanceApiError } from "../guard-dashboard.js";
+import { N as CopyStep, O as NoteRequest, P as ConnectionCodeInput, h as readRecentProjects, j as forgetProject, F as FolderPickerDialog, n as ContextAgentsPanel, C as ContextNotesPanel, x as loadCigarVersionsData, Q as cigarBusyHold, K as sameCigarPreferences, s as saveCigarPreference, R as activateAndVerifyCigar, S as isCigarProofError, m as rememberProject } from "./selection-settings-BbSj9CL0.js";
+import { a as approvedNoteText } from "./index-CQ0BncDi.js";
+import { l as localName } from "./network-workspace-CKRCrPDR.js";
 import "./workspace-model-BB4u2Iu2.js";
 import "./connect-guard-cloud-button-iJZAdBKi.js";
 import "./app-catalog-QY0PYv0B.js";
-import "./api-Cg5mW65z.js";
+import "./api-BLS1hfT_.js";
 async function pendingShares(network, device, scopeId, proposalId, noteId, signal) {
   const result = await ask("workspace-access", {
     action: "pending_cluster_shares",
@@ -409,9 +409,12 @@ function ProjectConnection({ scope, name, settings, checking, reload, draft, rem
     /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { disabled: checking || ending === "busy", onClick: () => void endAccess(), children: ending === "busy" ? "Ending access…" : "End access for " + name })
   ] });
   const notes = scope.sharing?.notes;
+  let noteAccess = "Shared notes are off.";
+  if (notes?.propose && notes.read) noteAccess = "Can read approved notes and suggest new ones.";
+  else if (notes?.read) noteAccess = "Can read approved notes only.";
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
-      notes?.read ? notes.propose ? "Can read approved notes and suggest new ones." : "Can read approved notes only." : "Shared notes are off.",
+      noteAccess,
       " ",
       scope.sources.length ? "Selected files are included." : "No project files selected."
     ] }),
@@ -640,8 +643,11 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
       }
       if (step === "unknown" || step === "revoked") {
         const existing2 = scopes.find((s) => s.app === app && s.workspace === path);
-        if (existing2?.revoked) setRevokedId(existing2.scope_id);
-        setStep(!existing2 ? "review" : existing2.revoked ? "revoked" : "unknown");
+        if (!existing2) setStep("review");
+        else if (existing2.revoked) {
+          setRevokedId(existing2.scope_id);
+          setStep("revoked");
+        } else setStep("unknown");
         return;
       }
     } catch (error) {
@@ -723,7 +729,13 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
     /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: cancel, children: "Cancel project setup" })
   ] });
   const detail = sending ? "Guard will save this folder as a project. No files are selected. You’ll review the recipient and message before sending." : name + " can use Guard’s safety facts for this folder. No files are shared.";
-  const access = notes.read ? " It can read approved shared notes" + (notes.propose ? " and suggest new notes for review." : ".") : "";
+  let access = "";
+  if (notes.read) access = notes.propose ? " It can read approved shared notes and suggest new notes for review." : " It can read approved shared notes.";
+  let setupLabel = "Set up a project for " + name;
+  if (step === "checking") setupLabel = "Checking project access…";
+  else if (existing) setupLabel = "Resume setup for " + name;
+  else if (sending) setupLabel = "Choose a folder for sending";
+  else if ((previousFolder || suggestedFolder || shortcut) && !help) setupLabel = "Choose a different folder";
   if (step === "unknown") return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: "Couldn’t confirm project access. Check the project list before trying again." }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { disabled: refreshing, onClick: () => void save(), children: "Refresh projects" }),
@@ -862,7 +874,7 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
             node.focus();
           }
         },
-        children: step === "checking" ? "Checking project access…" : existing ? "Resume setup for " + name : sending ? "Choose a folder for sending" : (previousFolder || suggestedFolder || shortcut) && !help ? "Choose a different folder" : "Set up a project for " + name
+        children: setupLabel
       }
     ),
     additional && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: step !== "idle", onClick: () => setExpanded(false), children: "Cancel" }),

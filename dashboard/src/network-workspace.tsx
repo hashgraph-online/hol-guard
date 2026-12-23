@@ -15,9 +15,10 @@ import { NetworkContextPanel, type ContextWorkspaceScope } from "./network-conte
 import type { ApprovedSuggestion } from "./context-assistance/notes-panel";
 import { DesktopAppHints, type LocalApps } from "./network-app-checks";
 import { NetworkEnrollmentPanel } from "./network-enrollment";
-import { InviteShortcut, reviewClusterRequest, NetworkInvitePanel, NetworkJoinPanel, NetworkMembershipUpdatePanel } from "./network-pairing";
+import { InviteShortcut, reviewClusterRequest, NetworkJoinPanel } from "./network-pairing";
+import { ClusterAccess, ClusterCreateForm } from "./network-membership";
 import { WorkspacePageHeader } from "./workspace-page-header";
-import { ClusterSecurity, keyStatus, NetworkDiagnostics } from "./network-diagnostics";
+import { keyStatus, NetworkDiagnostics } from "./network-diagnostics";
 import { NetworkSwarm } from "./network-swarm";
 import { useNetworkDraft } from "./use-network-draft";
 import { NetworkProfiles, useEnrollmentScope } from "./network-profiles";
@@ -369,68 +370,12 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
               ? { cloudProfile: props.cloudProfile } : undefined} />
         </div>
       )}
-      {route === "/clusters" && !statusUnavailable && !status?.recovery_required && localNetworks.length > 0 ? (
-        <ul aria-label="Local Clusters" className="mt-5 divide-y divide-brand-dark/15 border-y border-brand-dark/15">
-          {localNetworks.map((network) => (
-            <li key={network.network_id} className="flex flex-wrap items-center justify-between gap-x-4 py-3">
-              <div className="min-w-0">
-                <ActionButton variant="quiet" onClick={() => openNetwork(network.network_id)}>
-                  <bdi className="break-all whitespace-normal text-left">{networkLabel(network)}</bdi>
-                </ActionButton>
-              </div>
-              <span className="px-3 py-1 text-sm text-slate-700">
-                {network.can_invite ? "Owner" : "Member"}
-                <span className="block font-medium text-amber-800">{keyStatus(network)}</span>
-              </span>
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      {savedNetwork?.can_invite && (
-        <div hidden={statusUnavailable} inert={statusUnavailable}>
-          <details key={savedNetwork.network_id} id="cluster-requests" className="mt-4 text-sm text-brand-dark">
-            <summary className="cursor-pointer font-medium">Join requests</summary>
-            <NetworkInvitePanel networkId={savedNetwork.network_id} epoch={savedNetwork.mls_epoch} name={networkLabel(savedNetwork)} onPrepared={refreshNetworkStatus}
-              connectOwner={canAdd && status?.enrollment_provisioned ? () => setSection({ route, tab: "agents", owner: enrollmentScope, inviteSetup: true }) : undefined} />
-          </details>
-        </div>
-      )}
-      {selectedNetwork && <ClusterSecurity key={selectedNetwork.network_id}
-        network={selectedNetwork} onRekey={refreshNetworkStatus} />}
-      {selectedNetwork && !selectedNetwork.can_invite ? (
-        <>
-          {selectedNetwork.mls_epoch_update_required && <p className="mt-4 text-sm text-slate-700" role="status">
-            Ask the Cluster owner to refresh its keys before you send more context.
-          </p>}
-          <NetworkMembershipUpdatePanel key={selectedNetwork.network_id} networkId={selectedNetwork.network_id} epoch={selectedNetwork.mls_epoch}
-            onApplied={refreshNetworkStatus} />
-        </>
-      ) : null}
-      {showCreation ? (
-        <form className="mt-3 sm:mt-5 sm:border-t border-brand-dark/15 sm:pt-5" onSubmit={(event) => {
-          event.preventDefault();
-          void createNetwork();
-        }}>
-          <label className="block text-sm font-semibold text-brand-dark" htmlFor="network-name">Cluster name</label>
-          <input id="network-name" aria-describedby="network-start-hint" enterKeyHint="done" placeholder="Research team" value={name} maxLength={120}
-            onChange={(event) => setName(event.target.value)} disabled={creating}
-            className="mt-2 w-full max-w-md rounded-lg border border-brand-dark/25 bg-white px-3 py-2 text-brand-dark" ref={focusNetworkName} />
-          <div className="mt-2 sm:mt-4 flex flex-wrap gap-3">
-            <ActionButton variant="quiet" disabled={creating} onClick={() => {
-              setName("");
-              props.onNavigate("/clusters");
-            }}>Cancel</ActionButton>
-            <ActionButton className="bg-blue-700! hover:bg-blue-800!" type="submit" disabled={creating || !name.trim()}>
-              {creating ? "Creating Cluster…" : "Create Cluster"}
-            </ActionButton>
-          </div>
-          <p id="network-start-hint" className="mt-4 text-base leading-relaxed text-slate-700">Only this device will be connected. You can invite someone or add an agent later.</p>
-          <div className="mt-6 flex flex-wrap items-center gap-1 border-t border-slate-200 pt-3 text-sm text-slate-700">
-            Have an invite?
-            <ActionButton type="button" variant="quiet" disabled={creating} onClick={() => props.onNavigate("/clusters/join")}>Join a Cluster</ActionButton>
-          </div>
-        </form>
-      ) : null}
+      <ClusterAccess showList={route === "/clusters" && !statusUnavailable && !status?.recovery_required}
+        localNetworks={localNetworks} openNetwork={openNetwork} networkLabel={networkLabel} savedNetwork={savedNetwork}
+        selectedNetwork={selectedNetwork} statusUnavailable={statusUnavailable} refreshNetworkStatus={refreshNetworkStatus}
+        connectOwner={canAdd && status?.enrollment_provisioned ? () => setSection({ route, tab: "agents", owner: enrollmentScope, inviteSetup: true }) : undefined} />
+      {showCreation && <ClusterCreateForm name={name} setName={setName} creating={creating} createNetwork={createNetwork}
+        cancel={() => { setName(""); props.onNavigate("/clusters"); }} join={() => props.onNavigate("/clusters/join")} />}
       {message ? <p className="mt-4 text-sm text-brand-dark" role="status">{message}</p> : null}
       {status?.recovery_required && !statusUnavailable && (
         <p role="status">Recover the local keys before opening a Cluster.</p>

@@ -74,12 +74,14 @@ export function NetworkMessaging({ network, recipients, refresh, cloudProfile, s
     }
   }
 
+  const enroll = profile && status?.enrollment_provisioned && status.enrollment_auth === "cloud_dpop_v1";
+  const recipientExists = recipients?.some(r => r.key_id === saved);
   return <div className="my-3 space-y-3 text-sm text-slate-700">
-    {!local ? <>
-      {profile ? status?.enrollment_provisioned && status.enrollment_auth === "cloud_dpop_v1" ?
-        <NetworkEnrollmentPanel scope={network} status={status} suggestion={cloudProfile?.display_name ?? undefined}
-          continueMessaging={() => { if (!busy) void run("start"); }} />
-        : <div role="status">
+    {!local && <>
+      {!profile && <ActionButton variant="outline" disabled={busy} onClick={() => void run("start")}>Set up messaging</ActionButton>}
+      {enroll && <NetworkEnrollmentPanel scope={network} status={status} suggestion={cloudProfile?.display_name ?? undefined}
+        continueMessaging={() => { if (!busy) void run("start"); }} />}
+      {profile && !enroll && <div role="status">
           <p>You’re still a member. {checked && !busy
             ? "Messaging is still unavailable on this device."
             : "This build can’t connect a new device for messaging."} Update Guard to a signed alpha with messaging enabled, then return to Shared context. You won’t need another invite.</p>
@@ -88,23 +90,25 @@ export function NetworkMessaging({ network, recipients, refresh, cloudProfile, s
             setChecked(await refresh());
             setBusy(false);
           }}>{busy ? "Checking availability…" : "Check availability"}</ActionButton>
-        </div>
-        : <ActionButton variant="outline" disabled={busy} onClick={() => void run("start")}>Set up messaging</ActionButton>}
-    </> : receipt ? <>
+        </div>}
+    </>}
+    {local && receipt && <>
       <p>Share your approval privately with the other device before closing this step.</p>
       <CopyValue id="cluster-approval" label="Your approval" value={receipt} />
-      {saved ? <>
-      {recipients?.some(r => r.key_id === saved)
-        ? <p role="status">This device is ready. Finish on the other device before sending a note.</p>
-        : <><p role="status">Checking your recipient list…</p><ActionButton onClick={refresh}>Check again</ActionButton></>}
-      <ActionButton variant="quiet" onClick={clear}>Done</ActionButton>
-      </> : <>
+      {saved && <>
+        {recipientExists
+          ? <p role="status">This device is ready. Finish on the other device before sending a note.</p>
+          : <><p role="status">Checking your recipient list…</p><ActionButton onClick={refresh}>Check again</ActionButton></>}
+        <ActionButton variant="quiet" onClick={clear}>Done</ActionButton>
+      </>}
+      {!saved && <>
         <TransferInput id={id} label="Other device’s approval" limit={128} value={other}
           disabled={busy} onChange={value => { setOther(value.trim()); setError(""); }} />
         <ActionButton disabled={busy || other === receipt || !/^[A-Za-z0-9_-]{86}$/.test(other)} onClick={() => void run("finish")}>Connect this device</ActionButton>
         <ActionButton variant="quiet" disabled={busy} onClick={clear}>Cancel setup</ActionButton>
       </>}
-    </> : <>
+    </>}
+    {local && !receipt && <>
       <h3 tabIndex={-1} ref={node => { if (node && document.activeElement === document.body) node.focus(); }} className="font-semibold">Exchange contact cards</h3>
       <p>Open Set up messaging on both devices. Send each other a card privately within ten minutes. It includes your messaging address.</p>
       <CopyValue id="cluster-contact" label="Contact card" value={local} />

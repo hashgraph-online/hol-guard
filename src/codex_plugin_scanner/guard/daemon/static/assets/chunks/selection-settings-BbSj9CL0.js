@@ -1,5 +1,5 @@
-import { j as jsxRuntimeExports, r as reactExports, o as harnessDisplayName, F as listContextAgentSessions, i as HiMiniArrowPath, eZ as HiMiniLink, T as Tag, bN as SelectMenu, S as SettingsSaveProofModal, gE as revokeContextAgentSession, l as listContextWorkspaces, c8 as grantContextWorkspace, gF as authorizeContextAgentSession, E as ContextAssistanceApiError, d3 as validContextBrokerRevision, ch as isGuardDemoMode, q as fetchWithGuardAuth, aX as useFocusTrap, aS as HiMiniXMark, c as HiMiniCircleStack, gG as HiMiniArrowUturnLeft, a6 as HiMiniChevronRight, ag as HiMiniPencilSquare, g as HiMiniMagnifyingGlass, c3 as HiMiniCodeBracketSquare, b as HiMiniFolder, ah as HiMiniDocumentText, e as HiMiniComputerDesktop, d6 as HiMiniHome, a5 as contextStatusCopy, gH as parseContextAssistanceStatus, cs as fetchContextInstallations } from "../guard-dashboard.js";
-import { C as CONNECTABLE_APPS, l as listContextProposals, d as decideContextProposal, b as clearContextNotes, e as loadContextProposal } from "./index-CiwPU_Qu.js";
+import { j as jsxRuntimeExports, r as reactExports, o as harnessDisplayName, t as listContextAgentSessions, i as HiMiniArrowPath, eZ as HiMiniLink, T as Tag, bN as SelectMenu, S as SettingsSaveProofModal, gE as revokeContextAgentSession, l as listContextWorkspaces, c8 as grantContextWorkspace, gF as authorizeContextAgentSession, C as ContextAssistanceApiError, d3 as validContextBrokerRevision, ch as isGuardDemoMode, w as fetchWithGuardAuth, aX as useFocusTrap, aS as HiMiniXMark, c as HiMiniCircleStack, gG as HiMiniArrowUturnLeft, a6 as HiMiniChevronRight, ag as HiMiniPencilSquare, g as HiMiniMagnifyingGlass, c3 as HiMiniCodeBracketSquare, b as HiMiniFolder, ah as HiMiniDocumentText, e as HiMiniComputerDesktop, d6 as HiMiniHome, a5 as contextStatusCopy, gH as parseContextAssistanceStatus, cs as fetchContextInstallations } from "../guard-dashboard.js";
+import { C as CONNECTABLE_APPS, l as listContextProposals, d as decideContextProposal, b as clearContextNotes, e as loadContextProposal } from "./index-CQ0BncDi.js";
 import { d as canStartCigar } from "./workspace-model-BB4u2Iu2.js";
 const control = "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue/40 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 motion-reduce:transition-none";
 const versionButton = control + " border border-slate-200 bg-white text-brand-dark hover:border-slate-300 hover:bg-slate-50";
@@ -135,7 +135,10 @@ function CopyStep({ text: text2, action, compact = false }) {
       preview
     ] }) : preview,
     /* @__PURE__ */ jsxRuntimeExports.jsx("button", { className: versionQuiet, type: "button", onClick: () => void copy(), children: action }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { role: "status", children: copied === void 0 ? "" : copied ? "Copied" : "Select the text above and copy it." })
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { role: "status", children: [
+      copied === true && "Copied",
+      copied === false && "Select the text above and copy it."
+    ] })
   ] });
 }
 function NoteRequest({ reply = false }) {
@@ -488,8 +491,11 @@ function ContextAgentsPanel({
   const help = target && /* @__PURE__ */ jsxRuntimeExports.jsx(ConnectionHelp, { app: scopes[0]?.app, target, manual: !!setup }, scopes[0]?.scope_id);
   const waiting = pairing ? sessions.filter((s) => s.phase === "pending") : [];
   const match = waiting.find((s) => s.session_id === code.trim());
-  const connectionSteps = pairing ? setup ? setup(help) : help : stopped && setup?.(null);
-  const visible = target ? match ? [match, ...paired] : paired : sessions;
+  let connectionSteps;
+  if (pairing) connectionSteps = setup ? setup(help) : help;
+  else if (stopped) connectionSteps = setup?.(null);
+  const targetedSessions = match ? [match, ...paired] : paired;
+  const visible = target ? targetedSessions : sessions;
   const title = target ? "Connect " + target : "Connect another app";
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { "aria-label": title, className: "space-y-4", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-end justify-between gap-x-6 gap-y-2", children: [

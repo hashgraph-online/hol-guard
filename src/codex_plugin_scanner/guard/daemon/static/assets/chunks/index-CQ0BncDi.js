@@ -1,4 +1,4 @@
-import { t as ask, d2 as parseContextScope, d3 as validContextBrokerRevision, E as ContextAssistanceApiError, d4 as getDefaultExportFromCjs, r as reactExports, d5 as React } from "../guard-dashboard.js";
+import { z as ask, d2 as parseContextScope, d3 as validContextBrokerRevision, C as ContextAssistanceApiError, d4 as getDefaultExportFromCjs, r as reactExports, d5 as React } from "../guard-dashboard.js";
 const CONNECTABLE_APPS = [
   "cursor",
   "codex",

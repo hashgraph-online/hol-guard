@@ -1,4 +1,4 @@
-import { fs as fetchGuardApi, r as reactExports, D as isConnectableAppHarness, ch as isGuardDemoMode, j as jsxRuntimeExports, fo as HiMiniCheckBadge, aY as HiMiniExclamationTriangle, a_ as HiMiniMinusCircle, aW as HiMiniQuestionMarkCircle } from "../guard-dashboard.js";
+import { fs as fetchGuardApi, r as reactExports, s as isConnectableAppHarness, ch as isGuardDemoMode, j as jsxRuntimeExports, fo as HiMiniCheckBadge, aY as HiMiniExclamationTriangle, a_ as HiMiniMinusCircle, aW as HiMiniQuestionMarkCircle } from "../guard-dashboard.js";
 const PROTECTION_STATE_COPY = {
   configured: { label: "Configured, not proven", tone: "warning" },
   transport_ready: { label: "Hook answers, block not proven", tone: "warning" },

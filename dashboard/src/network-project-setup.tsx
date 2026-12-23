@@ -80,8 +80,11 @@ export function ProjectConnection({ scope, name, settings, checking, reload, dra
     </ActionButton>
   </div>;
   const notes = scope.sharing?.notes;
+  let noteAccess = "Shared notes are off.";
+  if (notes?.propose && notes.read) noteAccess = "Can read approved notes and suggest new ones.";
+  else if (notes?.read) noteAccess = "Can read approved notes only.";
   return <>
-    <p>{notes?.read ? notes.propose ? "Can read approved notes and suggest new ones." : "Can read approved notes only." : "Shared notes are off."} {scope.sources.length ? "Selected files are included." : "No project files selected."}</p>
+    <p>{noteAccess} {scope.sources.length ? "Selected files are included." : "No project files selected."}</p>
     <ContextAgentsPanel key={scope.scope_id} target={name} ready enabled dirty={checking} generation={scope.policy_revision}
       setup={nativeSetup && ["claude-code", "cursor", "codex", "gemini", "grok", "muse", "omp"].includes(scope.app)
         ? help => <ClusterAppSetup key={scope.scope_id} app={scope.app} name={name} network={network} device={device} gate={gate} disabled={checking}>{help}</ClusterAppSetup>
@@ -301,8 +304,11 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
       }
       if (step === "unknown" || step === "revoked") {
         const existing = scopes.find(s => s.app === app && s.workspace === path);
-        if (existing?.revoked) setRevokedId(existing.scope_id);
-        setStep(!existing ? "review" : existing.revoked ? "revoked" : "unknown");
+        if (!existing) setStep("review");
+        else if (existing.revoked) {
+          setRevokedId(existing.scope_id);
+          setStep("revoked");
+        } else setStep("unknown");
         return;
       }
     } catch (error) {
@@ -357,7 +363,15 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
   </div>;
   const detail = sending ? "Guard will save this folder as a project. No files are selected. You’ll review the recipient and message before sending."
     : name + " can use Guard’s safety facts for this folder. No files are shared.";
-  const access = notes.read ? " It can read approved shared notes" + (notes.propose ? " and suggest new notes for review." : ".") : "";
+  let access = "";
+  if (notes.read) access = notes.propose
+    ? " It can read approved shared notes and suggest new notes for review."
+    : " It can read approved shared notes.";
+  let setupLabel = "Set up a project for " + name;
+  if (step === "checking") setupLabel = "Checking project access…";
+  else if (existing) setupLabel = "Resume setup for " + name;
+  else if (sending) setupLabel = "Choose a folder for sending";
+  else if ((previousFolder || suggestedFolder || shortcut) && !help) setupLabel = "Choose a different folder";
   if (step === "unknown") return <div>
     <p role="alert">Couldn’t confirm project access. Check the project list before trying again.</p>
     <ActionButton disabled={refreshing} onClick={() => void save()}>Refresh projects</ActionButton>
@@ -419,7 +433,7 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
     </div>}
     <ActionButton variant="outline" disabled={refreshing || step !== "idle"} onClick={() => void start()}
       ref={node => { if (node && restoreFocus.current) { restoreFocus.current = false; node.focus(); } }}>
-      {step === "checking" ? "Checking project access…" : existing ? "Resume setup for " + name : sending ? "Choose a folder for sending" : (previousFolder || suggestedFolder || shortcut) && !help ? "Choose a different folder" : "Set up a project for " + name}
+      {setupLabel}
     </ActionButton>
     {additional && <ActionButton variant="quiet" disabled={step !== "idle"} onClick={() => setExpanded(false)}>Cancel</ActionButton>}
     <FolderPickerDialog forCluster open={step === "pick"} initialPath={null} onCancel={cancel}

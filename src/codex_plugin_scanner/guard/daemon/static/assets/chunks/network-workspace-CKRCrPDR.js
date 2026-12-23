@@ -1,9 +1,9 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-run-DcjsshHO.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/api-Cg5mW65z.js","assets/chunks/composer-fnSn9Jy_.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/work-DPWaZlHI.js","assets/chunks/network-project-setup-ChHsW9WE.js","assets/chunks/selection-settings-C0Z1OluZ.js","assets/chunks/index-CiwPU_Qu.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/connect-guard-cloud-button-iJZAdBKi.js","assets/chunks/app-catalog-QY0PYv0B.js","assets/chunks/swarm-workspace-CCk7tFzh.js"])))=>i.map(i=>d[i]);
-import { j as jsxRuntimeExports, A as ActionButton, n as HiMiniLockClosed, r as reactExports, B as Badge, o as harnessDisplayName, p as fetchAgentNetworkWork, _ as __vitePreload, T as Tag, u as updateAgentNetworkWork, q as fetchWithGuardAuth, S as SettingsSaveProofModal, s as prepareAgentNetworkContext, t as ask, v as submitAgentNetworkHookEffect, w as AgentNetworkContextApprovalStaleError, l as listContextWorkspaces, x as fetchSettings, y as normalizeHarnessSlug, z as previewAgentNetworkContext, C as updateAgentNetworkContextProposal, D as isConnectableAppHarness, E as ContextAssistanceApiError, F as listContextAgentSessions, G as registerAgentNetworkAgent, I as lazyWorkspace, e as HiMiniComputerDesktop, J as createAgentNetworkJoinRequest, K as prepareAgentNetworkInvite, L as applyAgentNetworkMembershipUpdate, M as connectAgentNetworkRelay, N as refreshAgentNetworkKeys, O as listAgentNetworkMembershipUpdates, P as clusterDevices, Q as removeClusterDevice, a as HiMiniCommandLine, R as fetchAgentNetworkStatus, U as fetchAgentNetworkContextProposals, V as fetchAgentNetworkAgents, W as fetchAgentNetworkAudit, X as fetchAgentNetworkRecovery, Y as NetworkUnavailable, Z as WorkspacePageHeader, $ as HiMiniBeaker, a0 as SectionLabel, a1 as acknowledgeAgentNetworkRecovery, a2 as createAgentNetwork, a3 as updateAgentNetworkAgent } from "../guard-dashboard.js";
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-run-Ph3hmivc.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/api-BLS1hfT_.js","assets/chunks/composer-CScDkUJT.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/work-DPWaZlHI.js","assets/chunks/network-project-setup-CnPeZUo0.js","assets/chunks/selection-settings-BbSj9CL0.js","assets/chunks/index-CQ0BncDi.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/connect-guard-cloud-button-iJZAdBKi.js","assets/chunks/app-catalog-QY0PYv0B.js","assets/chunks/swarm-workspace-Mi0FZlwX.js"])))=>i.map(i=>d[i]);
+import { j as jsxRuntimeExports, A as ActionButton, n as HiMiniLockClosed, r as reactExports, B as Badge, o as harnessDisplayName, p as fetchAgentNetworkWork, _ as __vitePreload, T as Tag, u as updateAgentNetworkWork, q as normalizeHarnessSlug, s as isConnectableAppHarness, l as listContextWorkspaces, C as ContextAssistanceApiError, t as listContextAgentSessions, v as registerAgentNetworkAgent, w as fetchWithGuardAuth, x as lazyWorkspace, S as SettingsSaveProofModal, y as prepareAgentNetworkContext, z as ask, D as submitAgentNetworkHookEffect, E as AgentNetworkContextApprovalStaleError, F as fetchSettings, G as previewAgentNetworkContext, I as updateAgentNetworkContextProposal, e as HiMiniComputerDesktop, J as createAgentNetworkJoinRequest, K as connectAgentNetworkRelay, L as prepareAgentNetworkInvite, M as applyAgentNetworkMembershipUpdate, N as refreshAgentNetworkKeys, O as listAgentNetworkMembershipUpdates, P as clusterDevices, Q as removeClusterDevice, a as HiMiniCommandLine, R as fetchAgentNetworkStatus, U as fetchAgentNetworkContextProposals, V as fetchAgentNetworkAgents, W as fetchAgentNetworkAudit, X as fetchAgentNetworkRecovery, Y as NetworkUnavailable, Z as WorkspacePageHeader, $ as HiMiniBeaker, a0 as SectionLabel, a1 as acknowledgeAgentNetworkRecovery, a2 as createAgentNetwork, a3 as updateAgentNetworkAgent } from "../guard-dashboard.js";
 import { C as ConnectGuardCloudButton } from "./connect-guard-cloud-button-iJZAdBKi.js";
 import { S as SUPPORTED_APP_SLUGS } from "./app-catalog-QY0PYv0B.js";
-import { a as approvedNoteText, C as CONNECTABLE_APPS, Q as QRCode } from "./index-CiwPU_Qu.js";
-import { r as readSwarm, e as enrollmentRef } from "./api-Cg5mW65z.js";
+import { C as CONNECTABLE_APPS, a as approvedNoteText, Q as QRCode } from "./index-CQ0BncDi.js";
+import { r as readSwarm, e as enrollmentRef } from "./api-BLS1hfT_.js";
 function isDeviceRef(ref) {
   return typeof ref === "string" && /^device:[a-f0-9]{64}$/.test(ref);
 }
@@ -384,7 +384,7 @@ function NetworkAgentRecord({ agent, change, cluster }) {
     ] })
   ] });
 }
-const NetworkRun = reactExports.lazy(() => __vitePreload(() => import("./network-run-DcjsshHO.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8]) : void 0));
+const NetworkRun = reactExports.lazy(() => __vitePreload(() => import("./network-run-Ph3hmivc.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8]) : void 0));
 const controls = {
   awaiting_approval: ["cancel"],
   approved: ["cancel"],
@@ -603,842 +603,8 @@ function NetworkWorkPanel({ active, networkId, onNavigate }) {
     )) })
   ] });
 }
-const deliveryLabels = {
-  accepted: "Sent · waiting for the device",
-  acknowledged: "Device receipt unverified",
-  peer_verified: "Delivery verified",
-  expired: "Expired"
-};
-function DeliveryDeadline({ value }) {
-  if (!value || !Number.isFinite(Date.parse(value))) return null;
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-sm text-slate-600", children: [
-    "Delivery deadline · ",
-    /* @__PURE__ */ jsxRuntimeExports.jsx("time", { dateTime: value, children: new Date(value).toLocaleString() })
-  ] });
-}
-function pendingLabel(send) {
-  if (send.state === "accepted") return deliveryLabels.accepted;
-  if (send.can_cancel === true) return "Waiting to send";
-  return "Waiting for send confirmation";
-}
-async function sha256(bytes) {
-  const digest = await crypto.subtle.digest("SHA-256", bytes);
-  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
-}
-const initialWork = { mode: "plan", budget: "", minutes: 60, digest: "" };
-function validBudget(value) {
-  return /^[1-9][0-9]*$/.test(value) && Number(value) <= 86400;
-}
-function validWork(draft, epoch) {
-  return Number.isSafeInteger(epoch) && Number(epoch) >= 0 && /^[a-f0-9]{64}$/.test(draft.digest) && validBudget(draft.budget) && [15, 60, 240, 1440].includes(draft.minutes);
-}
-async function workDocument(draft, epoch, network, recipient) {
-  if (!validWork(draft, epoch)) throw new Error("Check the pack, budget and Cluster keys.");
-  const packageId = crypto.randomUUID().replaceAll("-", "");
-  const expiresAt = new Date(Date.now() + draft.minutes * 6e4).toISOString();
-  const identity = JSON.stringify(["guard-work-cancel/v1", network, epoch, recipient, packageId]);
-  const request = {
-    schema_version: "guard-agent-network-work/v1",
-    work_id: packageId,
-    mode: draft.mode,
-    capability_pack_digest: draft.digest,
-    budget_units: Number(draft.budget),
-    deadline_at: expiresAt,
-    cancellation_digest: await sha256(new TextEncoder().encode(identity).buffer)
-  };
-  return { packageId, expiresAt, disclosure: "work-request-v1", text: JSON.stringify({ epoch, request }) };
-}
-function WorkFields({ draft, onChange }) {
-  const [error, setError] = reactExports.useState("");
-  const sequence = reactExports.useRef(0);
-  reactExports.useEffect(() => () => {
-    sequence.current++;
-  }, []);
-  async function choose(file) {
-    const current = ++sequence.current;
-    onChange({ digest: "" });
-    setError("");
-    if (!file) return;
-    if (!file.size || file.size > 256 * 1024) {
-      setError("Choose a nonempty capability pack up to 256 KiB.");
-      return;
-    }
-    try {
-      const digest = await sha256(await file.arrayBuffer());
-      if (sequence.current === current) onChange({ digest });
-    } catch {
-      if (sequence.current === current) setError("Guard could not read the pack. Choose it again.");
-    }
-  }
-  const field2 = "min-h-11 min-w-0 rounded-lg border border-slate-300 bg-white px-3";
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "grid min-w-0 gap-3 text-sm sm:col-span-2 sm:grid-cols-2", children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "grid min-w-0 gap-1 sm:col-span-2", children: [
-      "Capability pack",
-      /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "file", className: "min-h-11 min-w-0 max-w-full", onChange: (e) => void choose(e.target.files?.[0]) })
-    ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0 sm:col-span-2", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Choose the pack agreed with your recipient. Only its SHA-256 digest is shared. The recipient must approve the work locally." }),
-      draft.digest && /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "break-all text-xs", children: draft.digest }),
-      error && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: error })
-    ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "grid min-w-0 gap-1", children: [
-      "Runtime limit (seconds)",
-      /* @__PURE__ */ jsxRuntimeExports.jsx(
-        "input",
-        {
-          inputMode: "numeric",
-          className: field2,
-          maxLength: 16,
-          value: draft.budget,
-          "aria-invalid": !!draft.budget && !validBudget(draft.budget),
-          onChange: (e) => onChange({ budget: e.target.value })
-        }
-      ),
-      draft.budget && !validBudget(draft.budget) && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { role: "alert", children: "Enter a whole number from 1 to 86,400." })
-    ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "grid min-w-0 gap-1", children: [
-      "Deadline",
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("select", { className: field2, value: draft.minutes, onChange: (e) => onChange({ minutes: Number(e.target.value) }), children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "15", children: "15 minutes" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "60", children: "1 hour" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "240", children: "4 hours" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "1440", children: "24 hours" })
-      ] })
-    ] })
-  ] });
-}
-class NetworkInviteRejected extends Error {
-}
-class NetworkInviteProfileMismatch extends Error {
-}
-const inviteFields = {
-  network_id: 128,
-  display_name: 120,
-  invite_id: 128,
-  expires_at: 64,
-  owner_public_key: 64,
-  owner_fingerprint_sha256: 64,
-  signature: 128,
-  mls_welcome: 128 * 1024,
-  mls_ratchet_tree: 128 * 1024,
-  mls_material_signature: 128
-};
-function validFields(value, limits) {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  if (Object.keys(value).length !== Object.keys(limits).length) return false;
-  return Object.entries(limits).every(([key, limit]) => {
-    const field2 = value[key];
-    return typeof field2 === "string" && field2.length > 0 && field2.length <= limit;
-  });
-}
-const maxInviteLength = 260 * 1024;
-function readInvite(input) {
-  if (input.length > maxInviteLength) return null;
-  try {
-    const value = JSON.parse(input);
-    if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
-    const { reply_route, ...fields } = value;
-    if (!validFields(fields, inviteFields)) return null;
-    if (reply_route !== void 0 && !validFields(reply_route, {
-      device: 128,
-      owner: 512,
-      recipient: 512,
-      signature: 128
-    })) return null;
-    const invite = value;
-    if (!/^[a-f0-9]{64}$/.test(invite.owner_fingerprint_sha256)) return null;
-    return invite;
-  } catch {
-    return null;
-  }
-}
-async function previewClusterInvite(keyPackage, address) {
-  const response = await fetchWithGuardAuth("/v1/agent-network/invite-preview", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ key_package: keyPackage, relay_uaid: address })
-  });
-  if (!response.ok) throw new Error("Invite check failed");
-  return response.json();
-}
-async function joinAgentNetwork(invite, confirmedOwnerFingerprint) {
-  const response = await fetchWithGuardAuth("/v1/agent-network/join", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ...invite, confirmed_owner_fingerprint_sha256: confirmedOwnerFingerprint })
-  });
-  const payload = await response.json();
-  if (response.status === 403 && payload?.error === "network_mls_welcome_invalid") throw new NetworkInviteRejected();
-  if (response.status === 409 && ["network_reply_profile_mismatch", "broker_pairing_required"].includes(payload?.error)) {
-    throw new NetworkInviteProfileMismatch();
-  }
-  if (!response.ok || payload?.state !== "joined" || payload.network_id !== invite.network_id) {
-    throw new Error("Unexpected join receipt");
-  }
-  return invite.network_id;
-}
-async function profileDevices(scope, profile_id, input) {
-  const result = await enrollmentRequest(
-    "pair",
-    { profile_version: 1, scope, profile_id, ...input }
-  );
-  if (result.scope !== scope) throw new NetworkSelectionChanged();
-  return result;
-}
-async function deviceProfiles(input) {
-  const result = await enrollmentRequest("pair", { profile_version: 1, ...input });
-  if (!Array.isArray(result.profiles) || !result.account || !result.scope || input.action === "setup" && (!result.profiles[0]?.isDefault || !result.profiles[0].thisDevice) || input.action !== "list" && result.scope !== input.scope) throw new NetworkSelectionChanged();
-  return result;
-}
-class AgentNetworkEnrollmentConflictError extends Error {
-}
-class NetworkConsentRequired extends Error {
-}
-class NetworkAuthorizationUnavailable extends Error {
-}
-class NetworkAccessError extends Error {
-  constructor(reason) {
-    super(reason === "service" ? "The Clusters service is unavailable. Try again later. If this continues, ask your administrator to check service access for this build." : "This device needs current Clusters alpha access. Ask your alpha administrator to renew access for this build, then try again.");
-    this.reason = reason;
-  }
-  reason;
-}
-class NetworkSelectionChanged extends Error {
-}
-class NetworkRunEnded extends Error {
-}
-class NetworkQuoteUnspent extends Error {
-}
-async function enrollmentRequest(action, payload) {
-  const response = await fetchWithGuardAuth(`/v1/agent-network/broker/${action}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload)
-  });
-  if (response.ok) return response.json();
-  const reason = (await response.json().catch(() => null))?.error;
-  if (reason === "network_consent_required") throw new NetworkConsentRequired();
-  if (reason === "network_authorization_unavailable") throw new NetworkAuthorizationUnavailable();
-  if (reason === "alpha_capability_unavailable" || reason === "alpha_capability_invalid") throw new NetworkAccessError("alpha");
-  if (reason === "broker_network_unavailable" || reason === "broker_unavailable") throw new NetworkAccessError("service");
-  if (reason === "network_selection_changed") throw new NetworkSelectionChanged();
-  if (reason === "network_run_ended") throw new NetworkRunEnded();
-  if (reason === "network_quote_unspent") throw new NetworkQuoteUnspent();
-  if (reason === "broker_enrollment_conflict") throw new AgentNetworkEnrollmentConflictError();
-  throw new Error("Enrollment unavailable");
-}
-function listOwnedAgents(offset) {
-  return enrollmentRequest("register", { list_owned: true, offset });
-}
-function quoteAgentNetworkEnrollment(agent_ref, network_id, link) {
-  return enrollmentRequest("quote", { agent_ref, network_id, ...link });
-}
-function linkNetworkIdentity(intent_id, link) {
-  return enrollmentRequest("register", { intent_id, ...link });
-}
-function recoverNetworkIntent(intent_id, quote_id, checkLink = false) {
-  return enrollmentRequest("intent", { intent_id, quote_id, ...checkLink && quote_id === null ? { check_link: true } : {} });
-}
-function confirmAgentNetworkEnrollment({ intent_id, display_name, declared_provider, quote_id, accepted_fee_credits }) {
-  if (!quote_id) throw new NetworkSelectionChanged();
-  return enrollmentRequest("register", { intent_id, display_name, declared_provider, quote_id, accepted_fee_credits });
-}
-function checkAgentNetworkEnrollment(intent_id, runtime_id) {
-  return enrollmentRequest("registration", { intent_id, runtime_id });
-}
-function checkEarlierEnrollment(legacy_runtime_id) {
-  return enrollmentRequest("registration", { legacy_runtime_id });
-}
-function connectAgentNetworkEnrollment(intent_id, runtime_id, agent_ref) {
-  return enrollmentRequest("pair", { intent_id, runtime_id, agent_ref });
-}
-const noteByteLimit = 32 * 1024;
-const relayContextByteLimit = 60 * 1024;
-const encoder = new TextEncoder();
-function noteSize(text, sender) {
-  const size = encoder.encode(text).length;
-  if (size > noteByteLimit) return { size, fits: false };
-  const documents = [{ id: "x".repeat(105), text, start_line: 1 }];
-  const content = sender ? { sender_v1: { name: sender.name, profile_tag: "a".repeat(64) }, documents } : documents;
-  const sealedBytes = encoder.encode(JSON.stringify(content)).length + 12 + 16;
-  return { size, fits: Math.ceil(sealedBytes / 3) * 4 + 1024 <= relayContextByteLimit };
-}
-function useNetworkDraft(dirty) {
-  reactExports.useLayoutEffect(() => {
-    if (!dirty) return;
-    function protect(event) {
-      event.preventDefault();
-      event.returnValue = "";
-    }
-    window.addEventListener("beforeunload", protect);
-    return () => window.removeEventListener("beforeunload", protect);
-  }, [dirty]);
-}
-function sameProject(scope, prior) {
-  return !!prior && scope.scope_id === prior.scope_id && scope.workspace === prior.workspace && scope.app === prior.app && scope.policy_revision === prior.policy_revision && scope.network_context_workspace_id === prior.network_context_workspace_id;
-}
-function matchesNetwork(binding, networkId) {
-  const value = binding;
-  return value?.network_id === networkId && typeof value.recipient_key_id === "string" && !!value.recipient_key_id && typeof value.effect_digest === "string" && /^[a-f0-9]{64}$/.test(value.effect_digest);
-}
-class DraftError extends Error {
-}
-function NetworkContextComposer({ replyRef, fromApp, networkId, epoch, rekeyRequired, recipients, pendingSends = [], workspaces, setupProject, gate, onOutboxChange }) {
-  const id = reactExports.useId();
-  const composer = reactExports.useRef(null);
-  const [recipient, setRecipient] = reactExports.useState();
-  const [sender, setSender] = reactExports.useState();
-  const [profiles, setProfiles] = reactExports.useState();
-  const [loadingNames, setLoadingNames] = reactExports.useState(false);
-  const label2 = profileLabels(profiles?.profiles);
-  async function loadNames() {
-    setLoadingNames(true);
-    setError(null);
-    try {
-      const page = await deviceProfiles({ action: "list" });
-      const local = page.profiles.filter((p) => p.thisDevice);
-      if (!local.length) setError("Set up a work name on this device in Profiles first.");
-      else if (sender) setError("Names refreshed. Choose a work name again or send with your device only.");
-      setProfiles({ ...page, profiles: local });
-      setSender(void 0);
-    } catch {
-      setError("Guard couldn’t refresh work names. Check your Cloud connection and try again.");
-    } finally {
-      setLoadingNames(false);
-    }
-  }
-  const [project, setProject] = reactExports.useState();
-  const [text, setText] = reactExports.useState("");
-  const [work, setWork] = reactExports.useState(null);
-  const [envelope, setEnvelope] = reactExports.useState(null);
-  const [expiresAt, setExpiresAt] = reactExports.useState("");
-  const [receipt, setReceipt] = reactExports.useState();
-  const binding = receipt?.binding;
-  const [finished, setFinished] = reactExports.useState(() => /* @__PURE__ */ new Set());
-  const [canceled, setCanceled] = reactExports.useState(false);
-  const [state, setState] = reactExports.useState(null);
-  const [error, setError] = reactExports.useState(null);
-  const [review, setReview] = reactExports.useState(null);
-  const confirm = review !== null;
-  const [busy, setBusy] = reactExports.useState(false);
-  const [importing, setImporting] = reactExports.useState(fromApp);
-  const [importFailed, setImportFailed] = reactExports.useState(false);
-  reactExports.useLayoutEffect(() => {
-    if (!importing) return;
-    const { scope, suggestion } = importing;
-    const controller = new AbortController();
-    void approvedNoteText(scope, suggestion, controller.signal).then((text2) => {
-      if (controller.signal.aborted) return;
-      setText(text2);
-      setImporting(void 0);
-    }).catch(() => {
-      if (!controller.signal.aborted) {
-        setImportFailed(true);
-        setImporting(void 0);
-      }
-    });
-    return () => controller.abort();
-  }, [importing]);
-  useNetworkDraft(busy || !!text || !!work && !(envelope && state));
-  const title = reactExports.useRef(null);
-  const previousReceipt = reactExports.useRef(receipt);
-  reactExports.useLayoutEffect(() => {
-    if ((receipt || previousReceipt.current) && document.activeElement === document.body) {
-      title.current?.focus();
-    }
-    previousReceipt.current = receipt;
-  }, [receipt, busy]);
-  const chosen = recipients.find((r) => r.key_id === recipient?.key_id && r.uaid === recipient.uaid);
-  const recipientKeyId = chosen?.key_id ?? "";
-  const currentRecipient = reactExports.useRef(chosen);
-  reactExports.useLayoutEffect(() => {
-    currentRecipient.current = chosen;
-    if (!recipient || chosen || binding || busy) return;
-    setRecipient(void 0);
-    setSender(void 0);
-    resetSend();
-    setReview(null);
-    setError(recipients.length ? "Recipient changed. Choose who should receive your draft again." : "Guard couldn’t verify the recipient. Check pending sends and choose the recipient again.");
-  }, [recipient, recipients.length, chosen, binding, busy]);
-  const workspace = workspaces.find((scope) => sameProject(scope, project));
-  const currentProject = reactExports.useRef(workspace);
-  reactExports.useLayoutEffect(() => {
-    currentProject.current = workspace;
-    if (!project || workspace) return;
-    setProject(void 0);
-    if (binding) return;
-    resetSend();
-    setReview(null);
-    setError("Project access changed. Choose a project again to review your draft.");
-  }, [project, workspace, binding]);
-  reactExports.useImperativeHandle(replyRef, () => (target) => {
-    if (busy || importing || confirm || binding || envelope || text || work || loadingNames) return false;
-    setRecipient(target);
-    setSender(void 0);
-    setError(null);
-    setCanceled(false);
-    document.getElementById(id + (workspace ? "-note" : "-project"))?.focus();
-    return true;
-  });
-  const { size, fits } = noteSize(text, sender);
-  const canPrepare = chosen && workspace && (!rekeyRequired || envelope) && (work ? validWork(work, epoch) : text.trim().length > 0 && fits);
-  const currentEpoch = reactExports.useRef(epoch);
-  reactExports.useLayoutEffect(() => {
-    currentEpoch.current = epoch;
-    if (binding || busy || !chosen || !workspace) return;
-    const stale = envelope ? envelope.epoch !== epoch : review && (review.epoch !== epoch || rekeyRequired);
-    if (!stale) return;
-    setEnvelope(null);
-    setExpiresAt("");
-    setReview(null);
-    setError("Cluster keys changed. Your draft is saved here. Review it again before sending.");
-  }, [epoch, binding, busy, chosen, workspace, envelope, review, rekeyRequired]);
-  function finish(approved) {
-    setFinished((previous) => /* @__PURE__ */ new Set([...previous, approved.effect_digest]));
-  }
-  function resetSend() {
-    setEnvelope(null);
-    setExpiresAt("");
-    setReceipt(void 0);
-    setState(null);
-  }
-  async function deliver({ binding: approved, message_id }, clearDraft) {
-    const result = await submitAgentNetworkHookEffect({ effect: "Submit", binding: approved });
-    if (result === "rate_limited") {
-      throw new DraftError("Too many requests. Wait a minute, then try again. Guard checks for a receipt before retrying the same message.");
-    }
-    if (!result?.dispatch || result.review?.decision !== "allow" || typeof result.dispatch.state !== "string" || !Object.hasOwn(deliveryLabels, result.dispatch.state)) {
-      throw new DraftError("Guard hasn’t confirmed this send yet. Resume delivery to check again.");
-    }
-    if (result.dispatch.message_id !== message_id) {
-      throw new DraftError("Guard couldn’t match the receipt to this message. Check delivery again.");
-    }
-    if (result.dispatch.state === "expired" && clearDraft && (work || text)) {
-      finish(approved);
-      resetSend();
-      setError("This send expired. Review and approve the draft again to retry.");
-      onOutboxChange?.();
-      return;
-    }
-    setState(result.dispatch.state);
-    if (clearDraft && !work && result.dispatch.state !== "expired") setText("");
-    if (result.dispatch.state !== "accepted") finish(approved);
-    onOutboxChange?.();
-  }
-  function showSendError(failure, approved) {
-    if (approved) onOutboxChange?.();
-    if (approved && failure instanceof AgentNetworkContextApprovalStaleError) {
-      finish(approved);
-      resetSend();
-    }
-    if (failure instanceof DraftError || failure instanceof AgentNetworkContextApprovalStaleError) {
-      setError(failure.message);
-    } else {
-      setError(approved ? "Guard couldn’t confirm the send. Resume delivery to check for a receipt and retry the same message if needed." : "Guard couldn’t prepare this message. Check your project and Cluster keys before trying again.");
-    }
-  }
-  async function send(proof) {
-    if (!canPrepare || !chosen || !workspace) return;
-    const stillReviewed = () => composer.current && sameProject(workspace, currentProject.current) && currentRecipient.current?.uaid === chosen.uaid && currentRecipient.current.key_id === recipientKeyId;
-    setCanceled(false);
-    setBusy(true);
-    setError(null);
-    let exact = null;
-    try {
-      let packet = envelope;
-      if (packet && Date.parse(expiresAt) <= Date.now()) {
-        resetSend();
-        throw new DraftError("This draft expired. Review it again to prepare a new send.");
-      }
-      if (!packet) {
-        const content = work ? await workDocument(work, Number(epoch), networkId, recipientKeyId) : {
-          packageId: crypto.randomUUID(),
-          expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1e3).toISOString(),
-          text
-        };
-        if (!stillReviewed()) return;
-        const draft = await prepareAgentNetworkContext({ networkId, recipientKeyId, sender, ...content }).catch((error2) => {
-          if (sender) throw new DraftError("Guard couldn’t prepare this message. Check your work name, project and Cluster keys. Refresh names if your profile changed.");
-          throw error2;
-        });
-        if (!stillReviewed()) {
-          onOutboxChange?.();
-          return;
-        }
-        packet = draft.envelope;
-        if (currentEpoch.current !== epoch || epoch != null && packet.epoch !== epoch || packet.network_id !== networkId || packet.recipient_key_id !== recipientKeyId) {
-          throw new DraftError("Cluster keys changed. Refresh the Cluster before sending.");
-        }
-        const relayExpiry = typeof packet.expires_at === "string" ? packet.expires_at : "";
-        if (work && !(Date.parse(relayExpiry) > Date.now() && Date.parse(relayExpiry) <= Date.parse(content.expiresAt))) {
-          throw new DraftError("The encrypted request needs a valid deadline. Refresh Guard and try again.");
-        }
-        setEnvelope(packet);
-        setExpiresAt(relayExpiry || content.expiresAt);
-      }
-      if (typeof packet.message_id !== "string" || !packet.message_id.trim()) {
-        resetSend();
-        throw new DraftError("Guard couldn’t identify this message. Prepare it again.");
-      }
-      const approved = await ask("workspace-grant", {
-        action: "approve_network_context_send",
-        scope_id: workspace.scope_id,
-        recipient_uaid: chosen.uaid,
-        envelope: packet
-      }, proof).catch((failure) => {
-        const code2 = failure instanceof Error && "code" in failure ? failure.code : null;
-        if (code2 === "approval_gate_required") {
-          throw new DraftError("Enter your current approval credentials and try again.");
-        }
-        if (code2 === "native_context_assistance_context_busy" || code2 === "native_context_assistance_busy") {
-          throw new DraftError("Guard is busy. Your draft is still here. Review the recipient and retry approval in a moment.");
-        }
-        if (failure instanceof Error && failure.name === "GuardOperationTimeoutError" || code2 === "native_approval_gate_unavailable") {
-          onOutboxChange?.();
-          throw new DraftError("Guard couldn’t confirm approval in time. Check pending sends before you retry.");
-        }
-        throw new DraftError("Guard couldn’t confirm approval. Check the approval gate and try again.");
-      });
-      if (!stillReviewed() || currentEpoch.current !== epoch) {
-        onOutboxChange?.();
-        if (composer.current) setError("Access changed during approval. Check pending sends before retrying.");
-        return;
-      }
-      const status = approved.status;
-      if (!matchesNetwork(approved.binding, networkId) || approved.binding.recipient_key_id !== recipientKeyId || status?.message_id !== packet.message_id) {
-        onOutboxChange?.();
-        throw new DraftError("Guard couldn’t match the approval to this draft. Check pending sends before retrying.");
-      }
-      exact = approved.binding;
-      if (work && Date.parse(String(packet.expires_at)) <= Date.now()) {
-        finish(exact);
-        resetSend();
-        setReview(null);
-        onOutboxChange?.();
-        throw new DraftError("This request expired during approval. Review the deadline before sending again.");
-      }
-      const delivery = { binding: exact, recipient_uaid: chosen.uaid, message_id: packet.message_id };
-      setReceipt(delivery);
-      setReview(null);
-      await deliver(delivery, true);
-    } catch (failure) {
-      showSendError(failure, exact);
-    } finally {
-      setBusy(false);
-    }
-  }
-  async function checkDelivery(delivery, clearDraft) {
-    setCanceled(false);
-    setBusy(true);
-    setError(null);
-    try {
-      await deliver(delivery, clearDraft);
-    } catch (failure) {
-      showSendError(failure, delivery.binding);
-    } finally {
-      setBusy(false);
-    }
-  }
-  async function cancelSend(approved) {
-    const digest = approved.effect_digest;
-    setBusy(true);
-    setCanceled(false);
-    setError(null);
-    try {
-      if (!/^[a-f0-9]{64}$/.test(digest)) throw new Error();
-      const response = await fetchWithGuardAuth(`/v1/agent-network/hooks/effect/${digest}/cancel`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: "{}"
-      });
-      const result = response.ok && await response.json();
-      if (result?.state !== "canceled" || result.effect_digest !== digest) throw new Error();
-      finish(approved);
-      if (binding) resetSend();
-      setCanceled(true);
-    } catch {
-      setError("Guard couldn’t confirm cancellation. Delivery may have started. A delivered copy can’t be recalled.");
-    } finally {
-      setBusy(false);
-      onOutboxChange?.();
-    }
-  }
-  const validSends = pendingSends.filter((send2) => matchesNetwork(send2?.binding, networkId) && typeof send2.message_id === "string" && send2.message_id.trim() && typeof send2.recipient_uaid === "string" && send2.recipient_uaid.trim());
-  const incomplete = validSends.length !== pendingSends.length;
-  const recoverable = validSends.filter((send2) => !finished.has(send2.binding.effect_digest));
-  const pending = recoverable.find((send2) => send2.binding.effect_digest === binding?.effect_digest && send2.message_id === receipt?.message_id && send2.recipient_uaid === receipt.recipient_uaid);
-  const unavailable = binding && !envelope && !pending && (state === null || state === "accepted");
-  if (importing) return /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Checking the approved note…" });
-  if (recipients.length === 0 && !text && !importFailed && !binding && recoverable.length === 0 && !incomplete && !error && !canceled) return null;
-  function cancelButton(send2) {
-    return send2?.can_cancel === true && send2.state === "approved" && /* @__PURE__ */ jsxRuntimeExports.jsx(
-      ActionButton,
-      {
-        variant: "quiet",
-        disabled: busy || confirm || !binding && !!envelope,
-        onClick: () => void cancelSend(send2.binding),
-        children: "Cancel send"
-      }
-    );
-  }
-  let message = binding ? "Waiting for send confirmation" : null;
-  let returnLabel = work ? "Start another request" : "Write another note";
-  if (!envelope && recipients.length && (text || work)) returnLabel = "Back to draft";
-  else if (!envelope && recoverable.length > 0) returnLabel = "Back to pending sends";
-  else if (!recipients.length) returnLabel = "Dismiss delivery details";
-  if (state) message = deliveryLabels[state];
-  if (unavailable) message = "This send is no longer pending. Delivery couldn’t be confirmed.";
-  let sendLabel = "Approve and send";
-  if (busy) sendLabel = "Sending…";
-  else if (envelope) sendLabel = "Retry approval";
-  let heading = "Share a context note";
-  if (receipt) heading = "Delivery details";
-  else if (work) heading = "Request work";
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { ref: composer, className: "mt-5 space-y-3 rounded-xl border border-slate-200 p-4", children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { ref: title, tabIndex: -1, className: "font-medium text-brand-dark", children: heading }),
-    importFailed && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-2", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: "Guard couldn’t verify the approved note. Check the project and its permissions in Agents." }),
-      fromApp && !binding && !busy && !confirm && !text && !work && !envelope && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: () => {
-        setImportFailed(false);
-        setImporting(fromApp);
-      }, children: "Check note again" })
-    ] }),
-    !binding && !recipients.length && text && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-2", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "No verified recipient yet. This draft stays here until you leave this screen. Set up messaging before sending." }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("textarea", { "aria-label": "Unsent note", className: "w-full rounded-lg border p-3", rows: 4, value: text, readOnly: true }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: () => setText(""), children: "Discard draft" })
-    ] }),
-    incomplete && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: "Guard couldn’t match some pending sends to this Cluster. Refresh to check again." }),
-    !binding && recoverable.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { "aria-label": "Pending context sends", className: "space-y-2", children: recoverable.map((send2) => /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "flex flex-wrap items-center gap-2 text-sm", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "break-all", children: send2.recipient_uaid }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(Badge, { tone: "info", children: pendingLabel(send2) }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(DeliveryDeadline, { value: send2.expires_at }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy || confirm || envelope !== null, onClick: () => {
-        setReceipt(send2);
-        setExpiresAt(send2.expires_at ?? "");
-        setState(send2.state === "accepted" ? "accepted" : null);
-        void checkDelivery(send2, false);
-      }, children: send2.state === "accepted" ? "Check delivery" : "Resume delivery" }),
-      cancelButton(send2)
-    ] }, send2.message_id)) }),
-    !binding && recipients.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("fieldset", { disabled: busy || confirm || envelope !== null, className: "grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 [&_select]:min-w-0 [&_select]:w-full [&_textarea]:min-w-0", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "grid min-w-0 gap-1 text-sm font-medium text-brand-dark", htmlFor: `${id}-recipient`, children: [
-        "Recipient",
-        /* @__PURE__ */ jsxRuntimeExports.jsxs(
-          "select",
-          {
-            id: `${id}-recipient`,
-            "aria-describedby": `${id}-privacy`,
-            value: recipientKeyId,
-            onChange: (event) => {
-              setRecipient(recipients.find((r) => r.key_id === event.target.value));
-              setSender(void 0);
-              setError(null);
-            },
-            className: "min-h-11 rounded-lg border border-slate-300 bg-white px-3 text-sm",
-            children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "", children: "Choose a verified recipient" }),
-              recipients.map((recipient2) => /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: recipient2.key_id, children: recipient2.uaid }, recipient2.key_id))
-            ]
-          }
-        )
-      ] }),
-      workspaces.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { id: `${id}-project`, tabIndex: -1, className: "min-w-0 text-sm", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Choose a project for sending. No files will be shared." }),
-        setupProject?.(setProject)
-      ] }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "grid min-w-0 gap-1 text-sm font-medium text-brand-dark", htmlFor: `${id}-project`, children: [
-        "CIGAR project",
-        /* @__PURE__ */ jsxRuntimeExports.jsxs(
-          "select",
-          {
-            id: `${id}-project`,
-            value: workspace?.scope_id ?? "",
-            onChange: (event) => {
-              setProject(workspaces.find((scope) => scope.scope_id === event.target.value));
-              setError(null);
-            },
-            className: "min-h-11 rounded-lg border border-slate-300 bg-white px-3 text-sm",
-            children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "", children: "Choose a project" }),
-              workspaces.map((scope) => /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: scope.scope_id, children: scope.workspace }, scope.scope_id))
-            ]
-          }
-        )
-      ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex min-w-0 flex-wrap items-end gap-2 text-sm sm:col-span-2", children: [
-        profiles && profiles.profiles.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "grid min-w-0 flex-auto basis-48 gap-1 font-medium", children: [
-          "Work name",
-          /* @__PURE__ */ jsxRuntimeExports.jsxs(
-            "select",
-            {
-              className: "min-h-11 min-w-0 rounded-lg border border-slate-300 bg-white px-3",
-              value: sender?.profile_id ?? "",
-              disabled: loadingNames,
-              onChange: (event) => {
-                const choice = profiles.profiles.find((p) => p.id === event.target.value);
-                setSender(choice && { scope: profiles.scope, profile_id: choice.id, name: choice.name });
-                setError(null);
-              },
-              children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "", children: "Device only" }),
-                profiles.profiles.map((p) => /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: p.id, children: label2(p) }, p.id))
-              ]
-            }
-          )
-        ] }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: loadingNames, onClick: () => void loadNames(), children: loadingNames ? "Checking names…" : profiles ? "Refresh names" : "Include a work name" }),
-        sender && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "status", className: "w-full min-w-0 [overflow-wrap:anywhere]", children: [
-          label2({ id: sender.profile_id, name: sender.name }) !== sender.name && /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "block", children: [
-            "Selected profile · ",
-            /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { children: sender.profile_id })
-          ] }),
-          "This message will show ",
-          /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { className: "font-medium", children: sender.name }),
-          " even if you rename the profile later. Only share your name with members using an updated alpha."
-        ] })
-      ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { id: `${id}-privacy`, className: "text-sm text-slate-600 sm:col-span-2", children: [
-        chosen ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-          "Sending to ",
-          /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { className: "break-all font-medium", children: chosen.uaid }),
-          ". "
-        ] }) : "Guard sends to the selected recipient. ",
-        "Other members have the group keys and could read a copy. For privacy, use a Cluster with just the two of you."
-      ] }),
-      (epoch != null || work) && /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "grid gap-1 text-sm font-medium text-brand-dark sm:col-span-2", children: [
-        "Send",
-        /* @__PURE__ */ jsxRuntimeExports.jsxs(
-          "select",
-          {
-            className: "min-h-11 rounded-lg border border-slate-300 bg-white px-3",
-            value: work?.mode ?? "note",
-            onChange: (e) => {
-              setError(null);
-              const mode = e.target.value;
-              setWork(mode === "plan" || mode === "run" ? { ...work ?? initialWork, mode } : null);
-            },
-            children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "note", children: "Context note" }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "plan", children: "Request a plan" }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "run", children: "Request a run" })
-            ]
-          }
-        )
-      ] }),
-      work ? /* @__PURE__ */ jsxRuntimeExports.jsx(WorkFields, { draft: work, onChange: (change) => setWork((previous) => previous && { ...previous, ...change }) }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "grid gap-1 text-sm font-medium text-brand-dark sm:col-span-2", htmlFor: `${id}-note`, children: [
-        "Context",
-        /* @__PURE__ */ jsxRuntimeExports.jsx(
-          "textarea",
-          {
-            id: `${id}-note`,
-            value: text,
-            rows: 5,
-            maxLength: noteByteLimit,
-            "aria-invalid": !fits,
-            "aria-describedby": `${id}-privacy ${id}-limit`,
-            onChange: (event) => setText(event.target.value),
-            className: "resize-y rounded-lg border border-slate-300 bg-white p-3 text-sm"
-          }
-        ),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { id: `${id}-limit`, className: "text-xs font-normal text-slate-600", children: fits ? `Expires in 24 hours · ${size.toLocaleString()} of 32,768 bytes` : "This note is too large after encoding. Shorten it or split it into notes." })
-      ] }),
-      !work && !text && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "sm:col-span-2", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: () => {
-          setError(null);
-          document.getElementById(id + "-note")?.focus();
-          setText("Hello from Guard. Can you confirm you received this encrypted note?");
-        }, children: "Draft a connection check" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-sm text-slate-600", children: "Review the note before sending. It requests a reply and gives no permission to run work." })
-      ] })
-    ] }),
-    canceled && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Send canceled before delivery started." }),
-    error && !unavailable && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", className: "text-sm text-amber-800", children: error }),
-    message && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { role: "status", "aria-atomic": "true", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mb-2 break-all text-sm", children: [
-        "To ",
-        /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { children: receipt?.recipient_uaid })
-      ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(Badge, { tone: state === "peer_verified" ? "success" : "info", children: message }),
-      !unavailable && state && state !== "expired" && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("ol", { "aria-label": "Delivery progress", className: "my-3 flex items-start gap-2 text-xs font-medium text-slate-700", children: ["Encrypted", "Relayed", "Received on device"].map((label22, index) => {
-          const confirmed = index < 2 || state === "peer_verified";
-          return /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "min-w-0 flex-1 [overflow-wrap:anywhere]", children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "aria-hidden": true, className: `mb-1 block h-1 rounded-full motion-safe:transition-colors ${confirmed ? "bg-emerald-600" : "border border-dashed border-slate-500"}` }),
-            label22,
-            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "sr-only", children: confirmed ? " confirmed" : " unverified" })
-          ] }, label22);
-        }) }),
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-sm text-slate-700", children: [
-          state === "peer_verified" && "The receiving device signed a receipt for this message. It may still be unread.",
-          state === "accepted" && "Waiting for the receiving device to confirm delivery. You can leave this screen and check again later.",
-          state === "acknowledged" && "Guard could not verify a receipt from the receiving device.",
-          state !== "accepted" && " Guard cannot tell whether the app opened this message.",
-          " ",
-          "Saving context and running work require separate approval."
-        ] })
-      ] }),
-      !unavailable && (state === null || state === "accepted") && /* @__PURE__ */ jsxRuntimeExports.jsx(DeliveryDeadline, { value: expiresAt })
-    ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-3", children: [
-      !binding && rekeyRequired && !envelope && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Update Cluster keys before preparing another send." }),
-      !binding && recipients.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { disabled: busy || loadingNames || !canPrepare, onClick: () => {
-        if (gate?.enabled) setReview({ epoch });
-        else void send();
-      }, children: sendLabel }),
-      !binding && envelope && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy || confirm, onClick: () => {
-        resetSend();
-        setError(null);
-      }, children: "Start over" }),
-      receipt && !unavailable && (state === null || state === "accepted") && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy, onClick: () => void checkDelivery(receipt, envelope !== null), children: state === "accepted" ? "Check delivery" : "Resume delivery" }),
-      binding && state === null && cancelButton(pending),
-      binding && (state !== null || !envelope) && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy, onClick: () => {
-        if (envelope) {
-          setText("");
-          setWork(null);
-          setSender(void 0);
-        }
-        resetSend();
-        setError(null);
-      }, children: returnLabel })
-    ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx(
-      SettingsSaveProofModal,
-      {
-        open: confirm,
-        mode: "verify-save",
-        gate,
-        title: "Approve encrypted context",
-        detail: `Send ${work ? "a " + work.mode + " request for up to " + work.budget + " seconds within " + work.minutes + " minutes" : "this note"}${sender ? " as " + sender.name : ""} to ${chosen?.uaid ?? "the selected recipient"} from ${workspace?.workspace ?? "the selected project"}.`,
-        confirmLabel: "Approve and send",
-        error,
-        pending: busy,
-        onCancel: () => {
-          if (!busy) setReview(null);
-        },
-        onConfirm: (proof) => {
-          void send(proof);
-        }
-      }
-    )
-  ] });
-}
-function currentWork(proposal, work) {
-  return !!work && work.network_id === proposal.verified_source?.network_id && work.sender_key_id === proposal.verified_source.sender_key_id && work.source_digest === proposal.package.source_digest && (work.mode === "plan" || work.mode === "run") && Number.isSafeInteger(work.budget_units) && work.budget_units > 0 && /^[a-f0-9]{64}$/.test(work.capability_pack_digest) && Date.parse(work.deadline_at) > Date.now() && Date.parse(work.deadline_at) <= Date.parse(proposal.package.expires_at);
-}
-const reviewLabels = { quarantined: "Needs review", admitted: "Added", rejected: "Rejected", reported: "Reported" };
-function projectLabel(scope) {
-  const app = scope.app === "dashboard" ? "Project prompts" : localName(normalizeHarnessSlug(scope.app) ?? scope.app, harnessDisplayName(scope.app));
-  return (app === "Unknown app" ? scope.app : app) + " · " + scope.workspace;
-}
-function matchesSource(review, proposal) {
-  const source = proposal?.verified_source;
-  return !!source && review.digest === source.ciphertext_digest && review.sender === source.sender_key_id;
-}
-function isReviewable(proposal) {
-  return proposal?.state === "quarantined" && !!proposal.verified_source && Date.parse(proposal.package.expires_at) > Date.now();
-}
-const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-ChHsW9WE.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,3]) : void 0));
-const ProjectConnection = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-ChHsW9WE.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,3]) : void 0).then((m) => ({ default: m.ProjectConnection })));
+const ProjectSetup$1 = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-CnPeZUo0.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,3]) : void 0));
+const ProjectConnection = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-CnPeZUo0.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,3]) : void 0).then((m) => ({ default: m.ProjectConnection })));
 function confirmsLocalApp(roster, network, receipt) {
   return !!roster?.some((a) => a.network_id === network && a.state === "local" && a.provider === receipt.app && a.agent_id === receipt.id);
 }
@@ -1684,7 +850,7 @@ function LocalAgentProjects({ choose, setup, refresh, apps, roster, failed, netw
           ] }, scope.scope_id);
         }) }),
         projects && /* @__PURE__ */ jsxRuntimeExports.jsx(reactExports.Suspense, { fallback: /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Loading project setup…" }), children: /* @__PURE__ */ jsxRuntimeExports.jsx(
-          ProjectSetup,
+          ProjectSetup$1,
           {
             app,
             name,
@@ -1712,398 +878,150 @@ function LocalAgentProjects({ choose, setup, refresh, apps, roster, failed, netw
     ] }))
   ] });
 }
-function NetworkContextPanel({ initialProject, suggestion, setup, proposals, networkId, epoch, rekeyRequired, recipients, pendingSends, onOutboxChange, onUpdate, onRefresh }) {
-  const [workspaces, setWorkspaces] = reactExports.useState([]);
-  const [selected, setSelected] = reactExports.useState(initialProject);
-  const [busy, setBusy] = reactExports.useState(null);
-  const [confirm, setConfirm] = reactExports.useState(null);
-  const [gate, setGate] = reactExports.useState(null);
-  const [error, setError] = reactExports.useState(null);
-  const [projectStatus, setProjectStatus] = reactExports.useState("loading");
-  const [loadedPreview, setPreview] = reactExports.useState(null);
-  const preview = epoch != null && loadedPreview?.epoch === epoch ? loadedPreview : null;
-  reactExports.useEffect(() => {
-    if (loadedPreview && !preview) {
-      setPreview(null);
-      setError(loadedPreview.work ? "Cluster keys changed. Review the request again before adding it to Work." : "Cluster keys changed. Preview the note again to check access.");
-    }
-  }, [loadedPreview, preview]);
-  const previewRequest = reactExports.useRef(null);
-  const projectsRequest = reactExports.useRef(null);
-  const selectId = reactExports.useId();
-  const projectPicker = reactExports.useRef(null);
-  const reply = reactExports.useRef(null);
-  const restorePicker = reactExports.useRef(false);
-  const hasRecipients = recipients.length > 0;
-  const scopes = workspaces.filter((scope) => scope.network_context_admission === true);
-  const visible = proposals.filter((proposal) => !proposal.verified_source || proposal.verified_source.network_id === networkId);
-  const hasQuarantine = visible.some(isReviewable);
-  const onlyWork = hasQuarantine && visible.every((item) => !isReviewable(item) || item.package.disclosure_class === "work-request-v1");
-  const workProjects = scopes.filter((scope) => scope.app === "dashboard");
-  const destinations = onlyWork ? workProjects : scopes;
-  const chosen = destinations.find((scope) => sameProject(scope, selected));
-  const previewProposal = visible.find((proposal) => proposal.package.package_id === preview?.packageId);
-  const confirmProposal = visible.find((proposal) => proposal.package.package_id === confirm?.packageId);
-  const confirmProject = scopes.find((scope) => sameProject(scope, confirm?.project));
-  const confirmingWork = confirmProposal?.package.disclosure_class === "work-request-v1";
-  const reviewed = reactExports.useCallback((proposal) => {
-    if (!preview || preview.networkId !== networkId || preview.packageId !== proposal.package.package_id || !proposal.contains_local_evidence || !isReviewable(proposal) || !matchesSource(preview, proposal)) return false;
-    return proposal.package.disclosure_class === "work-request-v1" ? currentWork(proposal, preview.work) : !preview.work;
-  }, [preview, networkId]);
-  const confirmationCurrent = reactExports.useCallback(() => {
-    return !!confirmProposal && reviewed(confirmProposal) && !!confirmProject && (confirmProposal.package.disclosure_class !== "work-request-v1" || confirmProject.app === "dashboard") && !!confirm && confirm.epoch === epoch && matchesSource(confirm, confirmProposal) && (!confirmProposal.cigar_scope_id || confirmProposal.cigar_scope_id === confirmProject.network_context_workspace_id);
-  }, [confirmProposal, confirmProject, reviewed, confirm, epoch]);
-  reactExports.useEffect(() => () => previewRequest.current?.abort(), [networkId]);
-  reactExports.useEffect(() => {
-    if (confirm || !restorePicker.current) return;
-    restorePicker.current = false;
-    projectPicker.current?.focus();
-  }, [confirm]);
-  reactExports.useEffect(() => {
-    if (!preview && !confirm) return;
-    function checkReview() {
-      if (preview && (!previewProposal || !reviewed(previewProposal))) {
-        previewRequest.current?.abort();
-        setPreview(null);
-      }
-      if (confirm && !confirmationCurrent()) {
-        restorePicker.current = !confirmProject;
-        setConfirm(null);
-        setError(confirm.epoch !== epoch ? "Cluster keys changed. Review the package again before admitting." : "This package or project changed. Review it again before admitting.");
-      }
-    }
-    checkReview();
-    const deadlines = [previewProposal, confirmProposal].flatMap((proposal) => {
-      const expires = Date.parse(proposal?.package.expires_at ?? "");
-      return expires > Date.now() ? [expires] : [];
-    });
-    if (preview?.work && Date.parse(preview.work.deadline_at) > Date.now()) deadlines.push(Date.parse(preview.work.deadline_at));
-    const timer = deadlines.length > 0 ? window.setTimeout(checkReview, Math.min(2147483647, Math.min(...deadlines) - Date.now())) : null;
-    document.addEventListener("visibilitychange", checkReview);
-    return () => {
-      if (timer !== null) window.clearTimeout(timer);
-      document.removeEventListener("visibilitychange", checkReview);
-    };
-  }, [preview, confirm, previewProposal, confirmProposal, confirmProject, confirmationCurrent, reviewed, epoch]);
-  const refreshProjects = reactExports.useCallback(() => {
-    projectsRequest.current?.abort();
-    const controller = new AbortController();
-    projectsRequest.current = controller;
-    setProjectStatus("loading");
-    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(12e3)]);
-    void Promise.all([listContextWorkspaces(signal), fetchSettings({ signal })]).then(([workspaces2, settings]) => {
-      if (controller.signal.aborted) return;
-      const activeWorkspaces = workspaces2.filter((scope) => !scope.revoked);
-      const activeScopes = activeWorkspaces.filter((scope) => scope.network_context_admission === true);
-      setWorkspaces(activeWorkspaces);
-      setSelected((prior) => activeScopes.find((scope) => sameProject(scope, prior)));
-      setGate(settings.settings.approval_gate ?? null);
-      setProjectStatus("ready");
-    }).catch(() => {
-      if (controller.signal.aborted) return;
-      setWorkspaces([]);
-      setSelected(void 0);
-      setConfirm(null);
-      setProjectStatus("unavailable");
-    });
-  }, []);
-  reactExports.useEffect(() => {
-    if (!hasQuarantine && !hasRecipients && !initialProject) return;
-    refreshProjects();
-    function onFocus() {
-      if (document.visibilityState === "visible") refreshProjects();
-    }
-    window.addEventListener("focus", onFocus);
-    document.addEventListener("visibilitychange", onFocus);
-    return () => {
-      window.removeEventListener("focus", onFocus);
-      document.removeEventListener("visibilitychange", onFocus);
-      projectsRequest.current?.abort();
-    };
-  }, [hasQuarantine, hasRecipients, initialProject, refreshProjects]);
-  async function admit(packageId, destination, digest, proof) {
-    setBusy(packageId);
-    setError(null);
-    try {
-      const result = await ask("workspace-grant", {
-        action: "admit_network_context",
-        scope_id: destination,
-        package_id: packageId,
-        ciphertext_digest: digest
-      }, proof);
-      if (result.package_id !== packageId || result.state !== "admitted") {
-        throw new Error("CIGAR did not confirm admission. Try again in the same project.");
-      }
-      onUpdate(packageId, "admitted", digest);
-      setPreview(null);
-      setConfirm(null);
-    } catch (failure) {
-      onRefresh();
-      refreshProjects();
-      setConfirm(null);
-      setError(failure instanceof Error ? failure.message : "CIGAR could not admit the package.");
-    } finally {
-      setBusy(null);
-    }
+class NetworkInviteRejected extends Error {
+}
+class NetworkInviteProfileMismatch extends Error {
+}
+const inviteFields = {
+  network_id: 128,
+  display_name: 120,
+  invite_id: 128,
+  expires_at: 64,
+  owner_public_key: 64,
+  owner_fingerprint_sha256: 64,
+  signature: 128,
+  mls_welcome: 128 * 1024,
+  mls_ratchet_tree: 128 * 1024,
+  mls_material_signature: 128
+};
+function validFields(value, limits) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  if (Object.keys(value).length !== Object.keys(limits).length) return false;
+  return Object.entries(limits).every(([key, limit]) => {
+    const field2 = value[key];
+    return typeof field2 === "string" && field2.length > 0 && field2.length <= limit;
+  });
+}
+const maxInviteLength = 260 * 1024;
+function readInvite(input) {
+  if (input.length > maxInviteLength) return null;
+  try {
+    const value = JSON.parse(input);
+    if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+    const { reply_route, ...fields } = value;
+    if (!validFields(fields, inviteFields)) return null;
+    if (reply_route !== void 0 && !validFields(reply_route, {
+      device: 128,
+      owner: 512,
+      recipient: 512,
+      signature: 128
+    })) return null;
+    const invite = value;
+    if (!/^[a-f0-9]{64}$/.test(invite.owner_fingerprint_sha256)) return null;
+    return invite;
+  } catch {
+    return null;
   }
-  async function dismiss(packageId, digest, action) {
-    setBusy(packageId);
-    setError(null);
-    try {
-      const result = await updateAgentNetworkContextProposal(packageId, action, digest);
-      const expected = action === "reject" ? "rejected" : "reported";
-      if (result.package_id !== packageId || result.state !== expected) throw new Error();
-      onUpdate(packageId, expected, digest);
-      setPreview(null);
-    } catch {
-      setError("Guard could not save the review. Refresh the Cluster and try again.");
-    } finally {
-      setBusy(null);
-    }
+}
+async function previewClusterInvite(keyPackage, address) {
+  const response = await fetchWithGuardAuth("/v1/agent-network/invite-preview", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ key_package: keyPackage, relay_uaid: address })
+  });
+  if (!response.ok) throw new Error("Invite check failed");
+  return response.json();
+}
+async function joinAgentNetwork(invite, confirmedOwnerFingerprint) {
+  const response = await fetchWithGuardAuth("/v1/agent-network/join", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ...invite, confirmed_owner_fingerprint_sha256: confirmedOwnerFingerprint })
+  });
+  const payload = await response.json();
+  if (response.status === 403 && payload?.error === "network_mls_welcome_invalid") throw new NetworkInviteRejected();
+  if (response.status === 409 && ["network_reply_profile_mismatch", "broker_pairing_required"].includes(payload?.error)) {
+    throw new NetworkInviteProfileMismatch();
   }
-  async function showPreview(packageId) {
-    previewRequest.current?.abort();
-    const controller = new AbortController();
-    previewRequest.current = controller;
-    setPreview(null);
-    setBusy(packageId);
-    setError(null);
-    try {
-      const result = await previewAgentNetworkContext(packageId, controller.signal);
-      if (!controller.signal.aborted && result.package_id === packageId) {
-        const proposal = visible.find((item) => item.package.package_id === packageId);
-        if (!result.ciphertext_digest || result.ciphertext_digest !== proposal?.verified_source?.ciphertext_digest) {
-          setError("This package changed. Refresh the Cluster and review it again.");
-          return;
-        }
-        if (proposal?.package.disclosure_class === "work-request-v1" && !currentWork(proposal, result.work)) {
-          setError("This work request changed or expired. Refresh the Cluster to check it again.");
-          return;
-        }
-        if (proposal.package.disclosure_class !== "work-request-v1" && (result.work || !Array.isArray(result.documents) || !result.documents.length)) {
-          setError("Guard couldn’t show this note. Refresh the Cluster and preview it again.");
-          return;
-        }
-        setPreview({
-          networkId,
-          epoch,
-          packageId,
-          sender: proposal.verified_source.sender_key_id,
-          digest: result.ciphertext_digest,
-          documents: result.documents,
-          work: result.work,
-          profile: result.sender
-        });
-      }
-    } catch {
-      if (!controller.signal.aborted) setError("This package is no longer available to preview.");
-    } finally {
-      if (previewRequest.current === controller) setBusy(null);
-    }
+  if (!response.ok || payload?.state !== "joined" || payload.network_id !== invite.network_id) {
+    throw new Error("Unexpected join receipt");
   }
-  const itemName = confirmingWork ? "request" : "note";
-  let projectHint = "Set up a project in Agents to save shared notes here.";
-  if (workspaces.some((scope) => scope.network_context_workspace_id)) {
-    projectHint = "Update CIGAR and reopen the project to save shared notes.";
+  return invite.network_id;
+}
+async function profileDevices(scope, profile_id, input) {
+  const result = await enrollmentRequest(
+    "pair",
+    { profile_version: 1, scope, profile_id, ...input }
+  );
+  if (result.scope !== scope) throw new NetworkSelectionChanged();
+  return result;
+}
+async function deviceProfiles(input) {
+  const result = await enrollmentRequest("pair", { profile_version: 1, ...input });
+  if (!Array.isArray(result.profiles) || !result.account || !result.scope || input.action === "setup" && (!result.profiles[0]?.isDefault || !result.profiles[0].thisDevice) || input.action !== "list" && result.scope !== input.scope) throw new NetworkSelectionChanged();
+  return result;
+}
+class AgentNetworkEnrollmentConflictError extends Error {
+}
+class NetworkConsentRequired extends Error {
+}
+class NetworkAuthorizationUnavailable extends Error {
+}
+class NetworkAccessError extends Error {
+  constructor(reason) {
+    super(reason === "service" ? "The Clusters service is unavailable. Try again later. If this continues, ask your administrator to check service access for this build." : "This device needs current Clusters alpha access. Ask your alpha administrator to renew access for this build, then try again.");
+    this.reason = reason;
   }
-  if (projectStatus === "loading") projectHint = "Checking for saved CIGAR projects…";
-  if (projectStatus === "unavailable") projectHint = "Saved CIGAR projects are unavailable.";
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-5 space-y-3", children: [
-    initialProject && (!hasQuarantine || suggestion) && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", className: "break-all text-sm", children: projectStatus === "loading" ? "Checking project access…" : selected ? (suggestion ? "Opened from " : "Reviewing notes for ") + projectLabel(initialProject) : "Project access changed. Choose an available project in Agents." }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx(
-      NetworkContextComposer,
-      {
-        replyRef: reply,
-        epoch,
-        rekeyRequired,
-        networkId,
-        recipients,
-        pendingSends,
-        onOutboxChange,
-        workspaces: workspaces.filter((scope) => scope.app === "dashboard"),
-        gate,
-        fromApp: initialProject && suggestion ? { scope: initialProject, suggestion } : void 0,
-        setupProject: (choose) => projectStatus === "unavailable" ? /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: refreshProjects, children: "Retry project list" }) : /* @__PURE__ */ jsxRuntimeExports.jsx(reactExports.Suspense, { fallback: /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Loading project setup…" }), children: /* @__PURE__ */ jsxRuntimeExports.jsx(
-          ProjectSetup,
-          {
-            app: "dashboard",
-            name: "Guard",
-            settings: setup,
-            refreshing: projectStatus !== "ready",
-            ready: (scope) => {
-              projectsRequest.current?.abort();
-              setProjectStatus("ready");
-              setWorkspaces((previous) => [...previous, scope]);
-              choose(scope);
-            }
-          }
-        ) })
-      }
-    ),
-    visible.length === 0 && !suggestion && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm text-slate-500", children: "Nothing has been shared with you here yet." }),
-    hasQuarantine && destinations.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("label", { htmlFor: selectId, className: "block text-sm font-medium text-brand-dark", children: "Save to project" }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs(
-        "select",
-        {
-          ref: projectPicker,
-          id: selectId,
-          value: chosen?.scope_id ?? "",
-          onChange: (event) => setSelected(destinations.find((scope) => scope.scope_id === event.target.value)),
-          disabled: busy !== null || confirm !== null || projectStatus !== "ready",
-          className: "mt-1 min-h-11 w-full max-w-lg rounded-lg border border-slate-300 bg-white px-3 text-sm text-brand-dark",
-          children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "", children: "Choose a saved project" }),
-            destinations.map((scope) => /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: scope.scope_id, children: projectLabel(scope) }, scope.scope_id))
-          ]
-        }
-      )
-    ] }),
-    hasQuarantine && scopes.length === 0 && (!onlyWork || projectStatus !== "ready") && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-2", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", className: "text-sm text-slate-600", children: projectHint }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: refreshProjects, disabled: projectStatus === "loading", children: "Refresh projects" })
-    ] }),
-    error ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", className: "text-sm text-amber-800", children: error }) : null,
-    visible.map((proposal) => {
-      const id = proposal.package.package_id;
-      const restoredScope = proposal.cigar_scope_id ? scopes.find((scope) => scope.network_context_workspace_id === proposal.cigar_scope_id) : null;
-      const destination = proposal.cigar_scope_id ? restoredScope : chosen;
-      const isWork = proposal.package.disclosure_class === "work-request-v1";
-      const canAdmit = projectStatus === "ready" && !!destination && (!isWork || destination.app === "dashboard");
-      const expired = Date.parse(proposal.package.expires_at) <= Date.now();
-      const digest = proposal.verified_source?.ciphertext_digest;
-      const sender = proposal.verified_source?.sender_key_id;
-      const shown = !!preview && reviewed(proposal);
-      const destinationDevice = shown && !isWork && recipients.find((r) => r.key_id === sender);
-      const work = isWork && shown ? preview.work : null;
-      let previewLabel = "Preview note";
-      let admissionLabel = "Add to project";
-      if (isWork) {
-        previewLabel = "Review request";
-        admissionLabel = "Add to Work for review";
-      }
-      if (shown) previewLabel = "Hide preview";
-      if (proposal.cigar_scope_id) admissionLabel = "Try adding again";
-      let tone = "info";
-      if (proposal.state === "admitted") tone = "success";
-      if (proposal.state === "quarantined") tone = "warning";
-      return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "rounded-xl border border-slate-200 p-4", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-start justify-between gap-3", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0", children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "font-medium text-brand-dark", children: isWork ? "Work request" : "Context note" }),
-            sender && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-1 break-all text-sm font-medium text-brand-dark", children: [
-              "From ",
-              /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { children: sender })
-            ] }),
-            shown && preview.profile && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-1 break-words text-sm", children: [
-              "Sent as ",
-              /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { className: "font-medium", children: preview.profile.name }),
-              " · Name supplied by the sending device",
-              /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { children: "Profile at send time" }),
-                /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "break-all", children: preview.profile.profile_tag })
-              ] })
-            ] }),
-            !isWork && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-1 break-all text-sm text-slate-600", children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { children: proposal.package.disclosure_class }),
-              " · revision ",
-              proposal.package.revision,
-              " · Package ",
-              /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { children: id })
-            ] }),
-            isWork && proposal.state === "admitted" && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-sm", children: "Open Work to check the request. Execution needs separate approval." }),
-            !sender && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-sm text-slate-600", children: "Locally staged · Sender unverified" }),
-            restoredScope && proposal.state === "quarantined" && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-1 text-sm text-slate-600", children: [
-              "Bound project · ",
-              projectLabel(restoredScope)
-            ] })
-          ] }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(Badge, { tone, children: expired && proposal.state === "quarantined" ? "Expired" : reviewLabels[proposal.state] })
-        ] }),
-        digest && sender && !expired && proposal.state === "quarantined" && !proposal.contains_local_evidence && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm", children: "No preview is available on this device. Ask the sender for a new copy." }),
-        proposal.state === "quarantined" ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-3 flex flex-wrap gap-2", children: [
-          proposal.contains_local_evidence && /* @__PURE__ */ jsxRuntimeExports.jsx(
-            ActionButton,
-            {
-              variant: "quiet",
-              disabled: busy !== null || expired,
-              onClick: () => {
-                if (shown) setPreview(null);
-                else void showPreview(id);
-              },
-              children: previewLabel
-            }
-          ),
-          digest && sender && /* @__PURE__ */ jsxRuntimeExports.jsx(
-            ActionButton,
-            {
-              disabled: busy !== null || !canAdmit || !shown,
-              onClick: () => {
-                if (!destination || !reviewed(proposal)) return;
-                if (gate?.enabled) setConfirm({ packageId: id, project: destination, digest, sender, epoch });
-                else void admit(id, destination.scope_id, digest);
-              },
-              children: admissionLabel
-            }
-          ),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy !== null, onClick: () => void dismiss(id, digest, "reject"), children: proposal.cigar_scope_id ? "Discard local review" : "Reject" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy !== null, onClick: () => void dismiss(id, digest, "report"), children: "Report locally" })
-        ] }) : null,
-        proposal.state === "quarantined" && proposal.cigar_scope_id && !restoredScope && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm text-slate-600", children: "Reopen the original project to try again." }),
-        work && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-3 space-y-2 rounded-lg bg-slate-50 p-3 text-sm", children: [
-          !canAdmit && projectStatus === "ready" && !proposal.cigar_scope_id && (workProjects.length ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Choose a “Project prompts” folder above. Work can’t run from an app’s notes." }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Open the folder in CIGAR and select the matching capability file. Work needs a project separate from your app’s notes." }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", onClick: setup, children: "Open CIGAR settings" })
-          ] })),
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "font-medium", children: [
-            work.mode === "plan" ? "Plan only" : "Run requested",
-            " · Up to ",
-            work.budget_units.toLocaleString(),
-            " s"
-          ] }),
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
-            "Due ",
-            /* @__PURE__ */ jsxRuntimeExports.jsx("time", { dateTime: work.deadline_at, children: new Date(work.deadline_at).toLocaleString() })
-          ] }),
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { children: "Capability pack digest" }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "break-all", children: work.capability_pack_digest })
-          ] }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Adding this request shares its details with the selected CIGAR project. No agent starts until you approve execution separately." })
-        ] }),
-        shown && !isWork && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-3 rounded-lg bg-slate-50 p-3", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mb-2 text-sm font-medium", children: "Shared note" }),
-          preview.documents.map((document2) => /* @__PURE__ */ jsxRuntimeExports.jsx("pre", { className: "max-h-64 overflow-auto whitespace-pre-wrap break-words text-sm", children: document2.text }, document2.id)),
-          destinationDevice && !rekeyRequired && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-3 space-y-1", children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy !== null || confirm !== null, onClick: () => {
-              if (!isReviewable(proposal)) return setPreview(null);
-              setError(reply.current?.(destinationDevice) ? null : "Finish your current draft or delivery before replying.");
-            }, children: "Reply to this device" }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm text-slate-600", children: "Start a blank note. Nothing is imported or sent." })
-          ] })
-        ] })
-      ] }, digest ?? id);
-    }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx(
-      SettingsSaveProofModal,
-      {
-        open: confirm !== null,
-        mode: "verify-save",
-        gate,
-        title: "Confirm project access",
-        detail: confirmProject && confirm ? `Add this ${itemName} from ${confirm.sender} to ${projectLabel(confirmProject)}. Agents with project access can use it while the sender remains in the Cluster and it hasn’t expired.` : "Check the project before you add this item.",
-        confirmLabel: confirmingWork ? "Add to Work for review" : "Add to project",
-        pending: busy !== null || projectStatus !== "ready",
-        error,
-        onCancel: () => {
-          if (!busy) setConfirm(null);
-        },
-        onConfirm: (proof) => {
-          if (confirm && confirmationCurrent()) void admit(confirm.packageId, confirm.project.scope_id, confirm.digest, proof);
-        }
-      }
-    )
-  ] });
+  reason;
+}
+class NetworkSelectionChanged extends Error {
+}
+class NetworkRunEnded extends Error {
+}
+class NetworkQuoteUnspent extends Error {
+}
+async function enrollmentRequest(action, payload) {
+  const response = await fetchWithGuardAuth(`/v1/agent-network/broker/${action}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload)
+  });
+  if (response.ok) return response.json();
+  const reason = (await response.json().catch(() => null))?.error;
+  if (reason === "network_consent_required") throw new NetworkConsentRequired();
+  if (reason === "network_authorization_unavailable") throw new NetworkAuthorizationUnavailable();
+  if (reason === "alpha_capability_unavailable" || reason === "alpha_capability_invalid") throw new NetworkAccessError("alpha");
+  if (reason === "broker_network_unavailable" || reason === "broker_unavailable") throw new NetworkAccessError("service");
+  if (reason === "network_selection_changed") throw new NetworkSelectionChanged();
+  if (reason === "network_run_ended") throw new NetworkRunEnded();
+  if (reason === "network_quote_unspent") throw new NetworkQuoteUnspent();
+  if (reason === "broker_enrollment_conflict") throw new AgentNetworkEnrollmentConflictError();
+  throw new Error("Enrollment unavailable");
+}
+function listOwnedAgents(offset) {
+  return enrollmentRequest("register", { list_owned: true, offset });
+}
+function quoteAgentNetworkEnrollment(agent_ref, network_id, link) {
+  return enrollmentRequest("quote", { agent_ref, network_id, ...link });
+}
+function linkNetworkIdentity(intent_id, link) {
+  return enrollmentRequest("register", { intent_id, ...link });
+}
+function recoverNetworkIntent(intent_id, quote_id, checkLink = false) {
+  return enrollmentRequest("intent", { intent_id, quote_id, ...checkLink && quote_id === null ? { check_link: true } : {} });
+}
+function confirmAgentNetworkEnrollment({ intent_id, display_name, declared_provider, quote_id, accepted_fee_credits }) {
+  if (!quote_id) throw new NetworkSelectionChanged();
+  return enrollmentRequest("register", { intent_id, display_name, declared_provider, quote_id, accepted_fee_credits });
+}
+function checkAgentNetworkEnrollment(intent_id, runtime_id) {
+  return enrollmentRequest("registration", { intent_id, runtime_id });
+}
+function checkEarlierEnrollment(legacy_runtime_id) {
+  return enrollmentRequest("registration", { legacy_runtime_id });
+}
+function connectAgentNetworkEnrollment(intent_id, runtime_id, agent_ref) {
+  return enrollmentRequest("pair", { intent_id, runtime_id, agent_ref });
 }
 const field = "mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm";
 const label = "block text-sm font-medium text-brand-dark";
@@ -2476,7 +1394,7 @@ function saveConfirmation(confirmation) {
 let enrollmentVersion = 0;
 const LocalTask = lazyWorkspace(
   "swarm-workspace",
-  () => __vitePreload(() => import("./swarm-workspace-CCk7tFzh.js"), true ? __vite__mapDeps([15,1,2,5,6,7,3]) : void 0).then((m) => ({ default: m.LocalTask })),
+  () => __vitePreload(() => import("./swarm-workspace-Mi0FZlwX.js"), true ? __vite__mapDeps([15,1,2,5,6,7,3]) : void 0).then((m) => ({ default: m.LocalTask })),
   () => /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "alert", children: [
     "The task form couldn’t load. Finish your edits before reloading Guard. ",
     /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { onClick: () => window.location.reload(), children: "Reload Guard" })
@@ -3221,6 +2139,17 @@ function CopyValue({ id, label: label2, value }) {
     ] })
   ] });
 }
+function useNetworkDraft(dirty) {
+  reactExports.useLayoutEffect(() => {
+    if (!dirty) return;
+    function protect(event) {
+      event.preventDefault();
+      event.returnValue = "";
+    }
+    window.addEventListener("beforeunload", protect);
+    return () => window.removeEventListener("beforeunload", protect);
+  }, [dirty]);
+}
 const validCard = (value) => /^[A-Za-z0-9_-]{1,2048}$/.test(value);
 function NetworkMessaging({ network, recipients, refresh, cloudProfile, status }) {
   const id = reactExports.useId();
@@ -3291,38 +2220,46 @@ function NetworkMessaging({ network, recipients, refresh, cloudProfile, status }
       setBusy(false);
     }
   }
+  const enroll = profile && status?.enrollment_provisioned && status.enrollment_auth === "cloud_dpop_v1";
+  const recipientExists = recipients?.some((r) => r.key_id === saved);
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "my-3 space-y-3 text-sm text-slate-700", children: [
-    !local ? /* @__PURE__ */ jsxRuntimeExports.jsx(jsxRuntimeExports.Fragment, { children: profile ? status?.enrollment_provisioned && status.enrollment_auth === "cloud_dpop_v1" ? /* @__PURE__ */ jsxRuntimeExports.jsx(
-      NetworkEnrollmentPanel,
-      {
-        scope: network,
-        status,
-        suggestion: cloudProfile?.display_name ?? void 0,
-        continueMessaging: () => {
-          if (!busy) void run("start");
+    !local && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+      !profile && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", disabled: busy, onClick: () => void run("start"), children: "Set up messaging" }),
+      enroll && /* @__PURE__ */ jsxRuntimeExports.jsx(
+        NetworkEnrollmentPanel,
+        {
+          scope: network,
+          status,
+          suggestion: cloudProfile?.display_name ?? void 0,
+          continueMessaging: () => {
+            if (!busy) void run("start");
+          }
         }
-      }
-    ) : /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { role: "status", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
-        "You’re still a member. ",
-        checked && !busy ? "Messaging is still unavailable on this device." : "This build can’t connect a new device for messaging.",
-        " Update Guard to a signed alpha with messaging enabled, then return to Shared context. You won’t need another invite."
-      ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy, onClick: async () => {
-        setBusy(true);
-        setChecked(await refresh());
-        setBusy(false);
-      }, children: busy ? "Checking availability…" : "Check availability" })
-    ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", disabled: busy, onClick: () => void run("start"), children: "Set up messaging" }) }) : receipt ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+      ),
+      profile && !enroll && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { role: "status", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
+          "You’re still a member. ",
+          checked && !busy ? "Messaging is still unavailable on this device." : "This build can’t connect a new device for messaging.",
+          " Update Guard to a signed alpha with messaging enabled, then return to Shared context. You won’t need another invite."
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy, onClick: async () => {
+          setBusy(true);
+          setChecked(await refresh());
+          setBusy(false);
+        }, children: busy ? "Checking availability…" : "Check availability" })
+      ] })
+    ] }),
+    local && receipt && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Share your approval privately with the other device before closing this step." }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(CopyValue, { id: "cluster-approval", label: "Your approval", value: receipt }),
-      saved ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-        recipients?.some((r) => r.key_id === saved) ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "This device is ready. Finish on the other device before sending a note." }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+      saved && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+        recipientExists ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "This device is ready. Finish on the other device before sending a note." }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Checking your recipient list…" }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { onClick: refresh, children: "Check again" })
         ] }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: clear, children: "Done" })
-      ] }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+      ] }),
+      !saved && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(
           TransferInput,
           {
@@ -3340,7 +2277,8 @@ function NetworkMessaging({ network, recipients, refresh, cloudProfile, status }
         /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { disabled: busy || other === receipt || !/^[A-Za-z0-9_-]{86}$/.test(other), onClick: () => void run("finish"), children: "Connect this device" }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy, onClick: clear, children: "Cancel setup" })
       ] })
-    ] }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+    ] }),
+    local && !receipt && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { tabIndex: -1, ref: (node) => {
         if (node && document.activeElement === document.body) node.focus();
       }, className: "font-semibold", children: "Exchange contact cards" }),
@@ -3371,6 +2309,1078 @@ function NetworkMessaging({ network, recipients, refresh, cloudProfile, status }
     ] }),
     busy && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Checking connection…" }),
     error && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: error })
+  ] });
+}
+const deliveryLabels = {
+  accepted: "Sent · waiting for the device",
+  acknowledged: "Device receipt unverified",
+  peer_verified: "Delivery verified",
+  expired: "Expired"
+};
+function DeliveryDeadline({ value }) {
+  if (!value || !Number.isFinite(Date.parse(value))) return null;
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-sm text-slate-600", children: [
+    "Delivery deadline · ",
+    /* @__PURE__ */ jsxRuntimeExports.jsx("time", { dateTime: value, children: new Date(value).toLocaleString() })
+  ] });
+}
+function pendingLabel(send) {
+  if (send.state === "accepted") return deliveryLabels.accepted;
+  if (send.can_cancel === true) return "Waiting to send";
+  return "Waiting for send confirmation";
+}
+async function sha256(bytes) {
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+const initialWork = { mode: "plan", budget: "", minutes: 60, digest: "" };
+function validBudget(value) {
+  return /^[1-9][0-9]*$/.test(value) && Number(value) <= 86400;
+}
+function validWork(draft, epoch) {
+  return Number.isSafeInteger(epoch) && Number(epoch) >= 0 && /^[a-f0-9]{64}$/.test(draft.digest) && validBudget(draft.budget) && [15, 60, 240, 1440].includes(draft.minutes);
+}
+async function workDocument(draft, epoch, network, recipient) {
+  if (!validWork(draft, epoch)) throw new Error("Check the pack, budget and Cluster keys.");
+  const packageId = crypto.randomUUID().replaceAll("-", "");
+  const expiresAt = new Date(Date.now() + draft.minutes * 6e4).toISOString();
+  const identity = JSON.stringify(["guard-work-cancel/v1", network, epoch, recipient, packageId]);
+  const request = {
+    schema_version: "guard-agent-network-work/v1",
+    work_id: packageId,
+    mode: draft.mode,
+    capability_pack_digest: draft.digest,
+    budget_units: Number(draft.budget),
+    deadline_at: expiresAt,
+    cancellation_digest: await sha256(new TextEncoder().encode(identity).buffer)
+  };
+  return { packageId, expiresAt, disclosure: "work-request-v1", text: JSON.stringify({ epoch, request }) };
+}
+function WorkFields({ draft, onChange }) {
+  const [error, setError] = reactExports.useState("");
+  const sequence = reactExports.useRef(0);
+  reactExports.useEffect(() => () => {
+    sequence.current++;
+  }, []);
+  async function choose(file) {
+    const current = ++sequence.current;
+    onChange({ digest: "" });
+    setError("");
+    if (!file) return;
+    if (!file.size || file.size > 256 * 1024) {
+      setError("Choose a nonempty capability pack up to 256 KiB.");
+      return;
+    }
+    try {
+      const digest = await sha256(await file.arrayBuffer());
+      if (sequence.current === current) onChange({ digest });
+    } catch {
+      if (sequence.current === current) setError("Guard could not read the pack. Choose it again.");
+    }
+  }
+  const field2 = "min-h-11 min-w-0 rounded-lg border border-slate-300 bg-white px-3";
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "grid min-w-0 gap-3 text-sm sm:col-span-2 sm:grid-cols-2", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "grid min-w-0 gap-1 sm:col-span-2", children: [
+      "Capability pack",
+      /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "file", className: "min-h-11 min-w-0 max-w-full", onChange: (e) => void choose(e.target.files?.[0]) })
+    ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0 sm:col-span-2", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Choose the pack agreed with your recipient. Only its SHA-256 digest is shared. The recipient must approve the work locally." }),
+      draft.digest && /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "break-all text-xs", children: draft.digest }),
+      error && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: error })
+    ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "grid min-w-0 gap-1", children: [
+      "Runtime limit (seconds)",
+      /* @__PURE__ */ jsxRuntimeExports.jsx(
+        "input",
+        {
+          inputMode: "numeric",
+          className: field2,
+          maxLength: 16,
+          value: draft.budget,
+          "aria-invalid": !!draft.budget && !validBudget(draft.budget),
+          onChange: (e) => onChange({ budget: e.target.value })
+        }
+      ),
+      draft.budget && !validBudget(draft.budget) && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { role: "alert", children: "Enter a whole number from 1 to 86,400." })
+    ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "grid min-w-0 gap-1", children: [
+      "Deadline",
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("select", { className: field2, value: draft.minutes, onChange: (e) => onChange({ minutes: Number(e.target.value) }), children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "15", children: "15 minutes" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "60", children: "1 hour" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "240", children: "4 hours" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "1440", children: "24 hours" })
+      ] })
+    ] })
+  ] });
+}
+const noteByteLimit = 32 * 1024;
+const relayContextByteLimit = 60 * 1024;
+const encoder = new TextEncoder();
+function noteSize(text, sender) {
+  const size = encoder.encode(text).length;
+  if (size > noteByteLimit) return { size, fits: false };
+  const documents = [{ id: "x".repeat(105), text, start_line: 1 }];
+  const content = sender ? { sender_v1: { name: sender.name, profile_tag: "a".repeat(64) }, documents } : documents;
+  const sealedBytes = encoder.encode(JSON.stringify(content)).length + 12 + 16;
+  return { size, fits: Math.ceil(sealedBytes / 3) * 4 + 1024 <= relayContextByteLimit };
+}
+function sameProject(scope, prior) {
+  return !!prior && scope.scope_id === prior.scope_id && scope.workspace === prior.workspace && scope.app === prior.app && scope.policy_revision === prior.policy_revision && scope.network_context_workspace_id === prior.network_context_workspace_id;
+}
+function matchesNetwork(binding, networkId) {
+  const value = binding;
+  return value?.network_id === networkId && typeof value.recipient_key_id === "string" && !!value.recipient_key_id && typeof value.effect_digest === "string" && /^[a-f0-9]{64}$/.test(value.effect_digest);
+}
+class DraftError extends Error {
+}
+function NetworkContextComposer({ replyRef, fromApp, networkId, epoch, rekeyRequired, recipients, pendingSends = [], workspaces, setupProject, gate, onOutboxChange }) {
+  const id = reactExports.useId();
+  const composer = reactExports.useRef(null);
+  const [recipient, setRecipient] = reactExports.useState();
+  const [sender, setSender] = reactExports.useState();
+  const [profiles, setProfiles] = reactExports.useState();
+  const [loadingNames, setLoadingNames] = reactExports.useState(false);
+  const label2 = profileLabels(profiles?.profiles);
+  async function loadNames() {
+    setLoadingNames(true);
+    setError(null);
+    try {
+      const page = await deviceProfiles({ action: "list" });
+      const local = page.profiles.filter((p) => p.thisDevice);
+      if (!local.length) setError("Set up a work name on this device in Profiles first.");
+      else if (sender) setError("Names refreshed. Choose a work name again or send with your device only.");
+      setProfiles({ ...page, profiles: local });
+      setSender(void 0);
+    } catch {
+      setError("Guard couldn’t refresh work names. Check your Cloud connection and try again.");
+    } finally {
+      setLoadingNames(false);
+    }
+  }
+  const [project, setProject] = reactExports.useState();
+  const [text, setText] = reactExports.useState("");
+  const [work, setWork] = reactExports.useState(null);
+  const [envelope, setEnvelope] = reactExports.useState(null);
+  const [expiresAt, setExpiresAt] = reactExports.useState("");
+  const [receipt, setReceipt] = reactExports.useState();
+  const binding = receipt?.binding;
+  const [finished, setFinished] = reactExports.useState(() => /* @__PURE__ */ new Set());
+  const [canceled, setCanceled] = reactExports.useState(false);
+  const [state, setState] = reactExports.useState(null);
+  const [error, setError] = reactExports.useState(null);
+  const [review, setReview] = reactExports.useState(null);
+  const confirm = review !== null;
+  const [busy, setBusy] = reactExports.useState(false);
+  const [importing, setImporting] = reactExports.useState(fromApp);
+  const [importFailed, setImportFailed] = reactExports.useState(false);
+  reactExports.useLayoutEffect(() => {
+    if (!importing) return;
+    const { scope, suggestion } = importing;
+    const controller = new AbortController();
+    void approvedNoteText(scope, suggestion, controller.signal).then((text2) => {
+      if (controller.signal.aborted) return;
+      setText(text2);
+      setImporting(void 0);
+    }).catch(() => {
+      if (!controller.signal.aborted) {
+        setImportFailed(true);
+        setImporting(void 0);
+      }
+    });
+    return () => controller.abort();
+  }, [importing]);
+  useNetworkDraft(busy || !!text || !!work && !(envelope && state));
+  const title = reactExports.useRef(null);
+  const previousReceipt = reactExports.useRef(receipt);
+  reactExports.useLayoutEffect(() => {
+    if ((receipt || previousReceipt.current) && document.activeElement === document.body) {
+      title.current?.focus();
+    }
+    previousReceipt.current = receipt;
+  }, [receipt, busy]);
+  const chosen = recipients.find((r) => r.key_id === recipient?.key_id && r.uaid === recipient.uaid);
+  const recipientKeyId = chosen?.key_id ?? "";
+  const currentRecipient = reactExports.useRef(chosen);
+  reactExports.useLayoutEffect(() => {
+    currentRecipient.current = chosen;
+    if (!recipient || chosen || binding || busy) return;
+    setRecipient(void 0);
+    setSender(void 0);
+    resetSend();
+    setReview(null);
+    setError(recipients.length ? "Recipient changed. Choose who should receive your draft again." : "Guard couldn’t verify the recipient. Check pending sends and choose the recipient again.");
+  }, [recipient, recipients.length, chosen, binding, busy]);
+  const workspace = workspaces.find((scope) => sameProject(scope, project));
+  const currentProject = reactExports.useRef(workspace);
+  reactExports.useLayoutEffect(() => {
+    currentProject.current = workspace;
+    if (!project || workspace) return;
+    setProject(void 0);
+    if (binding) return;
+    resetSend();
+    setReview(null);
+    setError("Project access changed. Choose a project again to review your draft.");
+  }, [project, workspace, binding]);
+  reactExports.useImperativeHandle(replyRef, () => (target) => {
+    if (busy || importing || confirm || binding || envelope || text || work || loadingNames) return false;
+    setRecipient(target);
+    setSender(void 0);
+    setError(null);
+    setCanceled(false);
+    document.getElementById(id + (workspace ? "-note" : "-project"))?.focus();
+    return true;
+  });
+  const { size, fits } = noteSize(text, sender);
+  const canPrepare = chosen && workspace && (!rekeyRequired || envelope) && (work ? validWork(work, epoch) : text.trim().length > 0 && fits);
+  const currentEpoch = reactExports.useRef(epoch);
+  reactExports.useLayoutEffect(() => {
+    currentEpoch.current = epoch;
+    if (binding || busy || !chosen || !workspace) return;
+    const stale = envelope ? envelope.epoch !== epoch : review && (review.epoch !== epoch || rekeyRequired);
+    if (!stale) return;
+    setEnvelope(null);
+    setExpiresAt("");
+    setReview(null);
+    setError("Cluster keys changed. Your draft is saved here. Review it again before sending.");
+  }, [epoch, binding, busy, chosen, workspace, envelope, review, rekeyRequired]);
+  function finish(approved) {
+    setFinished((previous) => /* @__PURE__ */ new Set([...previous, approved.effect_digest]));
+  }
+  function resetSend() {
+    setEnvelope(null);
+    setExpiresAt("");
+    setReceipt(void 0);
+    setState(null);
+  }
+  async function deliver({ binding: approved, message_id }, clearDraft) {
+    const result = await submitAgentNetworkHookEffect({ effect: "Submit", binding: approved });
+    if (result === "rate_limited") {
+      throw new DraftError("Too many requests. Wait a minute, then try again. Guard checks for a receipt before retrying the same message.");
+    }
+    if (!result?.dispatch || result.review?.decision !== "allow" || typeof result.dispatch.state !== "string" || !Object.hasOwn(deliveryLabels, result.dispatch.state)) {
+      throw new DraftError("Guard hasn’t confirmed this send yet. Resume delivery to check again.");
+    }
+    if (result.dispatch.message_id !== message_id) {
+      throw new DraftError("Guard couldn’t match the receipt to this message. Check delivery again.");
+    }
+    if (result.dispatch.state === "expired" && clearDraft && (work || text)) {
+      finish(approved);
+      resetSend();
+      setError("This send expired. Review and approve the draft again to retry.");
+      onOutboxChange?.();
+      return;
+    }
+    setState(result.dispatch.state);
+    if (clearDraft && !work && result.dispatch.state !== "expired") setText("");
+    if (result.dispatch.state !== "accepted") finish(approved);
+    onOutboxChange?.();
+  }
+  function showSendError(failure, approved) {
+    if (approved) onOutboxChange?.();
+    if (approved && failure instanceof AgentNetworkContextApprovalStaleError) {
+      finish(approved);
+      resetSend();
+    }
+    if (failure instanceof DraftError || failure instanceof AgentNetworkContextApprovalStaleError) {
+      setError(failure.message);
+    } else {
+      setError(approved ? "Guard couldn’t confirm the send. Resume delivery to check for a receipt and retry the same message if needed." : "Guard couldn’t prepare this message. Check your project and Cluster keys before trying again.");
+    }
+  }
+  async function send(proof) {
+    if (!canPrepare || !chosen || !workspace) return;
+    const stillReviewed = () => composer.current && sameProject(workspace, currentProject.current) && currentRecipient.current?.uaid === chosen.uaid && currentRecipient.current.key_id === recipientKeyId;
+    setCanceled(false);
+    setBusy(true);
+    setError(null);
+    let exact = null;
+    try {
+      let packet = envelope;
+      if (packet && Date.parse(expiresAt) <= Date.now()) {
+        resetSend();
+        throw new DraftError("This draft expired. Review it again to prepare a new send.");
+      }
+      if (!packet) {
+        const content = work ? await workDocument(work, Number(epoch), networkId, recipientKeyId) : {
+          packageId: crypto.randomUUID(),
+          expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1e3).toISOString(),
+          text
+        };
+        if (!stillReviewed()) return;
+        const draft = await prepareAgentNetworkContext({ networkId, recipientKeyId, sender, ...content }).catch((error2) => {
+          if (sender) throw new DraftError("Guard couldn’t prepare this message. Check your work name, project and Cluster keys. Refresh names if your profile changed.");
+          throw error2;
+        });
+        if (!stillReviewed()) {
+          onOutboxChange?.();
+          return;
+        }
+        packet = draft.envelope;
+        if (currentEpoch.current !== epoch || epoch != null && packet.epoch !== epoch || packet.network_id !== networkId || packet.recipient_key_id !== recipientKeyId) {
+          throw new DraftError("Cluster keys changed. Refresh the Cluster before sending.");
+        }
+        const relayExpiry = typeof packet.expires_at === "string" ? packet.expires_at : "";
+        if (work && !(Date.parse(relayExpiry) > Date.now() && Date.parse(relayExpiry) <= Date.parse(content.expiresAt))) {
+          throw new DraftError("The encrypted request needs a valid deadline. Refresh Guard and try again.");
+        }
+        setEnvelope(packet);
+        setExpiresAt(relayExpiry || content.expiresAt);
+      }
+      if (typeof packet.message_id !== "string" || !packet.message_id.trim()) {
+        resetSend();
+        throw new DraftError("Guard couldn’t identify this message. Prepare it again.");
+      }
+      const approved = await ask("workspace-grant", {
+        action: "approve_network_context_send",
+        scope_id: workspace.scope_id,
+        recipient_uaid: chosen.uaid,
+        envelope: packet
+      }, proof).catch((failure) => {
+        const code2 = failure instanceof Error && "code" in failure ? failure.code : null;
+        if (code2 === "approval_gate_required") {
+          throw new DraftError("Enter your current approval credentials and try again.");
+        }
+        if (code2 === "native_context_assistance_context_busy" || code2 === "native_context_assistance_busy") {
+          throw new DraftError("Guard is busy. Your draft is still here. Review the recipient and retry approval in a moment.");
+        }
+        if (failure instanceof Error && failure.name === "GuardOperationTimeoutError" || code2 === "native_approval_gate_unavailable") {
+          onOutboxChange?.();
+          throw new DraftError("Guard couldn’t confirm approval in time. Check pending sends before you retry.");
+        }
+        throw new DraftError("Guard couldn’t confirm approval. Check the approval gate and try again.");
+      });
+      if (!stillReviewed() || currentEpoch.current !== epoch) {
+        onOutboxChange?.();
+        if (composer.current) setError("Access changed during approval. Check pending sends before retrying.");
+        return;
+      }
+      const status = approved.status;
+      if (!matchesNetwork(approved.binding, networkId) || approved.binding.recipient_key_id !== recipientKeyId || status?.message_id !== packet.message_id) {
+        onOutboxChange?.();
+        throw new DraftError("Guard couldn’t match the approval to this draft. Check pending sends before retrying.");
+      }
+      exact = approved.binding;
+      if (work && Date.parse(String(packet.expires_at)) <= Date.now()) {
+        finish(exact);
+        resetSend();
+        setReview(null);
+        onOutboxChange?.();
+        throw new DraftError("This request expired during approval. Review the deadline before sending again.");
+      }
+      const delivery = { binding: exact, recipient_uaid: chosen.uaid, message_id: packet.message_id };
+      setReceipt(delivery);
+      setReview(null);
+      await deliver(delivery, true);
+    } catch (failure) {
+      showSendError(failure, exact);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function checkDelivery(delivery, clearDraft) {
+    setCanceled(false);
+    setBusy(true);
+    setError(null);
+    try {
+      await deliver(delivery, clearDraft);
+    } catch (failure) {
+      showSendError(failure, delivery.binding);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function cancelSend(approved) {
+    const digest = approved.effect_digest;
+    setBusy(true);
+    setCanceled(false);
+    setError(null);
+    try {
+      if (!/^[a-f0-9]{64}$/.test(digest)) throw new Error();
+      const response = await fetchWithGuardAuth(`/v1/agent-network/hooks/effect/${digest}/cancel`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}"
+      });
+      const result = response.ok && await response.json();
+      if (result?.state !== "canceled" || result.effect_digest !== digest) throw new Error();
+      finish(approved);
+      if (binding) resetSend();
+      setCanceled(true);
+    } catch {
+      setError("Guard couldn’t confirm cancellation. Delivery may have started. A delivered copy can’t be recalled.");
+    } finally {
+      setBusy(false);
+      onOutboxChange?.();
+    }
+  }
+  const validSends = pendingSends.filter((send2) => matchesNetwork(send2?.binding, networkId) && typeof send2.message_id === "string" && send2.message_id.trim() && typeof send2.recipient_uaid === "string" && send2.recipient_uaid.trim());
+  const incomplete = validSends.length !== pendingSends.length;
+  const recoverable = validSends.filter((send2) => !finished.has(send2.binding.effect_digest));
+  const pending = recoverable.find((send2) => send2.binding.effect_digest === binding?.effect_digest && send2.message_id === receipt?.message_id && send2.recipient_uaid === receipt.recipient_uaid);
+  const unavailable = binding && !envelope && !pending && (state === null || state === "accepted");
+  if (importing) return /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Checking the approved note…" });
+  if (recipients.length === 0 && !text && !importFailed && !binding && recoverable.length === 0 && !incomplete && !error && !canceled) return null;
+  function cancelButton(send2) {
+    return send2?.can_cancel === true && send2.state === "approved" && /* @__PURE__ */ jsxRuntimeExports.jsx(
+      ActionButton,
+      {
+        variant: "quiet",
+        disabled: busy || confirm || !binding && !!envelope,
+        onClick: () => void cancelSend(send2.binding),
+        children: "Cancel send"
+      }
+    );
+  }
+  let message = binding ? "Waiting for send confirmation" : null;
+  let returnLabel = work ? "Start another request" : "Write another note";
+  if (!envelope && recipients.length && (text || work)) returnLabel = "Back to draft";
+  else if (!envelope && recoverable.length > 0) returnLabel = "Back to pending sends";
+  else if (!recipients.length) returnLabel = "Dismiss delivery details";
+  if (state) message = deliveryLabels[state];
+  if (unavailable) message = "This send is no longer pending. Delivery couldn’t be confirmed.";
+  let sendLabel = "Approve and send";
+  if (busy) sendLabel = "Sending…";
+  else if (envelope) sendLabel = "Retry approval";
+  let heading = "Share a context note";
+  if (receipt) heading = "Delivery details";
+  else if (work) heading = "Request work";
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { ref: composer, className: "mt-5 space-y-3 rounded-xl border border-slate-200 p-4", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { ref: title, tabIndex: -1, className: "font-medium text-brand-dark", children: heading }),
+    importFailed && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-2", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: "Guard couldn’t verify the approved note. Check the project and its permissions in Agents." }),
+      fromApp && !binding && !busy && !confirm && !text && !work && !envelope && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: () => {
+        setImportFailed(false);
+        setImporting(fromApp);
+      }, children: "Check note again" })
+    ] }),
+    !binding && !recipients.length && text && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-2", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "No verified recipient yet. This draft stays here until you leave this screen. Set up messaging before sending." }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("textarea", { "aria-label": "Unsent note", className: "w-full rounded-lg border p-3", rows: 4, value: text, readOnly: true }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: () => setText(""), children: "Discard draft" })
+    ] }),
+    incomplete && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: "Guard couldn’t match some pending sends to this Cluster. Refresh to check again." }),
+    !binding && recoverable.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { "aria-label": "Pending context sends", className: "space-y-2", children: recoverable.map((send2) => /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "flex flex-wrap items-center gap-2 text-sm", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "break-all", children: send2.recipient_uaid }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(Badge, { tone: "info", children: pendingLabel(send2) }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(DeliveryDeadline, { value: send2.expires_at }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy || confirm || envelope !== null, onClick: () => {
+        setReceipt(send2);
+        setExpiresAt(send2.expires_at ?? "");
+        setState(send2.state === "accepted" ? "accepted" : null);
+        void checkDelivery(send2, false);
+      }, children: send2.state === "accepted" ? "Check delivery" : "Resume delivery" }),
+      cancelButton(send2)
+    ] }, send2.message_id)) }),
+    !binding && recipients.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("fieldset", { disabled: busy || confirm || envelope !== null, className: "grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 [&_select]:min-w-0 [&_select]:w-full [&_textarea]:min-w-0", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "grid min-w-0 gap-1 text-sm font-medium text-brand-dark", htmlFor: `${id}-recipient`, children: [
+        "Recipient",
+        /* @__PURE__ */ jsxRuntimeExports.jsxs(
+          "select",
+          {
+            id: `${id}-recipient`,
+            "aria-describedby": `${id}-privacy`,
+            value: recipientKeyId,
+            onChange: (event) => {
+              setRecipient(recipients.find((r) => r.key_id === event.target.value));
+              setSender(void 0);
+              setError(null);
+            },
+            className: "min-h-11 rounded-lg border border-slate-300 bg-white px-3 text-sm",
+            children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "", children: "Choose a verified recipient" }),
+              recipients.map((recipient2) => /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: recipient2.key_id, children: recipient2.uaid }, recipient2.key_id))
+            ]
+          }
+        )
+      ] }),
+      workspaces.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { id: `${id}-project`, tabIndex: -1, className: "min-w-0 text-sm", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Choose a project for sending. No files will be shared." }),
+        setupProject?.(setProject)
+      ] }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "grid min-w-0 gap-1 text-sm font-medium text-brand-dark", htmlFor: `${id}-project`, children: [
+        "CIGAR project",
+        /* @__PURE__ */ jsxRuntimeExports.jsxs(
+          "select",
+          {
+            id: `${id}-project`,
+            value: workspace?.scope_id ?? "",
+            onChange: (event) => {
+              setProject(workspaces.find((scope) => scope.scope_id === event.target.value));
+              setError(null);
+            },
+            className: "min-h-11 rounded-lg border border-slate-300 bg-white px-3 text-sm",
+            children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "", children: "Choose a project" }),
+              workspaces.map((scope) => /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: scope.scope_id, children: scope.workspace }, scope.scope_id))
+            ]
+          }
+        )
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex min-w-0 flex-wrap items-end gap-2 text-sm sm:col-span-2", children: [
+        profiles && profiles.profiles.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "grid min-w-0 flex-auto basis-48 gap-1 font-medium", children: [
+          "Work name",
+          /* @__PURE__ */ jsxRuntimeExports.jsxs(
+            "select",
+            {
+              className: "min-h-11 min-w-0 rounded-lg border border-slate-300 bg-white px-3",
+              value: sender?.profile_id ?? "",
+              disabled: loadingNames,
+              onChange: (event) => {
+                const choice = profiles.profiles.find((p) => p.id === event.target.value);
+                setSender(choice && { scope: profiles.scope, profile_id: choice.id, name: choice.name });
+                setError(null);
+              },
+              children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "", children: "Device only" }),
+                profiles.profiles.map((p) => /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: p.id, children: label2(p) }, p.id))
+              ]
+            }
+          )
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: loadingNames, onClick: () => void loadNames(), children: loadingNames ? "Checking names…" : profiles ? "Refresh names" : "Include a work name" }),
+        sender && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "status", className: "w-full min-w-0 [overflow-wrap:anywhere]", children: [
+          label2({ id: sender.profile_id, name: sender.name }) !== sender.name && /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "block", children: [
+            "Selected profile · ",
+            /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { children: sender.profile_id })
+          ] }),
+          "This message will show ",
+          /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { className: "font-medium", children: sender.name }),
+          " even if you rename the profile later. Only share your name with members using an updated alpha."
+        ] })
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { id: `${id}-privacy`, className: "text-sm text-slate-600 sm:col-span-2", children: [
+        chosen ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+          "Sending to ",
+          /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { className: "break-all font-medium", children: chosen.uaid }),
+          ". "
+        ] }) : "Guard sends to the selected recipient. ",
+        "Other members have the group keys and could read a copy. For privacy, use a Cluster with just the two of you."
+      ] }),
+      (epoch != null || work) && /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "grid gap-1 text-sm font-medium text-brand-dark sm:col-span-2", children: [
+        "Send",
+        /* @__PURE__ */ jsxRuntimeExports.jsxs(
+          "select",
+          {
+            className: "min-h-11 rounded-lg border border-slate-300 bg-white px-3",
+            value: work?.mode ?? "note",
+            onChange: (e) => {
+              setError(null);
+              const mode = e.target.value;
+              setWork(mode === "plan" || mode === "run" ? { ...work ?? initialWork, mode } : null);
+            },
+            children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "note", children: "Context note" }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "plan", children: "Request a plan" }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "run", children: "Request a run" })
+            ]
+          }
+        )
+      ] }),
+      work ? /* @__PURE__ */ jsxRuntimeExports.jsx(WorkFields, { draft: work, onChange: (change) => setWork((previous) => previous && { ...previous, ...change }) }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "grid gap-1 text-sm font-medium text-brand-dark sm:col-span-2", htmlFor: `${id}-note`, children: [
+        "Context",
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          "textarea",
+          {
+            id: `${id}-note`,
+            value: text,
+            rows: 5,
+            maxLength: noteByteLimit,
+            "aria-invalid": !fits,
+            "aria-describedby": `${id}-privacy ${id}-limit`,
+            onChange: (event) => setText(event.target.value),
+            className: "resize-y rounded-lg border border-slate-300 bg-white p-3 text-sm"
+          }
+        ),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { id: `${id}-limit`, className: "text-xs font-normal text-slate-600", children: fits ? `Expires in 24 hours · ${size.toLocaleString()} of 32,768 bytes` : "This note is too large after encoding. Shorten it or split it into notes." })
+      ] }),
+      !work && !text && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "sm:col-span-2", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: () => {
+          setError(null);
+          document.getElementById(id + "-note")?.focus();
+          setText("Hello from Guard. Can you confirm you received this encrypted note?");
+        }, children: "Draft a connection check" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-sm text-slate-600", children: "Review the note before sending. It requests a reply and gives no permission to run work." })
+      ] })
+    ] }),
+    canceled && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Send canceled before delivery started." }),
+    error && !unavailable && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", className: "text-sm text-amber-800", children: error }),
+    message && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { role: "status", "aria-atomic": "true", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mb-2 break-all text-sm", children: [
+        "To ",
+        /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { children: receipt?.recipient_uaid })
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(Badge, { tone: state === "peer_verified" ? "success" : "info", children: message }),
+      !unavailable && state && state !== "expired" && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("ol", { "aria-label": "Delivery progress", className: "my-3 flex items-start gap-2 text-xs font-medium text-slate-700", children: ["Encrypted", "Relayed", "Received on device"].map((label22, index) => {
+          const confirmed = index < 2 || state === "peer_verified";
+          return /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "min-w-0 flex-1 [overflow-wrap:anywhere]", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "aria-hidden": true, className: `mb-1 block h-1 rounded-full motion-safe:transition-colors ${confirmed ? "bg-emerald-600" : "border border-dashed border-slate-500"}` }),
+            label22,
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "sr-only", children: confirmed ? " confirmed" : " unverified" })
+          ] }, label22);
+        }) }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-sm text-slate-700", children: [
+          state === "peer_verified" && "The receiving device signed a receipt for this message. It may still be unread.",
+          state === "accepted" && "Waiting for the receiving device to confirm delivery. You can leave this screen and check again later.",
+          state === "acknowledged" && "Guard could not verify a receipt from the receiving device.",
+          state !== "accepted" && " Guard cannot tell whether the app opened this message.",
+          " ",
+          "Saving context and running work require separate approval."
+        ] })
+      ] }),
+      !unavailable && (state === null || state === "accepted") && /* @__PURE__ */ jsxRuntimeExports.jsx(DeliveryDeadline, { value: expiresAt })
+    ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-3", children: [
+      !binding && rekeyRequired && !envelope && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Update Cluster keys before preparing another send." }),
+      !binding && recipients.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { disabled: busy || loadingNames || !canPrepare, onClick: () => {
+        if (gate?.enabled) setReview({ epoch });
+        else void send();
+      }, children: sendLabel }),
+      !binding && envelope && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy || confirm, onClick: () => {
+        resetSend();
+        setError(null);
+      }, children: "Start over" }),
+      receipt && !unavailable && (state === null || state === "accepted") && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy, onClick: () => void checkDelivery(receipt, envelope !== null), children: state === "accepted" ? "Check delivery" : "Resume delivery" }),
+      binding && state === null && cancelButton(pending),
+      binding && (state !== null || !envelope) && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy, onClick: () => {
+        if (envelope) {
+          setText("");
+          setWork(null);
+          setSender(void 0);
+        }
+        resetSend();
+        setError(null);
+      }, children: returnLabel })
+    ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(
+      SettingsSaveProofModal,
+      {
+        open: confirm,
+        mode: "verify-save",
+        gate,
+        title: "Approve encrypted context",
+        detail: `Send ${work ? "a " + work.mode + " request for up to " + work.budget + " seconds within " + work.minutes + " minutes" : "this note"}${sender ? " as " + sender.name : ""} to ${chosen?.uaid ?? "the selected recipient"} from ${workspace?.workspace ?? "the selected project"}.`,
+        confirmLabel: "Approve and send",
+        error,
+        pending: busy,
+        onCancel: () => {
+          if (!busy) setReview(null);
+        },
+        onConfirm: (proof) => {
+          void send(proof);
+        }
+      }
+    )
+  ] });
+}
+function currentWork(proposal, work) {
+  return !!work && work.network_id === proposal.verified_source?.network_id && work.sender_key_id === proposal.verified_source.sender_key_id && work.source_digest === proposal.package.source_digest && (work.mode === "plan" || work.mode === "run") && Number.isSafeInteger(work.budget_units) && work.budget_units > 0 && /^[a-f0-9]{64}$/.test(work.capability_pack_digest) && Date.parse(work.deadline_at) > Date.now() && Date.parse(work.deadline_at) <= Date.parse(proposal.package.expires_at);
+}
+const reviewLabels = { quarantined: "Needs review", admitted: "Added", rejected: "Rejected", reported: "Reported" };
+function projectLabel(scope) {
+  const app = scope.app === "dashboard" ? "Project prompts" : localName(normalizeHarnessSlug(scope.app) ?? scope.app, harnessDisplayName(scope.app));
+  return (app === "Unknown app" ? scope.app : app) + " · " + scope.workspace;
+}
+function matchesSource(review, proposal) {
+  const source = proposal?.verified_source;
+  return !!source && review.digest === source.ciphertext_digest && review.sender === source.sender_key_id;
+}
+function isReviewable(proposal) {
+  return proposal?.state === "quarantined" && !!proposal.verified_source && Date.parse(proposal.package.expires_at) > Date.now();
+}
+const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-CnPeZUo0.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,3]) : void 0));
+function NetworkContextPanel({ initialProject, suggestion, setup, proposals, networkId, epoch, rekeyRequired, recipients, pendingSends, onOutboxChange, onUpdate, onRefresh }) {
+  const [workspaces, setWorkspaces] = reactExports.useState([]);
+  const [selected, setSelected] = reactExports.useState(initialProject);
+  const [busy, setBusy] = reactExports.useState(null);
+  const [confirm, setConfirm] = reactExports.useState(null);
+  const [gate, setGate] = reactExports.useState(null);
+  const [error, setError] = reactExports.useState(null);
+  const [projectStatus, setProjectStatus] = reactExports.useState("loading");
+  const [loadedPreview, setPreview] = reactExports.useState(null);
+  const preview = epoch != null && loadedPreview?.epoch === epoch ? loadedPreview : null;
+  reactExports.useEffect(() => {
+    if (loadedPreview && !preview) {
+      setPreview(null);
+      setError(loadedPreview.work ? "Cluster keys changed. Review the request again before adding it to Work." : "Cluster keys changed. Preview the note again to check access.");
+    }
+  }, [loadedPreview, preview]);
+  const previewRequest = reactExports.useRef(null);
+  const projectsRequest = reactExports.useRef(null);
+  const selectId = reactExports.useId();
+  const projectPicker = reactExports.useRef(null);
+  const reply = reactExports.useRef(null);
+  const restorePicker = reactExports.useRef(false);
+  const hasRecipients = recipients.length > 0;
+  const scopes = workspaces.filter((scope) => scope.network_context_admission === true);
+  const visible = proposals.filter((proposal) => !proposal.verified_source || proposal.verified_source.network_id === networkId);
+  const hasQuarantine = visible.some(isReviewable);
+  const onlyWork = hasQuarantine && visible.every((item) => !isReviewable(item) || item.package.disclosure_class === "work-request-v1");
+  const workProjects = scopes.filter((scope) => scope.app === "dashboard");
+  const destinations = onlyWork ? workProjects : scopes;
+  const chosen = destinations.find((scope) => sameProject(scope, selected));
+  const previewProposal = visible.find((proposal) => proposal.package.package_id === preview?.packageId);
+  const confirmProposal = visible.find((proposal) => proposal.package.package_id === confirm?.packageId);
+  const confirmProject = scopes.find((scope) => sameProject(scope, confirm?.project));
+  const confirmingWork = confirmProposal?.package.disclosure_class === "work-request-v1";
+  const reviewed = reactExports.useCallback((proposal) => {
+    if (!preview || preview.networkId !== networkId || preview.packageId !== proposal.package.package_id || !proposal.contains_local_evidence || !isReviewable(proposal) || !matchesSource(preview, proposal)) return false;
+    return proposal.package.disclosure_class === "work-request-v1" ? currentWork(proposal, preview.work) : !preview.work;
+  }, [preview, networkId]);
+  const confirmationCurrent = reactExports.useCallback(() => {
+    return !!confirmProposal && reviewed(confirmProposal) && !!confirmProject && (confirmProposal.package.disclosure_class !== "work-request-v1" || confirmProject.app === "dashboard") && !!confirm && confirm.epoch === epoch && matchesSource(confirm, confirmProposal) && (!confirmProposal.cigar_scope_id || confirmProposal.cigar_scope_id === confirmProject.network_context_workspace_id);
+  }, [confirmProposal, confirmProject, reviewed, confirm, epoch]);
+  reactExports.useEffect(() => () => previewRequest.current?.abort(), [networkId]);
+  reactExports.useEffect(() => {
+    if (confirm || !restorePicker.current) return;
+    restorePicker.current = false;
+    projectPicker.current?.focus();
+  }, [confirm]);
+  reactExports.useEffect(() => {
+    if (!preview && !confirm) return;
+    function checkReview() {
+      if (preview && (!previewProposal || !reviewed(previewProposal))) {
+        previewRequest.current?.abort();
+        setPreview(null);
+      }
+      if (confirm && !confirmationCurrent()) {
+        restorePicker.current = !confirmProject;
+        setConfirm(null);
+        setError(confirm.epoch !== epoch ? "Cluster keys changed. Review the package again before admitting." : "This package or project changed. Review it again before admitting.");
+      }
+    }
+    checkReview();
+    const deadlines = [previewProposal, confirmProposal].flatMap((proposal) => {
+      const expires = Date.parse(proposal?.package.expires_at ?? "");
+      return expires > Date.now() ? [expires] : [];
+    });
+    if (preview?.work && Date.parse(preview.work.deadline_at) > Date.now()) deadlines.push(Date.parse(preview.work.deadline_at));
+    const timer = deadlines.length > 0 ? window.setTimeout(checkReview, Math.min(2147483647, Math.min(...deadlines) - Date.now())) : null;
+    document.addEventListener("visibilitychange", checkReview);
+    return () => {
+      if (timer !== null) window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", checkReview);
+    };
+  }, [preview, confirm, previewProposal, confirmProposal, confirmProject, confirmationCurrent, reviewed, epoch]);
+  const refreshProjects = reactExports.useCallback(() => {
+    projectsRequest.current?.abort();
+    const controller = new AbortController();
+    projectsRequest.current = controller;
+    setProjectStatus("loading");
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(12e3)]);
+    void Promise.all([listContextWorkspaces(signal), fetchSettings({ signal })]).then(([workspaces2, settings]) => {
+      if (controller.signal.aborted) return;
+      const activeWorkspaces = workspaces2.filter((scope) => !scope.revoked);
+      const activeScopes = activeWorkspaces.filter((scope) => scope.network_context_admission === true);
+      setWorkspaces(activeWorkspaces);
+      setSelected((prior) => activeScopes.find((scope) => sameProject(scope, prior)));
+      setGate(settings.settings.approval_gate ?? null);
+      setProjectStatus("ready");
+    }).catch(() => {
+      if (controller.signal.aborted) return;
+      setWorkspaces([]);
+      setSelected(void 0);
+      setConfirm(null);
+      setProjectStatus("unavailable");
+    });
+  }, []);
+  reactExports.useEffect(() => {
+    if (!hasQuarantine && !hasRecipients && !initialProject) return;
+    refreshProjects();
+    function onFocus() {
+      if (document.visibilityState === "visible") refreshProjects();
+    }
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onFocus);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onFocus);
+      projectsRequest.current?.abort();
+    };
+  }, [hasQuarantine, hasRecipients, initialProject, refreshProjects]);
+  async function admit(packageId, destination, digest, proof) {
+    setBusy(packageId);
+    setError(null);
+    try {
+      const result = await ask("workspace-grant", {
+        action: "admit_network_context",
+        scope_id: destination,
+        package_id: packageId,
+        ciphertext_digest: digest
+      }, proof);
+      if (result.package_id !== packageId || result.state !== "admitted") {
+        throw new Error("CIGAR did not confirm admission. Try again in the same project.");
+      }
+      onUpdate(packageId, "admitted", digest);
+      setPreview(null);
+      setConfirm(null);
+    } catch (failure) {
+      onRefresh();
+      refreshProjects();
+      setConfirm(null);
+      setError(failure instanceof Error ? failure.message : "CIGAR could not admit the package.");
+    } finally {
+      setBusy(null);
+    }
+  }
+  async function dismiss(packageId, digest, action) {
+    setBusy(packageId);
+    setError(null);
+    try {
+      const result = await updateAgentNetworkContextProposal(packageId, action, digest);
+      const expected = action === "reject" ? "rejected" : "reported";
+      if (result.package_id !== packageId || result.state !== expected) throw new Error();
+      onUpdate(packageId, expected, digest);
+      setPreview(null);
+    } catch {
+      setError("Guard could not save the review. Refresh the Cluster and try again.");
+    } finally {
+      setBusy(null);
+    }
+  }
+  async function showPreview(packageId) {
+    previewRequest.current?.abort();
+    const controller = new AbortController();
+    previewRequest.current = controller;
+    setPreview(null);
+    setBusy(packageId);
+    setError(null);
+    try {
+      const result = await previewAgentNetworkContext(packageId, controller.signal);
+      if (!controller.signal.aborted && result.package_id === packageId) {
+        const proposal = visible.find((item) => item.package.package_id === packageId);
+        if (!result.ciphertext_digest || result.ciphertext_digest !== proposal?.verified_source?.ciphertext_digest) {
+          setError("This package changed. Refresh the Cluster and review it again.");
+          return;
+        }
+        if (proposal?.package.disclosure_class === "work-request-v1" && !currentWork(proposal, result.work)) {
+          setError("This work request changed or expired. Refresh the Cluster to check it again.");
+          return;
+        }
+        if (proposal.package.disclosure_class !== "work-request-v1" && (result.work || !Array.isArray(result.documents) || !result.documents.length)) {
+          setError("Guard couldn’t show this note. Refresh the Cluster and preview it again.");
+          return;
+        }
+        setPreview({
+          networkId,
+          epoch,
+          packageId,
+          sender: proposal.verified_source.sender_key_id,
+          digest: result.ciphertext_digest,
+          documents: result.documents,
+          work: result.work,
+          profile: result.sender
+        });
+      }
+    } catch {
+      if (!controller.signal.aborted) setError("This package is no longer available to preview.");
+    } finally {
+      if (previewRequest.current === controller) setBusy(null);
+    }
+  }
+  const itemName = confirmingWork ? "request" : "note";
+  let projectHint = "Set up a project in Agents to save shared notes here.";
+  if (workspaces.some((scope) => scope.network_context_workspace_id)) {
+    projectHint = "Update CIGAR and reopen the project to save shared notes.";
+  }
+  if (projectStatus === "loading") projectHint = "Checking for saved CIGAR projects…";
+  if (projectStatus === "unavailable") projectHint = "Saved CIGAR projects are unavailable.";
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-5 space-y-3", children: [
+    initialProject && (!hasQuarantine || suggestion) && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", className: "break-all text-sm", children: projectStatus === "loading" ? "Checking project access…" : selected ? (suggestion ? "Opened from " : "Reviewing notes for ") + projectLabel(initialProject) : "Project access changed. Choose an available project in Agents." }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(
+      NetworkContextComposer,
+      {
+        replyRef: reply,
+        epoch,
+        rekeyRequired,
+        networkId,
+        recipients,
+        pendingSends,
+        onOutboxChange,
+        workspaces: workspaces.filter((scope) => scope.app === "dashboard"),
+        gate,
+        fromApp: initialProject && suggestion ? { scope: initialProject, suggestion } : void 0,
+        setupProject: (choose) => projectStatus === "unavailable" ? /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: refreshProjects, children: "Retry project list" }) : /* @__PURE__ */ jsxRuntimeExports.jsx(reactExports.Suspense, { fallback: /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Loading project setup…" }), children: /* @__PURE__ */ jsxRuntimeExports.jsx(
+          ProjectSetup,
+          {
+            app: "dashboard",
+            name: "Guard",
+            settings: setup,
+            refreshing: projectStatus !== "ready",
+            ready: (scope) => {
+              projectsRequest.current?.abort();
+              setProjectStatus("ready");
+              setWorkspaces((previous) => [...previous, scope]);
+              choose(scope);
+            }
+          }
+        ) })
+      }
+    ),
+    visible.length === 0 && !suggestion && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm text-slate-500", children: "Nothing has been shared with you here yet." }),
+    hasQuarantine && destinations.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("label", { htmlFor: selectId, className: "block text-sm font-medium text-brand-dark", children: "Save to project" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs(
+        "select",
+        {
+          ref: projectPicker,
+          id: selectId,
+          value: chosen?.scope_id ?? "",
+          onChange: (event) => setSelected(destinations.find((scope) => scope.scope_id === event.target.value)),
+          disabled: busy !== null || confirm !== null || projectStatus !== "ready",
+          className: "mt-1 min-h-11 w-full max-w-lg rounded-lg border border-slate-300 bg-white px-3 text-sm text-brand-dark",
+          children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "", children: "Choose a saved project" }),
+            destinations.map((scope) => /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: scope.scope_id, children: projectLabel(scope) }, scope.scope_id))
+          ]
+        }
+      )
+    ] }),
+    hasQuarantine && scopes.length === 0 && (!onlyWork || projectStatus !== "ready") && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-2", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", className: "text-sm text-slate-600", children: projectHint }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: refreshProjects, disabled: projectStatus === "loading", children: "Refresh projects" })
+    ] }),
+    error ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", className: "text-sm text-amber-800", children: error }) : null,
+    visible.map((proposal) => {
+      const id = proposal.package.package_id;
+      const restoredScope = proposal.cigar_scope_id ? scopes.find((scope) => scope.network_context_workspace_id === proposal.cigar_scope_id) : null;
+      const destination = proposal.cigar_scope_id ? restoredScope : chosen;
+      const isWork = proposal.package.disclosure_class === "work-request-v1";
+      const canAdmit = projectStatus === "ready" && !!destination && (!isWork || destination.app === "dashboard");
+      const expired = Date.parse(proposal.package.expires_at) <= Date.now();
+      const digest = proposal.verified_source?.ciphertext_digest;
+      const sender = proposal.verified_source?.sender_key_id;
+      const shown = !!preview && reviewed(proposal);
+      const destinationDevice = shown && !isWork && recipients.find((r) => r.key_id === sender);
+      const work = isWork && shown ? preview.work : null;
+      let previewLabel = "Preview note";
+      let admissionLabel = "Add to project";
+      if (isWork) {
+        previewLabel = "Review request";
+        admissionLabel = "Add to Work for review";
+      }
+      if (shown) previewLabel = "Hide preview";
+      if (proposal.cigar_scope_id) admissionLabel = "Try adding again";
+      let tone = "info";
+      if (proposal.state === "admitted") tone = "success";
+      if (proposal.state === "quarantined") tone = "warning";
+      return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "rounded-xl border border-slate-200 p-4", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-start justify-between gap-3", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "font-medium text-brand-dark", children: isWork ? "Work request" : "Context note" }),
+            sender && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-1 break-all text-sm font-medium text-brand-dark", children: [
+              "From ",
+              /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { children: sender })
+            ] }),
+            shown && preview.profile && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-1 break-words text-sm", children: [
+              "Sent as ",
+              /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { className: "font-medium", children: preview.profile.name }),
+              " · Name supplied by the sending device",
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { children: "Profile at send time" }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "break-all", children: preview.profile.profile_tag })
+              ] })
+            ] }),
+            !isWork && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-1 break-all text-sm text-slate-600", children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { children: proposal.package.disclosure_class }),
+              " · revision ",
+              proposal.package.revision,
+              " · Package ",
+              /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { children: id })
+            ] }),
+            isWork && proposal.state === "admitted" && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-sm", children: "Open Work to check the request. Execution needs separate approval." }),
+            !sender && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-sm text-slate-600", children: "Locally staged · Sender unverified" }),
+            restoredScope && proposal.state === "quarantined" && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-1 text-sm text-slate-600", children: [
+              "Bound project · ",
+              projectLabel(restoredScope)
+            ] })
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(Badge, { tone, children: expired && proposal.state === "quarantined" ? "Expired" : reviewLabels[proposal.state] })
+        ] }),
+        digest && sender && !expired && proposal.state === "quarantined" && !proposal.contains_local_evidence && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm", children: "No preview is available on this device. Ask the sender for a new copy." }),
+        proposal.state === "quarantined" ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-3 flex flex-wrap gap-2", children: [
+          proposal.contains_local_evidence && /* @__PURE__ */ jsxRuntimeExports.jsx(
+            ActionButton,
+            {
+              variant: "quiet",
+              disabled: busy !== null || expired,
+              onClick: () => {
+                if (shown) setPreview(null);
+                else void showPreview(id);
+              },
+              children: previewLabel
+            }
+          ),
+          digest && sender && /* @__PURE__ */ jsxRuntimeExports.jsx(
+            ActionButton,
+            {
+              disabled: busy !== null || !canAdmit || !shown,
+              onClick: () => {
+                if (!destination || !reviewed(proposal)) return;
+                if (gate?.enabled) setConfirm({ packageId: id, project: destination, digest, sender, epoch });
+                else void admit(id, destination.scope_id, digest);
+              },
+              children: admissionLabel
+            }
+          ),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy !== null, onClick: () => void dismiss(id, digest, "reject"), children: proposal.cigar_scope_id ? "Discard local review" : "Reject" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy !== null, onClick: () => void dismiss(id, digest, "report"), children: "Report locally" })
+        ] }) : null,
+        proposal.state === "quarantined" && proposal.cigar_scope_id && !restoredScope && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm text-slate-600", children: "Reopen the original project to try again." }),
+        work && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-3 space-y-2 rounded-lg bg-slate-50 p-3 text-sm", children: [
+          !canAdmit && projectStatus === "ready" && !proposal.cigar_scope_id && (workProjects.length ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Choose a “Project prompts” folder above. Work can’t run from an app’s notes." }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Open the folder in CIGAR and select the matching capability file. Work needs a project separate from your app’s notes." }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", onClick: setup, children: "Open CIGAR settings" })
+          ] })),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "font-medium", children: [
+            work.mode === "plan" ? "Plan only" : "Run requested",
+            " · Up to ",
+            work.budget_units.toLocaleString(),
+            " s"
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
+            "Due ",
+            /* @__PURE__ */ jsxRuntimeExports.jsx("time", { dateTime: work.deadline_at, children: new Date(work.deadline_at).toLocaleString() })
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { children: "Capability pack digest" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "break-all", children: work.capability_pack_digest })
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Adding this request shares its details with the selected CIGAR project. No agent starts until you approve execution separately." })
+        ] }),
+        shown && !isWork && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-3 rounded-lg bg-slate-50 p-3", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mb-2 text-sm font-medium", children: "Shared note" }),
+          preview.documents.map((document2) => /* @__PURE__ */ jsxRuntimeExports.jsx("pre", { className: "max-h-64 overflow-auto whitespace-pre-wrap break-words text-sm", children: document2.text }, document2.id)),
+          destinationDevice && !rekeyRequired && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-3 space-y-1", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy !== null || confirm !== null, onClick: () => {
+              if (!isReviewable(proposal)) return setPreview(null);
+              setError(reply.current?.(destinationDevice) ? null : "Finish your current draft or delivery before replying.");
+            }, children: "Reply to this device" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm text-slate-600", children: "Start a blank note. Nothing is imported or sent." })
+          ] })
+        ] })
+      ] }, digest ?? id);
+    }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(
+      SettingsSaveProofModal,
+      {
+        open: confirm !== null,
+        mode: "verify-save",
+        gate,
+        title: "Confirm project access",
+        detail: confirmProject && confirm ? `Add this ${itemName} from ${confirm.sender} to ${projectLabel(confirmProject)}. Agents with project access can use it while the sender remains in the Cluster and it hasn’t expired.` : "Check the project before you add this item.",
+        confirmLabel: confirmingWork ? "Add to Work for review" : "Add to project",
+        pending: busy !== null || projectStatus !== "ready",
+        error,
+        onCancel: () => {
+          if (!busy) setConfirm(null);
+        },
+        onConfirm: (proof) => {
+          if (confirm && confirmationCurrent()) void admit(confirm.packageId, confirm.project.scope_id, confirm.digest, proof);
+        }
+      }
+    )
   ] });
 }
 function code(id) {
@@ -4632,6 +4642,92 @@ function NetworkDiagnostics(props) {
     /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "ml-2", role: "status", children: copy?.report === report ? copy.message : "" })
   ] });
 }
+function ClusterAccess({
+  showList,
+  localNetworks,
+  openNetwork,
+  networkLabel,
+  savedNetwork,
+  selectedNetwork,
+  statusUnavailable,
+  refreshNetworkStatus,
+  connectOwner
+}) {
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+    showList && localNetworks.length > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { "aria-label": "Local Clusters", className: "mt-5 divide-y divide-brand-dark/15 border-y border-brand-dark/15", children: localNetworks.map((network) => /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "flex flex-wrap items-center justify-between gap-x-4 py-3", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "min-w-0", children: /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: () => openNetwork(network.network_id), children: /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { className: "break-all whitespace-normal text-left", children: networkLabel(network) }) }) }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "px-3 py-1 text-sm text-slate-700", children: [
+        network.can_invite ? "Owner" : "Member",
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "block font-medium text-amber-800", children: keyStatus(network) })
+      ] })
+    ] }, network.network_id)) }) : null,
+    savedNetwork?.can_invite && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { hidden: statusUnavailable, inert: statusUnavailable, children: /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { id: "cluster-requests", className: "mt-4 text-sm text-brand-dark", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { className: "cursor-pointer font-medium", children: "Join requests" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(
+        NetworkInvitePanel,
+        {
+          networkId: savedNetwork.network_id,
+          epoch: savedNetwork.mls_epoch,
+          name: networkLabel(savedNetwork),
+          onPrepared: refreshNetworkStatus,
+          connectOwner
+        }
+      )
+    ] }, savedNetwork.network_id) }),
+    selectedNetwork && /* @__PURE__ */ jsxRuntimeExports.jsx(
+      ClusterSecurity,
+      {
+        network: selectedNetwork,
+        onRekey: refreshNetworkStatus
+      },
+      selectedNetwork.network_id
+    ),
+    selectedNetwork && !selectedNetwork.can_invite ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+      selectedNetwork.mls_epoch_update_required && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-4 text-sm text-slate-700", role: "status", children: "Ask the Cluster owner to refresh its keys before you send more context." }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(
+        NetworkMembershipUpdatePanel,
+        {
+          networkId: selectedNetwork.network_id,
+          epoch: selectedNetwork.mls_epoch,
+          onApplied: refreshNetworkStatus
+        },
+        selectedNetwork.network_id
+      )
+    ] }) : null
+  ] });
+}
+function ClusterCreateForm({ name, setName, creating, createNetwork, cancel, join }) {
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("form", { className: "mt-3 sm:mt-5 sm:border-t border-brand-dark/15 sm:pt-5", onSubmit: (event) => {
+    event.preventDefault();
+    void createNetwork();
+  }, children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("label", { className: "block text-sm font-semibold text-brand-dark", htmlFor: "network-name", children: "Cluster name" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(
+      "input",
+      {
+        id: "network-name",
+        "aria-describedby": "network-start-hint",
+        enterKeyHint: "done",
+        placeholder: "Research team",
+        value: name,
+        maxLength: 120,
+        onChange: (event) => setName(event.target.value),
+        disabled: creating,
+        className: "mt-2 w-full max-w-md rounded-lg border border-brand-dark/25 bg-white px-3 py-2 text-brand-dark",
+        ref: focusNetworkName
+      }
+    ),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-2 sm:mt-4 flex flex-wrap gap-3", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: creating, onClick: cancel, children: "Cancel" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { className: "bg-blue-700! hover:bg-blue-800!", type: "submit", disabled: creating || !name.trim(), children: creating ? "Creating Cluster…" : "Create Cluster" })
+    ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { id: "network-start-hint", className: "mt-4 text-base leading-relaxed text-slate-700", children: "Only this device will be connected. You can invite someone or add an agent later." }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-6 flex flex-wrap items-center gap-1 border-t border-slate-200 pt-3 text-sm text-slate-700", children: [
+      "Have an invite?",
+      /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "quiet", disabled: creating, onClick: join, children: "Join a Cluster" })
+    ] })
+  ] });
+}
 const providerLabels = /* @__PURE__ */ new Map([
   ["api", "API"],
   ["muse", "Muse"],
@@ -5152,79 +5248,34 @@ function NetworkWorkspace(props) {
       },
       enrollmentScope
     ) }),
-    route === "/clusters" && !statusUnavailable && !status?.recovery_required && localNetworks.length > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { "aria-label": "Local Clusters", className: "mt-5 divide-y divide-brand-dark/15 border-y border-brand-dark/15", children: localNetworks.map((network) => /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "flex flex-wrap items-center justify-between gap-x-4 py-3", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "min-w-0", children: /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: () => openNetwork(network.network_id), children: /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { className: "break-all whitespace-normal text-left", children: networkLabel(network) }) }) }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "px-3 py-1 text-sm text-slate-700", children: [
-        network.can_invite ? "Owner" : "Member",
-        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "block font-medium text-amber-800", children: keyStatus(network) })
-      ] })
-    ] }, network.network_id)) }) : null,
-    savedNetwork?.can_invite && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { hidden: statusUnavailable, inert: statusUnavailable, children: /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { id: "cluster-requests", className: "mt-4 text-sm text-brand-dark", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { className: "cursor-pointer font-medium", children: "Join requests" }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(
-        NetworkInvitePanel,
-        {
-          networkId: savedNetwork.network_id,
-          epoch: savedNetwork.mls_epoch,
-          name: networkLabel(savedNetwork),
-          onPrepared: refreshNetworkStatus,
-          connectOwner: canAdd && status?.enrollment_provisioned ? () => setSection({ route, tab: "agents", owner: enrollmentScope, inviteSetup: true }) : void 0
-        }
-      )
-    ] }, savedNetwork.network_id) }),
-    selectedNetwork && /* @__PURE__ */ jsxRuntimeExports.jsx(
-      ClusterSecurity,
+    /* @__PURE__ */ jsxRuntimeExports.jsx(
+      ClusterAccess,
       {
-        network: selectedNetwork,
-        onRekey: refreshNetworkStatus
-      },
-      selectedNetwork.network_id
+        showList: route === "/clusters" && !statusUnavailable && !status?.recovery_required,
+        localNetworks,
+        openNetwork,
+        networkLabel,
+        savedNetwork,
+        selectedNetwork,
+        statusUnavailable,
+        refreshNetworkStatus,
+        connectOwner: canAdd && status?.enrollment_provisioned ? () => setSection({ route, tab: "agents", owner: enrollmentScope, inviteSetup: true }) : void 0
+      }
     ),
-    selectedNetwork && !selectedNetwork.can_invite ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-      selectedNetwork.mls_epoch_update_required && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-4 text-sm text-slate-700", role: "status", children: "Ask the Cluster owner to refresh its keys before you send more context." }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(
-        NetworkMembershipUpdatePanel,
-        {
-          networkId: selectedNetwork.network_id,
-          epoch: selectedNetwork.mls_epoch,
-          onApplied: refreshNetworkStatus
-        },
-        selectedNetwork.network_id
-      )
-    ] }) : null,
-    showCreation ? /* @__PURE__ */ jsxRuntimeExports.jsxs("form", { className: "mt-3 sm:mt-5 sm:border-t border-brand-dark/15 sm:pt-5", onSubmit: (event) => {
-      event.preventDefault();
-      void createNetwork();
-    }, children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("label", { className: "block text-sm font-semibold text-brand-dark", htmlFor: "network-name", children: "Cluster name" }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(
-        "input",
-        {
-          id: "network-name",
-          "aria-describedby": "network-start-hint",
-          enterKeyHint: "done",
-          placeholder: "Research team",
-          value: name,
-          maxLength: 120,
-          onChange: (event) => setName(event.target.value),
-          disabled: creating,
-          className: "mt-2 w-full max-w-md rounded-lg border border-brand-dark/25 bg-white px-3 py-2 text-brand-dark",
-          ref: focusNetworkName
-        }
-      ),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-2 sm:mt-4 flex flex-wrap gap-3", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: creating, onClick: () => {
+    showCreation && /* @__PURE__ */ jsxRuntimeExports.jsx(
+      ClusterCreateForm,
+      {
+        name,
+        setName,
+        creating,
+        createNetwork,
+        cancel: () => {
           setName("");
           props.onNavigate("/clusters");
-        }, children: "Cancel" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { className: "bg-blue-700! hover:bg-blue-800!", type: "submit", disabled: creating || !name.trim(), children: creating ? "Creating Cluster…" : "Create Cluster" })
-      ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { id: "network-start-hint", className: "mt-4 text-base leading-relaxed text-slate-700", children: "Only this device will be connected. You can invite someone or add an agent later." }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-6 flex flex-wrap items-center gap-1 border-t border-slate-200 pt-3 text-sm text-slate-700", children: [
-        "Have an invite?",
-        /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "quiet", disabled: creating, onClick: () => props.onNavigate("/clusters/join"), children: "Join a Cluster" })
-      ] })
-    ] }) : null,
+        },
+        join: () => props.onNavigate("/clusters/join")
+      }
+    ),
     message ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-4 text-sm text-brand-dark", role: "status", children: message }) : null,
     status?.recovery_required && !statusUnavailable && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Recover the local keys before opening a Cluster." }),
     statusUnavailable ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-4 flex flex-wrap items-center gap-2 text-sm text-brand-dark", children: [

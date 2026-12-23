@@ -1,7 +1,7 @@
 import { Suspense, useEffect, useId, useRef, useState } from "react";
 import { lazyWorkspace } from "./lazy-workspace";
 import { ConnectGuardCloudButton } from "./connect-guard-cloud-button";
-import { LocalAgentProjects, type LocalSelection } from "./network-context-panel";
+import { LocalAgentProjects, type LocalSelection } from "./network-local-agent-projects";
 import { NetworkAppChecks, type AppChecks } from "./network-app-checks";
 import { field, label, managedAgents, useAgentPicker } from "./network-agent-picker";
 import type { AgentNetworkLocalStatus } from "./guard-api";

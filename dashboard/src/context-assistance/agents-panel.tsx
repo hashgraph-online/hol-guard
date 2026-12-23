@@ -76,7 +76,10 @@ export function CopyStep({ text, action, compact = false }: { text: string; acti
   return <div className="mt-2 space-y-1">
     {compact && copied !== false ? <details><summary className="cursor-pointer">Preview request</summary>{preview}</details> : preview}
     <button className={versionQuiet} type="button" onClick={() => void copy()}>{action}</button>
-    <span role="status">{copied === undefined ? "" : copied ? "Copied" : "Select the text above and copy it."}</span>
+    <span role="status">
+      {copied === true && "Copied"}
+      {copied === false && "Select the text above and copy it."}
+    </span>
   </div>;
 }
 
@@ -361,8 +364,11 @@ export function ContextAgentsPanel({ ready, enabled, dirty, generation, scopes, 
   const waiting = pairing ? sessions.filter(s => s.phase === "pending") : [];
   // Even the only pending session can belong to a different app.
   const match = waiting.find(s => s.session_id === code.trim());
-  const connectionSteps = pairing ? (setup ? setup(help) : help) : stopped && setup?.(null);
-  const visible = target ? (match ? [match, ...paired] : paired) : sessions;
+  let connectionSteps;
+  if (pairing) connectionSteps = setup ? setup(help) : help;
+  else if (stopped) connectionSteps = setup?.(null);
+  const targetedSessions = match ? [match, ...paired] : paired;
+  const visible = target ? targetedSessions : sessions;
   const title = target ? "Connect " + target : "Connect another app";
   return <section aria-label={title} className="space-y-4">
     <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">

@@ -146,14 +146,13 @@ for (const gated of [false, true]) test("a closed app can open a private project
   const use = page.getByRole("button", { name: "Use this folder" });
   await use.click();
   await expect(page.getByText(workspace, { exact: true })).toBeVisible();
-  const readNotes = page.getByLabel("Let it read shared notes you approved");
-  const suggest = page.getByLabel("Let it suggest new notes for you to review");
-  await expect(suggest).toBeDisabled();
-  await readNotes.check();
+  const readNotes = page.getByRole("radio", { name: /^Read only/ });
+  const suggest = page.getByRole("radio", { name: /^Read and reply/ });
+  const noNotes = page.getByRole("radio", { name: /^Keep notes off/ });
+  await expect(page.getByRole("button", { name: "Use project for Codex" })).toBeDisabled();
   await suggest.check();
-  await readNotes.uncheck();
-  await expect(suggest).not.toBeChecked();
   await readNotes.check();
+  await expect(suggest).not.toBeChecked();
   await page.route("**/v1/agent-network/agents", route => route.fulfill({ status: 503, json: {} }), { times: 1 });
   const refreshed = page.waitForResponse(response => response.url().endsWith("/agent-network/agents"));
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
@@ -173,8 +172,9 @@ for (const gated of [false, true]) test("a closed app can open a private project
   await use.click();
   await expect(readNotes).not.toBeChecked();
   if (gated) {
-    await readNotes.check();
     await suggest.check();
+  } else {
+    await noNotes.check();
   }
   await page.getByRole("button", { name: "Use project for Codex" }).click();
   if (gated) {
