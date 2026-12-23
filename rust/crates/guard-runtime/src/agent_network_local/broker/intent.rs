@@ -213,7 +213,7 @@ impl Intent {
         fee: u64,
         name: &str,
         provider: &str,
-    ) -> Result<(), Failure> {
+    ) -> Result<Self, Failure> {
         let digest =
             request_digest_with_limit(&(quote, fee, name, provider), 2048).map_err(|_| stale())?;
         self.live(home)?;
@@ -222,7 +222,8 @@ impl Intent {
                 .iter_mut()
                 .find(|i| i.id == self.id && i.owner == self.owner)
                 .ok_or_else(stale)?;
-            item.accept(quote, fee, digest)
+            item.accept(quote, fee, digest)?;
+            Ok(item.clone())
         })
     }
 

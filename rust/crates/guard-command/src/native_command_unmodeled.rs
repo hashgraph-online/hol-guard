@@ -84,6 +84,8 @@ mod kubernetes;
 mod link_makers;
 #[path = "native_command_unmodeled_literal_redirects.rs"]
 mod literal_redirects;
+#[path = "native_command_unmodeled_named_launch.rs"]
+mod named_launch;
 #[path = "native_command_unmodeled_nested.rs"]
 mod nested;
 #[cfg(test)]
@@ -115,6 +117,8 @@ mod substituted_producers;
 mod substitution;
 #[path = "native_command_unmodeled_substitution_operands.rs"]
 mod substitution_operands;
+#[path = "native_command_unmodeled_tree_writes.rs"]
+mod tree_writes;
 #[path = "native_command_unmodeled_version_query.rs"]
 mod version_query;
 #[path = "native_command_unmodeled_wrapped.rs"]
@@ -139,7 +143,7 @@ use quoted_angles::plain_after_heredocs;
 pub(crate) use redirections::without_output_redirections;
 use redirections::without_redirections;
 pub(crate) use shapes::python_is_builtin_only;
-use shapes::{data_heredocs, without_lookups, without_plain_awk};
+use shapes::{data_heredocs, without_awk_filters, without_lookups, without_plain_awk};
 pub(crate) use stdin_python::{
     literal_inherited_pythonpath, local_pythonpath, python_stdin, without_local_pythonpath,
     without_python_timeouts,
@@ -368,8 +372,8 @@ impl CompiledNativeCommandControls {
         // A redirection such as `;2>&1` is not a program. It goes before the
         // awk pass, which rejoins words with spaces: `2>&1` became `2 >& 1`,
         // and the lone fd then read as the program hiding the interpreter.
-        let bare = without_plain_awk(&without_redirections(&shell));
-        let shell = without_plain_awk(&shell);
+        let bare = without_awk_filters(&without_redirections(&shell));
+        let shell = without_awk_filters(&shell);
         let shell = shell.as_str();
         // `$(node --version)` prints one line and runs nothing else, so the
         // interpreter scans read it as the word it prints.
@@ -992,6 +996,12 @@ fn reviewable_structure(
         read.normalized_text = text;
         return reviewable_structure(&read, context);
     }
+    // Git writes no link outside its own tree (`tree_writes`).
+    if let Some(text) = tree_writes::without_own_tree_writes(&command.normalized_text, context) {
+        let mut read = command.clone();
+        read.normalized_text = text;
+        return reviewable_structure(&read, context);
+    }
     // The parser's scan stops at the first construct it cannot model, so which
     // reason a command carries depends on where that construct sits in the
     // text: `echo "${ pwd; }"` is a substitution, while the same brace behind a
@@ -1127,6 +1137,8 @@ fn reviewable_structure(
                     reviewable_substitutions(&looked).filter(|bounded| {
                         plain_sequence(&bounded.text)
                             || interpreter_free(&bounded.text)
+                            || named_launch::without_named_launches(&bounded.text)
+                                .is_some_and(|rest| interpreter_free(&rest))
                             || (local_listing_only(bounded)
                                 && inline_programs_only(&bounded.text, context))
                     })
@@ -1146,7 +1158,10 @@ fn reviewable_structure(
                         &command.normalized_text,
                     ))
                     .filter(|bounded| {
-                        plain_sequence(&bounded.text) || interpreter_free(&bounded.text)
+                        plain_sequence(&bounded.text)
+                            || interpreter_free(&bounded.text)
+                            || named_launch::without_named_launches(&bounded.text)
+                                .is_some_and(|rest| interpreter_free(&rest))
                     })
                 })
                 .is_some_and(|bounded| {
@@ -1405,7 +1420,7 @@ fn plain_sequence(text: &str) -> bool {
 /// evaluation failure: the value a substitution keeps may become the text it
 /// runs.
 fn interpreter_free(text: &str) -> bool {
-    let bare = without_plain_awk(&without_redirections(&shell_text(text)));
+    let bare = without_awk_filters(&without_redirections(&shell_text(text)));
     let bare = version_query::without_version_queries(&bare);
     let commanded = named_words(&joined_quotes(&text_in_command_positions(&bare)));
     // `trap` and `.` run text they are handed, as the interpreters do.
@@ -1835,10 +1850,16 @@ fn parameter_expansion_runs_a_command(characters: &[char]) -> bool {
 /// not hold. `find . -exec ${X}er ps {} +` runs docker when `X` is `dock`, and
 /// nothing a floor can read names it, so a command carrying one keeps its
 /// evaluation failure. An expansion standing as its own word, or beside a
-/// separator such as `/` or `=`, names no program the text is hiding.
+/// separator such as `/` or `=`, names no program the text is hiding. Neither
+/// does one inside the value a statement assigns, `g=src/${f}.ts`: the
+/// assignment read (see `expansion::glued`) answers for that value, as it does
+/// for `g=src/$f.ts`.
 fn expansion_builds_a_word(text: &str) -> bool {
     let characters: Vec<char> = text.chars().collect();
     for (at, _) in text.match_indices("${") {
+        if expansion::glued::starts_a_statement_value(text, at) {
+            continue;
+        }
         let start = text[..at].chars().count();
         if start > 0 && glues_a_word(characters[start - 1]) {
             return true;
@@ -2132,6 +2153,7 @@ mod export_settings;
 
 #[path = "native_command_unmodeled_shown_settings.rs"]
 mod shown_settings;
+pub(crate) use shown_settings::hands_over_a_looked_up_setting;
 
 #[cfg(test)]
 #[path = "native_command_unmodeled_fed_program_tests.rs"]
@@ -2152,6 +2174,10 @@ mod locate_read_tests;
 #[cfg(test)]
 #[path = "native_command_unmodeled_export_redirect_tests.rs"]
 mod export_redirect_tests;
+
+#[cfg(test)]
+#[path = "native_command_unmodeled_looked_up_settings_tests.rs"]
+mod looked_up_settings_tests;
 
 #[cfg(test)]
 #[path = "native_command_unmodeled_env_prefix_line_tests.rs"]

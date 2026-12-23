@@ -819,6 +819,12 @@
           "src/codex_plugin_scanner/guard/schemas/consumer_mode.py"
         ],
         "reason": "Reviewed and retained in runtime scope: the schemas package loads it on first use of build_consumer_mode_contract, so the import graph counts it as lazy. Before, every Guard store import pulled it in eagerly through the package, and the daemon's worker host paid for the plugin scanner on each cold start. It runs the install-time scan and hands the result to the native runtime, which owns the guard-consumer.v2 contract; nothing here derives a verdict."
+      },
+      {
+        "path": [
+          "src/codex_plugin_scanner/guard/schemas/surface_server.py"
+        ],
+        "reason": "Reviewed and retained in runtime scope: the schemas package still lazily exposes build_surface_server_contract after the native daemon takes over initialize/session resume. The adapter invokes native surface_server_handshake and validates its reply; it derives no negotiation result itself. Count the complete module rather than dropping its 40 lines when the eager import disappears."
       }
     ],
     "tests": {

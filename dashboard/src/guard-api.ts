@@ -2560,7 +2560,7 @@ export type AgentNetworkLocalStatus = {
   device_key_id: string | null;
   networks: number;
   removed_network_ids?: string[];
-  enrollment_provisioned?: boolean;
+  enrollment_available?: boolean;
   local_networks?: {
     network_id: string;
     device_enrollment_ref?: string;

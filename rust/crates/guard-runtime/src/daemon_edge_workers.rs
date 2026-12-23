@@ -74,7 +74,7 @@ pub(super) const JOBS: [Job; 7] = [
         call: "worker.extension_catalog",
         first: seconds(30),
         interval: seconds(300),
-        backoff: seconds(300),
+        backoff: seconds(5),
     },
     Job {
         call: "worker.plugin_telemetry",
@@ -217,19 +217,29 @@ pub(super) fn exit_when_idle(
 
 fn run_job(reads: &NativeReads, job: &Job, mut sleep: impl FnMut(Duration)) -> ! {
     sleep(job.first);
+    let mut failed = 0;
     loop {
-        let wait = next_wait(job, pass(reads, job.call, json!({})));
+        let wait = next_wait(job, pass(reads, job.call, json!({})), &mut failed);
         sleep(wait);
     }
 }
 
 /// The wait after one pass: its interval when it succeeded, its backoff when
-/// it failed or could not run.
-pub(super) fn next_wait(job: &Job, answer: Option<Value>) -> Duration {
-    match answer.and_then(|answer| answer.get("ok").and_then(Value::as_bool)) {
-        Some(true) => job.interval,
-        _ => job.backoff,
+/// it failed or could not run. `failed` counts the failures in a row.
+///
+/// Hooks refuse every command while the catalog pass has not finished checking
+/// the active packs, so that job retries soon and doubles its wait up to its
+/// interval. The other jobs hold nothing up and keep one backoff.
+pub(super) fn next_wait(job: &Job, answer: Option<Value>, failed: &mut u32) -> Duration {
+    if answer.and_then(|answer| answer.get("ok").and_then(Value::as_bool)) == Some(true) {
+        *failed = 0;
+        return job.interval;
     }
+    let doublings = if job.call == RESIDENT_JOB { *failed } else { 0 };
+    *failed = failed.saturating_add(1);
+    job.backoff
+        .saturating_mul(1 << doublings.min(16))
+        .min(job.interval.max(job.backoff))
 }
 
 /// Refreshes the artifacts Guard already manages for the active runtime
