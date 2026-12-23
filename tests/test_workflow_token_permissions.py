@@ -398,3 +398,29 @@ def test_security_gate_runs_permission_policy_on_pull_requests() -> None:
     assert "pull_request" in workflow[True]
     steps = workflow["jobs"]["privileged-workflow-policy"]["steps"]
     assert any(step.get("run") == "uv run --no-sync python scripts/check_privileged_workflows.py" for step in steps)
+
+
+def test_workflow_permission_gate_uses_isolated_locked_dependencies_and_both_test_files() -> None:
+    """The pure policy gate runs the same two files without building Guard's runtime."""
+    workflow = yaml.safe_load((ROOT / ".github/workflows/security-gates.yml").read_text(encoding="utf-8"))
+    job = workflow["jobs"]["privileged-workflow-policy"]
+    steps = job["steps"]
+    assert job["timeout-minutes"] == 10
+    assert workflow["permissions"] == {"contents": "read"}
+    assert not any(step.get("uses") == "./.github/actions/stage-command-projections" for step in steps)
+    assert any(step.get("run") == "uv sync --frozen --extra dev --no-install-project" for step in steps)
+    run = next(step["run"] for step in steps if step.get("name") == "Run workflow permission regressions")
+    assert run.split() == [
+        "uv",
+        "run",
+        "--no-sync",
+        "python",
+        "-m",
+        "pytest",
+        "-q",
+        "--noconftest",
+        "-p",
+        "tests.workflow_policy_test_isolation",
+        "tests/test_privileged_workflow_policy.py",
+        "tests/test_workflow_token_permissions.py",
+    ]
