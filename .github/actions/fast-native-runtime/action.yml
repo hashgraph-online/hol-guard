@@ -1,0 +1,73 @@
+name: Fast native runtime
+description: Build an unoptimized hol-guard-runtime for ordinary pull requests from compiler state main saved.
+# Callers check out the repository and set up Python first. Never use this for a
+# file that ships: releases, main's tests and the release pull request build the
+# ordinary release profile.
+inputs:
+  save-state:
+    description: Set to true only in main's warm workflow, which builds the state and saves it.
+    default: "false"
+  package-version:
+    description: Version the runtime reports; empty keeps the crate version.
+    default: ""
+  build-sha:
+    description: Commit the runtime reports; empty leaves it unset.
+    default: ""
+runs:
+  using: composite
+  steps:
+    - name: Stage trust bindings the native build embeds
+      shell: bash
+      run: python scripts/refresh_extension_artifacts.py --trust-only
+    - name: Identify the saved compiler state
+      id: identity
+      shell: bash
+      run: |
+        echo "image=${ImageOS:?}" >> "$GITHUB_OUTPUT"
+        python scripts/ci/fast_native_runtime.py period >> "$GITHUB_OUTPUT"
+    - name: Restore main's compiler state
+      id: state
+      uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+      with:
+        path: |
+          rust/target/release/.fingerprint
+          rust/target/release/build
+          rust/target/release/deps
+          rust/target/release/incremental
+        key: fast-native-runtime-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.identity.outputs.image }}-${{ hashFiles('rust/Cargo.lock', '.github/actions/fast-native-runtime/action.yml', 'scripts/ci/fast_native_runtime.py') }}-${{ steps.identity.outputs.period }}
+        # The compiler checks what it reuses, so older state is safe. State from
+        # another lockfile still covers most crates, but main starts afresh then
+        # so that files for removed dependencies never pile up.
+        restore-keys: |
+          fast-native-runtime-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.identity.outputs.image }}-${{ hashFiles('rust/Cargo.lock', '.github/actions/fast-native-runtime/action.yml', 'scripts/ci/fast_native_runtime.py') }}-
+          ${{ inputs.save-state != 'true' && format('fast-native-runtime-v1-{0}-{1}-{2}-', runner.os, runner.arch, steps.identity.outputs.image) || '' }}
+    - name: Install pinned Rust toolchain
+      if: inputs.save-state != 'true' || steps.state.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        rustup toolchain install 1.89.0 --profile minimal
+        rustup default 1.89.0
+    - name: Build the unoptimized native runtime
+      if: inputs.save-state != 'true' || steps.state.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        PACKAGE_VERSION: ${{ inputs.package-version }}
+        BUILD_SHA: ${{ inputs.build-sha }}
+      run: |
+        if [ -n "$PACKAGE_VERSION" ]; then export HOL_GUARD_PACKAGE_VERSION="$PACKAGE_VERSION"; fi
+        if [ -n "$BUILD_SHA" ]; then export HOL_GUARD_BUILD_SHA="$BUILD_SHA"; fi
+        python scripts/ci/fast_native_runtime.py build
+    - name: Trim the compiler state
+      if: inputs.save-state == 'true' && steps.state.outputs.cache-hit != 'true'
+      shell: bash
+      run: python scripts/ci/fast_native_runtime.py trim
+    - name: Save the compiler state for pull requests
+      if: inputs.save-state == 'true' && steps.state.outputs.cache-hit != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+      uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
+      with:
+        path: |
+          rust/target/release/.fingerprint
+          rust/target/release/build
+          rust/target/release/deps
+          rust/target/release/incremental
+        key: ${{ steps.state.outputs.cache-primary-key }}

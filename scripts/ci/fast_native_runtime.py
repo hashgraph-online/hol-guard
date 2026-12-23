@@ -1,0 +1,110 @@
+"""Build the pull-request runtime from compiler state that main saved.
+
+Ordinary pull requests on macOS and Windows run their tests against a runtime
+whose two largest crates are not optimized. The compiler can also reuse the work
+of an earlier build when it still has that build's incremental state, so main
+saves the state of the same build and pull requests start from it. Cargo and
+rustc check every reused piece against the current source; missing or stale state
+only makes the build slower.
+
+Nothing here builds a shipped file. Main, the release pull request and every
+release build use the ordinary release profile.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+from collections.abc import Mapping, Sequence
+from datetime import datetime, timezone
+from pathlib import Path
+
+LARGE_CRATES = ("guard-command", "hol-guard-runtime")
+SAVE_INTERVAL_HOURS = 6
+MANIFEST = "rust/Cargo.toml"
+RELEASE = Path("rust/target/release")
+STATE_DIRECTORIES = (".fingerprint", "build", "deps", "incremental")
+
+
+def period(now: datetime) -> str:
+    """Name the six-hour window that shares one saved state."""
+    return f"{now:%Y%m%d}-{now.hour // SAVE_INTERVAL_HOURS}"
+
+
+def build_command() -> list[str]:
+    command = ["cargo", "build", "--manifest-path", MANIFEST, "--locked", "--release"]
+    command += ["-p", "hol-guard-runtime", "--bin", "hol-guard-runtime", "--timings"]
+    for crate in LARGE_CRATES:
+        command += ["--config", f"profile.release.package.{crate}.opt-level=0"]
+    return command
+
+
+def build_environment(base: Mapping[str, str]) -> dict[str, str]:
+    """Turn on incremental, multi-threaded compilation for this build alone."""
+    environment = dict(base)
+    environment.pop("RUSTC_WRAPPER", None)
+    environment.update(CARGO_INCREMENTAL="1", RUSTC_BOOTSTRAP="1", RUSTFLAGS="-Z threads=4")
+    return environment
+
+
+def remove_state(release: Path) -> None:
+    for name in STATE_DIRECTORIES:
+        shutil.rmtree(release / name, ignore_errors=True)
+
+
+def run(command: Sequence[str], root: Path, environment: Mapping[str, str]) -> tuple[int, bool]:
+    """Run Cargo, show its output, and say whether the source itself was rejected."""
+    process = subprocess.Popen(
+        command, cwd=root, env=environment, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace"
+    )
+    assert process.stderr is not None
+    rejected = False
+    for line in process.stderr:
+        sys.stderr.write(line)
+        rejected = rejected or line.startswith("error[E")
+    return process.wait(), rejected
+
+
+def build(root: Path, environment: Mapping[str, str]) -> int:
+    """Build with the fast settings, or with the compiler's stable ones if those fail."""
+    code, rejected = run(build_command(), root, build_environment(environment))
+    if code == 0 or rejected:
+        return code
+    print("::warning::The fast build failed; building again without saved state.", flush=True)
+    remove_state(root / RELEASE)
+    return run(build_command(), root, environment)[0]
+
+
+def trim(release: Path) -> int:
+    """Drop finished programs and libraries that a fresh checkout always rebuilds."""
+    if not (release / "incremental").is_dir():
+        raise FileNotFoundError("the build left no incremental state to save")
+    # Each incremental directory is named after the crate it belongs to.
+    members = {path.name.rpartition("-")[0] for path in (release / "incremental").iterdir()}
+    removed = 0
+    for path in (release / "deps").iterdir():
+        name = path.name.split(".", 1)[0].rpartition("-")[0]
+        if path.is_file() and (name in members or name.removeprefix("lib") in members):
+            path.unlink()
+            removed += 1
+    return removed
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("command", choices=("build", "period", "trim"))
+    arguments = parser.parse_args(argv)
+    if arguments.command == "period":
+        print(f"period={period(datetime.now(timezone.utc))}")
+        return 0
+    if arguments.command == "trim":
+        print(f"Removed {trim(RELEASE)} rebuilt files from the saved state")
+        return 0
+    return build(Path.cwd(), os.environ)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

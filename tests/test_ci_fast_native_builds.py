@@ -1,4 +1,4 @@
-"""Pull requests may skip optimizing two test builds; nothing else may."""
+"""Pull requests may skip optimizing some test builds; nothing else may."""
 
 from __future__ import annotations
 
@@ -12,7 +12,8 @@ from tests.support.ci_workflow import composite_action_steps, load_ci_workflow
 
 ROOT = Path(__file__).resolve().parents[1]
 FLAG = "HOL_GUARD_CI_FAST_NATIVE"
-FAST_JOBS = {"native-workspace-runtime", "windows-native-tests"}
+PLATFORM_RUNTIMES = ("macos-native-runtime", "windows-native-runtime")
+FAST_JOBS = {"native-workspace-runtime", "windows-native-tests", *PLATFORM_RUNTIMES}
 TRUSTED_MAIN = (
     "(github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'"
 )
@@ -27,7 +28,7 @@ def test_only_ordinary_pull_requests_skip_optimization() -> None:
     )
 
 
-def test_the_shared_runtime_is_always_optimized() -> None:
+def test_the_shared_linux_runtime_is_always_optimized() -> None:
     # Latency and size tests and the gates' time limits run against this build,
     # so it keeps main's optimization flags. Ordinary pull requests may only
     # change how the two large crates are compiled, inside the evaluator action.
@@ -36,7 +37,11 @@ def test_the_shared_runtime_is_always_optimized() -> None:
     assert {name for name, job in jobs.items() if FLAG in str(job)} == {*FAST_JOBS, "native-command-evaluators"}
     actions = (ROOT / ".github" / "actions").glob("*/action.yml")
     readers = {path.parent.name for path in actions if FLAG in path.read_text(encoding="utf-8")}
-    assert readers == {"ci-job-windows-native-tests", "ci-job-native-command-build"}
+    assert readers == {
+        "ci-job-windows-native-tests",
+        "ci-job-native-command-build",
+        *(f"ci-job-{name}" for name in PLATFORM_RUNTIMES),
+    }
     build = next(
         step
         for step in composite_action_steps("ci-job-native-command-build")
@@ -96,6 +101,28 @@ def test_an_unoptimized_build_never_reaches_a_cache() -> None:
         if cache == "runtime-archive":
             condition = f"inputs.check != 'clippy' && {condition}"
         assert " ".join(saves[0]["if"].split()) == condition
+
+
+@pytest.mark.parametrize("name", PLATFORM_RUNTIMES)
+def test_an_unoptimized_platform_runtime_stays_in_its_own_run(name: str) -> None:
+    steps = composite_action_steps(f"ci-job-{name}")
+    miss = "steps.runtime-cache.outputs.cache-hit != 'true'"
+    fast = next(step for step in steps if step.get("uses") == "./.github/actions/fast-native-runtime")
+    build = next(step for step in steps if "cargo build" in step.get("run", ""))
+    assert fast["if"] == f"{miss} && env.{FLAG} == 'true'"
+    assert build["if"] == f"{miss} && env.{FLAG} != 'true'"
+    saves = [step for step in steps if step.get("uses", "").startswith("actions/cache/save@")]
+    assert [step["if"] for step in saves] == [f"{miss} && env.{FLAG} != 'true' && {TRUSTED_MAIN}"]
+    # A pull request reads the saved compiler state and can never write it.
+    assert "save-state" not in fast.get("with", {})
+    states = [
+        step
+        for step in composite_action_steps("fast-native-runtime")
+        if step.get("uses", "").startswith("actions/cache/save@")
+    ]
+    assert len(states) == 1
+    for guard in ("inputs.save-state == 'true'", "github.event_name == 'push'", "github.ref == 'refs/heads/main'"):
+        assert guard in states[0]["if"]
 
 
 def test_optimized_runtime_tests_build_one_crate_at_a_time() -> None:

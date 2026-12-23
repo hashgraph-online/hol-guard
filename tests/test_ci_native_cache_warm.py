@@ -19,6 +19,7 @@ def test_warmer_runs_only_on_relevant_main_pushes_and_has_its_own_queue() -> Non
         assert source in paths
     for action in (
         "setup-rust",
+        "fast-native-runtime",
         "ci-job-native-command-build",
         "ci-job-macos-native-runtime",
         "ci-job-windows-native-runtime",
@@ -26,10 +27,11 @@ def test_warmer_runs_only_on_relevant_main_pushes_and_has_its_own_queue() -> Non
     ):
         assert f".github/actions/{action}/**" in paths
     assert ".github/workflows/ci.yml" in paths
+    assert "scripts/ci/fast_native_runtime.py" in paths
     assert warm["permissions"] == {"contents": "read"}
     assert warm["concurrency"]["group"] != ci["concurrency"]["group"]
     assert warm["concurrency"]["cancel-in-progress"] is False
-    assert set(warm["jobs"]) == {"linux", "macos", "windows", "windows-tests"}
+    assert set(warm["jobs"]) == {"linux", "macos", "windows", "windows-tests", "pull-request-runtime"}
     assert all("needs" not in job and "secrets" not in job for job in warm["jobs"].values())
 
 

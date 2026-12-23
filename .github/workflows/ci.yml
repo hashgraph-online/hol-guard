@@ -2163,6 +2163,8 @@ jobs:
     runs-on: windows-latest
     # Retain the cold optimized Windows runtime build budget.
     timeout-minutes: 65
+    env:
+      HOL_GUARD_CI_FAST_NATIVE: ${{ github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release-please--') }}
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
@@ -2265,6 +2267,8 @@ jobs:
     # measures ~19 min until main seeds the namespace. The cap stays a hang
     # guard at roughly 2x the warm duration.
     timeout-minutes: 25
+    env:
+      HOL_GUARD_CI_FAST_NATIVE: ${{ github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release-please--') }}
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
