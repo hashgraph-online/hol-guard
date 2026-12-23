@@ -108,6 +108,11 @@ fn frame_ref(value: &str) -> bool {
         && element.bytes().all(|byte| byte.is_ascii_digit())
 }
 
+/// Whether a call is aimed at a frame, whose source a top-level page report cannot attest.
+pub(crate) fn frame_scoped_arguments(arguments: &Map<String, Value>) -> bool {
+    frame_scoped(arguments, 0)
+}
+
 fn frame_scoped(arguments: &Map<String, Value>, depth: usize) -> bool {
     if depth > MAX_DEPTH {
         return true;

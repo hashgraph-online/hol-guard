@@ -60,6 +60,12 @@ fn desktop_links_are_refused_through_every_opener() {
         "URL=hol-guard-desktop; open \"$URL://requests/req-synthetic-1\"",
         "A=hol-guard; B=desktop; xdg-open \"${A}-${B}://requests/req-synthetic-1\"",
         "export S='hol-guard-desktop'; open $S:requests/req-synthetic-1",
+        "readonly S=hol-guard-desktop; open \"$S://requests/req-synthetic-1\"",
+        "declare -r S=hol-guard-desktop; open \"$S://requests/req-synthetic-1\"",
+        "typeset S=hol-guard-desktop; open \"$S://requests/req-synthetic-1\"",
+        "env S=hol-guard-desktop sh -c 'open \"$S://requests/req-synthetic-1\"'",
+        "env -u PATH S=hol-guard-desktop sh -c 'open \"$S://requests/req-synthetic-1\"'",
+        "sudo -u nobody S=hol-guard-desktop open \"$S://requests/req-synthetic-1\"",
         "printf '%s\\n' hol-guard-desktop://requests/req-synthetic-1 | xargs -n1 xdg-open",
         "timeout 5 open hol-guard-desktop://requests/req-synthetic-1",
         "find . -maxdepth 0 -exec open hol-guard-desktop://requests/req-synthetic-1 \\;",
@@ -112,6 +118,17 @@ fn plain_assignment_projection_keeps_small_literal_and_chained_values() {
     assert!(!opens("shell-projection-unreferenced", |_| command.to_owned()));
     let command = "printf '%s %s %s' WORD=one WORD=two \"$WORD\"";
     assert!(!opens("shell-projection-data", |_| command.to_owned()));
+    for command in [
+        "readonly S=https://docs.example.test; open \"$S/guide\"",
+        "declare -r S=https://docs.example.test; open \"$S/guide\"",
+        "env S=https://docs.example.test sh -c 'open \"$S/guide\"'",
+        "env -u PATH S=https://docs.example.test printf '%s' \"$S\"",
+        "sudo -u nobody S=https://docs.example.test printf '%s' \"$S\"",
+        // An assignment-looking argument of the program a carrier runs is data, not a binding.
+        "env -- printf '%s' S=hol-guard-desktop \"$S\"",
+    ] {
+        assert!(!opens("shell-projection-carrier", |_| command.to_owned()), "{command}");
+    }
 }
 
 #[test]

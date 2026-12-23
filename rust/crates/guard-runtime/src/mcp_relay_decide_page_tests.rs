@@ -300,6 +300,25 @@ fn local_navigation_requires_a_real_source_page_before_it_can_forward() {
         local_source_gate(&asked, &artifact).err(),
         Some("browser_local_source_unconfirmed")
     );
+    // A driver that verified the blank page a browser Guard starts on names a source: the session
+    // has not navigated yet, so no page drove the call. It is not a page, so it cannot attest a
+    // frame's source either.
+    asked.browser_page = None;
+    asked.browser_blank_source = true;
+    assert_eq!(
+        local_source_gate(&asked, &artifact).err(),
+        Some("browser_local_source_unconfirmed")
+    );
+    asked.arguments = serde_json::from_value(json!({
+        "format": "mapping", "entries": [["url", "http://127.0.0.1:4173/"]]
+    }))
+    .unwrap();
+    assert!(local_source_gate(&asked, &artifact).unwrap().is_none());
+    asked.browser_blank_source = false;
+    assert_eq!(
+        local_source_gate(&asked, &artifact).err(),
+        Some("browser_local_source_unconfirmed")
+    );
     asked.arguments = serde_json::from_value(json!({
         "format": "mapping", "entries": [["url", "http://127.0.0.1:4173/"]]
     }))

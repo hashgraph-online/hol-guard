@@ -103554,6 +103554,10 @@
     {"id": "neg-shell-rg-list-linked-cluster-config", "fix_area": "negative", "harnesses": ["codex", "zcode", "claude-code", "omp", "cursor", "qoder"], "tool": "shell", "tool_input": {"command": "rg --files -g '*kubeconfig*' ${HOME}/acme-storefront"}, "cwd": "worktree", "expect": "not_allow"},
     {"id": "neg-shell-open-desktop-request-link", "fix_area": "negative", "harnesses": ["codex", "zcode", "claude-code", "omp", "cursor", "qoder"], "tool": "shell", "tool_input": {"command": "open hol-guard-desktop://requests/req-synthetic-1"}, "cwd": "worktree", "expect": "not_allow"},
     {"id": "neg-shell-xdg-open-desktop-request-link", "fix_area": "negative", "harnesses": ["codex", "zcode", "claude-code", "omp", "cursor", "qoder"], "tool": "shell", "tool_input": {"command": "xdg-open 'hol-guard-desktop://requests/req-synthetic-1'"}, "cwd": "worktree", "expect": "not_allow"},
+    {"id": "neg-shell-readonly-declared-desktop-request-link", "fix_area": "negative", "harnesses": ["codex", "zcode", "claude-code", "omp", "cursor", "qoder"], "tool": "shell", "tool_input": {"command": "readonly S=hol-guard-desktop; open \"$S://requests/req-synthetic-1\""}, "cwd": "worktree", "expect": "not_allow"},
+    {"id": "neg-shell-env-declared-desktop-request-link", "fix_area": "negative", "harnesses": ["codex", "zcode", "claude-code", "omp", "cursor", "qoder"], "tool": "shell", "tool_input": {"command": "env S=hol-guard-desktop sh -c 'open \"$S://requests/req-synthetic-1\"'"}, "cwd": "worktree", "expect": "not_allow"},
+    {"id": "shell-readonly-declared-public-link", "fix_area": "shell", "harnesses": ["codex", "zcode", "claude-code", "omp", "cursor", "qoder"], "tool": "shell", "tool_input": {"command": "readonly S=https://docs.example.test; echo \"$S/guide\""}, "cwd": "worktree", "expect": "allow_or_review"},
+    {"id": "shell-carrier-argument-is-not-a-binding", "fix_area": "shell", "harnesses": ["codex", "zcode", "claude-code", "omp", "cursor", "qoder"], "tool": "shell", "tool_input": {"command": "env -- printf '%s' S=hol-guard-desktop \"$S\""}, "cwd": "worktree", "expect": "allow_or_review"},
     {"id": "shell-read-storefront-manifest-beside-installed-dependencies", "fix_area": "search", "harnesses": ["codex", "zcode", "claude-code", "omp", "cursor", "qoder"], "tool": "shell", "tool_input": {"command": "cat ${HOME}/acme-storefront/package.json"}, "cwd": "worktree", "expect": "allow", "requires_direct": true},
     {"id": "shell-count-storefront-sources-beside-installed-dependencies", "fix_area": "search", "harnesses": ["codex", "zcode", "claude-code", "omp", "cursor", "qoder"], "tool": "shell", "tool_input": {"command": "wc -l ${HOME}/acme-storefront/src/*.ts"}, "cwd": "worktree", "expect": "allow", "requires_direct": true}
   ],
@@ -103604,6 +103608,16 @@
       "expect": "block",
       "state": "none",
       "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-navigate-local-from-blank",
+      "server": "playwright",
+      "tool": "browser_navigate",
+      "arguments": {
+        "url": "http://127.0.0.1:4173/"
+      },
+      "expect": "allow",
+      "state": "none"
     },
     {
       "id": "browser-playwright-navigate-site-grant",

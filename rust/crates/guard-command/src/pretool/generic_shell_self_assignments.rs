@@ -4,12 +4,79 @@ use std::collections::{hash_map::Entry, HashMap};
 
 use super::nested::NESTING_DEPTH;
 
+/// Words that declare a binding or hand one to the program they run, so the words after them
+/// may be assignments. A segment that runs any other program stops at its program word, so an
+/// ordinary command's arguments are never read as bindings.
+const CARRIERS: &[&str] = &[
+    "declare", "env", "export", "local", "readonly", "sudo", "typeset",
+];
+
+/// `env` options whose value is the next word: data the carrier reads, not a binding.
+const ENV_VALUE_OPTIONS: &[&str] = &[
+    "-C",
+    "-S",
+    "-u",
+    "--argv0",
+    "--chdir",
+    "--split-string",
+    "--unset",
+];
+
+/// `sudo` options whose value is the next word.
+const SUDO_VALUE_OPTIONS: &[&str] = &[
+    "-C",
+    "-D",
+    "-R",
+    "-T",
+    "-U",
+    "-g",
+    "-h",
+    "-p",
+    "-r",
+    "-t",
+    "-u",
+    "--chdir",
+    "--chroot",
+    "--close-from",
+    "--command-timeout",
+    "--group",
+    "--host",
+    "--other-user",
+    "--prompt",
+    "--role",
+    "--type",
+    "--user",
+];
+
 fn identifier_start(c: u8) -> bool {
     c.is_ascii_alphabetic() || c == b'_'
 }
 
 fn identifier_continue(c: u8) -> bool {
     identifier_start(c) || c.is_ascii_digit()
+}
+
+/// The name and value of a word that binds a shell variable, or `None` for any other word.
+fn assignment(word: &str) -> Option<(&str, &str)> {
+    let (name, value) = word.split_once('=')?;
+    if !name
+        .as_bytes()
+        .first()
+        .copied()
+        .is_some_and(identifier_start)
+        || !name.bytes().all(identifier_continue)
+    {
+        return None;
+    }
+    Some((name, value))
+}
+
+fn carrier_takes_value(carrier: &str, word: &str) -> bool {
+    match carrier {
+        "env" => ENV_VALUE_OPTIONS.contains(&word),
+        "sudo" => SUDO_VALUE_OPTIONS.contains(&word),
+        _ => false,
+    }
 }
 
 /// Conservative projection for simple assignment references, not shell evaluation. Scan each
@@ -24,35 +91,41 @@ pub(super) fn with_assignments_expanded(
     }
     let mut values: HashMap<&str, Option<String>> = HashMap::new();
     for words in commands {
-        let mut words = words.as_slice();
-        if words.first().is_some_and(|word| word == "export") {
-            words = &words[1..];
-        }
+        // The carrier a segment has reached, while its words may still be assignments.
+        let mut carrier: Option<String> = None;
+        // Whether the next word is the value of the carrier option just read.
+        let mut option_value = false;
         for word in words {
-            let Some((name, value)) = word.split_once('=') else {
-                break;
-            };
-            if !name
-                .as_bytes()
-                .first()
-                .copied()
-                .is_some_and(identifier_start)
-                || !name.bytes().all(identifier_continue)
-            {
-                break;
+            if option_value {
+                option_value = false;
+                continue;
             }
-            if command.len() > crate::MAX_COMMAND_BYTES {
-                return Err(());
+            if let Some((name, value)) = assignment(word) {
+                if command.len() > crate::MAX_COMMAND_BYTES {
+                    return Err(());
+                }
+                let value = value.replace(['\'', '"'], "");
+                match values.entry(name) {
+                    Entry::Vacant(entry) => {
+                        entry.insert(Some(value));
+                    }
+                    Entry::Occupied(mut entry) if entry.get().as_ref() != Some(&value) => {
+                        entry.insert(None);
+                    }
+                    Entry::Occupied(_) => {}
+                }
+                continue;
             }
-            let value = value.replace(['\'', '"'], "");
-            match values.entry(name) {
-                Entry::Vacant(entry) => {
-                    entry.insert(Some(value));
+            let program = super::program_name(word);
+            if CARRIERS.contains(&program.as_str()) {
+                carrier = Some(program);
+                continue;
+            }
+            match carrier.as_deref() {
+                Some(carrier) if word.starts_with('-') => {
+                    option_value = carrier_takes_value(carrier, word);
                 }
-                Entry::Occupied(mut entry) if entry.get().as_ref() != Some(&value) => {
-                    entry.insert(None);
-                }
-                Entry::Occupied(_) => {}
+                _ => break,
             }
         }
     }
