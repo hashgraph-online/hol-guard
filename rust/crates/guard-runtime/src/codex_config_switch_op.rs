@@ -4,13 +4,14 @@
 //! made absolute against its own working folder; the Guard home is the one the
 //! resident verified for the request. The answer is the switch's state or the
 //! code of what stopped it and, when asked, the text to print. `lean on`
-//! without a size takes the one Guard tested.
+//! without a size takes the one Guard picks from the user's own chats.
 
 use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
 
-use super::{change, render_lean, render_lean_failure, status, Homes, Switch, TESTED_LIMIT};
+use super::pick::{pick, Pick};
+use super::{change, render_lean, render_lean_failure, status, Homes, Switch};
 use crate::runner_authority_detector::args_object;
 use crate::runner_authority_op::{KindResult, ERR_INVALID};
 
@@ -55,11 +56,11 @@ pub(crate) fn dispatch(args: &Value, guard_home: &str) -> KindResult {
         home_dir,
         codex_home,
     };
-    let tested = json!(TESTED_LIMIT);
-    let limit = match args.get("limit") {
-        None | Some(Value::Null) if switch == Switch::Lean && action == "enable" => Some(&tested),
-        limit => limit,
-    };
+    let named = args.get("limit").filter(|limit| !limit.is_null());
+    let picked: Option<Pick> =
+        (switch == Switch::Lean && action == "enable" && named.is_none()).then(|| pick(&homes));
+    let limit = picked.map(|picked| json!(picked.limit));
+    let limit = limit.as_ref().or(named);
     let answer = if action == "status" {
         status(switch, &homes)
     } else {
@@ -67,7 +68,11 @@ pub(crate) fn dispatch(args: &Value, guard_home: &str) -> KindResult {
     };
     Ok(match answer {
         Ok(state) => {
-            let text = wants_text.then(|| render_lean(&state));
+            let text = wants_text.then(|| {
+                let on = state.get("state").and_then(Value::as_str) == Some("on");
+                let reason = picked.filter(|_| on).and_then(|picked| picked.reason());
+                render_lean(&state, reason)
+            });
             json!({"ok": true, "state": state, "text": text})
         }
         Err(code) => {

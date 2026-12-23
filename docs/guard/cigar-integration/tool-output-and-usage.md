@@ -41,7 +41,7 @@ The hook cut the tool output the model saw (13% on Codex, 30% on Claude Code), b
 
 ## What `hol-guard context lean` does to the bill
 
-`hol-guard context lean on` makes Codex sum up the older turns of a long chat once it passes 60,000 tokens. Guard measured it on 2026-12-22 with Codex (gpt-6-luna, medium reasoning) in nine pairs of long chats, the same tasks in the same order with and without the limit. Each chat held 36 or 39 tasks. In five pairs Guard's hooks and context assistance were on; in four pairs Guard was off.
+`hol-guard context lean on` makes Codex sum up the older turns of a long chat once it passes a size. Guard measured a size of 60,000 tokens on 2026-12-22 with Codex (gpt-6-luna, medium reasoning) in nine pairs of long chats, the same tasks in the same order with and without the limit. Each chat held 36 or 39 tasks. In five pairs Guard's hooks and context assistance were on; in four pairs Guard was off.
 
 | Chats | Paid, no limit | Paid, 60,000 limit | Change | Smallest and largest change in one chat |
 |---|---|---|---|---|
@@ -50,7 +50,9 @@ The hook cut the tool output the model saw (13% on Codex, 30% on Claude Code), b
 
 What it cost in quality: with the limit Codex passed 179 of 236 checked tasks, without it 192. A gap that size can come from chance, but it can also be real. Three of the chats with Guard also asked for facts stated once, early in the chat. Codex used 29 of those 30 facts with the limit and all 30 without it. Those were facts the user had stated. What only the agent had found out was lost more often: a later job that needed such a finding passed 9 of 28 times after a summary. With the agent's earlier answers handed back by Guard, the same chats passed it 25 of 28 times. This is one job on one benchmark, measured on 2026-12-23.
 
-Expect less on real work. These chats were long, and many of their tasks had nothing to do with each other. A chat that never reaches 60,000 tokens does not change at all. A smaller limit is not better: 45,000 saved 2 to 3 points more, and an earlier test at 30,000 barely changed the bill, because Codex summed up often and read files again at full price each time.
+Expect less on real work. These chats were long, and many of their tasks had nothing to do with each other. A chat that never reaches the size does not change at all. A smaller limit is not better: 45,000 saved 2 to 3 points more, and an earlier test at 30,000 barely changed the bill, because Codex summed up often and read files again at full price each time.
+
+Your size can be larger than the one measured here. These chats went on with about 30,000 tokens after a summary. Real chats with long instructions or many tools go on with more, and at 60,000 they would be summed up again after a few requests. So [Guard leaves room above your own chats](runtime-controls.md#codex-summary-size). For larger sizes there is less evidence: one round of long chats at 90,000 tokens cost about as little as the same round at 60,000, and sizes above that were only worked out from the token counts of one developer's chats, where 100,000 to 150,000 came out best.
 
 [Runtime controls](runtime-controls.md) describes the command.
 

@@ -17,6 +17,7 @@ mod quoted_operand;
 #[cfg(test)]
 use inline_sources::changes_directory;
 pub(super) use inline_sources::{listed_inline_sources, past_reserved_words};
+pub(super) use loadable::inert_output;
 
 /// Whether the only part of the command the parser could not read is a
 /// redirect into a literal path, so the launch it carries is the one the same
