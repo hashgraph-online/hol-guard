@@ -3,14 +3,16 @@
 //! `cat > /tmp/w/g.py <<'PY' ... PY`, `python3 /tmp/w/g.py` and then
 //! `python3 tools/check.py` each reach review on their own. Together they
 //! blocked with no approval left to give: one reader asks that the text wrote
-//! every script it launches, the other that it wrote none.
+//! every script it launches, the other that it wrote none. A program spelled
+//! on standard input, `python3 - <<'PY'`, beside the written one met the same
+//! two readers.
 use crate::native_command_controls::unmodeled::compound::inline_sources::commands;
 use crate::pretool::PathContext;
 
 use super::{launch, runs_what_it_wrote, steps, unquoted_path};
 
 /// `bare` and `shell`, the command without and with its redirects, where every
-/// launch of a script the command wrote itself is replaced by `true`, so only
+/// launch of a script the command wrote itself is replaced by `test`, so only
 /// the other launches are left to judge. `None` when the command launches no
 /// such script, or one of them may not hold the text the command spells: the
 /// mix is never judged more loosely than that launch alone.
@@ -26,7 +28,7 @@ pub(in super::super) fn without_written_launches(
     let steps = steps(&launch::with_leading_settings(text))?;
     let mut own = Vec::new();
     for (index, step) in steps.iter().enumerate() {
-        let Some(run) = launch(&step.words) else {
+        let Some(run) = launch(&step.words).filter(|_| !step.fed) else {
             continue;
         };
         if !steps
@@ -47,9 +49,15 @@ pub(in super::super) fn without_written_launches(
 }
 
 /// `shell` with each launch of a script in `own` replaced up to its path.
+/// `None` unless exactly the launches proven one by one are found again: a
+/// launch only one of the two readings recognizes was never proven.
+///
+/// `test` reads the words after it and writes nothing, as the readers of the
+/// remaining launches know, so a script given another one's path as plain data
+/// does not count as writing it.
 fn without(shell: &str, own: &[String]) -> Option<String> {
     let filled = launch::with_leading_settings(shell);
-    let (mut out, mut last) = (String::new(), 0);
+    let (mut out, mut last, mut found) = (String::new(), 0, 0);
     for piece in commands(&filled)? {
         let words: Vec<String> = piece.split_whitespace().map(str::to_owned).collect();
         let Some(run) = launch(&words).filter(|run| own.contains(&run.path)) else {
@@ -60,11 +68,12 @@ fn without(shell: &str, own: &[String]) -> Option<String> {
             .split_whitespace()
             .find(|word| unquoted_path(word).as_deref() == Some(run.path.as_str()))?;
         out.push_str(&filled[last..start]);
-        out.push_str("true");
+        out.push_str("test");
+        found += 1;
         last = script.as_ptr() as usize - filled.as_ptr() as usize + script.len();
     }
     out.push_str(&filled[last..]);
-    Some(out)
+    (found == own.len()).then_some(out)
 }
 
 #[cfg(test)]

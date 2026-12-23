@@ -566,19 +566,21 @@ impl CompiledNativeCommandControls {
                     let (bare, shell) = mixed
                         .as_ref()
                         .map_or((bare.as_str(), shell), |(bare, shell)| (bare, shell));
-                    let listed = compound::listed_inline_sources(
-                        bare,
-                        Some(shell),
-                        sourced_bounded,
-                        context,
-                    )?;
-                    startup_unproven |= listed.startup_unproven;
-                    named.extend(
-                        listed
-                            .programs
-                            .iter()
-                            .flat_map(|source| named_words(source)),
-                    );
+                    // With those gone, a program spelled on standard input
+                    // leaves no file to open, as when it stands alone.
+                    let settled = mixed.is_some()
+                        && !prefix::interpreter_launch_reads_a_file(bare, sourced_bounded);
+                    if !settled {
+                        let listed = compound::listed_inline_sources(
+                            bare,
+                            Some(shell),
+                            sourced_bounded,
+                            context,
+                        )?;
+                        startup_unproven |= listed.startup_unproven;
+                        let programs = listed.programs.iter();
+                        named.extend(programs.flat_map(|source| named_words(source)));
+                    }
                 }
             }
         }

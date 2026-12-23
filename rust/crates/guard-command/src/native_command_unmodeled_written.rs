@@ -35,6 +35,8 @@ struct Step {
     writes: Option<String>,
     /// The text it writes there.
     body: String,
+    /// Whether an interpreter reads its program from this step's heredoc.
+    fed: bool,
     /// The separator between the step before and this one.
     joined_by: String,
     /// Whether a `!` inverts the step's status, so a step after `&&` runs
@@ -61,6 +63,9 @@ pub(super) fn runs_only_scripts_it_wrote(text: &str, context: PathContext<'_>) -
         return false;
     };
     let mut launched = false;
+    if steps.iter().any(|step| step.fed) {
+        return false;
+    }
     for (index, step) in steps.iter().enumerate() {
         let Some(run) = launch(&step.words) else {
             if super::prefix::interpreter_launch_reads_a_file(&step.words.join(" "), false) {
@@ -103,14 +108,25 @@ fn runs_what_it_wrote(
     let searches_path = run.interpreter == "node"
         || (matches!(run.interpreter, "bash" | "sh") && !path.contains('/'));
     let unchanged_since_read = !searches_path
-        && steps[..write].iter().all(prepares_nothing)
+        && steps[..write]
+            .iter()
+            .all(|step| prepares_nothing(step) || launch::runs_spelled_text(step, path))
         && (absent(path, moves, context)
             || text.contains(&steps[write].body)
                 && holds(path, moves, context, &steps[write].body));
     // An `echo` or `ls` on the way counts only while it is still that
     // program.
     let before = &steps[..index];
-    (only_on_success || unchanged_since_read)
+    // A script path that is itself a link can lead to the log another launch
+    // prints to, which would then empty the script before it runs.
+    let repeats = steps.iter().any(|step| step.repeats);
+    let logged = if repeats { steps } else { &steps[write..index] };
+    let logs = logged
+        .iter()
+        .any(|step| step.writes.is_none() && !launch::quiet(&step.words));
+    let direct = || located(path, moves, context).is_some_and(|full| !launch::is_a_link(&full));
+    (!logs || direct())
+        && (only_on_success || unchanged_since_read)
         && launch::loops_keep_the_script(steps, index, path)
         && (!before.iter().any(changes_nothing) || launch::names_keep_their_meaning(before))
 }
@@ -166,6 +182,7 @@ fn keeps_the_script(step: &Step, path: &str) -> bool {
             && !leads_into_process_dir(path);
     }
     prepares_nothing(step)
+        || launch::runs_spelled_text(step, path)
         || (launch::prints_to_a_log(&step.words, path)
             && launch(&step.words).is_some_and(|run| run.path == path))
 }
@@ -304,17 +321,21 @@ fn steps(text: &str) -> Option<Vec<Step>> {
     while let Some(line) = lines.next() {
         let mut pending = None;
         for (piece, after) in pieces(line)? {
-            let (words, negated, repeats) = past_reserved_words(&piece);
-            let writes = if piece.contains("<<") {
+            let (mut words, negated, repeats) = past_reserved_words(&piece);
+            let (mut writes, mut fed) = (None, false);
+            if piece.contains("<<") {
                 if pending.is_some() {
                     return None;
                 }
-                let (path, delimiter, quoted) = heredoc_write(&words)?;
-                pending = Some((delimiter, quoted));
-                Some(path)
-            } else {
-                None
-            };
+                if let Some((path, delimiter, quoted)) = heredoc_write(&words) {
+                    pending = Some((delimiter, quoted));
+                    writes = Some(path);
+                } else {
+                    let (program, delimiter) = launch::fed_program(&words)?;
+                    pending = Some((delimiter, true));
+                    (words, fed) = (program, true);
+                }
+            }
             if words.is_empty() {
                 joined_by = stronger(joined_by, after);
             } else {
@@ -322,6 +343,7 @@ fn steps(text: &str) -> Option<Vec<Step>> {
                     words,
                     writes,
                     body: String::new(),
+                    fed,
                     joined_by: std::mem::replace(&mut joined_by, after),
                     negated,
                     repeats,
@@ -341,8 +363,9 @@ fn steps(text: &str) -> Option<Vec<Step>> {
                 body.push_str(row);
                 body.push('\n');
             }
-            // The one heredoc of this line belongs to its last write.
-            if let Some(step) = steps.iter_mut().rev().find(|step| step.writes.is_some()) {
+            // The one heredoc of this line belongs to the last step that has one.
+            let reads = |step: &&mut Step| step.fed || step.writes.is_some();
+            if let Some(step) = steps.iter_mut().rev().find(reads) {
                 step.body = body;
             }
         }
@@ -396,6 +419,13 @@ fn heredoc_write(words: &[String]) -> Option<(String, String, bool)> {
         }
     }
     let (path, spec) = (path?, delimiter?);
+    let (delimiter, quoted) = heredoc_delimiter(spec)?;
+    Some((path, delimiter, quoted))
+}
+
+/// The delimiter a heredoc names and whether it is quoted, so its body expands
+/// nothing.
+fn heredoc_delimiter(spec: &str) -> Option<(String, bool)> {
     let quoted = spec.len() > 2
         && ((spec.starts_with('\'') && spec.ends_with('\''))
             || (spec.starts_with('"') && spec.ends_with('"')));
@@ -408,7 +438,7 @@ fn heredoc_write(words: &[String]) -> Option<(String, String, bool)> {
         && delimiter
             .chars()
             .all(|character| character.is_ascii_alphanumeric() || character == '_');
-    plain.then(|| (path, delimiter.to_owned(), quoted))
+    plain.then(|| (delimiter.to_owned(), quoted))
 }
 
 /// A path spelled with plain characters only: no quote, expansion, glob,

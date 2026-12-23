@@ -9304,7 +9304,7 @@
    },
    "approved-retry-written-script-then-a-project-script": {
     "expectation": "allow",
-    "sha256": "fa4091584d3ea8429bbbc0f1cddeae87366bdfdf4d252cc747e693a4ce885a63"
+    "sha256": "4a08e44bbfd7b8ac338df1144f056638492ced4dbd4286ce1f6a77c12b239d44"
    },
    "approved-retry-counter-loops": {
     "expectation": "allow",

@@ -11,8 +11,9 @@ use std::sync::OnceLock;
 
 use regex::Regex;
 
-use super::{keeps_the_script, plain_path, Step};
-use crate::native_command_controls::unmodeled::compound::{inert_output, listed_script::is_a_link};
+use super::{heredoc_delimiter, keeps_the_script, plain_path, Step};
+pub(super) use crate::native_command_controls::unmodeled::compound::listed_script::is_a_link;
+use crate::native_command_controls::unmodeled::compound::{inert_output, split_unquoted};
 use crate::pretool::generic::chain_literals::shell_variable::{
     ordinary_shell_variable, ordinary_variable_setting,
 };
@@ -131,6 +132,39 @@ pub(super) fn launch(words: &[String]) -> Option<Launch> {
     (!path.starts_with('+')).then_some(Launch { interpreter, path })
 }
 
+/// Where a program handed over on standard input stands among the words.
+const FED: &str = "/dev/stdin";
+
+/// The words of a plain `[WRAPPER] INTERPRETER [FLAGS] [-] <<'D' ...`, with
+/// [`FED`] where the program is read, and the delimiter that ends it. A bare
+/// delimiter lets the shell build the program, so it is not one of these.
+pub(super) fn fed_program(words: &[String]) -> Option<(Vec<String>, String)> {
+    let at = words.iter().position(|word| word.starts_with("<<"))?;
+    let mut kept = words.to_vec();
+    let mut spec = kept.remove(at).split_off(2);
+    if spec.is_empty() && at < kept.len() {
+        spec = kept.remove(at);
+    }
+    let (delimiter, quoted) = heredoc_delimiter(&spec)?;
+    match kept.iter().position(|word| word == "-") {
+        Some(dash) => kept[dash] = FED.to_owned(),
+        None => kept.insert(at, FED.to_owned()),
+    }
+    let fed = quoted
+        && !kept.iter().any(|word| word.contains('<'))
+        && launch(&kept).is_some_and(|run| run.path == FED);
+    fed.then_some((kept, delimiter))
+}
+
+/// Whether the step runs a program this command spells on standard input and
+/// its redirects leave the script at `path` alone. The program may write that
+/// file itself, but whatever it leaves there is the doing of text the user
+/// reads in the command, which could have run the same thing on the spot. The
+/// caller never counts such a command as fully read.
+pub(super) fn runs_spelled_text(step: &Step, path: &str) -> bool {
+    step.fed && prints_to_a_log(&step.words, path)
+}
+
 /// `60`, `1.5` or `2m`.
 fn duration(word: &str) -> bool {
     let number = word.strip_suffix(['s', 'm', 'h', 'd']).unwrap_or(word);
@@ -243,15 +277,21 @@ pub(super) fn quiet(words: &[String]) -> bool {
 /// printed. A relative or built target cannot be looked at, so it counts as a
 /// file that could be the script.
 pub(super) fn prints_to_a_log(words: &[String], path: &str) -> bool {
+    // A step's words are cut at every space, so `"a > b"` is put together
+    // again before a `>` in it can look like a redirect.
+    let text = words.join(" ");
+    let Some(words) = split_unquoted(&text, char::is_whitespace) else {
+        return false;
+    };
     let mut kept: Vec<String> = Vec::new();
-    let mut rest = words.iter();
+    let mut rest = words.into_iter().filter(|word| !word.is_empty());
     while let Some(word) = rest.next() {
         let target = ["&>>", "&>", "2>>", "2>", "1>>", "1>", ">>", ">"]
             .iter()
             .find_map(|operator| word.strip_prefix(operator));
         let target = match target {
-            _ if SILENT_REDIRECTS.contains(&word.as_str()) => None,
-            Some("") => rest.next().map(String::as_str),
+            _ if SILENT_REDIRECTS.contains(&word) => None,
+            Some("") => rest.next(),
             target => target,
         };
         match target {
@@ -261,7 +301,7 @@ pub(super) fn prints_to_a_log(words: &[String], path: &str) -> bool {
                 }
             }
             Some(_) => {}
-            None => kept.push(word.clone()),
+            None => kept.push(word.to_owned()),
         }
     }
     quiet(&kept)

@@ -5,7 +5,6 @@ use super::super::super::tests::{controls, github};
 use super::super::super::CompiledNativeCommandControls;
 
 const FAILED: &str = "native_command_extension_evaluation_failed";
-const DIR: &str = "/tmp/hg-written-mixed-absent";
 
 /// A project that holds the scripts the commands name, so a refusal is about
 /// the command and never about a file that is not there.
@@ -15,6 +14,7 @@ impl Project {
     fn new() -> Self {
         let root = tempfile::tempdir().unwrap();
         std::fs::create_dir(root.path().join("tools")).unwrap();
+        std::fs::create_dir(root.path().join("scratch")).unwrap();
         std::fs::write(root.path().join("tools/check.py"), "print(2)\n").unwrap();
         std::fs::write(root.path().join("tools/run.sh"), "echo hi\n").unwrap();
         std::fs::write(root.path().join("one.py"), "print(3)\n").unwrap();
@@ -29,28 +29,38 @@ impl Project {
         let root = std::fs::canonicalize(self.0.path()).unwrap();
         decision_at(controls, &root, &root, command, &[])
     }
-}
 
-fn written(name: &str) -> String {
-    format!("cat > {DIR}/{name} <<'PY'\nprint(1)\nPY\n")
+    /// The folder the commands write their own scripts to.
+    fn scratch(&self) -> String {
+        let root = std::fs::canonicalize(self.0.path()).unwrap();
+        root.join("scratch").display().to_string()
+    }
+
+    fn written(&self, name: &str) -> String {
+        format!("cat > {}/{name} <<'PY'\nprint(1)\nPY\n", self.scratch())
+    }
 }
 
 #[test]
 fn a_written_script_beside_a_named_one_reaches_review() {
     let project = Project::new();
+    let dir = project.scratch();
     let controls = controls(serde_json::json!([]), false);
-    let one = written("one.py");
+    let one = project.written("one.py");
     for command in [
-        format!("{one}python3 {DIR}/one.py; python3 tools/check.py x"),
-        format!("{one}python3 {DIR}/one.py && python3 tools/check.py x"),
+        format!("{one}python3 {dir}/one.py; python3 tools/check.py x"),
+        format!("{one}python3 {dir}/one.py && python3 tools/check.py x"),
         format!(
-            "{one}timeout 60 python3 {DIR}/one.py a.json 2>&1 | tail -3\npython3 tools/check.py x"
+            "{one}timeout 60 python3 {dir}/one.py a.json 2>&1 | tail -3\npython3 tools/check.py x"
         ),
         format!(
-            "D={DIR}\ncat > $D/one.py <<'PY'\nprint(1)\nPY\npython3 $D/one.py; bash tools/run.sh"
+            "D={dir}\ncat > $D/one.py <<'PY'\nprint(1)\nPY\npython3 $D/one.py; bash tools/run.sh"
         ),
-        format!("{one}for f in a b; do python3 {DIR}/one.py $f; done; python3 tools/check.py x"),
-        format!("{one}for f in a b; do python3 {DIR}/one.py $f > {DIR}/o.log 2>&1; done"),
+        format!("{one}for f in a b; do python3 {dir}/one.py $f; done; python3 tools/check.py x"),
+        format!("{one}for f in a b; do python3 {dir}/one.py $f > {dir}/o.log 2>&1; done"),
+        // The other script's path, and a `>` in quotes, are plain data here.
+        format!("{one}python3 {dir}/one.py tools/check.py; python3 tools/check.py"),
+        format!("{one}for f in a b; do python3 {dir}/one.py \"a > b\" $f; done"),
     ] {
         let (action, code) = project.decision(&controls, &command);
         assert_eq!(
@@ -66,10 +76,11 @@ fn a_written_script_beside_a_named_one_reaches_review() {
 #[test]
 fn the_project_script_alone_is_no_reason_to_block() {
     let project = Project::new();
+    let dir = project.scratch();
     let controls = controls(serde_json::json!([]), false);
     for command in [
         "python3 tools/check.py".to_owned(),
-        format!("{}python3 {DIR}/one.py", written("one.py")),
+        format!("{}python3 {dir}/one.py", project.written("one.py")),
     ] {
         let (action, code) = project.decision(&controls, &command);
         assert_ne!(action, "block", "{command}: {code}");
@@ -79,27 +90,115 @@ fn the_project_script_alone_is_no_reason_to_block() {
 #[test]
 fn what_blocks_either_launch_alone_blocks_the_pair() {
     let project = Project::new();
+    let dir = project.scratch();
     let controls = controls(serde_json::json!([]), false);
-    let one = written("one.py");
-    let two = written("two.py");
+    let one = project.written("one.py");
+    let two = project.written("two.py");
     for command in [
         // Another program stands between the write and the launch.
-        format!("{one}cp other.py {DIR}/one.py\npython3 {DIR}/one.py; python3 tools/check.py"),
-        format!("{one}python3 tools/check.py; python3 {DIR}/one.py"),
+        format!("{one}cp other.py {dir}/one.py\npython3 {dir}/one.py; python3 tools/check.py"),
+        format!("{one}python3 tools/check.py; python3 {dir}/one.py"),
         // The first written script could rewrite the second.
-        format!("{one}{two}python3 {DIR}/one.py; python3 {DIR}/two.py; python3 tools/check.py"),
+        format!("{one}{two}python3 {dir}/one.py; python3 {dir}/two.py; python3 tools/check.py"),
         // The other script is written here too, by another spelling or program.
-        format!("{one}python3 {DIR}/one.py > tools/check.py; python3 tools/check.py"),
+        format!("{one}python3 {dir}/one.py > tools/check.py; python3 tools/check.py"),
         format!(
-            "{one}python3 {DIR}/one.py; cp {DIR}/one.py tools/check.py; python3 tools/check.py"
+            "{one}python3 {dir}/one.py; cp {dir}/one.py tools/check.py; python3 tools/check.py"
         ),
-        format!("{one}python3 {DIR}/one.py; cd {DIR}; python3 one.py"),
+        format!("{one}python3 {dir}/one.py; cd {dir}; python3 one.py"),
         // The other program is not named by the text.
-        format!("{one}python3 {DIR}/one.py; python3 \"$X\""),
-        format!("{one}python3 {DIR}/one.py; cat x | bash"),
+        format!("{one}python3 {dir}/one.py; python3 \"$X\""),
+        format!("{one}python3 {dir}/one.py; cat x | bash"),
         // A loop whose output lands where the script stands.
-        format!("{one}for f in a b; do python3 {DIR}/one.py $f > {DIR}/one.py; done"),
-        format!("{one}for f in a b; do python3 {DIR}/one.py $f > {DIR}/lib.py; done"),
+        format!("{one}for f in a b; do python3 {dir}/one.py $f > {dir}/one.py; done"),
+        format!("{one}for f in a b; do python3 {dir}/one.py $f > {dir}/lib.py; done"),
+    ] {
+        let (action, code) = project.decision(&controls, &command);
+        assert_eq!(
+            (action.as_str(), code.as_str()),
+            ("block", FAILED),
+            "{command}"
+        );
+    }
+}
+
+/// A launch the proof did not recognize is not taken for a proven one.
+#[test]
+fn a_launch_behind_a_leading_redirect_is_not_proven() {
+    let project = Project::new();
+    let dir = project.scratch();
+    let controls = controls(serde_json::json!([]), false);
+    let one = project.written("one.py");
+    let command = format!(
+        "{one}python3 {dir}/one.py; cp other.py {dir}/one.py; python3 > {dir}/o.log {dir}/one.py; python3 tools/check.py"
+    );
+    let (action, code) = project.decision(&controls, &command);
+    assert_eq!(
+        (action.as_str(), code.as_str()),
+        ("block", FAILED),
+        "{command}"
+    );
+}
+
+/// A script path that leads to the log is emptied by the first launch.
+#[cfg(unix)]
+#[test]
+fn a_script_that_links_to_the_log_keeps_the_block() {
+    let project = Project::new();
+    let dir = project.scratch();
+    let controls = controls(serde_json::json!([]), false);
+    std::fs::write(format!("{dir}/o.log"), "").unwrap();
+    std::os::unix::fs::symlink(format!("{dir}/o.log"), format!("{dir}/linked.py")).unwrap();
+    for (name, expected) in [("linked.py", "block"), ("plain.py", "review")] {
+        let command = format!(
+            "cat > {dir}/{name} <<'PY' && python3 {dir}/{name} > {dir}/o.log && python3 {dir}/{name}\nprint(1)\nPY"
+        );
+        let (action, code) = project.decision(&controls, &command);
+        assert_eq!(action, expected, "{command}: {code}");
+    }
+}
+
+#[test]
+fn a_program_on_standard_input_beside_a_written_script_reaches_review() {
+    let project = Project::new();
+    let dir = project.scratch();
+    let controls = controls(serde_json::json!([]), false);
+    let one = project.written("one.py");
+    let fed = "python3 - <<'PY'\nprint(4)\nPY\n";
+    for command in [
+        format!("{fed}{one}python3 {dir}/one.py"),
+        format!("{one}{fed}python3 {dir}/one.py 2>&1 | tail -5"),
+        format!("cd tools\n{fed}{one}python3 {dir}/one.py a b > {dir}/o.log"),
+        format!("{one}python3 {dir}/one.py\n{fed}"),
+        format!(
+            "{one}timeout 60 python3 -u <<'PY' 2>&1 | tail -3\nprint(4)\nPY\npython3 {dir}/one.py"
+        ),
+        format!(
+            "{one}python3 - <<'PY'\nprint(4)\nPY\npython3 {dir}/one.py; python3 tools/check.py"
+        ),
+    ] {
+        let (action, code) = project.decision(&controls, &command);
+        assert_eq!(
+            (action.as_str(), code.as_str()),
+            ("review", "native_command_review_required"),
+            "{command}"
+        );
+    }
+    for command in [
+        // The shell builds the program from what the name holds.
+        format!("{one}python3 - <<PY\nprint($X)\nPY\npython3 {dir}/one.py"),
+        // The program prints over the script, or over another code file.
+        format!("{one}python3 - <<'PY' > {dir}/one.py\nprint(4)\nPY\npython3 {dir}/one.py"),
+        format!("{one}python3 - <<'PY' > {dir}/lib.py\nprint(4)\nPY\npython3 {dir}/one.py"),
+        // Standard input is a file nobody showed.
+        format!("{one}python3 - < {dir}/two.py\npython3 {dir}/one.py"),
+        // The write may be skipped, or another program stands in between.
+        format!("{fed}{one}cp other.py {dir}/one.py\npython3 {dir}/one.py"),
+        format!("false || {one}{fed}python3 {dir}/one.py"),
+        // A local interpreter other than Python keeps the block it has beside
+        // any second command.
+        format!("{one}node - <<'JS'\nconsole.log(1)\nJS\npython3 {dir}/one.py"),
+        format!("bash <<'SH'\nls\nSH\n{one}python3 {dir}/one.py"),
     ] {
         let (action, code) = project.decision(&controls, &command);
         assert_eq!(
@@ -113,13 +212,20 @@ fn what_blocks_either_launch_alone_blocks_the_pair() {
 #[test]
 fn a_disabled_program_still_blocks_the_pair() {
     let project = Project::new();
+    let dir = project.scratch();
     let controls = controls(github("disabled", None), false);
     let command = format!(
-        "{}python3 {DIR}/one.py; python3 tools/check.py",
-        written("one.py")
+        "{}python3 {dir}/one.py; python3 tools/check.py",
+        project.written("one.py")
     );
-    let (action, code) = project.decision(&controls, &command);
-    assert_eq!(action, "block", "{command}: {code}");
+    let fed = format!(
+        "python3 - <<'PY'\nprint(4)\nPY\n{}python3 {dir}/one.py",
+        project.written("one.py")
+    );
+    for command in [command, fed] {
+        let (action, code) = project.decision(&controls, &command);
+        assert_eq!(action, "block", "{command}: {code}");
+    }
 }
 
 #[cfg(unix)]
