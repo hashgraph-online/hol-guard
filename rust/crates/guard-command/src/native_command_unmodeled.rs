@@ -2063,6 +2063,9 @@ fn is_assignment(word: &str) -> bool {
 mod prefix;
 
 #[cfg(test)]
+#[path = "native_command_unmodeled_looked_up_program_tests.rs"]
+mod looked_up_program_tests;
+#[cfg(test)]
 #[path = "native_command_unmodeled_tests.rs"]
 mod tests;
 
