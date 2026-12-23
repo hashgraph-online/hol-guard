@@ -404,7 +404,8 @@ def _ask(
     def validate(payload: dict[str, Any]) -> None:
         parsed.append(parse(payload))
 
-    _decide(
+    decide = _decide if selected_status is None else functools.partial(_decide, selected_status=selected_status)
+    decide(
         query,
         guard_home,
         fields,
@@ -412,7 +413,6 @@ def _ask(
         operation=operation,
         max_request_bytes=_MAX_REQUEST_BYTES,
         slots=_SLOTS,
-        **({"selected_status": selected_status} if selected_status is not None else {}),
     )
     return parsed[0]
 
