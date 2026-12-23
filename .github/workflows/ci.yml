@@ -242,8 +242,10 @@ jobs:
       # other jobs install and time is always optimized.
       HOL_GUARD_CI_FAST_NATIVE: ${{ github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release-please--') }}
       # Avoid optimizing the runtime library and its test binary concurrently.
-      # Unoptimized builds fit in memory side by side.
-      CARGO_BUILD_JOBS: ${{ github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release-please--') && '4' || '1' }}
+      # Unoptimized builds fit in memory side by side. The job turns this into
+      # CARGO_BUILD_JOBS only after restoring dependencies: every CARGO_* value
+      # is part of that cache key, and main has to share it with pull requests.
+      HOL_GUARD_CI_BUILD_JOBS: ${{ github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release-please--') && '4' || '1' }}
     # Required main consumers are the archive producers. Shards of one package
     # share an archive, so main runs them in turn; other work stays independent.
     concurrency:

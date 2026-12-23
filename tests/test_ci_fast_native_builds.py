@@ -6,6 +6,8 @@ import os
 import subprocess
 from pathlib import Path
 
+import pytest
+
 from tests.support.ci_workflow import composite_action_steps, load_ci_workflow
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -26,9 +28,9 @@ def test_only_ordinary_pull_requests_skip_optimization() -> None:
 
 
 def test_the_shared_runtime_is_always_optimized() -> None:
-    # Latency and size tests run against this build, so it keeps main's
-    # optimization level. Ordinary pull requests may only skip the per-crate
-    # link-time pass, inside the evaluator action, for the two large crates.
+    # Latency and size tests and the gates' time limits run against this build,
+    # so it keeps main's optimization flags. Ordinary pull requests may only
+    # change how the two large crates are compiled, inside the evaluator action.
     jobs = load_ci_workflow()["jobs"]
     # The loader expands composite actions, so the evaluator job shows its flag.
     assert {name for name, job in jobs.items() if FLAG in str(job)} == {*FAST_JOBS, "native-command-evaluators"}
@@ -46,13 +48,17 @@ def test_the_shared_runtime_is_always_optimized() -> None:
     commands = [line.strip() for line in wrapper.splitlines() if not line.lstrip().startswith("#")]
     assert "--crate-name:guard_command|--crate-name:hol_guard_runtime)" in commands
     assert [line for line in commands if '"$@"' in line] == [
-        'RUSTC_BOOTSTRAP=1 "$@" -C lto=off -Z threads=4 && exit 0',
-        'exec "$@" -C lto=off',
+        'RUSTC_BOOTSTRAP=1 "$@" -Z threads=4 && exit 0',
+        'exec "$@"',
         'exec sccache "$@"',
     ]
 
 
-def test_the_fast_compiler_falls_back_to_the_ordinary_one(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("script", "flags"),
+    [("native_evaluator_compiler.sh", ""), ("rust_test_compiler.sh", " -C opt-level=0")],
+)
+def test_the_fast_compiler_falls_back_to_the_ordinary_one(tmp_path: Path, script: str, flags: str) -> None:
     log = tmp_path / "calls"
     compiler = tmp_path / "rustc"
     compiler.write_text(
@@ -60,15 +66,24 @@ def test_the_fast_compiler_falls_back_to_the_ordinary_one(tmp_path: Path) -> Non
         encoding="utf-8",
     )
     compiler.chmod(0o755)
-    wrapper = str(ROOT / "scripts/ci/native_evaluator_compiler.sh")
-    command = [wrapper, str(compiler), "--crate-name", "guard_command"]
+    command = [str(ROOT / "scripts/ci" / script), str(compiler), "--crate-name", "guard_command"]
     environment = {"PATH": os.environ["PATH"], FLAG: "true"}
     assert subprocess.run(command, env=environment).returncode == 0
     assert log.read_text(encoding="utf-8").splitlines() == [
-        "--crate-name guard_command -C lto=off -Z threads=4",
-        "--crate-name guard_command -C lto=off",
+        f"--crate-name guard_command{flags} -Z threads=4",
+        f"--crate-name guard_command{flags}",
     ]
     assert subprocess.run([*command, "broken"], env=environment).returncode == 1
+
+
+def test_pull_requests_and_main_share_the_dependency_cache_key() -> None:
+    """rust-cache hashes every CARGO_* value, so a value that differs by event always misses."""
+    jobs = load_ci_workflow()["jobs"]
+    for name, job in jobs.items():
+        for key, value in job.get("env", {}).items():
+            assert not (key.startswith(("CARGO_", "RUST")) and "github.event_name" in str(value)), (name, key)
+    action = (ROOT / ".github/actions/ci-job-rust-workspace/action.yml").read_text(encoding="utf-8")
+    assert action.index("uses: ./.github/actions/setup-rust") < action.index("CARGO_BUILD_JOBS=")
 
 
 def test_an_unoptimized_build_never_reaches_a_cache() -> None:
@@ -86,4 +101,4 @@ def test_an_unoptimized_build_never_reaches_a_cache() -> None:
 def test_optimized_runtime_tests_build_one_crate_at_a_time() -> None:
     environment = load_ci_workflow()["jobs"]["native-workspace-runtime"]["env"]
     fast = environment[FLAG].removeprefix("${{ ").removesuffix(" }}")
-    assert environment["CARGO_BUILD_JOBS"] == f"${{{{ {fast} && '4' || '1' }}}}"
+    assert environment["HOL_GUARD_CI_BUILD_JOBS"] == f"${{{{ {fast} && '4' || '1' }}}}"

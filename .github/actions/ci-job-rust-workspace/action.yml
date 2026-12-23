@@ -32,6 +32,10 @@ runs:
         cache-fallback-key: ${{ inputs.check != 'clippy' && 'ci-workspace-test' || '' }}
         components: ${{ inputs.check == 'clippy' && 'clippy rustfmt' || 'clippy' }}
         normalize-toolchains: "true"
+    - name: Limit concurrent crate builds after the dependency cache key is fixed
+      if: env.HOL_GUARD_CI_BUILD_JOBS != ''
+      shell: bash -e {0}
+      run: echo "CARGO_BUILD_JOBS=$HOL_GUARD_CI_BUILD_JOBS" >> "$GITHUB_ENV"
     - name: Check native formatting in the required Clippy job
       if: inputs.check == 'clippy'
       shell: bash -e {0}

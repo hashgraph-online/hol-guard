@@ -13,6 +13,7 @@ import pytest
 from tests.support.ci_workflow import load_ci_workflow
 
 ROOT = Path(__file__).resolve().parents[1]
+PARALLEL = ["-Z", "threads=4"]
 
 
 @pytest.fixture(autouse=True)
@@ -80,7 +81,20 @@ def test_pull_requests_leave_only_the_two_large_crates_unoptimized(
     launcher, received = _launcher(tmp_path, "rust_test_compiler.sh", arguments)
     # main never caches the unoptimized crates, so they skip the compiler cache.
     assert launcher == ("rustc" if extra else "sccache")
-    assert received == [*arguments, *extra]
+    assert received == [*arguments, *extra, *(PARALLEL if extra else [])]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="The compiler wrapper runs in Linux CI")
+@pytest.mark.parametrize("crate", ["hol_guard_runtime", "guard_command", "guard_contracts"])
+def test_pull_request_test_harnesses_use_parallel_type_checking_only_for_the_large_crates(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, crate: str
+) -> None:
+    monkeypatch.setenv("HOL_GUARD_CI_FAST_NATIVE", "true")
+    arguments = ["--crate-name", crate, "src/lib.rs", "--test"]
+    harness = [*arguments, "-C", "opt-level=0", "-C", "link-arg=-fuse-ld=lld"]
+    assert _launcher(tmp_path, "rust_test_compiler.sh", arguments) == (
+        ("sccache", harness) if crate == "guard_contracts" else ("rustc", [*harness, *PARALLEL])
+    )
 
 
 @pytest.mark.skipif(os.name == "nt", reason="The compiler wrapper runs in Linux CI")
@@ -93,7 +107,7 @@ def test_evaluator_build_bypasses_the_cache_only_for_the_large_pull_request_crat
     arguments = ["--crate-name", crate, "--crate-type", "lib", "a file.rs", "-C", "opt-level=s"]
     direct = fast == "true" and crate in {"guard_command", "hol_guard_runtime"}
     assert _launcher(tmp_path, "native_evaluator_compiler.sh", arguments) == (
-        ("rustc", [*arguments, "-C", "lto=off"]) if direct else ("sccache", arguments)
+        ("rustc", [*arguments, *PARALLEL]) if direct else ("sccache", arguments)
     )
 
 
