@@ -845,7 +845,7 @@ jobs:
           test -s gate-shard.txt
           echo "shard $SHARD_INDEX runs $(wc -l < gate-shard.txt) of $(wc -l < gate-nodes.txt) gate cases"
           uv run --no-sync python scripts/ci/run_projection_shard.py gate-shard.txt -- \
-            -q --tb=short -n 4 --dist load --max-worker-restart 0 "@gate-shard.txt"
+            -q --tb=short -n 4 --dist load --max-worker-restart 0 -p tests.native_gate_failure_reporter "@gate-shard.txt"
 
   coverage:
     name: coverage (3.12, ${{ matrix.shard-index }})
