@@ -15,6 +15,7 @@ import pytest
 
 from codex_plugin_scanner.cli import main
 from codex_plugin_scanner.guard import protect
+from codex_plugin_scanner.guard.cli import commands as commands_module
 from codex_plugin_scanner.guard.models import GuardReceipt
 from codex_plugin_scanner.guard.redaction import redact_text
 from codex_plugin_scanner.guard.store import GuardStore
@@ -1335,7 +1336,6 @@ class TestGuardProtect:
         The install still stops, but the blocked output has to carry the local
         approval link so a human can review the request and the retry can pass.
         """
-        import codex_plugin_scanner.guard.cli.commands as commands_module
         from codex_plugin_scanner.guard.runtime import runner as guard_runner_module
         from tests.test_guard_package_shims import WORKSPACE_ID
 

@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from codex_plugin_scanner.cli import main
+from codex_plugin_scanner.guard.cli import commands as command
 from codex_plugin_scanner.guard.cli.commands_dispatch_records import _run_guard_history_command
 from codex_plugin_scanner.guard.models import GuardReceipt
 from codex_plugin_scanner.guard.policy_bundle_parser import policy_bundle_rejection_message
@@ -435,14 +436,13 @@ def test_import_apply_with_yes_skips_the_confirmation_but_not_the_approval_gate(
     shutil.copyfile(SCOPES, source)
     source.chmod(0o600)
     gates: list[str] = []
-    command = "codex_plugin_scanner.guard.cli.commands"
 
     def gate(*_args: object, **kwargs: object) -> object:
         gates.append(str(kwargs.get("summary")))
         return object()
 
-    monkeypatch.setattr(f"{command}.prompt_for_approval_gate", gate)
-    monkeypatch.setattr(f"{command}.require_high_risk", lambda *_a, **_k: None)
+    monkeypatch.setattr(command, "prompt_for_approval_gate", gate)
+    monkeypatch.setattr(command, "require_high_risk", lambda *_a, **_k: None)
 
     code = main(["guard", "policy", "import", str(source), "--replace", "--apply", "--yes", "--home", str(home)])
     captured = capsys.readouterr().out
