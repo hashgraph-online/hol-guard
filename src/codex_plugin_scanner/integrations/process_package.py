@@ -9,6 +9,13 @@ from pathlib import Path
 
 from ..path_support import read_bytes_file_within_root
 
+# Only separate plain filename arguments from a literal syntax check. Keep
+# the whole line for substitutions, nested quoting and compound commands.
+_SYNTAX_CHECK = re.compile(
+    rb"[ \t]*(?:[a-zA-Z0-9_./-]+[ \t]+)*python(?:3(?:\.\d+)?)?[ \t]+-c[ \t]+"
+    rb"'(?P<code>[^'\"$\\\x60\r\n]{1,2048})'(?:[ \t]+[a-zA-Z0-9_./-]+\.py)+[ \t]*"
+)
+
 
 def standalone_script(root: Path, script: Path, content: str) -> bool:
     """Require a single Python source and check for imports in adjacent scripts."""
@@ -52,11 +59,10 @@ def standalone_script(root: Path, script: Path, content: str) -> bool:
                     flat = data.replace(b"\\\r\n", b"").replace(b"\\\n", b"")
                     if loader.search(flat):
                         return False
-                    # A semicolon ends a Python import statement. A later
-                    # filename argument to a syntax checker is not an import.
-                    # Inspect every statement so later imports still count.
-                    for line in flat.replace(b";", b"\n").splitlines():
+                    for line in flat.splitlines():
                         if b"import" in line:
+                            if len(line) <= 4096 and b"ast.parse(" in line and (check := _SYNTAX_CHECK.fullmatch(line)):
+                                line = line[: check.end("code")]
                             start = re.search(rb"\b(?:from|import)\b", line)
                             if start and module.search(line, start.end()):
                                 return False

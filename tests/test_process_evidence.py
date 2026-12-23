@@ -195,6 +195,8 @@ def test_wrapper_requires_complete_package_scope(tmp_path, name, caller):
         ("python3 -c 'import ast, sys; ast.parse(open(sys.argv[1]).read())' wrap.py", Severity.MEDIUM),
         ("python3 -c 'import sys; import wrap'", Severity.CRITICAL),
         ("python3 -c 'import sys; from wrap import check'", Severity.CRITICAL),
+        ('python3 -c "import $(true; printf wrap)"', Severity.CRITICAL),
+        ("python3 -c 'import ast, wrap; ast.parse(source)' wrap.py", Severity.CRITICAL),
     ],
 )
 def test_import_scope_across_statements(tmp_path, command, severity):
