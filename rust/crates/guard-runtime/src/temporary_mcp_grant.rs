@@ -54,9 +54,11 @@ const DURATIONS: [(&str, i64); 3] = [("15m", 900), ("1h", 3600), ("5h", 18000)];
 /// `_HARD_RISK_EXCLUSIONS` — the shapes no grant covers, carried on the card so
 /// the surface can say so. A card that offers `session-site` leaves out
 /// `browser_shared_profile`, which that grant covers (`Eligibility::exclusions`).
-const HARD_RISK_EXCLUSIONS: [&str; 18] = [
+const HARD_RISK_EXCLUSIONS: [&str; 20] = [
     "browser_guard_origin",
     "browser_change",
+    "browser_sign_in_state",
+    "browser_device_permission",
     "browser_cloud_metadata",
     "browser_local_after_public",
     "browser_high_stakes_step",

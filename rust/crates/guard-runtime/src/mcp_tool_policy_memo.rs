@@ -91,18 +91,20 @@ impl<'s> PassMemo<'s> {
     }
 }
 
-/// `evaluate_current(subject)`, evaluated once per memo that covers it.
+/// `evaluate_current(subject, page)`, evaluated once per memo that covers it. A memo serves one
+/// call, so the page is the same for every pass that uses it.
 pub(super) fn current(
     memo: Option<&PassMemo<'_>>,
     subject: &McpToolPolicySubjectV1,
+    page: Option<&str>,
 ) -> Flow<Current> {
     let Some(memo) = memo.filter(|memo| memo.covers(subject)) else {
-        return evaluate_current(subject);
+        return evaluate_current(subject, page);
     };
     if let Some(current) = memo.current.get() {
         return Ok(current.clone());
     }
-    let current = evaluate_current(subject)?;
+    let current = evaluate_current(subject, page)?;
     Ok(memo.current.get_or_init(|| current).clone())
 }
 

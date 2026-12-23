@@ -1961,10 +1961,22 @@
     "sha256": "eb7bed007059a0376326baf3e46fd73fc715d7b44b41e6bf5500d2cb88d04d06",
     "original": true
    },
+   "omp-native-shell-heredoc-rows-typed-into-a-project-script": {
+    "expectation": "allow",
+    "sha256": "a9d1a4e8dcf3a83c32a7d8ba6cafed85c4b97ff33495f187408f8a30d6a2d67c"
+   },
+   "omp-native-shell-python-heredoc-library-probe-after-git-status": {
+    "expectation": "allow",
+    "sha256": "2d141ff0091166971f1472004883eeb0992c41a0ff20ea500395f1226ddd51df"
+   },
    "omp-native-shell-python-heredoc-imports-a-library-that-names-builtins": {
     "expectation": "allow",
     "sha256": "a53031df662c485d02eb9debde703bae896b93114103275973843345e248209d",
     "original": true
+   },
+   "omp-native-shell-python-heredoc-imports-a-lexer-library": {
+    "expectation": "allow",
+    "sha256": "449f8a850cc44d766263b47067b99f8d66462f9ac4d2ec475dffd9842d0bdd5b"
    },
    "omp-native-shell-python-heredoc-imports-a-documented-library": {
     "expectation": "allow",
@@ -7591,6 +7603,10 @@
     "expectation": "allow",
     "sha256": "2aac6373bf56b1ad8d8873fb1823294881b487b011cd20321be7d3f088499e17"
    },
+   "omp-native-rustfmt-prints-without-writing": {
+    "expectation": "allow",
+    "sha256": "b4f117ad9ade56af72389a0d0a9b2f5aa769cb7e66357e4abd115a576d1b0bad"
+   },
    "omp-native-scratch-shell-script-outside-the-project": {
     "expectation": "allow",
     "sha256": "dd78bf835425fd410c58ab4a96402f6d5c16c982f1ea0629e989a4eab6560f00"
@@ -7978,6 +7994,10 @@
     "sha256": "d718a6b16d164d7474095325fb01c5a50f25b470cb0537d64e6a8e8b4c21897c",
     "original": true
    },
+   "browser-blocked-sign-in-file-under-grant": {
+    "expectation": "block",
+    "sha256": "dc9424709b7db78b74b44e6da042827a1ee3d4ac8d42e4288752acabb46f5d11"
+   },
    "browser-blocked-upload": {
     "expectation": "block",
     "sha256": "2627fd46ba2cbc0332bf7366ce5b8b422f91db7002c1c981c90f45e5a9734cf6",
@@ -8263,6 +8283,10 @@
    }
   },
   "approval_retry.json": {
+   "approved-retry-loop-with-a-tool-named-by-a-setting": {
+    "expectation": "allow",
+    "sha256": "7e4716e3593e4df93e5ebee2917da65e1c9633c055df62fc70e798cbe183331d"
+   },
    "approved-retry-inline-shell-behind-a-launcher": {
     "expectation": "allow",
     "sha256": "5b3ae3816920354fb329ef0bb0672afd83de1637728ebb4889b633ecfb23c3dc"
@@ -8493,6 +8517,10 @@
     "sha256": "6fae635dc161bff0749441384ede93fd09283f5d52b091a9d1faf1a5e146fa04",
     "original": true
    },
+   "approved-retry-output-file-named-by-a-variable": {
+    "expectation": "allow",
+    "sha256": "c89c3f705346cf1d7928c9cbe222b24dfc139f54487e126f1e3c1272da90729a"
+   },
    "approved-retry-logged-write-beside-script-pipe": {
     "expectation": "allow",
     "sha256": "8729ac95c770949cfc551bfceeec157fe382c48de8ab4feb1d74d3501b9732fd",
@@ -8507,6 +8535,10 @@
     "expectation": "allow",
     "sha256": "e1afef9227b301de222c1ad819750dcd6c364ec0f34edc86fefe33335c03557d",
     "original": true
+   },
+   "approved-retry-written-script-run-with-a-deadline-in-a-loop": {
+    "expectation": "allow",
+    "sha256": "e4013de4e6520cbcbeffb27541de26d2e4a6e642cebcdad63aef4c0fc04910c8"
    },
    "approved-retry-counter-loops": {
     "expectation": "allow",
@@ -8820,6 +8852,10 @@
    {
     "sha256": "7b319ea00a82ffcace29287b07c1a677e5fba9c4f51d16a9444265cbcfdc81f3",
     "reason": "Bind unnamed delegated reports to the completed SDK child that performed the checked read."
+   },
+   {
+    "sha256": "f57ec58cec9b0ce76f69bee27c33b78b5e7a8630b5ee5e8964af8516d8d96a13",
+    "reason": "A blocked browser case can require named arguments on its protected call; a stop without them reads as not exercised, and no other case changes its verdict"
    }
   ]
  }
