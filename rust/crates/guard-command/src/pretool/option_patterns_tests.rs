@@ -91,3 +91,59 @@ fn ordinary_words_are_left_alone() {
         assert!(!refused(program, text), "{text}");
     }
 }
+
+#[test]
+fn an_option_spelled_by_an_expansion_is_refused() {
+    for (program, text) in [
+        ("rg", r#"x=1; rg "${x:+--pre=sh}" src"#),
+        ("rg", r#"x=1; rg --no-config "${x:+--pre=sh}" src"#),
+        ("rg", r#"rg "${x:---pre=sh}" src"#),
+        ("rg", r#"rg foo "${x---pre=sh}" src"#),
+        ("rg", r#"rg foo "${x:=--pre=sh}" src"#),
+        ("rg", r#"rg "${x:-'--pre=sh'}" src"#),
+        ("rg", r#"rg "${x:-${y:---pre=sh}}" src"#),
+        ("rg", r#"rg foo "-${x:--pre=sh}" src"#),
+        ("rg", r#"rg foo "--p${x:-re=sh}" src"#),
+        ("rg", r#"rg foo --$x src"#),
+        ("rg", r#"rg "$x--pre=sh" src"#),
+        ("rg", r#"rg "$x${y:---pre=sh}" src"#),
+        ("rg", r#"x=y-pre=sh; rg "${x/y/-}" src"#),
+        ("rg", r#"rg "${x/y/--}" src"#),
+        ("rg", r#"x=a--pre=sh; rg "${x#a}" src"#),
+        ("rg", r#"x=a--pre=sh; rg "${x:1}" src"#),
+        ("rg", r#"y=--pre=sh; x=y; rg "${!x}" src"#),
+        ("fd", r#"fd "${x:+-x}" rm"#),
+        ("awk", r#"x=1; awk "${x:+-f}" payload.awk"#),
+        ("awk", "awk -F [,:]* '{print}' src/one.ts"),
+        ("git", r#"x=1; git diff "${x:+--output=f}""#),
+        ("git", r#"git grep "${x:---open-files-in-pager=sh}" foo"#),
+        ("git", r#"git log --out"${x:-put=f}""#),
+    ] {
+        assert!(refused(program, text), "{text}");
+    }
+}
+
+#[test]
+fn ordinary_expansions_are_left_alone() {
+    for (program, text) in [
+        ("rg", r#"rg "${x}" src"#),
+        ("rg", r#"rg "${x:-foo}" src"#),
+        ("rg", r#"rg "${x:?name a pattern}" src"#),
+        ("rg", r#"rg "${x%.ts}" src"#),
+        ("rg", r#"rg "$a-$b" src"#),
+        ("rg", r#"rg "$a-b" src"#),
+        ("rg", r#"rg "${#x}" src"#),
+        ("rg", r#"rg -m"$n" foo src"#),
+        ("rg", r#"rg --glob="$g" foo src"#),
+        ("rg", r#"rg '${x:---pre=sh}' src"#),
+        ("rg", r#"rg foo "src/${x:-one}""#),
+        ("fd", r#"fd "${x:-foo}" src"#),
+        ("awk", "awk -F [,:] '{print $1}' src/one.ts"),
+        ("rg", "rg --files *.ts"),
+        ("git", r#"git show "${x:-HEAD}:src/one.ts""#),
+        ("git", r#"git log --format="$f" -"$n""#),
+        ("git", r#"git log -- "${x:---output=f}""#),
+    ] {
+        assert!(!refused(program, text), "{text}");
+    }
+}

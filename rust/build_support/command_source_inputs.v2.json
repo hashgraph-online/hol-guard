@@ -684,6 +684,7 @@
       "src/pretool/listing_leaf_glob.rs",
       "src/pretool/listing_shared_root_glob.rs",
       "src/pretool/option_patterns.rs",
+      "src/pretool/option_patterns_expansion.rs",
       "src/pretool/readonly_sink_shape.rs",
       "src/pretool/web_fetch_mnemonic_words.rs",
       "src/pretool/web_fetch_payloads.rs",
