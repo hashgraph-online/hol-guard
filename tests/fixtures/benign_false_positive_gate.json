@@ -91302,6 +91302,22 @@
       "expect": "allow"
     },
     {
+      "id": "plain-debug-value-prefix-npm-test",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "DEBUG=1 npm test"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
       "id": "neg-pattern-value-substitution-debug-prefix-npm-test",
       "fix_area": "negative",
       "harnesses": [

@@ -91,6 +91,37 @@ pub(super) fn shows_its_settings(piece: &str) -> bool {
     }
 }
 
+/// Whether any command in `text` starts a program behind a setting whose value
+/// a substitution looks up. The review names the lookup, not its value.
+pub(crate) fn hands_over_a_looked_up_setting(text: &str) -> bool {
+    let plain = substitution::with_plain_backticks(text);
+    substitution::bounded_substitutions(&plain)
+        .or_else(|| substitution::reviewable_substitutions(&plain))
+        .or_else(|| super::heredoc::substitutions_after_data_heredocs(text))
+        .is_some_and(|bounded| {
+            super::command_pieces(&bounded.text)
+                .into_iter()
+                .any(piece_hands_over_a_looked_up_setting)
+        })
+}
+
+/// Whether `piece` starts a program behind a setting that holds a
+/// substitution's output, as `SHA=$(git rev-parse HEAD) make check` does.
+fn piece_hands_over_a_looked_up_setting(piece: &str) -> bool {
+    let Some(words) = shell_words(piece) else {
+        return false;
+    };
+    let mut words = words
+        .into_iter()
+        .skip_while(|word| KEYWORDS.contains(word))
+        .peekable();
+    let mut looked_up = false;
+    while let Some(word) = words.next_if(|word| is_assignment(word)) {
+        looked_up |= word.contains(substitution::OUTPUT);
+    }
+    looked_up && words.next().is_some()
+}
+
 /// `value` without the double quotes around it, when it runs nothing and
 /// holds no other quoting. A parameter stays for the caller to judge.
 fn plain(value: &str) -> Option<&str> {

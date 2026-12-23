@@ -2150,6 +2150,7 @@ mod export_settings;
 
 #[path = "native_command_unmodeled_shown_settings.rs"]
 mod shown_settings;
+pub(crate) use shown_settings::hands_over_a_looked_up_setting;
 
 #[cfg(test)]
 #[path = "native_command_unmodeled_fed_program_tests.rs"]
