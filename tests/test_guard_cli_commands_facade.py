@@ -105,3 +105,21 @@ assert commands.run_guard_command(args) == 47
         check=False,
     )
     assert result.returncode == 0, result.stderr
+
+
+def test_lazy_synced_helper_scopes_test_overrides(monkeypatch) -> None:
+    from codex_plugin_scanner.guard.cli import commands_support as support
+    from codex_plugin_scanner.guard.cli import commands_support_runtime_resolution as owner
+
+    marker = object()
+    original = owner.schedule_guard_daemon_ensure
+
+    def probe():
+        return owner.schedule_guard_daemon_ensure
+
+    monkeypatch.setattr(owner, "_run_hermes_mcp_proxy", probe)
+    monkeypatch.setattr(support, "_run_hermes_mcp_proxy", probe)
+    monkeypatch.setattr(guard_commands_module, "schedule_guard_daemon_ensure", marker)
+
+    assert guard_commands_module._run_hermes_mcp_proxy() is marker
+    assert owner.schedule_guard_daemon_ensure is original

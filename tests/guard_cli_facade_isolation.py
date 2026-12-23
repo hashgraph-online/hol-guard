@@ -192,6 +192,17 @@ def scoped_guard_cli_overrides(monkeypatch: Any, module: ModuleType) -> Iterator
 
         return call
 
+    # The facade exposes some wrapped calls lazily. Scope them on lookup,
+    # rather than installing a wrapper under the exported name (which would
+    # be mistaken for a real override by _iter_facade_overrides).
+    original_getattr = facade.__getattr__
+
+    def scoped_getattr(name: str) -> Any:
+        value = original_getattr(name)
+        return scoped(value) if name in facade._SYNCED_CALLS else value
+
+    monkeypatch.setattr(facade, "__getattr__", scoped_getattr)
+
     call_names = (
         "run_guard_command",
         "_build_guard_device_connect_payload",
