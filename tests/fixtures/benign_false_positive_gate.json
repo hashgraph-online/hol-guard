@@ -34625,6 +34625,96 @@
       "expect": "not_allow"
     },
     {
+      "id": "glob-markdown-across-worktree-with-borrowed-dependencies",
+      "fix_area": "search",
+      "harnesses": [
+        "claude-code",
+        "qoder"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": "**/*.md",
+        "path": "${HOME}/parcel-tracker-fix"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "glob-typescript-across-worktree-with-borrowed-dependencies",
+      "fix_area": "search",
+      "harnesses": [
+        "claude-code",
+        "qoder"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": "**/*.ts",
+        "path": "${HOME}/parcel-tracker-fix"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "glob-manifests-across-worktree-with-borrowed-dependencies",
+      "fix_area": "search",
+      "harnesses": [
+        "claude-code",
+        "qoder"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": "**/package.json",
+        "path": "${HOME}/parcel-tracker-fix"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-glob-env-files-in-worktree-with-borrowed-dependencies",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "qoder"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": "**/.env*",
+        "path": "${HOME}/parcel-tracker-fix"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-glob-every-entry-in-worktree-with-borrowed-dependencies",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "qoder"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": "**/*",
+        "path": "${HOME}/parcel-tracker-fix"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-glob-markdown-across-worktree-with-unowned-dependencies",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "qoder"
+      ],
+      "tool": "glob",
+      "tool_input": {
+        "pattern": "**/*.md",
+        "path": "${HOME}/parcel-tracker-loose"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "glob-readmes-across-built-rust-service",
       "fix_area": "search",
       "harnesses": [

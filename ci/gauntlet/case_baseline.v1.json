@@ -3801,6 +3801,10 @@
     "sha256": "2c1aec5fb8412862d8eadeaaf02adb648f63e2ff7d0fbc684170881526cecac4",
     "original": true
    },
+   "omp-native-glob-markdown-past-borrowed-dependencies": {
+    "expectation": "allow",
+    "sha256": "ceb4e458a6ad0752c5e0eb7e622c0e4efdf745d334c754fd31b9bfd0158045eb"
+   },
    "omp-native-glob-readmes-across-built-sibling-checkout": {
     "expectation": "allow",
     "sha256": "3102defdbab3b3eaaffed13cca52899643ecbee79c2f034d6d9b7fa6557d9f34",

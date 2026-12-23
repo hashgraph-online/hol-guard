@@ -35,7 +35,9 @@ const TAG_NAME: &str = "CACHEDIR.TAG";
 pub(super) const SIGNATURE: &[u8] = b"Signature: 8a477f597d28d172789f06886806bc55";
 
 /// Entries the link scan of one tagged directory may visit before it gives up.
-const SCAN_ENTRIES: usize = 200_000;
+/// A large web application installs about two hundred thousand; the walk's
+/// clock is what bounds the time a scan may take.
+const SCAN_ENTRIES: usize = 400_000;
 /// Depth below the tagged directory the link scan descends to.
 const SCAN_DEPTH: usize = 48;
 /// Entries the link scan visits between two reads of the walk's clock.
@@ -68,6 +70,52 @@ pub(super) fn tagged_cache_directory(
         }
         None => false,
     }
+}
+
+/// Whether `link` borrows a regenerable directory of the same name from
+/// another checkout, `target`, so a listing passes over it on the terms it
+/// passes over one inside the project.
+///
+/// A worktree seldom installs its own dependencies: `node_modules` is a link
+/// to the main checkout's, which holds more entries than a listing walk may
+/// inspect. The scan of the target is the same one, held to `root`, the
+/// checkout the target belongs to, so a link below it that leaves that
+/// checkout for a directory keeps the listing on review. A target whose own
+/// path is sensitive is never passed over, whatever tag it holds.
+pub(super) fn borrowed_cache_directory(
+    link: &Path,
+    target: &Path,
+    root: &Path,
+    home: Option<&str>,
+) -> bool {
+    link.file_name().is_some()
+        && link.file_name() == target.file_name()
+        && target != root
+        && target.starts_with(root)
+        && guard_secure_fs::sensitive_path_family(target).is_none()
+        && !guard_secure_fs::credential_named_path(target)
+        && tagged_cache_directory(
+            target,
+            root,
+            home,
+            super::search_scope_budget::submission_walk_stop(),
+        )
+}
+
+/// [`borrowed_cache_directory`] for a project that is not a worktree of the
+/// checkout it borrows from: only `node_modules` beside its `package.json`,
+/// in a project below the home directory, and no link may leave that project.
+pub(super) fn borrowed_dependencies(link: &Path, target: &Path, home: Option<&str>) -> bool {
+    let (Some(project), Some(canonical_home)) = (
+        target.parent(),
+        home.and_then(|home| std::fs::canonicalize(home).ok()),
+    ) else {
+        return false;
+    };
+    project != canonical_home
+        && project.starts_with(&canonical_home)
+        && dependency_directory(target)
+        && borrowed_cache_directory(link, target, project, home)
 }
 
 /// Whether `directory` is where a package manager installs a project's
