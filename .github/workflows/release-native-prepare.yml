@@ -50,6 +50,11 @@ concurrency:
 jobs:
   compile:
     name: Compile release (${{ matrix.target }})
+    # Trusted release compilation is upstream-only: on a fork this job
+    # skips instead of failing the release enrollment verification (the
+    # enrollment vars are part of the upstream trusted release identity
+    # and are not copied to forks).
+    if: github.repository == 'hashgraph-online/hol-guard'
     # Pull requests reach this job only as a labeled same-repository canary call from
     # publish.yml. Their caches stay read-only (see save-if and SCCACHE_GHA_RW_MODE).
     runs-on: ${{ matrix.runner }}

@@ -109,6 +109,36 @@ fn a_stop_mid_task_leaves_no_browser_call_of_that_session_allowed() {
 }
 
 #[test]
+fn a_deferred_strip_observation_keeps_the_same_outcome() {
+    let home = home("observation-order");
+    let decide = |action: &str, watch: bool| {
+        evaluate_for_envelope(
+            &envelope(&home, navigation("task"), watch),
+            HARNESS,
+            result(action),
+        )
+    };
+    assert!(matches!(
+        decide("allow", false).1,
+        Some(Observation::Acted(_))
+    ));
+    assert!(matches!(
+        decide("block", false).1,
+        Some(Observation::Listed(_))
+    ));
+    assert!(decide("review", false).1.is_none());
+    assert!(matches!(
+        decide("review", true).1,
+        Some(Observation::Acted(_))
+    ));
+    change(&home, "task", Change::Stop);
+    let (verdict, observation) = decide("allow", true);
+    assert_eq!(verdict.reason_code, control::STOPPED_REASON);
+    assert!(observation.is_none());
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
 fn watch_records_a_running_session_and_enforces_a_held_one() {
     let home = home("watch");
     let recorded = |payload: Value, watch: bool| {

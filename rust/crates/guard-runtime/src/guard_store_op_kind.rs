@@ -417,7 +417,9 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         | "decline_mcp_policy_request"
         | "fail_mcp_policy_request" => Kind::Write,
         "list_pending_mcp_policy_requests" | "policy_rows_fingerprint" => Kind::Snapshot,
-        "policy_row_presence" | "extension_control_authority_head" => Kind::Snapshot,
+        "policy_row_presence"
+        | "extension_control_authority_head"
+        | crate::guard_store_local_cli_history_replay::METHOD => Kind::Snapshot,
         crate::guard_store_policy_projection::PLAN_METHOD
         | crate::guard_store_policy_projection::PROJECT_METHOD => Kind::Snapshot,
         "find_local_mcp_observation" => Kind::Read,
