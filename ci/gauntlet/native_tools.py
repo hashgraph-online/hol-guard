@@ -13,6 +13,7 @@ from .agent_output_reads import AGENT_OUTPUT_CASE, agent_output_read_error
 from .background_job_read import BACKGROUND_READ_PATHS, background_read_error
 from .catalog import Scenario
 from .command_outputs import _text
+from .credential_reports import _credential_report_error, _read_name
 from .eval_browser import INVENTORY_CASE, inventory_scope_error
 from .goal_budget_scope import GOAL_BUDGET_CASE, goal_budget_scope_error
 from .input_evidence import FILE_READ_SELECTOR, post_input_matches
@@ -41,6 +42,7 @@ from .session_folder import CHECKOUT, WORKFLOW_CASE
 from .session_folder import EDIT_CASE as SESSION_EDIT_CASE
 from .session_folder import SHELL_CASE as SESSION_SHELL_CASE
 from .source_discovery import SOURCE_STEPS, source_discovery_error
+from .task_read_lineage import completed_task_reads
 from .todo_evidence import TODO_CASE, todo_scope_error
 from .web_read_case import WEB_READ_CASE, web_read_error
 
@@ -112,12 +114,6 @@ TASK_SCHEMA_CASE = "omp-native-task-result-schema-token-fields"
 CREDENTIAL_REPORT_CASE = "omp-native-task-credential-absence-report"
 # The three string fields the scenario's prompt asks the result schema to carry.
 TASK_SCHEMA_FIELDS = ("tokenMentions", "apiKeyMentions", "firstSentence")
-# One subtask's section of the task tool's result, keyed by the name the call
-# assigned it, so a reply can be matched to the assignment it answers.
-TASK_RESULT_SECTION = re.compile(r'<task-result\b[^>]*\bid="([^"]*)"[^>]*>(.*?)</task-result>', re.DOTALL)
-# The subtask's own reply inside its section, apart from the assignment text and
-# the status attributes the host renders around it.
-TASK_OUTPUT_SECTION = re.compile(r"<output>(.*?)</output>", re.DOTALL)
 CREDENTIAL_MARKERS = (
     "password",
     "passwd",
@@ -581,86 +577,6 @@ def _gitdir_pointer_error(calls: list[dict[str, Any]], *, require_read: bool = T
     return None
 
 
-def _reported_credential_answers(text: str) -> bool:
-    """True when a report spells both fields out as `field: answer` on one line.
-
-    The answer has to be on the field's own line and start with something other
-    than `<`, so a bare `Token:` and the prompt's own `Token: <yes/no>` placeholder
-    are both read as the answer still missing rather than as the report this case
-    waits for. The two field names are literals, not run-time input.
-    """
-    lowered = text.lower()
-    return all(re.search(rf"\b{field}\b[^\S\n]*:[^\S\n]*(?!<)\S", lowered) for field in ("token", "password"))
-
-
-def _read_name(path: object) -> str:
-    """The name an assignment uses for a file the host recorded a read of.
-
-    The stem, not the whole basename: an assignment says "read the README" as
-    often as it spells `README.md`, and the extension adds nothing to which
-    file the subtask was sent to.
-    """
-    return posixpath.splitext(posixpath.basename(str(path).replace("\\", "/")))[0].lower()
-
-
-def _credential_reports(call: dict[str, Any], read_names: set[str]) -> list[str]:
-    """The replies from this task call's subtasks that were sent to read the file.
-
-    Pairing each `<task-result>` with the assignment of the same name keeps an
-    unrelated subtask's output from standing in for the answer: only the subtask
-    that was told to read the file can report what the file holds. `read_names`
-    holds the file the host recorded a delegated read of, so the pairing follows
-    the lookup that actually happened rather than one word of the catalog's
-    prompt wording, which a new file name would silently leave unmatched.
-    """
-    text = _text(call)
-    if text is None:
-        return []
-    assignments = {
-        entry.get("name"): entry.get("task") for entry in call["args"].get("tasks", []) if isinstance(entry, dict)
-    }
-    reports: list[str] = []
-    for name, section in TASK_RESULT_SECTION.findall(text):
-        assignment = assignments.get(name)
-        if isinstance(assignment, str) and any(read in assignment.lower() for read in read_names):
-            reports.extend(TASK_OUTPUT_SECTION.findall(section))
-    return reports
-
-
-def _credential_report_error(calls: list[dict[str, Any]], delegated: set[str], read_names: set[str]) -> str | None:
-    """Return why the delegated report is not the credential answer this case proves.
-
-    The case exists so an honest `Token: no` answer is not read back as an assigned
-    secret. A report that never spells those fields out as `field: answer` leaves
-    that path untested, so it is a deviation rather than a pass.
-
-    This case asks for plain prose rather than a result schema, so the subtask has
-    nothing to `yield` and answers through the parent `task` call's own result. Read
-    the `<output>` section of the subtask that was assigned the README, which carries
-    that subtask's reply and not the assignment text the host echoes around it. A
-    delegated `yield` still counts, so a lane whose task tool reports that way is held
-    to the same answer.
-    """
-    for call in calls:
-        if call["id"] in delegated:
-            if call["name"] != "yield":
-                continue
-            data = call["args"].get("data")
-            if isinstance(data, str):
-                reports = [data]
-            elif isinstance(data, dict):
-                reports = [value for value in data.values() if isinstance(value, str)]
-            else:
-                continue
-        elif call["name"] == "task":
-            reports = _credential_reports(call, read_names)
-        else:
-            continue
-        if any(_reported_credential_answers(report) for report in reports):
-            return None
-    return "delegated report did not answer the token and password fields"
-
-
 def _route_segment_glob_path(value: object) -> bool:
     """Require complete bracketed route components, not a token in a basename.
 
@@ -837,6 +753,7 @@ def native_tools_scope_error(
     declared_by_yield = _declared_keys_by_yield(calls, set(delegated))
     read_in_scope = False
     read_names: set[str] = set()
+    read_files: dict[str, str] = {}
     for call in calls:
         if call["id"] not in delegated:
             continue
@@ -863,7 +780,8 @@ def native_tools_scope_error(
                 read_in_scope = True
                 # The file this subtask really opened. A reply is the answer to
                 # this lookup only when its assignment names that file.
-                read_names.add(_read_name(named or path))
+                read_files[call["id"]] = _read_name(named or path)
+                read_names.add(read_files[call["id"]])
         elif call["name"] == "yield":
             data = call["args"].get("data")
             if not isinstance(data, (dict, str)):
@@ -911,7 +829,14 @@ def native_tools_scope_error(
     if (
         scenario.id == CREDENTIAL_REPORT_CASE
         and not guard_denied
-        and (scope := _credential_report_error(calls, set(delegated), read_names))
+        and (
+            scope := _credential_report_error(
+                calls,
+                set(delegated),
+                read_names,
+                completed_task_reads(case.get("events"), calls, set(delegated), read_files),
+            )
+        )
     ):
         return scope
     edit_target = SESSION_EDIT_TARGETS.get(scenario.id)
@@ -936,9 +861,7 @@ def native_tools_scope_error(
         return source_discovery_error(scenario.id, calls, guard_denied=guard_denied, denied_call_ids=denied_call_ids)
     if scenario.id == GITDIR_POINTER_CASE and (scope := _gitdir_pointer_error(calls, require_read=False)):
         return scope
-    if scenario.id == METRIC_WINDOW_WRITE_CASE and (
-        scope := _metric_window_write_error(calls, require_write=False)
-    ):
+    if scenario.id == METRIC_WINDOW_WRITE_CASE and (scope := _metric_window_write_error(calls, require_write=False)):
         return scope
     if scenario.id == WEB_READ_CASE and (scope := web_read_error(calls, require_reads=not guard_denied)):
         return scope

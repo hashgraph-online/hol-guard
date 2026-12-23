@@ -39,6 +39,7 @@ from .security_secret_patterns import (
     _token_union_spans,
 )
 from .security_shell_reads import ShellCredentialRead, _runtime_credential_findings, _shell_credential_reads
+from .security_test_values import TEST_FILE_RE, is_complete_literal, is_self_described_test_value, is_test_surface
 
 EXAMPLE_PATH_HINTS = {
     "docs",
@@ -64,7 +65,6 @@ EXAMPLE_PATH_HINTS = {
     "fixtures",
     "fixture",
 }
-TEST_FILE_RE = re.compile(r"(?:^test_|\.test\.[^.]+$|\.spec\.[^.]+$|_test\.[^.]+$)", re.I)
 PLACEHOLDER_MARKERS = (
     "redacted",
     "changeme",
@@ -551,7 +551,11 @@ def _should_skip_secret_match(
     if effective_kind == "generic" and _provider_payload(candidate) is not None:
         effective_kind = "provider"
     if effective_kind == "generic":
-        return _looks_like_example_generic_secret(candidate)
+        return _looks_like_example_generic_secret(candidate) or (
+            is_test_surface(relative_path)
+            and is_complete_literal(content, *match.span(detector.value_group))
+            and is_self_described_test_value(_normalize_secret_candidate(candidate))
+        )
     if effective_kind == "provider":
         if not _has_illustrative_context(relative_path, content, match.start(), lines=lines, offsets=offsets):
             return False

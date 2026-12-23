@@ -6,6 +6,8 @@ use evaluate::evaluate_signals;
 mod blank_command;
 #[path = "chain_literals.rs"]
 pub(crate) mod chain_literals;
+#[path = "closed_input.rs"]
+pub(in crate::pretool) mod closed_input;
 #[path = "generic_command_rewrite.rs"]
 mod command_rewrite;
 #[path = "contained_publish.rs"]
@@ -20,11 +22,17 @@ mod env_prefix_projection;
 mod heredoc_inline_route;
 #[path = "inert_unquoted_heredocs.rs"]
 pub(in crate::pretool) mod inert_unquoted_heredocs;
+#[cfg(test)]
+#[path = "remote_login_tests.rs"]
+mod remote_login_tests;
 #[path = "windows_host_steps.rs"]
 mod windows_host_steps;
 #[cfg(unix)]
 pub(super) use env_prefix_projection::project_heredoc_script;
 pub use env_prefix_projection::{bindable_setting, reviewable_setting_name};
+pub(crate) use env_prefix_projection::{
+    shown_cleared_setting, shown_prefix_setting, shown_setting,
+};
 pub(in crate::pretool) use omp::local_scratch_file;
 #[cfg(test)]
 pub(crate) use omp::loopback_browser_program;
@@ -50,6 +58,8 @@ pub(crate) mod inert_tool_settings;
 mod omp;
 #[path = "generic_omp_bash_cwd.rs"]
 mod omp_bash_cwd;
+#[path = "generic_omp_bash_session_run.rs"]
+mod omp_bash_session_run;
 #[path = "generic_read_decisions.rs"]
 mod read_decisions;
 
@@ -398,11 +408,31 @@ pub fn evaluate_pre_tool_envelope_with_execution_context(
             payload = &cline_payload;
         }
     }
+    let mut pending_review = false;
+    let mut session_view = None;
     if harness == "omp"
         && event == "PreToolUse"
         && payload.get("tool_name").and_then(Value::as_str) == Some("bash")
     {
-        match omp_bash_cwd::resolve(payload, context.home_dir, context.cwd) {
+        let resolved = omp_bash_cwd::resolve(payload, context.home_dir, context.cwd);
+        // Oh My Pi's `commit` prelude is judged as Git in the repository its
+        // own `repo` option names, which every host version honors, so it has
+        // no session run.
+        if !matches!(resolved, omp_bash_cwd::BashCwd::Session)
+            && !super::in_process_scope::active()
+            && !extract_generic_signals(payload).is_ok_and(|signals| {
+                signals.command.is_some_and(|command| {
+                    omp_bash_session_run::only_fails_in_session(
+                        &command,
+                        context,
+                        execution_environment,
+                    )
+                })
+            })
+        {
+            session_view = Some((payload, context));
+        }
+        match resolved {
             omp_bash_cwd::BashCwd::Session => {}
             omp_bash_cwd::BashCwd::Within(directory) => {
                 within = directory;
@@ -425,10 +455,57 @@ pub fn evaluate_pre_tool_envelope_with_execution_context(
                 payload = &projected_payload;
             }
             omp_bash_cwd::BashCwd::Missing => return omp_bash_cwd_missing(harness, event),
-            omp_bash_cwd::BashCwd::Unresolved => return omp_bash_cwd_review(harness, event),
+            omp_bash_cwd::BashCwd::Unresolved => {
+                pending_review = true;
+            }
         }
     }
-    let mut result = super::git_probe::with_memo(|| {
+    let view = |payload: &Value, context: super::PathContext<'_>| {
+        judged_in_directory(
+            harness,
+            event,
+            payload,
+            controls,
+            deadline,
+            context,
+            execution_environment,
+        )
+    };
+    // A directory Guard does not model leaves only the session run to judge;
+    // the call still needs review whatever that verdict is.
+    if pending_review {
+        let Some((session_payload, session_context)) = session_view else {
+            return omp_bash_cwd_review(harness, event);
+        };
+        return omp_bash_session_run::stricter(
+            omp_bash_cwd_review(harness, event),
+            view(session_payload, session_context),
+            || omp_bash_session_run_review(harness, event),
+        );
+    }
+    let mut result = view(payload, context);
+    // The same call judged in the session directory, where Oh My Pi 19.3 and
+    // later run it; the stricter verdict stands.
+    if let Some((session_payload, session_context)) = session_view {
+        result =
+            omp_bash_session_run::stricter(result, view(session_payload, session_context), || {
+                omp_bash_session_run_review(harness, event)
+            });
+    }
+    named_evaluation_failure(result, payload)
+}
+
+/// The verdict for a call run in the directory `context` names.
+fn judged_in_directory(
+    harness: &str,
+    event: &str,
+    payload: &Value,
+    controls: Option<&CompiledNativeCommandControls>,
+    deadline: Option<Instant>,
+    context: super::PathContext<'_>,
+    execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
+) -> PreToolResultV1 {
+    super::git_probe::with_memo(|| {
         super::search::with_walk_memo(|| {
             let evaluate = |payload: &Value| {
                 evaluate_envelope(
@@ -450,9 +527,19 @@ pub fn evaluate_pre_tool_envelope_with_execution_context(
             let settle = |payload: &Value| {
                 substituted_input::rejudge(judge(payload), payload, context, judge)
             };
-            inert_unquoted_heredocs::rejudge(settle(payload), payload, context, settle)
+            let quoted = |payload: &Value| {
+                inert_unquoted_heredocs::rejudge(settle(payload), payload, context, settle)
+            };
+            // A setting fixed above a loop, a heredoc or a substitution is
+            // read as the text it holds, by the same judges.
+            let fixed =
+                |payload: &Value| chain_literals::fixed::rejudge(quoted(payload), payload, quoted);
+            closed_input::rejudge(fixed(payload), payload, context, fixed)
         })
-    });
+    })
+}
+
+fn named_evaluation_failure(mut result: PreToolResultV1, payload: &Value) -> PreToolResultV1 {
     // Name what kept the extension controls from evaluating the command, a
     // code-loading or credential setting or an open quote, so the agent can
     // fix it and retry instead of guessing.
@@ -510,6 +597,22 @@ fn omp_bash_cwd_review(harness: &str, event: &str) -> PreToolResultV1 {
         "review",
         "native_omp_bash_cwd_review",
         "HOL Guard could not resolve the working directory this command runs in, so it requires review. Pass an existing directory as an absolute path, a path relative to the session directory, or a path under ~.",
+    )
+}
+
+fn omp_bash_session_run_review(harness: &str, event: &str) -> PreToolResultV1 {
+    generic_result(
+        generic_action(
+            harness,
+            event,
+            PreToolActionTypeV1::Command,
+            PreToolOperationV1::Execute,
+            false,
+            false,
+        ),
+        "review",
+        "native_omp_bash_cwd_review",
+        "HOL Guard requires review because Oh My Pi may run this command in the session directory instead of the directory it names, and there it needs more checks. Run it without the cwd argument, or with a leading cd, to have it judged where it runs.",
     )
 }
 
@@ -1376,14 +1479,18 @@ fn evaluate_envelope(
                 NativePromptRiskClassV1::SensitiveMaterial
             });
         }
-        if signals.exfil_intent {
+        // A prompt no detector classed is sent for its everyday verbs, and the
+        // tool call that carries one out is reviewed there.
+        let unclassed = result.reason_code == "native_prompt_review";
+        let verbs = signals.ordinary_verbs;
+        if signals.exfil_intent || (unclassed && verbs.outbound) {
             classes.push(NativePromptRiskClassV1::ExfilIntent);
         }
-        if signals.destructive_intent {
+        if signals.destructive_intent || (unclassed && verbs.destructive) {
             classes.push(NativePromptRiskClassV1::DestructiveIntent);
         }
         if signals.subprocess_intent
-            || (signals.transfer_tool_named && result.reason_code == "native_prompt_review")
+            || (unclassed && (signals.transfer_tool_named || verbs.follow_up))
         {
             classes.push(NativePromptRiskClassV1::SubprocessIntent);
         }
@@ -1909,6 +2016,7 @@ fn helper_context_settled_by_allow(
         && controls.explicit_allow_settles_command(
             model,
             observations,
+            deadline,
             context,
             execution_environment,
         )
@@ -1935,6 +2043,7 @@ fn git_read_settled_by_allow(
         && controls.explicit_allow_covers_command(
             model,
             observations,
+            deadline,
             context,
             execution_environment,
         )

@@ -4,6 +4,7 @@
 //! loads the project, so the next prompt gets code instead of a file list.
 use super::{render, Rendered, Span};
 use crate::context_assistance_engine::PickedExcerpt;
+use crate::context_assistance_prompt_files::covers;
 use crate::context_assistance_service::{LaneMiss, LaneWatch, PromptLane, Service};
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -88,6 +89,9 @@ pub(super) struct Request {
     pub(super) earlier: Vec<Span>,
     /// The project's names the prompt writes as code, which an answer holds.
     pub(super) names: Vec<String>,
+    /// The folders the prompt says to work in: CIGAR searches the whole
+    /// project, and only what these cover or the prompt matched is kept.
+    pub(super) folders: Vec<String>,
 }
 
 type Key = (PathBuf, String);
@@ -129,7 +133,7 @@ pub(super) fn lookup(
     deadline: Instant,
 ) -> Result<Option<Rendered>, Miss> {
     let key = (request.root.clone(), request.app.clone());
-    let prompt = hashed(&request.query);
+    let prompt = asked(&request);
     let words = request.words.clone();
     let earlier = request.earlier.clone();
     let names = request.names.clone();
@@ -191,7 +195,7 @@ fn warm_when_ready(watch: LaneWatch, key: Key, request: Request, permit: PromptT
         .name("guard-cigar-warm".into())
         .spawn(move || {
             if let Ok(lane) = watch.wait(Instant::now() + WARM_WAIT) {
-                let prompt = hashed(&request.query);
+                let prompt = asked(&request);
                 if let Some(flight) = launch(warm_key.clone(), prompt, lane, request, permit) {
                     let _ = wait_for(&flight, Instant::now() + WARM_WAIT);
                 }
@@ -243,13 +247,21 @@ fn launch(
                 query,
                 words,
                 found,
+                folders,
                 ..
             } = request;
             let picked = actor
                 .call(move |runtime, engine| {
                     engine
                         .prompt_context(runtime, root, app, found.clone(), query, &words)
-                        .map(|picked| picked.map(|picked| Arc::new((picked, found))))
+                        .map(|picked| {
+                            picked.map(|mut picked| {
+                                picked.retain(|excerpt| {
+                                    covers(&folders, &excerpt.path) || found.contains(&excerpt.path)
+                                });
+                                Arc::new((picked, found))
+                            })
+                        })
                 })
                 .ok()
                 .flatten();
@@ -299,9 +311,11 @@ fn short_of(deadline: Instant, now: Instant) -> Instant {
     deadline - READ_RESERVE.min(left / 2)
 }
 
-fn hashed(text: &str) -> u64 {
+/// What one lookup answers: the same words typed in another folder may name
+/// another place to work.
+fn asked(request: &Request) -> u64 {
     let mut hasher = DefaultHasher::new();
-    text.hash(&mut hasher);
+    (&request.query, &request.folders).hash(&mut hasher);
     hasher.finish()
 }
 

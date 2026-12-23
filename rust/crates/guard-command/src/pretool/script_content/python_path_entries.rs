@@ -14,7 +14,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 #[path = "python_path_entries_prose.rs"]
-mod prose;
+pub(super) mod prose;
 
 static STRING_LITERAL: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"'([^'\n]+)'|"([^"\n]+)""#).unwrap());

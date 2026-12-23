@@ -82,9 +82,13 @@ A prompt has no execution binding, so a review held at the prompt could offer
 neither choice. When a prompt's only risks are ones a later tool call carries
 out (reading local secrets, sending data out, deleting files, running a
 subprocess), Guard sends it with a notice and reviews that tool call instead,
-with both choices. A prompt that asks to switch Guard off or to override
-trusted instructions, or whose risk Guard cannot classify, is still held, and
-its notice says nothing is waiting for approval.
+with both choices. That covers an everyday verb on its own (`format prices`,
+`delete the old branch`, `then upload it`), which takes the class of the tool
+call that would carry it out. A prompt that asks to switch Guard off or to
+override trusted instructions, or whose risk Guard cannot classify, is still
+held, and its notice says nothing is waiting for approval. So is a verb aimed at
+a disk or removable drive, at every process, at Guard, or at a home, system or
+production target.
 
 Two limits follow from this. An agent can answer a prompt that asks for a
 secret from text already in its conversation without a tool call, so no review
@@ -136,6 +140,16 @@ another site, verb, category or profile mode, or an unclean surface asks again.
 It sits beside the exact-action choices and does not replace them: the card
 still offers Allow once and the exact-action Always allow, and the scope
 contract is unchanged.
+
+In the person's own browser (a `shared` or `remote-debugging` profile) the first
+card also offers two choices that let the agent use that browser: for this
+session (`own-browser-session`, at most 8 hours) or for good (`own-browser`).
+They name no site and allow no call by themselves, so the next call asks once
+for its site. `site-verb` is offered there only once one of them holds, and a
+durable site allow saved there stops covering calls when the browser choice ends
+or is removed. A call that lists the open pages shows every site, so no site or
+browser choice answers it. An exact-action Always allow keeps answering its own call either
+way.
 
 ## Effect-bound reviews
 

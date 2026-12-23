@@ -4,6 +4,8 @@
 
 #[path = "native_command_unmodeled_data_heredocs.rs"]
 mod data_heredocs;
+#[path = "native_command_unmodeled_fed_program.rs"]
+mod fed_program;
 use super::SHELL_PREFIXES;
 pub(super) use data_heredocs::data_heredocs;
 #[cfg(test)]

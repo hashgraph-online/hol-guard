@@ -14,12 +14,15 @@ use std::path::{Path, PathBuf};
 
 use crate::browser_guard_origin::{current_guard_home, is_guard_origin};
 
+#[path = "generic_shell_self_assignments.rs"]
+mod assignments;
 #[path = "generic_shell_heredoc.rs"]
 mod heredoc;
 #[path = "generic_shell_nested.rs"]
 mod nested;
 
-use nested::{nested_command, runs_interpreter, NESTING_DEPTH};
+use assignments::{scheme_from_shell, with_assignments_expanded, TooLarge};
+use nested::{launches_opener, runs_interpreter, takes_text, with_nested};
 
 /// The scheme HOL Guard Desktop registers for its request links.
 pub(crate) const DESKTOP_LINK_SCHEME: &str = "hol-guard-desktop";
@@ -65,89 +68,126 @@ pub(super) const PREFIXES: &[&str] = &["command", "env", "exec", "nohup", "sudo"
 /// Whether `command` opens or fetches one of Guard's own surfaces.
 pub(super) fn opens_guard_surface(command: &str) -> bool {
     let homes = guard_homes();
+    let commands = segments(command);
+    if opens_in(command, &commands, &homes) {
+        return true;
+    }
     // `A=hol-guard-desktop; open "$A://…"` opens the link the text never spells, so the check
     // also reads the command with its own plain assignments substituted.
-    let expanded = with_assignments_expanded(command);
-    opens_in(command, &homes) || (expanded != command && opens_in(&expanded, &homes))
+    match with_assignments_expanded(command, &commands) {
+        Ok(readings) => {
+            readings
+                .texts
+                .iter()
+                .any(|reading| opens_in(reading, &segments(reading), &homes))
+                || opens_in_a_mix(readings.commands, &commands, &homes)
+        }
+        // A command too large to read through cannot be shown to stay away from Guard.
+        Err(TooLarge) => true,
+    }
 }
 
-/// `command` with each `$NAME` and `${NAME}` that a plain `NAME=value` in the same command sets
-/// replaced by that value, repeated so values built from other values resolve too.
-fn with_assignments_expanded(command: &str) -> String {
-    let mut values: Vec<(String, String)> = Vec::new();
-    for word in segments(command).into_iter().flatten() {
-        let Some((name, value)) = word.split_once('=') else {
-            continue;
-        };
-        let identifier = name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
-            && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
-        if identifier {
-            values.push((name.to_owned(), value.replace(['\'', '"'], "")));
-        }
-    }
-    // Longer names first, so `$AB` is not read as `$A` followed by `B`.
-    values.sort_by_key(|(name, _)| std::cmp::Reverse(name.len()));
-    let mut text = command.to_owned();
-    for _ in 0..NESTING_DEPTH {
-        let before = text.clone();
-        for (name, value) in &values {
-            text = text.replace(&format!("${{{name}}}"), value);
-            text = replace_bare_reference(&text, name, value);
-        }
-        if text == before {
-            break;
-        }
-    }
-    text
+/// Whether one of `mixes`, each the words of a single command, opens a Guard surface itself or
+/// writes down one that another of `commands` could open. The words stay as they are: a `;`
+/// inside a quoted word separates nothing.
+fn opens_in_a_mix(mixes: Vec<Vec<String>>, commands: &[Vec<String>], homes: &[PathBuf]) -> bool {
+    // What the other commands do depends only on what the mix names, so it is read once.
+    let mut others: [Option<bool>; 2] = [None; 2];
+    mixes.into_iter().any(|words| {
+        let text = words.join(" ");
+        let named = Named::of(&text, homes);
+        opens_with(named, &with_nested(vec![words]), homes)
+            || (named.surface
+                && *others[usize::from(named.scheme)].get_or_insert_with(|| {
+                    // Their own variables were read with the whole command.
+                    let named = Named {
+                        words: false,
+                        ..named
+                    };
+                    opens_with(named, commands, homes)
+                }))
+    })
 }
 
-/// Replaces `$name` where the next character cannot continue a variable name.
-fn replace_bare_reference(text: &str, name: &str, value: &str) -> String {
-    let needle = format!("${name}");
-    let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(at) = rest.find(&needle) {
-        let after = &rest[at + needle.len()..];
-        out.push_str(&rest[..at]);
-        if after.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_') {
-            out.push_str(&needle);
-        } else {
-            out.push_str(value);
-        }
-        rest = after;
-    }
-    out.push_str(rest);
-    out
+/// What a text names of Guard's surfaces.
+#[derive(Clone, Copy)]
+struct Named {
+    /// The Desktop scheme with its colon.
+    scheme: bool,
+    /// The words of the scheme, wherever they stand (`A=hol-guard; A+=-desktop`).
+    words: bool,
+    /// A colon a variable could hold, beyond those of web addresses and `${A:-b}`.
+    colon: bool,
+    /// Any of the surfaces.
+    surface: bool,
 }
 
-fn opens_in(command: &str, homes: &[PathBuf]) -> bool {
+impl Named {
+    fn of(text: &str, homes: &[PathBuf]) -> Self {
+        let plain = text.replace(['\'', '"', '\\'], "").to_ascii_lowercase();
+        let scheme = plain.contains(&format!("{DESKTOP_LINK_SCHEME}:"));
+        Self {
+            scheme,
+            words: plain.contains("hol-guard") && plain.contains("desktop"),
+            colon: ["https://", "http://", ":-"]
+                .iter()
+                .fold(plain.clone(), |text, known| text.replace(known, ""))
+                .contains(':'),
+            surface: scheme || names_surface(text, homes),
+        }
+    }
+}
+
+/// Whether `command` holds the address of a Guard surface anywhere: code handed to an interpreter can
+/// open any address it names.
+fn names_surface(command: &str, homes: &[PathBuf]) -> bool {
+    any_address(
+        &command.replace(['(', ')', ',', ';', '[', ']'], " "),
+        |address| guard_surface(address, homes),
+    )
+}
+
+fn opens_in(command: &str, commands: &[Vec<String>], homes: &[PathBuf]) -> bool {
+    opens_with(Named::of(command, homes), commands, homes)
+}
+
+/// [`opens_in`] for text already read.
+fn opens_with(named: Named, commands: &[Vec<String>], homes: &[PathBuf]) -> bool {
+    // `"$(echo x)://…"` is split where its substitution ends, and no command starts like the rest.
+    let rest_of_a_link = named.words
+        && commands.iter().any(|words| {
+            words[0].starts_with("//") || words[0].len() > 1 && words[0].starts_with(':')
+        });
     // A command that names the Desktop scheme and hands an opener a variable, or runs an
     // interpreter, cannot be told apart from one that opens the link through it, so it counts
     // as opening it.
-    let names_scheme = command
-        .replace(['\'', '"', '\\'], "")
-        .to_ascii_lowercase()
-        .contains(&format!("{DESKTOP_LINK_SCHEME}:"));
-    // Code handed to an interpreter can open any address it names.
-    let names_surface = names_scheme
-        || addresses(&command.replace(['(', ')', ',', ';', '[', ']'], " "))
-            .iter()
-            .any(|address| guard_surface(address, homes));
-    segments(command).iter().any(|words| {
-        (names_surface && (runs_interpreter(words) || launches_opener(words)))
+    commands.iter().any(|words| {
+        (named.surface && (runs_interpreter(words) || launches_opener(words)))
+            // `for A in hol-guard-desktop; do open "$A://…"` fills in the scheme where this
+            // check cannot follow, so naming its words is enough.
+            || (named.words
+                && opens_a_link(words)
+                && ((rest_of_a_link && takes_text(words))
+                    || words.iter().any(|word| scheme_from_shell(word, named.colon))))
             || opener(words).is_some_and(|program| {
                 // A fetcher's request to the approval center is the approval-forgery case the
                 // other checks already decide; this check covers what a fetcher could only open.
                 let fetcher = FETCHERS.contains(&program.as_str());
                 let mut operands = operands(&program, words);
                 operands.any(|word| {
-                    (names_scheme && word.contains('$'))
-                        || addresses(word).iter().any(|address| {
+                    (named.scheme && word.contains('$'))
+                        || any_address(word, |address| {
                             guard_surface(address, homes) && !(fetcher && is_guard_origin(address))
                         })
                 })
             })
     })
+}
+
+/// Whether `words` runs or launches an opener that can open a Desktop link, which a fetcher cannot.
+fn opens_a_link(words: &[String]) -> bool {
+    launches_opener(words)
+        || opener(words).is_some_and(|program| !FETCHERS.contains(&program.as_str()))
 }
 
 /// The fetchers whose [`VALUE_OPTIONS`] are read as such. Other openers spell their options
@@ -233,27 +273,13 @@ fn segments(command: &str) -> Vec<Vec<String>> {
                 .collect::<Vec<_>>()
         }));
     }
-    // `env -S 'open …'`, `eval 'open …'` and `sh -c 'open …'` run their text as a command,
-    // and that text may nest another one.
-    let mut pending: Vec<Vec<String>> = segments.clone();
-    for _ in 0..NESTING_DEPTH {
-        let nested: Vec<Vec<String>> = pending
-            .iter()
-            .filter_map(|words| nested_command(words))
-            .flat_map(|text| quote_aware_segments(&heredoc::without_data_heredocs(&text)))
-            .collect();
-        if nested.is_empty() {
-            break;
-        }
-        segments.extend(nested.iter().cloned());
-        pending = nested;
-    }
-    segments
+    with_nested(segments)
 }
 
 /// Splits `command` into simple commands and words: at newlines and
 /// operators outside quotes and at a substitution inside double quotes, then at blanks outside
-/// quotes, with the quotes removed. An unclosed quote runs to the end.
+/// quotes, with the quotes removed. A `$` stays in the word a substitution was part of. An
+/// unclosed quote runs to the end.
 fn quote_aware_segments(command: &str) -> Vec<Vec<String>> {
     let mut segments = Vec::new();
     let mut words = Vec::new();
@@ -261,6 +287,7 @@ fn quote_aware_segments(command: &str) -> Vec<Vec<String>> {
     let mut quote: Option<char> = None;
     // The quotes to return to when a substitution opened inside one ends.
     let mut resume: Vec<char> = Vec::new();
+    let mut in_backticks = false;
     let mut chars = command.chars();
     while let Some(c) = chars.next() {
         match (quote, c) {
@@ -273,10 +300,11 @@ fn quote_aware_segments(command: &str) -> Vec<Vec<String>> {
             {
                 if c == '$' {
                     chars.next();
+                } else {
+                    in_backticks = true;
                 }
-                if !word.is_empty() {
-                    words.push(std::mem::take(&mut word));
-                }
+                word.push('$');
+                words.push(std::mem::take(&mut word));
                 segments.push(std::mem::take(&mut words));
                 resume.push('"');
                 quote = None;
@@ -291,6 +319,12 @@ fn quote_aware_segments(command: &str) -> Vec<Vec<String>> {
                 }
             }
             (None, c) if c.is_whitespace() || "\n;|&()`".contains(c) => {
+                if c == '`' {
+                    in_backticks = !in_backticks;
+                    if in_backticks {
+                        word.push('$');
+                    }
+                }
                 if !word.is_empty() {
                     words.push(std::mem::take(&mut word));
                 }
@@ -310,37 +344,6 @@ fn quote_aware_segments(command: &str) -> Vec<Vec<String>> {
     segments.push(words);
     segments.retain(|words| !words.is_empty());
     segments
-}
-
-/// Programs that run another program named among their arguments (`xargs open`,
-/// `find . -exec open {} +`, `timeout 5 open …`).
-const LAUNCHERS: &[&str] = &[
-    "busybox",
-    "chronic",
-    "doas",
-    "find",
-    "flock",
-    "ionice",
-    "nice",
-    "parallel",
-    "setsid",
-    "stdbuf",
-    "taskpolicy",
-    "timeout",
-    "watch",
-    "xargs",
-];
-
-/// Whether a segment hands an opener to a launcher, which may feed it an address the command
-/// names anywhere. A fetcher's requests are left to the other checks, as in [`opens_guard_surface`].
-fn launches_opener(words: &[String]) -> bool {
-    let mut names = words.iter().map(|word| program_name(word));
-    let Some(first) = names.find(|name| !PREFIXES.contains(&name.as_str()) && !name.contains('='))
-    else {
-        return false;
-    };
-    LAUNCHERS.contains(&first.as_str())
-        && names.any(|name| OPENERS.contains(&name.as_str()) && !FETCHERS.contains(&name.as_str()))
 }
 
 /// The opener a segment runs, if it runs one. Assignments, the prefixes in
@@ -387,42 +390,67 @@ pub(super) fn program_name(word: &str) -> String {
     base.strip_suffix(".exe").unwrap_or(&base).to_owned()
 }
 
-/// The addresses inside an argument, each from its scheme to the end of its word.
-fn addresses(text: &str) -> Vec<String> {
-    // The shell joins quoted pieces of one word, so `scheme''://` is `scheme://`.
-    text.split_whitespace()
-        .map(|word| word.replace(['\'', '"', '\\'], ""))
-        .flat_map(|word| {
-            word_addresses(&word)
-                .into_iter()
-                .map(str::to_owned)
-                .collect::<Vec<_>>()
+/// Bytes of address text one argument may have read. Addresses overlap (`a:b:c` holds two), so
+/// without a limit a long word of them costs the square of its length.
+const ADDRESS_BUDGET: usize = 32 * crate::MAX_COMMAND_BYTES;
+
+/// Whether `surface` holds for an address inside `text`, each read from its scheme to the end
+/// of its word. Only the schemes [`guard_surface`] knows are read, one at a time and without
+/// copying. Text with more of them than [`ADDRESS_BUDGET`] counts as naming one.
+fn any_address(text: &str, surface: impl Fn(&str) -> bool) -> bool {
+    let mut budget = ADDRESS_BUDGET;
+    text.split_whitespace().any(|word| {
+        // The shell joins quoted pieces of one word, so `scheme''://` is `scheme://`.
+        let word = word.replace(['\'', '"', '\\'], "");
+        let mut from = 0;
+        word.match_indices(':').any(|(colon, _)| {
+            let start = word[from..colon]
+                .rfind(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')))
+                .map_or(from, |before| {
+                    from + before
+                        + word[from + before..]
+                            .chars()
+                            .next()
+                            .map_or(1, char::len_utf8)
+                });
+            from = colon + 1;
+            if !SURFACE_SCHEMES
+                .iter()
+                .any(|scheme| word[start..colon].eq_ignore_ascii_case(scheme))
+            {
+                return false;
+            }
+            let address = authority(&word[start..], colon - start);
+            match budget.checked_sub(address.len()) {
+                Some(left) => budget = left,
+                None => return true,
+            }
+            surface(address)
         })
-        .collect()
+    })
 }
 
-fn word_addresses(word: &str) -> Vec<&str> {
-    let lower = word.to_ascii_lowercase();
-    let mut found = Vec::new();
-    let mut from = 0;
-    while let Some(at) = lower[from..].find(':').map(|at| from + at) {
-        let start = lower[..at]
-            .rfind(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')))
-            .map_or(0, |before| before + 1);
-        if start < at && lower.as_bytes()[start].is_ascii_alphabetic() {
-            found.push(&word[start..]);
-        }
-        from = at + 1;
+/// The schemes [`guard_surface`] tells apart; an address with any other is not Guard's.
+const SURFACE_SCHEMES: &[&str] = &[DESKTOP_LINK_SCHEME, "file", "http", "https", "ws", "wss"];
+
+/// `address` up to the end of its host and port, which is all that decides a web address. A
+/// `file:` address is kept whole, for its path.
+fn authority(address: &str, colon: usize) -> &str {
+    if address[..colon].eq_ignore_ascii_case("file") {
+        return address;
     }
-    found
+    let rest = &address[colon + 1..];
+    let host = rest.trim_start_matches(['/', '\\']);
+    let end = host.find(['/', '\\', '?', '#']).unwrap_or(host.len());
+    &address[..address.len() - host.len() + end]
 }
 
 fn guard_surface(address: &str, homes: &[PathBuf]) -> bool {
-    let lower = address.to_ascii_lowercase();
-    if lower.starts_with(&format!("{DESKTOP_LINK_SCHEME}:")) {
+    let scheme = address.split(':').next().unwrap_or_default();
+    if scheme.eq_ignore_ascii_case(DESKTOP_LINK_SCHEME) {
         return true;
     }
-    if lower.starts_with("file:") {
+    if scheme.eq_ignore_ascii_case("file") {
         return file_in_guard_home(address, homes);
     }
     is_guard_origin(address)

@@ -3,6 +3,7 @@ import type {
   GuardApprovalGatePublicConfig,
   GuardApprovalRequest,
   GuardBrowserCardV1,
+  GuardBrowserSecretKindV1,
   GuardBrowserSurfaceV1,
 } from "../guard-types";
 import { McpAppMark } from "../mcp-call/mcp-app-mark";
@@ -13,17 +14,15 @@ import type { McpCallExplanation } from "../mcp-call/mcp-call-types";
 import { BrowserBurstSteps } from "./browser-burst-steps";
 import { BrowserCookieRows } from "./browser-cookie-rows";
 import { BrowserGatePrompt, browserGateNeedsSetup } from "./browser-gate-prompt";
-import {
-  type BrowserPasswordSiteDoubt,
-  browserPasswordEntryConsequence,
-  browserSecretUploadConsequence,
-  browserSiteLabel,
-} from "../mcp-call/browser-card";
+import { browserSecretUploadConsequence, browserSiteLabel } from "../mcp-call/browser-card";
+import { type BrowserSecretSiteDoubt, browserSecretEntryConsequence } from "../mcp-call/browser-secret";
 import { type BrowserFiles, browserFiles } from "./browser-files";
 import { BrowserInputPreview } from "./browser-input-preview";
 import { BrowserProfileLine } from "./browser-profile-line";
 import { BrowserProviderFindings } from "./browser-provider-findings";
 import { BrowserRiskChips } from "./browser-risk-chips";
+import { BrowserCallFactsRows } from "./browser-call-facts-rows";
+import { BrowserSecretRow } from "./browser-secret-row";
 import { BrowserSiteLine } from "./browser-site-line";
 
 /** A masked step's typed text stays off the whole card, the exact input included. */
@@ -63,25 +62,28 @@ function sendsSecret(files: BrowserFiles | null): boolean {
   return pastShown || files.files.some((file) => file.looksSensitive);
 }
 
-/** The agent types into a field Core marked as a password field. */
-function typesPassword(card: GuardBrowserCardV1): boolean {
-  return card.verb === "type" && card.risk_chips.includes("password_field");
+/** The secret this step moves. An older Core marks only the password field. */
+function movedSecret(card: GuardBrowserCardV1): GuardBrowserSecretKindV1 | null {
+  if (card.secret) return card.secret.kind;
+  return card.verb === "type" && card.risk_chips.includes("password_field") ? "password" : null;
 }
 
-/** Why the site receiving a password may not be the one the person meant, if there is a reason. */
-function passwordSiteDoubt(card: GuardBrowserCardV1): BrowserPasswordSiteDoubt {
+/** Why the site receiving a secret may not be the one the person meant, if there is a reason. */
+function secretSiteDoubt(card: GuardBrowserCardV1): BrowserSecretSiteDoubt {
   if (card.site.left_granted_site) return "left-granted-site";
   if (card.site.first_visit_in_task) return "first-visit";
   return null;
 }
 
-/** The note that leads the card: a key-file upload or a password entry replaces the generic one. */
+/** The note that leads the card: a key-file upload or a typed secret replaces the generic one. */
 function leadNote(card: GuardBrowserCardV1, files: BrowserFiles | null, explanation: McpCallExplanation): McpCallExplanation {
   const site = browserSiteLabel(card.site.origin);
   if (sendsSecret(files)) return { ...explanation, consequence: browserSecretUploadConsequence(site) };
-  if (typesPassword(card)) {
+  const secret = movedSecret(card);
+  // A high-stakes step, such as paying, already leads with what it does.
+  if (secret !== null && !card.step) {
     const receiver = card.site.registrable_domain ?? site;
-    return { ...explanation, consequence: browserPasswordEntryConsequence(receiver, passwordSiteDoubt(card)) };
+    return { ...explanation, consequence: browserSecretEntryConsequence(secret, receiver, secretSiteDoubt(card)) };
   }
   return explanation;
 }
@@ -124,10 +126,17 @@ export function BrowserCallCard(props: {
       )}
       <ConsequenceNote explanation={note} />
 
+      {card.user_request && (
+        <p data-browser-user-request className="border-t border-slate-100 px-4 py-2.5 text-sm text-brand-dark break-words sm:px-5">
+          {card.user_request}
+        </p>
+      )}
       <div className="border-t border-slate-100 px-4 py-2.5 sm:px-5">
-        <BrowserSiteLine site={card.site} />
+        <BrowserSiteLine site={card.site} firstSecret={card.secret?.first_here === true} />
         <BrowserCookieRows facts={explanation.facts} />
-        <BrowserProfileLine profile={card.profile_line} />
+        <BrowserProfileLine profile={card.profile_line} skipsPrompt={card.skips_browser_prompt === true} />
+        {card.secret && <BrowserSecretRow secret={card.secret} />}
+        <BrowserCallFactsRows facts={card.detail.facts} />
         <BrowserInputPreview
           card={card}
           files={files}

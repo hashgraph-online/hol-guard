@@ -99,6 +99,10 @@ pub struct BrowserAutomationIntentV1 {
     /// an Always allow is bound to it. Left out when the call takes no such step.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub step_kind: Option<crate::BrowserStepKindV1>,
+    /// The kind of secret the call moves (PRD B4). No site grant covers one, and an Always allow
+    /// is bound to it. Left out when the call moves none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secret_kind: Option<crate::BrowserSecretKindV1>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

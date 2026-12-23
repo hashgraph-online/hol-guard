@@ -19,13 +19,15 @@ fn a_declared_substitution_reaches_review_like_the_bare_assignment() {
         "readonly STAMP=$(date +%s)",
         "export X=$(date); git status",
     ] {
-        assert_eq!(
-            decision(&controls, command),
-            (
-                "review".to_owned(),
-                "native_command_review_required".to_owned()
-            ),
-            "{command}"
+        // With no repository to check, a `git status` may be held on its own.
+        // The review then names that hold, and is one all the same.
+        let (action, reason) = decision(&controls, command);
+        assert_eq!(action, "review", "{command}: {reason}");
+        assert!(
+            reason == "native_command_review_required"
+                || (reason == "native_git_execution_context_review"
+                    && command.ends_with("git status")),
+            "{command}: {reason}"
         );
     }
     // Printing the kept value is read on through to the exact safe answer.

@@ -242,6 +242,7 @@ fn a_probe_that_would_not_fit_the_sandbox_keeps_its_review() {
         "python3 - <<'PYEOF'\nimport os\nos.system('ls -a /app/')\nPYEOF",
         "python3 - <<'PYEOF'\nimport json\nprint(eval(\"__import__('os').getcwd()\"))\nPYEOF",
         "python3 - <<'PYEOF'\nimport glob\nprint(glob.glob('/app/*'))\nPYEOF",
+        "python3 - <<'PY'\nprint(open(f\"{str.strip('/')}etc/passwd\").read())\nPY",
         "python3 - <<'PYEOF'\nimport os\nbase = \"/usr\"\nprint(open(os.path.join(base, \"../etc/passwd\")).read())\nPYEOF",
         "python3 - <<'PYEOF'\nimport os\nprint(os.listdir('..'))\nPYEOF",
         "python3 - <<'PY'\nfrom pathlib import Path\nPath('.git/config').write_text('[core]\\n\\thooksPath = /dev/null\\n')\nPY",
@@ -345,6 +346,11 @@ fn a_probe_before_plain_readers_runs_in_the_workspace_sandbox() {
         format!("python3 - {body}\nrg -n \"X\\(|Y\\(\" . --glob '!*.pyc'"),
         // A `sed -n` that only prints a line range reads like `head`.
         format!("python3 - {body}\nsed -n '1,20p' pkg/__init__.py"),
+        // Git's readers run in the sandbox too, which denies the program the
+        // configuration a pager or diff driver would need.
+        format!("python3 - {body}\ngit status --short"),
+        format!("python3 - {body}\ngit diff -- pkg/__init__.py"),
+        format!("python3 - {body}\ngit diff --stat && git log --oneline -3"),
     ] {
         let (action, reason) = outcome(&root, &command);
         assert_eq!((action.as_str(), reason.as_str()), CONTAINED, "{command}");
@@ -352,13 +358,19 @@ fn a_probe_before_plain_readers_runs_in_the_workspace_sandbox() {
 }
 
 #[test]
-fn a_probe_before_git_a_writer_or_a_program_keeps_its_review() {
+fn a_probe_before_a_writer_or_a_program_keeps_its_review() {
     let (root, _cleanup) = checkout("tailwriters");
     let body = "<<'PY'\nimport pkg\nprint(pkg.X)\nPY";
     for command in [
-        // Git reads configuration and attributes the program could write.
-        format!("python3 - {body}\ngit status --short"),
-        format!("python3 - {body}\ngit diff"),
+        // Git that writes, or names a program or file of its own.
+        format!("python3 - {body}\ngit add -A"),
+        format!("python3 - {body}\ngit config core.pager ./run"),
+        format!("python3 - {body}\ngit -c core.pager=./run log"),
+        format!("python3 - {body}\ngit diff --ext-diff"),
+        format!("python3 - {body}\ngit diff --output=pkg/__init__.py"),
+        "python3 - <<'PY'\nimport pkg\nopen('.git/config', 'a').write('x')\nPY\ngit diff"
+            .to_string(),
+        "python3 - <<'PY'\nimport pkg.remote\nPY\ngit status --short".to_string(),
         format!("python3 - {body}\nls > pkg/__init__.py"),
         format!("python3 - {body}\nsed -n '1p;w pkg/__init__.py' keys.py"),
         format!("python3 - {body}\nsed -i 's/1/2/' pkg/__init__.py"),
@@ -410,6 +422,7 @@ fn a_probe_after_a_writer_or_before_anything_keeps_its_review() {
         "ls; python3 - <<'PY'\nimport pkg.stopper\nPY".to_string(),
         // A command after the program could run what it prepares.
         format!("ls; python3 - {body}\nls"),
+        format!("ls; python3 - {body}\nbash run.sh"),
         format!("ls; python3 - {body}\ngit add -A"),
     ] {
         let (action, _) = outcome(&root, &command);

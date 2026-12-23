@@ -7,8 +7,9 @@
 //! children would be rewritten without that proof. The rustup proxy that
 //! starts rustfmt must only be able to pick an official toolchain. rustfmt's
 //! own configuration files select formatting options and run no code. With
-//! `--check` nothing is written, so `rustfmt_check_children` decides which
-//! children it may read instead.
+//! `--check` or `--emit stdout` nothing is written, so `rustfmt_check_children`
+//! decides which children it may read instead, and a run on standard input
+//! names no file at all.
 
 use std::io::Read;
 
@@ -16,35 +17,85 @@ const MAX_TARGETS: usize = 16;
 const MAX_SOURCE_BYTES: u64 = 1024 * 1024;
 const EDITIONS: [&str; 4] = ["2015", "2018", "2021", "2024"];
 
-pub(super) fn safe_rustfmt_arguments(
-    arguments: &[String],
-    context: super::PathContext<'_>,
-) -> bool {
+// An explicit rustup selector may install a toolchain or select an unverified
+// formatter. Recognition of the rustfmt program does not establish that its
+// selected toolchain is present or official.
+pub(super) const TOOLCHAIN_SELECTOR_REVIEW: &str = "native_rustfmt_toolchain_selector_review";
+pub(super) const MIXED_REWRITE_REVIEW: &str = "native_rustfmt_mixed_rewrite_review";
+
+fn is_rustfmt(segment: &crate::CommandSegmentV1) -> bool {
+    segment.executable.as_deref().is_some_and(|program| {
+        let basename = super::executable_basename(program);
+        basename.eq_ignore_ascii_case("rustfmt") || basename.eq_ignore_ascii_case("rustfmt.exe")
+    })
+}
+
+pub(super) fn has_toolchain_selector(model: &crate::CanonicalCommandV1) -> bool {
+    model.segments.iter().any(|segment| {
+        is_rustfmt(segment) && segment.arguments.iter().any(|arg| arg.starts_with('+'))
+    })
+}
+
+/// A recognized named-file rewrite is only proven as the whole command.
+/// In a mixed chain the unproved write is an intrinsic risk, not merely an
+/// unrecognized tool that extension or connector permission may lift.
+pub(super) fn has_mixed_rewrite(model: &crate::CanonicalCommandV1) -> bool {
+    model.segments.len() > 1
+        && model.segments.iter().any(|segment| {
+            is_rustfmt(segment) && invocation(&segment.arguments).is_some_and(|run| run.writes)
+        })
+}
+
+/// Shape only: the original command names a cwd change and a single
+/// formatter rewrite. The caller still must prove the successful cwd and
+/// the standalone mutation; a stripped read prefix never has this shape.
+pub(super) fn is_direct_cwd_rewrite(model: &crate::CanonicalCommandV1) -> bool {
+    let [cwd, rewrite] = model.segments.as_slice() else {
+        return false;
+    };
+    cwd.executable.as_deref() == Some("cd")
+        && is_rustfmt(rewrite)
+        && invocation(&rewrite.arguments).is_some_and(|run| run.writes)
+}
+
+/// What one `rustfmt` invocation names: the files it formats and whether it
+/// writes them back.
+struct Invocation<'a> {
+    targets: Vec<&'a str>,
+    writes: bool,
+}
+
+/// `--check` and `--emit stdout` print instead of writing, and with no file
+/// operand rustfmt formats its standard input to standard output. A leading
+/// `+name` can cause rustup to install a missing toolchain, even for a print.
+/// Explicit selectors stay reviewed until the selected formatter is proven installed.
+fn invocation(arguments: &[String]) -> Option<Invocation<'_>> {
     let mut targets = Vec::new();
-    let mut check_only = false;
+    let mut prints = false;
     let mut index = 0;
     while let Some(argument) = arguments.get(index) {
         match argument.as_str() {
-            "--check" => check_only = true,
+            "--check" => prints = true,
             "-l" | "--files-with-diff" | "-q" | "--quiet" => {}
-            "--edition" => {
+            "--edition" | "--emit" => {
                 index += 1;
-                if !arguments
-                    .get(index)
-                    .is_some_and(|edition| EDITIONS.contains(&edition.as_str()))
-                {
-                    return false;
+                let value = arguments.get(index)?;
+                if !option_value(argument, value, &mut prints) {
+                    return None;
                 }
             }
             _ => {
-                if let Some(edition) = argument.strip_prefix("--edition=") {
-                    if !EDITIONS.contains(&edition) {
-                        return false;
+                if let Some((name, value)) = argument
+                    .split_once('=')
+                    .filter(|(name, _)| matches!(*name, "--edition" | "--emit"))
+                {
+                    if !option_value(name, value, &mut prints) {
+                        return None;
                     }
-                } else if argument.starts_with(['-', '+']) {
-                    // rustup reads a leading `+name` as a toolchain selector,
-                    // even when a file of that name exists.
-                    return false;
+                } else if argument.starts_with('+') || argument.starts_with('-') {
+                    // The rustup proxy may install an explicit toolchain, so
+                    // it is not proven read-only even when its name is official.
+                    return None;
                 } else {
                     targets.push(argument.as_str());
                 }
@@ -52,40 +103,93 @@ pub(super) fn safe_rustfmt_arguments(
         }
         index += 1;
     }
-    (1..=MAX_TARGETS).contains(&targets.len())
-        && super::rust_toolchain::rustfmt_proxy_is_official(context)
-        && targets.iter().all(|target| {
+    let writes = !prints && !targets.is_empty();
+    (targets.len() <= MAX_TARGETS).then_some(Invocation { targets, writes })
+}
+
+fn option_value(name: &str, value: &str, prints: &mut bool) -> bool {
+    match name {
+        "--edition" => EDITIONS.contains(&value),
+        _ if value == "stdout" => {
+            *prints = true;
+            true
+        }
+        _ => false,
+    }
+}
+
+/// A `rustfmt` step the proof admits. A rewrite has to be the whole command.
+/// A run that only prints may follow other printing runs: none of them
+/// writes, so nothing before it can swap the files its proof screened. A run
+/// on standard input names no file at all, so it may stand anywhere a pipe or
+/// an input redirect (projected as one) feeds it.
+pub(super) fn admitted(
+    model: &crate::CanonicalCommandV1,
+    segment: &crate::CommandSegmentV1,
+    context: super::PathContext<'_>,
+) -> bool {
+    let Some(invocation) = invocation(&segment.arguments) else {
+        return false;
+    };
+    let placed = if invocation.targets.is_empty() {
+        segment.pipeline_index > 0
+    } else if invocation.writes {
+        model.segments.len() == 1
+    } else {
+        only_printing_runs_before(model, segment)
+    };
+    placed && invocation_proven(&invocation, context)
+}
+
+/// The argument proof alone, without the step's place in the command.
+#[cfg(test)]
+pub(super) fn safe_rustfmt_arguments(
+    arguments: &[String],
+    context: super::PathContext<'_>,
+) -> bool {
+    invocation(arguments).is_some_and(|invocation| invocation_proven(&invocation, context))
+}
+
+fn invocation_proven(invocation: &Invocation<'_>, context: super::PathContext<'_>) -> bool {
+    super::rust_toolchain::rustfmt_proxy_is_official(context)
+        && invocation.targets.iter().all(|target| {
             target.ends_with(".rs")
                 && super::safe_reads::bounded_native_file_write_target(
                     target,
                     context.home_dir,
                     context.cwd,
                 )
-                && source_without_child_modules(target, context.cwd, check_only)
+                && source_without_child_modules(target, context.cwd, !invocation.writes)
         })
 }
 
-/// `rustfmt --check` as the first step of a chain. Nothing runs before it, so
-/// the files its proof screened are the files it reads, and it writes none of
-/// them. A rewrite (no `--check`) still has to be the whole command.
-pub(super) fn leading_check(
+/// Every step before this one is a `rustfmt` run that writes no file, and no
+/// stage runs beside it in a pipe, where it could swap a file mid-read.
+fn only_printing_runs_before(
     model: &crate::CanonicalCommandV1,
     segment: &crate::CommandSegmentV1,
 ) -> bool {
+    let Some(position) = model
+        .segments
+        .iter()
+        .position(|candidate| candidate.span == segment.span)
+    else {
+        return false;
+    };
     segment.pipeline_index == 0
         && model
             .segments
-            .first()
-            .is_some_and(|first| first.span == segment.span)
-        // A piped next stage starts with the check and could swap the file it reads.
-        && model
-            .segments
-            .get(1)
+            .get(position + 1)
             .is_none_or(|next| next.pipeline_index == 0)
-        && segment
-            .arguments
-            .iter()
-            .any(|argument| argument == "--check")
+        && model.segments[..position].iter().all(|earlier| {
+            earlier.pipeline_index == 0
+                && !earlier.text.contains('>')
+                && earlier
+                    .executable
+                    .as_deref()
+                    .is_some_and(|program| super::executable_basename(program) == "rustfmt")
+                && invocation(&earlier.arguments).is_some_and(|run| !run.writes)
+        })
 }
 
 /// An in-place format refuses any out-of-line child, which it would rewrite
@@ -192,7 +296,81 @@ fn declares_out_of_line_module(source: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::declares_out_of_line_module;
+    use super::{
+        declares_out_of_line_module, has_mixed_rewrite, invocation, is_direct_cwd_rewrite,
+    };
+
+    #[test]
+    fn explicit_toolchain_selection_is_not_a_proven_read_only_invocation() {
+        for arguments in [
+            "+1.89 --emit stdout lib.rs",
+            "+stable --check lib.rs",
+            "+nightly-2026-01-05 --check lib.rs",
+            "+mytools --check lib.rs",
+            "--check +stable lib.rs",
+        ] {
+            let words: Vec<String> = arguments.split_whitespace().map(str::to_owned).collect();
+            assert!(invocation(&words).is_none(), "{arguments}");
+        }
+        for arguments in [
+            "--check lib.rs",
+            "--emit stdout lib.rs",
+            "--check",
+            "--emit stdout",
+        ] {
+            let words: Vec<String> = arguments.split_whitespace().map(str::to_owned).collect();
+            assert!(!invocation(&words).expect(arguments).writes, "{arguments}");
+        }
+    }
+
+    #[test]
+    fn mixed_rewrite_floor_only_covers_recognized_writes_in_a_chain() {
+        for (command, expected) in [
+            ("rustfmt --check src/lib.rs; rustfmt src/lib.rs", true),
+            ("rustfmt src/lib.rs && rustfmt --check src/lib.rs", true),
+            ("rustfmt src/lib.rs | head -1", true),
+            ("rustfmt src/lib.rs", false),
+            (
+                "rustfmt --check src/lib.rs; rustfmt --emit stdout src/lib.rs",
+                false,
+            ),
+            ("cat src/lib.rs | rustfmt --emit stdout", false),
+            ("echo hi && pwd", false),
+            ("rustfmt +stable --check src/lib.rs; pwd", false),
+        ] {
+            let model = crate::parse_command(&crate::CommandModelRequestV1 {
+                command: command.to_owned(),
+                dialect: "posix".to_owned(),
+                transport: "shell_string".to_owned(),
+                extraction_provenance: "guard-shell".to_owned(),
+            })
+            .unwrap();
+            assert_eq!(has_mixed_rewrite(&model), expected, "{command}");
+        }
+    }
+
+    #[test]
+    fn direct_cwd_rewrite_shape_does_not_accept_extra_segments() {
+        for (command, expected) in [
+            ("cd src && rustfmt lib.rs", true),
+            ("cd src; rustfmt lib.rs", true), // Shape only: not proof of a successful cd.
+            ("pwd; cd src && rustfmt lib.rs", false),
+            ("ls && cd src && rustfmt lib.rs", false),
+            ("git status && cd src && rustfmt lib.rs", false),
+            ("cd src && rustfmt lib.rs && pwd", false),
+            ("cd src && rustfmt --check lib.rs", false),
+            ("rustfmt lib.rs", false),
+        ] {
+            let model = crate::parse_command(&crate::CommandModelRequestV1 {
+                command: command.to_owned(),
+                dialect: "posix".to_owned(),
+                transport: "shell_string".to_owned(),
+                extraction_provenance: "guard-shell".to_owned(),
+            })
+            .unwrap();
+            assert_eq!(is_direct_cwd_rewrite(&model), expected, "{command}");
+        }
+    }
 
     #[test]
     fn child_module_screen() {

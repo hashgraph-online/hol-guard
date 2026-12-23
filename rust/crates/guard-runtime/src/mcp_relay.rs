@@ -32,15 +32,15 @@ mod session {
     use std::io;
 
     use crate::guard_config_load::approval_wait_timeout_seconds;
-    use crate::mcp_relay_args::parse;
-    use crate::mcp_relay_box_failure::{launch_refused, start_failure, Shared, BOX_REFUSED};
+    use crate::mcp_relay_args::{parse, RelayArgs};
+    use crate::mcp_relay_box_failure::{launch_refused, Shared, BOX_REFUSED};
     use crate::mcp_relay_browser_managed::manage;
     use crate::mcp_relay_core::{
         child_response_timeout, inline_approval_timeout, ChildLink, Relay, RelayExit,
     };
-    use crate::mcp_relay_host::LineHost;
+    use crate::mcp_relay_host::{HostLink, LineHost};
     use crate::mcp_relay_lane::{note, startup, DaemonKick, Gate, STARTUP_BUDGET};
-    use crate::mcp_relay_launch::{inherited_environment, prepare, spawn};
+    use crate::mcp_relay_launch::{inherited_environment, prepare, spawn, Launch};
     use crate::mcp_relay_resident::{ProcessFacts, ResidentRelayAuthority};
 
     fn fail(reason: &str, status: i32) -> i32 {
@@ -50,13 +50,39 @@ mod session {
 
     /// A server that qualified for the box and could not be launched in it is
     /// never started outside it. The client's requests get the reason by name.
-    fn refuse_unboxed_start(args: &crate::mcp_relay_args::RelayArgs) -> i32 {
+    fn refuse_unboxed_start<H: HostLink>(
+        args: &RelayArgs,
+        open_host: impl FnOnce() -> Result<H, String>,
+    ) -> i32 {
         let message = launch_refused(&args.server_name, args.harness);
         fail(&message, 1);
-        match LineHost::spawn(io::stdin(), io::stdout()) {
+        match open_host() {
             Ok(host) => Shared::new(host).refuse_all(&message),
             Err(reason) => fail(&reason, 1),
         }
+    }
+
+    fn stdio_host() -> Result<LineHost<io::Stdout>, String> {
+        LineHost::spawn(io::stdin(), io::stdout())
+    }
+
+    /// Gate all subsequent startup side effects on the prepared launch.
+    /// The injected host and continuation let tests exercise the actual
+    /// refusal path without requiring a Linux namespace or starting a daemon.
+    pub(super) fn start<H: HostLink>(
+        args: &RelayArgs,
+        launch: Launch,
+        check: impl FnOnce(&RelayArgs, &Launch) -> Result<Vec<String>, String>,
+        open_host: impl FnOnce() -> Result<H, String>,
+        continue_start: impl FnOnce(Launch) -> i32,
+    ) -> i32 {
+        if let Err(reason) = check(args, &launch) {
+            if reason == BOX_REFUSED {
+                return refuse_unboxed_start(args, open_host);
+            }
+            return fail(&reason, 1);
+        }
+        continue_start(launch)
     }
 
     pub(super) fn run(python_argv: &[String]) -> i32 {
@@ -81,20 +107,37 @@ mod session {
             },
         };
         let inherited = inherited_environment();
-        let mut launch = match prepare(&args, &inherited, &cwd) {
+        let launch = match prepare(&args, &inherited, &cwd) {
             Ok(launch) => launch,
             Err(reason) => return fail(&reason, 1),
         };
+        start(
+            &args,
+            launch,
+            crate::mcp_relay_box::argv,
+            stdio_host,
+            |launch| serve(&args, launch, &inherited, &cwd, python_argv, configured),
+        )
+    }
+
+    fn serve(
+        args: &RelayArgs,
+        mut launch: Launch,
+        inherited: &std::collections::BTreeMap<String, String>,
+        cwd: &std::path::Path,
+        python_argv: &[String],
+        configured: i64,
+    ) -> i32 {
         // Only the spawned arguments change; the identity above keeps the configured ones.
-        let managed = match manage(&args, &mut launch, &inherited, &cwd) {
+        let managed = match manage(args, &mut launch, inherited, cwd) {
             Ok(managed) => managed,
             Err(reason) => return fail(&reason, 1),
         };
-        let mut authority = ResidentRelayAuthority::new(&args, &launch, &ProcessFacts::current());
+        let mut authority = ResidentRelayAuthority::new(args, &launch, &ProcessFacts::current());
         // Before any stdin byte is read or the child exists, so a session
         // whose lane the daemon is still preparing starts warming.
         let workspace = authority.lane_workspace().unwrap_or_default().to_owned();
-        let mut kick = DaemonKick::new(&args, python_argv, std::path::Path::new(&workspace));
+        let mut kick = DaemonKick::new(args, python_argv, std::path::Path::new(&workspace));
         let gate = startup(
             &mut |deadline| authority.lane_ready(deadline),
             &mut kick,
@@ -106,12 +149,12 @@ mod session {
             .with_kick(Box::new(kick))
             .warming(warming)
             .covering(managed.coverage);
-        let mut child = match spawn(&args, &launch) {
+        let mut child = match spawn(args, &launch) {
             Ok(child) => child,
-            Err(reason) if reason == BOX_REFUSED => return refuse_unboxed_start(&args),
+            Err(reason) if reason == BOX_REFUSED => return refuse_unboxed_start(args, stdio_host),
             Err(reason) => return fail(&reason, 1),
         };
-        let host = match LineHost::spawn(io::stdin(), io::stdout()) {
+        let host = match stdio_host() {
             Ok(host) => host,
             Err(reason) => {
                 child.quarantine();
@@ -120,25 +163,14 @@ mod session {
         };
         let timeout = child_response_timeout(configured);
         let inline_timeout = inline_approval_timeout(configured);
-        let host = Shared::new(host);
-        let mut relay = Relay::new(child, host.clone(), authority, timeout, inline_timeout);
+        let mut relay = Relay::new(child, host, authority, timeout, inline_timeout);
         let outcome = relay.serve();
         let mut child = relay.into_child();
         match outcome {
             Ok(RelayExit::HostClosed | RelayExit::TimedOut) => child.shutdown(),
             Err(reason) => {
-                // A boxed server that ended is reported to the client by name,
-                // with the way to start it outside the box (GSR-T065).
-                let ended = child.boxed_exit();
                 child.quarantine();
-                match ended {
-                    Some(code) => {
-                        let message = start_failure(&args.server_name, args.harness, code);
-                        fail(&message, 1);
-                        host.refuse_all(&message)
-                    }
-                    None => fail(&reason, 1),
-                }
+                fail(&reason, 1)
             }
         }
     }

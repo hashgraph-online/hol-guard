@@ -8,7 +8,7 @@
 //! status and body from that answer.
 
 use std::collections::HashMap;
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufRead, BufReader};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc, Mutex, OnceLock};
@@ -30,12 +30,14 @@ pub(super) use evidence::Dispatch as EvidenceDispatch;
 #[path = "daemon_edge_library_legacy.rs"]
 pub(crate) mod legacy;
 
-const FRAMED_LIBRARY_ENV: &str = "HOL_GUARD_LIBRARY_EVIDENCE_FRAMING";
+#[path = "daemon_edge_library_transport.rs"]
+mod transport;
+#[cfg(all(test, unix))]
+use transport::request_line;
+use transport::{call_body, spawn_library};
 
 /// How long one call may take: an approval may wait on the approval gate.
 pub(in crate::daemon_edge) const CALL_TIMEOUT: Duration = Duration::from_secs(120);
-/// The largest answer a call may print.
-const MAX_ANSWER_BYTES: u64 = 16 * 1024 * 1024;
 /// Call bytes that may wait for the resident to read them. A resident that
 /// stops reading fills this, and the next call replaces it rather than
 /// letting abandoned calls pile up in memory.
@@ -361,150 +363,6 @@ fn start_resident_with_evidence_timeout(
         .get_or_init(|| EvidenceDispatch::start(guard_home, config.store_source()))
         .clone();
     spawn_library(command, evidence, evidence_timeout, 1, |_, _| true, || {})
-}
-
-fn spawn_library(
-    mut command: Command,
-    evidence: EvidenceDispatch,
-    evidence_timeout: Duration,
-    next_id: u64,
-    mut forward: impl FnMut(u64, &[u8]) -> bool + Send + 'static,
-    on_exit: impl FnOnce() + Send + 'static,
-) -> Option<Arc<Resident>> {
-    command
-        .env(FRAMED_LIBRARY_ENV, "1")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-    let mut child = command.spawn().ok()?;
-    let (Some(input), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
-        stop(child);
-        return None;
-    };
-    let (lines, queued) = mpsc::channel::<Queued>();
-    let queued_bytes = Arc::new(AtomicUsize::new(0));
-    let written_bytes = Arc::clone(&queued_bytes);
-    let pending: Arc<Mutex<Pending>> = Arc::new(Mutex::new(Some(HashMap::new())));
-    let writer = thread::Builder::new()
-        .name("daemon-library-writer".into())
-        .spawn(move || {
-            let mut input = input;
-            for call in queued {
-                written_bytes.fetch_sub(call.call.len(), Ordering::SeqCst);
-                let left = call.deadline.saturating_duration_since(Instant::now());
-                if left.is_zero() {
-                    continue;
-                }
-                let head = request_head(call.id, left);
-                if input
-                    .write_all(&head)
-                    .and_then(|()| input.write_all(&call.call))
-                    .and_then(|()| input.flush())
-                    .is_err()
-                {
-                    break;
-                }
-            }
-            // Returning closes the process's input; ending early also drops
-            // the queue, so the next caller is told the process is gone.
-        });
-    if writer.is_err() {
-        stop(child);
-        return None;
-    }
-    let answers = Arc::clone(&pending);
-    let resident = Arc::new(Resident {
-        child: Mutex::new(Some(child)),
-        input: lines,
-        queued_bytes,
-        pending,
-        next_id: AtomicU64::new(next_id),
-        #[cfg(any(unix, windows))]
-        workspace_publication: Mutex::default(),
-    });
-    let evidence_origin = Arc::downgrade(&resident);
-    thread::spawn(move || {
-        let mut lines = BufReader::new(stdout);
-        loop {
-            let mut line = Vec::new();
-            let read = (&mut lines)
-                .take(MAX_ANSWER_BYTES + 1)
-                .read_until(b'\n', &mut line);
-            if !matches!(read, Ok(read) if read > 0 && line.last() == Some(&b'\n')) {
-                break;
-            }
-            if evidence.take_frame(&line, &evidence_origin, evidence_timeout) {
-                continue;
-            }
-            let Some(id) = answer_id(&line) else {
-                continue;
-            };
-            let waiter = answers
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .as_mut()
-                .and_then(|pending| pending.remove(&id));
-            if let Some(waiter) = waiter {
-                let _ = waiter.send(line);
-            } else if !forward(id, &line) {
-                break;
-            }
-        }
-        // Dropping every waiter's sender tells it the process is gone.
-        answers
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .take();
-        on_exit();
-    });
-    Some(resident)
-}
-
-/// One call line: `expires_in_ms` comes before the arguments so the process
-/// can drop a call its caller has stopped waiting for without decoding it.
-#[cfg(test)]
-fn request_line(id: u64, expires_in: Duration, name: &str, args: &Value) -> Option<Vec<u8>> {
-    let mut line = request_head(id, expires_in);
-    line.extend(call_body(name, args)?);
-    Some(line)
-}
-
-/// The start of a call line: its id, then how long its caller still waits,
-/// so the process can drop it unrun once that has passed.
-fn request_head(id: u64, expires_in: Duration) -> Vec<u8> {
-    format!(
-        "{{\"id\":{id},\"expires_in_ms\":{},\"accept_hook_evidence\":true,",
-        expires_in.as_millis()
-    )
-    .into_bytes()
-}
-
-/// The rest of a call line: the call and its arguments.
-fn call_body(name: &str, args: &Value) -> Option<Vec<u8>> {
-    let mut body = Vec::new();
-    if matches!(
-        name,
-        "hook.review" | "hook.codex_live_decision" | "hook.codex_live_prepared"
-    ) {
-        body.extend_from_slice(b"\"accept_edge_facts\":\"fields-v1\",");
-    }
-    body.extend_from_slice(b"\"call\":");
-    serde_json::to_writer(&mut body, name).ok()?;
-    body.extend_from_slice(b",\"args\":");
-    serde_json::to_writer(&mut body, args).ok()?;
-    body.extend_from_slice(b"}\n");
-    Some(body)
-}
-
-/// The call id an answer line names.
-fn answer_id(line: &[u8]) -> Option<u64> {
-    #[derive(serde::Deserialize)]
-    struct Head {
-        id: u64,
-    }
-    serde_json::from_slice::<Head>(line)
-        .ok()
-        .map(|head| head.id)
 }
 
 /// The CLI arguments for the worker host.

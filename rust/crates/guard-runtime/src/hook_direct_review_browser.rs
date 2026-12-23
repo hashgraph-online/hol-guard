@@ -88,6 +88,9 @@ pub(crate) fn browser_intent(
             Value::Array(categories.into_iter().map(Value::String).collect()),
         );
     }
+    crate::browser_own_gate::file_gate(Path::new(guard_home), harness, &mut intent);
+    let names = launch_env_names(harness, payload, launch);
+    crate::browser_own_gate::file_skips_prompt(&mut intent, names.iter().map(String::as_str));
     Some(intent)
 }
 
@@ -98,6 +101,24 @@ pub(crate) fn browser_intent(
 pub(crate) struct HookLaunch<'a> {
     pub(crate) workspace: Option<&'a str>,
     pub(crate) home_dir: Option<&'a str>,
+}
+
+/// The names of the variables the declared launch gives its server.
+fn launch_env_names(
+    harness: &str,
+    payload: &Map<String, Value>,
+    launch: HookLaunch<'_>,
+) -> Vec<String> {
+    crate::policy_enforcement::hook_launch_env_names(
+        &Value::Object(payload.clone()),
+        harness,
+        payload
+            .get("hook_event_name")
+            .and_then(Value::as_str)
+            .unwrap_or(DEFAULT_EVENT),
+        launch.workspace.filter(|cwd| !cwd.is_empty()),
+        launch.home_dir.filter(|home| !home.is_empty()),
+    )
 }
 
 /// The browser profile the declared launch's arguments name, as the relay reads them; `None`
@@ -123,7 +144,7 @@ fn launch_profile(
 
 /// The digest of the harness session a hook call runs in, which a `session-site` grant names.
 /// `None` when the payload names no session.
-fn session_ref_digest(harness: &str, payload: &Map<String, Value>) -> Option<String> {
+pub(crate) fn session_ref_digest(harness: &str, payload: &Map<String, Value>) -> Option<String> {
     let session = crate::mcp_tool_policy_provider::hook::session_id_of(harness, payload)?;
     let session = session.trim();
     if session.is_empty() {
@@ -217,6 +238,19 @@ pub(crate) fn as_hook_filed_from(
         Value::String(package.to_owned()),
     );
     as_hook_filed(&renamed, harness)
+}
+
+/// The intent a review's row files: [`browser_intent`] with a reference to the request the person
+/// last gave this session (BPN-T081).
+pub(crate) fn filed_intent(
+    harness: &str,
+    payload: &Map<String, Value>,
+    guard_home: &str,
+    launch: HookLaunch<'_>,
+) -> Option<Value> {
+    let mut intent = browser_intent(harness, payload, guard_home, launch)?;
+    crate::browser_user_request::file(Path::new(guard_home), harness, payload, &mut intent);
+    Some(intent)
 }
 
 /// The row's `risk_signals`: for a provider-caused review, the provider signals the hook's

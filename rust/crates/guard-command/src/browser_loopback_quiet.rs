@@ -30,12 +30,14 @@ use crate::pretool::curl_reads::LOCAL_ADMIN_PORTS;
 
 /// The risk categories a quiet action may carry. Anything else Guard flagged keeps its review.
 /// A high-stakes step on a loopback development origin stays quiet: the app is the developer's
-/// own, and no real payment, account or install sits behind it (PRD B3, D10).
-const ROUTINE: [&str; 4] = [
+/// own, and no real payment, account or install sits behind it (PRD B3, D10). The same holds for
+/// a test password typed there.
+const ROUTINE: [&str; 5] = [
     "browser_navigation",
     "browser_inspection",
     "browser_interaction",
     "browser_high_stakes_step",
+    "browser_typed_secret",
 ];
 
 /// The facts the quiet set decides from.
@@ -65,9 +67,11 @@ pub(crate) fn loopback_dev_quiet(facts: &LoopbackQuietFacts<'_>) -> bool {
     {
         return false;
     }
-    let Some(target) = facts.target else {
-        return false;
-    };
+    facts.target.is_some_and(loopback_dev_url)
+}
+
+/// Whether `target` is a plain page address on a loopback development server.
+pub(crate) fn loopback_dev_url(target: &str) -> bool {
     let Ok(url) = Url::parse(target.trim()) else {
         return false;
     };
