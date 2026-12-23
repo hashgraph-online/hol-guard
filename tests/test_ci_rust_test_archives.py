@@ -118,10 +118,10 @@ def test_workspace_composite_preserves_every_existing_step_and_shell():
                 assert step.pop("shell") == "bash -e {0}"
             else:
                 assert "shell" not in step
-        # Exact original 19-step matrix recipe, after input substitution.
+        # Exact 21-step matrix recipe, after input substitution.
         # A real change to the test recipe must update this reviewed contract.
         assert hashlib.sha256(json.dumps(steps, sort_keys=True).encode()).hexdigest() == (
-            "abeb17b71688337fbd13465dc301e6c858bf49eb391f0b380ebe310fca79d6c3"
+            "0259d93234ca81bb2e17cd2f479372b319ed1aa16364e77eeec71c98354e5f50"
         )
 
 
