@@ -44,6 +44,11 @@ fn with_script(ending: &str) -> String {
     format!("{ending}\n\n{ONE_SCRIPT}")
 }
 
+/// The same for a note of documents or one with a rename command.
+fn with_script_if_both(ending: &str) -> String {
+    format!("{ending}\n\n{ONE_SCRIPT_IF_BOTH}")
+}
+
 /// The conversation keeps the first note's hint, so a later note of the same
 /// session leaves it off; another session, or a prompt Guard added nothing
 /// to, does not use it up. Codex forgets notes when it summarizes, so each
@@ -217,7 +222,7 @@ fn documents_only_notes_get_the_document_ending() {
             .to_owned()
     };
     let docs = "a.md (lines 1-3)\n````markdown\n# Plans\n```\nx\n```\n````\n\nb.csv (lines 1-2)\n```csv\nname,price\n```";
-    assert!(ending(docs).ends_with(&with_script(ACT_ON_DOCUMENTS)));
+    assert!(ending(docs).ends_with(&with_script_if_both(ACT_ON_DOCUMENTS)));
     let mixed = format!("{docs}\n\nc.py (lines 1-2)\n```python\ndef f():\n```");
     assert!(ending(&mixed).ends_with(&with_script(ACT_ON_IT)));
     assert!(ending("notice only").ends_with(&with_script(ACT_ON_IT)));
@@ -240,7 +245,7 @@ fn a_codex_note_with_the_rename_command_asks_to_run_it() {
     let command = "cd '/p' && sed -i x a.py";
     let note = format!("notice\n\n{title}\n{command}");
     gave_rename_command(&title, command);
-    assert!(ending(&note, "codex").ends_with(&with_script(ACT_ON_IT_RENAME)));
+    assert!(ending(&note, "codex").ends_with(&with_script_if_both(ACT_ON_IT_RENAME)));
     assert!(!ACT_ON_IT_RENAME.contains("Make edits with apply_patch"));
     assert!(ACT_ON_IT_RENAME.contains("Make the rename with the one command this note gives"));
     gave_rename_command(&title, command);
@@ -297,7 +302,7 @@ fn a_later_rename_note_in_a_session_still_asks_to_run_the_command() {
     let command = "cd '/p' && sed -i x a.py";
     let rename = format!("{title}\n{command}");
     gave_rename_command(&title, command);
-    assert!(note(&rename).ends_with(&with_script(RENAME_EXCEPTION)));
+    assert!(note(&rename).ends_with(&with_script_if_both(RENAME_EXCEPTION)));
     assert_eq!(note("map"), format!("notice\n\nmap\n\n{ONE_SCRIPT}"));
 }
 
@@ -362,7 +367,7 @@ fn a_rename_note_without_test_indicators_does_not_ask_for_a_covering_test() {
         assert!(!text.contains("test that covers the change"));
         assert!(text.contains("Run applicable tests or add tests when the task requires them"));
     }
-    assert!(note(false).ends_with(&with_script(RENAME_EXCEPTION)));
+    assert!(note(false).ends_with(&with_script_if_both(RENAME_EXCEPTION)));
 }
 
 /// Every Codex note asks for the edit and its check from one exec script. A
@@ -385,4 +390,44 @@ fn a_later_codex_note_repeats_the_one_script_line_where_there_are_tests() {
     assert!(note(true).ends_with(ACT_ON_IT_UNTESTED));
     assert_eq!(note(true), "notice\n\nmap");
     assert_eq!(note(false), format!("notice\n\nmap\n\n{ONE_SCRIPT}"));
+}
+
+/// A note of documents says there is no test to run, and a rename note says
+/// not to make that edit with apply_patch. Neither, first or later in a
+/// session, then ends with a line that asks for a check or a patch.
+#[test]
+fn a_document_or_rename_note_is_not_told_to_check_or_patch() {
+    let title = format!("{WHOLE_RENAME}: it writes `b`.");
+    let command = "cd '/p' && sed -i x a.py";
+    let rename = format!("{title}\n{command}");
+    let docs = "a.md (lines 1-1)\n```markdown\n# Plans\n```";
+    for (id, added, first, later) in [
+        ("both-docs", docs, ACT_ON_DOCUMENTS, None),
+        (
+            "both-rename",
+            rename.as_str(),
+            ACT_ON_IT_RENAME,
+            Some(RENAME_EXCEPTION),
+        ),
+    ] {
+        let session = session("codex", id);
+        for ending in [Some(first), later] {
+            if id == "both-rename" {
+                gave_rename_command(&title, command);
+            }
+            let mut response = json!({"hookSpecificOutput": {"additionalContext": "notice"}});
+            let before = context_len(&response);
+            add_context(&mut response, added);
+            end_note(&mut response, "codex", before, Some(&session));
+            let parts = ["notice", added].into_iter().chain(ending);
+            let whole: Vec<&str> = parts.chain([ONE_SCRIPT_IF_BOTH]).collect();
+            assert_eq!(
+                response["hookSpecificOutput"]["additionalContext"],
+                whole.join("\n\n"),
+                "{id}"
+            );
+        }
+    }
+    assert!(ONE_SCRIPT_IF_BOTH.starts_with("When you use apply_patch and then check the result"));
+    assert!(!ONE_SCRIPT_IF_BOTH.contains("When you change a file"));
 }
