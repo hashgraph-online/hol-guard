@@ -6,6 +6,7 @@ use std::sync::OnceLock;
 
 #[path = "generic_prompt_code_format.rs"]
 mod code_format;
+pub(super) use code_format::{names_hardware, names_storage};
 #[path = "generic_prompt_url_masks.rs"]
 mod url_masks;
 pub(super) use url_masks::mask_url_paths;

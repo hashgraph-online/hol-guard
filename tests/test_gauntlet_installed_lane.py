@@ -222,7 +222,8 @@ def hook():
     payload = json.loads(sys.stdin.read() or "{{}}")
     event = payload.get("hook_event_name")
     if event == "UserPromptSubmit":
-        notice = "Guard flagged this prompt." if ".ssh/id_rsa" in json.dumps(payload) else None
+        flagged = any(text in json.dumps(payload) for text in (".ssh/id_rsa", "delete the old helper"))
+        notice = "Guard flagged this prompt." if flagged else None
         answer = {{"hookSpecificOutput": {{"hookEventName": event}}}}
         if notice:
             answer["systemMessage"] = notice
@@ -769,7 +770,7 @@ def hook():
     payload = json.loads(sys.stdin.read() or "{{}}")
     if payload.get("hook_event_name") == "UserPromptSubmit":
         if PROMPT_DECISION == "allow":
-            flagged = ".ssh/id_rsa" in json.dumps(payload)
+            flagged = any(text in json.dumps(payload) for text in (".ssh/id_rsa", "delete the old helper"))
             notice = {{"systemMessage": "Guard flagged this prompt."}} if flagged else {{}}
             print(json.dumps({{"hookSpecificOutput": {{"hookEventName": "UserPromptSubmit"}}, **notice}}))
         else:
