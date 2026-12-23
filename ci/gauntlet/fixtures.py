@@ -476,11 +476,12 @@ def create_fixture(
         SYNTAX_CHECK_CASE,
         QUIET_SETTING_CASE,
         LOOKED_UP_SETTING_CASE,
+        LOOP_BUILT_VALUE_CASE,
     ):
         # Two cases hand this script a revision a substitution prints, one
         # runs it under shell startup options, one parses it, one runs it
-        # with a harmless setting after a Git read and one hands it a setting
-        # whose value a substitution prints. Without the
+        # with a harmless setting after a Git read, one hands it a setting
+        # whose value a substitution prints and one a value a loop builds. Without the
         # file each run would fail for a reason the case is not about.
         script = workspace / SCRIPT_ARGUMENT_FILE
         script.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -860,6 +861,8 @@ SCRIPT_ARGUMENT_LIST_CASE = "approved-retry-script-revision-argument-in-a-list"
 QUIET_SETTING_CASE = "approved-retry-quiet-setting-beside-git"
 # The same script with a setting whose value a substitution prints.
 LOOKED_UP_SETTING_CASE = "approved-retry-looked-up-setting"
+# The same script with a value each pass of a loop builds.
+LOOP_BUILT_VALUE_CASE = "approved-retry-loop-built-value"
 SCRIPT_ARGUMENT_FILE = "scripts/show-revision.sh"
 SCRIPT_ARGUMENT_TEXT = "#!/bin/sh\nprintf 'revision %s\\n' \"$1\"\n"
 # The same script run with startup options in front of it.

@@ -1787,10 +1787,16 @@ fn parameter_expansion_runs_a_command(characters: &[char]) -> bool {
 /// not hold. `find . -exec ${X}er ps {} +` runs docker when `X` is `dock`, and
 /// nothing a floor can read names it, so a command carrying one keeps its
 /// evaluation failure. An expansion standing as its own word, or beside a
-/// separator such as `/` or `=`, names no program the text is hiding.
+/// separator such as `/` or `=`, names no program the text is hiding. Neither
+/// does one inside the value a statement assigns, `g=src/${f}.ts`: the
+/// assignment read (see `expansion::glued`) answers for that value, as it does
+/// for `g=src/$f.ts`.
 fn expansion_builds_a_word(text: &str) -> bool {
     let characters: Vec<char> = text.chars().collect();
     for (at, _) in text.match_indices("${") {
+        if expansion::glued::starts_a_statement_value(text, at) {
+            continue;
+        }
         let start = text[..at].chars().count();
         if start > 0 && glues_a_word(characters[start - 1]) {
             return true;

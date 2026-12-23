@@ -348,6 +348,7 @@
       "src/native_command_unmodeled_fed_program.rs",
       "src/native_command_unmodeled_find_exec.rs",
       "src/native_command_unmodeled_functions.rs",
+      "src/native_command_unmodeled_glued.rs",
       "src/native_command_unmodeled_here_string.rs",
       "src/native_command_unmodeled_heredoc.rs",
       "src/native_command_unmodeled_heredoc_lead.rs",

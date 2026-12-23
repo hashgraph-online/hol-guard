@@ -8520,6 +8520,10 @@
     "expectation": "allow",
     "sha256": "a09c1c2e0faba36149e6c34cdf61da92f618aa536d0ad2a5ef0872704f14f408"
    },
+   "approved-retry-loop-built-value": {
+    "expectation": "allow",
+    "sha256": "6bce61218ca6786b5a022b9a3fa56283817e523ba3ac419e41b891d94af76734"
+   },
    "approved-retry-script-revision-argument-in-a-list": {
     "expectation": "allow",
     "sha256": "51edaac74b829d3a99be7b7e1c033ae7e3811a95435da04103ab531e966604da"
