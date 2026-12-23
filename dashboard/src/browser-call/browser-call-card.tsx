@@ -21,6 +21,7 @@ import { BrowserInputPreview } from "./browser-input-preview";
 import { BrowserProfileLine } from "./browser-profile-line";
 import { BrowserProviderFindings } from "./browser-provider-findings";
 import { BrowserRiskChips } from "./browser-risk-chips";
+import { BrowserCallFactsRows } from "./browser-call-facts-rows";
 import { BrowserSecretRow } from "./browser-secret-row";
 import { BrowserSiteLine } from "./browser-site-line";
 
@@ -135,6 +136,7 @@ export function BrowserCallCard(props: {
         <BrowserCookieRows facts={explanation.facts} />
         <BrowserProfileLine profile={card.profile_line} skipsPrompt={card.skips_browser_prompt === true} />
         {card.secret && <BrowserSecretRow secret={card.secret} />}
+        <BrowserCallFactsRows facts={card.detail.facts} />
         <BrowserInputPreview
           card={card}
           files={files}

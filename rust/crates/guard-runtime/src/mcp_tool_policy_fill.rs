@@ -9,11 +9,10 @@ use guard_command::effect_decision::GuardAction;
 use guard_contracts::McpToolPolicySubjectV1;
 
 use super::{replaced, Ctx};
-use crate::browser_fill::Fill;
+use crate::browser_fill::{Fill, BOUND};
 use crate::mcp_tool_policy_decision::Current;
 
 const FIRST_USE: &str = "This saved secret has not been typed on this site before.";
-const BOUND: &str = "This saved secret was approved for this site.";
 
 fn fill<'a>(ctx: &'a Ctx, subject: &McpToolPolicySubjectV1) -> Option<&'a Fill> {
     ctx.memo.and_then(|memo| memo.fill_for(subject))
