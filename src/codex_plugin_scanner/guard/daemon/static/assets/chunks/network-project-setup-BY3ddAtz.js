@@ -1,7 +1,7 @@
 import { r as reactExports, j as jsxRuntimeExports, A as ActionButton, S as SettingsSaveProofModal, z as ask, t as listContextAgentSessions, o as harnessDisplayName, w as fetchWithGuardAuth, f as fetchContextAssistance, F as fetchSettings, a4 as controlContextAssistance, l as listContextWorkspaces, c9 as manageContextWorkspace, c8 as grantContextWorkspace, C as ContextAssistanceApiError } from "../guard-dashboard.js";
-import { N as CopyStep, O as NoteRequest, P as ConnectionCodeInput, h as readRecentProjects, j as forgetProject, F as FolderPickerDialog, n as ContextAgentsPanel, C as ContextNotesPanel, x as loadCigarVersionsData, Q as cigarBusyHold, K as sameCigarPreferences, s as saveCigarPreference, R as activateAndVerifyCigar, S as isCigarProofError, m as rememberProject } from "./selection-settings-BbSj9CL0.js";
+import { N as CopyStep, O as NoteRequest, P as ConnectionCodeInput, h as readRecentProjects, j as forgetProject, F as FolderPickerDialog, n as ContextAgentsPanel, C as ContextNotesPanel, x as loadCigarVersionsData, Q as cigarBusyHold, K as sameCigarPreferences, s as saveCigarPreference, R as activateAndVerifyCigar, S as isCigarProofError, m as rememberProject } from "./selection-settings-CmFMlQlE.js";
 import { a as approvedNoteText } from "./index-CQ0BncDi.js";
-import { l as localName } from "./network-workspace-CKRCrPDR.js";
+import { l as localName } from "./network-workspace-Gr5V1JIH.js";
 import "./workspace-model-BB4u2Iu2.js";
 import "./connect-guard-cloud-button-iJZAdBKi.js";
 import "./app-catalog-QY0PYv0B.js";
@@ -472,6 +472,7 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
   const shortcut = !additional && !existing && !previousFolder && !suggestedFolder ? recent.find((item) => item.app === app && !item.files.length)?.workspace : void 0;
   const [remember, setRemember] = reactExports.useState(false);
   const request = reactExports.useRef(null);
+  const requestedFolder = reactExports.useRef(void 0);
   const restoreFocus = reactExports.useRef(false);
   const [gate, setGate] = reactExports.useState(null);
   const [step, setStep] = reactExports.useState("idle");
@@ -487,6 +488,7 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
   const [confirm, setConfirm] = reactExports.useState(false);
   reactExports.useEffect(() => () => request.current?.abort(), []);
   function cancel() {
+    requestedFolder.current = void 0;
     setPrior(void 0);
     setExtraSlot(false);
     setConfirm(false);
@@ -496,6 +498,7 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
     setStep("idle");
   }
   async function start(folder) {
+    requestedFolder.current = folder;
     setExtraSlot(false);
     setStep("checking");
     setHelp("");
@@ -571,9 +574,12 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
       });
       if (signal.aborted) return;
       if (!sameCigarPreferences(live.effective_preferences, next)) throw new Error("Settings changed");
+      const folder = requestedFolder.current;
+      requestedFolder.current = void 0;
       setPrior(void 0);
       setConfirm(false);
       if (existing) ready(existing);
+      else if (folder) await chooseFolder(folder);
       else setStep("pick");
     } catch (error) {
       if (signal.aborted) return;

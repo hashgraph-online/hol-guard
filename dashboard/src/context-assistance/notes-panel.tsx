@@ -66,8 +66,12 @@ export function ContextNotesPanel({ scope, disabled, gate, onChanged, onApproved
         onApproved?.({ proposalId: id, noteId: changed[0].id, revision: result.revision });
       }
       setProofOpen(false); setDetail(null);
-      const values = await listContextProposals(scope, signal);
-      if (!signal.aborted) { setProposals(values); onChanged(); }
+      try {
+        const values = await listContextProposals(scope, signal);
+        if (!signal.aborted) setProposals(values);
+      } finally {
+        if (!signal.aborted) onChanged();
+      }
     });
   }
   const admittable = detail?.source_access === "available" && detail.current_documents !== null

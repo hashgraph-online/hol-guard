@@ -33,10 +33,10 @@ mod agents;
 mod cache;
 #[path = "context_assistance_engine_policy.rs"]
 mod policy;
-#[path = "context_assistance_engine_scoped.rs"]
-mod scoped;
 #[path = "context_assistance_engine_prompt.rs"]
 mod prompt;
+#[path = "context_assistance_engine_scoped.rs"]
+mod scoped;
 use policy::{allowed, current_sources, effective, policy_current, policy_document, revision};
 pub(crate) use prompt::{
     definition, opened, picked_paths, project_context_on, prose, quick_excerpts, screened_texts,
@@ -166,6 +166,10 @@ impl Engine {
         #[cfg(feature = "agent_network_mls")]
         self.agents.retain_shares(|grant| {
             live.contains(&grant.sender_session)
+                && self
+                    .scopes
+                    .get(&grant.target_scope_id)
+                    .is_some_and(|target| !target.revoked)
                 && self
                     .scopes
                     .get(&grant.scope_id)

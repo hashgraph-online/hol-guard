@@ -822,10 +822,11 @@ function ContextNotesPanel({ scope, disabled, gate, onChanged, onApproved }) {
       }
       setProofOpen(false);
       setDetail(null);
-      const values = await listContextProposals(scope, signal);
-      if (!signal.aborted) {
-        setProposals(values);
-        onChanged();
+      try {
+        const values = await listContextProposals(scope, signal);
+        if (!signal.aborted) setProposals(values);
+      } finally {
+        if (!signal.aborted) onChanged();
       }
     });
   }

@@ -44,6 +44,8 @@ fn setup(config: &ReadConfig, input: &Map<String, Value>) -> Option<(u16, Value)
                         | "review_id"
                         | "approval_password"
                         | "approval_totp_code"
+                        | "approval_gate_pulse"
+                        | "approval_pulse_request_id"
                 )
             }) =>
         {
@@ -203,14 +205,13 @@ fn setup(config: &ReadConfig, input: &Map<String, Value>) -> Option<(u16, Value)
             "command":command,"create":before.is_none(),"removing":removing}),
         ));
     }
-    let review = {
-        let mut slot = REVIEW.lock().ok()?;
-        if slot.as_ref()?.id != field("review_id")? {
-            return None;
-        }
-        slot.take()?
+    let review_id = field("review_id")?;
+    let matches_review = |review: &Review| {
+        review.id == review_id
+            && review.binding == binding
+            && review.created.elapsed() <= Duration::from_secs(120)
     };
-    if review.binding != binding || review.created.elapsed() > Duration::from_secs(120) {
+    if !REVIEW.lock().ok()?.as_ref().is_some_and(matches_review) {
         return None;
     }
     if let Some((status, mut body, _)) = settings_gate(input, config) {
@@ -225,6 +226,13 @@ fn setup(config: &ReadConfig, input: &Map<String, Value>) -> Option<(u16, Value)
         || launcher_digest()? != reviewed_launcher
     {
         return None;
+    }
+    {
+        let mut slot = REVIEW.lock().ok()?;
+        if !slot.as_ref().is_some_and(matches_review) {
+            return None;
+        }
+        slot.take()?;
     }
     write::write_settings(&write::Write {
         path: &path,

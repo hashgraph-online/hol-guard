@@ -27,7 +27,14 @@ fn catalog_lists_every_tool_with_strict_schemas() {
     let mut ask = |_: Value| -> Result<Value, String> { panic!("catalog asked the resident") };
     let catalog = answer(&json!({"op": "catalog"}), &mut Session::default(), &mut ask);
     let tools = catalog["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 7);
+    let cluster_notes = crate::guard_config_load::network_alpha_eligible();
+    assert_eq!(tools.len(), 7 + usize::from(cluster_notes));
+    assert_eq!(
+        tools
+            .iter()
+            .any(|tool| tool["name"] == "read_guard_cluster_note"),
+        cluster_notes
+    );
     for tool in tools {
         assert_eq!(tool["input_schema"]["additionalProperties"], false);
         assert_eq!(tool["annotations"]["open_world"], false);

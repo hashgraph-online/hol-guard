@@ -80,7 +80,15 @@ impl Engine {
                                 .handoff(&id, &scope_id)?
                                 .take()
                                 .ok_or(RuntimeError::ScopeDenied)?;
-                            self.reviewed_cluster_note(runtime, &handoff)?.1
+                            match self.reviewed_cluster_note(runtime, &handoff) {
+                                Ok((_, note)) => note,
+                                Err(error) => {
+                                    if let Ok(slot) = self.agents.handoff(&id, &scope_id) {
+                                        *slot = Some(handoff);
+                                    }
+                                    return Err(error);
+                                }
+                            }
                         }
                         Input::Compile { arguments, .. } => {
                             let context = if shared {

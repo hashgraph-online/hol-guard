@@ -130,6 +130,7 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
     ? recent.find(item => item.app === app && !item.files.length)?.workspace : undefined;
   const [remember, setRemember] = useState(false);
   const request = useRef<AbortController | null>(null);
+  const requestedFolder = useRef<string | undefined>(undefined);
   const restoreFocus = useRef(false);
   const [gate, setGate] = useState<GuardApprovalGatePublicConfig | null>(null);
   const [step, setStep] = useState<"idle" | "checking" | "pick" | "review" | "proof" | "approving" | "saving" | "unknown" | "revoked">("idle");
@@ -145,6 +146,7 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
   const [confirm, setConfirm] = useState(false);
   useEffect(() => () => request.current?.abort(), []);
   function cancel() {
+    requestedFolder.current = undefined;
     setPrior(undefined);
     setExtraSlot(false);
     setConfirm(false);
@@ -155,6 +157,7 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
   }
 
   async function start(folder?: string) {
+    requestedFolder.current = folder;
     setExtraSlot(false);
     setStep("checking");
     setHelp("");
@@ -225,9 +228,12 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
       });
       if (signal.aborted) return;
       if (!sameCigarPreferences(live.effective_preferences, next)) throw new Error("Settings changed");
+      const folder = requestedFolder.current;
+      requestedFolder.current = undefined;
       setPrior(undefined);
       setConfirm(false);
       if (existing) ready(existing);
+      else if (folder) await chooseFolder(folder);
       else setStep("pick");
     } catch (error) {
       if (signal.aborted) return;
