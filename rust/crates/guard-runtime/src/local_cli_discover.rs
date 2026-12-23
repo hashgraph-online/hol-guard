@@ -20,6 +20,7 @@ use crate::local_cli_script_source::{local_import_paths, read_local_module, read
 
 pub(crate) const COMMAND: &str = "local-cli-discover";
 pub(crate) const FEATURE: &str = "local-cli-discover-v1";
+pub(crate) const FEATURES: [&str; 2] = [FEATURE, crate::local_cli_catalog_presentation::FEATURE];
 const MAX_NESTED_PROBES: usize = 8;
 const MAX_ARGV: usize = 3;
 
