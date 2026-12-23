@@ -244,6 +244,29 @@ fn a_session_outside_home_keeps_the_stop() {
 }
 
 #[test]
+fn a_session_reached_through_a_link_keeps_the_stop() {
+    let home = Home::new("linked");
+    let library = home.at(".local/lib");
+    let app = home.at("app");
+    // `cd ..` from here lands beside the link, not in home.
+    fs::create_dir_all(home.0.join("other/.git")).unwrap();
+    let link = home.0.join("other/app");
+    symlink(&app, &link).unwrap();
+    assert!(!trusts(&home, &library, &link));
+    // Either spelling alone is enough.
+    let scoped = |reported: &Path, runs_in: &Path| {
+        let _scope = scope(&call(reported), &context(runs_in));
+        trusted_library_path(library.to_str().unwrap(), &home.path(), &home.path())
+    };
+    assert!(!scoped(&link, &app));
+    assert!(!scoped(&app, &link));
+    // A link above home still climbs to home.
+    let above = home.0.join("above");
+    symlink(home.path(), &above).unwrap();
+    assert!(trusts(&home, &library, &above.join("app")));
+}
+
+#[test]
 fn a_library_folder_in_any_worktree_of_the_repository_keeps_the_stop() {
     let home = Home::new("worktrees");
     let linked = home.linked_worktree("app", "linked");

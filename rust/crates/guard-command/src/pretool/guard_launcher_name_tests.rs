@@ -1,4 +1,4 @@
-use super::{launchers_of, may_start_another};
+use super::{launchers_of, may_start_another, on_path, WINDOWS};
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -52,6 +52,12 @@ impl Rig {
         let environment = path.map(|path| self.environment(path));
         let _scope = crate::pretool::which_on_path::session_scope(environment.as_ref());
         may_start_another("hol-guard", cwd.to_str(), self.home.to_str())
+    }
+
+    /// The answer for the names and the lookup order of a Windows session.
+    fn may_on_windows(&self, path: &[&str], own: &[PathBuf]) -> bool {
+        let path = self.environment(path).path;
+        on_path(&WINDOWS, &path, &self.project, Some(&self.home), own)
     }
 
     fn action(&self, command: &str, path: &[&str]) -> String {
@@ -158,6 +164,35 @@ fn no_launcher_anywhere_stays_quiet() {
     let file = rig.program("home/work/app/bin/hol-guard");
     fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();
     assert!(!rig.may(&rig.project, Some(&["home/work/app/bin"])));
+}
+
+#[test]
+fn every_file_a_windows_shell_starts_by_that_name_keeps_the_review() {
+    let path = ["home/work/app/tools", "home/.local/bin"];
+    for name in [
+        "hol-guard",
+        "hol-guard.ps1",
+        "hol-guard.cmd",
+        "hol-guard.js",
+    ] {
+        let rig = Rig::new(&format!("windows-{name}"));
+        rig.program("home/.local/bin/hol-guard.exe");
+        assert!(!rig.may_on_windows(&path, &[]), "{name}");
+        rig.program(&format!("home/work/app/tools/{name}"));
+        assert!(rig.may_on_windows(&path, &[]), "{name}");
+        // The installed launcher first, with the project's program behind it.
+        let installed_first = ["home/.local/bin", "home/work/app/tools"];
+        assert!(!rig.may_on_windows(&installed_first, &[]), "{name}");
+        // `cmd` looks in the current folder before any of them.
+        rig.program(&format!("home/work/app/{name}"));
+        assert!(rig.may_on_windows(&installed_first, &[]), "{name}");
+    }
+    // A program beside Guard's own launcher may be the one that starts.
+    let rig = Rig::new("windows-beside");
+    let own = [rig.program("srv/guard/hol-guard.exe")];
+    assert!(!rig.may_on_windows(&["srv/guard"], &own));
+    rig.program("srv/guard/hol-guard");
+    assert!(rig.may_on_windows(&["srv/guard"], &own));
 }
 
 #[test]

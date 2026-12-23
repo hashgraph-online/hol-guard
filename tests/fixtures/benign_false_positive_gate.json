@@ -111852,6 +111852,21 @@
       "contained_entry": true
     },
     {
+      "id": "neg-entry-on-found-files-packed-by-force",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "find docs -type f -print | xargs gzip -f"
+      },
+      "cwd": "worktree",
+      "expect": "review",
+      "contained_entry": true
+    },
+    {
       "id": "neg-entry-on-script-records-over-a-file",
       "fix_area": "negative",
       "harnesses": [

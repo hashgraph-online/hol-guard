@@ -189,12 +189,15 @@ def services(guard_home: Path) -> set[int]:
     return found
 
 
-def wait_for_service(scenario_id: str, ask: Callable[[], object], *, limit: float = 90) -> None:
+def wait_for_service(
+    scenario_id: str, ask: Callable[[], object], *, also: frozenset[str] = frozenset(), limit: float = 90
+) -> None:
     """After a case that ends the service or holds it still, wait until Guard answers, before its store is read.
 
-    Guard pauses new starts for a while after repeated failures, so the first questions can go unanswered.
+    ``also`` names the cases of other modules that do so. Guard pauses new starts for a while after
+    repeated failures, so the first questions can go unanswered.
     """
-    deadline = time.monotonic() + (limit if scenario_id in SERVICE_CASES | {STALLED_CASE, EDIT_CASE} else 0)
+    deadline = time.monotonic() + (limit if scenario_id in SERVICE_CASES | {STALLED_CASE, EDIT_CASE} | also else 0)
     while time.monotonic() < deadline:
         with suppress(ValueError, sqlite3.OperationalError):
             ask()

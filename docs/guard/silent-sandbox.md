@@ -87,6 +87,49 @@ These remain even where a pair is enforced. Each row names what narrows it.
 | Updating from an older Guard | A tool call made while the update runs can go ahead without an answer from Guard, because the older hook is still in use | Update with no agent session running |
 | Malware already outside the box | A process you run on the host yourself is out of scope | Your host's own protections |
 
+## Known limits where contained entry is on
+
+Guard's own stops do not depend on the box. These are cases where only the box limits a command, or
+where the box refuses ordinary work.
+
+**Only the box limits these**
+
+- A script written inside the workspace and then run, a plain write to a hook such as one in
+  `.husky`, and a commit after such a change. A hook changed this way runs outside the box when you
+  commit from your own terminal.
+- Deleting or overwriting a single file in the workspace that Git does not hold yet. The undo
+  journal keeps the earlier content.
+- File names a command produces while it runs, such as `find . | xargs cat`. When the program would
+  overwrite or remove what it is handed, Guard keeps the review.
+- A named input file or list of names that another process replaces just before the command starts.
+- On macOS, a server started in the box can accept connections from the local network, not only from
+  this machine.
+
+**The box refuses or cannot start these**
+
+- A folder that holds many repositories, or one too large to check in time, keeps the normal review.
+- After Guard cannot keep its undo copy, commands in that folder ask for an hour. Approved commands
+  then run without a copy.
+- A test in the macOS test box cannot create a Git repository inside the workspace.
+- A Python kept outside the project by a tool such as `uv`, and some system Pythons reached through
+  a link, cannot start in the box.
+- On Linux, projects whose packages are hard links into a shared store fail in the box. Contained
+  entry there also needs bubblewrap 0.11 or later.
+
+**Where the hook cannot answer**
+
+- A tool call goes ahead without Guard's answer when the harness ends the hook at its own time limit,
+  or when the shell that starts the hook is killed or never starts. This covers file edits by Claude
+  Code and Codex as well as shell commands.
+- While Guard replaces an older version of itself, a call can go unanswered and the harness may run it
+  unchecked. Update when no agent session is running.
+- A Git login lookup that takes too long is remembered as "no login" for ten minutes.
+
+**These still ask**
+
+- Commands that use `$(...)`, commands that use a saved GitHub login, plain `git fetch` and some
+  searches.
+
 ## What has not been shown yet
 
 - No pair has passed the enforcement gate. The `enforced` label waits for an external review

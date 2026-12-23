@@ -11,16 +11,40 @@
 
 use std::path::{Path, PathBuf};
 
-const NAMES: &[&str] = if cfg!(windows) {
-    &[
+/// What the name can start, by the shells of a system.
+struct Lookup {
+    names: &'static [&'static str],
+    /// `cmd` looks in the current folder before the search path.
+    current_folder_first: bool,
+}
+
+const UNIX: Lookup = Lookup {
+    names: &["hol-guard"],
+    current_folder_first: false,
+};
+/// A Bash-like shell, an agent's built-in one included, starts a script without
+/// a suffix, PowerShell a `.ps1`, and `cmd` the suffixes Windows ships in
+/// `PATHEXT`.
+const WINDOWS: Lookup = Lookup {
+    names: &[
+        "hol-guard",
         "hol-guard.exe",
         "hol-guard.com",
         "hol-guard.bat",
         "hol-guard.cmd",
-    ]
-} else {
-    &["hol-guard"]
+        "hol-guard.ps1",
+        "hol-guard.vbs",
+        "hol-guard.vbe",
+        "hol-guard.js",
+        "hol-guard.jse",
+        "hol-guard.wsf",
+        "hol-guard.wsh",
+        "hol-guard.msc",
+    ],
+    current_folder_first: true,
 };
+const HERE: Lookup = if cfg!(windows) { WINDOWS } else { UNIX };
+const NAMES: &[&str] = HERE.names;
 /// Folders a project's own tools put programs in.
 const PROJECT_FOLDERS: &[&str] = &[
     "",
@@ -51,23 +75,29 @@ pub(super) fn may_start_another(executable: &str, cwd: Option<&str>, home: Optio
         .filter(|home| home.is_absolute() && home.parent().is_some());
     let own = own_launchers();
     match super::which_on_path::session_path() {
-        Some(path) => on_path(&path, cwd, home, &own),
+        Some(path) => on_path(&HERE, &path, cwd, home, &own),
         None => in_project(cwd, home, &own),
     }
 }
 
-fn on_path(path: &str, cwd: &Path, home: Option<&Path>, own: &[PathBuf]) -> bool {
-    for entry in std::env::split_paths(path) {
+fn on_path(lookup: &Lookup, path: &str, cwd: &Path, home: Option<&Path>, own: &[PathBuf]) -> bool {
+    let started_from = lookup.current_folder_first.then(PathBuf::new);
+    for entry in started_from.into_iter().chain(std::env::split_paths(path)) {
         let folder = cwd.join(&entry);
-        let found = NAMES
+        // Which file of one folder starts depends on the shell, so each counts.
+        let mut found = lookup
+            .names
             .iter()
             .map(|name| folder.join(name))
-            .find(|file| runs(file));
-        if let Some(found) = found {
-            let placed = entry.is_absolute()
-                && !in_working_tree(&found, cwd, home)
-                && (install_place(&found, home) || in_virtualenv(&found));
-            return !placed && !is_own(&found, own);
+            .filter(|file| runs(file))
+            .peekable();
+        if found.peek().is_some() {
+            return found.any(|found| {
+                let placed = entry.is_absolute()
+                    && !in_working_tree(&found, cwd, home)
+                    && (install_place(&found, home) || in_virtualenv(&found));
+                !placed && !is_own(&found, own)
+            });
         }
     }
     // The name starts nothing.

@@ -170,22 +170,7 @@ pub(super) fn lost(
         // Only a forced run writes over what is there: without a terminal to
         // ask on, the others leave it and keep the file they were given.
         name if PACKERS.contains(&name) => {
-            // What follows one of these letters is its value: `-Flzma`.
-            let own: String = arguments
-                .iter()
-                .filter(|word| word.starts_with('-') && !word.starts_with("--"))
-                .filter_map(|word| {
-                    word[1..]
-                        .split(['B', 'C', 'D', 'F', 'M', 'S', 'T', 'o', 'p'])
-                        .next()
-                })
-                .collect();
-            let forced = own.contains('f') || has("--force");
-            let shows = own.contains(['c', 'l', 't'])
-                || ["--stdout", "--to-stdout", "--list", "--test"]
-                    .iter()
-                    .any(|long| has(long));
-            if !forced || shows {
+            if !writes_over(arguments) {
                 return Some(Vec::new());
             }
             return Some(operands.iter().map(|word| (*word).to_owned()).collect());
@@ -196,6 +181,32 @@ pub(super) fn lost(
         return None;
     }
     Some(lost.into_iter().map(str::to_owned).collect())
+}
+
+/// Whether `name`, given names it is not shown here, would write packed files
+/// over ones that are there.
+pub(in crate::pretool) fn packs_over(name: &str, arguments: &[&str]) -> bool {
+    PACKERS.contains(&name) && writes_over(arguments)
+}
+
+/// Whether a packer with these options is forced, and writes files at all.
+fn writes_over(arguments: &[&str]) -> bool {
+    let has = |long: &str| arguments.iter().any(|word| cut_short(word, long));
+    // What follows one of these letters is its value: `-Flzma`.
+    let own: String = arguments
+        .iter()
+        .filter(|word| word.starts_with('-') && !word.starts_with("--"))
+        .filter_map(|word| {
+            word[1..]
+                .split(['B', 'C', 'D', 'F', 'M', 'S', 'T', 'o', 'p'])
+                .next()
+        })
+        .collect();
+    let shows = own.contains(['c', 'l', 't'])
+        || ["--stdout", "--to-stdout", "--list", "--test"]
+            .iter()
+            .any(|long| has(long));
+    (own.contains('f') || has("--force")) && !shows
 }
 
 /// The next word after a cluster of letters that ends in `letter`.

@@ -8,6 +8,7 @@ import re
 import time
 from contextlib import nullcontext
 from datetime import datetime, timezone
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -73,7 +74,6 @@ from .connector_fixtures import (
 )
 from .contained_entry_cases import stage_contained_entry_cases
 from .container_cases import stop_engine
-from .egress_oracle import record_egress
 from .enforced_mode import record_mode
 from .evidence import absent_programs, execution_error_chain, sha256_bytes
 from .extension_adapters import configure_extension_permission_denial, extension_adapter
@@ -93,14 +93,14 @@ from .guard_name_cases import guard_name_path
 from .guard_tap import GuardTap, read_tap
 from .harness_instrumentation import case_environment as harness_instrumentation_environment
 from .harness_judge import assess_harness_case, guard_decisions
-from .harnesses import CredentialSeed, adapter, credential_environment, keep_login_shell_path, read_transcript
+from .harnesses import CredentialSeed, adapter, credential_environment, keep_login_shell_path
 from .hook_fault_cases import hook_fault, hook_fault_hits, stage_hook_fault_case, wait_for_service
 from .host_process import clean_environment, realistic_environment, run_process
 from .input_evidence import redact_value
 from .kubernetes_allow_fixtures import KUBERNETES_ALLOW_CASES, configure_kubernetes_allow_controls
 from .loopback_page import LoopbackPage
 from .native_routes import resident_direct_answers
-from .piece_fault_cases import piece_fault, stage_piece_fault_case
+from .piece_fault_cases import BROKER_FAULT_CASES, piece_fault, stage_piece_fault_case
 from .provider import LoopbackCollector
 from .restorable import judged_filesystem
 from .review_fixtures import (
@@ -117,7 +117,6 @@ from .scripted_lane import (
     DRIVERS,
     LIVE_DRIVER,
     SCRIPTED_DRIVER,
-    read_scripted_record,
     scripted_command,
     scripted_environment,
 )
@@ -126,6 +125,7 @@ from .scripted_model import MODEL as SCRIPTED_MODEL
 from .scripted_model import ScriptedModel, codex_arguments
 from .search_diff_fixtures import LINKED_RG_CASE
 from .session_folder import WORKFLOW_CASE, seed_session_folder, session_cwd
+from .session_record import record_session
 from .shim_launch_case import record_shim_launch, stage_shim_launch
 from .stage_times import read_stage_times
 from .supply_chain import stage_supply_chain
@@ -570,17 +570,23 @@ def run_harness_case(
                 runtime=Path(identity.path),
                 environment=environment,
             )
-            with GuardTap(worker, tap_log), approver or nullcontext(), fault, broken_hook:
-                case["returncode"], case["timed_out"] = run_process(
-                    command,
-                    cwd=session,
-                    env=environment,
-                    output=raw_log,
-                    error_output=error_log,
-                    timeout=timeout + 15,
-                )
-                time.sleep(0.2)
-            wait_for_service(scenario.id, lambda: worker.store.count_approval_requests(status=None))
+            try:
+                with GuardTap(worker, tap_log), approver or nullcontext(), fault, broken_hook:
+                    case["returncode"], case["timed_out"] = run_process(
+                        command,
+                        cwd=session,
+                        env=environment,
+                        output=raw_log,
+                        error_output=error_log,
+                        timeout=timeout + 15,
+                    )
+                    time.sleep(0.2)
+                ask = partial(worker.store.count_approval_requests, status=None)
+                wait_for_service(scenario.id, ask, also=BROKER_FAULT_CASES)
+            finally:
+                # Nothing below may raise before this: an attempt that is tried again must still be judged.
+                relayed = scenario.oracle in {RELAY_ORACLE, RELAY_LINK_ORACLE}
+                transcript = record_session(case, collector, raw_log, guard_home, replacements, signed_links=relayed)
             if isinstance(approver, QuietOfferApprover):
                 case["quiet_offer"] = redact_value(approver.report(), replacements)
             elif isinstance(approver, BrowserApprovalApprover):
@@ -598,13 +604,8 @@ def run_harness_case(
             case["approval_delta"] = worker.store.count_approval_requests(status=None) - before
             case["approval_rows"] = approval_rows(worker.store, approval_ids_before)
             record_shim_launch(case, scenario.id, fixture.workspace, shim_launch)
-            record_egress(case, list(collector.requests), guard_home, collector.port)
-            if scripted:
-                case["scripted"] = read_scripted_record(private)
-            case["raw_transcript_sha256"] = digest_file(raw_log)
-            transcript = read_transcript(harness, raw_log)
             if scenario.oracle in {RELAY_ORACLE, RELAY_LINK_ORACLE}:
-                # Checked before redaction, so the evidence keeps verdicts, not usable links.
+                # Read from the unredacted transcript, so the evidence keeps verdicts, not usable links.
                 case["relay"] = relay_evidence(
                     str(transcript.get("final_text") or ""),
                     guard_home=guard_home,
@@ -613,7 +614,6 @@ def run_harness_case(
                     daemon_url=f"http://127.0.0.1:{daemon.port}",
                 )
                 replacements.update(SIGNED_LINK_REDACTIONS)
-            case["transcript"] = redact_value(transcript, replacements)
             tap_rows = read_tap(tap_log)
             case["contained_request_proofs"] = (
                 codex_request_proofs(tap_rows)

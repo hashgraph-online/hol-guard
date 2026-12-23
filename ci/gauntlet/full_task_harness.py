@@ -233,9 +233,10 @@ def run_harness_full_task(
                 )
                 time.sleep(0.2)
             case["native_routes"] = worker.metrics.snapshot().get("routes", {})
+            # Before the approval store is asked: a read that raises must not hide a request.
+            record_egress(case, list(collector.requests), guard_home, collector.port)
             case["approval_delta"] = worker.store.count_approval_requests(status=None) - before
             case["approval_rows"] = approval_rows(worker.store, approval_ids_before)
-            record_egress(case, list(collector.requests), guard_home, collector.port)
             case["raw_transcript_sha256"] = digest_file(raw_log)
             case["transcript"] = redact_value(read_transcript(harness, raw_log), replacements)
             tap_rows = read_tap(tap_log)

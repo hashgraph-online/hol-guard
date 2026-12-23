@@ -3,6 +3,7 @@
 
 use super::feeds::Input;
 use super::{assignment, redirection, Launched, Walk};
+use crate::pretool::workspace_contained::entry::harm::archives::packs_over;
 use crate::pretool::workspace_contained::started::names::{edited_in_place, plain_name};
 use options::{EnvStep, Options};
 use std::path::Path;
@@ -383,7 +384,9 @@ fn wraps(name: &str) -> bool {
 fn destroys(words: &[&str]) -> bool {
     let loses = |at: usize| {
         let name = plain_name(words[at]);
-        DESTROYERS.contains(&name.as_str()) || edited_in_place(&name, &words[at + 1..]).is_some()
+        DESTROYERS.contains(&name.as_str())
+            || edited_in_place(&name, &words[at + 1..]).is_some()
+            || packs_over(&name, &words[at + 1..])
     };
     let hands_on = words.first().is_some_and(|word| {
         let name = plain_name(word);

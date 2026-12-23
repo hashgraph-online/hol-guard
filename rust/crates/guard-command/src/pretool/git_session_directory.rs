@@ -85,6 +85,17 @@ fn proven_climb(payload: &Value, context: &PathContext<'_>) -> Option<Climb> {
     }
     let session = reported(payload, context.cwd)?;
     let depth = climb_depth(&sole_command(payload)?, &session)?;
+    // The shell drops the last names of the folder as it is spelled, so a
+    // session reached through a link climbs beside the link.
+    let landing = |folder: &Path| fs::canonicalize(folder.ancestors().nth(depth)?).ok();
+    let real = landing(&fs::canonicalize(&session).ok()?)?;
+    let spelled = [session.as_path(), Path::new(context.cwd?)];
+    if spelled
+        .iter()
+        .any(|folder| landing(folder).as_ref() != Some(&real))
+    {
+        return None;
+    }
     Some(Climb { session, depth })
 }
 

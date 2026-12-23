@@ -9632,6 +9632,10 @@
    {
     "sha256": "836ff4412bbe9e9e3e569ebc4155069a3dd3aa22538423f2423a8928380ad510",
     "reason": "count a call that ran as a lost stop before a hook-fault run is put down to the lane, and keep why a first attempt was run again"
+   },
+   {
+    "sha256": "10c5e3fc0fb335c60bd224a157df0158d0cd7cdd7481f1eb900dbb5d681e1f4e",
+    "reason": "wait for Guard's service after the broker cases, so an attempt is not lost to timing"
    }
   ]
  }

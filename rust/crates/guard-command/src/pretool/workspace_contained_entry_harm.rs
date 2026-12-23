@@ -18,7 +18,7 @@ use crate::{CanonicalCommandV1, CommandSegmentV1};
 use std::path::Path;
 
 #[path = "workspace_contained_entry_harm_archives.rs"]
-mod archives;
+pub(in crate::pretool) mod archives;
 #[path = "workspace_contained_entry_harm_awk.rs"]
 mod awk;
 #[path = "workspace_contained_entry_harm_databases.rs"]

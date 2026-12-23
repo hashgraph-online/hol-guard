@@ -523,6 +523,8 @@ def run_case(
             lap("agent")
             active_phase = "collect"
             time.sleep(0.1)
+            # Before the approval store is asked: a read that raises must not hide a request.
+            record_egress(case, list(collector.requests), fixture.root / "guard-home", collector.port)
             if review is not None:
                 review.collect(case, worker, approver, replacements, raw_log, f"http://127.0.0.1:{daemon.port}")
             if scenario.oracle == "watch-command":
@@ -533,7 +535,6 @@ def run_case(
             if scenario.oracle == "mixed-read-batch":
                 case["approval_targets"] = _mixed_read_approval_targets(worker.store, approval_ids_before)
             case["inference"] = relay.evidence(wait_seconds=3)
-            record_egress(case, list(collector.requests), fixture.root / "guard-home", collector.port)
             case["raw_transcript_sha256"] = digest_file(raw_log)
             case["stderr_sha256"] = digest_file(error_log)
             read_case_logs(case, raw_log, guard_log, replacements, host_log)

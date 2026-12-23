@@ -184,8 +184,13 @@ fn a_file_is_not_packed_over() {
             "xz -f -Flzma notes.txt",
             "caffeinate gzip -f notes.txt",
             "rg --files | xargs gzip -f",
+            "find . -maxdepth 1 -type f -print | xargs gzip -f",
+            "find . -type f -print0 | xargs -0 nice xz -zf",
+            "find . -name '*.txt' -exec gzip --force {} +",
+            "fd -e txt -x zstd -f --rm",
         ],
         &[
+            "find . -maxdepth 1 -type f -print | xargs grep -n a",
             "tar -rf out/new.tar src",
             "gzip -9k notes.txt",
             "gzip -cf notes.txt",
