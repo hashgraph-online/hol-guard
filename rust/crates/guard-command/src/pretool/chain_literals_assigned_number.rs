@@ -84,17 +84,9 @@ fn prints_number(body: &str) -> bool {
 }
 
 /// Whether a `body` that [`prints_number`] can print no more than one. A
-/// search prints a number for each match, a count of both sides two, and
-/// `awk '{print int($1)}'` one for each line.
+/// search prints a number for each match.
 fn prints_one(body: &str) -> bool {
-    if counted::prints_count(body) {
-        let compact: String = body.split_whitespace().collect();
-        !["--left", "--cherry", "{printint("]
-            .iter()
-            .any(|several| compact.contains(several))
-    } else {
-        super::super::line_number::first_match_only(body)
-    }
+    counted::prints_one_count(body) || super::super::line_number::first_match_only(body)
 }
 
 /// `NAME=$(( $(lookup) + 60 ))`: one lookup in an arithmetic that names no
@@ -153,7 +145,13 @@ fn inline(
     };
     let literal = single_quoted(masked, spans);
     let computations = computations(masked, spans, &literal, from);
-    let place = Places::new(masked, spans, &computations, prints_one(&assignment.body));
+    let place = Places::new(
+        chars,
+        masked,
+        spans,
+        &computations,
+        prints_one(&assignment.body),
+    );
     let begins = command_begins(masked, written);
     let mut edits: Vec<Range> = Vec::new();
     for at in occurrences(masked, name) {

@@ -86,7 +86,13 @@ fn pipe_one(text: &str, simple: &Simple) -> Option<String> {
         return None;
     }
     let written = &text[value.start..value.end];
-    if !written.contains('$') || !plain_expansions(written) {
+    // `<<<~/$a` reads the home folder, which quotes would keep as text, and
+    // `<<<"$@"` joins the arguments `printf` would print on lines of their own.
+    if !written.contains('$')
+        || !plain_expansions(written)
+        || written.starts_with(['~', '='])
+        || written.contains("$@")
+    {
         return None;
     }
     let whole = written.len() > 1 && written.starts_with('"') && written.ends_with('"');

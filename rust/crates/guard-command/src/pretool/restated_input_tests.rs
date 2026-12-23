@@ -50,6 +50,9 @@ fn other_here_strings_stay_as_written() {
         r#"grep x <<<"${o:=a}""#,
         // Expansions that run, evaluate or change something.
         r#"sort <<<"${o@P}""#,
+        r#"cat <<<~/$o"#,
+        r#"cat <<<"$@""#,
+        "cat <<<$@",
         r#"sort <<<${o@P}"#,
         r#"sort <<<"${o:1:n}""#,
         r#"sort <<<"${o[n]}""#,
