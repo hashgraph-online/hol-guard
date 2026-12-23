@@ -237,7 +237,8 @@ fn read_unlisted(config: &ReadConfig, now_ms: u64) -> RouteAnswer {
     if let Err(error) = connection.busy_timeout(remaining) {
         return routes::unavailable(error);
     }
-    if let Err(error) = connection.progress_handler(1_000, Some(move || Instant::now() >= deadline)) {
+    if let Err(error) = connection.progress_handler(1_000, Some(move || Instant::now() >= deadline))
+    {
         return routes::unavailable(error);
     }
     let answer = unlisted::answer(&BrowserContext {

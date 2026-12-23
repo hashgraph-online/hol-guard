@@ -75,7 +75,10 @@ fn a_private_server_and_an_odd_name_are_never_listed() {
         ),
         ("codex", json!("not an object")),
     ]);
-    assert_eq!(listed(&connection), json!({"partial": true, "sampled": 4, "tools": []}));
+    assert_eq!(
+        listed(&connection),
+        json!({"partial": true, "sampled": 4, "tools": []})
+    );
 }
 
 #[test]

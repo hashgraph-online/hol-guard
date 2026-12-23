@@ -403,6 +403,7 @@ def test_rendering_refuses_a_bad_report_and_writes_nothing(tmp_path):
     assert browser_tool_drift.main(argv) == 0
     assert body.read_text(encoding="utf-8").strip() == ""
 
+
 def test_ambiguous_names_are_incomplete_even_when_both_releases_match(tmp_path, monkeypatch):
     repository = _repository(tmp_path, ["navigate"])
     both = [_tool("navigate"), _tool("ambiguous"), _tool("ambiguous"), _tool("oldName")]
