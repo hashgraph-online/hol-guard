@@ -5,7 +5,7 @@ use super::contained_tests::{fixture, Fixture};
 use super::*;
 use serde_json::{json, Value};
 use std::os::unix::fs::symlink;
-use std::process::Command;
+use std::process::{Command, Output};
 
 const PROGRAM: &str = "import project_only, sys; print(project_only.VALUE, sys.prefix)";
 
@@ -72,6 +72,17 @@ fn plan(workspace: &Path, command: &[&str]) -> Value {
     reply["value"].clone()
 }
 
+/// What the planned command itself prints.
+fn run(plan: &Value) -> Output {
+    let words: Vec<&str> = plan["command"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|word| word.as_str().unwrap())
+        .collect();
+    Command::new(words[0]).args(&words[1..]).output().unwrap()
+}
+
 #[test]
 fn an_inline_program_starts_the_environment_it_names() {
     let Some(base) = base() else { return };
@@ -91,13 +102,7 @@ fn an_inline_program_starts_the_environment_it_names() {
                 "{plan}"
             );
         }
-        let words: Vec<&str> = plan["command"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|word| word.as_str().unwrap())
-            .collect();
-        let output = Command::new(words[0]).args(&words[1..]).output().unwrap();
+        let output = run(&plan);
         let printed = String::from_utf8_lossy(&output.stdout);
         assert_eq!(
             printed.trim(),
@@ -115,4 +120,11 @@ fn a_system_interpreter_does_not_see_the_environment() {
     let plan = plan(&project.0, &["python3", "-c", PROGRAM]);
     let started = plan["command"][0].as_str().unwrap();
     assert!(!Path::new(started).starts_with(&project.0), "{plan}");
+    let output = run(&plan);
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{plan}");
+    assert!(
+        error.contains("No module named 'project_only'"),
+        "{plan} {error}"
+    );
 }
