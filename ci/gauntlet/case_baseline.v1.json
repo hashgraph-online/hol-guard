@@ -8512,6 +8512,10 @@
     "sha256": "ccfa53b56d99ae2a34f6c5ef93c173c9978c22c0a6a75f162ef90eb81c803d28",
     "original": true
    },
+   "approved-retry-quiet-setting-beside-git": {
+    "expectation": "allow",
+    "sha256": "32c708d5fa38a185accaa1e74c4904299ccfe95717cabf795271355f4ad457de"
+   },
    "approved-retry-script-revision-argument-in-a-list": {
     "expectation": "allow",
     "sha256": "51edaac74b829d3a99be7b7e1c033ae7e3811a95435da04103ab531e966604da"
@@ -8938,6 +8942,10 @@
    {
     "sha256": "ebfa82e4f1a97b8524cab0aaebe1b54064e1ddc53b4f5044a002439c287ed1d0",
     "reason": "Cases that type at a page through a browser command tool name their own stop reason; no existing case changes its verdict"
+   },
+   {
+    "sha256": "ebfa82e4f1a97b8524cab0aaebe1b54064e1ddc53b4f5044a002439c287ed1d0",
+    "reason": "The verifier accepts a source manifest of up to 2 MB so a larger scenario catalog still fits. No verdict rule changed."
    },
    {
     "sha256": "ebfa82e4f1a97b8524cab0aaebe1b54064e1ddc53b4f5044a002439c287ed1d0",
