@@ -40,7 +40,7 @@ use super::{commented, dollar_quoted, looped, steered, MAX_BODY_CHARS};
 pub(in super::super) mod counted;
 
 /// Operators that compare two operands as numbers.
-const NUMERIC_OPERATORS: &[&str] = &["-eq", "-ne", "-lt", "-le", "-gt", "-ge"];
+pub(in super::super) const NUMERIC_OPERATORS: &[&str] = &["-eq", "-ne", "-lt", "-le", "-gt", "-ge"];
 use crate::shell_structure::ShellCommandSubstitution;
 
 /// One word of the test: a double-quoted substitution or a plain literal.
