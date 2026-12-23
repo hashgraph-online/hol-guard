@@ -11,11 +11,13 @@ from codex_plugin_scanner.models import Finding, Severity
 TYPESETTER = """import json
 from dataclasses import dataclass
 
+import typst
+
 @dataclass
 class Caps:
     compile: str
 
-def version(typst, source):
+def version(source):
     return json.loads(typst.Compiler(source).eval("str(sys.version)", format="json"))
 """
 
@@ -34,7 +36,7 @@ def _finding(line: int, path: str = "tool.py") -> Finding:
 
 def _review(tmp_path, source: str, line: int | None = None) -> Severity:
     (tmp_path / "tool.py").write_text(source)
-    line = line or next(n for n, text in enumerate(source.splitlines(), 1) if "eval(" in text or ".eval" in text)
+    line = line or next(n for n, text in enumerate(source.splitlines(), 1) if "eval(" in text)
     original = _finding(line)
     [reviewed] = review_method_evals(tmp_path, [original])
     assert (reviewed.rule_id, reviewed.file_path, reviewed.line_number) == (original.rule_id, "tool.py", line)
@@ -47,15 +49,26 @@ def _review(tmp_path, source: str, line: int | None = None) -> Severity:
     ("source", "severity"),
     [
         (TYPESETTER, Severity.MEDIUM),
-        ("def answer(client, script):\n    return client.eval(script, 0)\n", Severity.MEDIUM),
+        ("import redis\n\ndef answer(script):\n    return redis.Redis().eval(script, 0)\n", Severity.MEDIUM),
         ("import torch\nmodel = torch.load(name)\nmodel.eval()\n", Severity.INFO),
-        ("model.train()\nmodel.eval(); other.eval(expression)\n", Severity.MEDIUM),
+        ("import typst as other\nmodel.eval(); other.eval(expression)\n", Severity.MEDIUM),
         (
             "import importlib\ncompiler = importlib.import_module('typst')\n"
             "tags = importlib.import_module(name)\ncompiler.eval(expression)\n",
             Severity.MEDIUM,
         ),
-        ("result = (\n    client\n    .eval(\n        script\n    )\n)\n", Severity.MEDIUM),
+        (
+            "from helpers import load\n\ndef run(root):\n    module = load()\n"
+            "    tool = module.Compiler(root) if root else module.Compiler()\n"
+            "    return [lambda: tool.eval(expression)]\n",
+            Severity.MEDIUM,
+        ),
+        (
+            "try:\n    import typst\nexcept ImportError:\n    typst = None\n"
+            "with getattr(typst, 'Compiler', None)() as tool:\n    tool.eval(expression)\n",
+            Severity.MEDIUM,
+        ),
+        ("import client\nresult = (\n    client\n    .eval(\n        script\n    )\n)\n", Severity.MEDIUM),
     ],
 )
 def test_library_eval_method_is_not_critical(tmp_path, source, severity):
@@ -68,8 +81,8 @@ def test_library_eval_method_is_not_critical(tmp_path, source, severity):
         "eval(text)\n",
         "model.eval()\neval(text)\n",
         "model.eval(); run = eval\nrun(text)\n",
-        "client.eval(script)\nexec(text)\n",
-        "client.eval(script)\ncompile(text, name, 'exec')\n",
+        "import client\nclient.eval(script)\nexec(text)\n",
+        "import client\nclient.eval(script)\ncompile(text, name, 'exec')\n",
         "import builtins\nbuiltins.eval(text)\n",
         "import builtins as library\nlibrary.eval(text)\n",
         "from sys import modules\nmodules['builtins'].eval(text)\n",
@@ -85,6 +98,15 @@ def test_library_eval_method_is_not_critical(tmp_path, source, severity):
         "from importlib import import_module as load\nload('built' + 'ins').eval(text)\n",
         "import importlib\nimportlib.__import__('built' + 'ins').eval(text)\n",
         "import importlib\nimportlib.import_module('pandas').eval(text)\n",
+        "def run(frame, text):\n    return frame.eval(text)\n",
+        "import client\n\ndef run(client, text):\n    return client.eval(text)\n",
+        "import client\nclient = globals()[name]\nclient.eval(text)\n",
+        "import client\nfrom helpers import *\nclient.eval(text)\n",
+        "import client\n\ndef swap():\n    global client\n    client = other\nclient.eval(text)\n",
+        "import client\nclient.tool = other\nclient.tool.eval(text)\n",
+        "import client\ngetattr(client, name).eval(text)\n",
+        "import operator\noperator.attrgetter(name)(tools).eval(text)\n",
+        "import sys\nsys._getframe().f_builtins['eval'](text)\nmodel.eval()\n",
         "find = getattr\nfind(tools, name).eval(text)\n",
         "found = []\nfound.append(getattr(tools, name))\nfound[0].eval(text)\n",
         "def load():\n    return globals()[name]\nload().eval(text)\n",
@@ -94,19 +116,25 @@ def test_library_eval_method_is_not_critical(tmp_path, source, severity):
         "for library in [getattr(tools, name)]:\n    library.eval(text)\n",
         "import pandas as pd\npd.eval(text)\n",
         "from simpleeval import SimpleEval\nSimpleEval().eval(text)\n",
-        "client.eval(script)\nsubprocess.run([python, '-c', 'import sys; eval(sys.argv[1])'])\n",
-        "client.eval('eval(text)')\n",
+        "import client\nclient.eval(script)\nsubprocess.run([python, '-c', 'import sys; eval(sys.argv[1])'])\n",
+        "import client\nclient.eval('eval(text)')\n",
         "# coding: utf-7\nclient.eval(text)\n",
-        "client.eval(script) if\n",
+        "import client\nclient.eval(script) if\n",
     ],
 )
 def test_python_code_execution_stays_critical(tmp_path, source):
     assert _review(tmp_path, source) == Severity.CRITICAL
 
 
+@pytest.mark.parametrize("sibling", ["import pandas\n", "from builtins import eval as run\n", "#" * (128 * 1024 + 1)])
+def test_evaluator_in_a_sibling_module_stays_critical(tmp_path, sibling):
+    (tmp_path / "helpers.py").write_text(sibling)
+    assert _review(tmp_path, "from helpers import load\nload().eval(text)\n") == Severity.CRITICAL
+
+
 def test_other_findings_are_unchanged(tmp_path):
     (tmp_path / "tool.py").write_text("client.eval(script)\nprint(script)\n")
-    (tmp_path / "tool.js").write_text("client.eval(script)\n")
+    (tmp_path / "tool.js").write_text("import client\nclient.eval(script)\n")
     findings = [_finding(2), _finding(1, "tool.js"), _finding(1, "missing.py"), _finding(1, "../tool.py")]
     assert review_method_evals(tmp_path, findings) == findings
 
@@ -134,7 +162,7 @@ def test_skill_scan_lowers_the_reported_severity(tmp_path, monkeypatch):
 def test_long_assignment_chain_is_followed_quickly() -> None:
     count = 8000
     chain = "".join(f"a{n}=a{n + 1}\n" for n in range(count))
-    source = f"{chain}a{count}=getattr(tools, name)\na0.eval(text)\n"
+    source = f"import imported\n{chain}a{count}=imported\na0.eval(text)\n"
 
     started = time.monotonic()
     lines = method_eval_lines(source)
