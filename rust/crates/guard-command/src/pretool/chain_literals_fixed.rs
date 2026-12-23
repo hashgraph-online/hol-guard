@@ -73,7 +73,11 @@ pub(in crate::pretool) fn rejudge(
     }
     match judged.minimum_action.as_str() {
         "block" | "review" | "require-reapproval" => judged,
-        "allow" | "warn" | "sandbox-required" => reviewed(judged),
+        // A projected sandbox verdict does not establish that the original
+        // command can run under the same containment. Ordinary approval
+        // cannot substitute for the required execution boundary.
+        "sandbox-required" => raw,
+        "allow" | "warn" => reviewed(judged),
         _ => raw,
     }
 }
