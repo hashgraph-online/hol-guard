@@ -56,7 +56,12 @@ from tests.gauntlet_replay import (
     omp_session_fields,
     source_ref_payload,
 )
-from tests.native_gate_retry import BUDGET_MISS_REASONS, RetryApprovals, review_with_unavailable_retry
+from tests.native_gate_retry import (
+    BUDGET_MISS_REASONS,
+    RetryApprovals,
+    forget_browser_sessions,
+    review_with_unavailable_retry,
+)
 from tests.outbound_network_guard import outbound_network_attempts
 
 pytestmark = pytest.mark.usefixtures("native_hook_force")
@@ -362,6 +367,7 @@ def _prompt_payload(case: GateCase, fixture: BenignFixture) -> dict[str, object]
 
 
 def _review(case: GateCase, fixture: BenignFixture, worker: HookWorker) -> tuple[dict[str, object], int]:
+    forget_browser_sessions(worker.store)
     before = worker.store.count_approval_requests(status=None)
     approvals = RetryApprovals(worker.store)
 
