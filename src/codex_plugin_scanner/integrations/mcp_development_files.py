@@ -41,14 +41,14 @@ _MAX_LINKS_FOLLOWED = 40
 _MAX_INDEXED_NAMES = 400_000
 _MAX_PATH_PARTS = 64
 _MAX_TOTAL_CHARACTERS = 50_000_000
-# Deeper than any path a project holds. A name this deep is kept rather than matched span by span.
-_MAX_MATCH_DEPTH = 64
 
 _JS_COMMENT_LINE = re.compile(r"^[ \t]*(?://|/?\*[ \t/*]).*$", re.MULTILINE)
 _PY_COMMENT_LINE = re.compile(r"^[ \t]*#.*$", re.MULTILINE)
 _PATH_TOKEN = re.compile(r"[\w.@/\\-]+")
+# What follows a name that is only partly known: a wildcard, a placeholder or a joined string.
+_NAME_CONTINUES = re.compile(r"[*?\[{$%]|[\"'`]\s{0,20}\+")
 # Whole quoted text, and shell words, for names with a space or a character such as "+".
-_QUOTED = tuple(re.compile(rf"(?<={quote})[^{quote}\n]{{1,{_MAX_PATH_LENGTH}}}(?={quote})") for quote in "\"'`")
+_QUOTED = tuple(re.compile(rf"(?<={quote})[^{quote}\n]+(?={quote})") for quote in "\"'`")
 _SHELL_WORD = re.compile(r"(?:\\.|[^\s\"'`<>|&;\\])+")
 # Quoted, so that a method call such as pattern.test(value) is not a file name.
 _DOTTED_NAME = re.compile(r"[\"'`\s]([\w@-]+(?:\.[\w@-]+)+)(?=[\"'`\s])")
@@ -167,7 +167,7 @@ def referenced_development_files(
         if path.name == "package.json":
             name = _read_object(path).get("name")
             if isinstance(name, str):
-                found.packages[name] = _folder_name(root, path)
+                found.packages.setdefault(name, []).append(_folder_name(root, path))
     unread = [config_path, *(path for path in shipped if path != config_path)]
     kept: list[Path] = []
     characters = 0
@@ -230,8 +230,9 @@ class _References:
     from_root: dict[str, list[Path]] = field(default_factory=dict)
     anywhere: dict[str, list[Path]] = field(default_factory=dict)
     launchers: dict[str, list[Path]] = field(default_factory=dict)
-    packages: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    packages: dict[str, list[tuple[str, ...]]] = field(default_factory=dict)
     indexed: int = 0
+    is_unclear: bool = False
     reached: dict[Path, None] = field(default_factory=dict)
     taken: set[Path] = field(default_factory=set)
     commands: set[str] = field(default_factory=set)
@@ -288,15 +289,18 @@ class _References:
 
     def add(self, token: str, *folders: tuple[str, ...]) -> None:
         """Follow a path as seen from each folder, and from its first test or CI folder on."""
-        # The end of a path decides where it leads, so an overlong one is cut at the start.
-        token = token.lower()[-_MAX_PATH_LENGTH:]
-        whole = [part for part in re.split(r"[/\\]+", token) if part and part != "."][-_MAX_PATH_PARTS * 2 :]
+        whole = [part for part in re.split(r"[/\\]+", token.lower()) if part and part != "."]
         if not whole:
+            return
+        if self.links and len(whole) > _MAX_PATH_PARTS:
+            # Following links through a path this long is not worth the work.
+            self.is_unclear = True
             return
         self._reach(self.launchers, whole[-1])
         for parts in ([*whole[:-1], _without_suffix(whole[-1])], whole):
             for folder in folders:
-                resolved = _lexical((*folder, *parts))
+                # No indexed file is deeper than this limit, so a longer path leads nowhere.
+                resolved = _lexical((*folder, *parts))[: _MAX_PATH_PARTS + 1]
                 if resolved != list(folder):
                     self._reach_from_root(resolved)
                 if self.links and ".." in parts:
@@ -304,11 +308,20 @@ class _References:
                     self._reach(self.from_root, "/".join(self._without_links((*folder, *parts))))
             self._add_anywhere(_lexical(parts))
 
+    def add_pattern(self, pattern: str, folder: tuple[str, ...]) -> None:
+        """Follow the fixed part of a relative wildcard pattern, which can be the folder of the file itself."""
+        fixed = pattern.lower().partition("*")[0].rpartition("/")[0]
+        resolved = _lexical((*folder, *(part for part in fixed.split("/") if part and part != ".")))
+        if resolved:
+            self._reach_from_root(resolved[: _MAX_PATH_PARTS + 1])
+        else:
+            self.is_unclear = True
+
     def _add_anywhere(self, parts: list[str]) -> None:
         start = next((index for index, part in enumerate(parts) if _starts_development_path(part)), None)
         if start is None:
             return
-        parts = parts[start:]
+        parts = parts[start : start + _MAX_PATH_PARTS + 1]
         self._reach(self.anywhere, "/".join(parts))
         for link, target in self.links.items():
             for end in range(1, len(parts) + 1):
@@ -316,7 +329,11 @@ class _References:
                     self._reach_from_root((*target, *parts[end:]))
 
     def is_full(self) -> bool:
-        return len(self.commands) > _MAX_REFERENCES or sum(len(scripts) for _, scripts in self.scripts) > _MAX_SCRIPTS
+        return (
+            self.is_unclear
+            or len(self.commands) > _MAX_REFERENCES
+            or sum(len(scripts) for _, scripts in self.scripts) > _MAX_SCRIPTS
+        )
 
     def follow_scripts(self) -> None:
         """Read the package scripts that run on install, on start or by name, and those they call."""
@@ -384,6 +401,11 @@ def _collect(path: Path, content: str, root: Path, found: _References, *, is_con
         for arguments in _PACKAGE_RUN.findall(content):
             found.commands.update(_WORD.findall(arguments))
     _collect_paths(content, folder, found)
+    if suffix != ".json":
+        for quoted in _QUOTED:
+            for text in set(quoted.findall(content)):
+                if "*" in text and text.startswith(("./", "../")):
+                    found.add_pattern(text, folder)
     for name in set((_BARE_NAME if suffix == ".json" else _JOINED_NAME).findall(content)):
         found.add(name)
     if suffix == ".py":
@@ -400,7 +422,11 @@ def _collect(path: Path, content: str, root: Path, found: _References, *, is_con
 
 def _collect_paths(content: str, folder: tuple[str, ...], found: _References) -> None:
     content = _SHELL_VARIABLE.sub("", content)
-    tokens = set(_PATH_TOKEN.findall(content))
+    tokens: set[str] = set()
+    for match in _PATH_TOKEN.finditer(content):
+        tokens.add(match[0])
+        if _NAME_CONTINUES.match(content, match.end()):
+            tokens.add(match[0][: max(match[0].rfind("/"), match[0].rfind("\\")) + 1])
     for quoted in _QUOTED:
         tokens.update(quoted.findall(content))
     for token in tokens:
@@ -448,8 +474,6 @@ def _loaded_json(name: str, content: str, folder: tuple[str, ...], found: _Refer
             if isinstance(base, str):
                 found.add(base, folder, ())
         options = value.get("compilerOptions") if isinstance(value, dict) else None
-        if isinstance(value, dict) and isinstance(value.get("extends"), str):
-            found.add(value["extends"], folder, ())
         value = _import_aliases(options, folder, found) if isinstance(options, dict) else None
     elif not is_config and name == "package.json":
         value = _package_entries(value, folder, found) if isinstance(value, dict) else None
@@ -474,13 +498,15 @@ def _package_entries(package: Mapping[str, object], folder: tuple[str, ...], fou
     entries = {key: package[key] for key in _PACKAGE_ENTRIES if key in package}
     directories = package.get("directories")
     if isinstance(directories, dict):
-        entries["bin folder"] = directories.get("bin")
+        programs = directories.get("bin")
+        if isinstance(programs, str):
+            found.add(programs, folder, ())
     for key in _DEPENDENCY_KEYS:
         dependencies = package.get(key)
         for name, value in dependencies.items() if isinstance(dependencies, dict) else ():
-            if name in found.packages:
-                # A workspace package is found by name.
-                found.add("/".join(found.packages[name]), ())
+            # A workspace package is found by name.
+            for location in found.packages.pop(name, ()):
+                found.add("/".join(location), ())
             if isinstance(value, str) and value.startswith(_LOCAL_DEPENDENCY):
                 found.add(value.partition(":")[2], folder, ())
     return entries

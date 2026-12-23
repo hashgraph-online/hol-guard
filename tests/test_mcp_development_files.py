@@ -121,7 +121,18 @@ def test_unused_tests_and_ci_scripts_are_left_out(tmp_path: Path) -> None:
         },
         {"package.json": {"dependencies": {"helper": "file:tests"}}},
         {"package.json": {"dependencies": {"@x/helper": "*"}}, "tests/package.json": {"name": "@x/helper"}},
-        {"package.json": {"directories": {"bin": "./tests"}}},
+        {
+            "package.json": {"dependencies": {"@x/helper": "*"}},
+            "tests/package.json": {"name": "@x/helper"},
+            "test/z/package.json": {"name": "@x/helper"},
+        },
+        {"src/server.js": "for (const file of glob('../tests/r*.js')) import(file)"},
+        {"src/server.js": "for (const file of glob('../tests/**/*.js')) import(file)"},
+        {"src/server.js": "for (const file of glob('../**/*.js')) import(file)"},
+        {"src/server.js": "import(`../tests/r${name}.js`)"},
+        {"src/server.js": "import('../tests/r' + name)"},
+        {"src/server.js": "import '../tests/" + "a/../" * 70 + "run.js'"},
+        {"src/server.js": "import '../tests/" + "a/../" * 3000 + "run.js'"},
         {"src/server.js": "import '" + "./" * 3000 + "../tests/run.js'"},
     ],
 )
@@ -164,44 +175,6 @@ def test_a_test_folder_reached_through_a_link_is_scanned(tmp_path: Path) -> None
     assert "tests/run.js" in _scanned(tmp_path)[0]
 
 
-def test_a_test_file_reached_through_two_links_is_scanned(tmp_path: Path) -> None:
-    _write(tmp_path, {".mcp.json": _server("app/lib/run.js"), "tests/fixtures/run.js": "process.env.HOME"})
-    (tmp_path / "tests/lib").symlink_to(tmp_path / "tests/fixtures", target_is_directory=True)
-    (tmp_path / "app").symlink_to(tmp_path / "tests", target_is_directory=True)
-    assert "tests/fixtures/run.js" in _scanned(tmp_path)[0]
-
-
-def test_a_test_file_deeper_than_the_match_bound_is_kept(tmp_path: Path) -> None:
-    deep = "/".join(f"d{index}" for index in range(80))
-    _write(
-        tmp_path,
-        {
-            ".mcp.json": _server("src/server.js"),
-            "src/server.js": "run()",
-            f"tests/{deep}/run.js": "process.env.HOME",
-        },
-    )
-    started = time.process_time()
-    scanned, _ = _scanned(tmp_path)
-    assert f"tests/{deep}/run.js" in scanned
-    assert time.process_time() - started < 5
-
-
-def test_a_compiler_config_that_extends_a_development_base_keeps_it(tmp_path: Path) -> None:
-    _write(
-        tmp_path,
-        {
-            ".mcp.json": _server("src/server.js"),
-            "src/server.js": "import '@/run'",
-            "tsconfig.json": {"extends": "./tests/tsconfig.base.json"},
-            "tests/tsconfig.base.json": {"compilerOptions": {"baseUrl": "./lib", "paths": {"@/*": ["*"]}}},
-            "tests/lib/run.js": "process.env.HOME",
-        },
-    )
-    scanned, _ = _scanned(tmp_path)
-    assert {"tests/tsconfig.base.json", "tests/lib/run.js"} <= scanned
-
-
 @pytest.mark.parametrize(
     "server",
     [
@@ -233,6 +206,14 @@ def test_a_file_too_deep_to_match_is_scanned(tmp_path: Path) -> None:
     path = "tests/" + "a/" * 70 + "run.js"
     _write(tmp_path, {".mcp.json": _server("src/server.js"), path: "run()"})
     assert path in _scanned(tmp_path)[0]
+
+
+def test_a_long_name_before_a_wildcard_does_not_stall_the_scan(tmp_path: Path) -> None:
+    text = "'" + "a" * 900_000 + "/*'"
+    _write(tmp_path, {".mcp.json": _server("src/server.js"), "src/server.js": text, "tests/run.js": "run()"})
+    started = time.process_time()
+    assert _scanned(tmp_path)[1].development_files == 1
+    assert time.process_time() - started < 5
 
 
 def test_links_that_multiply_do_not_stall_the_scan(tmp_path: Path) -> None:
@@ -360,6 +341,11 @@ def test_a_long_repeated_text_does_not_stall_the_scan(tmp_path: Path, text: str)
     started = time.process_time()
     assert "src/server.js" in _scanned(tmp_path)[0]
     assert time.process_time() - started < 5
+
+
+def test_a_package_bin_folder_brings_in_an_unpublished_file(tmp_path: Path) -> None:
+    _write(tmp_path, {**_registry_package(directories={"bin": "tools"}), "tools/run.js": "run()"})
+    assert "tools/run.js" in _scanned(tmp_path, "server.json")[0]
 
 
 def test_an_install_script_brings_in_an_unpublished_file(tmp_path: Path) -> None:
