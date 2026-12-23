@@ -1,0 +1,165 @@
+//! Whether anything that runs after a kept value could read it from the
+//! environment. `J=$(gh run view 5 --json jobs)` under a name the session
+//! already exports hands the value to every program the chain starts later.
+//! The projection drops the assignment, so it holds only when those programs
+//! are ones the name means nothing to.
+
+use super::scan::{assignment_name, listed, words};
+use super::ShellCommandSubstitution;
+
+/// Programs that read or print, and take nothing from their environment that
+/// chooses what they run but settings [`plain_name`](super::plain_name)
+/// refuses. The few forms that start a program, as `rg --pre` and `system()`
+/// in `awk`, are refused where those programs are judged, and by
+/// [`starts_program`] here.
+const ENVIRONMENT_BLIND: &str = ": [ [[ awk basename cat cksum cmp column comm curl cut date df \
+    diff dirname du echo egrep false fgrep fold grep head id jq ls lsof md5 md5sum nl paste pgrep \
+    printf ps pwd readlink realpath rev rg sed seq sha256sum shasum sleep sort stat tac tail test \
+    tr true uname uniq wc whoami";
+
+/// Words that stand ahead of a command, or close a loop or a branch.
+const LEADING_WORDS: &str = "! do done elif else fi if then until while";
+
+/// Options of `find` that start a program.
+const FIND_RUNS: &str = "-exec -execdir -ok -okdir";
+
+/// `gh` groups and the subcommands of each that read from GitHub and start
+/// no Git command. `gh` reads `GH_*`, its pager, editor and browser from the
+/// environment, and [`plain_name`](super::plain_name) refuses all of them.
+const GH_GROUPS: &str = "issue pr release repo run workflow";
+const GH_READS: &str = "checks list view";
+
+/// Whether an argument of a listed program has it start another one.
+fn starts_program(program: &str, arguments: &[String]) -> bool {
+    let marks: &[&str] = match program {
+        "awk" => &["system", "|", "ENVIRON", "-f"],
+        "rg" => &["--pre", "--hostname-bin"],
+        "sort" => &["--compress-program"],
+        _ => return false,
+    };
+    arguments
+        .iter()
+        .any(|word| marks.iter().any(|mark| word.contains(mark)))
+}
+
+/// Whether every command from `start` to the end of the text ignores an
+/// exported capitalised name: one of [`ENVIRONMENT_BLIND`], or a Git read
+/// that starts no hook or helper. Removing such an assignment from the chain
+/// then changes nothing a later program reads.
+pub(super) fn exported_name_unread(
+    masked: &[char],
+    spans: &[ShellCommandSubstitution],
+    start: usize,
+) -> bool {
+    body_unread(masked, spans, start, 0)
+}
+
+/// The most substitutions inside substitutions [`body_unread`] follows.
+const MAX_NESTING: usize = 4;
+
+fn body_unread(
+    masked: &[char],
+    spans: &[ShellCommandSubstitution],
+    start: usize,
+    depth: usize,
+) -> bool {
+    if start >= masked.len() {
+        return true;
+    }
+    // A later substitution runs its program in a subshell that inherits the
+    // exported name, wherever it sits: a word, an argument or a redirect, so
+    // its own commands answer to the same test.
+    let later_bodies_unread = spans.iter().filter(|span| span.start >= start).all(|span| {
+        let Some(body) = masked.get(span.body_start..span.body_end) else {
+            return false;
+        };
+        let text: String = body.iter().collect();
+        let inner = crate::shell_structure::extract_command_substitution_spans(&text);
+        depth < MAX_NESTING && body_unread(body, &inner, 0, depth + 1)
+    });
+    if !later_bodies_unread {
+        return false;
+    }
+    // `${NAME}` is no group, so braces do not end a command here; a group
+    // opened with `{` is its own first word and refused below.
+    let begins = list_begins(masked, spans);
+    let mut starts: Vec<usize> = begins[start..].to_vec();
+    starts.dedup();
+    starts.iter().all(|&begin| {
+        let end = begins
+            .iter()
+            .rposition(|&other| other == begin)
+            .map_or(begin, |at| at + 1);
+        let Some(words) = words(masked, spans, begin.max(start), end) else {
+            return false;
+        };
+        let words: Vec<String> = words
+            .iter()
+            .map(|word| word.replace(['"', '\'', '\\'], ""))
+            .skip_while(|word| listed(LEADING_WORDS, word))
+            .skip_while(|word| {
+                word.split_once('=')
+                    .is_some_and(|(name, _)| assignment_name(name))
+            })
+            .collect();
+        command_unread(&words)
+    })
+}
+
+/// Whether the command `words` spell cannot read an exported name.
+fn command_unread(words: &[String]) -> bool {
+    let Some((program, arguments)) = words.split_first() else {
+        return true;
+    };
+    match program.as_str() {
+        "git" => crate::command_compatibility::git_read_starts_no_user_program(arguments),
+        "gh" => match arguments {
+            [verb, ..] if verb == "api" => true,
+            [group, verb, ..] => listed(GH_GROUPS, group) && listed(GH_READS, verb),
+            _ => false,
+        },
+        // The words of a loop, whose body is read as commands of its own.
+        "for" => arguments.get(1).is_some_and(|word| word == "in"),
+        "find" => !arguments.iter().any(|word| listed(FIND_RUNS, word)),
+        "xargs" => {
+            let options = arguments
+                .iter()
+                .take_while(|word| word.starts_with('-'))
+                .count();
+            command_unread(&arguments[options..])
+        }
+        _ => listed(ENVIRONMENT_BLIND, program) && !starts_program(program, arguments),
+    }
+}
+
+/// [`command_begins`] without braces: where each command starts, split only
+/// at list, pipeline and subshell operators.
+fn list_begins(masked: &[char], spans: &[ShellCommandSubstitution]) -> Vec<usize> {
+    let (mut single, mut double, mut escaped) = (false, false, false);
+    let mut begin = 0;
+    let mut begins = Vec::with_capacity(masked.len());
+    for (at, &character) in masked.iter().enumerate() {
+        begins.push(begin);
+        if spans.iter().any(|span| span.start <= at && at < span.end) {
+            continue;
+        }
+        if escaped {
+            escaped = false;
+        } else if single {
+            single = character != '\'';
+        } else {
+            match character {
+                '\\' => escaped = true,
+                '\'' if !double => single = true,
+                '"' => double = !double,
+                ';' | '&' | '|' | '\n' | '(' | ')' if !double => begin = at + 1,
+                _ => {}
+            }
+        }
+    }
+    begins
+}
+
+#[cfg(test)]
+#[path = "chain_literals_assigned_exported_tests.rs"]
+mod tests;
