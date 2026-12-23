@@ -126,10 +126,28 @@ def test_python_code_execution_stays_critical(tmp_path, source):
     assert _review(tmp_path, source) == Severity.CRITICAL
 
 
-@pytest.mark.parametrize("sibling", ["import pandas\n", "from builtins import eval as run\n", "#" * (128 * 1024 + 1)])
-def test_evaluator_in_a_sibling_module_stays_critical(tmp_path, sibling):
+@pytest.mark.parametrize(
+    "sibling",
+    [
+        "import pandas\n",
+        "from builtins import eval as run\n",
+        "class Tool:\n    def eval(self, text):\n        exec(text)\n",
+        "class Tool:\n    def eval(self, text):\n        return self.run(text)\n",
+        "class Tool:\n    pass\nTool.eval = run\n",
+        "class Tool:\n    eval = run\n",
+        "run = exec\n",
+        "def broken(:\n",
+        "#" * (128 * 1024 + 1),
+    ],
+)
+def test_python_code_in_a_sibling_module_stays_critical(tmp_path, sibling):
     (tmp_path / "helpers.py").write_text(sibling)
     assert _review(tmp_path, "from helpers import load\nload().eval(text)\n") == Severity.CRITICAL
+
+
+def test_harmless_sibling_module_does_not_keep_the_finding_critical(tmp_path):
+    (tmp_path / "helpers.py").write_text("import re\n# Reads values through eval.\nPATTERN = re.compile('a')\n")
+    assert _review(tmp_path, "import typst\ntypst.Compiler().eval(text)\n") == Severity.MEDIUM
 
 
 def test_other_findings_are_unchanged(tmp_path):

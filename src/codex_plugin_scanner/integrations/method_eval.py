@@ -167,15 +167,29 @@ class _Libraries:
         return self.knows(node.func, scope, depth + 1)
 
 
-def _mentions_python_evaluator(root: Path) -> bool:
-    """Check every Python file, because a value may come from another module of the same plugin."""
+def _names_a_member_eval(node: ast.AST) -> bool:
+    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+        return node.name == "eval"
+    if isinstance(node, ast.Attribute):
+        return node.attr == "eval" and not isinstance(node.ctx, ast.Load)
+    return isinstance(node, ast.Name) and node.id == "eval" and not isinstance(node.ctx, ast.Load)
+
+
+def _plugin_runs_python_code(root: Path) -> bool:
+    """Check every Python file, because an object may come from another module of the same plugin."""
     try:
         paths = list(islice(root.rglob("*.py"), _MAX_PROJECT_FILES + 1))
-        return len(paths) > _MAX_PROJECT_FILES or any(
-            _EVALUATOR_TEXT.search(read_text_file_within_root(root, path, max_bytes=_LIMIT)) for path in paths
-        )
-    except (OSError, ValueError):
+        if len(paths) > _MAX_PROJECT_FILES:
+            return True
+        for path in paths:
+            content = read_text_file_within_root(root, path, max_bytes=_LIMIT)
+            if has_source_encoding(content) or _CODE_TEXT.search(content) or _EVALUATOR_TEXT.search(content):
+                return True
+            if any(_reaches_python_code(node) or _names_a_member_eval(node) for node in ast.walk(ast.parse(content))):
+                return True
+    except (OSError, SyntaxError, ValueError, RecursionError, OverflowError):
         return True
+    return False
 
 
 def method_eval_lines(content: str) -> dict[int, Severity]:
@@ -221,7 +235,7 @@ def method_eval_lines(content: str) -> dict[int, Severity]:
 def review_method_evals(root: Path, findings: list[Finding]) -> list[Finding]:
     """Lower critical `eval` matches that the source shows to be calls to a library method."""
     cache: dict[str, dict[int, Severity]] = {}
-    evaluator_nearby: bool | None = None
+    plugin_runs_code: bool | None = None
     output: list[Finding] = []
     for item in findings:
         path = item.file_path
@@ -239,9 +253,9 @@ def review_method_evals(root: Path, findings: list[Finding]) -> list[Finding]:
                     cache[path] = {}
             lines = cache.get(path, {})
             if Severity.MEDIUM in lines.values():
-                if evaluator_nearby is None:
-                    evaluator_nearby = _mentions_python_evaluator(root)
-                if evaluator_nearby:
+                if plugin_runs_code is None:
+                    plugin_runs_code = _plugin_runs_python_code(root)
+                if plugin_runs_code:
                     lines = {}
             severity = lines.get(item.line_number)
             if severity == Severity.INFO:
