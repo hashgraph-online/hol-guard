@@ -2211,10 +2211,12 @@ impl RuntimeRunnerApi for ResidentRuntimeRunner {
                 message: m,
                 retryable: false,
             },
-            EvalError::Validation(m) | EvalError::HttpStatus(429, m) => LocalSupplyChainError::NotAvailable {
-                message: m,
-                retryable: true,
-            },
+            EvalError::Validation(m) | EvalError::HttpStatus(429, m) => {
+                LocalSupplyChainError::NotAvailable {
+                    message: m,
+                    retryable: true,
+                }
+            }
             other => LocalSupplyChainError::NotAvailable {
                 message: other.to_string(),
                 retryable: true,
