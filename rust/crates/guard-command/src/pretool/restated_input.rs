@@ -77,7 +77,9 @@ fn pipe_one(text: &str, simple: &Simple) -> Option<String> {
         return None;
     };
     let program = simple.words.first()?;
+    // `printf` would take over a redirect written ahead of the program.
     if simple.other_input
+        || simple.leading_output
         || program.start > *operator
         || !READERS.contains(&&text[program.start..program.end])
     {

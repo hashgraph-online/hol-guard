@@ -58,6 +58,10 @@ fn other_here_strings_stay_as_written() {
         "grep x <<<plain",
         r#"echo 'grep x <<<"$o"'"#,
         r#"<<<"$o" grep x"#,
+        // `printf` would take over an output redirect ahead of the program.
+        r#">out grep x <<<"$o""#,
+        r#"echo a; 2>&1 >out grep x <<<"$o""#,
+        r#"2>/dev/null grep x <<<"$o""#,
     ] {
         assert_eq!(here_strings_piped(text), None, "{text}");
     }

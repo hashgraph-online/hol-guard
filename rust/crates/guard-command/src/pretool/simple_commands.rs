@@ -36,6 +36,8 @@ pub(crate) struct Simple {
     pub(crate) here_strings: Vec<(usize, Word)>,
     /// Whether it also takes input with `<`, or names a descriptor for one.
     pub(crate) other_input: bool,
+    /// Whether an output redirect comes ahead of its program.
+    pub(crate) leading_output: bool,
 }
 
 /// Every simple command in `text`, those inside a substitution before the one
@@ -91,6 +93,7 @@ impl Scan<'_> {
             match value {
                 '&' if self.starts("&>") => {
                     self.at += 1;
+                    current.leading_output |= current.words.is_empty();
                     self.output(depth)?;
                 }
                 // Two of these in a row part nothing more than one does.
@@ -111,7 +114,10 @@ impl Scan<'_> {
                 }
                 '(' | ')' | '#' => return None,
                 '<' => self.input(&mut current, depth)?,
-                '>' => self.output(depth)?,
+                '>' => {
+                    current.leading_output |= current.words.is_empty();
+                    self.output(depth)?;
+                }
                 _ => {
                     let word = self.word(depth)?;
                     let text = &self.text[word.start..word.end];
