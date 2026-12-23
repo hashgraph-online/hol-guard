@@ -140,19 +140,24 @@ fn tool_rows(
         .get("tools")
         .and_then(Value::as_array)
         .ok_or(ERR_INVALID)?;
-    Ok(
-        tools::reported_tools(tools, last, now, detail)?
-            .into_iter()
-            .take(MAX_TOOLS)
-            .map(|(harness, mut tool)| {
-                let owned = facts.harnesses.get(&harness);
-                tool.insert("artifactCount".to_owned(), Value::from(owned.map_or(0, |f| f.count)));
-                tool.insert("inventoryDigest".to_owned(),
-                    Value::from(owned.map_or_else(|| item_digest(std::iter::empty()), |f| f.digest.clone())));
-                Value::Object(tool)
-            })
-            .collect(),
-    )
+    Ok(tools::reported_tools(tools, last, now, detail)?
+        .into_iter()
+        .take(MAX_TOOLS)
+        .map(|(harness, mut tool)| {
+            let owned = facts.harnesses.get(&harness);
+            tool.insert(
+                "artifactCount".to_owned(),
+                Value::from(owned.map_or(0, |f| f.count)),
+            );
+            tool.insert(
+                "inventoryDigest".to_owned(),
+                Value::from(
+                    owned.map_or_else(|| item_digest(std::iter::empty()), |f| f.digest.clone()),
+                ),
+            );
+            Value::Object(tool)
+        })
+        .collect())
 }
 
 /// `build_fleet_posture_state` after collection: plan, assemble and fit.
@@ -192,13 +197,20 @@ pub(crate) fn build_prepared(args: &Map<String, Value>, data: &Value) -> KindRes
 }
 
 fn assemble_report(
-    args: &Map<String, Value>, last: Option<&Map<String, Value>>, now: i64,
-    stored: Option<&Map<String, Value>>, plan_source: &PreparedPlan, facts: &InventoryFacts,
+    args: &Map<String, Value>,
+    last: Option<&Map<String, Value>>,
+    now: i64,
+    stored: Option<&Map<String, Value>>,
+    plan_source: &PreparedPlan,
+    facts: &InventoryFacts,
 ) -> KindResult {
     let now_text = iso(now).ok_or(ERR_INVALID)?;
     let detail = flag(args, "detail")?;
-    let max_payload_bytes = args.get("max_payload_bytes").and_then(Value::as_u64)
-        .and_then(|bytes| usize::try_from(bytes).ok()).ok_or(ERR_INVALID)?;
+    let max_payload_bytes = args
+        .get("max_payload_bytes")
+        .and_then(Value::as_u64)
+        .and_then(|bytes| usize::try_from(bytes).ok())
+        .ok_or(ERR_INVALID)?;
     let sections = Sections {
         collected_at: now_text.clone(),
         client: tools::client_section(args.get("client").ok_or(ERR_INVALID)?)?,

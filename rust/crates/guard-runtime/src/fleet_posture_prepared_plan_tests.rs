@@ -11,7 +11,10 @@ fn item(index: usize, path: usize) -> Map<String, Value> {
         "version": null, "hash": format!("sha256:{index:064x}"), "source": "project",
         "pathHash": format!("sha256:{path:064x}"),
         "firstSeenAt": "2026-01-01T00:00:00Z", "lastSeenAt": "2026-01-01T00:00:00Z",
-    }).as_object().unwrap().clone()
+    })
+    .as_object()
+    .unwrap()
+    .clone()
 }
 
 fn assert_same(old: &Plan, new: &Plan, stored: Option<&Map<String, Value>>) {
@@ -25,10 +28,22 @@ fn assert_same(old: &Plan, new: &Plan, stored: Option<&Map<String, Value>>) {
     let new_patch = items_patch(stored, &new.next_items);
     assert_eq!(old_patch, new_patch);
     // Map equality alone cannot prove preserve_order exact serialization.
-    assert_eq!(serde_json::to_string(&old.items).unwrap(), serde_json::to_string(&new.items).unwrap());
-    assert_eq!(serde_json::to_string(&old.removed).unwrap(), serde_json::to_string(&new.removed).unwrap());
-    assert_eq!(serde_json::to_string(&old.next_items).unwrap(), serde_json::to_string(&new.next_items).unwrap());
-    assert_eq!(serde_json::to_string(&old_patch).unwrap(), serde_json::to_string(&new_patch).unwrap());
+    assert_eq!(
+        serde_json::to_string(&old.items).unwrap(),
+        serde_json::to_string(&new.items).unwrap()
+    );
+    assert_eq!(
+        serde_json::to_string(&old.removed).unwrap(),
+        serde_json::to_string(&new.removed).unwrap()
+    );
+    assert_eq!(
+        serde_json::to_string(&old.next_items).unwrap(),
+        serde_json::to_string(&new.next_items).unwrap()
+    );
+    assert_eq!(
+        serde_json::to_string(&old_patch).unwrap(),
+        serde_json::to_string(&new_patch).unwrap()
+    );
 }
 
 fn setup(n: usize) -> (BTreeMap<String, Map<String, Value>>, Map<String, Value>) {
@@ -71,19 +86,36 @@ fn every_limit_prepared_and_roundtrip_matches_original_planner() {
             let last = json!({"fullStreaming":resuming, "fullSentAt":iso(NOW).unwrap()});
             let last = last.as_object().unwrap();
             for detail in [false, true] {
-                let request = Request { current:&current, previous:previous_items(Some(&stored)),
-                    last:Some(last), force_full, detail, now:NOW };
+                let request = Request {
+                    current: &current,
+                    previous: previous_items(Some(&stored)),
+                    last: Some(last),
+                    force_full,
+                    detail,
+                    now: NOW,
+                };
                 let prepared = request.prepare();
                 assert_eq!(prepared.current_count(), n);
                 let wire = prepared.to_wire().unwrap();
-                let decoded = PreparedPlan::from_wire(&wire, Some(last),
-                    previous_items(Some(&stored)), force_full, detail, NOW).unwrap();
+                let decoded = PreparedPlan::from_wire(
+                    &wire,
+                    Some(last),
+                    previous_items(Some(&stored)),
+                    force_full,
+                    detail,
+                    NOW,
+                )
+                .unwrap();
                 for limit in 1..=MAX_ITEMS_PER_SYNC {
                     let old = request.plan(limit);
                     assert_same(&old, &prepared.plan(limit), Some(&stored));
                     assert_same(&old, &decoded.plan(limit), Some(&stored));
                 }
-                assert_same(&request.digest_only(), &decoded.digest_only(), Some(&stored));
+                assert_same(
+                    &request.digest_only(),
+                    &decoded.digest_only(),
+                    Some(&stored),
+                );
             }
         }
     }
@@ -93,12 +125,25 @@ fn every_limit_prepared_and_roundtrip_matches_original_planner() {
 fn first_and_weekly_refresh_share_existing_full_boundary() {
     let (current, stored) = setup(251);
     let old_last = json!({"fullSentAt":"2020-01-01T00:00:00Z"});
-    for (last, prior) in [(None,None),(old_last.as_object(),Some(&stored))] {
-        let request = Request { current:&current, previous:previous_items(prior), last,
-            force_full:false, detail:true, now:NOW };
+    for (last, prior) in [(None, None), (old_last.as_object(), Some(&stored))] {
+        let request = Request {
+            current: &current,
+            previous: previous_items(prior),
+            last,
+            force_full: false,
+            detail: true,
+            now: NOW,
+        };
         let prepared = request.prepare();
-        let decoded = PreparedPlan::from_wire(&prepared.to_wire().unwrap(), last,
-            previous_items(prior), false, true, NOW).unwrap();
+        let decoded = PreparedPlan::from_wire(
+            &prepared.to_wire().unwrap(),
+            last,
+            previous_items(prior),
+            false,
+            true,
+            NOW,
+        )
+        .unwrap();
         for limit in [1, 249, 250] {
             assert_same(&request.plan(limit), &decoded.plan(limit), prior);
         }
@@ -109,12 +154,23 @@ fn first_and_weekly_refresh_share_existing_full_boundary() {
 fn wire_declines_unsupported_prior_but_raw_still_matches() {
     let current = BTreeMap::new();
     let stored: Map<String, Value> = (0..=MAX_WIRE_PRIOR)
-        .map(|i| (i.to_string(), json!({}))).collect();
-    let request = Request { current:&current, previous:previous_items(Some(&stored)), last:None,
-        force_full:false, detail:false, now:NOW };
+        .map(|i| (i.to_string(), json!({})))
+        .collect();
+    let request = Request {
+        current: &current,
+        previous: previous_items(Some(&stored)),
+        last: None,
+        force_full: false,
+        detail: false,
+        now: NOW,
+    };
     let prepared = request.prepare();
     assert!(prepared.to_wire().is_err());
-    assert_same(&request.digest_only(), &prepared.digest_only(), Some(&stored));
+    assert_same(
+        &request.digest_only(),
+        &prepared.digest_only(),
+        Some(&stored),
+    );
 }
 
 #[test]
@@ -122,11 +178,25 @@ fn wire_rejects_bad_shapes_keys_indices_and_flag_changes() {
     let (current, stored) = setup(10);
     let last = json!({"fullStreaming":false,"fullSentAt":iso(NOW).unwrap()});
     let last = last.as_object().unwrap();
-    let request = Request { current:&current, previous:previous_items(Some(&stored)), last:Some(last),
-        force_full:true, detail:true, now:NOW };
+    let request = Request {
+        current: &current,
+        previous: previous_items(Some(&stored)),
+        last: Some(last),
+        force_full: true,
+        detail: true,
+        now: NOW,
+    };
     let wire = request.prepare().to_wire().unwrap();
-    let decode = |value: &Value| PreparedPlan::from_wire(value, Some(last),
-        previous_items(Some(&stored)), true, true, NOW);
+    let decode = |value: &Value| {
+        PreparedPlan::from_wire(
+            value,
+            Some(last),
+            previous_items(Some(&stored)),
+            true,
+            true,
+            NOW,
+        )
+    };
     assert!(decode(&wire).is_ok());
     assert!(!wire["reset"][0].as_array().unwrap().is_empty());
     assert!(!wire["gone"].as_array().unwrap().is_empty());
@@ -153,14 +223,17 @@ fn wire_rejects_bad_shapes_keys_indices_and_flag_changes() {
     bad["gone"][0]["prior_index"] = wire["reset"][0][0].clone();
     assert!(decode(&bad).is_err());
     let mut bad = wire.clone();
-    bad["reset"][0] = json!([wire["reset"][0][0],wire["reset"][0][0]]);
+    bad["reset"][0] = json!([wire["reset"][0][0], wire["reset"][0][0]]);
     assert!(decode(&bad).is_err());
 
     // Starting-refresh gone must account for all prior keys not reset.
     let mut bad = wire.clone();
     let gone_count = bad["gone_count"].as_u64().unwrap() - 1;
     bad["gone_count"] = json!(gone_count);
-    bad["gone"].as_array_mut().unwrap().truncate(gone_count.min(MAX_ITEMS_PER_SYNC as u64) as usize);
+    bad["gone"]
+        .as_array_mut()
+        .unwrap()
+        .truncate(gone_count.min(MAX_ITEMS_PER_SYNC as u64) as usize);
     assert!(decode(&bad).is_err());
 
     // Prior keys may be arbitrary old text, including malformed entries.
@@ -179,11 +252,18 @@ fn nonstarting_wire_refuses_impossible_shared_or_new_key_counts() {
 
     // Empty prior, one current key: that key must be changed.
     let empty = Map::new();
-    let request = Request { current:&current, previous:Some(empty.clone()), last:Some(last),
-        force_full:false, detail:true, now:NOW };
+    let request = Request {
+        current: &current,
+        previous: Some(empty.clone()),
+        last: Some(last),
+        force_full: false,
+        detail: true,
+        now: NOW,
+    };
     let wire = request.prepare().to_wire().unwrap();
-    let decode = |value: &Value| PreparedPlan::from_wire(value, Some(last),
-        Some(empty.clone()), false, true, NOW);
+    let decode = |value: &Value| {
+        PreparedPlan::from_wire(value, Some(last), Some(empty.clone()), false, true, NOW)
+    };
     assert!(decode(&wire).is_ok());
     let mut bad = wire.clone();
     bad["changed_count"] = json!(0);
@@ -196,11 +276,18 @@ fn nonstarting_wire_refuses_impossible_shared_or_new_key_counts() {
         let row = item(i, i);
         prior.insert(item_key(&row), tracked(&row));
     }
-    let request = Request { current:&current, previous:Some(prior.clone()), last:Some(last),
-        force_full:false, detail:true, now:NOW };
+    let request = Request {
+        current: &current,
+        previous: Some(prior.clone()),
+        last: Some(last),
+        force_full: false,
+        detail: true,
+        now: NOW,
+    };
     let wire = request.prepare().to_wire().unwrap();
-    let decode = |value: &Value| PreparedPlan::from_wire(value, Some(last),
-        Some(prior.clone()), false, true, NOW);
+    let decode = |value: &Value| {
+        PreparedPlan::from_wire(value, Some(last), Some(prior.clone()), false, true, NOW)
+    };
     assert!(decode(&wire).is_ok());
     assert_eq!(wire["gone_count"], json!(2));
     let mut bad = wire.clone();

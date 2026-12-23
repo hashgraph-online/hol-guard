@@ -52,11 +52,17 @@ pub(super) struct Request<'a> {
 
 fn streaming(last: Option<&Map<String, Value>>) -> bool {
     last.and_then(|last| last.get("fullStreaming"))
-        .and_then(Value::as_bool) == Some(true)
+        .and_then(Value::as_bool)
+        == Some(true)
 }
 
 /// A full inventory is due on first send, on request, or after a week.
-fn needs_full(last: Option<&Map<String, Value>>, has_previous: bool, force_full: bool, now: i64) -> bool {
+fn needs_full(
+    last: Option<&Map<String, Value>>,
+    has_previous: bool,
+    force_full: bool,
+    now: i64,
+) -> bool {
     let full_sent_at = last.and_then(|last| timestamp(last.get("fullSentAt")));
     match full_sent_at {
         Some(sent) if has_previous && !force_full => now - sent > FULL_REFRESH_AFTER_MICROS,
@@ -70,7 +76,12 @@ impl Request<'_> {
     }
 
     fn needs_full(&self) -> bool {
-        needs_full(self.last, self.previous.is_some(), self.force_full, self.now)
+        needs_full(
+            self.last,
+            self.previous.is_some(),
+            self.force_full,
+            self.now,
+        )
     }
 
     pub(super) fn prepare(&self) -> PreparedPlan {

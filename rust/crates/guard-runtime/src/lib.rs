@@ -743,10 +743,10 @@ mod guard_store_evidence;
 mod guard_store_exact_cloud_apply;
 mod guard_store_exact_cloud_package;
 mod guard_store_exact_cloud_peek;
+mod guard_store_fleet_prepared_v3;
 mod guard_store_guard_event;
 #[cfg(test)]
 mod guard_store_guard_event_tests;
-mod guard_store_fleet_prepared_v3;
 mod guard_store_inventory;
 #[cfg(test)]
 mod guard_store_inventory_page_tests;
