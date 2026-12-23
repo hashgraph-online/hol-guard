@@ -37,6 +37,7 @@ from pathlib import Path
 import pytest
 
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
+from tests.benign_fp_gate_case import set_case_environment
 from tests.benign_fp_gate_fixture import BenignFixture
 from tests.test_guard_benign_false_positive_gate import (
     _CASES,
@@ -175,8 +176,7 @@ def test_contained_benign_work_runs_as_it_does_on_the_host(
         assert isinstance(command, str)
         cwd = fixture.cwd(case.cwd)
         with pytest.MonkeyPatch.context() as patch, pristine(cwd) as fixture_state:
-            for name, value in case.environment:
-                patch.setenv(name, value)
+            set_case_environment(case, fixture.tokens(), patch)
             result, _approvals = _review(case, fixture, worker)
             routed = _routed_command(result)
             box, reason = _run(routed, cwd) if routed else (None, None)

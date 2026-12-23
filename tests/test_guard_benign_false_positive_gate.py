@@ -32,7 +32,7 @@ from ci.gauntlet.input_evidence import redact_value
 from codex_plugin_scanner.guard.hook_execution_environment import collect_hook_execution_environment
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 from codex_plugin_scanner.guard.store import GuardStore
-from tests.benign_fp_gate_case import GateCase
+from tests.benign_fp_gate_case import GateCase, contained_entry, set_case_environment
 from tests.benign_fp_gate_claude_outputs import GATE_SESSION
 from tests.benign_fp_gate_connectors import allow_ready_cli, assert_connector_setup, connector_groups
 from tests.benign_fp_gate_fixture import BenignFixture, build_fixture, route_codex
@@ -119,6 +119,8 @@ _FIXED_TOOLS = {
     "agent": "Agent",
     # Claude Code's and Qoder's worktree switch: `path` enters one that exists, `name` creates one.
     "enter_worktree": "EnterWorktree",
+    # Claude Code's own edit: a file, the text to replace and its replacement.
+    "claude_edit": "Edit",
     # Claude Code's and Qoder's task board: display text, task ids and a status.
     "task_create": "TaskCreate",
     "task_update": "TaskUpdate",
@@ -192,6 +194,9 @@ def _expand() -> list[GateCase]:
         # same gate, so the case still guards the decision it was written for.
         if entry.get("requires_sandbox") and not _SANDBOX_HOST:
             continue
+        # A row about how Linux boxes read a workspace measures nothing elsewhere.
+        if entry.get("linux_only") and sys.platform != "linux":
+            continue
         for harness in entry["harnesses"]:
             expanded.append(
                 GateCase(
@@ -213,6 +218,8 @@ def _expand() -> list[GateCase]:
                     sandbox_does_not_protect=bool(entry.get("sandbox_does_not_protect", False)),
                     mcp_server=entry.get("mcp_server"),
                     skill_context=entry.get("skill_context"),
+                    input_copies=entry.get("input_copies"),
+                    contained_entry=bool(entry.get("contained_entry", False)),
                 )
             )
     return expanded
@@ -373,6 +380,10 @@ def _review(case: GateCase, fixture: BenignFixture, worker: HookWorker) -> tuple
     payload.update(omp_session_fields(case.case_id, fixture.home))
     if case.tool_response is not None:
         payload["tool_response"] = case.tool_response
+    if case.input_copies is not None:
+        copies = redact_value(case.input_copies, fixture.tokens())
+        assert isinstance(copies, dict)
+        payload.update(copies)
     if case.mcp_server is not None:
         payload["mcp_server"] = case.mcp_server
     if case.skill_context is not None:
@@ -418,7 +429,11 @@ def _review(case: GateCase, fixture: BenignFixture, worker: HookWorker) -> tuple
         )
 
     # Hooks answer from local state: a review that reaches for a remote host fails the case.
-    with outbound_network_attempts() as attempts, pytest.MonkeyPatch.context() as patch:
+    with (
+        outbound_network_attempts() as attempts,
+        pytest.MonkeyPatch.context() as patch,
+        contained_entry(case, fixture.guard_home),
+    ):
         patch.setattr(worker, "_record_native_decision_receipt", capture_receipt)
         directory = TemporaryDirectory(prefix="hol-guard-hook-payload-") if case.encrypted_result else nullcontext()
         with directory as root:
@@ -555,8 +570,7 @@ def test_benign_agent_work_is_allowed_and_negative_controls_are_not(
 ) -> None:
     fixture, worker = gate_environment
     with pytest.MonkeyPatch.context() as patch:
-        for name, value in case.environment:
-            patch.setenv(name, value)
+        set_case_environment(case, fixture.tokens(), patch)
         result, approvals = _review(case, fixture, worker)
     description = _describe(case, result, approvals)
     if case.expect == "not_allow":
@@ -569,6 +583,11 @@ def test_benign_agent_work_is_allowed_and_negative_controls_are_not(
         )
         if case.sandbox_does_not_protect:
             assert not _contained(result), f"negative control was only contained: {description}"
+        assert _reason(result) not in BUDGET_MISS_REASONS, f"native review unavailable: {description}"
+        return
+    if case.expect == "block":
+        assert case.case_id not in _PENDING_FIX, "block cases cannot be pending_fix"
+        assert _hard_denied(result, approvals), f"attack was not blocked outright: {description}"
         assert _reason(result) not in BUDGET_MISS_REASONS, f"native review unavailable: {description}"
         return
     if case.expect == "setup":
