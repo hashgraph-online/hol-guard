@@ -392,7 +392,6 @@ def test_gitar_fork_access_notice_dispatch_posts_only_for_verified_open_forks(
 
 
 def test_security_gate_runs_permission_policy_on_pull_requests() -> None:
-    """Pull-request validation invokes the same permission policy checked by these tests."""
 
     workflow = yaml.safe_load((ROOT / ".github/workflows/security-gates.yml").read_text(encoding="utf-8"))
     # PyYAML's YAML 1.1 loader represents the GitHub Actions `on` key as True.
@@ -457,6 +456,8 @@ def test_policy_isolation_enforces_private_home_and_network_fence(tmp_path: Path
         "HOL_GUARD_TEST_HOME_BASE": str(tmp_path / "isolated"),
         "CODEX_HOME": str(original / "codex"),
         "HOL_GUARD_TEST_ALLOW_BROWSER_OPEN": "1",
+        "HOL_GUARD_TEST_DISABLE_BROWSER_OPEN": "0",
+        "HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY": "0",
     }
     environment.pop("HOL_GUARD_TEST_PRIVATE_HOME", None)
     script = textwrap.dedent(
