@@ -186,21 +186,23 @@ def _locals(fn: _Function, postponed: bool) -> set[str]:
     return names - external
 
 
+def _coverage_limit(path: Path, description: str) -> Finding:
+    return Finding(
+        rule_id="PYTHON_CREDENTIAL_READ_COVERAGE_LIMIT",
+        severity=Severity.INFO,
+        category="security",
+        title="Python credential read analysis incomplete",
+        description=description,
+        remediation="Review this file for credential reads and where their values go.",
+        file_path=path.as_posix(),
+    )
+
+
 def python_credential_reads(path: Path, content: str) -> list[Finding]:
     if path.suffix != ".py" or ("getenv" not in content and "environ" not in content):
         return []
     if len(content) > _MAX_PYTHON_SOURCE_CHARS:
-        return [
-            Finding(
-                rule_id="PYTHON_CREDENTIAL_READ_COVERAGE_LIMIT",
-                severity=Severity.INFO,
-                category="security",
-                title="Python credential read analysis incomplete",
-                description="This file exceeds the source size limit for Python credential read analysis.",
-                remediation="Review this file for credential reads and where their values go.",
-                file_path=path.as_posix(),
-            )
-        ]
+        return [_coverage_limit(path, "This file exceeds the source size limit for Python credential read analysis.")]
     try:
         tree = ast.parse(content)
     except (SyntaxError, ValueError, RecursionError, OverflowError):
@@ -216,12 +218,14 @@ def python_credential_reads(path: Path, content: str) -> list[Finding]:
     called: dict[_Function, list[tuple[_Imports, _Literals]]] = {}
     references: dict[_Function, set[str]] = {}
     extra_body_visits = _MAX_EXTRA_BODY_VISITS
+    context_limit_reached = False
     stack: list[tuple[ast.AST | _Join | _Bind | _Fork | _ClassBody, _Scope]] = [(tree, _Scope())]
     while stack or pending:
         if not stack:
             fn, outer = pending.pop()
             references.pop(fn, None)
             states = called.pop(fn, []) or [outer.deferred_bindings()]
+            context_limit_reached |= len(states) > 1 + extra_body_visits
             states = states[: 1 + extra_body_visits]
             extra_body_visits -= len(states) - 1
             local_names = _locals(fn, postponed)
@@ -291,8 +295,6 @@ def python_credential_reads(path: Path, content: str) -> list[Finding]:
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
             for definition in scope.definitions.get(node.func.id, ()):
                 states = called.setdefault(definition, [])
-                if len(states) >= _MAX_CALL_STATES:
-                    continue
                 if definition not in references:
                     references[definition] = {
                         n.id for n in ast.walk(definition) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)
@@ -303,7 +305,10 @@ def python_credential_reads(path: Path, content: str) -> list[Finding]:
                     {name: scope.literals[name] for name in names if name in scope.literals},
                 )
                 if context not in states:
-                    states.append(context)
+                    if len(states) < _MAX_CALL_STATES:
+                        states.append(context)
+                    else:
+                        context_limit_reached = True
         if isinstance(node, (ast.If, ast.While)):
             stack.extend([(_Fork(node), scope), (node.test, scope)])
             continue
@@ -376,7 +381,7 @@ def python_credential_reads(path: Path, content: str) -> list[Finding]:
             values = _literal_keys(key, scope.literals)
             if values and all(_credential_name(value) for value in values):
                 locations.add(key.lineno)
-    return [
+    findings = [
         Finding(
             rule_id="RUNTIME_CREDENTIAL_ACCESS",
             severity=Severity.LOW,
@@ -389,3 +394,6 @@ def python_credential_reads(path: Path, content: str) -> list[Finding]:
         )
         for line in sorted(locations)
     ]
+    if context_limit_reached:
+        findings.append(_coverage_limit(path, "The scanner reached its limit for analyzing calls in this file."))
+    return findings
