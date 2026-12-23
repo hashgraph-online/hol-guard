@@ -50,7 +50,7 @@ fn valid_window(issued: &str, expires: &str, now: chrono::DateTime<chrono::Utc>)
 
 fn read_provisioned_capability(
     home: &Path,
-) -> Result<guard_contracts::AgentNetworkAlphaCapabilityV1, &'static str> {
+) -> Result<guard_contracts::AgentNetworkAlphaCapability, &'static str> {
     const INVALID: &str = "alpha_capability_invalid";
     match std::env::var("HOL_GUARD_AGENT_NETWORK_CAPABILITY") {
         Ok(encoded) => return parse_provisioned_capability(encoded.as_bytes()),
@@ -62,7 +62,7 @@ fn read_provisioned_capability(
 
 fn read_capability_file(
     path: &Path,
-) -> Result<guard_contracts::AgentNetworkAlphaCapabilityV1, &'static str> {
+) -> Result<guard_contracts::AgentNetworkAlphaCapability, &'static str> {
     let input =
         guard_secure_fs::read_stable(path, MAX_CAPABILITY_BYTES, false).map_err(|error| {
             if matches!(error, guard_secure_fs::SecureReadError::ReadFailed)
@@ -79,7 +79,7 @@ fn read_capability_file(
 
 fn parse_provisioned_capability(
     encoded: &[u8],
-) -> Result<guard_contracts::AgentNetworkAlphaCapabilityV1, &'static str> {
+) -> Result<guard_contracts::AgentNetworkAlphaCapability, &'static str> {
     const INVALID: &str = "alpha_capability_invalid";
     if encoded.len() > MAX_CAPABILITY_BYTES {
         return Err(INVALID);

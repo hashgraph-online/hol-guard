@@ -69,6 +69,13 @@ for (const count of [0, 1, 8, 100]) {
       await swarm.getByText(/Pairing details for/).click();
       await expect(swarm.getByText(id, { exact: true })).toBeVisible();
       await expect(swarm.getByText("Key prefix")).toBeVisible();
+      await search.fill("no results");
+      await expect(swarm.getByText(/Pairing details for/)).toHaveCount(0);
+      await expect(swarm.getByText("Key prefix")).toHaveCount(0);
+      await search.clear();
+      await expect(agent).toHaveCount(0);
+      await expect(selected).toBeVisible();
+      await expect(swarm.getByText("Key prefix")).toBeHidden();
       await view.press("ArrowUp");
       await expect(view).toBeFocused();
       await expect(agent).toHaveValue(id);

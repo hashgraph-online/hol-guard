@@ -23,7 +23,7 @@ pub(super) fn refusal(refused: &Value) -> Option<(&str, &str)> {
 /// has migrated the installed authority and published policy, hooks cannot
 /// be reviewed. The refusal stays a deny; this only says why and when to
 /// retry, instead of pointing at a repair a few seconds of waiting fixes.
-pub(super) const STARTING_REASON: &str = "HOL Guard is still starting (it restarts after each update), so it could not review this action and did not run it. Retry in a few seconds.";
+pub(super) use crate::codex_hook_response::STARTING_REASON;
 
 /// Refusals a daemon start can cause and a short wait clears: policy not yet
 /// published, the hook worker or authority still coming up, and a hook that
@@ -93,14 +93,15 @@ fn claude_recovery(
         return None;
     }
     let data = serde_json::to_string(payload).ok()?;
-    recovery::is_recovery_call(&data).then(|| {
-        json!({
+    Some(match recovery::daemon_recovery(&data)? {
+        Ok(()) => json!({
             "hookSpecificOutput": {
                 "hookEventName": "PreToolUse",
                 "permissionDecision": "allow",
                 "permissionDecisionReason": "HOL Guard could not finish preparing its policy, so it did not review this call. It runs because it only reads or repairs Guard's own state; every other action stays blocked until Guard answers.",
             },
-        })
+        }),
+        Err(reason) => fail_safe(harness, event, &reason, code),
     })
 }
 

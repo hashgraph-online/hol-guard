@@ -39,10 +39,7 @@ BOX_PLATFORMS = ("macos", "linux")
 # Open items from the parent plan (GSB-T174, GSB-T176) that a profile cannot
 # express. They are shown as unverified rather than guessed at.
 UNVERIFIED_NOTES = {
-    "claude-code": [
-        "Claude Code's own sandbox inside Guard's box: no live run has shown how it behaves "
-        "(GSB-T176)."
-    ],
+    "claude-code": ["Claude Code's own sandbox inside Guard's box: no live run has shown how it behaves (GSB-T176)."],
 }
 
 
@@ -57,7 +54,10 @@ CAPPED = {
     "hermes": "Delivery route not settled; calls keep the single review (receipt and re-issue).",
     "kimi": "Its hook can deny or allow a call but cannot replace its input, so a call cannot be sent to the box.",
     "openclaw": "Delivery route not settled; calls keep the single review (receipt and re-issue).",
-    "pi": "Shares Oh My Pi's extension, which runs a receipt in place, and has no profile of its own; callers use the `omp` profile.",
+    "pi": (
+        "Shares Oh My Pi's extension, which runs a receipt in place, and has no profile of its own; "
+        "callers use the `omp` profile."
+    ),
 }
 
 
@@ -86,10 +86,7 @@ def coverage(profile: dict, tool: dict) -> str:
 
 
 def fields_text(tool: dict) -> str:
-    parts = [
-        f"{field}: " + ", ".join(f"`{name}`" for name in names)
-        for field, names in sorted(tool["fields"].items())
-    ]
+    parts = [f"{field}: " + ", ".join(f"`{name}`" for name in names) for field, names in sorted(tool["fields"].items())]
     return "; ".join(parts) or "none"
 
 
@@ -104,16 +101,12 @@ def harness_section(profile: dict) -> list[str]:
         "| --- | --- | --- | --- |",
     ]
     for tool in profile["builtInTools"]:
-        lines.append(
-            f"| `{tool['name']}` | {tool['kind']} | {fields_text(tool)} | {coverage(profile, tool)} |"
-        )
+        lines.append(f"| `{tool['name']}` | {tool['kind']} | {fields_text(tool)} | {coverage(profile, tool)} |")
     host_coverage = DECIDED if has_direct_delivery(profile) else OUTSIDE
     for server in profile.get("hostUiTools", []):
         names = ", ".join(f"`{name}`" for name in server["tools"])
         lines.append(f"| host UI tools on `{server['server']}`: {names} | host UI | none | {host_coverage} |")
-    lines.append(
-        f"| any other built-in tool | not in the profile | not declared | {UNVERIFIED} |"
-    )
+    lines.append(f"| any other built-in tool | not in the profile | not declared | {UNVERIFIED} |")
     notes = UNVERIFIED_NOTES.get(harness, [])
     if notes:
         lines.append("")
@@ -182,12 +175,13 @@ def generate() -> str:
     lines = [
         BEGIN,
         "",
-        "Each row is computed from the harness's built-in profile. \"Can be routed to the box\"",
+        'Each row is computed from the harness\'s built-in profile. "Can be routed to the box"',
         "describes capability, not what runs there today: the harness has a direct delivery",
         "route, and the platform has a workspace box (macOS and Linux; Windows has none yet).",
         "A shell call is routed into the box only when the box is turned on for the harness",
         "and Guard's verdict for that call is sandbox-required. A call Guard allows runs as",
-        "the agent issued it. The box is off by default, and every harness and platform pair",
+        "the agent issued it. The box is on by default only for the pairs in",
+        "[contained entry](contained-entry.md#which-harnesses-have-it-on), and every harness and platform pair",
         "is advisory today (see the mode label above). Every other declared tool is decided by",
         "Guard from its typed arguments. A host UI tool is admitted by name from the profile's",
         "list and is otherwise held as an unreviewed MCP tool. A tool is outside Guard's reach",

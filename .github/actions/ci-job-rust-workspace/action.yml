@@ -101,7 +101,17 @@ runs:
       shell: bash -e {0}
       run: bash scripts/ci/setup_test_linker.sh
     - uses: ./.github/actions/setup-bubblewrap
-      if: inputs.check != 'clippy' && !startsWith(inputs.check, 'test-runtime-')
+      if: inputs.check != 'clippy'
+    # The runner image has no ripgrep, and a search is boxed only where its
+    # program is installed.
+    - name: Install the search tool the box tests run
+      if: inputs.check != 'clippy'
+      shell: bash -e {0}
+      run: |
+        set -euo pipefail
+        sudo apt-get update -qq
+        sudo apt-get install -y -qq --no-install-recommends ripgrep
+        rg --version | head -n 1
     - name: Archive the complete runtime test build
       if: >-
         inputs.check != 'clippy' &&
@@ -139,6 +149,8 @@ runs:
               test-core) packages=(--workspace --exclude guard-command --exclude hol-guard-runtime) ;;
               test-command) packages=(--package guard-command) ;;
               test-runtime-1|test-runtime-2)
+                # A sandbox test must fail, not return early, without a sandbox.
+                export GUARD_REQUIRE_BOX=1
                 packages=(--package hol-guard-runtime)
                 # nextest partitions after compilation; both jobs retain every
                 # runtime target, and together run each test exactly once.
@@ -195,6 +207,15 @@ runs:
         path: rust/target/cargo-timings/cargo-timing.html
         if-no-files-found: ignore
         retention-days: 1
+    - name: Upload the Rust test results
+      # One entry per test; a failed one carries its message and output.
+      if: always() && inputs.check != 'clippy'
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      with:
+        name: rust-test-results-${{ inputs.check }}-${{ github.run_attempt }}
+        path: rust/target/nextest/ci/junit.xml
+        if-no-files-found: ignore
+        retention-days: 3
     - name: Bind successful strict Clippy report
       if: inputs.check == 'clippy'
       shell: bash -e {0}

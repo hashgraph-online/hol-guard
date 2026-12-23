@@ -57,7 +57,8 @@ pub struct Budget {
     pub entries: usize,
     /// Bytes copied. A clone that shares storage counts as zero.
     pub bytes: u64,
-    /// Wall time spent capturing.
+    /// Wall time spent capturing. The default leaves room for a busy machine:
+    /// running out of it refuses a command that did nothing wrong.
     pub time: Duration,
 }
 
@@ -66,7 +67,7 @@ impl Default for Budget {
         Self {
             entries: 100_000,
             bytes: 1 << 30,
-            time: Duration::from_secs(3),
+            time: Duration::from_secs(10),
         }
     }
 }

@@ -1,5 +1,6 @@
 //! Descriptor-rooted discovery without file reads, symlinks or hardlink aliases.
 use super::BoundaryResult as Result;
+use guard_command::restricted_pytest::venv_record::VenvRecords;
 use nix::dir::Dir;
 use nix::fcntl::{open, openat, AtFlags, OFlag};
 use nix::sys::stat::{fstatat, Mode};
@@ -10,6 +11,7 @@ use std::fs::File;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::time::Instant;
 
 const MAX_ENTRIES: usize = 240_000;
@@ -140,7 +142,8 @@ pub(super) fn collect_with_candidates(
     limit: usize,
     deadline: Instant,
 ) -> Result<(Vec<Grant>, Candidates)> {
-    walk(root, limit, deadline, 0, limit, &[])
+    let records = Mutex::default();
+    walk(root, limit, deadline, 0, limit, &[], &records)
 }
 
 /// Discovery for a system library folder. A subtree that would push the walk past `limit` is
@@ -152,6 +155,7 @@ pub(super) fn collect_with_candidates(
 /// program loads from the plan's overall budget. Granting less never widens what the box can read. The workspace and
 /// the runtime folders a program needs still use `collect_with_candidates`, which fails when it
 /// cannot grant everything. A subtree holding a `required` path is never dropped.
+#[cfg(test)]
 pub(super) fn collect_system_with_candidates(
     root: &Path,
     limit: usize,
@@ -163,7 +167,8 @@ pub(super) fn collect_system_with_candidates(
     if depth == 0 || unit_limit == 0 {
         return Err("Invalid Linux workspace discovery boundary.");
     }
-    walk(root, limit, deadline, depth, unit_limit, required)
+    let records = Mutex::default();
+    walk(root, limit, deadline, depth, unit_limit, required, &records)
 }
 
 /// A subtree that holds, or is, a path the run cannot start without (an executable image, its
@@ -172,14 +177,17 @@ fn needed(unit: &Path, required: &[PathBuf]) -> bool {
     required.iter().any(|path| path.starts_with(unit))
 }
 
+/// The walk behind the collectors. `records` holds the package files this
+/// launch has verified: walks that run side by side share it and its bounds.
 #[allow(clippy::unnecessary_cast)]
-fn walk(
+pub(super) fn walk(
     root: &Path,
     limit: usize,
     deadline: Instant,
     lenient_depth: usize,
     unit_limit: usize,
     required: &[PathBuf],
+    records: &Mutex<VenvRecords>,
 ) -> Result<(Vec<Grant>, Candidates)> {
     if !root.is_absolute() || limit == 0 || limit > MAX_ENTRIES {
         return Err("Invalid Linux workspace discovery boundary.");
@@ -265,7 +273,14 @@ fn walk(
         if protected(&path, root)? {
             continue;
         }
-        if kind == libc::S_IFLNK || (kind == libc::S_IFREG && metadata.st_nlink == 1) {
+        // Asked once: an environment's files are hashed against a bound.
+        #[allow(clippy::unnecessary_cast)]
+        let readable = kind == libc::S_IFREG
+            && (super::system_links::grantable(&path, metadata.st_nlink)
+                || records.lock().is_ok_and(|mut records| {
+                    records.verifies(&path, metadata.st_dev as u64, metadata.st_ino as u64)
+                }));
+        if kind == libc::S_IFLNK || readable {
             candidates
                 .entry(text.to_owned())
                 .or_default()
@@ -326,7 +341,7 @@ fn walk(
                 checkpoint = Some(mark);
             }
             stack.push(child_frame);
-        } else if kind == libc::S_IFREG && metadata.st_nlink == 1 {
+        } else if readable {
             grants.push((path, metadata.st_dev as u64, metadata.st_ino as u64));
         }
     }
