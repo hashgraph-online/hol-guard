@@ -5,46 +5,12 @@ from __future__ import annotations
 import uuid
 from collections.abc import Callable
 from datetime import datetime, timezone
-from pathlib import Path
 
 from ..approval_browser_surface import approval_page_held
 from ..approvals import primary_approval_browser_url, queue_blocked_approvals
 from ..codex_resume import seed_request_resume_record
 from ..models import GuardArtifact, HarnessDetection
-from ..schemas.surface_server import surface_server_contract, surface_server_handshake
 from ..store import GuardStore
-
-SERVER_METHODS = (
-    "initialize",
-    "session/list",
-    "session/start",
-    "session/attach",
-    "session/resume",
-    "session/archive",
-    "operation/start",
-    "operation/status",
-    "operation/resume",
-    "approval/list",
-    "approval/get",
-    "approval/respond",
-    "approval/subscribe",
-    "receipt/list",
-    "receipt/get",
-    "policy/get",
-)
-SERVER_NOTIFICATIONS = (
-    "session/started",
-    "session/attached",
-    "operation/started",
-    "operation/waitingApproval",
-    "operation/resumed",
-    "operation/completed",
-    "item/completed",
-    "approval/requested",
-    "approval/resolved",
-    "receipt/created",
-    "policy/changed",
-)
 
 
 class GuardSurfaceRuntime:
@@ -52,49 +18,6 @@ class GuardSurfaceRuntime:
 
     def __init__(self, store: GuardStore) -> None:
         self.store = store
-
-    def initialize_client(
-        self,
-        *,
-        client_name: str,
-        client_title: str | None,
-        version: str | None,
-        surface: str,
-        capabilities: tuple[str, ...],
-        supported_protocol_versions: tuple[str, ...] = (),
-        include_sessions: bool = True,
-    ) -> dict[str, object]:
-        handshake = surface_server_handshake(
-            supported_protocol_versions,
-            guard_home=Path(self.store.guard_home),
-        )
-        negotiated_version = handshake.get("negotiated_version")
-        if not isinstance(negotiated_version, str):
-            raise ValueError("unsupported_protocol_version")
-        contract = surface_server_contract(handshake)
-        client_id = uuid.uuid4().hex
-        response: dict[str, object] = {
-            "protocol_version": negotiated_version,
-            "schema_version": contract.get("schema_version"),
-            "schema": contract,
-            "client_id": client_id,
-            "protocol": handshake["protocol"],
-            "server_capabilities": {
-                "methods": list(SERVER_METHODS),
-                "notifications": list(SERVER_NOTIFICATIONS),
-                "surfaces": ["cli", "approval-center", "harness-adapter", "cloud-dashboard", "agent-sdk"],
-            },
-            "client": {
-                "client_name": client_name,
-                "client_title": client_title,
-                "version": version,
-                "surface": surface,
-                "capabilities": list(capabilities),
-            },
-        }
-        if include_sessions:
-            response["sessions"] = self.store.list_guard_sessions(limit=20)
-        return response
 
     def start_session(
         self,
@@ -127,18 +50,6 @@ class GuardSurfaceRuntime:
 
     def record_surface_open(self, *, surface: str, open_key: str) -> None:
         self.store.record_guard_surface_open(surface=surface, open_key=open_key, now=_now())
-
-    def resume_session(self, session_id: str) -> dict[str, object]:
-        session = self.store.get_guard_session(session_id)
-        if session is None:
-            raise ValueError(f"Unknown guard session: {session_id}")
-        attachments = self.store.list_guard_client_attachments(session_id=session_id)
-        operations = self.store.list_guard_operations(session_id=session_id)
-        return {
-            "session": session,
-            "attachments": attachments,
-            "operations": operations,
-        }
 
     def start_operation(
         self,

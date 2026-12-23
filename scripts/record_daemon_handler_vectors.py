@@ -298,6 +298,14 @@ def _cases() -> list[dict]:
 def _capture_query(case: dict) -> dict:
     from codex_plugin_scanner.guard import native_daemon_handler as transport
 
+    # Scenario encoders belong to the current checkout, not the oracle child.
+    repository = str(Path(__file__).resolve().parents[1])
+    sys.path.insert(0, repository)
+    try:
+        from tests import native_daemon_handler_scenarios as scenarios
+    finally:
+        sys.path.pop(0)
+
     class _CapturedError(Exception):
         pass
 
@@ -312,9 +320,9 @@ def _capture_query(case: dict) -> dict:
             if kind in ("policy_upsert", "policy_clear", "requests_clear", "bulk_allow"):
                 transport.native_body_handler(kind, raw)
             elif kind == "requests_list":
-                transport.native_requests_list(raw["query"])
+                scenarios.native_requests_list(raw["query"])
             elif kind == "events_cursor":
-                transport.native_events_cursor(raw["query"])
+                scenarios.native_events_cursor(raw["query"])
             else:
                 transport.native_harness_action(raw["action"], raw["payload"])
         except _CapturedError as captured:
