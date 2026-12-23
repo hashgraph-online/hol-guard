@@ -56146,6 +56146,25 @@
       "sandbox_does_not_protect": true
     },
     {
+      "id": "neg-prompt-expansion-runs-the-kept-value",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "x='$(make)'; echo \"${x@P}\""
+      },
+      "cwd": "worktree",
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
+    },
+    {
       "id": "shell-echo-count-and-first-line",
       "fix_area": "shell",
       "harnesses": [

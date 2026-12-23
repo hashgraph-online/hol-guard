@@ -45,6 +45,8 @@ fn a_program_that_starts_another_keeps_the_name() {
         "jq -n env",
         "jq '$ENV.P' notes.json",
         "jq -f read.jq notes.json",
+        "jq -rf read.jq notes.json",
+        "jq '.a | env.P' notes.json",
         "gh pr view 5 --web",
         "gh pr view 5 -w",
         "gh pr view 5 -cw",
@@ -102,6 +104,9 @@ fn option_values_are_not_taken_for_the_program() {
         "ls | xargs -n1 wc -l",
         "gh run list -w ci.yml",
         "jq -r '.items | length' notes.json",
+        "jq '.environment' notes.json",
+        "jq '.env' notes.json",
+        "jq length environment.json",
     ] {
         let kept = format!("P=$(ls); echo $P; {later}");
         assert!(read(&kept), "{kept}");

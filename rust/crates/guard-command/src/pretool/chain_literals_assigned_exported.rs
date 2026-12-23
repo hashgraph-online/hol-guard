@@ -34,9 +34,8 @@ const GH_READS: &str = "checks list view";
 fn starts_program(program: &str, arguments: &[String]) -> bool {
     let marks: &[&str] = match program {
         "awk" => &["system", "|", "ENVIRON", "-f"],
-        // `env`, `$ENV` and a filter or module kept in a file read the
-        // environment inside `jq` itself.
-        "jq" => &["env", "ENV", "-f", "--from-file", "import", "include"],
+        "jq" if arguments.iter().any(|word| jq_reads_environment(word)) => return true,
+        "jq" => &["--from-file", "import", "include"],
         "rg" => &["--pre", "--hostname-bin"],
         "sort" => &["--compress-program"],
         _ => return false,
@@ -44,6 +43,19 @@ fn starts_program(program: &str, arguments: &[String]) -> bool {
     arguments
         .iter()
         .any(|word| marks.iter().any(|mark| word.contains(mark)))
+}
+
+/// Whether a word of `jq` reads the environment: `env` or `$ENV` as a name of
+/// its own, or `-f`, whose file may. `.env` and `.environment` are fields.
+fn jq_reads_environment(word: &str) -> bool {
+    let file = word.starts_with('-') && !word.starts_with("--") && word.contains('f');
+    file || ["env", "ENV"].iter().any(|name| {
+        word.match_indices(name).any(|(at, _)| {
+            !word[..at].ends_with(|c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '.'))
+                && !word[at + name.len()..]
+                    .starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_')
+        })
+    })
 }
 
 /// Whether every command from `start` to the end of the text ignores an
