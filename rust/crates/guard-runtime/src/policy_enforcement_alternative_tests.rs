@@ -62,7 +62,12 @@ fn a_stopped_rename_patch_says_to_rename_the_file_first() {
 #[test]
 fn other_stopped_actions_keep_their_text() {
     let shell = json!({"tool_name": "Bash", "tool_input": {"command": RENAME}});
+    let after_the_end = format!("{PLAIN}\n*** Move to: elsewhere\n");
     for (payload, code) in [
+        (
+            patch("command", &after_the_end),
+            "native_command_extension_evaluation_failed",
+        ),
         (
             patch("command", PLAIN),
             "native_command_extension_evaluation_failed",

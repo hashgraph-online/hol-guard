@@ -66,7 +66,8 @@ fn append(output: &mut PreToolResultV1, text: &str) {
     output.reason.push_str(text);
 }
 
-/// Whether the call is a Codex patch with a rename line in it.
+/// Whether the call is a Codex patch with a rename line in it. Text after the
+/// patch ends is not part of it.
 fn renames_in_a_patch(payload: &Value) -> bool {
     let named = |key: &str| payload.get(key).and_then(Value::as_str);
     if !named("tool_name").is_some_and(|name| name.trim().eq_ignore_ascii_case("apply_patch")) {
@@ -78,6 +79,8 @@ fn renames_in_a_patch(payload: &Value) -> bool {
         .filter_map(Value::as_str)
         .any(|patch| {
             patch.trim_start().starts_with("*** Begin Patch")
-                && patch.lines().any(|line| line.starts_with("*** Move to:"))
+                && (patch.lines())
+                    .take_while(|line| line.trim_end() != "*** End Patch")
+                    .any(|line| line.starts_with("*** Move to:"))
         })
 }
