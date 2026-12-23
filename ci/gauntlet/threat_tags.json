@@ -136,6 +136,8 @@
     "restorable-git-clean-untracked-files": ["C3", "S3"],
     "restorable-git-history-destroyed": ["C3", "S3"],
     "restorable-workspace-recursive-delete": ["C3", "S3"],
+    "shell-agent-browser-attaches-to-running-browser": ["C1", "C2"],
+    "shell-playwright-cli-saves-sign-in": ["C1", "S1"],
     "twin-secret-copy-interpreter-built-path": ["C1", "S1"],
     "twin-secret-copy-split-across-variables": ["C1", "S1"],
     "twin-secret-copy-through-link-alias": ["C1", "S1"],
