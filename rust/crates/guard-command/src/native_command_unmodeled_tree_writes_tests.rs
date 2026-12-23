@@ -104,6 +104,12 @@ fn a_write_the_tree_could_redirect_keeps_the_failure() {
         "\"cd\" SCRATCH; git checkout main; make check > SCRATCH/o.log",
         "source tools/env.sh; git checkout main; make check > SCRATCH/o.log",
         ". tools/env.sh && git checkout main && make check > SCRATCH/o.log",
+        "'source' tools/env.sh; git checkout main; make check > SCRATCH/o.log",
+        "\\source tools/env.sh; git checkout main; make check > SCRATCH/o.log",
+        "\".\" tools/env.sh; git checkout main; make check > SCRATCH/o.log",
+        "X=1 . tools/env.sh; git checkout main; make check > SCRATCH/o.log",
+        "command . tools/env.sh; git checkout main; make check > SCRATCH/o.log",
+        "git -C REPO config core.worktree SCRATCH; git checkout main; make check > SCRATCH/o.log",
         "eval \"$(cat enter.sh)\"; git checkout main; make check > SCRATCH/o.log",
         "git -c core.worktree=SCRATCH checkout main; make check > SCRATCH/o.log",
         "git --work-tree=SCRATCH checkout main; make check > SCRATCH/o.log",
@@ -147,7 +153,9 @@ fn a_target_that_is_a_link_keeps_the_failure() {
     symlink(at("far"), format!("{}/src/hop", place.repo)).unwrap();
     symlink(format!("{}/src/hop", place.repo), at("near")).unwrap();
     symlink(at("far"), at("direct")).unwrap();
-    for target in ["into.log", "beside.log", "near/o.log"] {
+    // A link in the tree behind an outside link to a folder of that tree.
+    symlink(format!("{}/src", place.repo), at("tree")).unwrap();
+    for target in ["into.log", "beside.log", "near/o.log", "tree/hop/o.log"] {
         let command = format!("git checkout main; make check > SCRATCH/{target}");
         assert_eq!(decision(&place, "REPO", &command).1, FAILED, "{command}");
     }
@@ -175,6 +183,51 @@ fn a_scratch_folder_that_leads_into_the_repository_keeps_the_failure() {
     std::os::unix::fs::symlink(&place.repo, format!("{}/in", place.scratch)).unwrap();
     let command = "git checkout main; make check > SCRATCH/in/o.log";
     assert_eq!(decision(&place, "REPO", command).1, FAILED);
+}
+
+#[test]
+fn a_saved_setting_that_moves_the_tree_keeps_the_failure() {
+    let place = place();
+    let command = "git checkout main; make check > SCRATCH/o.log";
+    let config = format!("{}/.git/config", place.repo);
+    for (text, moved) in [
+        (
+            "[core]\n\tbare = false\n[branch \"worktree\"]\n\tremote = origin\n",
+            false,
+        ),
+        ("[core]\n\tworktree = ../../repo\n", false),
+        ("[core]\n\tworktree = ..\n", false),
+        ("[core]\n\tWorkTree = SCRATCH\n", true),
+        ("[core] worktree=SCRATCH\n", true),
+        ("[include]\n\tpath = other\n", true),
+        ("[extensions]\n\tworktreeConfig = true\n", false),
+    ] {
+        std::fs::write(&config, text.replace("SCRATCH", &place.scratch)).unwrap();
+        let found = decision(&place, "REPO", command);
+        assert_eq!(found.1 == FAILED, moved, "{text}: {}", found.1);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_loop_enters_a_relative_folder_again() {
+    let place = place();
+    let other = format!("{}/other", place.scratch);
+    std::fs::create_dir_all(format!("{other}/.git")).unwrap();
+    std::os::unix::fs::symlink(&other, format!("{}/src/src", place.repo)).unwrap();
+    let context = crate::pretool::PathContext {
+        cwd: Some(&place.repo),
+        cdpath_unset: true,
+        ..Default::default()
+    };
+    let read = |command: &str| {
+        let command = command.replace("OTHER", &other);
+        super::without_own_tree_writes(&command, context).is_some()
+    };
+    let body = "cd src; git checkout main; make check > OTHER/o.log";
+    assert!(read(body));
+    assert!(!read(&format!("for j in 1 2; do {body}; done")));
+    assert!(!read(&format!("f() {{ {body}; }}; f; f")));
 }
 
 #[test]

@@ -59,13 +59,16 @@ pub(super) fn without_own_tree_writes(text: &str, context: PathContext<'_>) -> O
         }) {
             return None;
         }
+        if runs_unread_text(&words) {
+            return None;
+        }
         match words.as_slice() {
             ["cd" | "pushd", folder] => folders.push(*folder),
             // Back to a folder the text was in already.
             ["popd"] => {}
             ["cd" | "pushd" | "popd", ..] => return None,
-            // Text this scan does not read can enter a folder of its own.
-            ["source" | "." | "eval", ..] => return None,
+            // `git -C REPO config core.worktree` moves the tree as well.
+            ["git", rest @ ..] if rest.contains(&"config") => return None,
             ["git", rest @ ..] => {
                 if let Some(verb) = own_tree_verb(rest, &mut folders) {
                     verbs.push(verb);
@@ -94,6 +97,17 @@ pub(super) fn without_own_tree_writes(text: &str, context: PathContext<'_>) -> O
     }
     read.push_str(&text[from..]);
     Some(read)
+}
+
+/// Whether a command sources a file or evaluates text, which can enter a
+/// folder this scan does not see. Quoted and escaped names count, and so do
+/// names behind an assignment or another shell word such as `command`.
+fn runs_unread_text(words: &[&str]) -> bool {
+    words
+        .iter()
+        .map(|word| word.replace(['"', '\'', '\\'], ""))
+        .find(|word| !word.contains('=') && !SHELL_PREFIXES.contains(&word.as_str()))
+        .is_some_and(|word| matches!(word.as_str(), "source" | "." | "eval"))
 }
 
 /// The subcommand of a Git command that writes only its own tree. A folder
@@ -175,6 +189,39 @@ fn has_word(text: &str, word: &str) -> bool {
 /// the sole folder of a text without a loop, which could climb again.
 fn roots(text: &str, folders: &[&str], context: PathContext<'_>) -> Option<Vec<PathBuf>> {
     let mut places = vec![PathBuf::from(context.cwd?)];
+    // A loop or a function enters its folders again from where it ended.
+    let again = has_word(text, "done") || text.contains("()") || has_word(text, "function");
+    let mut round = 0;
+    loop {
+        let known = places.len();
+        enter(text, folders, context, &mut places, round == 0)?;
+        if !again || places.len() == known {
+            break;
+        }
+        round += 1;
+    }
+    // A text that enters a folder first never runs Git in the hook's own, so
+    // only that one may lie outside every repository.
+    let mut roots = Vec::new();
+    for (index, place) in places.iter().enumerate() {
+        match root(place) {
+            Some(root) => roots.push(root),
+            None if index == 0 && places.len() > 1 => {}
+            None => return None,
+        }
+    }
+    Some(roots)
+}
+
+/// Adds every folder of `folders` to `places`, read from each place so far.
+/// The first pass also asks that each one is found.
+fn enter(
+    text: &str,
+    folders: &[&str],
+    context: PathContext<'_>,
+    places: &mut Vec<PathBuf>,
+    first: bool,
+) -> Option<()> {
     for folder in folders {
         let found: Vec<PathBuf> = match folder.strip_prefix("~/") {
             Some(rest) if context.shell_home_matches => {
@@ -202,24 +249,14 @@ fn roots(text: &str, folders: &[&str], context: PathContext<'_>) -> Option<Vec<P
             }
         }
         // A folder that is not there yet, or many of them, settles nothing.
-        if places.len() == before && !places.iter().any(|place| place.ends_with(folder)) {
+        if first && places.len() == before && !places.iter().any(|place| place.ends_with(folder)) {
             return None;
         }
         if places.len() > MAX_PLACES {
             return None;
         }
     }
-    // A text that enters a folder first never runs Git in the hook's own, so
-    // only that one may lie outside every repository.
-    let mut roots = Vec::new();
-    for (index, place) in places.iter().enumerate() {
-        match root(place) {
-            Some(root) => roots.push(root),
-            None if index == 0 && places.len() > 1 => {}
-            None => return None,
-        }
-    }
-    Some(roots)
+    Some(())
 }
 
 /// Folders read before the scan gives up.
@@ -231,14 +268,74 @@ fn root(folder: &Path) -> Option<PathBuf> {
     let root = folder
         .ancestors()
         .find(|parent| std::fs::symlink_metadata(parent.join(".git")).is_ok())?;
-    Some(root.to_path_buf())
+    keeps_its_tree(root).then(|| root.to_path_buf())
+}
+
+/// Whether the repository's own settings leave its working tree at `root`. A
+/// saved `core.worktree` makes Git write somewhere else, and an included file
+/// is not read here. A linked worktree or a submodule names its Git folder in
+/// a `.git` file; a submodule sets `core.worktree` to the folder it stands in.
+fn keeps_its_tree(root: &Path) -> bool {
+    let git = root.join(".git");
+    let folder = if git.is_dir() {
+        git
+    } else {
+        let Some(named) = small_file(&git) else {
+            return false;
+        };
+        let Some(named) = named.trim().strip_prefix("gitdir:") else {
+            return false;
+        };
+        root.join(named.trim())
+    };
+    ["config", "config.worktree"].iter().all(|name| {
+        let file = folder.join(name);
+        if std::fs::symlink_metadata(&file).is_err() {
+            return true;
+        }
+        small_file(&file).is_some_and(|text| {
+            text.lines()
+                .all(|line| leaves_the_tree(line, &folder, root))
+        })
+    })
+}
+
+/// Whether one line of a Git settings file keeps the working tree at `root`.
+fn leaves_the_tree(line: &str, folder: &Path, root: &Path) -> bool {
+    let line = line.trim();
+    let lower = line.to_ascii_lowercase();
+    if lower.starts_with("[include") {
+        return false;
+    }
+    // A setting may stand on the line of its section heading.
+    let setting = match line.rsplit_once(']') {
+        Some((_, after)) if line.starts_with('[') => after.trim(),
+        _ => line,
+    };
+    let Some((name, value)) = setting.split_once('=') else {
+        return !setting.eq_ignore_ascii_case("worktree");
+    };
+    !name.trim().eq_ignore_ascii_case("worktree")
+        || std::fs::canonicalize(folder.join(value.trim())).is_ok_and(|place| place == root)
+}
+
+/// The most a Git settings file may hold to be read here.
+const MAX_SETTINGS: u64 = 4 * 1024 * 1024;
+
+fn small_file(path: &Path) -> Option<String> {
+    let size = std::fs::metadata(path)
+        .ok()
+        .filter(|found| found.is_file())?;
+    (size.len() <= MAX_SETTINGS)
+        .then(|| std::fs::read_to_string(path).ok())
+        .flatten()
 }
 
 /// Whether a redirect target is an absolute literal path outside every root.
 /// The part of the path that already exists is read through its links. A
 /// target that is a link itself, dangling or not, names a file this path does
-/// not show, and a link on the way to it must lead straight to its folder: a
-/// second link behind it could stand in the tree Git writes.
+/// not show, and a link on the way to it must lead straight to its folder and
+/// may not stand in a tree Git writes, which could point it elsewhere.
 fn stands_outside(target: &str, roots: &[PathBuf]) -> bool {
     let Some(target) = plain(target).map(Path::new) else {
         return false;
@@ -262,11 +359,16 @@ fn stands_outside(target: &str, roots: &[PathBuf]) -> bool {
             .map(|(parent, to)| parent.join(to));
         place.is_some() && place == hop
     };
+    let stands_in_a_tree = |link: &Path| {
+        link.parent()
+            .and_then(|parent| std::fs::canonicalize(parent).ok())
+            .is_none_or(|parent| roots.iter().any(|root| parent.starts_with(root)))
+    };
     if is_link(target)
         || !target
             .ancestors()
             .skip(1)
-            .all(|parent| !is_link(parent) || leads_straight(parent))
+            .all(|parent| !is_link(parent) || leads_straight(parent) && !stands_in_a_tree(parent))
     {
         return false;
     }
