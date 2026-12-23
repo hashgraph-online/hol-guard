@@ -222,8 +222,9 @@ pub(crate) fn snapshot_bundle_binding(connection: &Connection) -> StoreResult<Va
         });
     let answer = serde_json::to_value(binding)
         .map_err(|_| StoreError::Invalid("native_guard_store_claim_binding_invalid"))?;
-    // The binding itself must fit the existing consuming claim/lookup/Bash
-    // request envelope, including JSON escaping, not only raw field widths.
+    // Bound the serialized native reply, not just the raw field widths.
+    // The host separately bounds its ASCII-escaped binding and each complete
+    // consuming request using that consumer's existing transport ceiling.
     if answer.to_string().len() > CLAIM_BINDING_OUTPUT_BYTES {
         return Err(StoreError::Invalid(CLAIM_BINDING_LIMIT));
     }

@@ -126,6 +126,69 @@ def test_explicit_claim_native_and_legacy_source_binding_match(monkeypatch):
         host.connection.close()
 
 
+@pytest.mark.parametrize(
+    ("failure", "reason"),
+    [
+        ("native_guard_store_busy", "native_guard_store_busy"),
+        ("deadline", "native_guard_store_policy_claim_binding_deadline"),
+    ],
+)
+def test_selected_binding_busy_or_deadline_refuses_explicit_claim_without_fallback(monkeypatch, failure, reason):
+    class ClaimHost(Host, StorePolicyMixin):
+        path = Path("/synthetic-guard-home/guard.db")
+
+    host = ClaimHost()
+    monkeypatch.setattr(native_store_policy, "native_claim_binding_available", lambda _store: True)
+
+    def refused(method, args):
+        host.calls.append((method, args))
+        assert method == "policy_claim_bundle_binding"
+        if failure == "deadline":
+            # Exercise the actual transport's pre-send deadline check.
+            monkeypatch.setattr(native_guard_store.time, "monotonic", lambda: 100.0)
+            monkeypatch.setattr(native_guard_store, "ensure_resident_prerequisite", lambda *a, **k: True)
+            monkeypatch.setattr(native_guard_store, "_resident_request", lambda **k: pytest.fail("expired dispatch"))
+            return native_guard_store.native_guard_store_call(
+                store_path=host.path,
+                guard_home=host.guard_home,
+                source="default",
+                method=method,
+                args=args,
+                deadline_monotonic=99.0,
+            )
+        native_guard_store._raise_for_code(failure, None)
+
+    monkeypatch.setattr(host, "_native_store_call", refused)
+    monkeypatch.setattr(
+        store_policy, "native_claim_approval_reuse_decisions", lambda **_: pytest.fail("claim dispatched")
+    )
+    try:
+        with pytest.raises(native_store_policy.NativePolicyClaimBindingUnavailable) as caught:
+            native_store_policy.native_claim_bundle_binding(host)
+        assert caught.value.reason == reason
+        assert host.calls == [("policy_claim_bundle_binding", {})]
+        host.calls.clear()
+        assert host.claim_approval_reuse_decisions([{"source": "policy-bundle"}], now=_NOW) is False
+        assert host.calls == [("policy_claim_bundle_binding", {})]
+    finally:
+        host.connection.close()
+
+
+def test_selected_binding_other_database_errors_keep_their_diagnostic(monkeypatch):
+    host = Host()
+
+    def refused(*_args):
+        native_guard_store._raise_for_code("native_guard_store_sqlite_io", None)
+
+    monkeypatch.setattr(host, "_native_store_call", refused)
+    try:
+        with pytest.raises(sqlite3.OperationalError, match="disk I/O error") as caught:
+            native_store_policy.native_claim_bundle_binding(host)
+        assert not isinstance(caught.value, native_store_policy.NativePolicyClaimBindingUnavailable)
+    finally:
+        host.connection.close()
+
+
 def test_local_lookup_keeps_binding_inside_refresh_connection(monkeypatch):
     host = Host()
     monkeypatch.setattr(
@@ -256,6 +319,27 @@ def test_claim_binding_reply_size_counts_json_escaping_and_rejects_no_raw_author
         host.answer = {**host.answer, "refresh_token": "synthetic-not-for-binding"}
         with pytest.raises(native_store_policy.NativePolicyClaimBindingUnavailable):
             native_store_policy.native_claim_bundle_binding(host)
+    finally:
+        host.connection.close()
+
+
+@pytest.mark.parametrize("text", ["é", "漢", "😀"])
+def test_claim_binding_size_checks_actual_ascii_escaped_claim_wire(text):
+    host = Host()
+    try:
+        small = {**host.answer, "device": {"installation_id": "install-1", "device_label": text}}
+        host.answer = small
+        assert native_store_policy.native_claim_bundle_binding(host) == small
+        oversized = {**small, "device": {"installation_id": "install-1", "device_label": text * 90_000}}
+        assert len(json.dumps(oversized, ensure_ascii=False, separators=(",", ":")).encode("utf-8")) < (
+            native_store_policy._CLAIM_MAX_BYTES
+        )
+        assert len(json.dumps(oversized).encode("utf-8")) > native_store_policy._CLAIM_MAX_BYTES
+        host.answer = oversized
+        with pytest.raises(native_store_policy.NativePolicyClaimBindingUnavailable) as caught:
+            native_store_policy.native_claim_bundle_binding(host)
+        assert caught.value.reason == "native_guard_store_policy_claim_binding_limit"
+        assert host.calls == [("policy_claim_bundle_binding", {}), ("policy_claim_bundle_binding", {})]
     finally:
         host.connection.close()
 

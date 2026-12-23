@@ -22,6 +22,7 @@ from uuid import uuid4
 from .native_context import _canonical_request_sha256, ensure_resident_prerequisite
 from .native_execution import _resident_request
 from .native_guard_store import (
+    _SQLITE_BUSY,
     _SQLITE_ERROR,
     GUARD_STORE_FEATURE,
     POLICY_CLAIM_BINDING_FEATURE,
@@ -194,6 +195,14 @@ def native_claim_bundle_binding(store: Any) -> dict[str, object]:
         answer = store._native_store_call("policy_claim_bundle_binding", {})
     except NativeGuardStoreUnavailable as error:
         raise _binding_unavailable(error.reason) from error
+    except TimeoutError as error:
+        raise _binding_unavailable("native_guard_store_policy_claim_binding_deadline") from error
+    except sqlite3.OperationalError as error:
+        # Only the native contention code has this compatibility contract.
+        # Other database errors retain their existing diagnostic behavior.
+        if getattr(error, "sqlite_errorcode", None) != _SQLITE_BUSY:
+            raise
+        raise _binding_unavailable("native_guard_store_busy") from error
     if not isinstance(answer, dict) or set(answer) - {"sync_state_sha256", "cloud_workspace_id", "device"}:
         raise _binding_unavailable()
     hashes = answer.get("sync_state_sha256")
@@ -218,11 +227,12 @@ def native_claim_bundle_binding(store: Any) -> dict[str, object]:
             or not all(isinstance(value, str) for value in device.values())
         ):
             raise _binding_unavailable()
-    # All three claim consumers have a 512 KiB request ceiling; a binding
-    # alone cannot exceed that envelope. Check only the validated DTO, never
-    # an untrusted payload or arbitrary source data.
+    # The explicit claim's request uses the default ASCII-escaping JSON
+    # encoding. Check the validated binding with that same encoding, not the
+    # native reply's UTF-8 representation. Each consumer still independently
+    # bounds its entire envelope (the lookup has a smaller transport limit).
     try:
-        if len(json.dumps(answer, ensure_ascii=False, separators=(",", ":")).encode("utf-8")) > _CLAIM_MAX_BYTES:
+        if len(json.dumps(answer).encode("utf-8")) > _CLAIM_MAX_BYTES:
             raise _binding_unavailable("native_guard_store_policy_claim_binding_limit")
     except (TypeError, UnicodeError, ValueError) as error:
         raise _binding_unavailable() from error
