@@ -273,13 +273,7 @@ impl Launch<'_> {
         let Value::Array(words) = native("workspace_bubblewrap_argv", request)? else {
             return Err(unavailable("invalid_reply"));
         };
-        let backend: Vec<String> = words
-            .into_iter()
-            .map(|word| match word {
-                Value::String(word) => Some(word),
-                _ => None,
-            })
-            .collect::<Option<_>>()
+        let backend = process::limits::backend(words, &workspace, argv)
             .ok_or_else(|| unavailable("invalid_reply"))?;
         drop(preparing);
         let ran = process::run_backend(

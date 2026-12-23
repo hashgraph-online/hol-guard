@@ -76,6 +76,52 @@ fn writable_memory_leaves_room_for_the_isolates_of_a_worker_pool() {
     assert!(writable_bytes(4096) < 80 * gib);
 }
 
+#[test]
+fn only_a_run_that_may_start_node_gets_its_memory_bounds() {
+    let argv = |text: &str| ["bash", "-c", text].map(str::to_owned).to_vec();
+    let directory = tempfile::tempdir().unwrap();
+    let plain = directory.path().join("plain");
+    std::fs::create_dir_all(plain.join("src")).unwrap();
+    for text in [
+        "npx vitest run && git status --short",
+        "npm test | tail -5",
+        "cd web && ./node_modules/.bin/vitest run",
+        "/usr/local/bin/node build.js; ls",
+    ] {
+        assert!(may_start_node(&plain, &argv(text)), "{text}");
+    }
+    for text in [
+        "pytest -q | tail -3",
+        "cargo test && git status",
+        "python -c 'import node_tools'",
+        "make test",
+    ] {
+        assert!(!may_start_node(&plain, &argv(text)), "{text}");
+    }
+    // A task file may start Node in a project that has one, at its root or in
+    // a folder of its own.
+    for folder in ["", "web"] {
+        let project = directory.path().join(format!("project{folder}"));
+        std::fs::create_dir_all(project.join(folder)).unwrap();
+        std::fs::write(project.join(folder).join("package.json"), "{}").unwrap();
+        assert!(may_start_node(&project, &argv("make test")), "{folder}");
+    }
+}
+
+#[test]
+fn the_launcher_is_told_which_bounds_a_backend_needs() {
+    let directory = tempfile::tempdir().unwrap();
+    let words = || vec![serde_json::json!("bwrap"), serde_json::json!("--")];
+    let backend = |text: &str| backend(words(), directory.path(), &[text.to_owned()]);
+    assert_eq!(backend("pytest").unwrap(), ["bwrap", "--"]);
+    assert_eq!(
+        backend("npm test").unwrap(),
+        [super::super::NODE_MEMORY, "bwrap", "--"]
+    );
+    let number = vec![serde_json::json!("bwrap"), serde_json::json!(1)];
+    assert!(super::backend(number, directory.path(), &[]).is_none());
+}
+
 #[cfg(target_os = "linux")]
 mod linux {
     use super::*;
@@ -89,20 +135,31 @@ mod linux {
         if std::env::var_os(CHILD).is_none() {
             return;
         }
-        assert!(apply(4096, false));
         let limit = |resource| nix::sys::resource::getrlimit(resource).unwrap();
-        let (soft, hard) = limit(Resource::RLIMIT_DATA);
-        assert!(soft == hard && hard <= writable_bytes(128), "{soft} {hard}");
+        // The process may have come with lower limits of its own; they stay.
+        let expected = |resource, requested| {
+            let (soft, hard) = limit(resource);
+            lowered(soft, hard, requested)
+        };
+        let processors = std::thread::available_parallelism().unwrap().get() as u64;
+        let data = expected(Resource::RLIMIT_DATA, writable_bytes(processors));
         // A WebAssembly memory reserves more than the whole earlier limit.
-        assert_eq!(limit(Resource::RLIMIT_AS), (RESERVED_BYTES, RESERVED_BYTES));
+        let space = expected(Resource::RLIMIT_AS, RESERVED_BYTES);
+        assert!(apply(4096, true));
+        assert_eq!(limit(Resource::RLIMIT_DATA), data);
+        assert_eq!(limit(Resource::RLIMIT_AS), space);
         assert!(Vec::<u8>::new()
-            .try_reserve_exact(hard as usize + 1)
+            .try_reserve_exact(data.0 as usize + 1)
             .is_err());
+        // Without Node the address space itself is bounded, shared maps too.
+        let space = expected(Resource::RLIMIT_AS, ADDRESS_SPACE_BYTES);
+        assert!(apply(4096, false));
+        assert_eq!(limit(Resource::RLIMIT_AS), space);
         println!("bounded");
     }
 
     #[test]
-    fn a_run_is_bounded_by_the_memory_it_writes() {
+    fn a_node_run_is_bounded_by_the_memory_it_writes() {
         let (_, name) = module_path!().split_once("::").unwrap();
         let output = std::process::Command::new(std::env::current_exe().unwrap())
             .args([&format!("{name}::child"), "--exact", "--nocapture"])
