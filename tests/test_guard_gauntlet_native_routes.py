@@ -283,3 +283,39 @@ def test_the_tally_counts_only_routes_recorded_for_a_receipt_only_payload() -> N
     }
     routes, direct, tallied = await_native_routes(worker, 3, timeout_seconds=0.0, tally=tally)
     assert (routes, direct, tallied) == (worker.metrics.routes, 0, tally.snapshot())
+
+
+def test_the_residents_own_receipt_only_answers_cover_bound_sink_runs() -> None:
+    routes, one, both = {"native_resident": 3}, frozenset({"a"}), frozenset({"a", "b"})
+    missing = "a bound native sink run has no receipt-only route"
+    assert native_route_error(routes, 0, 3, {}, one, {}, 1) is None
+    assert native_route_error(routes, 0, 3, {}, one, {}, 0) == missing
+    # Each run the daemon has no question from needs an answer of its own.
+    assert native_route_error(routes, 0, 3, {}, both, {}, 1) == missing
+    assert native_route_error(routes, 0, 3, {}, both, {}, 2) is None
+    assert native_route_error({"native_resident": 5}, 0, 3, {"native_resident": 2}, both, {"a": 2}, 1) is None
+    # They never stand in for an answer to an observed hook.
+    assert native_route_error({"native_resident": 2}, 0, 3, {}, one, {}, 1) == _UNRECONCILED
+
+
+def test_resident_receipt_only_answers_need_a_bound_run_and_a_real_count() -> None:
+    routes = {"native_resident": 3}
+    assert native_route_error(routes, 0, 3, {}, frozenset(), {}, 1) == (
+        "receipt-only routes have no bound native sink run"
+    )
+    for malformed in (-1, True, "1", None):
+        assert native_route_error(routes, 0, 3, {}, frozenset({"a"}), {}, malformed) == (
+            "resident receipt-only answer counts are malformed"
+        )
+
+
+def test_the_residents_receipt_only_answers_come_from_their_own_table() -> None:
+    metrics = _Snapshot({"routes": {}})
+    quiet, asked = _counters(2), {**_counters(2), "receipt_only": {"omp": {"answer": 1}, "codex": {"answer": 9}}}
+    tally: Any = _Snapshot({"routes": {}, "calls": {}})
+    assert await_native_routes(_Worker(metrics, _Snapshot(quiet)), 2, tally=tally) == ({}, 2, tally.snapshot())
+    assert await_native_routes(_Worker(metrics, _Snapshot(asked)), 2, tally=tally) == (
+        {},
+        2,
+        {**tally.snapshot(), "resident": 1},
+    )

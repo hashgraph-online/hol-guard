@@ -537,12 +537,20 @@ impl CompiledNativeCommandControls {
                 None if compound::redirected_launch(command, context) => {}
                 // The script a substituted launch runs is read as the same
                 // launch with the argument typed out, so the programs it
-                // names count toward the owners as they do there.
-                None if compound::substituted_launch(command, context) => named.extend(
-                    compound::substituted_launch_sources(command, context)?
-                        .iter()
-                        .flat_map(|source| named_words(source)),
-                ),
+                // names count toward the owners as they do there. A script this
+                // scan does not read is the one a listed launch may name too:
+                // `bash run.sh $rev` reviews it, and so does this.
+                None if compound::substituted_launch(command, context) => {
+                    match compound::substituted_launch_sources(command, context) {
+                        Some(sources) => {
+                            named.extend(sources.iter().flat_map(|source| named_words(source)));
+                        }
+                        None if compound::unread_script_takes_words(command) => {
+                            startup_unproven = true;
+                        }
+                        None => return None,
+                    }
+                }
                 // A script the step right before wrote from a heredoc that
                 // expands nothing runs the body spelled in this text, whose
                 // words `named` already holds. The file was not there to read

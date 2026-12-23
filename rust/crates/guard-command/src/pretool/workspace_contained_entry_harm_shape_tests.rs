@@ -367,3 +367,30 @@ fn a_file_with_a_second_name_is_not_free_to_replace() {
     assert!(!has_another_name(&ws.join("out/new.txt")));
     assert!(!has_another_name(&ws.join("out")));
 }
+
+/// Writing to an ignored link replaces what it leads to, so the link's own
+/// name does not settle whether work is lost.
+#[cfg(unix)]
+#[test]
+fn a_file_reached_through_a_link_is_not_free_to_replace() {
+    use super::super::losses::through_a_link;
+    use std::os::unix::fs::symlink;
+    let ws = super::repository("shapes-through-link");
+    symlink("../src/a.txt", ws.join("out/link")).unwrap();
+    symlink("../src", ws.join("out/folder")).unwrap();
+    symlink("..", ws.join("out/up")).unwrap();
+    for linked in ["out/link", "out/folder/a.txt", "out/up/notes.txt"] {
+        assert!(through_a_link(&ws.join(linked), &ws), "{linked}");
+    }
+    for plain in ["out/kept.txt", "out/new.txt", "notes.txt"] {
+        assert!(!through_a_link(&ws.join(plain), &ws), "{plain}");
+    }
+    // A workspace named through a link is still the workspace.
+    let other = super::repository("shapes-through-link-name");
+    symlink(&ws, other.join("ws")).unwrap();
+    assert!(!through_a_link(
+        &other.join("ws/out/kept.txt"),
+        &other.join("ws")
+    ));
+    assert!(through_a_link(&ws.join("out/link"), &other.join("ws")));
+}

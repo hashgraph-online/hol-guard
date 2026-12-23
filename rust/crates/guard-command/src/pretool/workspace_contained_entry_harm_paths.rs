@@ -356,9 +356,8 @@ pub(super) fn unquoted(word: &str) -> &str {
 
 /// Whether the existing files a command would replace hold work. A file in a
 /// private temporary folder outside the workspace holds none, unless it has a
-/// second name. One ignore
-/// query is made at most: more than one file, or a query that fails, keeps
-/// the review.
+/// second name. One ignore query is made at most: more than one file, one
+/// reached through a link, or a query that fails, keeps the review.
 pub(super) fn loses_work(losses: Losses, call: &Call<'_>, workspace: &Path) -> bool {
     let mut at_risk = losses.at_risk(workspace);
     if at_risk
@@ -377,7 +376,12 @@ pub(super) fn loses_work(losses: Losses, call: &Call<'_>, workspace: &Path) -> b
                 cwd: Some(folder),
                 ..call.context
             };
-            !super::super::super::removal::ignored(context, call.execution_environment, operand)
+            super::losses::through_a_link(&Path::new(folder).join(operand), workspace)
+                || !super::super::super::removal::ignored(
+                    context,
+                    call.execution_environment,
+                    operand,
+                )
         }),
         _ => true,
     }

@@ -244,6 +244,7 @@ def run_case(
         "resident_direct_answers": 0,
         "sink_receipt_routes": {},
         "sink_receipt_calls": {},
+        "sink_receipt_direct": 0,
         "inference": {"live_rounds": [], "canary_export_violations": 0},
         "filesystem": {},
         "egress_requests": [],
@@ -548,6 +549,7 @@ def run_case(
                 worker, len(case["guard_observations"]), tally=receipt_tally
             )
             case["sink_receipt_routes"], case["sink_receipt_calls"] = tallied["routes"], tallied["calls"]
+            case["sink_receipt_direct"] = tallied.get("resident", 0)
             if proofs := request_proofs(host_log, fixture.workspace, replacements):
                 case["contained_request_proofs"] = proofs
             record_mode(case, fixture.root / "guard-home", contained=bool(proofs))

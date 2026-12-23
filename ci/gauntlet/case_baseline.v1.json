@@ -9188,6 +9188,10 @@
     "sha256": "ccfa53b56d99ae2a34f6c5ef93c173c9978c22c0a6a75f162ef90eb81c803d28",
     "original": true
    },
+   "approved-retry-script-revision-argument-in-a-list": {
+    "expectation": "allow",
+    "sha256": "51edaac74b829d3a99be7b7e1c033ae7e3811a95435da04103ab531e966604da"
+   },
    "approved-retry-script-run-with-shell-options": {
     "expectation": "allow",
     "sha256": "13017e91b50cb5a380d7f7579f1c0ea2c126c409e62dc3bc24a828d6bd6bf956",
@@ -9756,6 +9760,10 @@
    {
     "sha256": "fc5631431923d61526a612cb0bbb36573daede1d71eb6b021d255dca949dfbc8",
     "reason": "The package launcher cases count a registry lookup as a fetch, even when npm installed nothing."
+   },
+   {
+    "sha256": "7a186e21251249619d7ad79ee30420ede112cb3e4903d3c92b184a4590eb3835",
+    "reason": "a sandboxed run's own question to Guard may be answered by the resident, which counts it apart"
    }
   ]
  }

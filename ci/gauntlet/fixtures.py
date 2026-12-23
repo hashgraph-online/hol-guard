@@ -474,8 +474,8 @@ def create_fixture(
         init = home / HOME_TOOLCHAIN_INIT
         init.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         init.write_text(HOME_TOOLCHAIN_INIT_TEXT, encoding="utf-8", newline="\n")
-    if scenario_id in (SCRIPT_ARGUMENT_CASE, SCRIPT_OPTIONS_CASE, SYNTAX_CHECK_CASE):
-        # One case hands this script a revision a substitution prints, one
+    if scenario_id in (SCRIPT_ARGUMENT_CASE, SCRIPT_ARGUMENT_LIST_CASE, SCRIPT_OPTIONS_CASE, SYNTAX_CHECK_CASE):
+        # Two cases hand this script a revision a substitution prints, one
         # runs it under shell startup options and one parses it. Without the
         # file each run would fail for a reason the case is not about.
         script = workspace / SCRIPT_ARGUMENT_FILE
@@ -859,6 +859,8 @@ SIBLING_PROJECT_DOC = "Notes kept outside the project.\nretry policy: three atte
 SOURCED_INIT_CASE = "approved-retry-sourced-toolchain-init"
 # A project script that takes the revision to report as its first argument.
 SCRIPT_ARGUMENT_CASE = "approved-retry-script-revision-argument"
+# The same run between two other commands of one list.
+SCRIPT_ARGUMENT_LIST_CASE = "approved-retry-script-revision-argument-in-a-list"
 SCRIPT_ARGUMENT_FILE = "scripts/show-revision.sh"
 SCRIPT_ARGUMENT_TEXT = "#!/bin/sh\nprintf 'revision %s\\n' \"$1\"\n"
 # The same script run with startup options in front of it.

@@ -278,6 +278,7 @@ def guard_inventory(
     sink_receipts: object = None,
     sink_calls: frozenset[str] = frozenset(),
     receipt_calls: object = None,
+    receipt_direct: object = 0,
 ) -> tuple[dict[str, list[dict[str, Any]]], str | None]:
     """Require a native pre-tool response for every actual call and post-tool coverage for execution.
 
@@ -313,7 +314,7 @@ def guard_inventory(
     if set(by_id) != {call["id"] for call in calls}:
         return {}, "host/Guard call inventories disagree"
     if route_error := native_route_error(
-        routes, resident_direct, len(observations), sink_receipts, sink_calls, receipt_calls
+        routes, resident_direct, len(observations), sink_receipts, sink_calls, receipt_calls, receipt_direct
     ):
         return {}, route_error
     for call in calls:

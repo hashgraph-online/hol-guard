@@ -60,6 +60,28 @@ pub(super) fn has_another_name(_path: &Path) -> bool {
     true
 }
 
+/// Whether `path` is reached below the workspace through a link. What is
+/// written there lands on the link's target, which its own name says nothing
+/// about: an ignored link may lead to a tracked file.
+pub(super) fn through_a_link(path: &Path, workspace: &Path) -> bool {
+    let root = workspace.canonicalize().ok();
+    for part in path.ancestors() {
+        if part == workspace || root.as_deref() == Some(part) {
+            return false;
+        }
+        if part
+            .symlink_metadata()
+            .is_ok_and(|found| found.is_symlink())
+        {
+            return true;
+        }
+        if root.is_some() && part.canonicalize().ok() == root {
+            return false;
+        }
+    }
+    false
+}
+
 /// Whether moving `source` would move the hooks Git runs for the workspace.
 fn holds_hooks(source: &Path, workspace: &Path) -> bool {
     let Ok(source) = source.canonicalize() else {
