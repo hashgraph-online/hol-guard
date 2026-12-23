@@ -51,6 +51,7 @@ def test_linux_cache_skips_only_compilation_and_always_verifies_current_sources(
         # version files: without this the release head reuses main's runtime.
         "'src/codex_plugin_scanner/version.py'",
         "'scripts/ci/native_cache_environment.py'",
+        "'scripts/ci/native_evaluator_compiler.sh'",
         "'scripts/refresh_extension_artifacts.py'",
         "'.github/actions/ci-job-native-command-build/action.yml'",
         "'.github/actions/setup-rust/action.yml'",
@@ -82,6 +83,14 @@ def test_linux_cache_skips_only_compilation_and_always_verifies_current_sources(
     build = next(step for step in steps if step.get("name") == "Build native command evaluators once for pytest shards")
     timings = next(step for step in steps if step.get("name") == "Retain native compilation timings")
     assert build["run"].splitlines()[0].endswith(" --timings")
+    # Only an ordinary pull request, which never saves its build, may take the
+    # shorter compile. main and the release PR keep the cached settings.
+    assert build["env"]["HOL_GUARD_CI_FAST_NATIVE"] == (
+        "${{ github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release-please--') }}"
+    )
+    assert build["env"]["RUSTC_WORKSPACE_WRAPPER"] == (
+        "${{ github.workspace }}/scripts/ci/native_evaluator_compiler.sh"
+    )
     assert timings["if"] == f"always() && {MISS}"
     assert timings["with"] == {
         "name": "native-compilation-timings-linux",
