@@ -1667,7 +1667,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard-index: [0, 1, 2, 3, 4, 5]
+        shard-index: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
@@ -1764,7 +1764,7 @@ jobs:
           echo "$address api.github.com" | sudo tee -a /etc/hosts > /dev/null
       - name: Scripted Gauntlet gate and box compatibility corpus
         env:
-          SHARD: ${{ matrix.shard-index }}/6
+          SHARD: ${{ matrix.shard-index }}/16
         run: |
           set -euo pipefail
           # The checkout supplies the Gauntlet; Guard itself comes only from the
@@ -1858,13 +1858,32 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
 
+  windows-installed-wheel:
+    # Runs beside cross-platform, so the installed checks do not wait for it.
+    needs: [plan, native-command-evaluators, windows-native-runtime]
+    if: >-
+      !cancelled() &&
+      needs.native-command-evaluators.result == 'success' &&
+      needs.windows-native-runtime.result == 'success' &&
+      (github.event_name != 'pull_request' ||
+       (needs.plan.result == 'success' && needs.plan.outputs.platform_required != 'false'))
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/ci-job-windows-installed-wheel
+        with:
+          python-version: "3.12"
+
   windows-installed-discovery:
     # Use the same wheel as Windows Pi recovery. Isolate adapter families so
     # sequential packaging work cannot consume each other's probe deadlines.
-    needs: [plan, cross-platform]
+    needs: [plan, windows-installed-wheel]
     if: >-
       !cancelled() &&
-      needs.cross-platform.result == 'success' &&
+      needs.windows-installed-wheel.result == 'success' &&
       (github.event_name != 'pull_request' ||
        (needs.plan.result == 'success' && needs.plan.outputs.platform_required != 'false'))
     runs-on: windows-latest
@@ -1992,13 +2011,40 @@ jobs:
       (github.event_name != 'pull_request' ||
        (needs.plan.result == 'success' && needs.plan.outputs.platform_required != 'false'))
     runs-on: windows-latest
-    # Cold runtime and test builds took 43 minutes before integration compilation.
-    timeout-minutes: 65
+    # A cold optimized runtime build takes about 30 minutes.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
           persist-credentials: false
       - uses: ./.github/actions/ci-job-windows-native-runtime
+
+  windows-native-tests:
+    name: windows-native-tests (${{ matrix.suite }})
+    concurrency:
+      group: ${{ ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main') && format('native-ci-build-{0}-windows-tests-{1}', github.sha, matrix.suite) || format('native-ci-build-run-{0}-windows-tests-{1}', github.run_id, matrix.suite) }}
+      queue: max
+      cancel-in-progress: false
+    needs: [plan]
+    if: >-
+      !cancelled() &&
+      (github.event_name != 'pull_request' ||
+       (needs.plan.result == 'success' && needs.plan.outputs.platform_required != 'false'))
+    runs-on: windows-latest
+    # Main compiles these tests optimized; pull requests reuse that build or
+    # compile without workspace optimization.
+    timeout-minutes: 65
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [runtime, command]
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/ci-job-windows-native-tests
+        with:
+          suite: ${{ matrix.suite }}
 
   windows-shim-admin:
     name: windows-shim-admin (${{ matrix.shim-gate }})
@@ -2132,7 +2178,7 @@ jobs:
   required:
     name: hol-guard / required
     if: always()
-    needs: [plan, native-runtime-test-archive, native-workspace, native-command-evaluators, native-offline-previous, native-offline-upgrade, native-gates, quality, python-focused, coverage, ci-contract-tests, compatibility, scheduling-sensitive, dashboard, dashboard-integration-wheel, dashboard-integration, linux-installed-discovery, linux-installed-doctor-reliability, mcp-installed-retirement, gauntlet-scripted, gauntlet-box-overhead, cisco-full, pi-exact-continuation, cross-platform, windows-native-runtime, windows-installed-discovery, windows-shim-admin, windows-packaged-daemon, macos-native-runtime, macos-skill-identity, macos-gates]
+    needs: [plan, native-runtime-test-archive, native-workspace, native-command-evaluators, native-offline-previous, native-offline-upgrade, native-gates, quality, python-focused, coverage, ci-contract-tests, compatibility, scheduling-sensitive, dashboard, dashboard-integration-wheel, dashboard-integration, linux-installed-discovery, linux-installed-doctor-reliability, mcp-installed-retirement, gauntlet-scripted, gauntlet-box-overhead, cisco-full, pi-exact-continuation, cross-platform, windows-native-runtime, windows-native-tests, windows-installed-wheel, windows-installed-discovery, windows-shim-admin, windows-packaged-daemon, macos-native-runtime, macos-skill-identity, macos-gates]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     permissions:
@@ -2174,7 +2220,8 @@ jobs:
                                 "dashboard-integration-wheel", "dashboard-integration", "linux-installed-discovery", "linux-installed-doctor-reliability", "mcp-installed-retirement",
                                 "gauntlet-scripted", "gauntlet-box-overhead", "compatibility",
                                 "scheduling-sensitive", "cisco-full", "pi-exact-continuation",
-                                "cross-platform", "windows-native-runtime", "windows-installed-discovery",
+                                "cross-platform", "windows-native-runtime", "windows-native-tests",
+                                "windows-installed-wheel", "windows-installed-discovery",
                                 "windows-shim-admin", "windows-packaged-daemon", "macos-native-runtime",
                                 "macos-skill-identity", "macos-gates"]
           contract_optional_providers = ["python-focused", "coverage", "native-runtime-test-archive", "native-workspace",
@@ -2188,7 +2235,7 @@ jobs:
           required = ["python-focused","coverage","ci-contract-tests","compatibility","scheduling-sensitive",
                       "dashboard","dashboard-integration-wheel","dashboard-integration", "linux-installed-discovery","linux-installed-doctor-reliability", "mcp-installed-retirement",
                       "gauntlet-scripted","gauntlet-box-overhead","cisco-full","pi-exact-continuation","cross-platform",
-                      "windows-native-runtime","windows-installed-discovery","windows-shim-admin","windows-packaged-daemon",
+                      "windows-native-runtime","windows-native-tests","windows-installed-wheel","windows-installed-discovery","windows-shim-admin","windows-packaged-daemon",
                       "macos-native-runtime","macos-skill-identity","macos-gates"]
           providers = always_on + data_only_providers + required
           missing = [j for j in providers if j not in needs]

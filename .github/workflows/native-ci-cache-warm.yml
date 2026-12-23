@@ -8,6 +8,7 @@ on:
       - 'contributions/**'
       - 'contracts/**'
       - 'spec/**'
+      - 'tests/fixtures/**'
       - '.cargo/**'
       - 'src/codex_plugin_scanner/guard/contracts/**'
       - 'scripts/refresh_extension_artifacts.py'
@@ -18,6 +19,9 @@ on:
       - '.github/actions/ci-job-native-command-build/**'
       - '.github/actions/ci-job-macos-native-runtime/**'
       - '.github/actions/ci-job-windows-native-runtime/**'
+      - '.github/actions/ci-job-windows-native-tests/**'
+      - 'scripts/ci/windows_native_tests.py'
+      - 'scripts/ci/rust_test_archive_inputs.py'
       - '.github/workflows/ci.yml'
       - '.github/workflows/native-ci-cache-warm.yml'
 
@@ -65,7 +69,7 @@ jobs:
 
   windows:
     runs-on: windows-latest
-    timeout-minutes: 65
+    timeout-minutes: 45
     concurrency:
       group: native-ci-build-${{ github.sha }}-windows
       queue: max
@@ -75,3 +79,22 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/ci-job-windows-native-runtime
+
+  windows-tests:
+    runs-on: windows-latest
+    timeout-minutes: 65
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [runtime, command]
+    concurrency:
+      group: native-ci-build-${{ github.sha }}-windows-tests-${{ matrix.suite }}
+      queue: max
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/ci-job-windows-native-tests
+        with:
+          suite: ${{ matrix.suite }}

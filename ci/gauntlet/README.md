@@ -233,7 +233,7 @@ profiles do not run there yet, that the runner lacks some tools the cases call, 
 and review answers differ from macOS. Each entry leaves the list when its fix lands. An entry
 with `"may_pass": true` covers ordinary work whose box preparation runs out of its time budget on a slow
 runner: it may pass or leave its task unfinished, and any other result fails. A protection case cannot
-carry the marker. The `gauntlet-scripted` CI job runs the gate on Linux with bubblewrap in six shards, against the
+carry the marker. The `gauntlet-scripted` CI job runs the gate on Linux with bubblewrap in sixteen shards, against the
 pull request's sealed wheel. The `macos-scripted-gauntlet` job in the nightly native workflow runs
 it on macOS with Seatbelt, in eight shards, against that night's sealed arm64 wheel. Both jobs upload
 each shard's `summary.json`, which names cases, outcomes and digests only.
