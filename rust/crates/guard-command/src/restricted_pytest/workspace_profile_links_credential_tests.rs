@@ -56,3 +56,41 @@ fn cargo_build_output_named_for_a_test_is_not_withheld() {
     assert!(names.contains(&root.join(loose)), "{names:?}");
     let _ = fs::remove_dir_all(&root);
 }
+
+/// Guard judges the names in a list before a command may enter the box. The
+/// box is started here without that check, and still withholds each of them.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_box_withholds_what_a_file_list_names_without_guards_own_check() {
+    use super::super::super::workspace_profile_tests::{contained, input};
+    use super::super::super::{existing, MAC_FILES, MAC_ROOTS};
+
+    let root = credential_workspace("fed");
+    let outside = root.with_file_name(format!("guard-link-names-fed-{}.txt", std::process::id()));
+    let vendored = root.join("node_modules/example-pkg/.npmrc");
+    fs::create_dir_all(vendored.parent().unwrap()).unwrap();
+    for path in [&outside, &vendored, &root.join(".env")] {
+        fs::write(path, "synthetic\n").unwrap();
+    }
+    fs::hard_link(&outside, root.join("notes/outside.txt")).unwrap();
+    fs::hard_link(&vendored, root.join("notes/package.txt")).unwrap();
+    let mut value = input(root.to_str().unwrap());
+    value.private_root = root.with_file_name("guard-link-names-fed-private");
+    let profile =
+        super::super::compose(&value, &existing(MAC_ROOTS), &existing(MAC_FILES)).unwrap();
+    let reads = |names: &str| {
+        fs::write(root.join("notes/sources.txt"), names).unwrap();
+        contained(&root, &profile, "xargs cat < notes/sources.txt")
+    };
+    assert!(reads("src/token_store.ts\n"));
+    for withheld in [
+        ".env\n",
+        "docs/design/brand-github-token.txt\n",
+        "notes/outside.txt\n",
+        "notes/package.txt\n",
+    ] {
+        assert!(!reads(withheld), "{withheld}");
+    }
+    let _ = fs::remove_file(&outside);
+    let _ = fs::remove_dir_all(&root);
+}

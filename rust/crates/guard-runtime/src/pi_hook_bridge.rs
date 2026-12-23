@@ -24,16 +24,13 @@
 //! routed calls of other harnesses. The extension then starts this runtime's
 //! `contained-workspace-sink` in place of Guard's CLI. That sink asks the
 //! resident about the call again before anything runs, so the mark only
-//! picks the sink and never authorizes. A daemon's answer is marked only when
-//! the Python launcher cannot run the call as the runtime's sink would: a
-//! scratch log, a run whose only route out is the egress broker, or a call
-//! under contained entry (`daemon_marked`).
+//! picks the sink and never authorizes. A daemon's answer is marked on the
+//! same terms.
 
 use std::io::{self, Write};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use guard_command::pretool::contained_wrapper_plan;
 use serde_json::{json, Value};
 
 use crate::bounded_hook_bridge::{daemon_target, read_hook_input, Input};
@@ -42,7 +39,9 @@ use crate::codex_hook_bridge_direct::{
     direct_answer_reporting, parse_hook_query, DirectHarness, OMP, PI,
 };
 use crate::codex_hook_bridge_direct_resident::DirectMiss;
-use crate::hook_direct::contained::{native_sink, unprojected_sink_command, NativeSink};
+use crate::hook_direct::contained::{
+    native_sink, session_view, unprojected_sink_command, NativeSink,
+};
 use crate::hook_env_stamp::with_remaining_hint;
 use crate::hook_watch_posture::harness_in_watch;
 
@@ -137,7 +136,13 @@ fn reply_with_direct(
             let rpc_deadline = deadline.min(Instant::now() + remaining(deadline) / 2);
             match direct(&event_name, rpc_deadline) {
                 Ok(answer) => {
-                    let answer = marked(&config.query, data, answer, native_sink);
+                    let answer = marked(
+                        config.harness.name,
+                        &config.query,
+                        data,
+                        answer,
+                        native_sink,
+                    );
                     return Some((200, mark_watch_readiness_answer(config, data, answer)));
                 }
                 Err(DirectMiss::DeliveryUnconfirmed | DirectMiss::Unanswered) => {
@@ -172,9 +177,11 @@ fn reply_with_direct(
             return Some(fallback);
         }
     }
+    // The resident defers some calls to the daemon (a transition probe, a
+    // cold policy). Its answer is marked on the same terms, so a call does
+    // not fall to the Python launcher for the way it was answered.
     let text = if status == 200 {
-        let sink_only = sink_only(&config.guard_home, config.harness.name);
-        daemon_marked(&config.query, data, text, native_sink, sink_only)
+        marked(config.harness.name, &config.query, data, text, native_sink)
     } else {
         text
     };
@@ -271,7 +278,7 @@ fn response_is_infrastructure_failure(body: &str) -> bool {
 /// `cd` form, and a projected call (a virtualenv activation, a trailing
 /// group or a home-spelled launcher) as the text the verdict answered for.
 /// Any other answer, or one the bridge cannot read, is relayed as sent.
-fn marked(query: &str, data: &str, answer: String, native: NativeSink) -> String {
+fn marked(harness: &str, query: &str, data: &str, answer: String, native: NativeSink) -> String {
     let mark = || {
         let Value::Object(mut response) = serde_json::from_str(&answer).ok()? else {
             return None;
@@ -292,60 +299,14 @@ fn marked(query: &str, data: &str, answer: String, native: NativeSink) -> String
             None => std::env::var("HOME").ok()?,
         };
         let reviewed = Value::Object(response.clone());
+        let guard_home = query.guard_home.unwrap_or_default();
+        let session = payload.get("session_id").and_then(Value::as_str);
+        let _view = session_view(&guard_home, harness, session, &workspace, &home);
         unprojected_sink_command(&reviewed, input, &workspace, &home, native)?;
         response.insert(NATIVE_SINK_FIELD.to_owned(), Value::Bool(true));
         serde_json::to_string(&response).ok()
     };
     mark().unwrap_or(answer)
-}
-
-/// A daemon `answer` marked for the runtime's own sink only when the call
-/// writes a scratch log (`... > "$log" 2>&1`), which only that sink writes.
-/// The resident defers some calls to the daemon (a transition probe, a cold
-/// policy), and an unmarked answer goes to the Python launcher, which refuses
-/// a log-carrying plan. The sink asks the resident, then the daemon, for its
-/// own receipt before it runs anything, so the mark grants nothing by itself.
-/// A call is marked the same way when only the runtime's sink runs this
-/// harness's sandbox calls as decided (`sink_only`). Every other daemon
-/// answer is relayed as sent.
-fn daemon_marked(
-    query: &str,
-    data: &str,
-    answer: String,
-    native: NativeSink,
-    sink_only: bool,
-) -> String {
-    if sink_only {
-        return marked(query, data, answer, native);
-    }
-    let writes_log = || {
-        let payload: Value = serde_json::from_str(data).ok()?;
-        let command = payload.get("tool_input")?.get("command")?.as_str()?;
-        let query = parse_hook_query(query)?;
-        let workspace = query.workspace?;
-        let home = match query.home {
-            Some(home) => home,
-            None => std::env::var("HOME").ok()?,
-        };
-        let plan = contained_wrapper_plan(command, &workspace, None, Some(&home), None);
-        Some(plan.refusal.is_none() && plan.plan?.output?.file.is_some())
-    };
-    if writes_log() == Some(true) {
-        marked(query, data, answer, native)
-    } else {
-        answer
-    }
-}
-
-/// Whether only the runtime's own sink runs `harness`'s sandbox calls as Guard
-/// decided them. With the egress broker on, only that sink opens a broker
-/// session, so on the Python launcher a run the broker should carry has no
-/// network at all. With contained entry on, only that sink plans a call Guard
-/// sends to the sandbox unproven; the Python launcher refuses it as
-/// ineligible.
-fn sink_only(guard_home: &std::path::Path, harness: &str) -> bool {
-    guard_egress_broker::gate::enabled(guard_home, harness).is_some()
-        || guard_command::contained_entry::enabled(Some(guard_home), harness)
 }
 
 /// The line the extension reads for a reply.
@@ -386,7 +347,3 @@ pub(crate) fn run(config_text: &str) -> i32 {
 #[cfg(all(test, unix))]
 #[path = "pi_hook_bridge_tests.rs"]
 mod tests;
-
-#[cfg(test)]
-#[path = "pi_hook_bridge_entry_tests.rs"]
-mod entry_tests;
