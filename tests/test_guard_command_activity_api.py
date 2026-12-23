@@ -14,14 +14,14 @@ from pathlib import Path
 import pytest
 
 from codex_plugin_scanner.guard import store_command_activity_api_schema as api_schema
-from codex_plugin_scanner.guard.runtime.command_activity_api_contract import (
-    CommandActivityAnalyticsQuery,
-    CommandActivityFeedbackLabel,
-    CommandActivityListQuery,
-)
 from codex_plugin_scanner.guard.store import GuardStore
 from codex_plugin_scanner.guard.store_command_activity_api import (
     CommandActivityNotFoundError,
+)
+from scripts.ci.command_activity_api_oracle import (
+    CommandActivityAnalyticsQuery,
+    CommandActivityFeedbackLabel,
+    CommandActivityListQuery,
 )
 from tests.guard_command_activity_api_support import evidence, seed
 from tests.guard_command_activity_read_shims import (

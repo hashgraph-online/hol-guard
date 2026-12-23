@@ -280,8 +280,9 @@ fn project(
             }
             projected
         }
-        // The sandbox would launch the raw text, which was never judged.
-        "sandbox-required" if unevaluated => reviewed(projected),
+        // Required containment cannot launch this raw shape. Preserve the
+        // original refusal rather than offering uncontained approval.
+        "sandbox-required" if unevaluated => raw,
         _ => timeout::name_budget_hold(raw, &projected),
     }
 }
