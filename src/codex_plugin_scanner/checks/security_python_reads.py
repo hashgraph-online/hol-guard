@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -75,8 +76,7 @@ class _ClassBody:
 
 @dataclass
 class _Join:
-    body: _Scope
-    alternative: _Scope
+    branches: list[_Scope]
 
 
 @dataclass
@@ -265,29 +265,34 @@ def python_credential_reads(path: Path, content: str) -> list[Finding]:
                 scope.literals[node.name] = node.literals
             continue
         if isinstance(node, _Join):
+            first, *alternatives = node.branches
             imports.clear()
-            imports.update(node.body.imports)
-            _merge_bindings(imports, node.alternative.imports)
+            imports.update(first.imports)
             scope.definitions.clear()
-            scope.definitions.update(node.body.definitions)
-            for name, definitions in node.alternative.definitions.items():
-                scope.definitions[name] = scope.definitions.get(name, frozenset()) | definitions
+            scope.definitions.update(first.definitions)
             scope.literals.clear()
-            for name in node.body.literals.keys() & node.alternative.literals.keys():
-                values = node.body.literals[name] | node.alternative.literals[name]
-                if len(values) <= _MAX_LITERAL_ALTERNATIVES:
-                    scope.literals[name] = values
+            scope.literals.update(first.literals)
+            for alternative in alternatives:
+                _merge_bindings(imports, alternative.imports)
+                for name, definitions in alternative.definitions.items():
+                    scope.definitions[name] = scope.definitions.get(name, frozenset()) | definitions
+                for name in list(scope.literals):
+                    values = scope.literals[name] | alternative.literals.get(name, frozenset())
+                    if name in alternative.literals and len(values) <= _MAX_LITERAL_ALTERNATIVES:
+                        scope.literals[name] = values
+                    else:
+                        del scope.literals[name]
             continue
         if isinstance(node, _Fork):
             stmt = node.statement
             body = scope.branch()
             other = scope.branch()
             if isinstance(stmt, ast.If):
-                stack.append((_Join(body, other), scope))
+                stack.append((_Join([body, other]), scope))
                 stack.extend((s, other) for s in reversed(stmt.orelse))
             else:
                 stack.extend((s, scope) for s in reversed(stmt.orelse))
-                stack.append((_Join(body, other), scope))
+                stack.append((_Join([body, other]), scope))
             stack.extend((s, body) for s in reversed(stmt.body))
             if isinstance(stmt, (ast.For, ast.AsyncFor)):
                 stack.append((stmt.target, body))
@@ -334,6 +339,24 @@ def python_credential_reads(path: Path, content: str) -> list[Finding]:
         if isinstance(node, (ast.For, ast.AsyncFor)):
             stack.extend([(_Fork(node), scope), (node.iter, scope)])
             continue
+        if isinstance(node, ast.Try) or (sys.version_info >= (3, 11) and isinstance(node, ast.TryStar)):
+            success = scope.branch()
+            handlers = [scope.branch() for _ in node.handlers]
+            stack.extend((s, scope) for s in reversed(node.finalbody))
+            stack.append((_Join([success, *handlers]), scope))
+            stack.extend(zip(reversed(node.handlers), reversed(handlers), strict=True))
+            stack.extend((s, success) for s in reversed(node.orelse))
+            stack.extend((s, success) for s in reversed(node.body))
+            continue
+        if isinstance(node, ast.ExceptHandler):
+            if node.name:
+                stack.append((ast.Name(id=node.name, ctx=ast.Del()), scope))
+            stack.extend((s, scope) for s in reversed(node.body))
+            if node.name:
+                stack.append((ast.Name(id=node.name, ctx=ast.Store()), scope))
+            if node.type is not None:
+                stack.append((node.type, scope))
+            continue
         if isinstance(node, ast.comprehension):
             stack.extend((s, scope) for s in reversed(node.ifs))
             stack.extend([(node.target, scope), (node.iter, scope)])
@@ -344,9 +367,7 @@ def python_credential_reads(path: Path, content: str) -> list[Finding]:
             continue
         if isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del)):
             scope.forget(node.id)
-        elif (isinstance(node, ast.ExceptHandler) and node.name) or (
-            isinstance(node, (ast.MatchAs, ast.MatchStar)) and node.name
-        ):
+        elif isinstance(node, (ast.MatchAs, ast.MatchStar)) and node.name:
             scope.forget(node.name)
         elif isinstance(node, ast.MatchMapping) and node.rest:
             scope.forget(node.rest)
