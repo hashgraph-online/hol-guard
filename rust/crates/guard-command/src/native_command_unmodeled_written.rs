@@ -145,7 +145,10 @@ fn written_just_before(steps: &[Step], path: &str) -> Option<(bool, usize)> {
 fn keeps_the_script(step: &Step, path: &str) -> bool {
     if step.words[0] == "cd" {
         let path = Path::new(path);
-        return prepares_nothing(step) && path.is_absolute() && !leads_into_process_dir(path);
+        return prepares_nothing(step)
+            && path.is_absolute()
+            && !process_relative(&spelled(path))
+            && !leads_into_process_dir(path);
     }
     prepares_nothing(step)
         || (quiet(&step.words) && launch(&step.words).is_some_and(|run| run.path == path))
@@ -211,7 +214,21 @@ fn located(path: &str, moves: bool, context: PathContext<'_>) -> Option<PathBuf>
             _ => return None,
         }
     };
-    (!leads_into_process_dir(&full)).then_some(full)
+    (!process_relative(&spelled(&full)) && !leads_into_process_dir(&full)).then_some(full)
+}
+
+/// `path` with each `..` taken from the text. Where `/tmp` is itself a link,
+/// following it first would read `/tmp/../proc` as another folder.
+fn spelled(path: &Path) -> PathBuf {
+    let mut built = PathBuf::new();
+    for component in path.components() {
+        if component == Component::ParentDir {
+            built.pop();
+        } else {
+            built.push(component.as_os_str());
+        }
+    }
+    built
 }
 
 /// Whether `path` lies under `/proc` or `/dev`, where what it names can
