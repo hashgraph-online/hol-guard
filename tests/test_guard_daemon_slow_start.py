@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
-from codex_plugin_scanner.guard.native_daemon_lifecycle import (
+from tests.daemon_lifecycle_scenario_client import (
     _DAEMON_LIFECYCLE_DEADLINE,
     native_daemon_lifecycle,
 )
