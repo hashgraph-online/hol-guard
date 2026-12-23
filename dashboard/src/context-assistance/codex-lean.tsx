@@ -18,7 +18,7 @@ function message(cause: unknown): string {
 
 const SUMMARY = "Codex knows the older turns only from that summary";
 const TRADE = `In Guard's tests at ${tokens(CODEX_LEAN_TESTED)}, long chats cost 19–54% less. ${SUMMARY}, and it passed 76% of the checks, against 81% without it.`;
-const ROOM = `Your recent chats still hold a lot right after a summary, so Guard picked more than the ${tokens(CODEX_LEAN_TESTED)} it tested. How much this size saves is not measured.`;
+const ROOM = `Your recent chats already hold a lot at the start or right after a summary, so Guard picked more than the ${tokens(CODEX_LEAN_TESTED)} it tested. How much this size saves is not measured.`;
 
 function tokens(limit: number): string {
   return `${limit.toLocaleString("en-US")} tokens`;
