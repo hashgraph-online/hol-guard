@@ -68,6 +68,10 @@ pub(super) struct Constructs {
     depth: usize,
     /// Names that hold a status saved inside a construct, with its depth.
     statuses: Vec<(usize, String)>,
+    /// The depth outside the branch the last item left with `elif` or `else`,
+    /// read before a construct the same item opens: `else if true` leaves the
+    /// first branch and then goes one deeper.
+    branch_left: Option<usize>,
     /// Names the text sets to anything but a status.
     rebound: HashSet<String>,
 }
@@ -108,6 +112,7 @@ impl Constructs {
     /// first stage's words and `assigns` says whether any word of the item
     /// assigns. `None` refuses the pass.
     pub(super) fn item(&mut self, words: &[String], piped: bool, assigns: bool) -> Option<Keyed> {
+        self.branch_left = None;
         if opens_a_loop(words) {
             // A nested header changes its name on each outer pass, after the
             // outer body's uses were written in.
@@ -143,6 +148,11 @@ impl Constructs {
                 if self.depth == 0 {
                     return None;
                 }
+                if matches!(word, "elif" | "else") {
+                    let outside = self.depth - 1;
+                    self.branch_left =
+                        Some(self.branch_left.map_or(outside, |left| left.min(outside)));
+                }
             } else if word != "!" {
                 break;
             }
@@ -171,12 +181,10 @@ impl Constructs {
 
     /// The names saved in a branch or loop this item has left. What they hold
     /// after it depends on whether it ran.
-    pub(super) fn forgotten(&mut self, words: &[String]) -> Vec<String> {
-        let branches = words
-            .iter()
-            .take_while(|word| is_keyword(word))
-            .any(|word| matches!(word.as_str(), "elif" | "else"));
-        let kept = self.depth.saturating_sub(usize::from(branches));
+    pub(super) fn forgotten(&mut self) -> Vec<String> {
+        let kept = self
+            .branch_left
+            .map_or(self.depth, |left| left.min(self.depth));
         let (left, held) = std::mem::take(&mut self.statuses)
             .into_iter()
             .partition(|(depth, _)| *depth > kept);
@@ -205,13 +213,21 @@ fn saves_statuses(words: &[String]) -> bool {
         })
 }
 
-/// Whether an item only prints its words, so `echo rc=$?` sets nothing.
+/// Whether an item only prints its words, so `echo rc=$?` and
+/// `printf rc=%s "$?"` set nothing. zsh reads a `%d` operand as arithmetic,
+/// where `x=5` sets `x`, so such a format takes no operand with a `=`.
 pub(super) fn only_prints(words: &[String], piped: bool) -> bool {
+    let mut said = words.iter().skip_while(|word| is_keyword(word));
     !piped
-        && words
-            .iter()
-            .find(|word| !is_keyword(word))
-            .is_some_and(|word| word == "echo")
+        && match said.next().map(String::as_str) {
+            Some("echo") => true,
+            Some("printf") => said.next().is_some_and(|format| {
+                super::exit_status::plain_format(format)
+                    && (!super::exit_status::takes_numbers(format)
+                        || said.all(|word| !word.contains('=')))
+            }),
+            _ => false,
+        }
 }
 
 fn is_keyword(word: &str) -> bool {

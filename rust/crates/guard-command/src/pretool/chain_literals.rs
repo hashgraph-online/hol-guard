@@ -348,7 +348,7 @@ fn substitute_in(
             .any(|&(start, end)| assignment(&chars[start..end]).is_some())
             && !loops::only_prints(&texts, piped);
         let keyed = constructs.item(&texts, piped, assigns)?;
-        for name in constructs.forgotten(&texts) {
+        for name in constructs.forgotten() {
             for seen in passes.iter_mut().chain([&mut bindings]) {
                 seen.remove(&name);
             }

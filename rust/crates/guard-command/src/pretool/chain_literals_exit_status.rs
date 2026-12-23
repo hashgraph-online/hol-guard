@@ -135,13 +135,35 @@ fn prints_only(
 ) -> bool {
     let format = substitute_word(word, bindings, Receives::Text, budget)
         .unwrap_or_else(|| word.iter().collect());
+    plain_format(&format)
+}
+
+/// Whether `format` is written out and has only `%s`, `%d` and `%i` fields.
+pub(super) fn plain_format(format: &str) -> bool {
     let format = format.trim_matches(['"', '\'']);
     !format.starts_with('-')
-        && !format.contains('$')
-        && format.replace("%%", "").split('%').skip(1).all(|rest| {
+        && !format.contains(['$', '`'])
+        && fields(format).all(|field| matches!(field, Some('s' | 'd' | 'i')))
+}
+
+/// Whether `format` has a field `printf` reads as a number.
+pub(super) fn takes_numbers(format: &str) -> bool {
+    fields(format).any(|field| field != Some('s'))
+}
+
+/// The conversion letter of each `%` field in `format`.
+fn fields(format: &str) -> impl Iterator<Item = Option<char>> {
+    let format = format.replace("%%", "");
+    let letters: Vec<Option<char>> = format
+        .split('%')
+        .skip(1)
+        .map(|rest| {
             rest.trim_start_matches(|c: char| c.is_ascii_digit() || c == '-')
-                .starts_with(['s', 'd', 'i'])
+                .chars()
+                .next()
         })
+        .collect();
+    letters.into_iter()
 }
 
 /// Whether a command that `receives` its words takes the status `name` holds
