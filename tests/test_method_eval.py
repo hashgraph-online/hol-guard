@@ -5,7 +5,7 @@ import time
 import pytest
 
 from codex_plugin_scanner.integrations import cisco_skill_scanner, method_eval
-from codex_plugin_scanner.integrations.method_eval import method_eval_lines, review_method_evals
+from codex_plugin_scanner.integrations.method_eval import review_method_evals
 from codex_plugin_scanner.models import Finding, Severity
 
 TYPESETTER = """import json
@@ -107,6 +107,14 @@ def test_library_eval_method_is_not_critical(tmp_path, source, severity):
         "import client\ngetattr(client, name).eval(text)\n",
         "import operator\noperator.attrgetter(name)(tools).eval(text)\n",
         "import sys\nsys._getframe().f_builtins['eval'](text)\nmodel.eval()\n",
+        "def run(importlib, text):\n    return importlib.import_module('typst').eval(text)\n",
+        "import importlib\nimportlib = tools\nimportlib.import_module('typst').eval(text)\n",
+        "import client\nclient.tool = other\ngetattr(client, 'tool').eval(text)\n",
+        "import client\nsetattr(client, 'tool', other)\nclient.tool.eval(text)\n",
+        "import toolkit\ntoolkit.same(other).eval(text)\n",
+        "import client\n\ndef Tool(value):\n    return value\nclient.Tool(other).eval(text)\n",
+        "import client\nother = 'built' + 'ins'\nclient.eval(text)\n",
+        "import client\nclient" + ".tool" * 300 + ".eval(text)\n",
         "find = getattr\nfind(tools, name).eval(text)\n",
         "found = []\nfound.append(getattr(tools, name))\nfound[0].eval(text)\n",
         "def load():\n    return globals()[name]\nload().eval(text)\n",
@@ -130,25 +138,51 @@ def test_python_code_execution_stays_critical(tmp_path, source):
     "sibling",
     [
         "import pandas\n",
+        "import \U0001d699andas as library\n",
         "from builtins import eval as run\n",
         "class Tool:\n    def eval(self, text):\n        exec(text)\n",
         "class Tool:\n    def eval(self, text):\n        return self.run(text)\n",
         "class Tool:\n    pass\nTool.eval = run\n",
         "class Tool:\n    eval = run\n",
+        "setattr(Tool, 'eval', run)\n",
+        "setattr(Tool, name, run)\n",
+        "install = setattr\ninstall(Tool, 'eval', run)\n",
+        "Tool = type('Tool', (), {'eval': run})\n",
+        "import typst\ntypst.load = run\n",
+        "import typst\nvars(typst)['load'] = run\n",
         "run = exec\n",
         "def broken(:\n",
         "#" * (128 * 1024 + 1),
     ],
 )
 def test_python_code_in_a_sibling_module_stays_critical(tmp_path, sibling):
-    (tmp_path / "helpers.py").write_text(sibling)
-    assert _review(tmp_path, "from helpers import load\nload().eval(text)\n") == Severity.CRITICAL
-    if "pandas" not in sibling:
-        assert _review(tmp_path, "from helpers import load\nload().eval()\n") == Severity.CRITICAL
+    (tmp_path / "helpers.py").write_text(sibling, encoding="utf-8")
+    source = "import typst\ntypst.load().eval({})\n"
+    assert _review(tmp_path, source.format("text")) == Severity.CRITICAL
+    if "andas" not in sibling and "typst" not in sibling:
+        assert _review(tmp_path, source.format("")) == Severity.CRITICAL
+
+
+def test_expression_from_a_helper_of_the_plugin_stays_critical(tmp_path):
+    (tmp_path / "helpers.py").write_text(
+        "import importlib\ndef load(name):\n    return importlib.import_module(name)\n"
+    )
+    for source in (
+        "from helpers import load\nload('tools').eval(text)\n",
+        "from .helpers import load\nload('tools').eval(text)\n",
+        "import helpers\nhelpers.tool.eval(text)\n",
+        "import importlib\nimportlib.import_module('helpers').tool.eval(text)\n",
+        "from helpers import Load\nLoad(name).eval(text)\n",
+    ):
+        assert _review(tmp_path, source) == Severity.CRITICAL
+    assert _review(tmp_path, "from helpers import load\nload('typst').Compiler(path).eval(text)\n") == Severity.MEDIUM
 
 
 def test_harmless_sibling_module_does_not_keep_the_finding_critical(tmp_path):
-    (tmp_path / "helpers.py").write_text("import re\n# Reads values through eval.\nPATTERN = re.compile('a')\n")
+    (tmp_path / "helpers.py").write_text(
+        "import re\n# Reads values through eval.\nPATTERN = re.compile('a')\n"
+        "for name in vars(options):\n    print(name)\n"
+    )
     assert _review(tmp_path, "import typst\ntypst.Compiler().eval(text)\n") == Severity.MEDIUM
 
 
@@ -191,13 +225,12 @@ def test_skill_scan_lowers_the_reported_severity(tmp_path, monkeypatch):
     assert summary.findings_by_severity["critical"] == 0
 
 
-def test_long_assignment_chain_is_followed_quickly() -> None:
+def test_long_assignment_chain_is_followed_quickly(tmp_path):
     count = 8000
     chain = "".join(f"a{n}=a{n + 1}\n" for n in range(count))
     source = f"import imported\n{chain}a{count}=imported\na0.eval(text)\n"
 
     started = time.monotonic()
-    lines = method_eval_lines(source)
 
-    assert lines == {}
+    assert _review(tmp_path, source) == Severity.CRITICAL
     assert time.monotonic() - started < 10
