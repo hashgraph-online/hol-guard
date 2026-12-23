@@ -183,7 +183,9 @@ fn sync(
     let checked = progress
         .read_reply(native("sync_session_overlay", base.clone())?)
         .ok_or_else(|| unavailable("sync_invalid_reply"))?;
-    if !progress.require_complete(&checked) {
+    // A check writes nothing to the workspace. One cut short, such as by a
+    // file the harness removed during the walk, is safe to retry.
+    if checked.incomplete {
         return Err(unavailable("sync_incomplete"));
     }
     let settled = if checked.applied.is_empty() {
