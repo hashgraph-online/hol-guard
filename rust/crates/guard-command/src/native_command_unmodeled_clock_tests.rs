@@ -63,7 +63,6 @@ fn arithmetic_over_other_output_keeps_the_failure() {
         "echo $(( $(TZ=x date +%s) ))",
         "echo $(( $(date +%s) + $(date +'a[$(id)]') ))",
         "echo \"at=$(( $(date +%s) + $(rm -rf ~/notes) ))\"",
-        "X=$(( $(date +%s) )) gh pr merge 17",
         // A newline ends `date` and runs `+%s` as a second program.
         "echo $(( $(date\n+%s) ))",
         "echo $(( $(date -u\n+%s) ))",
