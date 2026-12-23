@@ -9,6 +9,9 @@ use serde_json::{json, Value};
 use super::*;
 use crate::guard_store_op_kind::{method_kind, Kind};
 
+#[path = "managed_resident_store_fallback_codebase_tests.rs"]
+mod codebases;
+
 struct Home(PathBuf);
 
 impl Home {
@@ -89,6 +92,184 @@ fn soon() -> Instant {
 fn answered(payload: &[u8], response: &[u8], deadline: Instant) -> Option<Value> {
     let out = reply(payload, response.to_vec(), deadline);
     (out != response).then(|| serde_json::from_slice(&out).unwrap())
+}
+
+fn rejected_projection(request: &RunnerAuthorityRequestV1) -> (Vec<u8>, Value) {
+    let payload =
+        serde_json::to_vec(&json!({"operation": "runner_authority", "request": request})).unwrap();
+    let rejected = json!({
+        "schema": RUNNER_AUTHORITY_RESULT_SCHEMA,
+        "status": "error",
+        "code": crate::runner_authority_op::ERR_KIND,
+        "request_id": request.request_id,
+        "request_sha256": crate::runner_authority_op::request_digest(request).unwrap(),
+    });
+    (payload, rejected)
+}
+
+#[test]
+fn an_older_residents_bound_rejection_uses_the_local_replay_projection() {
+    for kind in [
+        "continuation_replay_plan",
+        "continuation_replay_source_plan",
+    ] {
+        assert_bound_replay_fallback(kind);
+    }
+}
+
+fn assert_bound_replay_fallback(kind: &str) {
+    let request = RunnerAuthorityRequestV1 {
+        schema: guard_contracts::RUNNER_AUTHORITY_REQUEST_SCHEMA.to_owned(),
+        request_id: "resume-plan".to_owned(),
+        guard_home: "/unused".to_owned(),
+        kind: kind.to_owned(),
+        args: json!({
+            "offer": {
+                "capability": "retry-only",
+                "correlation_id": "gcr_00000000-0000-4000-8000-000000000001",
+                "contract_version": "guard-continuation-capability.v1",
+                "harness": "codex",
+                "original_hook_attached": false,
+            }
+        }),
+    };
+    let (payload, mut rejected) = rejected_projection(&request);
+    let response = serde_json::to_vec(&rejected).unwrap();
+    let answer = answered(&payload, &response, soon()).unwrap();
+    assert_eq!(answer["status"], "ok");
+    assert_eq!(answer["request_sha256"], rejected["request_sha256"]);
+    assert!(answer["payload"]["offer_hash"].is_string());
+    assert!(answered(&payload, &response, Instant::now()).is_none());
+
+    rejected["request_sha256"] = json!("sha256:wrong");
+    assert!(answered(&payload, &serde_json::to_vec(&rejected).unwrap(), soon()).is_none());
+}
+
+#[test]
+fn an_older_resident_can_use_the_local_resolution_copy_projection() {
+    let request = RunnerAuthorityRequestV1 {
+        schema: guard_contracts::RUNNER_AUTHORITY_REQUEST_SCHEMA.to_owned(),
+        request_id: "resolution-copy".to_owned(),
+        guard_home: "/unused".to_owned(),
+        kind: "continuation_resolution_copy".to_owned(),
+        args: json!({
+            "status": "already_sent",
+            "message": "",
+            "resolution_summary": "Decision saved.",
+            "body": "Return to Codex.",
+        }),
+    };
+    let (payload, refusal) = rejected_projection(&request);
+    let answer = answered(&payload, &serde_json::to_vec(&refusal).unwrap(), soon()).unwrap();
+    assert_eq!(answer["payload"]["display_body"], "Return to Codex.");
+}
+
+#[test]
+fn an_older_resident_can_use_the_local_request_offer_projection() {
+    let preferred = "gcr_00000000-0000-4000-8000-000000000001";
+    let request = RunnerAuthorityRequestV1 {
+        schema: guard_contracts::RUNNER_AUTHORITY_REQUEST_SCHEMA.to_owned(),
+        request_id: "offer".to_owned(),
+        guard_home: "/unused".to_owned(),
+        kind: "continuation_request_offer".to_owned(),
+        args: json!({
+            "request_id": "approval",
+            "request": {
+                "continuation_snapshot": {"correlationId": "invalid", "correlation_id": preferred},
+                "continuation_snapshot_json": {"correlationId": "gcr_00000000-0000-4000-8000-000000000002"},
+            },
+            "operation_metadata": {"correlationId": "gcr_00000000-0000-4000-8000-000000000003"},
+            "facts": {"harness": "pi", "correlation_id": "ignored"},
+        }),
+    };
+    let (payload, mut rejected) = rejected_projection(&request);
+    let response = serde_json::to_vec(&rejected).unwrap();
+    let answer = answered(&payload, &response, soon()).unwrap();
+    assert_eq!(answer["status"], "ok");
+    assert_eq!(answer["request_sha256"], rejected["request_sha256"]);
+    assert_eq!(answer["payload"]["offer"]["correlation_id"], preferred);
+    assert_eq!(answer["payload"]["offer"]["capability"], "retry-only");
+    rejected["request_id"] = json!("different");
+    assert!(answered(&payload, &serde_json::to_vec(&rejected).unwrap(), soon()).is_none());
+}
+
+#[test]
+fn an_older_resident_can_use_the_local_offer_target_projection() {
+    let request = RunnerAuthorityRequestV1 {
+        schema: guard_contracts::RUNNER_AUTHORITY_REQUEST_SCHEMA.to_owned(),
+        request_id: "offer-target".to_owned(),
+        guard_home: "/unused".to_owned(),
+        kind: "continuation_offer_target".to_owned(),
+        args: json!({
+            "harness": "codex",
+            "observed_at": "2026-05-19T10:00:00+00:00",
+            "live": {"operation": null, "metadata": {}},
+            "session_json": r#"{"conversationId":"thread-first"}"#,
+        }),
+    };
+    let (payload, mut rejected) = rejected_projection(&request);
+    let response = serde_json::to_vec(&rejected).unwrap();
+    let answer = answered(&payload, &response, soon()).unwrap();
+    assert_eq!(answer["request_sha256"], rejected["request_sha256"]);
+    assert_eq!(answer["payload"]["probe_session"], true);
+    assert_eq!(
+        answer["payload"]["opaque_target_id"],
+        "target-449f70c3caa467d526123a4b0a6cd076"
+    );
+    assert!(answered(&payload, &response, Instant::now()).is_none());
+    rejected["request_id"] = json!("different");
+    assert!(answered(&payload, &serde_json::to_vec(&rejected).unwrap(), soon()).is_none());
+}
+
+#[test]
+fn attached_hook_coordination_can_use_the_local_runtime_after_a_bound_refusal() {
+    let mut request = RunnerAuthorityRequestV1 {
+        schema: guard_contracts::RUNNER_AUTHORITY_REQUEST_SCHEMA.to_owned(),
+        request_id: "coordinate".to_owned(),
+        guard_home: "/unused".to_owned(),
+        kind: "continuation_store_coordinate".to_owned(),
+        args: json!({
+            "action": "allow_once",
+            "evidence_id": "evidence-test",
+            "now": "2026-05-19T10:00:00Z",
+            "offer": {
+                "capability": "suspended-response",
+                "correlation_id": "gcr_00000000-0000-4000-8000-000000000001",
+                "original_hook_attached": true,
+                "wait_deadline": "2026-05-19T10:00:01Z",
+            },
+        }),
+    };
+    let response = |request: &RunnerAuthorityRequestV1| {
+        json!({
+            "schema": RUNNER_AUTHORITY_RESULT_SCHEMA,
+            "status": "error",
+            "code": crate::runner_authority_op::ERR_KIND,
+            "request_id": request.request_id,
+            "request_sha256": crate::runner_authority_op::request_digest(request).unwrap(),
+        })
+    };
+    let project = |request: &RunnerAuthorityRequestV1, refusal: Value| {
+        let payload =
+            serde_json::to_vec(&json!({"operation": "runner_authority", "request": request}))
+                .unwrap();
+        answered(&payload, &serde_json::to_vec(&refusal).unwrap(), soon())
+    };
+    let original_refusal = response(&request);
+    let waiting = project(&request, original_refusal.clone()).unwrap();
+    assert_eq!(waiting["payload"]["result"]["status"], "waiting");
+    assert_eq!(
+        waiting["payload"]["result"]["reason"],
+        "original_hook_waiting"
+    );
+
+    request.args["now"] = json!("2026-05-19T10:00:01Z");
+    assert!(project(&request, original_refusal).is_none());
+    let expired = project(&request, response(&request)).unwrap();
+    assert_eq!(
+        expired["payload"]["result"]["reason"],
+        "wait_window_expired"
+    );
 }
 
 #[test]
@@ -212,4 +393,112 @@ fn only_a_store_operation_is_answered() {
     let home = Home::new("operation");
     let payload = home.envelope("command_model", "policy_bundle_trust_rows");
     assert!(answered(&payload, &unknown_method_reply(), soon()).is_none());
+}
+
+#[test]
+fn an_older_residents_bound_review_reply_gets_the_local_evidence() {
+    use crate::guard_store_outbox_decode::{
+        EVENT_SCHEMA_NAME, SNAPSHOT_COLUMNS, SNAPSHOT_JSON_FIELDS,
+    };
+    use crate::guard_store_outbox_identity::payload_digest_text;
+    use serde_json::Map;
+
+    let source = "default";
+    let mut snapshot: Map<String, Value> = SNAPSHOT_COLUMNS
+        .iter()
+        .map(|column| ((*column).to_owned(), Value::from("x")))
+        .collect();
+    for column in SNAPSHOT_JSON_FIELDS {
+        snapshot.insert(column.to_owned(), Value::Null);
+    }
+    snapshot.insert("changed_fields_json".into(), json!("[]"));
+    snapshot.insert("scanner_evidence_json".into(), json!("[]"));
+    snapshot.insert("risk_signals_json".into(), json!("{}"));
+    snapshot.insert(
+        "decision_v2_json".into(),
+        json!({"correlation_id": "gcr_aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"}),
+    );
+    snapshot.insert("request_id".into(), json!("request"));
+    snapshot.insert("oauth_source".into(), json!(source));
+    snapshot.insert("harness".into(), json!("pi"));
+    let payload_json = json!({
+        "schema": EVENT_SCHEMA_NAME,
+        "eventType": "review.request.created",
+        "localRequestId": "request",
+        "oauthSource": source,
+        "requestSnapshot": snapshot,
+    })
+    .to_string();
+    let request = RunnerAuthorityRequestV1 {
+        schema: guard_contracts::RUNNER_AUTHORITY_REQUEST_SCHEMA.to_owned(),
+        request_id: "outbox".to_owned(),
+        guard_home: "/unused".to_owned(),
+        kind: "review_event_decode".to_owned(),
+        args: json!({
+            "row": {
+                "event_schema_version": 1,
+                "event_type": "review.request.created",
+                "event_id": "event",
+                "local_request_id": "request",
+                "payload_json": payload_json,
+                "payload_hash": payload_digest_text(
+                    &payload_json, [source, "subject", "workspace", "machine", "installation"],
+                ),
+                "oauth_source": source,
+                "oauth_subject_hash": "subject",
+                "workspace_id": "workspace",
+                "machine_id": "machine",
+                "machine_installation_id": "installation",
+                "stream_sequence": 2,
+                "request_sequence": 1,
+            },
+        }),
+    };
+    let payload =
+        serde_json::to_vec(&json!({"operation": "runner_authority", "request": request})).unwrap();
+    let mut legacy = crate::strict_json_value(
+        &crate::runner_authority_op::evaluate_runner_authority(&request).unwrap(),
+    )
+    .unwrap();
+    let event = legacy["payload"]["event"].as_object_mut().unwrap();
+    let continuation = event.remove("continuation_snapshot").unwrap();
+    assert_eq!(continuation["capability"], "retry-only");
+    let legacy_bytes = serde_json::to_vec(&legacy).unwrap();
+    let answer = answered(&payload, &legacy_bytes, soon()).unwrap();
+    assert_eq!(
+        answer["payload"]["event"]["continuation_snapshot"],
+        continuation
+    );
+    assert!(answered(&payload, &legacy_bytes, Instant::now()).is_none());
+
+    let mut wrong_request = legacy.clone();
+    wrong_request["request_id"] = json!("another-request");
+    assert!(answered(
+        &payload,
+        &serde_json::to_vec(&wrong_request).unwrap(),
+        soon()
+    )
+    .is_none());
+    let mut wrong_digest = legacy.clone();
+    wrong_digest["request_sha256"] = json!("0".repeat(64));
+    assert!(answered(
+        &payload,
+        &serde_json::to_vec(&wrong_digest).unwrap(),
+        soon()
+    )
+    .is_none());
+    legacy["payload"]["event"]["continuation_snapshot"] = Value::Null;
+    assert!(answered(&payload, &serde_json::to_vec(&legacy).unwrap(), soon()).is_none());
+
+    // A resident may already know the continuation snapshot but predate
+    // the terminal fields, including the empty projection for this event.
+    let event = legacy["payload"]["event"].as_object_mut().unwrap();
+    event.insert("continuation_snapshot".into(), continuation);
+    let terminal_fields = event.remove("terminal_fields").unwrap();
+    assert_eq!(terminal_fields, json!({}));
+    let answer = answered(&payload, &serde_json::to_vec(&legacy).unwrap(), soon()).unwrap();
+    assert_eq!(
+        answer["payload"]["event"]["terminal_fields"],
+        terminal_fields
+    );
 }

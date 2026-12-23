@@ -91,6 +91,10 @@ profile expresses. Each profile that arrives instead — `pytest-readonly-v2` is
 one — closes a named shape rather than the general case, which is why the list
 above shrinks one entry at a time.
 
+[ADR 0031](adr/0031-windows-workspace-write-box.md) designs that box: a plain AppContainer
+running the harness's shell against a private layer of each root, with the broker as its only
+network route. Windows stays advisory until its conformance run passes.
+
 Containment is the largest platform difference but not the only one. Every
 other `#[cfg(not(unix))]` arm in the Rust tree is listed, with a verdict and a
 reason, in [the platform arm inventory](platform-arm-inventory.md), and CI

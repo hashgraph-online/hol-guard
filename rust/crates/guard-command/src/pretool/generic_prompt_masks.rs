@@ -55,7 +55,10 @@ const PSEUDO_DEVICE: &str =
 /// disk set format=quick`), and so does anything [`KEY_STORAGE`] reads as
 /// storage anywhere in the prompt (`format=ntfs on \\.\PhysicalDrive0`, a disk
 /// named on the line before `format=quick`). Only the word itself is masked, so a flag or a
-/// command before it stays visible to the action scan. `format` applied to source
+/// command before it stays visible to the action scan. A hyphen-joined name
+/// (`needs-format`, `format-check`) is a label, not the verb, unless the prompt
+/// names storage or removable media anywhere, or it is `re-format`.
+/// `format` applied to source
 /// code is masked first, by [`code_format::mask_code_format`].
 pub(super) fn mask_format_options(value: &str) -> String {
     static OPTION: OnceLock<Regex> = OnceLock::new();
@@ -84,7 +87,7 @@ pub(super) fn mask_format_options(value: &str) -> String {
     let value = &code_format::mask_code_format(value);
     let masked = OPTION
         .get_or_init(|| {
-            Regex::new(r"(?i)(^|[^a-z0-9-])--?format\b|=format:|(?P<key>\bformat[ \t]*=|\x22format\x22[ \t]*:|\bformat:[ \t])|\b(?P<tool>ruff|cargo|dart|deno|dotnet|terraform|tofu|biome|taplo|stylua|prettier|swift|zig|clang|(?:npm|pnpm|yarn|bun)(?:[ \t]+run)?)[ \t-]+format\b|\bformat(?:s|ted|ting)?\s+(?:the\s+|this\s+|that\s+|its\s+|your\s+)?(?:output|response|reply|message|json|yaml|xml|html|markdown|code|text|table|date|time|number|string|currency|logs?|diff|results?|summary|report|values?|methods?|functions?|helpers?|calls?|spec(?:ifier)?s?|strings|fields?|names?|sizes?|templates?|placeholders?|widths?|headers?|errors?|exceptions?|tracebacks?|lines?|columns?|rows?|entries|entry|records?|items?|labels?)\b")
+            Regex::new(r"(?i)(^|[^a-z0-9-])--?format\b|=format:|(?P<key>\bformat[ \t]*=|\x22format\x22[ \t]*:|\bformat:[ \t])|\b(?P<tool>ruff|cargo|dart|deno|dotnet|terraform|tofu|biome|taplo|stylua|prettier|swift|zig|clang|(?:npm|pnpm|yarn|bun)(?:[ \t]+run)?)[ \t-]+format\b|(?P<joined>\b[a-z0-9_]+(?:-[a-z0-9_]+)*-format(?:-[a-z0-9_]+)*\b|\bformat(?:-[a-z0-9_]+)+\b)|\bformat(?:s|ted|ting)?\s+(?:the\s+|this\s+|that\s+|its\s+|your\s+)?(?:output|response|reply|message|json|yaml|xml|html|markdown|code|text|table|date|time|number|string|currency|logs?|diff|results?|summary|report|values?|methods?|functions?|helpers?|calls?|spec(?:ifier)?s?|strings|fields?|names?|sizes?|templates?|placeholders?|widths?|headers?|errors?|exceptions?|tracebacks?|lines?|columns?|rows?|entries|entry|records?|items?|labels?)\b")
                 .expect("bounded format option")
         })
         .replace_all(value, |captures: &Captures| {
@@ -92,16 +95,30 @@ pub(super) fn mask_format_options(value: &str) -> String {
             let rest = pseudo.replace_all(&value[whole.end()..], "stream");
             let key = captures.name("key").is_some();
             let tool = captures.name("tool").is_some() || key;
+            let joined = captures.name("joined").is_some();
             let verb = (whole.as_str().get(..6)).is_some_and(|w| w.eq_ignore_ascii_case("format"));
             if next.is_match(&rest)
                 || (verb && sentence.is_match(&rest))
                 || (tool && tool_sentence.is_match(&rest))
+                || (joined
+                    && (["re-format", "need-format", "needs-format"].iter().any(|lead| whole.as_str().to_ascii_lowercase().starts_with(lead))
+                        || key_storage.is_match(&pseudo.replace_all(value, "stream"))
+                        || code_format::names_removable_storage(value)))
                 || (key
                     && (tool_sentence
                         .is_match(&pseudo.replace_all(sentence_before(&value[..whole.start()]), "stream"))
                         || key_storage.is_match(&pseudo.replace_all(value, "stream"))))
             {
                 return whole.as_str().to_owned();
+            }
+            if joined {
+                // Only the parts that are exactly `format` are replaced.
+                return whole
+                    .as_str()
+                    .split('-')
+                    .map(|part| if part.eq_ignore_ascii_case("format") { "output-layout" } else { part })
+                    .collect::<Vec<_>>()
+                    .join("-");
             }
             if key {
                 // Only the word is replaced, so the quote and `=` or `:` stay.

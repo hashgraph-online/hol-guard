@@ -70,6 +70,7 @@ mod tests {
                 directory,
                 &[],
                 linked,
+                None,
             )
             .unwrap()
         };

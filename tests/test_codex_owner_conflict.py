@@ -9,10 +9,10 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard.codex_hook_registration import require_codex_hook_owner
 from codex_plugin_scanner.guard.harness_context import HarnessContext
 from tests import harness_ops_support as harness_support
 from tests.codex_hook_paths_support import hook_manifest_path
+from tests.codex_hook_registration_support import require_codex_hook_owner
 from tests.codex_toml_support import dump_toml, read_toml_payload
 
 

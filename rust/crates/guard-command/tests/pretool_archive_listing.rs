@@ -100,7 +100,6 @@ fn extracting_or_changing_attributes_keeps_its_review() {
         "unzip -o dist/app.zip",
         "unzip -l dist/app.zip -d out",
         "unzip -q dist/app.zip",
-        "unzip -p dist/app.zip README.md",
         // A wildcard member could expand to a file named like an option.
         "unzip -l dist/app.zip *",
         "zipinfo dist/app.zip {README.md,-M}",
@@ -131,7 +130,6 @@ fn extracting_or_changing_attributes_keeps_its_review() {
         "xattr -p * README.md",
         "xattr {README.md,-w,flag,1}",
         "xattr *",
-        "tar -tzf dist/app.zip",
     ] {
         assert!(
             !action(&home, command).starts_with("allow"),

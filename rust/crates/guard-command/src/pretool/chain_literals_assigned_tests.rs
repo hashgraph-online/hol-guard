@@ -31,6 +31,11 @@ fn an_assigned_value_is_judged_where_it_runs_and_where_it_is_read() {
         ),
         ("P=$(ls) && echo ${P}", format!("ls && echo {shown}"), "ls"),
         (
+            "P=$(ls -t a/*.md | head -1); echo $P",
+            format!("ls -t a/*.md | head -1; echo {shown}"),
+            "ls -t a/*.md | head -1",
+        ),
+        (
             "H=$(git rev-parse HEAD); git log --oneline -1 \"$H\"",
             "git rev-parse HEAD; git log --oneline -1 \"$(git rev-parse HEAD)\"".to_owned(),
             "git rev-parse HEAD",
@@ -127,6 +132,43 @@ fn a_quoted_literal_is_written_bare_only_where_the_shell_reads_it_bare() {
 }
 
 #[test]
+fn a_value_printed_past_the_and_list_that_set_it_is_the_printed_stand_in() {
+    let shown = DISPLAY_VALUE;
+    for (command, text) in [
+        (
+            "cd src && n=$(rg -l x . | wc -l); echo \"$n\"",
+            format!("cd src && rg -l x . | wc -l; echo \"{shown}\""),
+        ),
+        (
+            "cd src && n=$(rg -l x .); echo \"$n  x\"; ls",
+            format!("cd src && rg -l x .; echo \"{shown}  x\"; ls"),
+        ),
+    ] {
+        assert_eq!(
+            inlined(command).map(|(text, _)| text),
+            Some(text),
+            "{command}"
+        );
+    }
+    // Read by anything but `echo`, or piped on, the value the name came in
+    // with would reach a program, so the chain stays opaque.
+    for command in [
+        "cd src && n=$(ls); cat $n",
+        "cd src && n=$(ls); echo $n | sh",
+        "cd src && n=$(ls); echo $n > $n",
+        "cd src && n=$(ls) || git log -1 $n",
+        // A function defined before the read makes `echo` or `printf` a
+        // program that runs the value, so it is no longer only printed.
+        "cd src && n=$(ls); echo(){ sh -c \"$1\"; }; echo \"$n\"",
+        "cd src && n=$(ls); printf(){ sh -c \"$1\"; }; printf \"$n\"",
+        "cd src && n=$(ls); function echo { sh -c \"$1\"; }; echo $n",
+        "cd src && n=$(ls); alias echo=sh; echo $n",
+    ] {
+        assert!(inlined(command).is_none(), "{command}");
+    }
+}
+
+#[test]
 fn a_value_any_other_slot_reads_is_written_as_the_substitution() {
     // The pipe hands the real value to `sh`, so it is not the printed
     // stand-in; the substitution stays for the projection to refuse.
@@ -170,6 +212,62 @@ fn a_value_any_other_slot_reads_is_written_as_the_substitution() {
 }
 
 #[test]
+fn an_option_spelled_like_the_name_is_no_use_of_it() {
+    for (command, expected) in [
+        ("n=$(ls); head -n \"$n\" a", "ls; head -n \"$(ls)\" a"),
+        (
+            "name=$(ls); find docs -name \"$name\"",
+            "ls; find docs -name \"$(ls)\"",
+        ),
+        (
+            "sort=$(ls); git tag --sort=\"$sort\" -l",
+            "ls; git tag --sort=\"$(ls)\" -l",
+        ),
+        (
+            "n=$(ls); [ -d src ] && echo \"${HOME}\" && head -n \"$n\" a",
+            "ls; [ -d src ] && echo \"${HOME}\" && head -n \"$(ls)\" a",
+        ),
+    ] {
+        assert_eq!(
+            inlined(command).map(|(text, _)| text).as_deref(),
+            Some(expected),
+            "{command}"
+        );
+    }
+    // Arithmetic reads a bare name after a dash, and a word of its own
+    // without one can be a name some builtin sets.
+    for command in [
+        "n=$(ls); echo $((4 -n )) \"$n\"",
+        "n=$(ls); echo ${a: -n } \"$n\"",
+        "n=$(ls); echo ${a: -n +1} \"$n\"",
+        "n=$(ls); echo ${a: 4|1 -n +1} \"$n\"",
+        "n=$(ls); echo $((4|1 -n +1)) \"$n\"",
+        "n=$(ls); a[4 -n ]=1; cat \"$n\"",
+        "n=$(ls); [[ 4 -eq 5 -n ]] && cat \"$n\"",
+        "n=$(ls); cat \"$n\"; let 4 -n +1",
+        "n=$(ls); cat \"$n\"; builtin \"let\" 4 -n",
+        "n=$(ls); cat \"$n\"; declare -i x=\"4 -n\"",
+        "n=$(ls); cat \"$n\"; x=\"4 -n\"",
+        "n=$(ls); cat \"$n\"; $run 4 -n",
+        "n=$(ls); cat \"$n\"; builtin $run 4 -n",
+        "n=$(ls); cat \"$n\"; A='one two' builtin $run 4 -n",
+        "n=$(ls); cat \"$n\"; A=\"one two\" $run 4 -n",
+        "n=$(ls); cat \"$n\"; eval 'let 4' -n",
+        "n=$(ls); cat \"$n\"; command -- $run 4 -n",
+        "n=$(ls); cat \"$n\"; 2>/dev/null $run 4 -n",
+        "n=$(ls); cat \"$n\"; 2> /dev/null $run 4 -n",
+        "n=$(ls); cat \"$n\"; if $run 4 -n; then ls; fi",
+        "n=$(ls); cat \"$n\"; test 4 -gt -n",
+        "n=$(ls); cat \"$n\"; builtin exit -n",
+        "n=$(ls); read -r n; cat \"$n\"",
+        "n=$(ls); cat n \"$n\"",
+        "n=$(ls); cat -n; unset n; cat \"$n\"",
+    ] {
+        assert!(inlined(command).is_none(), "{command}");
+    }
+}
+
+#[test]
 fn an_assignment_this_scan_cannot_follow_keeps_the_chain_opaque() {
     for command in [
         // Names the shell or a program reads, or a credential.
@@ -206,6 +304,8 @@ fn an_assignment_this_scan_cannot_follow_keeps_the_chain_opaque() {
         "x=$(echo a | awk ?f prog.awk)",
         "P=$(ls *.md); echo $P",
         "P=$(ls [-]l); echo $P",
+        "P=$(ls a/b|?f); echo $P",
+        "P=$(ls a/b *.md); echo $P",
         // The name is used in a way the scan does not read.
         "P=$(ls); P=x; echo $P",
         "P=$(ls); echo ${P:-none}",
@@ -245,7 +345,7 @@ fn an_assignment_this_scan_cannot_follow_keeps_the_chain_opaque() {
         "REF=$(git rev-parse HEAD); echo $(git branch -m old new)",
         "REF=$(git rev-parse HEAD); echo $(git branch --show-current --list)",
         // A use outside the `&&` list that ran the assignment.
-        "true && P=$(ls); echo $P",
+        "true && P=$(ls); cat $P",
         "cd src && P=$(ls); cat $P",
         // Quoting this scan does not read.
         "P=$(ls) # note",
@@ -338,4 +438,101 @@ fn a_quoted_tilde_keeps_its_quotes_after_any_separator() {
         super::scan::plain_quotes_dropped("git log \"HEAD\""),
         "git log HEAD"
     );
+}
+
+#[test]
+fn a_format_code_naming_the_variable_is_not_a_read() {
+    let shown = DISPLAY_VALUE;
+    for (command, text, judged) in [
+        (
+            "h=$(git log -1 --format=%h); echo \"head: $h\"",
+            format!("git log -1 --format=%h; echo \"head: {shown}\""),
+            "git log -1 --format=%h",
+        ),
+        (
+            "h=$(git log -1 --format='%h'); echo $h",
+            format!("git log -1 --format='%h'; echo {shown}"),
+            "git log -1 --format='%h'",
+        ),
+        (
+            "s=$(git log -1 --format=%s); echo \"subject: $s\"",
+            format!("git log -1 --format=%s; echo \"subject: {shown}\""),
+            "git log -1 --format=%s",
+        ),
+    ] {
+        assert_eq!(
+            inlined(command),
+            Some((text, judged.to_owned())),
+            "{command}"
+        );
+    }
+    assert_eq!(
+        project("h=$(git log -1 --format=%h); git show --stat \"$h\"", reads).as_deref(),
+        Some(format!("git log -1 --format=%h; git show --stat \"{COMMIT_VALUE}\"").as_str())
+    );
+}
+
+#[test]
+fn arithmetic_reading_the_name_still_refuses() {
+    for command in [
+        "h=$(echo $((x%h))); echo \"$h\"",
+        "h=$(echo \"$h%\"); echo \"$h\"",
+        "h=$(printf %s $h); echo \"$h\"",
+    ] {
+        assert_eq!(inlined(command), None, "{command}");
+    }
+}
+
+/// A lookup that folds its errors into the value with `2>&1` is still one
+/// pipeline; a background `&` or a descriptor copy to a file is not.
+#[test]
+fn an_assigned_lookup_may_fold_its_errors_into_the_value() {
+    for command in [
+        "n=$(git status --porcelain 2>&1 | wc -l); echo \"changed: $n\"",
+        "s=$(gh pr view 12 --json state 2>/dev/null); [ \"$s\" = MERGED ] && echo merged",
+        // A blank inside quotes does not end the word its `/` belongs to.
+        "f=$(ls 'docs/guide chapter'*.md | head -1); echo \"$f\"",
+    ] {
+        assert!(project(command, |_| true).is_some(), "{command}");
+    }
+    for command in [
+        "n=$(git status --porcelain & wc -l); echo \"changed: $n\"",
+        "n=$(git status --porcelain >& out.txt); echo \"changed: $n\"",
+        // An escaped `>` is text, so the `&` after it ends a background job.
+        "n=$(printf x \\>&1 | wc -l); echo \"changed: $n\"",
+    ] {
+        assert_eq!(project(command, |_| true), None, "{command}");
+    }
+}
+
+/// `--job` beside `"$job"` is an option `gh` reads, not the variable.
+#[test]
+fn an_option_named_as_the_variable_reads_no_value() {
+    for (command, text) in [
+        (
+            "job=$(gh run view 12 --json url); gh run view --job \"$job\" --log",
+            "gh run view 12 --json url; gh run view --job \"$(gh run view 12 --json url)\" --log",
+        ),
+        (
+            "n=$(wc -l < a.txt); git log -n \"$n\" --oneline",
+            "wc -l < a.txt; git log -n \"$(wc -l < a.txt)\" --oneline",
+        ),
+    ] {
+        assert_eq!(
+            inlined(command).map(|(text, _)| text).as_deref(),
+            Some(text),
+            "{command}"
+        );
+    }
+    for command in [
+        // Arithmetic steps the variable down.
+        "job=$(git rev-list --count HEAD); gh run view $(( --job )); gh run view \"$job\"",
+        "job=$(git rev-list --count HEAD); [[ 3 -gt --job ]]; gh run view \"$job\"",
+        "job=$(git rev-list --count HEAD); let --job; gh run view \"$job\"",
+        // Another program may be a shell that reads the name.
+        "job=$(git rev-list --count HEAD); bash --job; gh run view \"$job\"",
+        "job=$(git rev-list --count HEAD); unset job; gh run view \"$job\"",
+    ] {
+        assert_eq!(inlined(command), None, "{command}");
+    }
 }

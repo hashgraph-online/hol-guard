@@ -20,10 +20,13 @@ use super::MARKER;
 /// - a double-quoted word, whose quotes are written back with it, so the
 ///   word the loop writes in stays one field. Inside it only the loop
 ///   variable expands;
-/// - a single-quoted word, written back as it stood, which expands nothing;
-/// - a pipe into a further command;
+/// - a single-quoted word, written back as it stood, which expands nothing
+///   and holds any `"` in pairs;
+/// - a pipe into a further command, which a list that binds no name may
+///   also use: each stage still starts with a plain command word;
 /// - a `<` reading a file into the command;
-/// - `2>/dev/null` and `2>&1`, which open nothing a proof needs to read.
+/// - `2>/dev/null` and `2>&1`, which open nothing a proof needs to read, and
+///   which a list that binds no name may also use.
 ///
 /// Every pipeline stage starts with a plain command word that holds no
 /// reference, no quote and no `=`, so the loop variable never names the
@@ -31,10 +34,11 @@ use super::MARKER;
 /// `)` anywhere inside, even quoted, keeps the review: the readers after this
 /// one find the end of a substitution at its first `)`.
 ///
-/// A list that binds no name (an empty `name`) keeps plain words and quoted
-/// words that expand nothing, such as the `--jq '.status + " " + .conclusion'`
-/// a poll hands `gh`. It is written back as it stood, so the flat list runs
-/// the same command the construct ran.
+/// A list that binds no name (an empty `name`) keeps plain words, quoted
+/// words that expand nothing and the error redirections above, such as the `--jq '.status + " " + .conclusion'`
+/// a poll hands `gh` or the `awk -F'\t' '$2=="pending"'` it pipes into. It is
+/// written back as it stood, so the flat list runs the same command the
+/// construct ran.
 pub(super) fn plain_substitution(
     chars: &[(usize, char)],
     i: &mut usize,
@@ -55,7 +59,7 @@ pub(super) fn plain_substitution(
             '$' if named => inner.push(variable(chars, i, name)?),
             '"' => double_quoted(chars, i, name, &mut inner)?,
             '\'' => single_quoted(chars, i, &mut inner, !named)?,
-            '|' if named => {
+            '|' => {
                 if matches!(next(chars, *i), Some('|' | '&')) {
                     return None;
                 }
@@ -68,7 +72,7 @@ pub(super) fn plain_substitution(
                 }
                 inner.push('<');
             }
-            '>' if named && inner.ends_with(" 2") => {
+            '>' if inner.ends_with(" 2") => {
                 let target = error_target(chars, *i)?;
                 inner.push('>');
                 inner.push_str(target);
@@ -183,8 +187,17 @@ fn double_quoted(
 /// expands nothing inside it, so it is written back as it stood.
 ///
 /// A `"` inside one is literal text. Only a loop that binds a name runs the
-/// quote scanners that would misread it, so `literal_double` allows it for a
-/// list that binds none.
+/// quote scanners that would misread it, so `literal_double` allows any of
+/// them for a list that binds none.
+///
+/// A loop that binds a name keeps an even number of them, as in
+/// `--jq '.state + " " + .title'`. The scanners read `"$f: $(…)"` as one
+/// double-quoted run and do not see the substitution open a new quoting
+/// context, so each `"` here flips what they take to be quoted. A pair flips
+/// it back before the word ends. Between the two, they misread only the plain
+/// characters this word allows, never a quote, a parenthesis, a backslash or
+/// the loop variable, so the misreading can only add a refusal. A `\` before
+/// a letter is the one backslash either kind keeps (see the match below).
 fn single_quoted(
     chars: &[(usize, char)],
     i: &mut usize,
@@ -192,18 +205,28 @@ fn single_quoted(
     literal_double: bool,
 ) -> Option<()> {
     inner.push('\'');
+    let mut doubles = 0usize;
     loop {
         let c = chars.get(*i)?.1;
         *i += 1;
         match c {
             '\'' => {
                 inner.push('\'');
-                return Some(());
+                return (literal_double || doubles % 2 == 0).then_some(());
             }
-            // A `"` or `\` here would put the other quote scanners, which do
-            // not track single quotes, out of step with the shell.
-            '"' if literal_double => inner.push('"'),
-            '(' | ')' | '"' | '\\' => return None,
+            '"' => {
+                doubles += 1;
+                inner.push('"');
+            }
+            // A `\` here would put the other quote scanners, which do not
+            // track single quotes, out of step with the shell. A `\` before a
+            // letter, as in `awk -F'\t'` or `tr '\n' ' '`, escapes nothing any
+            // of them reads: quoted or bare, they take the letter as a plain
+            // character, so either kind of list keeps it.
+            '\\' if next(chars, *i).is_some_and(|c| c.is_ascii_alphabetic()) => {
+                inner.push('\\');
+            }
+            '(' | ')' | '\\' => return None,
             c if c.is_control() => return None,
             c => inner.push(c),
         }

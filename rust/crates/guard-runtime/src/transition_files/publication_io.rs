@@ -1,5 +1,5 @@
 //! The file facts a Codex publication record is built from: the five-part
-//! identity `codex_hook_rollback.rollback_file_identity` reports, the bounded
+//! identity `rollback_identity` reports, the bounded
 //! private read `private_file_io.read_private_regular_bytes` performs, and the
 //! private write and restore `codex_hook_integrity` publishes with.
 

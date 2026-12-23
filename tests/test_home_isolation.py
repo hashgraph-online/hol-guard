@@ -8,7 +8,27 @@ import subprocess
 import sys
 from pathlib import Path
 
-from tests.home_isolation import _HOME_OVERRIDES
+import pytest
+
+from tests.home_isolation import _HOME_OVERRIDES, isolate_user_home
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="macOS gate homes")
+def test_reused_home_stays_private(tmp_path, monkeypatch):
+    monkeypatch.setattr(os, "environ", os.environ.copy())
+    monkeypatch.delenv("HOL_GUARD_TEST_PRIVATE_HOME")
+    monkeypatch.setenv("HOL_GUARD_TEST_HOME_BASE", str(tmp_path))
+    original = Path.home()
+    mask = os.umask(0o002)
+    try:
+        home = isolate_user_home()
+        assert home.stat().st_mode & 0o777 == 0o700
+        home.chmod(0o775)
+        monkeypatch.setenv("HOME", str(original))
+        assert isolate_user_home() == home
+        assert home.stat().st_mode & 0o777 == 0o700
+    finally:
+        os.umask(mask)
 
 
 def test_session_home_is_private():

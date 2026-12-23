@@ -1,7 +1,8 @@
 //! Cursor's route probe and the contained sink it rewrites a call into.
 
 use super::{
-    admit_sink, daemon_answer, probe_answer, route, unreviewed_probe, CursorDefer, Route, Scope,
+    admit_sink, daemon_answer, probe_answer, route, session_name, unreviewed_probe, CursorDefer,
+    Route, Scope,
 };
 use crate::codex_hook_bridge::contain::discard;
 use crate::hook_direct::HookDirectDefer;
@@ -414,4 +415,27 @@ fn the_native_sink_verb_is_the_runtime_sink_command() {
         super::NATIVE_SINK_VERB,
         crate::contained_workspace_sink::SINK_COMMAND
     );
+}
+
+#[test]
+fn a_contained_run_carries_the_cursor_conversation_as_its_session() {
+    // Cursor names its session `conversation_id`; a blank name is no name.
+    for (payload, expected) in [
+        (
+            json!({"conversation_id": "conversation-a"}),
+            json!("conversation-a"),
+        ),
+        (
+            json!({"session_id": " ", "conversation_id": "conversation-b"}),
+            json!("conversation-b"),
+        ),
+        (
+            json!({"session_id": "session-c", "conversation_id": "conversation-c"}),
+            json!("session-c"),
+        ),
+        (json!({"conversation_id": ""}), Value::Null),
+        (json!({}), Value::Null),
+    ] {
+        assert_eq!(session_name(&object(payload)), expected);
+    }
 }

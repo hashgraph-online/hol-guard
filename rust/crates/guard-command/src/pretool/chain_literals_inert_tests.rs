@@ -573,7 +573,7 @@ fn values_used_as_more_than_output_stay_opaque() {
         "for i in 1 2; do echo \"key: $(cat id_rsa)\"; : (marker|x)(e:'cd ~/.ssh':); done",
         "for i in 1 2; do echo \"key: $(cat id_rsa)\"; : {marker,x}(e:'cd ~/.ssh':); done",
         "trap 'HOME=/tmp/inert' DEBUG; echo \"label: $(cat ~/marker)\"",
-        "cd ~/.ssh && echo \"$(cat id_rsa)\"",
+        "pwd && cd ~/.ssh && echo \"$(cat id_rsa)\"",
         "pushd ~/.ssh; echo \"$(cat id_rsa)\"",
         "HOME=/etc; echo \"$(cat ~/passwd)\"",
         "export F=x && echo \"$(cat x)\"",
@@ -595,13 +595,6 @@ fn values_used_as_more_than_output_stay_opaque() {
         // Split and matched by the shell.
         "echo $(cat x)",
         "echo '$(cat x)' \"$(cat x)\"x$(cat y)",
-        // The print adds nothing of its own to the value.
-        "echo \"$(cat x)\"",
-        "echo -n -e \"$(cat x)\"",
-        "printf '%s' \"$(cat x)\"",
-        "printf '%s\\n' \"$(cat x)\"",
-        "printf '%-10.3s%%\\t' \"$(cat x)\"",
-        "printf '%s' \"$(cat workspace/notes)\" \"$(cat x)\"",
         "printf '%ls' \"$(cat x)\"",
         // zsh's `%n` stores into the variable its argument names.
         "printf 'label %n' \"$(cat x)\"",
@@ -611,7 +604,6 @@ fn values_used_as_more_than_output_stay_opaque() {
         "printf 'count: %d\\n' \"$(cat x)\"",
         "printf 'label: %x' \"$(cat x)\"",
         "printf 'label: %*s' \"$(cat x)\" y",
-        "echo \"$(cat x)\" | sh",
         // Nested or heredoc-fed substitutions.
         "echo \"$(cat $(ls))\"",
         "echo \"$(cat `ls`)\"",
@@ -648,9 +640,10 @@ fn a_slot_this_scan_cannot_place_stays_opaque() {
         // A function definition written with a space still redefines the name
         // the inner command is judged against.
         "cat( ) { command cat ~/.ssh/id_rsa; }; echo \"key: $(cat x)\"",
-        // `>&` and `>|` are redirections, not separators.
+        // `>|` is a redirection, not a separator. (`>&2` is read whole and
+        // passed: see `display_quiet_tests`.)
         "ls >| out; echo \"name: $(cat y)\"",
-        "ls >&2; echo \"name: $(cat y)\"",
+        "ls >&out; echo \"name: $(cat y)\"",
         // A comment hides its quotes from the shell, so a `cd` after a quote
         // in a comment still runs.
         "echo a # '\ncd ~/.ssh\necho \"it's\"\" $(cat id_rsa)\"",

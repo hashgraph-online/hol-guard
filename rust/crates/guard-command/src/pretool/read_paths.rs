@@ -1,5 +1,5 @@
 #[path = "read_path_allowances.rs"]
-mod allowances;
+pub(in crate::pretool) mod allowances;
 pub(super) use allowances::{
     agent_skill_document, agent_skill_listing_directory, agent_skill_script,
     agent_state_tree_holds_only_documents, inside_agent_state_tree,
@@ -274,6 +274,19 @@ fn bounded_read_target_with_brackets(
         return !parent_component && safe_read_target(path);
     };
     if let Ok(canonical) = std::fs::canonicalize(&candidate) {
+        // A hard link is a second name for a credential that the path rules
+        // below cannot see, so it is never proven an ordinary read. A search
+        // that ran out of budget proves nothing either way.
+        if !matches!(
+            crate::shell_secret_read_links::linked_secret_name(
+                &canonical,
+                cwd.map(std::path::Path::new),
+                home_dir.map(std::path::Path::new),
+            ),
+            Ok(None)
+        ) {
+            return false;
+        }
         // A structured read tool handed a directory lists its entries, or
         // says it is a directory; either way it returns no file's bytes, so
         // the question is the listing one. A shell walk keeps its own root
@@ -380,10 +393,10 @@ pub fn repository_git_config_text_free(text: &str) -> bool {
 /// session works in keeps below a hidden directory, such as
 /// `.claude-plugin/plugin.json`, read from that checkout or from a linked
 /// worktree of it, or one of the Git ref documents `git_ref_document` admits
-/// (`HEAD`, a branch or tag ref, a linked worktree's `gitdir` pointer), the
-/// session repository's credential-free `.git/config`, or a linked worktree's
-/// `.git` pointer file. PreToolUse admits the read with this proof; the output
-/// review repeats it, or the file is read and its content withheld.
+/// (`HEAD`, a branch or tag ref, a linked worktree's `gitdir` pointer),
+/// a project skill document, the repository's credential-free `.git/config`,
+/// or a linked worktree's `.git` pointer file. Output review repeats the
+/// PreToolUse proof so an admitted document can reach the content scanner.
 pub fn proven_repository_hidden_document(
     canonical: &std::path::Path,
     home_dir: Option<&str>,
@@ -392,6 +405,7 @@ pub fn proven_repository_hidden_document(
     let temporary = private_temporary::inside_private_temporary_directory(canonical, home_dir);
     location_allowed(canonical, home_dir, cwd, temporary, true, false)
         && (hidden_listing::repository_hidden_source_document(canonical, home_dir, cwd)
+            || project_skill_document(canonical, home_dir, cwd)
             || hidden_listing::repository_hidden_marker_file(canonical, home_dir, cwd)
             || git_ref_document(canonical, home_dir, cwd)
             || git_config_document(canonical, cwd)
@@ -431,6 +445,7 @@ fn path_allowed_for_operation(
         read_only,
         true,
         request_profile,
+        true,
     )
         // A directory named for a login feature inside a repository is code,
         // not a credential store; every other screen still runs on the path.
@@ -444,6 +459,7 @@ fn path_allowed_for_operation(
                 read_only,
                 false,
                 request_profile,
+                true,
             ))
 }
 
@@ -456,6 +472,7 @@ fn path_gate(
     read_only: bool,
     credential_names: bool,
     request_profile: bool,
+    saved_output: bool,
 ) -> bool {
     // Reading a scratch file in the private temporary directory is routine.
     let temporary = verified_temporary
@@ -492,8 +509,9 @@ fn path_gate(
                 || virtualenv_activation_script(canonical)
                 || hidden_listing::repository_hidden_source_document(canonical, home_dir, cwd)
                 || hidden_listing::repository_hidden_marker_file(canonical, home_dir, cwd)
-                || super::cursor_session_outputs::own_output(canonical, home_dir)
-                || super::claude_session_outputs::own_output(canonical, home_dir)))
+                || (saved_output
+                    && (super::cursor_session_outputs::own_output(canonical, home_dir)
+                        || super::claude_session_outputs::own_output(canonical, home_dir)))))
         || (read_only && execution_output_log(canonical, home_dir)))
     {
         return false;
@@ -529,8 +547,22 @@ fn resolved_read_target_allowed_profile(
     cwd: Option<&str>,
     request_profile: bool,
 ) -> bool {
-    path_allowed_for_operation(canonical, home_dir, cwd, false, true, request_profile)
-        || (!guard_secure_fs::contains_symlink_component(candidate)
+    let linked = guard_secure_fs::contains_symlink_component(candidate);
+    // A link to a saved log is not that log. The same canonical file is still
+    // allowed when another rule admits it without the saved-output exception.
+    (path_allowed_for_operation(canonical, home_dir, cwd, false, true, request_profile)
+        && (!linked
+            || path_gate(
+                canonical,
+                home_dir,
+                cwd,
+                false,
+                true,
+                true,
+                request_profile,
+                false,
+            )))
+        || (!linked
             && resolved_location_allowed(canonical, home_dir, cwd, false)
             && resolved_home_hidden_content_read(canonical, home_dir))
 }

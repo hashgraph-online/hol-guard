@@ -100,6 +100,14 @@ pub(super) fn normalized_command_segments(
             home_dir,
             project_npmrc_applies(&execution_context.segments, index),
         );
+        let launch_keeps_npm_environment =
+            !earlier_segment_may_change_environment(&execution_context.segments, index)
+                && !launch_runs_as_another_user(&raw_segment)
+                && launch_keeps_npm_environment(
+                    &raw_segment,
+                    &normalized_tokens,
+                    inherited_environment,
+                );
         segments.push(CommandSegment {
             tokens: normalized_tokens,
             redacted_tokens,
@@ -111,6 +119,7 @@ pub(super) fn normalized_command_segments(
             context_complete,
             context_reason_code: validation_reason.or_else(|| context_segment.reason_code.clone()),
             npm_configured_packages,
+            launch_keeps_npm_environment,
         });
     }
     segments

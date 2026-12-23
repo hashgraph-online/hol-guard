@@ -86,6 +86,9 @@ fn a_url_bearing_command_is_decided_on_its_destination() {
             script_hashes: Vec::new(),
             params_digest: "a5f00e097d98ee043e65112bc5e3d252377aae1443cc58ef2fa8409242e70e50"
                 .to_owned(),
+            page_site: None,
+            input_release: false,
+            error_page: false,
         }
     );
     let blank =
@@ -248,4 +251,41 @@ fn a_reload_naming_a_child_frame_still_marks_the_page() {
     note_forwarded(&reload, &mut tracker);
     let shot = parse_command(r#"{"id":2,"method":"Page.captureScreenshot"}"#).unwrap();
     assert_eq!(facts(&shot, &tracker).site, None);
+}
+
+#[test]
+fn a_command_naming_an_object_still_reports_the_page_it_runs_in() {
+    let tracker = page_on("https://docs.example.com/");
+    let call = parse_command(
+        r#"{"id":1,"method":"Runtime.callFunctionOn","params":{"objectId":"7","functionDeclaration":"x"}}"#,
+    )
+    .unwrap();
+    let facts = facts(&call, &tracker);
+    assert_eq!(facts.site, None);
+    assert_eq!(facts.page_site.as_deref(), Some("https://docs.example.com"));
+}
+
+#[test]
+fn only_the_letting_go_half_of_an_input_is_a_release() {
+    let tracker = page_on("https://docs.example.com/");
+    let release = |method: &str, kind: &str| {
+        let text = json!({"id": 1, "method": method, "params": {"type": kind}}).to_string();
+        facts(&parse_command(&text).unwrap(), &tracker).input_release
+    };
+    for (method, kind) in [
+        ("Input.dispatchKeyEvent", "keyUp"),
+        ("Input.dispatchMouseEvent", "mouseReleased"),
+        ("Input.dispatchTouchEvent", "touchEnd"),
+    ] {
+        assert!(release(method, kind), "{method} {kind}");
+    }
+    for (method, kind) in [
+        ("Input.dispatchKeyEvent", "keyDown"),
+        ("Input.dispatchKeyEvent", "char"),
+        ("Input.dispatchMouseEvent", "mousePressed"),
+        ("Input.insertText", "keyUp"),
+        ("Runtime.evaluate", "keyUp"),
+    ] {
+        assert!(!release(method, kind), "{method} {kind}");
+    }
 }

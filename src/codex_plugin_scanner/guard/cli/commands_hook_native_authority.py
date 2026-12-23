@@ -12,31 +12,36 @@ from pathlib import Path
 from typing import Any, TextIO
 
 from ..harness_context import HarnessContext
-from ..hook_execution_environment import HOOK_EXECUTION_ENVIRONMENT_KEY, collect_hook_execution_environment
+from ..hook_execution_environment import HOOK_EXECUTION_ENVIRONMENT_KEY, unverified_environment
 from ..hook_failure_bridge import native_hook_failure, native_stderr_hook_failure, outage_stderr_failure
-from ..hook_review.hook_fail_closed import CLI_BRIDGE_OUTAGE, fail_closed_response
+from ..hook_review.hook_fail_closed import (
+    CLI_BRIDGE_OUTAGE,
+    CLI_DOCUMENT_PAUSE_STATUS,
+    CLI_FAILURE_DELIVERY,
+    RENDER_UNAVAILABLE_REASON_CODE,
+    fail_closed_response,
+    offline_document_delivery,
+)
 from ..hook_review.hook_worker import HookWorker
-from ..hook_review.hook_worker_unavailable import withhold_structured_destination, withholds_structured_destination
+from ..hook_review.hook_worker_unavailable import structured_outage_overlay
 from ..native_hook_availability import (
     availability_harness_response,
     canonical_hook_event_name,
-    hook_event_pauses_when_unavailable,
 )
 from ..native_hook_direct import native_hook_direct
+from ..native_hook_edge_envelope import completed_harness_response
 from ..native_hook_render import (
     native_cli_hook_emit,
+    native_render_cli,
 )
-from ..native_payload_facts import native_cli_hook_admission
+from ..native_payload_facts import CliAdmission, native_cli_hook_admission
 from ..resident_evidence_client import ResidentEvidenceClient
 from ..runtime_health.diagnostics import DaemonDiagnostics
 from ..store import GuardStore
 from .commands_support_runtime_resolution import _canonical_harness_name
-from .native_hook_exit_code import native_hook_verdict_exit_code
 
 _DIAGNOSTIC_DRAIN_TIMEOUT_SECONDS = 0.25
 
-_RENDER_FAILURE_REASON = "HOL Guard could not complete a trusted hook decision. Retry or repair Guard from a terminal."
-_BRIDGE_BLOCK_REASON = "HOL Guard blocked this action."
 # What writing a finished answer is allowed to take when the review itself has
 # already used the hook's whole budget.
 _DELIVERY_BUDGET_SECONDS = 1.0
@@ -89,17 +94,19 @@ def _bridge_hook_output(
     """
 
     rendered = native_cli_hook_emit(
-        canonical, response, event_name=event_name, guard_home=guard_home, deadline=deadline, document=True
+        canonical,
+        response,
+        event_name=event_name,
+        guard_home=guard_home,
+        deadline=deadline,
+        document=True,
+        deliver_failure=True,
     )
     if rendered is not None:
         stdout, stderr, exit_code = rendered.get("stdout"), rendered.get("stderr"), rendered.get("exit_code")
         if "stderr" not in rendered and isinstance(rendered.get("policy_action"), str):
             # Earlier residents printed an empty document for passive events.
-            if (
-                not response
-                and stdout == "{}"
-                and not hook_event_pauses_when_unavailable(event_name, guard_home=guard_home, deadline=deadline)
-            ):
+            if not response and stdout == "{}" and offline_document_delivery(event_name, response) == "silent":
                 return "", "", 0
             stderr = ""
         if (
@@ -109,33 +116,23 @@ def _bridge_hook_output(
             and not isinstance(exit_code, bool)
         ):
             return stdout, stderr, exit_code
-    # The review is over; what is left is writing the refusal the harness
-    # reads, on the same delivery floor a decided answer gets. ``deadline``
-    # already carries that floor - ``emit_hook_review`` applies it before this
-    # runs - so flooring it again here would hand the fail-closed render a
-    # second full budget and let it land past the hook's own deadline.
+    # An unavailable or earlier resident still needs the fixed outage
+    # adapter. Keep the one delivery deadline set by emit_hook_review.
     mode = CLI_BRIDGE_OUTAGE.get(canonical)
     if mode is None:
-        pauses = hook_event_pauses_when_unavailable(event_name, guard_home=guard_home, deadline=deadline)
-        if not response and not pauses:
+        delivery = offline_document_delivery(event_name, response)
+        if delivery == "silent":
             return "", "", 0
         fallback = fail_closed_response(canonical, event_name, guard_home=guard_home, deadline=deadline)
-        # Claude only reads a hook document on exit zero, including a block.
-        code = (
-            0
-            if canonical == "claude-code"
-            else native_hook_verdict_exit_code(canonical, "block" if pauses else "allow", event_name=event_name)
-        )
+        # The fixed envelope includes its delivery status. Never start a
+        # second verdict lookup after the render deadline has expired.
+        statuses = CLI_DOCUMENT_PAUSE_STATUS.get(canonical, CLI_DOCUMENT_PAUSE_STATUS["*"])
+        code = 0 if delivery == "observe" else statuses.get(event_name, statuses["*"])
         return json.dumps(fallback, ensure_ascii=True, separators=(",", ":")), "", code
-    if mode == "block_stderr":
-        return native_stderr_hook_failure(canonical, event_name, _BRIDGE_BLOCK_REASON, deadline=deadline)
-    return _failure_output(
-        canonical,
-        event_name,
-        _BRIDGE_BLOCK_REASON if mode == "block_document" else _RENDER_FAILURE_REASON,
-        deadline=deadline,
-        reason_code="native_hook_render_unavailable",
-    )
+    channel, reason = CLI_FAILURE_DELIVERY["bridges"][mode]
+    if channel == "stderr":
+        return native_stderr_hook_failure(canonical, event_name, reason, deadline=deadline)
+    return _failure_output(canonical, event_name, reason, deadline=deadline, reason_code=RENDER_UNAVAILABLE_REASON_CODE)
 
 
 def _record_native_hook_exception(guard_home: Path, *, harness: str, event_name: str) -> None:
@@ -165,21 +162,22 @@ def _unavailable_cli_response(
     event_name: str,
     reason_code: str,
     *,
-    worker_available: bool = False,
+    destination_checked: bool = False,
     guard_home: Path | None = None,
     deadline: float | None = None,
 ) -> dict[str, object]:
+    reason = "HOL Guard could not complete the native hook decision safely."
     response = availability_harness_response(
         harness=harness,
         event_name=event_name,
         reason_code=reason_code,
-        reason="HOL Guard could not complete the native hook decision safely.",
+        reason=reason,
+        missing_worker=not destination_checked,
         guard_home=guard_home,
         deadline=deadline,
     )
-    # Without a worker the managed destination cannot be resolved.
-    if not worker_available and withholds_structured_destination(harness=harness, event_name=event_name):
-        return withhold_structured_destination(response)
+    if destination_checked and deadline is not None and time.monotonic() >= deadline:
+        return fail_closed_response(harness, event_name, reason=reason, reason_code=reason_code, missing_worker=True)
     return response
 
 
@@ -193,8 +191,12 @@ def try_native_hook_authority(
     store: GuardStore,
     deadline: float | None = None,
     event_name: str | None = None,
+    trace: dict[str, object] | None = None,
 ) -> dict[str, Any]:
     """Review one hook with the same fail-closed worker the daemon uses.
+
+    ``trace`` receives the direct lane's defer code, for a caller that reports
+    why an answer took the worker route.
 
     Rust's direct lane answers settled requests without starting a short-lived
     Python worker. Deferred reviews keep the worker route because it owns the
@@ -202,8 +204,15 @@ def try_native_hook_authority(
     the daemon.
     """
     worker: HookWorker | None = None
+    direct_uncertain = False
+
+    def lost_reply() -> None:
+        nonlocal direct_uncertain
+        direct_uncertain = True
+
     try:
         direct = native_hook_direct(
+            on_uncertain=lost_reply,
             harness=harness,
             guard_home=guard_home,
             payload=payload,
@@ -214,11 +223,9 @@ def try_native_hook_authority(
         if isinstance(direct, dict) and direct.get("outcome") != "defer":
             rendered = direct.get("harness_response")
             if isinstance(rendered, dict):
-                response = {str(key): value for key, value in rendered.items()}
-                transition = direct.get("transition_hook_observation")
-                if isinstance(transition, dict) and isinstance(transition.get("observation"), dict):
-                    response["guard_transition_observation"] = dict(transition["observation"])
-                return response
+                return completed_harness_response(rendered, direct, deadline)
+        if trace is not None and isinstance(direct, dict) and isinstance(direct.get("reason"), str):
+            trace["direct_defer"] = direct["reason"]
         # Short-lived CLI hooks publish and await the resident-ACKed policy
         # snapshot themselves. Deferred direct answers use the established
         # worker path, which preserves approval and readiness invariants.
@@ -226,6 +233,7 @@ def try_native_hook_authority(
             store=store,
             activity_writer=ResidentEvidenceClient(store=store),
         )
+        worker_route = direct.get("worker_route") if isinstance(direct, dict) else None
         return worker.review_http_payload(
             payload=payload,
             params={},
@@ -235,33 +243,48 @@ def try_native_hook_authority(
             workspace=workspace,
             deadline=deadline,
             event_name=event_name,
+            worker_route=worker_route if isinstance(worker_route, str) else None,
+            direct_uncertain=direct_uncertain,
         )
     except Exception as error:
+        event_name = event_name or canonical_hook_event_name(payload, guard_home=guard_home, deadline=deadline)
         _record_native_hook_exception(
             guard_home,
             harness=harness,
-            event_name=event_name or canonical_hook_event_name(payload, guard_home=guard_home, deadline=deadline),
+            event_name=event_name,
         )
         _log_worker_exception(error, harness=harness)
-        event_name = event_name or canonical_hook_event_name(payload, guard_home=guard_home, deadline=deadline)
-        response = _unavailable_cli_response(
-            harness,
-            event_name,
-            "native_hook_worker_exception",
-            worker_available=worker is not None,
-            guard_home=guard_home,
-            deadline=deadline,
-        )
-        if worker is None:
-            return response
-        # The worker withholds a managed structured destination on its own
-        # unavailable answers; an answer it never returned stays withheld too.
-        return worker._apply_structured_unavailable_overlay(
-            response,
+        if worker is not None:
+            params = {"event_name": event_name}
+            if workspace is not None:
+                params["workspace"] = str(workspace)
+            with suppress(OSError, RuntimeError, TypeError, ValueError):
+                rendered = native_render_cli(
+                    "cli_worker_failure", harness, params, guard_home=guard_home, deadline=deadline
+                )
+                if (
+                    rendered
+                    and rendered[0] == "document"
+                    and isinstance(rendered[1], dict)
+                    and (deadline is None or time.monotonic() < deadline)
+                ):
+                    return rendered[1]
+        # Earlier residents expose only the destination probe. Ask Rust for
+        # the complete envelope and never merge fields from a peer into it.
+        checked = worker is not None and not structured_outage_overlay(
             harness=harness,
             event_name=event_name,
             guard_home=guard_home,
             workspace=workspace,
+            deadline=deadline,
+        )
+        return _unavailable_cli_response(
+            harness,
+            event_name,
+            "native_hook_worker_exception",
+            destination_checked=checked,
+            guard_home=guard_home,
+            deadline=deadline,
         )
     finally:
         if worker is not None:
@@ -291,15 +314,6 @@ def _log_worker_exception(error: BaseException, *, harness: str) -> None:
             harness,
             type(error).__name__,
         )
-
-
-def _payload_workspace(payload: dict[str, object]) -> Path | None:
-    """The workspace the hook named, as spelled; the native edge settles it."""
-
-    cwd = payload.get("cwd")
-    if isinstance(cwd, str) and cwd.strip() and Path(cwd).is_absolute():
-        return Path(cwd)
-    return None
 
 
 def emit_hook_review(
@@ -339,6 +353,8 @@ def route_native_hook(
     runtime_workspace: Path | None,
     store: GuardStore,
     output_stream: TextIO | None = None,
+    admission: CliAdmission | None = None,
+    started_at: float | None = None,
 ) -> int:
     """Review a hook through the daemon's review path and emit its result.
 
@@ -349,19 +365,28 @@ def route_native_hook(
     deadline: float | None = None
     event_name: str | None = None
     try:
-        event_name, deadline = native_cli_hook_admission(payload, started_at=time.monotonic())
+        capture_environment = HOOK_EXECUTION_ENVIRONMENT_KEY not in payload
+        if admission is None:
+            admission = native_cli_hook_admission(
+                payload,
+                started_at=time.monotonic() if started_at is None else started_at,
+                capture_environment=capture_environment,
+            )
+        event_name, deadline, environment, workspace, _resolved_harness = admission
         response = None
         if time.monotonic() < deadline:
             payload = dict(payload)
             # Capture the caller's context from the shell the command would run in.
-            if HOOK_EXECUTION_ENVIRONMENT_KEY not in payload:
-                payload[HOOK_EXECUTION_ENVIRONMENT_KEY] = collect_hook_execution_environment()
+            if capture_environment:
+                payload[HOOK_EXECUTION_ENVIRONMENT_KEY] = (
+                    environment if environment is not None else unverified_environment()
+                )
             response = try_native_hook_authority(
                 payload=payload,
                 harness=args.harness,
                 home_dir=context.home_dir,
                 guard_home=context.guard_home,
-                workspace=runtime_workspace or _payload_workspace(payload),
+                workspace=runtime_workspace or workspace,
                 store=store,
                 deadline=deadline,
                 event_name=event_name,

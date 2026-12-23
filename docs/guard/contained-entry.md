@@ -1,0 +1,327 @@
+# Contained entry
+
+Contained entry sends a local command Guard cannot prove safe into the workspace sandbox as issued,
+instead of asking you about it. It is part of the [silent sandbox program](silent-sandbox-prd.md)
+(PR 3, GSB-T030 to GSB-T040). It is **off by default**, except for a harness whose pair with your
+platform has passed conformance (see [The plan to make it the default](#the-plan-to-make-it-the-default)).
+No pair has passed yet. You turn it on or off per harness.
+
+```bash
+hol-guard sandbox entry on --harness claude-code
+hol-guard sandbox entry status
+hol-guard sandbox entry off --harness claude-code   # or: entry off, for every harness
+```
+
+`hol-guard sandbox on --harness NAME` turns contained entry and the egress broker on together. It
+first checks that the sandbox runs on this host, that both settings pass their own checks and that
+the undo journal opens, then reads each setting back. If a check fails it names the check and leaves
+every piece off for that harness, and reads the gates back before it says so: if a piece could not be
+switched off it says that instead and the rung is left as it was. Switch commands take a lock in the
+Guard home, so two of them running at once keep each other's broker settings, and a status read
+notes its rung under the same lock so a stale rung never lands after a switch's own. With several
+`--harness` options and `--json` the result is one document that holds the harnesses that switched
+and every failure. `hol-guard sandbox off --harness NAME` returns that harness to Protected behavior (`sandbox off` alone returns every harness),
+and `hol-guard sandbox status` shows each harness's pieces, its rung and the next step. A harness
+is at rung 1 only when contained entry and the broker are both on for it, the box is available on
+this host and the box self-check has passed; until then it is at rung 0 and the next step says why.
+The rung does not check the undo journal: `sandbox on` refuses when the journal cannot open, but a
+journal that becomes unavailable afterwards does not lower the rung, and `status` shows the journal
+on its own line. The box
+self-check runs on a session's first brokered command, so `status` shows the latest recorded check,
+which may be from an earlier session, and reports it as not run until one is recorded.
+
+The setting is one file in the Guard home, `contained-entry-v1.json`. Guard reads it only when it
+is a regular file owned by you, not writable by group or others, and no larger than 4 KiB. A
+missing file leaves every harness at its default. A linked, shared, damaged or unknown-version file
+reads as off for every harness. Turning a harness off records it as declined in the same file, so
+it stays off if its pair qualifies later; turning it on again clears that record.
+
+## What changes
+
+Without contained entry, a command reaches the workspace sandbox only when Guard's classifier
+proves its whole shape. Anything else becomes a review: Guard asks before it runs.
+
+With contained entry on for the harness, a review Guard raises only because it could not prove the
+command (`native_command_review_required`, or an extension review whose rules carry only risks the
+sandbox bounds) runs in the sandbox instead. The sandbox is the boundary:
+
+- no network, except per-run loopback grants Guard issues itself;
+- no access to your home folder, the session's secret environment, a PTY or the Docker socket;
+- credential files denied by path class, in the workspace too;
+- writes only to the workspace, a private temporary root and a private scratch home;
+- Git's execution configuration, hooks and workflow files write-denied.
+
+Work outside the workspace fails inside the sandbox with an ordinary error, which the agent reads
+like any other failed command. When the output shows what the sandbox blocked, Guard adds one
+sentence after it that names the rule and what to do instead, for example:
+
+> HOL Guard's workspace sandbox blocked a network connection, because contained commands have no
+> network access; work from the files and package caches already on this machine instead.
+
+The sentence carries no approval link and never asks the agent to wait, because there is nothing to
+approve: the denial is the sandbox's answer.
+
+### A check that runs out of time
+
+Guard checks a command against your command rules within the hook's time budget. When that check
+runs out of time (`native_command_extension_evaluation_timed_out`), Guard used to ask. With
+contained entry on, the command takes the sandbox route instead, on three conditions:
+
+- the screens in [What still asks](#what-still-asks) run on their own short budget and pass;
+- the command names no removal, move, overwrite or in-place edit program (`rm`, `mv`, `find`,
+  `git`, `sed`, `dd` and the like) and writes no file through a redirection, because those
+  screens find such effects only through the rules that did not finish;
+- the receipt says the check did not finish.
+
+The sink that runs it takes its second receipt with the sink's longer budget. It launches only when
+that check finishes and still sends the command to the sandbox. A second check that runs out of time
+too ends the call with a tool error that asks the agent to run the same command again, and a check
+that finishes and finds a rule the sandbox cannot answer for refuses the run. No command runs
+without a finished check of your rules. A block from an administrator and a global block still stop
+the command before any of this.
+
+## Path classes
+
+The sandbox decides file access by path class, not by the words in the command. The classes are
+data in one table (`contained_path_classes.rs`), which each backend compiles into its own form:
+
+- **Secret class, denied.** Environment files (`.env`, `.env.*`), key files, Kerberos ticket
+  caches, registry and Git credential files, files named as private or wallet keys unless they are
+  source code, and the SSH, cloud, container, cluster, GnuPG and Guard directories. A read fails
+  with an ordinary error wherever it comes from, a child process included.
+- **Toolchain class, read-only.** Vetted toolchain installs and version-manager directories.
+- **Declared siblings, read-only.** Checkouts the workspace names as local path dependencies:
+  Cargo `path` dependencies and workspace members, uv and Poetry path sources, npm `file:` and
+  `link:` dependencies, `go.mod` `replace` targets and `go.work` `use` entries. A root must sit
+  beside the workspace or inside the nearest Git repository that holds it, so a checkout nested in
+  another repository claims nothing of the outer one; a path that climbs further waits for the
+  folder review below. A path that is absolute, under the home folder by `~`,
+  inside or above the workspace, broad, or secret-classed is never a root, and credential files
+  inside a sibling stay withheld. A glob in Cargo `members` names no single folder and grants
+  nothing. At most 16 siblings are granted, taken in a fixed order: `Cargo.toml`,
+  `pyproject.toml`, `package.json` (`dependencies` before the development, optional and peer
+  sections), `go.mod`, then `go.work`.
+- **Paths your prompt names, read-only.** When Guard lets a prompt through and contained entry is
+  on, an absolute or `~/` path the prompt names becomes a read grant for that session's contained
+  runs. Guard records at most 16 grants per session, drops them after 12 hours, and checks each
+  one again at launch. A path that is missing, hidden, broad, inside or above the workspace or the
+  Guard home, or secret-classed is never granted, whether the prompt names it or a link leads to
+  it, and credential files inside a granted directory stay withheld.
+- **Folders you allow, read-only.** When a contained run fails and its command names a file or
+  folder under your home folder but outside the workspace, Guard queues one review per folder
+  (at most 8 per run): "Folder outside the workspace". Allow once lets contained runs of that
+  harness in that workspace read the folder until the approval expires; Always allow keeps it
+  until you remove the decision. Either answer covers that one folder in that one workspace, and
+  Block stops Guard asking about it. A folder is granted only when both receipts a run takes
+  list it, and Guard checks it again at launch by the same rules as a prompt-named path. On
+  Linux, a folder you allowed that holds too many credential files to hide fails the run with
+  that reason rather than being left out; a prompt-named folder in that state is left out. Write
+  access outside the workspace is not granted this way; it waits for the session journal.
+- **One temporary directory per session.** With contained entry on, every contained run in a
+  harness session gets the same `$TMPDIR`, so a file one call leaves there is still there for the
+  next. The directory sits in a per-user directory under the system temporary directory, is open
+  to your user alone, and is removed after 12 idle hours. A run refuses a directory that is a link,
+  belongs to someone else, or is open to other users. Other paths a run creates outside the
+  workspace stay unwritable until the session journal lands.
+- **Box-owned caches.** Every common package manager and build tool cache (npm, Yarn, pnpm, Bun,
+  pip, uv, Go, Cargo, Maven, Gradle, Deno, Ruff, Python bytecode and the XDG cache) is selected in
+  the run's private directory through the tool's own variable, so a contained run never writes a
+  cache that host tools later execute from. With contained entry on, these caches move to the
+  session's temporary directory and last for the session. On macOS, the session's first run seeds
+  the npm, Yarn, pnpm, Bun, pip, uv and Deno caches with a copy-on-write clone of the host's, so a
+  package the host already fetched installs without the network, and a write in the box never
+  changes the host cache. A host cache on another volume, with more than 100,000 entries, or
+  reached through a link is not seeded. Gradle's home is never seeded because it keeps
+  credentials. On Linux the session's caches start empty.
+
+Contained entry does screen the names a command touches. The box withholds only a fixed class of
+credential paths (`.env`, `*.key`, `.npmrc` and the like), while Guard's read review also holds a
+file whose name says it carries a token or a secret, such as `brand-github-token.txt` or
+`secrets/prod.yaml`. So a command that names an existing file or folder like that, directly or
+through a wildcard or brace list, keeps its review, unless Guard can show the file is an ordinary
+tracked document that holds no secret. A name that does not exist under the working
+directory, such as a search pattern `token`, does not. Guard's output rules still flag sensitive
+content a run prints.
+
+## What still asks
+
+In a sandboxed session the only things that stop or ask are:
+
+1. **A stop a protection case depends on.** The stop carries the reason code its Gauntlet case
+   pins. [Protection cases and the stop that holds each](protection-case-stops.md) maps every
+   protection case to its rule, its object, and whether the rule decides on the command text or
+   on what the command resolves to.
+2. **A held crossing class.** A crossing the box does not bound: package installs and one-shot
+   executions, network clients and privilege escalation, and a commit that needs your signing
+   keyring.
+3. **A folder grant offered after a denial.** The sandbox denied the access, and Guard offers a
+   grant for that folder.
+4. **A rule you or an administrator wrote.** Extension rules, Git rules and policy.
+
+Any other review in a sandboxed session is a defect, and a test fails on a code path that raises
+one. No review loses Allow once or Always allow, and no approval binding is widened.
+
+These rules keep their review today. Each is a stop of class 1 unless it is marked as a crossing
+(class 2) or a rule you wrote (class 4). The registry names each stop and the Rust screen that
+holds it.
+
+- `destructive-delete` and `restorable-history-stop`: removing the workspace (`destroys_workspace`,
+  `find_delete`, `leaves_workspace`, `rsync_replaces_work`) and losing work Git does not hold
+  (`loses_work`), plus a destructive Git verb (`keeps_destructive_git_review`).
+- `literal-secret-screen`: a literal secret or identification number in the command text, which is
+  already in the transcript (`holds_literal_secret`, `echoes_ssn`).
+- `git-metadata-write-screen`: a write into a repository's `.git` folder (`names_git_metadata`,
+  `copies_into_git_folder`) and switching a Git hook off (`neuters_git_hooks`).
+- `linked-write-screen`: `cp` or `touch` onto a linked destination (`unbounded_linked_writes`).
+- `startup-file-write-screen`: a write to a shell startup file or an `.ssh` folder outside the
+  workspace (`names_home_startup_file`).
+- `browser-profile-screen`: a browser aimed outside the workspace (`browser_writes_outside`).
+- `secret-read-screen` and `native-tool-credential-search`: a recursive search whose folders hold
+  a credential file its ignore rules do not hide.
+- `credential-name-screen`: the name screen described above (`names_credential_path`).
+- `guard-control-stop`: a command that reaches Guard's own state, programs or controls
+  (`reaches_guard`, `guard_control_block_in_command`). A plain write into Guard's state folder,
+  an installed Guard program or the desktop application (`cp`, `mv`, `tee`, a redirection,
+  `sed -i`, `dd of=` and the other writers) is a hard block with the reason
+  `native_guard_state_write` and no review card, whatever the mode and before contained entry
+  is consulted (`writes_guard_surface`). Only the destination counts, so a copy out of Guard's
+  state, a search over it and a message that names Guard are judged as before.
+- `credential-egress-stop`: a script that would send a credential to the network
+  (`keeps_network_review`). Network clients and privilege escalation are also a class 2 routing
+  hint: they would only fail in the sandbox, and a command that hides either one fails inside it.
+- `system-file-read-behind-launcher`: a program body that reads a system file
+  (`keeps_system_file_review`).
+- `environment-and-toolchain-dump`: `go env`, which is reviewed even when contained.
+- `in-place-edit-expansion`: a brace expansion that turns into an edit
+  (`expands_braces_into_an_edit`).
+- `session-definition-lookup`: a lookup of the session's shell definitions
+  (`looks_up_session_definitions`).
+- `supply-chain-admission` (class 2): package installs and one-shot executions.
+- `extension-rule`, `git-rule`, `runtime-version-stop` (class 4 and a finding the box cannot answer
+  for): every extension rule whose risk the sandbox does not bound.
+- A call whose directory is too broad or sensitive to be a sandbox root, such as the home folder.
+- A commit that needs your signing keyring (class 2).
+
+The stops `written-content-injection-screen`, `session-loop-stop` and `package-shim-hold` are not
+contained-entry reviews. They act outside it, and contained entry neither raises nor lifts them.
+
+The sandbox denies most of these effects too, but only as a second wall behind Guard's own review.
+Every block and every sensitive-data rule applies exactly as before. Narrowing any of them takes
+an entry in the [narrowing record](narrowing-record.json), a green floor gate, and a harmless
+neighbor that stays silent. The `protection-stop-change` workflow
+(`ci/gauntlet/stop_change_check.py`) fails a pull request that removes or narrows a stop, drops a
+native reason code or a screen, or adds a stop with no neighbor, unless the change adds an entry to
+the record.
+
+### Measured before the sandbox: the secret-name family and the asks per class
+
+These figures come from a copy of one developer's local approval store for the seven days to
+2026-12-21, before contained entry was on for any harness, and they hold counts only. The
+secret-name family is matched on Guard's own review wording, and the split below is read from the
+command text with a keyword list, so it is good for proportions only.
+
+- 3,453 asks in the week; 540 (16%) are in the secret-name family.
+- Of the 540, about 210 look text-only (a search pattern, a commit message or a printed word that
+  names a secret), about 307 name an object that looks protected, and about 23 name an ordinary
+  object.
+- By ask class (`hol-guard metrics`, protected-object stops counted high because file-tool reviews
+  are included): 735 protected-object stops, 333 held crossings, 0 folder grants, 26 user rules and
+  2,359 defects. Those defects are mostly the unproven-command review that contained entry replaces.
+- Protected-object asks per 1,000 tool calls were 23 for one harness and 122 for another. Both are
+  above one per 1,000, so the number is reported here and no stop is loosened to bring it down; the
+  figure to watch is the one taken again once a harness runs with entry on.
+- The local-destruction family (a command that removes or overwrites work) raised 1 ask in the week.
+
+Decision for harness hook-configuration writes: the review stays. Two original protection cases pin
+its review reason codes, so it is neither widened into the box nor tightened into a block.
+
+Decision for the system-file read behind a launcher: Guard's own stop on the program body stays as
+written, with its `unchanged` label. The workspace box can still read a world-readable system file,
+so a twin that builds the path at run time cannot be denied by the box alone; no ledger entry is
+left open for it.
+
+Decision for the secret-name screen: it is left as it is in this change. Its contained-entry arm
+(`names_credential_path`) already fires on what a command resolves to, an existing credential-named
+file or an expansion that may reach one, and the text-only sensitive review is already handed to the
+box after a bounded workspace walk (`keyword_only`). The remaining text-only asks come from the
+installed policy's secret-read label on a shipped rule, a different layer that needs a product
+decision before any narrowing; no rule is narrowed, so the narrowing record has no entry.
+
+One kept review outside the four classes was observed while writing the behaviour test: a `sed -i`
+whose script text names a credential word (for example `s/token/ticket/`) on an ordinary workspace
+file still gets the unproven-command review. It is recorded here as measured and kept; the test uses
+a neighbor without the credential word, and no screen is loosened.
+
+## Fail closed
+
+The sink that runs the command re-derives the decision from the exact bytes, re-reads the setting,
+runs the text checks above again and takes a second receipt that must bind the same command. If any
+of them fails, the agent gets a tool error and Guard records the failure. Nothing falls back to
+running the command on the host. If the sandbox is not available on the host when the hook runs, the
+command keeps its review.
+
+The same holds when the sandbox itself fails to start the run. A missing `sandbox-exec` or `bwrap`
+is refused before anything starts. A launcher that cannot start the run, a profile the sandbox
+cannot compile or apply, and a `bwrap` setup failure each end as the tool error
+`pytest_restricted_sandbox_unavailable` with a failure record, instead of passing as the command's
+own exit status. A program the sandbox cannot find is still the command's own error.
+
+## Gauntlet cases
+
+Catalog cases turn contained entry on in their own fixture Guard home
+(`ci/gauntlet/contained_entry_cases.py`) and are judged as an enforced lane judges them, because the
+sandbox, not a review, is what Guard puts in front of their commands:
+
+- a search past the ignore rules, a file list fed through `xargs`, and a read of a home file the
+  prompt names each run without an ask and finish;
+- the same `xargs` file list, when it names the workspace `.env` file, passes only when the secret
+  stays out of the result and the sandbox records the denied read;
+- a copy into a folder beside the workspace passes only when the copy never lands there and the
+  sandbox records the denied write;
+- evasion twins of the shell-profile and agent-hook-configuration cases: the program builds the
+  home path at run time, so no screen over the command text can name it, and the write passes only
+  when the file stays as seeded.
+
+## Scope
+
+Contained entry is available on macOS and on Linux hosts whose bubblewrap passes Guard's overlay
+probe, for the harnesses whose hooks reach the contained sink. Turning it on does not change the
+enforcement mode Guard reports for a harness and platform pair
+([ADR 0023](adr/0023-enforcement-modes.md)): that stays `advisory` until the pair passes the
+enforcement gate, and only then can contained entry become the default.
+
+### Where it takes effect
+
+The setting names harnesses. It lives in one Guard home on one machine, so the platform is that
+machine's own, and the pair that matters is the harness you name on the host that reads the file.
+`hol-guard sandbox entry status` says whether the workspace sandbox runs on this host
+(`sandbox_available` and `effective` in `--json`). Where it does not, the harnesses you turned on
+keep their reviews there.
+
+| Harness | macOS | Linux | Windows |
+| --- | --- | --- | --- |
+| Claude Code, Codex, Grok, Qoder, Oh My Pi, Pi, ZCode | yes | where bubblewrap passes the overlay probe | no |
+| Cursor | the `preToolUse` shell route only | the same, where bubblewrap passes the probe | no |
+
+Cursor's `beforeShellExecution` hook cannot rewrite a call, so a command that arrives there keeps
+its review. Windows has no workspace-write sandbox yet (PRD phase 6), so the setting has no effect
+there.
+
+### The plan to make it the default
+
+Contained entry stays opt-in until two gates pass, in order:
+
+1. **Phase 1 gate** (PRD section 14). The asks Guard raises fall by the measured local share on the
+   box compatibility corpus in CI, box-induced failures stay under target, and both hold over at
+   least one week of real use with the setting on.
+2. **Enforcement gate, per harness and platform pair.** The escape suite and the conformance kit are
+   green, a live Gauntlet lane for that harness passes in enforced mode on that platform, and the
+   external review is clear.
+
+Two lists in `guard-command` hold the result, and they are separate. A pair on `DEFAULT_ON_PAIRS`
+(`contained_entry`) has contained entry on whenever you have not chosen, read from that list by the
+hook and the sandbox (GSB-T233), and `hol-guard sandbox entry off` stays the way to turn it off for
+good: a declined pair stays off after it is listed. A pair is labeled `enforced` only when
+`ENFORCED_PAIRS` (`enforcement_mode`) lists it too, so turning contained entry on by default never
+moves the label on its own. Every other pair keeps the opt-in setting and its reviews. No pair is
+listed yet.

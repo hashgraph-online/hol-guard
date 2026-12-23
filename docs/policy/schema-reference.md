@@ -148,7 +148,7 @@ Conditions:
 | `workspaces` | no | [stringSet](#stringset) |
 | `browserIntents` | no | array of one of `browser.navigation`, `browser.inspect`, `browser.interact`, `browser.transfer`, `browser.privileged` (min items 1, max items 256, unique items) |
 | `browserOperations` | no | [stringSet](#stringset) |
-| `browserVerbs` | no | array of one of `navigate`, `read`, `click`, `type`, `key`, `select`, `scroll`, `screenshot`, `upload`, `download`, `evaluate`, `cookie_read`, `cookie_write`, `storage_read`, `storage_write`, `intercept`, `permission`, `tab_control`, `attach`, `other` (min items 1, max items 256, unique items) |
+| `browserVerbs` | no | array of one of `navigate`, `read`, `click`, `type`, `key`, `select`, `scroll`, `screenshot`, `upload`, `download`, `evaluate`, `cookie_read`, `cookie_write`, `storage_read`, `storage_write`, `intercept`, `permission`, `tab_control`, `attach`, `extension_manage`, `profile_manage`, `authenticator_manage`, `app_install`, `record`, `emulate`, `delegate`, `delegate_read`, `other` (min items 1, max items 256, unique items) |
 | `browserDrivers` | no | [stringSet](#stringset) |
 | `browserProfiles` | no | array of one of `isolated`, `dedicated`, `shared`, `remote-debugging`, `unknown` (min items 1, max items 256, unique items) |
 | `origins` | no | [stringSet](#stringset) |

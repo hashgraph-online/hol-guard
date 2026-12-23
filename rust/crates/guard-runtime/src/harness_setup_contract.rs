@@ -213,6 +213,10 @@ fn setup_contract(contract: &Value) -> Value {
     Value::Object(payload)
 }
 
+#[path = "harness_setup_preview.rs"]
+mod preview;
+pub(crate) use preview::dispatch as dispatch_preview;
+
 #[cfg(test)]
 #[path = "harness_setup_contract_tests.rs"]
 mod tests;

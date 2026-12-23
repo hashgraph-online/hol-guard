@@ -7,6 +7,8 @@
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
+use crate::downloads::Download;
+use crate::page_gate::PageLoad;
 use crate::targets::{origin, Scope, Tracker};
 
 /// Longest method name the relay accepts.
@@ -16,7 +18,9 @@ const MAX_REASON_CHARS: usize = 120;
 
 /// Commands whose destination is the URL they carry. They are decided on that URL's origin, and
 /// the target counts as navigating once one is forwarded.
-const URL_BEARING: [&str; 2] = ["Page.navigate", "Target.createTarget"];
+const URL_BEARING: [&str; 2] = ["Page.navigate", NEW_TAB];
+/// Opens a tab on the address it names.
+pub(crate) const NEW_TAB: &str = "Target.createTarget";
 /// Commands that start a navigation without naming a URL.
 const NAVIGATING: [&str; 2] = ["Page.reload", "Page.navigateToHistoryEntry"];
 /// Parameters that pick a context, call frame, object or node the tracker cannot place. The
@@ -69,6 +73,16 @@ pub struct CommandFacts {
     /// Lowercase hex SHA-256 of the command's `params` as relayed. An approval of a command that
     /// runs script binds this, so a different script asks again.
     pub params_digest: String,
+    /// The origin of the page the command's session shows, whatever object, node or frame the
+    /// command names. `None` while it is unknown, and for a URL-bearing command, which leaves its
+    /// page. A command with no `site` of its own is still known to act inside this page.
+    pub page_site: Option<String>,
+    /// The second half of an input the driver already started: a key, button or touch going up.
+    /// The first half may have moved the page.
+    pub input_release: bool,
+    /// The command's session shows the browser's own error page, which holds no site's content.
+    /// Always false for a URL-bearing command.
+    pub error_page: bool,
 }
 
 /// Longest destination URL carried into a decision; a longer one is decided with none.
@@ -87,6 +101,24 @@ pub enum RelayDecision {
 /// Decides commands. The runtime implements this with the tool-call layer's browser model.
 pub trait RelayDecider {
     fn decide(&mut self, facts: &CommandFacts) -> RelayDecision;
+
+    /// Decides a top-level page load of a browser the relay started, whatever caused it: a link, a
+    /// script, a timer, a form, a redirect or the driver. A hold fails the load at once.
+    fn page_load(&mut self, load: &PageLoad) -> RelayDecision {
+        self.decide(&load.facts())
+    }
+
+    /// Decides a download of a browser the relay started, once it is complete in the holding
+    /// folder. Anything but `Forward` deletes the file. A decider that knows nothing of downloads
+    /// refuses them.
+    fn download(&mut self, _download: &Download) -> RelayDecision {
+        RelayDecision::Hold {
+            reason: String::new(),
+        }
+    }
+
+    /// An allowed download now sits at `path`, where the driver will find it.
+    fn downloaded(&mut self, _download: &Download, _path: &std::path::Path) {}
 }
 
 /// Parses one text message from the driver as a command.
@@ -155,6 +187,15 @@ pub fn facts(command: &Command, tracker: &Tracker) -> CommandFacts {
     } else {
         Vec::new()
     };
+    let page_site = if url_bearing {
+        None
+    } else {
+        tracker.origin(Scope {
+            session_id: command.session_id.as_deref(),
+            frame_id: None,
+            context_id: None,
+        })
+    };
     CommandFacts {
         method: command.method.clone(),
         site,
@@ -162,7 +203,19 @@ pub fn facts(command: &Command, tracker: &Tracker) -> CommandFacts {
         destination: destination.map(str::to_owned),
         script_hashes,
         params_digest: params_digest(&command.params),
+        page_site,
+        input_release: input_release(command),
+        error_page: !url_bearing && tracker.error_page(command.session_id.as_deref()),
     }
+}
+
+/// Whether the command lets go of a key, a mouse button or a touch.
+fn input_release(command: &Command) -> bool {
+    command.method.starts_with("Input.dispatch")
+        && matches!(
+            command.params.get("type").and_then(Value::as_str),
+            Some("keyUp" | "mouseReleased" | "touchEnd")
+        )
 }
 
 /// Lowercase hex SHA-256 of `params` serialized as JSON.

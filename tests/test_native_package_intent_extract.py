@@ -37,8 +37,12 @@ def _install(monkeypatch: pytest.MonkeyPatch, *, features: list[str] = _FEATURES
             }
         ).encode()
 
+    def runtime_status(*, deadline_monotonic: float) -> SimpleNamespace:
+        assert deadline_monotonic > 0
+        return status
+
     reply_payload = payload
-    monkeypatch.setattr(native_package_authority, "native_runtime_status", lambda: status)
+    monkeypatch.setattr(native_package_authority, "native_runtime_status", runtime_status)
     monkeypatch.setattr(native_package_authority, "_isolated_environment", lambda: {})
     monkeypatch.setattr(native_package_authority, "native_resident_client_request", fake)
     monkeypatch.setattr(native_package_authority, "native_record_resident_failure", lambda *_a, **_k: None)

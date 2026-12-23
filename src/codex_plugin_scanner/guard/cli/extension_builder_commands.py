@@ -46,8 +46,14 @@ def configure_extension_builder_parser(subparsers: argparse._SubParsersAction[ar
     generate.add_argument(
         "--input", type=Path, help="Local exported inventory, discovery snapshot, or provider metadata"
     )
-    generate.add_argument(
-        "--output", type=Path, required=True, help="New kit directory; existing directories are not overwritten"
+    destination = generate.add_mutually_exclusive_group(required=True)
+    destination.add_argument(
+        "--output", type=Path, help="New kit directory or draft file; existing outputs are not overwritten"
+    )
+    destination.add_argument(
+        "--artifact-dir",
+        type=Path,
+        help="Secret-provider contribution root; writes manifest, trust binding, fixture, docs and test skeleton",
     )
     generate.add_argument("--review", type=Path, help="Explicit review bound to this discovery snapshot")
     for name in _METADATA_FLAGS:
@@ -141,6 +147,8 @@ def _generate(args: argparse.Namespace) -> dict[str, object]:
     from ..extension_builder.review import default_review, load_review
 
     _one_mode(args)
+    if args.artifact_dir is not None and not args.secret_provider:
+        raise BuilderError("builder_mode", "--artifact-dir requires --secret-provider.")
     if args.secret_provider:
         from .extension_builder_secret_provider import generate_secret_provider_manifest
 

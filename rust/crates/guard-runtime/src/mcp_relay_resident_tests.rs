@@ -3,7 +3,9 @@ use std::collections::BTreeMap;
 use guard_contracts::McpToolArgumentsV1;
 use serde_json::json;
 
-use super::request::{arguments, launcher_home, launcher_path, provider_catalog_tool};
+#[cfg(not(windows))]
+use super::request::launcher_path;
+use super::request::{arguments, launcher_home, provider_catalog_tool};
 use super::*;
 use crate::mcp_relay_decide::McpRelayDecideRequestV1;
 
@@ -63,9 +65,15 @@ fn identity() -> Value {
     })
 }
 
+const FIXTURE_PATH: &str = if cfg!(windows) {
+    r"C:\Windows;C:\Windows\System32"
+} else {
+    "/usr/bin:/bin"
+};
+
 fn process(cwd: &Path) -> ProcessFacts {
     ProcessFacts {
-        path: Some(OsString::from("/usr/bin:/bin")),
+        path: Some(OsString::from(FIXTURE_PATH)),
         home: Some(OsString::from("/home/user/")),
         cwd: Some(cwd.to_path_buf()),
     }
@@ -85,6 +93,8 @@ fn params(value: Value) -> Map<String, Value> {
 fn session_facts_bind_the_launch_once() {
     let guard_home = temp_dir("bind");
     let workspace = temp_dir("bind_ws");
+    let workspace =
+        crate::mcp_relay_args::normalize_workspace(workspace.to_str().unwrap()).unwrap();
     let args = relay_args(&guard_home, Some(workspace.clone()));
     let facts = relay_facts(&args, &launch(identity()), &process(&guard_home)).unwrap();
     let canonical = |path: &Path| {
@@ -96,9 +106,9 @@ fn session_facts_bind_the_launch_once() {
     };
     assert_eq!(facts.guard_home, canonical(&guard_home));
     assert_eq!(facts.workspace.as_deref(), workspace.to_str());
-    assert_eq!(facts.hash_workspace, canonical(&workspace));
-    assert_eq!(facts.launcher_path.as_deref(), Some("/usr/bin:/bin"));
-    assert_eq!(facts.path.as_deref(), Some("/usr/bin:/bin"));
+    assert_eq!(facts.hash_workspace, workspace.to_str().unwrap());
+    assert_eq!(facts.launcher_path.as_deref(), Some(FIXTURE_PATH));
+    assert_eq!(facts.path.as_deref(), Some(FIXTURE_PATH));
     assert_eq!(facts.launcher_home, "/home/user");
     assert_eq!(
         facts.fingerprint["command"],
@@ -146,6 +156,7 @@ fn session_facts_need_the_launch_identity_and_home() {
     assert!(relay_facts(&missing, &launch(identity()), &process(&guard_home)).is_none());
 }
 
+#[cfg(not(windows))]
 #[test]
 fn launcher_path_anchors_relative_entries() {
     let mut facts = process(Path::new("/work"));
@@ -260,7 +271,7 @@ fn request_matches_the_decide_wire_shape() {
     let decoded: McpRelayDecideRequestV1 = serde_json::from_value(request).unwrap();
     assert_eq!(decoded.build.tool_name, "read");
     assert_eq!(decoded.hash_workspace, facts.hash_workspace);
-    assert_eq!(decoded.path.as_deref(), Some("/usr/bin:/bin"));
+    assert_eq!(decoded.path.as_deref(), Some(FIXTURE_PATH));
     assert!(!decoded.resident_provider_catalog);
     let shell = params(json!({"name": "bash", "arguments": {"command": "ls"}}));
     assert!(decide_request(&facts, &shell, None, &catalog, &no_prompt()).is_some());
@@ -316,7 +327,18 @@ fn replies_map_to_forward_or_block() {
     assert_eq!(
         reply(&serde_json::to_vec(&forward).unwrap()),
         Some(Reply::Forward {
-            ticket: "e:1".to_owned()
+            ticket: "e:1".to_owned(),
+            site_grant: false,
+        })
+    );
+    let granted = json!({
+        "schema": RESULT_SCHEMA, "outcome": "forward", "ticket": "e:1", "site_grant": true,
+    });
+    assert_eq!(
+        reply(&serde_json::to_vec(&granted).unwrap()),
+        Some(Reply::Forward {
+            ticket: "e:1".to_owned(),
+            site_grant: true,
         })
     );
     let block = json!({

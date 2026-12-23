@@ -13,6 +13,106 @@ fn event_aliases_are_normalized_by_the_resident() {
 }
 
 #[test]
+fn cli_availability_projects_worker_routes_only_for_the_matching_event_and_harness() {
+    for (payload, worker_event, route) in [
+        (
+            json!({"event": "copilotPermissionRequest", "worker_route_request": {"harness": "copilot"}}),
+            "copilotPermissionRequest",
+            "permission_passthrough",
+        ),
+        (
+            json!({"event": "copilotPermissionRequest", "worker_route_request": {"harness": "codex"}}),
+            "copilotPermissionRequest",
+            "hook_review",
+        ),
+        (
+            json!({
+                "event": "PreToolUse",
+                "worker_route_request": {
+                    "harness": "Claude_Code",
+                    "event_name": "PostToolUse",
+                    "tool_name": "AskUserQuestion"
+                }
+            }),
+            "PreToolUse",
+            "claude_question",
+        ),
+    ] {
+        let output = cli_availability(payload.to_string().as_bytes()).unwrap();
+        assert_eq!(output["worker_event_name"], worker_event);
+        assert_eq!(output["worker_route"], route);
+        if route == "permission_passthrough" {
+            assert_eq!(
+                output["worker_response"],
+                json!({"hookSpecificOutput":{"hookEventName":worker_event}})
+            );
+        } else {
+            assert!(output.get("worker_response").is_none());
+        }
+    }
+    let ordinary = cli_availability(br#"{"event":"PreToolUse"}"#).unwrap();
+    assert!(ordinary.get("worker_route").is_none());
+    assert!(ordinary.get("worker_response").is_none());
+}
+
+#[test]
+fn permission_replies_follow_the_explicit_event_and_never_settle_a_notice() {
+    for host in [
+        "codex",
+        " Copilot ",
+        "devin",
+        "zcode",
+        "muse",
+        "claude-code",
+    ] {
+        let request = json!({
+            "event": "Stop",
+            "worker_route_request": {"event_name": "PermissionRequest", "harness": host}
+        });
+        let answer = cli_availability(request.to_string().as_bytes()).unwrap();
+        if host == "claude-code" {
+            assert!(answer.get("worker_response").is_none());
+        } else {
+            assert_eq!(
+                answer["worker_response"],
+                json!({"hookSpecificOutput": {"hookEventName": "PermissionRequest"}})
+            );
+        }
+    }
+}
+
+#[test]
+fn cli_availability_projects_the_last_nonempty_runtime_harness_value() {
+    for (query, harness) in [
+        (
+            "%72untime-harness=Claude_Code&runtime-harness=",
+            json!("Claude_Code"),
+        ),
+        ("runtime-harness=codex&runtime-harness=+%09", Value::Null),
+        ("runtime-harness=%20claude-code%20", json!("claude-code")),
+        ("unrelated=codex", Value::Null),
+    ] {
+        let input = json!({"runtime_harness_query": query});
+        let output = cli_availability(input.to_string().as_bytes()).unwrap();
+        assert_eq!(output.get("runtime_harness"), Some(&harness));
+    }
+}
+
+#[test]
+fn cli_availability_projects_the_final_decoded_runtime_harness_value() {
+    for (values, harness) in [
+        (json!(["codex", "\u{001c}Cursor\t"]), json!("Cursor")),
+        (json!(["codex", ""]), Value::Null),
+        (json!(["codex", false]), Value::Null),
+        (json!([]), Value::Null),
+    ] {
+        let input = json!({"runtime_harness_values": values});
+        let output = cli_availability(input.to_string().as_bytes()).unwrap();
+        assert_eq!(output.get("runtime_harness"), Some(&harness));
+    }
+}
+
+#[test]
 fn cli_admission_uses_a_bounded_seconds_or_milliseconds_hint() {
     for (payload, budget) in [
         (json!({}), 9.75),
@@ -42,13 +142,73 @@ fn cli_admission_uses_a_bounded_seconds_or_milliseconds_hint() {
 }
 
 #[test]
+fn cli_admission_limits_transport_separately_from_review() {
+    let root = std::env::current_dir().unwrap();
+    for (seconds, expected) in [(0.0, 0.0), (-1.0, 0.05), (3.0, 3.0), (12.0, 10.0)] {
+        let request = json!({
+            "guard_remaining_seconds": seconds,
+            "guard_remaining_ms": 50,
+            "cwd": root,
+        });
+        let reply = cli_admission(request.to_string().as_bytes()).unwrap();
+        assert_eq!(reply["transport_seconds"], expected);
+        assert_eq!(reply["use_payload_cwd"], true);
+        assert!(reply.get("cwd").is_none());
+    }
+}
+
+#[test]
+fn cli_admission_projects_lookup_fields_without_stamping_a_partial_environment_identity() {
+    let payload = json!({
+        "hook_event_name": "PostToolUse",
+        "guard_remaining_ms": 1000,
+        "execution_environment_inputs": {
+            "PATH": "/example/bin",
+            "HOME": "/example",
+            "XDG_CONFIG_HOME": "",
+            "GIT_PAGER": "",
+            "PAGER": "less -R",
+            "GIT_CONFIG_NOSYSTEM": "YES",
+            "GIT_CONFIG_COUNT": "1",
+            "GIT_CONFIG_KEY_0": "core.quotePath",
+            "GIT_CONFIG_VALUE_0": "",
+            "CARGO_HOME": "/example/.cargo",
+            "NODE_OPTIONS": "--max-old-space-size=256",
+            "LD_LIBRARY_PATH": "/example/lib"
+        }
+    });
+    let output = cli_admission(payload.to_string().as_bytes()).unwrap();
+    assert_eq!(output["event_name"], "PostToolUse");
+    assert_eq!(output["budget_seconds"], 0.75);
+    assert_eq!(
+        output["execution_environment"],
+        json!({
+            "path": "/example/bin",
+            "home": "/example",
+            "xdg_config_home": null,
+            "git_pager_disabled": true,
+            "pager_disabled": true,
+            "git_config_no_system": true,
+            "git_config_environment_inert": true,
+            "cargo_home_default": true,
+            "node_options_inert": true,
+            "library_search_paths": {"LD_LIBRARY_PATH": "/example/lib"}
+        })
+    );
+}
+
+#[test]
 fn cli_availability_owns_event_posture_without_a_resident() {
     for (event, pauses, permission_request) in [
         ("UserPromptSubmit", true, false),
         ("user_prompt_submitted", true, false),
         ("PreToolUse", true, false),
         ("beforeShellExecution", true, false),
+        ("permissionRequestV2", true, true),
         ("PermissionRequestV2", true, true),
+        ("PermissionResponse", true, false),
+        ("PermissionDenied", false, false),
+        ("PermissionRequestFoo", true, false),
         ("copilotPermissionRequest", true, true),
         ("PostToolUse", false, false),
         ("post_tool", false, false),
@@ -60,6 +220,7 @@ fn cli_availability_owns_event_posture_without_a_resident() {
         let output = cli_availability(input.as_bytes()).unwrap();
         assert_eq!(output["pauses"], pauses, "{event}");
         assert_eq!(output["permission_request"], permission_request, "{event}");
+        assert_eq!(is_permission_request(event), permission_request, "{event}");
     }
 
     let output = cli_availability(br#"{"hook_event_name":"copilotPermissionRequest"}"#).unwrap();

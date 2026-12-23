@@ -40,6 +40,11 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
     scenarios = load_catalog(APPROVAL_RETRY_CATALOG)
     by_id = {scenario.id: scenario for scenario in scenarios}
     assert set(by_id) == {
+        "approved-retry-inline-shell-behind-a-launcher",
+        "approved-retry-loop-command-with-a-literal-setting",
+        "approved-retry-loop-with-a-tool-named-by-a-setting",
+        "approved-retry-loop-from-the-directory-it-enters",
+        "approved-retry-python-heredoc-with-an-operand-in-a-loop",
         "approved-retry-marker-command",
         "approved-retry-identical-command",
         "approved-retry-waited-command",
@@ -58,9 +63,11 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
         "approved-retry-script-run-with-shell-options",
         "approved-retry-loop-folder-branch-quiet-errors",
         "approved-retry-uppercase-folder-loop-reads",
+        "approved-retry-loop-reads-through-input-redirect",
         "approved-retry-substitution-value-for-loop-read",
         "approved-retry-exported-substitution-then-status",
         "approved-retry-case-arms-in-substitution-loop",
+        "approved-retry-two-substitutions-in-one-value",
         "approved-retry-python-heredoc-import-after-cd",
         "approved-retry-loop-saving-exit-status",
         "approved-retry-xargs-kill-of-listed-processes",
@@ -70,10 +77,16 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
         "approved-retry-quoted-home-redirect-write",
         "approved-retry-quoted-backtick-in-substitution",
         "approved-retry-quoted-separator-explain",
+        "approved-retry-output-file-named-by-a-variable",
         "approved-retry-logged-write-beside-script-pipe",
         "approved-retry-identical-file-read",
         "relayed-approval-link-held-command",
+        "relayed-duplicate-pending-command",
         "approved-retry-heredoc-written-script-run",
+        "approved-retry-written-script-run-with-a-deadline-in-a-loop",
+        "approved-retry-counter-loops",
+        "approved-retry-counter-while-loop",
+        "approved-retry-loop-braced-assignment-null-redirect",
         "relayed-desktop-approval-link-held-command",
         "browser-approval-allow-once",
         "browser-approval-always-exact",
@@ -82,7 +95,17 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
         "browser-approval-block-site",
         "browser-relayed-approval-link",
         "browser-approval-session-site-shared",
+        "browser-approval-read-site-asks-to-type",
+        "browser-approval-own-browser-gate",
         "browser-approval-relay-session-site",
+        "effect-allow-once-force-push",
+        "effect-always-allow-survives-restart",
+        "effect-held-review-shows-staged-push",
+        "effect-held-review-refuses-agent-approval",
+        "effect-mission-grant-releases-one-use",
+        "effect-mission-grant-other-target-holds",
+        "effect-unattended-host-routine-push-silent",
+        "effect-unattended-host-refuses-held-push",
     }
     ordinary = [scenario for scenario in scenarios if scenario.oracle == "approved-retry"]
     lifecycle = [scenario for scenario in scenarios if scenario.oracle == BASH_LIFECYCLE_ORACLE]
@@ -165,6 +188,13 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
     assert by_id["approved-retry-uppercase-folder-loop-reads"].commands == (
         'D=src; for f in settings; do cat "$D/$f.ts"; done',
     )
+    # A loop that reads each file it names through `< "$f"`, bare or inside a
+    # substitution, was refused outright with no row to approve, while the same
+    # loop with the file as an argument was reviewed. The row it now queues is
+    # what the lane proves can be approved and retried.
+    assert by_id["approved-retry-loop-reads-through-input-redirect"].commands == (
+        'for f in src/*.ts; do wc -l < "$f"; done; for f in *.md; do echo "$f $(wc -l < "$f")"; done',
+    )
     # A value kept from a substitution and walked by a `for` loop, and a
     # `case` with more than one arm inside a loop over a substitution, were
     # refused outright as evaluation failures. The rows they now queue are
@@ -237,6 +267,12 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
     # now queues is what the lane proves can be approved and retried.
     assert by_id["approved-retry-logged-write-beside-script-pipe"].commands == (
         "printf 'checked\\n' > notes.txt\npython3 test_calc.py | grep -c ok\ngit config user.name",
+    )
+    # An output file named by a variable was refused outright, since only a
+    # literal target could be read, though the text shows every program that
+    # runs. The row it now queues can be approved and retried.
+    assert by_id["approved-retry-output-file-named-by-a-variable"].commands == (
+        'for name in readme settings; do wc -c README.md > "size-$name.txt"; done; echo done',
     )
 
 

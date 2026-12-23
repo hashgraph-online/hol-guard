@@ -12,6 +12,10 @@
 //! the chain's result is limited and made display text. A stream cut at
 //! `CAPTURE_LIMIT` is noted after the chain's result, never inside the
 //! chain's input, so no filter can drop the notice.
+//!
+//! A stream no chain holds reaches the terminal while the run goes on
+//! (GSB-T051): its settled lines are written as they appear, and the replay
+//! at exit writes only the rest.
 
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
@@ -22,6 +26,14 @@ const OUTPUT_LIMIT: usize = 1024 * 1024;
 /// The most of a stream held for a filter chain to read.
 const CAPTURE_LIMIT: usize = 64 * 1024 * 1024;
 const TRUNCATED: &str = "\n[HOL Guard truncated restricted pytest output]\n";
+
+/// What [`Shaping::follow`] has written of one stream, as display text, and
+/// the stream's length when it last looked.
+#[derive(Default)]
+pub(super) struct Streamed {
+    shown: Vec<u8>,
+    length: u64,
+}
 
 /// The redirections of the wrapper being run, when one is.
 #[derive(Default)]
@@ -64,26 +76,55 @@ impl Shaping {
         self.frame().as_ref().is_some_and(|frame| frame.merge)
     }
 
-    /// Replay a run's standard output from `file`. The first `OUTPUT_LIMIT`
-    /// raw bytes, for the denial check.
-    pub(super) fn replay_out(&self, file: File) -> Vec<u8> {
-        self.replay(file, self.captures(), |bytes| self.out(bytes))
+    /// Replay what [`Self::follow`] has not written of a run's standard
+    /// output in `file`. The first `OUTPUT_LIMIT` raw bytes, for the denial
+    /// check.
+    pub(super) fn replay_out(&self, file: File, streamed: &Streamed) -> Vec<u8> {
+        self.replay(file, self.held(false), streamed, |bytes| self.out(bytes))
     }
 
-    /// Replay a run's standard error from `file`. The first `OUTPUT_LIMIT`
-    /// raw bytes, for the denial check.
-    pub(super) fn replay_err(&self, file: File) -> Vec<u8> {
-        self.replay(file, self.captures() && self.merges(), |bytes| {
-            self.err(bytes)
-        })
+    /// [`Self::replay_out`] for standard error.
+    pub(super) fn replay_err(&self, file: File, streamed: &Streamed) -> Vec<u8> {
+        self.replay(file, self.held(true), streamed, |bytes| self.err(bytes))
+    }
+
+    /// Write the settled lines of a running stream in `file` that
+    /// `streamed` has not written yet. A stream a filter chain holds is
+    /// left to the replay.
+    #[cfg(unix)]
+    pub(super) fn follow(&self, file: &File, error: bool, streamed: &mut Streamed) {
+        let length = file.metadata().map_or(0, |metadata| metadata.len());
+        if self.held(error) || length == streamed.length || streamed.shown.len() >= OUTPUT_LIMIT {
+            return;
+        }
+        streamed.length = length;
+        let Some(new) = settled(&read_now(file), &streamed.shown, secrets::longest()) else {
+            return;
+        };
+        if error {
+            self.err(&new);
+        } else {
+            self.out(&new);
+        }
+        streamed.shown.extend_from_slice(&new);
+    }
+
+    /// Whether a filter chain holds standard output, or standard error.
+    fn held(&self, error: bool) -> bool {
+        self.captures() && (!error || self.merges())
     }
 
     /// Write a stream held for a filter chain raw, up to `CAPTURE_LIMIT`,
-    /// and any other as display text.
-    fn replay(&self, file: File, held: bool, sink: impl Fn(&[u8])) -> Vec<u8> {
+    /// and the part of any other `streamed` has not written as display text.
+    fn replay(&self, file: File, held: bool, streamed: &Streamed, sink: impl Fn(&[u8])) -> Vec<u8> {
         if !held {
             let (raw, truncated) = read(file, OUTPUT_LIMIT);
-            sink(&shown(&raw, truncated));
+            let text = shown(&raw, truncated);
+            // A run that rewrote what was streamed gets its final text whole.
+            sink(
+                text.strip_prefix(streamed.shown.as_slice())
+                    .unwrap_or(&text),
+            );
             return raw;
         }
         let (mut raw, truncated) = read(file, CAPTURE_LIMIT);
@@ -98,8 +139,8 @@ impl Shaping {
     /// Write a filter chain's result to standard output as display text,
     /// with the truncation notice when it, or the input `cut`, was cut.
     pub(super) fn show(&self, bytes: &[u8], cut: bool) {
-        let truncated = cut || bytes.len() > OUTPUT_LIMIT;
-        self.out(&shown(&bytes[..bytes.len().min(OUTPUT_LIMIT)], truncated));
+        let (bytes, more) = secrets::redacted_prefix(bytes, OUTPUT_LIMIT);
+        self.out(&shown(&bytes, cut || more));
     }
 
     /// Write held output to standard error as display text, cut at
@@ -107,8 +148,8 @@ impl Shaping {
     /// writes a filter chain's result. A scratch log that cannot be written
     /// sends its output here, so the terminal never takes the raw capture.
     pub(super) fn show_err(&self, bytes: &[u8], cut: bool) {
-        let truncated = cut || bytes.len() > OUTPUT_LIMIT;
-        self.err(&shown(&bytes[..bytes.len().min(OUTPUT_LIMIT)], truncated));
+        let (bytes, more) = secrets::redacted_prefix(bytes, OUTPUT_LIMIT);
+        self.err(&shown(&bytes, cut || more));
     }
 
     /// Write `bytes` to standard output.
@@ -192,43 +233,109 @@ fn write(stream: &mut impl Write, bytes: &[u8]) {
     let _ = stream.flush();
 }
 
-/// Up to `limit` bytes of `file`, and whether it held more.
+/// Up to `limit` bytes of `file`, and whether it held more. A leased
+/// workspace value is redacted in the file's own coordinates, reading the
+/// longest form of one value past the limit, so a value across the limit is never shown
+/// in part and a file longer than the limit is always marked as cut.
 fn read(mut file: File, limit: usize) -> (Vec<u8>, bool) {
     let mut raw = Vec::new();
     if file.seek(SeekFrom::Start(0)).is_ok() {
-        let bound = u64::try_from(limit).unwrap_or(u64::MAX);
+        let bound = u64::try_from(limit.saturating_add(secrets::MAX_VALUE_BYTES.saturating_mul(2)))
+            .unwrap_or(u64::MAX);
         let _ = (&mut file)
             .take(bound.saturating_add(1))
             .read_to_end(&mut raw);
     }
-    let truncated = raw.len() > limit;
-    raw.truncate(limit);
-    (raw, truncated)
+    secrets::redacted_prefix(&raw, limit)
+}
+
+/// The stream so far, up to what [`settled`] can need.
+#[cfg(unix)]
+fn read_now(file: &File) -> Vec<u8> {
+    use std::os::unix::fs::FileExt;
+    // `read_at` leaves the offset the run writes at where it is.
+    let mut raw = vec![0; OUTPUT_LIMIT + secrets::MAX_VALUE_BYTES * 2];
+    let mut filled = 0;
+    while filled < raw.len() {
+        match file.read_at(&mut raw[filled..], filled as u64) {
+            Ok(0) | Err(_) => break,
+            Ok(read) => filled += read,
+        }
+    }
+    raw.truncate(filled);
+    raw
+}
+
+/// The display text of `raw`, a running stream, past `shown` and up to its
+/// last settled line, or `None` with nothing new.
+///
+/// The stream is redacted from its start each time, raw and as display text,
+/// twice: whole, and cut short by `longest`, the longest leased value in any
+/// registered form, counted in raw bytes. Only the text both agree on is
+/// shown. A value still being written starts after the cut, so neither text
+/// shows it before the cut; a complete value that straddles the cut is
+/// replaced in the whole text and not in the cut one, so the two part before
+/// it. A redaction marker never stretches the holdback, and a value whose
+/// line endings match no registered raw form is still matched whole.
+fn settled(raw: &[u8], shown_so_far: &[u8], longest: usize) -> Option<Vec<u8>> {
+    let whole = shown(&secrets::redacted_prefix(raw, OUTPUT_LIMIT).0, false);
+    let cut = raw.len().saturating_sub(longest).min(OUTPUT_LIMIT);
+    let held = shown(&secrets::redacted_prefix(raw, cut).0, false);
+    let agreed = whole
+        .iter()
+        .zip(&held)
+        .take_while(|(left, right)| left == right)
+        .count();
+    let end = whole[..agreed]
+        .iter()
+        .rposition(|byte| *byte == b'\n')
+        .map_or(0, |index| index + 1);
+    let new = whole
+        .strip_prefix(shown_so_far)?
+        .get(..end.checked_sub(shown_so_far.len())?)?;
+    (!new.is_empty()).then(|| new.to_vec())
+}
+
+/// How often a running stream is checked for new settled lines.
+#[cfg(unix)]
+const FOLLOW_EVERY: std::time::Duration = std::time::Duration::from_millis(200);
+
+/// Run `run`, writing the settled output it leaves in `stdout` and `stderr`
+/// as it goes, and what was written of each.
+#[cfg(unix)]
+pub(super) fn streaming<T>(
+    output: &Shaping,
+    stdout: &File,
+    stderr: &File,
+    run: impl FnOnce() -> T,
+) -> (T, (Streamed, Streamed)) {
+    use std::sync::mpsc::{channel, RecvTimeoutError};
+    std::thread::scope(|scope| {
+        let (stop, stopped) = channel::<()>();
+        let follower = scope.spawn(move || {
+            let mut streamed = (Streamed::default(), Streamed::default());
+            while let Err(RecvTimeoutError::Timeout) = stopped.recv_timeout(FOLLOW_EVERY) {
+                output.follow(stdout, false, &mut streamed.0);
+                output.follow(stderr, true, &mut streamed.1);
+            }
+            streamed
+        });
+        let ran = run();
+        drop(stop);
+        (ran, follower.join().unwrap_or_default())
+    })
 }
 
 fn shown(raw: &[u8], truncated: bool) -> Vec<u8> {
-    let mut text = display_text(raw);
+    let mut text = secrets::redacted_text(display_text(raw), display_text);
     if truncated {
         text.push_str(TRUNCATED);
     }
     text.into_bytes()
 }
 
-/// Output as text a terminal shows safely: CRLF folded, and control
-/// characters other than newline and tab replaced.
-fn display_text(raw: &[u8]) -> String {
-    String::from_utf8_lossy(raw)
-        .replace("\r\n", "\n")
-        .chars()
-        .map(|character| {
-            if character == '\n' || character == '\t' || u32::from(character) >= 32 {
-                character
-            } else {
-                '\u{fffd}'
-            }
-        })
-        .collect()
-}
+use super::secrets;
+use crate::restricted_backend::display_text;
 
 #[cfg(test)]
 #[path = "contained_workspace_sink_output_tests.rs"]

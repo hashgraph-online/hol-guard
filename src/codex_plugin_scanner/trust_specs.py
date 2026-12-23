@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from .trust_models import TrustAdapterSpec, TrustSpecDefinition
+import json
+from importlib.resources import files
+
+from .trust_models import ContributionMode, TrustAdapterSpec, TrustSpecDefinition
 
 SKILL_TRUST_SPEC = TrustSpecDefinition(
     spec_id="HCS-28",
@@ -100,59 +103,109 @@ SKILL_TRUST_SPEC = TrustSpecDefinition(
     ),
 )
 
-MCP_TRUST_SPEC = TrustSpecDefinition(
-    spec_id="HOL-HCS-MCP-TRUST-DRAFT",
-    version="0.1.0",
-    label="MCP Server Trust",
-    spec_path="docs/trust/mcp-trust-draft.md",
-    derived_from=("HCS-26", "HCS-28"),
-    profile_id="hol-hcs-mcp-trust/baseline",
-    profile_version="0.1",
-    adapters=(
-        TrustAdapterSpec(
-            adapter_id="verification.config-integrity",
-            label="Config Integrity",
-            weight=0.40,
-            component_keys=("score",),
-            contribution_mode="universal",
-        ),
-        TrustAdapterSpec(
-            adapter_id="verification.execution-safety",
-            label="Execution Safety",
-            weight=0.35,
-            component_keys=("score",),
-            contribution_mode="universal",
-        ),
-        TrustAdapterSpec(
-            adapter_id="verification.transport-security",
-            label="Transport Security",
-            weight=0.25,
-            component_keys=("score",),
-            contribution_mode="universal",
-        ),
-        TrustAdapterSpec(
-            adapter_id="metadata.server-naming",
-            label="Server Naming",
-            weight=0.1875,
-            component_keys=("score",),
-            contribution_mode="universal",
-        ),
-        TrustAdapterSpec(
-            adapter_id="metadata.command-or-endpoint",
-            label="Command Or Endpoint",
-            weight=0.3375,
-            component_keys=("score",),
-            contribution_mode="universal",
-        ),
-        TrustAdapterSpec(
-            adapter_id="metadata.config-shape",
-            label="Config Shape",
-            weight=0.225,
-            component_keys=("score",),
-            contribution_mode="universal",
-        ),
-    ),
-)
+
+def _mcp_spec_text(value: object) -> str:
+    if not isinstance(value, str):
+        raise ValueError("expected text in MCP trust specification")
+    return value
+
+
+def _mcp_spec_text_list(value: object) -> tuple[str, ...]:
+    if not isinstance(value, list):
+        raise ValueError("expected an array of text in MCP trust specification")
+    return tuple(_mcp_spec_text(item) for item in value)
+
+
+def _mcp_spec_mode(value: object) -> ContributionMode:
+    mode = _mcp_spec_text(value)
+    if mode == "conditional":
+        return "conditional"
+    if mode == "universal":
+        return "universal"
+    if mode == "scoped":
+        return "scoped"
+    raise ValueError("invalid MCP adapter contribution mode")
+
+
+def _read_mcp_trust_spec() -> TrustSpecDefinition:
+    def unique_pairs(pairs: list[tuple[str, object]]) -> dict[str, object]:
+        values: dict[str, object] = {}
+        for key, value in pairs:
+            if key in values:
+                raise ValueError("duplicate MCP trust specification key")
+            values[key] = value
+        return values
+
+    resource = files("codex_plugin_scanner").joinpath("guard/contracts/data/trust/mcp-baseline.v1.json")
+    with resource.open("rb") as stream:
+        raw = stream.read(16_385)
+    if len(raw) > 16_384:
+        raise ValueError("MCP trust specification exceeds bound")
+    spec: object = json.loads(raw, object_pairs_hook=unique_pairs)
+    if not isinstance(spec, dict) or set(spec) != {
+        "spec_id",
+        "version",
+        "label",
+        "spec_path",
+        "derived_from",
+        "profile_id",
+        "profile_version",
+        "adapters",
+    }:
+        raise ValueError("invalid MCP trust specification")
+    rows: object = spec["adapters"]
+    if not isinstance(rows, list):
+        raise ValueError("invalid MCP adapter list")
+    adapters: list[TrustAdapterSpec] = []
+    ids: set[str] = set()
+    for row in rows:
+        if not isinstance(row, dict) or set(row) != {
+            "adapter_id",
+            "label",
+            "weight",
+            "component_keys",
+            "contribution_mode",
+            "default_component_key",
+        }:
+            raise ValueError("invalid MCP adapter specification")
+        adapter_id = _mcp_spec_text(row["adapter_id"])
+        mode = _mcp_spec_mode(row["contribution_mode"])
+        weight: object = row["weight"]
+        keys = _mcp_spec_text_list(row["component_keys"])
+        default = _mcp_spec_text(row["default_component_key"])
+        if (
+            adapter_id in ids
+            or not isinstance(weight, (float, int))
+            or isinstance(weight, bool)
+            or not 0.0 < weight <= 1.0
+            or default not in keys
+        ):
+            raise ValueError("invalid MCP adapter spec")
+        ids.add(adapter_id)
+        adapters.append(
+            TrustAdapterSpec(
+                adapter_id=adapter_id,
+                label=_mcp_spec_text(row["label"]),
+                weight=float(weight),
+                component_keys=keys,
+                contribution_mode=mode,
+                default_component_key=default,
+            )
+        )
+    return TrustSpecDefinition(
+        spec_id=_mcp_spec_text(spec["spec_id"]),
+        version=_mcp_spec_text(spec["version"]),
+        label=_mcp_spec_text(spec["label"]),
+        spec_path=_mcp_spec_text(spec["spec_path"]),
+        derived_from=_mcp_spec_text_list(spec["derived_from"]),
+        profile_id=_mcp_spec_text(spec["profile_id"]),
+        profile_version=_mcp_spec_text(spec["profile_version"]),
+        adapters=tuple(adapters),
+    )
+
+
+MCP_TRUST_SPEC = _read_mcp_trust_spec()
+
 
 PLUGIN_TRUST_SPEC = TrustSpecDefinition(
     spec_id="HOL-HCS-CODEX-PLUGIN-TRUST-DRAFT",

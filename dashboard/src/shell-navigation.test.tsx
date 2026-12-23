@@ -45,8 +45,8 @@ assert(
 );
 assert(
   SHELL_NAV_ITEMS.map((item) => item.view).join(",") ===
-    "home,inbox,fleet,swarm,networks,cigar,extensions,policy,supply-chain,settings,vault,evidence,releases,about",
-  "Swarm, Networks, Context, and Vault are available beside the existing Guard destinations",
+    "home,inbox,fleet,swarm,clusters,cigar,extensions,policy,supply-chain,settings,vault,evidence,releases,about",
+  "Swarm, Clusters, Context, and Vault are available beside the existing Guard destinations",
 );
 assert(
   navigationItemForView("cigar").label === "Context" &&
@@ -62,7 +62,7 @@ assert(
   "The Swarm entry carries an Alpha status chip",
 );
 assert(
-  SHELL_NAV_ITEMS.every((item) => item.badge === undefined || item.view === "cigar" || item.view === "swarm" || item.view === "networks"),
+  SHELL_NAV_ITEMS.every((item) => item.badge === undefined || item.view === "cigar" || item.view === "swarm" || item.view === "clusters"),
   "Only prerelease workspaces carry navigation status chips",
 );
 assert(
@@ -229,18 +229,20 @@ const stableNetworkMarkup = renderToStaticMarkup(
     networkAvailable={false}
   />,
 );
-assert(!stableNetworkMarkup.includes('data-navigation-item="networks"'), "Stable builds hide Network navigation");
+assert(!stableNetworkMarkup.includes('data-navigation-item="clusters"'), "Stable builds hide Cluster navigation");
+assert(stableNetworkMarkup.includes('data-navigation-item="swarm"'), "Standalone Swarm remains available");
 const enabledNetworkMarkup = renderToStaticMarkup(
   <ShellNavigation
     queuedCount={0}
-    view="networks"
+    view="clusters"
     collapsed={false}
     onToggleCollapse={() => undefined}
     onNavigate={() => undefined}
     networkAvailable
   />,
 );
-assert(enabledNetworkMarkup.includes('data-navigation-item="networks"'), "Enabled alpha builds show Network navigation");
+assert(enabledNetworkMarkup.includes('data-navigation-item="clusters"'), "Enabled alpha builds show Cluster navigation");
+assert(!enabledNetworkMarkup.includes('data-navigation-item="swarm"'), "Swarm has only one navigation owner");
 assert(
   mainSource.indexOf('import "./shell-navigation.css"') <
     mainSource.indexOf('import "./responsive-layout.css"'),

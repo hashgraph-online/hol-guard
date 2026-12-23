@@ -4,10 +4,14 @@ use std::path::Path;
 
 use serde_json::Value;
 
-/// Apps whose prompt hook passes Guard's added context to the model. Copilot
-/// CLI and Grok drop what an allowing prompt hook adds, Cursor's prompt hook
-/// can only allow or block, and Guard has no prompt hook in the rest.
-pub(crate) const CIGAR_APPS: [&str; 10] = [
+/// Apps whose hooks pass CIGAR's context to the model. Grok and Copilot CLI
+/// drop what an allowing prompt hook adds, so Guard holds the note and hands it
+/// over on the first allowed tool call (after the call, for Copilot CLI).
+/// OpenCode's Guard plugin adds the note to the prompt itself, and Gemini
+/// CLI's `BeforeAgent` hook does the same.
+/// Cursor's prompt hook can only allow or block, and Guard has no prompt hook
+/// in the rest.
+pub(crate) const CIGAR_APPS: [&str; 14] = [
     "claude-code",
     "codex",
     "pi",
@@ -18,6 +22,10 @@ pub(crate) const CIGAR_APPS: [&str; 10] = [
     "kimi",
     "qoder",
     "cline",
+    "grok",
+    "copilot",
+    "opencode",
+    "gemini",
 ];
 
 /// The apps that take CIGAR's context in this Guard home. Cline only asks
@@ -64,5 +72,36 @@ mod tests {
         let plugin = cigar_apps(&home("plugin", Some("plugin")));
         assert!(!plugin.contains(&"cline"));
         assert!(plugin.contains(&"kimi") && plugin.contains(&"codex"));
+    }
+
+    #[test]
+    fn grok_takes_context_through_its_tool_call_handoff() {
+        assert!(cigar_apps(&home("grok", None)).contains(&"grok"));
+    }
+
+    #[test]
+    fn copilot_takes_context_after_its_first_allowed_tool_call() {
+        assert!(cigar_apps(&home("copilot", None)).contains(&"copilot"));
+    }
+
+    #[test]
+    fn opencode_takes_context_through_its_guard_plugin() {
+        assert!(cigar_apps(&home("opencode", None)).contains(&"opencode"));
+    }
+
+    #[test]
+    fn gemini_takes_context_through_its_before_agent_hook() {
+        assert!(cigar_apps(&home("gemini", None)).contains(&"gemini"));
+    }
+
+    #[test]
+    fn every_cigar_app_warms_the_worker_before_its_prompt() {
+        for app in CIGAR_APPS {
+            assert!(
+                crate::context_assistance_prompt::warms_for(app),
+                "{app} starts cold"
+            );
+        }
+        assert!(!crate::context_assistance_prompt::warms_for("cursor"));
     }
 }

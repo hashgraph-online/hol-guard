@@ -1,3 +1,4 @@
+pub(crate) use crate::resident_ops::evaluate_resident_bytes;
 use guard_command::CommandModelRequestV1;
 use guard_contracts::{
     ApplyStoredPackagePolicyRequestV1, ApprovalBulkEligibilityRequestV1,
@@ -38,9 +39,6 @@ use guard_contracts::{
 };
 use serde::Deserialize;
 use serde_json::Value;
-// Evaluation lives in `resident_ops.rs`; re-exported so `crate::resident_protocol::`
-// call sites and the approval-contract token surface stay stable.
-pub(crate) use crate::resident_ops::evaluate_resident_bytes;
 
 pub(crate) fn capabilities() -> RuntimeCapabilitiesV1 {
     let mut features = vec![
@@ -80,6 +78,7 @@ pub(crate) fn capabilities() -> RuntimeCapabilitiesV1 {
         crate::hook_payload_facts_op::HOOK_PAYLOAD_FACTS_FEATURE.into(),
         crate::hook_review_binding_op::HOOK_REVIEW_BINDING_FEATURE.into(),
         crate::hook_policy_admission_op::HOOK_POLICY_ADMISSION_FEATURE.into(),
+        crate::hook_policy_admission_op::DIRECT_WORKSPACE_CONVERGENCE_FEATURE.into(),
         crate::hook_connector_facts_op::HOOK_CONNECTOR_FACTS_FEATURE.into(),
         crate::hook_policy_fence_window_op::HOOK_POLICY_FENCE_WINDOW_FEATURE.into(),
         crate::hook_policy_fence_window_op::HOOK_REVIEW_FENCE_FEATURE.into(),
@@ -92,18 +91,17 @@ pub(crate) fn capabilities() -> RuntimeCapabilitiesV1 {
         crate::mcp_relay_servers::MCP_RELAY_SERVER_REPORT_FEATURE.into(),
         "hook-envelope-v2".into(),
         "hook-harness-response-v1".into(),
-        // The edge checks its own result and receipt before it answers.
         "edge-self-check-v1".into(),
-        // The edge answers with the request id the envelope carried, on the
-        // result and on the receipt alike.
+        // The result and receipt echo the request ID from the envelope.
         crate::edge::REQUEST_BINDING_FEATURE.into(),
-        // The edge mediates a Pi or Oh My Pi `PostToolUse` against the managed
-        // structured-output policy the envelope carries.
+        // The edge applies the envelope's structured-output policy to Pi and Oh My Pi.
         "edge-structured-output-v1".into(),
         crate::edge_structured::DIRECT_LANE_FEATURE.into(),
         "git-execution-context-v1".into(),
         "native-resident-client-v1".into(),
         "shell-helpers-v1".into(),
+        guard_command::source_cli::LISTING_METADATA_FEATURE.into(),
+        guard_command::source_cli::CLI_DISCOVERY_FEATURE.into(),
         "native-resident-lifecycle-v1".into(),
         "secrets-cli-v1".into(),
         crate::runtime_identity::FEATURE.into(),
@@ -146,9 +144,9 @@ pub(crate) fn capabilities() -> RuntimeCapabilitiesV1 {
     if cfg!(windows) {
         features.push("authenticated-loopback-resident-v1".into());
     }
-    // The MCP stdio session child runs in a process group on unix and in a
-    // kill-on-close JobObject on Windows.
+    // MCP stdio uses Unix process groups and Windows kill-on-close JobObjects.
     if cfg!(any(unix, windows)) {
+        features.push(crate::restricted_backend::FEATURE.into());
         features.push(guard_contracts::MCP_STDIO_SESSION_FEATURE.into());
     }
     if cfg!(unix) {
@@ -165,18 +163,15 @@ pub(crate) fn capabilities() -> RuntimeCapabilitiesV1 {
     // runtime offers it.
     #[cfg(target_os = "macos")]
     features.push("native-desktop-core-onedir-v1".into());
-    features.push(crate::mcp_relay::RELAY_FEATURE.into());
-    features.push(crate::hook_evidence_writer_op::HOOK_EVIDENCE_WRITER_FEATURE.into());
-    features.push(crate::hook_evidence_writer_op::HOOK_EVIDENCE_POST_TOOL_FEATURE.into());
-    features.push(crate::hook_evidence_writer_op::HOOK_EVIDENCE_PRE_TOOL_FEATURE.into());
-    features.push(crate::hook_evidence_writer_op::HOOK_EVIDENCE_FINAL_PRE_TOOL_FEATURE.into());
-    features.push(crate::hook_evidence_writer_op::HOOK_EDGE_EVIDENCE_FEATURE.into());
+    features.extend(crate::mcp_relay::RELAY_FEATURES.map(str::to_owned));
+    features.extend(crate::resident_op_features::HOOK_EVIDENCE_FEATURES.map(str::to_owned));
+    #[cfg(any(unix, windows))]
+    features.push(crate::hook_direct_readiness::FEATURE.into());
     features.push(crate::claude_session_start::SESSION_START_FEATURE.into());
     features.push(crate::claude_hook_bridge::BRIDGE_FEATURE.into());
     features.push(crate::codex_hook_bridge::BRIDGE_FEATURE.into());
-    features.push(crate::bounded_hook_bridge::BRIDGE_FEATURE.into());
-    features.push(crate::bounded_hook_bridge::MUSE_BRIDGE_FEATURE.into());
-    features.push(crate::cursor_hook_bridge::BRIDGE_FEATURE.into());
+    features.extend(crate::bounded_hook_bridge::FEATURES.map(str::to_owned));
+    features.extend(crate::resident_op_features::CURSOR_BRIDGE_FEATURES.map(str::to_owned));
     features.push(crate::pi_hook_bridge::BRIDGE_FEATURE.into());
     features.push(crate::cline_hook_worker::WORKER_FEATURE.into());
     features.push(crate::daemon_edge::standalone::SERVE_FEATURE.into());
@@ -208,6 +203,8 @@ pub(crate) enum ResidentOperationV1 {
     PreToolUse(crate::oneshot::PreToolRequestV1),
     PolicySnapshotPush(Value),
     HookDirect(crate::hook_direct::HookDirectRequestV1),
+    #[cfg(any(unix, windows))]
+    HookDirectReadiness(crate::hook_direct_readiness::Request),
     HookDirectEvidenceDrain(crate::hook_direct_evidence::HookDirectEvidenceDrainRequestV1),
     HookDirectEvidenceCommit(crate::hook_direct_evidence::HookDirectEvidenceCommitRequestV1),
     McpRelayDecide(crate::mcp_relay_decide::McpRelayDecideRequestV1),
@@ -270,9 +267,11 @@ pub(crate) enum ResidentOperationV1 {
     ApprovalPersistSelect(guard_contracts::ApprovalPersistSelectRequestV1),
     HookRender(guard_contracts::HookRenderRequestV1),
     HookPayloadFacts(crate::hook_payload_facts_op::HookPayloadFactsRequestV1),
+    HookReviewAdmissionPlan(crate::hook_review_admission_plan::Request),
     HookReviewBinding(crate::hook_review_binding_op::HookReviewBindingRequestV1),
     HookReviewPauseEffect(crate::hook_review_pause_effect_op::Request),
     HookPolicyAdmission(crate::hook_policy_admission_op::HookPolicyAdmissionRequestV1),
+    HookProtectionAdmission(crate::hook_protection_admission_op::Request),
     HookReviewPause(crate::hook_review_pause_op::Request),
     HookConnectorFacts(crate::hook_connector_facts_op::HookConnectorFactsRequestV1),
     HookPolicyFenceWindow(crate::hook_policy_fence_window_op::HookPolicyFenceWindowRequestV1),
@@ -320,6 +319,7 @@ pub(crate) enum ResidentOperationV1 {
     PackagePosture(PackagePostureRequestV1),
     PackageAuditProjection(PackageAuditProjectionRequestV1),
     WorkspaceInventory(WorkspaceInventoryRequestV1),
+    WorkspaceAuditTargetChunk(WorkspaceInventoryRequestV1),
     PolicyDecisionLookup(Box<PolicyDecisionLookupRequestV1>),
     PolicyDocumentDecide(guard_contracts::PolicyDocumentDecisionRequestV1),
     CommandPolicyDecide(guard_contracts::CommandPolicyDecisionRequestV1),
@@ -354,6 +354,7 @@ pub(crate) enum ResidentOperationV1 {
     DaemonRoute(DaemonRouteRequestV1),
     DaemonHandler(DaemonHandlerRequestV1),
     HookAdapter(HookAdapterRequestV1),
+    CodexLiveInput(crate::hook_adapter_op::codex_live_input::Request),
     HookArtifactCompose(HookArtifactComposeRequestV1),
     HookArtifactFacts(guard_contracts::HookArtifactFactsRequestV1),
     InventoryItemClassification(guard_contracts::InventoryItemClassificationRequestV1),
@@ -392,6 +393,8 @@ pub(crate) enum ResidentOperationV1 {
     DiscoveryPlacementProject(crate::discovery_placement_op::DiscoveryPlacementProjectRequest),
     ReleaseFeedProject(crate::release_feed_op::ReleaseFeedProjectRequest),
     WindowsPrivateState(crate::windows_private_state::resident::ResidentRequest),
+    PolicyEffective(Value),
+    GuardConfigLoad(Value),
     DataFlowAnalyze(DataFlowAnalyzeRequestV1),
     ToolActionRequestIdentity(guard_contracts::ToolActionRequestIdentityRequestV1),
     RuntimeArtifactIdentity(guard_contracts::RuntimeArtifactIdentityRequestV1),
@@ -412,7 +415,6 @@ pub(crate) enum ResidentOperationV1 {
 pub(crate) struct McpStdioCancelRequest {
     pub(crate) request_id: String,
 }
-
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct WorkspaceReviewDecisionRequestV1 {
@@ -443,7 +445,6 @@ pub(crate) enum ResidentRequestV1 {
     Edge(Box<GuardHookEnvelopeV2>),
     Hook(NativeHookRequestV1),
 }
-
 pub(crate) fn strict_json_value(bytes: &[u8]) -> Result<Value, String> {
     crate::strict_json::parse(bytes)
 }
@@ -467,9 +468,8 @@ pub(crate) fn error_response(code: &'static str, retryable: bool) -> Vec<u8> {
 /// refused a request as retryable, such as `native_overloaded`.
 pub(crate) const REFUSAL_RETRY_PAUSE: std::time::Duration = std::time::Duration::from_millis(25);
 
-/// Whether a reply is an [`error_response`] the resident marked retryable.
-/// A recovery caller retries such a refusal instead of treating it as no
-/// answer, since a burst can briefly fill the queue a small frame lands in.
+/// Whether the resident marked this refusal retryable. A burst can briefly fill
+/// the queue, so a recovery caller retries instead of treating it as no answer.
 pub(crate) fn is_retryable_refusal(reply: &[u8]) -> bool {
     serde_json::from_slice::<serde_json::Value>(reply).is_ok_and(|value| {
         value.get("error").is_some_and(serde_json::Value::is_string)

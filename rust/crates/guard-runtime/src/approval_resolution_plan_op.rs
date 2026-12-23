@@ -11,10 +11,10 @@ mod execution;
 use execution::{once_expires_at, wrapper_strings};
 
 use guard_contracts::{
-    ApprovalResolutionPlanApprovalV1, ApprovalResolutionPlanBrowserIntentV1,
-    ApprovalResolutionPlanEnvelopeV1, ApprovalResolutionPlanRequestV1,
-    ApprovalResolutionPlanResultV1, APPROVAL_RESOLUTION_PLAN_MAX_BYTES,
-    APPROVAL_RESOLUTION_PLAN_REQUEST_SCHEMA, APPROVAL_RESOLUTION_PLAN_RESULT_SCHEMA,
+    ApprovalResolutionPlanApprovalV1, ApprovalResolutionPlanEnvelopeV1,
+    ApprovalResolutionPlanRequestV1, ApprovalResolutionPlanResultV1,
+    APPROVAL_RESOLUTION_PLAN_MAX_BYTES, APPROVAL_RESOLUTION_PLAN_REQUEST_SCHEMA,
+    APPROVAL_RESOLUTION_PLAN_RESULT_SCHEMA,
 };
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
@@ -278,35 +278,6 @@ fn broad_key(approval: &ApprovalResolutionPlanApprovalV1, scope: &str) -> Option
     }
 }
 
-/// `browser_mcp_exact_match_context`. An origin the relay took from the page
-/// is bound like any other: the lookup reads the same page origin, so the
-/// saved allow answers that call on that site only.
-fn browser_context(intent: &ApprovalResolutionPlanBrowserIntentV1) -> Option<String> {
-    let origin = text(&intent.target_origin);
-    if text(&intent.intent).is_none() && text(&intent.operation).is_none() && origin.is_none() {
-        return None;
-    }
-    let mut flags: Vec<&str> = intent
-        .sensitive_surface_flags
-        .iter()
-        .flatten()
-        .map(String::as_str)
-        .filter(|flag| !flag.is_empty())
-        .collect();
-    flags.sort_unstable();
-    dumps_sorted(&json!({
-        "intent": text(&intent.intent),
-        "operation": text(&intent.operation),
-        "target_origin": origin,
-        "target_path_prefix": text(&intent.target_path_prefix),
-        "profile_mode": text(&intent.profile_mode),
-        "server_identity_hash": text(&intent.mcp_server_identity_hash),
-        "tool_identity_hash": text(&intent.mcp_tool_identity_hash),
-        "schema_hash": text(&intent.mcp_schema_hash),
-        "sensitive_surface_flags": flags,
-    }))
-}
-
 /// `_browser_mcp_exact_match_key`.
 fn browser_key(approval: &ApprovalResolutionPlanApprovalV1, scope: &str) -> Option<String> {
     if scope != "artifact" || approval.artifact_type.as_deref() != Some("tool_call") {
@@ -314,7 +285,7 @@ fn browser_key(approval: &ApprovalResolutionPlanApprovalV1, scope: &str) -> Opti
     }
     let intent = approval.browser_intent.as_ref()?;
     let artifact_id = text(&approval.artifact_id)?;
-    let context = browser_context(intent)?;
+    let context = crate::mcp_tool_policy_grants::saved_browser_context(intent)?;
     runtime_exact_key(artifact_id, Some(&context))
 }
 

@@ -20,7 +20,9 @@ pub(super) fn read_request(
     digest: &str,
     workspace: &Path,
 ) -> Outcome<Map<String, Value>> {
-    let parent = path.parent().ok_or_else(Failure::unauthorized)?;
+    let parent = path
+        .parent()
+        .ok_or_else(|| Failure::unauthorized_at("request_no_parent"))?;
     let parent_named = parent
         .file_name()
         .and_then(|name| name.to_str())
@@ -33,10 +35,12 @@ pub(super) fn read_request(
         || !parent_named
         || !digest_valid
     {
-        return Err(Failure::unauthorized());
+        return Err(Failure::unauthorized_at("request_file_shape"));
     }
-    let raw = read_private_request(parent).ok_or_else(Failure::unauthorized)?;
-    let payload = decode_request(&raw, digest, workspace).ok_or_else(Failure::unauthorized)?;
+    let raw = read_private_request(parent)
+        .ok_or_else(|| Failure::unauthorized_at("request_unreadable"))?;
+    let payload = decode_request(&raw, digest, workspace)
+        .ok_or_else(|| Failure::unauthorized_at("request_digest_or_workspace"))?;
     // A validated request is single-use.
     let _ = std::fs::remove_file(path);
     let _ = std::fs::remove_dir(parent);

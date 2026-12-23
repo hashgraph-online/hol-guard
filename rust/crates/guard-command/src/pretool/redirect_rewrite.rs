@@ -64,17 +64,29 @@ pub(in crate::pretool) fn remove_output_redirect(
         _ => {}
     }
     if duplicate {
-        // Only stderr-to-stdout is a bounded descriptor copy.
-        if descriptor != "2"
-            || chars.get(index + 1) != Some(&'1')
-            || !boundary(chars.get(index + 2))
-        {
+        // `2>&1`, `>&2` and `1>&2` open no file. Each is kept as the merge
+        // into standard output, which never shows less than the copy does.
+        if matches!(descriptor.as_str(), "1" | "2") || !glued_to_descriptor(&descriptor) {
+            let ends = matches!(chars.get(index + 2), Some(')')) || boundary(chars.get(index + 2));
+            if matches!(chars.get(index + 1), Some('1' | '2')) && ends {
+                out.push_str(" 2>&1");
+                return Some(index + 2);
+            }
+        }
+        // `>& file` is the older spelling of `&> file`. A word that starts
+        // with a digit or `-` copies, moves or closes a descriptor, and one a
+        // descriptor precedes is an error in some shells and a file in others.
+        index += 1;
+        let word = chars[index..]
+            .iter()
+            .find(|value| !matches!(value, ' ' | '\t'))?;
+        if glued_to_descriptor(&descriptor) || word.is_ascii_digit() || *word == '-' {
             return None;
         }
-        out.push_str(" 2>&1");
-        return Some(index + 2);
-    }
-    if chars.get(index) == Some(&'>') {
+    } else if chars.get(index) == Some(&'>') {
+        index += 1;
+    } else if chars.get(index) == Some(&'|') && descriptor != "&" {
+        // `>| file` is `> file` with the `noclobber` option set aside.
         index += 1;
     }
     if matches!(chars.get(index), Some('|' | '(' | '>' | '<' | '&')) {
@@ -112,6 +124,17 @@ pub(in crate::pretool) fn remove_output_redirect(
     targets.push(target);
     out.push(' ');
     Some(index)
+}
+
+/// Whether [`remove_output_redirect`] wrote a copy other than `2>&1` as one.
+/// A quoted `>&` counts too, which only gives up a route.
+pub(in crate::pretool) fn respells_descriptor_copy(raw: &str) -> bool {
+    raw.replace("2>&1", " ").contains(">&")
+}
+
+/// Whether the word before a `>` is the descriptor the redirect names.
+fn glued_to_descriptor(word: &str) -> bool {
+    word == "&" || (!word.is_empty() && word.chars().all(|value| value.is_ascii_digit()))
 }
 
 pub(in crate::pretool) fn remove_quoted_heredoc(

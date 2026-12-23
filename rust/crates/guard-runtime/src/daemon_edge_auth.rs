@@ -296,7 +296,7 @@ pub(super) fn authorize_origin(request: &Request<'_>) -> Option<Caller> {
 
 /// Whether the request carries the auth token, or `None` when it repeats the
 /// header, which the edge does not read the way the daemon does.
-fn token_matches(request: &Request<'_>, token: &[u8]) -> Option<bool> {
+pub(super) fn token_matches(request: &Request<'_>, token: &[u8]) -> Option<bool> {
     if !request.has_header("X-Guard-Token") {
         return Some(false);
     }
@@ -459,6 +459,7 @@ fn session_payload(payload: &Map<String, Value>) -> DaemonSessionPayloadV1 {
         daemon_origin_camel: text("daemonOrigin"),
         dashboard_session_nonce: text("dashboard_session_nonce"),
         driver: text("driver"),
+        version: text("version"),
         managers,
     }
 }
@@ -610,6 +611,7 @@ fn verified_claims(session: &str, token: &[u8], now: i128) -> Option<DaemonSessi
         managers: strings(&claims, "managers"),
         request_id: text(&claims, "request_id"),
         driver: text(&claims, "driver"),
+        driver_version: text(&claims, "driver_version"),
     })
 }
 

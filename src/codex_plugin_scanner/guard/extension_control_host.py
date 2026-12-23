@@ -159,15 +159,25 @@ class ExtensionControlHost:
 
         self.store = store
         self._installed_authority_pending = False
+        self._installed_authority_busy = False
         self._installed_authority_retry_at = 0.0
         self._on_core_registry = False
         try:
-            self._migrate_installed_authority()
-            self._enroll_authority_by_default()
+            busy_migration = False
+            try:
+                self._migrate_installed_authority()
+            except _InstalledAuthorityMigrationError:
+                if not self._installed_authority_busy:
+                    raise
+                busy_migration = True
+            if not busy_migration:
+                self._enroll_authority_by_default()
             from .catalog_delivery.projection import capture
 
             _, registry, _ = capture(store)
             view = self._startup_view(registry)
+            if busy_migration and view.health is not AuthorityHealth.PROTECTED:
+                raise _InstalledAuthorityMigrationError
         except (_InstalledAuthorityMigrationError, NativePolicySnapshotError):
             registry = BUILT_IN_COMMAND_EXTENSION_REGISTRY
             view = store._tampered_view(registry.catalog_digest)
@@ -178,13 +188,12 @@ class ExtensionControlHost:
     def _migrate_installed_authority(self) -> None:
         """Admit the installed release, or report why it cannot be admitted yet.
 
-        A failure leaves the migration pending. The service then starts on a
-        tampered authority, so every hook fails closed, and each refresh
-        retries it before reading anything newer.
+        Raises ``_InstalledAuthorityMigrationError`` whenever admission does
+        not complete; sets ``_installed_authority_busy`` when another process
+        holds the migration turn so callers can keep serving a verified
+        protected snapshot while retrying on refresh.
         """
 
-        # An extension-control host never queues behind another process's
-        # migration: it starts on the fallback view and retries on refresh.
         busy = False
 
         def mark_busy() -> None:
@@ -193,11 +202,13 @@ class ExtensionControlHost:
 
         if not migrate_installed_authority(self.store, wait_seconds=0.0, on_busy=mark_busy):
             self._installed_authority_pending = True
+            self._installed_authority_busy = busy
             self._installed_authority_retry_at = time.monotonic() + (
                 _MIGRATION_BUSY_RETRY_INTERVAL_SECONDS if busy else _MIGRATION_RETRY_INTERVAL_SECONDS
             )
             raise _InstalledAuthorityMigrationError
         self._installed_authority_pending = False
+        self._installed_authority_busy = False
 
     def _enroll_authority_by_default(self) -> None:
         """Enroll a fresh install so its controls are protected without a setup step."""
@@ -294,7 +305,10 @@ class ExtensionControlHost:
             try:
                 self._migrate_installed_authority()
             except _InstalledAuthorityMigrationError:
-                return self.runtime.current()
+                if self._installed_authority_busy or not hasattr(self.store, "_tampered_view"):
+                    return self.runtime.current()
+                tampered = self.store._tampered_view(self.api.catalog_digest)
+                return self.runtime.refresh(tampered)
             self._installed_authority_retry_at = 0.0
             self._enroll_authority_by_default()
         try:

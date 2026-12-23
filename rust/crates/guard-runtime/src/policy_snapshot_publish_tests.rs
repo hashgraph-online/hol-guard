@@ -7,6 +7,11 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+#[path = "policy_snapshot_publish_observation_tests.rs"]
+mod observation;
+#[path = "policy_snapshot_publish_program_tests.rs"]
+mod program;
+
 const KEY: [u8; VERIFIER_KEY_BYTES] = [7; VERIFIER_KEY_BYTES];
 
 fn home(label: &str) -> PathBuf {
@@ -187,6 +192,62 @@ fn an_accepted_push_returns_the_snapshot_and_resident_generation() {
         answer["published"]["snapshot"],
         pushes[0]["request"]["snapshot"]
     );
+    let due = answer["published"]["renewal_due_at_ms"].as_u64().unwrap();
+    let expires = answer["published"]["snapshot"]["expires_at_ms"]
+        .as_u64()
+        .unwrap();
+    let issued = answer["published"]["snapshot"]["issued_at_ms"]
+        .as_u64()
+        .unwrap();
+    assert!((issued..=expires - 1_000).contains(&due));
+}
+
+#[test]
+fn changed_posture_retires_the_sidecar_generation_before_push() {
+    let root = home("posture-retirement");
+    let sidecar = runtime_directory(&root).join("harness-postures-v1.json");
+    let payload = json!({
+        "schema": "guard-harness-postures.v2", "generation": 42,
+        "harness_postures": {"codex": "watch"},
+        "harness_watch_ends_at_us": {"codex": 100},
+        "watch_ends_at_us": null,
+    })
+    .to_string();
+    crate::policy_store::persist_private_bytes(
+        &sidecar,
+        payload.as_bytes(),
+        16 * 1024,
+        "harness_postures",
+        &root,
+    )
+    .unwrap();
+    let mut settings = settings(None);
+    settings["posture_authority"] = json!({
+        "startup_build_budget_ms": 9_000,
+        "postures": {
+            "harness_postures": {"codex": "watch"},
+            "harness_watch_ends_at_us": {"codex": 100},
+            "watch_ends_at_us": null,
+        }
+    });
+    let request = request(&root);
+    let (_, unchanged) = run_with(&settings, &request, |envelope| {
+        ack(envelope, "accepted", None)
+    });
+    assert_eq!(unchanged[0]["deadline_budget_ms"], 2_000);
+    assert!(
+        unchanged[0]["request"]["snapshot"]["generation"]
+            .as_u64()
+            .unwrap()
+            < 42
+    );
+
+    settings["posture_authority"]["postures"]["harness_watch_ends_at_us"]["codex"] = 200.into();
+    let (answer, changed) = run_with(&settings, &request, |envelope| {
+        ack(envelope, "accepted", None)
+    });
+    assert_eq!(answer["published"]["snapshot"]["generation"], 43);
+    assert_eq!(changed[0]["deadline_budget_ms"], 9_000);
 }
 
 #[test]
@@ -261,6 +322,83 @@ fn an_ack_for_another_generation_is_a_mismatch() {
 }
 
 #[test]
+fn the_windows_evidence_receipt_must_echo_the_submitted_publication() {
+    let publication = "a".repeat(32);
+    let submitted = settings(Some(json!({
+        "evidence_consumer": publication,
+        "evidence_drain": true,
+        "inputs": [],
+        "workspaces": [],
+    })));
+    for (expected, echoed) in [(true, publication.clone()), (false, "b".repeat(32))] {
+        let root = home("windows-evidence-receipt");
+        let (answer, _) = run_with(&submitted, &request(&root), |envelope| {
+            let mut reply = ack(envelope, "accepted", None);
+            let mut value: Value = serde_json::from_str(reply["output"].as_str().unwrap()).unwrap();
+            value["windows_evidence_publication"] = json!(echoed);
+            reply["output"] = json!(value.to_string());
+            reply
+        });
+        if expected {
+            assert_eq!(
+                answer["published"]["windows_evidence_publication"],
+                publication
+            );
+            assert!(answer["published"]
+                .get("workspace_readiness_publication")
+                .is_none());
+        } else {
+            assert_eq!(answer, json!({"error": ACK_MISMATCH}));
+        }
+    }
+}
+
+#[test]
+fn windows_readiness_and_evidence_receipts_are_checked_independently() {
+    let readiness = "a".repeat(32);
+    let consumer = "b".repeat(32);
+    let submitted = settings(Some(json!({
+        "windows_workspace_readiness_lease": {
+            "publication": readiness,
+            "file_id": "0000000000000001-00000000000000000000000000000002",
+        },
+        "evidence_consumer": consumer,
+        "evidence_drain": true,
+        "inputs": [],
+        "workspaces": [],
+    })));
+    for (workspace, evidence, error) in [
+        (readiness.as_str(), consumer.as_str(), None),
+        (consumer.as_str(), consumer.as_str(), Some(ACK_MISMATCH)),
+        (readiness.as_str(), readiness.as_str(), Some(ACK_MISMATCH)),
+        ("invalid", consumer.as_str(), Some(ACK_INVALID)),
+        (readiness.as_str(), "invalid", Some(ACK_INVALID)),
+    ] {
+        let root = home("windows-dual-publication");
+        let (answer, _) = run_with(&submitted, &request(&root), |envelope| {
+            let mut reply = ack(envelope, "accepted", None);
+            let mut value: Value = serde_json::from_str(reply["output"].as_str().unwrap()).unwrap();
+            value["workspace_readiness_publication"] = json!(workspace);
+            value["windows_evidence_publication"] = json!(evidence);
+            reply["output"] = json!(value.to_string());
+            reply
+        });
+        if let Some(error) = error {
+            assert_eq!(answer, json!({"error": error}));
+        } else {
+            assert_eq!(
+                answer["published"]["workspace_readiness_publication"],
+                readiness
+            );
+            assert_eq!(
+                answer["published"]["windows_evidence_publication"],
+                consumer
+            );
+        }
+    }
+}
+
+#[test]
 fn a_resident_error_frame_is_the_answer() {
     let root = home("error-frame");
     let (answer, _) = run_with(
@@ -290,6 +428,25 @@ fn a_missing_resident_answer_reports_the_relay_failure() {
 }
 
 #[test]
+fn a_relay_failure_returns_the_requested_retry_timing() {
+    let root = home("relay-retry-timing");
+    let mut options = settings(None);
+    options["retry_timing"] = json!({"failure_count": 4, "poll_seconds": 0.25});
+    let (answer, _) = run_with(
+        &options,
+        &request(&root),
+        |_| json!({"output": null, "failure": "native_provider_catalog_changed"}),
+    );
+    assert_eq!(
+        answer,
+        json!({
+            "error": "native_provider_catalog_changed",
+            "retry_timing": [4, 0.5, 0.009115219116210938],
+        })
+    );
+}
+
+#[test]
 fn an_ack_with_extra_fields_is_invalid() {
     let root = home("extra-field");
     let (answer, _) = run_with(&settings(None), &request(&root), |envelope| {
@@ -311,6 +468,40 @@ fn an_oversized_direct_lane_is_dropped_from_the_push() {
     });
     assert!(pushes[0]["request"].get("direct_lane").is_none());
     assert_eq!(answer["published"]["resident_generation"], 3);
+}
+
+#[test]
+fn direct_lane_observations_bind_only_an_unambiguous_proof() {
+    let root = home("observed-lane");
+    let input = json!({"path": root.join("config.toml"), "stat": null});
+    let lane = json!({
+        "workspaces": [root, root, "relative", ""],
+        "inputs": [
+            input,
+            {"path": root.join("guard.db-wal"), "stat": null},
+            {"path": root.join("native-runtime/command-control-authority.v1.json"), "stat": null}
+        ]
+    });
+    let mut settings = settings(Some(lane));
+    settings["normalize_direct_lane"] = true.into();
+    let (answer, pushes) = run_with(&settings, &request(&root), |envelope| {
+        ack(envelope, "accepted", None)
+    });
+    assert!(answer["published"].is_object());
+    assert_eq!(
+        pushes[0]["request"]["direct_lane"],
+        json!({
+            "workspaces": [root],
+            "inputs": [input]
+        })
+    );
+
+    settings["direct_lane"]["inputs"] = json!([input, input]);
+    let (answer, pushes) = run_with(&settings, &request(&root), |envelope| {
+        ack(envelope, "accepted", None)
+    });
+    assert!(answer["published"].is_object());
+    assert!(pushes[0]["request"].get("direct_lane").is_none());
 }
 
 #[test]

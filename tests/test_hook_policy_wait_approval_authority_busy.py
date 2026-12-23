@@ -50,7 +50,7 @@ def test_prepare_workspace_policy_waits_for_a_busy_approval_authority_lock(
     monkeypatch.setattr(hook_worker_module, "get_native_policy_snapshot_publisher", lambda _store: _Publisher())
 
     worker = hook_worker_module.HookWorker(store=GuardStore(tmp_path / "guard-home"))
-    binding = worker.prepare_workspace_policy(tmp_path / "workspace")
+    binding = worker.prepare_workspace_policy()
 
     assert binding is not None and binding["generation"] == 2
     assert len(wait_deadlines) == 2

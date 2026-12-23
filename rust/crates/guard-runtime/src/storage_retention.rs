@@ -418,6 +418,9 @@ pub(crate) fn sweep_after_maintenance(guard_home: &Path) {
     let _ = prune_quarantine(guard_home, &policy);
     prune_staging(guard_home, ACTIVITY_WINDOW_SECONDS, now);
     let _ = temp::prune_abandoned_temp_files(guard_home, now);
+    let _ = native_runtime::prune_stale_runtime_dirs(guard_home, now);
+    let _ = native_runtime::prune_stale_fingerprint_cache(guard_home, now);
+    let _ = native_runtime::prune_stale_daemon_lifecycle(guard_home, now);
 }
 
 /// `st_mtime` as Python reads it: seconds since the epoch, negative before
@@ -442,6 +445,9 @@ fn invalid() -> String {
 
 #[path = "storage_retention_temp.rs"]
 mod temp;
+
+#[path = "storage_retention_native_runtime.rs"]
+mod native_runtime;
 
 #[path = "daemon_log_retention.rs"]
 pub(crate) mod daemon_log;

@@ -42,18 +42,23 @@ impl RelayAuthority for ResidentRelayAuthority {
             "available": self.inline_available,
             "answer": answer,
         });
+        let started = self.page.started_package();
         let page = self.page.for_decide();
-        // A call allowed on the page the probe just confirmed was allowed by
-        // a site grant: the probe is only asked for then.
-        let granted_page = page
+        // The site to remember as allowed, when the answer says a site grant
+        // allowed the call: a mock or a saved secret is probed for as well.
+        let confirmed_page = page
             .filter(|page| page.confirmed)
             .map(|page| page.url.to_owned());
-        let Some((message, request, expected)) =
+        let Some((message, mut request, expected)) =
             prepare(facts, message, order, catalog, &inline, page, may_probe)
         else {
             defer::note(defer::REQUEST_UNSENDABLE);
             return no_decision();
         };
+        // BPN-T074: sent only when set, so every other request reads as it did before.
+        if crate::browser_fill_relay::ready(started, params) {
+            request["browser_fill_ready"] = Value::Bool(true);
+        }
         let Some(payload) = request::decide_payload(&request) else {
             defer::note(defer::REQUEST_UNSENDABLE);
             return no_decision();
@@ -90,12 +95,16 @@ impl RelayAuthority for ResidentRelayAuthority {
             };
             output = self.exchange(&guard_home, &payload);
         }
+        let mut granted_page = None;
         let verdict = match output.as_deref().and_then(reply) {
-            Some(Reply::Forward { ticket }) => ToolCallVerdict::Forward(ForwardTicket {
-                message,
-                expected,
-                evidence: Some(ticket),
-            }),
+            Some(Reply::Forward { ticket, site_grant }) => {
+                granted_page = confirmed_page.filter(|_| site_grant);
+                ToolCallVerdict::Forward(ForwardTicket {
+                    message,
+                    expected,
+                    evidence: Some(ticket),
+                })
+            }
             Some(Reply::Claim { ticket }) => ToolCallVerdict::Claim(ClaimTicket {
                 message,
                 expected,
@@ -123,6 +132,7 @@ impl RelayAuthority for ResidentRelayAuthority {
                 ToolCallVerdict::Respond(undecided_response(id, params, &cause))
             }
         };
+        let verdict = self.with_secrets(verdict);
         match &verdict {
             ToolCallVerdict::Respond(_) => self.flush_direct_evidence(&guard_home),
             ToolCallVerdict::Forward(ticket) => {
@@ -158,14 +168,19 @@ impl RelayAuthority for ResidentRelayAuthority {
             answered = self.send_claim(&payload);
         }
         match answered.as_deref().and_then(reply) {
-            Some(Reply::Forward { ticket: evidence }) => {
-                self.page.cover(&ticket.message);
-                self.page.forwarding();
-                ToolCallVerdict::Forward(ForwardTicket {
+            Some(Reply::Forward {
+                ticket: evidence, ..
+            }) => {
+                let verdict = self.with_secrets(ToolCallVerdict::Forward(ForwardTicket {
                     message: ticket.message,
                     expected: ticket.expected,
                     evidence: Some(evidence),
-                })
+                }));
+                if let ToolCallVerdict::Forward(ticket) = &verdict {
+                    self.page.cover(&ticket.message);
+                    self.page.forwarding();
+                }
+                verdict
             }
             Some(Reply::Block { message, data }) => {
                 let params = ticket
@@ -208,7 +223,8 @@ impl RelayAuthority for ResidentRelayAuthority {
         no_decision_response(ticket.message.get("id"), &params)
     }
 
-    fn complete(&mut self, ticket: ForwardTicket, response: Value) -> Value {
+    fn complete(&mut self, ticket: ForwardTicket, mut response: Value) -> Value {
+        crate::browser_fill_relay::clean(self.page.started_package(), &mut response);
         self.commits.due.extend(ticket.evidence);
         self.page.uncover(&ticket.message);
         self.page.answered(&response);
@@ -246,11 +262,36 @@ impl RelayAuthority for ResidentRelayAuthority {
     }
 
     fn catalog_complete(&mut self, tools: &[Value]) {
+        if self.page.started_package().is_some() {
+            crate::browser_driver_page_load::share_listed_tools(tools);
+        }
         self.report_server(tools);
     }
 }
 
 impl ResidentRelayAuthority {
+    /// Readies the saved secrets an allowed call types (BPN-T074). When one cannot be read, the
+    /// call is refused instead: it was never written, so its evidence is never committed.
+    fn with_secrets(&self, verdict: ToolCallVerdict) -> ToolCallVerdict {
+        let (ToolCallVerdict::Forward(ticket), Some(facts)) = (&verdict, self.facts.as_ref())
+        else {
+            return verdict;
+        };
+        let home = Path::new(&facts.guard_home);
+        let opened =
+            crate::browser_fill_relay::open(home, self.page.started_package(), &ticket.message);
+        let Err((_, line)) = opened else {
+            return verdict;
+        };
+        let tool = ticket.message.get("params").and_then(Value::as_object);
+        ToolCallVerdict::Respond(blocked_response(
+            ticket.message.get("id"),
+            &tool.map(tool_name).unwrap_or_default(),
+            Some(line),
+            Some(json!({"approvalRequests": [], "guardPolicyAction": "block"})),
+        ))
+    }
+
     /// Commit evidence queued by this decision before the relay answers the
     /// client. The daemon drain remains the normal path, while this bounded
     /// pass closes the response-to-inbox race for short-lived relay sessions.
@@ -293,13 +334,14 @@ pub(super) fn prepare(
     let (mut request, expected) = decide_request(facts, call, order, catalog, inline)?;
     // BP-T062: only a known page is sent, so a call decided without one, and
     // every call of a relay that has seen no page, reads as it did before.
-    // `confirmed` and `left_granted_site` are sent only when set, so their
+    // `confirmed`, `left_granted_site` and `reached_mid_task` are sent only when set, so their
     // absence reads as it did before too.
     if let Some(sent) = page {
         let mut page = json!({"url": sent.url});
         for (flag, set) in [
             ("confirmed", sent.confirmed),
             ("left_granted_site", sent.left_granted_site),
+            ("reached_mid_task", sent.reached_mid_task),
         ] {
             if set {
                 page[flag] = Value::Bool(true);
@@ -308,6 +350,10 @@ pub(super) fn prepare(
         // BP-T086: a confirmed page's script inventory, sent only when there is one.
         if !sent.script_hashes.is_empty() {
             page["script_hashes"] = json!(sent.script_hashes);
+        }
+        // PRD B5: the granted site, sent only when a grant covered one.
+        if let Some(granted) = sent.granted_origin {
+            page["granted_origin"] = json!(granted);
         }
         request
             .as_object_mut()?
@@ -342,6 +388,8 @@ pub(super) fn committed(output: &[u8]) -> Sent {
 pub(super) enum Reply {
     Forward {
         ticket: String,
+        /// A site grant allowed the call on the page Guard confirmed.
+        site_grant: bool,
     },
     Claim {
         ticket: String,
@@ -396,7 +444,10 @@ pub(super) fn reply(output: &[u8]) -> Option<Reply> {
             .map(str::to_owned)
     };
     match result.get("outcome")?.as_str()? {
-        "forward" => Some(Reply::Forward { ticket: ticket()? }),
+        "forward" => Some(Reply::Forward {
+            ticket: ticket()?,
+            site_grant: result.get("site_grant").and_then(Value::as_bool) == Some(true),
+        }),
         "claim" => Some(Reply::Claim { ticket: ticket()? }),
         "evaluate" => Some(Reply::Evaluate { ticket: ticket() }),
         "elicit" => Some(Reply::Elicit {

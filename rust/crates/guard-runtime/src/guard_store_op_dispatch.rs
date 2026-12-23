@@ -31,6 +31,7 @@ use crate::guard_store_cmd_feedback as feedback;
 use crate::guard_store_cmd_lifecycle as lifecycle;
 use crate::guard_store_cmd_maintenance as maintenance;
 use crate::guard_store_cmd_privacy as privacy;
+use crate::guard_store_codex_live_authority as codex_live;
 use crate::guard_store_composio_catalog as composio_catalog;
 use crate::guard_store_connect as connect;
 use crate::guard_store_connector_context as connector_context;
@@ -83,13 +84,55 @@ mod local_cli_reads;
 
 pub(crate) fn dispatch(
     connection: &Connection,
-    source: &str,
-    guard_home: &str,
+    request: &guard_contracts::GuardStoreRequestV1,
     method: &str,
     args: &Args,
     owner: Option<&crate::policy_store::PolicySnapshotStore>,
 ) -> StoreResult<Value> {
+    let (source, guard_home) = (request.source.as_str(), request.guard_home.as_str());
     match method {
+        crate::guard_store_egress_session::METHOD => {
+            crate::guard_store_egress_session::open(connection, guard_home, args, owner)
+        }
+        crate::guard_store_effect_ops::LIST_METHOD => {
+            crate::guard_store_effect_ops::list(connection)
+        }
+        crate::guard_store_effect_ops::DECISIONS_METHOD => {
+            crate::guard_store_effect_ops::decisions(connection)
+        }
+        crate::guard_store_effect_ops::REMOVE_METHOD => {
+            crate::guard_store_effect_ops::remove(connection, args)
+        }
+        crate::guard_store_effect_ops::ANSWER_METHOD => {
+            crate::guard_store_effect_ops::answer(connection, guard_home, args)
+        }
+        crate::guard_store_effect_presence::CHALLENGE_METHOD => {
+            crate::guard_store_effect_presence::challenge(connection, args)
+        }
+        crate::guard_store_mission_grants::CHALLENGE_METHOD => {
+            crate::guard_store_mission_grants::challenge(connection, args)
+        }
+        crate::guard_store_mission_grants::ISSUE_METHOD => {
+            crate::guard_store_mission_grants::issue(connection, guard_home, args)
+        }
+        crate::guard_store_mission_grants::LIST_METHOD => {
+            crate::guard_store_mission_grants::list(connection)
+        }
+        crate::guard_store_mission_grants::REVOKE_METHOD => {
+            crate::guard_store_mission_grants::revoke(connection, guard_home, args)
+        }
+        crate::guard_store_presence_ops::ENROLL_CHALLENGE_METHOD => {
+            crate::guard_store_presence_ops::enroll_challenge(connection, args)
+        }
+        crate::guard_store_presence_ops::ENROLL_METHOD => {
+            crate::guard_store_presence_ops::enroll(connection, args)
+        }
+        crate::guard_store_presence_ops::DEVICES_METHOD => {
+            crate::guard_store_presence_ops::devices(connection)
+        }
+        crate::guard_store_presence_ops::REVOKE_METHOD => {
+            crate::guard_store_presence_ops::revoke(connection, args)
+        }
         "upsert_policy" => upsert_policy(connection, args),
         "clear_policy_decisions" => clear_policy_decisions(connection, args),
         "import_policy_rows" => policy_import::import_policy_rows(connection, args),
@@ -176,6 +219,7 @@ pub(crate) fn dispatch(
         }
         "record_command_activity" => activity::record_command_activity(connection, args),
         "probe_command_activity_persistence" => activity::probe_persistence(connection, args),
+        "probe_command_activity_repair" => activity::probe_repair(connection, args),
         "transition_command_activity" => lifecycle::transition(connection, args),
         "record_command_activity_persistence_failure" => {
             lifecycle::persistence_failure(connection, args)
@@ -224,9 +268,16 @@ pub(crate) fn dispatch(
         "list_local_cli_items" => local_cli_inventory::list_items(connection, args),
         "cache_advisories" => advisory_cache::cache(connection, args),
         "list_cached_advisories" => advisory_cache::list(connection, args),
+        "read_cached_advisory_cli_page_v4" => advisory_cache::cli_page(connection, args),
         "consume_native_review_approval" => native_review_consume::consume(connection, args),
         "matching_native_review_block" => native_review_consume::matching_block(connection, args),
-        "settle_native_review_reuse" => native_review_consume::settle(connection, args),
+        "settle_native_review_reuse" => crate::hook_review_pause_op::settle_reuse(connection, args),
+        crate::hook_review_reuse_completion::METHOD => {
+            crate::hook_review_reuse_completion::complete(connection, guard_home, args)
+        }
+        crate::hook_review_reuse_completion::SELECTION_METHOD => {
+            crate::hook_review_reuse_completion::complete_selection(connection, guard_home, args)
+        }
         "spend_native_review_live_resume" => native_review_consume::live_resume(connection, args),
         crate::native_admitted_call::RECORD_METHOD | crate::native_admitted_call::REVIEW_METHOD => {
             crate::native_admitted_call::record_method(connection, guard_home, method, args)
@@ -237,6 +288,10 @@ pub(crate) fn dispatch(
         })
         .and_then(|written| stored_row(connection, guard_home, args, owner, written)),
         "queue_blocked_approvals" => queue_blocked_approvals(connection, source, args),
+        #[cfg(unix)]
+        crate::guard_store_contained_root::METHOD => {
+            crate::guard_store_contained_root::propose(connection, guard_home, args, owner)
+        }
         "add_native_review_approval_request" => queue_with_live_wait(connection, args, |args| {
             add_native_review_approval_request(connection, source, args)
         }),
@@ -383,15 +438,20 @@ pub(crate) fn dispatch(
         "settle_claimed_native_review" => {
             crate::guard_store_claimed_native_allow::settle_review(connection, guard_home, args)
         }
+        "select_claimed_native_review" => {
+            crate::guard_store_claimed_native_allow::select_review(connection, guard_home, args)
+        }
         "finish_claimed_native_review" => {
             crate::guard_store_claimed_native_allow::finish_review(connection, guard_home, args)
         }
-        "codex_live_allow_authority" => {
-            crate::guard_store_codex_live_authority::op(connection, guard_home, args, owner)
-        }
+        "codex_live_allow_authority" => codex_live::op(connection, guard_home, args, owner),
+        "prepare_codex_live_decision" => codex_live::prepare(connection, request, args, owner),
         "complete_codex_live_decision" => {
             crate::guard_store_codex_live_completion::complete(connection, guard_home, args, owner)
         }
+        "complete_codex_live_review" => crate::guard_store_codex_live_completion::complete_review(
+            connection, guard_home, args, owner,
+        ),
         "record_codex_live_completion" => {
             crate::guard_store_codex_live_completion::record(connection, guard_home, args, owner)
         }

@@ -9,11 +9,12 @@ import { effectiveHarnessPosture, globalPosture, harnessPosturePatch, selectHarn
 export type AppModes = { guard: boolean; cigar: boolean };
 
 /**
- * Apps whose prompt hook can carry CIGAR's project context. Copilot CLI and
- * Grok drop what an allowing prompt hook adds, Cursor's prompt hook can only
- * allow or block, and Guard has no prompt hook in the rest.
+ * Apps whose hooks can carry CIGAR's project context. Grok and Copilot CLI
+ * drop what an allowing prompt hook adds, so Guard hands the note over on their
+ * first allowed tool call. Cursor's prompt hook can only allow or block, and
+ * Guard has no prompt hook in the rest.
  */
-const CIGAR_APPS = new Set(["claude-code", "codex", "pi", "omp", "devin", "muse", "zcode", "kimi", "qoder", "cline"]);
+const CIGAR_APPS = new Set(["claude-code", "codex", "pi", "omp", "devin", "muse", "zcode", "kimi", "qoder", "cline", "grok", "copilot", "opencode", "gemini"]);
 
 /**
  * True when CIGAR adds project context on this machine: the person turned it

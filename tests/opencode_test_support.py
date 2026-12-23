@@ -30,6 +30,24 @@ def pretool_plugin_source(context: HarnessContext) -> str:
     return str(_refresh(context)["source"])
 
 
+# OpenCode calls every function a plugin module exports, so the plugin exports
+# only its entries. Tests reach the helpers through this test-only export.
+_TEST_EXPORTS = (
+    "guardBlockMessage",
+    "hookToolInput",
+    "isGuardSelfRepairCommand",
+    "resolveGuardNativeRuntime",
+    "resolveGuardPythonTarget",
+    "spawnGuardProcess",
+    "verifyGuardPythonIdentity",
+)
+
+
+def pretool_plugin_test_module(context: HarnessContext) -> str:
+    """The rendered plugin with its helpers exported for a test runner to import."""
+    return pretool_plugin_source(context) + "\nexport { " + ", ".join(_TEST_EXPORTS) + " };\n"
+
+
 def managed_plugin_path(context: HarnessContext) -> Path:
     return context.guard_home / "opencode" / "plugins" / _PLUGIN_FILE
 

@@ -145,3 +145,105 @@ fn a_version_manager_release_named_by_its_path_runs_in_the_sandbox() {
         assert_eq!(outside.reason_code, OUTSIDE_ROOTS);
     }
 }
+
+#[test]
+fn a_tool_codex_bundles_on_its_shell_path_runs_in_the_sandbox() {
+    // Codex's standalone install puts its bundled tools in each release's
+    // `codex-path` and puts that directory first on its shells' PATH.
+    let root = fixture();
+    let bundled = root.join(".codex/packages/standalone/releases/0.1.0-synthetic/codex-path");
+    std::fs::create_dir_all(&bundled).unwrap();
+    tool(&bundled.join("lanectl"), "#!/bin/sh\necho up\n");
+    let search_path = format!("{}:/usr/bin:/bin", bundled.display());
+
+    let result = decide(&root, &search_path, "lanectl status");
+
+    assert_ne!(result.reason_code, OUTSIDE_ROOTS);
+    if cfg!(target_os = "macos") {
+        assert_eq!(result.minimum_action, "sandbox-required");
+    }
+}
+
+/// Claude Code's `rm` stand-in, first on its shells' PATH: a script that runs
+/// the next `rm` on PATH.
+fn claude_rm_guard(root: &Path, name: &str, program: &str) -> PathBuf {
+    let guard = root.join(".claude/rm-guard").join(name);
+    std::fs::create_dir_all(&guard).unwrap();
+    tool(&guard.join(program), "#!/bin/sh\nexec rm \"$@\"\n");
+    guard
+}
+
+#[test]
+fn a_removal_behind_claude_codes_rm_stand_in_runs_in_the_sandbox() {
+    let root = fixture();
+    std::fs::create_dir_all(root.join("project/.gocache/build")).unwrap();
+    std::fs::write(root.join("project/.gocache/build/entry"), "cached").unwrap();
+    let guard = claude_rm_guard(&root, "0123456789abcdef0123456789abcdef", "rm");
+    let search_path = format!("{}:/usr/bin:/bin", guard.display());
+
+    for command in [
+        "rm -rf .gocache",
+        "find . -type d -name .gocache -exec rm -rf {} +",
+    ] {
+        let result = decide(&root, &search_path, command);
+
+        assert_ne!(result.reason_code, OUTSIDE_ROOTS, "{command}");
+        if cfg!(target_os = "macos") {
+            assert_eq!(result.minimum_action, "sandbox-required", "{command}");
+        }
+    }
+}
+
+#[test]
+fn only_claude_codes_rm_stand_in_is_looked_past() {
+    let root = fixture();
+    std::fs::create_dir_all(root.join("project/.gocache")).unwrap();
+    // Another program in a folder of the same shape, and an `rm` in a folder
+    // that is not hex-named, are what the session would run.
+    let other = claude_rm_guard(&root, "fedcba9876543210fedcba9876543210", "lanectl");
+    let named = claude_rm_guard(&root, "not-a-digest", "rm");
+
+    for (search_path, command) in [
+        (
+            format!("{}:/usr/bin:/bin", other.display()),
+            "lanectl status",
+        ),
+        (
+            format!("{}:/usr/bin:/bin", named.display()),
+            "rm -rf .gocache",
+        ),
+    ] {
+        let result = decide(&root, &search_path, command);
+
+        assert_ne!(result.minimum_action, "sandbox-required", "{command}");
+        if cfg!(target_os = "macos") {
+            assert_eq!(result.reason_code, OUTSIDE_ROOTS, "{command}");
+        }
+    }
+}
+
+#[test]
+fn a_shim_retry_keeps_a_program_in_the_rm_stand_in_folder() {
+    // Past Guard's package shim, the session's next `lanectl` is the one in
+    // the stand-in's folder, which the sandbox cannot run. Only a lookup of
+    // `rm` steps past that folder, so the bundled `lanectl` behind it never
+    // answers for this run.
+    let root = fixture();
+    let shims = root.join(".hol-guard/package-shims/bin");
+    std::fs::create_dir_all(&shims).unwrap();
+    tool(&shims.join("lanectl"), "#!/bin/sh\nexit 0\n");
+    let guard = claude_rm_guard(&root, "0123456789abcdef0123456789abcdef", "lanectl");
+    let bundled = root.join(".codex/packages/standalone/releases/0.1.0-synthetic/codex-path");
+    std::fs::create_dir_all(&bundled).unwrap();
+    tool(&bundled.join("lanectl"), "#!/bin/sh\necho up\n");
+    let search_path = format!(
+        "{}:{}:{}:/usr/bin:/bin",
+        shims.display(),
+        guard.display(),
+        bundled.display()
+    );
+
+    let result = decide(&root, &search_path, "lanectl status");
+
+    assert_ne!(result.minimum_action, "sandbox-required", "{result:?}");
+}

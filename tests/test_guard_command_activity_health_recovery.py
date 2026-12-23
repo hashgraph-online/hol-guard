@@ -11,13 +11,15 @@ from typing import cast
 from codex_plugin_scanner.guard.runtime.command_activity_api_contract import CommandActivityAnalyticsQuery
 from codex_plugin_scanner.guard.store import GuardStore
 from tests.guard_command_activity_api_support import evidence, seed
+from tests.guard_command_activity_read_shims import command_activity_analytics
 from tests.native_store_shims import record_command_activity
 
 _NOW = datetime(2026, 7, 18, 20, 4, tzinfo=timezone.utc)
 
 
 def _health(store: GuardStore) -> dict[str, object]:
-    payload = store.command_activity_analytics(
+    payload = command_activity_analytics(
+        store,
         CommandActivityAnalyticsQuery(days=7),
         as_of=date(2026, 7, 18),
     )

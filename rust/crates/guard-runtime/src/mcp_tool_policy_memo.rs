@@ -15,6 +15,7 @@ use guard_contracts::{McpExtensionInputV1, McpToolPolicySubjectV1};
 use serde_json::Value;
 
 use super::{evaluate_current, Flow};
+use crate::browser_fill::Fill;
 use crate::mcp_tool_policy_decision::Current;
 use crate::mcp_tool_policy_extension::extension_decision_with_catalog;
 use crate::provider_noise_session::NoiseCall;
@@ -28,6 +29,8 @@ pub(crate) struct PassMemo<'s> {
     catalog: Option<&'s crate::contributed_mcp_decision_op::Catalog<'s>>,
     /// The subject's provider noise session, read once for the call (`provider_noise_session.rs`).
     noise: Option<NoiseCall>,
+    /// How the call stands when it types saved secrets (`browser_fill.rs`).
+    fill: Option<&'s Fill>,
 }
 
 impl<'s> PassMemo<'s> {
@@ -38,6 +41,7 @@ impl<'s> PassMemo<'s> {
             extension: Mutex::new(Vec::new()),
             catalog: None,
             noise: NoiseCall::open(subject.noise_session.as_deref()),
+            fill: None,
         }
     }
 
@@ -64,6 +68,16 @@ impl<'s> PassMemo<'s> {
         memo
     }
 
+    pub(crate) fn with_fill(mut self, fill: Option<&'s Fill>) -> Self {
+        self.fill = fill;
+        self
+    }
+
+    /// How `subject` stands when it types saved secrets.
+    pub(crate) fn fill_for(&self, subject: &McpToolPolicySubjectV1) -> Option<&Fill> {
+        self.fill.filter(|_| self.covers(subject))
+    }
+
     /// The noise session of a memo made for `subject` itself. A pass over another subject, such
     /// as a revalidation's refreshed one, has none and starts from zero.
     pub(crate) fn noise_for(&self, subject: &McpToolPolicySubjectV1) -> Option<&NoiseCall> {
@@ -77,18 +91,20 @@ impl<'s> PassMemo<'s> {
     }
 }
 
-/// `evaluate_current(subject)`, evaluated once per memo that covers it.
+/// `evaluate_current(subject, page)`, evaluated once per memo that covers it. A memo serves one
+/// call, so the page is the same for every pass that uses it.
 pub(super) fn current(
     memo: Option<&PassMemo<'_>>,
     subject: &McpToolPolicySubjectV1,
+    page: Option<&str>,
 ) -> Flow<Current> {
     let Some(memo) = memo.filter(|memo| memo.covers(subject)) else {
-        return evaluate_current(subject);
+        return evaluate_current(subject, page);
     };
     if let Some(current) = memo.current.get() {
         return Ok(current.clone());
     }
-    let current = evaluate_current(subject)?;
+    let current = evaluate_current(subject, page)?;
     Ok(memo.current.get_or_init(|| current).clone())
 }
 

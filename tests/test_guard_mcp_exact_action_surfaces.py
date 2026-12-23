@@ -6,13 +6,13 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard.mcp_tool_calls import (
+from codex_plugin_scanner.guard.models import GuardAction, GuardArtifact
+from codex_plugin_scanner.guard.store import GuardStore
+from tests.legacy_mcp_driver.legacy_tool_calls import (
     ToolCallDecision,
     block_tool_call,
     resolve_tool_call_policy_action,
 )
-from codex_plugin_scanner.guard.models import GuardAction, GuardArtifact
-from codex_plugin_scanner.guard.store import GuardStore
 
 pytestmark = pytest.mark.usefixtures("approval_questionnaire_mode")
 

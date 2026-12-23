@@ -14,7 +14,7 @@
 //! reads from the harness's own MCP configuration (`policy_enforcement_browser_launch.rs`), so a
 //! shared-profile or remote-debugging launch keeps its review as on the relay.
 
-use super::browser_launch::{server_launches, server_relayed};
+use super::browser_launch::{declared_entries, env_names, server_launches, server_relayed};
 use guard_command::hook_adapter_browser::{hook_browser_launch_args, hook_browser_routine};
 use guard_command::hook_adapter_envelope::EnvelopeRequest;
 use guard_command::hook_adapter_paths::PathEnv;
@@ -73,6 +73,28 @@ pub(crate) fn hook_launch_args(
         .flatten()
     })
     .flatten()
+}
+
+/// The names of the environment variables the harness's configuration gives a hook browser call's
+/// server, from every entry that declares it. Empty when the lookup cannot read them.
+pub(crate) fn hook_launch_env_names(
+    payload: &Value,
+    harness: &str,
+    event: &str,
+    session_cwd: Option<&str>,
+    home_dir: Option<&str>,
+) -> Vec<String> {
+    with_hook_request(payload, harness, event, session_cwd, |request, cwd| {
+        let mut names = Vec::new();
+        // The adapter names the server; only its environment names are wanted here.
+        let _ = hook_browser_launch_args(request, |server| {
+            let entries = declared_entries(harness, server, cwd, home_dir);
+            names.extend(entries.iter().flatten().flat_map(env_names));
+            None
+        });
+        names
+    })
+    .unwrap_or_default()
 }
 
 /// Whether a hook browser call's server reads as [`hook_launch_args`] reads it and every launch
@@ -202,6 +224,30 @@ pub(super) fn extension_evidence_clear(result: &PreToolResultV1) -> bool {
 pub(super) fn liftable(result: &PreToolResultV1) -> bool {
     result.minimum_action == "allow"
         || (result.minimum_action == "review" && result.reason_code == "native_mcp_tool_review")
+}
+
+/// BP-T023: record the browser decision on `result`, unless the AI tool still runs the browser
+/// server it had before connect. The settings file then declares the connected entry while the
+/// old server answers the call, so the generic review stays and says to restart the tool. The
+/// review keeps its reason code and choices; only its text changes. `home_dir` is the user home
+/// the hook reports, whose settings also declared the launch. Whether lifted.
+pub(super) fn lift_unless_stale(result: &mut PreToolResultV1, home_dir: Option<&str>) -> bool {
+    let restart = (result.minimum_action == "review")
+        .then(|| crate::browser_driver_running::restart_for(&result.action.harness, home_dir))
+        .flatten();
+    lift_unless_restart(result, restart)
+}
+
+/// [`lift_unless_stale`] once the restart text, if any, is known.
+pub(super) fn lift_unless_restart(result: &mut PreToolResultV1, restart: Option<String>) -> bool {
+    if result.minimum_action == "review" {
+        if let Some(text) = restart {
+            result.reason = text;
+            return false;
+        }
+    }
+    lift(result);
+    true
 }
 
 /// Record the browser decision on `result`.

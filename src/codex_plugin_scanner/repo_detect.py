@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .checks.manifest import load_manifest
+from .manifest_report import report_name
 from .marketplace_support import (
     extract_marketplace_source,
     load_marketplace_context,
@@ -41,7 +42,9 @@ def _manifest_name(plugin_dir: Path) -> str | None:
     return name if isinstance(name, str) and name else None
 
 
-def discover_scan_targets(target_dir: str | Path) -> ScanDiscovery:
+def discover_scan_targets(
+    target_dir: str | Path, *, portable_scan_roots: frozenset[Path] = frozenset()
+) -> ScanDiscovery:
     """Detect whether a path is a single plugin or a repo marketplace root."""
 
     resolved = Path(target_dir).resolve()
@@ -85,7 +88,7 @@ def discover_scan_targets(target_dir: str | Path) -> ScanDiscovery:
             continue
 
         name = plugin.get("name")
-        if isinstance(name, str) and name:
+        if isinstance(name, str) and report_name(name):
             entry_name = name
 
         source_ref, source_path = extract_marketplace_source(plugin)
@@ -93,15 +96,14 @@ def discover_scan_targets(target_dir: str | Path) -> ScanDiscovery:
             skipped_targets.append(
                 ScanSkipTarget(
                     name=entry_name,
-                    reason=f"non-local marketplace source: {source_ref}",
-                    source_path=source_path,
+                    reason="non-local marketplace source",
                 )
             )
             continue
 
         issue = validate_marketplace_path_requirements(context, plugin)
         if issue is not None:
-            skipped_targets.append(ScanSkipTarget(name=entry_name, reason=issue, source_path=source_path))
+            skipped_targets.append(ScanSkipTarget(name=entry_name, reason=issue))
             continue
 
         if source_path is None:
@@ -111,6 +113,10 @@ def discover_scan_targets(target_dir: str | Path) -> ScanDiscovery:
         plugin_dir = (context.repo_root / source_path).resolve()
         plugin_manifest = plugin_dir / ".codex-plugin" / "plugin.json"
         if not plugin_manifest.exists():
+            # The mixed scanner checks these schema-qualified packages separately.
+            # A file named plugin.json alone is insufficient, as is a sibling package.
+            if plugin_dir in portable_scan_roots:
+                continue
             skipped_targets.append(
                 ScanSkipTarget(
                     name=entry_name,

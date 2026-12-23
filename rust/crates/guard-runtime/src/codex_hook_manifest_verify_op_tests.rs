@@ -6,6 +6,7 @@
 
 use super::fixture::*;
 use super::*;
+use crate::codex_hook_observation_identity::LEGACY_PROBE_FILE;
 
 #[test]
 fn an_unchanged_installation_is_valid() {
@@ -173,6 +174,112 @@ fn a_packaged_path_the_installation_no_longer_names_is_stale() {
         "codex_hook_manifest_packaged_files_stale",
         "stale",
     );
+}
+
+fn receipt_request(
+    fixture: &Fixture,
+    receipt: &Path,
+    frozen: bool,
+) -> CodexHookManifestVerifyRequestV1 {
+    let mut request = fixture.request();
+    let source_trust = fixture.bridge.with_file_name("codex_hook_runtime_trust.py");
+    let trust = if frozen {
+        &fixture.bridge
+    } else {
+        fs::write(&source_trust, b"# runtime trust\n").unwrap();
+        &source_trust
+    };
+    for (role, path) in [
+        ("native_receipt", fixture.bridge.as_path()),
+        ("runtime_trust", trust.as_path()),
+    ] {
+        request
+            .expected
+            .as_mut()
+            .unwrap()
+            .packaged_paths
+            .insert(role.to_owned(), text(path));
+    }
+    for path in [receipt, trust] {
+        request.canonical_paths.insert(text(path), text(path));
+    }
+    let trust = identity(trust, "runtime_trust", false);
+    let manifest = manifest_mut(&mut request);
+    manifest["transport"]["runtime_trust"] = trust.clone();
+    manifest["packaged_files"]
+        .as_array_mut()
+        .unwrap()
+        .extend([identity(receipt, "native_receipt", false), trust]);
+    request
+}
+
+#[test]
+fn the_receipt_may_bind_to_the_authenticated_native_bridge() {
+    let fixture = Fixture::new();
+    let mut request = receipt_request(&fixture, &fixture.bridge, false);
+    expect(&request, "codex_hook_manifest_valid", "valid");
+    manifest_mut(&mut request)["packaged_files"][1]["sha256"] = json!("0".repeat(64));
+    expect(
+        &request,
+        "codex_hook_native_receipt_hash_mismatch",
+        "tampered",
+    );
+}
+
+#[test]
+fn an_older_manifest_may_bind_the_receipt_and_probe_at_their_original_paths() {
+    for frozen in [false, true] {
+        let fixture = Fixture::new();
+        let source_receipt = fixture.bridge.with_file_name("native_decision_receipt.py");
+        let source_probe = fixture.bridge.with_file_name(LEGACY_PROBE_FILE);
+        let (receipt, probe) = if frozen {
+            (&fixture.bridge, &fixture.bridge)
+        } else {
+            fs::write(&source_receipt, b"# receipt\n").unwrap();
+            fs::write(&source_probe, b"# legacy probe marker\n").unwrap();
+            (&source_receipt, &source_probe)
+        };
+        let mut request = receipt_request(&fixture, receipt, frozen);
+        expect(&request, "codex_hook_manifest_valid", "valid");
+        request.canonical_paths.insert(text(probe), text(probe));
+        manifest_mut(&mut request)["packaged_files"]
+            .as_array_mut()
+            .unwrap()
+            .push(identity(probe, "hook_probe", false));
+        expect(&request, "codex_hook_manifest_valid", "valid");
+
+        let mut wrong_path = request.clone();
+        manifest_mut(&mut wrong_path)["packaged_files"][3] =
+            identity(&fixture.interpreter, "hook_probe", false);
+        expect(
+            &wrong_path,
+            "codex_hook_manifest_packaged_files_stale",
+            "stale",
+        );
+        let mut wrong_digest = request.clone();
+        manifest_mut(&mut wrong_digest)["packaged_files"][3]["sha256"] = json!("0".repeat(64));
+        expect(
+            &wrong_digest,
+            "codex_hook_hook_probe_hash_mismatch",
+            "tampered",
+        );
+
+        let mut wrong_receipt = request.clone();
+        manifest_mut(&mut wrong_receipt)["packaged_files"][1] =
+            identity(&fixture.interpreter, "native_receipt", false);
+        expect(
+            &wrong_receipt,
+            "codex_hook_manifest_packaged_files_stale",
+            "stale",
+        );
+
+        if !frozen {
+            fs::remove_file(probe).unwrap();
+            expect(&request, "codex_hook_hook_probe_missing", "tampered");
+            fs::remove_file(receipt).unwrap();
+            expect(&request, "codex_hook_native_receipt_missing", "tampered");
+        }
+    }
 }
 
 #[test]

@@ -11,8 +11,17 @@ fn a_reserved_slot_is_kept_from_every_other_offer() {
         taken += 1;
     }
     assert_eq!(taken, MAX_QUEUED_RECORDS - 1);
-    assert!(reserved.offer(json!({"receipt": true})));
+    assert!(reserved.offer(json!({"receipt": true}), false));
     assert!(!queue.offer(json!({"after": true})));
+}
+
+#[test]
+fn a_reserved_offer_keeps_the_activity_the_daemon_allowed() {
+    let queue = DirectEvidenceQueue::default();
+    let reserved = queue.reserve().expect("an empty queue reserves");
+    assert!(reserved.offer(json!({"receipt": true}), true));
+    let state = queue.state.lock().unwrap();
+    assert!(state.records.back().is_some_and(|record| record.activity));
 }
 
 #[test]

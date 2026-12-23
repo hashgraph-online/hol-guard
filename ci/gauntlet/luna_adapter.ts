@@ -93,6 +93,15 @@ export function requireTransportSelection(body: any, thinking: string) {
     throw new Error('Unexpected transport selection');
 }
 
+/** One stderr line naming why a native round failed, including the provider's own message. */
+export function roundFailure(error: unknown, event: any): string {
+  const reason = (error instanceof Error ? error.message : String(error)).replace(/\s+/g, ' ');
+  // One line: the stderr drain keeps a bounded number of lines, so a multi-line
+  // provider message must not push its own first line out of the tail.
+  const detail = event?.type === 'message_end' ? String(event.message?.errorMessage ?? '').replace(/\s+/g, ' ').trim() : '';
+  return `native round failed: ${reason}${detail ? `: ${detail.slice(0, 300)}` : ''}`;
+}
+
 export function finishReason(stopReason: string) {
   if (stopReason === 'toolUse') return 'tool_calls';
   if (stopReason === 'length') return 'length';
@@ -333,7 +342,10 @@ const server = Bun.serve({ hostname: '127.0.0.1', port: 0, idleTimeout: 255,
               // agent receives the untouched selection and owns execution.
               agent.abort();
             }
-          } catch {
+          } catch (error: any) {
+            // The relay only sees a reset stream, so name the provider's own failure
+            // (an exhausted quota, an expired login) where the lane check reports it.
+            console.error(roundFailure(error, event));
             finished = true;
             stopDeadline();
             stopKeepalive();

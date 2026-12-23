@@ -552,7 +552,9 @@ def test_opencode_jsonc_keeps_block_comment_literals_inside_strings(tmp_path: Pa
     result = scan_plugin(tmp_path, ScanOptions(ecosystem="opencode", cisco_skill_scan="off"))
 
     assert all(finding.rule_id != "OPENCODE_CONFIG_INVALID" for finding in result.findings)
-    assert result.packages and result.packages[0].name == "a/*b*/c"
+    adapter = OpenCodeAdapter()
+    assert adapter.parse(adapter.detect(tmp_path)[0]).name == "a/*b*/c"
+    assert result.packages and result.packages[0].name is None
 
 
 def test_opencode_permission_error_sets_specific_parse_reason(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

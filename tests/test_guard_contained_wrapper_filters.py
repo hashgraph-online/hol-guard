@@ -2,12 +2,15 @@ from __future__ import annotations
 
 import base64
 import io
+import json
 import sys
 from collections.abc import Callable
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
+from codex_plugin_scanner.guard import native_runtime
 from codex_plugin_scanner.guard.mdm import runtime_request
 from codex_plugin_scanner.guard.runtime import contained_output_filters as filters
 from codex_plugin_scanner.guard.runtime.contained_wrapper import (
@@ -226,7 +229,7 @@ def _answer_with(
     def _runtime_answer(
         _feature: str, _command: str, request: Callable[[], dict[str, object]], **_options: object
     ) -> object:
-        if not offered:
+        if _feature == filters._CHAIN_FEATURE or not offered:
             return None
         sent.append(request())
         return answer
@@ -288,3 +291,221 @@ def test_a_matcher_the_runtime_could_not_finish_prints_nothing(monkeypatch: pyte
     text, diagnostics, status = filters.apply_filters("x\n", (("grep", "x"),))
     assert (text, status) == ("", 2)
     assert "did not finish" in diagnostics
+
+
+@pytest.mark.parametrize(
+    ("text", "stages"),
+    [
+        ("one\r\ntwo\x85three\u2028four\u2029last", (("tail", "3"), ("head", "2"), ("cat",))),
+        ("α\udc80\nβ\udcff\r\n", (("head", "-c", "3"), ("tail", "-c", "2"), ("cat",))),
+        ("fixture one\nignored\nfixture two\n", (("tail", "3"), ("grep", "fixture"), ("head", "1"))),
+        ("not matched\n", (("grep", "fixture"), ("head", "1"))),
+    ],
+)
+def test_complete_native_chain_matches_compatibility(
+    monkeypatch: pytest.MonkeyPatch, text: str, stages: tuple[filters.Stage, ...]
+) -> None:
+    expected = filters._apply_filters_compat(text, stages)
+
+    def forbidden(*_args: object) -> tuple[str, str, int]:
+        pytest.fail("Selected native chain ran the Python compatibility implementation")
+
+    monkeypatch.setattr(filters, "_apply_filters_compat", forbidden)
+    assert filters.apply_filters(text, stages) == expected
+
+
+def test_selected_chain_failure_never_retries(monkeypatch: pytest.MonkeyPatch) -> None:
+    def selected(feature: str, command: str, request: Callable[[], dict[str, object]], **_kwargs: object) -> None:
+        assert feature == filters._CHAIN_FEATURE
+        assert command == filters._MATCH_COMMAND
+        assert request()["schema"] == filters._CHAIN_SCHEMA
+
+    def forbidden(*_args: object) -> tuple[str, str, int]:
+        pytest.fail("Selected native chain failure retried compatibility")
+
+    monkeypatch.setattr(runtime_request, "runtime_answer", selected)
+    monkeypatch.setattr(filters, "_apply_filters_compat", forbidden)
+    stages = (("grep", "fixture"), ("head", "1"))
+    assert filters.apply_filters("one\ntwo\n", stages) == (
+        "",
+        "hol-guard: the output filter chain did not finish\n",
+        2,
+    )
+
+
+def test_unavailable_chain_retains_compatibility(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(runtime_request, "runtime_answer", lambda *_args, **_kwargs: None)
+    assert filters.apply_filters("one\ntwo\n", (("grep", "one"), ("head", "1"))) == (
+        "",
+        "hol-guard: grep: native runtime unavailable\n",
+        0,
+    )
+
+
+def test_pure_bounds_do_not_depend_on_native_runtime(monkeypatch: pytest.MonkeyPatch) -> None:
+    def forbidden(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("Pure output bounds attempted to select native runtime")
+
+    monkeypatch.setattr(runtime_request, "runtime_answer", forbidden)
+    assert filters.apply_filters("one\ntwo\n", (("tail", "1"),)) == ("two\n", "", 0)
+    assert filters.apply_filters("one\ntwo\n", (("head", "2"), ("tail", "1"))) == ("two\n", "", 0)
+
+
+def test_large_or_multi_matcher_chain_preselects_compatibility(monkeypatch: pytest.MonkeyPatch) -> None:
+    def forbidden(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("An unsupported chain selected native execution")
+
+    monkeypatch.setattr(runtime_request, "runtime_answer", forbidden)
+    monkeypatch.setattr(filters, "_MATCH_INPUT_LIMIT", 4)
+    assert filters.apply_filters("one\ntwo\n", (("head", "1"),)) == ("one\n", "", 0)
+    observed: list[tuple[filters.Stage, ...]] = []
+
+    def compatibility(text: str, stages: tuple[filters.Stage, ...]) -> tuple[str, str, int]:
+        observed.append(stages)
+        return text, "", 0
+
+    monkeypatch.setattr(filters, "_apply_filters_compat", compatibility)
+    multi = (("grep", "a"), ("sort",))
+    assert filters.apply_filters("a\n", multi) == ("a\n", "", 0)
+    assert observed == [multi]
+
+
+def test_recombining_surrogateescaped_bytes_preselect_compatibility(monkeypatch: pytest.MonkeyPatch) -> None:
+    def forbidden(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("Non-roundtripping text selected byte-native execution")
+
+    monkeypatch.setattr(runtime_request, "runtime_answer", forbidden)
+    # Separate surrogateescaped bytes can be a real Unicode line ending once
+    # encoded together. Python's original string has no such line ending.
+    text = "\udcc2\udc85remaining"
+    assert text.encode("utf-8", "surrogateescape").decode("utf-8", "surrogateescape") != text
+
+    def matcher(value: str, stage: filters.Stage) -> tuple[str, str, int]:
+        assert stage == ("cat",)
+        assert value == text  # No erroneous byte-native line split.
+        return value.encode("utf-8", "surrogateescape").decode("utf-8", "surrogateescape"), "", 0
+
+    monkeypatch.setattr(filters, "_match_lines", matcher)
+    assert filters.apply_filters(text, (("head", "1"), ("cat",))) == ("\x85remaining", "", 0)
+
+
+def test_oversize_chain_request_preselects_compatibility(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The complete capture plus serialized argument list can exceed the
+    # runtime's request cap even when the first head would shrink the input.
+    stages = (("head", "1"), ("grep", "fixture"))
+    monkeypatch.setattr(filters, "_CHAIN_REQUEST_LIMIT", 800)
+    assert not filters._chain_request_fits(40, stages)
+
+    def selected(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("An over-budget wire selected native execution")
+
+    observed: list[tuple[filters.Stage, ...]] = []
+
+    def compatibility(text: str, stages: tuple[filters.Stage, ...]) -> tuple[str, str, int]:
+        observed.append(stages)
+        return text, "", 0
+
+    monkeypatch.setattr(runtime_request, "runtime_answer", selected)
+    monkeypatch.setattr(filters, "_apply_filters_compat", compatibility)
+    text = "fixture\n" + "x" * 32
+    assert filters.apply_filters(text, stages) == (text, "", 0)
+    assert observed == [stages]
+
+
+def test_large_capture_that_head_would_shrink_never_selects_chain(monkeypatch: pytest.MonkeyPatch) -> None:
+    def forbidden(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("A capture beyond the hook-launch wire cap selected native execution")
+
+    monkeypatch.setattr(runtime_request, "runtime_answer", forbidden)
+
+    def matcher(text: str, stage: filters.Stage) -> tuple[str, str, int]:
+        assert stage == ("grep", "fixture")
+        assert text == "fixture\n"
+        return text, "", 0
+
+    monkeypatch.setattr(filters, "_match_lines", matcher)
+    text = "fixture\n" + "x" * (13 * 1024 * 1024)
+    assert filters.apply_filters(text, (("head", "1"), ("grep", "fixture"))) == ("fixture\n", "", 0)
+
+
+def test_launcher_preflight_counts_nested_json_and_frozen_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    # At the same selected path, the nested request fits with short metadata
+    # but not once escaped environment text exhausts the outer line cap.
+    path = Path("/fixture/hol-guard-runtime")
+    command = filters._MATCH_COMMAND
+    stages = (("head", "1"), ("grep", "fixture\u2028𐐷"))
+    capture = "line" * 20
+    request = {
+        "schema": filters._CHAIN_SCHEMA,
+        "stages": stages,
+        "input": base64.b64encode(capture.encode()).decode("ascii"),
+    }
+    input_text = json.dumps(request, sort_keys=True)
+    upper = filters._chain_escaped_input_bound(len(capture), stages)
+    assert len(json.dumps(input_text)) - 2 <= upper
+
+    env = {"LC_ALL": "C", "LANG": "fixture-𐐷"}
+    path_bound = 12 * (2 * len(str(path)) + len(command) + len("--stdin"))
+    env_bound = sum(8 + 12 * (len(k) + len(v)) for k, v in env.items())
+    cap = upper + 1024 + path_bound + env_bound
+    monkeypatch.setattr(runtime_request, "_LAUNCHER_REQUEST_LIMIT", cap)
+    assert runtime_request._launcher_request_fits(path, command, env, upper)
+    assert not runtime_request._launcher_request_fits(path, command, {**env, "HOME": "x"}, upper)
+    operation = {
+        "op": "launch",
+        "command": [str(path), command, "--stdin"],
+        "input_text": input_text,
+        "cwd": str(path.parent),
+        "environment": env,
+        "output_limit": filters._MATCH_OUTPUT_LIMIT,
+        "raw_output": False,
+        "parent_liveness": False,
+        "allow_breakaway": False,
+        "kill_on_close": True,
+        "job_memory_limit_bytes": None,
+        "active_process_limit": None,
+        "timeout_millis": 70_000,
+    }
+    assert len(json.dumps(operation).encode("utf-8")) <= cap
+    status = SimpleNamespace(
+        available=True,
+        compatible=True,
+        identity=SimpleNamespace(path=path),
+        capabilities=SimpleNamespace(features=(filters._CHAIN_FEATURE,)),
+    )
+    monkeypatch.setattr(native_runtime, "native_runtime_status", lambda **_kwargs: status)
+    monkeypatch.setattr(native_runtime, "_isolated_environment_with", lambda _keys: env)
+    selected: list[object] = []
+
+    def build() -> dict[str, object]:
+        selected.append(request)
+        return request
+
+    def transport(executable: Path, args: tuple[str, ...], **kwargs: object) -> str:
+        assert executable == path and args == (command, "--stdin")
+        assert kwargs["isolated_environment_snapshot"] is env
+        return '{"stdout":"","stderr":"","status":0}'
+
+    monkeypatch.setattr(native_runtime, "_run_native_process", transport)
+    assert runtime_request.runtime_answer(
+        filters._CHAIN_FEATURE,
+        command,
+        build,
+        timeout_seconds=70,
+        output_limit=filters._MATCH_OUTPUT_LIMIT,
+        launcher_escaped_input_upper_bound=upper,
+    ) == {"stdout": "", "stderr": "", "status": 0}
+    assert selected == [request]
+    monkeypatch.setattr(native_runtime, "_isolated_environment_with", lambda _keys: {**env, "HOME": "x"})
+    assert (
+        runtime_request.runtime_answer(
+            filters._CHAIN_FEATURE,
+            command,
+            build,
+            timeout_seconds=70,
+            output_limit=filters._MATCH_OUTPUT_LIMIT,
+            launcher_escaped_input_upper_bound=upper,
+        )
+        is None
+    )
+    assert selected == [request]  # Too large: never call the selecting builder.

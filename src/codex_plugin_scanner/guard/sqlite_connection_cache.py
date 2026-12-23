@@ -116,12 +116,13 @@ def release_store_connection(
         stale.close()
 
 
-def close_idle_store_connections() -> None:
-    """Close every kept connection, for a caller about to replace a store."""
+def close_idle_store_connections(path: str | Path | None = None) -> None:
+    """Close kept connections to one store, or clear the cache when no path is supplied."""
 
+    resolved = os.path.realpath(path) if path is not None else None
     with _lock:
-        idle = [connection for _, connection in _idle.values()]
-        _idle.clear()
+        matching = [identity for identity, (key, _) in _idle.items() if resolved is None or key.path == resolved]
+        idle = [_idle.pop(identity)[1] for identity in matching]
     for connection in idle:
         connection.close()
 

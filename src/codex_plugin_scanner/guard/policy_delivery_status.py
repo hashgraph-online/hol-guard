@@ -1,36 +1,26 @@
-"""What policy is Live on this device and has Guard Cloud's latest version reached it.
-
-``policy status`` combines what the device already knows (the cached bundle, its acknowledgement and any
-rejection reason) with one authenticated read of ``/api/guard/policy/delivery``. The remote read is best
-effort: offline, signed out or an older Cloud simply leaves ``delivery`` unavailable and never fails.
-"""
+"""Read-only local policy status; Rust owns the report and terminal output."""
 
 from __future__ import annotations
 
 import urllib.error
 import urllib.parse
-from typing import Final
+from collections.abc import Mapping
+from typing import Final, cast
 
+from . import policy_delivery_status_legacy as legacy
+from .native_context import _native_runtime_status_memo
+from .native_runner_authority import NativeRunnerAuthorityError, native_runner_authority
 from .policy_decision_explain import ACTIVE_POLICY_ERRORS, active_policy_document
 from .policy_document import policy_document_digest
 from .store import GuardStore
 from .synced_policy import synced_policy_bundle_validation
 
 DELIVERY_PATH: Final = "/api/guard/policy/delivery"
-MAX_DEVICES: Final = 500
-_DEVICE_STATES: Final = frozenset({"applied", "pending", "rejected"})
+FEATURE: Final = "policy-delivery-status-v1"
 
 
-def _text(value: object, limit: int = 200) -> str | None:
-    return value.strip()[:limit] if isinstance(value, str) and value.strip() else None
-
-
-def _version_text(value: object) -> str | None:
-    """A bundle version as text: legacy bundles carry a string, version-two bundles an integer."""
-
-    if isinstance(value, int) and not isinstance(value, bool):
-        return str(value)
-    return _text(value)
+class PolicyStatusUnavailableError(RuntimeError):
+    """The selected native runtime could not return the passive report."""
 
 
 def normalized_policy_delivery_url(sync_url: str) -> str:
@@ -61,90 +51,32 @@ def _local_policy(store: GuardStore) -> dict[str, object] | None:
     }
 
 
-def local_policy_status(store: GuardStore) -> dict[str, object]:
-    """The Live version, mode, last sync, last acknowledgement and rejection reason known on this device."""
+def _object(value: object) -> Mapping[str, object]:
+    return cast(Mapping[str, object], value) if isinstance(value, dict) else {}
 
+
+def _select(value: object, *keys: str) -> dict[str, object]:
+    row = _object(value)
+    return {key: row.get(key) for key in keys}
+
+
+def _local_facts(store: GuardStore) -> dict[str, object]:
     rows = store.policy_bundle_trust_rows()
-    cached = rows.policy_bundle
-    bundle = cached if isinstance(cached, dict) else {}
     validated, rejection = synced_policy_bundle_validation(store, rows=rows)
-    acknowledgement = rows.policy_bundle_ack
-    ack = acknowledgement if isinstance(acknowledgement, dict) else {}
-    summary = rows.sync_summary
-    last_error = rows.policy_bundle_last_error
-    defaults = validated.get("policyDefaults") if validated is not None else None
-    mode = _text(defaults.get("mode")) if isinstance(defaults, dict) else None
-    stored_error = last_error if isinstance(last_error, dict) else {}
-    stored_reason = _text(stored_error.get("reason"))
-    reason = rejection or stored_reason
-    # The remediation and the rule that caused it describe the stored
-    # rejection, so they are reported only while that is the reason shown.
-    stored_shown = reason is not None and reason == stored_reason
-    message = _text(stored_error.get("message"), 512) if stored_shown else None
-    rule_id = _text(stored_error.get("ruleId"), 128) if stored_shown else None
-    live_version = _version_text(bundle.get("bundleVersion"))
-    ack_version = _version_text(ack.get("bundleVersion"))
-    ack_status = _text(ack.get("status"))
+    defaults = _object(validated).get("policyDefaults")
     return {
-        "local": _local_policy(store),
-        "live": {
-            "version": live_version,
-            # Version-two bundles carry an integer; a legacy id can be digits too.
-            "numbered": isinstance(bundle.get("bundleVersion"), int)
-            and not isinstance(bundle.get("bundleVersion"), bool),
-            "bundleHash": _text(bundle.get("bundleHash")),
-            "mode": mode,
-            "rolloutState": _text(bundle.get("rolloutState")),
-            "enforced": validated is not None,
-        },
-        "lastSync": _text(summary.get("synced_at") if isinstance(summary, dict) else None),
-        "lastAck": {
-            "status": ack_status,
-            "appliedAt": _text(ack.get("appliedAt")) or _text(ack.get("observedAt")),
-            "version": ack_version,
-            "currentVersion": live_version is not None and ack_version == live_version,
-        },
-        "rejectionReason": reason,
-        "rejectionRuleId": rule_id,
-        "rejectionMessage": message,
+        "document": _local_policy(store),
+        "bundle": _select(rows.policy_bundle, "bundleVersion", "bundleHash", "rolloutState"),
+        "ack": _select(rows.policy_bundle_ack, "bundleVersion", "status", "appliedAt", "observedAt"),
+        "stored_error": _select(rows.policy_bundle_last_error, "reason", "ruleId", "message"),
+        "mode": _object(defaults).get("mode"),
+        "last_sync": _object(rows.sync_summary).get("synced_at"),
+        "rejection": rejection,
+        "enforced": validated is not None,
     }
 
 
-def _bounded_devices(value: object) -> list[dict[str, object]]:
-    if not isinstance(value, list):
-        return []
-    devices: list[dict[str, object]] = []
-    for item in value[:MAX_DEVICES]:
-        if not isinstance(item, dict):
-            continue
-        state = _text(item.get("state"), 32)
-        devices.append(
-            {
-                "id": _text(item.get("id"), 128),
-                "name": _text(item.get("name"), 128),
-                "state": state if state in _DEVICE_STATES else "pending",
-                "reason": _text(item.get("reason")),
-            }
-        )
-    return devices
-
-
-def _count(value: object) -> int | None:
-    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
-
-
-def _state_counts(value: object) -> dict[str, int] | None:
-    """Whole-fleet counts from Cloud, which lists at most ``MAX_DEVICES`` devices; older Clouds send none."""
-
-    if not isinstance(value, dict):
-        return None
-    counts = {state: _count(value.get(state)) for state in sorted(_DEVICE_STATES)}
-    if any(count is None for count in counts.values()):
-        return None
-    return {state: count for state, count in counts.items() if count is not None}
-
-
-def fetch_policy_delivery(store: GuardStore) -> dict[str, object]:
+def _read_delivery(store: GuardStore) -> dict[str, object]:
     """Read ``/api/guard/policy/delivery``; return ``{"available": False, "reason": ...}`` on any failure."""
 
     from .runtime import cloud_bundle_sync
@@ -161,30 +93,98 @@ def fetch_policy_delivery(store: GuardStore) -> dict[str, object]:
             auth_context, url=request_url, body=None, timeout_seconds=15, retry_timeout_seconds=20
         )
     except (GuardSyncNotConfiguredError, GuardSyncAuthorizationExpiredError):
-        return {"available": False, "reason": "not_signed_in"}
+        return {"reason": "not_signed_in"}
     except urllib.error.HTTPError as error:
-        return {"available": False, "reason": "not_supported" if error.code == 404 else f"http_{error.code}"}
+        return {"reason": "not_supported" if error.code == 404 else f"http_{error.code}"}
     except (OSError, ValueError, KeyError):
-        return {"available": False, "reason": "unreachable"}
+        return {"reason": "unreachable"}
     except RuntimeError:
         # A non-object response, a rate-limited refresh or an unavailable sync: status still prints.
-        return {"available": False, "reason": "unavailable"}
+        return {"reason": "unavailable"}
     if not isinstance(response, dict):
-        return {"available": False, "reason": "invalid_response"}
-    version = response.get("versionNumber")
-    metadata = store.get_device_metadata()
-    installation_id = metadata.get("installation_id") if isinstance(metadata, dict) else None
-    devices = _bounded_devices(response.get("devices"))
-    this_device = next((device for device in devices if device["id"] == installation_id), None)
+        return {"reason": "invalid_response"}
+    metadata = _object(store.get_device_metadata())
+    cloud = _select(response, "versionNumber", "deviceCount", "inactiveDeviceCount")
+    cloud["stateCounts"] = _select(response.get("stateCounts"), "applied", "pending", "rejected")
+    devices = response.get("devices")
+    cloud["devices"] = (
+        [
+            _select(item, "id", "name", "state", "reason")
+            for item in devices[: legacy.MAX_DEVICES]
+            if isinstance(item, dict)
+        ]
+        if isinstance(devices, list)
+        else []
+    )
+    return {"response": cloud, "installation_id": metadata.get("installation_id")}
+
+
+def _frame_caption(value: object, limit: int, *, number: bool = False) -> object:
+    if isinstance(value, int) and not isinstance(value, bool) and number:
+        return value
+    if not isinstance(value, str):
+        return None
+    if len(value) <= limit:
+        return value
+    trimmed = value.strip()
+    if len(trimmed) <= limit:
+        return trimmed
+    # A trailing nonspace keeps Rust's trimming from removing space that is
+    # inside the original visible prefix. It is beyond the rendered limit.
+    return trimmed[:limit] + "."
+
+
+def _frame_captions(values: object, lengths: dict[str, int]) -> dict[str, object]:
+    row = _object(values)
+    return {key: _frame_caption(row.get(key), length, number=key == "bundleVersion") for key, length in lengths.items()}
+
+
+def _count_field(value: object) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def _frame_local(local: dict[str, object]) -> dict[str, object]:
     return {
-        "available": True,
-        "versionNumber": version if isinstance(version, int) and not isinstance(version, bool) else None,
-        "devices": devices,
-        "deviceCount": _count(response.get("deviceCount")),
-        "stateCounts": _state_counts(response.get("stateCounts")),
-        "inactiveDeviceCount": _count(response.get("inactiveDeviceCount")),
-        "thisDevice": this_device,
+        **local,
+        "bundle": _frame_captions(local["bundle"], {"bundleVersion": 200, "bundleHash": 200, "rolloutState": 200}),
+        "ack": _frame_captions(
+            local["ack"], {"bundleVersion": 200, "status": 200, "appliedAt": 200, "observedAt": 200}
+        ),
+        "stored_error": _frame_captions(local["stored_error"], {"reason": 200, "ruleId": 128, "message": 512}),
+        "mode": _frame_caption(local["mode"], 200),
+        "last_sync": _frame_caption(local["last_sync"], 200),
     }
+
+
+def _frame_delivery(facts: dict[str, object]) -> dict[str, object]:
+    response = facts.get("response")
+    if not isinstance(response, dict):
+        return facts
+    devices = response.get("devices")
+    counts = _object(response.get("stateCounts"))
+    installation_id = facts.get("installation_id")
+    # Invalid or oversized local IDs cannot equal a projected device ID.
+    # Keep null (matching a null device ID in the old report) distinct.
+    if installation_id is not None and (not isinstance(installation_id, str) or len(installation_id) > 128):
+        installation_id = False
+    return {
+        "installation_id": installation_id,
+        "response": {
+            **{key: _count_field(response.get(key)) for key in ("versionNumber", "inactiveDeviceCount", "deviceCount")},
+            "stateCounts": {key: _count_field(counts.get(key)) for key in ("applied", "pending", "rejected")},
+            "devices": [_frame_captions(item, {"id": 128, "name": 128, "state": 32, "reason": 200}) for item in devices]
+            if isinstance(devices, list)
+            else [],
+        },
+    }
+
+
+def local_policy_status(store: GuardStore) -> dict[str, object]:
+    return legacy.project_local(_local_facts(store))
+
+
+def fetch_policy_delivery(store: GuardStore) -> dict[str, object]:
+    return legacy.project_delivery(_read_delivery(store))
 
 
 def policy_status_payload(store: GuardStore, *, offline: bool) -> dict[str, object]:
@@ -193,89 +193,32 @@ def policy_status_payload(store: GuardStore, *, offline: bool) -> dict[str, obje
     return payload
 
 
-def _live_version_text(version: object, delivery: dict[str, object], *, numbered: bool, acked: bool) -> str:
-    """A v1 bundle names its publication by id; show Cloud's number once Cloud says this device applied it.
-
-    Cloud does not say which bundle it saw applied, so the number is shown only
-    after this device acknowledged the bundle it holds now. A version-two bundle
-    already carries a number, so it is shown as it is.
-    """
-
-    if not version:
-        return "none"
-    cloud_version = delivery.get("versionNumber") if delivery.get("available") else None
-    mine = delivery.get("thisDevice")
-    if (
-        isinstance(cloud_version, int)
-        and not numbered
-        and acked
-        and str(version) != str(cloud_version)
-        and isinstance(mine, dict)
-        and mine.get("state") == "applied"
-    ):
-        return f"{cloud_version} (bundle {version})"
-    return str(version)
+format_policy_status = legacy.format_policy_status
 
 
-def _inactive_text(value: object) -> str:
-    """Cloud leaves out devices Fleet retired; say how many so the totals add up."""
-
-    count = _count(value)
-    if not count:
-        return ""
-    return f" ({count} inactive device{'' if count == 1 else 's'} not counted)"
-
-
-def format_policy_status(payload: dict[str, object]) -> str:
-    live = payload["live"] if isinstance(payload["live"], dict) else {}
-    ack = payload["lastAck"] if isinstance(payload["lastAck"], dict) else {}
-    delivery = payload["delivery"] if isinstance(payload["delivery"], dict) else {}
-    local_value = payload.get("local")
-    local = local_value if isinstance(local_value, dict) else None
-    live_version = _live_version_text(
-        live.get("version"),
-        delivery,
-        numbered=live.get("numbered") is True,
-        acked=ack.get("status") == "applied" and ack.get("currentVersion") is True,
-    )
-    lines = [
-        f"Local policy: {local['documentId']} ({local['rules']} rules)" if local else "Local policy: none",
-        f"Live version: {live_version}",
-        f"Mode: {live.get('mode') or 'unknown'}",
-        f"Last sync: {payload.get('lastSync') or 'never'}",
-        f"Last ACK: {ack.get('status') or 'none'}"
-        + (f" at {ack['appliedAt']}" if ack.get("appliedAt") else "")
-        + ("" if ack.get("currentVersion") or not ack.get("status") else " (older version)"),
-        f"Rejection: {payload.get('rejectionReason') or 'none'}"
-        + (f" (rule {payload['rejectionRuleId']})" if payload.get("rejectionRuleId") else ""),
-    ]
-    if payload.get("rejectionMessage"):
-        lines.append(f"  {payload['rejectionMessage']}")
-    if delivery.get("available"):
-        raw_devices = delivery.get("devices")
-        devices = raw_devices if isinstance(raw_devices, list) else []
-        counts = _state_counts(delivery.get("stateCounts")) or {
-            state: sum(1 for item in devices if isinstance(item, dict) and item.get("state") == state)
-            for state in sorted(_DEVICE_STATES)
-        }
-        lines.append(
-            f"Cloud version {delivery.get('versionNumber')}: "
-            + ", ".join(f"{count} {state}" for state, count in counts.items())
-            + _inactive_text(delivery.get("inactiveDeviceCount"))
+def policy_status_report(store: GuardStore, *, offline: bool) -> tuple[dict[str, object], str]:
+    status = _native_runtime_status_memo()
+    if not status.compatible or status.capabilities is None:
+        # Policy trust rows already require a compatible native store. Avoid a
+        # Cloud read when the local half of the historical report cannot load.
+        raise PolicyStatusUnavailableError
+    if FEATURE not in status.capabilities.features:
+        payload = policy_status_payload(store, offline=offline)
+        return payload, format_policy_status(payload)
+    local = _local_facts(store)
+    delivery: dict[str, object] = {"reason": "offline"} if offline else _read_delivery(store)
+    try:
+        answer = native_runner_authority(
+            "policy_delivery_status",
+            {"local": _frame_local(local), "delivery": _frame_delivery(delivery)},
         )
-        mine = delivery.get("thisDevice")
-        if isinstance(mine, dict):
-            lines.append(f"This device: {mine.get('state')}" + (f" ({mine['reason']})" if mine.get("reason") else ""))
-    else:
-        lines.append(f"Cloud delivery: unavailable ({delivery.get('reason')})")
-    return "\n".join(lines)
-
-
-__all__ = [
-    "DELIVERY_PATH",
-    "fetch_policy_delivery",
-    "format_policy_status",
-    "local_policy_status",
-    "normalized_policy_delivery_url",
-    "policy_status_payload",
-]
+        payload, text = answer.get("payload"), answer.get("text")
+        if (
+            isinstance(payload, dict)
+            and {"local", "live", "lastSync", "lastAck", "rejectionReason", "delivery"} <= payload.keys()
+            and isinstance(text, str)
+        ):
+            return cast(dict[str, object], payload), text
+    except NativeRunnerAuthorityError as error:
+        raise PolicyStatusUnavailableError from error
+    raise PolicyStatusUnavailableError

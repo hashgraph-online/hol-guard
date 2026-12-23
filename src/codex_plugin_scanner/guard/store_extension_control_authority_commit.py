@@ -261,8 +261,7 @@ class ExtensionControlAuthorityCommitMixin:
             if pack_activation is not None:
                 from .catalog_delivery.activation_journal import reserve_request
 
-                with self._connect() as connection:
-                    reservation = reserve_request(self, connection, pack_activation, recorded_at=_now())
+                reservation = reserve_request(self, pack_activation, recorded_at=_now())
             proof_already_consumed = False
             rollback_attempted = False
             for _ in range(_MAX_COMMIT_ROUNDS):

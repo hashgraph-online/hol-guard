@@ -35,6 +35,9 @@ pub(super) use super::quotes::with_default_substitutions_plain;
 
 #[path = "native_command_unmodeled_clock.rs"]
 mod clock;
+#[path = "native_command_unmodeled_substitution_login.rs"]
+mod login;
+pub(super) use login::holds_a_stored_login;
 #[path = "native_command_unmodeled_substitution_export.rs"]
 mod export;
 pub(super) use arithmetic_value::arithmetic_reads_unbounded_text;
@@ -42,6 +45,8 @@ pub(super) use clock::{without_arithmetic_brackets, without_clock_arithmetic};
 
 #[path = "native_command_unmodeled_arithmetic_value.rs"]
 mod arithmetic_value;
+#[path = "native_command_unmodeled_substitution_mask.rs"]
+mod mask;
 
 use super::{find_exec_programs, is_assignment, named_words, INTERPRETERS, SHELL_PREFIXES};
 
@@ -313,8 +318,8 @@ fn scan(text: &str, flow: ValueFlow) -> Option<BoundedSubstitutions> {
             // and `$((cat id) | sh)` is a pipeline.
             //
             // A substitution inside the arithmetic is read only when it is a
-            // clock reading (see `clock`): its output is digits, never a
-            // subscript that would run a command of its own.
+            // clock reading or a count (see `clock`): its output is digits,
+            // never a subscript that would run a command of its own.
             let mut read_the_clock = false;
             let arithmetic = match chars.get(index + 2) {
                 Some(&'(') => Some(
@@ -322,21 +327,38 @@ fn scan(text: &str, flow: ValueFlow) -> Option<BoundedSubstitutions> {
                         Some(close) => close,
                         None => {
                             read_the_clock = true;
-                            clock::clock_arithmetic_close(&chars, index)?
+                            clock::number_arithmetic_close(&chars, index, &mut programs, |count| {
+                                inner_programs(count, flow)
+                            })?
                         }
                     },
                 ),
                 _ => None,
             };
-            if read_the_clock {
-                programs.insert("date".to_owned());
-            }
             let close = match arithmetic {
                 Some(close) => close,
                 None => closing_parenthesis(&chars, index + 2)?,
             };
             // `echo "secs=$(( … ))"` hands a number to `echo` inside an
             // argument that only looks like an assignment.
+            if arithmetic.is_none()
+                && flow == ValueFlow::Assignments
+                && login::keeps_the_forge_login(
+                    &words,
+                    &quoted,
+                    &word,
+                    &chars[index + 2..close].iter().collect::<String>(),
+                )
+            {
+                // Every program the text starts may read the login, so each
+                // counts as receiving it.
+                programs.insert("gh".to_owned());
+                receivers.extend(named_words(text));
+                word.push_str(login::STORED);
+                out.push_str(login::STORED);
+                index = close + 1;
+                continue;
+            }
             let argument =
                 arithmetic.is_some() && is_assignment(&word) && follows_a_program(&words, &quoted);
             let receiver = receiving_program(
@@ -703,9 +725,33 @@ fn value_consumers(text: &str, names: &BTreeSet<String>) -> Option<BTreeSet<Stri
             receiver = Some(name);
             break;
         }
-        consumers.insert(receiver?);
+        match receiver {
+            Some(receiver) => {
+                consumers.insert(receiver);
+            }
+            None if assigns_followed_names(&piece, &names) => {}
+            None => return None,
+        }
     }
     Some(consumers)
+}
+
+/// Whether a statement only puts values in names `names` already follows, as
+/// `n=$((n+1))` does: no program receives the value there and it gains no
+/// second name. `U=$T` copies it to one this reader does not follow, and
+/// after `command`, `builtin` or `nohup` the word names a program.
+fn assigns_followed_names(piece: &str, names: &BTreeSet<String>) -> bool {
+    let mut words = piece
+        .split_whitespace()
+        .skip_while(|word| {
+            SHELL_PREFIXES.contains(word) && !matches!(*word, "command" | "builtin" | "nohup")
+        })
+        .peekable();
+    words.peek().is_some()
+        && words.all(|word| {
+            word.split_once('=')
+                .is_some_and(|(name, _)| names.contains(name))
+        })
 }
 
 /// The name a `for NAME in WORDS` header binds, when the statement is exactly
@@ -1022,9 +1068,13 @@ fn inner_programs(inner: &str, flow: ValueFlow) -> Option<Vec<String>> {
     } else {
         quoted_literals_masked(inner)
     };
+    // A `$` inside single quotes is a character the program reads, so the
+    // names are read with single-quoted text masked: `grep -c '^M$'` ends its
+    // pattern with an anchor, not with an ANSI-C quote. Every other `$` is
+    // read as written, a double-quoted `"${X@P}"` included.
     if unquoted.contains(['`', '<', '>', '(', ')', '\n', '#'])
         || inner.contains("$(")
-        || !expansions_are_names(inner)
+        || !expansions_are_names(&mask::single_quoted_masked(inner))
     {
         return None;
     }
@@ -1081,11 +1131,18 @@ fn inner_programs(inner: &str, flow: ValueFlow) -> Option<Vec<String>> {
     {
         return None;
     }
+    let mut scripts = Vec::new();
     for command in split_commands(&plain)? {
         let Some(first) = command.split_whitespace().next() else {
             continue;
         };
-        let first = first.trim_matches(['\'', '"']);
+        // `~/bin/tool` and `$HOME/bin/tool` name the program `tool` in a
+        // fixed folder, as they do outside a substitution.
+        let raw = first.trim_matches(['\'', '"']);
+        let first = raw
+            .strip_prefix("~/")
+            .or_else(|| raw.strip_prefix("$HOME/"))
+            .unwrap_or(raw);
         let name = program_name(first);
         if first.is_empty()
             || first.starts_with('-')
@@ -1098,6 +1155,17 @@ fn inner_programs(inner: &str, flow: ValueFlow) -> Option<Vec<String>> {
         {
             return None;
         }
+        // `$(bash check.sh)` runs the named file, as `bash check.sh` does on
+        // its own. The caller reads that file, or refuses the text.
+        let operands: Vec<String> = command
+            .split_whitespace()
+            .skip(1)
+            .map(str::to_owned)
+            .collect();
+        if flow == ValueFlow::Assignments && runs_a_named_script(&name, &operands) {
+            scripts.push(name);
+            continue;
+        }
         programs.push(name);
     }
     if flow == ValueFlow::Assignments
@@ -1108,6 +1176,7 @@ fn inner_programs(inner: &str, flow: ValueFlow) -> Option<Vec<String>> {
         return None;
     }
     programs.extend(filters);
+    programs.extend(scripts);
     (!programs.is_empty()).then_some(programs)
 }
 
@@ -1353,6 +1422,8 @@ fn quoted_literals_masked(inner: &str) -> String {
                     double = false;
                     out.push(character);
                 }
+                // `"x$"`: a `$` the closing quote follows is a character.
+                '$' if chars.get(index + 1) == Some(&'"') => out.push('_'),
                 '$' | '`' => out.push(character),
                 '\\' if matches!(chars.get(index + 1), Some('$' | '`' | '"' | '\\' | '\n')) => {
                     out.push(character)

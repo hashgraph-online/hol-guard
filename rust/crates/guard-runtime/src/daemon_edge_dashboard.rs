@@ -32,7 +32,7 @@ const ROOT_STATIC_FILES: [&str; 4] = [
     "/favicon-32x32.png",
 ];
 /// `_is_dashboard_route`'s exact paths.
-const DASHBOARD_ROUTES: [&str; 21] = [
+const DASHBOARD_ROUTES: [&str; 23] = [
     "/",
     "/home",
     "/dashboard",
@@ -50,6 +50,8 @@ const DASHBOARD_ROUTES: [&str; 21] = [
     "/vault",
     "/cigar",
     "/swarm",
+    "/clusters",
+    "/networks",
     "/about",
     "/protection/repair",
     "/requests",
@@ -87,6 +89,10 @@ fn is_dashboard_route(path: &str) -> bool {
         || path.starts_with("/requests/")
         || path.starts_with("/apps/")
         || path.starts_with("/extensions/")
+        || path
+            .strip_prefix("/clusters/")
+            .or_else(|| path.strip_prefix("/networks/"))
+            .is_some_and(|segment| !segment.is_empty() && !segment.contains('/'))
         || (path.starts_with("/approvals/") && !path.ends_with("/decision"))
 }
 

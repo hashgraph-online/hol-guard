@@ -64,6 +64,7 @@ def runtime_session_over_urllib(
 
 def _post_runtime_session(guard_home: Path, auth_context: dict[str, object], session: dict[str, object]) -> object:
     from codex_plugin_scanner.guard.runtime import runner
+    from codex_plugin_scanner.guard.runtime.sync_retry_delay import parse_retry_after_header
     from codex_plugin_scanner.guard.store import GuardStore
     from tests.support import cloud_sync_transport
 
@@ -102,8 +103,13 @@ def _post_runtime_session(guard_home: Path, auth_context: dict[str, object], ses
             "runtime_device_id": session.get("deviceId"),
         }
         if error.code == 429:
-            summary["retry_after_seconds"] = runner._parse_retry_after_header(error)
-        GuardStore(guard_home).set_sync_payload("runtime_session_summary", summary, recorded_at)
+            summary["retry_after_seconds"] = parse_retry_after_header(error)
+        store = GuardStore(guard_home)
+        previous = store.get_sync_payload("runtime_session_summary")
+        machine = previous.get("runtime_device_id") if isinstance(previous, dict) else None
+        if isinstance(machine, str) and machine.strip():
+            summary["runtime_device_id"] = machine
+        store.set_sync_payload("runtime_session_summary", summary, recorded_at)
         return {"status": "skipped", "summary": summary}
     except OSError as error:
         raise RuntimeError(runner._sync_url_error_message(error)) from error

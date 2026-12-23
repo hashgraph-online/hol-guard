@@ -62,6 +62,9 @@ const TARGET_LABELS: Record<string, string> = {
   "site-group": "Routine actions on a site and its related sites",
   "site-category": "One kind of action on one site",
   "session-site": "One site, this browser session only",
+  "own-browser-session": "Your own browser, this agent session only",
+  "own-browser": "Your own browser, until you remove it",
+  "session-site-read": "Opening and reading one site, this browser session only",
   "site-verb": "One action on one site",
   "deny-site": "Blocked on one site",
   "deny-site-group": "Blocked on a site and its related sites",
@@ -160,7 +163,9 @@ export function hiddenSitesNote(count: number, decision: "allow" | "block"): str
 /** BP-T171: the count line under a site that asks. */
 export function promptCountText(count: BrowserPromptCountRow): string {
   const times = count.raised === 1 ? "once" : `${count.raised} times`;
-  return `Guard asked ${times} on this site. You allowed ${count.allowed} and denied ${count.denied}.`;
+  const asked = `Guard asked ${times} on this site. You allowed ${count.allowed} and denied ${count.denied}.`;
+  if (count.expired === 0) return asked;
+  return `${asked} ${count.expired === 1 ? "1 card" : `${count.expired} cards`} expired with no answer.`;
 }
 
 /** The covering grant, offered only as advice: it is filed from the next card, never from here. */
@@ -203,7 +208,24 @@ const ERROR_COPY: Record<string, string> = {
   browser_store_unavailable: "Guard could not read its browser records. Try again in a moment.",
   browser_site_group_not_registrable: "Name the site group by its registrable domain, for example example.test.",
   invalid_request: "Guard could not read that site. Use a full origin such as https://shop.example.test.",
+  browser_session_not_found: "That session is no longer listed. It may have ended.",
+  browser_session_already_stopped: "That session is already stopped.",
+  browser_ask_not_found: "That card is no longer waiting. It was answered or asked again already.",
+  browser_ask_already_asked_again: "Guard already asked again once. Ask the agent to try the action again.",
 };
+
+const INTENT_LABEL: Record<string, string> = {
+  "browser.navigation": "Open a page",
+  "browser.interact": "Click or type on a page",
+  "browser.inspect": "Read a page",
+  "browser.transfer": "Download or upload a file",
+  "browser.privileged": "Run a privileged browser action",
+};
+
+/** BPN-T031: what the expired card asked about, in words. */
+export function intentLabel(intent: string): string {
+  return INTENT_LABEL[intent] ?? intent;
+}
 
 export function browserErrorMessage(code: string): string {
   return ERROR_COPY[code] ?? "Guard could not finish that. Try again.";

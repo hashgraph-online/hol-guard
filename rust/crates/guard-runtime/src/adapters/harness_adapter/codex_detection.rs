@@ -129,8 +129,8 @@ fn merge_workspace(ctx: &Ctx, workspace: &Path, detection: &mut Detection) -> St
     Ok(())
 }
 
-/// `extend_codex_runtime_inventory`: the home and workspace skills replace
-/// every detected skill.
+/// The native home and workspace skill inventory replaces every skill from
+/// initial Codex detection.
 fn replace_skills(ctx: &Ctx, detection: &mut Detection) -> Step<()> {
     let request = json!({
         "harness": "codex",

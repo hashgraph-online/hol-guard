@@ -25,7 +25,7 @@ from codex_plugin_scanner.guard.store import GuardStore
 from tests.benign_fp_gate_claude_outputs import GATE_SESSION
 from tests.benign_fp_gate_connectors import allow_ready_cli
 from tests.benign_fp_gate_fixture import BenignFixture, build_fixture, route_codex
-from tests.benign_fp_gate_projects import host_tool_path
+from tests.benign_fp_gate_launchers import host_tool_path
 from tests.fixture_root_reaper import claim_fixture_root, stop_processes_naming
 from tests.gauntlet_replay import (
     ENVIRONMENTS,
@@ -40,6 +40,7 @@ from tests.gauntlet_replay import (
     failure_reasons,
     judge,
     mcp_tool,
+    omp_session_fields,
     payload_input,
     source_ref_payload,
     write_global_gitconfig,
@@ -73,8 +74,6 @@ _ENFORCE_STALE = bool(os.environ.get("CI")) and sys.platform != "darwin"
 def replay_environment(
     request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
 ) -> Iterator[tuple[str, BenignFixture, HookWorker]]:
-    # macOS pytest temp dirs sit under /private/var, which real sessions never use for sibling
-    # worktrees; root the fixture under /tmp as a Linux runner and real developer hosts do.
     root = (
         claim_fixture_root(f"gauntlet-replay-{request.param}-")
         if sys.platform == "darwin"
@@ -131,6 +130,7 @@ def _payload(case: ReplayCase, fixture: BenignFixture) -> dict[str, object]:
         "cwd": str(fixture.cwd(case.cwd)),
         "guard_execution_environment": collect_hook_execution_environment(),
     }
+    payload.update(omp_session_fields(case.case_id, fixture.home))
     if case.tool_response is not None:
         payload["tool_response"] = case.tool_response
     if case.mcp_server is not None:

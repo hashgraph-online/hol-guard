@@ -1,35 +1,44 @@
 //! `hol-guard browser`: explain a browser tool call, report a review that should not have asked,
-//! and the `status`, `sites` and `grants` commands of `browser-state`.
+//! say why a stored browser review asked (`why`), and the `status`, `sites`, `grants`
+//! and `stop` commands of `browser-state`, and `secret`. `why` reads one stored approval read-only, like `report-prompt`.
 //!
 //! The Python CLI finds this runtime, resolves the Guard home and hands every word here. `explain`
 //! and `report-prompt` run in this process: `explain` projects the call through the named shipped
 //! driver profile and evaluates it under the default policy, `report-prompt` reads one stored
 //! approval and prints an anonymized case skeleton. Neither writes anything or reads a saved
-//! approval, grant or setting as a decision. `status`, `sites` and `grants` go to `browser-state`.
+//! approval, grant or setting as a decision. `status`, `sites`, `grants` and
+//! `stop` go to `browser-state`.
 
 use std::io::Write;
 
 use serde_json::{json, Map, Value};
 
 use crate::{
-    browser_connect_cli, browser_explain_command, browser_relay_cli, browser_report_prompt_command,
-    browser_state_cli,
+    browser_connect_cli, browser_doctor, browser_explain_command, browser_relay_cli,
+    browser_report_prompt_command, browser_secrets_cli, browser_state_cli, browser_why_command,
 };
 
 #[path = "browser_cli_args.rs"]
 mod args;
+#[cfg(test)]
+#[path = "browser_cli_connect_tests.rs"]
+mod connect_tests;
 #[path = "browser_cli_render.rs"]
 mod render;
 #[cfg(test)]
 #[path = "browser_cli_tests.rs"]
 mod tests;
 
+#[cfg(test)]
+#[path = "browser_cli_card_tests.rs"]
+mod card_tests;
+
 use args::{Action, Parsed};
 
 pub(crate) const COMMAND: &str = "browser";
 
 /// The words that belong to `browser-state`.
-const STATE_COMMANDS: [&str; 3] = ["status", "sites", "grants"];
+const STATE_COMMANDS: [&str; 4] = ["status", "sites", "grants", "stop"];
 
 /// A refusal shown as `code: message`, or as the JSON error object.
 #[derive(Debug, PartialEq)]
@@ -49,6 +58,9 @@ fn failure(code: &str, message: &str) -> Failure {
 pub(crate) fn run(argv: &[String]) -> i32 {
     if state_command(argv) {
         return browser_state_cli::run(argv);
+    }
+    if browser_secrets_cli::is_secret(argv) {
+        return browser_secrets_cli::run(argv);
     }
     if browser_relay_cli::is_relay(argv) {
         return browser_relay_cli::run(argv);
@@ -92,20 +104,41 @@ fn execute(argv: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32 {
             return 2;
         }
     };
-    if let Action::Connect { driver, harness } = &command.action {
+    if let Action::Connect {
+        driver,
+        harness,
+        pin,
+    } = &command.action
+    {
         let home = command.guard_home.as_deref();
-        return browser_connect_cli::run(home, driver, harness, command.json, out, err);
+        let request = browser_connect_cli::Request {
+            driver,
+            harness,
+            pin: pin.as_deref(),
+        };
+        return browser_connect_cli::run(home, &request, command.json, out, err);
+    }
+    if let Action::Doctor { harness } = &command.action {
+        return doctor(
+            command.guard_home.as_deref(),
+            harness.as_deref(),
+            command.json,
+            out,
+            err,
+        );
     }
     let result = match &command.action {
         Action::Explain {
             driver,
             tool,
             arguments,
-        } => explain(driver, tool, arguments),
+            card,
+        } => explain(driver, tool, arguments, *card),
         Action::ReportPrompt { request_id } => {
             report_prompt(command.guard_home.as_deref(), request_id)
         }
-        Action::Connect { .. } => return 2,
+        Action::Why { request_id } => why(command.guard_home.as_deref(), request_id),
+        Action::Connect { .. } | Action::Doctor { .. } => return 2,
     };
     match result {
         Ok(answer) if command.json => {
@@ -114,14 +147,63 @@ fn execute(argv: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32 {
         }
         Ok(answer) => {
             let text = match command.action {
+                Action::Explain { card: true, .. } => render::card(&answer),
                 Action::Explain { .. } => render::explained(&answer),
-                Action::ReportPrompt { .. } | Action::Connect { .. } => render::report(&answer),
+                Action::Why { .. } => render::why(&answer),
+                Action::ReportPrompt { .. } | Action::Connect { .. } | Action::Doctor { .. } => {
+                    render::report(&answer)
+                }
             };
             let _ = out.write_all(text.as_bytes());
             0
         }
         Err(refusal) => fail(&refusal, command.json, out, err),
     }
+}
+
+/// `doctor`: the checks for each connected driver; 1 when any failed.
+fn doctor(
+    guard_home: Option<&str>,
+    harness: Option<&str>,
+    json: bool,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> i32 {
+    if let Some(harness) = harness {
+        if !crate::browser_driver_connect::HARNESSES
+            .iter()
+            .any(|(slug, _)| *slug == harness)
+        {
+            let refusal = failure("harness_unknown", "Name claude-code, codex or cursor.");
+            return fail(&refusal, json, out, err);
+        }
+    }
+    let Some(environment) = crate::browser_driver_connect::Environment::current() else {
+        let refusal = failure("home_unavailable", "The home folder could not be found.");
+        return fail(&refusal, json, out, err);
+    };
+    let procs = crate::browser_driver_running::processes();
+    let approval_center = guard_home.is_some_and(|home| {
+        crate::daemon_policy_authority::approval_center_daemon_url(std::path::Path::new(home))
+            .is_some()
+    });
+    let probe = browser_doctor::Probe {
+        environment: &environment,
+        procs: &procs,
+        approval_center,
+    };
+    let sections = browser_doctor::diagnose(&probe, harness);
+    let healthy = browser_doctor::healthy(&sections);
+    if json {
+        let rows: Vec<Value> = sections
+            .iter()
+            .map(browser_doctor::Section::to_json)
+            .collect();
+        let _ = writeln!(out, "{}", json!({"ok": healthy, "sections": rows}));
+    } else {
+        let _ = out.write_all(browser_doctor::render(&sections).as_bytes());
+    }
+    i32::from(!healthy)
 }
 
 fn fail(refusal: &Failure, json: bool, out: &mut dyn Write, err: &mut dyn Write) -> i32 {
@@ -137,7 +219,7 @@ fn fail(refusal: &Failure, json: bool, out: &mut dyn Write, err: &mut dyn Write)
 /// The longest `--args` value read, in bytes.
 const MAX_ARGUMENTS_BYTES: usize = 64 * 1024;
 
-fn explain(driver: &str, tool: &str, raw: &str) -> Result<Map<String, Value>, Failure> {
+fn explain(driver: &str, tool: &str, raw: &str, card: bool) -> Result<Map<String, Value>, Failure> {
     if raw.len() > MAX_ARGUMENTS_BYTES {
         return Err(failure("arguments_invalid", "--args is too long."));
     }
@@ -147,7 +229,8 @@ fn explain(driver: &str, tool: &str, raw: &str) -> Result<Map<String, Value>, Fa
             "--args must be a JSON object.",
         ));
     };
-    let request = json!({"driver": driver.trim(), "tool": tool.trim(), "arguments": arguments});
+    let request =
+        json!({"driver": driver.trim(), "tool": tool.trim(), "arguments": arguments, "card": card});
     let reply = browser_explain_command::run_command(request.to_string().as_bytes());
     answer(reply, "browser_explain", "The call could not be explained.")
 }
@@ -165,6 +248,19 @@ fn report_prompt(
         reply,
         "browser_report_prompt",
         "The approval could not be reported.",
+    )
+}
+
+fn why(guard_home: Option<&str>, request_id: &str) -> Result<Map<String, Value>, Failure> {
+    let Some(guard_home) = guard_home else {
+        return Err(failure("guard_home_invalid", "Guard home is not set."));
+    };
+    let request = json!({"guard_home": guard_home, "request_id": request_id.trim()});
+    let reply = browser_why_command::run_command(request.to_string().as_bytes());
+    answer(
+        reply,
+        "browser_why",
+        "The browser review could not be explained.",
     )
 }
 

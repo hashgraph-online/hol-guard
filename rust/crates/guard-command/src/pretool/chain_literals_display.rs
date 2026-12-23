@@ -22,21 +22,29 @@
 //! - a redirection operator stands ahead of it in the same command, so the
 //!   value could name the file a redirection opens;
 //! - anything earlier in the chain could change what the inner command
-//!   reads (`cd`, an assignment, `alias`, a function definition), since the
-//!   inner command is judged where the chain starts;
+//!   reads (`cd`, an assignment to a name the shell or a program reads,
+//!   `alias`, a function definition), since the inner command is judged
+//!   where the chain starts. A plain lowercase scalar such as `n=1` reaches
+//!   neither, so it steers nothing (`unread_scalar`);
 //! - the inner command expands a variable or a substitution of its own,
-//!   which judging it alone would not resolve as the shell does;
+//!   which judging it alone would not resolve as the shell does. A `$`
+//!   inside single quotes is a plain character the program reads, as in
+//!   `awk '{print $2}'`, so it is not an expansion (`body`);
 //! - the command uses `$'...'` or `$"..."`, whose escapes this scan reads
 //!   differently from the shell, so the quoting state ahead of the slot
 //!   cannot be trusted;
 //! - grouping, a subshell, a process substitution or a redirection stands
 //!   ahead of the slot (`(`, `)`, `{`, `}`, `<`, `>`), where the word
-//!   boundaries are not the ones this scan reads;
+//!   boundaries are not the ones this scan reads. An earlier command's
+//!   stream sent to the null device or copied to another descriptor is read
+//!   whole and passed (`quiet`);
 //! - a loop keyword opens a body that runs again, in which case steering
 //!   written after the slot still runs before it on the next pass, so the
 //!   whole command is read for steering rather than the text ahead;
-//! - the print adds no text of its own (`printf '%s' "$(cat f)"`), so the
-//!   wrapper does nothing but put a second layer around the read;
+//! - the print adds no text of its own and the value is not in a complete
+//!   quoted word: `printf "$(cat f)"` makes the value the format. A complete
+//!   word, `echo "$(git rev-parse HEAD) $(date)"`, prints what the inner
+//!   commands print;
 //! - a `#` starts a word anywhere in the command, since a comment hides its
 //!   quotes from the shell and this scan would read them as live;
 //! - a `for` or `select` binds a name the shell reads for itself (`PATH`,
@@ -72,7 +80,7 @@ pub(super) fn display_slot(
     let body = &substitution.body;
     if substitution.kind != "dollar"
         || body.len() > MAX_BODY_CHARS
-        || body.contains('$')
+        || body::expands(body)
         || body.contains('`')
         || body.contains("<<")
         || body.contains('\n')
@@ -84,13 +92,20 @@ pub(super) fn display_slot(
     }
     let (mut single, mut double, mut escaped) = (false, false, false);
     let mut begins = 0usize;
+    let mut discarded = 0usize;
     for (at, &character) in chars.iter().enumerate().take(substitution.start) {
-        if spans.iter().any(|span| span.start <= at && at < span.end) {
+        if at < discarded || spans.iter().any(|span| span.start <= at && at < span.end) {
             continue;
         }
         if escaped {
             escaped = false;
             continue;
+        }
+        if !single && !double {
+            if let Some(end) = quiet::discarded_end(chars, at) {
+                discarded = end;
+                continue;
+            }
         }
         match character {
             '\\' if !single => escaped = true,
@@ -141,140 +156,20 @@ pub(super) fn display_slot(
         }
         _ => return false,
     };
-    labelled(chars, spans, begins, substitution, printf)
+    label::labelled(chars, spans, begins, substitution, printf)
+        || label::whole_quoted_value(chars, spans, substitution)
 }
 
-/// Whether the print adds text of its own to the value, as in `echo
-/// "version: $(...)"` or `printf 'lines: %s\n' "$(...)"`.
-///
-/// A bare `printf '%s' "$(cat f)"` or `echo "$(cat f)"` prints exactly what
-/// the inner command would print alone, so the wrapper adds nothing but a
-/// second layer around the read, and it keeps review. The label is looked
-/// for from the print's first argument to the quote that closes the value.
-/// Echo options, printf conversions, escapes, quotes and other substitutions
-/// are not a label.
-fn labelled(
+/// Whether `substitution` is printed from inside one complete double-quoted
+/// word, where `[`, `*`, `?` and `{` are characters the print shows rather
+/// than a pattern the shell or the command expands: `echo "[$(date)]"`.
+pub(super) fn printed_word(
     chars: &[char],
     spans: &[ShellCommandSubstitution],
-    begins: usize,
     substitution: &ShellCommandSubstitution,
-    printf: bool,
 ) -> bool {
-    let mut close = None;
-    let mut escaped = false;
-    for (at, &character) in chars.iter().enumerate().skip(substitution.end) {
-        if spans.iter().any(|span| span.start <= at && at < span.end) {
-            continue;
-        }
-        if escaped {
-            escaped = false;
-        } else if character == '\\' {
-            escaped = true;
-        } else if character == '"' {
-            close = Some(at);
-            break;
-        }
-    }
-    let Some(close) = close else {
-        return false;
-    };
-    let (mut single, mut double, mut escaped) = (false, false, false);
-    let mut words: Vec<String> = Vec::new();
-    let mut word = String::new();
-    for (at, &character) in chars.iter().enumerate().take(close).skip(begins) {
-        if spans.iter().any(|span| span.start <= at && at < span.end) {
-            continue;
-        }
-        if escaped {
-            escaped = false;
-            continue;
-        }
-        match character {
-            // An escape is not a label, quoted or not: printf reads `\n`
-            // in its format as a newline.
-            '\\' => escaped = true,
-            '\'' if !double => single = !single,
-            '"' if !single => double = !double,
-            c if c.is_ascii_whitespace() && !single && !double => {
-                if !word.is_empty() {
-                    words.push(std::mem::take(&mut word));
-                }
-            }
-            c => word.push(c),
-        }
-    }
-    if !word.is_empty() {
-        words.push(word);
-    }
-    let mut words = words.as_slice();
-    while let Some((first, rest)) = words.split_first() {
-        if matches!(first.as_str(), "do" | "then" | "else" | "!") {
-            words = rest;
-        } else {
-            break;
-        }
-    }
-    words
-        .iter()
-        .skip(1)
-        .filter(|word| printf || !word.starts_with('-'))
-        .any(|word| {
-            let text = if printf {
-                without_conversions(word)
-            } else {
-                word.clone()
-            };
-            text.chars().any(char::is_alphanumeric)
-        })
-}
-
-/// Whether every conversion in a printf `format` only prints its argument
-/// as text.
-///
-/// zsh evaluates the argument of a numeric conversion (`%d`, `%x`, `%f`, ...)
-/// and of a `*` width or precision as an arithmetic expression, which can
-/// assign a variable or run a command substitution held in the value. zsh's
-/// `%n` stores a count in the variable its argument names, and a length
-/// modifier (`%ls`) is syntax this scan does not read. Each of these keeps
-/// the print out of the display slot. `%%` is a literal percent.
-pub(super) fn plain_format(format: &str) -> bool {
-    let mut characters = format.chars().peekable();
-    while let Some(character) = characters.next() {
-        if character != '%' {
-            continue;
-        }
-        while characters
-            .next_if(|c| matches!(c, '-' | '+' | ' ' | '#' | '0'..='9' | '.'))
-            .is_some()
-        {}
-        if characters.next_if(|c| "%bcqs".contains(*c)).is_none() {
-            return false;
-        }
-    }
-    true
-}
-
-/// `word` with its printf conversions (`%s`, `%-10.3d`, `%%`) removed.
-fn without_conversions(word: &str) -> String {
-    let mut text = String::with_capacity(word.len());
-    let mut characters = word.chars().peekable();
-    while let Some(character) = characters.next() {
-        if character != '%' {
-            text.push(character);
-            continue;
-        }
-        while characters
-            .next_if(|c| matches!(c, '-' | '+' | ' ' | '#' | '0'..='9' | '.' | '*'))
-            .is_some()
-        {}
-        if characters
-            .next_if(|c| c.is_ascii_alphabetic() || *c == '%')
-            .is_none()
-        {
-            text.push(character);
-        }
-    }
-    text
+    label::whole_quoted_value(chars, spans, substitution)
+        && display_slot(chars, spans, substitution)
 }
 
 /// The complete words of `segment` that end before the substitution, with
@@ -327,15 +222,18 @@ fn unquoted_words(
 }
 
 /// Whether the text ahead of `end` could change what the inner command reads
-/// once it runs: a directory change, an assignment, a function definition or
-/// a builtin that rebinds names. The inner command is judged where the chain
+/// once it runs: a directory change, an assignment other than a plain
+/// lowercase scalar, a function definition or a builtin that rebinds names. The inner command is judged where the chain
 /// starts, so any of these leaves that judgement about a different command.
+/// The `cd` the chain opens with is the exception: the inner command is
+/// judged behind it (see [`entered`]).
 fn steered(chars: &[char], spans: &[ShellCommandSubstitution], end: usize) -> bool {
     let (mut single, mut double, mut escaped) = (false, false, false);
     let mut word = String::new();
     let mut previous = ' ';
     let mut words: Vec<String> = Vec::new();
-    for (at, &character) in chars.iter().enumerate().take(end) {
+    let entry = entered::entry_end(chars);
+    for (at, &character) in chars.iter().enumerate().take(end).skip(entry) {
         if spans.iter().any(|span| span.start <= at && at < span.end) {
             word.push('x');
             continue;
@@ -373,7 +271,11 @@ fn steered(chars: &[char], spans: &[ShellCommandSubstitution], end: usize) -> bo
             }
             c => word.push(c),
         }
-        if !quoted && character == '=' && assignment_head(&word) {
+        if !quoted
+            && character == '='
+            && assignment_head(&word)
+            && !unread_scalar(&word, chars.get(at + 1).copied())
+        {
             return true;
         }
         if !character.is_ascii_whitespace() {
@@ -428,6 +330,18 @@ fn loop_name(name: &str) -> bool {
         .is_some_and(|first| first.is_ascii_lowercase() || first == '_')
         && characters.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
         && !TIED_NAMES.split_ascii_whitespace().any(|tied| tied == name)
+}
+
+/// Whether `word`, an assignment head such as `n=`, sets a plain scalar that
+/// neither the shell nor a program reads for itself: a lowercase name a loop
+/// may bind that [`super::super::ordinary_shell_variable`] accepts, and no array.
+/// `next` is the character after the `=`. The substitution body never
+/// expands a name (`body::expands`), so such a value cannot reach it.
+fn unread_scalar(word: &str, next: Option<char>) -> bool {
+    let Some(name) = word.strip_suffix('=') else {
+        return false;
+    };
+    loop_name(name) && next != Some('(') && super::super::ordinary_shell_variable(name)
 }
 
 /// zsh's lowercase arrays tied to the variables it reads for itself.
@@ -529,8 +443,33 @@ fn looped(chars: &[char], spans: &[ShellCommandSubstitution]) -> bool {
     })
 }
 
+#[path = "chain_literals_display_quiet.rs"]
+mod quiet;
+
+#[cfg(test)]
+#[path = "chain_literals_display_quiet_tests.rs"]
+mod quiet_tests;
+
+#[path = "chain_literals_display_label.rs"]
+mod label;
+
+pub(super) use label::plain_format;
+
+#[path = "chain_literals_display_body.rs"]
+mod body;
+
+#[path = "chain_literals_display_entered.rs"]
+pub(super) mod entered;
+
 #[path = "chain_literals_compared.rs"]
 pub(super) mod compared;
 
+#[path = "chain_literals_arithmetic.rs"]
+pub(super) mod arithmetic;
+
 #[path = "chain_literals_gh_endpoint.rs"]
 pub(super) mod gh_endpoint;
+
+#[cfg(test)]
+#[path = "chain_literals_display_scalar_tests.rs"]
+mod scalar_tests;

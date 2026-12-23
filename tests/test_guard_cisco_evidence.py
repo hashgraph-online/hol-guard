@@ -156,7 +156,12 @@ def test_mcp_scanner_skips_without_a_child_when_there_is_no_mcp_configuration(mo
     ("mode", "message"),
     [
         ("auto", "Cisco MCP scanner not installed; deep MCP scan skipped."),
-        ("on", "Cisco MCP scanner is required but not installed. Ensure package dependencies are installed."),
+        (
+            "on",
+            "Cisco MCP scanning was requested but the analyzer is unavailable. Use the repository's scanner "
+            "Docker image or install the cisco-mcp dependency group in a source checkout with Python 3.11.4 "
+            "or later, then rerun the scan.",
+        ),
     ],
 )
 def test_mcp_scanner_reports_a_missing_scanner_without_a_child(

@@ -1,6 +1,6 @@
-"""Fixture roots under /tmp that cannot outlive the test run that made them.
+"""Fixture roots that cannot outlive the test run that made them.
 
-The replay gates root their fixture home under /tmp on macOS and start native
+The replay gates create a private fixture home on macOS and start native
 runtimes there: a daemon, residents and resident clients whose guard home sits
 inside the root. The fixture stops them in its ``finally``, but a run that is
 killed (a cancelled job, a closed terminal, a timeout) never gets there, and
@@ -29,8 +29,20 @@ OWNER_FILE = ".fixture-owner-pid"
 UNOWNED_STALE_SECONDS = 6 * 60 * 60
 
 
-def claim_fixture_root(prefix: str, parent: str = "/tmp") -> Path:
+def claim_fixture_root(prefix: str, parent: str | None = None) -> Path:
     """A new fixture root under ``parent``, after reaping abandoned ones."""
+    if parent is None:
+        # PATH tools need trusted ancestors, and the simulated home must not
+        # inherit the checkout's Git root or its workspace permissions.
+        home = Path.home()
+        base = home / "guard-gate-fixtures"
+        for directory, forbidden in ((home, 0o022), (base, 0o077)):
+            if directory == base:
+                base.mkdir(mode=0o700, exist_ok=True)
+            info = directory.lstat()
+            if directory.is_symlink() or info.st_uid != os.getuid() or info.st_mode & forbidden:
+                raise PermissionError("Gate fixtures need a private directory")
+        parent = str(base)
     reap_abandoned_roots(prefix, parent)
     root = Path(tempfile.mkdtemp(prefix=prefix, dir=parent)).resolve()
     (root / OWNER_FILE).write_text(owner_record(os.getpid()), encoding="utf-8")
@@ -42,7 +54,7 @@ def owner_record(pid: int) -> str:
     return f"{pid} {_start_time(pid)}"
 
 
-def reap_abandoned_roots(prefix: str, parent: str = "/tmp") -> list[Path]:
+def reap_abandoned_roots(prefix: str, parent: str) -> list[Path]:
     reaped: list[Path] = []
     for root in sorted(Path(parent).glob(f"{prefix}*")):
         if root.is_symlink() or not root.is_dir() or not _abandoned(root):

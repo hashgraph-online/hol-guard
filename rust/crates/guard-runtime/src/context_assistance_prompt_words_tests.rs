@@ -175,6 +175,25 @@ fn a_stop_word_written_as_code_is_kept() {
     );
 }
 
+/// A stop word that is only a piece of a name finds code everywhere, so it is
+/// left out, while the name and its other pieces stay.
+#[test]
+fn a_stop_word_inside_a_name_is_left_out() {
+    let found = marked_terms("Copy `plan_from` into starts_on, then drop get_new_plan().");
+    for (name, whole) in [("planfrom", true), ("plan", false), ("getnewplan", true)] {
+        assert!(
+            found.contains(&(name.to_owned(), whole)),
+            "{name}: {found:?}"
+        );
+    }
+    for piece in ["from", "get", "new"] {
+        assert!(
+            !found.iter().any(|(word, _)| word == piece),
+            "{piece}: {found:?}"
+        );
+    }
+}
+
 /// A sentence a docstring or comment wraps is still the one the prompt
 /// quotes on one line.
 #[test]

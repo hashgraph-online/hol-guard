@@ -24,6 +24,7 @@ import { guardActionPresentation } from "./guard-action";
 import { buildEvidenceItems, buildTopAlertItems } from "./review-evidence";
 import { explainMcpCall } from "./mcp-call/explain-mcp-call";
 import { simpleMcpChoiceApplies } from "./mcp-call/mcp-decision-choice";
+import { browserAlwaysAllowLabel } from "./mcp-call/browser-card";
 import { ReviewDecisionControls } from "./review-decision-controls";
 import { decisionButtonLabels, resolvedActionCopy } from "./review-decision-labels";
 import { buildWhatWouldHappen, PrimaryActionCard } from "./review-states";
@@ -88,6 +89,8 @@ export function ReviewDecisionCard(props: {
   // A bounded grant rides on the exact-call allow only, never on a remembered or broader scope.
   const grantSuppressed = rememberExactAction || watchOnlyObservation || allowScope !== "artifact";
   const grant = useTemporaryMcpGrant(item, decisionSubjectKey, grantSuppressed);
+  // The site grant is filed only when the card names it; otherwise Always saves the exact call.
+  const siteAlwaysFields = item && browserAlwaysAllowLabel(item) !== null ? grant.alwaysFields : null;
   const siteDeny = useBrowserSiteDeny(item, decisionSubjectKey, blockScope === "artifact" && !watchOnlyObservation);
 
   useEffect(() => {
@@ -147,8 +150,8 @@ export function ReviewDecisionCard(props: {
     hasAllowScope,
     canSubmitAllow,
     watchOnlyObservation,
-    rememberExactAction,
-    allowGrantFields: grant.fields, blockGrantFields: siteDeny.fields,
+    rememberExactAction: rememberExactAction && siteAlwaysFields === null,
+    allowGrantFields: (rememberExactAction && siteAlwaysFields) || grant.fields, blockGrantFields: siteDeny.fields,
     extensionDialogActive,
     decisionContractKey,
     decisionSubjectKey,
@@ -355,7 +358,7 @@ export function ReviewDecisionCard(props: {
 
         {resolutionBlockReason === null && resolved === null && (
           <ReviewDecisionControls
-            simpleMcp={simpleMcp}
+            simpleMcp={simpleMcp} alwaysAllowLabel={browserAlwaysAllowLabel(item)}
             commonScopeOptions={commonScopeOptions}
             broaderScopeOptions={broaderScopeOptions}
             advancedScopeOptions={advancedScopeOptions}

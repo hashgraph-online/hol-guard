@@ -10,8 +10,7 @@
 //! One standalone assignment is read at a time. Its substitution is judged as
 //! a command of its own, and written in place of the assignment, where it
 //! runs as the same single pipeline, so rules that read the chain in order
-//! still see it there. Each
-//! later `$NAME` or `${NAME}` is then written as the substitution itself, so
+//! still see it there. Each later `$NAME` or `${NAME}` is then written as the substitution itself, so
 //! the slot it fills is judged by the same rules as the substitution written
 //! there directly, or, as the argument of an `echo`, as the printed stand-in
 //! (the value is what the judged command already printed). A use no slot
@@ -35,16 +34,18 @@
 //!   runs (see [`plain_name`]);
 //! - the substitution expands anything but a literal an earlier assignment
 //!   bound (written out as the literal projection writes it, bare when the
-//!   shell reads it the same way bare), nests a
-//!   substitution, reads a heredoc, spans lines or holds an unquoted pattern
-//!   character (`*`, `?`, `[`);
+//!   shell reads it the same way bare), nests a substitution, reads a
+//!   heredoc, spans lines or holds an unquoted pattern with no `/` before it;
 //! - the name appears anywhere except as `$NAME` or `${NAME}` after the
-//!   assignment and while it holds: assigned again, modified, sliced, escaped,
-//!   inside another substitution or a heredoc body;
+//!   assignment and while it holds: assigned again (other than by a later
+//!   standalone assignment of a substitution, which ends it), modified,
+//!   sliced, escaped, inside another substitution or a heredoc body;
+//! - after `&&` ran it, the name is read past the end of that list by
+//!   anything but `echo`, as `cd src && P=$(ls); cat $P`;
 //! - the text has a comment or `$'...'` quoting, whose quotes this scan does
 //!   not read as the shell does.
 
-use super::{display, line_number, ShellCommandSubstitution};
+use super::{display, ShellCommandSubstitution};
 
 #[path = "chain_literals_assigned_scan.rs"]
 mod scan;
@@ -137,6 +138,16 @@ fn inline_span(
     } else {
         masked.len()
     };
+    // A later standalone assignment of the same name, as an unrolled loop
+    // writes `n=$(wc -l < a); echo "$n"; n=$(wc -l < b); echo "$n"`, ends
+    // this value: the expansions after it read the new one, which a later
+    // round reads out in turn.
+    let rebound = spans
+        .iter()
+        .filter(|other| other.start > assignment.value_end)
+        .filter_map(|other| self::assignment(chars, masked, spans, other))
+        .find(|other| other.name == assignment.name)
+        .map(|other| other.name_start);
     let substitution = format!("$({})", assignment.body);
     let begins = command_begins(masked, spans);
     let literal = single_quoted(masked, spans);
@@ -146,27 +157,42 @@ fn inline_span(
         // The substitution runs in a subshell, so a plain word in its own
         // text, such as `state` in `state=$(gh pr view --json state)`, can
         // neither read nor set the name. An expansion, a subscript or
-        // arithmetic, which reads a bare name, still refuses.
+        // arithmetic, which reads a bare name, still refuses. A letter after
+        // a backslash, as the `n` of `tr -d '\n'`, is an escape and names
+        // nothing.
         let own_word = at > assignment.name_start
             && at < assignment.value_end
             && !assignment.raw.contains("((")
             && matches!(
                 chars[at - 1],
-                ' ' | '\t' | '.' | ',' | '-' | '/' | '"' | '\'' | '='
+                ' ' | '\t' | '.' | ',' | '-' | '/' | '"' | '\'' | '=' | '%' | '\\'
             );
-        if at == assignment.name_start || own_word {
+        if at == assignment.name_start
+            || own_word
+            || quoted_escape(masked, spans, at)
+            || (at > assignment.value_end && word::plain(chars, spans, begins[at], at))
+            || rebound.is_some_and(|start| at >= start)
+        {
             continue;
         }
         if at <= assignment.value_end
-            || at >= scope_end
             || spans.iter().any(|span| span.start <= at && at < span.end)
             || literal[at]
         {
             return None;
         }
         let (start, end) = expansion(chars, at, assignment.name.len())?;
+        // Past the `&&` list the assignment may not have run, so the name
+        // may still hold the value it came in with. Printed by `echo`, that
+        // value is shown and never read as a program, an operand or a
+        // target, so the stand-in still describes it; anywhere else the
+        // chain stays opaque. The steering check reaches this read too, as
+        // a definition before it could turn the printer into a program.
         if echoed(masked, spans, begins[start], start) {
             edits.push((start, end, display::DISPLAY_VALUE.to_owned()));
+            last_inlined = last_inlined.max(end);
+        } else if at >= scope_end {
+            return None;
         } else {
             edits.push((start, end, substitution.clone()));
             last_inlined = last_inlined.max(end);
@@ -260,11 +286,10 @@ fn assignment(
         return None;
     }
     // A temporary path or a date already has a stand-in the chain reads.
-    if super::stand_in(body).is_some_and(|value| {
-        value != super::git_value::COMMIT_VALUE
-            && value != line_number::LINE_VALUE
-            && value != super::gh_id::ID_VALUE
-    }) {
+    if matches!(
+        super::stand_in(body),
+        Some(super::TEMPORARY_VALUE | super::DATE_VALUE)
+    ) {
         return None;
     }
     let quoted = span.start > 0 && masked[span.start - 1] == '"';
@@ -317,6 +342,38 @@ fn resolved(prefix: &str, body: &str) -> Option<String> {
 /// written in place of its assignment, could change that shell: a stage
 /// that starts with a steering word such as `cd` or `export`, a group, or an
 /// assignment. Inside `$(...)` each stays in the substitution's own subshell.
+/// Whether the name at `at` follows a backslash inside quotes, as the `n` of
+/// `printf '%s\n'` or `printf "%s\n"` before or after the assignment. Both
+/// quotes keep the backslash, so the program gets the two characters as
+/// written and the name is read only by a shell that reads the text again.
+fn quoted_escape(masked: &[char], spans: &[ShellCommandSubstitution], at: usize) -> bool {
+    if at == 0 || masked[at - 1] != '\\' {
+        return false;
+    }
+    let (mut single, mut double, mut escaped) = (false, false, false);
+    for (index, &character) in masked[..at - 1].iter().enumerate() {
+        if spans
+            .iter()
+            .any(|span| span.start <= index && index < span.end)
+        {
+            continue;
+        }
+        if escaped {
+            escaped = false;
+        } else if single {
+            single = character != '\'';
+        } else {
+            match character {
+                '\\' => escaped = true,
+                '\'' if !double => single = true,
+                '"' => double = !double,
+                _ => {}
+            }
+        }
+    }
+    single || double && !escaped
+}
+
 fn changes_shell(body: &str) -> bool {
     let chars: Vec<char> = body.chars().collect();
     let begins = command_begins(&chars, &[]);

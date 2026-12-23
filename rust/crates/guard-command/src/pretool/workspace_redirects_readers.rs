@@ -11,7 +11,8 @@
 //! Commands that run before the program have finished when it starts, so
 //! they cannot run anything it prepares. Only readers are taken, so they also
 //! write nothing the checks on the program's source and its local imports
-//! would miss: `ls`, `cat`, `head`, `tail`, `wc`, `grep`, `rg`, `pwd`, a
+//! would miss: `ls`, `cat`, `head`, `tail`, `wc`, `grep`, `rg`, `pwd`,
+//! `test` (also spelled `[`), a
 //! `sed -n` that only prints line ranges and Git's read-only subcommands, joined by `;`, `&&`, a newline or a pipe, with
 //! no redirect (in the raw text, not only the projection), substitution,
 //! variable, assignment or option that writes a file or starts another
@@ -31,15 +32,32 @@
 //! (`pytest`, `python -m pytest`, `python -m unittest`, `python tests/x.py`):
 //! the program could prepare what they run, but the sandbox bounds both the
 //! same way it bounds `python -c '…'; python -m pytest`, which already runs
-//! there. Other modules, `-c` text and options stay out. Git stays out of the tail: its configuration and
-//! attributes can name a pager, a diff driver or a monitor that the program
-//! may just have written. The trailing readers take no redirect either, so
-//! nothing they print reaches a file. The whole command still runs in the
-//! workspace sandbox.
+//! there. Other modules, `-c` text and options stay out. Git's read-only
+//! subcommands may follow as well (`python3 - <<'EOF' … EOF` and then
+//! `git diff`), with the options the lead refuses still refused. A pager, diff
+//! driver or monitor needs Git configuration to name it, and the sandbox
+//! denies writes to `.git/config` and hides the user's own configuration, so
+//! the program cannot add one. A driver the repository already names runs in
+//! the same sandbox, as it does after `python -c '…'; git diff` and after a
+//! test run, which already run there. The trailing readers take no redirect either, so
+//! nothing they print reaches a file. They may also be piped from the
+//! program on the heredoc's own first line (`python3 - <<'EOF' 2>&1 | grep
+//! -v Warning`), where the shell runs them beside it just the same. The
+//! whole command still runs in the workspace sandbox. Readers on both sides of
+//! one program keep their review (`readers_text`).
 
 use serde_json::Value;
+use std::path::Path;
 
-const READERS: &[&str] = &["ls", "cat", "head", "tail", "wc", "grep", "rg", "pwd"];
+#[path = "workspace_redirects_data_writes.rs"]
+mod data_writes;
+#[path = "workspace_redirects_readers_text.rs"]
+mod readers_text;
+use readers_text::Readers;
+
+const READERS: &[&str] = &[
+    "ls", "cat", "head", "tail", "wc", "grep", "rg", "pwd", "test", "[",
+];
 
 const GIT_READS: &[&str] = &[
     "diff",
@@ -60,11 +78,23 @@ const GIT_STARTS_OR_WRITES: &[&str] = &["--output", "--ext-diff"];
 /// while setting up hyperlinks, whether or not hyperlinks are on.
 const RG_STARTS: &[&str] = &["--pre", "--search-zip", "--hostname-bin"];
 
-/// Whether the program in `projected` is Python alone after a `cd` into the
-/// hook's directory or after plain readers, the two chains the projection
-/// hands to the workspace route.
-pub(super) fn python_after_lead(projected: &str, workspace: Option<&std::path::Path>) -> bool {
-    super::cd::python_after_cd(projected, workspace) || python_beside_readers(projected)
+/// Whether the program in `projected` is Python after a `cd` into the
+/// workspace, plain readers or writes of data files.
+pub(super) fn python_after_lead(projected: &str, workspace: Option<&Path>) -> bool {
+    super::cd::python_after_cd(projected, workspace)
+        || workspace.is_some_and(|root| super::subfolder::program_after_cd(projected, root))
+        || python_alone_or_chained(projected, workspace)
+}
+
+/// Whether `projected` is Python fed on standard input, alone, beside plain
+/// readers or after writes of data files.
+pub(super) fn python_alone_or_chained(projected: &str, workspace: Option<&Path>) -> bool {
+    crate::pretool::script_content::fed::python_alone(projected, workspace)
+        || python_beside_readers(projected)
+        || data_writes::after_projected(projected).is_some_and(|rest| {
+            crate::pretool::script_content::fed::python_alone(rest, workspace)
+                || python_beside_readers(rest)
+        })
 }
 
 /// Whether the lead of `projected` leaves the program where the checks on
@@ -77,23 +107,48 @@ pub(super) fn lead_admitted(
     command: &str,
     context: crate::pretool::PathContext<'_>,
 ) -> bool {
-    match readers_text(projected) {
+    let root = context.cwd.map(Path::new);
+    let written = root.and_then(|root| {
+        data_writes::after(command, projected, root, |program| {
+            crate::pretool::script_content::fed::stays_in_workspace(program, context)
+        })
+    });
+    if let Some((_, rest)) = written {
+        if crate::pretool::script_content::fed::python_alone(rest, root) {
+            return true;
+        }
+    }
+    let (command, projected) = written.unwrap_or((command, projected));
+    match Readers::of(projected) {
         Some(readers) => {
             readers.spelled_in(command)
-                && (context.ripgrep_config_absent || !runs_configured_ripgrep(readers.text()))
+                && (context.ripgrep_config_absent || !readers.run_configured_ripgrep())
         }
-        None => super::cd::enters_cwd(projected, context),
+        None => {
+            super::cd::python_after_cd(projected, root) && super::cd::enters_cwd(projected, context)
+        }
     }
 }
 
-/// [`lead_admitted`] for the sandbox, which runs in `workspace` and has no
-/// hook context: readers exactly as `command` runs them, or a `cd` to
-/// `workspace` itself. The sandbox confines whatever the readers start, so the
-/// ripgrep configuration the decision checked needs no second look here.
-pub(super) fn lead_runs_in(projected: &str, command: &str, workspace: &std::path::Path) -> bool {
-    match readers_text(projected) {
+/// [`lead_admitted`] for the sandbox, which has no hook context: readers
+/// exactly as `command` runs them, or a `cd` to `workspace` or a folder in it.
+/// The sandbox confines whatever the readers start, so neither the ripgrep
+/// configuration nor a data file's text gets a second look here.
+pub(super) fn lead_runs_in(projected: &str, command: &str, workspace: &Path) -> bool {
+    let written = data_writes::after(command, projected, workspace, |_| true);
+    if written.is_some_and(|(_, rest)| {
+        crate::pretool::script_content::fed::python_alone(rest, Some(workspace))
+    }) {
+        return true;
+    }
+    let (command, projected) = written.unwrap_or((command, projected));
+    match Readers::of(projected) {
         Some(readers) => readers.spelled_in(command),
-        None => super::cd::enters_workspace(projected, workspace),
+        None => {
+            (super::cd::python_after_cd(projected, Some(workspace))
+                && super::cd::enters_workspace(projected, workspace))
+                || super::subfolder::runs_in(projected, command, workspace)
+        }
     }
 }
 
@@ -122,63 +177,16 @@ fn shell_words(segment: &str) -> Vec<String> {
 const PRINTERS: &[&str] = &["echo", "printf"];
 
 /// Whether `projected` is Python fed on standard input standing next to
-/// plain readers, before them or after them.
+/// plain readers, before it or after it.
 pub(super) fn python_beside_readers(projected: &str) -> bool {
-    program_after_readers(projected).is_some() || readers_after_program(projected).is_some()
+    Readers::of(projected).is_some()
 }
 
-/// The readers `projected` runs around the program, as the raw text spells
-/// them: the lead before it, or the tail after it.
-fn readers_text(projected: &str) -> Option<Readers<'_>> {
-    if let Some(cut) = program_after_readers(projected) {
-        return Some(Readers::Lead(&projected[..cut]));
-    }
-    readers_after_program(projected).map(|cut| Readers::Tail(&projected[cut..]))
-}
-
-enum Readers<'a> {
-    Lead(&'a str),
-    Tail(&'a str),
-}
-
-impl Readers<'_> {
-    /// Whether `command` runs exactly these readers, at the same end.
-    fn spelled_in(&self, command: &str) -> bool {
-        match self {
-            Readers::Lead(lead) => command.trim_start().starts_with(lead),
-            Readers::Tail(tail) => command.trim_end().ends_with(tail.trim_end()),
-        }
-    }
-
-    fn text(&self) -> &str {
-        match self {
-            Readers::Lead(text) | Readers::Tail(text) => text,
-        }
-    }
-}
-
-/// The byte offset where the readers start when `projected` is Python fed on
-/// standard input as the whole first command, followed only by plain readers
-/// and printers. The offset is the separator that ends the program, so the
-/// tail is spelled exactly as the raw text ends.
-pub(super) fn readers_after_program(projected: &str) -> Option<usize> {
-    let commands = plain_commands(projected)?;
-    let ((program_start, program_end, _), tail) = commands.split_first()?;
-    let program = projected[*program_start..*program_end].trim();
-    (!tail.is_empty()
-        && crate::native_command_controls::python_stdin(program)
-        && tail
-            .iter()
-            .all(|(start, end, _)| trailing_reader(&projected[*start..*end])))
-    .then_some(*program_end)
-}
-
-/// Whether one command after the program is a plain reader or a printer.
-/// Git is not: see the module note.
+/// Whether one command after the program is a plain reader, a printer, or the
+/// project's tests: see the module note.
 fn trailing_reader(segment: &str) -> bool {
     let words = shell_words(segment);
     match words.first().map(String::as_str) {
-        Some("git") => false,
         Some(program) if PRINTERS.contains(&program) => true,
         _ if python_test_or_script(&words)
             && !crate::native_command_controls::python_stdin(segment) =>
@@ -221,9 +229,23 @@ fn python_test_or_script(words: &[String]) -> bool {
     }
 }
 
+/// Whether a comment starts at `index` and has a quote in it. The shell ends
+/// the comment at the newline and opens no quote, so reading that quote as one
+/// would hide the command on the next line.
+fn comment_holds_quote(bytes: &[u8], index: usize) -> bool {
+    let starts_word =
+        index == 0 || matches!(bytes[index - 1], b' ' | b'\t' | b'\n' | b';' | b'&' | b'|');
+    starts_word
+        && bytes[index..]
+            .iter()
+            .take_while(|byte| **byte != b'\n')
+            .any(|byte| matches!(byte, b'\'' | b'"'))
+}
+
 /// The commands of `projected` as `(start, end, piped)`, where `piped` says
 /// a pipe feeds the command. `None` when anything but plain words, quotes and
-/// the separators `;`, `&&`, a newline and a pipe appears.
+/// the separators `;`, `&&`, a newline and a pipe appears, or a comment
+/// holds a quote.
 fn plain_commands(projected: &str) -> Option<Vec<(usize, usize, bool)>> {
     let bytes = projected.as_bytes();
     let (mut quote, mut start, mut piped) = (None, 0usize, false);
@@ -249,6 +271,7 @@ fn plain_commands(projected: &str) -> Option<Vec<(usize, usize, bool)>> {
                 quote = Some(byte);
                 0
             }
+            b'#' if comment_holds_quote(bytes, index) => return None,
             b';' | b'\n' => 1,
             b'&' if bytes.get(index + 1) == Some(&b'&') => 2,
             b'|' if bytes.get(index + 1) != Some(&b'|') => 1,
@@ -278,22 +301,6 @@ fn plain_commands(projected: &str) -> Option<Vec<(usize, usize, bool)>> {
 /// `"TextWrapper\("`, so the words read here are the words it gets.
 fn literal_backslash(next: Option<&u8>) -> bool {
     next.is_some_and(|byte| !matches!(byte, b'$' | b'`' | b'"' | b'\\' | b'\n'))
-}
-
-/// The byte offset where the program starts when `projected` is plain
-/// readers followed by Python fed on standard input as the whole last
-/// command.
-pub(super) fn program_after_readers(projected: &str) -> Option<usize> {
-    let commands = plain_commands(projected)?;
-    let ((start, end, piped), lead) = commands.split_last()?;
-    let program = projected[*start..*end].trim();
-    (!lead.is_empty()
-        && !piped
-        && crate::native_command_controls::python_stdin(program)
-        && lead
-            .iter()
-            .all(|(start, end, _)| reader(&projected[*start..*end])))
-    .then_some(*start)
 }
 
 /// Whether one command of the lead is a plain reader. Empty commands, as
@@ -368,6 +375,16 @@ fn quote_spans_whitespace(segment: &str) -> bool {
     quote.is_some()
 }
 
+/// Whether `reason` is what a program that needs its review earns from
+/// [`reviewed_payload`]. A program judged without the readers around it can
+/// also earn the read-only evaluation sandbox, which it gets when only a local
+/// library it imports loads code under a computed name. `text_needs_withheld`
+/// already kept the review of a program that does so in its own text.
+pub(super) fn reviewed_alone(reason: &str, entered: bool) -> bool {
+    reason == "native_command_review_required"
+        || (entered && reason == "native_python_eval_readonly_containment_required")
+}
+
 /// The payload the raw text is reviewed from. Once the readers are proved
 /// plain, the raw text is the program after them, which earns the review the
 /// same program earns alone. Anything else is reviewed as the `cd` route
@@ -378,13 +395,9 @@ pub(super) fn reviewed_payload(
     projected: &str,
     entered: bool,
 ) -> Value {
-    let program = readers_text(projected)
+    let program = Readers::of(projected)
         .filter(|_| entered)
-        .and_then(|readers| match readers {
-            Readers::Lead(lead) => command.trim_start().strip_prefix(lead),
-            Readers::Tail(tail) => command.trim_end().strip_suffix(tail.trim_end()),
-        })
-        .map(str::trim);
+        .and_then(|readers| readers.program(command));
     match program {
         Some(program) => {
             super::super::command_rewrite::payload_with_command(payload, command, program)

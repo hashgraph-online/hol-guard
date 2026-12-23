@@ -50,6 +50,17 @@ use envelopes::{event_kind, fill, ENVELOPES, STARTING_REASON};
 const WORKER_UNAVAILABLE_REASON: &str =
     "HOL Guard could not complete the native hook decision safely.";
 const WORKER_UNAVAILABLE_CODE: &str = "native_hook_worker_unavailable";
+const WORKER_FAILURE: (&str, &str) = (
+    "HOL Guard could not complete local hook review safely.",
+    "daemon_worker_exception",
+);
+
+fn review_refusal(review: &Map<String, Value>) -> Option<(&str, &str)> {
+    if review.get("worker_failed") == Some(&Value::Bool(true)) {
+        return Some(WORKER_FAILURE);
+    }
+    review.get("fail_safe").and_then(refusal)
+}
 /// How far the hook's clock and the worker call's own may disagree. A step
 /// that went unanswered with no more than this left of the deadline and its
 /// grace spent the deadline waiting.
@@ -234,11 +245,6 @@ impl Hook<'_> {
             .unwrap_or_default()
     }
 
-    /// Runs one library step in the resident process.
-    fn call(&self, name: &str, extra: Value) -> Option<Map<String, Value>> {
-        self.call_within(name, extra, READINESS_WAIT)
-    }
-
     /// A library step bounded by the hook's own deadline, plus the grace a
     /// review that finishes late is still answered within.
     fn call_by(&self, name: &str, extra: Value, expires: f64) -> Option<Map<String, Value>> {
@@ -344,7 +350,7 @@ impl Hook<'_> {
         );
         payload.remove("hook_env");
         let remaining = || (expires - scheduler.now()).max(0.0);
-        let runtime_harness = self.param("runtime-harness");
+        let runtime_harness = crate::daemon_edge::runtime_harness_from_query(self.query);
         let reply_harness = runtime_harness
             .as_deref()
             .unwrap_or(self.harness)
@@ -485,17 +491,10 @@ impl Hook<'_> {
         // The policy barrier runs inside the admitted slot: it can hold a
         // library worker for most of the hook's deadline, so a burst must
         // queue for it here, bounded, rather than all at once in the library.
-        let Some(prepared) = self.call_by(
-            "hook.prepare",
-            json!({
-                "workspace": workspace,
-                "remaining_seconds": remaining(),
-            }),
-            expires,
-        ) else {
+        let Some(prepared) = self.prepare_hook(workspace.as_deref(), expires) else {
             return unanswered();
         };
-        if let Some(refused) = prepared.get("fail_safe") {
+        if let Some(refused) = prepared.reply.get("fail_safe") {
             if policy_wait_outlived_deadline(refused, remaining()) {
                 let code = hook_scheduler::DEADLINE_EXHAUSTED;
                 return fail(
@@ -527,10 +526,15 @@ impl Hook<'_> {
             "hook.review",
             json!({
                 "payload": payload,
+                "event_name": event,
+                "worker_route": crate::hook_worker_route::select(&reply_harness, &event, &payload),
+                "runtime_harness": runtime_harness,
                 "workspace": workspace,
                 "home_dir_effective": home_dir,
                 "guard_home_effective": guard_home,
                 "remaining_seconds": remaining(),
+                "workspace_policy_observed": prepared.observed_workspace_policy,
+                "accept_worker_failure": true,
             }),
             expires,
         );
@@ -540,13 +544,13 @@ impl Hook<'_> {
         let Some(review) = review else {
             return unanswered();
         };
+        if let Some((reason, code)) = review_refusal(&review) {
+            return fail(reason, code);
+        }
         if let Some(answer) = review.get("answer").filter(|answer| answer.is_object()) {
             return answer.clone();
         }
-        review
-            .get("fail_safe")
-            .and_then(refusal)
-            .map_or_else(unavailable, |(reason, code)| fail(reason, code))
+        unavailable()
     }
 }
 

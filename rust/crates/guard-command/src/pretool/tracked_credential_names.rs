@@ -42,7 +42,7 @@ thread_local! {
 /// Shares one [`TrackedFiles`] among the [`committed_document`] proofs a walk
 /// makes until the guard drops, so the walk parses each repository index once
 /// and stays inside one content budget. A nested walk keeps the outer one.
-pub(in crate::pretool) fn document_walk() -> DocumentWalk {
+pub(crate) fn document_walk() -> DocumentWalk {
     DocumentWalk(WALK.with(|walk| {
         let mut walk = walk.borrow_mut();
         let owner = walk.is_none();
@@ -54,7 +54,7 @@ pub(in crate::pretool) fn document_walk() -> DocumentWalk {
 }
 
 #[must_use]
-pub(in crate::pretool) struct DocumentWalk(bool);
+pub(crate) struct DocumentWalk(bool);
 
 impl Drop for DocumentWalk {
     fn drop(&mut self) {
@@ -126,7 +126,7 @@ pub(in crate::pretool) fn tracked_dotenv_template(path: &Path, cwd: Option<&str>
 /// Whether `canonical` is a tracked, secret-free document of the session's
 /// repository, of a linked worktree of the same repository, or of the primary
 /// checkout a session running from a worktree was cut from.
-pub(in crate::pretool) fn tracked_document(canonical: &Path, cwd: Option<&str>) -> bool {
+pub(crate) fn tracked_document(canonical: &Path, cwd: Option<&str>) -> bool {
     let Some(workspace) = cwd.and_then(|root| std::fs::canonicalize(root).ok()) else {
         return false;
     };
@@ -146,9 +146,15 @@ pub(in crate::pretool) fn committed_document(path: &Path) -> bool {
     path.extension()
         .and_then(|extension| extension.to_str())
         .is_some_and(|extension| DOCUMENT_EXTENSIONS.contains(&&*extension.to_ascii_lowercase()))
-        && !path
-            .components()
-            .any(|part| part.as_os_str().eq_ignore_ascii_case(".git"))
+        && committed_clean(path)
+}
+
+/// [`committed_document`] without the format check: tracked, outside `.git`
+/// and every credential store, small, and free of secrets.
+pub(in crate::pretool) fn committed_clean(path: &Path) -> bool {
+    !path
+        .components()
+        .any(|part| part.as_os_str().eq_ignore_ascii_case(".git"))
         && guard_secure_fs::sensitive_path_family_beside_name_proof(path).is_none()
         && WALK.with(|walk| match walk.borrow_mut().as_mut() {
             Some(tracked) => tracked.non_secret(path),

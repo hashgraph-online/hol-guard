@@ -17,22 +17,32 @@ pub(crate) use eval::{
 mod goal;
 #[path = "generic_omp_grep_glob.rs"]
 mod grep_glob;
+#[path = "generic_omp_grep_note.rs"]
+mod grep_note;
 #[path = "generic_omp_host_refs.rs"]
 mod host_refs;
 #[path = "generic_omp_learn.rs"]
 mod learn;
 #[path = "generic_omp_listing_proof.rs"]
 mod listing_proof;
+#[path = "generic_omp_path_list.rs"]
+mod path_list;
+#[path = "generic_omp_scalars.rs"]
+mod scalars;
 #[path = "generic_omp_yield.rs"]
 mod yield_report;
 
 use super::extract::GenericSignals;
-use super::result::{generic_action, generic_result};
+use super::result::{generic_action, generic_result, review_reason};
 use crate::native_command_controls::CompiledNativeCommandControls;
 use goal::{goal_input, goal_state};
+pub(super) use grep_note::grep_review_note;
 use guard_contracts::{PreToolActionTypeV1, PreToolOperationV1, PreToolResultV1};
 pub(super) use host_refs::host_reference_reason;
-use listing_proof::{listing, search_targets, walk_inside_session};
+pub(in crate::pretool) use host_refs::local_scratch_file;
+use listing_proof::{listing, walk_inside_session};
+use path_list::{search_targets, unproven_list_review, without_exclusions};
+use scalars::{modeled_scalar, scalar_keys};
 use serde_json::{Map, Value};
 use std::time::Instant;
 
@@ -55,11 +65,8 @@ pub(super) fn edit_signal_payload(payload: &Value) -> Option<Value> {
         return None;
     }
     let input = strict_tool_input(payload)?;
-    if input.len() < 2
-        || !input
-            .keys()
-            .all(|key| matches!(key.as_str(), "input" | "path" | "paths"))
-    {
+    let keys = || super::super::omp_hashline_writes::edit_keys(input).map(|(key, _)| key);
+    if keys().count() < 2 || !keys().all(|key| matches!(key.as_str(), "input" | "path" | "paths")) {
         return None;
     }
     let headers = super::super::omp_hashline_writes::header_paths(input.get("input")?.as_str()?)?;
@@ -190,8 +197,12 @@ pub(super) fn evaluate(
         "goal" => goal_state(payload, signals, context),
         "eval" => eval::evaluate(payload, signals, context),
         "edit" => todo_shaped_edit(payload, signals, context),
-        "glob" | "find" | "ls" => listing(payload, signals, context),
-        "grep" => grep_scope(payload, signals, context),
+        "glob" | "find" | "ls" => {
+            listing(payload, signals, context).or_else(|| unproven_list_review(signals, context))
+        }
+        "grep" => {
+            grep_scope(payload, signals, context).or_else(|| unproven_list_review(signals, context))
+        }
         "lsp" => lsp_read(payload, signals, context),
         _ => None,
     }
@@ -331,48 +342,21 @@ fn contained_selector(value: &str) -> bool {
         && value.as_bytes().get(1) != Some(&b':')
 }
 
-/// Modeled non-string options from the host tool schemas: grep takes
-/// `case`, `gitignore` and a `skip` offset; glob/ls/find take `hidden`,
-/// `gitignore` and a `limit`; read takes line paging. Pi's grep adds
-/// `ignoreCase`, `literal`, `context` lines and a `limit`, which only shape
-/// matches inside the proven scope. Anything else may change what the host
-/// touches, so it goes to review.
-pub(super) fn modeled_scalar(tool: &str, key: &str, value: &Value) -> bool {
-    let bounded = |value: &Value| value.as_u64().is_some_and(|count| count <= 100_000);
-    match (tool, key, value) {
-        // Oh My Pi's session-tool wrapper takes a bounded `timeout` beside
-        // the literal intent label `i`, on every tool it wraps. It bounds how
-        // long the call may run and changes nothing about what runs, so the
-        // standalone form of the call is the same call. Without it every
-        // bridged `tool.bash({i, command, timeout})` — the shape code mode
-        // writes — fell through to the unknown-tool review.
-        (_, "timeout", number @ Value::Number(_)) => bounded(number),
-        // A `null` timeout is the default, like an absent key.
-        (_, "timeout", Value::Null) => true,
-        ("grep", "case" | "gitignore", Value::Bool(_)) => true,
-        ("grep", "skip", Value::Null) => true,
-        ("grep", "skip", number @ Value::Number(_)) => bounded(number),
-        ("grep", "ignoreCase" | "literal", Value::Bool(_)) => true,
-        ("grep", "context" | "limit", number @ Value::Number(_)) => bounded(number),
-        ("ls" | "glob" | "find", "hidden" | "gitignore", Value::Bool(_)) => true,
-        ("ls" | "glob" | "find", "limit", number @ Value::Number(_)) => bounded(number),
-        // Older read schemas paged by line; the current one ignores them.
-        ("read", "limit" | "offset", number @ Value::Number(_)) => bounded(number),
-        _ => false,
-    }
-}
-
-/// Scalar keys carry no path or command; strings are limited to `string_keys`
-/// and other values to the tool's modeled options.
-fn scalar_keys(tool: &str, input: &Map<String, Value>, string_keys: &[&str]) -> bool {
-    input.iter().all(|(key, value)| match value {
-        Value::String(_) => string_keys.contains(&key.as_str()),
-        Value::Bool(_) | Value::Number(_) | Value::Null => modeled_scalar(tool, key, value),
-        _ => false,
-    })
-}
-
 fn directory_allow(context: &OmpContext<'_>, code: &str, reason: &str) -> PreToolResultV1 {
+    directory_result(context, "allow", code, reason)
+}
+
+fn directory_review(context: &OmpContext<'_>) -> PreToolResultV1 {
+    let (code, reason) = review_reason(PreToolActionTypeV1::FileRead);
+    directory_result(context, "review", code, reason)
+}
+
+fn directory_result(
+    context: &OmpContext<'_>,
+    action: &str,
+    code: &str,
+    reason: &str,
+) -> PreToolResultV1 {
     generic_result(
         generic_action(
             context.harness,
@@ -382,7 +366,7 @@ fn directory_allow(context: &OmpContext<'_>, code: &str, reason: &str) -> PreToo
             true,
             false,
         ),
-        "allow",
+        action,
         code,
         reason,
     )
@@ -476,6 +460,7 @@ fn grep_scope(
         }
     }
     let targets = search_targets(input_path(input, signals)?.unwrap_or("."), context)?;
+    let targets = without_exclusions(targets, context);
     // A single file is proven by the ordinary bounded file-read path. An
     // entry of a list has no such fallback, so it carries the same proof here.
     // A `file:N-M` entry searches only those lines of one file, so it carries
@@ -597,57 +582,3 @@ fn missing_under_searchable_folder(target: &str, home: Option<&str>, cwd: Option
                         && !guard_secure_fs::credential_named_path(path))
             })
 }
-
-/// Why a content search that stays under review was not proven, for the
-/// agent to act on. A search path holding a glob is walked from the folder
-/// before the glob, so the note asks for separate folders. Otherwise it names
-/// the first sensitive file a listed folder would reach. Only names are
-/// inspected; no candidate file is opened.
-pub(super) fn grep_review_note(
-    payload: &Value,
-    signals: &GenericSignals,
-    context: &OmpContext<'_>,
-) -> Option<String> {
-    if context.event != "PreToolUse"
-        || !matches!(context.harness, "omp" | "pi")
-        || signals.tool_name.as_deref() != Some("grep")
-    {
-        return None;
-    }
-    let path = input_path(strict_tool_input(payload)?, signals)?.unwrap_or(".");
-    let globbed = |entry: &str| entry.contains(['*', '?', '[', '{']);
-    let Some(targets) = search_targets(path, context) else {
-        return globbed(path).then(|| GLOB_PATH_NOTE.to_owned());
-    };
-    if targets.iter().any(|target| globbed(target)) {
-        return Some(GLOB_PATH_NOTE.to_owned());
-    }
-    let (home, cwd) = (context.path.home_dir, context.path.cwd);
-    // A file the pattern cannot match is not what holds the search.
-    let clearance = strict_tool_input(payload)?
-        .get("pattern")
-        .and_then(Value::as_str)
-        .and_then(super::super::search_pattern_clearance::PatternClearance::new)
-        .map(super::super::search_pattern_clearance::PatternClearance::stopping_at_binary);
-    targets.iter().find_map(|target| {
-        let blocker = super::super::search_scope::content_search_blocker(
-            target,
-            home,
-            cwd,
-            clearance.as_ref(),
-        )?;
-        let blocker = blocker.to_str()?;
-        let shown = match target.trim_end_matches('/') {
-            "" | "." => blocker.to_owned(),
-            folder => format!("{folder}/{blocker}"),
-        };
-        (shown.len() <= 512 && !shown.contains('`') && !shown.chars().any(char::is_control))
-            .then(|| {
-                format!(
-                    "The search would reach `{shown}`, which Guard treats as sensitive. Leave out the folder that holds it, for example by listing the folders you need as `;`-separated paths."
-                )
-            })
-    })
-}
-
-const GLOB_PATH_NOTE: &str = "A search path with a glob is checked against everything under the folder before the glob, so list the folders you need as `;`-separated paths instead.";

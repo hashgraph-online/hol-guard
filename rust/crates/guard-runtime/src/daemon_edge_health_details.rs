@@ -7,12 +7,14 @@
 //! published, so a caller that adopts the daemon compares the same values it
 //! read from that state. The counts and the persistence health come from the
 //! store; the evidence writer's counters from the writer this process hosts.
+//! `contained_runs` reads the store file directly, read-only, for the last
+//! seven days of contained runs and their box-induced failure rate.
 
 use std::path::Path;
 
 use serde_json::{json, Map, Value};
 
-use super::{hook_scheduler, network, NativeReads, ReadConfig};
+use super::{hook_scheduler, network, NativeReads, ReadConfig, HEALTH_STORE_BUSY_MS};
 
 /// `GUARD_DAEMON_COMPATIBILITY_VERSION`.
 const COMPATIBILITY_VERSION: i64 = 2;
@@ -23,8 +25,6 @@ const CONTROL_LIMIT: u64 = 8;
 const CRITICAL_LIMIT: u64 = 8;
 /// `REPAIR_SELF_CHECK_KEY`, which the worker host publishes its last run to.
 const REPAIR_SELF_CHECK_KEY: &str = "daemon_repair_self_check_status";
-/// How long each details read waits for a locked store.
-const HEALTH_STORE_BUSY_MS: u64 = 200;
 
 /// The details body, or `None` before the daemon has published its state,
 /// when the request is left to the daemon's refusal path.
@@ -52,6 +52,11 @@ pub(super) fn respond(config: &ReadConfig, reads: &NativeReads) -> Option<Value>
     .unwrap_or(Value::Null);
     let guard_home = Path::new(&config.guard_home);
     let writer = crate::hook_evidence_writer_op::health_stats(guard_home);
+    let contained_runs = crate::friction_metrics_cli::contained_run_health(
+        guard_home,
+        chrono::Utc::now(),
+        std::time::Duration::from_millis(HEALTH_STORE_BUSY_MS),
+    );
     let field = |name: &str| state.get(name).cloned().unwrap_or(Value::Null);
     let hook_capacity = hook_capacity();
     let hook_load = hook_load(&writer, &hook_capacity);
@@ -79,6 +84,7 @@ pub(super) fn respond(config: &ReadConfig, reads: &NativeReads) -> Option<Value>
         "guard_home": field("guard_home"),
         "command_activity_evidence": command_activity_evidence(&activity),
         "network_protection": network::supervisor_health(),
+        "contained_runs": contained_runs,
         "hook_capacity": hook_capacity,
         "hook_load": hook_load,
         "request_capacity": {

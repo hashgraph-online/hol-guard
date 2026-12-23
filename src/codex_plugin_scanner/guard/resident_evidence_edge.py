@@ -2,11 +2,82 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from .native_runtime_values import NativeRuntimeStatus
     from .resident_evidence_client import ResidentEvidenceClient
+
+
+def activity_response(response: Mapping[str, object]) -> dict[str, object]:
+    from .hook_review.hook_fail_closed import EVIDENCE_DELIVERY
+
+    return {key: response[key] for key in EVIDENCE_DELIVERY["writer"]["response"] if key in response}
+
+
+def post_tool_edge_request_too_large(
+    operation: str, request: Mapping[str, object], timeout_seconds: float, max_request_bytes: int
+) -> bool:
+    """Check the complete envelope before the resident can receive it."""
+    envelope = {
+        "operation": operation,
+        "request": dict(request),
+        "deadline_budget_ms": max(1, int(timeout_seconds * 1_000)),
+    }
+    return len(json.dumps(envelope).encode("utf-8")) > max_request_bytes
+
+
+def writer_steps(phase: str, facts: tuple[bool, bool, bool]) -> list[str]:
+    """Use the packaged writer order even when only split submissions are available."""
+    from .hook_review.hook_fail_closed import EVIDENCE_DELIVERY
+
+    return next(steps for flags, steps in EVIDENCE_DELIVERY["writer"][phase] if tuple(flags) == facts)
+
+
+def _transport(
+    client: ResidentEvidenceClient,
+    phase: str,
+    facts: tuple[bool, bool, bool],
+    frames: Mapping[str, Mapping[str, object]],
+    runtime: NativeRuntimeStatus | None = None,
+) -> bool:
+    from .hook_review.hook_fail_closed import EVIDENCE_DELIVERY
+    from .resident_evidence_client import (
+        ResidentEvidenceUnavailableError,
+        _BoundWriterRefusalError,
+        _PostToolEdgeRequestTooLargeError,
+    )
+
+    plan = EVIDENCE_DELIVERY["writer"]
+    steps = writer_steps(phase, facts)
+    features = frozenset(runtime.capabilities.features) if runtime and runtime.capabilities is not None else frozenset()
+    queued = False
+    for step in steps:
+        if not features.issuperset(plan["requires"].get(step, ())) or not features.isdisjoint(
+            plan["excludes"].get(step, ())
+        ):
+            continue
+        feature = plan["features"][step]
+        try:
+            if runtime is None:
+                queued = client._queued(frames[step], required_feature=feature)
+            else:
+                queued = client._queued(frames[step], required_feature=feature, runtime_status=runtime)
+        except _BoundWriterRefusalError:
+            raise
+        except _PostToolEdgeRequestTooLargeError:
+            if step not in plan["bounded"]:
+                raise
+            continue
+        except ResidentEvidenceUnavailableError as error:
+            if error.reason != plan["optional"].get(step):
+                raise
+            continue
+        if not queued or step not in plan["advance"]:
+            return queued
+    return queued
 
 
 def submit_hook_edge_evidence(
@@ -17,86 +88,63 @@ def submit_hook_edge_evidence(
     activity: Mapping[str, object] | None,
     activity_recorded: bool,
 ) -> bool:
-    """Queue the edge's outstanding evidence in Rust order.
-
-    The combined operation is the resident's normal path. A resident whose
-    advertised writer predates that operation gets the same receipt-before-
-    activity ordering through its older operations. This compatibility belongs
-    to the client protocol boundary, so hook workers do not select writer
-    generations or replay individual parts.
-    """
-    from .resident_evidence_client import (
-        _EDGE_EVIDENCE_FEATURE,
-        ResidentEvidenceUnavailableError,
-        _activity_response,
-    )
-
-    activity_harness: str | None = None
-    activity_payload: Mapping[str, object] | None = None
-    activity_response: Mapping[str, object] | None = None
-    activity_settled = False
+    outstanding = None if receipt_recorded else receipt
+    settled = False
+    frames: dict[str, Mapping[str, object]] = {
+        "receipt": {"action": "submit_native_decision_receipt", "receipt": outstanding},
+    }
     if activity is not None:
-        harness = activity.get("harness")
-        payload = activity.get("payload")
-        response = activity.get("response")
-        settled = activity.get("settled")
+        harness, payload = activity.get("harness"), activity.get("payload")
+        response, settled_value = activity.get("response"), activity.get("settled")
         if not isinstance(harness, str) or not isinstance(payload, Mapping):
             raise TypeError("A hook activity requires a harness and payload mapping.")
-        if not isinstance(response, Mapping) or not isinstance(settled, bool):
+        if not isinstance(response, Mapping) or not isinstance(settled_value, bool):
             raise TypeError("A hook activity requires a response mapping and settled flag.")
-        activity_harness = harness
-        activity_payload = payload
-        activity_response = _activity_response(response)
-        activity_settled = settled
-        activity = {
-            **activity,
-            "response": activity_response,
+        settled = settled_value
+        activity = {**activity, "response": activity_response(response)}
+        fields = {
+            "harness": harness,
+            "payload": payload,
+            "response": activity["response"],
+            "settled": settled,
+            "receipt_id": receipt.get("decision_id") if receipt is not None else None,
         }
-    try:
-        return client._queued(
-            {
-                "action": "submit_hook_edge_evidence",
-                "receipt": receipt,
-                "receipt_recorded": receipt_recorded,
-                "activity": activity,
-                "activity_recorded": activity_recorded,
-            },
-            required_feature=_EDGE_EVIDENCE_FEATURE,
-        )
-    except ResidentEvidenceUnavailableError as error:
-        if error.reason != "resident_evidence_client_hook_edge_evidence_feature_missing":
-            raise
+        frames["pre"] = {"action": "submit_pre_tool_activity", **fields}
+        frames["final"] = {"action": "submit_final_pre_tool_activity", "receipt": outstanding, **fields}
+    frames["edge"] = {
+        "action": "submit_hook_edge_evidence",
+        "receipt": receipt,
+        "receipt_recorded": receipt_recorded,
+        "activity": activity,
+        "activity_recorded": activity_recorded,
+    }
+    return _transport(
+        client, "pre", (outstanding is not None, activity is not None and not activity_recorded, settled), frames
+    )
 
-    outstanding_receipt = None if receipt_recorded else receipt
-    if activity is None or activity_recorded:
-        if outstanding_receipt is None:
-            return False
-        return client.submit_native_decision_receipt(receipt=outstanding_receipt)
 
-    assert activity_harness is not None
-    assert activity_payload is not None
-    assert activity_response is not None
-    receipt_id = receipt.get("decision_id") if receipt is not None else None
-    if activity_settled:
-        try:
-            return client.submit_final_pre_tool_activity(
-                harness=activity_harness,
-                payload=activity_payload,
-                response=activity_response,
-                settled=True,
-                receipt=outstanding_receipt,
-                receipt_id=receipt_id,
-            )
-        except ResidentEvidenceUnavailableError as error:
-            if error.reason != "resident_evidence_client_final_pre_tool_feature_missing":
-                raise
+def submit_post_tool_edge_evidence(
+    client: ResidentEvidenceClient,
+    *,
+    harness: str,
+    payload: Mapping[str, object] | None,
+    receipt: Mapping[str, object] | None,
+    discovery_recorded: bool = False,
+) -> bool:
+    from .resident_evidence_client import native_runtime_status
 
-    if outstanding_receipt is not None and not client.submit_native_decision_receipt(receipt=outstanding_receipt):
+    if receipt is None and payload is None:
         return False
-    return client.submit_pre_tool_activity(
-        harness=activity_harness,
-        payload=activity_payload,
-        response=activity_response,
-        settled=activity_settled,
-        receipt_id=receipt_id,
+    activity: dict[str, object] = {"action": "submit_post_tool_activity"}
+    if payload is not None:
+        activity.update(harness=harness, event="PostToolUse", payload=dict(payload))
+    request = dict(activity)
+    if receipt is not None:
+        request["receipt"] = dict(receipt)
+    frames: dict[str, dict[str, object]] = dict.fromkeys(("ack", "resume", "single", "pair", "v2"), request)
+    frames["remaining"] = {**request, "action": "submit_remaining_post_tool_activity"}
+    frames["receipt"] = {"action": "submit_native_decision_receipt", "receipt": request.get("receipt")}
+    frames["post_ack"] = frames["post"] = activity
+    return _transport(
+        client, "post", (receipt is not None, payload is not None, discovery_recorded), frames, native_runtime_status()
     )

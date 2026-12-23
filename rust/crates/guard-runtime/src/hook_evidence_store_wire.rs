@@ -1,11 +1,8 @@
 //! The wire shapes the evidence seam sends to the store ops and the small
 //! Python behaviours it has to reproduce exactly.
 //!
-//! `store_command_activity_wire.py` builds these payloads today, and a few of
-//! its helpers lean on Python semantics — `bool(payload)` on a null answer,
-//! `str.title()` on a harness name — that a straight Rust translation would
-//! get subtly wrong. They are ported here with the Python they stand in for
-//! named on each one.
+//! These payloads preserve the historical wire format and answer conversion,
+//! including `bool(payload)` on a null answer and `str.title()` on a harness name.
 
 use std::io;
 
@@ -67,7 +64,7 @@ pub(crate) fn request_correlation(evidence: &Map<String, Value>) -> Option<&Map<
         .as_object()
 }
 
-/// `handle_wire(correlation)` (`store_command_activity_wire.py`).
+/// `handle_wire(correlation)` in the fixture serializer.
 pub(crate) fn handle_wire(correlation: &CorrelationHandle) -> Value {
     json!({
         "kind": correlation.kind,

@@ -9,7 +9,6 @@
 
 use std::path::Path;
 
-use crate::daemon_policy_authority::load_guard_daemon_auth_token;
 use crate::desktop_review_link::with_desktop_link;
 use crate::native_review_link::{
     approval_browser_url, native_review_reason, now_micros, APPROVAL_CENTER_SURFACE, OPEN_GUARD,
@@ -31,7 +30,8 @@ pub(super) fn agent_review(
     review_url: &str,
 ) -> AgentReview {
     let home = Path::new(guard_home);
-    let auth_token = load_guard_daemon_auth_token(home).filter(|token| !token.is_empty());
+    let auth_token =
+        crate::native_review_link::agent_link_token(home).filter(|token| !token.is_empty());
     agent_review_with(
         home,
         auth_token.as_deref(),

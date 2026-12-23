@@ -127,24 +127,6 @@ pub(super) fn sensitive_scope_file(path: &Path, home: Option<&str>) -> bool {
             && !super::read_paths::feature_directories::feature_only_credential_name(path, home))
 }
 
-/// Whether a link out of the walked root can only ever contribute its own
-/// name to a names-only listing.
-///
-/// A listing names paths it reaches, so a link to a directory is what lets one
-/// out: walking it would spell out entries that live outside the root. A link
-/// whose target is a regular file reaches no entries at all, so the only name
-/// it can produce is the link's own, which is inside the root already. Every
-/// Python project has one: `.venv/bin/python` points at the base interpreter,
-/// and refusing it would review a recursive listing in any such checkout.
-///
-/// The target's own name is still held to the sensitive screens, so a link
-/// that stands in for a credential file keeps the review.
-fn single_outside_name(path: &Path, target: Option<&Path>, home: Option<&str>) -> bool {
-    target.is_some_and(|target| {
-        target.is_file() && !sensitive_scope_file(path, home) && !sensitive_scope_file(target, home)
-    })
-}
-
 struct PendingDirectory {
     path: PathBuf,
     /// The directory's path from the search root, empty at the root. A
@@ -180,6 +162,7 @@ pub(super) fn walk_rg_glob_scope(
     root: &Path,
     filter: &SearchFilter,
     home: Option<&str>,
+    listing: bool,
     stop: Option<Instant>,
 ) -> Result<(), ScopeUnproven> {
     walk_scope_inner(
@@ -189,7 +172,7 @@ pub(super) fn walk_rg_glob_scope(
         false,
         &|_, _| false,
         None,
-        false,
+        listing,
         home,
         &mut None,
         None,
@@ -394,7 +377,12 @@ fn walk_scope_inner(
         // below the root adds nothing it must prove.
         if (names || listing)
             && directory.depth > 0
-            && super::search_scope_cache_tag::tagged_cache_directory(&directory.path, root, home)
+            && super::search_scope_cache_tag::tagged_cache_directory(
+                &directory.path,
+                root,
+                home,
+                budget,
+            )
         {
             continue;
         }
@@ -487,13 +475,23 @@ fn walk_scope_inner(
                 // whose name or file target is sensitive, in case it would.
                 let target = std::fs::canonicalize(&path).ok();
                 let escapes = !target.as_deref().is_some_and(|t| t.starts_with(root));
+                // A link to a file the pattern never selects prints nothing.
+                if (names || listing)
+                    && filter.never_prints_file_link(name, &relative, target.as_deref())
+                {
+                    continue;
+                }
                 if names {
                     // A link the ignore rules skip is never walked.
                     let skipped =
                         ignores != Ignores::None && link_ignored(&tiers, &path, target.as_deref())?;
                     if escapes
                         && !skipped
-                        && !single_outside_name(&path, target.as_deref(), home)
+                        && !super::search_scope_cache_tag::single_outside_name(
+                            &path,
+                            target.as_deref(),
+                            home,
+                        )
                         && !target
                             .as_deref()
                             .is_some_and(|target| outside_link(&path, target))
@@ -504,6 +502,21 @@ fn walk_scope_inner(
                     || target.as_deref().is_some_and(|target| {
                         target.is_file() && sensitive_scope_file(target, home)
                     })
+                {
+                    // The link itself is what the search would reach, so it
+                    // is named the way a sensitive regular file is.
+                    *blocker = Some(path);
+                    return Err(ScopeUnproven);
+                } else if
+                // A directory the glob names is searched through that
+                // name. A link with the matching name can point at a
+                // folder whose own name would not be opened, so the
+                // proof cannot skip it.
+                target.as_deref().is_some_and(|target| target.is_dir())
+                    && matches!(
+                        filter.override_for(name, &relative, true),
+                        Override::Searched
+                    )
                 {
                     return Err(ScopeUnproven);
                 }

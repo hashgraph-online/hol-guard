@@ -37,6 +37,7 @@ from codex_plugin_scanner.guard.runtime.extension_evidence import EvidenceSeveri
 from codex_plugin_scanner.guard.store import GuardStore
 from codex_plugin_scanner.guard.store_command_activity_maintenance import CommandActivityMaintenanceResult
 from tests.coverage_ci import under_coverage_scale
+from tests.guard_command_activity_read_shims import command_activity_analytics
 from tests.native_store_shims import (
     command_activity_rollups_are_reconciled,
     rebuild_command_activity_rollups,
@@ -284,11 +285,11 @@ def test_rebuild_reconciles_one_hundred_thousand_rows_and_analytics_stays_under_
     assert command_activity_rollups_are_reconciled(store) is True
     analytics_query = CommandActivityAnalyticsQuery(days=90, top_limit=10)
     analytics_as_of = (_NOW - timedelta(days=400)).date()
-    store.command_activity_analytics(analytics_query, as_of=analytics_as_of)
+    command_activity_analytics(store, analytics_query, as_of=analytics_as_of)
     aggregate_timings: list[float] = []
     for _ in range(5):
         started = time.perf_counter()
-        analytics = store.command_activity_analytics(analytics_query, as_of=analytics_as_of)
+        analytics = command_activity_analytics(store, analytics_query, as_of=analytics_as_of)
         aggregate_timings.append(time.perf_counter() - started)
         assert analytics["commands_checked"] == 100_000
     aggregate_budget_seconds = 0.05 * under_coverage_scale(4.0)

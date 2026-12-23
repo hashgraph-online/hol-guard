@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import json
 import os
 import threading
@@ -9,12 +10,14 @@ from types import SimpleNamespace
 from typing import cast
 
 import pytest
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
 
 from codex_plugin_scanner.cli import main
 from codex_plugin_scanner.guard.mdm import user_health
 from codex_plugin_scanner.guard.mdm.contracts import LocalIntegritySnapshot
 from codex_plugin_scanner.guard.mdm.health_lease_ack import HealthLeaseAck
-from codex_plugin_scanner.guard.mdm.health_lease_contract import HealthLeaseOutbox
+from codex_plugin_scanner.guard.mdm.health_lease_contract import HealthLeaseOutbox, canonical_json_bytes
 from tests.guard_mdm_health_lease_support import snapshot
 
 NOW = user_health.datetime(2026, 7, 19, 14, 0, tzinfo=user_health.timezone.utc)
@@ -125,6 +128,16 @@ def test_user_health_registers_and_delivers_signed_monotonic_leases(guard_home: 
     registration = json.loads(transport.registrations[0])
     assert registration["deviceId"] == "device-a"
     assert registration["workspaceId"] == "workspace-a"
+    proof = registration.pop("proof")
+    assert proof["algorithm"] == "ecdsa-p256-sha256"
+    key = serialization.load_der_public_key(base64.b64decode(registration["publicKeySpki"], validate=True))
+    assert isinstance(key, ec.EllipticCurvePublicKey)
+    assert isinstance(key.curve, ec.SECP256R1)
+    key.verify(
+        base64.b64decode(proof["value"], validate=True),
+        canonical_json_bytes(registration),
+        ec.ECDSA(hashes.SHA256()),
+    )
     first_snapshot = json.loads(transport.outboxes[0].snapshot_bytes)
     assert first_snapshot["assuranceLevel"] == "user-managed"
     assert first_snapshot["installOwner"] == "user"

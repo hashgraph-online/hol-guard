@@ -153,8 +153,11 @@ pub(crate) fn spawn(args: &RelayArgs, launch: &Launch) -> Result<LiveChild, Stri
         .get("HOME")
         .filter(|home| !home.is_empty())
         .map(PathBuf::from);
+    // Recheck eligibility immediately before launch. The only admitted argv
+    // is the original guarded server; an eligible box route is refused.
+    let argv = crate::mcp_relay_box::argv(args, launch)?;
     let (session, process) = LiveMcpSession::spawn(
-        &launch.argv,
+        &argv,
         Some(&launch.child_env),
         home.as_deref(),
         Some(&launch.cwd),

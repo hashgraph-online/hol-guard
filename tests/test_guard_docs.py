@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import json
 import sys
+from importlib.resources import files
 from pathlib import Path
+
+import pytest
 
 if sys.version_info >= (3, 11):
     import tomllib
@@ -12,7 +15,7 @@ else:
     import tomli as tomllib
 
 from codex_plugin_scanner.cli import main
-from codex_plugin_scanner.guard.cli.docs import install_connect_command_catalog
+from codex_plugin_scanner.guard.cli import install_connect_guide
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -21,16 +24,98 @@ def _read_repo_file(relative_path: str) -> str:
     return (REPO_ROOT / relative_path).read_text(encoding="utf-8")
 
 
-def test_explain_install_connect_shares_canonical_command_catalog(capfd) -> None:
-    rc = main(["guard", "explain", "install-connect", "--json"])
-    output = json.loads(capfd.readouterr().out)
+def _packaged_text() -> str:
+    return (
+        files("codex_plugin_scanner.guard.contracts")
+        .joinpath("data")
+        .joinpath("guides")
+        .joinpath("install-connect.v1.json")
+        .read_text(encoding="utf-8")
+    )
 
-    assert rc == 0
-    assert output["target"] == "install-connect"
-    assert output["category"] == "guard-docs"
-    assert output["commands"] == [item.to_dict() for item in install_connect_command_catalog()]
-    assert output["share_commands"]["terminal"] == "hol-guard explain install-connect"
-    assert output["share_commands"]["cloud"] == "hol-guard connect status"
+
+@pytest.mark.parametrize("runtime_mode", ["auto", "off", "force"])
+def test_explain_install_connect_is_available_without_a_native_runtime(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str], runtime_mode: str
+) -> None:
+    monkeypatch.setenv("HOL_GUARD_NATIVE", runtime_mode)
+    monkeypatch.setenv("HOL_GUARD_NATIVE_BINARY", str(tmp_path / "absent-runtime"))
+    monkeypatch.setenv("NO_COLOR", "1")
+    monkeypatch.setenv("COLUMNS", "120")
+    args = [
+        "guard",
+        "explain",
+        "install-connect",
+        "--home",
+        str(tmp_path / "home"),
+        "--workspace",
+        str(tmp_path / "workspace"),
+        "--guard-home",
+        str(tmp_path / "guard"),
+    ]
+    assert main([*args, "--json"]) == 0
+    output = capfd.readouterr().out
+    assert output == _packaged_text()
+    payload = json.loads(output)
+    assert payload["share_commands"]["terminal"] == "hol-guard explain install-connect"
+    assert payload["share_commands"]["cloud"] == "hol-guard connect status"
+
+    assert main(args) == 0
+    rendered = capfd.readouterr().out
+    # Rich can pad lines to the console width; its order and content stay the same.
+    assert "\n".join(line.rstrip() for line in rendered.splitlines()) == output.rstrip()
+    assert not (tmp_path / "guard").exists()
+
+
+@pytest.mark.parametrize(
+    "contents",
+    [None, b"invalid-json", b" " * (16 * 1024 + 1), b'{"target":"install-connect"}'],
+    ids=["missing", "bad-json", "oversized", "incomplete"],
+)
+def test_explain_install_connect_fails_cleanly_on_a_bad_package_resource(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str], contents: bytes | None
+) -> None:
+    resource = tmp_path / "data/guides/install-connect.v1.json"
+    resource.parent.mkdir(parents=True)
+    if contents is not None:
+        resource.write_bytes(contents)
+    monkeypatch.setattr(install_connect_guide, "files", lambda _package: tmp_path)
+    assert (
+        main(
+            [
+                "guard",
+                "explain",
+                "install-connect",
+                "--json",
+                "--home",
+                str(tmp_path / "home"),
+                "--workspace",
+                str(tmp_path / "workspace"),
+                "--guard-home",
+                str(tmp_path / "guard"),
+            ]
+        )
+        == 1
+    )
+    captured = capfd.readouterr()
+    assert captured.out == ""
+    assert "Guard's offline install/connect guide is unavailable." in captured.err
+    assert str(tmp_path) not in captured.err
+
+
+def test_nearby_targets_still_require_native_configuration(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("HOL_GUARD_NATIVE", "force")
+    monkeypatch.setenv("HOL_GUARD_NATIVE_BINARY", str(tmp_path / "absent-runtime"))
+    args = ["--home", str(tmp_path / "home"), "--guard-home", str(tmp_path / "guard"), "--json"]
+    assert main(["guard", "explain", " INSTALL-CONNECT ", *args]) == 0
+    assert json.loads(capfd.readouterr().out)["target"] == "install-connect"
+
+    assert main(["guard", "explain", "install-connect-extra", *args]) == 1
+    captured = capfd.readouterr()
+    assert captured.out == ""
+    assert "native_guard_config_unavailable" in captured.err
 
 
 def test_static_docs_include_canonical_install_connect_commands() -> None:
@@ -43,8 +128,8 @@ def test_static_docs_include_canonical_install_connect_commands() -> None:
         ]
     )
 
-    for item in install_connect_command_catalog():
-        assert item.command in docs_text
+    for item in json.loads(_packaged_text())["commands"]:
+        assert item["command"] in docs_text
 
 
 def test_static_docs_make_init_the_first_run_path() -> None:

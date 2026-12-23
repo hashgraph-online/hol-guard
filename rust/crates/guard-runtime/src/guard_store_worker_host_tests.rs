@@ -151,6 +151,30 @@ fn refresh_request_round_trip_matches_the_nonce() {
 }
 
 #[test]
+fn refresh_poll_carries_the_latest_durable_outbox_generation() {
+    let connection = store();
+    connection.execute_batch(
+        "create table guard_review_outbox_wake_state (singleton integer primary key, generation integer);
+         insert into guard_review_outbox_wake_state values (1, 11);",
+    ).unwrap();
+    call(
+        &connection,
+        "request_worker_refresh",
+        json!({"nonce": "n1", "now": NOW}),
+    )
+    .unwrap();
+    let args = json!({"include_outbox_generation": true});
+    assert_eq!(
+        call(&connection, "take_worker_refresh_request", args.clone()).unwrap(),
+        json!({"nonce": "n1", "outbox_generation": 11})
+    );
+    assert_eq!(
+        call(&connection, "take_worker_refresh_request", args).unwrap(),
+        json!({"nonce": null, "outbox_generation": 11})
+    );
+}
+
+#[test]
 fn malformed_refresh_request_is_left_in_place() {
     let connection = store();
     put(

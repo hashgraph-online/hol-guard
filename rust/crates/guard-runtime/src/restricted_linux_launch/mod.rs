@@ -17,6 +17,8 @@ mod alias_tests;
 mod boundary_tests;
 #[cfg(target_os = "linux")]
 mod capabilities;
+#[cfg(any(target_os = "linux", all(test, unix)))]
+mod discovery;
 #[cfg(unix)]
 mod elf;
 #[cfg(unix)]
@@ -37,6 +39,17 @@ mod prepare;
 mod read;
 #[cfg(all(test, target_os = "linux"))]
 mod tests;
+
+/// The step a launch preparation was in when its budget ran out.
+#[cfg(target_os = "linux")]
+pub(crate) fn budget_spent_code() -> &'static str {
+    prepare::budget_spent_code()
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn budget_spent_code() -> &'static str {
+    crate::request_context_op::BUDGET_EXCEEDED
+}
 
 pub(crate) fn evaluate(
     operation: &str,
@@ -137,8 +150,10 @@ pub(crate) fn launch(digest: &str) -> i32 {
         let _ = digest;
         Err("Unsupported Linux boundary.")
     };
-    if result.is_err() {
+    if let Err(reason) = result {
         crate::runtime_output::stderr_line(format_args!("HOL Guard could not enforce the validated Linux execution boundary. Execution was not started."));
+        // The reason is a fixed sentence, never a path or an argument, so it is safe to show.
+        crate::runtime_output::stderr_line(format_args!("Boundary check failed: {reason}"));
     }
     126
 }

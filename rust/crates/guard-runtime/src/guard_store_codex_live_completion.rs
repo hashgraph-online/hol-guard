@@ -14,7 +14,7 @@
 
 use std::path::Path;
 
-use rusqlite::Connection;
+use rusqlite::{Connection, Transaction, TransactionBehavior};
 use serde_json::{json, Map, Value};
 
 use crate::codex_live_operation::{self, Operation};
@@ -24,8 +24,13 @@ use crate::guard_store_args::Args;
 use crate::guard_store_codex_live_authority::{self as live_authority, EVIDENCE_REQUIRED};
 use crate::guard_store_db::{StoreError, StoreResult};
 use crate::guard_store_json::{add_micros_aware_isoformat, add_seconds_utc_isoformat, py_strip};
-use crate::guard_store_outbox_identity::{correlation_id, correlation_shaped};
+use crate::guard_store_outbox_identity::continuation_correlation;
 use crate::policy_store::PolicySnapshotStore;
+
+#[path = "guard_store_codex_live_admission.rs"]
+mod admission;
+#[path = "guard_store_codex_live_review.rs"]
+mod review;
 
 const SUSPENDED: &str = "suspended-response";
 
@@ -35,6 +40,29 @@ pub(crate) fn complete(
     guard_home: &str,
     args: &Args<'_>,
     owner: Option<&PolicySnapshotStore>,
+) -> StoreResult<Value> {
+    complete_with_verdict(connection, guard_home, args, owner, None)
+}
+
+/// Complete using the waiting hook worker's fresh verdict. The legacy entry
+/// point takes a boolean because its caller classified the response in a
+/// separate resident call.
+pub(crate) fn complete_review(
+    connection: &Connection,
+    guard_home: &str,
+    args: &Args<'_>,
+    owner: Option<&PolicySnapshotStore>,
+) -> StoreResult<Value> {
+    let verdict = review::verdict(args.opt_str("fresh_review_json")?);
+    complete_with_verdict(connection, guard_home, args, owner, Some(verdict))
+}
+
+fn complete_with_verdict(
+    connection: &Connection,
+    guard_home: &str,
+    args: &Args<'_>,
+    owner: Option<&PolicySnapshotStore>,
+    fresh_review: Option<review::Verdict>,
 ) -> StoreResult<Value> {
     let request_id = args.str("request_id")?;
     let Some(request) = read_request(connection, guard_home, args, owner)? else {
@@ -58,16 +86,53 @@ pub(crate) fn complete(
     } else {
         "blocked_not_resumed"
     };
-    settle_on_fresh_authority(
-        || read_decision(connection, guard_home, args, owner, request_id, action),
+    let review_admission = admission::prepare_original_admission(args, &request, fresh_review);
+    let mut answer = settle_on_fresh_authority(
+        || {
+            read_decision(
+                connection,
+                guard_home,
+                args,
+                owner,
+                request_id,
+                action,
+                fresh_review.map(review::Verdict::authorizes),
+            )
+        },
         |decision| {
-            let completion = record_with(connection, guard_home, args, &request, action, decision)?;
+            let (completion, admission_committed) = record_with(
+                connection,
+                guard_home,
+                args,
+                &request,
+                action,
+                decision,
+                review_admission.as_ref(),
+            )?;
             Ok((completion["continuationStatus"] == expected).then(|| {
-                json!({"action": action, "completed": true, "continuation": completion, "replayed": false})
+                let mut answer = json!({"action": action, "completed": true, "continuation": completion, "replayed": false});
+                if admission_committed {
+                    answer["review_admission_handled"] = Value::Bool(true);
+                }
+                answer
             }))
         },
         |decision| authority_moved(connection, decision),
-    )
+    )?;
+    if action == "allow"
+        && answer["completed"] == true
+        && answer["review_admission_handled"] != true
+    {
+        admission::record_completed_review(
+            connection,
+            guard_home,
+            args,
+            review_admission,
+            fresh_review,
+            &mut answer,
+        );
+    }
+    Ok(answer)
 }
 
 /// How many times one completion reads its allow's authority.
@@ -111,6 +176,7 @@ fn read_decision(
     owner: Option<&PolicySnapshotStore>,
     request_id: &str,
     action: &str,
+    fresh_verdict: Option<bool>,
 ) -> StoreResult<Result<Value, Value>> {
     let previous = resume(connection, request_id)?;
     let replayed = previous
@@ -119,7 +185,11 @@ fn read_decision(
     if action != "allow" {
         return Ok(replayed.map_or(Ok(Value::Null), Err));
     }
-    if !args.flag("fresh_allow_authorized")? {
+    let fresh = match fresh_verdict {
+        Some(authorized) => authorized,
+        None => args.flag("fresh_allow_authorized")?,
+    };
+    if !fresh {
         return Ok(Err(failure("fresh_policy_revalidation_failed")));
     }
     if let Some(replayed) = replayed {
@@ -172,7 +242,9 @@ pub(crate) fn record(
         &request,
         args.str("action")?,
         &Value::Null,
+        None,
     )
+    .map(|(completion, _)| completion)
 }
 
 fn record_with(
@@ -182,13 +254,11 @@ fn record_with(
     request: &Value,
     action: &str,
     decision: &Value,
-) -> StoreResult<Value> {
+    review_admission: Option<&Value>,
+) -> StoreResult<(Value, bool)> {
     let request_id = args.str("request_id")?;
-    let action = match action {
-        "allow" | "allow_once" => "allow_once",
-        "block" => "block",
-        _ => return Err(StoreError::Value("continuation_action_invalid".to_owned())),
-    };
+    let action = crate::continuation_authority_op::application::normalize_action(action)
+        .map_err(|code| StoreError::Value(code.to_owned()))?;
     let now = args.str("now")?;
     let invalid = || StoreError::Value("continuation_time_invalid".to_owned());
     // The result keeps the caller's offset, as `datetime.fromisoformat(now)`
@@ -197,14 +267,14 @@ fn record_with(
     let observed = add_seconds_utc_isoformat(now, 0).ok_or_else(invalid)?;
     let harness = request["harness"].as_str().map(py_strip).unwrap_or("");
     if harness.to_lowercase() != "codex" {
-        return Ok(Value::Null);
+        return Ok((Value::Null, false));
     }
     let cwd = args.opt_str("cwd")?;
     let Some(operation) = codex_live_operation::read(connection, request_id, cwd)? else {
-        return Ok(Value::Null);
+        return Ok((Value::Null, false));
     };
     let Some(deadline) = codex_live_operation::wait_deadline(guard_home, &operation) else {
-        return Ok(Value::Null);
+        return Ok((Value::Null, false));
     };
     let offer = authority::offer(&json!({
         "harness": "codex", "wait_deadline": deadline, "original_hook_attached": true,
@@ -214,12 +284,12 @@ fn record_with(
     .map_err(StoreError::Invalid)?["offer"]
         .take();
     if offer["capability"] != SUSPENDED {
-        return Ok(Value::Null);
+        return Ok((Value::Null, false));
     }
     let prior = resume(connection, request_id)?.unwrap_or(Value::Null);
     if let Some(previous) = replayed(&offer, &prior, action)? {
         if previous["status"] != "waiting" {
-            return payload(&offer, &previous, true);
+            return Ok((payload(&offer, &previous, true)?, false));
         }
     }
     let (status, reason) = if action == "allow_once" {
@@ -239,15 +309,17 @@ fn record_with(
         offer: &offer,
         result: &result,
         decision,
+        review_admission,
     };
     if !persist(connection, guard_home, &finalizing, operation)? {
-        return Ok(Value::Null);
+        return Ok((Value::Null, false));
     }
     let prior = resume(connection, request_id)?.unwrap_or(Value::Null);
-    match replayed(&offer, &prior, action)? {
+    let completion = match replayed(&offer, &prior, action)? {
         Some(authoritative) => payload(&offer, &authoritative, true),
         None => payload(&offer, &result, false),
-    }
+    }?;
+    Ok((completion, review_admission.is_some()))
 }
 
 struct Finalizing<'a> {
@@ -258,6 +330,7 @@ struct Finalizing<'a> {
     offer: &'a Value,
     result: &'a Value,
     decision: &'a Value,
+    review_admission: Option<&'a Value>,
 }
 
 /// `store_finalize_projected` on this connection: spend the authority and
@@ -281,14 +354,15 @@ fn persist(
         };
         Some(material)
     };
-    connection.execute_batch("BEGIN IMMEDIATE")?;
-    let outcome = finalize(connection, finalizing, read, material.as_ref());
-    if matches!(outcome, Ok(true)) {
-        connection.execute_batch("COMMIT")?;
-    } else {
-        let _ = connection.execute_batch("ROLLBACK");
+    let transaction = Transaction::new_unchecked(connection, TransactionBehavior::Immediate)?;
+    if !finalize(&transaction, finalizing, read, material.as_ref())? {
+        return Ok(false);
     }
-    outcome
+    if let Some(witness) = finalizing.review_admission {
+        admission::record_in_transaction(&transaction, guard_home, finalizing.now, witness)?;
+    }
+    transaction.commit()?;
+    Ok(true)
 }
 
 fn finalize(
@@ -309,7 +383,7 @@ fn finalize(
         (operation.carried, operation.nonfinite)
     });
     let prior = resume(connection, request_id)?.unwrap_or(Value::Null);
-    let mut request = authority::finalize(&json!({
+    let mut request = authority::finalize_for_store(&json!({
         "offer": finalizing.offer, "result": finalizing.result, "prior": prior,
         "operation": operation, "request_id": request_id, "action": finalizing.action,
         "now": finalizing.now, "claim_id": null, "approval_decision": finalizing.decision,
@@ -372,26 +446,8 @@ fn read_request(
 /// `canonical_continuation_correlation_id`: the first canonical correlation
 /// the request, its snapshot or its operation carries, else the request's own.
 fn correlation(request: &Value, metadata: &Value, request_id: &str) -> StoreResult<String> {
-    let sources = [
-        &request["continuation_snapshot"],
-        &request["continuation_snapshot_json"],
-        metadata,
-        &request["decision_v2_json"],
-        &request["action_envelope_json"],
-        request,
-    ];
-    let carried = sources
-        .into_iter()
-        .filter(|source| source.is_object())
-        .flat_map(|source| ["correlationId", "correlation_id"].map(|key| &source[key]))
-        .filter_map(Value::as_str)
-        .map(py_strip)
-        .find(|text| correlation_shaped(text));
-    match carried {
-        Some(carried) => Ok(carried.to_owned()),
-        None => correlation_id(request_id)
-            .ok_or_else(|| StoreError::Value("local_request_id is required".to_owned())),
-    }
+    continuation_correlation(request, metadata, request_id)
+        .ok_or_else(|| StoreError::Value("local_request_id is required".to_owned()))
 }
 
 /// `previous_result`: the result `prior` already recorded for this offer.

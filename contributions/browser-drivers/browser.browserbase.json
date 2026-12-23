@@ -31,7 +31,7 @@
   "tools": [
     {
       "name": "act",
-      "verb": "Other",
+      "verb": "Delegate",
       "script": [
         "action"
       ]
@@ -50,21 +50,21 @@
     },
     {
       "name": "browserbase_stagehand_act",
-      "verb": "Other",
+      "verb": "Delegate",
       "script": [
         "action"
       ]
     },
     {
       "name": "browserbase_stagehand_agent",
-      "verb": "Other",
+      "verb": "Delegate",
       "script": [
         "prompt"
       ]
     },
     {
       "name": "browserbase_stagehand_extract",
-      "verb": "Other",
+      "verb": "DelegateRead",
       "script": [
         "instruction"
       ]
@@ -82,7 +82,7 @@
     },
     {
       "name": "browserbase_stagehand_observe",
-      "verb": "Other",
+      "verb": "DelegateRead",
       "script": [
         "instruction"
       ]
@@ -93,7 +93,7 @@
     },
     {
       "name": "extract",
-      "verb": "Other",
+      "verb": "DelegateRead",
       "script": [
         "instruction"
       ]
@@ -107,7 +107,7 @@
     },
     {
       "name": "observe",
-      "verb": "Other",
+      "verb": "DelegateRead",
       "script": [
         "instruction"
       ]

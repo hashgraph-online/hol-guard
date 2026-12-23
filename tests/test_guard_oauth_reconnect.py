@@ -329,6 +329,7 @@ def test_storage_repair_recovers_missing_oauth_binding_and_claims_unowned_reques
         dpop_public_jwk_thumbprint=dpop_key_material.public_jwk_thumbprint,
         machine_id="machine-1",
         workspace_id="workspace-1",
+        cloud_user_profile={"display_name": "River"},
         access_token=access_token,
         now="2026-06-01T00:00:00+00:00",
     )
@@ -357,6 +358,7 @@ def test_storage_repair_recovers_missing_oauth_binding_and_claims_unowned_reques
     credentials = store.get_oauth_local_credentials(allow_primary=True) or pytest.fail("missing OAuth credentials")
     assert credentials["grant_id"] == "grant-1"
     assert result["repaired_oauth_binding"] is True and result["rebound_review_events"] == 0
+    assert credentials["cloud_user_profile"]["display_name"] == "River"
     binding = store.get_review_event_oauth_binding() or pytest.fail("missing Cloud Review binding")
     late = "9999-12-31T23:59:59+00:00"
     assert store.review_event_outbox_status(now=late)["quarantined_depth"] == 1

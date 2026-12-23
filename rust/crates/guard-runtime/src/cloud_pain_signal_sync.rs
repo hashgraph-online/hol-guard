@@ -26,7 +26,7 @@ const PAIN_SIGNAL_EVENTS: [&str; 8] = [
     "supply_chain_bundle_refresh_requested",
 ];
 
-/// `store.list_events_after(event_id, limit=500, event_names=...)`.
+/// Read a bounded page of matching events after the stored event ID.
 fn pain_signal_candidates(store: &EventStore<'_>, after: i64) -> Result<Vec<Value>, SyncError> {
     let failed =
         |error: rusqlite::Error| SyncError::Failed(format!("Guard store read failed: {error}"));

@@ -8,7 +8,7 @@
 //! `hookSpecificOutput.additionalContext` to the model: Claude Code and Codex
 //! always, Pi and oh-my-pi when their Guard extension says it passes it on.
 use crate::context_assistance_engine::{project_context_on, quick_excerpts};
-use crate::context_assistance_prompt_files::{named, phrases, project_root};
+use crate::context_assistance_prompt_files::{named, phrases, project_root, worked_in};
 use crate::context_assistance_prompt_words::marked_terms;
 use crate::context_assistance_savings as savings;
 use crate::policy_store::PolicySnapshotStore;
@@ -25,6 +25,8 @@ use std::time::{Duration, Instant};
 mod changes;
 #[path = "context_assistance_prompt_chores.rs"]
 mod chores;
+#[path = "context_assistance_prompt_compact.rs"]
+mod compact;
 #[path = "context_assistance_prompt_excerpts.rs"]
 mod excerpts;
 use excerpts::render;
@@ -39,8 +41,13 @@ mod lookup;
 mod map;
 #[path = "context_assistance_prompt_names.rs"]
 mod names;
+#[path = "context_assistance_prompt_new_files.rs"]
+mod new_files;
+#[path = "context_assistance_prompt_posttool.rs"]
+mod posttool;
 #[path = "context_assistance_prompt_pretool.rs"]
 mod pretool;
+pub(crate) use pretool::{handoff_event, uses_handoff as uses_pretool_handoff};
 #[path = "context_assistance_prompt_response.rs"]
 mod response;
 use response::{add_context, allowed, context_len, kimi_message, open_slot, takes_context};
@@ -61,8 +68,8 @@ const MIN_PROMPT_CHARS: usize = 8;
 const MAX_QUERY_BYTES: usize = 4_096;
 const MAX_CONTEXT_CHARS: usize = 8_000;
 const MAX_OTHER_FILES: usize = 8;
-/// Set by a Pi or oh-my-pi Guard extension that hands prompt context to the
-/// model. An older extension leaves it out and gets no lookup it would drop.
+/// Set by a Pi, oh-my-pi or OpenCode Guard plugin that hands prompt context to
+/// the model. An older plugin leaves it out and gets no lookup it would drop.
 const PROMPT_CONTEXT_FLAG: &str = "guard_prompt_context";
 /// Apps whose prompt hook hands what it adds to the model. Most read
 /// `hookSpecificOutput.additionalContext`; Kimi Code reads `message` there
@@ -247,6 +254,15 @@ fn harness_response_inner(
         envelope.recording_only,
     )
     .map(Value::Object)?;
+    if event == "PostToolUse" {
+        if let Some(store) = store {
+            tool_pointers(&mut response, envelope, harness, store);
+            if cigar_compacts(envelope, harness, store) {
+                compact::compact_bash_output(&mut response, &envelope.raw_payload, harness);
+            }
+        }
+        return Some(response);
+    }
     if event != "UserPromptSubmit" {
         return Some(response);
     }
@@ -284,6 +300,7 @@ fn harness_response_inner(
             attach(target, envelope, harness, store, started, shown);
             fit_note(target, harness, before, (session_ref, &seen_before), shown);
             end_note(target, harness, before, session_ref);
+            new_files::name_new_files(target, envelope, harness, before);
         };
         if let Some(mut staged) = staged {
             let ((), spans) = seen::capture_for_delivery(|| run_pipeline(&mut staged, &mut shown));
@@ -330,7 +347,57 @@ fn harness_response_inner(
     Some(response)
 }
 
-/// Whether the person turned CIGAR off for this app on the Protect screen.
+/// Adds CIGAR's pointers for a finished Claude Code or Codex tool call: where
+/// a searched name is defined, or where a failing test and the code it calls
+/// are. Both show a `PostToolUse` hook's `additionalContext` to the model.
+/// Only for an allowed call, with CIGAR and project context on.
+fn tool_pointers(
+    response: &mut Value,
+    envelope: &GuardHookEnvelopeV2,
+    harness: &str,
+    store: &PolicySnapshotStore,
+) {
+    if !posttool::shows_pointers(harness) || !allowed(response) {
+        return;
+    }
+    let Some(cwd) = prompt_cwd(envelope).map(Path::new) else {
+        return;
+    };
+    if cigar_off(store, Some(cwd), harness) || !store.context_assistance().prompt_context_chosen() {
+        return;
+    }
+    let home = Path::new(&envelope.source.home_dir);
+    let Some(root) = project_root(cwd, home, store.guard_home()) else {
+        return;
+    };
+    if !project_context_on(store.guard_home(), &root, harness) {
+        return;
+    }
+    let until = Instant::now() + posttool::BUDGET;
+    let session = session(envelope, &root, harness);
+    let place = posttool::Place {
+        root: &root,
+        cwd,
+        guard_home: store.guard_home(),
+        harness,
+    };
+    if let Some(note) = posttool::note(&envelope.raw_payload, &place, session.as_ref(), until) {
+        add_context(response, &note);
+    }
+}
+
+/// Whether CIGAR may shorten this call's output: the person chose CIGAR's
+/// context and did not turn CIGAR off for this app or folder. Compaction
+/// reads only the tool's own output, so it needs no project context.
+fn cigar_compacts(
+    envelope: &GuardHookEnvelopeV2,
+    harness: &str,
+    store: &PolicySnapshotStore,
+) -> bool {
+    let workspace = prompt_cwd(envelope).map(Path::new);
+    store.context_assistance().prompt_context_chosen() && !cigar_off(store, workspace, harness)
+}
+
 fn cigar_off(store: &PolicySnapshotStore, workspace: Option<&Path>, harness: &str) -> bool {
     crate::guard_config_load::cigar_off_for(store.guard_home(), workspace, harness)
 }
@@ -373,15 +440,18 @@ fn warm(
 /// types the next prompt. Only harnesses that can receive project context wake it, only
 /// when project context is on, and never for an app with CIGAR turned off.
 pub(crate) fn wake(harness: &str, store: &PolicySnapshotStore) {
-    if (PROMPT_CONTEXT_APPS.contains(&harness)
-        || matches!(harness, "pi" | "omp")
-        || pretool::uses_handoff(harness))
-        && !cigar_off(store, None, harness)
-    {
+    if warms_for(harness) && !cigar_off(store, None, harness) {
         let service = store.context_assistance();
         service.follow_saved_settings(store.guard_home());
         service.warm_prompt_lane(store.guard_home());
     }
+}
+
+/// Every app whose prompts can carry CIGAR's note, by any route.
+pub(crate) fn warms_for(harness: &str) -> bool {
+    PROMPT_CONTEXT_APPS.contains(&harness)
+        || matches!(harness, "pi" | "omp" | "opencode" | "gemini")
+        || pretool::uses_handoff(harness)
 }
 
 fn attach(
@@ -463,7 +533,8 @@ fn attach(
         changes::used::add_tests(response, at, changed, &earlier, budget, context_on, shown);
         return;
     }
-    let searched = changes::grep::walk(home, &root, prompt, (&words, &quoted), budget, &context_on);
+    let at = (&*root, Path::new(cwd));
+    let searched = changes::grep::walk(home, at, prompt, (&words, &quoted), budget, &context_on);
     let found = searched.found(&words);
     let held = held_names(prompt, &words, &searched.spelled);
     if found.is_empty() {
@@ -473,8 +544,7 @@ fn attach(
     if wait < MIN_WAIT {
         return;
     }
-    let deadline = Instant::now() + wait;
-    let home = store.guard_home();
+    let (deadline, home) = (Instant::now() + wait, store.guard_home());
     // The map of where the request's code is comes first, from the matched
     // files CIGAR would accept, and a stub's old body. Project context is
     // checked again after the read and Git, so a stop meanwhile sends nothing.
@@ -519,6 +589,7 @@ fn attach(
         found: found.clone(),
         earlier: earlier.clone(),
         names: held.clone(),
+        folders: worked_in(prompt, &root, Path::new(cwd)),
     };
     let until = deadline + HOOK_MARGIN / 2;
     // CIGAR still starting, busy with another prompt, or still loading the

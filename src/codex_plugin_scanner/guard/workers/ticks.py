@@ -111,6 +111,38 @@ def reconcile_artifacts(store: GuardStore, args: Mapping[str, Any]) -> dict[str,
     }
 
 
+def artifact_facts(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]:
+    """Supply process facts for the native daemon's artifact pass."""
+    from ..claude_hook_entry import serving_daemon_url
+    from ..harness_context import HarnessContext
+    from ..native_harness_client import wire_context
+    from ..native_install_facts import install_facts
+    from ..runtime_artifact_reconciliation import _runtime_context, managed_hook_repair_facts
+
+    home, url = args.get("home"), args.get("daemon_url")
+    home_dir = Path(home) if isinstance(home, str) and home else None
+    if not isinstance(url, str) or not _LOOPBACK_DAEMON_URL.fullmatch(url):
+        raise ValueError("invalid serving daemon URL")
+    harness, workspace = args.get("harness"), args.get("workspace")
+    if isinstance(harness, str) and (workspace is None or isinstance(workspace, str)):
+        with serving_daemon_url(url):
+            return managed_hook_repair_facts(store, harness, workspace, home_dir=home_dir)
+    if harness is not None or workspace is not None:
+        raise ValueError("invalid artifact facts scope")
+    scoped = _runtime_context(store, home_dir=home_dir)
+    context = HarnessContext(home_dir=scoped.home_dir, workspace_dir=None, guard_home=scoped.guard_home)
+    return {"context": wire_context(context), **install_facts(context, ())}
+
+
+def reconcile_package_artifacts(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]:
+    """Reconcile the package shims after the native hook artifact pass."""
+    from ..runtime_artifact_reconciliation import _package_shim_pass, _runtime_context
+
+    home = args.get("home")
+    context = _runtime_context(store, home_dir=Path(home) if isinstance(home, str) and home else None)
+    return _package_shim_pass(context)
+
+
 def aibom_inventory(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]:
     """Syncs the AIBOM snapshots for the bound workspace, or the user-wide inventory without one."""
 
@@ -197,5 +229,7 @@ WORKER_CALLS = {
     "worker.cloud_sync": cloud_sync,
     "worker.extension_catalog": extension_catalog,
     "worker.reconcile_artifacts": reconcile_artifacts,
+    "worker.artifact_facts": artifact_facts,
+    "worker.reconcile_package_artifacts": reconcile_package_artifacts,
     "worker.aibom_inventory": aibom_inventory,
 }

@@ -9,9 +9,10 @@ from pathlib import Path
 import pytest
 
 from codex_plugin_scanner.guard import runtime_transition as module
-from codex_plugin_scanner.guard.codex_hook_file_integrity import describe_regular_file
+from tests.codex_hook_integrity_fixtures import describe_regular_file
 
-from .test_runtime_transition import begin, transition  # noqa: F401 -- shared pytest fixture
+from .test_runtime_transition import begin as begin
+from .test_runtime_transition import transition as transition
 
 
 def _artifact(tmp_path, *, large=False):

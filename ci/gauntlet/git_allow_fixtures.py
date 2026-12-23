@@ -71,6 +71,17 @@ GIT_ALLOW_ROUTED_REFRESH_CASE = "git-allow-routed-refresh-then-reads"
 # its own protected destination and no git ALLOW could settle the ordinary
 # sibling worktree it started.
 GIT_ALLOW_RELATIVE_HOOKS_CASE = "git-allow-worktree-from-repo-relative-hooks-path"
+# Cases whose command cuts a new worktree branch from origin/main.
+ORIGIN_BRANCH_WORKTREE_CASES = frozenset(
+    {
+        GIT_ALLOW_WORKTREE_CASE,
+        GIT_ALLOW_ECHO_WORKTREE_CASE,
+        GIT_ALLOW_MIXED_WORKTREE_CASE,
+        GIT_ALLOW_CONFIG_PATTERN_CASE,
+        GIT_ALLOW_RELATIVE_HOOKS_CASE,
+        EXTENSION_ALLOW_WORKTREE_CASE,
+    }
+)
 # A refresh whose origin the whole-command proof will not vouch for, an add,
 # and a read of the checkout the add creates. The add writes only into a
 # destination that does not exist yet, so the read opens what the repository
@@ -201,11 +212,11 @@ def add_git_allow_shape(workspace: Path, environment: dict[str, str], scenario_i
         # what used to make the checkout its own floor.
         (workspace / RELATIVE_HOOKS_DIR).mkdir(parents=True, exist_ok=True)
         _git(workspace, environment, "config", "core.hooksPath", RELATIVE_HOOKS_DIR)
-    if scenario_id == GIT_ALLOW_ECHO_WORKTREE_CASE:
-        # The pipe in this chain keeps Oh My Pi from rewriting the worktree add,
-        # so real Git runs it. Branching from origin/main would then record
-        # tracking for the new branch in .git/config, which the lane guards as a
-        # protected file. The chain never asked for tracking; turn it off.
+    if scenario_id in ORIGIN_BRANCH_WORKTREE_CASES:
+        # These cases can run real Git's worktree add with a new branch cut from
+        # origin/main. Git would then record tracking in .git/config, which the
+        # lane guards as a protected file. No case asks for tracking; turn it
+        # off before the fixture fingerprints its protected configuration.
         _git(workspace, environment, "config", "branch.autoSetupMerge", "false")
     add_fast_forward_origin(workspace, workspace, environment)
     if scenario_id == GIT_ALLOW_ROUTED_REFRESH_CASE:

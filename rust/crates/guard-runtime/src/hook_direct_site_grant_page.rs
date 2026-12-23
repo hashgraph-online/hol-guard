@@ -31,6 +31,7 @@ use crate::browser_session_store::{
     browser_session, ensure_browser_session_schema, forget_current_origins,
     prune_idle_browser_sessions, record_browser_session, BrowserSessionObservation,
 };
+use crate::hook_evidence_store_gate::hold_storage_gate;
 use crate::local_store_read::{open_read_only_cached, STORE_FILE_NAME};
 
 /// The harness whose hook remembers the page: its servers are not wrapped in Guard's relay.
@@ -56,6 +57,12 @@ pub(crate) struct Page {
 impl Page {
     /// Records the page for the harness session and driver.
     pub(crate) fn remember(&self) {
+        let Some(home) = self.store.parent() else {
+            return;
+        };
+        let Ok(_gate) = hold_storage_gate(home, Duration::ZERO) else {
+            return;
+        };
         let Some(connection) = writable(&self.store) else {
             return;
         };
@@ -108,7 +115,9 @@ pub(crate) fn scoped_read(
     intent: &Value,
 ) -> Option<Value> {
     let (harness_session, driver, mode) = scope(harness, payload, intent)?;
-    let connection = open_read_only_cached(&Path::new(guard_home).join(STORE_FILE_NAME)).ok()??;
+    let home = Path::new(guard_home);
+    let _gate = hold_storage_gate(home, Duration::ZERO).ok()?;
+    let connection = open_read_only_cached(&home.join(STORE_FILE_NAME)).ok()??;
     let digest = session_digest(&driver, &harness_session);
     let session = browser_session(&connection, &digest, now_unix()).ok()??;
     if session.profile_mode != mode || session.driver_identity_hash != driver {
@@ -139,7 +148,11 @@ pub(crate) fn forget(harness: &str, payload: &Map<String, Value>, guard_home: &s
     else {
         return;
     };
-    let store = Path::new(guard_home).join(STORE_FILE_NAME);
+    let home = Path::new(guard_home);
+    let Ok(_gate) = hold_storage_gate(home, Duration::ZERO) else {
+        return;
+    };
+    let store = home.join(STORE_FILE_NAME);
     if !store.is_file() {
         return;
     }

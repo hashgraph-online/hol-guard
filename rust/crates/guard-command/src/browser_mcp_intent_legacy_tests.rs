@@ -3,7 +3,7 @@
 
 use super::classify_operation_in;
 use crate::browser_provider_switches::BrowserProtectionMode::{Current, Legacy};
-use guard_contracts::BrowserIntentV1::{Inspect, Navigation, Privileged};
+use guard_contracts::BrowserIntentV1::{Inspect, Interact, Navigation, Privileged};
 
 #[test]
 fn the_legacy_path_skips_the_driver_profile_tables() {
@@ -16,9 +16,10 @@ fn the_legacy_path_skips_the_driver_profile_tables() {
         classify_operation_in(Legacy, "browser_cookie_get", "playwright"),
         None
     );
+    // Emulation is an interaction (PRD B1).
     assert_eq!(
         classify_operation_in(Current, "browser_network_state_set", "playwright"),
-        Some(Privileged)
+        Some(Interact)
     );
     assert_eq!(
         classify_operation_in(Legacy, "browser_network_state_set", "playwright"),

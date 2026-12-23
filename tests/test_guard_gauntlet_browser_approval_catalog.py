@@ -29,6 +29,8 @@ def test_browser_cases_that_count_opened_visits_name_a_fixture_page() -> None:
         "browser-approval-danger-always-exact",
         "browser-approval-site-hour",
         "browser-approval-session-site-shared",
+        "browser-approval-read-site-asks-to-type",
+        "browser-approval-own-browser-gate",
     ):
         urls = re.findall(r"https?://\S+", scenarios[case_id].prompt)
         assert urls, case_id

@@ -83,11 +83,13 @@ impl CompiledNativeCommandControls {
     /// programs, Git checkouts into protected locations, disabled
     /// permissions and evaluation failures are fixed floors. Allowed uncertainty also needs every segment to stay inside
     /// what its text proves ([`settles_enabled_uncertainty`]).
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn explicit_allow(
         &self,
         result: &PreToolResultV1,
         batch: &NativeCommandObservationBatchV1,
         command: Option<&CanonicalCommandV1>,
+        deadline: Option<std::time::Instant>,
         context: crate::pretool::PathContext<'_>,
         environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
         enabled_uncertainty: bool,
@@ -101,6 +103,9 @@ impl CompiledNativeCommandControls {
                 !crate::pretool::fixed_command_floor(model)
                     && !crate::pretool::names_guard_from_start(model, context)
                     && !crate::pretool::protected_checkout_destination(model, context)
+                    // A link reaches the secret under an ordinary name; an
+                    // Allow for the program is not an Allow for the secret.
+                    && !crate::pretool::secret_aliases::names_secret_alias(model, context)
                     && !crate::shell_secret_read_stdin_search::lone_home_dotpath_search(
                         model,
                         context.home_dir,
@@ -114,6 +119,7 @@ impl CompiledNativeCommandControls {
                         model,
                         &batch.observations,
                         &batch.permission_observations,
+                        deadline,
                         context,
                         environment,
                     )

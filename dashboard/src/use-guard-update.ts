@@ -120,6 +120,7 @@ export function useGuardUpdate(options?: { onReconnected?: () => void; enabled?:
       expectedPreviousVersion: string,
       expectedLatestVersion: string | null,
       authorization: GuardDaemonReconnectAuthorization,
+      scheduledStartedAt?: string,
     ): Promise<boolean> => {
       reconnectStartedAt.current = Date.now();
       let sawUpdateInProgress = false;
@@ -130,6 +131,7 @@ export function useGuardUpdate(options?: { onReconnected?: () => void; enabled?:
             expectedLatestVersion,
             sawUpdateInProgress,
             authorization,
+            scheduledStartedAt,
           });
           if (!reconnectResult) {
             throw new Error("Guard daemon not found");
@@ -193,6 +195,7 @@ export function useGuardUpdate(options?: { onReconnected?: () => void; enabled?:
           params.expectedPreviousVersion,
           params.expectedLatestVersion,
           reconnectAuthorization,
+          scheduleResult.started_at,
         );
         if (!redirected) {
           window.location.reload();

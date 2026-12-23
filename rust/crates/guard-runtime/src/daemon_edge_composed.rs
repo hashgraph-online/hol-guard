@@ -173,7 +173,7 @@ pub(super) fn respond(
                 config.user_home.as_deref().map_or(Value::Null, Value::from),
             );
             let query = runtime_query(request, path, config);
-            super::writes::headless::get(path, &query, config, args)?
+            super::writes::headless::get(path, &query, config, reads, args)?
         }
         path if EXTENSION_CONTROL_READS.contains(&path) => whole_reply(library::call_resident(
             config,

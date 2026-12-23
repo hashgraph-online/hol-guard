@@ -35,6 +35,11 @@ fn ensure_work_dir(canonical_home: &Path, work_dir: &Path) -> Result<(), String>
 pub(super) fn installation(home: &Path) -> Result<Installation, String> {
     root_path_ok(home)?;
     let program = std::env::current_exe().map_err(|_| error("installation_invalid"))?;
+    // The Rust test harness cannot dispatch the executable's private worker modes.
+    #[cfg(test)]
+    let program = std::env::var_os("GUARD_TEST_BUILTIN_RUNTIME")
+        .map(PathBuf::from)
+        .unwrap_or(program);
     if !program.is_absolute() {
         return Err(error("installation_invalid"));
     }

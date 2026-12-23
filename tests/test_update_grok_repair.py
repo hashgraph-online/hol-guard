@@ -9,7 +9,7 @@ import pytest
 
 from codex_plugin_scanner.guard.cli import update_commands
 from codex_plugin_scanner.guard.cli.native_install_checks import grok_protection
-from codex_plugin_scanner.guard.cli.update_grok_repair import repair_grok_install
+from codex_plugin_scanner.guard.cli.native_managed_update import native_update_repair
 from codex_plugin_scanner.guard.harness_context import HarnessContext
 from codex_plugin_scanner.guard.store import GuardStore
 from tests import harness_ops_support as harness_support
@@ -53,15 +53,16 @@ def test_grok_repair_skips_when_hooks_already_current(tmp_path: Path) -> None:
     hook_path = _seed_grok_install(context, store, now)
     before = hook_path.read_text(encoding="utf-8")
 
-    repaired, warning = repair_grok_install(
+    repaired, warnings = native_update_repair(
+        "grok",
         context=context,
         store=store,
         workspace=None,
         now=now,
     )
 
-    assert repaired is None
-    assert warning is None
+    assert repaired == []
+    assert warnings == []
     assert hook_path.read_text(encoding="utf-8") == before
 
 
@@ -77,9 +78,9 @@ def test_grok_repair_preserves_additional_current_prompt_hooks(tmp_path: Path) -
     before = json.dumps(payload, indent=2) + "\n"
     prompt.write_text(before)
 
-    repaired, warning = repair_grok_install(context=context, store=store, workspace=None, now=now)
+    repaired, warnings = native_update_repair("grok", context=context, store=store, workspace=None, now=now)
 
-    assert (repaired, warning) == (None, None)
+    assert (repaired, warnings) == ([], [])
     assert prompt.read_text() == before
 
 
@@ -99,10 +100,10 @@ def test_grok_repair_checks_prompt_hook_even_when_pretool_is_current(tmp_path: P
         hook[stale_kind] = 1 if stale_kind == "timeout" else "missing-guard"
         prompt.write_text(json.dumps(payload))
 
-    repaired, warning = repair_grok_install(context=context, store=store, workspace=None, now=now)
+    repaired, warnings = native_update_repair("grok", context=context, store=store, workspace=None, now=now)
 
-    assert warning is None
-    assert repaired is not None
+    assert warnings == []
+    assert len(repaired) == 1
     assert prompt.read_text() == expected
 
 
@@ -118,13 +119,13 @@ def test_grok_repair_moves_an_old_client_to_the_native_hook(tmp_path: Path, runt
     entry["command"] = shlex.join([sys.executable, "-I", str(script), shlex.split(entry["command"])[-1]])
     hook_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
 
-    repaired, warning = repair_grok_install(context=context, store=store, workspace=None, now=now)
+    repaired, warnings = native_update_repair("grok", context=context, store=store, workspace=None, now=now)
 
-    assert warning is None
-    assert repaired is not None
+    assert warnings == []
+    assert len(repaired) == 1
     command = json.loads(hook_path.read_text())["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
     assert shlex.split(command)[:2] == [str(runtime), "bounded-hook-bridge"]
-    assert repair_grok_install(context=context, store=store, workspace=None, now=now) == (None, None)
+    assert native_update_repair("grok", context=context, store=store, workspace=None, now=now) == ([], [])
 
 
 def test_grok_repair_rewrites_stale_pretool_timeout(tmp_path: Path) -> None:
@@ -134,16 +135,17 @@ def test_grok_repair_rewrites_stale_pretool_timeout(tmp_path: Path) -> None:
     hook_path = _seed_grok_install(context, store, now)
     _set_pretool_timeout(hook_path, 30)
 
-    repaired, warning = repair_grok_install(
+    repaired, warnings = native_update_repair(
+        "grok",
         context=context,
         store=store,
         workspace=None,
         now=now,
     )
 
-    assert warning is None
-    assert isinstance(repaired, dict)
-    assert repaired.get("harness") == "grok"
+    assert warnings == []
+    assert len(repaired) == 1
+    assert repaired[0].get("harness") == "grok"
     payload = json.loads(hook_path.read_text(encoding="utf-8"))
     assert payload["hooks"]["PreToolUse"][0]["hooks"][0]["timeout"] == 90
 
@@ -153,15 +155,16 @@ def test_grok_repair_skips_inactive_install(tmp_path: Path) -> None:
     store = GuardStore(context.guard_home)
     now = "2026-08-17T00:00:00+00:00"
 
-    repaired, warning = repair_grok_install(
+    repaired, warnings = native_update_repair(
+        "grok",
         context=context,
         store=store,
         workspace=None,
         now=now,
     )
 
-    assert repaired is None
-    assert warning is None
+    assert repaired == []
+    assert warnings == []
 
 
 def test_update_repair_rewrites_stale_grok_hooks(tmp_path: Path) -> None:
@@ -208,15 +211,16 @@ def test_grok_repair_rewrites_missing_hook_executable(
     hook_path = _seed_grok_install(context, store, now)
     _replace_hook_config(hook_path, python_executable=str(tmp_path / "missing-hol-guard"))
 
-    repaired, warning = repair_grok_install(
+    repaired, warnings = native_update_repair(
+        "grok",
         context=context,
         store=store,
         workspace=None,
         now=now,
     )
 
-    assert warning is None
-    assert isinstance(repaired, dict)
+    assert warnings == []
+    assert len(repaired) == 1
     command = json.loads(hook_path.read_text(encoding="utf-8"))["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
     assert "missing-hol-guard" not in command
 
@@ -237,15 +241,16 @@ def test_grok_repair_rewrites_hooks_without_json_flag(
     config["cli_args"] = [item for item in config["cli_args"] if item != "--json"]
     _replace_hook_config(hook_path, cli_args=config["cli_args"])
 
-    repaired, warning = repair_grok_install(
+    repaired, warnings = native_update_repair(
+        "grok",
         context=context,
         store=store,
         workspace=None,
         now=now,
     )
 
-    assert warning is None
-    assert isinstance(repaired, dict)
+    assert warnings == []
+    assert len(repaired) == 1
     command = json.loads(hook_path.read_text(encoding="utf-8"))["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
     assert '"--json"' in command.replace(" ", "")
 
@@ -277,15 +282,16 @@ def test_grok_repair_rewrites_versioned_desktop_core_when_shim_exists(
     hook_path = _seed_grok_install(context, store, now)
     _replace_hook_config(hook_path, python_executable=str(versioned))
 
-    repaired, warning = repair_grok_install(
+    repaired, warnings = native_update_repair(
+        "grok",
         context=context,
         store=store,
         workspace=None,
         now=now,
     )
 
-    assert warning is None
-    assert isinstance(repaired, dict)
+    assert warnings == []
+    assert len(repaired) == 1
     payload = json.loads(hook_path.read_text(encoding="utf-8"))
     command = payload["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
     assert str(shim) in command

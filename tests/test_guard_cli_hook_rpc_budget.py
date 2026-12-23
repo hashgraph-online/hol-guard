@@ -37,7 +37,7 @@ from codex_plugin_scanner.guard.hook_execution_environment import collect_hook_e
 from codex_plugin_scanner.guard.store import GuardStore
 from tests.benign_fp_gate_connectors import allow_ready_cli
 from tests.benign_fp_gate_fixture import BenignFixture, build_fixture
-from tests.benign_fp_gate_projects import host_tool_path
+from tests.benign_fp_gate_launchers import host_tool_path
 
 # Round trips one CLI PreToolUse hook may spend on its own path. A new port
 # must fold its work into these or memoize it for the invocation. The runtime

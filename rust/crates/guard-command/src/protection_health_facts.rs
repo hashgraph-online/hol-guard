@@ -253,7 +253,7 @@ fn containment_failed(reason: &'static str) -> [ProtectionSignal; 4] {
 /// `containment_health_signals`: the four containment-owned checks, in
 /// [`CONTAINMENT_CHECK_IDS`] order. Missing or malformed evidence fails them
 /// all; it is never merely unproven.
-fn containment_signals(value: Option<&Value>, now: i64) -> [ProtectionSignal; 4] {
+pub fn containment_signals(value: Option<&Value>, now: i64) -> [ProtectionSignal; 4] {
     let Some(evidence) = value.and_then(containment_evidence) else {
         return containment_failed("containment_health_invalid");
     };

@@ -85,3 +85,40 @@ fn a_folder_that_ignores_its_own_contents_holds_no_work() {
     write(&nested.join(".pytest_cache/v/x"), "1");
     assert!(!ignores("nested/.pytest_cache"));
 }
+
+/// Go's build cache, placed in the project when `$HOME` is read-only, is
+/// regenerated output; a file Git tracks inside it is still work.
+#[test]
+fn an_untracked_go_build_cache_holds_no_work() {
+    let fixture = tempfile::TempDir::new().unwrap();
+    let (home, repo) = (fixture.path().join("home"), fixture.path().join("repo"));
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::create_dir_all(&repo).unwrap();
+    git(&repo, &["init", "--quiet"]);
+    let (home, repo) = (home.canonicalize().unwrap(), repo.canonicalize().unwrap());
+    let cache = repo.join(".gocache");
+    write(&cache.join("README"), super::go_cache::GO_CACHE_README);
+    write(&cache.join("trim.txt"), "1765790000");
+    let entry = cache.join("ec").join(format!("ec{}-a", "b9".repeat(31)));
+    write(&entry, "x");
+    let environment = guard_contracts::GuardExecutionEnvironmentV1 {
+        path: std::env::var("PATH").unwrap(),
+        environment_names: vec!["GIT_CONFIG_NOSYSTEM".into()],
+        environment_digest: "0".repeat(64),
+        home: home.to_str().map(str::to_owned),
+        git_config_no_system: true,
+        ..Default::default()
+    };
+    let context = PathContext {
+        home_dir: home.to_str(),
+        cwd: repo.to_str(),
+        ..Default::default()
+    };
+    let ignores =
+        |operand: &str| IgnoreProbe::for_removal(context, Some(&environment)).ignores(operand);
+    assert!(ignores(".gocache"));
+    // Only a removal reads the layout; a copy into the cache keeps the review.
+    assert!(!IgnoreProbe::new(context, Some(&environment)).ignores(".gocache"));
+    git(&repo, &["add", "--force", ".gocache/trim.txt"]);
+    assert!(!ignores(".gocache"));
+}

@@ -30,6 +30,7 @@ fn pilot() -> CompiledBrowserDriverV1 {
             {"name": "peek", "verb": "Read", "script": ["code"]},
             {"name": "inspect", "verb": "Read"},
             {"name": "run_js", "verb": "Evaluate", "script": ["code"]},
+            {"name": "hand_off", "verb": "Delegate", "script": ["task"]},
             {"name": "attach_file", "verb": "Upload", "file": ["path"]},
             {"name": "web-pilot", "discriminator": "action", "cases": {
                 "left_click": {"verb": "Click"},
@@ -232,6 +233,19 @@ fn a_javascript_url_split_or_prefixed_the_way_browsers_accept_still_flags_script
         let action = action_of("mcp__example-pilot__open_page", json!({ "url": url }));
         assert!(action.sensitive_surface_flags.is_empty(), "{url:?}");
     }
+}
+
+#[test]
+fn a_delegated_instruction_is_its_own_input_kind() {
+    let handed = action(project(
+        "mcp__example-pilot__hand_off",
+        json!({"task": "Compare the listed fares"}),
+    ));
+    let input = handed.input.expect("the instruction is the input");
+    assert_eq!(input.kind, BrowserInputKindV1::Instruction);
+    assert_eq!(input.length, 24);
+    let code = action(project("mcp__example-pilot__run_js", json!({"code": "1"})));
+    assert_eq!(code.input.unwrap().kind, BrowserInputKindV1::Script);
 }
 
 #[test]

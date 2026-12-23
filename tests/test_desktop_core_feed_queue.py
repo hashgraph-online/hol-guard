@@ -53,7 +53,9 @@ def test_trusted_dispatch_skips_relint_but_other_events_require_it(name: str, pu
     job = config["jobs"][publisher]
     assert job["needs"] == "validate"
     condition = job["if"]
-    assert condition.startswith("${{ !cancelled() && github.event_name != 'pull_request' &&")
+    assert condition.startswith("${{ !cancelled() &&")
+    assert "github.event_name != 'pull_request'" in condition
+    assert "github.repository == 'hashgraph-online/hol-guard'" in condition
     assert "needs.validate.result == 'success' ||" in condition
     assert "(github.event_name == 'workflow_dispatch' && needs.validate.result == 'skipped')" in condition
 

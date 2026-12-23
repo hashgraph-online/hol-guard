@@ -13,7 +13,7 @@
 use super::sections::{opening, sections, written_name, Section};
 use super::seen::Span;
 use super::Rendered;
-use crate::context_assistance_engine::{prose, screened_texts, withheld_texts};
+use crate::context_assistance_engine::{picked_paths, prose, screened_texts, withheld_texts};
 use crate::context_assistance_prompt_files::{test_file, Walk};
 use crate::context_assistance_prompt_words::{named, renames, spellings, term_form};
 use std::collections::BTreeSet;
@@ -24,6 +24,8 @@ use std::time::Instant;
 mod beside;
 #[path = "context_assistance_prompt_map_docstring.rs"]
 mod docstring;
+#[path = "context_assistance_prompt_map_holders.rs"]
+mod holders;
 #[path = "context_assistance_prompt_map_imports.rs"]
 mod imports;
 #[path = "context_assistance_prompt_map_more.rs"]
@@ -52,7 +54,7 @@ const SHOWN_NOTE: &str = "Code under a range is that whole definition as the fil
 const NAMED_TITLE: &str = "Definitions this request names:";
 const CHANGED_TESTS_TITLE: &str = "Tests that use the changed definitions:";
 /// The most of the map's text, besides the code it shows whole.
-const MAX_MAP_CHARS: usize = 3_000;
+const MAX_MAP_CHARS: usize = 1_800;
 /// A definition longer than this many lines is given by its first line and
 /// its members' lines, so it is not read whole.
 const LONG_SECTION: usize = 150;
@@ -129,6 +131,8 @@ pub(super) struct Asked {
     /// How many project files hold each spelling as a word, when the walk
     /// read them all.
     pub(super) exact: Vec<(String, usize)>,
+    /// The first paths of the files holding each of `exact`, in its order.
+    pub(super) exact_in: Vec<Vec<String>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -212,6 +216,7 @@ pub(super) fn mapped(
         return None;
     }
     let files: Vec<String> = walk.files.iter().chain(&walk.tests).cloned().collect();
+    let files = holders::with_holders(walk, prompt, more::asks_everywhere(prompt), files);
     let texts = screened_texts(home, root, app, &files, files.len(), until);
     // A file kept out for what it holds still places what the prompt names.
     let kept_out = withheld_texts(home, root, app, &files, &texts, until);
@@ -231,6 +236,9 @@ pub(super) fn mapped(
         root: root.to_path_buf(),
         kept_out,
         exact: walk.exact.clone(),
+        exact_in: (walk.exact_in.iter())
+            .map(|paths| picked_paths(home, root, app, paths))
+            .collect(),
     };
     let mapped = map(&texts, &sought, &asked, until);
     let mapped = withheld::added(mapped, &asked.kept_out, &sought, &asked, until);
@@ -337,6 +345,10 @@ pub(super) fn map(
         .collect();
     // First, so the agent reads it before opening any file to edit.
     if let Some((title, line)) = rewrite.and_then(|rewrite| rewrite.block(&tests, asked)) {
+        // Only the command form; the patch form is applied with apply_patch.
+        if title.starts_with(super::ending::WHOLE_RENAME) {
+            super::ending::gave_rename_command(&title, &line);
+        }
         blocks.insert(0, (title, vec![Entry::plain(line)]));
     }
     let tests = rename::check::with(tests, &files, &chosen, asked);
@@ -464,6 +476,12 @@ mod nested_tests;
 #[cfg(test)]
 #[path = "context_assistance_prompt_map_project_tests.rs"]
 mod project_tests;
+#[cfg(test)]
+#[path = "context_assistance_prompt_map_rename_count_tests.rs"]
+mod rename_count_tests;
+#[cfg(test)]
+#[path = "context_assistance_prompt_map_rename_long_tests.rs"]
+mod rename_long_tests;
 #[cfg(test)]
 #[path = "context_assistance_prompt_map_rename_tests.rs"]
 mod rename_tests;

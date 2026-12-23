@@ -14,8 +14,23 @@ pub struct AppContainer {
     closed: bool,
 }
 
+/// How many random 32-bit sub-authorities a per-run SID carries: 256 bits,
+/// the same as an AppContainer SID's derived part.
+const RUN_SID_SUB_AUTHORITIES: usize = 8;
+
+/// The per-run SID string for `entropy`, under the resource manager
+/// authority (9).
+pub(super) fn run_sid_text(entropy: &[u8; RUN_SID_SUB_AUTHORITIES * 4]) -> String {
+    let mut text = String::from("S-1-9");
+    for chunk in entropy.chunks_exact(4) {
+        let value = u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
+        text.push_str(&format!("-{value}"));
+    }
+    text
+}
+
 impl AppContainer {
-    /// Every run uses a new SID; no network capabilities or loopback exemption
+    /// Every run uses a new per-run SID; no network capabilities or loopback exemption
     /// are requested. Creation and LPAC process attributes are probed by launch.
     pub fn create(name: &str) -> io::Result<Self> {
         if name.is_empty()
@@ -55,13 +70,13 @@ impl AppContainer {
             winsock: false,
             closed: false,
         };
-        // Same sub-authorities as the AppContainer SID under the resource
-        // manager authority (9): unique per run and named by no other ACL.
-        let text = super::desktop::sid_string(sid)?;
-        let Some(rest) = text.strip_prefix("S-1-15-2-") else {
-            return Err(io::Error::other("unexpected AppContainer SID"));
-        };
-        let run = wide(OsStr::new(&format!("S-1-9-{rest}")))?;
+        // Fresh random sub-authorities under the resource manager authority
+        // (9), never derived from the container's profile SID: two runs that
+        // share a profile still never share the SID that guards their private
+        // files and processes (ADR 0031, section 1).
+        let mut entropy = [0u8; RUN_SID_SUB_AUTHORITIES * 4];
+        getrandom::fill(&mut entropy).map_err(io::Error::other)?;
+        let run = wide(OsStr::new(&run_sid_text(&entropy)))?;
         #[link(name = "advapi32")]
         unsafe extern "system" {
             fn ConvertStringSidToSidW(text: *const u16, sid: *mut PSID) -> i32;
@@ -370,5 +385,30 @@ impl Drop for AppContainer {
                 LocalFree(self.run_sid);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod run_sid_tests {
+    use super::*;
+
+    #[test]
+    fn a_run_sid_is_eight_random_sub_authorities_under_authority_nine() {
+        let mut entropy = [0u8; RUN_SID_SUB_AUTHORITIES * 4];
+        entropy[..4].copy_from_slice(&1u32.to_le_bytes());
+        entropy[28..].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert_eq!(run_sid_text(&entropy), "S-1-9-1-0-0-0-0-0-0-4294967295");
+    }
+
+    #[test]
+    fn a_run_sid_is_not_derived_from_the_container_sid() {
+        let name = format!("hol-guard-run-sid-{}", std::process::id());
+        let container = AppContainer::create(&name).unwrap();
+        let sid = super::super::desktop::sid_string(container.sid).unwrap();
+        let run = super::super::desktop::sid_string(container.run_sid).unwrap();
+        let derived = sid.strip_prefix("S-1-15-2-").unwrap();
+        let random = run.strip_prefix("S-1-9-").unwrap();
+        assert_eq!(random.split('-').count(), RUN_SID_SUB_AUTHORITIES);
+        assert_ne!(random, derived);
     }
 }

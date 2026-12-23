@@ -12,6 +12,7 @@ use super::{
     lex::{Stage, Token},
     names_variable,
 };
+use std::collections::HashSet;
 
 /// Where a list's items and words sit in the command text.
 pub(super) struct Layout {
@@ -41,10 +42,12 @@ impl Layout {
 
     /// Adds to `edits` the deletions [`removals`] finds, judged against the
     /// words as `edits` already rewrote them, and puts `edits` in order.
+    /// `printed` holds where each word starts that its command only prints.
     pub(super) fn drop_unused(
         &self,
         chars: &[char],
         candidates: &[(usize, Vec<String>)],
+        printed: &HashSet<usize>,
         edits: &mut Vec<(usize, usize, String)>,
     ) {
         let texts: Vec<String> = self
@@ -56,8 +59,19 @@ impl Layout {
                     .find(|edit| edit.0 == start && edit.1 == end)
                     .map_or_else(|| chars[start..end].iter().collect(), |edit| edit.2.clone())
             })
+            .zip(&self.words)
+            .map(|(text, (start, _)): (String, _)| {
+                // A name in printed text is a label, not a use.
+                if printed.contains(start) && !text.contains('$') {
+                    String::new()
+                } else {
+                    text
+                }
+            })
             .collect();
         for (start, end) in removals(&self.items, candidates, &texts) {
+            // A removed item takes any rewrite of its own words with it.
+            edits.retain(|edit| edit.1 <= start || edit.0 >= end);
             edits.push((start, end, String::new()));
         }
         edits.sort_unstable_by_key(|edit| edit.0);

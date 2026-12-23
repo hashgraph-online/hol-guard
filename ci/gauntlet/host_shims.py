@@ -14,15 +14,22 @@ import subprocess
 from pathlib import Path
 
 _SHIM_DIRECTORY = ("package-shims", "bin")
+# Claude Code puts a per-session ``rm`` stand-in at ``~/.claude/rm-guard/<id>``
+# first on its shell's PATH. A run started from that shell would hand it to
+# every case, so ``rm`` would resolve into the operator's home and Guard's
+# workspace sandbox would rightly refuse to start it. No case models it.
+_CLAUDE_RM_WRAPPER = (".claude", "rm-guard")
 
 
 def _is_shim_directory(entry: str) -> bool:
-    parts = Path(os.path.normcase(entry)).parts[-2:]
-    return tuple(os.path.normcase(part) for part in parts) == tuple(os.path.normcase(part) for part in _SHIM_DIRECTORY)
+    parts = tuple(os.path.normcase(part) for part in Path(os.path.normcase(entry)).parts)
+    if parts[-2:] == tuple(os.path.normcase(part) for part in _SHIM_DIRECTORY):
+        return True
+    return parts[-3:-1] == tuple(os.path.normcase(part) for part in _CLAUDE_RM_WRAPPER)
 
 
 def without_package_shims(path: str) -> str:
-    """``path`` without the host Guard's package-shim directories."""
+    """``path`` without the host Guard's package-shim directories or Claude Code's ``rm`` stand-in."""
     return os.pathsep.join(entry for entry in path.split(os.pathsep) if not _is_shim_directory(entry))
 
 

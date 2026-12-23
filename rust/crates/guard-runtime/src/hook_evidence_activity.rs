@@ -39,6 +39,21 @@ const NOT_APPLICABLE: &str = "not-applicable";
 /// string, so the two cannot share one constant.
 const RECEIPT_NOT_APPLICABLE: &str = "not_applicable";
 
+/// Maps elapsed milliseconds to the canonical `ActivityLatencyBucket` string.
+pub(crate) fn latency_bucket(elapsed_ms: Option<u64>) -> &'static str {
+    match elapsed_ms {
+        None => "not_measured",
+        Some(0..=1) => "le_1_ms",
+        Some(2) => "le_2_ms",
+        Some(3..=5) => "le_5_ms",
+        Some(6..=10) => "le_10_ms",
+        Some(11..=20) => "le_20_ms",
+        Some(21..=50) => "le_50_ms",
+        Some(51..=100) => "le_100_ms",
+        Some(_) => "gt_100_ms",
+    }
+}
+
 /// The writer's correlation seam, bound to one installation's Guard home.
 pub(crate) struct NativeCorrelation {
     guard_home: PathBuf,
@@ -118,7 +133,7 @@ impl CorrelationApi for NativeCorrelation {
 }
 
 /// `build_policy_only_pre_hook_evidence` (`command_activity_lifecycle.py:88`)
-/// serialized through `store_command_activity_wire.evidence_wire`.
+/// serialized as native store wire values.
 ///
 /// The seam never claims a workflow authorization, so the reason code is
 /// always `policy` and the parse confidence always absent — the two facts the
@@ -204,8 +219,32 @@ pub(crate) fn policy_only_pre_hook_evidence(
     Ok(evidence)
 }
 
+/// The unmatched pre-hook row used to prove the repair write path.
+pub(crate) fn command_activity_repair_probe(occurred_at: &str) -> Option<Map<String, Value>> {
+    let mut nonce = [0_u8; 16];
+    getrandom::fill(&mut nonce).ok()?;
+    let id = format!("activity:protection-repair-probe:{}", hex::encode(nonce));
+    let mut evidence = policy_only_pre_hook_evidence(
+        &id,
+        occurred_at,
+        "codex",
+        "allow",
+        None,
+        None,
+        false,
+        NOT_APPLICABLE,
+    )
+    .ok()?;
+    let Value::Object(mut activity) = evidence.remove("activity")? else {
+        return None;
+    };
+    activity.insert("decision_reason_code".into(), "no_match".into());
+    activity.insert("parse_confidence".into(), "exact".into());
+    Some(activity)
+}
+
 /// `build_unpaired_post_evidence` (`command_activity_lifecycle.py:207`)
-/// serialized through `store_command_activity_wire.evidence_wire`.
+/// serialized as native store wire values.
 ///
 /// A post event that found no stored pre-hook row describes the outcome and
 /// nothing else: no policy action, no rule, no correlation, no receipt. The

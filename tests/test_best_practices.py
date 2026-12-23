@@ -1,5 +1,6 @@
 """Tests for best practices checks."""
 
+import json
 import tempfile
 from pathlib import Path
 
@@ -74,11 +75,37 @@ class TestCheckSkillFrontmatter:
             skill_dir = Path(tmpdir) / "weather-skill"
             skill_dir.mkdir()
             (skill_dir / "SKILL.md").write_text(
-                "---\nname: weather-skill # skill ID\ndescription: |\n  ---\n  Read weather safely.\n--- \n# Skill\n",
+                "---\nname: weather-skill # skill ID\ndescription: |\n  ---\n  Read weather safely.\n"
+                'license: MIT\nmetadata: {version: "1.0"}\nallowed-tools: Read\ncompatibility: '
+                + "a" * 500
+                + "\n--- \n# Skill\n",
                 encoding="utf-8",
             )
             result = check_skill_frontmatter(skill_dir)
             assert result.passed and result.points == 3
+
+    @pytest.mark.parametrize(
+        ("field", "expected_reason"),
+        [
+            ("license: [MIT]", "license must be a string"),
+            ("compatibility: '  '", "compatibility must be a non-empty string"),
+            ("compatibility: " + "a" * 501, "compatibility must be at most 500 characters"),
+            ("metadata: {version: 1.0}", "metadata must map strings to strings"),
+            ("metadata: {2: example}", "metadata must map strings to strings"),
+            ("allowed-tools: [Read]", "allowed-tools must be a string"),
+        ],
+    )
+    def test_validates_optional_fields_in_standalone_skills(self, tmp_path, field, expected_reason):
+        skill_dir = tmp_path / "weather-skill"
+        skill_dir.mkdir()
+        (skill_dir / "SKILL.md").write_text(
+            f"---\nname: weather-skill\ndescription: Read weather safely.\n{field}\n---\n# Skill\n",
+            encoding="utf-8",
+        )
+        result = check_skill_frontmatter(skill_dir)
+        assert not result.passed
+        assert [finding.rule_id for finding in result.findings] == ["SKILL_FRONTMATTER_INVALID"]
+        assert expected_reason in result.findings[0].description
 
     def test_rejects_standalone_skill_name_that_does_not_match_directory(self):
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -102,7 +129,7 @@ class TestCheckSkillFrontmatter:
             skill_dir = root / "skills" / "weather"
             skill_dir.mkdir(parents=True)
             (skill_dir / "SKILL.md").write_text(
-                "---\nname: weather-tool\ndescription: Read weather safely.\n---\n# Skill\n",
+                "---\nname: weather-tool\ndescription: Read weather safely.\nallowed-tools: [Read]\n---\n# Skill\n",
                 encoding="utf-8",
             )
             result = check_skill_frontmatter(root)
@@ -122,7 +149,19 @@ class TestCheckSkillFrontmatter:
 
     @pytest.mark.parametrize(
         "metadata",
-        ["extra: {<<: {note: example}}", "extra:\n  <<: {note: example}", "description: " + "a" * 1025],
+        [
+            "extra: {<<: {note: example}}",
+            "extra:\n  <<: {note: example}",
+            "description: " + "a" * 1025,
+            "name: weather-skill",
+            "metadata: {owner: first, owner: second}",
+            "extra: {1: first, 1: second}",
+            "extra: {1: first, 0x1: second}",
+            "extra: {!!seq key: value}",
+            "extra: {!!map key: value}",
+            "extra: {!!set key: value}",
+            "extra: {!!int '': value}",
+        ],
     )
     def test_rejects_unsupported_skill_metadata(self, tmp_path, metadata):
         skill_dir = tmp_path / "weather-skill"
@@ -177,3 +216,19 @@ class TestRunBestPracticeChecks:
         results = run_best_practice_checks(FIXTURES / "good-plugin")
         assert isinstance(results, tuple)
         assert len(results) == 5
+
+
+@pytest.mark.parametrize("skills", ["./", "./skills/../skills", ".//skills"])
+def test_skills_directory_flags_paths_codex_ignores(tmp_path: Path, skills: str) -> None:
+    (tmp_path / ".codex-plugin").mkdir()
+    (tmp_path / "skills").mkdir()
+    (tmp_path / "SKILL.md").write_text("---\nname: demo\ndescription: Demo skill.\n---\n", encoding="utf-8")
+    (tmp_path / ".codex-plugin" / "plugin.json").write_text(
+        json.dumps({"name": "demo", "version": "1.0.0", "skills": skills}), encoding="utf-8"
+    )
+
+    result = check_skills_directory(tmp_path)
+
+    assert result.passed is False
+    assert result.points == 0
+    assert [finding.rule_id for finding in result.findings] == ["SKILLS_PATH_IGNORED_BY_CODEX"]

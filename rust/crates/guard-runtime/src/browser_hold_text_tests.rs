@@ -30,6 +30,10 @@ fn a_held_browser_action_names_the_site_the_wait_and_no_loop() {
         note.contains("end your turn and give the person the approval link"),
         "a pending review must not keep the agent waiting forever: {note}"
     );
+    assert!(
+        note.contains("If the review expires unanswered, ask the person to open HOL Guard"),
+        "BPN-T031: an expired card tells the agent where the person finds it: {note}"
+    );
 }
 
 #[test]

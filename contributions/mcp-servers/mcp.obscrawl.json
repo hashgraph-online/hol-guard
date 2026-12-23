@@ -1,0 +1,86 @@
+{
+  "schemaVersion": "guard.mcp-server-contribution.v1",
+  "id": "mcp.obscrawl",
+  "version": "1.0.0",
+  "name": "ObsCrawl",
+  "description": "Reviews ObsCrawl's tools that fetch web pages through a local headless browser, run in-page JavaScript, or write local files such as crawl output, screenshots, PDFs and ZIP archives. Off until you turn it on.",
+  "trustClass": "external",
+  "activation": "opt-in",
+  "publisher": {
+    "id": "io.github.chelik22",
+    "displayName": "Chelik22",
+    "url": "https://github.com/Chelik22"
+  },
+  "icon": {
+    "kind": "react-icon",
+    "name": "HiMiniGlobeAlt",
+    "background": "#0F172A"
+  },
+  "homepage": "https://github.com/Chelik22/ObsCrawl",
+  "license": "MIT",
+  "launch": {
+    "kind": "direct-command",
+    "command": "obscrawl"
+  },
+  "riskClasses": [
+    "external-network-read",
+    "external-content-ingestion",
+    "external-script-execution",
+    "local-file-write",
+    "local-content-overwrite",
+    "local-file-read"
+  ],
+  "tools": [
+    {
+      "name": "fetch",
+      "state": "review"
+    },
+    {
+      "name": "scrape",
+      "state": "review"
+    },
+    {
+      "name": "crawl",
+      "state": "review"
+    },
+    {
+      "name": "map",
+      "state": "review"
+    },
+    {
+      "name": "screenshot",
+      "state": "review"
+    },
+    {
+      "name": "act",
+      "state": "review"
+    },
+    {
+      "name": "pdf",
+      "state": "review"
+    },
+    {
+      "name": "llms",
+      "state": "review"
+    },
+    {
+      "name": "pack",
+      "state": "review"
+    },
+    {
+      "name": "other",
+      "state": "review"
+    }
+  ],
+  "referenceUrls": [
+    "https://github.com/Chelik22/ObsCrawl",
+    "https://github.com/Chelik22/ObsCrawl/blob/main/docs/GUIDE.md"
+  ],
+  "saferAlternatives": [
+    "Review every URL in fetch, scrape, crawl, map, screenshot, act, pdf and llms before approving; all network traffic goes through the local Obscura engine. The proxy argument reroutes every tool except map, which does not take one.",
+    "act runs click, scroll and eval steps inside the fetched page; read eval steps before approving, since they execute JavaScript on that site.",
+    "Give each crawl a fresh out_dir under a scratch folder: reusing a folder adds or rewrites page files in it. Paths with .. components are refused.",
+    "crawl respects robots.txt unless ignore_robots is set; keep it unset, and keep limit and max_depth small.",
+    "Before approving pack, check the source directory and choose a new ZIP path in a scratch folder. The archive writer can overwrite an existing output file."
+  ]
+}

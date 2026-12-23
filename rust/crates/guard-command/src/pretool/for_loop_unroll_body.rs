@@ -6,6 +6,8 @@ use super::{CONTROL_WORDS, MAX_BODY_BYTES};
 
 #[path = "for_loop_unroll_binding.rs"]
 mod binding;
+#[path = "for_loop_unroll_capture.rs"]
+pub(super) mod capture;
 #[path = "for_loop_unroll_substitution.rs"]
 mod substitution;
 
@@ -95,6 +97,8 @@ fn body_items_at<'a>(
     // stay in the list as written; the reader of the list decides whether it
     // follows them.
     let mut open_loops = 0usize;
+    // Names an earlier item keeps a command's output in; see [`capture`].
+    let mut captured: Vec<String> = Vec::new();
     let mut i = 0;
     if chars.last().map_or(0, |(index, _)| *index) > MAX_BODY_BYTES {
         return None;
@@ -104,6 +108,11 @@ fn body_items_at<'a>(
         let rest = &text[byte..];
         match c {
             ' ' | '\t' => {
+                // `then` and `else` open a list, so the word after them is a
+                // command: `then (cd "$d" && ls)` opens a subshell there.
+                if matches!(item.trim_start(), "then" | "else") {
+                    command_position = true;
+                }
                 item.push(c);
                 at_word_start = true;
                 i += 1;
@@ -333,7 +342,8 @@ fn body_items_at<'a>(
                                 Position::RedirectTarget if item.len() != opened => Position::Other,
                                 other => other,
                             };
-                            item.push_str(&reference(&chars, &mut i, name, position, mode)?);
+                            let kept = capture::readable(&item, &captured);
+                            item.push_str(&reference(&chars, &mut i, name, position, mode, kept)?);
                         }
                         other => item.push(other),
                     }
@@ -345,7 +355,16 @@ fn body_items_at<'a>(
             '$' => {
                 let position = Position::of(command_position, redirect_target, at_word_start);
                 i += 1;
-                item.push_str(&reference(&chars, &mut i, name, position, mode)?);
+                if !capture::assignment(
+                    &chars,
+                    &mut i,
+                    &mut item,
+                    (name, mode, depth),
+                    &mut captured,
+                )? {
+                    let kept = capture::readable(&item, &captured);
+                    item.push_str(&reference(&chars, &mut i, name, position, mode, kept)?);
+                }
                 at_word_start = false;
                 command_position = false;
                 redirect_target = false;
@@ -518,6 +537,7 @@ fn reference(
     name: &str,
     position: Position,
     mode: Mode,
+    captured: &[String],
 ) -> Option<String> {
     match position {
         Position::Argument => {}
@@ -568,7 +588,7 @@ fn reference(
         });
     }
     if ident != name {
-        return None;
+        return capture::read(&ident, braced, position == Position::Argument, captured);
     }
     // Once the braces come off, `${name}` glued to a word character spells a
     // different name: a caller that writes the reference back as `$name`
@@ -657,7 +677,7 @@ pub(crate) fn reads_the_variable_in_a_redirect(item: &str) -> bool {
 
 /// Where the loop variable stood in the body, kept out of the shell's own
 /// character set so no written word can collide with it.
-const MARKER: char = '\u{1}';
+pub(super) const MARKER: char = '\u{1}';
 
 /// Whether every reference to the loop variable is a whole unquoted word.
 ///
@@ -939,8 +959,11 @@ pub(crate) fn reads_the_variable(item: &str) -> bool {
 }
 
 pub(crate) fn substitute(item: &str, word: &str) -> Option<String> {
-    if !stages_are_plain(item) {
+    if !(stages_are_plain(item) || capture::standalone(item)) {
         return None;
+    }
+    if word.contains('\'') {
+        return super::apostrophe::spell(item, word);
     }
     Some(item.replace(MARKER, word))
 }

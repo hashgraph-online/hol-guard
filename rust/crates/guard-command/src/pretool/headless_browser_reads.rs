@@ -66,7 +66,7 @@ pub(super) const BROWSERS: &[&str] = &[
 
 /// Switches that change nothing about the profile, the network or the files
 /// the browser writes.
-const INERT_SWITCHES: &[&str] = &[
+pub(super) const INERT_SWITCHES: &[&str] = &[
     "--disable-gpu",
     "--no-first-run",
     "--no-default-browser-check",
@@ -362,7 +362,7 @@ fn event_handler(text: &[u8]) -> bool {
 }
 
 /// A named directory under the shared temporary directory.
-fn temporary_profile(directory: &str) -> bool {
+pub(super) fn temporary_profile(directory: &str) -> bool {
     let Some(rest) = directory
         .strip_prefix("/tmp/")
         .or_else(|| directory.strip_prefix("/private/tmp/"))
@@ -420,18 +420,18 @@ fn private_directory(_metadata: &std::fs::Metadata) -> bool {
 }
 
 /// `WIDTH,HEIGHT` in pixels.
-fn window_size(value: &str) -> bool {
+pub(super) fn window_size(value: &str) -> bool {
     matches!(value.split_once(','), Some((width, height)) if plain_number(width) && plain_number(height))
 }
 
 /// A plain number of at most six digits.
-fn plain_number(value: &str) -> bool {
+pub(super) fn plain_number(value: &str) -> bool {
     (1..=6).contains(&value.len()) && value.bytes().all(|byte| byte.is_ascii_digit())
 }
 
 /// One `http` or `https` address on this host, with an optional port and a
 /// path made of ordinary URL characters.
-fn loopback_address(word: &str) -> bool {
+pub(super) fn loopback_address(word: &str) -> bool {
     let Some(rest) = word
         .strip_prefix("http://")
         .or_else(|| word.strip_prefix("https://"))

@@ -65,8 +65,9 @@ pub(crate) fn marked_terms(prompt: &str) -> Vec<(String, bool)> {
         for (part, whole) in std::iter::once((joined, true)).chain(pieces) {
             let term = singular(&part);
             // `update()` names a method even though "update" alone is a stop word.
+            // The `from` of `plan_from` names nothing: it is in every file.
             if term.chars().count() >= 3
-                && (shaped || !STOP_WORDS.contains(&term.as_str()))
+                && (shaped && whole || !STOP_WORDS.contains(&term.as_str()))
                 // `passes` is a task word whose singular form, `passe`, is not.
                 && (shaped
                     || !(TASK_WORDS.contains(&term.as_str())

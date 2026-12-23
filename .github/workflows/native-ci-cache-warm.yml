@@ -65,7 +65,7 @@ jobs:
 
   windows:
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 65
     concurrency:
       group: native-ci-build-${{ github.sha }}-windows
       queue: max

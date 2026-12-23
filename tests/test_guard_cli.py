@@ -44,6 +44,7 @@ from codex_plugin_scanner.guard.harness_context import HarnessContext
 from codex_plugin_scanner.guard.runtime import runner as guard_runner_module
 from codex_plugin_scanner.guard.store import GuardStore
 from tests import codex_hook_publication_helpers as publication_helpers
+from tests import harness_ops_support as harness_support
 from tests.cloud_exception_bundle_fixtures import build_cloud_exception_policy_bundle
 from tests.codex_toml_support import dump_toml
 from tests.native_runtime_stamp import stamp_native_runtime
@@ -2963,7 +2964,7 @@ args = ["workspace-skill.js", "--changed"]
             workspace_dir=workspace_dir,
             guard_home=home_dir,
         )
-        expected_session_start_argv = claude_adapter_module.claude_argv("session_start", context)
+        expected_session_start_argv = harness_support.claude_argv("session_start", context)
         assert (
             guard_pretool_entry["matcher"]
             == "Bash|PowerShell|Read|Grep|Glob|Write|Edit|MultiEdit|WebFetch|WebSearch|Agent|Task|mcp__.*"
@@ -2972,7 +2973,7 @@ args = ["workspace-skill.js", "--changed"]
             _command_handler_argv(install_settings_payload["hooks"]["SessionStart"][0]["hooks"][0])
             == expected_session_start_argv
         )
-        expected_hook_argv = claude_adapter_module.claude_argv("daemon", context)
+        expected_hook_argv = harness_support.claude_argv("daemon", context)
         assert guard_pretool_entry["hooks"][0]["type"] == "command"
         assert _command_handler_argv(guard_pretool_entry["hooks"][0]) == expected_hook_argv
         assert "url" not in guard_pretool_entry["hooks"][0]
@@ -2996,7 +2997,7 @@ args = ["workspace-skill.js", "--changed"]
         workspace_dir = tmp_path / "workspace"
         _build_guard_fixture(home_dir, workspace_dir)
         settings_path = home_dir / ".claude" / "settings.json"
-        expected_hook_command = claude_adapter_module.claude_hook_command(
+        expected_hook_command = harness_support.claude_hook_command(
             HarnessContext(
                 home_dir=home_dir,
                 workspace_dir=workspace_dir,
@@ -3177,7 +3178,7 @@ args = ["workspace-skill.js", "--changed"]
         workspace_dir = tmp_path / "workspace"
         _build_guard_fixture(home_dir, workspace_dir)
         settings_path = home_dir / ".claude" / "settings.json"
-        legacy_command = claude_adapter_module.claude_hook_command(
+        legacy_command = harness_support.claude_hook_command(
             HarnessContext(
                 home_dir=home_dir,
                 workspace_dir=workspace_dir,

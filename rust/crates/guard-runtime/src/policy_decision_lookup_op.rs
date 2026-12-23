@@ -16,7 +16,9 @@
 
 use std::borrow::Cow;
 
-use rusqlite::{params, params_from_iter, Connection, OptionalExtension, TransactionBehavior};
+use rusqlite::{
+    params, params_from_iter, Connection, OpenFlags, OptionalExtension, TransactionBehavior,
+};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
@@ -1420,14 +1422,46 @@ pub(crate) fn evaluate(request: &PolicyDecisionLookupRequestV1) -> Result<Value,
 
 /// Open the store the way a stand-alone lookup does, for callers that probe it
 /// several times in one request.
-pub(crate) fn open_lookup_connection(store_path: &str) -> Result<Connection, String> {
+pub(crate) fn open_lookup_connection(store_path: &str) -> Result<LookupConnection, String> {
     let unavailable = || "native_policy_decision_lookup_store_unavailable".to_owned();
-    let conn = Connection::open(store_path).map_err(|_| unavailable())?;
+    let path = std::path::Path::new(store_path);
+    if !path.is_file() {
+        return Err(unavailable());
+    }
+    let guard_home = path
+        .parent()
+        .filter(|path| !path.as_os_str().is_empty())
+        .unwrap_or_else(|| std::path::Path::new("."));
+    let gate =
+        crate::hook_evidence_store_gate::hold_storage_gate(guard_home, std::time::Duration::ZERO)
+            .map_err(|_| unavailable())?;
+    // A policy probe must not create a new database while recovery owns its name.
+    let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)
+        .map_err(|_| unavailable())?;
     conn.busy_timeout(std::time::Duration::from_secs(5))
         .map_err(|_| unavailable())?;
     conn.execute("pragma foreign_keys = on", [])
         .map_err(|_| unavailable())?;
-    Ok(conn)
+    Ok(LookupConnection { conn, _gate: gate })
+}
+
+pub(crate) struct LookupConnection {
+    conn: Connection,
+    _gate: crate::hook_evidence_store_gate::StorageGateHold,
+}
+
+impl std::ops::Deref for LookupConnection {
+    type Target = Connection;
+
+    fn deref(&self) -> &Connection {
+        &self.conn
+    }
+}
+
+impl std::ops::DerefMut for LookupConnection {
+    fn deref_mut(&mut self) -> &mut Connection {
+        &mut self.conn
+    }
 }
 
 /// One non-consuming probe on an already open store: the `lookup_result`

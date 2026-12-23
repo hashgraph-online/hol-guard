@@ -115,10 +115,7 @@ fn loopback_links_the_client_would_sign_are_never_shown_unsigned() {
     assert!(signed.starts_with("http://127.0.0.1:4781/approvals/a#guard-token=gld1."));
 }
 
-/// The strip the Python fail-closed fallback replays, recorded in
-/// `tests/fixtures/guard-review-link-strip.v1.json` and read by
-/// `tests/test_review_link_strip_parity.py` as well. The fallback composes the
-/// agent's deny text without the resident, so the two must not drift.
+/// The standalone denial and resident share these approval-link redaction cases.
 mod review_link_strip_parity {
     use serde_json::Value;
 

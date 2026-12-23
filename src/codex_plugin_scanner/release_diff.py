@@ -1,232 +1,366 @@
-"""Safe release-to-release comparison for universal scanner results."""
+"""Bound the two scanner result projections sent to native release comparison."""
 
 from __future__ import annotations
 
-from collections import defaultdict
-from collections.abc import Mapping
+import json
+import re
+import time
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from typing import cast
+
+from .artifact_graph import ArtifactGraphUnavailableError, public_capability_groups
+from .capability_snapshot import valid_snapshot
+from .guard.mdm.runtime_request import runtime_answer
+from .release_diff_batch import collect_findings, finding_frames
+from .release_diff_native_reply import valid_reply
 
 SCHEMA_VERSION = "release-diff.v1"
+_FEATURE = "native-scanner-release-diff-v1"
+_WIRE_SCHEMA = "guard.scanner-release-diff.v1"
+_MAX_WIRE = 512 * 1024
+_MAX_ROWS = 4096
+_FIELDS = ("sourceRevision", "releaseVersion", "packageDigest")
+_COMPARE_TIMEOUT = 8.0
+_GRAPH_TIMEOUT = 2.0
+_COMPARE_RESERVE = 3.0
+_BATCH_TIMEOUT = 30.0
+_MAX_RAW_EVIDENCE_ROWS = 100_000
+_DIGEST = re.compile(r"[a-f0-9]{64}")
 
 
-def _mapping(value: object) -> Mapping[str, object] | None:
-    return value if isinstance(value, Mapping) else None
+class _UnrepresentableError(ValueError):
+    """An edge case that still needs the historical source-mode formatter."""
 
 
-def _string_set(value: object) -> set[str]:
+def _mapping(value: object) -> Mapping[str, object]:
+    return cast(Mapping[str, object], value) if isinstance(value, Mapping) else {}
+
+
+class _WireBudget:
+    def __init__(self) -> None:
+        self.rows_left: int = _MAX_ROWS
+
+    def sequence(self, value: object) -> list[object] | None:
+        if not isinstance(value, list):
+            return None
+        result = cast(list[object], value)
+        self.take(len(result))
+        return result
+
+    def take(self, count: int) -> None:
+        self.rows_left -= count
+        if self.rows_left < 0:
+            raise _UnrepresentableError
+
+
+def _bounded_json(payload: dict[str, object]) -> str | None:
+    chunks: list[str] = []
+    size = 0
+    for chunk in json.JSONEncoder(ensure_ascii=False, separators=(",", ":")).iterencode(payload):
+        size += len(chunk.encode("utf-8"))
+        if size > _MAX_WIRE:
+            return None
+        chunks.append(chunk)
+    return "".join(chunks)
+
+
+def _string(value: object) -> str | None:
+    if isinstance(value, str):
+        if len(value) > _MAX_WIRE:
+            raise _UnrepresentableError
+        return value
+    return None
+
+
+def _number(value: object) -> int | None:
+    return value if type(value) is int and -(2**63) <= value < 2**63 else None
+
+
+def _digest_fact(value: object) -> str | None:
+    if value is None:
+        return None
+    return value if isinstance(value, str) and _DIGEST.fullmatch(value) else ""
+
+
+def _finding_rows(payload: Mapping[str, object]) -> list[object]:
+    candidates = _mapping(payload.get("universal")).get("findings")
+    if not isinstance(candidates, list):
+        candidates = payload.get("findings")
+    return cast(list[object], candidates) if isinstance(candidates, list) else []
+
+
+def _finding_row(finding: object) -> dict[str, object] | None:
+    item = _mapping(finding)
+    rule = _string(item.get("ruleId"))
+    severity = _string(item.get("severity"))
+    if rule is None or severity is None:
+        return None
+    line = item.get("lineNumber")
+    if isinstance(line, int) and _number(line) is None:
+        raise _UnrepresentableError
+    return {"rule": rule, "severity": severity, "path": _string(item.get("filePath")), "line": _number(line)}
+
+
+def _findings(findings: list[object]) -> list[dict[str, object]]:
+    return [row for finding in findings if (row := _finding_row(finding)) is not None]
+
+
+def _evidence(value: object, budget: _WireBudget) -> tuple[list[dict[str, object]] | None, bool]:
     if not isinstance(value, list):
-        return set()
-    return {item for item in value if isinstance(item, str) and item}
-
-
-def _universal(payload: Mapping[str, object]) -> Mapping[str, object] | None:
-    value = _mapping(payload.get("universal"))
-    if not value or value.get("schemaVersion") != "universal-scan-result.v1":
-        return None
-    artifact = _mapping(value.get("artifact"))
-    decision = _mapping(value.get("decision"))
-    coverage = _mapping(value.get("coverage"))
-    if (
-        artifact is None
-        or decision is None
-        or coverage is None
-        or artifact.get("artifactKind") not in {"plugin", "repository"}
-        or not all(key in artifact for key in ("sourceRevision", "releaseVersion", "packageDigest", "surfaces"))
-        or not isinstance(decision.get("securityScore"), int)
-        or not isinstance(coverage.get("coveragePercent"), int)
-    ):
-        return None
-    return value
-
-
-def _artifact(payload: Mapping[str, object]) -> Mapping[str, object] | None:
-    universal = _universal(payload)
-    return _mapping(universal.get("artifact")) if universal else None
-
-
-def _findings(payload: Mapping[str, object]) -> dict[tuple[str, str | None, int | None], dict[str, int]]:
-    universal = _universal(payload)
-    if universal is None:
-        return {}
-    findings = universal.get("findings")
-    if not isinstance(findings, list):
-        findings = payload.get("findings")
-    if not isinstance(findings, list):
-        return {}
-    result: dict[tuple[str, str | None, int | None], dict[str, int]] = defaultdict(dict)
-    for finding in findings:
-        item = _mapping(finding)
-        if not item:
+        return None, True
+    evidence = cast(list[object], value)
+    if len(evidence) > _MAX_RAW_EVIDENCE_ROWS:
+        raise _UnrepresentableError
+    result: list[dict[str, object]] = []
+    permit_public_projection = True
+    for entry in evidence:
+        item = _mapping(entry)
+        if item.get("type") != "behavior":
             continue
-        rule_id = item.get("ruleId")
-        severity = item.get("severity")
-        if isinstance(rule_id, str) and isinstance(severity, str):
-            file_path = item.get("filePath")
-            line_number = item.get("lineNumber")
-            key = (
-                rule_id,
-                file_path if isinstance(file_path, str) else None,
-                line_number if isinstance(line_number, int) else None,
-            )
-            result[key][severity] = result[key].get(severity, 0) + 1
-    return result
-
-
-def _capabilities(payload: Mapping[str, object]) -> set[str] | None:
-    universal = _universal(payload)
-    snapshot = _mapping(universal.get("capabilitySnapshot")) if universal else None
-    if not snapshot:
-        return None
-    declared = snapshot.get("declared")
-    observed = snapshot.get("observed")
-    if not isinstance(declared, list) or not isinstance(observed, list):
-        return None
-    return _string_set(declared) | _string_set(observed)
-
-
-def _score(payload: Mapping[str, object]) -> int | None:
-    universal = _universal(payload)
-    decision = _mapping(universal.get("decision")) if universal else None
-    value = decision.get("securityScore") if decision else None
-    return value if isinstance(value, int) and 0 <= value <= 100 else None
-
-
-def build_release_diff(
-    current: Mapping[str, object],
-    baseline: Mapping[str, object],
-) -> dict[str, object]:
-    """Compare two valid universal result envelopes without exposing source content."""
-
-    current_universal = _universal(current)
-    baseline_universal = _universal(baseline)
-    if current_universal is None or baseline_universal is None:
-        return {
-            "schemaVersion": SCHEMA_VERSION,
-            "status": "unknown",
-            "comparable": False,
-            "current": {
-                "sourceRevision": None,
-                "releaseVersion": None,
-                "packageDigest": None,
-                "artifactKind": None,
-                "securityScore": None,
-            },
-            "baseline": {
-                "sourceRevision": None,
-                "releaseVersion": None,
-                "packageDigest": None,
-                "artifactKind": None,
-                "securityScore": None,
-            },
-            "scoreChange": None,
-            "findings": {"new": [], "resolved": [], "severityChanged": []},
-            "capabilities": {"status": "unknown", "added": [], "removed": []},
-            "reason": "invalid_universal_result",
-        }
-
-    current_artifact = _artifact(current) or {}
-    baseline_artifact = _artifact(baseline) or {}
-    current_kind = current_artifact.get("artifactKind")
-    baseline_kind = baseline_artifact.get("artifactKind")
-    comparable = current_kind == baseline_kind and current_kind in {"plugin", "repository"}
-
-    current_findings = _findings(current)
-    baseline_findings = _findings(baseline)
-
-    def occurrence_items(
-        source: dict[tuple[str, str | None, int | None], dict[str, int]],
-        other: dict[tuple[str, str | None, int | None], dict[str, int]],
-    ) -> list[dict[str, object]]:
-        items: list[dict[str, object]] = []
-        for key in sorted(set(source) | set(other)):
-            rule_id, file_path, line_number = key
-            if key in source and key in other and set(source[key]) != set(other[key]):
-                continue
-            for severity in sorted(source.get(key, {})):
-                count = source[key][severity] - other.get(key, {}).get(severity, 0)
-                if count > 0:
-                    items.append(
-                        {
-                            "ruleId": rule_id,
-                            "severity": severity,
-                            "filePath": file_path,
-                            "lineNumber": line_number,
-                            "count": count,
-                        }
-                    )
-        return items
-
-    new_findings = occurrence_items(current_findings, baseline_findings)
-    resolved_findings = occurrence_items(baseline_findings, current_findings)
-    changed_findings: list[dict[str, object]] = []
-    for key in sorted(set(current_findings) & set(baseline_findings)):
-        current_severities = current_findings[key]
-        baseline_severities = baseline_findings[key]
-        if set(current_severities) == set(baseline_severities):
-            continue
-        changed_findings.append(
+        budget.take(1)
+        receipts = budget.sequence(item.get("receipts"))
+        failed = item.get("verificationPass") is False
+        facts = (
+            None
+            if receipts is None
+            else [
+                _receipt(cast(Mapping[str, object], row), budget) if isinstance(row, Mapping) else None
+                for row in receipts
+            ]
+        )
+        # Preserve the old graph operation's eligibility: do not feed it declarations when
+        # discovery already failed. Native comparison independently checks this from facts.
+        if failed or any(row and row["stdio"] and not row["complete"] for row in facts or ()):
+            permit_public_projection = False
+        result.append(
             {
-                "ruleId": key[0],
-                "filePath": key[1],
-                "lineNumber": key[2],
-                "from": baseline_severities,
-                "to": current_severities,
+                "verified": item.get("verificationPass") is True,
+                "failed": failed,
+                "redacted": item.get("redactionState") == "redacted",
+                "receipts": facts,
             }
         )
+    return result, permit_public_projection
 
-    current_capabilities = _capabilities(current)
-    baseline_capabilities = _capabilities(baseline)
-    capabilities_known = current_capabilities is not None and baseline_capabilities is not None
-    if capabilities_known:
-        assert current_capabilities is not None
-        assert baseline_capabilities is not None
-        added_capabilities = sorted(current_capabilities - baseline_capabilities)
-        removed_capabilities = sorted(baseline_capabilities - current_capabilities)
-    else:
-        added_capabilities = []
-        removed_capabilities = []
-    current_score = _score(current)
-    baseline_score = _score(baseline)
 
-    changes = bool(
-        new_findings
-        or resolved_findings
-        or changed_findings
-        or added_capabilities
-        or removed_capabilities
-        or current_score != baseline_score
-        or current_artifact.get("releaseVersion") != baseline_artifact.get("releaseVersion")
-        or current_artifact.get("sourceRevision") != baseline_artifact.get("sourceRevision")
-        or current_artifact.get("packageDigest") != baseline_artifact.get("packageDigest")
+def _receipt(row: Mapping[str, object], budget: _WireBudget) -> dict[str, object]:
+    raw_caps = budget.sequence(row.get("capabilities"))
+    return {
+        "stdio": row.get("transport") == "stdio",
+        "complete": row.get("discoveryComplete") is True
+        and type(row.get("exitCode", 0)) is int
+        and row.get("exitCode", 0) == 0,
+        "not_timed_out": row.get("timedOut") is False,
+        "redacted": row.get("redacted") is True,
+        "tool_capabilities": (
+            None if raw_caps is None or not all(isinstance(value, str) for value in raw_caps) else "tools" in raw_caps
+        ),
+        "inventory": _digest_fact(row.get("toolInventorySha256")),
+    }
+
+
+def _valid_header(payload: Mapping[str, object]) -> bool:
+    universal = _mapping(payload.get("universal"))
+    artifact = _mapping(universal.get("artifact"))
+    decision = _mapping(universal.get("decision"))
+    coverage = _mapping(universal.get("coverage"))
+    return (
+        universal.get("schemaVersion") == "universal-scan-result.v1"
+        and artifact.get("artifactKind") in ("plugin", "repository")
+        and all(key in artifact for key in (*_FIELDS, "surfaces"))
+        and isinstance(decision.get("securityScore"), int)
+        and isinstance(coverage.get("coveragePercent"), int)
     )
+
+
+def _side(
+    payload: Mapping[str, object], budget: _WireBudget, *, with_findings: bool = True
+) -> tuple[dict[str, object], list[str] | None]:
+    u = _mapping(payload.get("universal"))
+    artifact = _mapping(u.get("artifact"))
+    decision = _mapping(u.get("decision"))
+    coverage = _mapping(u.get("coverage"))
+    artifact_kind = _string(artifact.get("artifactKind"))
+    identity: dict[str, object] = {key: artifact[key] for key in _FIELDS}
+    if not all(value is None or isinstance(value, str) for value in identity.values()):
+        raise _UnrepresentableError
+    # Rust determines comparability; carry only score/coverage/version facts.
+    identity["artifactKind"] = artifact_kind
+    identity["securityScore"] = _number(decision.get("securityScore"))
+    findings = budget.sequence(_finding_rows(payload)) if with_findings else None
+    evidence, permit_public_projection = _evidence(u.get("evidence"), budget)
+    snapshot = _mapping(u.get("capabilitySnapshot"))
+    public_labels = None
+    public_observed = None
+    if permit_public_projection and valid_snapshot(snapshot):
+        declared = cast(list[str], snapshot["declared"])
+        public_observed = cast(list[str], snapshot["observed"])
+        budget.take(len(declared) + len(public_observed))
+        public_labels = sorted(set(declared))
+    return (
+        {
+            "artifact": identity,
+            "score_version": _string(decision.get("scoreVersion")),
+            "coverage_fingerprint": _digest_fact(coverage.get("coverageFingerprint")) or "",
+            "has_fingerprint": "coverageFingerprint" in coverage,
+            "coverage_percent": _number(coverage.get("coveragePercent")),
+            "findings": _findings(findings or []),
+            "evidence": evidence,
+            "observed": public_observed,
+        },
+        public_labels,
+    )
+
+
+def _wire(
+    current: Mapping[str, object],
+    baseline: Mapping[str, object],
+    *,
+    deadline: float | None = None,
+    with_findings: bool = True,
+) -> str | None:
+    try:
+        # Both headers must be acceptable before inspecting any findings or evidence.
+        if not _valid_header(current) or not _valid_header(baseline):
+            return _bounded_json(
+                {
+                    "schema": _WIRE_SCHEMA,
+                    "current": {"artifact": None},
+                    "baseline": {"artifact": None},
+                    "projection_unavailable": False,
+                }
+            )
+        budget = _WireBudget()
+        now, now_labels = _side(current, budget, with_findings=with_findings)
+        old, old_labels = _side(baseline, budget, with_findings=with_findings)
+        payload: dict[str, object] = {
+            "schema": _WIRE_SCHEMA,
+            "current": now,
+            "baseline": old,
+            "projection_unavailable": False,
+        }
+        if _bounded_json(payload) is None:
+            return None
+        if (
+            now_labels is not None
+            and old_labels is not None
+            and now.get("observed") is not None
+            and old.get("observed") is not None
+        ):
+            if sum(map(len, now_labels)) + sum(map(len, old_labels)) > _MAX_WIRE:
+                return None
+            try:
+                if deadline is None:
+                    public = public_capability_groups((now_labels, old_labels), snapshot=True)
+                else:
+                    graph_deadline = min(time.monotonic() + _GRAPH_TIMEOUT, deadline - _COMPARE_RESERVE)
+                    if graph_deadline <= time.monotonic():
+                        raise ArtifactGraphUnavailableError("No public graph budget remains.")
+                    public = public_capability_groups((now_labels, old_labels), snapshot=True, deadline=graph_deadline)
+            except ArtifactGraphUnavailableError:
+                payload["projection_unavailable"] = True
+            else:
+                if len(public) == 2:
+                    # Use the artifact graph as the sole public-label authority.
+                    for side, source, filtered in zip((now, old), (now_labels, old_labels), public, strict=True):
+                        side["declared"] = filtered if set(filtered) == set(source) else None
+        return _bounded_json(payload)
+    except (_UnrepresentableError, UnicodeEncodeError):
+        pass
+    return None
+
+
+def _filter(groups: Sequence[Sequence[str]], snapshot: bool) -> list[list[str]]:
+    return public_capability_groups(groups, snapshot=snapshot)
+
+
+def _unavailable() -> dict[str, object]:
+    identity = {key: None for key in (*_FIELDS, "artifactKind", "securityScore")}
     return {
         "schemaVersion": SCHEMA_VERSION,
-        "status": "changed" if changes else "unchanged",
-        "comparable": comparable,
-        "current": {
-            "sourceRevision": current_artifact.get("sourceRevision"),
-            "releaseVersion": current_artifact.get("releaseVersion"),
-            "packageDigest": current_artifact.get("packageDigest"),
-            "artifactKind": current_kind,
-            "securityScore": current_score,
-        },
-        "baseline": {
-            "sourceRevision": baseline_artifact.get("sourceRevision"),
-            "releaseVersion": baseline_artifact.get("releaseVersion"),
-            "packageDigest": baseline_artifact.get("packageDigest"),
-            "artifactKind": baseline_kind,
-            "securityScore": baseline_score,
-        },
-        "scoreChange": (
-            current_score - baseline_score if current_score is not None and baseline_score is not None else None
-        ),
-        "findings": {
-            "new": new_findings,
-            "resolved": resolved_findings,
-            "severityChanged": changed_findings,
-        },
-        "capabilities": {
-            "status": "compared" if capabilities_known else "unknown",
-            "added": added_capabilities,
-            "removed": removed_capabilities,
-        },
+        "status": "unknown",
+        "comparable": False,
+        "current": identity,
+        "baseline": identity.copy(),
+        "scoreChange": None,
+        "findings": {"new": [], "resolved": [], "severityChanged": []},
+        "capabilities": {"status": "unknown", "added": [], "removed": []},
+        "reason": "release_comparison_unavailable",
+        "mcpToolInventory": "unknown",
     }
+
+
+def _native_request(
+    request: str | Callable[[], str | None], deadline: float, *, on_dispatch: Callable[[], None] | None = None
+) -> dict[str, object] | None:
+    reply = runtime_answer(
+        _FEATURE,
+        "scanner-release-diff",
+        request,
+        output_limit=_MAX_WIRE * 3,
+        deadline=deadline,
+        on_dispatch=on_dispatch,
+    )
+    if reply is not None and not valid_reply(reply):
+        raise ValueError("invalid native release comparison")
+    return reply
+
+
+def _batch_requests(current: Mapping[str, object], baseline: Mapping[str, object]) -> Iterator[str]:
+    for now, old in finding_frames(_finding_rows(current), _finding_rows(baseline), _finding_row, _MAX_ROWS, _MAX_WIRE):
+        # Native handles these counts from complete, disjoint keys without metadata changes.
+        stub = {"artifact": {"artifactKind": "plugin"}}
+        payload: dict[str, object] = {
+            "schema": _WIRE_SCHEMA,
+            "current": {**stub, "findings": now},
+            "baseline": {**stub, "findings": old},
+            "projection_unavailable": False,
+        }
+        wire = _bounded_json(payload)
+        if wire is None:
+            raise _UnrepresentableError
+        yield wire
+
+
+def build_release_diff(current: Mapping[str, object], baseline: Mapping[str, object]) -> dict[str, object]:
+    """Compare two reports without transferring raw scan envelopes to the runtime."""
+    selected = False
+    batched = False
+    start = time.monotonic()
+    deadline = start + _COMPARE_TIMEOUT
+
+    def prepare() -> str | None:
+        # Only a compatible runtime calls this. Even invalid facts do not fall back.
+        nonlocal selected, batched
+        selected = True
+        wire = _wire(current, baseline, deadline=deadline)
+        if wire is not None:
+            return wire
+        batched = True
+        return _wire(current, baseline, deadline=deadline, with_findings=False)
+
+    def mark_dispatched() -> None:
+        nonlocal selected
+        selected = True
+
+    try:
+        reply = _native_request(prepare, deadline, on_dispatch=mark_dispatched)
+        if reply is not None:
+            if not batched or reply.get("reason") == "invalid_universal_result":
+                return reply
+            batch_deadline = start + _BATCH_TIMEOUT
+            if collect_findings(
+                reply,
+                _batch_requests(current, baseline),
+                lambda request: _native_request(request, batch_deadline),
+                deadline=batch_deadline,
+            ):
+                return reply
+            return _unavailable()
+    except (RecursionError, ValueError):
+        return _unavailable()
+    if not selected:
+        from .release_diff_legacy import build_release_diff as legacy
+
+        return legacy(current, baseline, capability_filter=_filter)
+    return _unavailable()

@@ -1,4 +1,4 @@
-"""Safe normalization of capabilities declared by AI integration manifests.
+"""Safe normalization and comparison of AI integration capabilities.
 
 The scanner records capability *claims* for comparison with behavior evidence.
 Values are deliberately reduced to names, bounded paths, or URL origins so a
@@ -12,6 +12,10 @@ import re
 from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
+
+from .capability_snapshot import public_observation as public_observation
+from .capability_snapshot import valid_snapshot
+from .plugin_release_evidence import launcher_identity, registry_launch_identity, server_binding
 
 if TYPE_CHECKING:
     from .ecosystems.types import NormalizedPackage
@@ -27,6 +31,7 @@ _SECRET_VALUE = re.compile(
 _PATH_KEY = re.compile(r"(?:file|path|directory|folder|workspace|mount)", re.I)
 _URL_KEY = re.compile(r"(?:endpoint|host|origin|url|uri|remote|server)", re.I)
 
+_OPERATIONS = {"read": "read", "reads": "read", "write": "write", "writes": "write"}
 _CATEGORY_KEYS: dict[str, tuple[str, ...]] = {
     "tools": ("tools", "tool", "tool_names", "toolNames", "allowed-tools"),
     "resources": ("resources", "resource", "resource_templates", "resourceTemplates"),
@@ -39,7 +44,7 @@ _CATEGORY_KEYS: dict[str, tuple[str, ...]] = {
     "environment_keys": ("env", "environment", "env_vars", "envVars", "environmentVariables"),
     "network_destinations": ("url", "urls", "endpoint", "endpoints", "remotes", "servers"),
     "account_scopes": ("scopes", "oauth_scopes", "oauthScopes", "account_scopes", "permissions"),
-    "side_effects": ("sideEffects", "side_effects", "writes", "write", "reads", "read"),
+    "side_effects": ("sideEffects", "side_effects", *_OPERATIONS),
 }
 CAPABILITY_MANIFEST_KEYS = frozenset(key for keys in _CATEGORY_KEYS.values() for key in keys) | {"capabilities"}
 
@@ -131,6 +136,47 @@ def _add_value(
     _state["nodes"] += 1
     if _depth >= 8 or _state["nodes"] > _MAX_TRAVERSAL_NODES:
         return
+    if category == "side_effects" and key in _OPERATIONS:
+        operation = _OPERATIONS[key]
+        if value is True:
+            values.add(f"side_effects:{operation}")
+        elif isinstance(value, str) and value.strip() and value.strip().casefold() != "false":
+            values.add(f"side_effects:{operation}")
+            # Even a hash can confirm a guessed path. Both public projections exclude file_paths.
+            if not _SECRET_VALUE.search(value) and not _SECRET_KEY.search(value):
+                digest = hashlib.sha256(value.encode("utf-8", errors="surrogatepass")).hexdigest()
+                values.add(f"file_paths:{operation}:{digest}")
+        elif isinstance(value, Mapping) and value.get("enabled") is not False:
+            for name, enabled in value.items():
+                if _state["nodes"] >= _MAX_TRAVERSAL_NODES:
+                    break
+                if not isinstance(name, str) or enabled is False or enabled is None:
+                    _state["nodes"] += 1
+                    continue
+                target = name if enabled is True and name != "enabled" else enabled
+                _add_value(values, category, target, key=key, _depth=_depth + 1, _state=_state)
+        elif isinstance(value, (list, tuple, set)):
+            for item in value:
+                if _state["nodes"] >= _MAX_TRAVERSAL_NODES:
+                    break
+                _add_value(values, category, item, key=key, _depth=_depth + 1, _state=_state)
+        return
+    if category == "side_effects" and isinstance(value, str) and value in _OPERATIONS:
+        values.add(f"side_effects:{_OPERATIONS[value]}")
+        return
+    if category.casefold() in {"prompt", "prompts", "prompt_name"}:
+        # Strings can be entire prompts. Never traverse messages, arguments or templates.
+        if isinstance(value, Mapping):
+            name = value.get("name")
+            if (
+                isinstance(name, str)
+                and re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", name)
+                and not _SECRET_VALUE.search(name)
+            ):
+                values.add(f"prompt_name:{name}")
+            return
+        if not isinstance(value, (list, tuple, set)):
+            return
     if isinstance(value, Mapping):
         if category == "network_destinations":
             name = value.get("name")
@@ -143,6 +189,11 @@ def _add_value(
             return
         for nested_key, nested_value in value.items():
             if not isinstance(nested_key, str) or not nested_key or _SECRET_KEY.search(nested_key):
+                continue
+            if category in {"side_effects", "account_scopes"} and nested_value is False:
+                continue
+            if category == "side_effects" and nested_key in _OPERATIONS:
+                _add_value(values, category, nested_value, key=nested_key, _depth=_depth + 1, _state=_state)
                 continue
             if category in {"commands", "hooks", "subprocesses"} and nested_key in {
                 "args",
@@ -163,6 +214,8 @@ def _add_value(
         return
     if isinstance(value, (list, tuple, set)):
         for item in value:
+            if _state["nodes"] >= _MAX_TRAVERSAL_NODES:
+                break
             _add_value(values, category, item, key=key, _depth=_depth + 1, _state=_state)
         return
     safe = _safe_scalar(value, key=key, category=category)
@@ -202,6 +255,9 @@ def _extract_manifest(
                 return
             state["nodes"] += 1
             if isinstance(name, str) and name and not _SECRET_KEY.search(name):
+                if name in _OPERATIONS or name in {"sideEffects", "side_effects"}:
+                    _add_value(values, "side_effects", value, key=name, _depth=1, _state=state)
+                    continue
                 safe_name = _safe_scalar(name, key="capability", category="capability")
                 if safe_name is None:
                     continue
@@ -223,7 +279,14 @@ def _extract_manifest(
                     safe_name = _safe_scalar(name, key="integration", category="integration")
                     if safe_name is not None:
                         values.add(f"integration:{safe_name}")
+                        if nested_key in {"mcpServers", "servers"} and isinstance(declaration, Mapping):
+                            if identity := launcher_identity(safe_name, declaration):
+                                values.add(f"launch_package:{identity}")
+                            if binding := server_binding(safe_name, declaration):
+                                values.add(f"launch_target:{binding}")
                 if isinstance(declaration, Mapping):
+                    if nested_key == "mcpServers" and isinstance(http_url := declaration.get("httpUrl"), str):
+                        _add_value(values, "network_destinations", http_url, key="httpUrl", _state=state)
                     _extract_manifest(declaration, values, depth=depth + 1, state=state)
         elif isinstance(nested, list):
             for declaration in nested:
@@ -231,6 +294,8 @@ def _extract_manifest(
                     return
                 state["nodes"] += 1
                 if isinstance(declaration, Mapping):
+                    if nested_key == "packages" and (coordinate := registry_launch_identity(declaration)):
+                        values.add(f"launch_registry:{coordinate}")
                     _extract_manifest(declaration, values, depth=depth + 1, state=state)
     for key, value in manifest.items():
         if isinstance(key, str) and key.lower().endswith("tools") and key not in _CATEGORY_KEYS["tools"]:
@@ -247,17 +312,27 @@ def extract_declared_capabilities(packages: Iterable[NormalizedPackage]) -> tupl
                 safe = _safe_scalar(name, key=component, category=component)
                 if safe is not None:
                     values.add(f"component:{component}:{safe}")
-        _extract_manifest(package.raw_manifest, values, state=state)
-        if state["nodes"] > _MAX_TRAVERSAL_NODES:
+        for manifest in (package.raw_manifest, *package.component_manifests):
+            _extract_manifest(manifest, values, state=state)
+            if state["nodes"] >= _MAX_TRAVERSAL_NODES:
+                break
+        if state["nodes"] >= _MAX_TRAVERSAL_NODES:
             break
         if len(values) >= _MAX_CAPABILITIES:
-            break
+            non_path_count = sum(not item.startswith("file_paths:") for item in values)
+            if non_path_count >= _MAX_CAPABILITIES:
+                break
     return limit_capabilities(values)
 
 
 def limit_capabilities(values: Iterable[str]) -> tuple[str, ...]:
     """Apply the public snapshot size bound after aggregating packages."""
-    return tuple(sorted({item for item in values if isinstance(item, str) and item})[:_MAX_CAPABILITIES])
+    unique = {item for item in values if isinstance(item, str) and item}
+    if len(unique) > _MAX_CAPABILITIES:
+        # Local target fingerprints must not crowd their public operations out of the snapshot.
+        prioritized = sorted(unique, key=lambda item: (item.startswith("file_paths:"), item))
+        return tuple(sorted(prioritized[:_MAX_CAPABILITIES]))
+    return tuple(sorted(unique))
 
 
 def capability_digest(declared: Iterable[str]) -> str | None:
@@ -267,3 +342,35 @@ def capability_digest(declared: Iterable[str]) -> str | None:
         return None
     payload = "\n".join(values).encode("utf-8")
     return hashlib.sha256(payload).hexdigest()
+
+
+def observed_capability_drift(
+    snapshot: Mapping[str, object] | None,
+    previous: Mapping[str, object] | None,
+) -> dict[str, object]:
+    """Compare the observed capabilities in two scanner snapshots."""
+    if snapshot is None or not valid_snapshot(snapshot):
+        return {"status": "unknown", "changedCapabilities": []}
+    observed = snapshot.get("observed")
+    if not isinstance(observed, list) or not observed:
+        return {"status": "unknown", "changedCapabilities": []}
+    observed_capabilities = sorted(observed)
+    result: dict[str, object] = {
+        "status": "observed",
+        "changedCapabilities": [],
+        "observedCapabilities": observed_capabilities,
+        "observedCapabilityDigest": snapshot.get("digest"),
+    }
+    if previous is None:
+        return result
+    previous_observed = previous.get("observed")
+    if not isinstance(previous_observed, list) or not previous_observed or not valid_snapshot(previous):
+        return {"status": "unknown", "changedCapabilities": []}
+    current_set = set(observed_capabilities)
+    previous_set = set(previous_observed)
+    added = sorted(current_set - previous_set)
+    removed = sorted(previous_set - current_set)
+    result["status"] = "unchanged" if not added and not removed else "changed"
+    result["changedCapabilities"] = [*(f"added:{item}" for item in added), *(f"removed:{item}" for item in removed)]
+    result["baselineCapabilityDigest"] = previous["digest"]
+    return result

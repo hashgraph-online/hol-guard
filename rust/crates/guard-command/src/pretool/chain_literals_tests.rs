@@ -19,6 +19,8 @@ fn chained_uses_take_the_literal_assigned_earlier() {
         ("F='a.txt' && echo '$F' $F", "F='a.txt' && echo '$F' a.txt"),
         ("D=build && ls $D/out > $D.log", "D=build && ls build/out > build.log"),
         ("X=./todo.py && $X list", "X=./todo.py && ./todo.py list"),
+        // A value read from a bound literal is that literal.
+        ("F=a && X=$F && rm $X", "F=a && X=a && rm a"),
         // A prefix setting applies after its command's words expand.
         (
             "F=a && F=b cat $F && rm $F",
@@ -66,7 +68,7 @@ fn values_that_are_not_plain_literals_stay_unresolved() {
         "F=~/x && rm $F",
         "F= && rm $F",
         "F=if && $F true",
-        "F=a && X=$F && rm $X",
+        "X=$F && rm $X",
     ] {
         assert_eq!(substituted(command), None, "{command}");
     }

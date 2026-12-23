@@ -16,8 +16,6 @@ from ..approval_gate import (
 )
 from ..approval_gate import public_config as approval_gate_public_config
 from ..approval_gate_fresh import require_fresh_approval_decision
-from ..approval_handoff_link import HANDOFF_LINK_PATTERN
-from ..approval_hook_copy import authenticated_approval_review_url
 from ..approval_resolution import TERMINAL_POLICY_ACTION_NOT_RESOLVABLE
 from ..approval_scope_support import IneligibleApprovalScopeError, StaleApprovalScopeContractError
 from ..approvals import (
@@ -29,7 +27,7 @@ from ..approvals import (
 from ..browser_opener import open_app_url, open_browser_url
 from ..codex_resume import retry_request_resume
 from ..config import load_guard_config
-from ..desktop_review_link import desktop_review_url
+from ..desktop_review_link import authenticated_approval_review_url, desktop_review_url, shareable_signed_link
 from ..native_daemon_manage import load_guard_daemon_url
 from ..runtime.decisions import AUTHORITATIVE_DECISION_INCONSISTENT
 from ..runtime.self_approval import SELF_APPROVAL_REASON, approval_resolution_invoked_from_agent
@@ -56,6 +54,19 @@ def _build_retry_hint(action: str, harness: str) -> dict[str, str]:
     return {"title": title, "body": _HARNESS_RETRY_COPY.get(harness, _DEFAULT_RETRY_COPY)}
 
 
+def _probe_cli_containment_health(guard_home: Path) -> dict[str, object] | None:
+    from ..native_daemon_manage import current_guard_daemon_runtime_fingerprint
+    from ..runtime.containment_health import probe_containment_health
+
+    try:
+        fingerprint = current_guard_daemon_runtime_fingerprint()
+        if not isinstance(fingerprint, str) or not fingerprint:
+            return None
+        return probe_containment_health(daemon_fingerprint=fingerprint, guard_home=guard_home).to_dict()
+    except (OSError, RuntimeError, TypeError, ValueError):
+        return None
+
+
 def run_approval_command(
     args: argparse.Namespace,
     *,
@@ -64,19 +75,25 @@ def run_approval_command(
 ) -> dict[str, object]:
     command = getattr(args, "approvals_command", None)
     if command is None:
+        containment = _probe_cli_containment_health(store.guard_home)
         payload = build_runtime_snapshot(
             store=store,
             approval_center_url=load_guard_daemon_url(store.guard_home),
             now=_now(),
+            request_limit=50,
+            containment_health=containment,
         )
         payload["auto_open"] = _auto_open_first_pending_request(store=store, workspace=workspace)
         return payload
     if command == "list":
         # The same queue snapshot as the bare command, read-only: it never opens the approval center.
+        containment = _probe_cli_containment_health(store.guard_home)
         return build_runtime_snapshot(
             store=store,
             approval_center_url=load_guard_daemon_url(store.guard_home),
             now=_now(),
+            request_limit=50,
+            containment_health=containment,
         )
     if command == "clear-history":
         harness = getattr(args, "harness", None)
@@ -357,7 +374,7 @@ def run_approval_open_command(
         # An agent asked for the link to hand the user. The bare link opens a
         # tab that cannot decide anything, so give the short signed one the
         # paused tool shows: it opens only this request, signed in, and expires.
-        signed_link = _shareable_signed_link(repaired_url, store.guard_home)
+        signed_link = shareable_signed_link(repaired_url, store.guard_home)
         if signed_link is not None:
             payload["signed_approval_url"] = signed_link
         return payload, 0
@@ -371,15 +388,6 @@ def run_approval_open_command(
     if signed_url and open_browser_url(signed_url):
         payload.update(opened=True, opened_in="browser")
     return payload, 0
-
-
-def _shareable_signed_link(approval_url: str, guard_home: Path) -> str | None:
-    """The short link bound to this one request, never a full dashboard session."""
-
-    signed = authenticated_approval_review_url(approval_url, guard_home=guard_home)
-    if not signed or signed == approval_url or HANDOFF_LINK_PATTERN.search(signed) is None:
-        return None
-    return signed
 
 
 def run_approval_retry_hint_command(

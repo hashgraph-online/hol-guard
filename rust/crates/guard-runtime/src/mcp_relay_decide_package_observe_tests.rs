@@ -85,7 +85,10 @@ fn resolved(artifact_hash: Option<&str>) -> Resolved {
         connector_setup: None,
         mode: "observe".to_owned(),
         redaction_level: Some("partial".to_owned()),
+        opened: None,
         noise: None,
+        live: None,
+        fill: None,
     }
 }
 

@@ -102,6 +102,7 @@ fn decode_intent(value: &Value) -> Result<PackageIntent, String> {
         execution_context_cwds: Vec::new(),
         execution_context_reason_codes: Vec::new(),
         routine_local_runner: false,
+        launch_keeps_npm_environment: false,
     })
 }
 

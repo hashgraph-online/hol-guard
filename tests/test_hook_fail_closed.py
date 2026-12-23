@@ -4,22 +4,51 @@ from pathlib import Path
 
 import pytest
 
+from codex_plugin_scanner.guard import native_hook_availability, native_hook_render
 from codex_plugin_scanner.guard.hook_review import hook_fail_closed
 from codex_plugin_scanner.guard.hook_review.hook_fail_closed import (
     fail_closed_pre_tool,
-    render_accepted_allow,
-    render_pre_tool,
     render_pre_tool_review,
-    render_recording_only_pre_tool,
-    render_silent_review_block,
 )
+from codex_plugin_scanner.guard.mdm import runtime_request
 from codex_plugin_scanner.guard.native_hook_decision import NativeHookDecisionError
 
 _HOME = Path("unused-guard-home")
 
 
+def test_scalar_pending_uses_the_original_deadline_and_rejects_a_changed_deny(monkeypatch):
+    calls = []
+
+    def render(harness, event, **kwargs):
+        calls.append((harness, event, kwargs["guard_home"], kwargs["deadline"]))
+        return {"decision": "allow"}
+
+    monkeypatch.setattr(hook_fail_closed, "native_render_fail_closed_response", render)
+    expected = hook_fail_closed.kept_for_retry("pi")
+    assert not calls
+    assert hook_fail_closed.kept_for_retry("pi", guard_home=_HOME, deadline=9) == expected
+    assert calls == [("pi", "PreToolUse", _HOME, 9)]
+
+
 def _resident_unavailable(*_args: object, **_kwargs: object) -> dict[str, object]:
     raise NativeHookDecisionError("resident unavailable")
+
+
+@pytest.fixture
+def standalone_review_renderer(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(hook_fail_closed, "native_review_response", _resident_unavailable)
+    monkeypatch.setattr(hook_fail_closed, "native_render_fail_closed_verdict", lambda *_a, **_k: None)
+
+
+@pytest.fixture
+def offline_review_renderers(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(hook_fail_closed, "native_review_response", _resident_unavailable)
+    for name in (
+        "native_render_fail_closed_response",
+        "native_render_fail_closed_verdict",
+        "standalone_fail_closed_verdict",
+    ):
+        monkeypatch.setattr(hook_fail_closed, name, lambda *_a, **_k: None)
 
 
 @pytest.mark.parametrize("harness", ["pi", "omp", "grok", "openclaw"])
@@ -38,6 +67,42 @@ def test_hermes_blocks_and_other_harnesses_use_the_hook_envelope() -> None:
         "permissionDecision": "deny",
         "permissionDecisionReason": "HOL Guard could not complete native review safely.",
     }
+
+
+def test_review_queue_failure_stays_blocked_if_resident_cannot_render(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def unavailable(kind: str, harness: str, params: dict[str, object], **kwargs: object) -> None:
+        assert (kind, harness) == ("review_queue_failed", "codex")
+        assert params == {"verdict": {}}
+        assert kwargs["guard_home"] == tmp_path
+
+    monkeypatch.setattr(hook_fail_closed, "native_render_cli", unavailable)
+    monkeypatch.setattr(hook_fail_closed, "standalone_queue_failure", lambda *_a, **_k: None)
+    response = hook_fail_closed.render_review_queue_failure(
+        "codex",
+        guard_home=tmp_path,
+        deadline=None,
+    )
+    assert response == fail_closed_pre_tool(
+        "codex",
+        reason_code="native_review_queue_failed",
+        reason="HOL Guard could not record this review for approval.",
+    )
+    hook_output = response["hookSpecificOutput"]
+    assert isinstance(hook_output, dict)
+    assert hook_output["permissionDecision"] == "deny"
+    assert "approval_url" not in response
+
+
+def test_standalone_queue_failure_never_needs_the_original_verdict(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(hook_fail_closed, "native_render_cli", lambda *_a, **_k: None)
+    monkeypatch.setattr(hook_fail_closed, "_envelope", lambda *_a, **_k: pytest.fail("unexpected fallback"))
+    response = hook_fail_closed.render_review_queue_failure("pi", guard_home=tmp_path, deadline=None)
+    assert response["decision"] == "deny"
+    assert response["reason_code"] == "native_review_queue_failed"
+    assert "approval_url" not in response
 
 
 def test_bound_fail_closed_pre_tool_prefers_the_native_renderer(
@@ -68,74 +133,76 @@ def test_bound_fail_closed_pre_tool_prefers_the_native_renderer(
     }
 
 
-def test_recording_only_render_forwards_the_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
-    seen: dict[str, object] = {}
+def test_bound_fail_closed_pre_tool_uses_standalone_renderer_without_resident(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(native_hook_render, "native_render_cli", lambda *_args, **_kwargs: None)
 
-    def render(*_args: object, **kwargs: object) -> dict[str, object]:
-        seen.update(kwargs)
-        return {"decision": "allow", "policy_action": "warn"}
+    def render(feature: str, command: str, request: dict[str, object], **kwargs: object) -> dict[str, object]:
+        assert feature == "native-hook-availability-response-v1"
+        assert command == "hook-unavailable-event"
+        assert request["event_name"] == "PreToolUse"
+        assert kwargs["bounded_input"] is True
+        return {"decision": "deny", "reason": request["reason"]}
 
-    monkeypatch.setattr(hook_fail_closed, "native_render_recording_only_pre_tool", render)
-    rendered = render_recording_only_pre_tool("pi", reason_code="x", reason="y", deadline=12.0)
-    assert rendered["policy_action"] == "warn"
-    assert seen["deadline"] == 12.0
-
-
-def test_recording_only_render_denies_when_the_deadline_already_passed() -> None:
-    rendered = render_recording_only_pre_tool("pi", reason_code="x", reason="y", deadline=0.0)
-    assert rendered["decision"] == "deny"
-    assert rendered["policy_action"] == "block"
+    monkeypatch.setattr(runtime_request, "runtime_answer", render)
+    assert fail_closed_pre_tool("pi", reason="Unavailable.", guard_home=tmp_path) == {
+        "decision": "deny",
+        "reason": "Unavailable.",
+    }
 
 
-def test_unavailable_resident_never_renders_an_allow(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(hook_fail_closed, "native_render_pre_tool", lambda *_a, **_k: None)
-    monkeypatch.setattr(hook_fail_closed, "native_review_response", _resident_unavailable)
-    monkeypatch.setattr(hook_fail_closed, "native_render_recording_only_pre_tool", lambda *_a, **_k: None)
+@pytest.mark.usefixtures("offline_review_renderers")
+def test_unavailable_resident_never_renders_an_allow() -> None:
     allowed = {"decision": "allow", "policy_action": "allow"}
-    assert render_pre_tool("pi", allowed)["decision"] == "deny"
+    assert render_pre_tool_review("pi", allowed, approval=None, guard_home=_HOME)["decision"] == "deny"
     assert render_pre_tool_review("codex", allowed, approval=None, guard_home=_HOME)["policy_action"] == "block"
-    assert render_recording_only_pre_tool("pi", reason_code="x", reason="y")["decision"] == "deny"
 
 
 def test_unavailable_verdict_uses_the_native_fail_closed_renderer(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(hook_fail_closed, "native_render_pre_tool", lambda *_a, **_k: None)
+    monkeypatch.setattr(hook_fail_closed, "native_review_response", _resident_unavailable)
     monkeypatch.setattr(
         hook_fail_closed,
         "native_render_fail_closed_verdict",
         lambda *_a, **_k: {"decision": "deny", "from": "rust"},
     )
-    assert render_pre_tool("pi", {"decision": "allow", "minimum_action": "allow"}, guard_home=_HOME) == {
+    assert render_pre_tool_review(
+        "pi", {"decision": "allow", "minimum_action": "allow"}, approval=None, guard_home=_HOME
+    ) == {
         "decision": "deny",
         "from": "rust",
     }
 
 
-def test_resident_response_is_returned_unchanged(monkeypatch: pytest.MonkeyPatch) -> None:
-    seen: dict[str, object] = {}
+def test_review_outage_uses_standalone_native_verdict(monkeypatch: pytest.MonkeyPatch) -> None:
+    url = "http://127.0.0.1/approval"
+    native_deny = {"decision": "deny", "reason": "Approve it here."}
 
-    def render(harness: str, verdict: object, *, guard_home: object = None) -> dict[str, object]:
-        seen.update(harness=harness, verdict=verdict)
-        return {"decision": "allow", "from": "resident"}
+    def answer(feature: str, command: str, request: object, **kwargs: object) -> dict[str, object]:
+        assert feature == "native-hook-unavailable-verdict-v1"
+        assert command == "hook-unavailable-event"
+        assert request == {
+            "harness": "pi",
+            "verdict": {"decision": "deny", "reason": f"Approve it here: {url}."},
+            "approval_url": url,
+        }
+        assert kwargs["deadline"] == 100.125
+        return native_deny
 
-    monkeypatch.setattr(hook_fail_closed, "native_render_pre_tool", render)
-    assert render_pre_tool("pi", {"decision": "allow"}) == {"decision": "allow", "from": "resident"}
-    assert seen == {"harness": "pi", "verdict": {"decision": "allow"}}
-
-
-def test_accepted_allow_is_marked_only_when_the_resident_rendered_it(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        hook_fail_closed,
-        "native_render_accepted_allow",
-        lambda *a, **k: {"decision": "allow", "approval_reuse_status": "accepted"},
+    monkeypatch.setattr(hook_fail_closed, "native_review_response", _resident_unavailable)
+    monkeypatch.setattr(hook_fail_closed, "native_render_fail_closed_verdict", lambda *_a, **_k: None)
+    monkeypatch.setattr(native_hook_availability, "monotonic", lambda: 100.0)
+    monkeypatch.setattr(runtime_request, "runtime_answer", answer)
+    assert (
+        render_pre_tool_review(
+            "pi",
+            {"decision": "deny", "reason": f"Approve it here: {url}.", "tool_input": {"omitted": True}},
+            approval={"approval_url": url},
+            guard_home=_HOME,
+            deadline=100.125,
+        )
+        == native_deny
     )
-    assert render_accepted_allow("pi", {"decision": "allow"}) == {
-        "decision": "allow",
-        "approval_reuse_status": "accepted",
-    }
-    monkeypatch.setattr(hook_fail_closed, "native_render_accepted_allow", lambda *a, **k: None)
-    failed = render_accepted_allow("pi", {"decision": "allow"})
-    assert failed["decision"] == "deny"
-    assert "approval_reuse_status" not in failed
 
 
 def test_paused_review_asks_the_resident_with_the_link_fields_only(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -164,22 +231,22 @@ def test_paused_review_asks_the_resident_with_the_link_fields_only(monkeypatch: 
 
 
 @pytest.mark.parametrize("harness", ["omp", "codex"])
-def test_blocking_verdict_keeps_its_reason_when_render_fails(monkeypatch: pytest.MonkeyPatch, harness: str) -> None:
-    monkeypatch.setattr(hook_fail_closed, "native_render_pre_tool", lambda *_a, **_k: None)
+@pytest.mark.usefixtures("standalone_review_renderer")
+def test_blocking_verdict_keeps_its_reason_when_render_fails(harness: str) -> None:
     verdict = {
         "decision": "deny",
         "minimum_action": "require-reapproval",
         "reason": "Copying .env needs a fresh approval.",
         "reason_code": "native_policy_reapproval_required",
     }
-    rendered = render_pre_tool(harness, verdict)
+    rendered = render_pre_tool_review(harness, verdict, approval=None, guard_home=_HOME)
     assert rendered["policy_action"] == "block"
     assert rendered["reason_code"] == "native_policy_reapproval_required"
     assert "Copying .env needs a fresh approval." in str(rendered)
 
 
-def test_review_render_failure_keeps_the_verdict_reason_code(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(hook_fail_closed, "native_review_response", _resident_unavailable)
+@pytest.mark.usefixtures("standalone_review_renderer")
+def test_review_render_failure_keeps_the_verdict_reason_code() -> None:
     verdict = {"decision": "deny", "reason": "Needs review.", "reason_code": "native_pre_tool_review"}
     approval = {"approval_url": "http://127.0.0.1/a", "request_id": "r"}
     rendered = render_pre_tool_review("omp", verdict, approval=approval, guard_home=_HOME)
@@ -188,28 +255,42 @@ def test_review_render_failure_keeps_the_verdict_reason_code(monkeypatch: pytest
     assert rendered["reason"] == "Needs review."
 
 
-def test_allow_verdict_that_failed_to_render_keeps_the_unavailable_code(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(hook_fail_closed, "native_render_pre_tool", lambda *_a, **_k: None)
-    rendered = render_pre_tool(
-        "omp", {"decision": "allow", "minimum_action": "allow", "reason_code": "native_allow", "reason": "fine"}
+@pytest.mark.usefixtures("standalone_review_renderer")
+def test_allow_verdict_that_failed_to_render_keeps_the_unavailable_code() -> None:
+    rendered = render_pre_tool_review(
+        "omp",
+        {"decision": "allow", "minimum_action": "allow", "reason_code": "native_allow", "reason": "fine"},
+        approval=None,
+        guard_home=_HOME,
     )
     assert rendered["decision"] == "deny"
     assert rendered["reason_code"] == "native_hook_render_unavailable"
     assert rendered["reason"] == "HOL Guard could not complete native review safely."
 
 
-def test_allow_decision_over_a_blocking_floor_keeps_the_verdict_reason(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(hook_fail_closed, "native_render_pre_tool", lambda *_a, **_k: None)
+@pytest.mark.usefixtures("standalone_review_renderer")
+def test_allow_decision_over_a_blocking_floor_keeps_the_verdict_reason() -> None:
     verdict = {
         "decision": "allow",
         "minimum_action": "require-reapproval",
         "reason_code": "native_policy_reapproval_required",
         "reason": "Copying .env needs a fresh approval.",
     }
-    rendered = render_pre_tool("omp", verdict)
+    rendered = render_pre_tool_review("omp", verdict, approval=None, guard_home=_HOME)
     assert rendered["decision"] == "deny"
     assert rendered["reason_code"] == "native_policy_reapproval_required"
     assert rendered["reason"] == "Copying .env needs a fresh approval."
+
+
+@pytest.mark.usefixtures("offline_review_renderers")
+@pytest.mark.parametrize("decision", ["allow", "deny"])
+def test_no_renderer_returns_only_the_fixed_deny(decision: str) -> None:
+    url = "/approvals/unsigned"
+    verdict = {"decision": decision, "minimum_action": "warn", "reason": url, "reason_code": "unverified"}
+    response = render_pre_tool_review("omp", verdict, approval={"approval_url": url}, guard_home=_HOME)
+    assert response == fail_closed_pre_tool("omp")
+    assert response["decision"] == "deny"
+    assert url not in str(response)
 
 
 def test_a_reason_that_looks_like_a_placeholder_is_sent_verbatim() -> None:
@@ -265,10 +346,35 @@ def test_guard_home_preserves_default_prompt_guidance_for_native_failure(
         "codex_plugin_scanner.guard.hook_failure_bridge.native_hook_failure",
         native_failure,
     )
+    assert hook_fail_closed.fail_closed_response("copilot", "userPromptSubmitted", guard_home=tmp_path) == {
+        "behavior": "deny"
+    }
+    assert seen["args"] == ("copilot", "userPromptSubmitted", hook_fail_closed.RENDER_UNAVAILABLE_REASON)
+    assert seen["prompt_reason"] == hook_fail_closed.PROMPT_UNAVAILABLE_REASON
+
+
+@pytest.mark.parametrize("event, expected", [("userPromptSubmitted", "Pause prompt."), ("PreToolUse", "Pause tool.")])
+def test_previous_failure_renderer_receives_only_the_selected_reason(monkeypatch, tmp_path, event, expected):
+    from codex_plugin_scanner.guard import native_runner_authority as authority
+
+    requests = []
+
+    def old_renderer(kind, args, *, deadline_monotonic):
+        assert kind == "hook_failure"
+        assert deadline_monotonic == 123.0
+        requests.append(dict(args))
+        if "prompt_reason" in args:
+            raise authority.NativeRunnerAuthorityRefusalError("native_runner_authority_invalid")
+        return {"document": '{"decision":"deny"}', "exit_code": 2}
+
+    monkeypatch.setattr(authority, "native_runner_authority", old_renderer)
     assert hook_fail_closed.fail_closed_response(
-        "copilot", "userPromptSubmitted", guard_home=tmp_path
-    ) == {"behavior": "deny"}
-    assert seen["args"] == ("copilot", "userPromptSubmitted", hook_fail_closed.PROMPT_UNAVAILABLE_REASON)
+        "copilot", event, reason="Pause tool.", prompt_reason="Pause prompt.", guard_home=tmp_path, deadline=123.0
+    ) == {"decision": "deny"}
+    assert len(requests) == 2
+    assert requests[0]["prompt_reason"] == "Pause prompt."
+    assert "prompt_reason" not in requests[1]
+    assert requests[1]["reason"] == expected
 
 
 def test_fail_closed_response_uses_the_native_contract_renderer(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -282,10 +388,10 @@ def test_fail_closed_response_uses_the_native_contract_renderer(monkeypatch: pyt
     }
 
 
-def test_review_render_failure_drops_a_raw_approval_url(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.usefixtures("standalone_review_renderer")
+def test_review_render_failure_drops_a_raw_approval_url() -> None:
     """A fixed deny carries no signed link, so it carries no raw link either."""
 
-    monkeypatch.setattr(hook_fail_closed, "native_review_response", _resident_unavailable)
     url = "http://127.0.0.1:8765/approvals/r"
     verdict = {
         "decision": "deny",
@@ -300,116 +406,22 @@ def test_review_render_failure_drops_a_raw_approval_url(monkeypatch: pytest.Monk
     assert rendered["reason"] == "Needs review. Open HOL Guard to approve or keep this blocked."
 
 
-def test_silent_block_fallback_drops_a_raw_approval_url(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(hook_fail_closed, "native_review_response", _resident_unavailable)
-    url = "http://127.0.0.1:8765/approvals/r"
-    inputs = {
-        "harness": "pi",
-        "result": {"reason": f"Blocked. Approve it at {url}.", "reason_code": "native_package_review"},
-        "approval_url": url,
-        "request_id": "r",
-        "retry_reuses_approval": True,
-    }
-    rendered = render_silent_review_block("pi", inputs, guard_home=_HOME)
-    assert rendered["policy_action"] == "block"
-    assert rendered["reason"] == hook_fail_closed.RENDER_UNAVAILABLE_REASON
-    assert rendered["prompted"] is False
-    assert rendered["approval_resume"] == {"request_id": "r", "poll_path": "/v1/requests/r"}
-    assert url not in str(rendered)
-
-
-def test_silent_block_fallback_uses_the_native_fail_closed_reason(monkeypatch: pytest.MonkeyPatch) -> None:
-    """An unavailable resident returns the generic native fail-closed reason."""
+def test_review_render_failure_uses_the_native_link_redaction(monkeypatch: pytest.MonkeyPatch) -> None:
+    from codex_plugin_scanner.guard import native_hook_render
 
     monkeypatch.setattr(hook_fail_closed, "native_review_response", _resident_unavailable)
-    inputs = {
-        "harness": "pi",
-        "result": {"reason": "HOL Guard requires review before this action.", "reason_code": "native_network_review"},
-        "queued": False,
-        "retry_reuses_approval": False,
-    }
-    assert (
-        render_silent_review_block("pi", inputs, guard_home=_HOME)["reason"]
-        == hook_fail_closed.RENDER_UNAVAILABLE_REASON
-    )
+    url = "/approvals/fixture"
+    verdict = {"decision": "deny", "reason": f"Needs review: {url}."}
+    response = {"decision": "deny", "reason": "Needs review."}
 
+    def render(kind, harness, params, *, guard_home, deadline):
+        assert kind == "fail_closed_review_verdict"
+        assert harness == "omp"
+        assert params == {"verdict": verdict, "approval_url": url}
+        assert guard_home == _HOME
+        assert deadline == 10
+        return "document", response
 
-def test_silent_block_fallback_does_not_send_the_agent_to_an_approval_that_cannot_help(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A queued row bound to neither the retry nor an exact-action Always."""
-
-    monkeypatch.setattr(hook_fail_closed, "native_review_response", _resident_unavailable)
-    inputs = {
-        "harness": "pi",
-        "result": {
-            "reason": (
-                "HOL Guard requires review before this action."
-                " Approve it in the HOL Guard inbox (choose Always for a repeated read-only command),"
-                " or split it into simpler commands."
-            ),
-            "reason_code": "native_command_review_required",
-        },
-        "queued": True,
-        "request_id": "r",
-        "retry_reuses_approval": False,
-        "exact_action_allowable": False,
-    }
-    assert (
-        render_silent_review_block("pi", inputs, guard_home=_HOME)["reason"]
-        == hook_fail_closed.RENDER_UNAVAILABLE_REASON
-    )
-
-
-def test_silent_block_fallback_uses_the_connector_setup_text(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A queued setup review still uses the generic outage reason."""
-
-    monkeypatch.setattr(hook_fail_closed, "native_review_response", _resident_unavailable)
-    setup_reason = "HOL Guard has not been set up for `ripgrep` (local CLI) on this device."
-    inputs = {
-        "harness": "pi",
-        "result": {
-            "reason": "HOL Guard requires review before this action.",
-            "reason_code": "native_command_review_required",
-        },
-        "setup_reason": setup_reason,
-        "queued": True,
-        "request_id": "r",
-        "retry_reuses_approval": True,
-    }
-    assert (
-        render_silent_review_block("pi", inputs, guard_home=_HOME)["reason"]
-        == hook_fail_closed.RENDER_UNAVAILABLE_REASON
-    )
-
-
-def test_silent_block_fallback_drops_the_setup_text_when_nothing_was_queued(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A review that never reached the inbox has no setup row to point at."""
-
-    monkeypatch.setattr(hook_fail_closed, "native_review_response", _resident_unavailable)
-    inputs = {
-        "harness": "pi",
-        "result": {"reason": "HOL Guard requires review before this action.", "reason_code": "native_network_review"},
-        "setup_reason": "HOL Guard has not been set up for `ripgrep` (local CLI) on this device.",
-        "queued": False,
-        "retry_reuses_approval": True,
-    }
-    assert (
-        render_silent_review_block("pi", inputs, guard_home=_HOME)["reason"]
-        == hook_fail_closed.RENDER_UNAVAILABLE_REASON
-    )
-
-
-def test_silent_block_fallback_falls_back_to_the_shared_blocked_reason(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A native result with no reason of its own still fails closed."""
-
-    monkeypatch.setattr(hook_fail_closed, "native_review_response", _resident_unavailable)
-    inputs = {"harness": "pi", "result": {"reason": "", "reason_code": ""}, "queued": False}
-    assert (
-        render_silent_review_block("pi", inputs, guard_home=_HOME)["reason"]
-        == hook_fail_closed.RENDER_UNAVAILABLE_REASON
-    )
+    monkeypatch.setattr(native_hook_render, "native_render_cli", render)
+    actual = render_pre_tool_review("omp", verdict, approval={"approval_url": url}, guard_home=_HOME, deadline=10)
+    assert actual == response

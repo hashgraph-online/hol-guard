@@ -30,6 +30,9 @@ export function describeAffectedHarness(item: GuardHookRemovalHarness): string {
 }
 
 export function removalOutcomeMessage(report: GuardHookRemovalReport): string {
+  if (report.outcome_unconfirmed) {
+    return "Guard could not confirm which hooks were removed. Check any existing backups before retrying.";
+  }
   if (report.status === "nothing_to_remove") return "No Guard hooks were found. Nothing was removed.";
   if (report.status === "partial") {
     return "Some Guard hooks could not be removed. Review the apps below, then try again or run `hol-guard hooks remove --all` in a terminal.";
@@ -52,11 +55,16 @@ function AffectedList({ items, label }: { items: GuardHookRemovalHarness[]; labe
 
 export function remainingHooksMessage(report: GuardHookRemovalReport): string {
   const remaining = report.post_state?.remaining_harnesses ?? [];
-  if (remaining.length === 0) return "Check: no Guard hooks remain in any app.";
+  if (remaining.length === 0) {
+    return report.post_state?.clean ? "Check: no Guard hooks remain in any app." : "Could not verify hook removal.";
+  }
+  if (remaining.some((item) => item.scan_unavailable)) {
+    return `Check these apps for remaining Guard hooks: ${remaining.map((item) => item.harness).join(", ")}.`;
+  }
   return `Still has Guard hooks: ${remaining.map((item) => item.harness).join(", ")}.`;
 }
 
-function RemovalResult({ report }: { report: GuardHookRemovalReport }) {
+export function RemovalResult({ report }: { report: GuardHookRemovalReport }) {
   const outcome = <p className="text-sm font-medium text-brand-dark">{removalOutcomeMessage(report)}</p>;
   if (report.status === "nothing_to_remove") {
     return <div className="space-y-2">{outcome}</div>;
@@ -64,9 +72,14 @@ function RemovalResult({ report }: { report: GuardHookRemovalReport }) {
   return (
     <div className="space-y-2">
       {outcome}
-      <AffectedList items={report.harnesses} label="Apps changed" />
+      <AffectedList items={report.harnesses} label={report.outcome_unconfirmed ? "Apps in the removal plan" : "Apps changed"} />
       <p className="text-xs text-slate-500">{remainingHooksMessage(report)}</p>
-      {report.backup_dir ? <p className="break-all text-xs text-slate-500">Backups: {report.backup_dir}</p> : null}
+      {report.backup_dir || (report.outcome_unconfirmed && report.possible_backup_dir) ? (
+        <p className="break-all text-xs text-slate-500">
+          {report.outcome_unconfirmed ? "Backup copies may exist in:" : "Backups:"}{" "}
+          {report.backup_dir || report.possible_backup_dir}
+        </p>
+      ) : null}
       <p className="text-xs text-slate-500">
         Reinstall with <code className="font-mono">{report.reinstall_command}</code>.
       </p>

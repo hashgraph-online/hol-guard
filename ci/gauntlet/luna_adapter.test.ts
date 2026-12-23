@@ -2,7 +2,7 @@ import { test, expect } from 'bun:test';
 import { authorized, convertMessages, convertTools, finishReason, requirePromptable, eventDelta, setModel, WireArguments,
   StreamedArguments, nativeBackend,
   requireTransportSelection, thinkingLevel, promptCacheKey, usageChunk,
-  REQUEST_MODEL, THINKING_LEVELS, BACKENDS, keepStreamAlive } from './luna_adapter';
+  REQUEST_MODEL, THINKING_LEVELS, BACKENDS, keepStreamAlive, roundFailure } from './luna_adapter';
 
 test('tool conversion preserves strictness and the original optional result schema', async () => {
   const parameters = { type: 'object', properties: { data: { type: 'object' },
@@ -273,4 +273,17 @@ test('a backend without SSE bytes sends its native arguments once, or keeps a co
   streamed.streamed.set(1, '{"path":');
   expect(() => streamed.remaining({ ...call, contentIndex: 1 })).toThrow('Incomplete native argument stream');
   expect(() => new StreamedArguments().remaining({ contentIndex: 2, toolCall: { arguments: [] } })).toThrow();
+});
+
+test('a failed round names the provider message, bounded, and nothing else when there is none', () => {
+  const quota = { type: 'message_end', message: { role: 'assistant', stopReason: 'error',
+    errorMessage: '402 monthly included API usage is used up' + 'x'.repeat(400) } };
+  const line = roundFailure(new Error('Native inference incomplete'), quota);
+  expect(line.startsWith('native round failed: Native inference incomplete: 402 monthly included API usage is used up')).toBe(true);
+  expect(line.length).toBe('native round failed: Native inference incomplete: '.length + 300);
+  const multiline = { type: 'message_end', message: { errorMessage: '402 quota used up\n' + 'line\n'.repeat(25) } };
+  expect(roundFailure(new Error('Native inference incomplete'), multiline)).not.toContain('\n');
+  expect(roundFailure(new Error('Native inference incomplete'), multiline)).toContain('402 quota used up line');
+  expect(roundFailure(new Error('Backend identity changed'), { type: 'message_update' }))
+    .toBe('native round failed: Backend identity changed');
 });

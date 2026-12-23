@@ -12,6 +12,7 @@ import pytest
 
 from codex_plugin_scanner.guard import native_policy_snapshot as api
 from codex_plugin_scanner.guard.native_policy_snapshot_business_bridge import validate_business_snapshot_content
+from tests.python_oracles.native_policy_snapshot_storage import _read_v3_snapshot_file
 
 
 def binding(action: str = "block") -> dict[str, object]:
@@ -177,10 +178,10 @@ def test_native_business_builder_preserves_binding_and_cache_authentication(
     snapshot = build(home, binding())
     assert snapshot["business_policy"] == binding()
     plant_cache(home, snapshot)
-    cached = api._read_v3_snapshot_file(cache_path(home), verifier_key=b"k" * 32)
+    cached = _read_v3_snapshot_file(cache_path(home), verifier_key=b"k" * 32)
     assert cached is not None and cached[0] == snapshot
     with pytest.raises(api.NativePolicySnapshotError, match="integrity_invalid"):
-        api._read_v3_snapshot_file(cache_path(home), verifier_key=b"z" * 32)
+        _read_v3_snapshot_file(cache_path(home), verifier_key=b"z" * 32)
 
 
 def test_native_business_content_success_does_not_authenticate_forged_mac(
@@ -194,7 +195,7 @@ def test_native_business_content_success_does_not_authenticate_forged_mac(
     validate_business_snapshot_content(snapshot)
     plant_cache(home, snapshot)
     with pytest.raises(api.NativePolicySnapshotError, match="integrity_invalid"):
-        api._read_v3_snapshot_file(cache_path(home), verifier_key=b"k" * 32)
+        _read_v3_snapshot_file(cache_path(home), verifier_key=b"k" * 32)
 
 
 def test_full_source_identity_and_fixed_expiry_survive_python_bridge(
@@ -327,9 +328,7 @@ def test_business_transport_receives_real_native_ack_without_provider_dispatch(
         )
         assert snapshot["business_policy"] == business
         assert resident_generation >= snapshot["generation"]
-        cached = api._read_v3_snapshot_file(
-            cache_path(home), verifier_key=api.derive_native_policy_verifier_key(b"m" * 32)
-        )
+        cached = _read_v3_snapshot_file(cache_path(home), verifier_key=api.derive_native_policy_verifier_key(b"m" * 32))
         assert cached is not None and cached[0] == snapshot
         # Verify the native-written combined record through both Python
         # readers; a copied MAC formula alone is not cross-runtime evidence.
@@ -343,7 +342,7 @@ def test_business_transport_receives_real_native_ack_without_provider_dispatch(
         verifier = api.derive_native_policy_verifier_key(b"m" * 32)
         control_floor = read_native_control_floor_for_home(home, verifier)
         assert (control_floor is not None) == (controls["health"] == "protected")
-        retained = api._read_v3_snapshot_file(
+        retained = _read_v3_snapshot_file(
             home / NATIVE_RUNTIME_STATE_DIRECTORY / _RUST_SNAPSHOT_STATE_NAME,
             verifier_key=verifier,
             maximum_bytes=POLICY_SNAPSHOT_AUTHORITY_MAX_BYTES,
@@ -371,9 +370,7 @@ def test_business_cache_requires_removal_authority_and_cannot_be_skipped_for_old
     with pytest.raises(api.NativePolicySnapshotError, match="consumer_unavailable"):
         api.native_policy_snapshot_v3(**inputs)
     monkeypatch.setenv("HOL_GUARD_NATIVE", "force")
-    preserved = api._read_v3_snapshot_file(
-        cache_path(home), verifier_key=api.derive_native_policy_verifier_key(b"m" * 32)
-    )
+    preserved = _read_v3_snapshot_file(cache_path(home), verifier_key=api.derive_native_policy_verifier_key(b"m" * 32))
     assert preserved is not None and preserved[0] == first
 
 
@@ -414,3 +411,77 @@ def test_materialize_lock_wait_ends_before_the_process_deadline(
     lock_wait_ms = request["lock_wait_ms"]
     assert isinstance(lock_wait_ms, int)
     assert 0 < lock_wait_ms < timeout_seconds * 1000
+
+
+@pytest.mark.parametrize("receiver_derives_scope", [False, True])
+@pytest.mark.parametrize("publish", [False, True])
+def test_materialize_scope_matches_the_receiver_after_runtime_replacement(
+    tmp_path: Path,
+    native_hook_force: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    receiver_derives_scope: bool,
+    publish: bool,
+) -> None:
+    from codex_plugin_scanner.guard import native_policy_snapshot_business_bridge as bridge
+    from codex_plugin_scanner.guard import native_policy_snapshot_publisher_transport as transport
+    from codex_plugin_scanner.guard import native_runtime
+    from codex_plugin_scanner.guard.native_policy_snapshot_policy import GUARD_HOME_SCOPE_FEATURE, policy_scope_fields
+
+    home = tmp_path / "guard"
+    home.mkdir(mode=0o700)
+    materialize = ("native-policy-snapshot-materialize-v1",)
+    with_scope = (*materialize, GUARD_HOME_SCOPE_FEATURE)
+    prior, receiver = (materialize, with_scope) if receiver_derives_scope else (with_scope, materialize)
+    statuses = iter(
+        SimpleNamespace(
+            identity=SimpleNamespace(path=native_hook_force), capabilities=SimpleNamespace(features=features)
+        )
+        for features in (prior, receiver)
+    )
+    monkeypatch.setattr(bridge, "_selected_runtime", lambda **_kwargs: next(statuses))
+    expected_scope = policy_scope_fields(home, native_scope=False)["scope_contract"]
+
+    def check_scope(request: dict[str, object]) -> None:
+        assert request["guard_home"] == str(home)
+        if receiver_derives_scope:
+            assert "scope_contract" not in request
+        else:
+            assert request["scope_contract"] == expected_scope
+
+    if publish:
+
+        def run_publish(make_head, _relay, **_kwargs):
+            status = bridge._selected_runtime(business=False)
+            assert status.capabilities is not None
+            head, _ = make_head(frozenset(status.capabilities.features))
+            check_scope(json.loads(head.splitlines()[1]))
+            return {}, 1
+
+        monkeypatch.setattr(transport, "_run_publish", run_publish)
+        assert transport._publish_snapshot_v3(
+            publisher=SimpleNamespace(guard_home=home, _wall_clock=time.time),
+            identity=SimpleNamespace(sha256="a" * 64),
+            capabilities=SimpleNamespace(rule_digest="b" * 64),
+            config={},
+            command_extensions={},
+            master_key=b"m" * 32,
+            client=lambda **_kwargs: None,
+            renew_after_generation=None,
+        ) == ({}, 1)
+    else:
+        run_process = native_runtime._run_native_process_result
+
+        def record_request(path, args, **kwargs):
+            if args == ("policy-snapshot-materialize", "--stdin"):
+                check_scope(json.loads(kwargs["input_text"]))
+            return run_process(path, args, **kwargs)
+
+        monkeypatch.setattr(native_runtime, "_run_native_process_result", record_request)
+        snapshot = api.native_policy_snapshot_v3(
+            config={},
+            guard_home=home,
+            runtime_identity="a" * 64,
+            rule_digest="b" * 64,
+            policy_integrity_key=b"m" * 32,
+        )
+        assert snapshot["scope_contract"] == expected_scope

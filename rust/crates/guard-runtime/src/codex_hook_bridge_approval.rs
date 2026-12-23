@@ -288,10 +288,7 @@ fn open_pending_with_source(
     let browser_url = now_micros().and_then(|now| {
         crate::native_review_link::approval_browser_url(
             url,
-            || {
-                crate::daemon_policy_authority::load_guard_daemon_auth_token(home)
-                    .filter(|token| !token.is_empty())
-            },
+            || crate::native_review_link::agent_link_token(home).filter(|token| !token.is_empty()),
             crate::native_review_link::APPROVAL_CENTER_SURFACE,
             now,
         )

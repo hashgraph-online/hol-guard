@@ -100,7 +100,7 @@ pub(in crate::pretool) fn safe_openssl_digest_arguments(
         operands = true;
         if argument == "-"
             || (argument.starts_with('-') && !separator)
-            || !digest_target(argument, context)
+            || !print_target(argument, context)
         {
             return false;
         }
@@ -136,6 +136,44 @@ fn openssl_digest_name(name: &str) -> bool {
 fn digest_target(argument: &str, context: super::PathContext<'_>) -> bool {
     verified_path_context(context.home_dir, context.cwd)
         && command_read_target(argument, context, false)
+}
+
+fn print_target(argument: &str, context: super::PathContext<'_>) -> bool {
+    digest_target(argument, context) || note_patch(argument, context).is_some()
+}
+
+// Keep removed lines out of document reads and checksum lists. A Git
+// preview must additionally screen the contents before parsing the patch.
+pub(super) fn note_patch(
+    argument: &str,
+    context: super::PathContext<'_>,
+) -> Option<(std::path::PathBuf, Vec<u8>)> {
+    if !verified_path_context(context.home_dir, context.cwd)
+        || !argument.ends_with(".patch") && !argument.ends_with(".diff")
+        || argument.split('/').any(|part| part == "..")
+    {
+        return None;
+    }
+    let path = super::digest_check_list::resolve(argument, context)?;
+    let home =
+        crate::runtime_read_paths::canonicalize_text(std::path::Path::new(context.home_dir?))
+            .ok()?;
+    if !super::read_paths::allowances::agent_notes::note_location(&path, &home)
+        || guard_secure_fs::contains_symlink_component(&path)
+        || !super::read_paths::resolved_location_allowed(
+            &path,
+            context.home_dir,
+            context.cwd,
+            false,
+        )
+    {
+        return None;
+    }
+    let bytes = guard_secure_fs::read_stable(&path, 1024 * 1024, false)
+        .ok()?
+        .bytes;
+    (!bytes.contains(&0) && (bytes.starts_with(b"diff --git ") || bytes.starts_with(b"--- ")))
+        .then_some((path, bytes))
 }
 
 fn safe_digest_with_targets(
@@ -181,8 +219,11 @@ fn safe_digest_with_targets(
             }
         } else if !allow_targets
             || (argument.starts_with('-') && !separator)
-            || !digest_target(argument, context)
-            || (check && !listed_targets(argument, context))
+            || if check {
+                !digest_target(argument, context) || !listed_targets(argument, context)
+            } else {
+                !print_target(argument, context)
+            }
         {
             return false;
         }

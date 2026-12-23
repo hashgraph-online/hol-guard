@@ -4,6 +4,10 @@ use super::{
 };
 use serde_json::{json, Value};
 
+#[cfg(feature = "agent_network_mls")]
+#[path = "context_assistance_network_notes_tests.rs"]
+mod network_notes;
+
 #[test]
 #[ignore = "requires the explicitly approved installed CIGAR 0.14.1 candidate"]
 fn installed_shared_pairing_reserves_capacity_before_first_agent_compile() {

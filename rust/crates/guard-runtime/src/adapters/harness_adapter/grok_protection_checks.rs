@@ -37,16 +37,18 @@ const LEGACY_PREFIX: &str = "Read(**/";
 
 const MISSING_HOOKS: &str =
     "Grok Guard hook files are missing from ~/.grok/hooks/. Re-run `hol-guard apps connect grok`.";
-const STALE_MATCHER: &str = "Grok Guard pre-tool hook still uses a stale per-tool matcher list. \
-    Re-run `hol-guard apps repair grok`.";
-const PROMPT_MISSING: &str =
-    "The Grok prompt gate or lifecycle hooks are missing. Re-run `hol-guard apps repair grok`.";
+const PRETOOL_UNVERIFIED: &str =
+    "Guard could not verify that Grok checks every tool before it runs. \
+    Check your workspace and Guard installation before running `hol-guard apps repair grok`.";
+const PROMPT_UNVERIFIED: &str = "Guard could not verify the Grok prompt hook. \
+    Check your workspace and Guard installation before running `hol-guard apps repair grok`.";
 const UNREADABLE: &str =
     "Grok managed config could not be read. Re-run `hol-guard apps repair grok`.";
 const LEGACY_RULES: &str = "Grok managed deny rules still use literal home prefixes that Grok \
     does not expand. Re-run `hol-guard apps repair grok`.";
-const STALE_CONFIG: &str = "Grok protection settings are missing or stale in .grok/config.toml. \
-    Re-run `hol-guard apps connect grok`.";
+const CONFIG_UNVERIFIED: &str =
+    "Guard could not verify Grok protection settings in .grok/config.toml. \
+    Check the configuration before running `hol-guard apps connect grok`.";
 
 pub(super) fn handles(op: &str) -> bool {
     matches!(
@@ -170,16 +172,16 @@ impl Assessment {
         if !facts.pretool_file || !facts.prompt_file {
             warnings.push(MISSING_HOOKS.to_owned());
         } else if !facts.pretool_catchall {
-            warnings.push(STALE_MATCHER.to_owned());
+            warnings.push(PRETOOL_UNVERIFIED.to_owned());
         } else if !facts.prompt_observe {
-            warnings.push(PROMPT_MISSING.to_owned());
+            warnings.push(PROMPT_UNVERIFIED.to_owned());
         }
         if facts.config_unreadable {
             warnings.push(UNREADABLE.to_owned());
         } else if facts.legacy_rules {
             warnings.push(LEGACY_RULES.to_owned());
         } else if !facts.config_is_file || !facts.managed_active {
-            warnings.push(STALE_CONFIG.to_owned());
+            warnings.push(CONFIG_UNVERIFIED.to_owned());
         }
         if !facts.shim_installed {
             warnings.push(format!(

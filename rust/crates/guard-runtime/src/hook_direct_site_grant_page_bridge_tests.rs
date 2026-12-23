@@ -60,6 +60,21 @@ fn launch<'a>(home: &'a str) -> HookLaunch<'a> {
     }
 }
 
+#[test]
+fn a_pending_quarantine_blocks_page_mutation_even_without_an_active_store() {
+    let home = home("quarantine");
+    let text = home.to_str().unwrap();
+    let pending = home.join(crate::hook_evidence_store_gate::QUARANTINE_PENDING_FILE);
+    std::fs::write(&pending, b"pending").unwrap();
+    let click = call("browser_click", json!({"element": "Next", "ref": "e3"}));
+
+    assert!(!settle(HARNESS, &click, &home, launch(text)));
+    assert!(!home.join(STORE_FILE_NAME).exists());
+    std::fs::remove_file(pending).unwrap();
+    assert!(settle(HARNESS, &click, &home, launch(text)));
+    std::fs::remove_dir_all(&home).unwrap();
+}
+
 #[cfg(unix)]
 #[test]
 fn a_call_that_may_leave_the_page_clears_it_before_any_lane_decides() {

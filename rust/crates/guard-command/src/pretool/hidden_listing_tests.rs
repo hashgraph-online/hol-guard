@@ -256,21 +256,51 @@ fn codex_plan_evidence_reads_but_auth_and_config_do_not() {
     let home = root.join("home");
     let plans = home.join(".codex/plans");
     std::fs::create_dir_all(&plans).unwrap();
-    for name in ["todo.md", "evidence.json", "notes.txt", "run.sh"] {
+    for name in [
+        "todo.md",
+        "evidence.json",
+        "notes.txt",
+        "run.sh",
+        "matched-cohort.sql",
+        "reach.mjs",
+        "run.log",
+        "rollout.jsonl",
+    ] {
         std::fs::write(plans.join(name), "x").unwrap();
     }
+    std::fs::create_dir_all(plans.join("secrets")).unwrap();
+    std::fs::write(plans.join("secrets/export.sh"), "x").unwrap();
+    std::fs::write(plans.join("github-token.py"), "x").unwrap();
+    std::fs::write(plans.join("run.py"), "x").unwrap();
+    std::fs::write(plans.join("id_ecdsa_backup.py"), "x").unwrap();
+    std::fs::write(plans.join("old-private-key.sh"), "x").unwrap();
+    std::fs::write(plans.join("id_map.py"), "x").unwrap();
     std::fs::write(home.join(".codex/auth.json"), "{}").unwrap();
     std::fs::write(home.join(".codex/config.toml"), "").unwrap();
     // Callers pass the resolved path (`\\?\` verbatim on Windows).
     let resolved = |path: PathBuf| std::fs::canonicalize(path).unwrap();
-    for allowed in ["todo.md", "evidence.json", "notes.txt"] {
+    for allowed in [
+        "todo.md",
+        "evidence.json",
+        "notes.txt",
+        "run.sh",
+        "matched-cohort.sql",
+        "reach.mjs",
+        "run.py",
+        "id_map.py",
+    ] {
         assert!(
             codex_notes_document(&resolved(plans.join(allowed)), home.to_str()),
             "{allowed}"
         );
     }
     for denied in [
-        plans.join("run.sh"),
+        plans.join("run.log"),
+        plans.join("rollout.jsonl"),
+        plans.join("secrets/export.sh"),
+        plans.join("github-token.py"),
+        plans.join("id_ecdsa_backup.py"),
+        plans.join("old-private-key.sh"),
         home.join(".codex/auth.json"),
         home.join(".codex/config.toml"),
     ] {
@@ -290,6 +320,47 @@ fn read(value: &Path, home: &Path, cwd: &Path) -> bool {
 fn plant(path: &Path, body: &str) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(path, body).unwrap();
+}
+
+#[test]
+fn digest_printers_can_verify_named_patches_without_opening_plan_content_reads() {
+    use crate::pretool::{digest_reads, PathContext};
+    let root = fixture_root();
+    let home = root.join("home");
+    let plans = home.join(".codex/plans/sample");
+    let context = PathContext {
+        home_dir: home.to_str(),
+        cwd: plans.to_str(),
+        shell_home_matches: true,
+        openssl_config_absent: true,
+        ..Default::default()
+    };
+    let patch = "diff --git a/item b/item\n";
+    let file = plans.join("item.patch");
+    plant(&file, patch);
+    plant(&plans.join("other.diff"), "--- old\n+++ new\n");
+    plant(&plans.join("bad.patch"), "transcript");
+    plant(&plans.join("secrets/item.patch"), patch);
+    plant(&plans.join("id_rsa.diff"), patch);
+    let digest = |args: &[&str]| {
+        let args: Vec<_> = args.iter().map(|arg| arg.to_string()).collect();
+        digest_reads::safe_digest_arguments(&args, false, context)
+    };
+    assert!(digest(&["-a", "256", "item.patch", "other.diff"]));
+    assert!(digest(&[&file.to_string_lossy().replace('\\', "/")]));
+    assert!(digest_reads::safe_openssl_digest_arguments(
+        &["dgst".into(), "-sha256".into(), "other.diff".into()],
+        false,
+        context
+    ));
+    assert!(!read(&file, &home, &plans));
+    for denied in ["bad.patch", "secrets/item.patch", "id_rsa.diff"] {
+        assert!(!digest(&["other.diff", denied]), "{denied}");
+    }
+    assert!(!digest(&["-c", "item.patch"]));
+    std::fs::hard_link(&file, plans.join("alias.patch")).unwrap();
+    assert!(!digest(&["alias.patch"]));
+    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]

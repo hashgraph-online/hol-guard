@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-CzQz2645.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm-workspace.css","assets/chunks/network-workspace-BKZ9Qm0m.js","assets/chunks/index-DCI43qpH.js","assets/chunks/home-dashboard-D4FopMVx.js","assets/chunks/home-protection-module-Df9AQn1h.js","assets/chunks/supply-chain-protection-stats-qvaBPZvI.js","assets/chunks/workspace-model-BxcThTvD.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/app-catalog-B4VNRSTz.js","assets/chunks/fleet-workspace-DZ73izqI.js","assets/chunks/harness-version-label-BdCpcfjE.js","assets/chunks/connect-guard-cloud-button-BnaZUWZO.js","assets/chunks/guard-repair-control-BPvQFuua.js","assets/chunks/settings-workspace-C1DGlyEY.js","assets/chunks/integrations-workspace-sUltjfm_.js","assets/chunks/vault-workspace-D1Y1w2X1.js","assets/chunks/extensions-workspace-BplG390Z.js","assets/chunks/app-detail-workspace-BRoi7WN7.js","assets/chunks/harness-action-errors-R-olxggL.js","assets/chunks/supply-chain-hub-workspace-BtEo6CWK.js","assets/chunks/policy-workspace-page-DhFsL5QO.js","assets/chunks/about-workspace-C_TLRL3E.js","assets/about-workspace.css"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-C3whD1cQ.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/api-Cg5mW65z.js","assets/chunks/network-workspace-CjxqaMfh.js","assets/chunks/app-catalog-QY0PYv0B.js","assets/chunks/connect-guard-cloud-button-DjPGjwpf.js","assets/chunks/index-so4A_ymv.js","assets/chunks/home-dashboard-wa_6BnEe.js","assets/chunks/home-protection-module-DC797KQW.js","assets/chunks/supply-chain-protection-stats-A45dl5zK.js","assets/chunks/workspace-model-BxcThTvD.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/fleet-workspace-DACtLa2A.js","assets/chunks/harness-version-label-CsLMEiQy.js","assets/chunks/guard-repair-control-Q2iQkdRk.js","assets/chunks/settings-workspace-DvYuoi4N.js","assets/chunks/integrations-workspace-8ua-i1qY.js","assets/chunks/folder-picker-C8DzybwW.js","assets/chunks/vault-workspace-Bh7JrROJ.js","assets/chunks/extensions-workspace-0luxrCm1.js","assets/chunks/app-detail-workspace-BIiH0iXd.js","assets/chunks/harness-action-errors-aLTEnztU.js","assets/chunks/supply-chain-hub-workspace-B-qvDv4q.js","assets/chunks/policy-workspace-page-D4hp5FEa.js","assets/chunks/about-workspace-Jt10KP5m.js","assets/about-workspace.css"])))=>i.map(i=>d[i]);
 (function polyfill() {
   const relList = document.createElement("link").relList;
   if (relList && relList.supports && relList.supports("modulepreload")) return;
@@ -2998,34 +2998,34 @@ function requireReactDomClient_production() {
     var fiber = workInProgress2.child;
     null !== fiber && (fiber.return = workInProgress2);
     for (; null !== fiber; ) {
-      var list = fiber.dependencies;
-      if (null !== list) {
+      var list2 = fiber.dependencies;
+      if (null !== list2) {
         var nextFiber = fiber.child;
-        list = list.firstContext;
-        a: for (; null !== list; ) {
-          var dependency = list;
-          list = fiber;
+        list2 = list2.firstContext;
+        a: for (; null !== list2; ) {
+          var dependency = list2;
+          list2 = fiber;
           for (var i = 0; i < contexts.length; i++)
             if (dependency.context === contexts[i]) {
-              list.lanes |= renderLanes2;
-              dependency = list.alternate;
+              list2.lanes |= renderLanes2;
+              dependency = list2.alternate;
               null !== dependency && (dependency.lanes |= renderLanes2);
               scheduleContextWorkOnParentPath(
-                list.return,
+                list2.return,
                 renderLanes2,
                 workInProgress2
               );
               forcePropagateEntireTree || (nextFiber = null);
               break a;
             }
-          list = dependency.next;
+          list2 = dependency.next;
         }
       } else if (18 === fiber.tag) {
         nextFiber = fiber.return;
         if (null === nextFiber) throw Error(formatProdErrorMessage(341));
         nextFiber.lanes |= renderLanes2;
-        list = nextFiber.alternate;
-        null !== list && (list.lanes |= renderLanes2);
+        list2 = nextFiber.alternate;
+        null !== list2 && (list2.lanes |= renderLanes2);
         scheduleContextWorkOnParentPath(nextFiber, renderLanes2, workInProgress2);
         nextFiber = null;
       } else nextFiber = fiber.child;
@@ -5979,17 +5979,17 @@ function requireReactDomClient_production() {
     null !== alternate && (alternate.lanes |= renderLanes2);
     scheduleContextWorkOnParentPath(fiber.return, renderLanes2, propagationRoot);
   }
-  function initSuspenseListRenderState(workInProgress2, isBackwards, tail, lastContentRow, tailMode, treeForkCount2) {
+  function initSuspenseListRenderState(workInProgress2, isBackwards, tail2, lastContentRow, tailMode, treeForkCount2) {
     var renderState = workInProgress2.memoizedState;
     null === renderState ? workInProgress2.memoizedState = {
       isBackwards,
       rendering: null,
       renderingStartTime: 0,
       last: lastContentRow,
-      tail,
+      tail: tail2,
       tailMode,
       treeForkCount: treeForkCount2
-    } : (renderState.isBackwards = isBackwards, renderState.rendering = null, renderState.renderingStartTime = 0, renderState.last = lastContentRow, renderState.tail = tail, renderState.tailMode = tailMode, renderState.treeForkCount = treeForkCount2);
+    } : (renderState.isBackwards = isBackwards, renderState.rendering = null, renderState.renderingStartTime = 0, renderState.last = lastContentRow, renderState.tail = tail2, renderState.tailMode = tailMode, renderState.treeForkCount = treeForkCount2);
   }
   function updateSuspenseListComponent(current, workInProgress2, renderLanes2) {
     var nextProps = workInProgress2.pendingProps, revealOrder = nextProps.revealOrder, tailMode = nextProps.tail;
@@ -12734,7 +12734,7 @@ function IconBase(props) {
     var {
       attr,
       size,
-      title
+      title: title2
     } = props, svgProps = _objectWithoutProperties(props, _excluded);
     var computedSize = size || conf.size || "1em";
     var className;
@@ -12752,7 +12752,7 @@ function IconBase(props) {
       height: computedSize,
       width: computedSize,
       xmlns: "http://www.w3.org/2000/svg"
-    }), title && /* @__PURE__ */ React.createElement("title", null, title), props.children);
+    }), title2 && /* @__PURE__ */ React.createElement("title", null, title2), props.children);
   };
   return IconContext !== void 0 ? /* @__PURE__ */ React.createElement(IconContext.Consumer, null, (conf) => elem(conf)) : elem(DefaultContext);
 }
@@ -12788,6 +12788,9 @@ function HiMiniTrash(props) {
 }
 function HiMiniTableCells(props) {
   return GenIcon({ "attr": { "viewBox": "0 0 20 20", "fill": "currentColor", "aria-hidden": "true" }, "child": [{ "tag": "path", "attr": { "fillRule": "evenodd", "d": "M.99 5.24A2.25 2.25 0 0 1 3.25 3h13.5A2.25 2.25 0 0 1 19 5.25l.01 9.5A2.25 2.25 0 0 1 16.76 17H3.26A2.267 2.267 0 0 1 1 14.74l-.01-9.5Zm8.26 9.52v-.625a.75.75 0 0 0-.75-.75H3.25a.75.75 0 0 0-.75.75v.615c0 .414.336.75.75.75h5.373a.75.75 0 0 0 .627-.74Zm1.5 0a.75.75 0 0 0 .627.74h5.373a.75.75 0 0 0 .75-.75v-.615a.75.75 0 0 0-.75-.75H11.5a.75.75 0 0 0-.75.75v.625Zm6.75-3.63v-.625a.75.75 0 0 0-.75-.75H11.5a.75.75 0 0 0-.75.75v.625c0 .414.336.75.75.75h5.25a.75.75 0 0 0 .75-.75Zm-8.25 0v-.625a.75.75 0 0 0-.75-.75H3.25a.75.75 0 0 0-.75.75v.625c0 .414.336.75.75.75H8.5a.75.75 0 0 0 .75-.75ZM17.5 7.5v-.625a.75.75 0 0 0-.75-.75H11.5a.75.75 0 0 0-.75.75V7.5c0 .414.336.75.75.75h5.25a.75.75 0 0 0 .75-.75Zm-8.25 0v-.625a.75.75 0 0 0-.75-.75H3.25a.75.75 0 0 0-.75.75V7.5c0 .414.336.75.75.75H8.5a.75.75 0 0 0 .75-.75Z", "clipRule": "evenodd" }, "child": [] }] })(props);
+}
+function HiMiniStop(props) {
+  return GenIcon({ "attr": { "viewBox": "0 0 20 20", "fill": "currentColor", "aria-hidden": "true" }, "child": [{ "tag": "path", "attr": { "d": "M5.25 3A2.25 2.25 0 0 0 3 5.25v9.5A2.25 2.25 0 0 0 5.25 17h9.5A2.25 2.25 0 0 0 17 14.75v-9.5A2.25 2.25 0 0 0 14.75 3h-9.5Z" }, "child": [] }] })(props);
 }
 function HiMiniSquares2X2(props) {
   return GenIcon({ "attr": { "viewBox": "0 0 20 20", "fill": "currentColor", "aria-hidden": "true" }, "child": [{ "tag": "path", "attr": { "fillRule": "evenodd", "d": "M4.25 2A2.25 2.25 0 0 0 2 4.25v2.5A2.25 2.25 0 0 0 4.25 9h2.5A2.25 2.25 0 0 0 9 6.75v-2.5A2.25 2.25 0 0 0 6.75 2h-2.5Zm0 9A2.25 2.25 0 0 0 2 13.25v2.5A2.25 2.25 0 0 0 4.25 18h2.5A2.25 2.25 0 0 0 9 15.75v-2.5A2.25 2.25 0 0 0 6.75 11h-2.5Zm9-9A2.25 2.25 0 0 0 11 4.25v2.5A2.25 2.25 0 0 0 13.25 9h2.5A2.25 2.25 0 0 0 18 6.75v-2.5A2.25 2.25 0 0 0 15.75 2h-2.5Zm0 9A2.25 2.25 0 0 0 11 13.25v2.5A2.25 2.25 0 0 0 13.25 18h2.5A2.25 2.25 0 0 0 18 15.75v-2.5A2.25 2.25 0 0 0 15.75 11h-2.5Z", "clipRule": "evenodd" }, "child": [] }] })(props);
@@ -12825,8 +12828,14 @@ function HiMiniPower(props) {
 function HiMiniPlus(props) {
   return GenIcon({ "attr": { "viewBox": "0 0 20 20", "fill": "currentColor", "aria-hidden": "true" }, "child": [{ "tag": "path", "attr": { "d": "M10.75 4.75a.75.75 0 0 0-1.5 0v4.5h-4.5a.75.75 0 0 0 0 1.5h4.5v4.5a.75.75 0 0 0 1.5 0v-4.5h4.5a.75.75 0 0 0 0-1.5h-4.5v-4.5Z" }, "child": [] }] })(props);
 }
+function HiMiniPlay(props) {
+  return GenIcon({ "attr": { "viewBox": "0 0 20 20", "fill": "currentColor", "aria-hidden": "true" }, "child": [{ "tag": "path", "attr": { "d": "M6.3 2.84A1.5 1.5 0 0 0 4 4.11v11.78a1.5 1.5 0 0 0 2.3 1.27l9.344-5.891a1.5 1.5 0 0 0 0-2.538L6.3 2.841Z" }, "child": [] }] })(props);
+}
 function HiMiniPencilSquare(props) {
   return GenIcon({ "attr": { "viewBox": "0 0 20 20", "fill": "currentColor", "aria-hidden": "true" }, "child": [{ "tag": "path", "attr": { "d": "m5.433 13.917 1.262-3.155A4 4 0 0 1 7.58 9.42l6.92-6.918a2.121 2.121 0 0 1 3 3l-6.92 6.918c-.383.383-.84.685-1.343.886l-3.154 1.262a.5.5 0 0 1-.65-.65Z" }, "child": [] }, { "tag": "path", "attr": { "d": "M3.5 5.75c0-.69.56-1.25 1.25-1.25H10A.75.75 0 0 0 10 3H4.75A2.75 2.75 0 0 0 2 5.75v9.5A2.75 2.75 0 0 0 4.75 18h9.5A2.75 2.75 0 0 0 17 15.25V10a.75.75 0 0 0-1.5 0v5.25c0 .69-.56 1.25-1.25 1.25h-9.5c-.69 0-1.25-.56-1.25-1.25v-9.5Z" }, "child": [] }] })(props);
+}
+function HiMiniPause(props) {
+  return GenIcon({ "attr": { "viewBox": "0 0 20 20", "fill": "currentColor", "aria-hidden": "true" }, "child": [{ "tag": "path", "attr": { "d": "M5.75 3a.75.75 0 0 0-.75.75v12.5c0 .414.336.75.75.75h1.5a.75.75 0 0 0 .75-.75V3.75A.75.75 0 0 0 7.25 3h-1.5ZM12.75 3a.75.75 0 0 0-.75.75v12.5c0 .414.336.75.75.75h1.5a.75.75 0 0 0 .75-.75V3.75a.75.75 0 0 0-.75-.75h-1.5Z" }, "child": [] }] })(props);
 }
 function HiMiniPauseCircle(props) {
   return GenIcon({ "attr": { "viewBox": "0 0 20 20", "fill": "currentColor", "aria-hidden": "true" }, "child": [{ "tag": "path", "attr": { "fillRule": "evenodd", "d": "M2 10a8 8 0 1 1 16 0 8 8 0 0 1-16 0Zm5-2.25A.75.75 0 0 1 7.75 7h.5a.75.75 0 0 1 .75.75v4.5a.75.75 0 0 1-.75.75h-.5a.75.75 0 0 1-.75-.75v-4.5Zm4 0a.75.75 0 0 1 .75-.75h.5a.75.75 0 0 1 .75.75v4.5a.75.75 0 0 1-.75.75h-.5a.75.75 0 0 1-.75-.75v-4.5Z", "clipRule": "evenodd" }, "child": [] }] })(props);
@@ -12906,6 +12915,9 @@ function HiMiniExclamationCircle(props) {
 function HiMiniEllipsisHorizontal(props) {
   return GenIcon({ "attr": { "viewBox": "0 0 20 20", "fill": "currentColor", "aria-hidden": "true" }, "child": [{ "tag": "path", "attr": { "d": "M3 10a1.5 1.5 0 1 1 3 0 1.5 1.5 0 0 1-3 0ZM8.5 10a1.5 1.5 0 1 1 3 0 1.5 1.5 0 0 1-3 0ZM15.5 8.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Z" }, "child": [] }] })(props);
 }
+function HiMiniDocument(props) {
+  return GenIcon({ "attr": { "viewBox": "0 0 20 20", "fill": "currentColor", "aria-hidden": "true" }, "child": [{ "tag": "path", "attr": { "d": "M3 3.5A1.5 1.5 0 0 1 4.5 2h6.879a1.5 1.5 0 0 1 1.06.44l4.122 4.12A1.5 1.5 0 0 1 17 7.622V16.5a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 3 16.5v-13Z" }, "child": [] }] })(props);
+}
 function HiMiniDocumentText(props) {
   return GenIcon({ "attr": { "viewBox": "0 0 20 20", "fill": "currentColor", "aria-hidden": "true" }, "child": [{ "tag": "path", "attr": { "fillRule": "evenodd", "d": "M4.5 2A1.5 1.5 0 0 0 3 3.5v13A1.5 1.5 0 0 0 4.5 18h11a1.5 1.5 0 0 0 1.5-1.5V7.621a1.5 1.5 0 0 0-.44-1.06l-4.12-4.122A1.5 1.5 0 0 0 11.378 2H4.5Zm2.25 8.5a.75.75 0 0 0 0 1.5h6.5a.75.75 0 0 0 0-1.5h-6.5Zm0 3a.75.75 0 0 0 0 1.5h6.5a.75.75 0 0 0 0-1.5h-6.5Z", "clipRule": "evenodd" }, "child": [] }] })(props);
 }
@@ -12914,6 +12926,12 @@ function HiMiniDocumentPlus(props) {
 }
 function HiMiniDocumentMagnifyingGlass(props) {
   return GenIcon({ "attr": { "viewBox": "0 0 20 20", "fill": "currentColor", "aria-hidden": "true" }, "child": [{ "tag": "path", "attr": { "d": "M8 10a1.5 1.5 0 1 1 3 0 1.5 1.5 0 0 1-3 0Z" }, "child": [] }, { "tag": "path", "attr": { "fillRule": "evenodd", "d": "M4.5 2A1.5 1.5 0 0 0 3 3.5v13A1.5 1.5 0 0 0 4.5 18h11a1.5 1.5 0 0 0 1.5-1.5V7.621a1.5 1.5 0 0 0-.44-1.06l-4.12-4.122A1.5 1.5 0 0 0 11.378 2H4.5Zm5 5a3 3 0 1 0 1.524 5.585l1.196 1.195a.75.75 0 1 0 1.06-1.06l-1.195-1.196A3 3 0 0 0 9.5 7Z", "clipRule": "evenodd" }, "child": [] }] })(props);
+}
+function HiMiniDocumentArrowUp(props) {
+  return GenIcon({ "attr": { "viewBox": "0 0 20 20", "fill": "currentColor", "aria-hidden": "true" }, "child": [{ "tag": "path", "attr": { "fillRule": "evenodd", "d": "M4.5 2A1.5 1.5 0 0 0 3 3.5v13A1.5 1.5 0 0 0 4.5 18h11a1.5 1.5 0 0 0 1.5-1.5V7.621a1.5 1.5 0 0 0-.44-1.06l-4.12-4.122A1.5 1.5 0 0 0 11.378 2H4.5Zm4.75 11.25a.75.75 0 0 0 1.5 0v-2.546l.943 1.048a.75.75 0 1 0 1.114-1.004l-2.25-2.5a.75.75 0 0 0-1.114 0l-2.25 2.5a.75.75 0 1 0 1.114 1.004l.943-1.048v2.546Z", "clipRule": "evenodd" }, "child": [] }] })(props);
+}
+function HiMiniDocumentArrowDown(props) {
+  return GenIcon({ "attr": { "viewBox": "0 0 20 20", "fill": "currentColor", "aria-hidden": "true" }, "child": [{ "tag": "path", "attr": { "fillRule": "evenodd", "d": "M4.5 2A1.5 1.5 0 0 0 3 3.5v13A1.5 1.5 0 0 0 4.5 18h11a1.5 1.5 0 0 0 1.5-1.5V7.621a1.5 1.5 0 0 0-.44-1.06l-4.12-4.122A1.5 1.5 0 0 0 11.378 2H4.5Zm4.75 6.75a.75.75 0 0 1 1.5 0v2.546l.943-1.048a.75.75 0 0 1 1.114 1.004l-2.25 2.5a.75.75 0 0 1-1.114 0l-2.25-2.5a.75.75 0 1 1 1.114-1.004l.943 1.048V8.75Z", "clipRule": "evenodd" }, "child": [] }] })(props);
 }
 function HiMiniCursorArrowRays(props) {
   return GenIcon({ "attr": { "viewBox": "0 0 20 20", "fill": "currentColor", "aria-hidden": "true" }, "child": [{ "tag": "path", "attr": { "d": "M10 1a.75.75 0 0 1 .75.75v1.5a.75.75 0 0 1-1.5 0v-1.5A.75.75 0 0 1 10 1ZM5.05 3.05a.75.75 0 0 1 1.06 0l1.062 1.06A.75.75 0 1 1 6.11 5.173L5.05 4.11a.75.75 0 0 1 0-1.06ZM14.95 3.05a.75.75 0 0 1 0 1.06l-1.06 1.062a.75.75 0 0 1-1.062-1.061l1.061-1.06a.75.75 0 0 1 1.06 0ZM3 8a.75.75 0 0 1 .75-.75h1.5a.75.75 0 0 1 0 1.5h-1.5A.75.75 0 0 1 3 8ZM14 8a.75.75 0 0 1 .75-.75h1.5a.75.75 0 0 1 0 1.5h-1.5A.75.75 0 0 1 14 8ZM7.172 10.828a.75.75 0 0 1 0 1.061L6.11 12.95a.75.75 0 0 1-1.06-1.06l1.06-1.06a.75.75 0 0 1 1.06 0ZM10.766 7.51a.75.75 0 0 0-1.37.365l-.492 6.861a.75.75 0 0 0 1.204.65l1.043-.799.985 3.678a.75.75 0 0 0 1.45-.388l-.978-3.646 1.292.204a.75.75 0 0 0 .74-1.16l-3.874-5.764Z" }, "child": [] }] })(props);
@@ -13520,10 +13538,10 @@ const STATES = ["not_connected", "connected", "key_invalid", "disabled"];
 const EFFECTS = ["observe", "tighten", "enforce"];
 const PROVIDER_ID$1 = /^provider\.[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
 const REASON_CODE = /^[a-z][a-z0-9_]{0,63}$/;
-function isRecord$g(value) {
+function isRecord$k(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
-function strings(value) {
+function strings$1(value) {
   if (!Array.isArray(value)) throw new Error("Invalid provider list field");
   return value.map((item) => {
     if (typeof item !== "string") throw new Error("Invalid provider list item");
@@ -13553,7 +13571,7 @@ function isReasonCode(value) {
   return REASON_CODE.test(value);
 }
 function normalizeProviderSummary(value) {
-  if (!isRecord$g(value)) throw new Error("Invalid provider summary");
+  if (!isRecord$k(value)) throw new Error("Invalid provider summary");
   const id2 = text$6(value.id);
   if (!isProviderId(id2)) throw new Error("Invalid provider id");
   const state = text$6(value.state);
@@ -13569,50 +13587,50 @@ function normalizeProviderSummary(value) {
     verified: value.verified,
     fixture: value.fixture === true,
     state,
-    capabilities: strings(value.capabilities)
+    capabilities: strings$1(value.capabilities)
   };
 }
 function normalizeProviderList(value) {
-  if (!isRecord$g(value) || !Array.isArray(value.providers)) throw new Error("Invalid provider list");
+  if (!isRecord$k(value) || !Array.isArray(value.providers)) throw new Error("Invalid provider list");
   return value.providers.map(normalizeProviderSummary);
 }
 function normalizeSetting(value) {
-  if (!isRecord$g(value)) throw new Error("Invalid provider setting");
+  if (!isRecord$k(value)) throw new Error("Invalid provider setting");
   const effect = text$6(value.effect);
   if (!EFFECTS.includes(effect)) throw new Error("Invalid provider effect");
   if (typeof value.require_fresh_check !== "boolean") throw new Error("Invalid fresh-check setting");
   return { capability: text$6(value.capability), effect, requireFreshCheck: value.require_fresh_check };
 }
-function count$3(value) {
+function count$6(value) {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : 0;
 }
 function normalizeProviderNoise(value) {
-  const noise = isRecord$g(value) ? value : {};
-  const codes = isRecord$g(noise.quieted_reason_codes) ? noise.quieted_reason_codes : {};
+  const noise = isRecord$k(value) ? value : {};
+  const codes = isRecord$k(noise.quieted_reason_codes) ? noise.quieted_reason_codes : {};
   return {
-    windowDays: count$3(noise.window_days) || 7,
-    reviews: count$3(noise.reviews),
-    allowedThrough: count$3(noise.allowed_through),
-    blocks: count$3(noise.blocks),
-    wouldHaveReviewed: count$3(noise.would_have_reviewed),
-    quietedReasonCodes: Object.entries(codes).map(([code, value2]) => ({ code, count: count$3(value2) })).filter((entry) => entry.count > 0).sort((left, right) => right.count - left.count || left.code.localeCompare(right.code))
+    windowDays: count$6(noise.window_days) || 7,
+    reviews: count$6(noise.reviews),
+    allowedThrough: count$6(noise.allowed_through),
+    blocks: count$6(noise.blocks),
+    wouldHaveReviewed: count$6(noise.would_have_reviewed),
+    quietedReasonCodes: Object.entries(codes).map(([code, value2]) => ({ code, count: count$6(value2) })).filter((entry) => entry.count > 0).sort((left, right) => right.count - left.count || left.code.localeCompare(right.code))
   };
 }
 function normalizeProviderDetail(value) {
-  if (!isRecord$g(value)) throw new Error("Invalid provider detail");
+  if (!isRecord$k(value)) throw new Error("Invalid provider detail");
   if (!Array.isArray(value.settings)) throw new Error("Invalid provider settings");
   const verifiedAt = value.last_verified_at_ms;
   return {
     summary: normalizeProviderSummary(value.summary),
     publisherName: text$6(value.publisher_name),
     publisherUrl: safeHttpsUrl(optionalText$1(value.publisher_url)),
-    surfaces: strings(value.surfaces),
-    hosts: strings(value.hosts),
+    surfaces: strings$1(value.surfaces),
+    hosts: strings$1(value.hosts),
     privacyUrl: text$6(value.privacy_url),
     termsUrl: text$6(value.terms_url),
     obtainUrl: safeHttpsUrl(optionalText$1(value.obtain_url)),
-    shares: strings(value.shares),
-    enabledOptInFacts: strings(value.enabled_opt_in_facts),
+    shares: strings$1(value.shares),
+    enabledOptInFacts: strings$1(value.enabled_opt_in_facts),
     settings: value.settings.map(normalizeSetting),
     lastVerifiedAtMs: typeof verifiedAt === "number" && Number.isFinite(verifiedAt) ? verifiedAt : null,
     noise: normalizeProviderNoise(value.noise),
@@ -13622,7 +13640,7 @@ function normalizeProviderDetail(value) {
 function quietedReasons(settings) {
   const codes = /* @__PURE__ */ new Set();
   for (const setting of settings) {
-    const listed = isRecord$g(setting) && Array.isArray(setting.quieted_reason_codes) ? setting.quieted_reason_codes : [];
+    const listed = isRecord$k(setting) && Array.isArray(setting.quieted_reason_codes) ? setting.quieted_reason_codes : [];
     for (const code of listed) {
       if (typeof code === "string" && isReasonCode(code)) codes.add(code);
     }
@@ -13632,7 +13650,7 @@ function quietedReasons(settings) {
 async function readProviderJson(response) {
   const payload = await response.json().catch(() => null);
   if (!response.ok) {
-    const code = isRecord$g(payload) && typeof payload.error === "string" ? payload.error : "provider_request_failed";
+    const code = isRecord$k(payload) && typeof payload.error === "string" ? payload.error : "provider_request_failed";
     throw new ProviderIntegrationApiError(code, response.status);
   }
   return payload;
@@ -13646,7 +13664,7 @@ async function fetchProviderDetail(providerId) {
   return normalizeProviderDetail(await readProviderJson(response));
 }
 function normalizeConnectPreview(value) {
-  if (!isRecord$g(value)) throw new Error("Invalid connect preview");
+  if (!isRecord$k(value)) throw new Error("Invalid connect preview");
   const challenge = text$6(value.challenge);
   const expiresAtMs = value.expires_at_ms;
   if (!challenge || typeof expiresAtMs !== "number" || !Number.isFinite(expiresAtMs)) {
@@ -13654,9 +13672,9 @@ function normalizeConnectPreview(value) {
   }
   return {
     providerId: text$6(value.provider_id),
-    shares: strings(value.shares),
-    optInFacts: strings(value.opt_in_facts),
-    hosts: strings(value.hosts),
+    shares: strings$1(value.shares),
+    optInFacts: strings$1(value.opt_in_facts),
+    hosts: strings$1(value.hosts),
     challenge,
     expiresAtMs
   };
@@ -13687,17 +13705,17 @@ async function quietProviderReason(providerId, reasonCode) {
   if (!isReasonCode(reasonCode)) throw new ProviderIntegrationApiError("invalid_request", 400);
   const base = `/v1/integrations/providers/${providerId}/quiet`;
   const preview = await readProviderJson(await postJson(`${base}/preview`, { reason_code: reasonCode }));
-  const challenge = isRecord$g(preview) ? text$6(preview.challenge) : "";
+  const challenge = isRecord$k(preview) ? text$6(preview.challenge) : "";
   if (!challenge) throw new ProviderIntegrationApiError("provider_request_failed", 502);
   const payload = await readProviderJson(await postJson(base, { reason_code: reasonCode, proof: challenge }));
-  return isRecord$g(payload) && payload.quieted === true;
+  return isRecord$k(payload) && payload.quieted === true;
 }
 async function undoProviderQuiet(providerId, reasonCode) {
   if (!isProviderId(providerId)) throw new ProviderIntegrationApiError("provider_not_found", 404);
   if (!isReasonCode(reasonCode)) throw new ProviderIntegrationApiError("invalid_request", 400);
   const response = await postJson(`/v1/integrations/providers/${providerId}/quiet/undo`, { reason_code: reasonCode });
   const payload = await readProviderJson(response);
-  return isRecord$g(payload) && payload.undone === true;
+  return isRecord$k(payload) && payload.undone === true;
 }
 const PROVIDER_ID = /^provider\.[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
 const MAX_REASON_LABELS = 3;
@@ -13722,7 +13740,7 @@ const CAPABILITY_TEXT = {
   "browser.download-reputation": "Download reputation",
   "browser.site-policy": "Site policy"
 };
-function isRecord$f(value) {
+function isRecord$j(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function plainText(value) {
@@ -13732,7 +13750,7 @@ function plainText(value) {
   return text2;
 }
 function parseRow(value) {
-  if (!isRecord$f(value)) return null;
+  if (!isRecord$j(value)) return null;
   const id2 = value.provider_id;
   const name = plainText(value.provider_name);
   const capability = value.capability;
@@ -13762,7 +13780,7 @@ function parseQuietOffers(value) {
   if (!Array.isArray(value)) return [];
   const offers = [];
   for (const item of value) {
-    if (!isRecord$f(item)) continue;
+    if (!isRecord$j(item)) continue;
     const code = item.reason_code;
     const label = plainText(item.reason_label);
     if (typeof code !== "string" || !isReasonCode(code) || label === null) continue;
@@ -13779,10 +13797,10 @@ function providerCapabilityText(capability) {
   return CAPABILITY_TEXT[capability] ?? "Provider check";
 }
 function checkedAgo(observedAtMs, nowMs) {
-  const seconds = Math.max(0, Math.floor((nowMs - observedAtMs) / 1e3));
-  if (seconds < 5) return "checked just now";
-  if (seconds < 60) return `checked ${seconds} s ago`;
-  const minutes = Math.floor(seconds / 60);
+  const seconds2 = Math.max(0, Math.floor((nowMs - observedAtMs) / 1e3));
+  if (seconds2 < 5) return "checked just now";
+  if (seconds2 < 60) return `checked ${seconds2} s ago`;
+  const minutes = Math.floor(seconds2 / 60);
   if (minutes < 60) return `checked ${minutes} min ago`;
   const hours = Math.floor(minutes / 60);
   if (hours < 24) return `checked ${hours} h ago`;
@@ -14229,14 +14247,14 @@ function sentenceCase(identifier2) {
 }
 function splitToolSlug(slug) {
   const words = nameWords(slug);
-  const split = firstActionWordIndex(words);
-  if (split <= 0) {
+  const split2 = firstActionWordIndex(words);
+  if (split2 <= 0) {
     return { app: null, action: sentenceCase(slug) };
   }
-  const action = words.slice(split);
+  const action = words.slice(split2);
   action[0] = PLAIN_VERBS.get(action[0]) ?? action[0];
   return {
-    app: serviceDisplayName(words.slice(0, split).join("_")),
+    app: serviceDisplayName(words.slice(0, split2).join("_")),
     action: capitalize(action.join(" "))
   };
 }
@@ -14343,12 +14361,13 @@ function unique(values) {
 function joinList(values, limit = 3) {
   const shown = values.slice(0, limit);
   const rest = values.length - shown.length;
-  const list = shown.length <= 2 ? shown.join(" and ") : `${shown.slice(0, -1).join(", ")} and ${shown[shown.length - 1]}`;
-  return rest > 0 ? `${shown.join(", ")} and ${rest} more` : list;
+  const list2 = shown.length <= 2 ? shown.join(" and ") : `${shown.slice(0, -1).join(", ")} and ${shown[shown.length - 1]}`;
+  return rest > 0 ? `${shown.join(", ")} and ${rest} more` : list2;
 }
+const LINE_BREAKS = /\r\n?|[\u2028\u2029]/g;
 function codeOf(value) {
   if (typeof value !== "string") return null;
-  const text2 = value.replace(UNSAFE_CODE_CHARACTERS, " ").trim();
+  const text2 = value.replace(LINE_BREAKS, "\n").replace(UNSAFE_CODE_CHARACTERS, " ").trim();
   return text2.length > 0 ? text2 : null;
 }
 const NO_INPUT = { record: null, text: null };
@@ -14428,13 +14447,13 @@ function readableDate(text2) {
   const min = Number(minute);
   const s = Number(second ?? 0);
   if (h > 23 || min > 59 || s > 59) return null;
-  const time = { ...DAY_FORMAT, hour: "numeric", minute: "2-digit" };
+  const time2 = { ...DAY_FORMAT, hour: "numeric", minute: "2-digit" };
   if (zone !== void 0) {
     const date = new Date(text2.trim());
     if (Number.isNaN(date.getTime())) return null;
-    return new Intl.DateTimeFormat("en-US", { ...time, timeZoneName: "short" }).format(date);
+    return new Intl.DateTimeFormat("en-US", { ...time2, timeZoneName: "short" }).format(date);
   }
-  return new Intl.DateTimeFormat("en-US", { ...time, timeZone: "UTC" }).format(new Date(Date.UTC(y, m, d, h, min, s)));
+  return new Intl.DateTimeFormat("en-US", { ...time2, timeZone: "UTC" }).format(new Date(Date.UTC(y, m, d, h, min, s)));
 }
 const DATE_KEY = /(date|time|_at$|At$|^at$|start|end|due|deadline|until|since|when|day|scheduled|expires?)/i;
 function isDateKey(key) {
@@ -14839,12 +14858,12 @@ function codeAside(apps, unreadable) {
   const rest = unreadable > 0 ? " Some of it reaches actions in ways Guard cannot read, so read the code below." : "";
   return `The agent wrote code that Composio runs with ${account}.${rest}`;
 }
-function remoteCode(context, title, field, label) {
+function remoteCode(context, title2, field, label) {
   const code = codeOf(context.input?.[field]);
   const thought = textOf(context.input?.thought, 300);
   return {
-    headline: `${context.harness} wants to ${title.charAt(0).toLowerCase()}${title.slice(1)}`,
-    title,
+    headline: `${context.harness} wants to ${title2.charAt(0).toLowerCase()}${title2.slice(1)}`,
+    title: title2,
     aside: "Composio runs this in its remote workspace.",
     effect: "run-code",
     effectBasis: NAME_BASIS,
@@ -14852,13 +14871,756 @@ function remoteCode(context, title, field, label) {
     steps: [],
     quotes: thought !== null ? { caption: THOUGHT_CAPTION, items: [thought] } : null,
     code: code !== null ? { label, text: code } : null,
-    queueTitle: `Composio · ${title}`,
+    queueTitle: `Composio · ${title2}`,
     queueDetail: null
   };
 }
 function slugLabel(slug) {
   const { app, action } = splitToolSlug(slug);
   return app !== null ? `${app} · ${action}` : action;
+}
+const SITE_TARGETS = /* @__PURE__ */ new Set([
+  "session-site",
+  "site-verb",
+  "site-category",
+  "site",
+  "site-group"
+]);
+const GATE_SESSION_TARGET = "own-browser-session";
+const GATE_ALWAYS_TARGET = "own-browser";
+const TARGETS$1 = /* @__PURE__ */ new Set([
+  "exact",
+  "category",
+  "server",
+  GATE_SESSION_TARGET,
+  GATE_ALWAYS_TARGET,
+  ...SITE_TARGETS
+]);
+const DURATIONS$1 = /* @__PURE__ */ new Set(["once", "15m", "1h", "5h", "session", "always"]);
+const DURABLE_TARGET = "site-verb";
+const DURABLE_DURATION = "always";
+const ALWAYS_TARGETS = /* @__PURE__ */ new Set([DURABLE_TARGET, GATE_ALWAYS_TARGET]);
+const SESSION_TARGETS = /* @__PURE__ */ new Set(["session-site", GATE_SESSION_TARGET]);
+const SESSION_BOUND_MS = 5 * 60 * 6e4;
+const GATE_BOUND_MS = 8 * 60 * 6e4;
+function nonEmpty$1(value) {
+  return typeof value === "string" && value.trim().length > 0;
+}
+function validTargets(value) {
+  if (!Array.isArray(value)) return [];
+  return [...new Set(value.filter((item) => TARGETS$1.has(item)))];
+}
+function validDurations(value) {
+  if (!Array.isArray(value)) return [];
+  return [...new Set(value.filter((item) => DURATIONS$1.has(item)))];
+}
+function parseTemporaryMcpApproval(value) {
+  if (typeof value !== "object" || value === null) return void 0;
+  const raw = value;
+  if (raw.eligible !== true || !nonEmpty$1(raw.server_name) || !nonEmpty$1(raw.server_identity_hash) || !nonEmpty$1(raw.category)) {
+    return void 0;
+  }
+  const allowedTargets = validTargets(raw.allowed_targets);
+  const allowedDurations = validDurations(raw.allowed_durations);
+  if (allowedTargets.length === 0 || allowedDurations.length === 0) return void 0;
+  return {
+    eligible: true,
+    server_name: raw.server_name.trim(),
+    server_identity_hash: raw.server_identity_hash,
+    category: raw.category.trim(),
+    target_label: nonEmpty$1(raw.target_label) ? raw.target_label.trim() : null,
+    verb: nonEmpty$1(raw.verb) ? raw.verb.trim() : null,
+    allowed_targets: allowedTargets,
+    allowed_durations: allowedDurations,
+    hard_risk_exclusions: Array.isArray(raw.hard_risk_exclusions) ? raw.hard_risk_exclusions.filter(nonEmpty$1).map((entry) => entry.trim()) : []
+  };
+}
+function temporaryMcpApprovalOptions(item) {
+  const value = parseTemporaryMcpApproval(item.temporary_mcp_approval);
+  if (value === void 0) return null;
+  const { eligible: _, ...options } = value;
+  return options;
+}
+function defaultTemporaryMcpTarget(options) {
+  for (const preferred of ["site-category", "category"]) {
+    if (options.allowed_targets.includes(preferred)) return preferred;
+  }
+  return options.allowed_targets[0];
+}
+function temporaryMcpDurationsFor(options, target2) {
+  return options.allowed_durations.filter((duration) => {
+    if (ALWAYS_TARGETS.has(target2) || duration === DURABLE_DURATION) {
+      return ALWAYS_TARGETS.has(target2) && duration === DURABLE_DURATION;
+    }
+    if (target2 === GATE_SESSION_TARGET) return duration === "session";
+    return duration !== "session" || SESSION_TARGETS.has(target2);
+  });
+}
+function fallbackDuration(durations) {
+  return durations.includes("once") ? "once" : durations[0] ?? "once";
+}
+function temporaryMcpDurationForPick(options, target2, duration) {
+  if (options === null) return "once";
+  const durations = temporaryMcpDurationsFor(options, target2);
+  return durations.includes(duration) ? duration : fallbackDuration(durations);
+}
+function durableSiteGrantFields(options) {
+  if (options === null || !options.allowed_targets.includes(DURABLE_TARGET)) return null;
+  if (!temporaryMcpDurationsFor(options, DURABLE_TARGET).includes(DURABLE_DURATION)) return null;
+  return { mcp_grant_target: DURABLE_TARGET, mcp_grant_duration: DURABLE_DURATION };
+}
+function validTemporaryMcpSelection(options, target2, duration) {
+  if (options === null) return { target: "exact", duration: "once" };
+  const pickedTarget = options.allowed_targets.includes(target2) ? target2 : defaultTemporaryMcpTarget(options);
+  const kept = pickedTarget === target2 && temporaryMcpDurationsFor(options, pickedTarget).includes(duration);
+  return { target: pickedTarget, duration: kept ? duration : "once" };
+}
+function temporaryMcpTargetLabel(target2, options) {
+  const site = options.target_label ?? "this site";
+  if (target2 === "exact") return "This exact call";
+  if (target2 === "category") return "This browser capability";
+  if (target2 === DURABLE_TARGET) return `${browserVerbLabel(options.verb)} on ${site}, always`;
+  if (target2 === "site-category") return `${browserCapabilityLabel(options.category)} on ${site}`;
+  if (target2 === "site") return `Routine calls on ${site}`;
+  if (target2 === "site-group") return `${site} and its related sites`;
+  if (target2 === "session-site") return `${site} in this browser session`;
+  if (target2 === GATE_SESSION_TARGET) return "Your own browser, this session";
+  if (target2 === GATE_ALWAYS_TARGET) return "Your own browser, always";
+  return `All routine calls from ${options.server_name}`;
+}
+function browserCapabilityLabel(category) {
+  const labels = {
+    browser_navigation: "Navigate",
+    browser_inspection: "Inspect",
+    browser_interaction: "Interact"
+  };
+  return labels[category] ?? category.replace(/^browser_/, "").replaceAll("_", " ");
+}
+function browserCategoryReadsOnly(category) {
+  return category === "browser_navigation" || category === "browser_inspection";
+}
+function browserVerbLabel(verb) {
+  if (!nonEmpty$1(verb)) return "This action";
+  const labels = {
+    navigate: "Navigate",
+    read: "Read pages",
+    click: "Click",
+    type: "Type",
+    key: "Press keys",
+    select: "Select options",
+    scroll: "Scroll",
+    screenshot: "Take screenshots",
+    tab_control: "Manage tabs"
+  };
+  return labels[verb] ?? verb.replaceAll("_", " ");
+}
+function temporaryMcpDurationLabel(duration) {
+  return {
+    once: "Once",
+    "15m": "15 min",
+    "1h": "1 hour",
+    "5h": "5 hours",
+    session: "This session",
+    always: "Always"
+  }[duration];
+}
+function temporaryMcpAllowButtonLabel(duration) {
+  if (duration === "once") return "Approve once";
+  if (duration === "session") return "Allow for this session";
+  if (duration === DURABLE_DURATION) return "Always allow";
+  return `Allow for ${temporaryMcpDurationLabel(duration)}`;
+}
+function temporaryMcpExpiryLabel(duration, now2 = /* @__PURE__ */ new Date(), target2) {
+  if (duration === "once" || duration === DURABLE_DURATION) return null;
+  const milliseconds = {
+    "15m": 15 * 6e4,
+    "1h": 60 * 6e4,
+    "5h": 5 * 60 * 6e4,
+    session: target2 === GATE_SESSION_TARGET ? GATE_BOUND_MS : SESSION_BOUND_MS
+  }[duration];
+  return new Intl.DateTimeFormat(void 0, {
+    dateStyle: "medium",
+    timeStyle: "short"
+  }).format(new Date(now2.getTime() + milliseconds));
+}
+function summaryCoverage(options, target2) {
+  if (target2 === DURABLE_TARGET) return browserVerbLabel(options.verb);
+  if (target2 === "session-site" && browserCategoryReadsOnly(options.category)) return "Open and read pages";
+  if (target2 === "server" || target2 === "site" || target2 === "site-group" || target2 === "session-site") {
+    return "Routine tools";
+  }
+  return browserCapabilityLabel(options.category);
+}
+function temporaryMcpSummary(options, target2, duration) {
+  if (target2 === GATE_SESSION_TARGET || target2 === GATE_ALWAYS_TARGET) {
+    if (duration === "once") return ["Allow", options.server_name, "This call only"].join(" · ");
+    return ["Allow", options.server_name, "Use your own browser", temporaryMcpDurationLabel(duration)].join(" · ");
+  }
+  return ["Allow", options.server_name, summaryCoverage(options, target2), options.target_label, temporaryMcpDurationLabel(duration)].filter(nonEmpty$1).join(" · ");
+}
+function buildTemporaryMcpResolutionFields(options, target2, duration, persistExactAction = false) {
+  if (persistExactAction || options === null || duration === "once" || !options.allowed_targets.includes(target2) || !temporaryMcpDurationsFor(options, target2).includes(duration)) {
+    return {};
+  }
+  return { mcp_grant_target: target2, mcp_grant_duration: duration };
+}
+const SCRIPT_TOUCHES = {
+  cookies: "Cookies",
+  storage: "Saved site data",
+  request: "Sends requests",
+  form_submit: "Sends a form",
+  file_input: "File picker",
+  clipboard: "Clipboard"
+};
+const PERMISSIONS = {
+  camera: { label: "Camera", strict: true },
+  microphone: { label: "Microphone", strict: true },
+  screen_capture: { label: "Screen recording", strict: true },
+  usb: { label: "USB devices", strict: true },
+  serial: { label: "Serial devices", strict: true },
+  hid: { label: "Input devices", strict: true },
+  bluetooth: { label: "Bluetooth devices", strict: true },
+  location: { label: "Location", strict: false },
+  notifications: { label: "Notifications", strict: false },
+  clipboard_read: { label: "Read the clipboard", strict: false },
+  clipboard_write: { label: "Write the clipboard", strict: false },
+  other: { label: "A permission Guard can't name", strict: true }
+};
+function known$1(value, names) {
+  if (!Array.isArray(value)) return [];
+  return value.filter((entry) => typeof entry === "string" && Object.hasOwn(names, entry));
+}
+function parseCallFacts(detail) {
+  const facts = recordOf(detail.facts);
+  if (facts === null) return {};
+  const parsed = {};
+  if (Array.isArray(facts.script_touches)) {
+    parsed.script_touches = known$1(facts.script_touches, SCRIPT_TOUCHES);
+    if (parsed.script_touches.length < facts.script_touches.length) parsed.script_unlisted = true;
+    if (facts.script_partial === true) parsed.script_partial = true;
+  }
+  if (Array.isArray(facts.permissions) && facts.permissions.length > 0) {
+    const permissions = known$1(facts.permissions, PERMISSIONS);
+    parsed.permissions = permissions.length < facts.permissions.length && !permissions.includes("other") ? [...permissions, "other"] : permissions;
+  }
+  const file = recordOf(facts.sign_in_file);
+  if (file !== null && (file.use === "save" || file.use === "load")) {
+    const named = recordOf(file.file);
+    const sites = file.sites;
+    parsed.sign_in_file = {
+      use: file.use,
+      ...named !== null && typeof named.name === "string" && named.name !== "" ? {
+        file: {
+          name: named.name,
+          ...named.strict === "secret_shaped" || named.strict === "outside_workspace" ? { strict: named.strict } : {}
+        }
+      } : {},
+      ...typeof sites === "number" && Number.isSafeInteger(sites) && sites >= 0 ? { sites } : {}
+    };
+  }
+  return Object.keys(parsed).length === 0 ? {} : { facts: parsed };
+}
+const FILE_KEYS = ["paths", "filePath", "filePaths", "filename", "files", "path"];
+const SHOWN$1 = 5;
+const MAX_SHOWN_PART = 240;
+const CLINE_SERVER_KEYS = ["server", "serverName", "server_name", "mcpServer"];
+const CLINE_TOOL_KEYS = ["tool", "toolName", "tool_name", "resource"];
+const SENSITIVE_FOLDER = /(^|[\\/])(\.ssh|\.aws|\.gnupg|\.kube|\.docker|\.azure|\.config[\\/]gcloud|\.password-store|Keychains)([\\/]|$)/i;
+const SENSITIVE_NAME = /^(id_(rsa|dsa|ecdsa|ed25519)(_sk)?|\.env(\.(?!example$|sample$|template$)[\w.-]+)?|\.netrc|\.npmrc|\.pypirc|\.pgpass|\.vault-token|\.git-credentials|credentials(\.json)?|kubeconfig|Cookies|Login Data( For Account)?|cookies\.sqlite|logins\.json|key[34]\.db|wallet\.dat|\.(bash|zsh)_history|.*\.(pem|key|p12|pfx|jks|keystore|kdbx|keychain(-db)?|ovpn))$/i;
+function tail(text2) {
+  return text2.length > MAX_SHOWN_PART ? `…${text2.slice(text2.length - MAX_SHOWN_PART + 1)}` : text2;
+}
+function mayBeCut(path) {
+  return path.endsWith("…") && Array.from(path).length >= CORE_STRING_LIMIT;
+}
+function split(path) {
+  const trimmed = path.replace(/[\\/]+$/, "");
+  const cut = Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\"));
+  const name = cut >= 0 ? trimmed.slice(cut + 1) : trimmed;
+  const folder = cut > 0 ? trimmed.slice(0, cut) : cut === 0 ? trimmed.slice(0, 1) : null;
+  return {
+    name: tail(name || trimmed),
+    folder: folder === null ? null : tail(folder),
+    looksSensitive: SENSITIVE_NAME.test(name) || SENSITIVE_FOLDER.test(trimmed),
+    cut: mayBeCut(path)
+  };
+}
+function pathsOf(value) {
+  const list2 = Array.isArray(value) ? value : [value];
+  return list2.filter((entry) => typeof entry === "string" && entry.trim().length > 0);
+}
+function driverArguments(input, harness, mcpServer = null) {
+  if (harness?.trim().toLowerCase() !== "cline") return input;
+  const inner = recordOf(input?.arguments);
+  const named = (keys2) => keys2.some((key) => typeof input?.[key] === "string" && input[key] !== "");
+  const identified = (mcpServer ?? "").trim() !== "" || named(CLINE_SERVER_KEYS) && named(CLINE_TOOL_KEYS);
+  return inner !== null && identified ? inner : input;
+}
+const STRICT_MARKS = /* @__PURE__ */ new Set(["secret_shaped", "outside_workspace"]);
+function countOrUndefined(value) {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : void 0;
+}
+function parseCardFiles(detail) {
+  if (!Array.isArray(detail.files)) return {};
+  const files = [];
+  for (const entry of detail.files) {
+    const file = recordOf(entry);
+    if (file === null || typeof file.name !== "string" || file.name === "") continue;
+    const size = countOrUndefined(file.size);
+    const strict = typeof file.strict === "string" && STRICT_MARKS.has(file.strict) ? file.strict : void 0;
+    files.push({ name: file.name, ...size === void 0 ? {} : { size }, ...strict === void 0 ? {} : { strict } });
+  }
+  return {
+    files,
+    more_files: countOrUndefined(detail.more_files) ?? 0,
+    more_strict_files: countOrUndefined(detail.more_strict_files) ?? 0
+  };
+}
+function coreFiles(card) {
+  const files = card.detail.files ?? [];
+  if (files.length === 0) return null;
+  return {
+    direction: "sends",
+    files: files.map((file) => ({
+      ...split(file.name),
+      // Core read the file and its marking is the answer; a name that only looks like a key
+      // file in the workspace is not flagged.
+      looksSensitive: file.strict === "secret_shaped",
+      outside: file.strict === "outside_workspace",
+      size: file.size ?? null
+    })),
+    more: card.detail.more_files ?? 0,
+    moreSensitive: card.detail.more_strict_files ?? 0,
+    moreCut: 0,
+    core: true
+  };
+}
+function browserFiles(item, card) {
+  if (card.verb !== "upload" && card.verb !== "download" || card.detail.input_masked) return null;
+  const listed = card.verb === "upload" ? coreFiles(card) : null;
+  if (listed !== null) return listed;
+  const input = driverArguments(
+    selectToolInput(recordOf(item.action_envelope_json?.raw_payload_redacted)).record,
+    item.harness,
+    item.action_envelope_json?.mcp_server
+  );
+  if (input === null) return null;
+  const paths = FILE_KEYS.flatMap((key) => pathsOf(input[key]));
+  if (paths.length === 0) return null;
+  const all = paths.map(split);
+  return {
+    direction: card.verb === "upload" ? "sends" : "saves",
+    files: all.slice(0, SHOWN$1),
+    more: Math.max(0, all.length - SHOWN$1),
+    moreSensitive: all.slice(SHOWN$1).filter((file) => file.looksSensitive).length,
+    moreCut: all.slice(SHOWN$1).filter((file) => file.cut).length
+  };
+}
+const MASKED_VALUE = "•••• hidden";
+const PREFIXED_KEY = new RegExp("(?<![A-Za-z0-9_\\-.])(?:sk-|sk_live_|ghp_|gho_|github_pat_|xox[a-z]-|AKIA|eyJ)[A-Za-z0-9_-]*", "g");
+const OPAQUE_WORD = new RegExp("(?<![A-Za-z0-9_\\-.])[A-Za-z0-9_]{24,}(?![A-Za-z0-9_])", "g");
+const CARD_DIGITS = new RegExp("(?<!\\d)\\d(?:[ -]?\\d){12,18}(?!\\d)", "g");
+const URL_AUTHORITY = new RegExp("((?<![A-Za-z0-9+.-])[A-Za-z][A-Za-z0-9+.-]{0,31}:\\/\\/|(?<=^|['\"`(=,])\\/\\/)([^\\s/?#'\"`\\\\]*)", "gm");
+const PROSE_URL_AUTHORITY = new RegExp("((?<![A-Za-z0-9+.-])[A-Za-z][A-Za-z0-9+.-]{0,31}:\\/\\/|(?<=^|[\\s'\"`(=,])\\/\\/)((?:\\$\\{[^}\\n]{0,200}\\}|[^\\s/?#'\"`\\\\])*)", "gm");
+const WEB_SCHEME = /^(?:https?|wss?|ftp):/i;
+const TEMPLATE_IN_USERINFO = /\$\{/;
+const JWT = new RegExp("(?<![A-Za-z0-9_\\-.])eyJ[A-Za-z0-9_-]{5,}\\.[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{20,}(?![A-Za-z0-9_\\-.])", "g");
+const SLASHED_KEY = new RegExp("(?<![A-Za-z0-9+/_.-])[A-Za-z0-9+/]{40}(?![A-Za-z0-9+/=_-])", "g");
+function mixed(word) {
+  return /[A-Z]/.test(word) && /[a-z]/.test(word) && /\d/.test(word);
+}
+function opaque(word) {
+  return /[A-Za-z]/.test(word) && /\d/.test(word);
+}
+function keyShaped(word) {
+  if (!word.includes("-")) {
+    return word.length >= 12;
+  }
+  return /\d/.test(word) && word.split("-").some((part) => part.length >= 16);
+}
+function finder(text2, needle) {
+  let start = Number.POSITIVE_INFINITY;
+  let found = -1;
+  return (from) => {
+    if (from < start || found >= 0 && found < from) {
+      start = from;
+      found = text2.indexOf(needle, from);
+    }
+    return found;
+  };
+}
+function callChecker(text2) {
+  const closeComment = finder(text2, "*/");
+  const lineEnd = finder(text2, "\n");
+  return (end) => {
+    let at = end;
+    while (at < text2.length) {
+      if (/\s/.test(text2[at])) {
+        at += 1;
+      } else if (text2.startsWith("/*", at)) {
+        const close = closeComment(at + 2);
+        if (close < 0) {
+          return false;
+        }
+        at = close + 2;
+      } else if (text2.startsWith("//", at)) {
+        const close = lineEnd(at + 2);
+        if (close < 0) {
+          return false;
+        }
+        at = close + 1;
+      } else {
+        return text2[at] === "(";
+      }
+    }
+    return false;
+  };
+}
+function maskToken(token) {
+  const parts = token.split(".");
+  return parts.every((part) => /\d/.test(part)) ? parts.map(() => MASKED_VALUE).join(".") : token;
+}
+function notCalled() {
+  return false;
+}
+function maskWords(text2, prose) {
+  const checker = prose ? () => notCalled : callChecker;
+  const mask = (pattern, keep) => (source) => {
+    const called = checker(source);
+    return source.replace(
+      pattern,
+      (word, at) => keep(word) && !called(at + word.length) ? MASKED_VALUE : word
+    );
+  };
+  const tokens = (source) => {
+    const called = checker(source);
+    return source.replace(
+      JWT,
+      (token, at) => called(at + token.length) ? token : maskToken(token)
+    );
+  };
+  const steps = [
+    tokens,
+    ...prose ? [mask(SLASHED_KEY, mixed)] : [],
+    mask(PREFIXED_KEY, keyShaped),
+    mask(OPAQUE_WORD, opaque),
+    (source) => source.replace(CARD_DIGITS, MASKED_VALUE)
+  ];
+  return steps.reduce((source, step) => step(source), text2);
+}
+function maskAuthority(authority, prose) {
+  const at = authority.lastIndexOf("@");
+  if (prose && TEMPLATE_IN_USERINFO.test(authority)) {
+    const host = authority.slice(at + 1);
+    return (at < 0 ? "" : MASKED_VALUE + "@") + maskWords(host, true);
+  }
+  if (at < 0 || !prose && TEMPLATE_IN_USERINFO.test(authority.slice(0, at))) {
+    return authority;
+  }
+  return `${MASKED_VALUE}${authority.slice(at)}`;
+}
+function maskScriptSecrets(code) {
+  return maskText(code, false);
+}
+function maskProseSecrets(text2) {
+  return maskText(text2, true);
+}
+function slashedKeyEnd(text2, start, opening, authority) {
+  if (WEB_SCHEME.test(opening) || authority.includes("@")) {
+    return -1;
+  }
+  const run = /[A-Za-z0-9+/]{40}(?![A-Za-z0-9+/=_-])/y;
+  run.lastIndex = start;
+  const found = run.exec(text2);
+  return found !== null && mixed(found[0]) ? run.lastIndex : -1;
+}
+function maskText(code, prose) {
+  let shown = "";
+  let last = 0;
+  for (const match of code.matchAll(prose ? PROSE_URL_AUTHORITY : URL_AUTHORITY)) {
+    const at = match.index ?? 0;
+    const slashes = at + match[1].length - 2;
+    const keyEnd = prose ? slashedKeyEnd(code, slashes, match[1], match[2]) : -1;
+    if (keyEnd >= 0) {
+      shown += maskWords(code.slice(last, at), prose) + code.slice(at, slashes) + MASKED_VALUE;
+      last = keyEnd;
+      continue;
+    }
+    shown += maskWords(code.slice(last, at), prose) + match[1] + maskAuthority(match[2], prose);
+    last = at + match[0].length;
+  }
+  return shown + maskWords(code.slice(last), prose);
+}
+const COOKIE_VERBS = /* @__PURE__ */ new Set(["cookie_read", "cookie_write"]);
+const COOKIE_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]{1,64}$/;
+const HOST = /^[a-z0-9-]+(?:\.[a-z0-9-]+)*$/;
+const SHOWN = 3;
+const WIDE_SUFFIX = " and its subdomains";
+const NO_COOKIE_SITE = "None named, so it may cover every site";
+const UNREAD_COOKIE_SITE = "Guard could not read which sites, so treat it as every site";
+const UNUSUAL_COOKIE_NAME = "a cookie with an unusual name";
+function isRecord$i(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function list(value) {
+  if (Array.isArray(value)) return value;
+  return value === void 0 || value === null ? [] : [value];
+}
+function cookieName(value) {
+  return typeof value === "string" && value.length > 0 ? value : null;
+}
+function nameText(names) {
+  const unique2 = [...new Set(names)];
+  if (unique2.length === 0) return null;
+  const plain = unique2.filter((name) => COOKIE_NAME.test(name));
+  const unusual = unique2.length - plain.length;
+  const odd = unusual === 1 ? UNUSUAL_COOKIE_NAME : `${unusual} cookies with unusual names`;
+  if (plain.length === 0) return { text: odd, count: unique2.length };
+  if (plain.length > SHOWN) {
+    return { text: `${plain.slice(0, SHOWN).join(", ")} and ${unique2.length - SHOWN} more`, count: unique2.length };
+  }
+  const shown = plain.join(", ");
+  return { text: unusual > 0 ? `${shown} and ${odd}` : shown, count: unique2.length };
+}
+function domainSite(value) {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim().toLowerCase();
+  const wide = trimmed.startsWith(".");
+  const host = wide ? trimmed.slice(1) : trimmed;
+  if (host.length === 0 || host.length > 253 || !HOST.test(host)) return null;
+  return wide ? `${host}${WIDE_SUFFIX}` : host;
+}
+function urlSite(value) {
+  if (typeof value !== "string") return null;
+  try {
+    const host = new URL(value).hostname.toLowerCase();
+    return host.length > 0 && host.length <= 253 ? host : null;
+  } catch {
+    return null;
+  }
+}
+function joined(values) {
+  const unique2 = [...new Set(values)];
+  const more = unique2.length - SHOWN;
+  const shown = unique2.slice(0, SHOWN).join(", ");
+  return more > 0 ? `${shown} and ${more} more` : shown;
+}
+function pageHost(origin) {
+  return origin === null ? null : urlSite(origin);
+}
+function cookieInput(input, harness, mcpServer) {
+  const inner = driverArguments(input, harness, mcpServer) ?? input;
+  return typeof inner.method === "string" && isRecord$i(inner.params) ? inner.params : inner;
+}
+function cookieFacts(verb, record2, origin, unread = false, harness = null, mcpServer = null) {
+  if (!COOKIE_VERBS.has(verb)) return [];
+  if (unread || record2 === null) return [{ label: "Cookie site", value: UNREAD_COOKIE_SITE, key: "browser_cookie_sites" }];
+  const input = cookieInput(record2, harness, mcpServer);
+  const entries = [input, ...list(input.cookies).filter(isRecord$i)];
+  const names = [];
+  const sites = [];
+  for (const entry of entries) {
+    for (const name of [...list(entry.name), ...list(entry.names)]) {
+      const shown = cookieName(name);
+      if (shown !== null) names.push(shown);
+    }
+    for (const domain of list(entry.domain)) {
+      const site = domainSite(domain);
+      if (site !== null) sites.push(site);
+    }
+    for (const url of [...list(entry.url), ...list(entry.urls)]) {
+      const site = urlSite(url);
+      if (site !== null) sites.push(site);
+    }
+  }
+  const facts = [];
+  const named = nameText(names);
+  if (named !== null) {
+    facts.push({ label: named.count > 1 ? "Cookies" : "Cookie", value: named.text, key: "browser_cookie_names" });
+  }
+  facts.push({ label: "Cookie site", value: siteText(sites, pageHost(origin)), key: "browser_cookie_sites" });
+  return facts;
+}
+function covers(site, page) {
+  const host = site.split(" ")[0];
+  return host === page || site.endsWith(WIDE_SUFFIX) && page.endsWith(`.${host}`);
+}
+function siteText(sites, page) {
+  if (sites.length === 0) return NO_COOKIE_SITE;
+  const text2 = joined(sites);
+  const elsewhere = page !== null && sites.some((site) => !covers(site, page));
+  return elsewhere ? `${text2}, not the open page's site` : text2;
+}
+const SECRETS = {
+  password: { noun: "Password", into: "Types into a password field" },
+  one_time_code: { noun: "One-time code", into: "Types a one-time code" },
+  payment: { noun: "Payment details", into: "Types payment details" },
+  sign_in_details: { noun: "Sign-in details", into: "Uses sign-in details" }
+};
+const LOSS = {
+  password: "sign in as you",
+  one_time_code: "sign in as you",
+  payment: "pay with your card",
+  sign_in_details: "sign in as you"
+};
+const SAVED_NAME = /^[a-z0-9][a-z0-9_-]{0,47}$/;
+const MAX_SAVED = 8;
+function parseBrowserSecret(value) {
+  if (typeof value !== "object" || value === null) return null;
+  const record2 = value;
+  const kind = record2.kind;
+  if (typeof kind !== "string" || !Object.hasOwn(SECRETS, kind)) return null;
+  const saved = Array.isArray(record2.saved) ? record2.saved : [];
+  return {
+    kind,
+    saved: saved.filter((name) => typeof name === "string" && SAVED_NAME.test(name)).slice(0, MAX_SAVED),
+    first_here: record2.first_here === true
+  };
+}
+function browserSecretSummary(secret) {
+  const noun = SECRETS[secret.kind].noun;
+  if (secret.saved.length === 0) return noun;
+  return `${noun} saved as ${secret.saved.join(", ")}`;
+}
+const SECRET_DOUBT_WHERE = {
+  "left-granted-site": "outside the site you allowed",
+  "first-visit": "a site this task only just reached"
+};
+function browserSecretEntryConsequence(kind, site, doubt) {
+  const on = site ?? "this page";
+  const into = SECRETS[kind].into;
+  if (doubt) {
+    return {
+      tone: "danger",
+      text: `${into} on ${on}, ${SECRET_DOUBT_WHERE[doubt]}. If this is not the site you meant, whoever runs it gets it and can ${LOSS[kind]}.`
+    };
+  }
+  return { tone: "care", text: `${into} on ${on}. ${kind === "sign_in_details" ? "They go" : "What is typed goes"} to that site.` };
+}
+const STEP_TEXT = {
+  pay: "pays for something or sends payment details",
+  delete: "deletes something you may not be able to get back",
+  send: "sends or publishes something other people will see",
+  sign_in: "signs you in",
+  grant_access: "gives another app access to your account",
+  security_setting: "changes a security setting, such as a password or second factor",
+  install: "installs software"
+};
+const MAX_NAME_CHARS = 80;
+const HIDDEN_CHARS = new RegExp("[\\u0000-\\u001f\\u007f-\\u009f\\u00ad\\u061c\\u180e\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u2069\\ufeff]", "g");
+function parseBrowserStep(value) {
+  if (typeof value !== "object" || value === null) return null;
+  const record2 = value;
+  const kind = record2.kind;
+  if (typeof kind !== "string" || !Object.hasOwn(STEP_TEXT, kind)) return null;
+  const name = typeof record2.agent_named === "string" ? record2.agent_named.replace(HIDDEN_CHARS, "").trim() : "";
+  return {
+    kind,
+    agent_named: name.length > 0 ? [...name].slice(0, MAX_NAME_CHARS).join("") : null
+  };
+}
+function browserStepConsequence(step, site) {
+  const on = site ?? "the site";
+  const said = step.agent_named !== null ? ` The agent describes this button as "${step.agent_named}". Guard did not check that against the page.` : "";
+  return {
+    tone: "danger",
+    text: `This step on ${on} ${STEP_TEXT[step.kind]}. A site grant never covers it.${said}`
+  };
+}
+const URL_KEYS = ["targetUrl", "url", "uri", "href", "link"];
+const SHOWN_MAX = 160;
+const HOST_MAX = 48;
+const SCHEME = /^([a-z][a-z0-9+.-]*):/i;
+function directUrl(input) {
+  const values = /* @__PURE__ */ new Set();
+  let raw = null;
+  for (const key of URL_KEYS) {
+    const value = input?.[key];
+    if (typeof value !== "string") continue;
+    values.add(value.trim());
+    raw ??= value;
+  }
+  if (values.size !== 1) return null;
+  const [only] = values;
+  return only.length > 0 ? raw : null;
+}
+const CDP_DESTINATION = /* @__PURE__ */ new Set(["Page.navigate", "Target.createTarget"]);
+function urlOf(input, harness, mcpServer) {
+  const args = driverArguments(input, harness, mcpServer);
+  if (typeof args?.method === "string") {
+    const params = recordOf(args.params);
+    return CDP_DESTINATION.has(args.method) && params !== null ? directUrl({ url: params.url }) : null;
+  }
+  return directUrl(args);
+}
+function browserText(raw) {
+  let text2 = raw.replace(/[\t\n\r]/g, "").replace(/^[\u0000- ]+|[\u0000- ]+$/g, "");
+  while (/^view-source:/i.test(text2)) text2 = text2.slice("view-source:".length);
+  return text2;
+}
+function decoded(text2) {
+  return text2.replace(/(?:%[0-9a-f]{2})+/gi, (run) => {
+    let out = "";
+    let at = 0;
+    while (at < run.length) {
+      let took = 0;
+      for (let bytes2 = 4; bytes2 >= 1 && took === 0; bytes2--) {
+        const size = 3 * bytes2;
+        if (at + size > run.length) continue;
+        try {
+          out += decodeURIComponent(run.slice(at, at + size));
+          took = size;
+        } catch {
+        }
+      }
+      if (took === 0) {
+        out += run.slice(at, at + 3);
+        took = 3;
+      }
+      at += took;
+    }
+    return out;
+  });
+}
+function clipped(text2, max = SHOWN_MAX) {
+  if (text2.length <= max) return text2;
+  const half = Math.floor((max - 1) / 2);
+  return `${text2.slice(0, half)}…${text2.slice(text2.length - half)}`;
+}
+function localFile(url) {
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== "file:") return null;
+    const path = decoded(parsed.pathname) || "/";
+    const host = parsed.hostname.toLowerCase();
+    if (host === "" || host === "localhost") return clipped(path);
+    return `${clipped(path, SHOWN_MAX - HOST_MAX - 4)} on ${clipped(host, HOST_MAX)}`;
+  } catch {
+    return null;
+  }
+}
+function localTargetFacts(verb, input, origin, harness = null, mcpServer = null) {
+  if (verb !== "navigate" || origin !== null) return [];
+  const raw = urlOf(input, harness, mcpServer);
+  if (raw === null) return [];
+  const url = browserText(raw);
+  const scheme = SCHEME.exec(url)?.[1]?.toLowerCase();
+  if (scheme === "file") {
+    const path = localFile(url);
+    return path === null ? [] : [{ label: "Local file", value: path, key: "browser_local_file", kind: "text" }];
+  }
+  if (scheme === "javascript") {
+    const code = decoded(url.slice(scheme.length + 1)).trim();
+    return [{ label: "Runs code", value: clipped(code.length > 0 ? code : "(empty)"), key: "browser_local_code", kind: "text" }];
+  }
+  if (scheme === "data") {
+    return [{ label: "Browser page", value: "A page written into the address (data: URL)", key: "browser_local_page", kind: "text" }];
+  }
+  if (scheme === void 0) return [];
+  if (scheme === "http" || scheme === "https") {
+    return [{ label: "Unconfirmed address", value: clipped(url), key: "browser_local_page", kind: "text" }];
+  }
+  return [{ label: "Browser page", value: clipped(url), key: "browser_local_page", kind: "text" }];
 }
 const VERBS = {
   navigate: { title: "Open a web page", effect: "act-as-you" },
@@ -14872,7 +15634,8 @@ const VERBS = {
   upload: { title: "Upload a file to a website", effect: "send" },
   download: { title: "Download a file", effect: "write" },
   evaluate: { title: "Run code on the page", effect: "run-code" },
-  cookie_read: { title: "Read the site's cookies", effect: "read" },
+  // Cookies carry sign-ins, so whoever reads them can act as you on the site.
+  cookie_read: { title: "Read the site's cookies", effect: "act-as-you" },
   cookie_write: { title: "Change the site's cookies", effect: "act-as-you" },
   storage_read: { title: "Read the site's stored data", effect: "read" },
   storage_write: { title: "Change the site's stored data", effect: "act-as-you" },
@@ -14880,6 +15643,14 @@ const VERBS = {
   permission: { title: "Change site permissions", effect: "act-as-you" },
   tab_control: { title: "Manage browser tabs", effect: "act-as-you" },
   attach: { title: "Attach to a browser", effect: "act-as-you" },
+  extension_manage: { title: "Change browser extensions", effect: "run-code" },
+  profile_manage: { title: "Change browser profiles", effect: "act-as-you" },
+  authenticator_manage: { title: "Use a passkey or security key", effect: "act-as-you" },
+  app_install: { title: "Install an app", effect: "run-code" },
+  record: { title: "Record the screen", effect: "read" },
+  emulate: { title: "Pretend to be another device or place", effect: "act-as-you" },
+  delegate: { title: "Hand browser work to another agent", effect: "unknown" },
+  delegate_read: { title: "Ask another agent to read the page", effect: "read" },
   other: { title: "Control the browser", effect: "unknown" }
 };
 const PROFILES = {
@@ -14901,10 +15672,42 @@ const SURFACES = {
   network_intercept: "Network traffic",
   password_field: "Password field"
 };
-const INPUT_NOUNS = { text: "text", key: "keys", file: "file path", script: "code" };
+const ADDRESS_FLAGS = {
+  international: "Uses international letters. Check the spelling",
+  mixed_script: "Mixes letters from different alphabets, as fake sites do",
+  ip_address: "A bare IP address, not a site name",
+  local_network: "On a private network, not the public web",
+  right_to_left_override: "Hid characters that reverse text direction. Guard removed them",
+  sign_in_details: "Carried sign-in details. Guard removed them"
+};
+const ADDRESS_CLASSES = {
+  local_file: "A file on this computer",
+  inline_data: "A page held inside the address itself",
+  script: "Code that runs in the open page",
+  browser_settings: "The browser's own settings or internal page"
+};
+function browserAddressClassLabel(addressClass) {
+  return ADDRESS_CLASSES[addressClass];
+}
+function hostOrNull(value) {
+  return typeof value === "string" && /^[a-z0-9.-]{1,253}$/i.test(value) ? value.toLowerCase() : null;
+}
+function browserAddressFlagLabel(flag) {
+  return ADDRESS_FLAGS[flag];
+}
+const INPUT_NOUNS = { text: "text", key: "keys", file: "file path", script: "code", instruction: "instruction" };
+const INPUT_FACT_LABELS = {
+  text: "What it types",
+  key: "What it types",
+  file: "File",
+  script: "Code",
+  instruction: "Instruction"
+};
+const INSTRUCTION_KEYS = ["action", "task", "prompt", "instruction", "query"];
+const INSTRUCTION_CHARS = 240;
 const CODE_KEYS = ["function", "script", "expression", "code", "text"];
 const BASIS = "Read from Guard's browser driver profile for this tool.";
-function isRecord$e(value) {
+function isRecord$h(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function stringOrNull(value) {
@@ -14913,14 +15716,27 @@ function stringOrNull(value) {
 function lengthOrNull(value) {
   return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : null;
 }
+function addressOrNull(value, origin) {
+  if (typeof value !== "string" || origin === null || !value.startsWith(origin)) return null;
+  const rest = value.slice(origin.length);
+  if (rest !== "" && !/^[/?#]/.test(rest)) return null;
+  if (/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/.test(value)) return null;
+  return rest === "" || rest === "/" ? null : value;
+}
+const MAX_CARD_LINE = 400;
+function cardLineOrNull(value, prefix) {
+  if (typeof value !== "string" || !value.startsWith(prefix) || value.length > MAX_CARD_LINE) return null;
+  if (/[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/.test(value)) return null;
+  return value;
+}
 function parseBrowserCard(value) {
-  if (!isRecord$e(value) || typeof value.headline !== "string" || value.headline.trim().length === 0) return null;
+  if (!isRecord$h(value) || typeof value.headline !== "string" || value.headline.trim().length === 0) return null;
   const verb = value.verb;
   if (typeof verb !== "string" || !(verb in VERBS)) return null;
   const profile = value.profile_line;
   if (typeof profile !== "string" || !(profile in PROFILES)) return null;
-  const site = isRecord$e(value.site) ? value.site : {};
-  const detail = isRecord$e(value.detail) ? value.detail : {};
+  const site = isRecord$h(value.site) ? value.site : {};
+  const detail = isRecord$h(value.detail) ? value.detail : {};
   const inputKind = detail.input_kind;
   const chips = Array.isArray(value.risk_chips) ? value.risk_chips.filter((chip) => typeof chip === "string" && Object.hasOwn(SURFACES, chip)) : [];
   return {
@@ -14929,21 +15745,39 @@ function parseBrowserCard(value) {
     site: {
       origin: stringOrNull(site.origin),
       first_visit_in_task: site.first_visit_in_task === true,
-      left_granted_site: site.left_granted_site === true
+      left_granted_site: site.left_granted_site === true,
+      registrable_domain: hostOrNull(site.registrable_domain),
+      looks_like: hostOrNull(site.looks_like),
+      address_class: typeof site.address_class === "string" && Object.hasOwn(ADDRESS_CLASSES, site.address_class) ? site.address_class : null,
+      address: addressOrNull(site.address, stringOrNull(site.origin)),
+      address_flags: Array.isArray(site.address_flags) ? [...new Set(site.address_flags.filter((flag) => typeof flag === "string" && Object.hasOwn(ADDRESS_FLAGS, flag)))] : []
     },
     profile_line: profile,
     detail: {
       element_preview: stringOrNull(detail.element_preview),
       input_kind: typeof inputKind === "string" && inputKind in INPUT_NOUNS ? inputKind : null,
       input_length: lengthOrNull(detail.input_length),
-      input_masked: detail.input_masked === true
+      input_masked: detail.input_masked === true,
+      ...parseCardFiles(detail),
+      ...parseCallFacts(detail)
     },
     risk_chips: [...new Set(chips)],
     provider_findings: parseProviderFindings(value.provider_findings),
     more_provider_findings: lengthOrNull(value.more_provider_findings) ?? 0,
     choices: Array.isArray(value.choices) ? value.choices.filter((choice) => typeof choice === "string") : [],
-    steps: []
+    steps: [],
+    step: parseBrowserStep(value.step),
+    secret: parseBrowserSecret(value.secret),
+    if_you_allow: cardLineOrNull(value.if_you_allow, "If you allow: "),
+    always_allow_label: cardLineOrNull(value.always_allow_label, "Always allow "),
+    user_request: cardLineOrNull(value.user_request, "You asked: "),
+    skips_browser_prompt: value.skips_browser_prompt === true
   };
+}
+function browserAlwaysAllowLabel(item) {
+  const label = parseBrowserCard(item.browser_card)?.always_allow_label ?? null;
+  if (label === null) return null;
+  return durableSiteGrantFields(parseTemporaryMcpApproval(item.temporary_mcp_approval) ?? null) === null ? null : label;
 }
 function browserSurfaceLabel(surface) {
   return SURFACES[surface];
@@ -14955,8 +15789,130 @@ function browserInputSummary(card) {
   const { input_kind: kind, input_length: length, input_masked: masked } = card.detail;
   if (kind === null) return null;
   const size = length === null ? null : `${length} ${length === 1 ? "character" : "characters"}`;
+  if (masked && kind === "script") return size === null ? "Code · secret values hidden" : `${size} of code · secret values hidden`;
   if (masked) return size === null ? "Hidden" : `Hidden · ${size}`;
   return size === null ? INPUT_NOUNS[kind] : `${size} of ${INPUT_NOUNS[kind]}`;
+}
+function instructionText(input, length) {
+  if (input === null) return null;
+  const filled = INSTRUCTION_KEYS.flatMap((key) => {
+    const value = input[key];
+    return typeof value === "string" ? [{ key, value }] : [];
+  });
+  if (length !== null) {
+    const matches = Object.keys(input).filter((key) => {
+      const value = input[key];
+      return typeof value === "string" && Array.from(value).length === length;
+    });
+    if (matches.length === 0 || matches.some((key) => !filled.some((field) => field.key === key))) return null;
+  }
+  const fields2 = filled.flatMap(({ key, value }) => {
+    const text2 = textOf(maskProseSecrets(value), INSTRUCTION_CHARS);
+    return text2 === null ? [] : [{ key, text: text2 }];
+  });
+  if (fields2.length === 0) return null;
+  if (fields2.length === 1) return fields2[0].text;
+  return fields2.map(({ key, text: text2 }) => `${key}: ${text2}`).join("\n");
+}
+function scriptText(input) {
+  if (input === null) return null;
+  const fields2 = CODE_KEYS.flatMap((key) => {
+    const text2 = codeOf(input[key]);
+    return text2 === null ? [] : [{ key, text: text2 }];
+  });
+  if (fields2.length === 0) return null;
+  if (fields2.length === 1) return fields2[0].text;
+  return fields2.map(({ key, text: text2 }) => `// ${key}
+${text2}`).join("\n\n");
+}
+const ACT_AS_YOU = "Where you are signed in, it can do what you can, like buy, post or change settings.";
+function browserSecretUploadConsequence(site) {
+  return {
+    tone: "danger",
+    text: `Sends what looks like a key or sign-in file to ${site ?? "the page"}. Whoever receives it may be able to sign in as you, and it cannot be taken back once sent.`
+  };
+}
+function browserConsequence(verb, site, hasCode = true, inputShown = true, runsCode = false, signInHeaders = false) {
+  const on = site ?? "the page";
+  switch (verb) {
+    case "navigate":
+      if (runsCode) {
+        return {
+          tone: "danger",
+          text: `Runs code from the address in ${on}. Page code can read what you see there and act as you. ${ACT_AS_YOU}`
+        };
+      }
+      return {
+        tone: "care",
+        text: `Opens ${site ?? "a page"} in the browser. Where you are signed in, the site sees the visit as you.`
+      };
+    case "read":
+    case "screenshot":
+      return { tone: "calm", text: `Lets the agent see ${on}, including anything private shown there.` };
+    case "cookie_read":
+      if (signInHeaders) {
+        return {
+          tone: "danger",
+          text: `Reads the cookies or the sign-in headers the browser sends to ${site ?? "the site"}. Either can hold your sign-in, so the agent could act as you there.`
+        };
+      }
+      return {
+        tone: "danger",
+        text: `Reads the cookies for ${site ?? "the site"}. Cookies can hold your sign-in, so the agent could act as you there.`
+      };
+    case "storage_read":
+      return { tone: "care", text: `Reads data ${site ?? "the site"} keeps in the browser, which can include sign-in tokens.` };
+    case "cookie_write":
+    case "storage_write":
+      return {
+        tone: "care",
+        text: `Changes what ${site ?? "the site"} keeps in the browser. That can sign you in or out, or change how the site treats you.`
+      };
+    case "evaluate":
+      return {
+        tone: "danger",
+        text: hasCode ? inputShown ? `Runs code on ${on}. Page code can read what you see there and act as you, so check the code below.` : `Runs code on ${on}. Page code can read what you see there and act as you, so check the code below. Guard hid some values in it, so what runs can differ from what is shown.` : inputShown ? `Runs code on ${on}. Page code can read what you see there and act as you. Guard could not show this code, so check the exact input before you allow it.` : `Runs code on ${on}. Page code can read what you see there and act as you. Guard could not show this code, so allow it only if you know what the agent is running.`
+      };
+    case "upload":
+      return { tone: "danger", text: `Sends a file from this computer to ${on}. Once sent, it may not be possible to take back.` };
+    case "download":
+      return { tone: "care", text: `Saves a file from ${on} onto this computer.` };
+    case "intercept":
+      return { tone: "danger", text: "Watches or changes the browser's network traffic, which can include your sign-in headers." };
+    case "permission":
+      return { tone: "care", text: `Changes what ${site ?? "the site"} may use, such as camera, location or notifications.` };
+    case "attach":
+      return { tone: "care", text: `Takes control of a running browser. ${ACT_AS_YOU}` };
+    case "extension_manage":
+      return { tone: "danger", text: `Adds, removes or changes a browser extension. Extensions can read every site you visit. ${ACT_AS_YOU}` };
+    case "profile_manage":
+      return { tone: "care", text: "Changes a browser profile, which holds your sign-ins, saved data and settings." };
+    case "authenticator_manage":
+      return { tone: "danger", text: `Uses or changes a passkey or security key, which can sign you in to ${site ?? "the site"}.` };
+    case "app_install":
+      return { tone: "danger", text: `Installs an app from ${on} onto the computer the browser runs on.` };
+    case "record":
+      return {
+        tone: "care",
+        text: `Records the browser, starting on ${on}, as video, a trace or a memory snapshot. A recording can cover every page open in this browser, so anything private on any of them can end up in that file.`
+      };
+    case "emulate":
+      return { tone: "care", text: `Makes the browser pretend to be another device or place, so ${site ?? "the site"} may treat you differently.` };
+    case "delegate":
+      return {
+        tone: "care",
+        text: `Hands browser work to another agent${site === null ? "" : ` on ${site}`}. Guard cannot see each step this tool will take.`
+      };
+    case "delegate_read":
+      return {
+        tone: "care",
+        text: `Asks another agent to read ${on} and report back. It can see anything private on the page, and Guard cannot see each step it takes.`
+      };
+    case "other":
+      return { tone: "care", text: "Guard knows this step controls the browser but not exactly how. Check the details below." };
+    default:
+      return { tone: "care", text: `Works on ${on} as if it were you. ${ACT_AS_YOU}` };
+  }
 }
 function fact$1(label, value, key, kind = "text") {
   return value !== null && value.length > 0 ? [{ label, value, key, kind }] : [];
@@ -14967,26 +15923,41 @@ function browserSiteLabel(origin) {
   return host.length > 0 ? host : null;
 }
 function explainBrowserCard(card, context) {
-  const { title, effect } = VERBS[card.verb];
+  const signInHeaders = card.verb === "cookie_read" && card.risk_chips.includes("auth_headers");
+  const { effect } = VERBS[card.verb];
+  const title2 = signInHeaders ? "Read the site's cookies or sign-in headers" : VERBS[card.verb].title;
   const { input } = context;
+  const harness = context.harness ?? null;
+  const mcpServer = context.mcpServer ?? null;
+  const instruction = (card.verb === "delegate" || card.verb === "delegate_read") && !card.detail.input_masked ? instructionText(driverArguments(input, harness, mcpServer), card.detail.input_length) : null;
   const facts = [
     ...fact$1("Web page", card.site.origin, "browser_site", "url"),
-    ...fact$1("On", card.detail.element_preview, "browser_element"),
-    ...fact$1(card.detail.input_kind === "script" ? "Code" : "What it types", browserInputSummary(card), "browser_input"),
+    ...localTargetFacts(card.verb, input, card.site.origin, harness, mcpServer),
+    ...fact$1(card.step ? "The agent calls it" : "On", card.detail.element_preview, "browser_element"),
+    ...cookieFacts(card.verb, input, card.site.origin, context.inputUnread === true, harness, mcpServer),
+    ...instruction !== null ? fact$1(INPUT_FACT_LABELS.instruction, instruction, "browser_instruction") : fact$1(INPUT_FACT_LABELS[card.detail.input_kind ?? "text"], browserInputSummary(card), "browser_input"),
     ...fact$1("Browser", PROFILES[card.profile_line], "browser_profile"),
     ...fact$1("Touches", card.risk_chips.map((chip) => SURFACES[chip]).join(", "), "browser_surfaces")
   ];
-  const codeKey = card.verb === "evaluate" && input !== null && card.detail.input_masked !== true ? CODE_KEYS.find((key) => typeof input[key] === "string" && input[key].trim().length > 0) ?? null : null;
-  const code = codeKey !== null ? codeOf(input?.[codeKey]) : null;
+  const script = card.verb === "evaluate" ? scriptText(input) : null;
+  const code = script !== null && card.detail.input_masked ? maskScriptSecrets(script) : script;
   const thought = textOf(input?.thought, 300);
   const site = browserSiteLabel(card.site.origin);
-  const rowTitle = card.verb === "navigate" && site !== null ? `Open ${site}` : title;
+  const rowTitle = card.verb === "navigate" && site !== null ? `Open ${site}` : title2;
   return {
     headline: card.headline,
-    title,
+    title: title2,
     aside: null,
     effect,
     effectBasis: BASIS,
+    consequence: card.step ? browserStepConsequence(card.step, site) : browserConsequence(
+      card.verb,
+      site,
+      code !== null,
+      !card.detail.input_masked,
+      card.risk_chips.includes("script_eval"),
+      signInHeaders
+    ),
     facts,
     steps: [],
     quotes: thought !== null ? { caption: THOUGHT_CAPTION, items: [thought] } : null,
@@ -15056,12 +16027,12 @@ function hostAppTool(server, tool, evidence) {
   if (!key.startsWith(CLAUDE_SERVER_PREFIX) || !fromClaudeApp(evidence)) return null;
   const entry = CLAUDE_TOOLS.get(`${key}/${tool.toLowerCase()}`);
   if (entry !== void 0) return { ...entry, app: CLAUDE_APP, requester: CLAUDE };
-  const title = sentenceCase(tool);
+  const title2 = sentenceCase(tool);
   return {
     app: CLAUDE_APP,
     requester: CLAUDE,
-    title,
-    phrase: `use its “${title}” tool`,
+    title: title2,
+    phrase: `use its “${title2}” tool`,
     effect: classifyMcpEffect(tool),
     facts: noFacts
   };
@@ -15132,10 +16103,16 @@ function explainMcpCall(item) {
   const harness = host?.requester ?? harnessDisplayName(item.harness);
   const connector = host?.app ?? (ref.server.length > 0 ? serviceDisplayName(ref.server) : UNKNOWN_SERVER);
   const browserCard = parseBrowserCard(item.browser_card);
-  const body = (browserCard !== null ? explainBrowserCard(browserCard, { connector, input }) : null) ?? (host !== null ? explainHostAppTool(host, input) : null) ?? (ref.server.toLowerCase() === "composio" ? explainComposioTool(shortTool, { harness, input }) : null) ?? explainGenericTool({ harness, connector, shortTool, input });
+  const body = (browserCard !== null ? explainBrowserCard(browserCard, {
+    connector,
+    input,
+    inputUnread: input === null && selected.text !== null,
+    harness: item.harness,
+    mcpServer: item.action_envelope_json?.mcp_server ?? null
+  }) : null) ?? (host !== null ? explainHostAppTool(host, input) : null) ?? (ref.server.toLowerCase() === "composio" ? explainComposioTool(shortTool, { harness, input }) : null) ?? explainGenericTool({ harness, connector, shortTool, input });
   return {
     ...body,
-    consequence: consequenceFor(body.effect, whereItActs(body, connector)),
+    consequence: body.consequence ?? consequenceFor(body.effect, whereItActs(body, connector)),
     connector,
     requester: harness,
     rawInput: selected.text,
@@ -15187,13 +16164,13 @@ function unwrapCodexApps(ref) {
 function explainGenericTool(context) {
   const { harness, connector, shortTool, input } = context;
   const effect = classifyMcpEffect(shortTool);
-  const title = toolTitle(connector, shortTool);
+  const title2 = toolTitle(connector, shortTool);
   const { facts } = scalarFacts(input, { skip: AGENT_TEXT_KEYS, tool: shortTool });
   const thought = textOf(input?.thought, 300);
   const firstValue = facts[0]?.value ?? null;
   return {
     headline: `${harness} wants to ${effectPhrase(effect, connector)}`,
-    title,
+    title: title2,
     aside: null,
     effect,
     // An unclear effect is already said in the note's first line, so it needs no second line.
@@ -15202,7 +16179,7 @@ function explainGenericTool(context) {
     steps: [],
     quotes: thought !== null ? { caption: THOUGHT_CAPTION, items: [thought] } : null,
     code: null,
-    queueTitle: `${connector} · ${title}`,
+    queueTitle: `${connector} · ${title2}`,
     queueDetail: firstValue !== null && firstValue.length > 0 ? firstValue : null
   };
 }
@@ -15731,8 +16708,8 @@ function listedMcpPreview(item) {
   const host = hostAppTool(ref.server, short, { harness: item.harness });
   if (host !== null) return `${host.requester} · ${host.title}`;
   const service = serviceDisplayName(ref.server);
-  const title = ref.server.toLowerCase() === "composio" ? composioToolTitle(short) ?? sentenceCase(short) : toolTitle(service, short);
-  return `${service} · ${title}`;
+  const title2 = ref.server.toLowerCase() === "composio" ? composioToolTitle(short) ?? sentenceCase(short) : toolTitle(service, short);
+  return `${service} · ${title2}`;
 }
 function queueMcpMarkName(item) {
   const explanation = explainMcpCall(item);
@@ -16684,13 +17661,13 @@ function bulkLineCommand(item) {
 }
 function countRetryBlockedActions(groups, items) {
   const byId = new Map(items.map((item) => [item.request_id, item]));
-  let total = 0;
+  let total2 = 0;
   for (const group of groups) {
     const members = [group.primary, ...group.duplicateIds.map((id2) => byId.get(id2)).filter((item) => item !== void 0)];
     const blocked = members.filter((member) => retryCannotReuseApproval(member)).length;
-    total += blocked === members.length ? 1 + group.duplicateCount : blocked;
+    total2 += blocked === members.length ? 1 + group.duplicateCount : blocked;
   }
-  return total;
+  return total2;
 }
 function bulkApproveConsequenceCopyForSelection(actionCount, retryBlockedActionCount, defaultCopy) {
   if (retryBlockedActionCount <= 0) return defaultCopy(actionCount);
@@ -16918,16 +17895,16 @@ function resolveActionTitle(receipt) {
   return type;
 }
 function resolveActionTitleTooltip(receipt) {
-  const title = resolveActionTitle(receipt);
+  const title2 = resolveActionTitle(receipt);
   const envelopeCommand = getEnvelope(receipt)?.command?.trim();
   if (resolveActionType(receipt) === "Shell command" && envelopeCommand) {
     return envelopeCommand;
   }
   const rawCommand = receipt.raw_command_text?.trim();
-  if (rawCommand && title === truncate(rawCommand, 80)) {
+  if (rawCommand && title2 === truncate(rawCommand, 80)) {
     return rawCommand;
   }
-  return title;
+  return title2;
 }
 function resolveActionSubtitle(receipt) {
   const signals = (receipt.scanner_evidence ?? []).filter(isRiskSignalEvidence);
@@ -16981,23 +17958,23 @@ function truncate(text2, max) {
 function plainEnglishDescription(receipt) {
   const app = harnessDisplayName(receipt.harness);
   const type = resolveActionType(receipt);
-  const title = resolveActionTitle(receipt);
+  const title2 = resolveActionTitle(receipt);
   const subtitle = resolveActionSubtitle(receipt);
   if (approvalLeftActionStopped(receipt)) {
-    const outcome = `You approved it once, but a one-time approval could not let ${app} run it, so it stayed stopped.`;
-    return subtitle ? `${app} tried to ${infinitiveVerb(type)} ${title}. ${formatSubtitle(subtitle)}${outcome}` : `${app} tried to ${infinitiveVerb(type)} ${title}. ${outcome}`;
+    const outcome2 = `You approved it once, but a one-time approval could not let ${app} run it, so it stayed stopped.`;
+    return subtitle ? `${app} tried to ${infinitiveVerb(type)} ${title2}. ${formatSubtitle(subtitle)}${outcome2}` : `${app} tried to ${infinitiveVerb(type)} ${title2}. ${outcome2}`;
   }
   const action = guardActionPresentation(receipt.policy_decision);
   if (action.disposition === "allowed") {
-    const outcome = action.action === "warn" ? "allowed it with a warning" : "allowed it";
+    const outcome2 = action.action === "warn" ? "allowed it with a warning" : "allowed it";
     if (receipt.user_override !== null) {
-      return subtitle ? `${app} ${pastTenseVerb(type)} ${title}. ${formatSubtitle(subtitle)} You reviewed and ${outcome}.` : `${app} ${pastTenseVerb(type)} ${title}. You reviewed and ${outcome}.`;
+      return subtitle ? `${app} ${pastTenseVerb(type)} ${title2}. ${formatSubtitle(subtitle)} You reviewed and ${outcome2}.` : `${app} ${pastTenseVerb(type)} ${title2}. You reviewed and ${outcome2}.`;
     }
     const automaticOutcome = action.action === "warn" ? "Guard allowed it automatically with a warning." : "Guard allowed it automatically.";
-    return subtitle ? `${app} ${pastTenseVerb(type)} ${title}. ${formatSubtitle(subtitle)} ${automaticOutcome}` : `${app} ${pastTenseVerb(type)} ${title}. ${automaticOutcome}`;
+    return subtitle ? `${app} ${pastTenseVerb(type)} ${title2}. ${formatSubtitle(subtitle)} ${automaticOutcome}` : `${app} ${pastTenseVerb(type)} ${title2}. ${automaticOutcome}`;
   }
   const enforcementCopy = `${guardActionActivityCopy(action.action, "Guard", "it")}.`;
-  return subtitle ? `${app} tried to ${infinitiveVerb(type)} ${title}. ${enforcementCopy} ${formatSubtitle(subtitle)}` : `${app} tried to ${infinitiveVerb(type)} ${title}. ${enforcementCopy}`;
+  return subtitle ? `${app} tried to ${infinitiveVerb(type)} ${title2}. ${enforcementCopy} ${formatSubtitle(subtitle)}` : `${app} tried to ${infinitiveVerb(type)} ${title2}. ${enforcementCopy}`;
 }
 function pastTenseVerb(type) {
   switch (type) {
@@ -17561,8 +18538,8 @@ function requestResolutionBlockReason(item) {
   return null;
 }
 function resolveDecisionV2Title(item) {
-  const title = item.decision_v2_json?.user_title;
-  return title !== void 0 && title.trim().length > 0 ? title : null;
+  const title2 = item.decision_v2_json?.user_title;
+  return title2 !== void 0 && title2.trim().length > 0 ? title2 : null;
 }
 function buildPrimaryReviewAction(item) {
   return {
@@ -17890,11 +18867,11 @@ function computeMetrics(receipts, now2) {
     if (disposition === "allowed") rEntry.allowed++;
     recurringMap.set(name, rEntry);
   }
-  const total = allowed + blocked + reviewed;
-  const topRecurring = Array.from(recurringMap.entries()).map(([name, counts]) => ({ name, ...counts })).sort((a, b) => b.total - a.total).slice(0, 10);
+  const total2 = allowed + blocked + reviewed;
+  const topRecurring = Array.from(recurringMap.entries()).map(([name, counts2]) => ({ name, ...counts2 })).sort((a, b) => b.total - a.total).slice(0, 10);
   const trendBuckets = computeTrendBuckets(receipts, 7);
   const insights = buildInsights(
-    total,
+    total2,
     allowed,
     blocked,
     byHarness,
@@ -17903,7 +18880,7 @@ function computeMetrics(receipts, now2) {
   const periodComparison7d = computePeriodComparison(receipts, 7);
   const periodComparison30d = computePeriodComparison(receipts, 30);
   return {
-    total,
+    total: total2,
     allowed,
     blocked,
     reviewed,
@@ -17917,12 +18894,12 @@ function computeMetrics(receipts, now2) {
     periodComparison30d
   };
 }
-function buildInsights(total, allowed, blocked, byHarness, byCategory) {
+function buildInsights(total2, allowed, blocked, byHarness, byCategory) {
   const insights = [];
   insights.push({
     id: "total",
     label: "Total actions",
-    value: String(total),
+    value: String(total2),
     tone: "blue"
   });
   if (blocked > 0) {
@@ -18010,11 +18987,11 @@ function computePeriodComparison(receipts, days, now2) {
 function nonNegativeNumber(value) {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : 0;
 }
-function isRecord$d(value) {
+function isRecord$g(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function normalizeOperatorHealth(raw) {
-  if (!isRecord$d(raw)) {
+  if (!isRecord$g(raw)) {
     return void 0;
   }
   const state = raw["state"];
@@ -18124,7 +19101,7 @@ const PROTECTION_CHECK_IDS = [
 ];
 const CORE_CHECK_IDS = PROTECTION_CHECK_IDS.filter((checkId) => checkId !== "decision_stream");
 const STABLE_ID$1 = /^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/;
-function isRecord$c(value) {
+function isRecord$f(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function copyForState(state) {
@@ -18157,7 +19134,7 @@ function deriveState(checks) {
   return byId.get("decision_stream")?.status === "pass" ? "protected" : "partial";
 }
 function normalizeCheck(value) {
-  if (!isRecord$c(value)) return null;
+  if (!isRecord$f(value)) return null;
   const checkId = value.check_id;
   const status = value.status;
   const reasonCode = value.reason_code;
@@ -18248,7 +19225,7 @@ function useProtectionPresentationState(health) {
   });
 }
 function normalizeApp(value) {
-  if (!isRecord$c(value)) return null;
+  if (!isRecord$f(value)) return null;
   const harness = value.harness;
   if (typeof harness !== "string" || harness.length > 64 || !STABLE_ID$1.test(harness)) return null;
   const checks = normalizeChecks(value.checks);
@@ -18256,7 +19233,7 @@ function normalizeApp(value) {
   return { harness, ...healthFromChecks(checks) };
 }
 function normalizeProtectionHealth(value) {
-  if (!isRecord$c(value) || value.schema_version !== "guard.protection-health.v1") {
+  if (!isRecord$f(value) || value.schema_version !== "guard.protection-health.v1") {
     return unavailableProtectionHealth();
   }
   const checks = normalizeChecks(value.checks);
@@ -18354,12 +19331,12 @@ function remainingProtectionRepairMessage(health, displayName) {
     message: `${remaining} Open the repair details below for the exact check.`
   };
 }
-function isRecord$b(value) {
+function isRecord$e(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 const REASON_CODE_ID = /^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/;
 function checkReasonMapValue(value) {
-  if (!isRecord$b(value)) return {};
+  if (!isRecord$e(value)) return {};
   const reasons2 = {};
   for (const [checkId, reason] of Object.entries(value)) {
     if (!REASON_CODE_ID.test(checkId) || checkId.length > 96) continue;
@@ -18368,7 +19345,7 @@ function checkReasonMapValue(value) {
   }
   return reasons2;
 }
-function isRecord$a(value) {
+function isRecord$d(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 function stringValue$2(value) {
@@ -18395,7 +19372,7 @@ function normalizeSupplyChainRepairResult(result) {
   const failures = [];
   if (Array.isArray(result.failed_steps)) {
     for (const candidate of result.failed_steps) {
-      if (!isRecord$a(candidate)) continue;
+      if (!isRecord$d(candidate)) continue;
       const parsed = failedStep(candidate);
       if (parsed !== null) failures.push(parsed);
     }
@@ -18403,7 +19380,7 @@ function normalizeSupplyChainRepairResult(result) {
   const remaining = [];
   if (Array.isArray(result.remaining_steps)) {
     for (const candidate of result.remaining_steps) {
-      if (!isRecord$a(candidate)) continue;
+      if (!isRecord$d(candidate)) continue;
       const parsed = remainingStep(candidate);
       if (parsed !== null) remaining.push(parsed);
     }
@@ -18572,7 +19549,7 @@ const MAX_SEGMENT_INDEX = 255;
 const CATALOG_ID$1 = /^command\.[A-Za-z0-9._-]{1,248}$/;
 const DIGEST$4 = /^[0-9a-f]{64}$/;
 const EXECUTABLE = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$/;
-function isRecord$9(value) {
+function isRecord$c(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function boundedText$1(value, limit) {
@@ -18584,7 +19561,7 @@ function catalogId$1(value) {
   return typeof value === "string" && CATALOG_ID$1.test(value) ? value : null;
 }
 function normalizeExtension(raw) {
-  if (!isRecord$9(raw)) return null;
+  if (!isRecord$c(raw)) return null;
   const extensionId = catalogId$1(raw.extension_id);
   const name = boundedText$1(raw.name, 120);
   if (extensionId === null || name === null) return null;
@@ -18595,13 +19572,13 @@ function normalizeExtension(raw) {
 const MAX_RULE_TEXT = 240;
 const MAX_SAFER_ALTERNATIVES = 2;
 function normalizeRule(raw) {
-  if (!isRecord$9(raw)) return null;
+  if (!isRecord$c(raw)) return null;
   const ruleId = catalogId$1(raw.rule_id);
-  const title = raw.title === null || raw.title === void 0 ? null : boundedText$1(raw.title, 120);
+  const title2 = raw.title === null || raw.title === void 0 ? null : boundedText$1(raw.title, 120);
   const severity = boundedText$1(raw.severity, 32);
   if (ruleId === null || severity === null) return null;
-  if (raw.title !== null && raw.title !== void 0 && title === null) return null;
-  const rule2 = { rule_id: ruleId, title, severity };
+  if (raw.title !== null && raw.title !== void 0 && title2 === null) return null;
+  const rule2 = { rule_id: ruleId, title: title2, severity };
   if (raw.description !== void 0) {
     if (raw.description !== null && typeof raw.description !== "string") return null;
     rule2.description = boundedText$1(raw.description, MAX_RULE_TEXT);
@@ -18615,7 +19592,7 @@ function normalizeRule(raw) {
   return rule2;
 }
 function normalizePermission$1(raw) {
-  if (!isRecord$9(raw)) return null;
+  if (!isRecord$c(raw)) return null;
   const permissionId = catalogId$1(raw.permission_id);
   const label = boundedText$1(raw.label, 120);
   if (permissionId === null || label === null || typeof raw.configurable !== "boolean") return null;
@@ -18628,7 +19605,7 @@ function normalizeList(raw, normalize) {
   return items.slice(0, MAX_PER_SEGMENT);
 }
 function normalizeSegment(raw) {
-  if (!isRecord$9(raw)) return null;
+  if (!isRecord$c(raw)) return null;
   const { index } = raw;
   if (typeof index !== "number" || !Number.isInteger(index) || index < 0 || index > MAX_SEGMENT_INDEX) return null;
   const executable = raw.executable === null || raw.executable === void 0 ? null : typeof raw.executable === "string" && EXECUTABLE.test(raw.executable) ? raw.executable : void 0;
@@ -18640,7 +19617,7 @@ function normalizeSegment(raw) {
   return { index, executable, extensions, rules, permissions };
 }
 function normalizeApprovalExtensionCoverage(raw) {
-  if (!isRecord$9(raw) || raw.schema !== APPROVAL_EXTENSION_COVERAGE_SCHEMA) return null;
+  if (!isRecord$c(raw) || raw.schema !== APPROVAL_EXTENSION_COVERAGE_SCHEMA) return null;
   if (typeof raw.catalog_digest !== "string" || !DIGEST$4.test(raw.catalog_digest)) return null;
   if (typeof raw.compound !== "boolean" || !Array.isArray(raw.segments)) return null;
   if (raw.segments.length === 0) return null;
@@ -18691,7 +19668,7 @@ const MAX_PERMISSIONS$1 = 3;
 const CATALOG_ID = /^command\.[A-Za-z0-9._-]{1,248}$/;
 const DIGEST$3 = /^[0-9a-f]{64}$/;
 const CAUTION_REASONS = /* @__PURE__ */ new Set(["critical", "remote_execution", "destructive", "sensitive"]);
-function isRecord$8(value) {
+function isRecord$b(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function boundedText(value, limit) {
@@ -18703,7 +19680,7 @@ function catalogId(value) {
   return typeof value === "string" && CATALOG_ID.test(value) ? value : null;
 }
 function normalizePermission(raw) {
-  if (!isRecord$8(raw)) return null;
+  if (!isRecord$b(raw)) return null;
   const permissionId = catalogId(raw.permission_id);
   const extensionId = catalogId(raw.extension_id);
   const label = boundedText(raw.label, 120);
@@ -18730,7 +19707,7 @@ function normalizePermission(raw) {
   };
 }
 function normalizeApprovalExtensionRecommendation(raw) {
-  if (!isRecord$8(raw) || raw.schema !== RECOMMENDATION_SCHEMA) return null;
+  if (!isRecord$b(raw) || raw.schema !== RECOMMENDATION_SCHEMA) return null;
   if (raw.status !== "available" && raw.status !== "authority_unavailable") return null;
   if (!Array.isArray(raw.permissions) || raw.permissions.length === 0 || raw.permissions.length > MAX_PERMISSIONS$1) {
     return null;
@@ -18797,7 +19774,7 @@ function approvalExtensionRecommendationCopy(recommendation) {
   };
 }
 const RUNTIME_UPGRADE_ADVICE_SCHEMA = "guard.runtime-upgrade-advice.v1";
-function isRecord$7(value) {
+function isRecord$a(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function text$5(value) {
@@ -18806,7 +19783,7 @@ function text$5(value) {
 const MANAGERS = ["nvm", "homebrew", "other"];
 const NODE_DOWNLOAD_URL = "https://nodejs.org/en/download";
 function normalizeRuntimeUpgradeAdvice(raw) {
-  if (!isRecord$7(raw) || raw.schema !== RUNTIME_UPGRADE_ADVICE_SCHEMA || raw.family !== "node") return null;
+  if (!isRecord$a(raw) || raw.schema !== RUNTIME_UPGRADE_ADVICE_SCHEMA || raw.family !== "node") return null;
   const currentVersion = text$5(raw.current_version);
   const currentPath = text$5(raw.current_path);
   const advisoryId = text$5(raw.advisory_id);
@@ -18865,6 +19842,9 @@ function defaultWait(ms) {
     setTimeout(resolve, ms);
   });
 }
+function hasUnsavedWork() {
+  return typeof window !== "undefined" && typeof window.dispatchEvent === "function" && !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+}
 function reloadDocument(reload) {
   if (reload) {
     reload();
@@ -18901,7 +19881,7 @@ function browserSessionStorage() {
     return void 0;
   }
 }
-async function loadWorkspaceModule(loader, options = {}) {
+async function loadWorkspaceModule(loader, options = {}, draftFallback) {
   try {
     return await loader();
   } catch (error) {
@@ -18919,6 +19899,13 @@ async function loadWorkspaceModule(loader, options = {}) {
     }
     const wait = options.wait ?? defaultWait;
     await wait(options.delayMs ?? CHUNK_RELOAD_DELAY_MS);
+    if (draftFallback && hasUnsavedWork()) {
+      try {
+        storage2.removeItem(CHUNK_RELOAD_STORAGE_KEY);
+      } catch {
+      }
+      return draftFallback();
+    }
     if (!reloadDocument(options.reload)) {
       throw error;
     }
@@ -18926,9 +19913,13 @@ async function loadWorkspaceModule(loader, options = {}) {
     });
   }
 }
-function lazyWorkspace(moduleId, loader) {
+function lazyWorkspace(moduleId, loader, draftFallback) {
   const load = async () => {
-    const module = await loadWorkspaceModule(loader, { moduleId, storage: browserSessionStorage() });
+    const module = await loadWorkspaceModule(
+      loader,
+      { moduleId, storage: browserSessionStorage() },
+      draftFallback && (() => ({ default: draftFallback }))
+    );
     return { default: module.default };
   };
   return reactExports.lazy(load);
@@ -18994,12 +19985,6 @@ function observeDashboardBuild(response) {
   if (typeof document !== "undefined" && document.visibilityState === "hidden") {
     reloadWhenIdle();
   }
-}
-function hasUnsavedWork() {
-  if (typeof window === "undefined" || typeof window.dispatchEvent !== "function") {
-    return false;
-  }
-  return !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
 }
 function reloadWhenIdle() {
   if (!dashboardBuildIsStale() || hasUnsavedWork()) {
@@ -19103,8 +20088,8 @@ function decodeBase64Url(part) {
   const padded = part.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(part.length / 4) * 4, "=");
   try {
     const binary = atob(padded);
-    const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
-    return new TextDecoder().decode(bytes);
+    const bytes2 = Uint8Array.from(binary, (character) => character.charCodeAt(0));
+    return new TextDecoder().decode(bytes2);
   } catch {
     return null;
   }
@@ -19117,13 +20102,13 @@ function dashboardSessionScope(token) {
   if (parts.length !== 3) {
     return null;
   }
-  const decoded = decodeBase64Url(parts[1] ?? "");
-  if (decoded === null) {
+  const decoded2 = decodeBase64Url(parts[1] ?? "");
+  if (decoded2 === null) {
     return null;
   }
   let claims;
   try {
-    claims = JSON.parse(decoded);
+    claims = JSON.parse(decoded2);
   } catch {
     return null;
   }
@@ -19524,7 +20509,7 @@ function turnProtectionOnUpdate(snapshot) {
   if (Object.keys(cleared).length > 0) update.harness_postures = cleared;
   return update;
 }
-const CIGAR_APPS = /* @__PURE__ */ new Set(["claude-code", "codex", "pi", "omp", "devin", "muse", "zcode", "kimi", "qoder", "cline"]);
+const CIGAR_APPS = /* @__PURE__ */ new Set(["claude-code", "codex", "pi", "omp", "devin", "muse", "zcode", "kimi", "qoder", "cline", "grok", "copilot", "opencode", "gemini"]);
 function cigarReady(settings) {
   const config2 = settings.context_assistance;
   const requested = config2?.enabled === true && config2.features.agent_context && config2.sources.workspace_documents;
@@ -19658,7 +20643,7 @@ async function peekJson(response) {
     return null;
   }
 }
-function failure(code, message, status = 403) {
+function failure$1(code, message, status = 403) {
   return new Response(JSON.stringify({ error: code, message }), {
     status,
     headers: { "Content-Type": "application/json" }
@@ -19762,7 +20747,7 @@ async function sendWithPulseApproval(send, input, init, timing) {
     return response;
   }
   timing?.onPending?.();
-  const outcome = await waitForPulseApproval(
+  const outcome2 = await waitForPulseApproval(
     send,
     {
       requestId,
@@ -19772,9 +20757,9 @@ async function sendWithPulseApproval(send, input, init, timing) {
     init?.signal,
     timing
   );
-  if (outcome !== "approved") {
-    const [code, message] = OUTCOME_ERRORS[outcome];
-    return failure(code, message, outcome === "error" ? 503 : 403);
+  if (outcome2 !== "approved") {
+    const [code, message] = OUTCOME_ERRORS[outcome2];
+    return failure$1(code, message, outcome2 === "error" ? 503 : 403);
   }
   const { approval_gate_pulse: _defer, approval_password: _password, approval_totp_code: _code, ...rest } = body;
   timing?.onApproved?.();
@@ -19805,7 +20790,7 @@ function nextPulseToasts(current, detail) {
 function dropFinishedPulseToast(current, requestId) {
   return current.filter((entry) => entry.requestId !== requestId || entry.status === "pending");
 }
-function isRecord$6(value) {
+function isRecord$9(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function readString$1(value) {
@@ -19816,26 +20801,26 @@ function readString$1(value) {
   return trimmed.length > 0 ? trimmed : null;
 }
 function isSupplyChainAuditIncomplete(detail) {
-  if (!isRecord$6(detail)) {
+  if (!isRecord$9(detail)) {
     return false;
   }
   return readString$1(detail.audit_status) === "incomplete";
 }
 function resolveSupplyChainAuditFailure(detail) {
-  if (!isRecord$6(detail) || !isSupplyChainAuditIncomplete(detail)) {
+  if (!isRecord$9(detail) || !isSupplyChainAuditIncomplete(detail)) {
     return null;
   }
-  const outcome = readString$1(detail.audit_outcome);
+  const outcome2 = readString$1(detail.audit_outcome);
   const message = readString$1(detail.message);
-  const supplyChain = isRecord$6(detail.supply_chain) ? detail.supply_chain : null;
+  const supplyChain = isRecord$9(detail.supply_chain) ? detail.supply_chain : null;
   const supplyStatus = readString$1(supplyChain?.status);
-  if (outcome === "sync_required" || supplyStatus === "sync_required") {
+  if (outcome2 === "sync_required" || supplyStatus === "sync_required") {
     return message ?? "Guard supply-chain intel is not synced on this device. Run Sync, then audit again.";
   }
-  if (outcome === "inventory_empty") {
+  if (outcome2 === "inventory_empty") {
     return message ?? "Guard found project files but could not index any packages for audit.";
   }
-  if (outcome === "no_project_files") {
+  if (outcome2 === "no_project_files") {
     return message ?? "No supported manifests or lockfiles were found in the audit workspace.";
   }
   if (message !== null) {
@@ -19911,7 +20896,7 @@ function fetchLocalProtectionJson(input, init, timeoutMs, message) {
 async function requestErrorMessage(response, fallback) {
   try {
     const payload = await response.clone().json();
-    if (!isRecord$5(payload)) {
+    if (!isRecord$8(payload)) {
       return fallback;
     }
     const message = payload["message"];
@@ -20097,7 +21082,7 @@ async function probeGuardDaemonHealth(origin) {
     if (!response.ok) {
       return false;
     }
-    if (!isRecord$5(payload)) {
+    if (!isRecord$8(payload)) {
       return false;
     }
     return payload.ok === true && payload.compatibility_version === 2;
@@ -20153,22 +21138,25 @@ function updateReconnectSucceeded(status, options) {
   if (status.current_version !== options.expectedPreviousVersion) {
     return true;
   }
+  if (options.scheduledStartedAt && status.update_attempt_started_at === options.scheduledStartedAt && status.update_attempt_message?.trim()) {
+    return true;
+  }
   return options.sawUpdateInProgress === true;
 }
 function isHexDigest(value) {
   return typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
 }
-function randomHex(bytes) {
-  const value = new Uint8Array(bytes);
+function randomHex(bytes2) {
+  const value = new Uint8Array(bytes2);
   globalThis.crypto.getRandomValues(value);
   return [...value].map((item) => item.toString(16).padStart(2, "0")).join("");
 }
 function hexBytes(value) {
-  const bytes = new Uint8Array(value.length / 2);
+  const bytes2 = new Uint8Array(value.length / 2);
   for (let index = 0; index < value.length; index += 2) {
-    bytes[index / 2] = Number.parseInt(value.slice(index, index + 2), 16);
+    bytes2[index / 2] = Number.parseInt(value.slice(index, index + 2), 16);
   }
-  return bytes;
+  return bytes2;
 }
 function canonicalReconnectPayload(value) {
   const entries = Object.entries(value).sort(([left], [right]) => {
@@ -20203,7 +21191,7 @@ function constantTimeHexEqual(left, right) {
   return difference === 0;
 }
 function parseReconnectAuthorization(payload) {
-  if (!isRecord$5(payload)) {
+  if (!isRecord$8(payload)) {
     return null;
   }
   if (payload["protocol_version"] !== GUARD_DAEMON_RECONNECT_PROTOCOL_VERSION || payload["surface"] !== "dashboard" || !isHexDigest(payload["reconnect_id"]) || !isHexDigest(payload["verifier"]) || !isHexDigest(payload["installation_id"]) || !isHexDigest(payload["guard_home_id"]) || typeof payload["issued_at_ms"] !== "number" || typeof payload["expires_at_ms"] !== "number" || payload["expires_at_ms"] <= payload["issued_at_ms"]) {
@@ -20225,7 +21213,7 @@ function parseReconnectAuthorization(payload) {
   };
 }
 function parseReconnectChallenge(payload, authorization, candidateOrigin, clientNonce) {
-  if (!isRecord$5(payload)) {
+  if (!isRecord$8(payload)) {
     return null;
   }
   const stringFields = ["state_id"];
@@ -20361,7 +21349,7 @@ async function authenticateGuardDaemonCandidate(origin, authorization) {
       guardDaemonReconnectDiagnostic = "dashboard_reconnect_client_proof_rejected";
       return false;
     }
-    if (!isRecord$5(verificationPayload) || verificationPayload["verified"] !== true) {
+    if (!isRecord$8(verificationPayload) || verificationPayload["verified"] !== true) {
       guardDaemonReconnectDiagnostic = "dashboard_reconnect_client_proof_rejected";
       return false;
     }
@@ -20548,7 +21536,7 @@ async function isBusyRefusal(response) {
   }
   try {
     const payload = await response.clone().json();
-    return isRecord$5(payload) && payload["error"] === "native_route_policy_unavailable" && payload["reason_code"] === void 0;
+    return isRecord$8(payload) && payload["error"] === "native_route_policy_unavailable" && payload["reason_code"] === void 0;
   } catch {
     return false;
   }
@@ -20605,6 +21593,9 @@ async function fetchWithGuardAuthOnce(input, init) {
   if (response.status !== 401 || !guardToken || input instanceof Request) {
     return response;
   }
+  if (typeof input === "string" && input.startsWith("/v1/agent-network/broker/") && (await response.clone().json().catch(() => null))?.error === "network_consent_required") {
+    return response;
+  }
   const refreshedGuardToken = await refreshGuardDashboardSession(guardToken, init?.signal);
   if (!refreshedGuardToken || refreshedGuardToken === guardToken) {
     return response;
@@ -20618,6 +21609,12 @@ async function fetchCommandActivityApi(input, init) {
   );
   if (!approvedPath) {
     throw new Error("Invalid command activity API path");
+  }
+  return fetchWithGuardAuth(input, init);
+}
+async function fetchFrictionMetricsApi(input, init) {
+  if (typeof input !== "string" || !/^\/v1\/metrics\/friction\?days=(?:7|30|90)$/.test(input)) {
+    throw new Error("Invalid friction metrics API path");
   }
   return fetchWithGuardAuth(input, init);
 }
@@ -20671,8 +21668,14 @@ async function fetchReleaseFeedApi(input, init) {
   return fetchWithGuardAuth(input, init);
 }
 async function fetchBrowserProtectionApi(input, init) {
-  if (!/^\/v1\/browser\/(?:sessions|grants|drivers|sites|drivers\/connections|(?:grants\/revoke|sites\/(?:forget|block)|drivers\/connect)(?:\/preview)?)$/.test(input)) {
+  if (!/^\/v1\/browser\/(?:sessions|grants|drivers|sites|live|live\/control|drivers\/connections|drivers\/updates|asks\/(?:expired|again)|(?:grants\/revoke|sites\/(?:forget|block)|drivers\/connect)(?:\/preview)?)$/.test(input)) {
     throw new Error("Invalid browser protection API path");
+  }
+  return fetchWithGuardAuth(input, init);
+}
+async function fetchUndoJournalApi(input, init) {
+  if (input !== "/v1/undo" && input !== "/v1/undo/restore") {
+    throw new Error("Invalid undo journal API path");
   }
   return fetchWithGuardAuth(input, init);
 }
@@ -20690,7 +21693,7 @@ function guardAuthHeadersForToken(guardToken) {
   return guardToken ? { "X-Guard-Dashboard-Session": guardToken } : {};
 }
 function parseDashboardSessionToken(payload) {
-  if (!isRecord$5(payload)) {
+  if (!isRecord$8(payload)) {
     return null;
   }
   const dashboardSessionToken = payload["dashboard_session_token"];
@@ -20743,7 +21746,7 @@ function guardAwareHref(href) {
   }
   return `${url.pathname}${url.search}${url.hash}`;
 }
-function isRecord$5(value) {
+function isRecord$8(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 function isGuardActionType(value) {
@@ -20765,7 +21768,7 @@ function isNonEmptyString(value) {
   return typeof value === "string" && value.trim().length > 0;
 }
 function isGuardHarnessActionErrorPayload(value) {
-  return isRecord$5(value) && isNonEmptyString(value["error"]);
+  return isRecord$8(value) && isNonEmptyString(value["error"]);
 }
 function isApprovalPageStatus(value) {
   return value === "pending" || value === "resolved" || value === "all";
@@ -20779,7 +21782,7 @@ function matchingAliasedField(raw, snakeKey, camelKey) {
   return { matches: true, value: hasSnake ? raw[snakeKey] : raw[camelKey] };
 }
 function parseActionEnvelope(raw) {
-  if (!isRecord$5(raw)) {
+  if (!isRecord$8(raw)) {
     return null;
   }
   const allowedActionFields = /* @__PURE__ */ new Set([
@@ -20839,7 +21842,7 @@ function parseActionEnvelope(raw) {
   if (!isStringArray(targetPaths) || !isStringArray(networkHosts) || packageTargets !== void 0 && !isStringArray(packageTargets)) {
     return null;
   }
-  if (!isRecord$5(rawPayloadRedacted)) {
+  if (!isRecord$8(rawPayloadRedacted)) {
     return null;
   }
   const nativeOrigin = parseNativeDecisionSelector(raw["native_origin_receipt"], harness, eventName);
@@ -20891,14 +21894,14 @@ function isRiskSignalV2Array(value) {
     return false;
   }
   return value.every((item) => {
-    if (!isRecord$5(item)) {
+    if (!isRecord$8(item)) {
       return false;
     }
     return isNonEmptyString(item["signal_id"]) && isRiskSignalV2Category(item["category"]) && isRiskSignalV2Severity(item["severity"]) && isDecisionV2Confidence(item["confidence"]) && isNonEmptyString(item["detector"]) && isNonEmptyString(item["title"]) && isNonEmptyString(item["plain_reason"]) && isStringOrNull(item["technical_detail"]) && isStringOrNull(item["evidence_ref"]) && isRiskSignalV2RedactionLevel(item["redaction_level"]) && isStringOrNull(item["false_positive_hint"]) && isStringOrNull(item["advisory_id"]);
   });
 }
 function parseDecisionV2(raw) {
-  if (!isRecord$5(raw)) {
+  if (!isRecord$8(raw)) {
     return null;
   }
   const allowedActionFields = /* @__PURE__ */ new Set(["guard_action", "action"]);
@@ -20934,7 +21937,7 @@ function parseDecisionV2(raw) {
   };
 }
 function parseLegacyPackageActionMetadata(raw) {
-  if (!isRecord$5(raw) || raw["schema_version"] !== void 0 || !("policy_action" in raw) || typeof raw["package_manager"] !== "string" || !isStringArray(raw["package_targets"]) || typeof raw["redacted_command"] !== "string") {
+  if (!isRecord$8(raw) || raw["schema_version"] !== void 0 || !("policy_action" in raw) || typeof raw["package_manager"] !== "string" || !isStringArray(raw["package_targets"]) || typeof raw["redacted_command"] !== "string") {
     return { recognized: false, action: null };
   }
   if (Object.keys(raw).some((key) => isActionBearingKey(key) && key !== "policy_action")) {
@@ -21008,9 +22011,9 @@ function normalizeApprovalRequest(item) {
   const scopeContractVersion = parseOptionalString(item.scope_contract_version);
   const scopeContractDigest = parseOptionalString(item.scope_contract_digest);
   const hasCompleteScopeContract = scopeContractVersion !== null && scopeContractDigest !== null;
-  const rawAllowedByAction = isRecord$5(item.allowed_scopes_by_action) ? item.allowed_scopes_by_action : {};
-  const rawRecommendedByAction = isRecord$5(item.recommended_scope_by_action) ? item.recommended_scope_by_action : {};
-  const rawTaskEligibility = isRecord$5(item.task_capability_eligibility) ? item.task_capability_eligibility : null;
+  const rawAllowedByAction = isRecord$8(item.allowed_scopes_by_action) ? item.allowed_scopes_by_action : {};
+  const rawRecommendedByAction = isRecord$8(item.recommended_scope_by_action) ? item.recommended_scope_by_action : {};
+  const rawTaskEligibility = isRecord$8(item.task_capability_eligibility) ? item.task_capability_eligibility : null;
   const taskReasonCodes = parseStringList(rawTaskEligibility?.reason_codes);
   const taskCapabilityEligibility = typeof rawTaskEligibility?.eligible === "boolean" && taskReasonCodes !== null ? {
     eligible: rawTaskEligibility.eligible,
@@ -21051,7 +22054,7 @@ function normalizeApprovalRequests(items) {
   return items.map(normalizeApprovalRequest);
 }
 function normalizeOptionalApprovalRequest(item) {
-  return isRecord$5(item) ? normalizeApprovalRequest(item) : null;
+  return isRecord$8(item) ? normalizeApprovalRequest(item) : null;
 }
 function normalizeApprovalPage(payload, statusFallback = "pending") {
   recordBusinessQueueReadResult(payload);
@@ -21064,7 +22067,7 @@ function normalizeApprovalPage(payload, statusFallback = "pending") {
   };
 }
 function normalizeQueueSummary(raw, pendingCount) {
-  if (!isRecord$5(raw)) {
+  if (!isRecord$8(raw)) {
     return {
       active_request_id: null,
       next_request_id: null,
@@ -21090,7 +22093,7 @@ function normalizeProcessPathStatus(value) {
   return "missing";
 }
 function normalizePackageManagerProtection(raw) {
-  if (!isRecord$5(raw)) {
+  if (!isRecord$8(raw)) {
     return void 0;
   }
   const pathStatus = raw["path_status"] === "in_path" ? "in_path" : raw["path_status"] === "restart_required" ? "restart_required" : "missing_from_path";
@@ -21115,7 +22118,7 @@ function normalizePackageManagerProtection(raw) {
   };
 }
 function normalizeSupplyChainSnapshot(raw) {
-  if (!isRecord$5(raw)) {
+  if (!isRecord$8(raw)) {
     return void 0;
   }
   const packageManagerProtection = normalizePackageManagerProtection(raw["package_manager_protection"]);
@@ -21127,7 +22130,7 @@ function normalizeSupplyChainSnapshot(raw) {
   };
 }
 function normalizeManagedInstall(raw) {
-  if (!isRecord$5(raw)) {
+  if (!isRecord$8(raw)) {
     return void 0;
   }
   const harness = raw["harness"];
@@ -21136,7 +22139,7 @@ function normalizeManagedInstall(raw) {
   }
   const active = raw["active"] === true;
   const workspace = isStringOrNull(raw["workspace"]) ? raw["workspace"] : null;
-  const manifest = isRecord$5(raw["manifest"]) ? raw["manifest"] : {};
+  const manifest = isRecord$8(raw["manifest"]) ? raw["manifest"] : {};
   const updatedAt = typeof raw["updated_at"] === "string" ? raw["updated_at"] : "";
   return {
     harness,
@@ -21160,11 +22163,11 @@ function normalizeManagedInstalls(raw) {
   return result;
 }
 function normalizeCloudCommandCapability(raw) {
-  if (!isRecord$5(raw)) {
+  if (!isRecord$8(raw)) {
     return void 0;
   }
   const pending = Array.isArray(raw["pending_commands"]) ? raw["pending_commands"].flatMap((item) => {
-    if (!isRecord$5(item)) return [];
+    if (!isRecord$8(item)) return [];
     const id2 = item["id"];
     const operation = item["operation"];
     const issuer = item["issuer"];
@@ -21215,7 +22218,7 @@ function normalizeRuntimeSnapshot(snapshot) {
   };
 }
 function normalizeRuntimeState(raw) {
-  if (!isRecord$5(raw)) {
+  if (!isRecord$8(raw)) {
     return null;
   }
   const sessionId = raw["session_id"];
@@ -21264,21 +22267,21 @@ function isMatchingRuntimeUrl(value, daemonHost, daemonPort) {
   }
 }
 function normalizeQueueCopy(raw) {
-  if (!isRecord$5(raw)) {
+  if (!isRecord$8(raw)) {
     return null;
   }
-  const title = raw["title"];
+  const title2 = raw["title"];
   const body = raw["body"];
-  if (typeof title !== "string" || typeof body !== "string") {
+  if (typeof title2 !== "string" || typeof body !== "string") {
     return null;
   }
-  return { title, body };
+  return { title: title2, body };
 }
 function isCodexResumeStatus(value) {
   return typeof value === "string" && CODEX_RESUME_STATUSES.some((s) => s === value);
 }
 function normalizeCodexResume(raw) {
-  if (!isRecord$5(raw)) {
+  if (!isRecord$8(raw)) {
     return null;
   }
   const status = raw["status"];
@@ -21576,7 +22579,7 @@ async function fetchInventory() {
   const payload = await readJson$1("/v1/inventory");
   return normalizeInventory(payload.items);
 }
-async function fetchSettings() {
+async function fetchSettings(init) {
   if (isGuardDemoMode()) {
     return {
       guard_home: "~/.hol-guard",
@@ -21613,10 +22616,81 @@ async function fetchSettings() {
       }
     };
   }
-  return readJson$1("/v1/settings");
+  return readJson$1("/v1/settings", init);
 }
 async function fetchAgentNetworkStatus() {
   return readJson$1("/v1/agent-network/status");
+}
+async function connectAgentNetworkRelay(pairingCode) {
+  return readJson$1("/v1/agent-network/connect-relay", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ pairing_code: pairingCode })
+  });
+}
+async function createAgentNetworkJoinRequest() {
+  return readJson$1("/v1/agent-network/key-package", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: "{}"
+  });
+}
+async function prepareAgentNetworkInvite(networkId, keyPackage, confirmedRelayUaid) {
+  const result = await fetchWithGuardAuth("/v1/agent-network/members", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      network_id: networkId,
+      key_package: keyPackage,
+      confirmed_relay_uaid: confirmedRelayUaid,
+      deliver_invite: confirmedRelayUaid ? true : void 0
+    })
+  });
+  if (!result.ok) {
+    if (confirmedRelayUaid && result.status === 429) {
+      const payload = await result.json();
+      if (payload && typeof payload === "object" && "error" in payload && payload.error === "network_membership_outbox_full") return "queue_full";
+    }
+    throw new Error("Invite failed");
+  }
+  const response = await result.json();
+  return {
+    relayEnabled: response.relay_enabled === true,
+    inviteQueued: response.invite_queued === true,
+    relayQueued: response.relay_queued !== false,
+    invite: {
+      ...response.invite,
+      mls_welcome: response.welcome,
+      mls_ratchet_tree: response.ratchet_tree,
+      mls_material_signature: response.mls_material_signature
+    },
+    membershipUpdate: {
+      network_id: response.network_id,
+      commit: response.commit,
+      mls_commit_signature: response.mls_commit_signature
+    }
+  };
+}
+async function applyAgentNetworkMembershipUpdate(update) {
+  return readJson$1("/v1/agent-network/commits", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(update)
+  });
+}
+function refreshAgentNetworkKeys(networkId, epoch) {
+  return readJson$1(
+    "/v1/agent-network/commits/rekey",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ network_id: networkId, mls_epoch: epoch })
+    }
+  );
+}
+async function listAgentNetworkMembershipUpdates(networkId) {
+  const query = new URLSearchParams({ network_id: networkId });
+  return readJson$1(`/v1/agent-network/membership-updates?${query}`);
 }
 async function createAgentNetwork(displayName) {
   return readJson$1("/v1/agent-network/networks", {
@@ -21625,31 +22699,69 @@ async function createAgentNetwork(displayName) {
     body: JSON.stringify({ display_name: displayName })
   });
 }
-async function joinAgentNetwork(invite, confirmedOwnerFingerprint) {
-  return readJson$1("/v1/agent-network/join", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ...invite, confirmed_owner_fingerprint_sha256: confirmedOwnerFingerprint })
+async function fetchAgentNetworkContextProposals() {
+  return readJson$1("/v1/agent-network/context/proposals", {
+    signal: AbortSignal.timeout(2e4)
   });
 }
-async function fetchAgentNetworkContextProposals() {
-  return readJson$1("/v1/agent-network/context/proposals");
+function prepareAgentNetworkContext(input) {
+  return readJson$1("/v1/agent-network/encrypt", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      network_id: input.networkId,
+      context_documents: {
+        sender: input.sender,
+        recipient_key_id: input.recipientKeyId,
+        package_id: input.packageId,
+        disclosure_class: input.disclosure ?? "summary",
+        expires_at: input.expiresAt,
+        documents: [{ id: "context-note", text: input.text, start_line: 1 }]
+      }
+    })
+  });
 }
-async function updateAgentNetworkContextProposal(packageId, action, reason) {
+function previewAgentNetworkContext(packageId, signal) {
+  return readJson$1(
+    `/v1/agent-network/context/proposals/${encodeURIComponent(packageId)}/preview`,
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}", signal, cache: "no-store" }
+  );
+}
+async function updateAgentNetworkContextProposal(packageId, action, ciphertext_digest, reason) {
   return readJson$1(`/v1/agent-network/context/proposals/${encodeURIComponent(packageId)}/${action}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({})
+    body: JSON.stringify({ ciphertext_digest, reason })
   });
 }
-async function fetchAgentNetworkWork() {
-  return readJson$1("/v1/agent-network/work");
+class AgentNetworkContextApprovalStaleError extends Error {
+  constructor() {
+    super("This approval expired. Review and approve the note again before sending.");
+    this.name = "AgentNetworkContextApprovalStaleError";
+  }
 }
-async function updateAgentNetworkWork(workId, action, body = {}) {
-  return readJson$1(`/v1/agent-network/work/${encodeURIComponent(workId)}/${action}`, {
+async function submitAgentNetworkHookEffect(effect) {
+  const response = await fetchWithGuardAuth("/v1/agent-network/hooks/effect", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body)
+    body: JSON.stringify(effect)
+  });
+  if (response.status === 409) throw new AgentNetworkContextApprovalStaleError();
+  if (response.status === 429) return "rate_limited";
+  if (!response.ok) throw new Error(await requestErrorMessage(response, "Guard is waiting for relay confirmation."));
+  return response.json();
+}
+async function fetchAgentNetworkWork() {
+  return readJson$1("/v1/agent-network/work", {
+    signal: AbortSignal.timeout(2e4)
+  });
+}
+async function updateAgentNetworkWork(workId, action) {
+  return readJson$1(`/v1/agent-network/work/${encodeURIComponent(workId)}/${action}`, {
+    method: "POST",
+    signal: AbortSignal.timeout(2e4),
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({})
   });
 }
 async function fetchAgentNetworkAgents() {
@@ -21658,6 +22770,7 @@ async function fetchAgentNetworkAgents() {
 async function registerAgentNetworkAgent(input) {
   return readJson$1("/v1/agent-network/agents", {
     method: "POST",
+    signal: AbortSignal.timeout(2e4),
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input)
   });
@@ -21665,12 +22778,17 @@ async function registerAgentNetworkAgent(input) {
 async function updateAgentNetworkAgent(agentId, action, body = {}) {
   return readJson$1(`/v1/agent-network/agents/${encodeURIComponent(agentId)}/${action}`, {
     method: "POST",
+    signal: AbortSignal.timeout(2e4),
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body)
   });
 }
 async function fetchAgentNetworkAudit() {
-  return readJson$1("/v1/agent-network/audit");
+  const audit = await readJson$1("/v1/agent-network/audit");
+  if (!Array.isArray(audit?.items) || !audit.items.every(
+    (event) => event && [event.event_id, event.action, event.target_digest, event.outcome, event.at].every((field) => typeof field === "string")
+  )) throw new Error("Invalid Cluster audit response");
+  return audit;
 }
 async function fetchAgentNetworkRecovery() {
   return readJson$1("/v1/agent-network/recovery");
@@ -21844,7 +22962,7 @@ async function fetchReceipts() {
   return normalizeReceipts(payload.items);
 }
 function normalizeReceiptAnalyticsBucket(raw) {
-  if (!isRecord$5(raw)) return null;
+  if (!isRecord$8(raw)) return null;
   const dateKey = raw["date_key"];
   const label = raw["label"];
   if (typeof dateKey !== "string" || typeof label !== "string") return null;
@@ -21857,13 +22975,13 @@ function normalizeReceiptAnalyticsBucket(raw) {
   };
 }
 function normalizeReceiptAnalytics(raw) {
-  if (!isRecord$5(raw)) return null;
+  if (!isRecord$8(raw)) return null;
   const dailyRaw = raw["daily_activity"];
   const trendRaw = raw["trend_buckets"];
   const harnessRaw = raw["by_harness"];
   const artifactRaw = raw["top_artifacts"];
   const daily_activity = Array.isArray(dailyRaw) ? dailyRaw.map((entry) => {
-    if (!isRecord$5(entry) || typeof entry["date_key"] !== "string") return null;
+    if (!isRecord$8(entry) || typeof entry["date_key"] !== "string") return null;
     return {
       date_key: entry["date_key"],
       total: isNonNegativeNumber(entry["total"]) ? entry["total"] : 0
@@ -21871,7 +22989,7 @@ function normalizeReceiptAnalytics(raw) {
   }).filter((entry) => entry !== null) : [];
   const trend_buckets = Array.isArray(trendRaw) ? trendRaw.map(normalizeReceiptAnalyticsBucket).filter((entry) => entry !== null) : [];
   const by_harness = Array.isArray(harnessRaw) ? harnessRaw.map((entry) => {
-    if (!isRecord$5(entry) || typeof entry["harness"] !== "string") return null;
+    if (!isRecord$8(entry) || typeof entry["harness"] !== "string") return null;
     return {
       harness: entry["harness"],
       total: isNonNegativeNumber(entry["total"]) ? entry["total"] : 0,
@@ -21880,7 +22998,7 @@ function normalizeReceiptAnalytics(raw) {
     };
   }).filter((entry) => entry !== null) : [];
   const top_artifacts = Array.isArray(artifactRaw) ? artifactRaw.map((entry) => {
-    if (!isRecord$5(entry) || typeof entry["name"] !== "string") return null;
+    if (!isRecord$8(entry) || typeof entry["name"] !== "string") return null;
     return {
       name: entry["name"],
       total: isNonNegativeNumber(entry["total"]) ? entry["total"] : 0,
@@ -22004,7 +23122,7 @@ async function publishInsightsShare(input) {
   throw new Error("Invalid insights share response");
 }
 function normalizeGuardCloudConnectStatus(value) {
-  if (!isRecord$5(value)) {
+  if (!isRecord$8(value)) {
     return { connect_required: false, connect_flow: null };
   }
   return {
@@ -22332,7 +23450,7 @@ async function resolveRequestWithQueueResult(input) {
     let payload2 = null;
     try {
       const candidate = await response.clone().json();
-      payload2 = isRecord$5(candidate) ? candidate : null;
+      payload2 = isRecord$8(candidate) ? candidate : null;
     } catch {
       payload2 = null;
     }
@@ -22443,9 +23561,9 @@ async function repairProtectionCheck(checkId) {
   });
   const payload = await response.json().catch(() => null);
   if (!response.ok) {
-    throw new GuardProtectionRepairError(response.status, isRecord$5(payload) ? payload : null);
+    throw new GuardProtectionRepairError(response.status, isRecord$8(payload) ? payload : null);
   }
-  if (!isRecord$5(payload) || payload.repaired !== true || payload.repair_scope !== "local_integrity" || !Array.isArray(payload.check_ids)) {
+  if (!isRecord$8(payload) || payload.repaired !== true || payload.repair_scope !== "local_integrity" || !Array.isArray(payload.check_ids)) {
     throw new Error("Guard returned an invalid protection repair result.");
   }
   return {
@@ -22456,7 +23574,7 @@ async function repairProtectionCheck(checkId) {
   };
 }
 function normalizeGuardUpdateVersionCheck(raw) {
-  const value = isRecord$5(raw) ? raw : {};
+  const value = isRecord$8(raw) ? raw : {};
   return {
     source: stringValue$1(value.source) ?? "pypi",
     status: stringValue$1(value.status) ?? "unavailable",
@@ -22466,7 +23584,7 @@ function normalizeGuardUpdateVersionCheck(raw) {
   };
 }
 function normalizeGuardUpdateStatus(raw, fallbackReleaseChannel = null) {
-  const value = isRecord$5(raw) ? raw : {};
+  const value = isRecord$8(raw) ? raw : {};
   const versionCheck = normalizeGuardUpdateVersionCheck(value.version_check);
   const currentVersion = stringValue$1(value.current_version) ?? versionCheck.current_version ?? "unknown";
   const latestVersion = stringValue$1(value.latest_version) ?? versionCheck.latest_version;
@@ -22484,6 +23602,7 @@ function normalizeGuardUpdateStatus(raw, fallbackReleaseChannel = null) {
     update_suppressed: value.update_suppressed === true ? true : void 0,
     retry_command: typeof value.retry_command === "string" ? value.retry_command : void 0,
     update_attempt_message: typeof value.update_attempt_message === "string" ? value.update_attempt_message : void 0,
+    update_attempt_started_at: stringValue$1(value.update_attempt_started_at) ?? void 0,
     release_channel: isGuardUpdateChannel(value.release_channel) ? value.release_channel : fallbackReleaseChannel ?? "stable",
     update_mode: value.update_mode === "ask" || value.update_mode === "off" ? value.update_mode : "automatic"
   };
@@ -22507,7 +23626,7 @@ async function fetchGuardUpdateStatus() {
     });
   }
   const payload = await readJson$1("/v1/update/status", { cache: "no-store" });
-  const declaredChannel = isRecord$5(payload) && isGuardUpdateChannel(payload.release_channel) ? payload.release_channel : null;
+  const declaredChannel = isRecord$8(payload) && isGuardUpdateChannel(payload.release_channel) ? payload.release_channel : null;
   const status = normalizeGuardUpdateStatus(payload, readRememberedGuardUpdateChannel());
   if (declaredChannel) {
     rememberGuardUpdateChannel(declaredChannel);
@@ -22534,6 +23653,7 @@ async function scheduleGuardUpdate(options) {
   }
   return {
     scheduled: booleanValue$1(payload.scheduled),
+    started_at: stringValue$1(payload.started_at) ?? void 0,
     message: stringValue$1(payload.message) ?? void 0,
     error: stringValue$1(payload.error) ?? void 0
   };
@@ -22595,7 +23715,7 @@ async function setGuardUpdateMode(mode, proof) {
   });
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
-    const value = isRecord$5(payload) ? payload : {};
+    const value = isRecord$8(payload) ? payload : {};
     throw new Error(stringValue$1(value.message) ?? `Update preference failed with ${response.status}`);
   }
   return fetchGuardUpdateStatus();
@@ -22614,10 +23734,10 @@ async function setGuardUpdateChannel(channel, proof) {
   });
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
-    const value = isRecord$5(payload) ? payload : {};
+    const value = isRecord$8(payload) ? payload : {};
     throw new Error(stringValue$1(value.message) ?? `Update channel failed with ${response.status}`);
   }
-  const declaredChannel = isRecord$5(payload) && isGuardUpdateChannel(payload.release_channel) ? payload.release_channel : channel;
+  const declaredChannel = isRecord$8(payload) && isGuardUpdateChannel(payload.release_channel) ? payload.release_channel : channel;
   rememberGuardUpdateChannel(declaredChannel);
   return normalizeGuardUpdateStatus(payload, declaredChannel);
 }
@@ -22677,7 +23797,7 @@ function numberValue(value) {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 function normalizePackageFirewallEntitlement(value) {
-  const record2 = isRecord$5(value) ? value : {};
+  const record2 = isRecord$8(value) ? value : {};
   return {
     allowed: booleanValue$1(record2.allowed),
     reason: stringValue$1(record2.reason) ?? "unknown",
@@ -22687,7 +23807,7 @@ function normalizePackageFirewallEntitlement(value) {
   };
 }
 function normalizePackageFirewallReceipt(value) {
-  if (!isRecord$5(value)) {
+  if (!isRecord$8(value)) {
     return null;
   }
   const id2 = stringValue$1(value.id);
@@ -22700,7 +23820,7 @@ function normalizePackageFirewallReceipt(value) {
   return { id: id2, operation, status, timestamp: timestamp2 };
 }
 function normalizePackageFirewallActions(value) {
-  if (!isRecord$5(value)) {
+  if (!isRecord$8(value)) {
     return {};
   }
   const allowedStates = /* @__PURE__ */ new Set([
@@ -22717,7 +23837,7 @@ function normalizePackageFirewallActions(value) {
   return Object.fromEntries(entries);
 }
 function normalizePackageFirewallCliFallback(value) {
-  if (!isRecord$5(value)) {
+  if (!isRecord$8(value)) {
     return null;
   }
   const fallback = {};
@@ -22740,23 +23860,23 @@ function normalizePackageFirewallCliFallback(value) {
   return Object.keys(fallback).length > 0 ? fallback : null;
 }
 function normalizePackageFirewallConnectFlow(value) {
-  if (!isRecord$5(value)) {
+  if (!isRecord$8(value)) {
     return null;
   }
   const state = value.state;
   if (state !== "idle" && state !== "starting" && state !== "running" && state !== "failed") {
     return null;
   }
-  const title = stringValue$1(value.title);
+  const title2 = stringValue$1(value.title);
   const detail = stringValue$1(value.detail);
   const actionLabel = stringValue$1(value.action_label);
   const connectUrl = stringValue$1(value.connect_url);
-  if (title === null || detail === null || actionLabel === null || connectUrl === null) {
+  if (title2 === null || detail === null || actionLabel === null || connectUrl === null) {
     return null;
   }
   return {
     state,
-    title,
+    title: title2,
     detail,
     action_label: actionLabel,
     connect_url: connectUrl,
@@ -22797,7 +23917,7 @@ function readLastInterceptProofAtByManager(status) {
     readPackageShimField(status, "last_test_at", "lastTestAt")
   ];
   for (const source of sources) {
-    if (!isRecord$5(source)) {
+    if (!isRecord$8(source)) {
       continue;
     }
     for (const [manager, timestamp2] of Object.entries(source)) {
@@ -22845,9 +23965,9 @@ function normalizePackageShimEntry(manager, detail, pathStatus, coverage) {
   };
 }
 function normalizePackageShimEntries(value, supportedManagers, pathStatus) {
-  const status = isRecord$5(value) ? value : {};
+  const status = isRecord$8(value) ? value : {};
   const managerDetailsValue = readPackageShimField(status, "manager_details", "managerDetails");
-  const detailRows = Array.isArray(managerDetailsValue) ? managerDetailsValue.filter(isRecord$5) : [];
+  const detailRows = Array.isArray(managerDetailsValue) ? managerDetailsValue.filter(isRecord$8) : [];
   const detailByManager = /* @__PURE__ */ new Map();
   for (const detail of detailRows) {
     const manager = stringValue$1(detail.manager);
@@ -22864,7 +23984,7 @@ function normalizePackageShimEntries(value, supportedManagers, pathStatus) {
   const bypassesValue = readPackageShimField(status, "bypasses", "bypasses");
   if (Array.isArray(bypassesValue)) {
     for (const entry of bypassesValue) {
-      if (!isRecord$5(entry)) {
+      if (!isRecord$8(entry)) {
         continue;
       }
       const manager = stringValue$1(entry.manager);
@@ -22907,9 +24027,9 @@ function actionResultSummary(operation, detail) {
   return `${operation} completed.`;
 }
 function normalizePackageFirewallStatus(value) {
-  const record2 = isRecord$5(value) ? value : {};
+  const record2 = isRecord$8(value) ? value : {};
   const supportedManagers = normalizeStringArray(record2.supported_managers);
-  const shimStatus = isRecord$5(record2.package_shims) ? record2.package_shims : {};
+  const shimStatus = isRecord$8(record2.package_shims) ? record2.package_shims : {};
   const installedManagers = readPackageShimStringArray(shimStatus, "installed_managers", "installedManagers");
   const activeManagers = readPackageShimStringArray(shimStatus, "active_managers", "activeManagers");
   const missingManagers = readPackageShimStringArray(shimStatus, "missing_managers", "missingManagers");
@@ -22961,8 +24081,8 @@ function normalizePackageFirewallStatus(value) {
   };
 }
 function normalizePackageFirewallAction(value) {
-  const record2 = isRecord$5(value) ? value : {};
-  const result = isRecord$5(record2.result) ? record2.result : {};
+  const record2 = isRecord$8(value) ? value : {};
+  const result = isRecord$8(record2.result) ? record2.result : {};
   const operation = stringValue$1(record2.operation) ?? "unknown";
   return {
     entitlement: normalizePackageFirewallEntitlement(record2.entitlement),
@@ -23045,7 +24165,7 @@ async function activatePackageFirewallRuntime() {
   if (response.ok) {
     return;
   }
-  if (isRecord$5(payloadBody) && typeof payloadBody.message === "string" && payloadBody.message.trim()) {
+  if (isRecord$8(payloadBody) && typeof payloadBody.message === "string" && payloadBody.message.trim()) {
     throw new Error(payloadBody.message);
   }
   throw new Error("Unable to activate package protection.");
@@ -23190,7 +24310,7 @@ async function repairSupplyChainProtection(credentials) {
       isGuardHarnessActionErrorPayload(payloadBody) ? payloadBody : null
     );
   }
-  if (!isRecord$5(payloadBody) || !isRecord$5(payloadBody.result)) {
+  if (!isRecord$8(payloadBody) || !isRecord$8(payloadBody.result)) {
     throw new Error("Guard returned an invalid supply-chain repair result.");
   }
   const result = payloadBody.result;
@@ -23210,7 +24330,7 @@ function normalizeMcpPolicyStatus(value) {
   return "pending";
 }
 function normalizeMcpPolicyApplyResult(value) {
-  const record2 = isRecord$5(value) ? value : {};
+  const record2 = isRecord$8(value) ? value : {};
   const inserted = record2["inserted"];
   const replaced = record2["replaced"];
   return {
@@ -23222,7 +24342,7 @@ function asStringList(value) {
   return Array.isArray(value) ? value.filter((item) => typeof item === "string") : [];
 }
 function normalizeMcpPolicyWritePlan(value) {
-  const record2 = isRecord$5(value) ? value : {};
+  const record2 = isRecord$8(value) ? value : {};
   return {
     additions: asStringList(record2["additions"]),
     replacements: asStringList(record2["replacements"]),
@@ -23230,7 +24350,7 @@ function normalizeMcpPolicyWritePlan(value) {
   };
 }
 function normalizeMcpPolicySemanticDiff(value) {
-  const record2 = isRecord$5(value) ? value : {};
+  const record2 = isRecord$8(value) ? value : {};
   const additionCount = record2["additionCount"];
   const replacementCount = record2["replacementCount"];
   const removalCount = record2["removalCount"];
@@ -23241,7 +24361,7 @@ function normalizeMcpPolicySemanticDiff(value) {
   };
 }
 function normalizeMcpPolicyRequest(raw) {
-  const record2 = isRecord$5(raw) ? raw : {};
+  const record2 = isRecord$8(raw) ? raw : {};
   const expectedPolicyGeneration = record2["expectedPolicyGeneration"];
   return {
     requestId: typeof record2["requestId"] === "string" ? record2["requestId"] : "",
@@ -23297,7 +24417,7 @@ async function resolveMcpPolicyRequest(input) {
       isGuardHarnessActionErrorPayload(payloadBody) ? payloadBody : null
     );
   }
-  const record2 = isRecord$5(payloadBody) ? payloadBody : {};
+  const record2 = isRecord$8(payloadBody) ? payloadBody : {};
   return {
     resolved: record2["resolved"] === true,
     requestId: typeof record2["requestId"] === "string" ? record2["requestId"] : "",
@@ -23324,7 +24444,7 @@ async function beginApprovalGatePulseEnrollment(payload) {
     let code = null;
     try {
       const refused = await response.clone().json();
-      code = isRecord$5(refused) ? refused["error"] : null;
+      code = isRecord$8(refused) ? refused["error"] : null;
     } catch {
       code = null;
     }
@@ -23607,7 +24727,10 @@ function safeCloudConnectUrl(value) {
   if (!value) return null;
   try {
     const url = new URL(value);
-    if (!url.hostname || url.username || url.password) return null;
+    if (!url.hostname || url.username || url.password || url.hash) return null;
+    for (const key of url.searchParams.keys()) {
+      if (/^(?:code|token|access_token|refresh_token|id_token|api_key|relay_bearer|client_secret|code_verifier)$/i.test(key)) return null;
+    }
     const host = url.hostname.toLowerCase();
     const approvedHttps = url.protocol === "https:" && (host === "hol.org" || host.endsWith(".hol.org"));
     const localHttp = url.protocol === "http:" && LOOPBACK_HOSTS.has(host);
@@ -23623,11 +24746,11 @@ class CloudRequestTimeoutError extends Error {
     this.name = "CloudRequestTimeoutError";
   }
 }
-function isRecord$4(value) {
+function isRecord$7(value) {
   return typeof value === "object" && value !== null;
 }
 function connectFlowFromPayload(value) {
-  if (!isRecord$4(value)) return null;
+  if (!isRecord$7(value)) return null;
   const connectUrl = typeof value.connect_url === "string" ? safeCloudConnectUrl(value.connect_url) : null;
   if (!connectUrl) return null;
   return {
@@ -23643,7 +24766,7 @@ function connectFlowFromPayload(value) {
   };
 }
 function parseGuardCloudConnectHttp(status, payload) {
-  const record2 = isRecord$4(payload) ? payload : {};
+  const record2 = isRecord$7(payload) ? payload : {};
   const dashboardUrl = typeof record2.dashboard_url === "string" ? safeCloudConnectUrl(record2.dashboard_url) : null;
   if (status === 409 && record2.error === "guard_cloud_connect_not_required") {
     return {
@@ -23665,13 +24788,13 @@ function parseGuardCloudConnectHttp(status, payload) {
     dashboard_url: dashboardUrl
   };
 }
-async function readCloudConnect(method, signal) {
+async function readCloudConnect(method, signal, enrollment = false) {
   const response = await fetchGuardApi("/v1/cloud/connect", {
     method,
     signal,
     ...method === "POST" ? {
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({})
+      body: JSON.stringify(enrollment ? { network_enrollment: true } : {})
     } : {}
   });
   let payload = null;
@@ -23680,7 +24803,11 @@ async function readCloudConnect(method, signal) {
   } catch {
     payload = null;
   }
-  return parseGuardCloudConnectHttp(response.status, payload);
+  const status = parseGuardCloudConnectHttp(response.status, payload);
+  if (enrollment && (!status.connect_required || !isRecord$7(payload) || !isRecord$7(payload.connect_flow) || payload.connect_flow.purpose !== "network_enrollment")) {
+    throw new Error("Guard could not verify the Clusters sign-in. Try again.");
+  }
+  return status;
 }
 async function withCloudRequestTimeout(request2, parentSignal) {
   if (parentSignal?.aborted) {
@@ -23705,6 +24832,9 @@ async function withCloudRequestTimeout(request2, parentSignal) {
     globalThis.clearTimeout(timeout);
     parentSignal?.removeEventListener("abort", abort);
   }
+}
+function startNetworkConsent(signal) {
+  return startOrRecoverCloudConnect(signal, (method, next) => readCloudConnect(method, next, true));
 }
 async function startOrRecoverCloudConnect(signal, readConnect = readCloudConnect) {
   try {
@@ -24176,6 +25306,19 @@ function ProofStrip(props) {
     ] }, item.label);
   }) });
 }
+function SegmentedControl(props) {
+  return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5", children: props.options.map((opt) => /* @__PURE__ */ jsxRuntimeExports.jsx(
+    "button",
+    {
+      type: "button",
+      "aria-pressed": props.value === opt.value,
+      onClick: () => props.onChange(opt.value),
+      className: `rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${props.value === opt.value ? "bg-white text-brand-dark shadow-sm" : "text-slate-500 hover:text-brand-dark"}`,
+      children: opt.label
+    },
+    opt.value
+  )) });
+}
 function TabBar(props) {
   return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { role: "tablist", className: "flex flex-wrap gap-1 rounded-lg border border-slate-200 bg-slate-50 p-0.5", children: props.tabs.map((tab) => /* @__PURE__ */ jsxRuntimeExports.jsx(
     "button",
@@ -24210,11 +25353,11 @@ function approvalGateIsLocked(gate, nowMs = Date.now()) {
 function approvalGateRequiredForResolution(gate, action, scope) {
   return gate?.enabled === true && (action === "allow" || scope === "global" || gate.strict_all_decisions === true);
 }
-function approvalGateCooldownLabel(seconds) {
-  if (seconds === 0) return "Every approval";
-  if (seconds === 900) return "15 minutes";
-  if (seconds === 3600) return "1 hour";
-  return `${seconds} seconds`;
+function approvalGateCooldownLabel(seconds2) {
+  if (seconds2 === 0) return "Every approval";
+  if (seconds2 === 900) return "15 minutes";
+  if (seconds2 === 3600) return "1 hour";
+  return `${seconds2} seconds`;
 }
 function requiresApprovalPasswordPrompt(cooldownActive, strictAllDecisions, selectedScope) {
   if (selectedScope === "global") {
@@ -24500,7 +25643,7 @@ function AlphaChannelDialog({
   onApprovalTotpCodeChange,
   confirmButtonRef
 }) {
-  const title = useAlpha ? "Return to stable updates" : "Try alpha updates";
+  const title2 = useAlpha ? "Return to stable updates" : "Try alpha updates";
   const description = useAlpha ? "Stable updates receive the most thoroughly tested Guard releases. You can enable alpha updates again whenever you need early access." : "Alpha releases arrive before stable builds. They can include unfinished changes and may require a restart.";
   const confirmLabel = useAlpha ? "Use stable updates" : "Enable alpha updates";
   const confirmDisabled = pending || approvalGate?.enabled === true && isApprovalProofSubmitDisabled(approvalGate, { approvalPassword, approvalTotpCode }, false);
@@ -24511,7 +25654,7 @@ function AlphaChannelDialog({
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("form", { onSubmit: handleSubmit, className: "rounded-lg bg-white shadow-xl", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-start justify-between gap-4 border-b border-slate-100 px-5 py-4", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { className: "text-base font-semibold text-brand-dark", children: title }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { className: "text-base font-semibold text-brand-dark", children: title2 }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-sm leading-relaxed text-brand-dark/70", children: description })
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(
@@ -24729,6 +25872,9 @@ function updateHelpCopy(status, phase, errorMessage, embeddedInDesktop = false) 
       return status.update_attempt_message;
     }
     return "Automatic update already ran but this install is still behind the latest release.";
+  }
+  if (status?.update_attempt_message) {
+    return status.update_attempt_message;
   }
   if (status?.update_available) {
     if (embeddedInDesktop) {
@@ -25041,7 +26187,7 @@ function useGuardUpdate(options) {
     };
   }, [enabled, refreshUpdateStatus]);
   const waitForReconnect = reactExports.useCallback(
-    async (expectedPreviousVersion, expectedLatestVersion, authorization) => {
+    async (expectedPreviousVersion, expectedLatestVersion, authorization, scheduledStartedAt) => {
       reconnectStartedAt.current = Date.now();
       let sawUpdateInProgress = false;
       while (Date.now() - (reconnectStartedAt.current ?? Date.now()) < RECONNECT_TIMEOUT_MS) {
@@ -25050,7 +26196,8 @@ function useGuardUpdate(options) {
             expectedPreviousVersion,
             expectedLatestVersion,
             sawUpdateInProgress,
-            authorization
+            authorization,
+            scheduledStartedAt
           });
           if (!reconnectResult) {
             throw new Error("Guard daemon not found");
@@ -25108,7 +26255,8 @@ function useGuardUpdate(options) {
         const redirected = await waitForReconnect(
           params.expectedPreviousVersion,
           params.expectedLatestVersion,
-          reconnectAuthorization
+          reconnectAuthorization,
+          scheduleResult.started_at
         );
         if (!redirected) {
           window.location.reload();
@@ -25425,11 +26573,11 @@ const SHELL_NAV_ITEMS = [
     badge: "Alpha"
   },
   {
-    href: "/networks",
-    label: "Networks",
-    shortLabel: "Networks",
-    description: "Endpoint-encrypted agent collaboration",
-    view: "networks",
+    href: "/clusters",
+    label: "Clusters",
+    shortLabel: "Clusters",
+    description: "Manage local Swarm agents and encrypted Clusters",
+    view: "clusters",
     group: "primary",
     icon: HiMiniGlobeAlt,
     badge: "Alpha"
@@ -25536,8 +26684,13 @@ function navigationItemForView(view) {
 function isNavigationItemActive(item, view) {
   return item.view === canonicalNavigationView(view);
 }
-function mobilePrimaryNavigationItems() {
-  return SHELL_NAV_ITEMS.filter((item) => MOBILE_PRIMARY_VIEWS.has(item.view));
+const standaloneItems = SHELL_NAV_ITEMS.filter((item) => item.view !== "clusters");
+const nestedItems = SHELL_NAV_ITEMS.filter((item) => item.view !== "swarm").map((item) => item.view === "clusters" ? { ...item, href: "/swarm" } : item);
+function visibleNavigationItems(networkAvailable = false) {
+  return networkAvailable ? nestedItems : standaloneItems;
+}
+function mobilePrimaryNavigationItems(networkAvailable = false) {
+  return visibleNavigationItems(networkAvailable).filter((item) => MOBILE_PRIMARY_VIEWS.has(item.view));
 }
 function isMobilePrimaryView(view) {
   return MOBILE_PRIMARY_VIEWS.has(canonicalNavigationView(view));
@@ -25649,7 +26802,9 @@ function useNavigationDrawerFocus(open, dialogRef, closeButtonRef, onClose) {
       document.querySelectorAll('[data-navigation-surface="persistent"], .guard-shell-content')
     );
     persistentSurfaces.forEach((surface) => surface.setAttribute("inert", ""));
-    const focusFrame = window.requestAnimationFrame(() => closeButtonRef.current?.focus());
+    const focusFrame = window.requestAnimationFrame(() => {
+      if (!dialogRef.current?.contains(document.activeElement)) closeButtonRef.current?.focus();
+    });
     const handleKeyDown = (event) => {
       if (event.key === "Escape") {
         if (Number(document.documentElement.dataset.guardModalOpen ?? 0) > 0) {
@@ -25748,7 +26903,7 @@ function NavigationDrawer(props) {
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "guard-navigation-drawer__body", children: [
             NAVIGATION_GROUPS.map((group) => /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { "aria-labelledby": `guard-navigation-group-${group.id}`, children: [
               /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { id: `guard-navigation-group-${group.id}`, children: group.label }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("nav", { "aria-label": `${group.label} sections`, children: SHELL_NAV_ITEMS.filter((item) => item.group === group.id && (item.view !== "networks" || props.networkAvailable === true)).map((item) => /* @__PURE__ */ jsxRuntimeExports.jsx(
+              /* @__PURE__ */ jsxRuntimeExports.jsx("nav", { "aria-label": `${group.label} sections`, children: visibleNavigationItems(props.networkAvailable).filter((item) => item.group === group.id).map((item) => /* @__PURE__ */ jsxRuntimeExports.jsx(
                 NavigationLink,
                 {
                   item,
@@ -25960,7 +27115,7 @@ function PersistentSidebar(props) {
               "data-navigation-group": group.id,
               children: [
                 /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "guard-shell-sidebar__group-label guard-shell-sidebar__expanded-only", children: group.label }),
-                SHELL_NAV_ITEMS.filter((item) => item.group === group.id && (item.view !== "networks" || props.networkAvailable === true)).map((item) => /* @__PURE__ */ jsxRuntimeExports.jsx(
+                visibleNavigationItems(props.networkAvailable).filter((item) => item.group === group.id).map((item) => /* @__PURE__ */ jsxRuntimeExports.jsx(
                   NavigationLink,
                   {
                     item,
@@ -26054,7 +27209,7 @@ function MobileBottomNavigation(props) {
       "data-testid": "mobile-bottom-navigation",
       "data-navigation-surface": "persistent",
       children: [
-        mobilePrimaryNavigationItems().filter((item) => item.view !== "networks" || props.networkAvailable === true).map((item) => /* @__PURE__ */ jsxRuntimeExports.jsx(
+        mobilePrimaryNavigationItems(props.networkAvailable).map((item) => /* @__PURE__ */ jsxRuntimeExports.jsx(
           NavigationLink,
           {
             item,
@@ -26089,13 +27244,14 @@ function MobileBottomNavigation(props) {
     }
   );
 }
-function ShellNavigation(props) {
+function ShellNavigation(input) {
+  const props = input.networkAvailable && input.view === "swarm" ? { ...input, view: "clusters" } : input;
   const [drawerOpen, setDrawerOpen] = reactExports.useState(false);
   const openDrawer = reactExports.useCallback(() => setDrawerOpen(true), []);
   const closeDrawer = reactExports.useCallback(() => setDrawerOpen(false), []);
   reactExports.useEffect(() => {
     setDrawerOpen(false);
-  }, [props.view]);
+  }, [input.view, input.networkAvailable]);
   reactExports.useEffect(() => {
     const persistentQuery = window.matchMedia("(min-width: 48rem)");
     const expandedQuery = window.matchMedia("(min-width: 80rem)");
@@ -26167,11 +27323,11 @@ function useReceiptAnalytics(enabled) {
   }, [enabled]);
   return state;
 }
-function formatBlockedShare(blocked, total) {
-  if (!(total > 0) || !(blocked > 0)) {
+function formatBlockedShare(blocked, total2) {
+  if (!(total2 > 0) || !(blocked > 0)) {
     return null;
   }
-  const percent = blocked / total * 100;
+  const percent = blocked / total2 * 100;
   if (percent < 1) {
     return "<1% of recorded actions";
   }
@@ -26218,7 +27374,7 @@ function receiptUtcDateKey(iso) {
   }
   return `${parsed.getUTCFullYear()}-${String(parsed.getUTCMonth() + 1).padStart(2, "0")}-${String(parsed.getUTCDate()).padStart(2, "0")}`;
 }
-function filterByTime(receipts, time, day, now2) {
+function filterByTime(receipts, time2, day, now2) {
   const base = /* @__PURE__ */ new Date();
   const startOfToday = new Date(base.getFullYear(), base.getMonth(), base.getDate());
   const startOfYesterday = new Date(startOfToday);
@@ -26232,14 +27388,14 @@ function filterByTime(receipts, time, day, now2) {
   if (day) {
     return receipts.filter((r) => receiptUtcDateKey(r.timestamp) === day);
   }
-  if (time === "all") return receipts;
+  if (time2 === "all") return receipts;
   return receipts.filter((r) => {
     const d = new Date(r.timestamp);
-    if (time === "today") return d >= startOfToday;
-    if (time === "yesterday") return d >= startOfYesterday && d < startOfToday;
-    if (time === "week") return d >= startOfWeek;
-    if (time === "last7d") return d >= startOfLast7d;
-    if (time === "last30d") return d >= startOfLast30d;
+    if (time2 === "today") return d >= startOfToday;
+    if (time2 === "yesterday") return d >= startOfYesterday && d < startOfToday;
+    if (time2 === "week") return d >= startOfWeek;
+    if (time2 === "last7d") return d >= startOfLast7d;
+    if (time2 === "last30d") return d >= startOfLast30d;
     return true;
   });
 }
@@ -26273,13 +27429,13 @@ function filterBySearch(receipts, search) {
     const receiptId = r.receipt_id.toLowerCase();
     const harness = r.harness.toLowerCase();
     const caps = (r.capabilities_summary ?? "").toLowerCase();
-    const changed = (r.changed_capabilities ?? []).join(" ").toLowerCase();
+    const changed2 = (r.changed_capabilities ?? []).join(" ").toLowerCase();
     const provenance = (r.provenance_summary ?? "").toLowerCase();
     const scope = (r.source_scope ?? "").toLowerCase();
     const decision = (r.policy_decision ?? "").toLowerCase();
     const hashRaw = (r.artifact_hash ?? "").toLowerCase();
     const hashNormalized = hashRaw.replace(/^sha256:/, "");
-    return name.includes(q) || id2.includes(q) || receiptId.includes(q) || harness.includes(q) || caps.includes(q) || changed.includes(q) || provenance.includes(q) || scope.includes(q) || decision.includes(q) || hashRaw.startsWith(q) || hashNormalized.includes(q);
+    return name.includes(q) || id2.includes(q) || receiptId.includes(q) || harness.includes(q) || caps.includes(q) || changed2.includes(q) || provenance.includes(q) || scope.includes(q) || decision.includes(q) || hashRaw.startsWith(q) || hashNormalized.includes(q);
   });
 }
 function filterBySourceScope(receipts, sourceScope) {
@@ -26378,7 +27534,7 @@ const VALID_SORT = [
 const VALID_VIEW = ["actions", "commands", "insights", "apps", "export", "story", "categories"];
 const OWNED_PARAMS = ["search", "time", "decision", "harness", "category", "sourceScope", "day", "sort", "view", "selected"];
 function parseEvidenceUrlState(params) {
-  const time = params.get("time");
+  const time2 = params.get("time");
   const decision = params.get("decision");
   const sort = params.get("sort");
   const view = params.get("view");
@@ -26386,7 +27542,7 @@ function parseEvidenceUrlState(params) {
   const resolvedView = VALID_VIEW.includes(view) ? view : DEFAULT_FILTER_STATE.view;
   return {
     search: params.get("search") ?? DEFAULT_FILTER_STATE.search,
-    time: VALID_TIME.includes(time) ? time : DEFAULT_FILTER_STATE.time,
+    time: VALID_TIME.includes(time2) ? time2 : DEFAULT_FILTER_STATE.time,
     decision: VALID_DECISION.includes(decision) ? decision : DEFAULT_FILTER_STATE.decision,
     harness: params.get("harness") ?? DEFAULT_FILTER_STATE.harness,
     category: params.get("category") ?? DEFAULT_FILTER_STATE.category,
@@ -26786,8 +27942,8 @@ function EvidenceFilterBar({
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-[11px] text-slate-400", children: isFiltered ? `${filteredCount} of ${totalCount} shown` : `${totalCount} total` })
   ] });
 }
-function hasMore(page, pageSize, total) {
-  return (page + 1) * pageSize < total;
+function hasMore(page, pageSize, total2) {
+  return (page + 1) * pageSize < total2;
 }
 function DecisionBadge({ decision, userOverride = null }) {
   if (approvalLeftActionStopped({ user_override: userOverride })) {
@@ -27195,7 +28351,7 @@ function SelectMenu(props) {
   const listId = id2 + "-listbox";
   const optionId = (index) => id2 + "-option-" + index;
   const button2 = reactExports.useRef(null);
-  const list = reactExports.useRef(null);
+  const list2 = reactExports.useRef(null);
   const typed = reactExports.useRef({ text: "", at: 0 });
   const [open, setOpen] = reactExports.useState(false);
   const [active, setActive] = reactExports.useState(-1);
@@ -27234,7 +28390,7 @@ function SelectMenu(props) {
     if (!open) return;
     const close = (event) => {
       const target2 = event.target;
-      if (!button2.current?.contains(target2) && !list.current?.contains(target2)) hide();
+      if (!button2.current?.contains(target2) && !list2.current?.contains(target2)) hide();
     };
     document.addEventListener("pointerdown", close);
     return () => document.removeEventListener("pointerdown", close);
@@ -27330,7 +28486,7 @@ function SelectMenu(props) {
     /* @__PURE__ */ jsxRuntimeExports.jsx(
       "ul",
       {
-        ref: list,
+        ref: list2,
         id: listId,
         role: "listbox",
         tabIndex: -1,
@@ -27423,7 +28579,7 @@ function shouldResumeTurnOn(requestedAt, now2, status, plan, approvalRequired) {
   if (!status || status.effective_enabled || plan?.kind !== "run") return false;
   return !(approvalRequired && plan.approval);
 }
-const record$6 = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+const record$8 = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const digest$7 = (value) => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 const timestamp = (value) => value === null || typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 const keys = /* @__PURE__ */ new Set([
@@ -27445,7 +28601,7 @@ const keys = /* @__PURE__ */ new Set([
   "send_boundary_atomicity"
 ]);
 function isContextExecutionObservation(value) {
-  if (!record$6(value) || Object.keys(value).length !== keys.size || Object.keys(value).some((key) => !keys.has(key))) return false;
+  if (!record$8(value) || Object.keys(value).length !== keys.size || Object.keys(value).some((key) => !keys.has(key))) return false;
   return value.schema === "guard-cigar-native-execution-observation.v1" && value.data_role === true && typeof value.effect_id === "string" && /^execution:[a-f0-9]{64}$/.test(value.effect_id) && digest$7(value.snapshot_id) && typeof value.scope_id === "string" && /^scope:[a-f0-9]{64}$/.test(value.scope_id) && (value.execution_reference === null || digest$7(value.execution_reference)) && ["prepared", "not_dispatched", "dispatch_acknowledged", "completed", "outcome_unknown"].includes(String(value.phase)) && value.source_qualification === "captured_native_facts_only" && timestamp(value.SDK_checked_at_ms) && timestamp(value.native_barrier_checked_at_ms) && typeof value.context_eligible_at_last_check === "boolean" && typeof value.association_applied === "boolean" && typeof value.native_dispatch_acknowledged === "boolean" && (value.reason === null || ["captured_native_binding_changed", "context_revoked_expired_or_unavailable", "native_operation_already_recorded"].includes(String(value.reason))) && value.approval_grant === false && value.send_boundary_atomicity === false && (!value.association_applied || value.native_dispatch_acknowledged && value.context_eligible_at_last_check && value.native_barrier_checked_at_ms !== null) && (value.phase !== "not_dispatched" || !value.native_dispatch_acknowledged) && (value.phase !== "dispatch_acknowledged" || value.native_dispatch_acknowledged);
 }
 const PEP440_VERSION = /^(?:[0-9]+!)?[0-9]+(?:\.[0-9]+)*(?:(?:a|b|rc)[0-9]+)?(?:\.post[0-9]+)?(?:\.dev[0-9]+)?(?:\+[a-z0-9]+(?:[._-][a-z0-9]+)*)?$/i;
@@ -27462,13 +28618,13 @@ function isCigarReleaseBinding(value) {
   if (!object$3(value) || !isCigarBuildIdentity(value.identity)) return false;
   return identifier(value.profile_id) && identifier(value.adapter_id) && Number.isSafeInteger(value.adapter_revision) && Number(value.adapter_revision) >= 1 && Number(value.adapter_revision) <= 65535 && digest$6(value.profile_sha256) && typeof value.platform === "string" && ["darwin-arm64", "darwin-x64", "linux-x64-gnu", "linux-arm64-gnu", "linux-x64-musl", "linux-arm64-musl", "win32-x64"].includes(value.platform);
 }
-const record$5 = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+const record$7 = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const text$4 = (value, max = 256) => typeof value === "string" && value.length <= max;
 const digest$5 = (value) => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 const revision = (value) => typeof value === "string" && /^[1-9][0-9]{0,19}$/.test(value);
 const version$1 = (value) => Array.isArray(value) && value.length === 3 && value.every((part) => Number.isSafeInteger(part) && part >= 0 && part <= 65535);
 function config(value) {
-  if (!record$5(value) || value.schema_version !== 1 || typeof value.enabled !== "boolean" || !text$4(value.runtime_id, 128) || !["low_memory", "balanced", "custom"].includes(String(value.resource_profile)) || !record$5(value.features) || !record$5(value.sources) || !record$5(value.storage) || !record$5(value.limits)) return false;
+  if (!record$7(value) || value.schema_version !== 1 || typeof value.enabled !== "boolean" || !text$4(value.runtime_id, 128) || !["low_memory", "balanced", "custom"].includes(String(value.resource_profile)) || !record$7(value.features) || !record$7(value.sources) || !record$7(value.storage) || !record$7(value.limits)) return false;
   const { features, sources, storage: storage2, limits } = value;
   return ["review_briefs", "agent_context", "shared_agents"].every((key) => typeof features[key] === "boolean") && (features.execution_context === void 0 || typeof features.execution_context === "boolean") && ["native_policy_facts", "sanitized_receipt_facts", "workspace_documents"].every((key) => typeof sources[key] === "boolean") && text$4(sources.source_set_id, 128) && (storage2.mode === "memory" || storage2.mode === "sqlite") && Number.isSafeInteger(storage2.retention_hours) && ["context_tokens", "reserve_tokens", "max_active_workspaces", "idle_shutdown_seconds"].every((key) => Number.isSafeInteger(limits[key]));
 }
@@ -27476,13 +28632,13 @@ function engineLabel(facts) {
   return facts.schema === "guard-cigar-builtin.v1" ? "Built into Guard" : "Python " + facts.version.join(".");
 }
 function runtime(value) {
-  if (!record$5(value) || value.schema !== "guard-cigar-runtime-status.v1" || !record$5(value.interpreter)) return false;
+  if (!record$7(value) || value.schema !== "guard-cigar-runtime-status.v1" || !record$7(value.interpreter)) return false;
   const facts = value.interpreter;
   const builtinFacts = facts.schema === "guard-cigar-builtin.v1" && facts.implementation === "guard-builtin" && facts.abi === "none" && value.adapter_id === "guard-cigar-builtin-v1";
   return (facts.schema === "guard-cigar-interpreter.v1" || builtinFacts) && version$1(facts.version) && ["implementation", "release_level", "abi", "platform"].every((key) => text$4(facts[key])) && typeof facts.free_threaded === "boolean" && typeof facts.debug_build === "boolean" && isCigarProducerVersion(value.package_version) && text$4(value.protocol) && (value.core_version === void 0 || isCigarCoreLabel(value.core_version)) && (value.release === void 0 || isCigarReleaseBinding(value.release) && value.package_version === value.release.identity.sdk_version && value.core_version === value.release.identity.core_version && value.adapter_id === value.release.adapter_id && value.adapter_revision === value.release.adapter_revision) && digest$5(value.package_fingerprint) && digest$5(value.worker_fingerprint) && Array.isArray(value.features) && value.features.length <= 64 && value.features.every((item) => text$4(item, 64)) && typeof value.compile_verified === "boolean" && typeof value.active === "boolean" && (value.shared_compile_verified === void 0 || typeof value.shared_compile_verified === "boolean") && (value.persistence_compile_verified === void 0 || typeof value.persistence_compile_verified === "boolean") && (value.execution_handoff_verified === void 0 || typeof value.execution_handoff_verified === "boolean");
 }
 function installation(value) {
-  if (!record$5(value) || !text$4(value.runtime_id, 128) || !["local_candidate", "guard_qualified", "guard_builtin"].includes(String(value.qualification)) || !text$4(value.platform) || !digest$5(value.worker_fingerprint)) return false;
+  if (!record$7(value) || !text$4(value.runtime_id, 128) || !["local_candidate", "guard_qualified", "guard_builtin"].includes(String(value.qualification)) || !text$4(value.platform) || !digest$5(value.worker_fingerprint)) return false;
   if (value.qualification === "guard_builtin") {
     return value.runtime_id === "builtin" && value.builtin === true && value.python_version === null && value.managed === false && value.build_id === null && isCigarProducerVersion(value.sdk_version) && isCigarCoreLabel(value.core_version) && text$4(value.adapter_id, 128) && value.adapter_revision === 1;
   }
@@ -27493,16 +28649,16 @@ function installation(value) {
   return value.qualification === "guard_qualified" ? value.managed && typeof value.build_id === "string" && value.build_id === value.build_id.trim() && /^[a-z0-9_:-]{1,128}$/i.test(value.build_id) : !value.managed && value.build_id === null;
 }
 function parseContextAssistanceStatus(value) {
-  if (!record$5(value) || value.schema !== "guard-context-assistance-status.v2" || !["off", "unavailable", "checking", "ready"].includes(String(value.availability)) || typeof value.requested_enabled !== "boolean" || typeof value.effective_enabled !== "boolean" || !config(value.preferences) || !config(value.effective_preferences) || !revision(value.generation) || !(value.restriction === null || text$4(value.restriction)) || typeof value.verification_permitted !== "boolean" || !(value.diagnostic === null || text$4(value.diagnostic)) || !(value.runtime === null || runtime(value.runtime)) || !(value.last_check === null || runtime(value.last_check)) || !(value.qualification === null || ["local_candidate", "guard_qualified"].includes(String(value.qualification))) || !(value.capabilities === void 0 || record$5(value.capabilities) && typeof value.capabilities.shared_agents === "boolean" && typeof value.capabilities.private_persistence === "boolean" && (value.capabilities.execution_context === void 0 || typeof value.capabilities.execution_context === "boolean")) || !(value.execution_ready === void 0 || typeof value.execution_ready === "boolean") || !(value.execution_observations === void 0 || value.execution_observations === null || Array.isArray(value.execution_observations) && value.execution_observations.length <= 32 && value.execution_observations.every(isContextExecutionObservation)) || !(value.installation_options === null || Array.isArray(value.installation_options) && value.installation_options.length <= 9 && value.installation_options.every(installation)) || !(value.job === null || record$5(value.job) && revision(value.job.id) && (value.job.operation === "activate" || value.job.operation === "recheck") && (value.job.phase === "verifying" || value.job.phase === "cancelling"))) {
+  if (!record$7(value) || value.schema !== "guard-context-assistance-status.v2" || !["off", "unavailable", "checking", "ready"].includes(String(value.availability)) || typeof value.requested_enabled !== "boolean" || typeof value.effective_enabled !== "boolean" || !config(value.preferences) || !config(value.effective_preferences) || !revision(value.generation) || !(value.restriction === null || text$4(value.restriction)) || typeof value.verification_permitted !== "boolean" || !(value.diagnostic === null || text$4(value.diagnostic)) || !(value.runtime === null || runtime(value.runtime)) || !(value.last_check === null || runtime(value.last_check)) || !(value.qualification === null || ["local_candidate", "guard_qualified"].includes(String(value.qualification))) || !(value.capabilities === void 0 || record$7(value.capabilities) && typeof value.capabilities.shared_agents === "boolean" && typeof value.capabilities.private_persistence === "boolean" && (value.capabilities.execution_context === void 0 || typeof value.capabilities.execution_context === "boolean")) || !(value.execution_ready === void 0 || typeof value.execution_ready === "boolean") || !(value.execution_observations === void 0 || value.execution_observations === null || Array.isArray(value.execution_observations) && value.execution_observations.length <= 32 && value.execution_observations.every(isContextExecutionObservation)) || !(value.installation_options === null || Array.isArray(value.installation_options) && value.installation_options.length <= 9 && value.installation_options.every(installation)) || !(value.job === null || record$7(value.job) && revision(value.job.id) && (value.job.operation === "activate" || value.job.operation === "recheck") && (value.job.phase === "verifying" || value.job.phase === "cancelling"))) {
     throw new Error("Context assistance returned an incompatible status. Update Guard and check again.");
   }
   if (value.qualification === "guard_qualified") {
     const checked = value.runtime ?? value.last_check;
-    if (!record$5(checked) || !isCigarReleaseBinding(checked.release)) {
+    if (!record$7(checked) || !isCigarReleaseBinding(checked.release)) {
       throw new Error("Context assistance did not provide a qualified release identity. Check again.");
     }
   }
-  if (value.requested_enabled !== value.preferences.enabled || value.effective_enabled && (value.availability !== "ready" || !value.requested_enabled || !value.effective_preferences.enabled || !value.verification_permitted || !record$5(value.runtime) || value.runtime.active !== true || value.runtime.compile_verified !== true || value.effective_preferences.features.shared_agents && value.runtime.shared_compile_verified !== true || value.effective_preferences.storage.mode === "sqlite" && (value.runtime.persistence_compile_verified !== true || !record$5(value.capabilities) || value.capabilities.private_persistence !== true)) || value.availability === "ready" && !value.effective_enabled || value.execution_ready === true && (!value.effective_enabled || value.effective_preferences.features.execution_context !== true || !value.effective_preferences.sources.native_policy_facts || !record$5(value.capabilities) || value.capabilities.execution_context !== true || !record$5(value.runtime) || value.runtime.execution_handoff_verified !== true)) {
+  if (value.requested_enabled !== value.preferences.enabled || value.effective_enabled && (value.availability !== "ready" || !value.requested_enabled || !value.effective_preferences.enabled || !value.verification_permitted || !record$7(value.runtime) || value.runtime.active !== true || value.runtime.compile_verified !== true || value.effective_preferences.features.shared_agents && value.runtime.shared_compile_verified !== true || value.effective_preferences.storage.mode === "sqlite" && (value.runtime.persistence_compile_verified !== true || !record$7(value.capabilities) || value.capabilities.private_persistence !== true)) || value.availability === "ready" && !value.effective_enabled || value.execution_ready === true && (!value.effective_enabled || value.effective_preferences.features.execution_context !== true || !value.effective_preferences.sources.native_policy_facts || !record$7(value.capabilities) || value.capabilities.execution_context !== true || !record$7(value.runtime) || value.runtime.execution_handoff_verified !== true)) {
     throw new Error("Context assistance did not provide a current readiness proof. Check again.");
   }
   return value;
@@ -27615,10 +28771,10 @@ function ContextBriefView({ brief, scope }) {
     ] })
   ] });
 }
-const count$2 = (value, max) => Number.isSafeInteger(value) && Number(value) >= 0 && Number(value) <= max;
+const count$5 = (value, max) => Number.isSafeInteger(value) && Number(value) >= 0 && Number(value) <= max;
 function parseSavedEvidence(value) {
   const v = value;
-  if (!v || typeof v !== "object" || Array.isArray(v) || v.schema !== "guard-cigar-saved-evidence.v1" || !["empty", "saved", "busy", "repair_required", "unavailable", "unsupported"].includes(String(v.status)) || v.max_slots !== 8 || v.max_bytes !== 553648128 || v.authority_restored !== false || v.storage !== "private_posix_files" || !(v.diagnostic === null || typeof v.diagnostic === "string" && /^[a-z0-9_]{1,160}$/.test(v.diagnostic)) || !["slots", "active_slots", "unresolved_writes", "invalid_records", "expired_slots"].every((k) => v[k] === null || count$2(v[k], 8)) || !(v.bytes === null || count$2(v.bytes, 553648128)) || v.slots !== null && ["active_slots", "unresolved_writes", "invalid_records", "expired_slots"].some((k) => v[k] !== null && Number(v[k]) > Number(v.slots)) || ["empty", "saved"].includes(String(v.status)) && (v.diagnostic !== null || v.slots === null || v.bytes === null || Number(v.invalid_records) !== 0 || Number(v.unresolved_writes) !== 0 || ["active_slots", "unresolved_writes", "invalid_records", "expired_slots"].some((k) => v[k] === null) || (v.status === "empty" ? v.slots !== 0 || v.bytes !== 0 : Number(v.slots) === 0)) || !["empty", "saved"].includes(String(v.status)) && v.diagnostic === null) {
+  if (!v || typeof v !== "object" || Array.isArray(v) || v.schema !== "guard-cigar-saved-evidence.v1" || !["empty", "saved", "busy", "repair_required", "unavailable", "unsupported"].includes(String(v.status)) || v.max_slots !== 8 || v.max_bytes !== 553648128 || v.authority_restored !== false || v.storage !== "private_posix_files" || !(v.diagnostic === null || typeof v.diagnostic === "string" && /^[a-z0-9_]{1,160}$/.test(v.diagnostic)) || !["slots", "active_slots", "unresolved_writes", "invalid_records", "expired_slots"].every((k) => v[k] === null || count$5(v[k], 8)) || !(v.bytes === null || count$5(v.bytes, 553648128)) || v.slots !== null && ["active_slots", "unresolved_writes", "invalid_records", "expired_slots"].some((k) => v[k] !== null && Number(v[k]) > Number(v.slots)) || ["empty", "saved"].includes(String(v.status)) && (v.diagnostic !== null || v.slots === null || v.bytes === null || Number(v.invalid_records) !== 0 || Number(v.unresolved_writes) !== 0 || ["active_slots", "unresolved_writes", "invalid_records", "expired_slots"].some((k) => v[k] === null) || (v.status === "empty" ? v.slots !== 0 || v.bytes !== 0 : Number(v.slots) === 0)) || !["empty", "saved"].includes(String(v.status)) && v.diagnostic === null) {
     throw new ContextAssistanceApiError("saved_evidence_payload_invalid", "Guard returned incompatible saved-data status. Refresh or update Guard.");
   }
   return value;
@@ -27634,7 +28790,7 @@ function savedEvidenceCopy(value) {
 const object$2 = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const text$3 = (value) => typeof value === "string";
 const digest$4 = (value) => text$3(value) && /^[a-f0-9]{64}$/.test(value);
-const count$1 = (value) => Number.isSafeInteger(value) && value >= 0;
+const count$4 = (value) => Number.isSafeInteger(value) && value >= 0;
 function invalid$3() {
   throw new ContextAssistanceApiError("workspace_payload_invalid", "CIGAR sent back something this page does not understand. Refresh and try again.");
 }
@@ -27642,17 +28798,20 @@ function validContextBrokerRevision(value) {
   return object$2(value) && digest$4(value.epoch) && text$3(value.version) && /^(0|[1-9][0-9]{0,19})$/.test(value.version) && (value.version.length < 20 || value.version <= "18446744073709551615");
 }
 function parseContextScope(value) {
-  if (!object$2(value) || !text$3(value.scope_id) || !text$3(value.workspace) || !text$3(value.app) || !digest$4(value.policy_revision) || !count$1(value.retained_contexts) || typeof value.revoked !== "boolean" || !Array.isArray(value.sources) || value.sources.length > 32 || !value.sources.every((source) => object$2(source) && text$3(source.source_id) && text$3(source.path) && digest$4(source.sha256) && count$1(source.documents))) invalid$3();
+  if (!object$2(value) || !text$3(value.scope_id) || !text$3(value.workspace) || !text$3(value.app) || !digest$4(value.policy_revision) || !count$4(value.retained_contexts) || typeof value.revoked !== "boolean" || !Array.isArray(value.sources) || value.sources.length > 32 || !value.sources.every((source) => object$2(source) && text$3(source.source_id) && text$3(source.path) && digest$4(source.sha256) && count$4(source.documents))) invalid$3();
   if (value.native_policy_facts !== void 0 && typeof value.native_policy_facts !== "boolean") invalid$3();
+  if (value.network_context_admission !== void 0 && typeof value.network_context_admission !== "boolean") invalid$3();
+  if (value.network_execution_verified !== void 0 && typeof value.network_execution_verified !== "boolean") invalid$3();
+  if (value.network_context_workspace_id != null && typeof value.network_context_workspace_id !== "string") invalid$3();
   if (value.sharing !== void 0) {
     const sharing = value.sharing;
-    if (!object$2(sharing) || !["private_graph", "private_broker", "shared_broker"].includes(String(sharing.mode)) || !object$2(sharing.notes) || typeof sharing.notes.read !== "boolean" || typeof sharing.notes.propose !== "boolean" || sharing.notes.propose && !sharing.notes.read || !count$1(sharing.notes.documents) || sharing.notes.documents > 32 || !(sharing.notes.revision === null || validContextBrokerRevision(sharing.notes.revision)) || (sharing.mode === "shared_broker" ? sharing.client_lease_seconds !== 300 : sharing.client_lease_seconds !== null || sharing.notes.read || sharing.notes.propose)) invalid$3();
+    if (!object$2(sharing) || !["private_graph", "private_broker", "shared_broker"].includes(String(sharing.mode)) || !object$2(sharing.notes) || typeof sharing.notes.read !== "boolean" || typeof sharing.notes.propose !== "boolean" || sharing.notes.propose && !sharing.notes.read || !count$4(sharing.notes.documents) || sharing.notes.documents > 32 || !(sharing.notes.revision === null || validContextBrokerRevision(sharing.notes.revision)) || (sharing.mode === "shared_broker" ? sharing.client_lease_seconds !== 300 : sharing.client_lease_seconds !== null || sharing.notes.read || sharing.notes.propose)) invalid$3();
   }
-  if (value.receipt_window !== void 0 && (!object$2(value.receipt_window) || typeof value.receipt_window.enabled !== "boolean" || !count$1(value.receipt_window.retained) || value.receipt_window.retained > 16 || !text$3(value.receipt_window.dropped) || !/^(0|[1-9][0-9]{0,19})$/.test(value.receipt_window.dropped) || value.receipt_window.coverage !== "bounded_recent_native_receipts")) invalid$3();
+  if (value.receipt_window !== void 0 && (!object$2(value.receipt_window) || typeof value.receipt_window.enabled !== "boolean" || !count$4(value.receipt_window.retained) || value.receipt_window.retained > 16 || !text$3(value.receipt_window.dropped) || !/^(0|[1-9][0-9]{0,19})$/.test(value.receipt_window.dropped) || value.receipt_window.coverage !== "bounded_recent_native_receipts")) invalid$3();
   return value;
 }
 function parseContextBrief(value) {
-  if (!object$2(value) || value.schema !== "guard-cigar-context-brief.v1" || value.data_role !== true || !digest$4(value.snapshot_id) || !text$3(value.policy_revision) || !count$1(value.graph_revision) || !text$3(value.rendered) || value.rendered.length > 262144 || !count$1(value.rendered_tokens) || !Array.isArray(value.excerpts) || value.excerpts.length > 16 || !value.excerpts.every((excerpt) => object$2(excerpt) && text$3(excerpt.text) && Array.isArray(excerpt.citations)) || !Array.isArray(value.citations) || value.citations.length > 1024 || !value.citations.every((citation) => object$2(citation) && text$3(citation.source) && text$3(citation.node_id) && count$1(citation.start_line) && citation.start_line > 0 && count$1(citation.end_line) && citation.end_line >= citation.start_line && digest$4(citation.document_digest))) invalid$3();
+  if (!object$2(value) || value.schema !== "guard-cigar-context-brief.v1" || value.data_role !== true || !digest$4(value.snapshot_id) || !text$3(value.policy_revision) || !count$4(value.graph_revision) || !text$3(value.rendered) || value.rendered.length > 262144 || !count$4(value.rendered_tokens) || !Array.isArray(value.excerpts) || value.excerpts.length > 16 || !value.excerpts.every((excerpt) => object$2(excerpt) && text$3(excerpt.text) && Array.isArray(excerpt.citations)) || !Array.isArray(value.citations) || value.citations.length > 1024 || !value.citations.every((citation) => object$2(citation) && text$3(citation.source) && text$3(citation.node_id) && count$4(citation.start_line) && citation.start_line > 0 && count$4(citation.end_line) && citation.end_line >= citation.start_line && digest$4(citation.document_digest))) invalid$3();
   return value;
 }
 function refusal(code, action, status, maxActiveWorkspaces) {
@@ -27689,19 +28848,20 @@ function refusalFromBody(body, action, status, maxActiveWorkspaces) {
 }
 async function ask(route, input, proof, signal) {
   if (isGuardDemoMode()) throw new ContextAssistanceApiError("demo_unavailable", "Context sources require a local Guard installation.");
-  const timeout = AbortSignal.timeout(12e3);
-  const response = await fetchWithGuardAuth(`/v1/context-assistance/${route}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    cache: "no-store",
-    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-    body: JSON.stringify({
-      input,
-      ...proof?.currentPassword ? { approval_password: proof.currentPassword } : {},
-      ...proof?.totpCode ? { approval_totp_code: proof.totpCode } : {}
-    })
-  });
-  const body = await response.json().catch(() => null);
+  const { response, body } = await withLocalProtectionDeadline(async (timeout, deadline) => {
+    const response2 = await fetchWithGuardAuth(`/v1/context-assistance/${route}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      cache: "no-store",
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+      body: JSON.stringify({
+        input,
+        ...proof?.currentPassword ? { approval_password: proof.currentPassword } : {},
+        ...proof?.totpCode ? { approval_totp_code: proof.totpCode } : {}
+      })
+    }, { onPending: deadline.pause, onApproved: deadline.restart });
+    return { response: response2, body: await response2.json().catch(() => null) };
+  }, 12e3, "Guard did not finish the CIGAR request in time.");
   if (!response.ok) {
     const { code, message } = refusalFromBody(body, String(input.action), response.status);
     throw new ContextAssistanceApiError(code, message);
@@ -27719,7 +28879,7 @@ async function grantContextWorkspace(workspace, sources, proof, signal, app = "d
 }
 async function listContextAgentSessions(signal) {
   const result = await ask("workspace", { action: "list_agents" }, void 0, signal);
-  if (!Array.isArray(result.agent_sessions) || result.agent_sessions.length > 8 || !result.agent_sessions.every((item) => object$2(item) && text$3(item.session_id) && (item.scope_id === null || text$3(item.scope_id)) && ["pending", "authorized"].includes(String(item.phase)) && count$1(item.expires_in_seconds) && item.expires_in_seconds <= 3600)) invalid$3();
+  if (!Array.isArray(result.agent_sessions) || result.agent_sessions.length > 8 || !result.agent_sessions.every((item) => object$2(item) && text$3(item.session_id) && (item.scope_id === null || text$3(item.scope_id)) && ["pending", "authorized"].includes(String(item.phase)) && count$4(item.expires_in_seconds) && item.expires_in_seconds <= 3600)) invalid$3();
   return result.agent_sessions;
 }
 async function authorizeContextAgentSession(sessionId, scopeId, proof, signal) {
@@ -27728,8 +28888,13 @@ async function authorizeContextAgentSession(sessionId, scopeId, proof, signal) {
 async function revokeContextAgentSession(sessionId, signal) {
   return ask("workspace-access", { action: "revoke_agent", session_id: sessionId }, void 0, signal);
 }
-async function manageContextWorkspace(action, scopeId, sourceId, signal) {
-  return ask("workspace-access", { action, ...scopeId ? { scope_id: scopeId } : {}, ...sourceId ? { source_id: sourceId } : {} }, void 0, signal);
+async function manageContextWorkspace(action, scopeId, sourceId, signal, keepScopeId) {
+  return ask("workspace-access", {
+    action,
+    ...scopeId ? { scope_id: scopeId } : {},
+    ...sourceId ? { source_id: sourceId } : {},
+    ...keepScopeId ? { keep_scope_id: keepScopeId } : {}
+  }, void 0, signal);
 }
 async function compileWorkspaceContext(scopeId, query, signal) {
   const result = await ask("workspace", { action: "compile", scope_id: scopeId, query }, void 0, signal);
@@ -27770,12 +28935,12 @@ async function prepareNativeDecisionContext(scope, decisionId, harness, signal, 
 const object = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const text$2 = (value) => typeof value === "string";
 const digest$2 = (value) => text$2(value) && /^[a-f0-9]{64}$/.test(value);
-const count = (value, max) => Number.isSafeInteger(value) && Number(value) >= 0 && Number(value) <= max;
+const count$3 = (value, max) => Number.isSafeInteger(value) && Number(value) >= 0 && Number(value) <= max;
 function invalid$1() {
   throw new ContextAssistanceApiError("history_payload_invalid", "Guard returned incompatible context history. Refresh its status.");
 }
 function parseContextDataSummary(value) {
-  if (!object(value) || !["guard-cigar-data-summary.v1", "guard-cigar-data-summary.v2"].includes(String(value.schema)) || value.storage !== "memory" || value.data_role !== true || !count(value.active_scopes, 8) || !count(value.selected_files, 256) || !count(value.current_contexts, 64) || !count(value.history_entries, 64) || !count(value.history_encoded_bytes, 4194304) || !count(value.agent_sessions, 8) || value.max_history_entries_per_scope !== 8 || value.max_history_encoded_bytes_per_scope !== 524288 || value.saved_context !== "unavailable" || typeof value.cleared_history !== "boolean") invalid$1();
+  if (!object(value) || !["guard-cigar-data-summary.v1", "guard-cigar-data-summary.v2"].includes(String(value.schema)) || value.storage !== "memory" || value.data_role !== true || !count$3(value.active_scopes, 8) || !count$3(value.selected_files, 256) || !count$3(value.current_contexts, 64) || !count$3(value.history_entries, 64) || !count$3(value.history_encoded_bytes, 4194304) || !count$3(value.agent_sessions, 8) || value.max_history_entries_per_scope !== 8 || value.max_history_encoded_bytes_per_scope !== 524288 || value.saved_context !== "unavailable" || typeof value.cleared_history !== "boolean") invalid$1();
   if (value.schema === "guard-cigar-data-summary.v2") {
     if (value.history_storage !== "memory" || typeof value.cleared_saved !== "boolean") invalid$1();
     parseSavedEvidence(value.saved_evidence);
@@ -27783,7 +28948,7 @@ function parseContextDataSummary(value) {
   return value;
 }
 function parseContextHistoryEntry(value) {
-  if (!object(value) || !text$2(value.history_id) || !/^history:[1-9][0-9]{0,19}$/.test(value.history_id) || !text$2(value.prepared_at_ms) || !/^(0|[1-9][0-9]{0,19})$/.test(value.prepared_at_ms) || !digest$2(value.snapshot_id) || !digest$2(value.policy_revision) || !count(value.graph_revision, Number.MAX_SAFE_INTEGER) || !count(value.rendered_tokens, 32768) || !isCigarProducerVersion(value.sdk_version) || !digest$2(value.worker_fingerprint) || value.historical !== true || value.text_retained !== true || value.observation !== "prepared_not_delivery_or_execution" || !Array.isArray(value.sources) || value.sources.length > 32 || !value.sources.every((source) => object(source) && text$2(source.source_id) && text$2(source.path) && source.path.length <= 1024 && digest$2(source.sha256))) invalid$1();
+  if (!object(value) || !text$2(value.history_id) || !/^history:[1-9][0-9]{0,19}$/.test(value.history_id) || !text$2(value.prepared_at_ms) || !/^(0|[1-9][0-9]{0,19})$/.test(value.prepared_at_ms) || !digest$2(value.snapshot_id) || !digest$2(value.policy_revision) || !count$3(value.graph_revision, Number.MAX_SAFE_INTEGER) || !count$3(value.rendered_tokens, 32768) || !isCigarProducerVersion(value.sdk_version) || !digest$2(value.worker_fingerprint) || value.historical !== true || value.text_retained !== true || value.observation !== "prepared_not_delivery_or_execution" || !Array.isArray(value.sources) || value.sources.length > 32 || !value.sources.every((source) => object(source) && text$2(source.source_id) && text$2(source.path) && source.path.length <= 1024 && digest$2(source.sha256))) invalid$1();
   parseContextBrief({ ...value, schema: "guard-cigar-context-brief.v1", data_role: true, rendered: "", excerpts: [] });
   const association = value.association === null ? null : parseNativeDecisionAssociation(value.association);
   return { ...value, association };
@@ -27802,7 +28967,7 @@ function parseContextHistory(value, expected, decisionId) {
   if (!Array.isArray(value.entries) || value.entries.length > 8) invalid$1();
   const entries = value.entries.map(parseContextHistoryEntry);
   const summary = value.summary;
-  if (!object(summary) || !count(summary.entries, 8) || !count(summary.encoded_bytes, 524288) || !text$2(summary.dropped) || !/^(0|[1-9][0-9]{0,19})$/.test(summary.dropped) || summary.max_entries !== 8 || summary.max_encoded_bytes !== 524288 || summary.storage !== "memory") invalid$1();
+  if (!object(summary) || !count$3(summary.entries, 8) || !count$3(summary.encoded_bytes, 524288) || !text$2(summary.dropped) || !/^(0|[1-9][0-9]{0,19})$/.test(summary.dropped) || summary.max_entries !== 8 || summary.max_encoded_bytes !== 524288 || summary.storage !== "memory") invalid$1();
   if (new Set(entries.map((entry) => entry.history_id)).size !== entries.length || entries.some((entry) => decisionId && entry.association?.decision_id !== decisionId)) invalid$1();
   return { scope, entries, summary };
 }
@@ -28408,9 +29573,9 @@ function EvidenceInsightStrip({ metrics }) {
     }
   );
 }
-function intensityClass(total, peak) {
-  if (total <= 0) return "evidence-heatmap-0";
-  const ratio = peak > 0 ? total / peak : 0;
+function intensityClass(total2, peak) {
+  if (total2 <= 0) return "evidence-heatmap-0";
+  const ratio = peak > 0 ? total2 / peak : 0;
   if (ratio >= 0.75) return "evidence-heatmap-4";
   if (ratio >= 0.4) return "evidence-heatmap-3";
   if (ratio >= 0.15) return "evidence-heatmap-2";
@@ -28570,8 +29735,8 @@ function EvidenceActivityHeatmap({
       }
     }
   };
-  const handleCellActivate = (dateKey, total) => {
-    if (total > 0 && onSelectDay) {
+  const handleCellActivate = (dateKey, total2) => {
+    if (total2 > 0 && onSelectDay) {
       onSelectDay(dateKey);
     }
   };
@@ -28856,7 +30021,7 @@ function HomeInsightsMetrics({ analytics }) {
   const items = buildInsightMetrics(analytics, "compact");
   return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "grid grid-cols-2 gap-px border-t border-slate-100 bg-slate-100 sm:grid-cols-4", children: items.map((item, index) => renderInsightMetric(item, index, true)) });
 }
-function isRecord$3(value) {
+function isRecord$6(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function readString(value) {
@@ -28894,13 +30059,13 @@ function parseAuditActionResult(result) {
       tone: "warning"
     };
   }
-  const evaluation = isRecord$3(result.evaluation) ? result.evaluation : null;
+  const evaluation = isRecord$6(result.evaluation) ? result.evaluation : null;
   const decision = readString(evaluation?.decision) ?? readString(result.decision) ?? "monitor";
   const manifestPaths = readStringArray(result.manifest_paths);
   const lockfilePaths = readStringArray(result.lockfile_paths);
-  const inventory = isRecord$3(result.inventory) ? result.inventory : null;
+  const inventory = isRecord$6(result.inventory) ? result.inventory : null;
   const packageCount = typeof inventory?.packages === "number" ? inventory.packages : null;
-  const lockfileWarnings = Array.isArray(result.lockfile_warnings) ? result.lockfile_warnings.filter(isRecord$3) : [];
+  const lockfileWarnings = Array.isArray(result.lockfile_warnings) ? result.lockfile_warnings.filter(isRecord$6) : [];
   const lines = [];
   if (manifestPaths.length > 0) {
     lines.push(`Manifests scanned: ${manifestPaths.join(", ")}.`);
@@ -28954,7 +30119,7 @@ function parseTestActionResult(result) {
   const interceptProved = result.intercept_proved === true;
   const testedManagers = readStringArray(result.tested_managers);
   const pathRepairRequired = readStringArray(result.path_repair_required);
-  const managerResults = Array.isArray(result.manager_results) ? result.manager_results.filter(isRecord$3) : [];
+  const managerResults = Array.isArray(result.manager_results) ? result.manager_results.filter(isRecord$6) : [];
   const lines = [];
   for (const entry of managerResults) {
     const manager = readString(entry.manager) ?? "manager";
@@ -28988,18 +30153,18 @@ function parseTestActionResult(result) {
   };
 }
 function parsePackageFirewallActionResult(op, body) {
-  if (!isRecord$3(body)) {
+  if (!isRecord$6(body)) {
     return null;
   }
   let result;
-  if (isRecord$3(body.result)) {
+  if (isRecord$6(body.result)) {
     result = body.result;
-  } else if (isRecord$3(body.result_detail)) {
+  } else if (isRecord$6(body.result_detail)) {
     result = body.result_detail;
   } else {
     result = body;
   }
-  if (!isRecord$3(result)) {
+  if (!isRecord$6(result)) {
     return null;
   }
   if (op === "audit") {
@@ -29008,7 +30173,7 @@ function parsePackageFirewallActionResult(op, body) {
   if (op === "repair") {
     const pathRepairRequired = readStringArray(result.path_repair_required);
     if (pathRepairRequired.length > 0) {
-      const profile = isRecord$3(result.profile) ? result.profile : null;
+      const profile = isRecord$6(result.profile) ? result.profile : null;
       const manualPathRequired = profile?.manual_path_required === true;
       return {
         emptyState: false,
@@ -29030,13 +30195,13 @@ function parsePackageFirewallActionResult(op, body) {
   return null;
 }
 function readActionResultRecord(body) {
-  if (!isRecord$3(body)) {
+  if (!isRecord$6(body)) {
     return null;
   }
-  if (isRecord$3(body.result_detail)) {
+  if (isRecord$6(body.result_detail)) {
     return body.result_detail;
   }
-  if (isRecord$3(body.result)) {
+  if (isRecord$6(body.result)) {
     return body.result;
   }
   return body;
@@ -29065,7 +30230,7 @@ function parseInterceptProofSnapshot(body) {
   if (result === null) {
     return null;
   }
-  const managerResultsRaw = Array.isArray(result.manager_results) ? result.manager_results.filter(isRecord$3) : [];
+  const managerResultsRaw = Array.isArray(result.manager_results) ? result.manager_results.filter(isRecord$6) : [];
   const testedManagers = readStringArray(result.tested_managers);
   const pathRepairRequired = readStringArray(result.path_repair_required);
   const interceptProved = result.intercept_proved === true;
@@ -29074,7 +30239,7 @@ function parseInterceptProofSnapshot(body) {
   if (!hasProofContext && result.intercept_proved === void 0) {
     return null;
   }
-  const receipt = isRecord$3(body) && isRecord$3(body.receipt) ? body.receipt : null;
+  const receipt = isRecord$6(body) && isRecord$6(body.receipt) ? body.receipt : null;
   const receiptId = receipt !== null ? readString(receipt.id) : null;
   const timestamp2 = receipt !== null ? readString(receipt.timestamp) : null;
   const summary = interceptProved ? "Intercept test proved Guard blocked the package manager call." : "Intercept test finished without full proof. Review manager details below.";
@@ -29303,7 +30468,7 @@ function ConnectStep({
   done,
   emphasis = "default",
   index,
-  title
+  title: title2
 }) {
   const prominent = emphasis === "prominent";
   let toneClass;
@@ -29335,7 +30500,7 @@ function ConnectStep({
       }
     ),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: titleClass, children: title }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: titleClass, children: title2 }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: bodyClass, children: body })
     ] })
   ] }) });
@@ -29861,9 +31026,9 @@ function EvidenceInsightsShareSheet({ publicUrl, onClose }) {
     ] })
   ] }) });
 }
-function getHeatmapLevel(total, peak) {
-  if (total <= 0 || peak <= 0) return 0;
-  const ratio = total / peak;
+function getHeatmapLevel(total2, peak) {
+  if (total2 <= 0 || peak <= 0) return 0;
+  const ratio = total2 / peak;
   if (ratio >= 0.85) return 4;
   if (ratio >= 0.6) return 3;
   if (ratio >= 0.35) return 2;
@@ -30208,11 +31373,11 @@ const TOOLTIP_ID = "evidence-trend-chart-tooltip";
 function bucketTotal(bucket) {
   return bucket.allowed + bucket.blocked + bucket.reviewed;
 }
-function computeTrendBarHeight(total, maxTotal, chartHeight = CHART_HEIGHT_PX) {
-  if (total <= 0 || maxTotal <= 0) {
+function computeTrendBarHeight(total2, maxTotal, chartHeight = CHART_HEIGHT_PX) {
+  if (total2 <= 0 || maxTotal <= 0) {
     return 0;
   }
-  return Math.max(Math.round(total / maxTotal * chartHeight), 10);
+  return Math.max(Math.round(total2 / maxTotal * chartHeight), 10);
 }
 function isGuardModalOpen() {
   if (typeof document === "undefined") return false;
@@ -30349,8 +31514,8 @@ function EvidenceTrendChart({ buckets }) {
             }
           ),
           buckets.map((bucket, index) => {
-            const total = bucketTotal(bucket);
-            const barHeight = computeTrendBarHeight(total, maxTotal);
+            const total2 = bucketTotal(bucket);
+            const barHeight = computeTrendBarHeight(total2, maxTotal);
             const isActive = hoveredKey === bucket.date_key;
             const showTooltip = isActive && tooltip !== null;
             return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "relative z-[1] flex min-w-0 flex-1 flex-col items-center justify-end", children: [
@@ -30359,12 +31524,12 @@ function EvidenceTrendChart({ buckets }) {
                 {
                   className: `mb-2 text-[11px] font-semibold tabular-nums tracking-tight transition-colors ${isActive ? "text-brand-blue" : "text-brand-dark"}`,
                   "aria-hidden": "true",
-                  children: total > 0 ? formatEvidenceCount(total) : ""
+                  children: total2 > 0 ? formatEvidenceCount(total2) : ""
                 }
               ),
               /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "relative w-full max-w-[3.25rem]", style: { height: CHART_HEIGHT_PX }, children: [
                 /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "evidence-trend-chart-well absolute inset-0 rounded-lg", "aria-hidden": "true" }),
-                total > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                total2 > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs(
                   "button",
                   {
                     type: "button",
@@ -30372,7 +31537,7 @@ function EvidenceTrendChart({ buckets }) {
                       if (node) cellRefs.current.set(bucket.date_key, node);
                       else cellRefs.current.delete(bucket.date_key);
                     },
-                    "aria-label": `${bucket.label}: ${formatEvidenceCount(total)} actions`,
+                    "aria-label": `${bucket.label}: ${formatEvidenceCount(total2)} actions`,
                     "aria-describedby": showTooltip ? TOOLTIP_ID : void 0,
                     className: `evidence-trend-chart-bar absolute inset-x-0 bottom-0 flex w-full flex-col-reverse overflow-hidden rounded-t-lg shadow-[inset_0_1px_0_rgba(255,255,255,0.35)] outline-none ${isActive ? "evidence-trend-chart-bar-active" : ""} ${reduceMotion ? "" : "evidence-trend-chart-bar-motion"}`,
                     style: {
@@ -30976,15 +32141,15 @@ function isConnectableAppHarness(harness) {
 function Sparkline({ items, days = 7 }) {
   const buckets = reactExports.useMemo(() => {
     const now2 = /* @__PURE__ */ new Date();
-    const counts = new Array(days).fill(0);
+    const counts2 = new Array(days).fill(0);
     for (const item of items) {
       const d = new Date(item.timestamp);
       const diff = Math.floor((now2.getTime() - d.getTime()) / (1e3 * 60 * 60 * 24));
       if (diff >= 0 && diff < days) {
-        counts[days - 1 - diff] += 1;
+        counts2[days - 1 - diff] += 1;
       }
     }
-    return counts;
+    return counts2;
   }, [items, days]);
   const max = Math.max(...buckets, 1);
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-4 pt-4 border-t border-slate-100", children: [
@@ -31131,7 +32296,7 @@ function AppListCard({ harness, items, onSelect }) {
   const allowed = items.filter((r) => guardActionDisposition(r.policy_decision) === "allowed").length;
   const blocked = items.filter((r) => guardActionDisposition(r.policy_decision) === "blocked").length;
   const reviewed = items.filter((r) => guardActionDisposition(r.policy_decision) === "reviewed").length;
-  const lastActive = items[0]?.timestamp;
+  const lastActive2 = items[0]?.timestamp;
   const color = harnessColor(harness);
   const handleClick = reactExports.useCallback(() => onSelect(harness), [harness, onSelect]);
   return /* @__PURE__ */ jsxRuntimeExports.jsx(
@@ -31160,9 +32325,9 @@ function AppListCard({ harness, items, onSelect }) {
             blocked,
             " stopped"
           ] }),
-          lastActive && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-xs text-slate-400", children: [
+          lastActive2 && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-xs text-slate-400", children: [
             "Last active ",
-            formatRelativeTime(lastActive)
+            formatRelativeTime(lastActive2)
           ] })
         ] }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniChevronRight, { className: "h-4 w-4 text-slate-300 shrink-0", "aria-hidden": "true" })
@@ -31610,7 +32775,7 @@ function WorkspacePageHeaderToolbar(props) {
   ] });
 }
 function WorkspacePageHeader(props) {
-  const { eyebrow, title, description, actions, navigation: navigation2 } = props;
+  const { eyebrow, title: title2, description, actions, navigation: navigation2 } = props;
   const tabConfig = props.tabs !== void 0 ? {
     tabs: props.tabs,
     activeTab: props.activeTab,
@@ -31619,7 +32784,7 @@ function WorkspacePageHeader(props) {
   return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "guard-page-header", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "guard-page-header__layout", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "guard-page-header__copy space-y-1", children: [
       eyebrow ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-xs font-semibold uppercase tracking-[0.18em] text-slate-400", children: eyebrow }) : null,
-      /* @__PURE__ */ jsxRuntimeExports.jsx("h1", { className: "text-2xl font-semibold tracking-tight text-brand-dark", children: title }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("h1", { className: "text-2xl font-semibold tracking-tight text-brand-dark", children: title2 }),
       description ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm text-slate-500", children: description }) : null
     ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(WorkspacePageHeaderToolbar, { tabConfig, actions, navigation: navigation2 })
@@ -31759,12 +32924,12 @@ function commandTrendPoints(analytics, limit = 14) {
   if (!Number.isInteger(limit) || limit < 1 || limit > 397) return [];
   const through = /* @__PURE__ */ new Date(`${analytics.window.through}T00:00:00Z`);
   if (Number.isNaN(through.valueOf())) return analytics.trend.slice(-limit);
-  const counts = new Map(analytics.trend.map((point) => [point.day, point.count]));
+  const counts2 = new Map(analytics.trend.map((point) => [point.day, point.count]));
   return Array.from({ length: limit }, (_, index) => {
     const day = new Date(through);
     day.setUTCDate(day.getUTCDate() - (limit - index - 1));
     const key = day.toISOString().slice(0, 10);
-    return { day: key, count: counts.get(key) ?? 0 };
+    return { day: key, count: counts2.get(key) ?? 0 };
   });
 }
 function commandExecutionEvidenceCopy(harness, hasPostProof) {
@@ -32115,9 +33280,9 @@ const REUSE_STATUSES$1 = ["accepted", "rejected", "not-applicable"];
 const DIMENSIONS = ["harness", "extension", "rule"];
 const STABLE_ID = /^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
-function completeCommandFeedback(current, activityId, outcome) {
+function completeCommandFeedback(current, activityId, outcome2) {
   if (current.kind !== "saving" || current.activity_id !== activityId) return current;
-  return { ...outcome, activity_id: activityId };
+  return { ...outcome2, activity_id: activityId };
 }
 const DEFAULT_COMMAND_ACTIVITY_FILTERS = {
   limit: 50,
@@ -32303,7 +33468,7 @@ function CommandActivityHealthNotice(props) {
     ] })
   ] });
 }
-function Metric(props) {
+function Metric$1(props) {
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "border-l-2 border-slate-200 pl-3", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-xs font-medium text-slate-500", children: props.label }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-xl font-semibold text-brand-dark", children: typeof props.value === "number" ? props.value.toLocaleString() : props.value }),
@@ -32361,9 +33526,9 @@ function CommandActivitySummary(props) {
     healthCopy ? /* @__PURE__ */ jsxRuntimeExports.jsx(CommandActivityHealthNotice, { copy: healthCopy, onRepaired: props.onHealthRepaired }) : null,
     props.state.kind === "error" ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900", role: "status", children: "Refresh failed. Showing the last loaded command activity summary." }) : null,
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "grid gap-4 sm:grid-cols-2 xl:grid-cols-4", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx(Metric, { label: "Commands checked", value: metrics.commandsChecked, detail: "One per recorded activity" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(Metric$1, { label: "Commands checked", value: metrics.commandsChecked, detail: "One per recorded activity" }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(
-        Metric,
+        Metric$1,
         {
           label: "Review prompts",
           value: globalOnly ? "Global only" : metrics.prompted,
@@ -32371,7 +33536,7 @@ function CommandActivitySummary(props) {
         }
       ),
       /* @__PURE__ */ jsxRuntimeExports.jsx(
-        Metric,
+        Metric$1,
         {
           label: "Run results recorded",
           value: globalOnly ? "Global only" : metrics.postProof,
@@ -32379,7 +33544,7 @@ function CommandActivitySummary(props) {
         }
       ),
       /* @__PURE__ */ jsxRuntimeExports.jsx(
-        Metric,
+        Metric$1,
         {
           label: "Allowed; result not recorded",
           value: globalOnly ? "Global only" : metrics.unconfirmed,
@@ -32518,7 +33683,7 @@ const FORBIDDEN_KEYS = /* @__PURE__ */ new Set([
 function invalid(kind) {
   throw new Error(`Invalid ${kind} payload`);
 }
-function record$4(value, kind) {
+function record$6(value, kind) {
   if (value === null || typeof value !== "object" || Array.isArray(value)) invalid(kind);
   return value;
 }
@@ -32570,7 +33735,7 @@ function objectArray(value, kind, limit = 100) {
   return value;
 }
 function normalizeMatch(value) {
-  const item = record$4(value, "command activity");
+  const item = record$6(value, "command activity");
   return {
     ordinal: integer$3(item.ordinal, "command activity"),
     extension_id: stringValue(item.extension_id, "command activity"),
@@ -32586,7 +33751,7 @@ function normalizeMatch(value) {
   };
 }
 function normalizeActivity(value) {
-  const item = record$4(value, "command activity");
+  const item = record$6(value, "command activity");
   const matches = objectArray(item.matches, "command activity").map(normalizeMatch);
   const matchCount = integer$3(item.match_count, "command activity");
   if (matches.length !== matchCount) invalid("command activity");
@@ -32625,7 +33790,7 @@ function normalizeActivity(value) {
 }
 function normalizeCommandActivityPage(value) {
   rejectForbidden(value, "command activity");
-  const payload = record$4(value, "command activity");
+  const payload = record$6(value, "command activity");
   if (payload.schema_version !== COMMAND_ACTIVITY_API_SCHEMA_VERSION) invalid("command activity");
   return {
     schema_version: COMMAND_ACTIVITY_API_SCHEMA_VERSION,
@@ -32635,17 +33800,17 @@ function normalizeCommandActivityPage(value) {
 }
 function countBuckets(value, kind) {
   return objectArray(value, kind, 50).map((raw) => {
-    const item = record$4(raw, kind);
+    const item = record$6(raw, kind);
     return { value: stringValue(item.value, kind), count: integer$3(item.count, kind) };
   });
 }
 function normalizeCommandActivityAnalytics(value) {
   rejectForbidden(value, "command activity analytics");
-  const payload = record$4(value, "command activity analytics");
-  const window2 = record$4(payload.window, "command activity analytics");
-  const scope = record$4(payload.scope, "command activity analytics");
-  const dimensions = record$4(payload.dimensions, "command activity analytics");
-  const health = record$4(payload.health, "command activity analytics");
+  const payload = record$6(value, "command activity analytics");
+  const window2 = record$6(payload.window, "command activity analytics");
+  const scope = record$6(payload.scope, "command activity analytics");
+  const dimensions = record$6(payload.dimensions, "command activity analytics");
+  const health = record$6(payload.health, "command activity analytics");
   if (payload.schema_version !== COMMAND_ACTIVITY_API_SCHEMA_VERSION) invalid("command activity analytics");
   const normalizedDimensions = Object.fromEntries(
     ANALYTICS_DIMENSIONS.map((name) => [name, countBuckets(dimensions[name], "command activity analytics")])
@@ -32663,13 +33828,13 @@ function normalizeCommandActivityAnalytics(value) {
     },
     commands_checked: integer$3(payload.commands_checked, "command activity analytics"),
     trend: objectArray(payload.trend, "command activity analytics", 397).map((raw) => {
-      const item = record$4(raw, "command activity analytics");
+      const item = record$6(raw, "command activity analytics");
       return { day: stringValue(item.day, "command activity analytics"), count: integer$3(item.count, "command activity analytics") };
     }),
     dimensions: normalizedDimensions,
     dimension_breakdowns_scope: enumValue$2(payload.dimension_breakdowns_scope, ["global"], "command activity analytics"),
     feedback: objectArray(payload.feedback, "command activity analytics", 2).map((raw) => {
-      const item = record$4(raw, "command activity analytics");
+      const item = record$6(raw, "command activity analytics");
       return {
         label: enumValue$2(item.label, FEEDBACK_LABELS, "command activity analytics"),
         count: integer$3(item.count, "command activity analytics")
@@ -32686,7 +33851,7 @@ function normalizeCommandActivityAnalytics(value) {
 }
 function normalizeCommandExtensionsPage(value) {
   rejectForbidden(value, "command extensions");
-  const payload = record$4(value, "command extensions");
+  const payload = record$6(value, "command extensions");
   if (payload.schema_version !== COMMAND_EXTENSION_SCHEMA_VERSION || payload.source !== "built-in") {
     invalid("command extensions");
   }
@@ -32694,9 +33859,9 @@ function normalizeCommandExtensionsPage(value) {
     schema_version: COMMAND_EXTENSION_SCHEMA_VERSION,
     source: "built-in",
     items: objectArray(payload.items, "command extensions").map((raw) => {
-      const item = record$4(raw, "command extensions");
+      const item = record$6(raw, "command extensions");
       const rules = objectArray(item.rules, "command extensions").map((ruleRaw) => {
-        const rule2 = record$4(ruleRaw, "command extensions");
+        const rule2 = record$6(ruleRaw, "command extensions");
         return {
           rule_id: stringValue(rule2.rule_id, "command extensions"),
           title: stringValue(rule2.title, "command extensions", 512),
@@ -32733,7 +33898,7 @@ function normalizeCommandExtensionsPage(value) {
 }
 function normalizeCommandFeedbackResult(value) {
   rejectForbidden(value, "command feedback");
-  const payload = record$4(value, "command feedback");
+  const payload = record$6(value, "command feedback");
   if (payload.schema_version !== COMMAND_ACTIVITY_API_SCHEMA_VERSION) invalid("command feedback");
   return {
     schema_version: COMMAND_ACTIVITY_API_SCHEMA_VERSION,
@@ -32745,14 +33910,14 @@ function normalizeCommandFeedbackResult(value) {
   };
 }
 function normalizedCounts(value, keys2, kind) {
-  const payload = record$4(value, kind);
+  const payload = record$6(value, kind);
   return Object.fromEntries(keys2.map((key) => [key, integer$3(payload[key], kind)]));
 }
 function normalizeCommandActivityDiagnostics(value) {
   rejectForbidden(value, "command activity diagnostics");
-  const payload = record$4(value, "command activity diagnostics");
-  const schemas = record$4(payload.schemas, "command activity diagnostics");
-  const stableIds = record$4(payload.stable_ids, "command activity diagnostics");
+  const payload = record$6(value, "command activity diagnostics");
+  const schemas = record$6(payload.schemas, "command activity diagnostics");
+  const stableIds = record$6(payload.stable_ids, "command activity diagnostics");
   if (payload.schema_version !== COMMAND_ACTIVITY_DIAGNOSTICS_SCHEMA_VERSION) invalid("command activity diagnostics");
   return {
     schema_version: COMMAND_ACTIVITY_DIAGNOSTICS_SCHEMA_VERSION,
@@ -32768,7 +33933,7 @@ function normalizeCommandActivityDiagnostics(value) {
       "command activity diagnostics"
     ),
     proof_coverage: objectArray(payload.proof_coverage, "command activity diagnostics", 3).map((raw) => {
-      const item = record$4(raw, "command activity diagnostics");
+      const item = record$6(raw, "command activity diagnostics");
       return {
         proof_level: enumValue$2(item.proof_level, PROOF_LEVELS, "command activity diagnostics"),
         count: integer$3(item.count, "command activity diagnostics")
@@ -32780,7 +33945,7 @@ function normalizeCommandActivityDiagnostics(value) {
       rules: stringArray(stableIds.rules, "command activity diagnostics", 1e3)
     },
     error_classes: objectArray(payload.error_classes, "command activity diagnostics", 4).map((raw) => {
-      const item = record$4(raw, "command activity diagnostics");
+      const item = record$6(raw, "command activity diagnostics");
       return {
         error_class: stringValue(item.error_class, "command activity diagnostics"),
         count: integer$3(item.count, "command activity diagnostics")
@@ -32790,7 +33955,7 @@ function normalizeCommandActivityDiagnostics(value) {
 }
 function normalizeCommandActivityDeletion(value) {
   rejectForbidden(value, "command activity deletion");
-  const payload = record$4(value, "command activity deletion");
+  const payload = record$6(value, "command activity deletion");
   if (payload.schema_version !== COMMAND_ACTIVITY_DIAGNOSTICS_SCHEMA_VERSION) invalid("command activity deletion");
   return {
     schema_version: COMMAND_ACTIVITY_DIAGNOSTICS_SCHEMA_VERSION,
@@ -32800,7 +33965,7 @@ function normalizeCommandActivityDeletion(value) {
 function normalizeCommandActivityInvalidation(sequence, value) {
   rejectForbidden(value, "command activity invalidation");
   const id2 = integer$3(sequence, "command activity invalidation");
-  const payload = record$4(value, "command activity invalidation");
+  const payload = record$6(value, "command activity invalidation");
   if (payload.event === "command_activity_invalidated") {
     return {
       sequence: id2,
@@ -32883,13 +34048,13 @@ async function readBoundedJson(response, maxBytes) {
   if (!response.body) throw new Error("Command activity response unavailable");
   const reader = response.body.getReader();
   const chunks = [];
-  let total = 0;
+  let total2 = 0;
   try {
     while (true) {
       const chunk = await reader.read();
       if (chunk.value) {
-        total += chunk.value.byteLength;
-        if (total > maxBytes) throw new Error("Command activity response too large");
+        total2 += chunk.value.byteLength;
+        if (total2 > maxBytes) throw new Error("Command activity response too large");
         chunks.push(chunk.value);
       }
       if (chunk.done) break;
@@ -32897,13 +34062,13 @@ async function readBoundedJson(response, maxBytes) {
   } finally {
     await reader.cancel().catch(() => void 0);
   }
-  const bytes = new Uint8Array(total);
+  const bytes2 = new Uint8Array(total2);
   let offset = 0;
   for (const chunk of chunks) {
-    bytes.set(chunk, offset);
+    bytes2.set(chunk, offset);
     offset += chunk.byteLength;
   }
-  return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+  return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes2));
 }
 async function responseError(response) {
   let code = null;
@@ -33057,6 +34222,538 @@ function createCommandActivityClient(transport) {
     clearEvidence: (proof, signal) => clearCommandActivityEvidence(proof, signal, transport),
     streamInvalidations: (cursor, signal) => streamCommandActivityInvalidations(cursor, signal, transport)
   };
+}
+const MAX_HARNESS_ROWS = 50;
+const HARNESS_NAME = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+function record$5(value, label) {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new Error(`Invalid friction metrics ${label}`);
+  }
+  return value;
+}
+function count$2(value, label) {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
+    throw new Error(`Invalid friction metrics ${label}`);
+  }
+  return value;
+}
+function rate(value, label) {
+  if (value === null || value === void 0) return null;
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+    throw new Error(`Invalid friction metrics ${label}`);
+  }
+  return value;
+}
+function harnessRow(value) {
+  const row = record$5(value, "harness row");
+  if (row.excludedFromSummary === true) return null;
+  if (typeof row.harness !== "string" || !HARNESS_NAME.test(row.harness)) return null;
+  return {
+    harness: row.harness,
+    toolCalls: count$2(row.toolCalls, "tool calls"),
+    asks: count$2(row.asks, "asks"),
+    asksPerThousandToolCalls: rate(row.asksPerThousandToolCalls, "ask rate"),
+    reissueRoundTrips: count$2(row.reissueRoundTrips ?? 0, "re-issues")
+  };
+}
+function rungSide(value, label) {
+  const side = record$5(value, label);
+  return {
+    toolCalls: count$2(side.toolCalls, `${label} tool calls`),
+    asks: count$2(side.asks, `${label} asks`),
+    asksPerThousandToolCalls: rate(side.asksPerThousandToolCalls, `${label} ask rate`)
+  };
+}
+function byRung(value) {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+  const split2 = value;
+  return {
+    sandboxOff: rungSide(split2.sandboxOff, "sandbox-off"),
+    sandboxOn: rungSide(split2.sandboxOn, "sandbox-on")
+  };
+}
+function normalizeFrictionMetrics(value) {
+  const body = record$5(value, "payload");
+  if (body.schema !== "guard-friction-metrics.v1" || body.status !== "ok") {
+    throw new Error("Invalid friction metrics payload");
+  }
+  const window2 = record$5(body.window, "window");
+  const retention = record$5(body.retention, "retention");
+  const inWindow = record$5(body.inWindow, "window counts");
+  const summary = record$5(inWindow.summary, "summary");
+  const contained = record$5(inWindow.containedRuns, "contained runs");
+  const duration = record$5(contained.durationMs, "duration");
+  const denials = record$5(contained.denials, "denials");
+  const rows = Array.isArray(inWindow.harnesses) ? inWindow.harnesses : [];
+  return {
+    days: count$2(window2.days, "days"),
+    windowFullyRetained: retention.windowFullyRetained === true,
+    asks: count$2(summary.asks, "asks"),
+    toolCalls: count$2(summary.toolCalls, "tool calls"),
+    asksPerThousandToolCalls: rate(summary.asksPerThousandToolCalls, "ask rate"),
+    reissueRoundTrips: count$2(summary.reissueRoundTrips ?? 0, "re-issues"),
+    harnesses: rows.slice(0, MAX_HARNESS_ROWS).map(harnessRow).filter((row) => row !== null),
+    byRung: byRung(inWindow.byRung),
+    containedRuns: {
+      finished: count$2(contained.finished, "finished runs"),
+      p50Ms: rate(duration.p50, "p50"),
+      p95Ms: rate(duration.p95, "p95"),
+      capturedRuns: count$2(denials.capturedRuns, "captured runs"),
+      boxInducedFailures: count$2(denials.boxInducedFailures, "box-induced failures"),
+      boxInducedFailureRate: rate(denials.boxInducedFailureRate, "box-induced failure rate")
+    }
+  };
+}
+const FRICTION_WINDOW_DAYS = [7, 30, 90];
+async function fetchFrictionMetrics(days, signal, transport) {
+  if (!FRICTION_WINDOW_DAYS.includes(days)) throw new Error("Invalid friction metrics window");
+  return normalizeFrictionMetrics(await requestJson(`/v1/metrics/friction?days=${days}`, { signal }, transport));
+}
+function formatRunDuration(ms) {
+  if (ms === null) return "–";
+  if (ms >= 1e3) return `${(ms / 1e3).toFixed(1)} s`;
+  return `${Math.round(ms)} ms`;
+}
+function formatShare(share) {
+  if (share === null) return "n/a";
+  return `${(share * 100).toFixed(1).replace(/\.0$/, "")}%`;
+}
+const WINDOW_OPTIONS = FRICTION_WINDOW_DAYS.map((days) => ({ value: String(days), label: `${days} days` }));
+function Metric(props) {
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "border-l-2 border-slate-200 pl-3", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-xs font-medium text-slate-500", children: props.label }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-xl font-semibold tabular-nums text-brand-dark", children: props.value }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-0.5 text-xs text-slate-500", children: props.detail })
+  ] });
+}
+function windowText(days) {
+  return days === 1 ? "the last day" : `the last ${days} days`;
+}
+function rateText(rate2) {
+  return rate2 === null ? "n/a" : rate2.toLocaleString(void 0, { maximumFractionDigits: 1 });
+}
+function SandboxSplit(props) {
+  const sides = [
+    { label: "Sandbox off", side: props.split.sandboxOff },
+    { label: "Sandbox on", side: props.split.sandboxOn }
+  ];
+  return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "grid gap-4 sm:grid-cols-2", children: sides.map(({ label, side }) => /* @__PURE__ */ jsxRuntimeExports.jsx(
+    Metric,
+    {
+      label: `Asks per 1,000 tool calls, ${label.toLowerCase()}`,
+      value: rateText(side.asksPerThousandToolCalls),
+      detail: `${side.asks.toLocaleString()} asks over ${side.toolCalls.toLocaleString()} tool calls`
+    },
+    label
+  )) });
+}
+function HarnessTable(props) {
+  const rows = props.metrics.harnesses.filter((row) => props.harness === null || row.harness === props.harness);
+  if (rows.length === 0) return null;
+  return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "overflow-x-auto", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("table", { className: "w-full min-w-[20rem] text-left text-sm", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("caption", { className: "sr-only", children: "Interruptions by harness" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("thead", { children: /* @__PURE__ */ jsxRuntimeExports.jsxs("tr", { className: "border-b border-slate-100 text-xs text-slate-500", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("th", { scope: "col", className: "py-2 pr-3 font-medium", children: "Harness" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("th", { scope: "col", className: "py-2 pr-3 text-right font-medium", children: "Tool calls" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("th", { scope: "col", className: "py-2 pr-3 text-right font-medium", children: "Asks per 1,000" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("th", { scope: "col", className: "py-2 text-right font-medium", children: "Re-issued calls" })
+    ] }) }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("tbody", { children: rows.map((row) => /* @__PURE__ */ jsxRuntimeExports.jsxs("tr", { className: "border-b border-slate-50 last:border-0", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("th", { scope: "row", className: "py-2 pr-3 font-medium text-brand-dark", children: row.harness }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-2 pr-3 text-right tabular-nums text-slate-600", children: row.toolCalls.toLocaleString() }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-2 pr-3 text-right tabular-nums text-slate-600", children: rateText(row.asksPerThousandToolCalls) }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-2 text-right tabular-nums text-slate-600", children: row.reissueRoundTrips.toLocaleString() })
+    ] }, row.harness)) })
+  ] }) });
+}
+function FrictionMetricsPanel(props) {
+  const [days, setDays] = reactExports.useState(7);
+  const [state, setState] = reactExports.useState({ kind: "loading", previous: null });
+  reactExports.useEffect(() => {
+    const controller = new AbortController();
+    setState((current) => ({ kind: "loading", previous: current.kind === "ready" ? current.data : current.previous }));
+    fetchFrictionMetrics(days, controller.signal, fetchFrictionMetricsApi).then(
+      (data) => setState({ kind: "ready", data }),
+      () => {
+        if (controller.signal.aborted) return;
+        setState((current) => ({ kind: "error", previous: current.kind === "ready" ? current.data : current.previous }));
+      }
+    );
+    return () => controller.abort();
+  }, [days]);
+  const metrics = state.kind === "ready" ? state.data : state.previous;
+  const runs = metrics?.containedRuns;
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "min-w-0 space-y-4 rounded-lg border border-slate-200 bg-white p-4", "aria-labelledby": "friction-metrics-title", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center justify-between gap-3", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { id: "friction-metrics-title", className: "font-mono text-[11px] font-semibold uppercase tracking-[0.22em] text-brand-blue", children: "Interruptions" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-xs text-slate-500", children: props.harness ? "Totals cover every harness. The table shows this harness." : "How often Guard stopped the agent, and how sandboxed runs went." })
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(
+        SegmentedControl,
+        {
+          options: WINDOW_OPTIONS,
+          value: String(days),
+          onChange: (value) => setDays(Number(value))
+        }
+      )
+    ] }),
+    metrics === null && state.kind === "loading" ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "guard-skeleton h-28 w-full", "aria-label": "Loading interruption metrics" }) : null,
+    state.kind === "error" ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900", role: "status", children: metrics ? `Refresh failed. Showing the last loaded metrics, for ${windowText(metrics.days)}.` : "Interruption metrics are unavailable." }) : null,
+    state.kind === "loading" && metrics && metrics.days !== days ? /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-xs text-slate-500", role: "status", children: [
+      "Loading ",
+      windowText(days),
+      ". Showing ",
+      windowText(metrics.days),
+      " until it arrives."
+    ] }) : null,
+    metrics && runs ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+      !metrics.windowFullyRetained ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700", role: "status", children: "Guard has pruned older records, so this window may count fewer events than happened." }) : null,
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "grid gap-4 sm:grid-cols-2 xl:grid-cols-4", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          Metric,
+          {
+            label: "Asks per 1,000 tool calls",
+            value: rateText(metrics.asksPerThousandToolCalls),
+            detail: `${metrics.asks.toLocaleString()} asks over ${metrics.toolCalls.toLocaleString()} tool calls`
+          }
+        ),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          Metric,
+          {
+            label: "Re-issued calls",
+            value: metrics.reissueRoundTrips.toLocaleString(),
+            detail: "Calls the agent sent again to run them in the sandbox"
+          }
+        ),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          Metric,
+          {
+            label: "Contained runs",
+            value: runs.finished.toLocaleString(),
+            detail: `Median ${formatRunDuration(runs.p50Ms)}, p95 ${formatRunDuration(runs.p95Ms)}`
+          }
+        ),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          Metric,
+          {
+            label: "Broken by the sandbox",
+            value: formatShare(runs.boxInducedFailureRate),
+            detail: runs.capturedRuns === 0 ? "No run recorded its sandbox denials" : `${runs.boxInducedFailures.toLocaleString()} of ${runs.capturedRuns.toLocaleString()} runs failed after a denial`
+          }
+        )
+      ] }),
+      metrics.byRung ? /* @__PURE__ */ jsxRuntimeExports.jsx(SandboxSplit, { split: metrics.byRung }) : null,
+      /* @__PURE__ */ jsxRuntimeExports.jsx(HarnessTable, { metrics, harness: props.harness ?? null })
+    ] }) : null
+  ] });
+}
+const SCHEMA = "guard-undo-cli.v1";
+const JOURNAL_ID = /^[A-Za-z0-9_-]{1,128}$/;
+const MAX_SESSIONS = 200;
+const MAX_CALLS = 500;
+function record$4(value, label) {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new Error(`Invalid undo journal ${label}`);
+  }
+  return value;
+}
+function count$1(value, label) {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
+    throw new Error(`Invalid undo journal ${label}`);
+  }
+  return value;
+}
+function journalId(value) {
+  return typeof value === "string" && JOURNAL_ID.test(value) ? value : null;
+}
+function answer(value) {
+  const body = record$4(value, "payload");
+  if (body.schema !== SCHEMA || body.status !== "ok") throw new Error("Invalid undo journal payload");
+  return body;
+}
+function undoCall(value) {
+  const row = record$4(value, "call");
+  const call = journalId(row.call);
+  if (call === null || row.origin !== "run" && row.origin !== "restore") return null;
+  return {
+    call,
+    createdAtUnix: count$1(row.created_at, "time"),
+    origin: row.origin,
+    paths: count$1(row.paths, "path count"),
+    restorePaths: total$1(row, "restore_paths", count$1(row.paths, "path count")),
+    bytes: count$1(row.bytes, "byte count")
+  };
+}
+function newestFirst$1(a, b) {
+  return b.createdAtUnix - a.createdAtUnix || (a.call < b.call ? 1 : a.call > b.call ? -1 : 0);
+}
+function total$1(row, name, fallback) {
+  return row[name] === void 0 ? fallback : count$1(row[name], name);
+}
+function normalizeUndoSessions(value) {
+  const rows = answer(value).sessions;
+  if (!Array.isArray(rows)) throw new Error("Invalid undo journal sessions");
+  const sessions = [];
+  for (const item of rows) {
+    const row = record$4(item, "session");
+    const session = journalId(row.session);
+    if (session === null) continue;
+    const all = (Array.isArray(row.calls) ? row.calls : []).map(undoCall).filter((call) => call !== null).sort(newestFirst$1);
+    if (all.length === 0) continue;
+    const runs = all.filter((call) => call.origin === "run");
+    sessions.push({
+      session,
+      calls: all.slice(0, MAX_CALLS),
+      startedAtUnix: total$1(row, "started_at", all[all.length - 1].createdAtUnix),
+      callCount: total$1(row, "call_count", all.length),
+      runPaths: total$1(row, "run_paths", runs.reduce((sum, call) => sum + call.paths, 0)),
+      runBytes: total$1(row, "run_bytes", runs.reduce((sum, call) => sum + call.bytes, 0))
+    });
+  }
+  return sessions.sort((a, b) => newestFirst$1(a.calls[0], b.calls[0])).slice(0, MAX_SESSIONS);
+}
+function normalizeUndoRestore(value) {
+  const body = answer(value);
+  return {
+    restored: count$1(body.restored, "restored count"),
+    skipped: count$1(body.skipped, "skipped count"),
+    undo: journalId(body.undo)
+  };
+}
+async function fetchUndoSessions(signal, transport) {
+  return normalizeUndoSessions(await requestJson("/v1/undo", { signal }, transport));
+}
+async function restoreUndo(target2, transport) {
+  if (!JOURNAL_ID.test(target2.id)) throw new Error("Invalid undo journal target");
+  const body = JSON.stringify(target2.kind === "call" ? { call: target2.id } : { session: target2.id });
+  const init = { method: "POST", headers: { "Content-Type": "application/json" }, body };
+  return normalizeUndoRestore(await requestJson("/v1/undo/restore", init, transport));
+}
+function undoActivityKey(item) {
+  return item ? `${item.activity_id}:${item.proof_level ?? ""}` : null;
+}
+function pathCountText(paths) {
+  return `${paths.toLocaleString()} ${paths === 1 ? "file" : "files"}`;
+}
+function formatBytes$1(bytes2) {
+  if (bytes2 < 1024) return `${bytes2} B`;
+  if (bytes2 < 1024 * 1024) return `${(bytes2 / 1024).toFixed(1)} KB`;
+  return `${(bytes2 / (1024 * 1024)).toFixed(1)} MB`;
+}
+function ConfirmDialogPanel(props) {
+  const tone = props.tone ?? "default";
+  const destructive = tone === "destructive";
+  const cancelLabel = props.cancelLabel ?? "Cancel";
+  const ToneIcon = destructive ? HiMiniExclamationTriangle : HiMiniWrenchScrewdriver;
+  const confirmButton = /* @__PURE__ */ jsxRuntimeExports.jsx(
+    "button",
+    {
+      type: "button",
+      autoFocus: !destructive,
+      onClick: props.onConfirm,
+      className: `inline-flex min-h-11 items-center rounded-lg px-4 text-sm font-semibold text-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue/40 focus-visible:ring-offset-2 ${destructive ? "bg-brand-attention hover:bg-brand-attention/90" : "bg-brand-blue hover:bg-brand-blue/90"}`,
+      children: props.confirmLabel
+    }
+  );
+  const cancelButton = /* @__PURE__ */ jsxRuntimeExports.jsx(
+    "button",
+    {
+      type: "button",
+      autoFocus: destructive,
+      onClick: props.onCancel,
+      className: "inline-flex min-h-11 items-center rounded-lg border border-slate-200 bg-white px-4 text-sm font-medium text-brand-dark transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue/40 focus-visible:ring-offset-2",
+      children: cancelLabel
+    }
+  );
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs(
+    "div",
+    {
+      className: `rounded-2xl border bg-white p-6 shadow-xl ${destructive ? "border-brand-attention/15" : "border-brand-blue/15"}`,
+      children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-start gap-3", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx(
+            "span",
+            {
+              className: `inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${destructive ? "bg-brand-attention/10" : "bg-brand-blue/10"}`,
+              children: /* @__PURE__ */ jsxRuntimeExports.jsx(
+                ToneIcon,
+                {
+                  className: `h-5 w-5 ${destructive ? "text-brand-attention" : "text-brand-blue"}`,
+                  "aria-hidden": "true"
+                }
+              )
+            }
+          ),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { className: "text-base font-semibold text-brand-dark", children: props.title }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("p", { id: props.descriptionId, className: "mt-2 text-sm text-slate-500", children: props.description })
+          ] })
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-6 flex flex-wrap gap-2", children: destructive ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+          cancelButton,
+          confirmButton
+        ] }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+          confirmButton,
+          cancelButton
+        ] }) })
+      ]
+    }
+  );
+}
+function ConfirmDialog(props) {
+  const descriptionId = reactExports.useId();
+  return /* @__PURE__ */ jsxRuntimeExports.jsx(
+    GuardModalLayer,
+    {
+      ariaLabel: props.title,
+      ariaDescribedBy: descriptionId,
+      onClose: props.onCancel,
+      panelClassName: "w-full max-w-sm",
+      children: /* @__PURE__ */ jsxRuntimeExports.jsx(ConfirmDialogPanel, { ...props, descriptionId })
+    }
+  );
+}
+function useConfirmDialog() {
+  const [pending, setPending] = reactExports.useState(null);
+  const pendingRef = reactExports.useRef(null);
+  const confirm = reactExports.useCallback((options) => {
+    return new Promise((resolve) => {
+      pendingRef.current?.resolve(false);
+      const next = { options, resolve };
+      pendingRef.current = next;
+      setPending(next);
+    });
+  }, []);
+  const settle = reactExports.useCallback((value) => {
+    pendingRef.current?.resolve(value);
+    pendingRef.current = null;
+    setPending(null);
+  }, []);
+  reactExports.useEffect(() => {
+    return () => {
+      pendingRef.current?.resolve(false);
+    };
+  }, []);
+  const dialog = pending !== null ? /* @__PURE__ */ jsxRuntimeExports.jsx(
+    ConfirmDialog,
+    {
+      ...pending.options,
+      onConfirm: () => settle(true),
+      onCancel: () => settle(false)
+    }
+  ) : null;
+  return { confirm, dialog };
+}
+const SHOWN_SESSIONS$1 = 5;
+function timeText(unix) {
+  return new Date(unix * 1e3).toLocaleString(void 0, { dateStyle: "medium", timeStyle: "short" });
+}
+function restoreSummary(result) {
+  const restored = `Restored ${pathCountText(result.restored)}.`;
+  const skipped = result.skipped > 0 ? ` ${pathCountText(result.skipped)} could not be fully restored. The journal still holds their earlier state.` : "";
+  const undo = result.undo ? " The restore is listed below, so you can undo it too." : "";
+  return restored + skipped + undo;
+}
+function CallRow(props) {
+  const { call } = props;
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "flex flex-wrap items-center justify-between gap-3 border-b border-slate-50 py-2 last:border-0", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm font-medium text-brand-dark", children: call.origin === "run" ? "Sandboxed command" : "Restore" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-xs tabular-nums text-slate-500", children: [
+        timeText(call.createdAtUnix),
+        " · ",
+        pathCountText(call.paths),
+        " · ",
+        formatBytes$1(call.bytes),
+        " kept"
+      ] })
+    ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", disabled: props.busy, onClick: () => props.onRestore(call), children: call.origin === "run" ? "Restore" : "Undo restore" })
+  ] });
+}
+function UndoJournalPanel(props) {
+  const [state, setState] = reactExports.useState({ kind: "loading", previous: null });
+  const [restore, setRestore] = reactExports.useState({ kind: "idle" });
+  const [showAll, setShowAll] = reactExports.useState(false);
+  const [generation, setGeneration] = reactExports.useState(0);
+  const { confirm, dialog } = useConfirmDialog();
+  reactExports.useEffect(() => {
+    const controller = new AbortController();
+    setState((current) => ({ kind: "loading", previous: current.kind === "ready" ? current.sessions : current.previous }));
+    fetchUndoSessions(controller.signal, fetchUndoJournalApi).then(
+      (sessions2) => setState({ kind: "ready", sessions: sessions2 }),
+      () => {
+        if (controller.signal.aborted) return;
+        setState((current) => ({ kind: "error", previous: current.kind === "ready" ? current.sessions : current.previous }));
+      }
+    );
+    return () => controller.abort();
+  }, [generation, props.activityKey]);
+  const reload = reactExports.useCallback(() => setGeneration((value) => value + 1), []);
+  const run = reactExports.useCallback(
+    async (target2, title2, description) => {
+      const confirmed = await confirm({ title: title2, description, confirmLabel: "Restore" });
+      if (!confirmed) return;
+      setRestore({ kind: "running", target: target2 });
+      try {
+        setRestore({ kind: "done", result: await restoreUndo(target2, fetchUndoJournalApi) });
+      } catch {
+        setRestore({ kind: "failed" });
+      }
+      setGeneration((value) => value + 1);
+    },
+    [confirm]
+  );
+  const restoreCall = (call) => void run(
+    { kind: "call", id: call.call },
+    call.origin === "run" ? "Restore what this command changed?" : "Undo this restore?",
+    `Guard puts back ${pathCountText(call.restorePaths)} as they were before. It keeps what it replaces first, so you can undo this too. Rebuildable folders such as node_modules are not kept, so edits inside them are lost.`
+  );
+  const restoreSession = (session) => void run(
+    { kind: "session", id: session.session },
+    "Restore everything this session changed?",
+    "Guard puts back every file the session's sandboxed commands changed, as it was before the first change. It keeps what it replaces first, so you can undo this too. Rebuildable folders such as node_modules are not kept, so edits inside them are lost."
+  );
+  const sessions = state.kind === "ready" ? state.sessions : state.previous;
+  const shown = sessions && !showAll ? sessions.slice(0, SHOWN_SESSIONS$1) : sessions;
+  const busy = restore.kind === "running";
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "min-w-0 space-y-4 rounded-lg border border-slate-200 bg-white p-4", "aria-labelledby": "undo-journal-title", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-start justify-between gap-3", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { id: "undo-journal-title", className: "font-mono text-[11px] font-semibold uppercase tracking-[0.22em] text-brand-blue", children: "Undo" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-xs text-slate-500", children: "Guard keeps the earlier state of what a sandboxed command changes in your workspace for up to 14 days, within the journal's size limit. Folders a build can recreate, such as node_modules, are not kept." })
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", disabled: state.kind === "loading" || busy, onClick: reload, children: "Refresh" })
+    ] }),
+    sessions === null && state.kind === "loading" ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "guard-skeleton h-20 w-full", "aria-label": "Loading the undo journal" }) : null,
+    state.kind === "error" ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900", role: "status", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: sessions ? "Refresh failed. Showing the last loaded journal." : "The undo journal is unavailable." }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", onClick: reload, children: "Try again" })
+    ] }) : null,
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "aria-live": "polite", children: [
+      restore.kind === "done" ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700", role: "status", children: restoreSummary(restore.result) }) : null,
+      restore.kind === "failed" ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900", role: "status", children: "The restore did not finish. The list below shows what the journal still holds." }) : null
+    ] }),
+    sessions && sessions.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm text-slate-600", children: "No sandboxed command has changed your workspace yet." }) : null,
+    shown && shown.length > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "space-y-3", children: shown.map((session) => {
+      return /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "rounded-lg border border-slate-100 p-3", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center justify-between gap-3", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-xs text-slate-500", children: [
+            "Session started ",
+            timeText(session.startedAtUnix),
+            " · ",
+            pathCountText(session.runPaths),
+            " changed"
+          ] }),
+          session.runPaths > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", disabled: busy, onClick: () => restoreSession(session), children: "Restore session" }) : null
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "mt-2", children: session.calls.map((call) => /* @__PURE__ */ jsxRuntimeExports.jsx(CallRow, { call, busy, onRestore: restoreCall }, call.call)) })
+      ] }, session.session);
+    }) }) : null,
+    sessions && sessions.length > SHOWN_SESSIONS$1 ? /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", onClick: () => setShowAll((value) => !value), children: showAll ? "Show recent sessions" : `Show all ${sessions.length} sessions` }) : null,
+    dialog
+  ] });
 }
 const client = createCommandActivityClient(fetchCommandActivityApi);
 const COMMAND_SELECTED_PARAM = "command_selected";
@@ -33287,6 +34984,8 @@ function CommandActivityWorkspace(props) {
         onHealthRepaired: activity.retry
       }
     ),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(FrictionMetricsPanel, { harness: props.harness ?? null }),
+    props.harness ? null : /* @__PURE__ */ jsxRuntimeExports.jsx(UndoJournalPanel, { activityKey: undoActivityKey(activity.pageData?.items[0]) }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm text-slate-600", children: commandExecutionEvidenceCopy(props.harness ?? null, hasPostProof) }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(CommandActivityFiltersPanel, { filters: activity.filters, extensions, analytics, lockedHarness: props.harness ?? null, resultCount: activity.pageData?.items.length ?? null, onChange: activity.updateFilters }),
     loadingWithoutData ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "guard-skeleton h-64 w-full", "aria-label": "Loading command activity" }) : null,
@@ -33458,8 +35157,8 @@ function EvidenceWorkbench({ receiptItems, runtime: runtime2, onClearEvidence, o
   const insightsHeaderDescription = reactExports.useMemo(() => {
     if (filters.view !== "insights") return void 0;
     if (analytics.kind !== "ready") return "Loading analytics from your local evidence store.";
-    const total = analytics.data.total;
-    return `${formatEvidenceCount(total)} actions in your full local store.`;
+    const total2 = analytics.data.total;
+    return `${formatEvidenceCount(total2)} actions in your full local store.`;
   }, [filters.view, analytics]);
   const headerActions = reactExports.useMemo(
     () => /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
@@ -33810,9 +35509,9 @@ function QueueBulkStickyBar(props) {
   if (!props.visible) {
     return props.blockError ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", className: "mb-4 text-xs text-brand-attention", children: props.blockError }) : null;
   }
-  const total = props.selectedRequestCount;
-  const unit = total === 1 ? "request" : "requests";
-  const approvableNote = props.selectedActionCount === total ? "approve once" : `${props.selectedActionCount} can be approved at once`;
+  const total2 = props.selectedRequestCount;
+  const unit = total2 === 1 ? "request" : "requests";
+  const approvableNote = props.selectedActionCount === total2 ? "approve once" : `${props.selectedActionCount} can be approved at once`;
   const ChipIcon = toneIcon(props.riskTone);
   const confirmingBlock = props.blockStep !== "idle";
   const blocking = props.blockStep === "blocking";
@@ -33834,7 +35533,7 @@ function QueueBulkStickyBar(props) {
           }
         ) : null,
         /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "min-w-0 flex-1 text-sm font-medium text-brand-dark", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-mono text-base font-semibold", children: total }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-mono text-base font-semibold", children: total2 }),
           " ",
           unit,
           " selected",
@@ -33843,7 +35542,7 @@ function QueueBulkStickyBar(props) {
         confirmingBlock ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-2", role: "group", "aria-label": "Confirm block", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-sm text-brand-dark", children: [
             "Block ",
-            total,
+            total2,
             " ",
             unit,
             " just this once? Any agent still waiting is told no."
@@ -33857,7 +35556,7 @@ function QueueBulkStickyBar(props) {
               className: "inline-flex min-h-9 items-center gap-1.5 rounded-full bg-brand-dark px-4 py-1.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-brand-dark/90 disabled:cursor-wait disabled:opacity-60",
               children: [
                 /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniNoSymbol, { className: "h-4 w-4", "aria-hidden": "true" }),
-                blocking ? "Blocking…" : `Block ${total}`
+                blocking ? "Blocking…" : `Block ${total2}`
               ]
             }
           ),
@@ -34278,16 +35977,19 @@ async function blockRequestsOnce(groups, lookup, resolve) {
   }
   return { blocked, failed: failures.size, reasons: reasons2, failedIds: [...failures.keys()] };
 }
-function bulkBlockSummary(outcome) {
-  const unit = outcome.blocked === 1 ? "request" : "requests";
-  return `${outcome.blocked} ${unit} blocked.`;
+function bulkBlockSummary(outcome2) {
+  const unit = outcome2.blocked === 1 ? "request" : "requests";
+  return `${outcome2.blocked} ${unit} blocked.`;
 }
-function bulkBlockFailureMessage(outcome) {
-  const reason = outcome.reasons.length > 0 ? ` ${outcome.reasons.join(" ")}` : "";
-  if (outcome.blocked === 0) {
+function bulkBlockFailureMessage(outcome2) {
+  const reason = outcome2.reasons.length > 0 ? ` ${outcome2.reasons.join(" ")}` : "";
+  if (outcome2.blocked === 0) {
     return `Guard could not block the selected requests. Open them to block them one at a time.${reason}`;
   }
-  return `${outcome.blocked} blocked, ${outcome.failed} failed. Open the failed requests to block them one at a time.${reason}`;
+  return `${outcome2.blocked} blocked, ${outcome2.failed} failed. Open the failed requests to block them one at a time.${reason}`;
+}
+function shouldShowBulkGatePrompt(input) {
+  return input.hasBulkHandler && !input.gateReady && input.eligibleActionCount >= 2;
 }
 const BULK_LOW_TIER_THRESHOLD = 5;
 const BULK_HIGH_TIER_THRESHOLD = 10;
@@ -34745,11 +36447,15 @@ function useQueueBulkApprove(props) {
   );
   const canApprove = showBulkApprove && selectedGroupCount > 0;
   const stickyBarVisible = (canApprove || selectedBlockGroups.length > 0) && drawerStep !== "completed";
-  const gatePromptVisible = hasBulkHandler && hasEligibleGroups && !bulkGateReady;
   const eligibleActionCount = reactExports.useMemo(
     () => bulkApproveActionCount(bulkEligibleGroups),
     [bulkEligibleGroups]
   );
+  const gatePromptVisible = shouldShowBulkGatePrompt({
+    hasBulkHandler,
+    eligibleActionCount,
+    gateReady: bulkGateReady
+  });
   return {
     groups,
     showBulkApprove,
@@ -35210,14 +36916,14 @@ function ruleMatchLines(coverage) {
   return lines.slice(0, MAX_LINES);
 }
 function ruleLine(segment, rule2, showStep) {
-  const title = rule2.title;
+  const title2 = rule2.title;
   const description = rule2.description ?? null;
-  if (title === null && description === null) {
+  if (title2 === null && description === null) {
     return null;
   }
   const key = `${segment.index}:${rule2.rule_id}`;
   const step = showStep ? coverageStepLabel(segment) : segment.executable;
-  const named = title !== null ? `Matched the rule “${title}”.` : "Matched a Guard rule.";
+  const named = title2 !== null ? `Matched the rule “${title2}”.` : "Matched a Guard rule.";
   const text2 = description !== null ? `${named} ${description}` : named;
   const safer = rule2.safer_alternatives?.[0] ?? null;
   return { key, step, text: text2, safer };
@@ -35385,8 +37091,8 @@ function McpDecisionChoice(props) {
         ChoiceCard,
         {
           checked: exact && props.rememberExactAction,
-          title: "Always allow this call",
-          body: "Lets the agent make exactly this call whenever it asks. A different call still asks you first.",
+          title: props.alwaysAllowLabel ?? "Always allow this call",
+          body: props.alwaysAllowLabel ? "Guard remembers this answer for this kind of step on this site. Other steps and other sites still ask you first." : "Lets the agent make exactly this call whenever it asks. A different call still asks you first.",
           onChoose: chooseAlways
         }
       )
@@ -35407,7 +37113,7 @@ function ChoiceCard(props) {
       onClick: props.onChoose,
       className: `rounded-xl border px-4 py-3 text-left transition-all focus:outline-none focus:ring-2 focus:ring-brand-blue/20 ${props.checked ? "border-brand-blue bg-brand-blue/[0.06] ring-1 ring-brand-blue/20" : "border-slate-200/70 bg-white hover:bg-slate-50"}`,
       children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm font-semibold text-brand-dark", children: props.title }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm font-semibold text-brand-dark break-words", children: props.title }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-0.5 text-xs leading-snug text-muted-foreground", children: props.body })
       ]
     }
@@ -35565,7 +37271,11 @@ function blockButtonLabel(scope) {
   }
   return "Block matching actions";
 }
-function ReviewDecisionControls({ simpleMcp, ...props }) {
+function ReviewDecisionControls({
+  simpleMcp,
+  alwaysAllowLabel,
+  ...props
+}) {
   if (!simpleMcp) return /* @__PURE__ */ jsxRuntimeExports.jsx(ReviewScopeControls, { ...props });
   const workspaceOnly = props.commonScopeOptions.filter((choice) => choice.value !== "artifact");
   return /* @__PURE__ */ jsxRuntimeExports.jsx(
@@ -35576,6 +37286,7 @@ function ReviewDecisionControls({ simpleMcp, ...props }) {
       retryWindowMinutes: props.retryWindowMinutes ?? 15,
       onAllowScopeChange: props.onAllowScopeChange,
       onRememberExactActionChange: props.onRememberExactActionChange,
+      alwaysAllowLabel,
       moreChoices: /* @__PURE__ */ jsxRuntimeExports.jsx(
         ReviewScopeControls,
         {
@@ -35597,13 +37308,16 @@ function decisionButtonLabels(input) {
   if (watchOnlyObservation) {
     allowLabel = "Keep allowing";
   } else if (input.simpleMcp && allowScope === "artifact") {
-    allowLabel = persistExactAllow ? "Always allow this call" : "Allow once";
+    allowLabel = persistExactAllow ? browserAlwaysAllowLabel(item) ?? "Always allow this call" : "Allow once";
   } else if (persistExactAllow && !versionBoundScript) {
     allowLabel = "Approve and remember";
   } else if (retryCannotReuseApproval(item)) {
     allowLabel = "Choose an available approval duration";
   }
-  const blockLabel = watchOnlyObservation || persistExactBlock ? "Stop this next time" : blockButtonLabel(blockScope);
+  let blockLabel = watchOnlyObservation || persistExactBlock ? "Stop this next time" : blockButtonLabel(blockScope);
+  if (!watchOnlyObservation && !persistExactBlock && blockScope === "artifact" && browserAlwaysAllowLabel(item) !== null) {
+    blockLabel = "Don't allow";
+  }
   return { persistExactAllow, persistExactBlock, allowLabel, blockLabel };
 }
 function resolvedActionCopy(item, action, persistedExactAction) {
@@ -35945,9 +37659,9 @@ function ConsequenceNote({ explanation }) {
     ] })
   ] }) });
 }
-function StepRow({ step, position, total }) {
+function StepRow({ step, position, total: total2 }) {
   const Icon = EFFECT_ICONS[step.effect];
-  const lone = total === 1;
+  const lone = total2 === 1;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "flex items-start gap-3 border-b border-slate-100 px-4 py-3 last:border-b-0 sm:px-5", children: [
     !lone && /* @__PURE__ */ jsxRuntimeExports.jsx(
       "span",
@@ -36240,6 +37954,49 @@ function BrowserBurstSteps({ requestId }) {
     }
   );
 }
+function CardRow(props) {
+  const Icon = props.icon;
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "grid grid-cols-[auto_minmax(4.5rem,auto)_minmax(0,1fr)] items-start gap-x-2.5 py-1.5 text-sm", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { className: "mt-0.5 h-4 w-4 shrink-0 text-brand-dark/50", "aria-hidden": "true" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "pt-px text-brand-dark/60", children: props.label }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "flex min-w-0 flex-col items-start", children: props.children })
+  ] });
+}
+const FLAG_TONES = {
+  note: "border-slate-200 bg-slate-50 text-brand-dark/80",
+  attention: "border-brand-attention/30 bg-brand-attention/[0.08] text-brand-dark",
+  /** For the one fact that should stop a reader: a key or sign-in file leaving this computer. */
+  danger: "border-red-300 bg-red-50 font-semibold text-red-900"
+};
+function Flag({ tone, children }) {
+  return /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: `inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${FLAG_TONES[tone]}`, children });
+}
+const FACT_ICONS = {
+  browser_local_file: HiMiniDocument,
+  browser_local_code: HiMiniCodeBracket,
+  browser_local_page: HiMiniGlobeAlt,
+  browser_cookie_names: HiMiniCircleStack,
+  browser_cookie_sites: HiMiniCircleStack
+};
+function visibleControls(text2) {
+  return text2.replace(
+    /\r\n|[\u0000-\u001f\u007f-\u009f]/g,
+    (ch) => ch === "\n" || ch === "\r" || ch === "\r\n" ? "↵\n" : `\\u${ch.charCodeAt(0).toString(16).padStart(4, "0")}`
+  );
+}
+function BrowserCookieRows({ facts }) {
+  const rows = facts.filter((fact2) => fact2.key !== void 0 && Object.hasOwn(FACT_ICONS, fact2.key));
+  return /* @__PURE__ */ jsxRuntimeExports.jsx(jsxRuntimeExports.Fragment, { children: rows.map((fact2) => {
+    const local = fact2.key?.startsWith("browser_local_") === true;
+    return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { "data-browser-fact": fact2.key, children: /* @__PURE__ */ jsxRuntimeExports.jsx(CardRow, { icon: FACT_ICONS[fact2.key], label: fact2.label, children: /* @__PURE__ */ jsxRuntimeExports.jsx(
+      "span",
+      {
+        className: local ? "whitespace-pre-wrap break-all font-mono text-[13px] text-brand-dark" : "break-words text-brand-dark",
+        children: local ? visibleControls(escapeBidi(fact2.value)) : escapeBidi(fact2.value)
+      }
+    ) }) }, `${fact2.key}:${fact2.label}`);
+  }) });
+}
 function approvalSetupHref() {
   const href = "/settings?section=approval";
   return typeof window === "undefined" ? href : guardAwareHref(href);
@@ -36275,33 +38032,77 @@ function BrowserGatePrompt() {
     }
   );
 }
-function CardRow(props) {
-  const Icon = props.icon;
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "grid grid-cols-[auto_minmax(4.5rem,auto)_minmax(0,1fr)] items-start gap-x-2.5 py-1.5 text-sm", children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { className: "mt-0.5 h-4 w-4 shrink-0 text-brand-dark/50", "aria-hidden": "true" }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "pt-px text-brand-dark/60", children: props.label }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "flex min-w-0 flex-col items-start", children: props.children })
-  ] });
+const INPUT_LABELS = { text: "Types", key: "Presses", file: "Sends", script: "Runs", instruction: "Instruction" };
+const FILE_LABELS = { sends: "Sends", saves: "Saves to" };
+function maskedInputNote(kind) {
+  if (kind === "script") return "Values that look like keys are hidden in the code below.";
+  if (kind === "instruction") return "Guard does not show this instruction.";
+  return "Guard does not show what it types here.";
 }
-const FLAG_TONES = {
-  note: "border-slate-200 bg-slate-50 text-brand-dark/80",
-  attention: "border-brand-attention/30 bg-brand-attention/[0.08] text-brand-dark"
-};
-function Flag({ tone, children }) {
-  return /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: `inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${FLAG_TONES[tone]}`, children });
-}
-const INPUT_LABELS = { text: "Types", key: "Presses", file: "Sends", script: "Runs" };
-function BrowserInputPreview({ card }) {
+function BrowserInputPreview({
+  card,
+  files = null,
+  instruction = null
+}) {
   const { element_preview: element, input_kind: kind, input_masked: masked } = card.detail;
-  const summary = browserInputSummary(card);
-  if (element === null && summary === null) return null;
+  const shown = masked ? null : instruction;
+  const summary = files === null ? shown ?? browserInputSummary(card) : null;
+  if (element === null && summary === null && files === null) return null;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
     element !== null && /* @__PURE__ */ jsxRuntimeExports.jsx(CardRow, { icon: HiMiniCursorArrowRays, label: "On", children: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "break-words text-brand-dark", children: element }) }),
+    files !== null && /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserFileRow, { files }),
     kind !== null && summary !== null && /* @__PURE__ */ jsxRuntimeExports.jsxs(CardRow, { icon: masked ? HiMiniLockClosed : HiMiniPencilSquare, label: INPUT_LABELS[kind], children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-brand-dark", children: summary }),
-      masked && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-0.5 text-xs text-muted-foreground", children: "Guard does not show what it types here." })
+      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: shown === null ? "text-brand-dark" : "whitespace-pre-line break-words text-brand-dark", children: summary }),
+      masked && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-0.5 text-xs text-muted-foreground", children: maskedInputNote(kind) })
     ] })
   ] });
+}
+function formatBytes(size) {
+  if (size < 1024) return `${size} ${size === 1 ? "byte" : "bytes"}`;
+  const units = ["KB", "MB", "GB"];
+  let value = size / 1024;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  return `${value < 10 ? value.toFixed(1) : Math.round(value)} ${units[unit]}`;
+}
+function moreSensitiveText(files) {
+  const one = files.moreSensitive === 1;
+  if (files.core) {
+    const subject2 = one ? "One of them is" : `${files.moreSensitive} of them are`;
+    return `${subject2} a key or sign-in file, or outside the workspace`;
+  }
+  const subject = one ? "One of them looks" : `${files.moreSensitive} of them look`;
+  return `${subject} like a key or sign-in file`;
+}
+function BrowserFileRow({ files }) {
+  const icon2 = files.direction === "sends" ? HiMiniDocumentArrowUp : HiMiniDocumentArrowDown;
+  return /* @__PURE__ */ jsxRuntimeExports.jsx(CardRow, { icon: icon2, label: FILE_LABELS[files.direction], children: /* @__PURE__ */ jsxRuntimeExports.jsxs("ul", { className: "flex min-w-0 flex-col gap-1", "data-browser-files": files.direction, children: [
+    files.files.map((file, index) => /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "min-w-0", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "break-all font-mono text-[13px] font-semibold text-brand-dark", children: escapeBidi(file.name) }),
+      file.folder !== null && /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "block break-all font-mono text-xs text-brand-dark/60", children: [
+        "in ",
+        escapeBidi(file.folder)
+      ] }),
+      typeof file.size === "number" && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "block text-xs text-brand-dark/60", "data-browser-file-size": "", children: formatBytes(file.size) }),
+      file.outside && files.direction === "sends" && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1 block", "data-browser-file-outside": "", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "danger", children: "Outside the workspace" }) }),
+      file.cut && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1 block", "data-browser-file-cut": "", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "attention", children: "Path may be cut short. The real name may differ." }) }),
+      file.looksSensitive && files.direction === "sends" && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1 block", "data-browser-file-sensitive": "", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "danger", children: "Looks like a key or sign-in file" }) })
+    ] }, `${index}:${file.name}`)),
+    files.more > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "text-xs text-brand-dark/60", children: [
+      "and ",
+      files.more,
+      " more ",
+      files.more === 1 ? "file" : "files",
+      files.moreSensitive > 0 && files.direction === "sends" && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1 block", "data-browser-more-sensitive": "", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "danger", children: moreSensitiveText(files) }) }),
+      files.moreCut > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1 block", "data-browser-more-cut": "", children: /* @__PURE__ */ jsxRuntimeExports.jsxs(Flag, { tone: "attention", children: [
+        files.moreCut === 1 ? "One path" : `${files.moreCut} paths`,
+        " may be cut short, so the real name may differ"
+      ] }) })
+    ] })
+  ] }) });
 }
 const REACH = {
   shared: "Your signed-in sites and saved data are reachable.",
@@ -36310,11 +38111,15 @@ const REACH = {
   dedicated: null,
   isolated: null
 };
-function BrowserProfileLine({ profile }) {
+function BrowserProfileLine({
+  profile,
+  skipsPrompt = false
+}) {
   const reach = REACH[profile];
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(CardRow, { icon: HiMiniWindow, label: "Browser", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-brand-dark", children: browserProfileLabel(profile) }),
-    reach !== null && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1.5", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "attention", children: reach }) })
+    reach !== null && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1.5", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "attention", children: reach }) }),
+    skipsPrompt && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-browser-skips-prompt": true, className: "mt-1.5", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "attention", children: "This setup skips the browser's own permission prompt" }) })
   ] });
 }
 let lastFamily = "v1";
@@ -36362,8 +38167,8 @@ function parseDiscoveryOffers(value) {
     if (candidate.availability !== "open" && candidate.availability !== "sold_out" && candidate.availability !== "unknown") continue;
     if (candidate.quoteRequired !== true) continue;
     const open = integerOrNull(candidate.openSlots);
-    const total = integerOrNull(candidate.totalSlots);
-    const paired = open !== null && total !== null && total >= 1 && open <= total && candidate.availability !== "unknown" && (candidate.availability === "open" ? open >= 1 : open === 0);
+    const total2 = integerOrNull(candidate.totalSlots);
+    const paired = open !== null && total2 !== null && total2 >= 1 && open <= total2 && candidate.availability !== "unknown" && (candidate.availability === "open" ? open >= 1 : open === 0);
     offers.push({
       product: candidate.product,
       availability: candidate.availability,
@@ -36372,7 +38177,7 @@ function parseDiscoveryOffers(value) {
       checkedAt: typeof candidate.checkedAt === "string" ? candidate.checkedAt : null,
       quoteRequired: true,
       openSlots: paired ? open : null,
-      totalSlots: paired ? total : null
+      totalSlots: paired ? total2 : null
     });
   }
   return offers;
@@ -36504,7 +38309,7 @@ function useProviderPlacements(placements) {
     if (!wanted) return;
     let live = true;
     fetchProviderList().then(
-      (list) => live && setProviders(list),
+      (list2) => live && setProviders(list2),
       () => live && setProviders([])
     );
     return () => {
@@ -36640,15 +38445,15 @@ function ProviderQuietOffer(props) {
       "” from ",
       props.providerName
     ] }),
-    state === "failed" && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { role: "alert", className: "text-xs text-brand-danger", children: "Could not change this. Try again." })
+    state === "failed" && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { role: "alert", className: "text-xs text-red-700", children: "Could not change this. Try again." })
   ] });
 }
-const CHIP = "inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium text-brand-dark";
+const CHIP = "inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium";
 const VERDICT_TONE = {
-  danger: "border-brand-danger/30 bg-brand-danger/[0.08]",
-  caution: "border-brand-attention/30 bg-brand-attention/[0.08]",
-  ok: "border-brand-green/30 bg-brand-green/[0.08]",
-  unknown: "border-slate-200 bg-slate-50"
+  danger: "border-red-300 bg-red-50 font-semibold text-red-900",
+  caution: "border-brand-attention/30 bg-brand-attention/[0.08] text-brand-dark",
+  ok: "border-brand-green/30 bg-brand-green/[0.08] text-brand-dark",
+  unknown: "border-slate-200 bg-slate-50 text-brand-dark"
 };
 function VerdictChip({ row }) {
   if (row.state !== "fresh") {
@@ -36727,19 +38532,192 @@ function BrowserRiskChips({ chips }) {
     )) })
   ] });
 }
-function BrowserSiteLine({ site }) {
+function ScriptRow({ facts }) {
+  const touches = facts.script_touches;
+  if (touches === void 0) return null;
+  return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { "data-browser-script-touches": true, children: /* @__PURE__ */ jsxRuntimeExports.jsxs(CardRow, { icon: HiMiniCodeBracket, label: "This script touches", children: [
+    touches.length === 0 && facts.script_unlisted !== true ? facts.script_partial !== true && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-brand-dark/80", children: "Guard found no cookies, saved data, requests, forms, files or clipboard. A script can hide them, so read it first." }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "flex flex-wrap gap-1.5", children: [
+      touches.map((touch) => /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "attention", children: SCRIPT_TOUCHES[touch] }, touch)),
+      facts.script_unlisted === true && /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "attention", children: "Something this page can't name" })
+    ] }),
+    facts.script_partial === true && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1 text-brand-dark/80", children: "Guard read only part of this script. The rest may do more, so read it first." })
+  ] }) });
+}
+function PermissionRow({ facts }) {
+  const permissions = facts.permissions ?? [];
+  if (permissions.length === 0) return null;
+  return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { "data-browser-permissions": true, children: /* @__PURE__ */ jsxRuntimeExports.jsx(CardRow, { icon: HiMiniShieldExclamation, label: "Gives pages", children: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "flex flex-wrap gap-1.5", children: permissions.map((permission2) => /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: PERMISSIONS[permission2].strict ? "danger" : "attention", children: PERMISSIONS[permission2].label }, permission2)) }) }) });
+}
+function SignInFileRow({ facts }) {
+  const saved = facts.sign_in_file;
+  if (saved === void 0) return null;
+  const sites = saved.sites;
+  return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { "data-browser-sign-in-file": saved.use, children: /* @__PURE__ */ jsxRuntimeExports.jsxs(CardRow, { icon: HiMiniKey, label: "Sign-in file", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "break-all text-brand-dark", children: saved.file === void 0 ? "The browser tool picks the file name" : escapeBidi(saved.file.name) }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1 text-brand-dark/80", children: saved.use === "save" ? "Anyone with this file is signed in as this browser." : "The browser is signed in as whoever saved this file." }),
+    sites !== void 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1 text-brand-dark/80", children: sites === 1 ? "Holds data for 1 site" : `Holds data for ${sites} sites` }),
+    saved.file?.strict === "outside_workspace" && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1.5", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "attention", children: "Outside the workspace" }) })
+  ] }) });
+}
+function BrowserCallFactsRows({ facts }) {
+  if (facts === void 0) return null;
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx(SignInFileRow, { facts }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(PermissionRow, { facts }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(ScriptRow, { facts })
+  ] });
+}
+function BrowserSecretRow({ secret }) {
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs(CardRow, { icon: HiMiniKey, label: "Secret", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-browser-secret": secret.kind, className: "break-words text-brand-dark", children: browserSecretSummary(secret) }),
+    secret.saved.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-0.5 text-xs text-muted-foreground", children: "Guard types it from this device, in a browser Guard started. The agent sees only the name." })
+  ] });
+}
+function asciiHost(host) {
+  try {
+    return new URL(`http://${host}`).hostname;
+  } catch {
+    return host.toLowerCase();
+  }
+}
+const HOST_SHOWN_MAX = 32;
+function cutHostLeft(host, keep) {
+  if (host.length <= HOST_SHOWN_MAX || keep === null || !host.toLowerCase().endsWith(`.${keep.toLowerCase()}`)) {
+    return host;
+  }
+  const labels = host.split(".");
+  let tail2 = host.slice(-keep.length);
+  for (let index = labels.length - tail2.split(".").length - 1; index >= 0; index -= 1) {
+    const next = `${labels[index]}.${tail2}`;
+    if (next.length + 2 > HOST_SHOWN_MAX) break;
+    tail2 = next;
+  }
+  return tail2 === host ? host : `….${tail2}`;
+}
+function SiteName({ label, domain }) {
+  const shown = label.split(/[/:]/, 1)[0] ?? label;
+  const host = shown.endsWith(".") ? shown.slice(0, -1) : shown;
+  const owned = domain !== null && asciiHost(host).endsWith(`.${domain}`);
+  const marked = owned && host.toLowerCase().endsWith(`.${domain}`);
+  const shownHost = cutHostLeft(host, marked ? domain : null);
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+    owned && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-browser-site-owner": "", className: "font-mono text-[13px] font-semibold text-brand-dark", children: domain }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(
+      "span",
+      {
+        className: owned ? "break-all font-mono text-xs text-brand-dark/70" : "break-all font-mono text-[13px] text-brand-dark",
+        title: label,
+        children: marked ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+          shownHost.slice(0, shownHost.length - domain.length),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { className: "font-semibold text-brand-dark", children: shownHost.slice(shownHost.length - domain.length) }),
+          label.slice(host.length)
+        ] }) : `${shownHost}${label.slice(host.length)}`
+      }
+    )
+  ] });
+}
+function isLoopbackOrigin(origin) {
+  let host;
+  try {
+    host = new URL(origin).hostname.toLowerCase();
+  } catch {
+    return false;
+  }
+  if (host.endsWith(".")) host = host.slice(0, -1);
+  return host === "localhost" || host.endsWith(".localhost") || /^127(?:\.\d{1,3}){3}$/.test(host) || host === "0.0.0.0" || host === "[::1]" || host === "[::]" || // An IPv4-mapped 127/8 address parses to `[::ffff:7fXX:XXXX]`; a mapped public address keeps its warning.
+  /^\[::ffff:7f[0-9a-f]{2}:[0-9a-f]{1,4}\]$/.test(host);
+}
+function PageAddress({ address, origin }) {
+  if (!address.startsWith(origin) || !/^[/?#]/.test(address.slice(origin.length))) return null;
+  const end = address.search(/[?#]/);
+  const page = end === -1 ? address : address.slice(0, end);
+  const path = page.slice(origin.length);
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "mt-1 block min-w-0", children: [
+    path.length > 0 && path !== "/" && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-browser-page-path": "", className: "block break-all font-mono text-xs text-brand-dark/70", children: path }),
+    end !== -1 && /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "mt-0.5 text-xs text-brand-dark/70", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { className: "cursor-pointer select-none", children: "Show full address" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-browser-full-address": "", className: "block break-all font-mono", children: address })
+    ] })
+  ] });
+}
+function BrowserSiteLine({
+  site,
+  firstSecret = false
+}) {
   const label = browserSiteLabel(site.origin);
+  const addressFlags = site.address_flags ?? [];
+  const plaintext = site.origin !== null && /^http:\/\//i.test(site.origin) && !addressFlags.includes("local_network") && !isLoopbackOrigin(site.origin);
+  const looksLike = site.looks_like ?? null;
+  const showFlags = looksLike !== null || plaintext || firstSecret || site.first_visit_in_task || site.left_granted_site || addressFlags.length > 0;
+  let siteContent;
+  if (label !== null) {
+    siteContent = /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx(SiteName, { label, domain: site.registrable_domain ?? null }),
+      site.address && site.origin !== null && /* @__PURE__ */ jsxRuntimeExports.jsx(PageAddress, { address: site.address, origin: site.origin })
+    ] });
+  } else if (site.address_class) {
+    siteContent = /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-semibold text-brand-dark", "data-browser-address-class": site.address_class, children: browserAddressClassLabel(site.address_class) });
+  } else {
+    siteContent = /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-brand-dark/80", children: "Guard could not tell which site" });
+  }
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(CardRow, { icon: HiMiniGlobeAlt, label: "Site", children: [
-    label !== null ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "break-all font-mono text-[13px] text-brand-dark", title: site.origin ?? void 0, children: label }) : /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-brand-dark/80", children: "Guard could not tell which site" }),
-    (site.first_visit_in_task || site.left_granted_site) && /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "mt-1.5 flex flex-wrap gap-1.5", children: [
+    siteContent,
+    showFlags && /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "mt-1.5 flex flex-wrap gap-1.5", children: [
+      looksLike !== null && /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "attention", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { "data-browser-looks-like": "", className: "min-w-0 [overflow-wrap:anywhere]", children: [
+        "Looks like ",
+        looksLike,
+        ", but is a different site"
+      ] }) }),
+      addressFlags.map((flag) => /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: flag === "ip_address" ? "note" : "attention", children: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-browser-address-flag": flag, children: browserAddressFlagLabel(flag) }) }, flag)),
+      plaintext && /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "attention", children: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-browser-plaintext": "", children: "Not encrypted (http). Others on the network can see it" }) }),
+      firstSecret && /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "attention", children: "First time on this site" }),
       site.first_visit_in_task && /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "note", children: "First visit in this task" }),
       site.left_granted_site && /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "attention", children: "Outside the site you allowed" })
     ] })
   ] });
 }
 const MASKED_INPUT_NOTE = "This step types into a hidden field, so Guard does not show its input.";
+const MASKED_SCRIPT_NOTE = "Guard hid values in this script that look like keys or card numbers. A hidden value can also be a path, part of a web address or encoded code, and a long script may be cut short, so what runs can differ from what is shown.";
+function withheldNote(card) {
+  if (!card.detail.input_masked) return void 0;
+  if (card.detail.input_kind === "script") return MASKED_SCRIPT_NOTE;
+  return MASKED_INPUT_NOTE;
+}
+function listedChip(files) {
+  if (files === null) return null;
+  if (files.direction === "sends") return "upload";
+  return "download";
+}
+function sendsSecret(files) {
+  if (files?.direction !== "sends") return false;
+  const pastShown = !files.core && files.moreSensitive > 0;
+  return pastShown || files.files.some((file) => file.looksSensitive);
+}
+function movedSecret(card) {
+  if (card.secret) return card.secret.kind;
+  return card.verb === "type" && card.risk_chips.includes("password_field") ? "password" : null;
+}
+function secretSiteDoubt(card) {
+  if (card.site.left_granted_site) return "left-granted-site";
+  if (card.site.first_visit_in_task) return "first-visit";
+  return null;
+}
+function leadNote(card, files, explanation) {
+  const site = browserSiteLabel(card.site.origin);
+  if (sendsSecret(files)) return { ...explanation, consequence: browserSecretUploadConsequence(site) };
+  const secret = movedSecret(card);
+  if (secret !== null && !card.step) {
+    const receiver = card.site.registrable_domain ?? site;
+    return { ...explanation, consequence: browserSecretEntryConsequence(secret, receiver, secretSiteDoubt(card)) };
+  }
+  return explanation;
+}
 function BrowserCallCard(props) {
   const { item, card, explanation } = props;
+  const files = browserFiles(item, card);
+  const listed = listedChip(files);
+  const chips = card.risk_chips.filter((chip) => chip !== listed);
+  const note = leadNote(card, files, explanation);
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(
     "section",
     {
@@ -36756,13 +38734,25 @@ function BrowserCallCard(props) {
           /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "col-start-2 row-start-2 sm:col-start-3 sm:row-start-1", children: /* @__PURE__ */ jsxRuntimeExports.jsx(EffectPill, { effect: explanation.effect }) })
         ] }),
         isWatchOnlyObservation(item) && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mx-4 mb-3 text-sm font-medium text-brand-dark sm:mx-5", children: "Watch let this call through. Guard would have stopped it." }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx(ConsequenceNote, { explanation }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(ConsequenceNote, { explanation: note }),
+        card.user_request && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { "data-browser-user-request": true, className: "border-t border-slate-100 px-4 py-2.5 text-sm text-brand-dark break-words sm:px-5", children: card.user_request }),
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "border-t border-slate-100 px-4 py-2.5 sm:px-5", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserSiteLine, { site: card.site }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserProfileLine, { profile: card.profile_line }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserInputPreview, { card }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserRiskChips, { chips: card.risk_chips })
+          /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserSiteLine, { site: card.site, firstSecret: card.secret?.first_here === true }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserCookieRows, { facts: explanation.facts }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserProfileLine, { profile: card.profile_line, skipsPrompt: card.skips_browser_prompt === true }),
+          card.secret && /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserSecretRow, { secret: card.secret }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserCallFactsRows, { facts: card.detail.facts }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(
+            BrowserInputPreview,
+            {
+              card,
+              files,
+              instruction: explanation.facts.find((fact2) => fact2.key === "browser_instruction")?.value ?? null
+            }
+          ),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserRiskChips, { chips })
         ] }),
+        card.if_you_allow && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { "data-browser-if-you-allow": true, className: "border-t border-slate-100 px-4 py-2.5 text-sm text-brand-dark break-words sm:px-5", children: card.if_you_allow }),
         browserGateNeedsSetup(card.profile_line, props.approvalGate) && /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserGatePrompt, {}),
         /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserBurstSteps, { requestId: item.request_id }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserProviderFindings, { findings: card.provider_findings, more: card.more_provider_findings }),
@@ -36777,7 +38767,7 @@ function BrowserCallCard(props) {
             item,
             explanation,
             reason: mcpCallReason(item, explanation),
-            withheldInput: card.detail.input_masked ? MASKED_INPUT_NOTE : void 0
+            withheldInput: withheldNote(card)
           }
         )
       ]
@@ -37207,7 +39197,7 @@ const EXTENSION_ID = /^command\.[a-z0-9]+(?:[.-][a-z0-9]+)*$/;
 const PERMISSION_ID = /^command\.[a-z0-9]+(?:[.-][a-z0-9]+)*\.permission\.[a-z0-9]+(?:[.-][a-z0-9]+)*$/;
 const RULE_ID = /^command\.[a-z0-9]+(?:[.-][a-z0-9]+)*$/;
 const DIGEST$1 = /^[a-f0-9]{64}$/;
-const VERSION = /^[1-9][0-9]*\.[0-9]+\.[0-9]+$/;
+const VERSION$1 = /^[1-9][0-9]*\.[0-9]+\.[0-9]+$/;
 const EXTENSION_CLIENT_LIMITS = Object.freeze({
   extensions: 512,
   rulesPerExtension: 1024,
@@ -37292,7 +39282,7 @@ function digest$1(value, label) {
 }
 function version(value, label) {
   const candidate = string$1(value, label);
-  if (!VERSION.test(candidate)) throw new ExtensionControlProtocolError(`${label} is not a semantic implementation version`);
+  if (!VERSION$1.test(candidate)) throw new ExtensionControlProtocolError(`${label} is not a semantic implementation version`);
   return candidate;
 }
 function terminalCommands(value) {
@@ -37993,10 +39983,10 @@ function useExtensionAuthorityWatch(input) {
     if (checking) return;
     setChecking(true);
     setCheckResult(null);
-    void refresh().then((outcome) => {
+    void refresh().then((outcome2) => {
       if (!mounted.current) return;
       setChecking(false);
-      setCheckResult(outcome === "available" ? null : outcome);
+      setCheckResult(outcome2 === "available" ? null : outcome2);
     });
   }, [checking, refresh]);
   return { effective, approvalGate: liveGate ?? input.approvalGate, loadFailed, checking, checkResult, noOption, checkAgain };
@@ -38158,7 +40148,7 @@ function closeOnEscape(onClose) {
 }
 function ApprovalProofModal(props) {
   const {
-    title,
+    title: title2,
     detail,
     confirmLabel,
     approvalGate,
@@ -38214,7 +40204,7 @@ function ApprovalProofModal(props) {
       onKeyDown: closeOnEscape(handleEscape),
       children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(SectionLabel, { children: "Approval required" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { id: "approval-proof-modal-title", className: "mt-2 text-base font-semibold text-brand-dark", children: title }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { id: "approval-proof-modal-title", className: "mt-2 text-base font-semibold text-brand-dark", children: title2 }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("p", { id: "approval-proof-modal-detail", className: "mt-1 text-sm text-slate-500", children: detail }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-4", children: /* @__PURE__ */ jsxRuntimeExports.jsx(
           ApprovalProofFieldInputs,
@@ -38417,7 +40407,7 @@ function ApprovalExtensionRecommendationCard(props) {
   const [busy, setBusy] = reactExports.useState(false);
   const inFlight = reactExports.useRef(false);
   const [error, setError] = reactExports.useState(null);
-  const [savedMessage, setSavedMessage] = reactExports.useState(null);
+  const [savedMessage2, setSavedMessage] = reactExports.useState(null);
   const copy = reactExports.useMemo(
     () => recommendation ? approvalExtensionRecommendationCopy(recommendation) : null,
     [recommendation]
@@ -38481,7 +40471,7 @@ function ApprovalExtensionRecommendationCard(props) {
             reason: "approved in review; extension setting allowed",
             persistExactAction
           });
-          const outcome = await approveWithExtensionAllow(
+          const outcome2 = await approveWithExtensionAllow(
             {
               ...defaultExtensionAllowDeps,
               resolve: async (proof) => {
@@ -38495,10 +40485,10 @@ function ApprovalExtensionRecommendationCard(props) {
             credentials
           );
           setConfirmOpen(false);
-          if (outcome.status === "approved") {
+          if (outcome2.status === "approved") {
             onApproved(copy.successMessage);
           } else {
-            setSavedMessage(outcome.message);
+            setSavedMessage(outcome2.message);
           }
         } catch (caught) {
           setError(extensionAllowFailureMessage(caught));
@@ -38559,12 +40549,12 @@ function ApprovalExtensionRecommendationCard(props) {
             /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { id: "approval-extension-recommendation-title", className: "text-sm font-semibold text-brand-dark", children: copy.title }),
             /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-sm leading-relaxed text-brand-dark/80", children: copy.body }),
             authorityUnavailable && /* @__PURE__ */ jsxRuntimeExports.jsx(ExtensionAuthoritySetup, { watch, commandText: copy.commandText }),
-            justEnrolled && savedMessage === null && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm font-medium text-brand-green-text", role: "status", children: "This device is set up. You can now approve and always allow from here." }),
+            justEnrolled && savedMessage2 === null && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm font-medium text-brand-green-text", role: "status", children: "This device is set up. You can now approve and always allow from here." }),
             !resolutionAvailable && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm text-brand-dark/80", children: "Inspect this permission in Extensions. Approving this request once is unavailable." }),
-            savedMessage && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm font-medium text-brand-green-text", role: "status", children: savedMessage }),
+            savedMessage2 && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm font-medium text-brand-green-text", role: "status", children: savedMessage2 }),
             error && !confirmOpen && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm text-brand-purple", role: "alert", children: error }),
             /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-3 flex flex-wrap items-center gap-2", children: [
-              resolutionAvailable && !authorityUnavailable && savedMessage === null && gateReady && /* @__PURE__ */ jsxRuntimeExports.jsx(
+              resolutionAvailable && !authorityUnavailable && savedMessage2 === null && gateReady && /* @__PURE__ */ jsxRuntimeExports.jsx(
                 ActionButton,
                 {
                   variant: "primary",
@@ -38573,7 +40563,7 @@ function ApprovalExtensionRecommendationCard(props) {
                   children: copy.primaryLabel
                 }
               ),
-              resolutionAvailable && !authorityUnavailable && savedMessage === null && !gateReady && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { href: "/settings?section=approval", variant: "outline", children: "Set up approval password" }),
+              resolutionAvailable && !authorityUnavailable && savedMessage2 === null && !gateReady && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { href: "/settings?section=approval", variant: "outline", children: "Set up approval password" }),
               reviewLinks
             ] }),
             gateReady && gateLocked && !authorityUnavailable && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-2 text-xs text-slate-500", children: [
@@ -39194,9 +41184,9 @@ function useReviewDecisionResolve(params) {
     useCooldown
   };
 }
-const TARGETS$1 = /* @__PURE__ */ new Set(["deny-site", "deny-site-group"]);
-const DURATIONS$1 = /* @__PURE__ */ new Set(["session", "always"]);
-function nonEmpty$1(value) {
+const TARGETS = /* @__PURE__ */ new Set(["deny-site", "deny-site-group"]);
+const DURATIONS = /* @__PURE__ */ new Set(["session", "always"]);
+function nonEmpty(value) {
   return typeof value === "string" && value.trim().length > 0;
 }
 function known(value, allowed) {
@@ -39206,9 +41196,9 @@ function known(value, allowed) {
 function parseBrowserSiteDeny(value) {
   if (typeof value !== "object" || value === null) return null;
   const raw = value;
-  if (!nonEmpty$1(raw.site) || !nonEmpty$1(raw.site_group)) return null;
-  const targets = known(raw.allowed_targets, TARGETS$1);
-  const durations = known(raw.allowed_durations, DURATIONS$1);
+  if (!nonEmpty(raw.site) || !nonEmpty(raw.site_group)) return null;
+  const targets = known(raw.allowed_targets, TARGETS);
+  const durations = known(raw.allowed_durations, DURATIONS);
   if (targets.length === 0 || durations.length === 0) return null;
   return {
     site: raw.site.trim(),
@@ -39242,177 +41232,36 @@ function buildBrowserSiteDenyFields(options, target2, duration, exactCallBlock) 
   }
   return { mcp_grant_target: target2, mcp_grant_duration: duration };
 }
-const SITE_TARGETS = /* @__PURE__ */ new Set([
-  "session-site",
-  "site-verb",
-  "site-category",
-  "site",
-  "site-group"
-]);
-const TARGETS = /* @__PURE__ */ new Set(["exact", "category", "server", ...SITE_TARGETS]);
-const DURATIONS = /* @__PURE__ */ new Set(["once", "15m", "1h", "5h", "session", "always"]);
-const DURABLE_TARGET = "site-verb";
-const DURABLE_DURATION = "always";
-const SESSION_BOUND_MS = 5 * 60 * 6e4;
-function nonEmpty(value) {
-  return typeof value === "string" && value.trim().length > 0;
-}
-function validTargets(value) {
-  if (!Array.isArray(value)) return [];
-  return [...new Set(value.filter((item) => TARGETS.has(item)))];
-}
-function validDurations(value) {
-  if (!Array.isArray(value)) return [];
-  return [...new Set(value.filter((item) => DURATIONS.has(item)))];
-}
-function parseTemporaryMcpApproval(value) {
-  if (typeof value !== "object" || value === null) return void 0;
-  const raw = value;
-  if (raw.eligible !== true || !nonEmpty(raw.server_name) || !nonEmpty(raw.server_identity_hash) || !nonEmpty(raw.category)) {
-    return void 0;
-  }
-  const allowedTargets = validTargets(raw.allowed_targets);
-  const allowedDurations = validDurations(raw.allowed_durations);
-  if (allowedTargets.length === 0 || allowedDurations.length === 0) return void 0;
-  return {
-    eligible: true,
-    server_name: raw.server_name.trim(),
-    server_identity_hash: raw.server_identity_hash,
-    category: raw.category.trim(),
-    target_label: nonEmpty(raw.target_label) ? raw.target_label.trim() : null,
-    verb: nonEmpty(raw.verb) ? raw.verb.trim() : null,
-    allowed_targets: allowedTargets,
-    allowed_durations: allowedDurations,
-    hard_risk_exclusions: Array.isArray(raw.hard_risk_exclusions) ? raw.hard_risk_exclusions.filter(nonEmpty).map((entry) => entry.trim()) : []
-  };
-}
-function temporaryMcpApprovalOptions(item) {
-  const value = parseTemporaryMcpApproval(item.temporary_mcp_approval);
-  if (value === void 0) return null;
-  const { eligible: _, ...options } = value;
-  return options;
-}
-function defaultTemporaryMcpTarget(options) {
-  for (const preferred of ["site-category", "category"]) {
-    if (options.allowed_targets.includes(preferred)) return preferred;
-  }
-  return options.allowed_targets[0];
-}
-function temporaryMcpDurationsFor(options, target2) {
-  return options.allowed_durations.filter((duration) => {
-    if (target2 === DURABLE_TARGET || duration === DURABLE_DURATION) {
-      return target2 === DURABLE_TARGET && duration === DURABLE_DURATION;
-    }
-    return duration !== "session" || target2 === "session-site";
-  });
-}
-function fallbackDuration(durations) {
-  return durations.includes("once") ? "once" : durations[0] ?? "once";
-}
-function defaultTemporaryMcpDuration(options) {
-  return fallbackDuration(temporaryMcpDurationsFor(options, defaultTemporaryMcpTarget(options)));
-}
-function validTemporaryMcpSelection(options, target2, duration) {
-  if (options === null) return { target: "exact", duration: "once" };
-  const pickedTarget = options.allowed_targets.includes(target2) ? target2 : defaultTemporaryMcpTarget(options);
-  const durations = temporaryMcpDurationsFor(options, pickedTarget);
-  return { target: pickedTarget, duration: durations.includes(duration) ? duration : fallbackDuration(durations) };
-}
-function temporaryMcpTargetLabel(target2, options) {
-  const site = options.target_label ?? "this site";
-  if (target2 === "exact") return "This exact call";
-  if (target2 === "category") return "This browser capability";
-  if (target2 === DURABLE_TARGET) return `${browserVerbLabel(options.verb)} on ${site}, always`;
-  if (target2 === "site-category") return `${browserCapabilityLabel(options.category)} on ${site}`;
-  if (target2 === "site") return `Routine calls on ${site}`;
-  if (target2 === "site-group") return `${site} and its related sites`;
-  if (target2 === "session-site") return `${site} in this browser session`;
-  return `All routine calls from ${options.server_name}`;
-}
-function browserCapabilityLabel(category) {
-  const labels = {
-    browser_navigation: "Navigate",
-    browser_inspection: "Inspect",
-    browser_interaction: "Interact"
-  };
-  return labels[category] ?? category.replace(/^browser_/, "").replaceAll("_", " ");
-}
-function browserVerbLabel(verb) {
-  if (!nonEmpty(verb)) return "This action";
-  const labels = {
-    navigate: "Navigate",
-    read: "Read pages",
-    click: "Click",
-    type: "Type",
-    key: "Press keys",
-    select: "Select options",
-    scroll: "Scroll",
-    screenshot: "Take screenshots",
-    tab_control: "Manage tabs"
-  };
-  return labels[verb] ?? verb.replaceAll("_", " ");
-}
-function temporaryMcpDurationLabel(duration) {
-  return {
-    once: "Once",
-    "15m": "15 min",
-    "1h": "1 hour",
-    "5h": "5 hours",
-    session: "This session",
-    always: "Always"
-  }[duration];
-}
-function temporaryMcpAllowButtonLabel(duration) {
-  if (duration === "once") return "Approve once";
-  if (duration === "session") return "Allow for this session";
-  if (duration === DURABLE_DURATION) return "Always allow";
-  return `Allow for ${temporaryMcpDurationLabel(duration)}`;
-}
-function temporaryMcpExpiryLabel(duration, now2 = /* @__PURE__ */ new Date()) {
-  if (duration === "once" || duration === DURABLE_DURATION) return null;
-  const milliseconds = {
-    "15m": 15 * 6e4,
-    "1h": 60 * 6e4,
-    "5h": 5 * 60 * 6e4,
-    session: SESSION_BOUND_MS
-  }[duration];
-  return new Intl.DateTimeFormat(void 0, {
-    dateStyle: "medium",
-    timeStyle: "short"
-  }).format(new Date(now2.getTime() + milliseconds));
-}
-function temporaryMcpSummary(options, target2, duration) {
-  const coverage = target2 === DURABLE_TARGET ? browserVerbLabel(options.verb) : target2 === "server" || target2 === "site" || target2 === "site-group" || target2 === "session-site" ? "Routine tools" : browserCapabilityLabel(options.category);
-  return ["Allow", options.server_name, coverage, options.target_label, temporaryMcpDurationLabel(duration)].filter(nonEmpty).join(" · ");
-}
-function buildTemporaryMcpResolutionFields(options, target2, duration, persistExactAction = false) {
-  if (persistExactAction || options === null || duration === "once" || !options.allowed_targets.includes(target2) || !temporaryMcpDurationsFor(options, target2).includes(duration)) {
-    return {};
-  }
-  return { mcp_grant_target: target2, mcp_grant_duration: duration };
-}
 function useTemporaryMcpGrant(item, subjectKey, suppressed) {
   const options = reactExports.useMemo(() => item ? temporaryMcpApprovalOptions(item) : null, [item]);
   const [target2, setTarget] = reactExports.useState(
     () => options ? defaultTemporaryMcpTarget(options) : "exact"
   );
-  const [duration, setDuration] = reactExports.useState(
-    () => options ? defaultTemporaryMcpDuration(options) : "once"
-  );
+  const [duration, setDuration] = reactExports.useState("once");
   reactExports.useEffect(() => {
     setTarget(options ? defaultTemporaryMcpTarget(options) : "exact");
-    setDuration(options ? defaultTemporaryMcpDuration(options) : "once");
+    setDuration("once");
   }, [subjectKey]);
+  const pickTarget = (picked) => {
+    setTarget(picked);
+    setDuration(temporaryMcpDurationForPick(options, picked, duration));
+  };
   const selection = validTemporaryMcpSelection(options, target2, duration);
+  const pickDuration = (picked) => {
+    setTarget(selection.target);
+    setDuration(picked);
+  };
   const fields2 = buildTemporaryMcpResolutionFields(options, selection.target, selection.duration, suppressed);
   const granting = Object.keys(fields2).length > 0;
   return {
     options,
     target: selection.target,
     duration: selection.duration,
-    setTarget,
-    setDuration,
+    setTarget: pickTarget,
+    setDuration: pickDuration,
     fields: fields2,
+    /** What the Always choice files: the durable site grant, or null for the exact call only. */
+    alwaysFields: durableSiteGrantFields(options),
     allowLabel: granting ? temporaryMcpAllowButtonLabel(selection.duration) : null
   };
 }
@@ -39485,7 +41334,7 @@ function BrowserSiteDenyControls(props) {
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { id: "browser-site-deny-note", className: "mt-3 text-xs leading-5 text-brand-dark/70", children: NOTE })
   ] });
 }
-const EXCLUSION_COPY = "Privileged browser access, file transfer, secrets, command execution, destructive actions, and shared-profile access still require review.";
+const EXCLUSION_COPY = "Privileged browser access, file transfer, secrets, command execution, destructive actions, and new sites in your own browser still require review.";
 function targetDescription(target2, category) {
   const capability = browserCapabilityLabel(category);
   switch (target2) {
@@ -39499,7 +41348,14 @@ function targetDescription(target2, category) {
       return "Routine calls on this site from this browser driver. High-risk calls stay blocked.";
     case "site-group":
       return "Routine calls on this site and the sites grouped with it, from this browser driver.";
+    case "own-browser-session":
+      return "This agent may use your own browser until its session ends, or for 8 hours. Each new site still asks once.";
+    case "own-browser":
+      return "This agent tool may use your own browser until you remove it. Each new site still asks once a session.";
     case "session-site":
+      if (browserCategoryReadsOnly(category)) {
+        return "Opening and reading this site in the current browser session only. Clicking and typing there ask first.";
+      }
       return "Routine calls on this site in the current browser session only.";
     case "site-verb":
       return "This one action on this site, from this browser driver in this kind of browser profile, until you remove it. Secrets, payments and every other action still ask.";
@@ -39507,17 +41363,21 @@ function targetDescription(target2, category) {
       return "Eligible routine browser calls from this exact server. High-risk calls stay blocked.";
   }
 }
-function expiryNote(duration, expiry) {
+function expiryNote(target2, duration, expiry) {
   if (duration === "always") return "Stays until you remove it in Guard. A new driver version asks again.";
   if (expiry === null) return null;
+  if (duration === "session" && target2 === "own-browser-session") {
+    return `Covers this agent session only and ends by ${expiry} at the latest. The Guard service sets the final expiry.`;
+  }
   if (duration === "session") {
     return `Covers this browser session only and ends by ${expiry} at the latest. The Guard service sets the final expiry.`;
   }
   return `Expires around ${expiry}. The Guard service sets the final expiry.`;
 }
 function TemporaryMcpApprovalControls(props) {
-  const expiry = expiryNote(props.duration, temporaryMcpExpiryLabel(props.duration));
-  const durations = temporaryMcpDurationsFor(props.options, props.target);
+  const expiry = expiryNote(props.target, props.duration, temporaryMcpExpiryLabel(props.duration, void 0, props.target));
+  const lasting = temporaryMcpDurationsFor(props.options, props.target);
+  const durations = lasting.includes("once") || !props.options.allowed_durations.includes("once") ? lasting : ["once", ...lasting];
   const durationColumns = durations.length > 4 ? "sm:grid-cols-5" : "sm:grid-cols-4";
   const descriptionId = "temporary-mcp-boundary";
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-6 space-y-5", children: [
@@ -39828,18 +41688,18 @@ function ContextReviewPanel({ item }) {
 function ReviewLastTimeCard({ detail }) {
   const { item, receipt, diff } = detail;
   if (!receipt || !receiptDescribesRequest(item, receipt)) return null;
+  const when = Number.isNaN(Date.parse(receipt.timestamp)) ? "" : ` ${formatRelativeTime(receipt.timestamp)}`;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "rounded-xl border border-slate-100 p-4 sm:p-5", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx(SectionLabel, { children: "Last time" }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm text-muted-foreground", children: approvalLeftActionStopped(receipt) ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-      "You approved a similar action once ",
-      formatRelativeTime(receipt.timestamp),
+      "You approved a similar action once",
+      when,
       ", but it stayed stopped."
     ] }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
       "You previously ",
       pastDecisionVerb(receipt.policy_decision),
       " a similar action",
-      " ",
-      formatRelativeTime(receipt.timestamp),
+      when,
       "."
     ] }) }),
     diff && diff.changed_fields.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-3 rounded-xl border border-slate-200/70 bg-slate-50 p-4", children: [
@@ -39888,6 +41748,7 @@ function ReviewDecisionCard(props) {
   const decisionSubjectKey = item ? approvalDecisionSubjectKey(item) : null;
   const grantSuppressed = rememberExactAction || watchOnlyObservation || allowScope !== "artifact";
   const grant = useTemporaryMcpGrant(item, decisionSubjectKey, grantSuppressed);
+  const siteAlwaysFields = item && browserAlwaysAllowLabel(item) !== null ? grant.alwaysFields : null;
   const siteDeny = useBrowserSiteDeny(item, decisionSubjectKey, blockScope === "artifact" && !watchOnlyObservation);
   reactExports.useEffect(() => {
     if (item) {
@@ -39942,8 +41803,8 @@ function ReviewDecisionCard(props) {
     hasAllowScope,
     canSubmitAllow,
     watchOnlyObservation,
-    rememberExactAction,
-    allowGrantFields: grant.fields,
+    rememberExactAction: rememberExactAction && siteAlwaysFields === null,
+    allowGrantFields: rememberExactAction && siteAlwaysFields || grant.fields,
     blockGrantFields: siteDeny.fields,
     extensionDialogActive,
     decisionContractKey,
@@ -40112,6 +41973,7 @@ function ReviewDecisionCard(props) {
         ReviewDecisionControls,
         {
           simpleMcp,
+          alwaysAllowLabel: browserAlwaysAllowLabel(item),
           commonScopeOptions,
           broaderScopeOptions,
           advancedScopeOptions,
@@ -40993,7 +42855,7 @@ function discoveryFailureMessage(error, fallback) {
 }
 const CLI_ID_PATTERN = /^local-cli\.[a-z0-9]+(?:-[a-z0-9]+){0,8}$/;
 const SHA256_PATTERN = /^[0-9a-f]{64}$/;
-function isRecord$2(value) {
+function isRecord$5(value) {
   return typeof value === "object" && value !== null;
 }
 function requiredString(value, field) {
@@ -41068,7 +42930,7 @@ function discoveryPollDelay(poll) {
 }
 async function waitForDiscoveryJob(cliId, initialJob, signal, readJson2) {
   const normalize = (body) => {
-    if (!isRecord$2(body) || typeof body.job_id !== "string" || !/^[a-f0-9]{32}$/.test(body.job_id) || body.cli_id !== cliId || !["running", "cancelling", "complete", "cancelled", "failed"].includes(String(body.state))) {
+    if (!isRecord$5(body) || typeof body.job_id !== "string" || !/^[a-f0-9]{32}$/.test(body.job_id) || body.cli_id !== cliId || !["running", "cancelling", "complete", "cancelled", "failed"].includes(String(body.state))) {
       throw new DiscoveryFailure("discovery_progress_invalid", "Guard could not read this discovery's progress. Reload this page, then try again.");
     }
     return body;
@@ -41229,10 +43091,10 @@ function normalizeCapabilityFields(value) {
   return result;
 }
 function normalizeMcpClassification(value) {
-  if (!isRecord$2(value) || value.schema_version !== "guard.mcp-classification.v1" || value.advisory_only !== true || !["reviewed-mapping", "limited"].includes(String(value.confidence))) return void 0;
+  if (!isRecord$5(value) || value.schema_version !== "guard.mcp-classification.v1" || value.advisory_only !== true || !["reviewed-mapping", "limited"].includes(String(value.confidence))) return void 0;
   const labels = [value.effect, value.data, value.destination, value.reversibility];
   if (!labels.every((label) => typeof label === "string" && /^[a-z-]{1,40}$/.test(label))) return void 0;
-  const codes = (list) => Array.isArray(list) && list.length <= 16 && list.every((code) => typeof code === "string" && /^[a-z0-9:-]{1,80}$/.test(code));
+  const codes = (list2) => Array.isArray(list2) && list2.length <= 16 && list2.every((code) => typeof code === "string" && /^[a-z0-9:-]{1,80}$/.test(code));
   if (!codes(value.evidence) || !codes(value.warnings)) return void 0;
   return {
     effect: value.effect,
@@ -41245,7 +43107,7 @@ function normalizeMcpClassification(value) {
   };
 }
 function normalizeLocalCliItem(value) {
-  if (!isRecord$2(value)) throw new Error("Invalid local CLI item");
+  if (!isRecord$5(value)) throw new Error("Invalid local CLI item");
   const cliId = requiredString(value.cli_id, "id");
   if (!isLocalCliId(cliId)) throw new Error("Invalid local CLI id");
   const identityHash = requiredString(value.identity_hash, "identity");
@@ -41288,7 +43150,7 @@ function normalizeLocalCliItem(value) {
   };
 }
 function normalizeMcpCatalog(value) {
-  if (!isRecord$2(value) || typeof value.complete !== "boolean" || typeof value.stale !== "boolean") return null;
+  if (!isRecord$5(value) || typeof value.complete !== "boolean" || typeof value.stale !== "boolean") return null;
   const count2 = (candidate) => typeof candidate === "number" && Number.isSafeInteger(candidate) && candidate >= 0 && candidate <= 1e4;
   if (!count2(value.pages) || !count2(value.listed_count) || !count2(value.known_count)) return null;
   if (value.listed_count > value.known_count) return null;
@@ -41298,7 +43160,7 @@ function normalizeMcpCatalog(value) {
   if (value.complete && reason !== null) return null;
   const changes = normalizeMcpCatalogChanges(value.changes);
   const skills = value.skills_catalog;
-  const skillsCatalog = isRecord$2(skills) && typeof skills.declared === "boolean" && typeof skills.complete === "boolean" && typeof skills.stale === "boolean" && count2(skills.known_count) && skills.known_count <= 1e3 && skills.activation_supported === false ? {
+  const skillsCatalog = isRecord$5(skills) && typeof skills.declared === "boolean" && typeof skills.complete === "boolean" && typeof skills.stale === "boolean" && count2(skills.known_count) && skills.known_count <= 1e3 && skills.activation_supported === false ? {
     declared: skills.declared,
     complete: skills.complete,
     stale: skills.stale,
@@ -41323,7 +43185,7 @@ function normalizeMcpCatalog(value) {
   };
 }
 function normalizeProviderCatalog(value) {
-  if (!isRecord$2(value) || value.provider !== "composio" || value.coverage !== "discovery-subset" || value.account_binding !== "unverified" || typeof value.known_count !== "number" || !Number.isSafeInteger(value.known_count) || value.known_count < 1 || value.known_count > 1e4 || typeof value.full_schema_count !== "number" || !Number.isSafeInteger(value.full_schema_count) || value.full_schema_count < 0 || value.full_schema_count > value.known_count || typeof value.updated_at !== "string" || !Number.isFinite(Date.parse(value.updated_at))) return void 0;
+  if (!isRecord$5(value) || value.provider !== "composio" || value.coverage !== "discovery-subset" || value.account_binding !== "unverified" || typeof value.known_count !== "number" || !Number.isSafeInteger(value.known_count) || value.known_count < 1 || value.known_count > 1e4 || typeof value.full_schema_count !== "number" || !Number.isSafeInteger(value.full_schema_count) || value.full_schema_count < 0 || value.full_schema_count > value.known_count || typeof value.updated_at !== "string" || !Number.isFinite(Date.parse(value.updated_at))) return void 0;
   return {
     provider: "composio",
     known_count: value.known_count,
@@ -41334,7 +43196,7 @@ function normalizeProviderCatalog(value) {
   };
 }
 function normalizeMcpCatalogChanges(value) {
-  if (!isRecord$2(value)) return void 0;
+  if (!isRecord$5(value)) return void 0;
   const result = { added: [], changed: [], removed: [], stale: [] };
   for (const key of ["added", "changed", "removed", "stale"]) {
     const names = value[key];
@@ -41346,7 +43208,7 @@ function normalizeMcpCatalogChanges(value) {
   return result;
 }
 function normalizeContinuity(value) {
-  if (!isRecord$2(value)) return null;
+  if (!isRecord$5(value)) return null;
   const status = value.status;
   if (status !== "applied" && status !== "pending_observation" && status !== "changed_identity" && status !== "locally_overridden" && status !== "removed" && status !== "stale") return null;
   return {
@@ -41383,7 +43245,7 @@ function optionalSourceLabel(value) {
   return value.trim().slice(0, 120) || null;
 }
 function normalizeLocalCliCommand(value) {
-  if (!isRecord$2(value)) throw new Error("Invalid local CLI command");
+  if (!isRecord$5(value)) throw new Error("Invalid local CLI command");
   const state = value.state;
   if (state !== "inherit" && state !== "allow" && state !== "review" && state !== "block") {
     throw new Error("Invalid local CLI command state");
@@ -41404,8 +43266,8 @@ function normalizeLocalCliCommand(value) {
   };
 }
 function normalizeLocalCliList(value) {
-  if (!isRecord$2(value)) throw new Error("Invalid local CLI list");
-  const cloud = isRecord$2(value.cloud) ? value.cloud : {};
+  if (!isRecord$5(value)) throw new Error("Invalid local CLI list");
+  const cloud = isRecord$5(value.cloud) ? value.cloud : {};
   const items = Array.isArray(value.items) ? value.items.flatMap((entry) => {
     try {
       return [normalizeLocalCliItem(entry)];
@@ -41425,9 +43287,9 @@ function normalizeLocalCliList(value) {
   const discoveryIssue = value.discovery_issue;
   const hostInventory = normalizeCodexHostInventory(value.host_inventory);
   let nativePublication;
-  if (isRecord$2(publication) && publication.revision === revision2 && (publication.state === "pending" || publication.state === "failed" || publication.state === "unavailable")) {
+  if (isRecord$5(publication) && publication.revision === revision2 && (publication.state === "pending" || publication.state === "failed" || publication.state === "unavailable")) {
     nativePublication = { state: publication.state, revision: revision2 };
-  } else if (isRecord$2(publication) && publication.state === "acknowledged" && publication.revision === revision2 && typeof publication.generation === "number" && Number.isSafeInteger(publication.generation) && publication.generation > 0 && typeof publication.policy_digest === "string" && /^[a-f0-9]{64}$/.test(publication.policy_digest)) {
+  } else if (isRecord$5(publication) && publication.state === "acknowledged" && publication.revision === revision2 && typeof publication.generation === "number" && Number.isSafeInteger(publication.generation) && publication.generation > 0 && typeof publication.policy_digest === "string" && /^[a-f0-9]{64}$/.test(publication.policy_digest)) {
     nativePublication = { state: "acknowledged", revision: revision2, generation: publication.generation };
   }
   return {
@@ -41628,7 +43490,7 @@ function suggestionMatchesQuery(item, needle) {
 async function readJson(response) {
   const payload = await response.json().catch(() => null);
   if (!response.ok) {
-    const record2 = isRecord$2(payload) ? payload : {};
+    const record2 = isRecord$5(payload) ? payload : {};
     const code = typeof record2.error === "string" ? record2.error : "local_cli_request_failed";
     const message = typeof record2.message === "string" && record2.message.trim() ? record2.message : response.status === 401 ? "Guard could not confirm this dashboard session. Reload this page, then try again." : "Guard could not update this custom extension.";
     throw new LocalCliApiError(code, message);
@@ -41647,7 +43509,7 @@ async function previewLocalCliMutation(payload) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload)
   }));
-  if (!isRecord$2(body)) throw new Error("Invalid local CLI preview");
+  if (!isRecord$5(body)) throw new Error("Invalid local CLI preview");
   return { summary: requiredString(body.summary, "summary") };
 }
 async function recognizeLocalCli(command, options) {
@@ -41660,7 +43522,7 @@ async function recognizeLocalCli(command, options) {
       ...options?.refresh ? { refresh: true } : {}
     })
   }));
-  if (!isRecord$2(body)) throw new Error("Invalid local CLI recognition");
+  if (!isRecord$5(body)) throw new Error("Invalid local CLI recognition");
   const item = normalizeLocalCliItem(body.item);
   return {
     item,
@@ -41742,9 +43604,9 @@ async function fetchMcpProviderActions(cliId, options) {
       ...options.catalogToken ? { catalog_token: options.catalogToken } : {}
     })
   }));
-  if (!isRecord$2(body) || body.cli_id !== cliId || body.coverage !== "discovery-subset" || !Array.isArray(body.actions) || body.actions.length > 50 || typeof body.catalog_token !== "string" || !SHA256_PATTERN.test(body.catalog_token)) throw new Error("Invalid provider action inventory");
+  if (!isRecord$5(body) || body.cli_id !== cliId || body.coverage !== "discovery-subset" || !Array.isArray(body.actions) || body.actions.length > 50 || typeof body.catalog_token !== "string" || !SHA256_PATTERN.test(body.catalog_token)) throw new Error("Invalid provider action inventory");
   const actions = body.actions.map((entry) => {
-    if (!isRecord$2(entry) || typeof entry.tool_slug !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(entry.tool_slug) || typeof entry.toolkit !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(entry.toolkit) || typeof entry.description !== "string" || entry.description.length > 2e3 || typeof entry.full_schema !== "boolean" || !["review", "block"].includes(String(entry.permission_state)) || entry.allow_supported !== false || entry.account_binding !== "unverified" || typeof entry.revision !== "number" || !Number.isSafeInteger(entry.revision) || entry.revision < 1 || typeof entry.updated_at !== "string" || !Number.isFinite(Date.parse(entry.updated_at))) {
+    if (!isRecord$5(entry) || typeof entry.tool_slug !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(entry.tool_slug) || typeof entry.toolkit !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(entry.toolkit) || typeof entry.description !== "string" || entry.description.length > 2e3 || typeof entry.full_schema !== "boolean" || !["review", "block"].includes(String(entry.permission_state)) || entry.allow_supported !== false || entry.account_binding !== "unverified" || typeof entry.revision !== "number" || !Number.isSafeInteger(entry.revision) || entry.revision < 1 || typeof entry.updated_at !== "string" || !Number.isFinite(Date.parse(entry.updated_at))) {
       throw new Error("Invalid provider action evidence");
     }
     return {
@@ -41787,10 +43649,10 @@ function parseExtensionRoute(pathname) {
   const encoded = pathname.slice("/extensions/".length);
   if (!encoded || encoded.includes("/")) return { kind: "invalid" };
   try {
-    const decoded = decodeURIComponent(encoded).trim().toLowerCase();
-    if (decoded === "command.dns") return { kind: "overview" };
-    if (!EXTENSION_ID_PATTERN.test(decoded)) return { kind: "invalid" };
-    return { kind: "detail", extensionId: decoded };
+    const decoded2 = decodeURIComponent(encoded).trim().toLowerCase();
+    if (decoded2 === "command.dns") return { kind: "overview" };
+    if (!EXTENSION_ID_PATTERN.test(decoded2)) return { kind: "invalid" };
+    return { kind: "detail", extensionId: decoded2 };
   } catch {
     return { kind: "invalid" };
   }
@@ -42190,8 +44052,8 @@ function useConnectorSetupClis(identityKey) {
     let cancelled = false;
     let timer = null;
     const load = (attempt) => {
-      fetchLocalCliList().then((list) => {
-        if (!cancelled) setItems([...list.items, ...list.seeded_items]);
+      fetchLocalCliList().then((list2) => {
+        if (!cancelled) setItems([...list2.items, ...list2.seeded_items]);
       }).catch(() => {
         if (cancelled || attempt >= CLI_LIST_RETRY_DELAYS_MS.length) return;
         timer = setTimeout(() => load(attempt + 1), CLI_LIST_RETRY_DELAYS_MS[attempt]);
@@ -42244,7 +44106,7 @@ function ConnectorSetupCard(props) {
   const name = connectorName(group);
   const surface = connectorSurfaceLabel(group.cli?.surface ?? null);
   const gateReady = isBulkApproveGateReady(props.approvalGate);
-  const changed = group.cli !== null && allowedEarlierVersion(group.cli);
+  const changed2 = group.cli !== null && allowedEarlierVersion(group.cli);
   const doing = group.latest.trigger_summary ?? group.latest.why_now ?? null;
   const titleId = `connector-setup-${group.identityHash}`;
   const tone = group.caution ? "border-brand-attention/30 bg-brand-attention/[0.04]" : "border-brand-blue/20 bg-brand-blue/[0.04]";
@@ -42270,7 +44132,7 @@ function ConnectorSetupCard(props) {
             /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-xs font-medium text-muted-foreground", children: callCountCopy(group.callCount) })
           ] }),
           /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-sm leading-relaxed text-brand-dark/80", children: [
-            changed ? `You allowed an earlier version of this ${surface.toLowerCase()}. Its file has changed since, so its calls are paused until you allow this version. Always allow on one of these calls attempts to allow this version while keeping your command choices. A newer block or safety check can prevent the update; check the approval result.` : `Guard does not recognise this ${surface.toLowerCase()} and it is not set up on this device, so its calls are paused.`,
+            changed2 ? `You allowed an earlier version of this ${surface.toLowerCase()}. Its file has changed since, so its calls are paused until you allow this version. Always allow on one of these calls attempts to allow this version while keeping your command choices. A newer block or safety check can prevent the update; check the approval result.` : `Guard does not recognise this ${surface.toLowerCase()} and it is not set up on this device, so its calls are paused.`,
             " ",
             SETUP_COPY.scope
           ] }),
@@ -42302,7 +44164,7 @@ function ConnectorSetupCard(props) {
             ] })
           ] }),
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-2", children: [
-            gateReady ? /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { href: group.setupHref, variant: group.caution ? "outline" : "primary", children: changed ? "Review this version" : "Set up" }) : /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { href: "/settings?section=approval", variant: "outline", children: "Set up approval password" }),
+            gateReady ? /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { href: group.setupHref, variant: group.caution ? "outline" : "primary", children: changed2 ? "Review this version" : "Set up" }) : /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { href: "/settings?section=approval", variant: "outline", children: "Set up approval password" }),
             gateReady && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { href: group.setupHref, variant: "quiet", children: "Block on this device" })
           ] }),
           !gateReady && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-xs text-slate-500", children: "Setting up a tool needs an approval password so agents cannot change protection on their own." }),
@@ -43312,19 +45174,20 @@ function SettingsSaveProofModal(props) {
       role: "dialog",
       "aria-modal": "true",
       "aria-labelledby": "settings-save-proof-title",
+      "aria-describedby": "settings-save-proof-detail",
       children: /* @__PURE__ */ jsxRuntimeExports.jsxs(
         "form",
         {
           ref: dialogRef,
-          className: "w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl",
+          className: "max-h-full w-full max-w-md overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl",
           onSubmit: handleConfirm,
           children: [
             /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-3", children: [
               /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "inline-flex h-10 w-10 items-center justify-center rounded-full bg-brand-blue/10", children: /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniKey, { className: "h-5 w-5 text-brand-blue", "aria-hidden": "true" }) }),
-              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0", children: [
                 /* @__PURE__ */ jsxRuntimeExports.jsx(SectionLabel, { children: "Approval required" }),
                 /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { id: "settings-save-proof-title", className: "text-lg font-semibold tracking-tight text-brand-dark", children: props.title }),
-                /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm text-brand-dark/70", children: props.detail })
+                /* @__PURE__ */ jsxRuntimeExports.jsx("p", { id: "settings-save-proof-detail", className: "whitespace-pre-wrap break-words text-sm text-brand-dark/70", children: props.detail })
               ] })
             ] }),
             /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-5 space-y-3", children: [
@@ -43916,7 +45779,7 @@ function WatchProtectionBanner(props) {
 }
 const McpPolicyRequestPanel = lazyWorkspace(
   "mcp-policy-request-panel",
-  () => __vitePreload(() => import("./chunks/mcp-policy-request-panel-BgcuvaZs.js"), true ? [] : void 0).then((m) => ({ default: m.McpPolicyRequestPanel }))
+  () => __vitePreload(() => import("./chunks/mcp-policy-request-panel-Be2bOg00.js"), true ? [] : void 0).then((m) => ({ default: m.McpPolicyRequestPanel }))
 );
 function InboxWatchBanner(props) {
   const { snapshot, onRestored } = props;
@@ -43999,6 +45862,19 @@ function renderInboxContent(props) {
     }
   );
 }
+function NetworkScope(props) {
+  return /* @__PURE__ */ jsxRuntimeExports.jsx("nav", { "aria-label": "Swarm scope", className: "mb-5 flex gap-4 border-b border-slate-200", children: [["swarm", "This device"], ["clusters", "Browse Clusters"]].map(([view, label]) => /* @__PURE__ */ jsxRuntimeExports.jsx(
+    "a",
+    {
+      href: shellHref("/" + view),
+      "aria-current": view === props.view ? "location" : void 0,
+      className: `inline-flex min-h-11 items-center border-b-2 px-1 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-brand-blue ${view === props.view ? "border-brand-blue text-brand-blue" : "border-transparent text-slate-600 hover:text-brand-dark"}`,
+      onClick: (event) => navigateFromAnchor(event, "/" + view, props),
+      children: label
+    },
+    view
+  )) });
+}
 function renderViewContent(props) {
   if (props.view === "swarm") return props.swarmContent ?? null;
   if (props.view === "home") {
@@ -44030,7 +45906,7 @@ function renderViewContent(props) {
   if (props.view === "settings" || props.view === "cigar") {
     return props.settingsContent;
   }
-  if (props.view === "networks") return props.networkContent ?? null;
+  if (props.view === "clusters") return props.networkContent ?? null;
   if (props.view === "vault") {
     return props.vaultContent ?? null;
   }
@@ -44146,12 +46022,801 @@ function ApprovalCenterLayout(props) {
                 onOpenSettings: handleOpenSettings
               }
             ) }) : null,
+            props.networkAvailable && (props.view === "swarm" || props.view === "clusters") && /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkScope, { view: props.view, onNavigate: props.onNavigate }),
             /* @__PURE__ */ jsxRuntimeExports.jsx(ErrorBoundary, { onReset: props.onGoHome, children: renderViewContent(props) }, props.view)
           ] }) }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(ShellFooter, {})
         ]
       }
     )
+  ] });
+}
+const CHOICES = ["allow-once", "always-allow"];
+const ANSWER_ERRORS = {
+  approval_gate_invalid_password: "The approval password was not accepted. Enter it again.",
+  approval_gate_password_required: "Enter your local approval password to answer this review.",
+  approval_gate_totp_required: "Enter a fresh authenticator code to answer this review.",
+  approval_gate_totp_invalid: "The authenticator code was not accepted. Enter a fresh code.",
+  approval_gate_configuration_required: "Set up local approval before answering this review.",
+  approval_gate_recovery_required: "Restore local approval settings before answering this review.",
+  approval_gate_locked: "Approval is temporarily locked. Wait before trying again.",
+  approval_gate_required: "Fresh local approval proof is required.",
+  presence_required: "Confirm this answer on HOL Guard Desktop. Held effects need it.",
+  presence_device_missing: "Pair HOL Guard Desktop with this Guard before answering held effects.",
+  presence_device_unknown: "This device is no longer paired with Guard. Pair it again in HOL Guard Desktop.",
+  presence_challenge_unknown: "That confirmation was already used or has expired. Answer again.",
+  presence_expired: "That confirmation expired. Answer again.",
+  presence_mismatch: "That confirmation was for a different answer. Answer again.",
+  presence_signature: "Guard could not verify that confirmation. Nothing was released.",
+  presence_assertion_invalid: "Guard could not read that confirmation. Nothing was released.",
+  effect_review_not_pending: "This review was already answered or is no longer waiting. Refresh to see the current list.",
+  effect_request_invalid: "Guard could not read this answer. Refresh and try again."
+};
+function isRecord$4(value) {
+  return value != null && typeof value === "object" && !Array.isArray(value);
+}
+function isChoice(value) {
+  return typeof value === "string" && CHOICES.includes(value);
+}
+function readEffectReview(value) {
+  if (!isRecord$4(value) || !isRecord$4(value.preview)) return null;
+  const { preview } = value;
+  const items = preview.items;
+  const choices = value.choices;
+  if (typeof value.reviewId !== "string" || value.kind !== "held" && value.kind !== "proposal" || typeof value.effectClass !== "string" || typeof value.tier !== "string" || typeof value.effectKey !== "string" || typeof value.effectDigest !== "string" || typeof preview.destination !== "string" || typeof preview.operation !== "string" || !Array.isArray(items) || !items.every((item) => typeof item === "string") || !Array.isArray(choices) || !choices.every(isChoice) || !isChoice(value.preselected) || typeof value.presenceRequired !== "boolean" || typeof value.migrated !== "boolean") {
+    return null;
+  }
+  if (!CHOICES.every((choice) => choices.includes(choice))) return null;
+  return {
+    reviewId: value.reviewId,
+    kind: value.kind,
+    effectClass: value.effectClass,
+    tier: value.tier,
+    effectKey: value.effectKey,
+    effectDigest: value.effectDigest,
+    preview: { destination: preview.destination, operation: preview.operation, items },
+    choices: [...CHOICES],
+    preselected: value.preselected,
+    presenceRequired: value.presenceRequired,
+    migrated: value.migrated
+  };
+}
+async function fetchEffectReviews() {
+  const response = await fetchGuardApi("/v1/effects/reviews");
+  if (response.status === 404) return [];
+  const payload = await response.json().catch(() => null);
+  if (!response.ok || !isRecord$4(payload) || !Array.isArray(payload.reviews)) {
+    throw new Error("Effect reviews could not be loaded. Refresh to try again.");
+  }
+  return payload.reviews.map(readEffectReview).filter((review) => review != null);
+}
+function failure(response, payload, fallback = "Guard could not save this answer. Nothing was released.") {
+  const code = isRecord$4(payload) && typeof payload.error === "string" && Object.hasOwn(ANSWER_ERRORS, payload.error) ? payload.error : "effect_answer_failed";
+  return new GuardHarnessActionError(response.status, { error: code, message: ANSWER_ERRORS[code] ?? fallback });
+}
+function needsFreshCode(error) {
+  return error instanceof GuardHarnessActionError && error.payload?.error === "approval_gate_totp_required";
+}
+async function openEffectChallenge(input) {
+  const response = await fetchGuardApi("/v1/effects/reviews/challenge", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ review_id: input.reviewId, choice: input.choice })
+  });
+  const payload = await response.json().catch(() => null);
+  if (!response.ok) throw failure(response, payload);
+  const challenge = isRecord$4(payload) ? payload.challenge : null;
+  if (!isRecord$4(challenge) || typeof challenge.requestId !== "string" || challenge.requestId !== input.reviewId || typeof challenge.schema !== "string" || typeof challenge.purpose !== "string" || typeof challenge.subject !== "string" || typeof challenge.nonce !== "string" || typeof challenge.expiresAt !== "number") {
+    throw new Error("Guard did not issue a confirmation for this answer. Refresh and try again.");
+  }
+  return {
+    schema: challenge.schema,
+    requestId: challenge.requestId,
+    purpose: challenge.purpose,
+    subject: challenge.subject,
+    nonce: challenge.nonce,
+    expiresAt: challenge.expiresAt
+  };
+}
+async function answerEffectReview(input) {
+  const response = await fetchGuardApi("/v1/effects/reviews/decision", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      review_id: input.reviewId,
+      choice: input.choice,
+      approval_password: input.approval_password,
+      approval_totp_code: input.approval_totp_code,
+      presence: input.presence
+    })
+  });
+  const payload = await response.json().catch(() => null);
+  if (!response.ok) throw failure(response, payload);
+  const review = isRecord$4(payload) ? readEffectReview(payload.review) : null;
+  if (!isRecord$4(payload) || payload.answered !== true || review == null || review.reviewId !== input.reviewId || typeof payload.released !== "boolean") {
+    throw new Error("Guard did not confirm this answer. Refresh before trying again.");
+  }
+  return { released: payload.released, review };
+}
+function readEffectDecision(value) {
+  if (!isRecord$4(value) || typeof value.decisionId !== "string" || !isChoice(value.choice) || typeof value.effectClass !== "string" || typeof value.effectKey !== "string" || value.effectDigest != null && typeof value.effectDigest !== "string" || typeof value.createdAt !== "string") {
+    return null;
+  }
+  return {
+    decisionId: value.decisionId,
+    choice: value.choice,
+    effectClass: value.effectClass,
+    effectKey: value.effectKey,
+    effectDigest: typeof value.effectDigest === "string" ? value.effectDigest : null,
+    createdAt: value.createdAt
+  };
+}
+async function fetchEffectDecisions() {
+  const response = await fetchGuardApi("/v1/effects/decisions");
+  if (response.status === 404) return [];
+  const payload = await response.json().catch(() => null);
+  if (!response.ok || !isRecord$4(payload) || !Array.isArray(payload.decisions)) {
+    throw new Error("Saved effect answers could not be loaded. Try again.");
+  }
+  return payload.decisions.map(readEffectDecision).filter((decision) => decision != null);
+}
+async function removeEffectDecision(input) {
+  const response = await fetchGuardApi("/v1/effects/decisions/remove", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      decision_id: input.decisionId,
+      approval_password: input.approval_password,
+      approval_totp_code: input.approval_totp_code
+    })
+  });
+  const payload = await response.json().catch(() => null);
+  if (!response.ok) throw failure(response, payload, "Guard could not remove this answer. It still applies.");
+  if (!isRecord$4(payload) || typeof payload.removed !== "boolean") {
+    throw new Error("Guard did not confirm the removal. Refresh before trying again.");
+  }
+  return payload.removed;
+}
+const CHOICE_LABEL = {
+  "allow-once": "Allow once, not used yet",
+  "always-allow": "Always allow"
+};
+function DecisionRow(props) {
+  const { decision } = props;
+  const id2 = reactExports.useId();
+  const [open, setOpen] = reactExports.useState(false);
+  const [password, setPassword] = reactExports.useState("");
+  const [totp, setTotp] = reactExports.useState("");
+  const [busy, setBusy] = reactExports.useState(false);
+  const [freshCode, setFreshCode] = reactExports.useState(false);
+  const [message, setMessage] = reactExports.useState(null);
+  const gate = props.approvalGate;
+  async function submit() {
+    if (busy) return;
+    const proof = buildApprovalProofCredentials(gate, { approvalPassword: password, approvalTotpCode: totp }, freshCode);
+    setPassword("");
+    setTotp("");
+    setBusy(true);
+    setMessage(null);
+    try {
+      await props.remove({ decisionId: decision.decisionId, ...proof });
+      props.onRemoved();
+    } catch (error) {
+      if (needsFreshCode(error)) setFreshCode(true);
+      setMessage(error instanceof Error ? error.message : "Guard could not remove this answer. It still applies.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  const disabled = isApprovalProofSubmitDisabled(
+    gate,
+    { approvalPassword: password, approvalTotpCode: totp },
+    busy,
+    freshCode,
+    true
+  );
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "space-y-2 rounded-lg border border-slate-200 p-3 text-sm", "aria-labelledby": `${id2}-label`, children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center justify-between gap-2", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { id: `${id2}-label`, className: "text-brand-dark", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-semibold", children: CHOICE_LABEL[decision.choice] }),
+        " ",
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-mono text-xs", children: decision.effectClass }),
+        " ",
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "font-mono text-xs text-brand-dark/70", children: [
+          "target ",
+          decision.effectKey.slice(0, 12)
+        ] })
+      ] }),
+      open ? null : /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", onClick: () => setOpen(true), children: "Remove" })
+    ] }),
+    open ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx(
+        ApprovalProofFieldInputs,
+        {
+          approvalGate: gate,
+          approvalPassword: password,
+          approvalTotpCode: totp,
+          onApprovalPasswordChange: (event) => setPassword(event.target.value),
+          onApprovalTotpCodeChange: (event) => setTotp(event.target.value),
+          requireFreshTotp: freshCode,
+          requireGate: true
+        }
+      ),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "danger", onClick: () => void submit(), disabled, children: busy ? "Removing…" : "Remove saved answer" })
+    ] }) : null,
+    message ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", "aria-live": "polite", className: "text-brand-dark", children: message }) : null
+  ] });
+}
+function EffectDecisionsPanel(props) {
+  const [decisions, setDecisions] = reactExports.useState(props.initial ?? []);
+  const [error, setError] = reactExports.useState(null);
+  const [generation, setGeneration] = reactExports.useState(0);
+  const load = props.load ?? fetchEffectDecisions;
+  reactExports.useEffect(() => {
+    let alive = true;
+    load().then((next) => {
+      if (!alive) return;
+      setDecisions(next);
+      setError(null);
+    }, (failure2) => {
+      if (alive) setError(failure2 instanceof Error ? failure2.message : "Saved effect answers could not be loaded.");
+    });
+    return () => {
+      alive = false;
+    };
+  }, [load, generation, props.refreshKey]);
+  if (decisions.length === 0 && error == null) return null;
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "space-y-3", "aria-labelledby": "effect-decisions-title", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { id: "effect-decisions-title", className: "text-lg font-semibold text-brand-dark", children: "Saved effect answers" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "max-w-prose text-sm leading-6 text-brand-dark/75", children: "Guard lets these effects through without asking. Remove one and Guard asks again next time." }),
+    error ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { role: "alert", className: "flex flex-wrap items-center gap-3 text-sm text-brand-dark", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: error }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", onClick: () => setGeneration((value) => value + 1), children: "Try again" })
+    ] }) : null,
+    /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "space-y-2", children: decisions.map((decision) => /* @__PURE__ */ jsxRuntimeExports.jsx(
+      DecisionRow,
+      {
+        decision,
+        approvalGate: props.approvalGate ?? null,
+        remove: props.remove ?? removeEffectDecision,
+        onRemoved: () => setGeneration((value) => value + 1)
+      },
+      decision.decisionId
+    )) })
+  ] });
+}
+function presenceSigner(host = globalThis) {
+  const sign = host?.holGuardPresence?.sign;
+  return typeof sign === "function" ? (challenge) => Promise.resolve(sign(challenge)) : null;
+}
+const DESKTOP_ONLY = "Held effects are answered in HOL Guard Desktop, which checks it is you before Guard releases anything. Open Desktop to answer this one.";
+const POLL_MS = 5e3;
+const CHOICE_COPY = {
+  "allow-once": {
+    label: "Allow once",
+    detail: "Lets this exact effect through one time. A different payload asks again."
+  },
+  "always-allow": {
+    label: "Always allow",
+    detail: "Lets this kind of effect on this target through until you remove it. It never covers a stricter kind."
+  }
+};
+function reviewHeading(review) {
+  return review.kind === "held" ? "Waiting for your answer" : "Guard refused this effect";
+}
+function savedMessage(review, released) {
+  if (review.kind === "proposal") return "Saved. Guard uses your answer the next time the agent tries this, unless your policy refuses it.";
+  if (released) return "Saved and released.";
+  return "Saved. Guard uses your answer when the agent tries again, unless your policy refuses it.";
+}
+function reviewSummary(review) {
+  if (review.kind === "proposal") {
+    return "Your policy could permit this. Nothing is waiting; your answer applies the next time the agent tries it.";
+  }
+  if (review.migrated) {
+    return "You approved the command that leads here before Guard bound answers to effects. Answer once more and Guard saves it for this effect.";
+  }
+  return "The agent's work stays in the sandbox until you answer. Nothing has left this machine.";
+}
+function EffectReviewCard(props) {
+  const { review } = props;
+  const signer = props.signer === void 0 ? presenceSigner() : props.signer;
+  const unsignable = review.presenceRequired && signer == null;
+  const id2 = reactExports.useId();
+  const [choice, setChoice] = reactExports.useState(review.preselected);
+  const [password, setPassword] = reactExports.useState("");
+  const [totp, setTotp] = reactExports.useState("");
+  const [busy, setBusy] = reactExports.useState(false);
+  const [message, setMessage] = reactExports.useState(null);
+  const [answered, setAnswered] = reactExports.useState(false);
+  const [freshCode, setFreshCode] = reactExports.useState(false);
+  const fresh = review.presenceRequired || freshCode;
+  const gate = props.approvalGate ?? null;
+  async function submit() {
+    if (busy || answered || unsignable) return;
+    const proof = buildApprovalProofCredentials(gate, { approvalPassword: password, approvalTotpCode: totp }, fresh);
+    setPassword("");
+    setTotp("");
+    setBusy(true);
+    setMessage(null);
+    try {
+      let presence;
+      if (review.presenceRequired && signer != null) {
+        const challenge = await (props.challenge ?? openEffectChallenge)({ reviewId: review.reviewId, choice });
+        presence = await signer(challenge);
+      }
+      const result = await (props.answer ?? answerEffectReview)({ reviewId: review.reviewId, choice, ...proof, presence });
+      setAnswered(true);
+      const saved = savedMessage(review, result.released);
+      setMessage(saved);
+      props.onAnswered?.(review.reviewId, saved);
+    } catch (error) {
+      if (needsFreshCode(error)) setFreshCode(true);
+      setMessage(error instanceof Error ? error.message : "Guard could not save this answer. Nothing was released.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  const disabled = answered || unsignable || isApprovalProofSubmitDisabled(
+    gate,
+    { approvalPassword: password, approvalTotpCode: totp },
+    busy,
+    fresh,
+    true
+  );
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("article", { className: "space-y-4 rounded-xl border border-slate-200 bg-white p-5", "aria-labelledby": `${id2}-title`, "aria-busy": busy, children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("header", { className: "space-y-1", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-xs font-semibold uppercase tracking-wide text-brand-dark/70", children: reviewHeading(review) }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("h3", { id: `${id2}-title`, className: "text-base font-semibold text-brand-dark", children: [
+        review.preview.operation,
+        " ",
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-mono text-sm", children: review.preview.destination })
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "max-w-prose text-sm leading-6 text-brand-dark/75", children: reviewSummary(review) })
+    ] }),
+    review.preview.items.length > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-1", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm font-semibold text-brand-dark", children: "What it would do" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "max-h-60 space-y-1 overflow-auto rounded-lg bg-slate-50 p-3 font-mono text-xs text-brand-dark", children: review.preview.items.map((item, index) => /* @__PURE__ */ jsxRuntimeExports.jsx("li", { className: "break-all", children: item }, `${index}-${item}`)) })
+    ] }) : null,
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-xs text-brand-dark/70", children: [
+      "Kind ",
+      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-mono", children: review.effectClass })
+    ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("fieldset", { className: "space-y-2", disabled: busy || answered, children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("legend", { className: "text-sm font-semibold text-brand-dark", children: "Your answer" }),
+      review.choices.map((option) => /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "flex cursor-pointer items-start gap-3 rounded-lg border border-slate-200 p-3 text-sm has-[:checked]:border-brand-blue", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          "input",
+          {
+            type: "radio",
+            name: `${id2}-choice`,
+            value: option,
+            checked: choice === option,
+            onChange: () => setChoice(option),
+            className: "mt-1"
+          }
+        ),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "block font-semibold text-brand-dark", children: CHOICE_COPY[option].label }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "block text-brand-dark/75", children: CHOICE_COPY[option].detail })
+        ] })
+      ] }, option))
+    ] }),
+    !answered && unsignable ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "max-w-prose text-sm leading-6 text-brand-dark", children: DESKTOP_ONLY }) : null,
+    !answered && !unsignable ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx(
+        ApprovalProofFieldInputs,
+        {
+          approvalGate: gate,
+          approvalPassword: password,
+          approvalTotpCode: totp,
+          onApprovalPasswordChange: (event) => setPassword(event.target.value),
+          onApprovalTotpCodeChange: (event) => setTotp(event.target.value),
+          requireFreshTotp: fresh,
+          requireGate: true
+        }
+      ),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { onClick: () => void submit(), disabled, children: busy ? "Saving answer…" : `Save: ${CHOICE_COPY[choice].label}` })
+    ] }) : null,
+    message ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", "aria-live": "polite", className: "text-sm leading-6 text-brand-dark", children: message }) : null
+  ] });
+}
+function EffectReviewsPanel(props) {
+  const [reviews, setReviews] = reactExports.useState(props.initial ?? []);
+  const [error, setError] = reactExports.useState(null);
+  const [notice, setNotice] = reactExports.useState(null);
+  const [generation, setGeneration] = reactExports.useState(0);
+  const [answers, setAnswers] = reactExports.useState(0);
+  const load = props.load ?? fetchEffectReviews;
+  reactExports.useEffect(() => {
+    let alive = true;
+    let timer;
+    const tick = async () => {
+      try {
+        const next = await load();
+        if (!alive) return;
+        setReviews(next);
+        setError(null);
+        timer = setTimeout(() => void tick(), POLL_MS);
+      } catch (failure2) {
+        if (alive) setError(failure2 instanceof Error ? failure2.message : "Effect reviews could not be loaded.");
+      }
+    };
+    void tick();
+    return () => {
+      alive = false;
+      if (timer !== void 0) clearTimeout(timer);
+    };
+  }, [load, generation]);
+  function answered(reviewId, message) {
+    setReviews((current) => current.filter((item) => item.reviewId !== reviewId));
+    setNotice(message);
+    setAnswers((value) => value + 1);
+  }
+  const decisions = /* @__PURE__ */ jsxRuntimeExports.jsx(EffectDecisionsPanel, { approvalGate: props.approvalGate, refreshKey: answers });
+  if (reviews.length === 0 && error == null && notice == null) return decisions;
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "space-y-3", "aria-labelledby": "effect-reviews-title", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { id: "effect-reviews-title", className: "text-lg font-semibold text-brand-dark", children: "Effects waiting for you" }),
+      notice ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", "aria-live": "polite", className: "text-sm text-brand-dark", children: notice }) : null,
+      error ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { role: "alert", className: "flex flex-wrap items-center gap-3 text-sm text-brand-dark", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: error }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", onClick: () => setGeneration((value) => value + 1), children: "Try again" })
+      ] }) : null,
+      reviews.map((review) => /* @__PURE__ */ jsxRuntimeExports.jsx(
+        EffectReviewCard,
+        {
+          review,
+          approvalGate: props.approvalGate,
+          answer: props.answer,
+          challenge: props.challenge,
+          signer: props.signer,
+          onAnswered: answered
+        },
+        review.reviewId
+      ))
+    ] }),
+    decisions
+  ] });
+}
+function isRecord$3(value) {
+  return value != null && typeof value === "object" && !Array.isArray(value);
+}
+function count(value) {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : 0;
+}
+function counts(value) {
+  if (!isRecord$3(value)) return {};
+  const out = {};
+  for (const [name, item] of Object.entries(value)) out[name] = count(item);
+  return out;
+}
+function time(value) {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : null;
+}
+function seconds(value) {
+  const at = time(value);
+  return at == null ? null : at * 1e3;
+}
+function readChanges(value) {
+  if (!isRecord$3(value)) return null;
+  const paths = {};
+  if (isRecord$3(value.paths)) {
+    for (const [name, split2] of Object.entries(value.paths)) {
+      if (isRecord$3(split2)) paths[name] = { created: count(split2.created), replaced: count(split2.replaced) };
+    }
+  }
+  return {
+    calls: count(value.calls),
+    paths,
+    created: count(value.created),
+    replaced: count(value.replaced),
+    unsettled: count(value.unsettled),
+    lastMs: seconds(value.last_at)
+  };
+}
+function readEffectSession(value) {
+  if (!isRecord$3(value) || typeof value.session !== "string") return null;
+  return {
+    session: value.session,
+    journal: typeof value.journal === "string" ? value.journal : null,
+    firstMs: time(value.first_ms),
+    lastMs: time(value.last_ms),
+    crossings: counts(value.crossings),
+    refusals: counts(value.refusals),
+    effects: counts(value.effects),
+    hosts: counts(value.hosts),
+    sent: count(value.sent),
+    received: count(value.received),
+    changes: readChanges(value.changes)
+  };
+}
+function lastActive(session) {
+  return Math.max(session.lastMs ?? 0, session.changes?.lastMs ?? 0);
+}
+async function fetchEffectSessions() {
+  const response = await fetchGuardApi("/v1/effects/sessions");
+  if (response.status === 404) return [];
+  const payload = await response.json().catch(() => null);
+  if (!response.ok || !isRecord$3(payload) || !Array.isArray(payload.sessions)) {
+    throw new Error("Session effects could not be loaded. Try again.");
+  }
+  return payload.sessions.map(readEffectSession).filter((item) => item != null);
+}
+const SHOWN_SESSIONS = 5;
+const NAMED_HOSTS = 3;
+const REFRESH_MS = 3e4;
+const PATH_CLASS = {
+  workspace: "workspace files",
+  repository_metadata: "Git metadata files",
+  harness_configuration: "agent settings files"
+};
+function plural(count2, one, many) {
+  return `${count2} ${count2 === 1 ? one : many}`;
+}
+function total(values) {
+  return Object.values(values).reduce((sum, value) => sum + value, 0);
+}
+function bytes(count2) {
+  if (count2 < 1024) return plural(count2, "byte", "bytes");
+  if (count2 < 1024 * 1024) return `${(count2 / 1024).toFixed(1)} KB`;
+  return `${(count2 / (1024 * 1024)).toFixed(1)} MB`;
+}
+function hosts(session) {
+  const reached = Object.entries(session.hosts).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  if (reached.length === 0) return null;
+  const named = reached.slice(0, NAMED_HOSTS).map(([host]) => host).join(", ");
+  const more = reached.length > NAMED_HOSTS ? ` and ${reached.length - NAMED_HOSTS} more` : "";
+  const connections = plural(total(session.crossings), "connection", "connections");
+  return `Reached ${plural(reached.length, "host", "hosts")} over ${connections}: ${named}${more}.`;
+}
+function changed(changes) {
+  if (changes == null || changes.calls === 0) return null;
+  const counted = Object.entries(changes.paths).filter(([, split2]) => split2.created + split2.replaced > 0);
+  if (counted.length === 0) return null;
+  const parts = counted.map(([name, split2]) => {
+    const label = PATH_CLASS[name] ?? `${name} files`;
+    return `${split2.created + split2.replaced} ${label} (${split2.created} new, ${split2.replaced} replaced or removed)`;
+  });
+  return `Changed ${parts.join("; ")} in ${plural(changes.calls, "contained call", "contained calls")}.`;
+}
+function title(session) {
+  if (session.firstMs != null) return `Session started ${new Date(session.firstMs).toLocaleString()}`;
+  const last = session.changes?.lastMs;
+  if (last != null) return `Session with no network use, last run ${new Date(last).toLocaleString()}`;
+  return "Session with no network use";
+}
+function recorded(session) {
+  const classes = Object.entries(session.effects).filter(([, count2]) => count2 > 0).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  if (classes.length === 0) return null;
+  const named = classes.slice(0, NAMED_HOSTS).map(([name, count2]) => `${name} (${count2})`).join(", ");
+  const more = classes.length > NAMED_HOSTS ? ` and ${classes.length - NAMED_HOSTS} more` : "";
+  const sum = classes.reduce((value, [, count2]) => value + count2, 0);
+  return `Recorded ${plural(sum, "effect", "effects")}: ${named}${more}.`;
+}
+const intervals = (task, ms) => {
+  const id2 = setInterval(task, ms);
+  return () => clearInterval(id2);
+};
+function keepReading(read, everyMs, every = intervals) {
+  read();
+  return every(read, everyMs);
+}
+function SessionRow(props) {
+  const { session } = props;
+  const refused = total(session.refusals);
+  const lines = [
+    hosts(session),
+    refused > 0 ? `Guard refused ${plural(refused, "connection", "connections")}.` : null,
+    recorded(session),
+    session.sent + session.received > 0 ? `Sent ${bytes(session.sent)}, received ${bytes(session.received)}.` : null,
+    changed(session.changes),
+    session.changes != null && session.changes.unsettled > 0 ? `${plural(session.changes.unsettled, "path was", "paths were")} kept before a run and not yet narrowed to what it changed.` : null
+  ].filter((line) => line != null);
+  const id2 = session.session || session.journal || "";
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "space-y-1 rounded-lg border border-slate-200 p-3 text-sm", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "flex flex-wrap items-baseline justify-between gap-2 text-brand-dark", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-semibold", children: title(session) }),
+      id2 ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-mono text-xs text-brand-dark/70", children: id2.slice(0, 12) }) : null
+    ] }),
+    lines.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-brand-dark/75", children: "No connections and no journaled changes." }) : lines.map((line) => /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-brand-dark/85", children: line }, line))
+  ] });
+}
+function newestFirst(sessions) {
+  return [...sessions].sort((a, b) => lastActive(b) - lastActive(a));
+}
+function EffectSessionsPanel(props) {
+  const [sessions, setSessions] = reactExports.useState(props.initial ?? []);
+  const [error, setError] = reactExports.useState(null);
+  const [generation, setGeneration] = reactExports.useState(0);
+  const load = props.load ?? fetchEffectSessions;
+  reactExports.useEffect(() => {
+    let alive = true;
+    let reading = false;
+    const read = () => {
+      if (reading) return;
+      reading = true;
+      load().then((next) => {
+        if (!alive) return;
+        setSessions(next);
+        setError(null);
+      }, (failure2) => {
+        if (alive) setError(failure2 instanceof Error ? failure2.message : "Session effects could not be loaded.");
+      }).finally(() => {
+        reading = false;
+      });
+    };
+    const stop = keepReading(read, REFRESH_MS);
+    return () => {
+      alive = false;
+      stop();
+    };
+  }, [load, generation]);
+  if (sessions.length === 0 && error == null) return null;
+  const ordered = newestFirst(sessions);
+  const hidden = ordered.length - SHOWN_SESSIONS;
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "space-y-3", "aria-labelledby": "effect-sessions-title", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { id: "effect-sessions-title", className: "text-lg font-semibold text-brand-dark", children: "What agent sessions did" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "max-w-prose text-sm leading-6 text-brand-dark/75", children: "Each session's network use and file changes, counted by Guard. Unknown hosts appear as a digest." }),
+    error ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { role: "alert", className: "flex flex-wrap items-center gap-3 text-sm text-brand-dark", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: error }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", onClick: () => setGeneration((value) => value + 1), children: "Try again" })
+    ] }) : null,
+    /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "space-y-2", children: ordered.slice(0, SHOWN_SESSIONS).map((session, index) => /* @__PURE__ */ jsxRuntimeExports.jsx(SessionRow, { session }, `${session.session}:${session.journal ?? ""}:${index}`)) }),
+    hidden > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-sm text-brand-dark/75", children: [
+      plural(hidden, "earlier session is", "earlier sessions are"),
+      " not shown. Run",
+      " ",
+      /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "font-mono text-xs", children: "hol-guard effects summary" }),
+      " to see every session."
+    ] }) : null
+  ] });
+}
+const OUTCOMES = ["silent", "notify", "held", "denied"];
+function isRecord$2(value) {
+  return value != null && typeof value === "object" && !Array.isArray(value);
+}
+function outcome(value) {
+  return typeof value === "string" && OUTCOMES.includes(value) ? value : null;
+}
+function strings(value) {
+  return Array.isArray(value) ? value.filter((item) => typeof item === "string") : [];
+}
+function readRule(value) {
+  if (!isRecord$2(value) || typeof value.id !== "string") return null;
+  const ruled = outcome(value.outcome);
+  if (ruled == null) return null;
+  const targets = typeof value.targets === "number" && Number.isSafeInteger(value.targets) && value.targets >= 0 ? value.targets : null;
+  return { id: value.id, classes: strings(value.classes), selects: strings(value.selects), targets, outcome: ruled };
+}
+function readDocument(value) {
+  if (!isRecord$2(value) || typeof value.id !== "string") return null;
+  const rules = Array.isArray(value.rules) ? value.rules.map(readRule) : [];
+  return {
+    id: value.id,
+    source: typeof value.source === "string" ? value.source : "",
+    rules: rules.filter((rule2) => rule2 != null)
+  };
+}
+function readClass(value) {
+  if (!isRecord$2(value) || typeof value.class !== "string") return null;
+  const fallback = outcome(value.default);
+  if (fallback == null) return null;
+  return {
+    id: value.class,
+    summary: typeof value.summary === "string" ? value.summary : "",
+    default: fallback,
+    relaxable: value.relaxable === true,
+    outcome: outcome(value.outcome),
+    strict: outcome(value.strict)
+  };
+}
+function readEffectPolicy(value) {
+  if (!isRecord$2(value)) return null;
+  const state = value.state === "loaded" || value.state === "invalid" ? value.state : "none";
+  const policies = Array.isArray(value.policies) ? value.policies.map(readDocument) : [];
+  const classes = Array.isArray(value.classes) ? value.classes.map(readClass) : [];
+  return {
+    state,
+    error: typeof value.error === "string" ? value.error : null,
+    policies: policies.filter((item) => item != null),
+    classes: classes.filter((item) => item != null)
+  };
+}
+async function fetchEffectPolicy() {
+  const response = await fetchGuardApi("/v1/effects/policy");
+  const payload = await response.json().catch(() => null);
+  const view = response.ok ? readEffectPolicy(payload) : null;
+  if (view == null) throw new Error("The effect policy could not be loaded. Try again.");
+  return view;
+}
+const SAID = {
+  silent: "pass silently",
+  notify: "pass and show a notice",
+  held: "wait for you",
+  denied: "are refused"
+};
+function ruleSentence(rule2) {
+  const scope = rule2.targets == null ? "for any target" : rule2.targets === 0 ? "for no target, so the rule never applies" : `for ${rule2.targets} named target${rule2.targets === 1 ? "" : "s"}`;
+  const same = rule2.selects.length === rule2.classes.length && rule2.selects.every((item, index) => item === rule2.classes[index]);
+  const picked = same ? "" : rule2.selects.length === 0 ? " (selects no class)" : ` (selects ${rule2.selects.join(", ")})`;
+  return `${rule2.classes.join(", ")}${picked}: ${SAID[rule2.outcome]}, ${scope}.`;
+}
+function EffectPolicyPanel(props) {
+  const [view, setView] = reactExports.useState(props.initial ?? null);
+  const [error, setError] = reactExports.useState(null);
+  const [generation, setGeneration] = reactExports.useState(0);
+  const load = props.load ?? fetchEffectPolicy;
+  reactExports.useEffect(() => {
+    let alive = true;
+    load().then((next) => {
+      if (!alive) return;
+      setView(next);
+      setError(null);
+    }, (failure2) => {
+      if (alive) setError(failure2 instanceof Error ? failure2.message : "The effect policy could not be loaded.");
+    });
+    return () => {
+      alive = false;
+    };
+  }, [load, generation]);
+  if (error == null && (view == null || view.state === "none")) return null;
+  const changed2 = view?.classes.filter((item) => item.outcome != null && item.outcome !== item.default) ?? [];
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "space-y-3", "aria-labelledby": "effect-policy-title", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { id: "effect-policy-title", className: "text-lg font-semibold text-brand-dark", children: "Your effect rules" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "max-w-prose text-sm leading-6 text-brand-dark/75", children: [
+      "Rules from ",
+      /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "font-mono text-xs", children: "effect-policies-v1.json" }),
+      " in the Guard home. Edit that file to change them; ",
+      /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "font-mono text-xs", children: "hol-guard effects policy" }),
+      " prints the same view."
+    ] }),
+    error ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { role: "alert", className: "flex flex-wrap items-center gap-3 text-sm text-brand-dark", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: error }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", onClick: () => setGeneration((value) => value + 1), children: "Try again" })
+    ] }) : null,
+    view?.state === "invalid" ? /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "alert", className: "max-w-prose text-sm leading-6 text-brand-dark", children: [
+      "The policy file does not load (",
+      view.error ?? "unknown error",
+      "). No new sandbox network session can open until you fix or remove it."
+    ] }) : null,
+    view?.policies.map((policy) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-1 rounded-lg border border-slate-200 p-3 text-sm", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "font-semibold text-brand-dark", children: [
+        policy.id,
+        " ",
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "font-normal text-brand-dark/70", children: [
+          "(",
+          policy.source,
+          ")"
+        ] })
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "space-y-1", children: policy.rules.map((rule2) => /* @__PURE__ */ jsxRuntimeExports.jsx("li", { className: "text-brand-dark/85", children: ruleSentence(rule2) }, rule2.id)) })
+    ] }, policy.id)),
+    changed2.length > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "max-w-prose text-sm leading-6 text-brand-dark/85", children: [
+      "Changed from the defaults for effects with no named target: ",
+      changed2.map((item) => `${item.id} (${SAID[item.outcome ?? item.default]})`).join(", "),
+      "."
+    ] }) : null,
+    view != null && view.state !== "invalid" && view.classes.length > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "text-sm text-brand-dark/85", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { className: "cursor-pointer font-medium text-brand-dark", children: "Every class, with and without the strict preset" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 max-w-prose", children: "Outcomes are for an effect with no named target while someone can answer. A rule for named targets can still change those targets, and an unattended host ignores a rule that relaxes a class held by default." }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-2 overflow-x-auto", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("table", { className: "min-w-full text-left text-xs", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("thead", { children: /* @__PURE__ */ jsxRuntimeExports.jsxs("tr", { className: "text-brand-dark/70", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("th", { scope: "col", className: "py-1 pr-3 font-medium", children: "Class" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("th", { scope: "col", className: "py-1 pr-3 font-medium", children: "Default" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("th", { scope: "col", className: "py-1 pr-3 font-medium", children: "Rules may relax it" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("th", { scope: "col", className: "py-1 pr-3 font-medium", children: "With your rules" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("th", { scope: "col", className: "py-1 font-medium", children: "With the strict preset" })
+        ] }) }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("tbody", { children: view.classes.map((item) => /* @__PURE__ */ jsxRuntimeExports.jsxs("tr", { className: "border-t border-slate-100", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-1 pr-3 font-mono", children: item.id }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-1 pr-3", children: item.default }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-1 pr-3", children: item.relaxable ? "yes" : "no" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-1 pr-3", children: item.outcome ?? "none" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-1", children: item.strict ?? "none" })
+        ] }, item.id)) })
+      ] }) })
+    ] }) : null
   ] });
 }
 function fieldIsNull(value) {
@@ -44224,6 +46889,17 @@ function clearLabelForScope(scope) {
     case "global":
       return "Clear global decision";
   }
+}
+function localAppStatus(snapshot) {
+  const active = new Set(snapshot.managed_installs?.filter((item) => item.active).map((item) => normalizeHarnessSlug(item.harness)).filter(isConnectableAppHarness));
+  const health = new Map(protectionHealthFor(snapshot).apps.map((item) => [item.harness, item]));
+  function setupStatus(harness) {
+    if (health.get(harness)?.state !== "protected") return "Check setup";
+    const posture = snapshot.harness_postures?.[harness] ?? snapshot.protection_posture;
+    const watch = snapshot.harnesses_in_watch?.includes(harness) ?? posture === "watch";
+    return watch ? "Watch · records only" : "Protected";
+  }
+  return [...active].map((harness) => ({ harness, name: harnessDisplayName(harness), status: setupStatus(harness) }));
 }
 class ProtectionRepairFlowError extends Error {
   failedHarnesses;
@@ -44355,14 +47031,18 @@ const CONNECT_HARNESSES = [
   { id: "codex", label: "Codex" },
   { id: "cursor", label: "Cursor" }
 ];
+const SEGMENT = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+const VERSION = /^(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})$/;
 function parseBrowserConnectPath(pathname) {
   if (!pathname.startsWith(BROWSER_CONNECT_PREFIX)) return null;
   const parts = pathname.slice(BROWSER_CONNECT_PREFIX.length).split("/");
-  if (parts.length !== 2 || parts.some((part) => !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(part))) return null;
-  return { driver: parts[0], harness: parts[1] };
+  if (parts.length < 2 || parts.length > 3 || !SEGMENT.test(parts[0]) || !SEGMENT.test(parts[1])) return null;
+  if (parts.length === 3 && !VERSION.test(parts[2])) return null;
+  return parts.length === 3 ? { driver: parts[0], harness: parts[1], version: parts[2] } : { driver: parts[0], harness: parts[1] };
 }
 function browserConnectPath(target2) {
-  return `${BROWSER_CONNECT_PREFIX}${target2.driver}/${target2.harness}`;
+  const version2 = target2.version ? `/${target2.version}` : "";
+  return `${BROWSER_CONNECT_PREFIX}${target2.driver}/${target2.harness}${version2}`;
 }
 class BrowserConnectError extends Error {
   code;
@@ -44380,7 +47060,22 @@ function isRecord$1(value) {
 function text(value) {
   return typeof value === "string" && value.trim() !== "" ? value : null;
 }
-const ACTIONS = ["create_file", "add", "already_connected", "conflict", "unreadable"];
+const ACTIONS = ["create_file", "add", "repin", "already_connected", "conflict", "unreadable"];
+function texts(value) {
+  return Array.isArray(value) ? value.flatMap((item) => text(item) === null ? [] : [item]) : [];
+}
+function normalizePin(value) {
+  if (!isRecord$1(value)) return null;
+  const version2 = text(value.version);
+  if (version2 === null) return null;
+  return {
+    version: version2,
+    shipped: value.shipped === true,
+    publishedAt: text(value.published_at),
+    samePublisher: typeof value.same_publisher === "boolean" ? value.same_publisher : null,
+    warnings: texts(value.warnings)
+  };
+}
 function normalizePreview(payload) {
   if (!isRecord$1(payload)) throw new BrowserConnectError("browser_answer_invalid", 200);
   const driver = isRecord$1(payload.driver) ? payload.driver : {};
@@ -44401,11 +47096,17 @@ function normalizePreview(payload) {
     serverName: text(payload.server_name) ?? "",
     entry: payload.entry ?? null,
     action,
-    connectedAs: Array.isArray(payload.connected_as) ? payload.connected_as.flatMap((name) => text(name) === null ? [] : [name]) : [],
+    connectedAs: texts(payload.connected_as),
     problem: text(payload.problem),
     isolatedProfile: payload.isolated_profile === true,
     beforeSha256: text(payload.before_sha256),
     restartNote: text(payload.restart_note) ?? "Restart the AI tool to load the browser tools.",
+    floatingEntries: texts(payload.floating_entries),
+    pinNote: text(payload.pin_note),
+    unrecordedVersion: text(payload.unrecorded_version),
+    unrecordedNote: text(payload.unrecorded_note),
+    recordsOnly: payload.records_only === true,
+    pin: normalizePin(payload.pin),
     challenge: text(payload.challenge)
   };
 }
@@ -44424,16 +47125,72 @@ async function post(path, body) {
   return payload;
 }
 async function previewBrowserConnect(target2) {
-  return normalizePreview(await post("/v1/browser/drivers/connect/preview", { ...target2 }));
+  const { driver, harness, version: version2 } = target2;
+  return normalizePreview(await post("/v1/browser/drivers/connect/preview", version2 ? { driver, harness, version: version2 } : { driver, harness }));
 }
-async function confirmBrowserConnect(preview) {
+async function confirmBrowserConnect(preview, version2) {
   if (preview.challenge === null) throw new BrowserConnectError("browser_nothing_to_change", 400);
-  await post("/v1/browser/drivers/connect", {
+  const answer2 = await post("/v1/browser/drivers/connect", {
     driver: preview.driverId,
     harness: preview.harness,
     before_sha256: preview.beforeSha256,
-    proof: preview.challenge
+    proof: preview.challenge,
+    ...version2 ? { version: version2 } : {}
   });
+  const wrote = isRecord$1(answer2.wrote) ? texts(answer2.wrote.lines) : [];
+  return { driverRecorded: answer2.driver_recorded === true, wrote };
+}
+const UPDATE_STATES = ["current", "waiting", "available", "publisher_changed", "publisher_unknown", "unknown"];
+function normalizeUpdates(payload) {
+  if (!isRecord$1(payload) || !Array.isArray(payload.updates)) return [];
+  return payload.updates.flatMap((row) => {
+    if (!isRecord$1(row)) return [];
+    const driver = text(row.driver);
+    const update = isRecord$1(row.update) ? row.update : {};
+    const state = UPDATE_STATES.find((candidate) => candidate === update.state) ?? "unknown";
+    if (driver === null) return [];
+    return [{
+      driver,
+      label: text(row.label) ?? driver,
+      pinnedVersion: text(row.pinned_version),
+      harnesses: texts(row.harnesses),
+      manualHarnesses: texts(row.manual_harnesses),
+      state,
+      version: text(update.version),
+      offeredAfter: text(update.offered_after)
+    }];
+  });
+}
+async function fetchBrowserDriverUpdates() {
+  const response = await fetchBrowserProtectionApi("/v1/browser/drivers/updates");
+  if (!response.ok) return [];
+  return normalizeUpdates(await response.json().catch(() => null));
+}
+function normalizeRestarts(payload) {
+  if (!isRecord$1(payload) || !Array.isArray(payload.connections)) return [];
+  return payload.connections.flatMap((row) => {
+    if (!isRecord$1(row) || !isRecord$1(row.restart) || row.restart.restart_required !== true) return [];
+    const driver = text(row.driver);
+    const harness = text(row.harness);
+    const message = text(row.restart.message);
+    if (driver === null || harness === null || message === null) return [];
+    return [{
+      driver,
+      harness,
+      harnessLabel: text(row.harness_label) ?? harness,
+      message,
+      detail: text(row.restart.detail) ?? message
+    }];
+  });
+}
+async function fetchBrowserDriverRestarts() {
+  const response = await fetchBrowserProtectionApi("/v1/browser/drivers/connections");
+  if (!response.ok) throw new Error("Guard could not read the browser connections");
+  const payload = await response.json();
+  if (!isRecord$1(payload) || !Array.isArray(payload.connections)) {
+    throw new Error("Guard returned an unexpected list of browser connections");
+  }
+  return normalizeRestarts(payload);
 }
 const SERVICE_RECOVERY_PROTOCOL = "hol-guard-recovery.v1";
 const SERVICE_RECOVERY_BRIDGE_SCHEMA = "hol-guard-dashboard-recovery.v1";
@@ -44746,45 +47503,65 @@ function PulseApprovalOverlay() {
     detail.requestId
   )) });
 }
+function NetworkUnavailable({ alphaEligible, onNavigate }) {
+  if (alphaEligible === void 0) return /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Checking Cluster access…" });
+  if (alphaEligible === null) return /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Could not check Cluster access. Reload to retry." });
+  return /* @__PURE__ */ jsxRuntimeExports.jsx(
+    EmptyState,
+    {
+      title: alphaEligible ? "Enable Agent Clusters in Settings" : "Clusters are unavailable in this build",
+      body: alphaEligible ? "Open Settings → Experimental features to opt in. Guard keeps the feature idle until you enable it." : "Clusters are available only in an eligible Guard alpha release. Stable builds cannot discover or enable this feature.",
+      tone: "teach",
+      action: alphaEligible ? /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { onClick: () => onNavigate("/settings?section=experimental"), children: "Open Experimental features" }) : void 0
+    }
+  );
+}
 const HOME_QUEUE_PREVIEW_LIMIT = 50;
-const SwarmWorkspace = lazyWorkspace("swarm-workspace", () => __vitePreload(() => import("./chunks/swarm-workspace-CzQz2645.js").then((n) => n.b), true ? __vite__mapDeps([0,1,2]) : void 0).then((m) => ({ default: m.SwarmWorkspace })));
-const NetworkWorkspace = lazyWorkspace("network-workspace", () => __vitePreload(() => import("./chunks/network-workspace-BKZ9Qm0m.js"), true ? __vite__mapDeps([3,4]) : void 0).then((m) => ({ default: m.NetworkWorkspace })));
-const HomeWorkspace = lazyWorkspace("home-dashboard", () => __vitePreload(() => import("./chunks/home-dashboard-D4FopMVx.js"), true ? __vite__mapDeps([5,6,7,8,9,10,11]) : void 0).then((m) => ({ default: m.HomeWorkspace })));
-const FleetWorkspace = lazyWorkspace("fleet-workspace", () => __vitePreload(() => import("./chunks/fleet-workspace-DZ73izqI.js"), true ? __vite__mapDeps([12,13,14,11,15]) : void 0).then((m) => ({ default: m.FleetWorkspace })));
-const SettingsWorkspace = lazyWorkspace("settings-workspace", () => __vitePreload(() => import("./chunks/settings-workspace-C1DGlyEY.js"), true ? __vite__mapDeps([16,15,11,17,4,14,1,8]) : void 0).then((m) => ({ default: m.SettingsWorkspace })));
-const VaultWorkspace = lazyWorkspace("vault-workspace", () => __vitePreload(() => import("./chunks/vault-workspace-D1Y1w2X1.js"), true ? __vite__mapDeps([18,9]) : void 0).then((m) => ({ default: m.VaultWorkspace })));
+const SwarmWorkspace = lazyWorkspace("swarm-workspace", () => __vitePreload(() => import("./chunks/swarm-workspace-C3whD1cQ.js"), true ? __vite__mapDeps([0,1,2,3,4]) : void 0).then((m) => ({ default: m.SwarmWorkspace })));
+const NetworkWorkspace = lazyWorkspace("network-workspace", () => __vitePreload(() => import("./chunks/network-workspace-CjxqaMfh.js"), true ? __vite__mapDeps([5,6,7,4,8]) : void 0).then((m) => ({ default: m.NetworkWorkspace })));
+const HomeWorkspace = lazyWorkspace("home-dashboard", () => __vitePreload(() => import("./chunks/home-dashboard-wa_6BnEe.js"), true ? __vite__mapDeps([9,10,11,12,13,14,6]) : void 0).then((m) => ({ default: m.HomeWorkspace })));
+const FleetWorkspace = lazyWorkspace("fleet-workspace", () => __vitePreload(() => import("./chunks/fleet-workspace-DACtLa2A.js"), true ? __vite__mapDeps([15,16,7,6,17]) : void 0).then((m) => ({ default: m.FleetWorkspace })));
+const SettingsWorkspace = lazyWorkspace("settings-workspace", () => __vitePreload(() => import("./chunks/settings-workspace-DvYuoi4N.js"), true ? __vite__mapDeps([18,17,6,8,19,7,20,2,12]) : void 0).then((m) => ({ default: m.SettingsWorkspace })));
+const VaultWorkspace = lazyWorkspace("vault-workspace", () => __vitePreload(() => import("./chunks/vault-workspace-Bh7JrROJ.js"), true ? __vite__mapDeps([21,13]) : void 0).then((m) => ({ default: m.VaultWorkspace })));
 const ExtensionsWorkspace = lazyWorkspace(
   "extensions-workspace",
-  () => __vitePreload(() => import("./chunks/extensions-workspace-BplG390Z.js"), true ? __vite__mapDeps([19,17,9]) : void 0).then((module) => ({ default: module.ExtensionsWorkspace }))
+  () => __vitePreload(() => import("./chunks/extensions-workspace-0luxrCm1.js"), true ? __vite__mapDeps([22,19,13]) : void 0).then((module) => ({ default: module.ExtensionsWorkspace }))
 );
-const AppDetailWorkspace = lazyWorkspace("app-detail-workspace", () => __vitePreload(() => import("./chunks/app-detail-workspace-BRoi7WN7.js"), true ? __vite__mapDeps([20,21,13]) : void 0).then((m) => ({ default: m.AppDetailWorkspace })));
-const HelpModal = lazyWorkspace("help-modal", () => __vitePreload(() => import("./chunks/help-modal-C8pH2vvl.js"), true ? [] : void 0).then((m) => ({ default: m.HelpModal })));
+const AppDetailWorkspace = lazyWorkspace("app-detail-workspace", () => __vitePreload(() => import("./chunks/app-detail-workspace-BIiH0iXd.js"), true ? __vite__mapDeps([23,24,16]) : void 0).then((m) => ({ default: m.AppDetailWorkspace })));
+const HelpModal = lazyWorkspace("help-modal", () => __vitePreload(() => import("./chunks/help-modal-BM0qcBjs.js"), true ? [] : void 0).then((m) => ({ default: m.HelpModal })));
 const SupplyChainHubWorkspace = lazyWorkspace(
   "supply-chain-hub-workspace",
-  () => __vitePreload(() => import("./chunks/supply-chain-hub-workspace-BtEo6CWK.js").then((n) => n.d), true ? __vite__mapDeps([22,21]) : void 0).then((m) => ({ default: m.SupplyChainHubWorkspace }))
+  () => __vitePreload(() => import("./chunks/supply-chain-hub-workspace-B-qvDv4q.js").then((n) => n.d), true ? __vite__mapDeps([25,24]) : void 0).then((m) => ({ default: m.SupplyChainHubWorkspace }))
 );
 const PolicyWorkspacePage = lazyWorkspace(
   "policy-workspace-page",
-  () => __vitePreload(() => import("./chunks/policy-workspace-page-DhFsL5QO.js"), true ? __vite__mapDeps([23,14]) : void 0).then((m) => ({ default: m.PolicyWorkspacePage }))
+  () => __vitePreload(() => import("./chunks/policy-workspace-page-D4hp5FEa.js"), true ? __vite__mapDeps([26,7]) : void 0).then((m) => ({ default: m.PolicyWorkspacePage }))
 );
 const AboutWorkspace = lazyWorkspace(
   "about-workspace",
-  () => __vitePreload(() => import("./chunks/about-workspace-C_TLRL3E.js"), true ? __vite__mapDeps([24,9,10,25]) : void 0).then((m) => ({ default: m.AboutWorkspace }))
+  () => __vitePreload(() => import("./chunks/about-workspace-Jt10KP5m.js"), true ? __vite__mapDeps([27,13,14,28]) : void 0).then((m) => ({ default: m.AboutWorkspace }))
 );
 const ReleasesWorkspace = lazyWorkspace(
   "releases-workspace",
-  () => __vitePreload(() => import("./chunks/releases-workspace-BEsBou22.js"), true ? [] : void 0).then((m) => ({ default: m.ReleasesWorkspace }))
+  () => __vitePreload(() => import("./chunks/releases-workspace-DdOFkkzE.js"), true ? [] : void 0).then((m) => ({ default: m.ReleasesWorkspace }))
 );
 const BrowserConnectPage = lazyWorkspace(
   "browser-connect-page",
-  () => __vitePreload(() => import("./chunks/browser-connect-page-DcRBELtG.js"), true ? [] : void 0).then((m) => ({ default: m.BrowserConnectPage }))
+  () => __vitePreload(() => import("./chunks/browser-connect-page-C7YahYya.js"), true ? [] : void 0).then((m) => ({ default: m.BrowserConnectPage }))
 );
 const ProtectionRepairPage = lazyWorkspace(
   "protection-repair-page",
-  () => __vitePreload(() => import("./chunks/protection-repair-page-DWBTIltK.js"), true ? [] : void 0).then((m) => ({ default: m.ProtectionRepairPage }))
+  () => __vitePreload(() => import("./chunks/protection-repair-page-DYl4u4Ht.js"), true ? [] : void 0).then((m) => ({ default: m.ProtectionRepairPage }))
 );
 function LazyFallback() {
   return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex min-h-[200px] items-center justify-center", children: /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "guard-skeleton h-8 w-48" }) });
+}
+function networkProfile(runtime2) {
+  if (runtime2.kind !== "ready") return void 0;
+  const { cloud_user_profile, cloud_state, oauth_storage_health } = runtime2.snapshot;
+  if (cloud_user_profile) return cloud_user_profile;
+  if (oauth_storage_health?.configured && oauth_storage_health.state === "degraded") return void 0;
+  return cloud_state === "local_only" ? null : void 0;
 }
 function navigate(pathname) {
   commitDashboardLocation(guardAwareHref(pathname));
@@ -44813,7 +47590,7 @@ const PROTECT_ROUTE = "/protect";
 const TODAY_EVIDENCE_ROUTE = "/evidence?time=today";
 function viewTitle(view) {
   if (view === "swarm") return "Swarm";
-  if (view === "networks") return "Networks";
+  if (view === "clusters") return "Clusters";
   if (view === "home") return "Home";
   if (view === "inbox") return "Inbox";
   if (view === "fleet") return "Protect";
@@ -44843,9 +47620,12 @@ function parseAppDetail(pathname) {
     return null;
   }
 }
+function clusterPath(pathname) {
+  return pathname.replace(/^\/networks(?=\/|$)/, "/clusters");
+}
 function resolveView(pathname) {
   if (pathname === "/swarm") return "swarm";
-  if (pathname === "/networks" || pathname.startsWith("/networks/")) return "networks";
+  if (/^\/clusters(?:\/|$)/.test(clusterPath(pathname))) return "clusters";
   if (pathname === "/cigar") return "cigar";
   if (parseAppDetail(pathname) !== null) {
     return "app-detail";
@@ -44938,7 +47718,7 @@ function shouldFetchArtifactDiff(artifactType) {
   return (/* @__PURE__ */ new Set(["mcp_server", "skill", "skill_file"])).has(artifactType);
 }
 function App() {
-  const pathname = useDashboardPathname();
+  const pathname = clusterPath(useDashboardPathname());
   const view = resolveView(pathname);
   useRouteFocus(view);
   const requestId = parseRequestId(pathname);
@@ -44957,7 +47737,54 @@ function App() {
   const [helpOpen, setHelpOpen] = reactExports.useState(false);
   const [clearConfirm, setClearConfirm] = reactExports.useState(null);
   const [approvalGate, setApprovalGate] = reactExports.useState(null);
-  const [networkAccess, setNetworkAccess] = reactExports.useState({ alphaEligible: false, enabled: false });
+  const [networkAccess, setNetworkAccess] = reactExports.useState();
+  const networkAvailable = !!networkAccess?.alphaEligible && networkAccess.enabled;
+  const [enrollmentAgent, setEnrollmentAgent] = reactExports.useState();
+  reactExports.useEffect(() => {
+    if (!networkAvailable || pathname !== "/clusters") setEnrollmentAgent(void 0);
+  }, [networkAvailable, pathname]);
+  const wasAvailable = reactExports.useRef(false);
+  const [returnedToDevice, setReturnedToDevice] = reactExports.useState(false);
+  reactExports.useEffect(() => {
+    if (wasAvailable.current && !networkAvailable && view === "clusters") {
+      setReturnedToDevice(true);
+      navigate("/swarm");
+    } else if (networkAvailable || view !== "swarm") {
+      setReturnedToDevice(false);
+    }
+    wasAvailable.current = networkAvailable;
+  }, [networkAvailable, view]);
+  const networkSettings = reactExports.useRef({ version: 0, pendingWrites: 0, reconcile: false });
+  const updateNetworkAccess = reactExports.useCallback((settings) => {
+    setNetworkAccess({
+      alphaEligible: settings.network_alpha_eligible === true,
+      enabled: settings.experimental_agent_networks_enabled === true
+    });
+  }, []);
+  const performSettingsWrite = reactExports.useCallback(async (write) => {
+    const state = networkSettings.current;
+    const version2 = ++state.version;
+    state.pendingWrites += 1;
+    if (state.pendingWrites > 1) state.reconcile = true;
+    try {
+      const payload = await write();
+      if (version2 === state.version) updateNetworkAccess(payload.settings);
+      return payload;
+    } catch (error) {
+      state.reconcile = true;
+      throw error;
+    } finally {
+      state.pendingWrites -= 1;
+      if (state.pendingWrites === 0 && state.reconcile) {
+        state.reconcile = false;
+        const readVersion = ++state.version;
+        void fetchSettings().then(({ settings }) => {
+          if (readVersion === state.version) updateNetworkAccess(settings);
+        }).catch(() => {
+        });
+      }
+    }
+  }, [updateNetworkAccess]);
   const [guardVersion, setGuardVersion] = reactExports.useState(null);
   const resolutionInFlight = reactExports.useRef(false);
   const refreshSequence = reactExports.useRef(0);
@@ -45110,13 +47937,23 @@ function App() {
   }, [view]);
   reactExports.useEffect(() => {
     let cancelled = false;
-    fetchSettings().then((payload) => {
-      if (!cancelled) {
-        if (payload.settings.approval_gate !== void 0) setApprovalGate(payload.settings.approval_gate);
-        setNetworkAccess({ alphaEligible: payload.settings.network_alpha_eligible === true, enabled: payload.settings.experimental_agent_networks_enabled === true });
-      }
-    }).catch(() => {
-    });
+    let latest = 0;
+    function refreshSettings() {
+      const { version: version2, pendingWrites } = networkSettings.current;
+      const request2 = ++latest;
+      void fetchSettings().then(({ settings }) => {
+        if (cancelled || request2 !== latest) return;
+        if (settings.approval_gate !== void 0) setApprovalGate(settings.approval_gate);
+        if (pendingWrites === 0 && version2 === networkSettings.current.version) updateNetworkAccess(settings);
+      }).catch(() => {
+        if (!cancelled && request2 === latest && version2 === networkSettings.current.version) {
+          setNetworkAccess((current) => current ?? null);
+        }
+      });
+    }
+    refreshSettings();
+    const checkScope = view === "clusters" || view === "swarm";
+    if (checkScope) window.addEventListener("focus", refreshSettings);
     if (view === "about" || view === "releases") {
       fetchGuardUpdateStatus().then((status) => {
         if (!cancelled && status.current_version) {
@@ -45127,8 +47964,9 @@ function App() {
     }
     return () => {
       cancelled = true;
+      if (checkScope) window.removeEventListener("focus", refreshSettings);
     };
-  }, [view]);
+  }, [view, updateNetworkAccess]);
   reactExports.useEffect(() => {
     const needsReceipts = view === "home" || view === "evidence" || view === "app-detail" || view === "supply-chain" || view === "audit" || view === "feed-health";
     const needsPolicies = view === "home" || view === "fleet" || view === "app-detail" || view === "supply-chain" || view === "audit" || view === "feed-health" || view === "policy";
@@ -45266,11 +48104,11 @@ function App() {
       };
     })();
     latestRefresh.current = refresh;
-    const outcome = await refresh;
-    if (requireComplete && !outcome.complete) {
+    const outcome2 = await refresh;
+    if (requireComplete && !outcome2.complete) {
       throw new Error("Guard could not refresh every dashboard view.");
     }
-    return outcome.snapshot;
+    return outcome2.snapshot;
   }, [setRuntime, setRequests, setReceipts, setPolicies, setInventory]);
   const refreshStateWithoutResult = reactExports.useCallback(async (requireComplete = false) => {
     await refreshStateAfterAction(requireComplete);
@@ -45459,13 +48297,13 @@ function App() {
     resolutionInFlight.current = true;
     const queued = new Map((requests.kind === "ready" ? requests.items : []).map((item) => [item.request_id, item]));
     try {
-      const outcome = await blockRequestsOnce(selected, (id2) => queued.get(id2), resolveRequestWithQueueResult);
+      const outcome2 = await blockRequestsOnce(selected, (id2) => queued.get(id2), resolveRequestWithQueueResult);
       resolutionInFlight.current = false;
       await refreshStateAfterAction();
-      if (outcome.failed > 0) {
-        throw new BulkBlockError(bulkBlockFailureMessage(outcome), outcome.failedIds);
+      if (outcome2.failed > 0) {
+        throw new BulkBlockError(bulkBlockFailureMessage(outcome2), outcome2.failedIds);
       }
-      setResolutionMessage(bulkBlockSummary(outcome));
+      setResolutionMessage(bulkBlockSummary(outcome2));
     } finally {
       resolutionInFlight.current = false;
       bulkApproveInFlight.current = false;
@@ -45606,39 +48444,50 @@ function App() {
         codexResume,
         approvalGate,
         onRetryResume: handleRetryResume,
-        swarmContent: /* @__PURE__ */ jsxRuntimeExports.jsx(reactExports.Suspense, { fallback: /* @__PURE__ */ jsxRuntimeExports.jsx(LazyFallback, {}), children: /* @__PURE__ */ jsxRuntimeExports.jsx(SwarmWorkspace, { onNavigate: navigate, onOpenRequest: handleOpenRequest, reviews: requests.kind === "ready" ? requests.items : null }) }),
-        homeContent: /* @__PURE__ */ jsxRuntimeExports.jsx(reactExports.Suspense, { fallback: /* @__PURE__ */ jsxRuntimeExports.jsx(LazyFallback, {}), children: /* @__PURE__ */ jsxRuntimeExports.jsx(
-          HomeWorkspace,
-          {
-            onOpenCigar: () => navigate("/cigar"),
-            requests,
-            runtime: runtime2,
-            receipts: receipts.kind === "ready" ? receipts.items : void 0,
-            policies,
-            onOpenInbox: handleOpenInbox,
-            onOpenFleet: handleOpenFleet,
-            onOpenEvidence: handleOpenEvidence,
-            onOpenTodayEvidence: handleOpenTodayEvidence,
-            onOpenInsights: handleOpenInsights,
-            onOpenCommands: handleOpenCommands,
-            onOpenSettings: handleOpenSettings,
-            onRefreshRuntime: async () => {
-              await refreshStateAfterAction();
-            },
-            onReconnectSession: handleReconnectSession,
-            onOpenRecovery: handleOpenRecovery,
-            onOpenSupplyChain: handleOpenSupplyChain,
-            onClearPolicies: handleClearPolicies,
-            onOpenAppDetail: handleOpenAppDetail,
-            clearConfirm,
-            approvalGate,
-            onConfirmClear: handleConfirmClear,
-            onCancelClear: handleCancelClear,
-            onOpenHelp: handleOpenHelp,
-            onOpenRequest: handleOpenRequest,
-            onConnectHarness: handleConnectHarness
-          }
-        ) }),
+        swarmContent: /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+          returnedToDevice && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Clusters are off. Local Swarm agents are still available." }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(reactExports.Suspense, { fallback: /* @__PURE__ */ jsxRuntimeExports.jsx(LazyFallback, {}), children: /* @__PURE__ */ jsxRuntimeExports.jsx(SwarmWorkspace, { onEnroll: networkAvailable ? (ref) => {
+            setEnrollmentAgent(ref);
+            navigate("/clusters");
+          } : void 0, onNavigate: navigate, onOpenRequest: handleOpenRequest, reviews: requests.kind === "ready" ? requests.items : null }) })
+        ] }),
+        homeContent: /* @__PURE__ */ jsxRuntimeExports.jsxs(reactExports.Suspense, { fallback: /* @__PURE__ */ jsxRuntimeExports.jsx(LazyFallback, {}), children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx(EffectReviewsPanel, { approvalGate }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(EffectSessionsPanel, {}),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(EffectPolicyPanel, {}),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(
+            HomeWorkspace,
+            {
+              onOpenCigar: () => navigate("/cigar"),
+              requests,
+              runtime: runtime2,
+              receipts: receipts.kind === "ready" ? receipts.items : void 0,
+              policies,
+              onOpenInbox: handleOpenInbox,
+              onOpenFleet: handleOpenFleet,
+              onOpenEvidence: handleOpenEvidence,
+              onOpenTodayEvidence: handleOpenTodayEvidence,
+              onOpenInsights: handleOpenInsights,
+              onOpenCommands: handleOpenCommands,
+              onOpenSettings: handleOpenSettings,
+              onRefreshRuntime: async () => {
+                await refreshStateAfterAction();
+              },
+              onReconnectSession: handleReconnectSession,
+              onOpenRecovery: handleOpenRecovery,
+              onOpenSupplyChain: handleOpenSupplyChain,
+              onClearPolicies: handleClearPolicies,
+              onOpenAppDetail: handleOpenAppDetail,
+              clearConfirm,
+              approvalGate,
+              onConfirmClear: handleConfirmClear,
+              onCancelClear: handleCancelClear,
+              onOpenHelp: handleOpenHelp,
+              onOpenRequest: handleOpenRequest,
+              onConnectHarness: handleConnectHarness
+            }
+          )
+        ] }),
         onGoHome: handleGoHome,
         onNavigate: navigate,
         onOpenRequest: handleOpenRequest,
@@ -45665,19 +48514,33 @@ function App() {
           }
         ) }) : null,
         appDetailContent: /* @__PURE__ */ jsxRuntimeExports.jsx(ErrorBoundary, { onReset: handleGoHome, children: /* @__PURE__ */ jsxRuntimeExports.jsx(reactExports.Suspense, { fallback: /* @__PURE__ */ jsxRuntimeExports.jsx(LazyFallback, {}), children: appDetailContent }) }),
-        extensionsContent: /* @__PURE__ */ jsxRuntimeExports.jsx(ErrorBoundary, { onReset: handleGoHome, children: /* @__PURE__ */ jsxRuntimeExports.jsx(reactExports.Suspense, { fallback: /* @__PURE__ */ jsxRuntimeExports.jsx(LazyFallback, {}), children: browserConnect ? /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserConnectPage, { target: browserConnect, onNavigate: navigate }, `${browserConnect.driver}/${browserConnect.harness}`) : /* @__PURE__ */ jsxRuntimeExports.jsx(ExtensionsWorkspace, { runtime: runtime2.kind === "ready" ? runtime2.snapshot : null, onRefreshRuntime: refreshStateAfterAction, onNavigate: navigate }) }) }),
+        extensionsContent: /* @__PURE__ */ jsxRuntimeExports.jsx(ErrorBoundary, { onReset: handleGoHome, children: /* @__PURE__ */ jsxRuntimeExports.jsx(reactExports.Suspense, { fallback: /* @__PURE__ */ jsxRuntimeExports.jsx(LazyFallback, {}), children: browserConnect ? /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserConnectPage, { target: browserConnect, onNavigate: navigate }, browserConnectPath(browserConnect)) : /* @__PURE__ */ jsxRuntimeExports.jsx(ExtensionsWorkspace, { runtime: runtime2.kind === "ready" ? runtime2.snapshot : null, onRefreshRuntime: refreshStateAfterAction, onNavigate: navigate }) }) }),
         protectionRepairContent: /* @__PURE__ */ jsxRuntimeExports.jsx(ErrorBoundary, { onReset: handleGoHome, children: /* @__PURE__ */ jsxRuntimeExports.jsx(reactExports.Suspense, { fallback: /* @__PURE__ */ jsxRuntimeExports.jsx(LazyFallback, {}), children: /* @__PURE__ */ jsxRuntimeExports.jsx(ProtectionRepairPage, { onNavigate: navigate }) }) }),
         settingsContent: /* @__PURE__ */ jsxRuntimeExports.jsx(reactExports.Suspense, { fallback: /* @__PURE__ */ jsxRuntimeExports.jsx(LazyFallback, {}), children: /* @__PURE__ */ jsxRuntimeExports.jsx(
           SettingsWorkspace,
           {
             contextOnly: view === "cigar",
             onNavigate: navigate,
-            onApprovalGateChange: setApprovalGate
+            onApprovalGateChange: setApprovalGate,
+            performSettingsWrite
           },
           view === "cigar" ? "cigar" : "settings"
         ) }),
-        networkContent: /* @__PURE__ */ jsxRuntimeExports.jsx(reactExports.Suspense, { fallback: /* @__PURE__ */ jsxRuntimeExports.jsx(LazyFallback, {}), children: /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkWorkspace, { route: pathname, alphaEligible: networkAccess.alphaEligible, enabled: networkAccess.enabled, onNavigate: navigate }) }),
-        networkAvailable: networkAccess.alphaEligible && networkAccess.enabled,
+        networkContent: networkAvailable ? /* @__PURE__ */ jsxRuntimeExports.jsx(reactExports.Suspense, { fallback: /* @__PURE__ */ jsxRuntimeExports.jsx(LazyFallback, {}), children: /* @__PURE__ */ jsxRuntimeExports.jsx(
+          NetworkWorkspace,
+          {
+            enrollmentAgent,
+            route: pathname,
+            alphaEligible: true,
+            enabled: true,
+            onNavigate: navigate,
+            localApps: view === "clusters" && runtime2.kind === "ready" ? localAppStatus(runtime2.snapshot) : void 0,
+            onCheckApp: handleTestHarness,
+            cloudWorkspace: runtime2.kind === "ready" ? runtime2.snapshot.cloud_workspace_id : void 0,
+            cloudProfile: networkProfile(runtime2)
+          }
+        ) }) : /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkUnavailable, { alphaEligible: networkAccess && networkAccess.alphaEligible, onNavigate: navigate }),
+        networkAvailable,
         vaultContent: /* @__PURE__ */ jsxRuntimeExports.jsx(reactExports.Suspense, { fallback: /* @__PURE__ */ jsxRuntimeExports.jsx(LazyFallback, {}), children: /* @__PURE__ */ jsxRuntimeExports.jsx(VaultWorkspace, { onNavigate: navigate }) }),
         supplyChainHubContent: /* @__PURE__ */ jsxRuntimeExports.jsx(
           RuntimeGate,
@@ -45734,469 +48597,487 @@ clientExports.createRoot(container).render(
   /* @__PURE__ */ jsxRuntimeExports.jsx(reactExports.StrictMode, { children: /* @__PURE__ */ jsxRuntimeExports.jsx(App, {}) })
 );
 export {
-  HiMiniDocumentText as $,
+  updateAgentNetworkAgent as $,
   ActionButton as A,
   Badge as B,
-  registerAgentNetworkAgent as C,
-  updateAgentNetworkAgent as D,
-  EmptyState as E,
-  acknowledgeAgentNetworkRecovery as F,
-  joinAgentNetwork as G,
+  updateAgentNetworkContextProposal as C,
+  isConnectableAppHarness as D,
+  registerAgentNetworkAgent as E,
+  lazyWorkspace as F,
+  createAgentNetworkJoinRequest as G,
   HiMiniPlus as H,
-  createAgentNetwork as I,
-  controlContextAssistance as J,
-  contextStatusCopy as K,
-  HiMiniChevronRight as L,
-  formatRelativeTime as M,
-  harnessDisplayName as N,
-  formatNumber as O,
-  normalizeHarnessSlug as P,
-  HiMiniChevronUp as Q,
-  HiMiniChevronDown as R,
-  SectionLabel as S,
-  HiMiniCheck as T,
-  HiMiniNoSymbol as U,
-  HiMiniHandRaised as V,
+  prepareAgentNetworkInvite as I,
+  applyAgentNetworkMembershipUpdate as J,
+  connectAgentNetworkRelay as K,
+  refreshAgentNetworkKeys as L,
+  listAgentNetworkMembershipUpdates as M,
+  fetchAgentNetworkStatus as N,
+  fetchAgentNetworkContextProposals as O,
+  fetchAgentNetworkAgents as P,
+  fetchAgentNetworkAudit as Q,
+  fetchAgentNetworkRecovery as R,
+  SettingsSaveProofModal as S,
+  Tag as T,
+  NetworkUnavailable as U,
+  HiMiniBeaker as V,
   WorkspacePageHeader as W,
-  HiMiniArrowUpTray as X,
-  HiMiniCube as Y,
-  HiMiniPencilSquare as Z,
+  SectionLabel as X,
+  acknowledgeAgentNetworkRecovery as Y,
+  createAgentNetwork as Z,
   __vitePreload as _,
-  fetchContextAssistance as a,
-  HiMiniWrenchScrewdriver as a$,
-  HiMiniCheckCircle as a0,
-  Tag as a1,
-  HiMiniArrowRight as a2,
-  isConnectableAppHarness as a3,
-  getHeatmapLevel as a4,
-  EvidenceInsightsShareButton as a5,
-  GuardStatMetric as a6,
-  HomeInsightsMetrics as a7,
-  EvidenceActivityHeatmapMini as a8,
-  homeCommandActivityModel as a9,
-  HiMiniSparkles as aA,
-  HiMiniXMark as aB,
-  resolveCloudIntelCopy as aC,
-  HiMiniCloud as aD,
-  HiMiniQuestionMarkCircle as aE,
-  useFocusTrap as aF,
-  HiMiniExclamationTriangle as aG,
-  HiMiniBolt as aH,
-  HiMiniMinusCircle as aI,
-  buildDaemonErrorCopy as aJ,
-  isUnsupportedPlatformCheck as aK,
-  RECHECK_UNAVAILABLE_SIGNATURE as aL,
-  protectionReasonText as aM,
-  HiMiniExclamationCircle as aN,
-  hasRepairableProtectionGap as aO,
-  remainingProtectionRepairParts as aP,
-  protectionGapSignature as aQ,
-  repairOutcomeIsStalled as aR,
-  ProtectionRepairFlowError as aS,
-  nextProtectionRepairOutcome as aT,
-  waitForAuthorizeUrl as aU,
-  startOrRecoverCloudConnect as aV,
-  safeCloudConnectUrl as aW,
-  openPackageFirewallAuthorizeFallback as aX,
-  waitForCloudConnection as aY,
-  activeFailedHarnesses as aZ,
-  resetRepairOutcomeTracker as a_,
-  createCommandActivityClient as aa,
-  fetchCommandActivityApi as ab,
-  getRecoveryCapabilities as ac,
-  recoveryRunsInDesktopWindow as ad,
-  resolveDesktopWindowRecoveryInstructions as ae,
-  resolveRecoveryInstructions as af,
-  HiMiniShieldExclamation as ag,
-  DESKTOP_WINDOW_RECOVERY_MESSAGE as ah,
-  HiMiniClipboardDocument as ai,
-  openRecoveryView as aj,
-  useReceiptAnalytics as ak,
-  approvalProofUsesPulse as al,
-  useProtectionPresentationState as am,
-  protectionHealthFor as an,
-  unavailableProtectionHealth as ao,
-  buildHomeRuntimeErrorCopy as ap,
-  RuntimeErrorState as aq,
-  watchBannerModel as ar,
-  WatchProtectionBanner as as,
-  EvidenceInsightsShareModal as at,
-  OperatorHealthCard as au,
-  DeviceProofCard as av,
-  guardActionDisposition as aw,
-  approvalLeftActionStopped as ax,
-  guardActionActivityCopy as ay,
-  approvalProofRequiresPassword as az,
-  HiMiniCommandLine as b,
-  HiMiniFolderPlus as b$,
-  useFleetAppPosture as b0,
-  harnessRowTone as b1,
-  appModesNote as b2,
-  harnessRowStatus as b3,
-  HiMiniEye as b4,
-  HiMiniXCircle as b5,
-  GuardHero as b6,
-  ProofStrip as b7,
-  HiMiniClipboardDocumentCheck as b8,
-  HiMiniClipboard as b9,
-  HiMiniAdjustmentsHorizontal as bA,
-  HiMiniGlobeAlt as bB,
-  TabBar as bC,
-  fetchCloudReviewSettings as bD,
-  ApprovalProofFieldInputs as bE,
-  isApprovalProofSubmitDisabled as bF,
-  buildApprovalProofCredentials as bG,
-  changeCloudReviewSettings as bH,
-  isRecord$6 as bI,
-  HiMiniArrowTopRightOnSquare as bJ,
-  engineLabel as bK,
-  HiMiniPauseCircle as bL,
-  listContextAgentSessions as bM,
-  HiMiniLink as bN,
-  SettingsSaveProofModal as bO,
-  revokeContextAgentSession as bP,
-  grantContextWorkspace as bQ,
-  authorizeContextAgentSession as bR,
-  ContextAssistanceApiError as bS,
-  ask as bT,
-  parseContextScope as bU,
-  validContextBrokerRevision as bV,
-  isGuardDemoMode as bW,
-  commitDashboardLocation as bX,
-  HiMiniArrowUturnLeft as bY,
-  HiMiniCodeBracketSquare as bZ,
-  HiMiniHome as b_,
-  fetchResolvedApprovalGate as ba,
-  ApprovalProofModal as bb,
-  PROTECTION_POSTURE_COPY as bc,
-  POSTURE_OUTCOME_COLUMNS as bd,
-  harnessPostureRows as be,
-  overrideRows as bf,
-  harnessPostureSummary as bg,
-  joinNames as bh,
-  sortHarnessRows as bi,
-  globalPosture as bj,
-  selectHarnessPosture as bk,
-  restartHarnessWatch as bl,
-  harnessWatchPrompt as bm,
-  harnessPostureOptions as bn,
-  canRestartHarnessWatch as bo,
-  PULSE_FACE_SCAN_OPTIONS as bp,
-  authorizeApprovalGatePulseSetup as bq,
-  confirmApprovalGatePulseEnrollment as br,
-  waitForPulseApproval as bs,
-  beginApprovalGatePulseEnrollment as bt,
-  GuardModalLayer as bu,
-  SelectMenu as bv,
-  disableApprovalGatePulse as bw,
-  setApprovalGatePulseShowCommand as bx,
-  recoverApprovalGatePulse as by,
-  HiMiniBellAlert as bz,
-  HiMiniFolder as c,
-  HiMiniKey as c$,
-  HiMiniClock as c0,
-  HiMiniFolderOpen as c1,
-  refusal as c2,
-  manageContextWorkspace as c3,
-  compileWorkspaceContext as c4,
-  HiMiniChatBubbleLeftEllipsis as c5,
-  HiMiniDocumentMagnifyingGlass as c6,
-  HiMiniPower as c7,
-  HiMiniEyeSlash as c8,
-  HiMiniCpuChip as c9,
-  clearPolicy as cA,
-  clearReviewQueue as cB,
-  revokeApprovalGateCooldown as cC,
-  disableApprovalGateTotp as cD,
-  importSettings as cE,
-  resetSettings as cF,
-  resolveSettingsSaveProofKind as cG,
-  requiresSettingsSaveProof as cH,
-  enrollApprovalGateTotp as cI,
-  verifyApprovalGateTotp as cJ,
-  clearEvidence as cK,
-  exportDiagnostics as cL,
-  repairApprovalCenter as cM,
-  exportSettings as cN,
-  setupDesktopNotifications as cO,
-  settingsWatchBannerModel as cP,
-  navigateFromAnchor as cQ,
-  resolveSettingsSaveProofModalCopy as cR,
-  humanizeList as cS,
-  isProtectionPosture as cT,
-  deriveProtectionPosture as cU,
-  normalizeHarnessPostures as cV,
-  approvalGateCooldownLabel as cW,
-  getDefaultExportFromCjs as cX,
-  React as cY,
-  HiMiniArrowUp as cZ,
-  HiMiniTrash as c_,
-  HiMiniAcademicCap as ca,
-  HiMiniArrowLeft as cb,
-  subscribeDashboardLocation as cc,
-  HiMiniChatBubbleLeftRight as cd,
-  parseContextAssistanceStatus as ce,
-  fetchContextInstallations as cf,
-  turnOnJob as cg,
-  shouldResumeTurnOn as ch,
-  turnOnRequestedAt as ci,
-  forgetTurnOn as cj,
-  rememberTurnOn as ck,
-  forgetTurnOnClick as cl,
-  rememberTurnOnJob as cm,
-  HiMiniArrowDownTray as cn,
-  downloadBlob as co,
-  savedEvidenceCopy as cp,
-  guardAwareHref as cq,
-  fetchContextData as cr,
-  forgetContextHistory as cs,
-  forgetSavedEvidence as ct,
-  resolveProtectionLevelCopy as cu,
-  fetchSettings as cv,
-  fetchRuntimeSnapshot as cw,
-  clearHarnessWatchOverrides as cx,
-  withHarnessPosturePatch as cy,
-  updateSettings as cz,
-  HiMiniCircleStack as d,
-  connectorSetupMatch as d$,
-  fetchExtensionCatalog as d0,
-  ExtensionControlApiError as d1,
-  normalizeExtensionCatalogSummary as d2,
-  normalizeExtensionPermission as d3,
-  ExtensionControlProtocolError as d4,
-  normalizeExtensionCatalogItem as d5,
-  guardApiCacheScope as d6,
-  fetchExtensionCatalogV2Api as d7,
-  localPermissionDraftState as d8,
-  setLocalPermissionDraftState as d9,
-  shortIdentity as dA,
-  customExtensionDisplayName as dB,
-  previewLocalCliMutation as dC,
-  applyLocalCliMutation as dD,
-  LOCAL_CLI_CAPABILITIES as dE,
-  loadLocalCliCommands as dF,
-  DiscoveryFailure as dG,
-  readJson as dH,
-  enrollablePackageScriptCommands as dI,
-  seenSuggestionMeta as dJ,
-  looksLikeProjectRelocatePaste as dK,
-  packageScriptFilterNeedle as dL,
-  initialAddCommand as dM,
-  suggestedPackageScriptExtensions as dN,
-  filterExtensionSuggestions as dO,
-  suggestedHarnessExtensions as dP,
-  suggestedSeenExtensions as dQ,
-  keepsPackageScriptCatalog as dR,
-  prefillSuggestedStates as dS,
-  recognizeLocalCli as dT,
-  preferredPackageScriptExtension as dU,
-  looksLikePackageScriptPaste as dV,
-  enrollmentCommandStates as dW,
-  isBulkApproveGateReady as dX,
-  fetchLocalCliList as dY,
-  normalizeLocalCliList as dZ,
-  unreviewedToolChangeCount as d_,
-  extensionPolicyAuthorityUnchanged as da,
-  newExtensionPolicyDraftIdentity as db,
-  extensionPolicyDraftIsDirty as dc,
-  setLocalPermissionDraftStates as dd,
-  buildExtensionPolicyDraftMutation as de,
-  fetchEffectiveExtensionControls as df,
-  previewExtensionMutation as dg,
-  isCurrentExtensionPolicyDraft as dh,
-  applyExtensionMutation as di,
-  fetchExtensionControlHistory as dj,
-  managedPermissionState as dk,
-  controlProvenance as dl,
-  treatmentLabel as dm,
-  useResolvedApprovalGate as dn,
-  groupPermissionsByFamily as dp,
-  HiMiniInformationCircle as dq,
-  LocalCliApiError as dr,
-  hasSuggestedRules as ds,
-  approvalProofRecentlySatisfied as dt,
-  StyledSelect as du,
-  bulkCommandState as dv,
-  fetchLocalCliApi as dw,
-  ExtensionBrandMark as dx,
-  fetchMcpProviderActions as dy,
-  connectorSetupReady as dz,
-  HiMiniSquares2X2 as e,
-  connectProvider as e$,
-  refreshMcpInventory as e0,
-  connectorGroupOutcome as e1,
-  allowedEarlierVersion as e2,
-  startGuardCloudConnect as e3,
-  extensionEffectiveState as e4,
-  permissionEffectiveState as e5,
-  fetchExtensionControlApi as e6,
-  permissionForRule as e7,
-  refreshEffectiveExtensionControls as e8,
-  discoveryFamily as e9,
-  refreshCodexHostInventory as eA,
-  CODEX_HOST_FALLBACK as eB,
-  CONFIGURED_CONNECTIONS_FALLBACK as eC,
-  readExtensionDetailUrlState as eD,
-  parseProtectionRoute as eE,
-  canonicalExtensionId as eF,
-  extensionDetailHref as eG,
-  DEFAULT_EXTENSION_DETAIL_URL_STATE as eH,
-  addCustomExtensionPrefillHref as eI,
-  acknowledgeDegradedExtensionControlAuthority as eJ,
-  recoverExtensionControlAuthority as eK,
-  connectorSetupLinkFromSearch as eL,
-  addCustomExtensionHref as eM,
-  HiMiniCog6Tooth as eN,
-  HiMiniWindow as eO,
-  HiMiniSignal as eP,
-  HiMiniUserCircle as eQ,
-  browserConnectPath as eR,
-  fetchBrowserProtectionApi as eS,
-  loadCurrentDashboardBuild as eT,
-  isProviderId as eU,
-  DASHBOARD_LOCATION_EVENT as eV,
-  parseDiscoveryProjection as eW,
-  joinDiscoveryPlacements as eX,
-  ProviderIntegrationApiError as eY,
-  safeHttpsUrl as eZ,
-  previewProviderConnect as e_,
-  fetchExtensionDiscoveryApi as ea,
-  discoveryMeasurementPath as eb,
-  featuredWindowLabel as ec,
-  sponsoredCardLabel as ed,
-  useProviderPlacements as ee,
-  shelfCells as ef,
-  advertiseUrl as eg,
-  startCancelableDiscoveryJob as eh,
-  waitForMcpDiscoveryJob as ei,
-  isLocalCliId as ej,
-  localCliHref as ek,
-  fetchPluginUpdatesApi as el,
-  filterCodexHostApps as em,
-  connectorWorkspaceItems as en,
-  customExtensionNeedsReview as eo,
-  profileSetupCommand as ep,
-  customExtensionBadge as eq,
-  extensionDisplayName as er,
-  catalogRowSecondLine as es,
-  extensionStateLabel as et,
-  HiMiniFunnel as eu,
-  discoveryFailureMessage as ev,
-  orderCatalogRows as ew,
-  MIN_ORGANIC_ROWS_BEFORE_IN_FEED as ex,
-  inFeedSlotIndexes as ey,
-  fetchDiscoveryPlacements as ez,
-  fetchWithGuardAuth as f,
-  HiMiniPuzzlePiece as f$,
-  undoProviderQuiet as f0,
-  sponsoredProviderIds as f1,
-  joinProviderPlacements as f2,
-  fetchProviderDetail as f3,
-  fetchProviderList as f4,
-  HiMiniCheckBadge as f5,
-  runHarnessAction as f6,
-  GuardHarnessActionError as f7,
-  HiMiniRocketLaunch as f8,
-  fetchGuardApi as f9,
-  closeOnEscape as fA,
-  ConnectFlowCard as fB,
-  ApprovalProofInline as fC,
-  HiMiniCloudArrowDown as fD,
-  SUPPLY_CHAIN_SYNC_TIMEOUT_MS as fE,
-  fetchPackageFirewallStatus as fF,
-  runPackageAudit as fG,
-  resolveSupplyChainAuditFailure as fH,
-  runPackageSync as fI,
-  GuardOperationTimeoutError as fJ,
-  startPackageFirewallConnect as fK,
-  PACKAGE_FIREWALL_CONNECT_POPUP_BLOCKED_MESSAGE as fL,
-  repairSupplyChainProtection as fM,
-  runPackageFirewallAction as fN,
-  parseInterceptProofSnapshot as fO,
-  activatePackageFirewallRuntime as fP,
-  EntitlementNotice as fQ,
-  chooseSupplyChainAuditFolder as fR,
-  fetchReceipts as fS,
-  lazyWorkspace as fT,
-  scopeLabel as fU,
-  HiMiniCloudArrowUp as fV,
-  HiMiniCodeBracket as fW,
-  HiMiniUsers as fX,
-  HiMiniIdentification as fY,
-  policyActionLabel as fZ,
-  createCloudExceptionRequest as f_,
-  formatHarnessCommand as fa,
-  appModes as fb,
-  fetchApprovalPage as fc,
-  fetchPolicy as fd,
-  appSetupTarget as fe,
-  guardActionPresentation as ff,
-  DEFAULT_FILTER_STATE as fg,
-  filterEvidence as fh,
-  sortEvidence as fi,
-  computeMetrics as fj,
-  CommandActivityWorkspace as fk,
-  EvidenceFilterBar as fl,
-  EvidenceInsightStrip as fm,
-  EvidenceActionList as fn,
-  EvidenceActionDetail as fo,
-  policyIdentityKey as fp,
-  clearLabelForScope as fq,
-  HiMiniChartBar as fr,
-  isSupplyChainAuditIncomplete as fs,
-  isSupplyChainAuditEvidence as ft,
-  readString$1 as fu,
-  IconActionButton as fv,
-  HiMiniBugAnt as fw,
-  ActivationSummary as fx,
-  ActionResultPanel as fy,
-  fetchSupplyChainBundle as fz,
-  HiMiniComputerDesktop as g,
-  fetchCloudExceptions as g0,
-  fetchCloudExceptionRequests as g1,
-  PaginationControls as g2,
-  PolicyStatField as g3,
-  HiMiniInbox as g4,
-  HiMiniQueueList as g5,
-  Surface as g6,
-  HiMiniEllipsisHorizontal as g7,
-  HiMiniMinus as g8,
-  HiMiniWrench as g9,
-  HiMiniArrowLongRight as ga,
-  HiMiniArrowUpCircle as gb,
-  fetchReleaseFeedApi as gc,
-  previewBrowserConnect as gd,
-  confirmBrowserConnect as ge,
-  BrowserConnectError as gf,
-  dashboardSessionScope as gg,
-  readGuardToken as gh,
-  CONNECT_HARNESSES as gi,
-  fetchMcpPolicyRequest as gj,
-  resolveMcpPolicyRequest as gk,
-  HiMiniDocumentPlus as gl,
-  HiMiniArrowUpRight as gm,
-  HiMiniChevronLeft as gn,
-  HiMiniArrowDown as go,
-  runAuditRemediation as gp,
-  isBlockedGuardAction as gq,
-  isSupplyChainScannerEvidence as gr,
-  HiMiniMagnifyingGlass as h,
-  HiMiniListBullet as i,
+  HiMiniCommandLine as a,
+  HiMiniExclamationCircle as a$,
+  controlContextAssistance as a0,
+  contextStatusCopy as a1,
+  HiMiniChevronRight as a2,
+  formatRelativeTime as a3,
+  formatNumber as a4,
+  HiMiniChevronUp as a5,
+  HiMiniChevronDown as a6,
+  HiMiniCheck as a7,
+  HiMiniNoSymbol as a8,
+  HiMiniHandRaised as a9,
+  unavailableProtectionHealth as aA,
+  buildHomeRuntimeErrorCopy as aB,
+  RuntimeErrorState as aC,
+  watchBannerModel as aD,
+  WatchProtectionBanner as aE,
+  EvidenceInsightsShareModal as aF,
+  OperatorHealthCard as aG,
+  HiMiniShieldCheck as aH,
+  DeviceProofCard as aI,
+  guardActionDisposition as aJ,
+  approvalLeftActionStopped as aK,
+  guardActionActivityCopy as aL,
+  approvalProofRequiresPassword as aM,
+  HiMiniSparkles as aN,
+  HiMiniXMark as aO,
+  EmptyState as aP,
+  resolveCloudIntelCopy as aQ,
+  HiMiniCloud as aR,
+  HiMiniQuestionMarkCircle as aS,
+  useFocusTrap as aT,
+  HiMiniExclamationTriangle as aU,
+  HiMiniBolt as aV,
+  HiMiniMinusCircle as aW,
+  buildDaemonErrorCopy as aX,
+  isUnsupportedPlatformCheck as aY,
+  RECHECK_UNAVAILABLE_SIGNATURE as aZ,
+  protectionReasonText as a_,
+  HiMiniArrowUpTray as aa,
+  HiMiniCube as ab,
+  HiMiniPencilSquare as ac,
+  HiMiniDocumentText as ad,
+  HiMiniCheckCircle as ae,
+  HiMiniArrowRight as af,
+  getHeatmapLevel as ag,
+  EvidenceInsightsShareButton as ah,
+  GuardStatMetric as ai,
+  HomeInsightsMetrics as aj,
+  EvidenceActivityHeatmapMini as ak,
+  homeCommandActivityModel as al,
+  createCommandActivityClient as am,
+  fetchCommandActivityApi as an,
+  getRecoveryCapabilities as ao,
+  recoveryRunsInDesktopWindow as ap,
+  resolveDesktopWindowRecoveryInstructions as aq,
+  resolveRecoveryInstructions as ar,
+  HiMiniShieldExclamation as as,
+  DESKTOP_WINDOW_RECOVERY_MESSAGE as at,
+  HiMiniClipboardDocument as au,
+  openRecoveryView as av,
+  useReceiptAnalytics as aw,
+  approvalProofUsesPulse as ax,
+  useProtectionPresentationState as ay,
+  protectionHealthFor as az,
+  HiMiniFolder as b,
+  HiMiniLink as b$,
+  hasRepairableProtectionGap as b0,
+  remainingProtectionRepairParts as b1,
+  protectionGapSignature as b2,
+  repairOutcomeIsStalled as b3,
+  ProtectionRepairFlowError as b4,
+  nextProtectionRepairOutcome as b5,
+  waitForAuthorizeUrl as b6,
+  startOrRecoverCloudConnect as b7,
+  safeCloudConnectUrl as b8,
+  openPackageFirewallAuthorizeFallback as b9,
+  harnessWatchPrompt as bA,
+  harnessPostureOptions as bB,
+  canRestartHarnessWatch as bC,
+  PULSE_FACE_SCAN_OPTIONS as bD,
+  authorizeApprovalGatePulseSetup as bE,
+  confirmApprovalGatePulseEnrollment as bF,
+  waitForPulseApproval as bG,
+  beginApprovalGatePulseEnrollment as bH,
+  GuardModalLayer as bI,
+  SelectMenu as bJ,
+  disableApprovalGatePulse as bK,
+  setApprovalGatePulseShowCommand as bL,
+  recoverApprovalGatePulse as bM,
+  HiMiniBellAlert as bN,
+  HiMiniAdjustmentsHorizontal as bO,
+  HiMiniGlobeAlt as bP,
+  TabBar as bQ,
+  fetchCloudReviewSettings as bR,
+  ApprovalProofFieldInputs as bS,
+  isApprovalProofSubmitDisabled as bT,
+  buildApprovalProofCredentials as bU,
+  changeCloudReviewSettings as bV,
+  isRecord$9 as bW,
+  HiMiniArrowTopRightOnSquare as bX,
+  engineLabel as bY,
+  HiMiniPauseCircle as bZ,
+  listContextAgentSessions as b_,
+  waitForCloudConnection as ba,
+  activeFailedHarnesses as bb,
+  resetRepairOutcomeTracker as bc,
+  HiMiniWrenchScrewdriver as bd,
+  useFleetAppPosture as be,
+  harnessRowTone as bf,
+  appModesNote as bg,
+  harnessRowStatus as bh,
+  HiMiniEye as bi,
+  HiMiniXCircle as bj,
+  GuardHero as bk,
+  ProofStrip as bl,
+  HiMiniClipboardDocumentCheck as bm,
+  HiMiniClipboard as bn,
+  fetchResolvedApprovalGate as bo,
+  ApprovalProofModal as bp,
+  PROTECTION_POSTURE_COPY as bq,
+  POSTURE_OUTCOME_COLUMNS as br,
+  harnessPostureRows as bs,
+  overrideRows as bt,
+  harnessPostureSummary as bu,
+  joinNames as bv,
+  sortHarnessRows as bw,
+  globalPosture as bx,
+  selectHarnessPosture as by,
+  restartHarnessWatch as bz,
+  HiMiniCircleStack as c,
+  navigateFromAnchor as c$,
+  revokeContextAgentSession as c0,
+  grantContextWorkspace as c1,
+  authorizeContextAgentSession as c2,
+  ContextAssistanceApiError as c3,
+  parseContextScope as c4,
+  validContextBrokerRevision as c5,
+  isGuardDemoMode as c6,
+  commitDashboardLocation as c7,
+  HiMiniCodeBracketSquare as c8,
+  HiMiniFolderPlus as c9,
+  guardAwareHref as cA,
+  ConfirmDialog as cB,
+  fetchContextData as cC,
+  forgetContextHistory as cD,
+  forgetSavedEvidence as cE,
+  resolveProtectionLevelCopy as cF,
+  useConfirmDialog as cG,
+  fetchRuntimeSnapshot as cH,
+  clearHarnessWatchOverrides as cI,
+  withHarnessPosturePatch as cJ,
+  updateSettings as cK,
+  clearPolicy as cL,
+  clearReviewQueue as cM,
+  revokeApprovalGateCooldown as cN,
+  disableApprovalGateTotp as cO,
+  importSettings as cP,
+  resetSettings as cQ,
+  resolveSettingsSaveProofKind as cR,
+  requiresSettingsSaveProof as cS,
+  enrollApprovalGateTotp as cT,
+  verifyApprovalGateTotp as cU,
+  clearEvidence as cV,
+  exportDiagnostics as cW,
+  repairApprovalCenter as cX,
+  exportSettings as cY,
+  setupDesktopNotifications as cZ,
+  settingsWatchBannerModel as c_,
+  HiMiniClock as ca,
+  HiMiniFolderOpen as cb,
+  refusal as cc,
+  manageContextWorkspace as cd,
+  compileWorkspaceContext as ce,
+  HiMiniChatBubbleLeftEllipsis as cf,
+  HiMiniDocumentMagnifyingGlass as cg,
+  HiMiniPower as ch,
+  HiMiniEyeSlash as ci,
+  HiMiniCpuChip as cj,
+  HiMiniAcademicCap as ck,
+  HiMiniArrowLeft as cl,
+  subscribeDashboardLocation as cm,
+  HiMiniChatBubbleLeftRight as cn,
+  parseContextAssistanceStatus as co,
+  fetchContextInstallations as cp,
+  turnOnJob as cq,
+  shouldResumeTurnOn as cr,
+  turnOnRequestedAt as cs,
+  forgetTurnOn as ct,
+  rememberTurnOn as cu,
+  forgetTurnOnClick as cv,
+  rememberTurnOnJob as cw,
+  HiMiniArrowDownTray as cx,
+  downloadBlob as cy,
+  savedEvidenceCopy as cz,
+  HiMiniSquares2X2 as d,
+  suggestedHarnessExtensions as d$,
+  resolveSettingsSaveProofModalCopy as d0,
+  humanizeList as d1,
+  isProtectionPosture as d2,
+  deriveProtectionPosture as d3,
+  normalizeHarnessPostures as d4,
+  approvalGateCooldownLabel as d5,
+  getDefaultExportFromCjs as d6,
+  React as d7,
+  HiMiniHome as d8,
+  HiMiniArrowUp as d9,
+  useResolvedApprovalGate as dA,
+  groupPermissionsByFamily as dB,
+  HiMiniInformationCircle as dC,
+  LocalCliApiError as dD,
+  hasSuggestedRules as dE,
+  approvalProofRecentlySatisfied as dF,
+  StyledSelect as dG,
+  bulkCommandState as dH,
+  fetchLocalCliApi as dI,
+  ExtensionBrandMark as dJ,
+  fetchMcpProviderActions as dK,
+  connectorSetupReady as dL,
+  shortIdentity as dM,
+  customExtensionDisplayName as dN,
+  previewLocalCliMutation as dO,
+  applyLocalCliMutation as dP,
+  LOCAL_CLI_CAPABILITIES as dQ,
+  loadLocalCliCommands as dR,
+  DiscoveryFailure as dS,
+  readJson as dT,
+  enrollablePackageScriptCommands as dU,
+  seenSuggestionMeta as dV,
+  looksLikeProjectRelocatePaste as dW,
+  packageScriptFilterNeedle as dX,
+  initialAddCommand as dY,
+  suggestedPackageScriptExtensions as dZ,
+  filterExtensionSuggestions as d_,
+  HiMiniTrash as da,
+  HiMiniKey as db,
+  fetchExtensionCatalog as dc,
+  ExtensionControlApiError as dd,
+  normalizeExtensionCatalogSummary as de,
+  normalizeExtensionPermission as df,
+  ExtensionControlProtocolError as dg,
+  normalizeExtensionCatalogItem as dh,
+  guardApiCacheScope as di,
+  fetchExtensionCatalogV2Api as dj,
+  localPermissionDraftState as dk,
+  setLocalPermissionDraftState as dl,
+  extensionPolicyAuthorityUnchanged as dm,
+  newExtensionPolicyDraftIdentity as dn,
+  extensionPolicyDraftIsDirty as dp,
+  setLocalPermissionDraftStates as dq,
+  buildExtensionPolicyDraftMutation as dr,
+  fetchEffectiveExtensionControls as ds,
+  previewExtensionMutation as dt,
+  isCurrentExtensionPolicyDraft as du,
+  applyExtensionMutation as dv,
+  fetchExtensionControlHistory as dw,
+  managedPermissionState as dx,
+  controlProvenance as dy,
+  treatmentLabel as dz,
+  HiMiniComputerDesktop as e,
+  fetchBrowserDriverRestarts as e$,
+  suggestedSeenExtensions as e0,
+  keepsPackageScriptCatalog as e1,
+  prefillSuggestedStates as e2,
+  recognizeLocalCli as e3,
+  preferredPackageScriptExtension as e4,
+  looksLikePackageScriptPaste as e5,
+  enrollmentCommandStates as e6,
+  isBulkApproveGateReady as e7,
+  fetchLocalCliList as e8,
+  normalizeLocalCliList as e9,
+  customExtensionNeedsReview as eA,
+  profileSetupCommand as eB,
+  customExtensionBadge as eC,
+  extensionDisplayName as eD,
+  catalogRowSecondLine as eE,
+  extensionStateLabel as eF,
+  HiMiniFunnel as eG,
+  discoveryFailureMessage as eH,
+  orderCatalogRows as eI,
+  MIN_ORGANIC_ROWS_BEFORE_IN_FEED as eJ,
+  inFeedSlotIndexes as eK,
+  fetchDiscoveryPlacements as eL,
+  refreshCodexHostInventory as eM,
+  CODEX_HOST_FALLBACK as eN,
+  CONFIGURED_CONNECTIONS_FALLBACK as eO,
+  readExtensionDetailUrlState as eP,
+  parseProtectionRoute as eQ,
+  canonicalExtensionId as eR,
+  extensionDetailHref as eS,
+  DEFAULT_EXTENSION_DETAIL_URL_STATE as eT,
+  addCustomExtensionPrefillHref as eU,
+  acknowledgeDegradedExtensionControlAuthority as eV,
+  recoverExtensionControlAuthority as eW,
+  connectorSetupLinkFromSearch as eX,
+  addCustomExtensionHref as eY,
+  HiMiniCog6Tooth as eZ,
+  fetchBrowserProtectionApi as e_,
+  unreviewedToolChangeCount as ea,
+  connectorSetupMatch as eb,
+  refreshMcpInventory as ec,
+  connectorGroupOutcome as ed,
+  allowedEarlierVersion as ee,
+  startGuardCloudConnect as ef,
+  extensionEffectiveState as eg,
+  permissionEffectiveState as eh,
+  fetchExtensionControlApi as ei,
+  permissionForRule as ej,
+  refreshEffectiveExtensionControls as ek,
+  discoveryFamily as el,
+  fetchExtensionDiscoveryApi as em,
+  discoveryMeasurementPath as en,
+  featuredWindowLabel as eo,
+  sponsoredCardLabel as ep,
+  useProviderPlacements as eq,
+  shelfCells as er,
+  advertiseUrl as es,
+  startCancelableDiscoveryJob as et,
+  waitForMcpDiscoveryJob as eu,
+  isLocalCliId as ev,
+  localCliHref as ew,
+  fetchPluginUpdatesApi as ex,
+  filterCodexHostApps as ey,
+  connectorWorkspaceItems as ez,
+  fetchContextAssistance as f,
+  runPackageSync as f$,
+  fetchBrowserDriverUpdates as f0,
+  HiMiniArrowUpCircle as f1,
+  browserConnectPath as f2,
+  CONNECT_HARNESSES as f3,
+  HiMiniWindow as f4,
+  HiMiniSignal as f5,
+  HiMiniUserCircle as f6,
+  HiMiniStop as f7,
+  HiMiniPause as f8,
+  HiMiniPlay as f9,
+  filterEvidence as fA,
+  sortEvidence as fB,
+  computeMetrics as fC,
+  CommandActivityWorkspace as fD,
+  EvidenceFilterBar as fE,
+  EvidenceInsightStrip as fF,
+  EvidenceActionList as fG,
+  EvidenceActionDetail as fH,
+  policyIdentityKey as fI,
+  clearLabelForScope as fJ,
+  HiMiniChartBar as fK,
+  isSupplyChainAuditIncomplete as fL,
+  isSupplyChainAuditEvidence as fM,
+  readString$1 as fN,
+  IconActionButton as fO,
+  HiMiniBugAnt as fP,
+  ActivationSummary as fQ,
+  ActionResultPanel as fR,
+  fetchSupplyChainBundle as fS,
+  closeOnEscape as fT,
+  ConnectFlowCard as fU,
+  ApprovalProofInline as fV,
+  HiMiniCloudArrowDown as fW,
+  SUPPLY_CHAIN_SYNC_TIMEOUT_MS as fX,
+  fetchPackageFirewallStatus as fY,
+  runPackageAudit as fZ,
+  resolveSupplyChainAuditFailure as f_,
+  loadCurrentDashboardBuild as fa,
+  isProviderId as fb,
+  DASHBOARD_LOCATION_EVENT as fc,
+  parseDiscoveryProjection as fd,
+  joinDiscoveryPlacements as fe,
+  ProviderIntegrationApiError as ff,
+  safeHttpsUrl as fg,
+  previewProviderConnect as fh,
+  connectProvider as fi,
+  undoProviderQuiet as fj,
+  sponsoredProviderIds as fk,
+  joinProviderPlacements as fl,
+  fetchProviderDetail as fm,
+  fetchProviderList as fn,
+  HiMiniCheckBadge as fo,
+  runHarnessAction as fp,
+  GuardHarnessActionError as fq,
+  HiMiniRocketLaunch as fr,
+  fetchGuardApi as fs,
+  formatHarnessCommand as ft,
+  appModes as fu,
+  fetchApprovalPage as fv,
+  fetchPolicy as fw,
+  appSetupTarget as fx,
+  guardActionPresentation as fy,
+  DEFAULT_FILTER_STATE as fz,
+  HiMiniMagnifyingGlass as g,
+  GuardOperationTimeoutError as g0,
+  startPackageFirewallConnect as g1,
+  PACKAGE_FIREWALL_CONNECT_POPUP_BLOCKED_MESSAGE as g2,
+  repairSupplyChainProtection as g3,
+  runPackageFirewallAction as g4,
+  parseInterceptProofSnapshot as g5,
+  activatePackageFirewallRuntime as g6,
+  EntitlementNotice as g7,
+  chooseSupplyChainAuditFolder as g8,
+  fetchReceipts as g9,
+  fetchMcpPolicyRequest as gA,
+  resolveMcpPolicyRequest as gB,
+  HiMiniDocumentPlus as gC,
+  HiMiniArrowUpRight as gD,
+  HiMiniArrowUturnLeft as gE,
+  HiMiniChevronLeft as gF,
+  HiMiniArrowDown as gG,
+  runAuditRemediation as gH,
+  isBlockedGuardAction as gI,
+  isSupplyChainScannerEvidence as gJ,
+  scopeLabel as ga,
+  HiMiniCloudArrowUp as gb,
+  HiMiniCodeBracket as gc,
+  HiMiniUsers as gd,
+  HiMiniIdentification as ge,
+  policyActionLabel as gf,
+  createCloudExceptionRequest as gg,
+  HiMiniPuzzlePiece as gh,
+  fetchCloudExceptions as gi,
+  fetchCloudExceptionRequests as gj,
+  PaginationControls as gk,
+  PolicyStatField as gl,
+  HiMiniInbox as gm,
+  HiMiniQueueList as gn,
+  startNetworkConsent as go,
+  Surface as gp,
+  HiMiniEllipsisHorizontal as gq,
+  HiMiniMinus as gr,
+  HiMiniWrench as gs,
+  HiMiniArrowLongRight as gt,
+  fetchReleaseFeedApi as gu,
+  previewBrowserConnect as gv,
+  confirmBrowserConnect as gw,
+  BrowserConnectError as gx,
+  dashboardSessionScope as gy,
+  readGuardToken as gz,
+  HiMiniListBullet as h,
+  HiMiniArrowPath as i,
   jsxRuntimeExports as j,
-  HiMiniArrowPath as k,
+  loadWorkspaceModule as k,
   listContextWorkspaces as l,
-  loadWorkspaceModule as m,
-  browserSessionStorage as n,
-  fetchAgentNetworkStatus as o,
-  fetchAgentNetworkContextProposals as p,
-  fetchAgentNetworkAgents as q,
+  browserSessionStorage as m,
+  HiMiniLockClosed as n,
+  harnessDisplayName as o,
+  fetchAgentNetworkWork as p,
+  fetchWithGuardAuth as q,
   reactExports as r,
-  fetchAgentNetworkAudit as s,
-  fetchAgentNetworkRecovery as t,
-  fetchAgentNetworkWork as u,
-  HiMiniBeaker as v,
-  HiMiniLockClosed as w,
-  HiMiniShieldCheck as x,
-  updateAgentNetworkContextProposal as y,
-  updateAgentNetworkWork as z
+  prepareAgentNetworkContext as s,
+  ask as t,
+  updateAgentNetworkWork as u,
+  submitAgentNetworkHookEffect as v,
+  AgentNetworkContextApprovalStaleError as w,
+  fetchSettings as x,
+  normalizeHarnessSlug as y,
+  previewAgentNetworkContext as z
 };

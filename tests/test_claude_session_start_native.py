@@ -7,12 +7,14 @@ import os
 import re
 import subprocess
 import sys
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
 import pytest
 
 from codex_plugin_scanner.guard import claude_hook_entry, native_caller
 from codex_plugin_scanner.guard.harness_context import HarnessContext
+from tests import harness_ops_support as harness_support
 from tests.native_runtime_stamp import stamp_native_runtime
 
 _REPO = Path(__file__).resolve().parents[1]
@@ -39,7 +41,7 @@ def _own_home_context(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Harnes
 
 
 def _python_argv(context: HarnessContext) -> tuple[str, ...]:
-    return claude_hook_entry.claude_argv("python_session_start", context)
+    return harness_support.claude_argv("python_session_start", context)
 
 
 def _handler(argv: tuple[str, ...] | list[str]) -> dict[str, object]:
@@ -60,7 +62,7 @@ def test_installer_writes_the_native_lane_when_the_runtime_offers_it(
     runtime = tmp_path / "hol-guard-runtime"
     _use_runtime(monkeypatch, runtime, _BOTH_FEATURES)
 
-    argv = claude_hook_entry.claude_argv("session_start", context)
+    argv = harness_support.claude_argv("session_start", context)
 
     assert argv[:4] == (
         str(runtime),
@@ -86,8 +88,8 @@ def test_lane_describes_exactly_the_daemon_hook_the_refresh_writes(
     _use_runtime(monkeypatch, tmp_path / "hol-guard-runtime", _BOTH_FEATURES)
     url = "http://127.0.0.1:43123"
 
-    lane = json.loads(claude_hook_entry.claude_argv("session_start", context)[4])
-    daemon_argv = claude_hook_entry.claude_argv("daemon", context)
+    lane = json.loads(harness_support.claude_argv("session_start", context)[4])
+    daemon_argv = harness_support.claude_argv("daemon", context)
 
     assert tuple(lane["daemon_hook_command"]) == daemon_argv[:3]
     bridge_config = json.loads(daemon_argv[3])
@@ -114,7 +116,7 @@ def test_installer_keeps_the_python_command_without_the_native_lane(
     else:
         _use_runtime(monkeypatch, tmp_path / "hol-guard-runtime", features)
 
-    argv = claude_hook_entry.claude_argv("session_start", context)
+    argv = harness_support.claude_argv("session_start", context)
 
     assert argv == _python_argv(context)
     assert argv[1] == "-c"
@@ -127,7 +129,7 @@ def test_installer_keeps_the_python_command_for_another_home(tmp_path: Path, mon
     (tmp_path / "other").mkdir()
     _use_runtime(monkeypatch, tmp_path / "hol-guard-runtime", _BOTH_FEATURES)
 
-    assert claude_hook_entry.claude_argv("session_start", other)[1] == "-c"
+    assert harness_support.claude_argv("session_start", other)[1] == "-c"
 
 
 def test_rust_lane_constants_match_the_installer() -> None:
@@ -188,7 +190,7 @@ def test_python_refresh_moves_an_upgraded_install_back_onto_the_native_lane(
     context = _own_home_context(tmp_path, monkeypatch)
     runtime = tmp_path / "hol-guard-runtime"
     _use_runtime(monkeypatch, runtime, _BOTH_FEATURES)
-    stale = list(claude_hook_entry.claude_argv("session_start", context))
+    stale = list(harness_support.claude_argv("session_start", context))
     lane = json.loads(stale[4])
     lane["runtime_build"] = "0.0.0+" + "b" * 40
     stale[4] = json.dumps(lane)
@@ -218,7 +220,129 @@ def test_python_refresh_moves_an_upgraded_install_back_onto_the_native_lane(
     assert user_hook in handlers
     argvs = [(handler["command"], *handler["args"]) for handler in handlers if handler != user_hook]
     lanes = [argv for argv in argvs if argv[2:3] == (_MODE,)]
-    expected = claude_hook_entry.claude_argv("session_start", context)
+    expected = harness_support.claude_argv("session_start", context)
     assert lanes == [expected] * 4
     # The runtime stamps its own build; the stale one is gone.
     assert json.loads(lanes[0][4])["runtime_build"] != "0.0.0+" + "b" * 40
+
+
+@pytest.mark.parametrize(
+    "mode",
+    [
+        "old_peer",
+        "registered_owner",
+        "lifecycle_lease",
+        "owned",
+        "resident_facts",
+        "write_failed",
+        "malformed_reply",
+        "malformed_capability",
+    ],
+)
+def test_refresh_negotiates_ownership_and_only_retries_a_facts_challenge(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
+    from codex_plugin_scanner.guard import native_context, native_owned
+    from codex_plugin_scanner.guard import native_harness_client as client
+    from codex_plugin_scanner.guard import native_runner_authority as authority
+
+    context = HarnessContext(home_dir=tmp_path, workspace_dir=None, guard_home=tmp_path / "guard")
+    resident_home = tmp_path / "carrier"
+    monkeypatch.setattr(native_context, "_resolve_digest_home", lambda _home: resident_home)
+    adapter = {"harness": "claude-code"}
+    if mode != "old_peer":
+        adapter["owned_refresh"] = "invalid" if mode == "malformed_capability" else True
+        adapter["owned_refresh_reentrant"] = True
+    if mode == "registered_owner":
+        monkeypatch.setattr(
+            native_owned,
+            "owner_request",
+            lambda *_args, **_kwargs: {"owner": "existing-owner", "client_pid": 42, "thread": 12, "held_dirs": []},
+        )
+    elif mode == "lifecycle_lease":
+        owner_request = native_owned.owner_request
+
+        def leased_request(*args, **kwargs):
+            return {
+                **owner_request(*args, **kwargs),
+                "held_dirs": [{"identity": str(context.guard_home), "lease": "l1"}],
+            }
+
+        monkeypatch.setattr(native_owned, "owner_request", leased_request)
+    description = {"adapters": [adapter]}
+    monkeypatch.setattr(client, "describe", lambda: description)
+    monkeypatch.setattr(client, "wire_context", lambda _context: {})
+    observed = []
+    transactions = []
+
+    @contextmanager
+    def legacy_transaction(guard_home, target, *, actor, check_pending):
+        transactions.append((guard_home, target, actor, check_pending))
+        yield
+
+    def answer(kind, request, **bounds):
+        assert kind == "harness_adapter"
+        op = request["op"]
+        observed.append((op, request, bounds))
+        if op == "describe":
+            assert bounds["guard_home"] == resident_home
+            return description
+        if op == "claude_refresh_owned":
+            assert request["native_live_facts"] is (mode == "resident_facts")
+        if mode == "resident_facts":
+            assert "facts" not in request
+            return {"path": str(tmp_path / "settings.json"), "text": "{}"}
+        if "facts" not in request:
+            return {"reply": {"facts": None}}
+        assert json.loads(request["facts"]) == {"daemon_url": "http://127.0.0.1:43123"}
+        if mode == "write_failed":
+            raise authority.NativeRunnerAuthorityError("native_runner_authority_unbound")
+        if mode == "malformed_reply":
+            return {"reply": {"facts": None}}
+        return {"path": str(tmp_path / "settings.json"), "text": "{}"}
+
+    monkeypatch.setattr(native_owned, "codex_install_transaction", legacy_transaction)
+    monkeypatch.setattr(authority, "native_runner_authority", answer)
+    serving = (
+        nullcontext() if mode == "resident_facts" else claude_hook_entry.serving_daemon_url("http://127.0.0.1:43123")
+    )
+    with serving:
+        if mode == "write_failed":
+            with pytest.raises(authority.NativeRunnerAuthorityError, match="unbound"):
+                claude_hook_entry._refresh_owned(context)
+        elif mode == "malformed_capability":
+            with pytest.raises(ValueError, match="capability is malformed"):
+                claude_hook_entry._refresh_owned(context)
+        elif mode == "malformed_reply":
+            with pytest.raises(ValueError, match="answer is malformed"):
+                claude_hook_entry._refresh_owned(context)
+        else:
+            claude_hook_entry._refresh_owned(context)
+
+    ops = [op for op, _, _ in observed]
+    if mode == "malformed_capability":
+        assert ops == ["describe"]
+    elif mode == "resident_facts":
+        assert ops == ["describe", "claude_refresh_owned"]
+    elif mode == "old_peer":
+        assert ops == ["describe", "refresh", "refresh"]
+        assert transactions == [
+            (context.guard_home, context.guard_home / "managed", "adapter.claude-code.refresh_runtime_hook_urls", True)
+        ]
+    else:
+        assert ops == ["describe", "claude_refresh_owned", "claude_refresh_owned"]
+        _, first, first_bounds = observed[1]
+        _, second, second_bounds = observed[2]
+        assert 0 < second["deadline_ms"] <= first["deadline_ms"] <= 5000
+        assert first_bounds["deadline_monotonic"] == second_bounds["deadline_monotonic"]
+        assert first_bounds["guard_home"] == second_bounds["guard_home"] == resident_home
+        if mode == "registered_owner":
+            assert first["owner"] == second["owner"] == "existing-owner"
+            assert first["client_pid"] == second["client_pid"] == 42
+            assert first["thread"] == second["thread"] == 12
+        else:
+            assert first["actor"] == second["actor"] == "adapter.claude-code.refresh_runtime_hook_urls"
+        if mode == "lifecycle_lease":
+            assert first["held_dirs"] == second["held_dirs"] == [{"identity": str(context.guard_home), "lease": "l1"}]
+    if mode != "old_peer":
+        assert transactions == []

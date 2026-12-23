@@ -2,38 +2,34 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
-from codex_plugin_scanner.guard import harness_posture
-from codex_plugin_scanner.guard.native_policy_snapshot_harness_postures import signed_watch_ends
+from codex_plugin_scanner.guard import native_policy_effective as client
+from codex_plugin_scanner.guard.native_policy_snapshot_constants import NativePolicySnapshotError
+from tests.test_native_policy_effective import _PUBLISHED, _install, _status
 
 
-def test_workspace_only_watch_deadline_is_signed(monkeypatch: pytest.MonkeyPatch) -> None:
-    home, workspace = object(), object()
-    deadlines = {home: (None, {}), workspace: (None, {"claude-code": 123456})}
-    monkeypatch.setattr(harness_posture, "watch_revert_deadlines", deadlines.__getitem__)
-
-    combined = harness_posture.compose_watch_revert_deadlines((home, workspace))
-    assert signed_watch_ends({"claude-code": "watch"}, combined) == (None, {"claude-code": 123456})
-
-
-def test_earliest_of_overlapping_watch_deadlines_wins(monkeypatch: pytest.MonkeyPatch) -> None:
-    home, workspace = object(), object()
-    deadlines = {
-        home: (500, {"codex": 450, "cursor": 350}),
-        workspace: (300, {"codex": 150, "claude-code": 250}),
-    }
-    monkeypatch.setattr(harness_posture, "watch_revert_deadlines", deadlines.__getitem__)
-
-    combined = harness_posture.compose_watch_revert_deadlines((home, workspace))
-    assert combined == (300, {"codex": 150, "cursor": 350, "claude-code": 250})
-    assert signed_watch_ends({"codex": "watch", "cursor": "protected", "claude-code": "watch"}, combined) == (
-        300,
-        {"codex": 150, "claude-code": 250},
+def test_only_watched_harnesses_keep_the_composed_deadlines(tmp_path: Path) -> None:
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    (tmp_path / "config.toml").write_text(
+        "watch_auto_revert_hours = 1\n"
+        "[harness_postures]\ncodex = 'watch'\ncursor = 'protected'\n"
+        "[harness_watch_entered_at]\ncodex = '2026-09-30T23:30:00Z'\ncursor = '2026-10-01T00:00:00Z'\n"
     )
+    (workspace / ".hol-guard.toml").write_text("[harness_postures]\ncursor = 'watch'\n")
+    result = client.compose_native_workspace_publication(tmp_path, (workspace,), observed={})
+    assert result is not None
+    assert result[0]["harness_postures"] == {"codex": "watch", "cursor": "protected"}
+    assert result[3].watch_ends == (None, {"codex": 1_790_814_600_000_000})
 
 
-def test_no_auto_revert_deadline_remains_unbounded(monkeypatch: pytest.MonkeyPatch) -> None:
-    home, workspace = object(), object()
-    monkeypatch.setattr(harness_posture, "watch_revert_deadlines", lambda _config: (None, {}))
-    assert harness_posture.compose_watch_revert_deadlines((home, workspace)) == (None, {})
+def test_unbounded_watch_is_distinct_from_missing_settings(monkeypatch, tmp_path: Path) -> None:
+    features = (client.POLICY_EFFECTIVE_FEATURE, client.POLICY_WORKSPACE_PUBLICATION_FEATURE)
+    settings = {"structured_output": None, "watch_ends": None}
+    reply = {**_PUBLISHED, "views": {**_PUBLISHED["views"], "publication_settings": settings}}
+    _install(monkeypatch, reply, status=_status(features=features))
+    with pytest.raises(NativePolicySnapshotError, match=client._INVALID):
+        client.compose_native_workspace_publication(tmp_path, (), observed={})

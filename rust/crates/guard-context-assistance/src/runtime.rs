@@ -160,10 +160,16 @@ impl VerifiedRuntime {
         self.status.execution_handoff_verified = verified;
     }
 
-    /// Active-service background heartbeat. It dispatches no SDK graph work;
-    /// status reads and synchronous hooks never call it.
+    /// Foreground verification keeps its short deadline.
     pub fn check_transport(&mut self) -> Result<(), RuntimeError> {
-        let result = self.rpc(json!({"op":"health"}), Duration::from_millis(100))?;
+        self.check_transport_with_timeout(Duration::from_millis(100))
+    }
+
+    pub(crate) fn check_transport_with_timeout(
+        &mut self,
+        timeout: Duration,
+    ) -> Result<(), RuntimeError> {
+        let result = self.rpc(json!({"op":"health"}), timeout)?;
         if result != json!({"running":true}) {
             self.close();
             return Err(RuntimeError::TransportFailed);

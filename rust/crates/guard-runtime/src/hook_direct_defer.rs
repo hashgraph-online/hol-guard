@@ -15,9 +15,15 @@ const ANSWER_MARGIN: Duration = Duration::from_millis(50);
 /// `started` with `budget_ms` to answer in, comes too late for the bridge to
 /// read. The margin is at most a quarter of a short budget.
 pub(super) fn settled_too_late(started: Instant, budget_ms: u64, now: Instant) -> bool {
+    now >= answer_by(started, budget_ms)
+}
+
+/// The last moment an answer to a request that arrived at `started` with
+/// `budget_ms` to answer in can still be read by the bridge.
+pub(super) fn answer_by(started: Instant, budget_ms: u64) -> Instant {
     let budget = Duration::from_millis(budget_ms);
     let margin = ANSWER_MARGIN.min(budget / 4);
-    now.saturating_duration_since(started) + margin >= budget
+    started + budget - margin
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

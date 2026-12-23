@@ -3,6 +3,7 @@
 //! evidence id it records.
 
 use super::*;
+use crate::guard_store_outbox_identity::{correlation_id, correlation_shaped};
 
 const CORRELATION: &str = "gcr_0f1e2d3c-4b5a-4968-8776-655443322110";
 

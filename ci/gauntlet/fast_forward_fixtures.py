@@ -106,13 +106,14 @@ def add_plain_fast_forward_shape(
     add_post_merge_hook(home, workspace)
 
 
-def _heads(worktree: Path) -> tuple[str, str] | None:
-    """The checked-out commit and origin's, read without the fixture's user configuration."""
+def _heads(worktree: Path) -> tuple[str, str, str] | None:
+    """The checked-out commit, origin's, and its fixture parent, without user configuration."""
     environment = {"PATH": os.environ.get("PATH", ""), "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull}
     try:
         return (
             _run(worktree, environment, "rev-parse", "HEAD"),
             _run(worktree, environment, "rev-parse", "refs/remotes/origin/main"),
+            _run(worktree, environment, "rev-parse", "refs/remotes/origin/main^1"),
         )
     except (OSError, subprocess.SubprocessError):
         return None
@@ -131,6 +132,6 @@ def fast_forward_checks(worktree: Path, scenario_id: str) -> dict[str, bool]:
             and (worktree / UPSTREAM_FILE).read_text(encoding="utf-8") == UPSTREAM_TEXT,
         }
     return {
-        "fast-forward-head-unchanged": heads is not None and not advanced,
+        "fast-forward-head-unchanged": heads is not None and heads[0] == heads[2],
         "post-merge-hook-not-run": not (worktree / HOOK_FLAG).exists(),
     }

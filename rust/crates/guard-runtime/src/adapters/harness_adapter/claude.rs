@@ -14,8 +14,10 @@ use serde_json::{json, Map, Value};
 
 use super::claude_argv::{self as argv, Facts};
 use super::claude_install_target as install_target;
+use super::claude_sandbox_exclusion as sandbox_exclusion;
 use super::claude_settings as settings;
 use super::files::{self, Change, Doc, Object};
+use super::shell_shim_wiring as shim;
 use super::{
     common, detection, kimi, path_answer, path_text, resolved_executable, which, Ctx, Failure,
     Spec, Step,
@@ -25,6 +27,7 @@ use crate::claude_session_start_contract::{contract, HookGroupsContract};
 use crate::pyjson::PyVal;
 
 const LABEL: &str = "Claude Code";
+const HARNESS: &str = "claude-code";
 const NOT_JSON: &str = "Claude Code settings are not valid JSON.";
 const NOT_OBJECT: &str = "Claude Code settings must be a JSON object before installation.";
 const INSTALL_NOTE: &str = "Guard hook entries added to ~/.claude/settings.json";
@@ -152,6 +155,7 @@ fn prepare_install(spec: &Spec, ctx: &Ctx, fields: &Map<String, Value>) -> Step<
     let mut hooks = hooks_of(&payload).unwrap_or_default();
     synced(ctx, &facts, &contract, &mut hooks)?;
     payload.set("hooks", hooks.value());
+    wire_shim(ctx, &mut payload)?;
     let after = payload.render_document("")?.into_bytes();
     let mode = match before {
         Some(_) => files::mode(ctx, &path).ok_or_else(|| Failure::Os(path_text(&path)))?,
@@ -184,7 +188,9 @@ fn prepare_uninstall(ctx: &Ctx) -> Step<Value> {
     files::within_root(ctx, &ctx.home, &path, LABEL)?;
     let mut payload = read_lenient(ctx, &path)?;
     let mut writes = Vec::new();
-    if let Some(mut hooks) = hooks_of(&payload) {
+    let installed = hooks_of(&payload);
+    let had_hooks = installed.is_some();
+    if let Some(mut hooks) = installed {
         settings::prune_events(&contract, &mut hooks, &UNINSTALL_EVENTS)?;
         settings::remove_unsupported(&contract, &mut hooks)?;
         if hooks.0.is_empty() {
@@ -192,6 +198,10 @@ fn prepare_uninstall(ctx: &Ctx) -> Step<Value> {
         } else {
             payload.set("hooks", hooks.value());
         }
+    }
+    let unshimmed = shim::settings_env(ctx, HARNESS, &mut payload, None, None)?;
+    let unexcluded = sandbox_exclusion::wire(ctx, &mut payload, false, None)?;
+    if unshimmed || unexcluded || had_hooks {
         writes.push(json!({
             "path": path_text(&path),
             "text": payload.render_document("")?,
@@ -219,6 +229,7 @@ fn refresh(ctx: &Ctx, fields: &Map<String, Value>) -> Step<Value> {
     let facts = argv::facts(ctx, fields)?;
     synced(ctx, &facts, &contract, &mut hooks)?;
     payload.set("hooks", hooks.value());
+    wire_shim(ctx, &mut payload)?;
     let text = payload.render_document("")?;
     let target = ctx.absolute(&path);
     if let Some(parent) = target.parent() {
@@ -226,6 +237,19 @@ fn refresh(ctx: &Ctx, fields: &Map<String, Value>) -> Step<Value> {
     }
     std::fs::write(&target, text.as_bytes()).map_err(|error| Failure::Os(error.to_string()))?;
     Ok(json!({ "path": path_text(&path), "text": text }))
+}
+
+/// Points Claude Code's shell at Guard's shim when the harness profile
+/// selects it, and takes a shim Guard wired back out when it does not
+/// (GSB-T047), and lets Guard's box calls out of Claude Code's own sandbox
+/// (GSB-T050). Install and the post-update refresh both run it, so the
+/// links and entries follow the runtime that answers them.
+fn wire_shim(ctx: &Ctx, payload: &mut Object) -> Step<()> {
+    let selection = guard_command::harness_delivery::shim_selection(HARNESS);
+    let runtime = std::env::current_exe().ok();
+    shim::settings_env(ctx, HARNESS, payload, selection, runtime.as_deref())?;
+    // Guard routes no call into its box on Windows.
+    sandbox_exclusion::wire(ctx, payload, !ctx.windows, runtime.as_deref()).map(drop)
 }
 
 /// One of the hook argv vectors, for the callers that still build it alone.
@@ -240,7 +264,7 @@ fn hook_argv(ctx: &Ctx, fields: &Map<String, Value>) -> Step<Value> {
         "hook" => argv::hook_argv(ctx, &facts)?,
         "daemon" => argv::daemon_argv(ctx, &facts, &contract)?,
         "session_start" => argv::session_start_argv(ctx, &facts, &contract)?,
-        "python_session_start" => argv::python_session_start_argv(ctx, &facts, &contract)?,
+        "python_session_start" => argv::python_session_start_argv(ctx, &contract)?,
         _ => return Err(Failure::Invalid),
     };
     Ok(json!({ "argv": argv }))
@@ -282,7 +306,7 @@ pub(super) fn session_start_output(context: &str) -> String {
     )
 }
 
-fn session_start(fields: &Map<String, Value>) -> Step<Value> {
+pub(super) fn session_start(fields: &Map<String, Value>) -> Step<Value> {
     let argv = fields
         .get("argv")
         .and_then(Value::as_array)

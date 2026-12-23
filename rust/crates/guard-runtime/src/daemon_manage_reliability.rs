@@ -31,6 +31,9 @@ use super::host::{self, Caller};
 use super::records;
 use crate::daemon_edge::lifecycle;
 
+#[path = "daemon_manage_reliability_text.rs"]
+mod text;
+
 const DEFAULT_DAYS: u64 = 30;
 const MAX_DAYS: u64 = 90;
 const NANOS_PER_DAY: u64 = 86_400 * 1_000_000_000;
@@ -82,18 +85,21 @@ pub(super) fn report(caller: &Caller, args: &Map<String, Value>) -> Value {
     } else {
         json!({"status": "not_checked"})
     };
-    json!({
-        "schema": "hol-guard-daemon-reliability.v1",
-        "window": {"days": days, "since_ns": since_ns, "until_ns": now_ns},
-        "journal": journal_status,
-        "daemon_exits": exits(&history, since_ns, now_ns),
-        "ready_per_day": per_day(&events, |event| event_name(event) == "ready"),
-        "repairs": repairs(&events),
-        "recovery_requests": recovery_requests(&events),
-        "failed_launches": failed_launches(home, since_ns, now_ns),
-        "crash_reports": crash_reports,
-        "orphaned_daemons": processes,
-    })
+    text::format_if_requested(
+        args,
+        json!({
+            "schema": "hol-guard-daemon-reliability.v1",
+            "window": {"days": days, "since_ns": since_ns, "until_ns": now_ns},
+            "journal": journal_status,
+            "daemon_exits": exits(&history, since_ns, now_ns),
+            "ready_per_day": per_day(&events, |event| event_name(event) == "ready"),
+            "repairs": repairs(&events),
+            "recovery_requests": recovery_requests(&events),
+            "failed_launches": failed_launches(home, since_ns, now_ns),
+            "crash_reports": crash_reports,
+            "orphaned_daemons": processes,
+        }),
+    )
 }
 
 fn now_ns() -> u64 {

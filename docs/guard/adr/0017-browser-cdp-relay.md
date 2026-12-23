@@ -1,6 +1,8 @@
 # ADR 0017: Browser DevTools protocol relay
 
-Status: accepted. Relay work (BP-T082 to BP-T087) may start. The relay stays behind a flag and is off by default.
+Status: accepted. Relay work (BP-T082 to BP-T087) may start. The relay is on by default for the
+two drivers Guard connects (see [Default for connected drivers](#default-for-connected-drivers)). Every other use
+stays behind a flag.
 
 ## Context
 
@@ -52,7 +54,8 @@ model as the tool-call layer. Nothing in this layer is Python.
   never stored.
 - Budget: routine verbs under a live grant are answered from memory, p95 under 1 ms per forwarded frame.
 - Fail direction: relay failure closes the connection. It never falls through to an unproxied connection.
-- The relay ships behind a flag, off by default. Managed mode is a separate opt-in setting.
+- The relay ships behind a flag, off by default. Managed mode is a separate opt-in setting. The section below changes
+  this for the two drivers Guard connects.
 
 ### WebSocket implementation
 
@@ -106,6 +109,67 @@ environment variable that holds its value (`--upstream-header <name> --upstream-
 value once at start, keeps it only in memory for the life of the listener, sends it only on the upstream upgrade, and
 never writes it to a log, receipt, approval row or crash report. The value is not accepted as a command-line argument,
 because other processes can read arguments. Managed mode passes it through the launched driver's environment.
+
+### Default for connected drivers
+
+Added with BPN-T054 to BPN-T057. When Guard's MCP relay starts exactly the command `hol-guard browser connect` writes
+for Playwright MCP or Chrome DevTools MCP, it also binds a protocol relay and points the driver at it.
+
+- **Scope.** The pinned version, the exact arguments and an `npx` command. Any other launch keeps its own browser,
+  because Guard has not tested which options it needs.
+- **Guard starts the browser.** Chrome runs from its installer's fixed path, with a new profile folder and a debugging
+  port of its own. It starts when the driver first connects and stops, with its profile removed, when that connection
+  ends.
+- **Decisions.** The relay shares the MCP relay's process, so it knows which tool call is in flight. A command is
+  forwarded when it is connection setup, or when it stays inside what that call was allowed to do. Anything else goes
+  to the same resident decision as before.
+- **Failure.** The browser is a throwaway, so a relay that cannot start falls back to the driver's own browser, with a
+  notice, and the tool calls are still decided. A driver attached to a browser the person uses
+  (`HOL_GUARD_BROWSER_RELAY=managed`) does not start. After the driver is running the relay never falls back: a failure
+  closes the connection.
+- **Switch.** `HOL_GUARD_BROWSER_RELAY=off` in the entry's environment turns it off. An unknown value counts as the
+  default, so a typing mistake does not remove protection.
+- **Latency.** `scripts/bench_browser_relay.py` sends matched pairs of commands through the relay and straight to the
+  same kind of browser, and reports the difference at the 95th percentile against a 2 ms target. It also drives both
+  real drivers through the relay. The warm-path latency workflow runs it.
+- **Gap.** Claude Code has no MCP relay lane, so its drivers are decided at the tool call only. The Browser area says
+  "not available" there.
+
+### Page loads
+
+Added with BPN-T058 to BPN-T061, for browsers Guard starts. The measurements behind it are in ADR 0026 section 1.
+
+- **Where.** Guard opens a second connection to the browser and pauses top-level page loads there. The driver's own
+  connection, and any interception it sets up, is left alone. Guard attaches before the driver is connected. If it
+  cannot attach, or its connection ends, the driver loses the browser.
+- **What is decided.** Each load is decided as the driver's own call to open that page. Link clicks, timed and script
+  moves, every redirect hop, popups and new tabs all take this path. Loads inside a frame continue.
+- **Forms.** A form that posts to another site sends the page's data there, so it is decided as an acting step and not
+  as a page to read. A request whose origin is missing or hidden counts as coming from another site.
+- **Read list.** Approving a navigation adds its site to a list for that agent session. Opening, reading, screenshots
+  and scrolling on the site are then quiet. Clicking and typing still need their own approval. The list is kept in
+  memory, and losing it only adds reviews.
+- **Not covered.** A browser attached by address, going back to a page the browser kept in memory, and a page that
+  replaces itself with inline data. Pages prepared ahead of time by the browser, and loads a site's own service worker
+  answers, are unverified.
+
+### Site grants belong to the agent
+
+A site grant is filed under the identity of the driver that asked. One agent can reach the same browser through the
+relay, through its own hook or through a second entry, and each has its own driver identity. The person was therefore
+asked again for a site they had already allowed. Guard now also finds a grant the same agent saved through another
+driver (`browser_agent_site_grants.rs`). This is safe for these reasons:
+
+- The selectors searched for are the ones the call may already use. The risk tier, the hard exclusions and the profile
+  checks all run first.
+- The site, session, category and verb parts must be equal, and the grant must be for the same agent. Only a durable
+  site-verb grant names the profile mode.
+- A call that may drive the user's own browser (a shared or remote-debugging profile, or a hook that names no launch) is
+  offered only grants for this session, and those name no profile. Such a call takes no grant from another driver, so
+  a grant given in a separate profile never answers it.
+- Every grant found is checked for its signature and expiry like any other.
+- A grant under a retired driver identity is never found.
+- Site blocks still come first. Starting a new server is a separate decision that a site grant never answers.
 
 ## Consequences
 

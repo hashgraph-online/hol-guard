@@ -7,14 +7,22 @@ use super::{ranked, scores, Seen, Walk};
 /// the files holding it with `_` and `-` dropped, per exact name the files
 /// holding it as a word, kept only when it read every file, and whether it
 /// did.
+/// Per exact name, how many files hold it, and the first of their paths.
+type Held = (Vec<(String, usize)>, Vec<Vec<String>>);
+
 pub(super) fn finish(
     seen: Vec<Seen>,
     checked: usize,
     terms: &[String],
     phrases: &[String],
-    (spelled, exact, complete): (Vec<usize>, Vec<(String, usize)>, bool),
+    (spelled, (exact, exact_in), complete): (Vec<usize>, Held, bool),
 ) -> Walk {
-    let (phrases, exact) = (phrases.len(), if complete { exact } else { Vec::new() });
+    let (exact, exact_in) = if complete {
+        (exact, exact_in)
+    } else {
+        Default::default()
+    };
+    let phrases = phrases.len();
     let holding = (0..terms.len())
         .map(|i| {
             seen.iter()
@@ -44,6 +52,7 @@ pub(super) fn finish(
         spelled,
         complete,
         exact,
+        exact_in,
     }
 }
 
@@ -101,6 +110,7 @@ mod tests {
         let walk = super::super::walk_exact(&root, &terms, &[], &[], (&exact, &Vec::new), budget);
         assert!(walk.complete);
         assert_eq!(walk.exact, [(name, 1)]);
+        assert_eq!(walk.exact_in, [vec!["store.py".to_owned()]]);
         assert_eq!(walk.spelled, [3]);
     }
 }

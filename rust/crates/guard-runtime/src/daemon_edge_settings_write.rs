@@ -231,6 +231,10 @@ fn after_write(
         return (DROPPED, Value::Null);
     };
     reads.report_policy_mutation();
+    #[cfg(feature = "agent_network_mls")]
+    if updated.get("experimental_agent_networks_enabled") != true {
+        crate::agent_network_local::clear_owner_access();
+    }
     if let Some(written) = written {
         if record_posture_events(config, reads, written, &updated).is_none() {
             return (DROPPED, Value::Null);

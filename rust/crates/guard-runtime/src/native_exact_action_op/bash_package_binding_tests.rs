@@ -23,6 +23,9 @@ fn captured(request: &NativeBashCaptureV1) -> CapturedBash {
     capture_for_launch(request, &tests::admitted("allow")).unwrap()
 }
 
+#[path = "bash_sandbox_route_tests.rs"]
+mod bash_sandbox_route_tests;
+
 #[test]
 fn bash_package_binding_tracks_the_captured_members_and_declared_version() {
     let (_root, request, _package) = fixture();
@@ -383,6 +386,7 @@ fn bash_package_binding_omp_preview_uses_the_hosts_tool_directory() {
         observe_local_cli: false,
         record_receipt: false,
         record_activity: false,
+        post_tool_evidence_ack: false,
         record_pre_tool_activity: false,
         structured_output_config: None,
         containment_sink: None,
@@ -442,6 +446,7 @@ fn bash_package_binding_omp_preview_uses_the_hosts_tool_directory() {
     );
     assert_eq!(run.minimum_action, "block");
     assert!(run.reason.contains("bash_startup_environment_unproven"));
+    bash_sandbox_route_tests::check(&envelope, &current, &decision);
     for check in [
         "bash -n maintenance.sh",
         "bash -n maintenance.sh 2>&1 | head -5",

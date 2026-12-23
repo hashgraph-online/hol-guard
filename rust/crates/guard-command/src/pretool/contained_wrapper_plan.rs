@@ -14,6 +14,9 @@ use std::path::PathBuf;
 /// the Python peel's `ValueError` did.
 pub const CONTAINED_WRAPPER_PLAN_UNSUPPORTED: &str = "native_contained_wrapper_plan_unsupported";
 
+/// The reason for a chain with trailing Git steps outside containment.
+pub const CONTAINED_PUBLISH_REASON: &str = super::generic::contained_publish::REASON_TEXT;
+
 /// The reason a `git worktree add <checkout> && cd <checkout> && <checks>`
 /// chain carries when Guard creates the checkout outside the sandbox and then
 /// runs the checks in it contained. A receipt naming it stays with the sink
