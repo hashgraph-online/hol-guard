@@ -1667,6 +1667,26 @@ fn interpreter_runs_unread_file(model: &CanonicalCommandV1) -> bool {
     })
 }
 
+/// Whether Guard stops this command outright before any extension is asked:
+/// a destructive command, a secret sent out, or a change to Guard itself.
+pub(crate) fn is_stopped_outright(
+    request: &CommandModelRequestV1,
+    context: PathContext<'_>,
+    deadline: Option<std::time::Instant>,
+    environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
+) -> bool {
+    evaluate_rewritten(
+        request,
+        context.home_dir,
+        context.cwd,
+        deadline,
+        environment,
+        context.guard_home,
+        0,
+    )
+    .map_or(true, |decision| decision.minimum_action == "block")
+}
+
 fn evaluate_single_command(
     request: &CommandModelRequestV1,
     home_dir: Option<&str>,

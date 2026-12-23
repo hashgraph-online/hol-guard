@@ -45,6 +45,58 @@ def test_structured_withholding_does_not_claim_pending_approval(
     assert "wait for the user to approve" not in text
     assert "private fixture" not in text
     assert "example.test" not in text
+    named = f"Guard reason: {reason_code}."
+    assert (named in text) is (reason_code == "structured_content_unproved")
+
+
+@pytest.mark.parametrize("harness", ["pi", "omp"])
+@pytest.mark.parametrize(
+    ("reason_code", "named"),
+    [
+        ("structured_native_edge_unavailable", True),
+        ("structured_receipt_missing", True),
+        ("structured_binding_changed", True),
+        ("structured_binding_recheck_failed", True),
+        ("structured_binding_recheck_missing", True),
+        ("structured_managed_policy_invalid", True),
+        ("structured_managed_policy_missing", True),
+        ("structured_managed_authority_revoked", True),
+        ("structured_managed_authority_unavailable", True),
+        ("structured_credential_scan", False),
+        ("structured_future_reason", False),
+        ("structured_Not A Token <x>", False),
+        ("structured_" + "a" * 60, False),
+    ],
+)
+def test_structured_catch_all_names_only_a_guard_reason_token(
+    tmp_path: Path, harness: str, reason_code: str, named: bool
+) -> None:
+    source = _generated_source(tmp_path, harness=harness)
+    candidate = '{"note":"fixture"}'
+    response = {
+        "decision": "allow",
+        "reason": "private fixture",
+        "model_output_action": "allow_original",
+        "reviewed_output_sha256": hashlib.sha256(candidate.encode("utf-8")).hexdigest(),
+        "structured_content_mediation": {
+            "schema": "guard-structured-content-mediation.v1",
+            "action": "withhold",
+            "reason_code": reason_code,
+        },
+    }
+    result = _run_generated_callback_payload(
+        source, [{"type": "text", "text": candidate}], response, use_generated_blocked_reason=True
+    )
+    text = result["result"]["content"][0]["text"]
+    assert result["result"]["isError"] is True
+    assert "could not be validated for this destination" in text
+    assert ("Guard reason: " in text) is named
+    if named:
+        assert text.endswith(f" Guard reason: {reason_code}.")
+    else:
+        assert reason_code not in text
+    assert "<x>" not in text
+    assert "private fixture" not in text
 
 
 @pytest.mark.parametrize("harness", ["pi", "omp"])
@@ -115,8 +167,14 @@ def test_generated_structured_receiver_requires_exact_clean_forward_bytes(
                 "content_sha256": structured_digest,
             },
         },
+        use_generated_blocked_reason=True,
     )
     assert changed["result"]["isError"] is True
+    message = changed["result"]["content"][0]["text"]
+    assert "structured_clean_forward" not in message
+    assert message.endswith(" Guard reason: structured_content_unproved.")
+    assert "changed" not in message
+    assert changed["result"]["details"] == {"source": "fixture"}
 
     protected_content = [
         {"type": "text", "text": '{"employee":{"email":"person@example.test","id":7},"note":"π"}'},
