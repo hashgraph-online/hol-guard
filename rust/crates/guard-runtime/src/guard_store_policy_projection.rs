@@ -20,6 +20,16 @@ pub(crate) const FEATURE: &str = "guard-store-policy-decision-projection-v1";
 pub(crate) const PLAN_METHOD: &str = "policy_decision_projection_plan";
 pub(crate) const PROJECT_METHOD: &str = "policy_decision_projection";
 const MAX_ROWS: usize = 1024;
+const MAX_CONTEXT_ROWS: i64 = 4096;
+const FRAME_BUDGET: i64 = 2 * 1024 * 1024 - 128 * 1024;
+const MAX_CONTEXT_READ_BYTES: i64 = 16 * 1024 * 1024;
+const ROW_FIXED: i64 = 2048;
+const ESCAPE: i64 = 6;
+const CONTEXT_COLUMNS: [(&str, &str); 3] = [
+    ("runtime_receipts", "receipt_id, artifact_name, capabilities_summary, provenance_summary, source_scope, scanner_evidence_json, artifact_id, harness, artifact_hash, timestamp, approval_request_id"),
+    ("artifact_inventory", "artifact_name, launch_command, source_scope, harness, artifact_id"),
+    ("approval_requests", "request_id, artifact_name, launch_summary, launch_target, workspace, resolved_at, trigger_summary, resolution_scope, resolution_action, harness, artifact_id, artifact_hash"),
+];
 const INVALID: StoreError = StoreError::Invalid("native_guard_store_policy_projection_invalid");
 const STALE: StoreError = StoreError::Invalid("native_guard_store_policy_projection_stale");
 const BASE_COLUMNS: &str = "decision_id, harness, scope, artifact_id, artifact_hash, workspace, publisher,
@@ -70,7 +80,7 @@ impl<'a> Selection<'a> {
         matches!(self, Self::Get(_)) || rows.iter().any(|row| !remote(row.get("source")))
     }
 
-    fn rows(self, connection: &Connection) -> StoreResult<Vec<Row>> {
+    fn rows(self, connection: &Connection) -> StoreResult<(Vec<Row>, i64, i64)> {
         let (document, suffix, params) = match self {
             Self::List(harness) => {
                 let (suffix, params) = match harness {
@@ -92,11 +102,16 @@ impl<'a> Selection<'a> {
             "select {BASE_COLUMNS}, {document}{INTEGRITY_COLUMNS} from policy_decisions
              where not (source = ? and expires_at is not null) {suffix} limit 1025"
         );
-        let rows = query_all(connection, &sql, &params)?;
-        if rows.len() > MAX_ROWS {
+        let columns = format!("{BASE_COLUMNS}, {document}{INTEGRITY_COLUMNS}");
+        let (count, width, widest) = aggregate(connection, &columns, &sql, &params)?;
+        let primary = width
+            .saturating_mul(ESCAPE)
+            .saturating_add(count.saturating_mul(ROW_FIXED));
+        if count > MAX_ROWS as i64 || primary >= FRAME_BUDGET {
             return Err(INVALID);
         }
-        Ok(rows)
+        let rows = query_all(connection, &sql, &params)?;
+        Ok((rows, primary, widest))
     }
 }
 
@@ -104,17 +119,96 @@ fn remote(source: Option<&Value>) -> bool {
     is_remote_policy_source(source.and_then(Value::as_str))
 }
 
+// Admission must be repeated by the native reader within the same snapshot
+// as the selected rows. The host's separate preflight cannot bound a writer
+// racing its RPC; all column and query fragments below are static SQL.
+fn aggregate(
+    connection: &Connection,
+    columns: &str,
+    query: &str,
+    params: &[Value],
+) -> StoreResult<(i64, i64, i64)> {
+    let width = columns
+        .split(',')
+        .map(|column| format!("coalesce(length(cast({} as blob)),0)", column.trim()))
+        .collect::<Vec<_>>()
+        .join(" + ");
+    let sql = format!(
+        "select count(*) as n, coalesce(sum(width),0) as total, coalesce(max(width),0) as widest
+         from (select {width} as width from ({query}))"
+    );
+    let row = query_one(connection, &sql, params)?.ok_or(INVALID)?;
+    let read = |name| {
+        row.get(name)
+            .and_then(Value::as_i64)
+            .filter(|v| *v >= 0)
+            .ok_or(INVALID)
+    };
+    Ok((read("n")?, read("total")?, read("widest")?))
+}
+
+fn contexts_fit(
+    connection: &Connection,
+    count: i64,
+    primary: i64,
+    widest: i64,
+) -> StoreResult<bool> {
+    if count == 0 {
+        return Ok(true);
+    }
+    let mut max_context = widest;
+    let mut total = 0_i64;
+    for (table, columns) in CONTEXT_COLUMNS {
+        let query = format!("select {columns} from {table} limit {}", MAX_CONTEXT_ROWS + 1);
+        let (n, width, row_max) = match aggregate(connection, columns, &query, &[]) {
+            Ok(result) => result,
+            // Preserve the existing optional-context behavior if schema or
+            // query is unavailable; do not read any context rows in that case.
+            Err(StoreError::Sqlite(_)) => return Ok(false),
+            Err(error) => return Err(error),
+        };
+        total = total.saturating_add(width);
+        max_context = max_context.max(row_max);
+        if n > MAX_CONTEXT_ROWS || total >= MAX_CONTEXT_READ_BYTES {
+            return Err(INVALID);
+        }
+    }
+    let context = count
+        .saturating_mul(ESCAPE * 5)
+        .saturating_mul(max_context.saturating_add(64));
+    if primary.saturating_add(context) >= FRAME_BUDGET {
+        return Err(INVALID);
+    }
+    Ok(true)
+}
+
 struct Snapshot {
     rows: Vec<Row>,
     needs_integrity: bool,
     state_marker: Option<String>,
     digest: String,
+    contexts_fit: bool,
 }
 
 fn snapshot(connection: &Connection, selection: Selection<'_>) -> StoreResult<Snapshot> {
-    let rows = selection.rows(connection)?;
+    let (rows, mut primary, widest) = selection.rows(connection)?;
     let needs_integrity = selection.needs_integrity(&rows);
     let state_marker = if needs_integrity {
+        let marker_width = query_one(
+            connection,
+            "select length(cast(payload_json as blob)) as width from sync_state where state_key = 'policy_integrity'",
+            &[],
+        )?;
+        if let Some(marker) = marker_width {
+            let width = marker.get("width").and_then(Value::as_i64).ok_or(INVALID)?;
+            // Mode and enforcement can be repeated on every projected row.
+            primary = primary.saturating_add(
+                width.saturating_mul(ESCAPE).saturating_mul(rows.len() as i64 + 1),
+            );
+            if primary >= FRAME_BUDGET {
+                return Err(INVALID);
+            }
+        }
         query_one(
             connection,
             "select payload_json from sync_state where state_key = 'policy_integrity'",
@@ -130,6 +224,7 @@ fn snapshot(connection: &Connection, selection: Selection<'_>) -> StoreResult<Sn
     } else {
         None
     };
+    let contexts_fit = contexts_fit(connection, rows.len() as i64, primary, widest)?;
     // Bind the selected rows in display order, including all signed fields;
     // bind the raw marker, not merely its generation or a lossy parsed value.
     // No key bytes are in this digest. A limit error is explicit, never a
@@ -145,6 +240,7 @@ fn snapshot(connection: &Connection, selection: Selection<'_>) -> StoreResult<Sn
         needs_integrity,
         state_marker,
         digest,
+        contexts_fit,
     })
 }
 
@@ -320,8 +416,14 @@ pub(crate) fn project(connection: &Connection, args: &Args<'_>) -> StoreResult<V
         .into_iter()
         .map(|row| project_row(row, evidence.as_ref()))
         .collect::<StoreResult<Vec<_>>>()?;
-    let contexts_available = attach_contexts(connection, &mut rows);
-    Ok(json!({"snapshot_sha256": snapshot.digest, "rows": rows, "contexts_available": contexts_available}))
+    let contexts_available = snapshot.contexts_fit && attach_contexts(connection, &mut rows);
+    let result = json!({"snapshot_sha256": snapshot.digest, "rows": rows, "contexts_available": contexts_available});
+    // Reserve the same framing margin as the host, and check the actual
+    // serialized projection before the resident adds the response envelope.
+    if serde_json::to_vec(&result).map_err(|_| INVALID)?.len() >= FRAME_BUDGET as usize {
+        return Err(INVALID);
+    }
+    Ok(result)
 }
 
 #[cfg(test)]

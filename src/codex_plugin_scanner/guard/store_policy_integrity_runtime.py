@@ -6,11 +6,15 @@ from __future__ import annotations
 
 # ruff: noqa: F403,F405
 import logging
+from typing import TYPE_CHECKING, cast
 
 from .native_guard_store import NativeGuardStoreUnavailable
 from .native_policy_integrity_rows import PolicyRowVerifyItem, discard_row_signing_verifier_key
 from .native_store_policy import encode_key
 from .store_base import *
+
+if TYPE_CHECKING:
+    from .store import GuardStore
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -59,8 +63,9 @@ class StorePolicyIntegrityAdminMixin:
     def list_policy_decisions(self, harness: str | None = None) -> list[dict[str, object]]:
         from .store_policy_projection import project_policy_decisions, projection_available
 
-        if projection_available(self):
-            rows = project_policy_decisions(self, selection={"selection": "list", "harness": harness}, now=_now())
+        store = cast("GuardStore", self)
+        if projection_available(store):
+            rows = project_policy_decisions(store, selection={"selection": "list", "harness": harness}, now=_now())
             if rows is not None:
                 return rows
         query = """
@@ -120,9 +125,10 @@ class StorePolicyIntegrityAdminMixin:
         from .store_policy_decision import get_policy_decision_payload
         from .store_policy_projection import project_policy_decisions, projection_available
 
-        if projection_available(self):
+        store = cast("GuardStore", self)
+        if projection_available(store):
             rows = project_policy_decisions(
-                self, selection={"selection": "get", "decision_id": decision_id}, now=_now()
+                store, selection={"selection": "get", "decision_id": decision_id}, now=_now()
             )
             if rows is not None:
                 return rows[0] if rows else None

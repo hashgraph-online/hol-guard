@@ -42,10 +42,13 @@ class Host(StorePolicyIntegrityAdminMixin):
             );
             create table sync_state (state_key text primary key, payload_json text);
             create table runtime_receipts (receipt_id text, artifact_name text, capabilities_summary text,
-                provenance_summary text, source_scope text, scanner_evidence_json text);
-            create table artifact_inventory (artifact_name text, launch_command text, source_scope text);
+                provenance_summary text, source_scope text, scanner_evidence_json text, artifact_id text,
+                harness text, artifact_hash text, timestamp text, approval_request_id text);
+            create table artifact_inventory (artifact_name text, launch_command text, source_scope text,
+                harness text, artifact_id text);
             create table approval_requests (trigger_summary text, launch_target text, artifact_name text,
-                launch_summary text, workspace text);
+                launch_summary text, workspace text, request_id text, resolved_at text, resolution_scope text,
+                resolution_action text, harness text, artifact_id text, artifact_hash text);
             insert into policy_decisions(
                 decision_id,harness,scope,artifact_id,action,source,updated_at,policy_document_id)
                 values (1,'codex','artifact','local','allow','local','2026-12-20','document'),

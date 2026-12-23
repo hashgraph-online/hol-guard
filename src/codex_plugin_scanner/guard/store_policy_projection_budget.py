@@ -17,6 +17,7 @@ from collections.abc import Mapping
 _BUDGET = 2 * 1024 * 1024 - 128 * 1024
 _MAX_ROWS = 1024
 _MAX_CONTEXT_ROWS = 4096
+_MAX_CONTEXT_READ_BYTES = 16 * 1024 * 1024
 _ROW_FIXED = 2048
 _ESCAPE = 6
 _BASE_TEXT = ("harness", "scope", "action", "source", "updated_at")
@@ -52,9 +53,27 @@ _CONTEXT_TABLES = {
         "provenance_summary",
         "source_scope",
         "scanner_evidence_json",
+        "artifact_id",
+        "harness",
+        "artifact_hash",
+        "timestamp",
+        "approval_request_id",
     ),
-    "artifact_inventory": ("artifact_name", "launch_command", "source_scope"),
-    "approval_requests": ("trigger_summary", "launch_target", "artifact_name", "launch_summary", "workspace"),
+    "artifact_inventory": ("artifact_name", "launch_command", "source_scope", "harness", "artifact_id"),
+    "approval_requests": (
+        "trigger_summary",
+        "launch_target",
+        "artifact_name",
+        "launch_summary",
+        "workspace",
+        "request_id",
+        "resolved_at",
+        "resolution_scope",
+        "resolution_action",
+        "harness",
+        "artifact_id",
+        "artifact_hash",
+    ),
 }
 
 
@@ -123,16 +142,21 @@ def projection_fits(connection: sqlite3.Connection, selection: Mapping[str, obje
             "select coalesce(length(cast(payload_json as blob)),0), typeof(payload_json)"
             " from sync_state where state_key = 'policy_integrity'"
         ).fetchone()
-        if marker is not None and (marker[1] != "text" or primary + _ESCAPE * int(marker[0]) >= _BUDGET):
-            return False
+        if marker is not None:
+            if marker[1] != "text":
+                return False
+            primary += _ESCAPE * int(marker[0]) * (count + 1)
+            if primary >= _BUDGET:
+                return False
         if not count:
             return True
         max_context = widest
+        context_width = 0
         # Stop immediately for very large history or malformed source types.
         # The legacy context request is optional; this preflight cannot make
         # a previously valid primary listing fail against a large context.
         for table, fields in _CONTEXT_TABLES.items():
-            candidate_count, _, candidate_max, invalid = _aggregate(
+            candidate_count, candidate_width, candidate_max, invalid = _aggregate(
                 connection,
                 table=table,
                 fields=fields,
@@ -141,7 +165,8 @@ def projection_fits(connection: sqlite3.Connection, selection: Mapping[str, obje
                 params=(),
                 limit=_MAX_CONTEXT_ROWS,
             )
-            if invalid or candidate_count > _MAX_CONTEXT_ROWS:
+            context_width += candidate_width
+            if invalid or candidate_count > _MAX_CONTEXT_ROWS or context_width >= _MAX_CONTEXT_READ_BYTES:
                 return False
             max_context = max(max_context, candidate_max)
         return primary + count * _ESCAPE * 5 * (max_context + 64) < _BUDGET

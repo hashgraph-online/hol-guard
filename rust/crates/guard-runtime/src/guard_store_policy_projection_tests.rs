@@ -266,7 +266,6 @@ fn wal_writer_after_read_cannot_mix_generations() {
     std::fs::remove_dir_all(home).unwrap();
 }
 
-
 #[test]
 fn native_projection_rejects_a_list_beyond_the_admission_row_limit() {
     let connection = Connection::open_in_memory().unwrap();
@@ -280,4 +279,30 @@ fn native_projection_rejects_a_list_beyond_the_admission_row_limit() {
         .unwrap();
     let selection = json!({"selection": "list"});
     assert!(plan(&connection, &Args(selection.as_object().unwrap())).is_err());
+}
+
+#[test]
+fn context_growth_after_plan_is_rejected_without_a_partial_reply() {
+    let mut connection = Connection::open_in_memory().unwrap();
+    seed(&connection);
+    let vectors: Value = serde_json::from_str(include_str!(
+        "../testdata/guard_store/policy_source_context_vectors.json"
+    ))
+    .unwrap();
+    for statement in vectors["schema_sql"].as_array().unwrap() {
+        connection.execute_batch(statement.as_str().unwrap()).unwrap();
+    }
+    let selection = json!({"selection": "get", "decision_id": 1});
+    let current = state("protected", json!(3));
+    let args = evidence_args(plan_args(&connection, &selection), &current, true);
+    connection
+        .execute(
+        "insert into runtime_receipts(receipt_id,harness,artifact_id,artifact_hash,policy_decision,changed_capabilities_json,provenance_summary,timestamp,scanner_evidence_json)
+         values ('growing','codex','codex:project:tool-1','hash','allow','[]','','2026-12-22',?)",
+        ["x".repeat(500_000)],
+        )
+        .unwrap();
+    let tx = connection.transaction().unwrap();
+    // Primary rows and marker are unchanged; only secondary context grew.
+    assert_eq!(run(&tx, &args).unwrap_err().message(), INVALID.message());
 }
