@@ -3,8 +3,9 @@ name: Gauntlet full-task runtime
 # Builds the native Guard wheels that full-task Gauntlet runs install: Linux arm64 for the Docker
 # agent container on an arm64 host, and macOS arm64 for host runs that exercise the Seatbelt
 # workspace sandbox and for `python -m ci.gauntlet qualify --wheel`. Not a required check.
-# It also runs the scripted Gauntlet on macOS from that wheel, where contained commands run under
-# Seatbelt, when a change touches the sandbox entry or the scripted lane.
+# On the release pull request's branch it also runs the scripted Gauntlet on macOS from that wheel,
+# where contained commands run under Seatbelt. Those jobs hold 26 macOS runners, so no other pull
+# request runs them. A manual dispatch can ask for them on any branch.
 # Every push to the Release Please branch rebuilds the wheels for that exact head, so release
 # qualification never waits on a manual dispatch after a rebase. No other branch builds on push.
 on:
@@ -15,22 +16,15 @@ on:
     paths:
       - 'ci/gauntlet/docker/**'
       - 'ci/gauntlet/full_task*'
-      - 'ci/gauntlet/scripted*'
-      - '.github/actions/setup-gauntlet-stand-in/**'
-      - 'ci/gauntlet/adapter_cases.py'
-      - 'ci/gauntlet/contained_entry_cases.py'
-      - 'ci/gauntlet/sandbox_evidence.py'
-      - 'ci/gauntlet/real_cli.py'
-      - 'ci/gauntlet/scripted_model.py'
-      - 'rust/crates/guard-command/src/contained_entry*'
-      - 'rust/crates/guard-command/src/pretool/workspace_contained*'
-      - 'rust/crates/guard-runtime/src/contained_workspace_sink*'
-      - 'docs/guard/pair-claims.json'
       - '.github/workflows/gauntlet-full-task-runtime.yml'
   workflow_dispatch:
     inputs:
       release_profile:
         description: Build with the shipped fat-LTO release profile instead of the Gauntlet development profile.
+        type: boolean
+        default: false
+      macos_checks:
+        description: Also run the macOS scripted Gauntlet and the real CLI box checks.
         type: boolean
         default: false
 
@@ -196,6 +190,7 @@ jobs:
     # (sandbox off, then on) and then the sandbox as macOS ships it, with no gate file.
     name: macOS scripted Gauntlet shard ${{ matrix.shard }}
     needs: native-build
+    if: github.event_name == 'push' || inputs.macos_checks
     runs-on: macos-15
     timeout-minutes: 75
     strategy:
@@ -330,6 +325,7 @@ jobs:
     # A loopback script stands in for the model, so no login or inference key is used.
     name: macOS real CLI box check (${{ matrix.harness }})
     needs: native-build
+    if: github.event_name == 'push' || inputs.macos_checks
     runs-on: macos-15
     timeout-minutes: 60
     strategy:

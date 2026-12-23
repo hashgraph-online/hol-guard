@@ -5,7 +5,10 @@ from __future__ import annotations
 from dataclasses import replace
 from datetime import datetime, timezone
 
-from codex_plugin_scanner.guard.runtime.command_activity_contract import (
+from codex_plugin_scanner.guard.runtime.effect_contract import EffectKind, UncertaintyKind
+from codex_plugin_scanner.guard.runtime.effect_decision import FinalDisposition
+from scripts.ci.command_activity_extension_evidence_oracle import EvidenceSeverity, ExtensionRuleIdentity
+from scripts.ci.command_activity_oracle import (
     ActivityApprovalReuseStatus,
     ActivityDecisionReason,
     ActivityLatencyBucket,
@@ -21,9 +24,6 @@ from codex_plugin_scanner.guard.runtime.command_activity_contract import (
     CorrelationKind,
     ReceiptLinkStatus,
 )
-from codex_plugin_scanner.guard.runtime.effect_contract import EffectKind, UncertaintyKind
-from codex_plugin_scanner.guard.runtime.effect_decision import FinalDisposition
-from codex_plugin_scanner.guard.runtime.extension_evidence import EvidenceSeverity, ExtensionRuleIdentity
 from scripts.ci.command_shadow_oracle import (
     COMMAND_SHADOW_CONTROL_GENERATION,
     COMMAND_SHADOW_SCHEMA_VERSION,
