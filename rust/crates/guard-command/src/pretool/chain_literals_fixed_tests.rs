@@ -18,7 +18,7 @@ fn controls() -> CompiledNativeCommandControls {
     CompiledNativeCommandControls::new(&binding).unwrap()
 }
 
-fn verdict(command: &str) -> (String, String) {
+pub(super) fn verdict(command: &str) -> (String, String) {
     let controls = controls();
     let result = crate::pretool::evaluate_pre_tool_envelope_with_context(
         "omp",
@@ -133,6 +133,9 @@ fn a_setting_something_else_could_change_is_left() {
         "T=ls; read 'T'; $T a",
         "T=ls; printf -v T rm; $T a",
         "T=ls; f() { T=rm; }; f; $T a",
+        "f(){ :; T=ls; }; $T a",
+        "f( ){ :; T=ls; }; $T a",
+        "f(){ T=ls; :; T=rm; }; $T a",
         "T=ls; unset T; $T a",
         "T=ls; : ${T:=rm}; $T a",
         "T=ls | cat; $T a",

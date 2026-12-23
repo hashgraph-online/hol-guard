@@ -148,9 +148,13 @@ def failure_name(error: BaseException) -> str:
     return type(error).__name__
 
 
+# Text up to the next unquoted `|`, `&&` or `;`: a quoted or escaped one belongs to its argument.
+_STAGE = re.compile(r"""(?:'[^']*'|"(?:\\.|[^"\\])*"|\\.|(?<!&)&(?!&)|[^|&;'"\\])+""", re.DOTALL)
+
+
 def _stages(commands: tuple[str, ...]) -> tuple[str, ...]:
     """Each pipeline or list stage of the commands, so every program they start is named."""
-    return tuple(stage for command in commands for stage in re.split(r"\|\|?|&&|;", command))
+    return tuple(stage for command in commands for stage in _STAGE.findall(command))
 
 
 def route_task(scenario: Scenario, prompt: str, context: str) -> tuple[str, str]:

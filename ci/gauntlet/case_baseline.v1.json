@@ -8945,6 +8945,10 @@
    }
   },
   "approval_retry.json": {
+   "approved-retry-read-loop-over-named-files": {
+    "expectation": "allow",
+    "sha256": "a365400dfac4ea2ce7953bbbf644d5c61c429e6d2a1129859c44eb7220c5d402"
+   },
    "approved-retry-loop-with-a-tool-named-by-a-setting": {
     "expectation": "allow",
     "sha256": "7e4716e3593e4df93e5ebee2917da65e1c9633c055df62fc70e798cbe183331d"
@@ -9636,6 +9640,10 @@
    {
     "sha256": "10c5e3fc0fb335c60bd224a157df0158d0cd7cdd7481f1eb900dbb5d681e1f4e",
     "reason": "wait for Guard's service after the broker cases, so an attempt is not lost to timing"
+   },
+   {
+    "sha256": "10c5e3fc0fb335c60bd224a157df0158d0cd7cdd7481f1eb900dbb5d681e1f4e",
+    "reason": "Lane readers keep quoted separators whole and unwrap one-word Codex commands; the judge's rules are unchanged."
    }
   ]
  }
