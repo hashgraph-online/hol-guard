@@ -55,6 +55,7 @@ pub(super) fn finish(
         exact_in,
         // `Reading::finish` knows whether the project spoke of tests.
         untested: false,
+        tested: false,
     }
 }
 
