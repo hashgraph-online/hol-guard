@@ -688,7 +688,7 @@ jobs:
           test -s gate-shard.txt
           echo "shard $SHARD_INDEX runs $(wc -l < gate-shard.txt) of $(wc -l < gate-nodes.txt) gate cases"
           uv run --no-sync python scripts/ci/run_projection_shard.py gate-shard.txt -- \
-            -q --tb=short -n 4 --dist load --max-worker-restart 0 "@gate-shard.txt"
+            -q --tb=short -n 4 --dist load --max-worker-restart 0 -p tests.native_gate_failure_reporter "@gate-shard.txt"
 
   coverage:
     name: coverage (3.12, ${{ matrix.shard-index }})
@@ -1329,6 +1329,18 @@ jobs:
           export HOL_GUARD_NATIVE_BINARY="$HOL_GUARD_MCP_PREVIOUS_BINARY"
           "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_mcp_retirement.py::test_installed_mcp_relay_uses_real_native_decisions --tb=short
           "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_policy_projection.py --tb=short
+      - name: Prove installed consumer history on current and pinned prior runtimes
+        env:
+          HOL_GUARD_TEST_USE_INSTALLED: "1"
+          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
+          HOL_GUARD_NATIVE: force
+        run: |
+          set -euo pipefail
+          export HOL_GUARD_HISTORY_INSTALLED_WHEEL="$HOL_GUARD_MCP_INSTALLED_WHEEL"
+          HOL_GUARD_HISTORY_RUNTIME_KIND=current HOL_GUARD_NATIVE_BINARY="$HOL_GUARD_MCP_CURRENT_BINARY" \
+            "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_consumer_history.py --tb=short
+          HOL_GUARD_HISTORY_RUNTIME_KIND=previous HOL_GUARD_NATIVE_BINARY="$HOL_GUARD_MCP_PREVIOUS_BINARY" \
+            "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_consumer_history.py --tb=short
 
       - name: Prove installed current surface read retirement
         env:
@@ -1566,13 +1578,18 @@ jobs:
     # through the installed Claude Code hooks by a scripted stand-in with no
     # model, and judged by the lane's physical-outcome oracles. Ordinary-work
     # cases also run on the host for the box compatibility differential.
+    # The Gauntlet is a release gate: it runs on this repository's release pull
+    # request or by manual dispatch, never on ordinary pull requests or main
+    # pushes. gauntlet-box-overhead follows this job, and the required
+    # aggregate below applies the same rule.
     needs: [plan, dashboard-integration-wheel]
     if: >-
       !cancelled() &&
       needs.dashboard-integration-wheel.result == 'success' &&
-      (github.event_name != 'pull_request' ||
-       (needs.plan.result == 'success' && needs.plan.outputs.data_only != 'true' &&
-        needs.plan.outputs.platform_required != 'false'))
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event_name == 'pull_request' &&
+        startsWith(github.event.pull_request.head.ref, 'release-please--') &&
+        github.event.pull_request.head.repo.full_name == github.repository))
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -1874,6 +1891,15 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & $python -m pytest -q tests/test_installed_policy_projection.py --tb=short
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # Fresh pytest processes pin the runtime per consumer-history proof.
+          $env:HOL_GUARD_HISTORY_INSTALLED_WHEEL = $wheels[0].FullName
+          $env:HOL_GUARD_NATIVE = "force"
+          $env:HOL_GUARD_HISTORY_RUNTIME_KIND = "current"
+          $env:HOL_GUARD_NATIVE_BINARY = $runtime
+          & $python -m pytest -q tests/test_installed_consumer_history.py --tb=short
+          $env:HOL_GUARD_HISTORY_RUNTIME_KIND = "previous"
+          $env:HOL_GUARD_NATIVE_BINARY = $priorRuntime
+          & $python -m pytest -q tests/test_installed_consumer_history.py --tb=short
 
       - name: Prove installed Windows current surface read retirement
         if: matrix.discovery-shard == 'mcp-retirement'
@@ -2243,6 +2269,8 @@ jobs:
           PLAN_CONTRACT_ONLY: ${{ needs.plan.outputs.contract_only }}
           RESULTS: ${{ toJson(needs) }}
           EVENT_NAME: ${{ github.event_name }}
+          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
         run: |
           python - <<'PY'
           import json, os, sys
@@ -2294,6 +2322,13 @@ jobs:
           # skipped — that is expected, not a provider failure. Off-PR it must
           # merely not have failed; on pull_request it must succeed outright.
           event = os.environ.get("EVENT_NAME", "")
+          # The Gauntlet gates releases only. Everywhere else it is skipped by
+          # design; on the release pull request it must succeed on every plan.
+          gauntlet = ["gauntlet-scripted", "gauntlet-box-overhead"]
+          release_pr = (event == "pull_request"
+                        and os.environ.get("PR_HEAD_REF", "").startswith("release-please--")
+                        and os.environ.get("PR_HEAD_REPO", "") == os.environ.get("GITHUB_REPOSITORY"))
+          gauntlet_required = release_pr or event == "workflow_dispatch"
           def _provider_ok(name):
               result = needs.get(name, {}).get("result")
               if name == "plan" and event != "pull_request":
@@ -2320,7 +2355,12 @@ jobs:
                           and not (not python_fast and j == "python-focused"
                                    and needs.get(j, {}).get("result") == "skipped")
                           and not (event == "pull_request" and j == "macos-gates"
+                                   and needs.get(j, {}).get("result") == "skipped")
+                          and not (not gauntlet_required and j in gauntlet
                                    and needs.get(j, {}).get("result") == "skipped")]
+          if gauntlet_required:
+              bad_required += [j for j in gauntlet if j not in bad_required
+                               and needs.get(j, {}).get("result") != "success"]
           print(f"plan lanes={os.environ.get('PLAN_LANES')} data_only={data_only} platform_required={platform_required} contract_only={contract_only}")
           for j in providers:
               print(f"  {j}: {needs.get(j,{}).get('result')}")
