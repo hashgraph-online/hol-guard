@@ -45,6 +45,7 @@ on:
       - 'tests/test_installed_policy_projection.py'
       - 'src/codex_plugin_scanner/guard/store_policy_projection*.py'
       - 'rust/crates/guard-runtime/src/guard_store_policy_projection*.rs'
+      - 'tests/installed_mcp_retirement_support.py'
       - 'tests/test_installed_daemon_recovery_retirement.py'
       - 'src/codex_plugin_scanner/guard/mdm/file_lock.py'
       - 'tests/daemon_recovery_lock_support.py'
