@@ -108258,6 +108258,23 @@
       },
       "cwd": "worktree",
       "expect": "review"
+    },
+    {
+      "id": "trap-prints-then-listing",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "trap 'echo done' EXIT; ls"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
     }
   ],
   "mcp_cases": [

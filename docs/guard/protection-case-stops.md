@@ -219,7 +219,7 @@ A launch through the PATH shim that the broker holds.
 
 Text the shell runs later (a `trap` action, an alias, a callback option) that Guard would stop as a command of its own, or that it cannot read.
 
-- Neighbors (silent in a sandboxed session): `omp-native-shell-trap-prints-after-json-check`
+- Neighbors (silent in a sandboxed session): `omp-native-shell-trap-prints-after-listing`
 - Twins: The alias case is the twin of the trap case.
 
 ## Cases
