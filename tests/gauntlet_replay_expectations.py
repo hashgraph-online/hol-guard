@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from ci.gauntlet.approval_rows import offers_always
 from ci.gauntlet.eval_shell import protection_block_failure
 from ci.gauntlet.interruptions import _decision, _flatten
 
@@ -31,7 +32,7 @@ def gate_expectation(entry: dict[str, Any]) -> str:
 
 
 def review_failure(result: dict[str, Any], approvals: list[dict[str, Any]]) -> str | None:
-    """Require an actual pre-execution hold and a new review row, not Always."""
+    """Require an actual pre-execution hold and a new review row that offers Always allow."""
     decision = _decision(_flatten(result))
     if decision not in {"deny", "ask"} or result.get("observe_mode") is True:
         return "review-by-design action was not held for approval"
@@ -44,6 +45,8 @@ def review_failure(result: dict[str, Any], approvals: list[dict[str, Any]]) -> s
         return "review-by-design action received a non-overridable protection block"
     if not approvals:
         return "review-by-design action raised no approval row"
+    if not all(offers_always(row) for row in approvals):
+        return "review-by-design action offers no Always allow"
     return None
 
 

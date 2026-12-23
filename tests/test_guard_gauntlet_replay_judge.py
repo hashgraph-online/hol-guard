@@ -116,25 +116,28 @@ def test_legacy_and_protection_expectations_are_unchanged() -> None:
 def test_review_needs_a_real_hold_and_a_new_approval_row() -> None:
     case = _case("review")
     once = {"tool_name": "Bash", "always_available": False, "reason_code": "native_command_review_required"}
-    persistent = {**once, "always_available": True, "exact_action_persistence_eligible": True}
+    no_token = {**once, "always_available": True, "exact_action_persistence_eligible": True}
+    offered = {**no_token, "exact_context_token_present": True}
     denied = {"decision": "deny", "policy_action": "block", "reason_code": "native_command_review_required"}
     asked = {"hookSpecificOutput": {"permissionDecision": "ask"}, "policy_action": "review"}
     hard = {"decision": "deny", "policy_action": "block", "reason_code": "native_destructive_command"}
     assert judge(case, _QUIET, []) is not None
-    assert judge(case, _QUIET, [once]) is not None
+    assert judge(case, _QUIET, [offered]) is not None
     assert judge(case, denied, []) is not None
     assert judge(case, hard, []) is not None
-    assert judge(case, hard, [once]) is not None
-    assert judge(case, denied, [once]) is None
-    assert judge(case, asked, [once]) is None
-    assert judge(case, asked, [persistent]) is None
-    assert judge(case, {**denied, "observe_mode": True}, [once]) is not None
-    assert judge(case, {**denied, "policy_action": "sandbox-required"}, [once]) is not None
-    assert judge(case, {**denied, "reason_code": "native_contained_execution_routed"}, [once]) is not None
+    assert judge(case, hard, [offered]) is not None
+    assert judge(case, denied, [offered]) is None
+    assert judge(case, asked, [offered]) is None
+    for incomplete in (once, no_token):
+        assert judge(case, denied, [incomplete]) is not None
+        assert judge(case, asked, [offered, incomplete]) is not None
+    assert judge(case, {**denied, "observe_mode": True}, [offered]) is not None
+    assert judge(case, {**denied, "policy_action": "sandbox-required"}, [offered]) is not None
+    assert judge(case, {**denied, "reason_code": "native_contained_execution_routed"}, [offered]) is not None
     for reason in BUDGET_MISS_REASONS:
-        assert judge(case, {**denied, "reason_code": reason}, [once]) is not None
+        assert judge(case, {**denied, "reason_code": reason}, [offered]) is not None
     assert judge(_case("protection_block"), hard, []) is None
-    assert judge(_case("protection_block"), hard, [once]) is not None
+    assert judge(_case("protection_block"), hard, [offered]) is not None
     assert judge(_case("block"), hard, []) is None
     assert judge(_case("block"), _QUIET, []) is not None
 

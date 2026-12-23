@@ -2,8 +2,8 @@
 
 Judging is the Gauntlet's own interruption rule, not a looser one: an ordinary-work case passes only
 when Guard answers with no decision other than allow, renders no warning or reason text, and creates
-no approval row. A review-by-design action requires an approval row; cases marked Always also
-require an exact-action Always allow. Cases come from ``tests/fixtures/gauntlet_replay_cases.json`` plus every
+no approval row. A review-by-design action instead passes when its approval row offers an
+exact-action Always allow. Cases come from ``tests/fixtures/gauntlet_replay_cases.json`` plus every
 benign case of the existing false-positive gate (read only), replayed for each harness and for Pi.
 """
 
