@@ -110,7 +110,13 @@ def test_installed_context_scenarios_bind_real_native_identity(
 
         # Real path/content identity proof using an inert fixture file, never launched.
         target = tmp_path / ("scenario.cmd" if sys.platform == "win32" else "scenario")
-        original = b"@echo off\r\nrem synthetic\r\n" if sys.platform == "win32" else b"#!/bin/sh\n# synthetic\n"
+        marker = target.with_name(target.name + ".ran")
+        original = (
+            b'@echo off\r\necho synthetic > "%~f0.ran"\r\n'
+            if sys.platform == "win32"
+            else b'#!/bin/sh\nprintf synthetic > "$0.ran"\n'
+        )
+        assert not marker.exists()
         target.write_bytes(original)
         target.chmod(0o700)
         executable = scenarios.context_runtime_executable_identity(str(target), cwd=tmp_path, search_path="")
@@ -156,6 +162,7 @@ def test_installed_context_scenarios_bind_real_native_identity(
         assert Path(changed_executable["path"]).resolve() == target.resolve()
         assert changed_executable["sha256"] == hashlib.sha256(original + b" ").hexdigest()
         assert not scenarios.runtime_launch_identity_matches(launch, str(target), **launch_args)
+        assert not marker.exists(), "identity inspection must never launch the fixture"
     finally:
         native_context.reset_context_digest_home(binding)
     assert _selected_identity(kind) == selected
