@@ -235,7 +235,9 @@ def drift_for(repository: Path, source: str, package: str, list_tools: ListTools
     valid = set(newest)
     # A name a profile cannot hold is still a new tool. Only its count is reported, because the
     # name is upstream text.
-    drift.skipped_tools = len(_unusable(upstream) - _unusable(releases.get("reviewed", [])))
+    # Without the reviewed list nobody can tell which of them are new.
+    if "reviewed" in releases:
+        drift.skipped_tools = len(_unusable(upstream) - _unusable(releases["reviewed"]))
     drift.new_tools = sorted(valid - listed)
     if "reviewed" in releases:
         # A profile also types tools a server lists only behind an option, so "removed" is what the

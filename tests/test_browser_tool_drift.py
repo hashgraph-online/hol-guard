@@ -207,6 +207,14 @@ def test_a_reviewed_release_that_fails_does_not_hide_new_tools(tmp_path):
     assert issue_body(report_drifts(repository, _report([drift.__dict__]))) == body
 
 
+def test_an_unusable_name_is_not_called_new_without_the_reviewed_list(tmp_path):
+    repository = _repository(tmp_path, ["navigate"])
+    lister = _failing_release("1.0.0", [_tool("navigate"), _tool("oldName")])
+    [drift] = check(repository, lister, _unused)
+    assert drift.skipped_tools == 0 and not drift.has_drift
+    assert "the reviewed release was not checked" in drift.error
+
+
 def test_a_newest_release_that_fails_does_not_hide_a_missing_reviewed_tool(tmp_path):
     repository = _repository(tmp_path, ["navigate"])
     lister = _failing_release("latest", [_tool("navigate"), _tool("click")])

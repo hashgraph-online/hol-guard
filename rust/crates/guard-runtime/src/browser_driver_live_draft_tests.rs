@@ -132,3 +132,17 @@ fn unusable_words_and_start_commands_are_refused() {
     let piped = live_tools("node a.mjs | tee out.txt").unwrap_err();
     assert_eq!(piped.0, "launch_unsupported");
 }
+
+#[cfg(unix)]
+#[test]
+fn a_stop_signal_cancels_the_listing_or_ends_the_process() {
+    let (stop, listing) = (AtomicBool::new(false), Mutex::new(true));
+    // The signal arrives as the probe ends: the finished list is not used.
+    assert!(cancel_listing(&stop, &listing));
+    assert!(!finish_listing(&stop, &listing));
+
+    let (stop, listing) = (AtomicBool::new(false), Mutex::new(true));
+    assert!(finish_listing(&stop, &listing));
+    // The signal arrives after it: the caller ends the process.
+    assert!(!cancel_listing(&stop, &listing));
+}

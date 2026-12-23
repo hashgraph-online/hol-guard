@@ -1574,9 +1574,9 @@
    "verdict": "posix-primitive",
    "note": "Unix signals only. The Unix arm turns a stop signal into a cancelled probe because the probed server runs in a process group of its own. On Windows the server is held by a kill-on-close job object, so ending this process by any route, Ctrl-C included, ends the server and what it started. Nothing is allowed or denied by either arm. The Unix arm is pinned by tests/browser_driver_draft_interrupt.rs.",
    "file": "rust/crates/guard-runtime/src/browser_driver_live_draft.rs",
-   "item": "fn stop_on_signal(_stop: &Arc<AtomicBool>, _listing: &Arc<AtomicBool>)",
+   "item": "fn stop_on_signal(_stop: &Arc<AtomicBool>, _listing: &Arc<Mutex<bool>>)",
    "cfg": "not(unix)",
-   "body": "34abe748ee12"
+   "body": "bd6241a5f065"
   },
   {
    "file": "rust/crates/guard-runtime/src/cisco_containment.rs",

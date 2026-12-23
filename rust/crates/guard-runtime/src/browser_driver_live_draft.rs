@@ -12,7 +12,7 @@ use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
-    Arc,
+    Arc, Mutex, PoisonError,
 };
 
 use serde_json::{json, Map, Value};
@@ -148,10 +148,12 @@ fn live_tools(command: &str) -> Result<Vec<Value>, Failure> {
         )
     })?;
     let stop = Arc::new(AtomicBool::new(false));
-    let listing = Arc::new(AtomicBool::new(true));
+    let listing = Arc::new(Mutex::new(true));
     stop_on_signal(&stop, &listing);
     let catalog = run_mcp_stdio_probe(&argv, LIST_SECONDS, None, None, None, &stop);
-    listing.store(false, Ordering::Release);
+    if !finish_listing(&stop, &listing) {
+        return Err(failure("tools_unavailable", "The draft was stopped."));
+    }
     if !catalog.complete {
         // A partial list would draft a profile that silently misses tools.
         let reason = catalog.reason.unwrap_or_else(|| "incomplete".to_owned());
@@ -163,11 +165,29 @@ fn live_tools(command: &str) -> Result<Vec<Value>, Failure> {
     Ok(catalog.tools)
 }
 
+/// Ends the listing, and says whether it ran to its end. The lock makes a stop signal either count
+/// here or end the process, so none is lost between the two.
+fn finish_listing(stop: &AtomicBool, listing: &Mutex<bool>) -> bool {
+    let mut listing = listing.lock().unwrap_or_else(PoisonError::into_inner);
+    *listing = false;
+    !stop.load(Ordering::Acquire)
+}
+
+/// Whether a stop signal cancelled a running listing. If not, the caller ends the process.
+#[cfg(unix)]
+fn cancel_listing(stop: &AtomicBool, listing: &Mutex<bool>) -> bool {
+    let listing = listing.lock().unwrap_or_else(PoisonError::into_inner);
+    if *listing {
+        stop.store(true, Ordering::Release);
+    }
+    *listing
+}
+
 /// The server runs in a process group of its own, so Ctrl-C reaches this process but not the server.
 /// While the server is listing, a stop signal cancels the probe, which then stops the server and
 /// everything it started. Afterwards the signal ends this process as usual.
 #[cfg(unix)]
-fn stop_on_signal(stop: &Arc<AtomicBool>, listing: &Arc<AtomicBool>) {
+fn stop_on_signal(stop: &Arc<AtomicBool>, listing: &Arc<Mutex<bool>>) {
     use nix::sys::signal::{SigSet, Signal};
 
     let mut signals = SigSet::empty();
@@ -181,17 +201,16 @@ fn stop_on_signal(stop: &Arc<AtomicBool>, listing: &Arc<AtomicBool>) {
     let (stop, listing) = (Arc::clone(stop), Arc::clone(listing));
     std::thread::spawn(move || {
         while let Ok(signal) = signals.wait() {
-            if !listing.load(Ordering::Acquire) {
+            if !cancel_listing(&stop, &listing) {
                 std::process::exit(128 + signal as i32);
             }
-            stop.store(true, Ordering::Release);
         }
     });
 }
 
 /// On Windows the server is in a job object that closes with this process.
 #[cfg(not(unix))]
-fn stop_on_signal(_stop: &Arc<AtomicBool>, _listing: &Arc<AtomicBool>) {}
+fn stop_on_signal(_stop: &Arc<AtomicBool>, _listing: &Arc<Mutex<bool>>) {}
 
 fn draft(
     options: &Options,

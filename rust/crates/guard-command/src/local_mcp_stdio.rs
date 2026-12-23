@@ -431,11 +431,7 @@ pub fn resolve_argv_from_tokens(tokens: &[String], cwd: &Path) -> Option<Vec<Str
     } else if first.contains('/') || (cfg!(windows) && first.contains('\\')) {
         // A path is read from `cwd`, never searched for. It is made absolute because the probe
         // starts the server in a folder of its own.
-        let candidate = cwd.join(first);
-        if !candidate.is_file() {
-            return None;
-        }
-        resolved = candidate.display().to_string();
+        resolved = launcher_at(&cwd.join(first))?;
     } else {
         match which(first, &search_path) {
             Some(found) => resolved = found,
@@ -453,6 +449,19 @@ pub fn resolve_argv_from_tokens(tokens: &[String], cwd: &Path) -> Option<Vec<Str
         argv.push(absolute_existing_path(token, cwd));
     }
     Some(argv)
+}
+
+/// The launcher a path names. On Windows each `PATHEXT` extension is tried, so `.\server` finds
+/// `server.exe`. A path that is not valid Unicode is refused: the probe takes its command as text,
+/// and a replaced character would name another file.
+fn launcher_at(path: &Path) -> Option<String> {
+    let name = path.file_name()?.to_str()?;
+    crate::mcp_decision::launcher_file_names(name)
+        .iter()
+        .map(|file| path.with_file_name(file))
+        .find(|candidate| candidate.is_file())?
+        .to_str()
+        .map(str::to_owned)
 }
 
 /// `shutil.which` equivalent over an explicit `search_path`: entries split
@@ -503,7 +512,9 @@ fn absolute_existing_path(token: &str, cwd: &Path) -> String {
 // ---------------------------------------------------------------------------
 
 struct RpcSession {
-    stdin: std::process::ChildStdin,
+    /// Messages for the server's input. A thread writes them, so a server that stops reading cannot
+    /// hold up a deadline or a cancellation. It ends with the session or with the server.
+    outbox: mpsc::Sender<Vec<u8>>,
     inbox: mpsc::Receiver<Value>,
     catalog_generation: u64,
     cancellation: Arc<AtomicBool>,
@@ -514,8 +525,20 @@ struct RpcSession {
 
 impl RpcSession {
     fn spawn(child: &mut Child, cancellation: Arc<AtomicBool>) -> Option<RpcSession> {
-        let stdin = child.stdin.take()?;
+        let mut stdin = child.stdin.take()?;
         let stdout = child.stdout.take()?;
+        let (outbox, outgoing) = mpsc::channel::<Vec<u8>>();
+        thread::spawn(move || {
+            while let Ok(framed) = outgoing.recv() {
+                if stdin
+                    .write_all(&framed)
+                    .and_then(|()| stdin.flush())
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        });
         let (tx, rx) = mpsc::channel::<Value>();
         let output_ended = Arc::new(AtomicBool::new(false));
         let drain_ended = Arc::clone(&output_ended);
@@ -523,7 +546,7 @@ impl RpcSession {
             drain_stream(stdout, tx, &drain_ended);
         });
         Some(RpcSession {
-            stdin,
+            outbox,
             inbox: rx,
             catalog_generation: 0,
             cancellation,
@@ -541,8 +564,7 @@ impl RpcSession {
         let payload = serde_json::to_vec(message).unwrap_or_default();
         let mut framed = payload;
         framed.push(b'\n');
-        let _ = self.stdin.write_all(&framed);
-        let _ = self.stdin.flush();
+        let _ = self.outbox.send(framed);
     }
 
     /// Bounded read: block up to `timeout` for the next message.
