@@ -38,6 +38,7 @@ try:
     from codex_plugin_scanner.guard.store_command_activity_rollups import (  # noqa: F401
         record_command_activity_rollups,
     )
+
     historical_shadow_oracle = import_module("codex_plugin_scanner.guard.runtime.command_shadow_evaluation")
 except ImportError:
     sys.exit("refusing to record: the original Python rollup or shadow implementation is gone")
@@ -47,13 +48,21 @@ except ImportError:
 # classes; bind only this historical recorder process before loading scenarios.
 sys.modules["scripts.ci.command_shadow_oracle"] = historical_shadow_oracle
 
-from codex_plugin_scanner.guard.runtime.command_activity_contract import CommandActivity
-from codex_plugin_scanner.guard.store import GuardStore
-from codex_plugin_scanner.guard.store_command_activity_maintenance import (
+sys.modules["scripts.ci.command_activity_oracle"] = import_module(
+    "codex_plugin_scanner.guard.runtime.command_activity_contract"
+)
+sys.modules["scripts.ci.command_activity_extension_evidence_oracle"] = import_module(
+    "codex_plugin_scanner.guard.runtime.extension_evidence"
+)
+
+from command_activity_scenarios import SCENARIOS  # noqa: E402
+from vector_support import dump, schema_sql, shadow_wire, tracked_tables  # noqa: E402
+
+from codex_plugin_scanner.guard.runtime.command_activity_contract import CommandActivity  # noqa: E402
+from codex_plugin_scanner.guard.store import GuardStore  # noqa: E402
+from codex_plugin_scanner.guard.store_command_activity_maintenance import (  # noqa: E402
     CommandActivityMaintenanceResult,
 )
-from command_activity_scenarios import SCENARIOS
-from vector_support import dump, schema_sql, shadow_wire, tracked_tables
 
 ACTIVITY_COLUMNS = [
     "activity_id",

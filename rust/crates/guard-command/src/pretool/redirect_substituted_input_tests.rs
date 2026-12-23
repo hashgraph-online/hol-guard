@@ -99,3 +99,49 @@ fn single_quoted_text_is_never_read_as_a_substitution() {
         Some(r#"echo '$(x < y)' "$(cat out.log | wc -l)""#)
     );
 }
+
+#[test]
+fn a_redirect_projection_keeps_required_containment_without_raw_launch_proof() {
+    use std::cell::Cell;
+
+    let payload = serde_json::json!({
+        "tool_name": "Bash",
+        "tool_input": {
+            "command": r#"for f in a b; do echo "$(wc -l < out.log)"; echo "$?"; done"#
+        }
+    });
+    let mut raw = super::super::omp_bash_cwd_missing("omp", "PreToolUse");
+    raw.reason_code = "native_command_extension_evaluation_failed".into();
+    assert_eq!(raw.minimum_action, "block");
+    for action in ["sandbox-required", "allow", "review", "block"] {
+        let called = Cell::new(false);
+        let mut projected = raw.clone();
+        projected.minimum_action = action.into();
+        projected.policy_action = action.into();
+        projected.decision = if action == "allow" {
+            "allow".into()
+        } else {
+            "deny".into()
+        };
+        projected.reason_code = if action == "sandbox-required" {
+            crate::pretool::workspace_contained::REASON.into()
+        } else {
+            "synthetic_projection".into()
+        };
+        let result = super::rejudge(
+            raw.clone(),
+            &payload,
+            crate::pretool::PathContext::default(),
+            |_| {
+                called.set(true);
+                projected.clone()
+            },
+        );
+        assert!(called.get(), "fixture must reach the redirect judge");
+        if action == "sandbox-required" {
+            assert_eq!(result, raw);
+        } else {
+            assert_eq!(result, projected);
+        }
+    }
+}

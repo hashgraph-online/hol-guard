@@ -349,3 +349,44 @@ fn a_setting_keeps_the_stop_of_the_program_it_names() {
         );
     }
 }
+
+#[test]
+fn a_written_setting_cannot_turn_required_containment_into_review() {
+    use std::cell::Cell;
+
+    let payload = json!({
+        "tool_name": "Bash",
+        "tool_input": {
+            "command": r#"T=/opt/tools/rig; for h in a b; do $T run $h; echo "$?"; done"#
+        }
+    });
+    let mut raw = super::super::super::omp_bash_cwd_missing("omp", "PreToolUse");
+    raw.reason_code = super::EVALUATION_FAILED.into();
+    assert_eq!(raw.minimum_action, "block");
+    for action in ["sandbox-required", "review", "allow", "warn", "block"] {
+        let called = Cell::new(false);
+        let mut projected = raw.clone();
+        projected.minimum_action = action.into();
+        projected.policy_action = action.into();
+        projected.decision = if action == "allow" || action == "warn" {
+            "allow".into()
+        } else {
+            "deny".into()
+        };
+        projected.reason_code = if action == "sandbox-required" {
+            crate::pretool::workspace_contained::REASON.into()
+        } else {
+            "synthetic_projection".into()
+        };
+        let result = super::rejudge(raw.clone(), &payload, |_| {
+            called.set(true);
+            projected.clone()
+        });
+        assert!(called.get(), "fixture must reach the written-setting judge");
+        match action {
+            "sandbox-required" => assert_eq!(result, raw),
+            "allow" | "warn" => assert_eq!(result.minimum_action, "review"),
+            _ => assert_eq!(result, projected),
+        }
+    }
+}
