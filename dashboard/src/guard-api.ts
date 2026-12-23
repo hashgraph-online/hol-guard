@@ -2565,12 +2565,16 @@ export type AgentNetworkLocalStatus = {
   enabled: boolean;
   device_key_id: string | null;
   networks: number;
+  removed_network_ids?: string[];
   enrollment_provisioned?: boolean;
   local_networks?: {
     network_id: string;
     device_enrollment_ref?: string;
+    local_app_setup?: boolean;
     display_name: string;
     can_invite: boolean;
+    membership_removed?: boolean;
+    messaging_setup?: boolean;
     mls_epoch?: number | null;
     mls_epoch_update_required?: boolean;
     context_recipients?: AgentNetworkContextRecipient[];
@@ -2588,7 +2592,13 @@ export type AgentNetworkLocalStatus = {
 };
 
 export async function fetchAgentNetworkStatus(): Promise<AgentNetworkLocalStatus> {
-  return readJson<AgentNetworkLocalStatus>("/v1/agent-network/status");
+  const status = await readJson<AgentNetworkLocalStatus>("/v1/agent-network/status");
+  // Keep removal notices addressable without offering these Clusters in any picker.
+  const removed = status.local_networks?.filter(n => n.membership_removed);
+  if (!removed?.length) return status;
+  const active = status.local_networks!.filter(n => !n.membership_removed);
+  return { ...status, networks: active.length, local_networks: active,
+    removed_network_ids: removed.map(n => n.network_id) };
 }
 
 export async function fetchAgentNetworkCapability(): Promise<Record<string, unknown>> {
@@ -2618,6 +2628,7 @@ export type AgentNetworkMembershipUpdate = {
 };
 
 export type AgentNetworkPreparedInvite = {
+  epoch?: number;
   inviteQueued?: boolean;
   invite: AgentNetworkJoinInvite;
   membershipUpdate: AgentNetworkMembershipUpdate;
@@ -2647,8 +2658,10 @@ export async function prepareAgentNetworkInvite(
   networkId: string,
   keyPackage: string,
   confirmedRelayUaid?: string,
-): Promise<AgentNetworkPreparedInvite | "queue_full"> {
+  mode: "approve" | "lookup" = "approve",
+): Promise<AgentNetworkPreparedInvite | "queue_full" | "invalid_request" | "already_member" | "connect_owner"> {
   type Prepared = AgentNetworkMembershipUpdate & {
+    mls_epoch?: number;
     invite: AgentNetworkInvite;
     welcome: string;
     ratchet_tree: string;
@@ -2662,21 +2675,30 @@ export async function prepareAgentNetworkInvite(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       network_id: networkId,
-      key_package: keyPackage,
+      [mode === "lookup" ? "receipt_for_package" : "key_package"]: keyPackage,
       confirmed_relay_uaid: confirmedRelayUaid,
       deliver_invite: confirmedRelayUaid ? true : undefined,
     }),
   });
+  if (mode === "lookup" && result.status !== 200) throw new Error("Invite unavailable");
   if (!result.ok) {
-    if (confirmedRelayUaid && result.status === 429) {
+    if (result.status === 400 || result.status === 409 || (confirmedRelayUaid && result.status === 429)) {
       const payload: unknown = await result.json();
-      if (payload && typeof payload === "object" && "error" in payload &&
-          payload.error === "network_membership_outbox_full") return "queue_full";
+      if (payload && typeof payload === "object" && "error" in payload) {
+        if (result.status === 400 && payload.error === "network_mls_key_package_invalid") return "invalid_request";
+        if (result.status === 409 && payload.error === "network_mls_member_exists") return "already_member";
+        if (confirmedRelayUaid && result.status === 409 && payload.error === "broker_pairing_required") return "connect_owner";
+        if (result.status === 429 && payload.error === "network_membership_outbox_full") return "queue_full";
+      }
     }
     throw new Error("Invite failed");
   }
   const response = await result.json() as Prepared;
+  if (response.network_id !== networkId || response.invite?.network_id !== networkId ||
+      !response.welcome || !response.ratchet_tree || !response.mls_material_signature ||
+      !response.commit || !response.mls_commit_signature) throw new Error("Incomplete invite");
   return {
+    epoch: response.mls_epoch,
     relayEnabled: response.relay_enabled === true,
     inviteQueued: response.invite_queued === true,
     relayQueued: response.relay_queued !== false,
@@ -2694,12 +2716,17 @@ export async function prepareAgentNetworkInvite(
   };
 }
 
-export async function applyAgentNetworkMembershipUpdate(update: AgentNetworkMembershipUpdate): Promise<{ mls_epoch: number }> {
-  return readJson("/v1/agent-network/commits", {
+export async function applyAgentNetworkMembershipUpdate(update: AgentNetworkMembershipUpdate) {
+  const result = await readJson<{ network_id: string; state: string; mls_epoch: number; deduplicated?: boolean }>("/v1/agent-network/commits", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(update),
+    signal: AbortSignal.timeout(15000),
   });
+  if (result.network_id !== update.network_id || result.state !== "committed" || !Number.isSafeInteger(result.mls_epoch)) {
+    throw new Error("Unconfirmed membership update");
+  }
+  return result;
 }
 
 export function refreshAgentNetworkKeys(networkId: string, epoch: number) {
@@ -2710,6 +2737,32 @@ export function refreshAgentNetworkKeys(networkId: string, epoch: number) {
       body: JSON.stringify({ network_id: networkId, mls_epoch: epoch }),
     },
   );
+}
+
+export type ClusterDevice = { member_index: number; code: string };
+
+export async function clusterDevices(networkId: string) {
+  const query = new URLSearchParams({ network_id: networkId, devices: "1" });
+  const result = await readJson<{ network_id: string; epoch: number; local: string; peers: ClusterDevice[] }>(
+    `/v1/agent-network/membership-updates?${query}`, { signal: AbortSignal.timeout(15000) });
+  const valid = (code: unknown) => typeof code === "string" && /^[a-f0-9]{24}$/.test(code);
+  if (result.network_id !== networkId || !Number.isSafeInteger(result.epoch) || !valid(result.local) ||
+      !Array.isArray(result.peers) || result.peers.some(peer => !valid(peer.code) || !Number.isSafeInteger(peer.member_index))) {
+    throw new Error("Invalid Cluster devices");
+  }
+  return result;
+}
+
+export async function removeClusterDevice(networkId: string, epoch: number, device: ClusterDevice) {
+  const result = await readJson<{ network_id: string; state: string; mls_epoch: number }>(
+    "/v1/agent-network/members/remove", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ network_id: networkId, epoch, member_index: device.member_index,
+        device_code: device.code, request_id: crypto.randomUUID() }),
+    });
+  if (result.state !== "member_removed" || result.network_id !== networkId || result.mls_epoch !== epoch + 1) {
+    throw new Error("Removal not confirmed");
+  }
 }
 
 export async function listAgentNetworkMembershipUpdates(networkId: string): Promise<{
