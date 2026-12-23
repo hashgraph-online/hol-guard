@@ -14,6 +14,8 @@ How much of a block or a cut the model sees depends on the app. Pi, Oh My Pi and
 
 CIGAR adds to a prompt and takes nothing away: when it is on, each prompt you send gets the few parts of your project that match it, with the file and lines each part came from. CIGAR itself leaves your prompt, the chat and tool output as they are.
 
+In Codex, the first prompt after the app shortened a chat to a summary gets one more thing: the agent's own closing answers from before the summary. Codex's summary keeps your messages and drops the agent's answers, so a finding from an earlier job would be lost. Guard reads the answers from the session file Codex names in its hook, takes only those of turns that changed no file, hands back at most 4,000 characters, and keeps no copy.
+
 Never trimmed to save tokens, in any version:
 
 - command, test and build output;
@@ -46,7 +48,7 @@ The hook cut the tool output the model saw (13% on Codex, 30% on Claude Code), b
 | With Guard, 5 pairs | $1.05 | $0.59 | -44% | -19%, -54% |
 | Without Guard, 4 pairs | $1.06 | $0.55 | -48% | -33%, -62% |
 
-What it cost in quality: with the limit Codex passed 179 of 236 checked tasks, without it 192. A gap that size can come from chance, but it can also be real. Three of the chats with Guard also asked for facts stated once, early in the chat. Codex used 29 of those 30 facts with the limit and all 30 without it.
+What it cost in quality: with the limit Codex passed 179 of 236 checked tasks, without it 192. A gap that size can come from chance, but it can also be real. Three of the chats with Guard also asked for facts stated once, early in the chat. Codex used 29 of those 30 facts with the limit and all 30 without it. Those were facts the user had stated. What only the agent had found out was lost more often: a later job that needed such a finding passed 6 of 16 times after a summary. Since Guard hands the agent's earlier answers back it passed 24 of 28 times. This is one job on one benchmark, measured on 2026-12-23.
 
 Expect less on real work. These chats were long, and many of their tasks had nothing to do with each other. A chat that never reaches 60,000 tokens does not change at all. A smaller limit is not better: 45,000 saved 2 to 3 points more, and an earlier test at 30,000 barely changed the bill, because Codex summed up often and read files again at full price each time.
 
