@@ -86,7 +86,7 @@ fn the_recorder_writes_steps_in_the_order_they_were_let_through() {
             actions.iter().map(site).collect::<Vec<_>>()
         })
     };
-    super::super::call::flush_for_test();
+    super::super::call::flush_records_for_test();
     let listed = sites().expect("every step is written before the barrier");
     let newest_first: Vec<_> = (0..12)
         .rev()

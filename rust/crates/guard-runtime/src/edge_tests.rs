@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "edge_fixture_cleanup.rs"]
+mod fixture_cleanup;
+
 static EDGE_FIXTURE_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 #[path = "edge_transition_tests.rs"]
@@ -148,22 +151,9 @@ pub(crate) fn evaluate_isolated(envelope: GuardHookEnvelopeV2) -> Result<Vec<u8>
     let guard_home = std::path::PathBuf::from(&envelope.source.guard_home);
     let result = validate_envelope_shape(&envelope)
         .and_then(|_| evaluate_validated_envelope(envelope, None, None, (), false));
-    crate::browser_live::call::flush_for_test();
-    remove_fixture(&guard_home);
+    crate::browser_live::call::flush_records_for_test();
+    fixture_cleanup::remove_fixture(&guard_home);
     result
-}
-
-/// Tries again while a writer that is still finishing adds files.
-fn remove_fixture(guard_home: &std::path::Path) {
-    for _ in 0..50 {
-        match std::fs::remove_dir_all(guard_home) {
-            Err(error) if error.kind() == std::io::ErrorKind::DirectoryNotEmpty => {
-                std::thread::sleep(std::time::Duration::from_millis(20));
-            }
-            removed => return removed.expect("remove edge generation fixture"),
-        }
-    }
-    panic!("edge generation fixture kept filling up");
 }
 
 #[test]

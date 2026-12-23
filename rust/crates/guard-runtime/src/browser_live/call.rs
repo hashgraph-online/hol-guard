@@ -5,7 +5,7 @@ use std::sync::mpsc::{sync_channel, SyncSender};
 use std::sync::OnceLock;
 
 use guard_command::browser_first_party_drivers::{
-    first_party_server_driver, BROWSERBASE_DRIVER_ID,
+    first_party_cloud_provider, first_party_server_driver,
 };
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 use serde_json::{json, Map, Value};
@@ -38,38 +38,58 @@ enum Record {
     Seen(Call),
     Acted(Call),
     #[cfg(test)]
-    Barrier(std::sync::mpsc::Sender<()>),
+    Barrier(SyncSender<()>),
 }
-
-static RECORDER: OnceLock<SyncSender<Record>> = OnceLock::new();
 
 /// Hands `record` to the one thread that writes them, so a session's steps are listed in the order
 /// Guard let them through.
 fn record_soon(record: Record) {
-    let recorder = RECORDER.get_or_init(|| {
+    let _ = recorder().try_send(record);
+}
+
+static RECORDER: OnceLock<SyncSender<Record>> = OnceLock::new();
+
+fn recorder() -> &'static SyncSender<Record> {
+    RECORDER.get_or_init(|| {
         let (sender, records) = sync_channel(MAX_WAITING);
         let _ = std::thread::Builder::new()
             .name("guard-browser-strip".to_owned())
             .spawn(move || records.iter().for_each(|record: Record| record.write()));
         sender
-    });
-    let _ = recorder.try_send(record);
+    })
 }
 
-/// Test fixtures must not remove a home while queued writes can still open it.
-/// A FIFO barrier observes completion of earlier records, including store close.
+/// Wait for records already enqueued before removing their synthetic test home.
+/// The same FIFO consumer processes the barrier only after earlier stores have
+/// been closed. Production never waits for this best-effort recorder.
 #[cfg(test)]
-pub(crate) fn flush_for_test() {
+pub(crate) fn flush_records_for_test() {
+    use std::sync::mpsc::TrySendError;
+    use std::time::{Duration, Instant};
+
     let Some(recorder) = RECORDER.get() else {
         return;
     };
-    let (done, completion) = std::sync::mpsc::channel();
-    recorder
-        .send(Record::Barrier(done))
-        .expect("queue browser recorder barrier");
-    completion
-        .recv_timeout(std::time::Duration::from_secs(10))
-        .expect("complete queued browser records");
+    let (done, received) = sync_channel(1);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut barrier = Record::Barrier(done);
+    loop {
+        match recorder.try_send(barrier) {
+            Ok(()) => break,
+            Err(TrySendError::Full(record)) => {
+                assert!(
+                    Instant::now() < deadline,
+                    "browser recorder queue did not drain"
+                );
+                barrier = record;
+                std::thread::yield_now();
+            }
+            Err(TrySendError::Disconnected(_)) => panic!("browser recorder disconnected"),
+        }
+    }
+    received
+        .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+        .expect("browser recorder did not finish queued fixture rows");
 }
 
 impl Record {
@@ -79,7 +99,7 @@ impl Record {
             Self::Seen(call) | Self::Acted(call) => call,
             #[cfg(test)]
             Self::Barrier(done) => {
-                let _ = done.send(());
+                let _ = done.try_send(());
                 return;
             }
         };
@@ -90,7 +110,7 @@ impl Record {
             Self::Seen(call) => call.seen(&store.connection, now),
             Self::Acted(call) => call.acted_in(&store.connection, now),
             #[cfg(test)]
-            Self::Barrier(_) => unreachable!("barrier does not open a store"),
+            Self::Barrier(_) => unreachable!("barrier already handled"),
         };
     }
 }
@@ -146,19 +166,19 @@ impl Call {
             "site": site,
         }))
         .ok()?;
-        let hosted = named("mcp_server_name").and_then(first_party_server_driver)
-            == Some(BROWSERBASE_DRIVER_ID);
-        let browser = if hosted {
-            "provider"
-        } else {
-            named("profile_mode").unwrap_or("unknown")
+        let provider = named("mcp_server_name")
+            .and_then(first_party_server_driver)
+            .and_then(first_party_cloud_provider);
+        let browser = match provider {
+            Some(provider) => format!("{}{provider}", strip::PROVIDER_PREFIX),
+            None => named("profile_mode").unwrap_or("unknown").to_owned(),
         };
         Some(Self {
             guard_home: guard_home.to_owned(),
             key,
             harness: harness.to_owned(),
             route,
-            browser: browser.to_owned(),
+            browser,
             site,
             verb: verb(intent),
             digest: guard_policy_snapshot::digest_bytes(&bytes),
