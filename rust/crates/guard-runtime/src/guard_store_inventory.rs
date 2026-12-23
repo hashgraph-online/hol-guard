@@ -96,7 +96,7 @@ fn inventory_payload(row: &Map<String, Value>) -> StoreResult<Value> {
 }
 
 /// Python `str(value)` for the text columns this table declares NOT NULL.
-fn cell_text(row: &Map<String, Value>, key: &str) -> Value {
+pub(crate) fn cell_text(row: &Map<String, Value>, key: &str) -> Value {
     match row.get(key) {
         Some(Value::String(text)) => Value::from(text.as_str()),
         Some(Value::Null) | None => Value::from("None"),

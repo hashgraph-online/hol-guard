@@ -306,6 +306,32 @@ fn items(args: &Map<String, Value>) -> KindResult {
     Ok(json!({ "items": items.into_values().collect::<Vec<_>>() }))
 }
 
+/// Build from the same complete, ordered inventory view without crossing the transport.
+pub(crate) fn build_from_store(
+    mut args: Map<String, Value>,
+    mut table: Vec<Value>,
+    stored: Vec<Value>,
+) -> KindResult {
+    if table.len() > MAX_ROWS || stored.len() > MAX_ROWS {
+        return Err(ERR_INVALID);
+    }
+    let kept = aibom::union_indices(&table, &stored);
+    if table.len().saturating_add(kept.len()) > MAX_ROWS {
+        return Err(ERR_INVALID);
+    }
+    let mut kept = kept.into_iter().peekable();
+    table.extend(stored.into_iter().enumerate().filter_map(|(index, row)| {
+        if kept.peek() == Some(&index) {
+            kept.next();
+            Some(row)
+        } else {
+            None
+        }
+    }));
+    args.insert("rows".to_owned(), Value::Array(table));
+    build(&args)
+}
+
 pub(crate) fn dispatch(kind: &str, args: &Value) -> KindResult {
     let args = args_object(args)?;
     match kind {

@@ -45,6 +45,8 @@ from .fleet_posture_tools import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from ..config import GuardConfig
     from ..harness_context import HarnessContext
     from ..store import GuardStore
@@ -137,6 +139,33 @@ def policy_section(store: GuardStore, acknowledgement: Mapping[str, object] | No
 # --------------------------------------------------------------------------- build
 
 
+def _native_inventory_owner(store: GuardStore) -> bool:
+    from ..native_runtime import native_runtime_status
+    from ..store import GuardStore
+
+    if type(store) is not GuardStore:
+        return False
+    # The native store contract only accepts the direct, initialized store in
+    # this home. Keep other store modes on the existing inventory route.
+    if (
+        store._guard_source != "default"
+        or store._daemon_managed_schema
+        or not store.guard_home.is_absolute()
+        or store.path != store.guard_home / "guard.db"
+        or store.path.is_symlink()
+        or not store.path.is_file()
+    ):
+        return False
+    status = native_runtime_status()
+    return bool(
+        status.available
+        and status.compatible
+        and status.identity is not None
+        and status.capabilities is not None
+        and "native-fleet-posture-store-projection-v1" in status.capabilities.features
+    )
+
+
 def build_fleet_posture_state(
     store: GuardStore,
     harnesses: Iterable[str],
@@ -165,7 +194,8 @@ def build_fleet_posture_state(
     hash_key = load_hash_key(store, now_text)
     from .fleet_posture_aibom import fleet_inventory_rows
 
-    rows = projected_rows(fleet_inventory_rows(store))
+    native_inventory = _native_inventory_owner(store)
+    rows = None if native_inventory else projected_rows(fleet_inventory_rows(store))
     diagnostics_cache = DiagnosticsCache(store, now=now, ttl_seconds=settings.diagnostics_ttl_seconds)
     tools: list[dict[str, object]] = []
     for harness in harnesses:
@@ -175,32 +205,53 @@ def build_fleet_posture_state(
         if diagnostics is None:
             continue
         tools.append(tool_row(harness=harness, diagnostics=diagnostics, store=store, config=config))
-    diagnostics_cache.save()
+    if not native_inventory:
+        diagnostics_cache.save()
 
     # Runtime identities are detail: a minimal report leaves them out.
+    runtime_cache_writes: list[Callable[[], None]] = []
     runtimes = (
-        runtimes_section(store, settings.context, hash_key=hash_key, now=now, ttl_seconds=settings.runtimes_ttl_seconds)
+        runtimes_section(
+            store,
+            settings.context,
+            hash_key=hash_key,
+            now=now,
+            ttl_seconds=settings.runtimes_ttl_seconds,
+            defer_cache_write=runtime_cache_writes.append if native_inventory else None,
+        )
         if detail
         else None
     )
-    built = native_runner_authority(
-        "fleet_posture_build",
-        {
-            "rows": rows,
-            "hash_key": hash_key.decode("utf-8"),
-            "last": chunked_last(last),
-            "now": now.isoformat(),
-            "force_full": bool(force_full),
-            "detail": bool(detail),
-            "max_payload_bytes": MAX_PAYLOAD_BYTES,
-            "client": client_facts(store, settings.runtime),
-            "machine": machine_section(include_os_version=detail, hash_key=hash_key),
-            "policy": policy_section(store, acknowledgement),
-            "runtimes": runtimes,
-            "tools": tools,
-        },
-        store_home(store),
-    )
+    request = {
+        "hash_key": hash_key.decode("utf-8"),
+        "last": chunked_last(last),
+        "now": now.isoformat(),
+        "force_full": bool(force_full),
+        "detail": bool(detail),
+        "max_payload_bytes": MAX_PAYLOAD_BYTES,
+        "client": client_facts(store, settings.runtime),
+        "machine": machine_section(include_os_version=detail, hash_key=hash_key),
+        "policy": policy_section(store, acknowledgement),
+        "runtimes": runtimes,
+        "tools": tools,
+    }
+    if native_inventory:
+        built = store._native_store_call("fleet_posture_build_from_store", request)
+        if (
+            not isinstance(built, dict)
+            or set(built) != {"payload", "next_state", "mode", "payload_bytes", "advanced_inventory"}
+            or not isinstance(built["payload"], dict)
+            or not isinstance(built["next_state"], dict)
+            or not isinstance(built["mode"], str)
+            or type(built["payload_bytes"]) is not int
+            or type(built["advanced_inventory"]) is not bool
+        ):
+            raise RuntimeError("native fleet inventory projection returned no complete answer")
+        diagnostics_cache.save()
+        for save in runtime_cache_writes:
+            save()
+    else:
+        built = native_runner_authority("fleet_posture_build", {**request, "rows": rows}, store_home(store))
     return FleetPostureBuild(
         payload=built["payload"],
         next_state=committed_state(last, built["next_state"]),
