@@ -23,6 +23,51 @@ for (const devicePicker of [true, false]) test(`Swarm opens the agent picker wit
   expect(calls).toEqual([]);
 });
 
+test("messaging finish sends both approvals for the compared pair", async ({ page }) => {
+  const { calls } = await openNetwork(page);
+  const local = "synthetic-local-card", peer = "synthetic-peer-card";
+  const comparison = "c".repeat(64), localReceipt = "A".repeat(86), peerReceipt = "B".repeat(86);
+  const setupCalls: unknown[] = [];
+  let connected = false;
+  await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
+    enabled: true, enrollment_auth: "cloud_dpop_v1", networks: 1,
+    local_networks: [{ network_id: "alpha", display_name: "Labs", can_invite: true, mls_epoch: 1,
+      messaging_setup: true, context_recipients: connected ? [{ key_id: "peer", uaid: "uaid:aid:fixture" }] : [] }],
+  } }));
+  await page.route("**/v1/agent-network/setup-messaging", route => {
+    const body = route.request().postDataJSON();
+    setupCalls.push(body);
+    if (body.action === "start") return route.fulfill({ json: { card: local } });
+    if (body.action === "review") return route.fulfill({ json: { comparison } });
+    if (body.action === "confirm") return route.fulfill({ json: { receipt: localReceipt } });
+    expect(body).toEqual({ action: "finish", network_id: "alpha", local, peer, comparison,
+      local_receipt: localReceipt, receipt: peerReceipt });
+    connected = true;
+    return route.fulfill({ json: { connected: true, peer: "peer" } });
+  });
+  await page.goto("/clusters/alpha?guardDaemon=http://127.0.0.1:4175");
+  await page.getByRole("button", { name: "Connect devices" }).click();
+  await page.getByRole("button", { name: "Set up messaging" }).click();
+  await page.getByLabel("Other device’s contact card").fill(peer);
+  await page.getByRole("button", { name: "Check cards" }).click();
+  await expect(page.getByRole("button", { name: "Connect this device" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Codes match · Approve" }).click();
+  const finish = page.getByRole("button", { name: "Connect this device" });
+  const other = page.getByLabel("Other device’s approval");
+  await other.fill(localReceipt);
+  await expect(finish).toBeDisabled();
+  await other.fill(peerReceipt);
+  await finish.click();
+  await expect(page.getByText(/This device is ready/)).toBeVisible();
+  expect(setupCalls).toEqual([
+    { action: "start", network_id: "alpha" },
+    { action: "review", network_id: "alpha", local, peer },
+    { action: "confirm", network_id: "alpha", local, peer, comparison },
+    { action: "finish", network_id: "alpha", local, peer, comparison, local_receipt: localReceipt, receipt: peerReceipt },
+  ]);
+  expect(calls).toEqual([]);
+});
+
 for (const identified of [true, false]) test(`the local task composer respects the launch identity (identified=${identified})`, async ({ page }) => {
   const { calls } = await openNetwork(page);
   const agent = makeAgent({ agent_ref: selection.agent_ref });

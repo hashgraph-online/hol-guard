@@ -254,10 +254,14 @@ test("previous API-key references stay local and oversized quotes cannot be acce
   } }));
   await openTab("Agents");
   const panel = page.getByRole("region", { name: "Add an agent to a Cluster" });
-  const earlierReceipt = page.locator("details").filter({ hasText: "Earlier registration saved on this device" });
-  await earlierReceipt.getByText("Earlier registration saved on this device").click();
-  await expect(earlierReceipt.getByText("Registration ID " + runtimeId)).toBeVisible();
-  await expect(earlierReceipt).not.toContainText("Private old name");
+  const earlierReceipt = page.locator("details").filter({ has: page.getByText("Earlier registration saved on this device", { exact: true }) });
+  await expect(earlierReceipt).toHaveCount(1);
+  const reference = earlierReceipt.getByText("Registration ID " + runtimeId, { exact: true });
+  await expect(reference).toHaveCount(1);
+  await expect(reference).toBeHidden();
+  await earlierReceipt.getByText("Earlier registration saved on this device", { exact: true }).click();
+  await expect(reference).toBeVisible();
+  await expect(page.locator("body")).not.toContainText("Private old name");
   await earlierReceipt.getByRole("button", { name: "Check earlier registration" }).click();
   await expect(earlierReceipt.getByText("Earlier registration is pending.")).toBeVisible();
   await panel.getByLabel("Managed agent").selectOption(selection.agent_ref);

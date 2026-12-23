@@ -614,6 +614,7 @@ fn dashboard_network_payload_allowed(path: &str, body: &Value) -> bool {
                 "local",
                 "peer",
                 "comparison",
+                "local_receipt",
                 "receipt",
             ]),
             _ => false,
@@ -772,6 +773,22 @@ fn dashboard_broker_requests_keep_paid_and_link_payloads_separate() {
         assert!(dashboard_network_payload_allowed(path, &allowed), "{path}");
         assert!(!dashboard_network_payload_allowed(path, &refused), "{path}");
     }
+}
+
+#[cfg(test)]
+#[test]
+fn agent_network_dashboard_messaging_finish_requires_both_approval_fields() {
+    let path = "/v1/agent-network/setup-messaging";
+    let mut finish = json!({
+        "network_id": "fixture", "action": "finish", "local": "card-a", "peer": "card-b",
+        "comparison": "pair", "local_receipt": "approval-a", "receipt": "approval-b"
+    });
+    assert!(dashboard_network_payload_allowed(path, &finish));
+    finish.as_object_mut().unwrap().remove("local_receipt");
+    assert!(!dashboard_network_payload_allowed(path, &finish));
+    finish["local_receipt"] = json!("approval-a");
+    finish.as_object_mut().unwrap().remove("receipt");
+    assert!(!dashboard_network_payload_allowed(path, &finish));
 }
 
 #[cfg(test)]
