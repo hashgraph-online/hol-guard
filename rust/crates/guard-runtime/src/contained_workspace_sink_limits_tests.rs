@@ -77,6 +77,33 @@ fn writable_memory_leaves_room_for_the_isolates_of_a_worker_pool() {
 }
 
 #[test]
+fn a_node_run_keeps_the_usual_address_space_where_its_own_bounds_do_not_hold() {
+    let bounds = |refused: &[(Resource, u64)]| {
+        let mut held = Vec::new();
+        let bounded = bound_node_memory(1, |resource, requested| {
+            let holds = !refused
+                .iter()
+                .any(|(name, bytes)| *name as u32 == resource as u32 && *bytes == requested);
+            if holds {
+                held.push((resource as u32, requested));
+            }
+            holds
+        });
+        (bounded, held)
+    };
+    let data = (Resource::RLIMIT_DATA, 1);
+    let wide = (Resource::RLIMIT_AS, RESERVED_BYTES);
+    let usual = (Resource::RLIMIT_AS, ADDRESS_SPACE_BYTES);
+    let named = |(resource, requested): (Resource, u64)| (resource as u32, requested);
+    assert_eq!(bounds(&[]), (true, vec![named(data), named(wide)]));
+    // The wide address space is never set without the bound on writable memory.
+    assert_eq!(bounds(&[data]), (true, vec![named(usual)]));
+    assert_eq!(bounds(&[wide]), (true, vec![named(data), named(usual)]));
+    // A run that no bound holds for does not start.
+    assert_eq!(bounds(&[data, usual]), (false, vec![]));
+}
+
+#[test]
 fn only_a_run_that_may_start_node_gets_its_memory_bounds() {
     let argv = |text: &str| ["bash", "-c", text].map(str::to_owned).to_vec();
     let directory = tempfile::tempdir().unwrap();

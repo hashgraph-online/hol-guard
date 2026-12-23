@@ -55,11 +55,12 @@ fn writable_bytes(processors: u64) -> u64 {
     ADDRESS_SPACE_BYTES + ISOLATE_BYTES * processors.clamp(*ISOLATES.start(), *ISOLATES.end())
 }
 
-/// Bound writable memory in place of the address space.
-fn bound_writable_memory() -> bool {
-    let processors = std::thread::available_parallelism().map_or(1, |count| count.get() as u64);
-    enforce(Resource::RLIMIT_DATA, writable_bytes(processors))
-        && enforce(Resource::RLIMIT_AS, RESERVED_BYTES)
+/// Bound a Node run's memory: what it can write, in place of its address space.
+/// Where that bound does not hold, the address space of every other run is the
+/// bound, so a run that never starts Node goes on as it would without it.
+fn bound_node_memory(writable: u64, mut enforce: impl FnMut(Resource, u64) -> bool) -> bool {
+    (enforce(Resource::RLIMIT_DATA, writable) && enforce(Resource::RLIMIT_AS, RESERVED_BYTES))
+        || enforce(Resource::RLIMIT_AS, ADDRESS_SPACE_BYTES)
 }
 
 /// `words`, the argv of a project sandbox's backend, named for the launcher
@@ -99,11 +100,12 @@ fn may_start_node(workspace: &Path, argv: &[String]) -> bool {
 
 /// Lower this process's limits for the sandboxed command, with `ceiling`
 /// processes and, when `node`, a Node run's memory bounds on Linux. `false`
-/// when the Node bounds could not be enforced.
+/// when no bound on a Node run's memory could be enforced.
 pub(super) fn apply(ceiling: u64, node: bool) -> bool {
     lower(Resource::RLIMIT_CPU, CPU_SECONDS);
     if node && cfg!(target_os = "linux") {
-        if !bound_writable_memory() {
+        let processors = std::thread::available_parallelism().map_or(1, |count| count.get() as u64);
+        if !bound_node_memory(writable_bytes(processors), enforce) {
             return false;
         }
     } else {
