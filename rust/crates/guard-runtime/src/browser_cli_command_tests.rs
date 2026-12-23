@@ -1,11 +1,12 @@
 //! BPN-T087: a command-line browser driver's command, judged through the whole pre-tool chain.
 
-use super::{join, judged_payload, DRIVER_PACK, PACK_MATCH};
+use super::{join, judged_payload, note_verdict, DRIVER_PACK, PACK_MATCH};
 use crate::edge::evaluate_pre_tool_chain;
 use crate::hook_direct::saved_decision::review_request::browser::{browser_intent, HookLaunch};
 use crate::policy_enforcement::tests::{policy, snapshot};
 use crate::policy_enforcement::AdmittedPolicySnapshot;
 use guard_contracts::{GuardHookEnvelopeV2, PreToolActionTypeV1, PreToolResultV1};
+use guard_policy_snapshot::EffectiveNativePolicyV3;
 use serde_json::{json, Value};
 
 /// A Guard home, a user home and a project of one test.
@@ -52,7 +53,15 @@ impl Desk {
     }
 
     fn judge(&self, session: &str, command: &str) -> PreToolResultV1 {
-        let mut policy = policy("allow");
+        self.judge_under(session, command, policy("allow"))
+    }
+
+    fn judge_under(
+        &self,
+        session: &str,
+        command: &str,
+        mut policy: EffectiveNativePolicyV3,
+    ) -> PreToolResultV1 {
         policy
             .risk_actions
             .insert("mcp_dangerous_tool".into(), "require-reapproval".into());
@@ -151,6 +160,36 @@ fn a_session_with_no_seen_start_asks() {
         desk.action("s1", "playwright-cli -s=other snapshot"),
         "allow"
     );
+}
+
+#[test]
+fn a_setting_that_makes_every_command_ask_stands() {
+    let open = "playwright-cli open https://example.com";
+    let mut subprocess = policy("allow");
+    subprocess.subprocess_action = "review".into();
+    let mut execution = policy("allow");
+    execution
+        .risk_actions
+        .insert("execution".into(), "review".into());
+    for asking in [subprocess, execution] {
+        let desk = Desk::new();
+        assert_ne!(desk.judge_under("s1", open, asking).minimum_action, "allow");
+        // The held command started nothing, so the next one has no known browser.
+        assert_ne!(desk.action("s1", "playwright-cli snapshot"), "allow");
+    }
+}
+
+#[test]
+fn only_the_final_answer_records_a_started_browser() {
+    let open = "playwright-cli open https://example.com";
+    for (answer, quiet) in [("allow", true), ("warn", true), ("review", false)] {
+        let desk = Desk::new();
+        let mut verdict = Desk::new().judge("s1", open);
+        verdict.minimum_action = answer.into();
+        note_verdict(&desk.envelope("s1", open), "claude-code", &verdict);
+        let after = desk.action("s1", "playwright-cli snapshot");
+        assert_eq!(after == "allow", quiet, "{answer}: {after}");
+    }
 }
 
 #[test]

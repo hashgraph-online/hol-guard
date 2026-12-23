@@ -173,9 +173,16 @@ fn cli_launch(
 ) -> Option<Option<ServerLaunch>> {
     let call = cli_browser_call(payload)?;
     let guard_home = guard_command::browser_guard_origin::current_guard_home();
+    let folder = browser_cli_session::command_folder(payload, cwd, home_dir);
     Some(guard_home.and_then(|guard_home| {
-        let mode =
-            browser_cli_session::profile_mode(&guard_home, harness, payload, cwd, home_dir, &call);
+        let mode = browser_cli_session::profile_mode(
+            &guard_home,
+            harness,
+            payload,
+            folder.as_deref(),
+            home_dir,
+            &call,
+        );
         browser_cli_session::launch(mode)
     }))
 }

@@ -114,6 +114,7 @@ pub(crate) fn evaluate_pre_tool_chain(
 ) -> Result<PreToolResultV1, String> {
     envelope.recording_only = only_recorded(envelope, harness, event_name);
     let evaluated = judge_pre_tool(envelope, harness, event_name, policy_snapshot)?;
+    crate::browser_cli_command::note_verdict(envelope, harness, &evaluated);
     // Read again: a pause given while an earlier check blocked the call left no refusal of its own.
     envelope.recording_only = only_recorded(envelope, harness, event_name) && !refused(&evaluated);
     Ok(evaluated)

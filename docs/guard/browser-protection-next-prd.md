@@ -456,7 +456,7 @@ If you continue: Guard keeps asking one by one.
 
 ## 12. Edge-case matrix
 
-Status on 2026-12-14. **Live**: a case in `ci/gauntlet/browser.json` exercises it. **Code**: code or a profile typing was found, but no live case. **Gap**: no handling was found by a keyword search of the browser code, or it is a recorded open note, or a deliberate refusal that causes friction. Phase 0 confirms every Gap by reproduction before anything is built for it.
+Status on 2026-12-14. **Live**: a Gauntlet case in `ci/gauntlet/browser.json` or `ci/gauntlet/scenarios.json` exercises it. **Code**: code or a profile typing was found, but no live case. **Gap**: no handling was found by a keyword search of the browser code, or it is a recorded open note, or a deliberate refusal that causes friction. Phase 0 confirms every Gap by reproduction before anything is built for it.
 
 | # | Case | Today | Note | Closed by |
 | --- | --- | --- | --- | --- |

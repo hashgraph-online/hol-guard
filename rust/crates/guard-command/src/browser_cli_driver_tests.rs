@@ -176,6 +176,8 @@ fn a_package_runner_starts_the_same_driver() {
         "npx playwright cli",
         "npx -y @playwright/cli@latest",
         "bunx @playwright/cli",
+        "npx @playwright/cli@0.1.2-beta.1",
+        "npx playwright@^1.50 cli",
     ] {
         let call = read_command(&format!("{start} -s=shop click e3")).expect(start);
         assert_eq!(call.driver, CliDriver::PlaywrightCli, "{start}");
@@ -195,11 +197,17 @@ fn a_command_guard_cannot_read_whole_keeps_its_shell_review() {
         "playwright-cli upload $FILE",
         "playwright-cli upload docs/{a,b}.pdf",
         "playwright-cli upload docs/*.pdf",
+        "playwright-cli upload docs/page?.pdf",
         "PLAYWRIGHT_CLI_SESSION=x playwright-cli click e3",
         "playwright-cli snapshot > page.yml",
         // Another program, or a file of that name.
         "./playwright-cli click e3",
         "npx playwright test",
+        // A package of the same name from somewhere else.
+        "npx agent-browser@file:./tool click @e1",
+        "npx agent-browser@npm:other click @e1",
+        "npx agent-browser@ click @e1",
+        "npx @playwright/cli@https://example.com/x.tgz click e3",
         "echo playwright-cli click e3",
         // Subcommands and flags Guard does not know.
         "playwright-cli kill-all",
@@ -249,6 +257,10 @@ fn a_command_says_whose_browser_it_starts() {
         ),
         (
             "agent-browser --args --no-sandbox open https://example.com",
+            CliLaunch::Unread,
+        ),
+        (
+            "agent-browser --new-option=1 open https://example.com",
             CliLaunch::Unread,
         ),
         ("agent-browser connect 9222", CliLaunch::Own),

@@ -133,7 +133,7 @@ pub fn read_command(command: &str) -> Option<CliBrowserCall> {
     }
 }
 
-/// Whether an unquoted `*`, `[` or `{` could make the shell pass other words than the ones written.
+/// Whether an unquoted `*`, `?`, `[` or `{` could make the shell pass other words than the ones written.
 fn shell_would_expand(command: &str) -> bool {
     let (mut single, mut double) = (false, false);
     let mut characters = command.chars();
@@ -144,7 +144,7 @@ fn shell_would_expand(command: &str) -> bool {
             }
             '\'' if !double => single = !single,
             '"' if !single => double = !double,
-            '*' | '[' | '{' if !single && !double => return true,
+            '*' | '?' | '[' | '{' if !single && !double => return true,
             _ => {}
         }
     }
@@ -165,7 +165,7 @@ fn driver_words(words: &[String]) -> Option<(CliDriver, &[String])> {
         }
         let (package, after) = rest.split_first()?;
         rest = after;
-        program = package_name(package);
+        program = package_name(package)?;
         if program == "playwright" {
             let (subcommand, after) = rest.split_first()?;
             return (subcommand == "cli").then_some((CliDriver::PlaywrightCli, after));
@@ -178,12 +178,19 @@ fn driver_words(words: &[String]) -> Option<(CliDriver, &[String])> {
     }
 }
 
-/// `@scope/name@1.2` without its version.
-fn package_name(package: &str) -> &str {
-    match package.rfind('@') {
-        Some(at) if at > 0 => &package[..at],
-        _ => package,
-    }
+/// `@scope/name@1.2` without its version or tag. `None` when what follows the name points somewhere
+/// else, such as `name@file:folder` or `name@npm:other`: that is another program under this name.
+fn package_name(package: &str) -> Option<&str> {
+    let Some(at) = package.get(1..)?.find('@').map(|at| at + 1) else {
+        return Some(package);
+    };
+    let version = &package[at + 1..];
+    let registry = !version.is_empty()
+        && version.chars().all(|character| {
+            character.is_ascii_alphanumeric()
+                || matches!(character, '.' | '-' | '+' | '^' | '~' | '_')
+        });
+    registry.then_some(&package[..at])
 }
 
 /// A command's words after the program, split into plain words and options.
@@ -231,6 +238,13 @@ impl Words {
         self.options.iter().any(|(name, value)| {
             names.contains(&name.as_str()) && value.as_deref() != Some("false")
         })
+    }
+
+    /// Whether every option is one of `switches` or `valued`.
+    fn only(&self, switches: &[&str], valued: &[&str]) -> bool {
+        self.options
+            .iter()
+            .all(|(name, _)| switches.contains(&name.as_str()) || valued.contains(&name.as_str()))
     }
 
     /// Takes the last value of an option out, with every other use of it.

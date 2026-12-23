@@ -229,7 +229,7 @@ pub(super) fn read(words: &[String]) -> Option<CliBrowserCall> {
 fn launch(command: &str, words: &Words) -> CliLaunch {
     if command == "connect" || words.has(OWN_BROWSER) {
         CliLaunch::Own
-    } else if words.has(UNREAD_LAUNCH) {
+    } else if words.has(UNREAD_LAUNCH) || !words.only(SWITCHES, VALUED) {
         CliLaunch::Unread
     } else if matches!(command, "open" | "goto" | "navigate") {
         CliLaunch::Throwaway
