@@ -85,7 +85,20 @@ pub(super) fn prepare_inline(input: &Input) -> Result<Value, RestrictedPytestErr
     } else {
         &plan["command"][0]
     };
-    let mut command = vec![started.as_str().unwrap().to_owned()];
+    let started = started
+        .as_str()
+        .filter(|path| {
+            plan["allowed_executables"]
+                .as_array()
+                .is_some_and(|allowed| allowed.iter().any(|entry| entry.as_str() == Some(*path)))
+        })
+        .ok_or_else(|| {
+            RestrictedPytestError::new(
+                PYTEST_SANDBOX_UNAVAILABLE_REASON_CODE,
+                "Native inline preparation did not authorize its launch executable.",
+            )
+        })?;
+    let mut command = vec![started.to_owned()];
     command.extend(runtime);
     command.extend_from_slice(&argv[index..]);
     plan["profile_version"] = json!(if node {
