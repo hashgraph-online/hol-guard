@@ -150,7 +150,11 @@ fn resolve(request: &Request) -> Result<Value, &'static str> {
         "settings_policy_view" => crate::guard_config_settings_view::view(
             request.postures.as_ref().ok_or(INVALID)?,
             request.facts.as_ref().ok_or(INVALID)?,
-            &request.watch.as_ref().ok_or(INVALID)?.harness_watch_entered_at,
+            &request
+                .watch
+                .as_ref()
+                .ok_or(INVALID)?
+                .harness_watch_entered_at,
         ),
         "watch_auto_revert_deadlines" => {
             let watch = request.watch.as_ref().ok_or(INVALID)?;

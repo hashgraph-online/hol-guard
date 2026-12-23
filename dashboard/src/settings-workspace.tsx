@@ -90,6 +90,7 @@ import type {
   GuardSettings,
   GuardSettingsExport,
   GuardSettingsPayload,
+  GuardPulseSettingsPayload,
 } from "./guard-types";
 import { SettingsSectionShell } from "./settings/settings-section-shell";
 import { SettingsFormSection, SettingsSelectRow, SettingsToggleRow } from "./settings/settings-row-primitives";
@@ -1329,9 +1330,9 @@ export function SettingsWorkspace({ onApprovalGateChange, performSettingsWrite =
     }
   }, [totpActionPassword, approvalGateTotpCode, onApprovalGateChange]);
 
-  const handlePulseSettingsPayload = useCallback((payload: GuardSettingsPayload) => {
-    const normalized = normalizeSettingsPayload(payload);
-    const nextGate = normalized.settings.approval_gate;
+  const handlePulseSettingsPayload = useCallback((payload: GuardPulseSettingsPayload) => {
+    // Confirmation can return only the committed gate when settings projection fails.
+    const nextGate = "settings" in payload ? normalizeSettingsPayload(payload).settings.approval_gate : payload.approval_gate;
     if (!nextGate) return;
     setState((current) => current.kind === "ready"
       ? { ...current, payload: { ...current.payload, settings: { ...current.payload.settings, approval_gate: nextGate } } }

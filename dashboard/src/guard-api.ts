@@ -73,6 +73,7 @@ import type {
   SupplyChainRepairResult,
   SupplyChainSnapshot,
   GuardSettingsPayload,
+  GuardPulseConfirmation,
   GuardSettingsExport,
   GuardHarnessPosturePatch,
   GuardSettings,
@@ -5365,7 +5366,7 @@ export async function pollApprovalGatePulse(requestId: string): Promise<{ status
 export async function confirmApprovalGatePulseEnrollment(payload: {
   request_id: string;
   cooldown_seconds: 0 | 900 | 3600;
-}): Promise<GuardSettingsPayload & { pulse_recovery_code: string }> {
+}): Promise<GuardPulseConfirmation> {
   return readJson("/v1/approval-gate/pulse/confirm", {
     method: "POST",
     headers: { "Content-Type": "application/json" },

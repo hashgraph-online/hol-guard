@@ -294,3 +294,60 @@ test("Authenticator proof submits once with Enter and stays guarded while pendin
     releaseRequest();
   }
 });
+
+// The resident has committed Pulse before returning either response shape.
+// Exercise the actual built Dashboard route; all requests are synthetic.
+for (const reduced of [true, false]) {
+  test(`Pulse confirmation keeps its one-time recovery code with ${reduced ? "reduced" : "full"} settings`, async ({ page }) => {
+    const runtimeErrors: string[] = [];
+    page.on("pageerror", (error) => runtimeErrors.push(error.message));
+    await mountSettingsFixture(page);
+    const gate = { ...gatedSettingsPayload.settings.approval_gate, pulse_enabled: true, pulse_cooldown_seconds: 0 };
+    const actions: string[] = [];
+    await page.route("**/v1/approval-gate/pulse/enroll", async (route) => {
+      const body = route.request().postDataJSON();
+      const authorize = body.step === "authorize";
+      actions.push(authorize ? "authorize" : "enroll");
+      await route.fulfill({ json: authorize ? { status: "authorized", expires_at: "2099-01-01T00:00:00Z" } : {
+        ...gatedSettingsPayload,
+        pulse_enrollment: {
+          status: "pending", request_id: "synthetic-pulse-request", match_code: "SYNTH1",
+          yid_hint: "yid_…", decide_by: "2099-01-01T00:00:00Z",
+        },
+      } });
+    });
+    await page.route("**/v1/approval-gate/pulse/poll", async (route) => {
+      actions.push("poll");
+      await route.fulfill({ json: { status: "approved" } });
+    });
+    await page.route("**/v1/approval-gate/pulse/confirm", async (route) => {
+      actions.push("confirm");
+      await route.fulfill({ json: {
+        ...(reduced ? { approval_gate: gate } : {
+          ...gatedSettingsPayload,
+          settings: { ...gatedSettingsPayload.settings, approval_gate: gate },
+        }),
+        pulse_recovery_code: "synthetic-once",
+      } });
+    });
+
+    await page.goto(`/settings?${DAEMON}&section=approval`);
+    await expect(page.getByRole("tabpanel", { name: "Approval gate settings" })).toBeVisible();
+    await page.getByRole("button", { name: /Approval gate/ }).click();
+    await page.getByRole("button", { name: "Set up Pulse" }).click();
+    const setup = page.getByRole("dialog", { name: "Set up Yanez Pulse" });
+    await setup.getByLabel("Approval password").fill("synthetic-password");
+    await setup.getByRole("button", { name: "Continue", exact: true }).click();
+    await setup.getByLabel("YID agent key").fill("yak_synthetic");
+    await setup.getByRole("button", { name: "Continue", exact: true }).click();
+    // The UI polls at its ordinary ten-second cadence.
+    await expect(setup.getByText("synthetic-once", { exact: true })).toBeVisible({ timeout: 20000 });
+    await expect(setup.getByRole("button", { name: "Close Pulse setup" })).toBeHidden();
+    await setup.getByRole("button", { name: "I saved it" }).click();
+    await expect(setup).not.toBeVisible();
+    await expect(page.getByText("synthetic-once", { exact: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Turn off Pulse" })).toBeVisible();
+    expect(actions).toEqual(["authorize", "enroll", "poll", "confirm"]);
+    expect(runtimeErrors).toEqual([]);
+  });
+}

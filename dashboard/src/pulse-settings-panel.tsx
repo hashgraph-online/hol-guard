@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type ChangeEvent } from "react";
 import { ActionButton, SectionLabel, Tag } from "./approval-center-primitives";
 import { disableApprovalGatePulse, recoverApprovalGatePulse, setApprovalGatePulseShowCommand } from "./guard-api";
-import type { GuardApprovalGatePublicConfig, GuardSettingsPayload } from "./guard-types";
+import type { GuardApprovalGatePublicConfig, GuardPulseSettingsPayload, GuardSettingsPayload } from "./guard-types";
 import { PulseSetupModal, pulseCooldownLabel } from "./pulse-setup-modal";
 import { SettingsToggleRow } from "./settings/settings-row-primitives";
 
@@ -24,7 +24,7 @@ export function pulseShowsCommand(gateConfig: GuardApprovalGatePublicConfig | nu
 type PulseSettingsPanelProps = {
   gateConfig: GuardApprovalGatePublicConfig | null;
   savedGateConfig: GuardApprovalGatePublicConfig | null;
-  onSettingsPayload: (payload: GuardSettingsPayload) => void;
+  onSettingsPayload: (payload: GuardPulseSettingsPayload) => void;
   onSetupOpenChange?: (open: boolean) => void;
 };
 

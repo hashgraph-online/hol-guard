@@ -1118,6 +1118,10 @@ export type GuardSettingsPayload = {
   protection_capabilities?: GuardProtectionCapability[];
 };
 
+/** Pulse enrollment can commit even when the settings view cannot be built. */
+export type GuardPulseSettingsPayload = GuardSettingsPayload | { approval_gate: GuardApprovalGatePublicConfig };
+export type GuardPulseConfirmation = GuardPulseSettingsPayload & { pulse_recovery_code: string };
+
 export type GuardNotificationSetupResult = {
   platform: string;
   supported: boolean;

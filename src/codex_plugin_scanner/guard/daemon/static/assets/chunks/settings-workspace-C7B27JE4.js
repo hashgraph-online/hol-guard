@@ -529,6 +529,16 @@ function TotpEnrollmentQrPanel({ enrollment }) {
     ] })
   ] }) });
 }
+function presentPulseConfirmation(confirmation, showRecovery, applySettings, refreshFailed) {
+  const { pulse_recovery_code: recovery2, ...settings } = confirmation;
+  showRecovery(recovery2);
+  try {
+    applySettings(settings);
+  } catch {
+    refreshFailed();
+  }
+  return recovery2;
+}
 function boxWithin(inner, outer) {
   return inner.top >= outer.top && inner.bottom <= outer.bottom;
 }
@@ -812,12 +822,19 @@ function PulseSetupModal(props) {
         },
         verifying: () => setStep("verifying"),
         confirm: async (requestId) => {
-          const { pulse_recovery_code: recovery2, ...settings } = await confirmApprovalGatePulseEnrollment({
+          const confirmation = await confirmApprovalGatePulseEnrollment({
             request_id: requestId,
             cooldown_seconds: cooldown
           });
-          props.onSettingsPayload(settings);
-          return recovery2;
+          return presentPulseConfirmation(
+            confirmation,
+            (recovery2) => {
+              setRecoveryCode(recovery2);
+              setStep("recovery");
+            },
+            props.onSettingsPayload,
+            () => setError("Pulse is on. Save your recovery code, then reload settings to see the updated state.")
+          );
         }
       });
       if (code === null) return;
@@ -931,6 +948,7 @@ function PulseSetupModal(props) {
         /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 font-mono text-lg tracking-wider text-brand-dark", children: recoveryCode }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-xs text-slate-600", children: "Guard will not show it again." })
       ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(ErrorNote, { message: error }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { onClick: props.onClose, children: "I saved it" })
     ] }) : null
   ] }) });
@@ -8338,8 +8356,7 @@ function SettingsWorkspace({ onApprovalGateChange, performSettingsWrite = writeS
     }
   }, [totpActionPassword, approvalGateTotpCode, onApprovalGateChange]);
   const handlePulseSettingsPayload = reactExports.useCallback((payload) => {
-    const normalized = normalizeSettingsPayload(payload);
-    const nextGate = normalized.settings.approval_gate;
+    const nextGate = "settings" in payload ? normalizeSettingsPayload(payload).settings.approval_gate : payload.approval_gate;
     if (!nextGate) return;
     setState((current) => current.kind === "ready" ? { ...current, payload: { ...current.payload, settings: { ...current.payload.settings, approval_gate: nextGate } } } : current);
     setDraft((current) => current ? { ...current, approval_gate: nextGate } : current);

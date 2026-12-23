@@ -98,7 +98,9 @@ def settings_policy_view(config: GuardConfig) -> dict[str, object]:
     # Hand-built config objects can carry values outside their annotation.
     # Preserve the old per-read error/representation behavior for those.
     if (
-        not all(isinstance(k, str) and isinstance(v, str) for k, v in overrides.items())
+        not all(
+            isinstance(k, str) and isinstance(v, str) and v in VALID_PROTECTION_POSTURES for k, v in overrides.items()
+        )
         or not all(isinstance(k, str) and isinstance(v, str) for k, v in stamps.items())
         or type(config.watch_auto_revert_hours) is not int
         or not -(2**63) <= config.watch_auto_revert_hours < 2**63

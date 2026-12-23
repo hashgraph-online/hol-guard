@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -88,6 +90,16 @@ def test_matching_but_unknown_posture_is_rejected(monkeypatch):
         bridge.settings_policy_view(_config())
 
 
+def test_invalid_hand_built_watch_override_uses_legacy_before_dispatch(monkeypatch):
+    config = replace(_config(), protection_posture="watch", mode="observe", harness_postures={"codex": "bogus"})
+    old = {"harness_postures_effective": {"codex": "bogus"}}
+    monkeypatch.setattr(bridge, "_legacy", lambda selected: old if selected is config else pytest.fail("wrong config"))
+    monkeypatch.setattr(
+        bridge, "resolve_optional_guard_config", lambda *a, **k: pytest.fail("unsupported combined input")
+    )
+    assert bridge.settings_policy_view(config) is old
+
+
 def test_combined_oversize_selects_legacy_before_spawn(monkeypatch):
     status = SimpleNamespace(
         available=True,
@@ -121,7 +133,8 @@ def test_optional_read_checks_actual_feature_before_spawn_and_never_retries(monk
     monkeypatch.setattr(native_runtime, "native_runtime_status", lambda **_: status)
     calls = []
 
-    def spawn(text, path, sha, deadline):
+    def spawn(text, path, sha, deadline, *, share_failure):
+        assert share_failure is True
         calls.append((json.loads(text), path, sha))
         if case == "error":
             raise ConfigFileTrustError("native_guard_config_invalid")
@@ -137,6 +150,69 @@ def test_optional_read_checks_actual_feature_before_spawn_and_never_retries(monk
     assert len(calls) == (1 if case in {"current", "error"} else 0)
     if calls:
         assert calls[0][1] == status.identity.path and calls[0][2] == status.identity.sha256
+
+
+def test_optional_concurrent_invalid_dispatch_is_shared_not_retried(monkeypatch):
+    status = SimpleNamespace(
+        available=True,
+        compatible=True,
+        identity=SimpleNamespace(path=Path("/synthetic/optional-flight"), sha256="9" * 64),
+        capabilities=SimpleNamespace(features=(native.GUARD_CONFIG_RESOLVE_FEATURE, bridge.SETTINGS_VIEW_FEATURE)),
+    )
+    monkeypatch.setattr(native_runtime, "native_runtime_status", lambda **_: status)
+    leader_started = threading.Event()
+    waiter_joined = threading.Event()
+    calls = []
+    original_flight = native._Flight
+
+    class ObserveWait:
+        def __init__(self):
+            self.event = threading.Event()
+
+        def wait(self, timeout):
+            waiter_joined.set()
+            return self.event.wait(timeout)
+
+        def set(self):
+            self.event.set()
+
+    def flight():
+        current = original_flight()
+        current.done = ObserveWait()
+        return current
+
+    def failed_dispatch(*_args):
+        calls.append("native")
+        leader_started.set()
+        assert waiter_joined.wait(2), "waiter must have joined the same flight"
+        raise ConfigFileTrustError("native_guard_config_invalid")
+
+    monkeypatch.setattr(native, "_Flight", flight)
+    monkeypatch.setattr(native, "_spawn_resolve", failed_dispatch)
+
+    def read():
+        with pytest.raises(ConfigFileTrustError, match="native_guard_config_invalid"):
+            native.resolve_optional_guard_config(
+                "settings_policy_view", {"fixture": "flight"}, feature=bridge.SETTINGS_VIEW_FEATURE
+            )
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        leader = pool.submit(read)
+        assert leader_started.wait(2)
+        waiter = pool.submit(read)
+        leader.result(timeout=4)
+        waiter.result(timeout=4)
+    assert calls == ["native"]
+
+    # Not a persistent failure cache: a subsequent independent request can
+    # observe a repaired runtime, and required reads retain their old retry policy.
+    monkeypatch.setattr(native, "_spawn_resolve", lambda *_: _answer())
+    assert (
+        native.resolve_optional_guard_config(
+            "settings_policy_view", {"fixture": "flight"}, feature=bridge.SETTINGS_VIEW_FEATURE
+        )
+        == _answer()
+    )
 
 
 def exercise_real_settings_view(tmp_path, monkeypatch, *, current):
@@ -190,6 +266,20 @@ def exercise_real_settings_view(tmp_path, monkeypatch, *, current):
         assert list(actual["harness_postures_effective"]) == list(expected["harness_postures_effective"])
         assert calls == (["settings_policy_view"] if current else ["harness_postures", "risk_actions"])
         calls.clear()
+
+    # Hand-built values cannot enter via the validated native config loader,
+    # but the existing display route accepted this value; retain its result.
+    invalid = replace(base, protection_posture="watch", mode="observe", harness_postures={"codex": "bogus"})
+    with native._MEMO_LOCK:
+        native._RESOLVE_MEMO.clear()
+    expected = bridge._legacy(invalid)
+    effective = expected["harness_postures_effective"]
+    assert isinstance(effective, dict) and effective["codex"] == "bogus"
+    calls.clear()
+    with native._MEMO_LOCK:
+        native._RESOLVE_MEMO.clear()
+    assert bridge.settings_policy_view(invalid) == expected
+    assert calls == ["harness_postures", "risk_actions"]
 
 
 def test_real_current_settings_view(native_hook_force, tmp_path, monkeypatch):

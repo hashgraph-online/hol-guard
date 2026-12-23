@@ -50,11 +50,12 @@ _MEMO_LOCK = threading.Lock()
 class _Flight:
     """One in-progress native load that concurrent identical loads wait on."""
 
-    __slots__ = ("config", "done")
+    __slots__ = ("config", "done", "failure_reason")
 
     def __init__(self) -> None:
         self.done = threading.Event()
         self.config: dict[str, Any] | None = None
+        self.failure_reason: str | None = None
 
 
 # Concurrent first loads of one exact configuration (a burst of hook requests
@@ -288,12 +289,15 @@ def resolve_optional_guard_config(op: str, fields: Mapping[str, object], *, feat
         return None
     # Use exactly the identity whose feature was checked. A failed command
     # is never interpreted as old-runtime compatibility.
-    return _resolve_text(request_text, status.identity.path, status.identity.sha256, deadline)
+    return _resolve_text(request_text, status.identity.path, status.identity.sha256, deadline, share_failure=True)
 
 
-def _resolve_text(request_text: str, path: Path, runtime_sha: str, deadline: float) -> dict[str, Any]:
+def _resolve_text(
+    request_text: str, path: Path, runtime_sha: str, deadline: float, *, share_failure: bool = False
+) -> dict[str, Any]:
     # Prefixed so a resolution can never share a flight with a load.
-    key = f"resolve\0{runtime_sha}\0{path}\0{request_text}"
+    scope = "resolve-optional" if share_failure else "resolve"
+    key = f"{scope}\0{runtime_sha}\0{path}\0{request_text}"
     with _MEMO_LOCK:
         cached = _RESOLVE_MEMO.get(key)
         if cached is not None:
@@ -305,12 +309,15 @@ def _resolve_text(request_text: str, path: Path, runtime_sha: str, deadline: flo
             flight = _Flight()
             _FLIGHTS[key] = flight
     if not leader:
-        # Identical resolutions arriving together share one process; a waiter
-        # whose leader failed or outlived its deadline resolves for itself.
-        flight.done.wait(max(0.0, deadline - time.monotonic()))
+        # The existing required-read recovery remains unchanged. Optional
+        # reads share a failed dispatch too; no waiter submits another one.
+        finished = flight.done.wait(max(0.0, deadline - time.monotonic()))
         shared = flight.config
         if shared is not None:
             return cast("dict[str, Any]", json.loads(json.dumps(shared)))
+        if share_failure:
+            reason = flight.failure_reason if finished else None
+            raise ConfigFileTrustError(reason or "native_guard_config_unavailable")
         return _spawn_resolve(request_text, path, deadline)
     try:
         result = _spawn_resolve(request_text, path, deadline)
@@ -320,6 +327,10 @@ def _resolve_text(request_text: str, path: Path, runtime_sha: str, deadline: flo
             while len(_RESOLVE_MEMO) > _MEMO_LIMIT:
                 _RESOLVE_MEMO.popitem(last=False)
         return result
+    except ConfigFileTrustError as error:
+        if share_failure:
+            flight.failure_reason = str(error)
+        raise
     finally:
         with _MEMO_LOCK:
             _FLIGHTS.pop(key, None)

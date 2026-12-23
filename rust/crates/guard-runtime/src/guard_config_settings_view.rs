@@ -39,7 +39,10 @@ pub(crate) fn view(
         }));
     }
     let locked = facts.managed_locked_settings.iter().any(|key| {
-        matches!(key.as_str(), "protection_posture" | "mode" | "security_level" | "harness_postures")
+        matches!(
+            key.as_str(),
+            "protection_posture" | "mode" | "security_level" | "harness_postures"
+        )
     });
     Ok(json!({
         "baseline": baseline,
