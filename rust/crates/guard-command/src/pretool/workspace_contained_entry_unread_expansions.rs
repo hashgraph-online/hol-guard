@@ -6,6 +6,7 @@ impl Lexer<'_> {
     fn nest(&mut self, mut found: Vec<Command>) {
         for command in &mut found {
             command.nested = true;
+            command.substituted = true;
         }
         self.nested.append(&mut found);
     }

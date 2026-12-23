@@ -55,8 +55,7 @@ pub(super) fn reaches_outside(model: &CanonicalCommandV1, place: &Place<'_>) -> 
             })
             .collect()
     };
-    let temp_fixed = !reach::rebinds_private_temp(&model.normalized_text);
-    let home_fixed = !model.normalized_text.contains("HOME");
+    let fixed = crate::pretool::workspace_contained::fixed::Fixed::of(&model.normalized_text);
     let below = cwd::depths(model, place.workspace);
     let targets = overwritten(&model.normalized_text);
     model.segments.iter().enumerate().any(|(index, segment)| {
@@ -75,8 +74,7 @@ pub(super) fn reaches_outside(model: &CanonicalCommandV1, place: &Place<'_>) -> 
                     &super::program_name(segment),
                     place.workspace,
                     &reach::Settled {
-                        temp_fixed,
-                        home_fixed,
+                        fixed,
                         granted: &[],
                         granted_reads: &read(segment, scratch),
                     },

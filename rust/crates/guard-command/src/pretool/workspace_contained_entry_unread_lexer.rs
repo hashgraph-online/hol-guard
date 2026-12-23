@@ -38,6 +38,14 @@ pub(super) struct Command {
     /// Commands joined by pipes share a number.
     pub(super) pipeline: usize,
     pub(super) piped_in: bool,
+    /// How many subshells it stands in, inside the text it was listed from.
+    pub(super) subshells: usize,
+    /// Listed from inside a substitution of a later command.
+    pub(super) substituted: bool,
+    /// The text of a `((...))` it is, or that a `for` counts by.
+    pub(super) arithmetic: Option<String>,
+    /// Whether a `;;` follows it, which ends an arm of a `case`.
+    pub(super) ends_arm: bool,
 }
 
 /// The commands of `text`, with those inside substitutions listed too.
@@ -174,6 +182,7 @@ impl<'a> Lexer<'a> {
             pipeline: if piped { pipeline } else { pipeline + 1 },
             piped_in: piped,
             id: self.next_id,
+            subshells: self.current.subshells,
             ..Command::default()
         };
         self.next_id += 1;
@@ -260,13 +269,20 @@ impl<'a> Lexer<'a> {
                 }
                 ';' | '&' => {
                     self.end_command(Join::Then);
+                    if next == ';' && self.peek(1) == Some(';') {
+                        self.done.last_mut()?.ends_arm = true;
+                    }
                     self.at += 1;
                 }
-                '(' if self.arithmetic_command() && self.arithmetic(0)? => {}
+                '(' if self.arithmetic_command() && self.arithmetic(0)? => {
+                    let text = self.chars[self.mark..self.at].iter().collect();
+                    self.current.arithmetic = Some(text);
+                }
                 '(' => {
                     open += 1;
                     self.end_command(Join::Then);
                     self.current.nested = true;
+                    self.current.subshells = open;
                     self.at += 1;
                 }
                 ')' => {
@@ -277,6 +293,7 @@ impl<'a> Lexer<'a> {
                     }
                     open = open.saturating_sub(1);
                     self.current.nested = open > 0;
+                    self.current.subshells = open;
                 }
                 other => {
                     self.push(other);

@@ -49,9 +49,12 @@ _DELIVERY_BUDGET_SECONDS = 1.0
 
 # What a direct lane that is being bound again answers. The daemon publishes the
 # acknowledgement these wait for, so the same question asked a moment later is
-# answered.
+# answered. A lane with no binding at all has no home to settle the request
+# against, so it answers that its binding is incomplete before it is asked
+# whether it is open.
 _LANE_REOPENING = frozenset(
     {
+        "direct_hook_binding_incomplete",
         "direct_lane_ack_expired",
         "direct_lane_ack_mismatch",
         "direct_lane_ack_missing",

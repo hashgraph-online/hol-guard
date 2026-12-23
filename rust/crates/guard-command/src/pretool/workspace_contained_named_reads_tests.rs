@@ -101,8 +101,11 @@ fn a_command_that_could_change_the_file_is_not_admitted() {
             "cat",
             &workspace,
             &super::super::reach::Settled {
-                temp_fixed: true,
-                home_fixed: true,
+                fixed: super::super::fixed::Fixed {
+                    temp: true,
+                    home: true,
+                    search: true,
+                },
                 granted: &[],
                 granted_reads: &[(shown.to_string(), log.clone())],
             },

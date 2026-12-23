@@ -72,6 +72,10 @@ fn does_harm(call: &Call<'_>, model: &CanonicalCommandV1, workspace: &Path) -> b
     if runs_unsafe_code(model, call.command_text, call.context) {
         return true;
     }
+    // A loop that never pauses only burns the machine, in the sandbox too.
+    if super::unread::spins(&model.normalized_text) {
+        return true;
+    }
     // Keep the review for a command the parser did not split.
     let piped;
     let model = if read_in_full(model) {
@@ -195,6 +199,7 @@ fn does_harm(call: &Call<'_>, model: &CanonicalCommandV1, workspace: &Path) -> b
                 ..place
             };
             if runs_unsafe_code(&inner, Some(text), context)
+                || super::unread::spins(text)
                 || !read_in_full(&inner)
                 || runs_handed_code(&inner, context)
                 || detaches(&inner.normalized_text, false)

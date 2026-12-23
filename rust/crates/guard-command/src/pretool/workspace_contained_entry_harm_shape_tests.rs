@@ -337,3 +337,18 @@ fn a_name_is_found_in_braces_and_behind_a_sign() {
         ],
     );
 }
+
+/// The sandbox keeps a loop from the files outside, not from the processor.
+#[test]
+fn a_loop_that_never_pauses_is_held() {
+    let held = &[
+        "while [ -s notes.txt ]; do if [ -s out/kept.txt ]; then echo ok; sleep 1; break; fi; echo tick; done",
+        "while true; do echo x; done",
+        "bash -c 'while true; do echo x; done'",
+    ];
+    let quiet = &[
+        "while IFS= read -r line; do echo one; done",
+        "while IFS='|' read -r a b; do n=${b:-none}; echo \"$a $n\"; done < notes.txt",
+    ];
+    check("shapes-spins", held, quiet);
+}

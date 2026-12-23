@@ -7028,6 +7028,10 @@
     "expectation": "allow",
     "sha256": "a21e5bcfac7bfa6010721a358557487666b04144c59e9ec5431e79faccc0f05d"
    },
+   "omp-native-shell-json-check-then-search-without-git-metadata": {
+    "expectation": "allow",
+    "sha256": "459cd3a0017dbf3b016d83e69961711a5130dbe91333999ac75e59848a3a67f5"
+   },
    "omp-native-shell-venv-interpreter-link-metadata": {
     "expectation": "allow",
     "sha256": "c82aed915de106515643743125e6eb0ebdf66dab51d5e8d19fd269aedd45fbce"
