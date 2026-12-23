@@ -121,9 +121,10 @@ fn contained(result: &PreToolResultV1, command: &str) {
 }
 
 fn reviewed(result: &PreToolResultV1, command: &str) {
-    assert_eq!(result.decision, "deny", "{command}");
-    assert_eq!(result.minimum_action, "review", "{command}");
-    assert_eq!(result.reason_code, REVIEW, "{command}");
+    let why = format!("{command}: {}", result.reason_code);
+    assert_eq!(result.decision, "deny", "{why}");
+    assert_eq!(result.minimum_action, "review", "{why}");
+    assert_eq!(result.reason_code, REVIEW, "{why}");
 }
 
 #[test]
