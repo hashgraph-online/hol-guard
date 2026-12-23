@@ -45,6 +45,11 @@ on:
       - 'rust/crates/guard-runtime/src/guard_store_local_cli_history_replay.rs'
       - 'rust/crates/guard-runtime/src/guard_store_local_cli_reads.rs'
       - 'rust/crates/guard-runtime/src/guard_store_continuity_write.rs'
+      - 'rust/crates/guard-runtime/src/guard_store_advisory_cache.rs'
+      - 'tests/test_installed_consumer_history.py'
+      - 'tests/test_consumer_history_native.py'
+      - 'src/codex_plugin_scanner/guard/consumer/projection.py'
+      - 'rust/crates/guard-runtime/src/guard_store_consumer_history*.rs'
       - 'tests/test_store_policy_projection.py'
       - 'tests/store_policy_projection_support.py'
       - 'src/codex_plugin_scanner/guard/native_guard_store.py'
@@ -216,6 +221,12 @@ jobs:
             "$installed" -m pytest -q tests/test_installed_extension_control_prepare.py --tb=short
           HOL_GUARD_NATIVE=force HOL_GUARD_MCP_RUNTIME_KIND=previous HOL_GUARD_NATIVE_BINARY="$previous_runtime" \
             "$installed" -m pytest -q tests/test_installed_extension_control_prepare.py --tb=short
+          export HOL_GUARD_HISTORY_INSTALLED_WHEEL="${wheels[0]}"
+          export HOL_GUARD_NATIVE=force
+          HOL_GUARD_HISTORY_RUNTIME_KIND=current HOL_GUARD_NATIVE_BINARY="$current_runtime" \
+            "$installed" -m pytest -q tests/test_installed_consumer_history.py --tb=short
+          HOL_GUARD_HISTORY_RUNTIME_KIND=previous HOL_GUARD_NATIVE_BINARY="$previous_runtime" \
+            "$installed" -m pytest -q tests/test_installed_consumer_history.py --tb=short
       - name: Prove installed macOS current local CLI history replay
         shell: bash
         env:
