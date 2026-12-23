@@ -57,6 +57,12 @@ class StorePolicyIntegrityAdminMixin:
         }
 
     def list_policy_decisions(self, harness: str | None = None) -> list[dict[str, object]]:
+        from .store_policy_projection import project_policy_decisions, projection_available
+
+        if projection_available(self):
+            rows = project_policy_decisions(self, selection={"selection": "list", "harness": harness}, now=_now())
+            if rows is not None:
+                return rows
         query = """
             select decision_id, harness, scope, artifact_id, artifact_hash, workspace, publisher,
                    action, reason, owner, source, expires_at, updated_at,
@@ -112,7 +118,14 @@ class StorePolicyIntegrityAdminMixin:
 
     def get_policy_decision(self, decision_id: int) -> dict[str, object] | None:
         from .store_policy_decision import get_policy_decision_payload
+        from .store_policy_projection import project_policy_decisions, projection_available
 
+        if projection_available(self):
+            rows = project_policy_decisions(
+                self, selection={"selection": "get", "decision_id": decision_id}, now=_now()
+            )
+            if rows is not None:
+                return rows[0] if rows else None
         return get_policy_decision_payload(
             self,
             decision_id=decision_id,
