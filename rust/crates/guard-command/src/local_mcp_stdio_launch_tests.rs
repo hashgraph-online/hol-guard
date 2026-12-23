@@ -31,6 +31,21 @@ fn a_folder_that_is_not_unicode_is_refused_not_renamed() {
     std::fs::create_dir(&odd).unwrap();
     std::fs::write(odd.join("server"), "#!/bin/sh\n").unwrap();
     assert!(resolve_launch_argv("./server", &odd).is_none());
+
+    // A bare executable fallback must also refuse a lossy joined path.
+    let local_name = format!("guard-probe-utf8-test-{}", std::process::id());
+    std::fs::write(odd.join(&local_name), "").unwrap();
+    assert!(resolve_argv_from_tokens(&[local_name], &odd).is_none());
+
+    // A UTF-8 executable with an existing relative argument in this folder
+    // must not receive a different path containing a replacement character.
+    let executable = folder.path().join("utf8-server");
+    std::fs::write(&executable, "").unwrap();
+    let executable = executable.to_str().unwrap().to_owned();
+    assert!(resolve_argv_from_tokens(&[executable.clone(), "server".into()], &odd).is_none());
+    // Nonexistent/literal arguments and flags are still passed unchanged.
+    let tokens = [executable, "missing".into(), "--stdio".into()];
+    assert_eq!(resolve_argv_from_tokens(&tokens, &odd).unwrap(), tokens.to_vec());
 }
 
 #[test]
@@ -59,7 +74,7 @@ fn a_server_that_stops_reading_does_not_outlast_the_deadline() {
     let stop = Arc::new(AtomicBool::new(false));
     let catalog = run_mcp_stdio_probe(&argv, 6.0, None, None, None, &stop);
     assert!(!catalog.complete);
-    // The page was read, so the request that carries its cursor was sent.
+    // The page was read, so the probe advanced to the next request.
     assert_eq!(catalog.pages, 1, "{:?}", catalog.reason);
     assert!(started.elapsed() < Duration::from_secs(20));
 }
