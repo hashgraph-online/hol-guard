@@ -29,11 +29,13 @@ READ_ONLY_TEST_PROFILES = frozenset(
 )
 # Profiles whose plan may grant extra read-only roots: the linked worktree
 # metadata a contained Git reads, whether Git runs directly or from an inline
-# program, or the node_modules a Node tool or build in a linked worktree
-# borrows from its main checkout.
+# program, or the node_modules a Node tool, build or test run in a linked
+# worktree borrows from its main checkout.
 READ_ONLY_ROOT_PROFILES = frozenset(
     {
         GIT_READ_ONLY_PROFILE_VERSION,
+        NODE_TEST_READ_ONLY_PROFILE_VERSION,
+        VITEST_READ_ONLY_PROFILE_VERSION,
         PYTHON_EVAL_READ_ONLY_PROFILE_VERSION,
         NODE_EVAL_READ_ONLY_PROFILE_VERSION,
         NODE_TOOL_READ_ONLY_PROFILE_VERSION,

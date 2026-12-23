@@ -14,6 +14,8 @@ mod admission;
 #[cfg(all(test, target_os = "linux"))]
 mod alias_tests;
 #[cfg(all(test, target_os = "linux"))]
+mod borrowed_packages_tests;
+#[cfg(all(test, target_os = "linux"))]
 mod boundary_tests;
 #[cfg(target_os = "linux")]
 mod capabilities;
