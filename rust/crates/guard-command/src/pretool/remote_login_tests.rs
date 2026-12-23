@@ -214,3 +214,198 @@ fn a_prefixed_command_is_judged_as_the_command_itself() {
         }
     }
 }
+
+/// Each key, agent and tool command with the rule and the permission that own
+/// it. The last permission cannot be turned on ahead of time.
+const KEY_COMMANDS: &[(&str, &str, &str)] = &[
+    (
+        "key-generation",
+        "key-generation",
+        "ssh-keygen -t ed25519 -f key.pem -N ''",
+    ),
+    (
+        "key-file-change",
+        "key-file-change",
+        "ssh-keygen -p -f key.pem",
+    ),
+    (
+        "key-signing",
+        "key-signing",
+        "ssh-keygen -s ca.pem -I example -n deploy key.pub",
+    ),
+    (
+        "key-conversion",
+        "key-conversion",
+        "ssh-keygen -y -f key.pem",
+    ),
+    (
+        "client-status",
+        "client-status",
+        "ssh-keygen -L -f cert.pub",
+    ),
+    ("agent-identity-load", "agent-identity-load", "ssh-add"),
+    (
+        "agent-identity-load",
+        "agent-identity-load",
+        "ssh-add -t 3600 key.pem",
+    ),
+    (
+        "agent-identity-load",
+        "agent-identity-load",
+        "ssh-add --apple-load-keychain",
+    ),
+    ("agent-session", "agent-session", "ssh-agent -s"),
+    ("agent-session", "agent-session", "ssh-agent -k"),
+    ("remote-mount", "remote-mount", "sshfs web-1:/srv ./mnt"),
+];
+
+#[test]
+fn key_and_agent_commands_follow_their_own_permission() {
+    let unset = controls(json!([]));
+    for (rule, name, command) in KEY_COMMANDS {
+        let rule = format!("command.remote.ssh.{rule}");
+        let (action, rules) = decide(&unset, command);
+        assert_eq!(action, "review", "{command}");
+        assert_eq!(rules, [rule], "{command}");
+        let enabled = controls(json!([permission(name, "enabled")]));
+        assert_eq!(decide(&enabled, command).0, "allow", "{command}");
+        let disabled = controls(json!([permission(name, "disabled")]));
+        assert_eq!(decide(&disabled, command).0, "block", "{command}");
+        // The permission for a remote login covers none of them.
+        let login = controls(json!([permission("execution", "enabled")]));
+        assert_eq!(decide(&login, command).0, "review", "{command}");
+    }
+}
+
+#[test]
+fn an_enabled_key_permission_hides_nothing_beside_it() {
+    let names = [
+        "key-generation",
+        "key-file-change",
+        "key-signing",
+        "key-conversion",
+        "client-status",
+        "agent-identity-load",
+        "agent-session",
+        "remote-mount",
+    ];
+    let enabled = controls(json!(names.map(|name| permission(name, "enabled"))));
+    for command in [
+        // A provider library is code this machine loads.
+        "ssh-keygen -t ed25519-sk -w ./provider.so -f key.pem",
+        "ssh-keygen -y -D ./provider.so",
+        "ssh-keygen -yD./provider.so",
+        "ssh-keygen -s ca.pub -D ./provider.so -I example key.pub",
+        "ssh-add -s ./provider.so",
+        "ssh-add key.pem -s ./provider.so",
+        "ssh-add -S ./provider.so key.pem",
+        "ssh-agent -s -P ./provider.so",
+        "ssh-add -D",
+        "ssh-add key.pem -D",
+        "ssh-keygen -R host.example",
+        "sshfs web-1:/srv ./mnt -o ssh_command=./run.sh",
+        "sshfs web-1:/srv ./mnt -ossh_command=./run.sh",
+        "sshfs -F ./custom.conf web-1:/srv ./mnt",
+        // The agent starts the program it is given.
+        "ssh-agent ./run.sh",
+        "ssh-agent rm -rf /",
+        "SSH_ASKPASS=./run.sh ssh-add key.pem",
+        "eval \"$(ssh-agent -s)\"; rm -rf /",
+        "eval \"$(ssh-agent -s)\" && ssh web-1 uptime",
+        "ssh-keygen -t ed25519 -f key.pem && rm -rf /",
+    ] {
+        assert_ne!(decide(&enabled, command).0, "allow", "{command}");
+    }
+}
+
+/// The shell still evaluates what the agent prints, so the start is held for
+/// approval even with the permission on. It used to be refused outright.
+#[test]
+fn an_evaluated_agent_start_is_held_for_approval() {
+    let unset = controls(json!([]));
+    let enabled = controls(json!([permission("agent-session", "enabled")]));
+    let disabled = controls(json!([permission("agent-session", "disabled")]));
+    for command in [
+        "eval \"$(ssh-agent -s)\"",
+        "eval $(ssh-agent)",
+        "eval `ssh-agent`",
+    ] {
+        let (action, rules) = decide(&unset, command);
+        assert_eq!(action, "review", "{command}");
+        assert_eq!(rules, ["command.remote.ssh.agent-session"], "{command}");
+        assert_eq!(decide(&enabled, command).0, "review", "{command}");
+        assert_eq!(decide(&disabled, command).0, "block", "{command}");
+    }
+}
+
+#[test]
+fn an_agent_start_under_another_meaning_stays_refused() {
+    let enabled = controls(json!([permission("agent-session", "enabled")]));
+    for command in [
+        "ssh-agent() { echo id; }; eval \"$(ssh-agent -s)\"",
+        "alias ssh-agent=./run.sh; eval \"$(ssh-agent -s)\"",
+        "PATH=./bin:$PATH; eval \"$(ssh-agent -s)\"",
+        "source ./setup.sh; eval \"$(ssh-agent -s)\"",
+        ". ./setup.sh; eval \"$(ssh-agent -s)\"",
+        "eval \"$(ssh-agent -s; cat run.sh)\"",
+        "eval \"$(ssh-agent ./run.sh)\"",
+        "eval \"$(./ssh-agent -s)\"",
+        "eval \"$(cat run.sh)\"; eval \"$(ssh-agent -s)\"",
+    ] {
+        assert_eq!(decide(&enabled, command).0, "block", "{command}");
+    }
+}
+
+#[test]
+fn a_fan_out_tool_is_named_and_never_covered_by_the_login_permission() {
+    let enabled = controls(json!([
+        permission("execution", "enabled"),
+        permission("configured-execution", "enabled")
+    ]));
+    for command in [
+        "pdsh -w web-1 uptime",
+        "pdsh -w exec:web-1 ./run.sh",
+        "pssh -H web-1 uptime",
+        "et web-1",
+        "plink web-1 uptime",
+    ] {
+        let (action, rules) = decide(&enabled, command);
+        assert_eq!(action, "review", "{command}");
+        assert_eq!(rules, ["command.remote.ssh.fan-out-execution"], "{command}");
+    }
+}
+
+const WRAPPED: &[&str] = &[
+    "setsid ssh web-1 uptime",
+    "setsid -f ssh web-1 uptime",
+    "ionice -c3 ssh web-1 uptime",
+    "ionice -c 2 -n 7 ssh web-1 uptime",
+    "unbuffer ssh web-1 uptime",
+    "script -q /dev/null ssh web-1 uptime",
+    "script -q -c 'ssh web-1 uptime' /dev/null",
+    "watch -n 5 ssh web-1 uptime",
+    "watch 'ssh web-1 uptime'",
+    "flock ./lock ssh web-1 uptime",
+    "ssh-agent ssh web-1 uptime",
+];
+
+#[test]
+fn a_login_behind_a_wrapper_keeps_its_rule_and_its_block() {
+    let unset = controls(json!([]));
+    let enabled = controls(json!([permission("execution", "enabled")]));
+    let disabled = controls(json!([permission("execution", "disabled")]));
+    for command in WRAPPED {
+        let (action, rules) = decide(&unset, command);
+        assert_eq!(action, "review", "{command}");
+        assert!(
+            rules
+                .iter()
+                .any(|rule| rule == "command.remote.ssh.execution"),
+            "{command}: {rules:?}"
+        );
+        // The wrapper does something of its own, so the login permission
+        // does not settle it.
+        assert_eq!(decide(&enabled, command).0, "review", "{command}");
+        assert_eq!(decide(&disabled, command).0, "block", "{command}");
+    }
+}

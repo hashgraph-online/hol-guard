@@ -43,6 +43,8 @@ use super::{rank, rule_floor, CompiledNativeCommandControls};
 use crate::pretool::generic::workspace_redirects;
 use crate::CanonicalCommandV1;
 
+#[path = "native_command_unmodeled_agent_start.rs"]
+mod agent_start;
 #[path = "native_command_unmodeled_bound.rs"]
 mod bound;
 #[path = "native_command_unmodeled_case.rs"]
@@ -111,6 +113,8 @@ mod substitution;
 mod substitution_operands;
 #[path = "native_command_unmodeled_version_query.rs"]
 mod version_query;
+#[path = "native_command_unmodeled_wrapped.rs"]
+mod wrapped;
 #[path = "native_command_unmodeled_written.rs"]
 mod written;
 #[path = "native_command_unmodeled_xargs.rs"]
@@ -255,6 +259,12 @@ impl CompiledNativeCommandControls {
                 transport: command.transport.clone(),
                 extraction_provenance: command.extraction_provenance.clone(),
             }) {
+                return self.observe_command(&bare, deadline, context, environment);
+            }
+        }
+        // `eval "$(ssh-agent -s)"` runs what `ssh-agent -s` runs.
+        if let Some(plain) = agent_start::without_agent_eval(source) {
+            if let Some(bare) = inner::model_of(command, &plain) {
                 return self.observe_command(&bare, deadline, context, environment);
             }
         }
