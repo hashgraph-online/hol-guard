@@ -3,18 +3,41 @@
 from __future__ import annotations
 
 import ast
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..models import Finding, Severity
 from .security_shell_reads import _credential_name
 
 _Imports = dict[str, frozenset[str]]
+_Function = ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda
 
 
 def _merge_bindings(target: _Imports, other: _Imports) -> None:
     for name, bindings in other.items():
-        target[name] = target.get(name, frozenset()) | bindings
+        current = target.get(name)
+        if current != bindings:
+            target[name] = bindings if current is None else current | bindings
+
+
+@dataclass
+class _Scope:
+    imports: _Imports = field(default_factory=dict)
+    definitions: dict[str, _Function] = field(default_factory=dict)
+    lexical: _Scope | None = None
+
+    def branch(self) -> _Scope:
+        return _Scope(self.imports.copy(), self.definitions, self.lexical or self)
+
+
+@dataclass
+class _Fork:
+    statement: ast.If | ast.For | ast.AsyncFor
+
+
+@dataclass
+class _ClassBody:
+    definition: ast.ClassDef
 
 
 @dataclass
@@ -52,10 +75,23 @@ def _key(node: ast.AST, imports: _Imports) -> ast.expr | None:
     return None
 
 
-_Function = ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda
+def _definition_header(node: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef, postponed: bool) -> list[ast.AST]:
+    if isinstance(node, ast.ClassDef):
+        return [*node.decorator_list, *node.bases, *node.keywords]
+    args = node.args
+    header: list[ast.AST] = [*node.decorator_list, *args.defaults, *(v for v in args.kw_defaults if v is not None)]
+    if not postponed:
+        header.extend(
+            p.annotation
+            for p in (*args.posonlyargs, *args.args, *args.kwonlyargs, args.vararg, args.kwarg)
+            if p is not None and p.annotation is not None
+        )
+        if node.returns:
+            header.append(node.returns)
+    return header
 
 
-def _locals(fn: _Function) -> set[str]:
+def _locals(fn: _Function, postponed: bool) -> set[str]:
     args = fn.args
     names = {p.arg for p in (*args.posonlyargs, *args.args, *args.kwonlyargs, args.vararg, args.kwarg) if p}
     external: set[str] = set()
@@ -64,6 +100,7 @@ def _locals(fn: _Function) -> set[str]:
         n = todo.pop()
         if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             names.add(n.name)
+            todo.extend(_definition_header(n, postponed))
             continue
         if isinstance(n, ast.Lambda):
             continue
@@ -78,6 +115,8 @@ def _locals(fn: _Function) -> set[str]:
             names.add(n.asname or n.name.split(".")[0])
         elif isinstance(n, (ast.ExceptHandler, ast.MatchAs, ast.MatchStar)) and n.name:
             names.add(n.name)
+        elif isinstance(n, ast.MatchMapping) and n.rest:
+            names.add(n.rest)
         todo.extend(ast.iter_child_nodes(n))
     return names - external
 
@@ -90,25 +129,27 @@ def python_credential_reads(path: Path, content: str) -> list[Finding]:
     except (SyntaxError, ValueError, RecursionError, OverflowError):
         return []
     locations: set[int] = set()
+    postponed = any(
+        isinstance(s, ast.ImportFrom) and s.module == "__future__" and any(a.name == "annotations" for a in s.names)
+        for s in tree.body
+    )
     # Visit defaults and decorators immediately. Function bodies look up globals
     # when called, so resolve them after the enclosing scope has been visited.
     pending: list[tuple[_Function, _Imports]] = []
-    definitions: dict[tuple[int, str], _Function] = {}
     called: dict[_Function, _Imports] = {}
-    class_scopes: dict[int, _Imports] = {}
-    retained: list[_Imports] = []
-    stack: list[tuple[ast.AST | _Join | _Bind, _Imports]] = [(tree, {})]
+    stack: list[tuple[ast.AST | _Join | _Bind | _Fork | _ClassBody, _Scope]] = [(tree, _Scope())]
     while stack or pending:
         if not stack:
             fn, outer = pending.pop()
             local = outer.copy()
             _merge_bindings(local, called.pop(fn, {}))
-            for name in _locals(fn):
+            for name in _locals(fn, postponed):
                 local.pop(name, None)
-            retained.append(local)
+            scope = _Scope(local)
             body = [fn.body] if isinstance(fn, ast.Lambda) else fn.body
-            stack.extend((child, local) for child in reversed(body))
-        node, imports = stack.pop()
+            stack.extend((child, scope) for child in reversed(body))
+        node, scope = stack.pop()
+        imports = scope.imports
         if isinstance(node, _Bind):
             imports[node.name] = node.bindings
             continue
@@ -117,56 +158,65 @@ def python_credential_reads(path: Path, content: str) -> list[Finding]:
             imports.update(node.body)
             _merge_bindings(imports, node.alternative)
             continue
+        if isinstance(node, _Fork):
+            stmt = node.statement
+            body = scope.branch()
+            other = scope.branch()
+            if isinstance(stmt, ast.If):
+                stack.append((_Join(body.imports, other.imports), scope))
+                stack.extend((s, other) for s in reversed(stmt.orelse))
+            else:
+                stack.extend((s, scope) for s in reversed(stmt.orelse))
+                stack.append((_Join(body.imports, other.imports), scope))
+            stack.extend((s, body) for s in reversed(stmt.body))
+            if isinstance(stmt, (ast.For, ast.AsyncFor)):
+                stack.append((stmt.target, body))
+            continue
+        if isinstance(node, _ClassBody):
+            definition = node.definition
+            child = _Scope(imports.copy(), lexical=scope.lexical or scope)
+            stack.append((ast.Name(id=definition.name, ctx=ast.Store()), scope))
+            stack.extend((s, child) for s in reversed(definition.body))
+            continue
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
-            pending.append((node, class_scopes.get(id(imports), imports)))
+            pending.append((node, (scope.lexical or scope).imports))
             if not isinstance(node, ast.Lambda):
-                definitions[id(imports), node.name] = node
-                stack.append((ast.Name(id=node.name, ctx=ast.Store()), imports))
-                if node.returns:
-                    stack.append((node.returns, imports))
-                stack.extend((expr, imports) for expr in node.decorator_list)
-            stack.append((node.args, imports))
+                scope.definitions[node.name] = node
+                stack.append((ast.Name(id=node.name, ctx=ast.Store()), scope))
+                stack.extend((e, scope) for e in reversed(_definition_header(node, postponed)))
+            else:
+                stack.extend((e, scope) for e in [*node.args.defaults, *(v for v in node.args.kw_defaults if v)])
             continue
         if isinstance(node, ast.ClassDef):
-            scope = imports.copy()
-            retained.append(scope)
-            class_scopes[id(scope)] = class_scopes.get(id(imports), imports)
-            stack.append((ast.Name(id=node.name, ctx=ast.Store()), imports))
-            stack.extend((s, scope) for s in reversed(node.body))
-            stack.extend((e, imports) for e in (*node.keywords, *node.bases, *node.decorator_list))
+            stack.append((_ClassBody(node), scope))
+            stack.extend((e, scope) for e in reversed(_definition_header(node, postponed)))
             continue
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
-            definition = definitions.get((id(imports), node.func.id))
+            definition = scope.definitions.get(node.func.id)
             if definition:
                 _merge_bindings(called.setdefault(definition, {}), imports)
         if isinstance(node, ast.If):
-            # Each alternative starts with the bindings before the conditional.
-            body, other = imports.copy(), imports.copy()
-            retained.extend((body, other))
-            stack.append((_Join(body, other), imports))
-            stack.extend((s, other) for s in reversed(node.orelse))
-            stack.extend((s, body) for s in reversed(node.body))
-            stack.append((node.test, imports))
+            stack.extend([(_Fork(node), scope), (node.test, scope)])
             continue
         if isinstance(node, (ast.For, ast.AsyncFor)):
-            body = imports.copy()
-            retained.append(body)
-            stack.extend((s, imports) for s in reversed(node.orelse))
-            stack.append((_Join(body, imports.copy()), imports))
-            stack.extend((s, body) for s in reversed(node.body))
-            stack.extend([(node.target, body), (node.iter, imports)])
+            stack.extend([(_Fork(node), scope), (node.iter, scope)])
             continue
         if isinstance(node, ast.comprehension):
-            stack.extend((s, imports) for s in reversed(node.ifs))
-            stack.extend([(node.target, imports), (node.iter, imports)])
+            stack.extend((s, scope) for s in reversed(node.ifs))
+            stack.extend([(node.target, scope), (node.iter, scope)])
             continue
         if isinstance(node, ast.AnnAssign) and node.value is None:
-            stack.append((node.annotation, imports))
+            if not postponed:
+                stack.append((node.annotation, scope))
             continue
         if isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del)):
             imports.pop(node.id, None)
-        elif isinstance(node, ast.ExceptHandler) and node.name:
+        elif (isinstance(node, ast.ExceptHandler) and node.name) or (
+            isinstance(node, (ast.MatchAs, ast.MatchStar)) and node.name
+        ):
             imports.pop(node.name, None)
+        elif isinstance(node, ast.MatchMapping) and node.rest:
+            imports.pop(node.rest, None)
         elif isinstance(node, ast.Import):
             for alias in node.names:
                 name = alias.asname or alias.name.split(".")[0]
@@ -190,18 +240,18 @@ def python_credential_reads(path: Path, content: str) -> list[Finding]:
             )
             for target in reversed(targets):
                 stack.append(
-                    (_Bind(target.id, bindings) if bindings and isinstance(target, ast.Name) else target, imports)
+                    (_Bind(target.id, bindings) if bindings and isinstance(target, ast.Name) else target, scope)
                 )
-            stack.append((node.value, imports))
+            stack.append((node.value, scope))
             continue
         if isinstance(node, (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
-            imports = imports.copy()
+            scope = scope.branch()
             stack.extend(
-                (child, imports) for child in ast.iter_child_nodes(node) if not isinstance(child, ast.comprehension)
+                (child, scope) for child in ast.iter_child_nodes(node) if not isinstance(child, ast.comprehension)
             )
-            stack.extend((gen, imports) for gen in reversed(node.generators))
+            stack.extend((gen, scope) for gen in reversed(node.generators))
             continue
-        stack.extend((child, imports) for child in reversed(list(ast.iter_child_nodes(node))))
+        stack.extend((child, scope) for child in reversed(list(ast.iter_child_nodes(node))))
         key = _key(node, imports)
         if isinstance(key, ast.Constant) and isinstance(key.value, str) and _credential_name(key.value):
             locations.add(key.lineno)

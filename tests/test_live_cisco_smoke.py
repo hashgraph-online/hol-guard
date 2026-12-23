@@ -37,12 +37,12 @@ with os.fdopen(fd, "w", encoding="utf-8") as output:
         source = source.replace(
             "files = [1, 2, 3]",
             "with zipfile.ZipFile(sys.argv[1]) as archive:\n"
-            "    files = [archive.read(member).decode() for member in archive.infolist()]",
+            "    files = [archive.read(member).decode().lower() for member in archive.infolist()]",
         )
         if case == "argument":
             source = source.replace("fd = os.open", "files = sys.argv[1]\nfd = os.open")
         elif case == "selector":
-            source = source.replace("archive.read(member).decode()", "7 if archive.read(member) else 7")
+            source = source.replace("archive.read(member).decode().lower()", "7 if archive.read(member) else 7")
         elif case == "native":
             (tmp_path / "zipfile.so").write_bytes(b"")
     elif case == "encoded":

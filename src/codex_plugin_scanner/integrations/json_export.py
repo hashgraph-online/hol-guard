@@ -41,6 +41,14 @@ def _contains_data(value: ast.expr, data: ast.expr) -> bool:
     if isinstance(value, ast.Dict):
         keys = [key.value for key in value.keys if isinstance(key, ast.Constant) and isinstance(key.value, str)]
         return len(set(keys)) == len(value.keys) and any(_contains_data(v, data) for v in value.values)
+    if (
+        isinstance(value, ast.Call)
+        and isinstance(value.func, ast.Attribute)
+        and value.func.attr == "lower"
+        and not value.args
+        and not value.keywords
+    ):
+        return _contains_data(value.func.value, data)
     return (
         isinstance(value, ast.Call)
         and isinstance(value.func, ast.Attribute)
