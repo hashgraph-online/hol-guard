@@ -25,10 +25,11 @@ _PYTHON_EVALUATORS = frozenset(
 _LIMIT = 128 * 1024
 _MAX_FILES = 32
 _MAX_PROJECT_FILES = 1000
+_MAX_PROJECT_SIZE = 8 * 1024 * 1024
 _MAX_DEPTH = 16
 _EVAL_TEXT = re.compile(r"\beval\s*\(")
 _CODE_TEXT = re.compile(r"(?<!\.)\b(?:exec|compile|__import__)\s*\(")
-_EVALUATOR_TEXT = re.compile(rf"\b(?:{'|'.join(sorted(_BUILTIN_MODULES | _PYTHON_EVALUATORS))})\b")
+_EVALUATOR_TEXT = re.compile(rf"\b(?:{'|'.join(sorted(_PYTHON_EVALUATORS))})\b")
 _FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
 
 
@@ -41,14 +42,14 @@ def _reaches_python_code(node: ast.AST) -> bool:
     if isinstance(node, ast.Subscript):
         return isinstance(node.slice, ast.Constant) and node.slice.value in _CODE_NAMES
     if isinstance(node, ast.Constant):
-        return isinstance(node.value, str) and node.value in _BUILTIN_MODULES | _PYTHON_EVALUATORS
+        return isinstance(node.value, str) and node.value in _BUILTIN_MODULES
     if isinstance(node, ast.Import):
         modules = [alias.name for alias in node.names]
     elif isinstance(node, ast.ImportFrom):
         modules = [node.module or "", *(alias.name for alias in node.names)]
     else:
         return False
-    return any(module.partition(".")[0] in _BUILTIN_MODULES | _PYTHON_EVALUATORS for module in modules)
+    return any(module.partition(".")[0] in _BUILTIN_MODULES for module in modules)
 
 
 def _is_library(module: str) -> bool:
@@ -175,21 +176,30 @@ def _names_a_member_eval(node: ast.AST) -> bool:
     return isinstance(node, ast.Name) and node.id == "eval" and not isinstance(node.ctx, ast.Load)
 
 
-def _plugin_runs_python_code(root: Path) -> bool:
-    """Check every Python file, because an object may come from another module of the same plugin."""
+def _plugin_severities(root: Path) -> frozenset[Severity]:
+    """Return the lowered severities a plugin supports, reading every Python file it contains.
+
+    An object may come from another module, so code execution anywhere rules out both severities. A
+    Python expression library rules out only calls that pass it an expression.
+    """
+    supported = {Severity.INFO, Severity.MEDIUM}
+    remaining = _MAX_PROJECT_SIZE
     try:
         paths = list(islice(root.rglob("*.py"), _MAX_PROJECT_FILES + 1))
         if len(paths) > _MAX_PROJECT_FILES:
-            return True
+            return frozenset()
         for path in paths:
             content = read_text_file_within_root(root, path, max_bytes=_LIMIT)
-            if has_source_encoding(content) or _CODE_TEXT.search(content) or _EVALUATOR_TEXT.search(content):
-                return True
+            remaining -= len(content)
+            if remaining < 0 or has_source_encoding(content) or _CODE_TEXT.search(content):
+                return frozenset()
             if any(_reaches_python_code(node) or _names_a_member_eval(node) for node in ast.walk(ast.parse(content))):
-                return True
+                return frozenset()
+            if _EVALUATOR_TEXT.search(content):
+                supported.discard(Severity.MEDIUM)
     except (OSError, SyntaxError, ValueError, RecursionError, OverflowError):
-        return True
-    return False
+        return frozenset()
+    return frozenset(supported)
 
 
 def method_eval_lines(content: str) -> dict[int, Severity]:
@@ -235,7 +245,7 @@ def method_eval_lines(content: str) -> dict[int, Severity]:
 def review_method_evals(root: Path, findings: list[Finding]) -> list[Finding]:
     """Lower critical `eval` matches that the source shows to be calls to a library method."""
     cache: dict[str, dict[int, Severity]] = {}
-    plugin_runs_code: bool | None = None
+    supported: frozenset[Severity] | None = None
     output: list[Finding] = []
     for item in findings:
         path = item.file_path
@@ -252,10 +262,11 @@ def review_method_evals(root: Path, findings: list[Finding]) -> list[Finding]:
                 except (OSError, ValueError):
                     cache[path] = {}
             lines = cache.get(path, {})
-            if Severity.MEDIUM in lines.values():
-                if plugin_runs_code is None:
-                    plugin_runs_code = _plugin_runs_python_code(root)
-                if plugin_runs_code:
+            if lines:
+                if supported is None:
+                    supported = _plugin_severities(root)
+                # The analyzer may report one match for a whole file, so every match must qualify.
+                if not supported.issuperset(lines.values()):
                     lines = {}
             severity = lines.get(item.line_number)
             if severity == Severity.INFO:

@@ -4,7 +4,7 @@ import time
 
 import pytest
 
-from codex_plugin_scanner.integrations import cisco_skill_scanner
+from codex_plugin_scanner.integrations import cisco_skill_scanner, method_eval
 from codex_plugin_scanner.integrations.method_eval import method_eval_lines, review_method_evals
 from codex_plugin_scanner.models import Finding, Severity
 
@@ -143,11 +143,25 @@ def test_python_code_execution_stays_critical(tmp_path, source):
 def test_python_code_in_a_sibling_module_stays_critical(tmp_path, sibling):
     (tmp_path / "helpers.py").write_text(sibling)
     assert _review(tmp_path, "from helpers import load\nload().eval(text)\n") == Severity.CRITICAL
+    if "pandas" not in sibling:
+        assert _review(tmp_path, "from helpers import load\nload().eval()\n") == Severity.CRITICAL
 
 
 def test_harmless_sibling_module_does_not_keep_the_finding_critical(tmp_path):
     (tmp_path / "helpers.py").write_text("import re\n# Reads values through eval.\nPATTERN = re.compile('a')\n")
     assert _review(tmp_path, "import typst\ntypst.Compiler().eval(text)\n") == Severity.MEDIUM
+
+
+def test_model_eval_is_informational_beside_an_expression_library(tmp_path):
+    (tmp_path / "data.py").write_text("import pandas\n")
+    assert _review(tmp_path, "import pandas\nimport torch\nmodel = torch.load(name)\nmodel.eval()\n") == Severity.INFO
+
+
+def test_plugin_with_too_much_source_stays_critical(tmp_path, monkeypatch):
+    monkeypatch.setattr(method_eval, "_MAX_PROJECT_SIZE", 40)
+    assert _review(tmp_path, "model.eval()\n") == Severity.INFO
+    (tmp_path / "helpers.py").write_text("value = 1\n" * 5)
+    assert _review(tmp_path, "model.eval()\n") == Severity.CRITICAL
 
 
 def test_other_findings_are_unchanged(tmp_path):
