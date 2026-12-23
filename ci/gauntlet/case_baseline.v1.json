@@ -8509,6 +8509,10 @@
     "sha256": "6fae635dc161bff0749441384ede93fd09283f5d52b091a9d1faf1a5e146fa04",
     "original": true
    },
+   "approved-retry-output-file-named-by-a-variable": {
+    "expectation": "allow",
+    "sha256": "c89c3f705346cf1d7928c9cbe222b24dfc139f54487e126f1e3c1272da90729a"
+   },
    "approved-retry-logged-write-beside-script-pipe": {
     "expectation": "allow",
     "sha256": "8729ac95c770949cfc551bfceeec157fe382c48de8ab4feb1d74d3501b9732fd",
