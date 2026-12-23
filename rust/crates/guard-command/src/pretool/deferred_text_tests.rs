@@ -348,6 +348,40 @@ fn an_argument_that_spells_a_builtin_is_not_one() {
     }
 }
 
+/// An action spelled like a signal is still the action once a signal follows
+/// it. Alone, the word names the signal and resets the trap.
+#[test]
+fn an_action_named_like_a_signal_is_read() {
+    for (command, action) in [
+        ("trap 'TERM' EXIT; ls", "TERM"),
+        ("trap 'SIGINT' 2; ls", "SIGINT"),
+        ("trap '' INT TERM; trap INT TERM; ls", "INT"),
+        ("bash -c 'trap '' INT TERM'", "INT"),
+        ("echo '' INT TERM$''; trap INT TERM", "INT"),
+    ] {
+        let written = later_text_written_out(command);
+        assert_eq!(written.as_ref().map(Vec::len), Some(1), "{command}");
+        assert!(written.unwrap()[0].ends_with(action), "{command}");
+    }
+    for command in [
+        "trap TERM; ls",
+        "trap EXIT; ls",
+        "trap 15; ls",
+        "trap 15 EXIT; ls",
+        "trap 0 1 2 15; ls",
+        "trap '' INT TERM; ls",
+        "trap \"\" INT TERM; ls",
+        "trap -- '' INT TERM; ls",
+        "trap '' INT TERM; make; trap '' INT TERM",
+    ] {
+        assert_eq!(
+            later_text_written_out(command),
+            Some(Vec::new()),
+            "{command}"
+        );
+    }
+}
+
 /// A quoted `>` at the end of a command opens no redirection, so the next
 /// command's words are not its own.
 #[test]

@@ -157,12 +157,14 @@ fn later_text_written_out(command: &str) -> Option<Vec<String>> {
     let text = super::closed_input::without_line_continuations(command);
     let command_segments = segments(&text);
     let mut actions: Vec<String> = Vec::new();
-    collect(&text, &command_segments, &mut actions)?;
+    let read_as = without_empty_actions(text);
+    collect(&read_as, &segments(&read_as), &mut actions)?;
     // An action may set another one.
     let mut read = 0;
     while read < actions.len() {
         let text = super::closed_input::without_line_continuations(&actions[read]);
-        collect(&text, &segments(&text), &mut actions)?;
+        let read_as = without_empty_actions(text);
+        collect(&read_as, &segments(&read_as), &mut actions)?;
         read += 1;
     }
     actions.retain(|action| !is_plain(action));
@@ -376,13 +378,28 @@ fn trap_action(operands: &[String]) -> Option<&str> {
     if action == "--" {
         action = words.next()?;
     }
-    // An empty action, which ignores the signals, may not be among the words;
-    // the first signal then stands in its place.
+    // A number in the action's place resets the signals named with it. A name
+    // resets its own signal, unless another follows: then it is the action.
     let runs = !action.is_empty()
         && !action.starts_with('-')
-        && !action.bytes().all(|byte| byte.is_ascii_digit())
-        && !is_signal(action);
+        && !is_number(action)
+        && (!is_signal(action) || words.any(is_signal));
     runs.then_some(action)
+}
+
+/// `text` with `trap '' INT` written as `trap - INT`. Neither has an action, but
+/// the empty word is lost when the text is split into words, and the signal
+/// after it would look like one. Only where nothing before it opens a quote.
+fn without_empty_actions(mut text: String) -> String {
+    while let Some(at) = text.find(['\'', '"', '\\', '`', '#', '<']) {
+        let (before, after) = text.split_at(at);
+        let first = before.ends_with("trap ") || before.ends_with("trap -- ");
+        if !first || !["'' ", "\"\" "].iter().any(|word| after.starts_with(word)) {
+            break;
+        }
+        text.replace_range(at..at + 2, "-");
+    }
+    text
 }
 
 /// `operands` without redirections to the null device. The words no longer tell
@@ -413,7 +430,11 @@ const SIGNALS: &[&str] = &[
 ];
 
 fn is_signal(word: &str) -> bool {
-    SIGNALS.contains(&word.strip_prefix("SIG").unwrap_or(word))
+    SIGNALS.contains(&word.strip_prefix("SIG").unwrap_or(word)) || is_number(word)
+}
+
+fn is_number(word: &str) -> bool {
+    !word.is_empty() && word.bytes().all(|byte| byte.is_ascii_digit())
 }
 
 /// Whether the shell runs `action` exactly as it is written here. An expansion
