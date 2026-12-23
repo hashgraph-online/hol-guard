@@ -41,15 +41,31 @@ impl Record {
         )
     }
 
+    fn patch(self) -> Self {
+        let input = "await tools.apply_patch('*** Begin Patch\n*** End Patch')";
+        self.line(
+            "response_item",
+            json!({"type": "custom_tool_call", "name": "exec", "input": input}),
+        )
+    }
+
     fn save(&self, dir: &Path) -> PathBuf {
         let path = dir.join(format!("rollout-2026-12-01T10-00-00-{ID}.jsonl"));
         std::fs::write(&path, &self.0).unwrap();
         path
     }
 
-    fn answers(&self) -> Option<Vec<String>> {
+    fn read(&self) -> Option<Lost> {
         let dir = tempfile::tempdir().unwrap();
-        answers(&self.save(dir.path()), ID)
+        read(&self.save(dir.path()), ID)
+    }
+
+    fn answers(&self) -> Option<Vec<String>> {
+        self.read().map(|lost| lost.answers)
+    }
+
+    fn turn(self) -> Self {
+        self.line("event_msg", json!({"type": "task_started", "turn_id": "t"}))
     }
 }
 
@@ -71,6 +87,42 @@ fn a_summary_gives_back_the_answers_from_before_it() {
             "Renamed the column."
         ])
     );
+}
+
+/// The files say what an edit did, so only findings go back.
+#[test]
+fn an_answer_about_an_edit_stays_out() {
+    let record = Record::default()
+        .turn()
+        .patch()
+        .answer("Added tests in test_cart.py.")
+        .turn()
+        .message("assistant", "I would call tools.apply_patch here")
+        .answer("Densmore was late most often.")
+        .turn()
+        .line(
+            "response_item",
+            json!({"type": "function_call", "name": "apply_patch", "arguments": "{}"}),
+        )
+        .answer("Updated cart.py.")
+        .summary();
+    assert_eq!(record.answers(), texts(&["Densmore was late most often."]));
+}
+
+/// The session's memory starts over once per summary, also when there is no
+/// answer to hand back.
+#[test]
+fn the_first_prompt_after_a_summary_is_told_from_later_ones() {
+    let first = |record: &Record| record.read().map(|lost| lost.first);
+    let edits = Record::default().turn().patch().answer("Updated.");
+    assert_eq!(first(&edits), None);
+    let between = edits.summary();
+    assert_eq!(first(&between), Some(true));
+    assert_eq!(between.answers(), texts(&[]));
+    let within = between.answer("Updated again.").turn();
+    assert_eq!(first(&within), Some(true));
+    let later = within.answer("Updated once more.").turn();
+    assert_eq!(first(&later), Some(false));
 }
 
 /// The chat still holds what was answered after the summary.
@@ -137,21 +189,21 @@ fn only_this_sessions_own_record_is_read() {
     let dir = tempfile::tempdir().unwrap();
     let record = Record::default().answer("First.").summary();
     let path = record.save(dir.path());
-    assert!(answers(&path, ID).is_some());
-    assert!(answers(&path, "019b4c1e-0000-7c52-9f0a-2f7f3c1d5e88").is_none());
-    assert!(answers(&path, "").is_none());
-    assert!(answers(Path::new(path.file_name().unwrap()), ID).is_none());
+    assert!(read(&path, ID).is_some());
+    assert!(read(&path, "019b4c1e-0000-7c52-9f0a-2f7f3c1d5e88").is_none());
+    assert!(read(&path, "").is_none());
+    assert!(read(Path::new(path.file_name().unwrap()), ID).is_none());
     let around = dir.path().join("x/..").join(path.file_name().unwrap());
     std::fs::create_dir(dir.path().join("x")).unwrap();
-    assert!(answers(&around, ID).is_none());
+    assert!(read(&around, ID).is_none());
     let other = dir.path().join(format!("notes-{ID}.jsonl"));
     std::fs::copy(&path, &other).unwrap();
-    assert!(answers(&other, ID).is_none());
+    assert!(read(&other, ID).is_none());
     #[cfg(unix)]
     {
         let link = dir.path().join(format!("rollout-link-{ID}.jsonl"));
         std::os::unix::fs::symlink(&path, &link).unwrap();
-        assert!(answers(&link, ID).is_none());
+        assert!(read(&link, ID).is_none());
     }
 }
 
@@ -186,6 +238,7 @@ fn long_answers_are_cut_and_short_ones_stay_whole() {
     assert!(text.len() > MAX_CHARS * 8 / 10, "{}", text.len());
     assert!(text.starts_with(HEADER), "{text}");
     assert!(text.contains(&format!("\n- {short}\n- é")), "{text}");
+    assert!(text.ends_with(TAIL), "{text}");
     assert_eq!(text.matches("é…").count(), 2);
 }
 

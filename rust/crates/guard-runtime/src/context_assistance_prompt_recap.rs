@@ -1,9 +1,13 @@
-//! Hands a Codex session its own closing answers back once Codex shortened
+//! Hands a Codex session what it found out earlier back once Codex shortened
 //! the chat to a summary. The summary keeps what the user wrote and drops
 //! what the agent answered, so a finding from an earlier job is gone; asked
 //! about it again, the agent searches for files that no longer exist, or
-//! writes a placeholder. The answers stand in the session record Codex names
-//! in the hook's `transcript_path`, and all of them together are short.
+//! writes a placeholder. The closing answers stand in the session record
+//! Codex names in the hook's `transcript_path`.
+//!
+//! Only answers of turns that patched no file go back. A report on an edit
+//! repeats what the files say, and a page of such reports made the agent
+//! copy its latest edits instead of keeping to the rules the user had set.
 //!
 //! The record also says whether a summary's answers were handed back: Codex
 //! stores hook context as a developer message, so Guard's own line after the
@@ -32,11 +36,12 @@ const MAX_CHARS: usize = 4_000;
 const MAX_CONTEXT: usize = 9_800;
 const MIN_CHARS: usize = 600;
 const HEADER: &str = "HOL Guard: Codex shortened this chat to a summary.";
-const LEAD: &str = " Your own closing answers from before that, oldest first, shortened. Use what they say; do not look it up again or ask for it:";
+const LEAD: &str = " Your own closing answers from before that, oldest first, shortened:";
+const TAIL: &str = "\nUse them for what you found or decided. For how to do the work, the user's earlier messages still hold, with every rule they set for later work.";
 
 /// The answers a summary replaced and Guard has not handed back yet. What
 /// earlier prompts of the session were shown went with the summary too, so
-/// the session's memory of it starts over.
+/// on the first prompt after it the session's memory of that starts over.
 pub(super) fn lost(
     response: &Value,
     envelope: &GuardHookEnvelopeV2,
@@ -61,8 +66,10 @@ pub(super) fn lost(
     if !project_context_on(store.guard_home(), &root, harness) {
         return Vec::new();
     }
-    let answers = answers(Path::new(record), &id).unwrap_or_default();
-    if !answers.is_empty() {
+    let Some(Lost { first, answers }) = read(Path::new(record), &id) else {
+        return Vec::new();
+    };
+    if first {
         seen::restarted(&app, &id);
     }
     answers
@@ -76,14 +83,24 @@ pub(super) fn hand_back(response: &mut Value, answers: &[String]) {
     }
 }
 
-/// The agent's closing answers from before the last summary in `record`,
-/// oldest first, or `None` when no summary is waiting for them.
-fn answers(record: &Path, session: &str) -> Option<Vec<String>> {
+/// What the last summary in a session record took away.
+#[derive(Debug, PartialEq)]
+struct Lost {
+    /// No prompt was answered since: this is the first one after it.
+    first: bool,
+    /// The closing answers from before it, oldest first.
+    answers: Vec<String>,
+}
+
+/// What the last summary in `record` took, or `None` when there is none
+/// that Guard has not answered with a note yet.
+fn read(record: &Path, session: &str) -> Option<Lost> {
     let mut record = BufReader::new(open(record, session)?);
     let mut answers: Vec<String> = Vec::new();
-    // Answers after the last summary: the chat still holds them.
-    let mut since = 0;
-    let mut waiting = false;
+    // Answers and turns that ended after the last summary: the chat still
+    // holds those answers.
+    let (mut since, mut turns) = (0, 0);
+    let (mut waiting, mut patched) = (false, false);
     let mut line = Vec::new();
     loop {
         line.clear();
@@ -97,20 +114,31 @@ fn answers(record: &Path, session: &str) -> Option<Vec<String>> {
             continue;
         };
         if kind == "compacted" {
-            (waiting, since) = (true, 0);
-        } else if payload.kind.as_deref() == Some("task_complete") {
-            let answer = payload.last_agent_message.as_deref().map(tidy);
-            if let Some(answer) = answer.filter(|answer| !answer.is_empty()) {
-                answers.push(answer);
-                since += 1;
+            (waiting, since, turns) = (true, 0, 0);
+            continue;
+        }
+        match payload.kind.as_deref() {
+            Some("task_started") => patched = false,
+            Some("custom_tool_call" | "function_call") => patched = true,
+            Some("task_complete") => {
+                turns += 1;
+                let answer = payload.last_agent_message.as_deref().map(tidy);
+                if let Some(answer) = answer.filter(|answer| !patched && !answer.is_empty()) {
+                    answers.push(answer);
+                    since += 1;
+                }
             }
-        } else if payload.role.as_deref() == Some("developer") {
-            waiting = false;
+            _ if payload.role.as_deref() == Some("developer") => waiting = false,
+            _ => {}
         }
     }
     answers.truncate(answers.len() - since);
     answers.drain(..answers.len().saturating_sub(MAX_ANSWERS));
-    waiting.then_some(answers)
+    // The turn a summary fell into ends after it.
+    waiting.then_some(Lost {
+        first: turns < 2,
+        answers,
+    })
 }
 
 /// The parts of one line of the record that say what it is.
@@ -132,17 +160,26 @@ struct Part {
     last_agent_message: Option<String>,
 }
 
-/// Whether a line may be a summary, a closing answer or Guard's own note,
-/// told from its text so the rest of a large record is never parsed.
+/// Whether a line may be a summary, the start or end of a turn, a patch or
+/// Guard's own note, told from its text so the rest of a large record is
+/// never parsed. Quotes inside a value are escaped, so chat text that shows
+/// such a line does not look like one.
 fn may_matter(line: &[u8]) -> bool {
     static KINDS: LazyLock<regex::bytes::Regex> = LazyLock::new(|| {
         let header = regex::escape(HEADER);
-        regex::bytes::Regex::new(&format!(
-            r#""type":\s*"(?:compacted|task_complete)"|{header}"#
+        pattern(&format!(
+            r#""type":\s*"(?:compacted|task_started|task_complete)"|{header}"#
         ))
-        .expect("record line pattern")
     });
-    KINDS.is_match(line)
+    static CALL: LazyLock<regex::bytes::Regex> =
+        LazyLock::new(|| pattern(r#""type":\s*"(?:custom_tool_call|function_call)""#));
+    static PATCH: LazyLock<regex::bytes::Regex> =
+        LazyLock::new(|| pattern(r#""apply_patch"|tools\.apply_patch|\*\*\* Begin Patch"#));
+    KINDS.is_match(line) || CALL.is_match(line) && PATCH.is_match(line)
+}
+
+fn pattern(text: &str) -> regex::bytes::Regex {
+    regex::bytes::Regex::new(text).expect("record line pattern")
 }
 
 /// The end of the record, from a whole line on. Only a regular file that is
@@ -182,13 +219,13 @@ fn note(answers: &[String], room: usize) -> Option<String> {
     if answers.is_empty() || room < MIN_CHARS {
         return None;
     }
-    let room = room - HEADER.len() - LEAD.len();
+    let room = room - HEADER.len() - LEAD.len() - TAIL.len();
     let mut most = room;
     loop {
         let lines: Vec<String> = answers.iter().map(|answer| cut(answer, most)).collect();
         let size: usize = lines.iter().map(|line| line.len() + "\n- ".len()).sum();
         if size <= room {
-            return Some(format!("{HEADER}{LEAD}\n- {}", lines.join("\n- ")));
+            return Some(format!("{HEADER}{LEAD}\n- {}{TAIL}", lines.join("\n- ")));
         }
         most = most * 9 / 10;
     }
