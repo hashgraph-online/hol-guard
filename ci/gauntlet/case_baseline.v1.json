@@ -4221,6 +4221,10 @@
     "expectation": "allow",
     "sha256": "28ec98a4196182e8f149be672ddebd2faa6c2f22c5de394433624baf878be482"
    },
+   "omp-native-loop-exit-status": {
+    "expectation": "allow",
+    "sha256": "cdc4ee014776652ccfdb73d2415aba2feb4c474be3abdc4b17cfafd4c93385c7"
+   },
    "omp-native-capital-named-lookups": {
     "expectation": "allow",
     "sha256": "44a4592b647fea243028f6969bd125bfcebbd713917297c4a57b3dc095ff099d"

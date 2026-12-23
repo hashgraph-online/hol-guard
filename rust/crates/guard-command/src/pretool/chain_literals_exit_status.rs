@@ -154,14 +154,19 @@ pub(super) fn written(receives: Receives, word: &[char], name: &str) -> bool {
     }
 }
 
-/// The pipeline stage's status opening `word` at `at`, written as `0`, and the
-/// index after it, when a command that `receives` its words takes it there.
+/// The status opening `word` at `at`, `$?` or a pipeline stage's, written as
+/// `0`, and the index after it, when a command that `receives` its words takes
+/// it there. `for t in a b; do wc -l $t; echo "rc=$?"; done` prints the same
+/// kind of number `r=$?; echo "rc=$r"` does, yet the loop reader refused every
+/// special parameter, so the whole loop kept a review, or a block with no
+/// approval to give when a step also ran a script.
 pub(super) fn stage_written(
     receives: Receives,
     word: &[char],
     at: usize,
 ) -> Option<(String, usize)> {
-    let length = stage_status(&word[at..])?;
+    let rest = &word[at..];
+    let length = stage_status(rest).or_else(|| rest.starts_with(&['$', '?']).then_some(2))?;
     let written = match receives {
         Receives::Anything => false,
         Receives::Number => unquoted(word).len() == length,
@@ -195,4 +200,30 @@ mod tests;
 /// saved exit status.
 pub(super) fn bindable(name: &str, value: &str) -> bool {
     super::ordinary_shell_variable(name) || (name == "status" && value == EXIT_STATUS)
+}
+
+/// Holds `name` as `value`, or forgets it when the pass cannot know one.
+pub(super) fn bind(
+    bindings: &mut HashMap<String, Binding>,
+    name: String,
+    value: Option<String>,
+    unconditional: bool,
+) -> Option<()> {
+    match value.filter(|value| bindable(&name, value)) {
+        Some(value) => {
+            let exit_status = value == EXIT_STATUS;
+            bindings.insert(
+                name,
+                Binding {
+                    value: if exit_status { "0".to_owned() } else { value },
+                    exit_status,
+                    unconditional,
+                },
+            );
+        }
+        None => {
+            bindings.remove(&name);
+        }
+    }
+    Some(())
 }
