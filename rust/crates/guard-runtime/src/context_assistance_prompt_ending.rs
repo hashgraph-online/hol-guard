@@ -2,6 +2,7 @@
 //! turns on it.
 use super::seen::{self, Session, Span};
 use super::{add_context, context_len, project_root, session};
+use crate::context_assistance_prompt_files::Walk;
 use crate::policy_store::PolicySnapshotStore;
 use guard_contracts::GuardHookEnvelopeV2;
 use serde_json::Value;
@@ -70,9 +71,17 @@ thread_local! {
     /// budget can drop the block after it was built.
     static RENAME_COMMAND: Cell<Option<String>> = const { Cell::new(None) };
     /// Whether the bounded walk for this thread's note found no test
-    /// indicators, taken by `end_note` the same way. `None` when no walk ran,
-    /// as for a note that lists only what changed.
+    /// indicators, taken by `end_note` the same way. `None` when no walk
+    /// could say, as for a note that lists only what changed.
     static UNTESTED: Cell<Option<bool>> = const { Cell::new(None) };
+}
+
+/// Records what a bounded scan can say about tests: nothing when it did not
+/// run, or stopped before it saw a test indicator.
+pub(super) fn scanned(walk: &Walk) {
+    if walk.untested || walk.tested {
+        found_no_tests(walk.untested);
+    }
 }
 
 /// Records whether the bounded scan found no test indicators.

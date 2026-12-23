@@ -84,7 +84,7 @@ pub(in super::super) fn add_tests(
     terms.extend(names.into_iter().filter(|name| !words.contains(name)));
     let started = Instant::now();
     let searched = walk(root, &terms, &[], &[], budget);
-    super::super::ending::found_no_tests(searched.untested);
+    super::super::ending::scanned(&searched);
     let until = started + budget;
     let Some(tests) = map::changed_tests(home, root, app, &searched, &words, earlier, until) else {
         return;

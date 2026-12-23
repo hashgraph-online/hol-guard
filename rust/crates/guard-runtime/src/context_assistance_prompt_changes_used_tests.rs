@@ -2,6 +2,7 @@
 use super::super::super::ending::end_note;
 use super::super::Hunk;
 use super::{add_tests, names, Changed};
+use serde_json::json;
 use std::fs;
 use std::time::Duration;
 
@@ -95,6 +96,37 @@ fn a_note_of_changes_alone_says_whether_the_project_has_tests() {
     }
 }
 
+/// A changed name too short to search for gives the scan nothing to look for,
+/// so it never runs, and the note does not speak as if there were a check.
+#[test]
+fn a_change_that_starts_no_scan_leaves_open_whether_there_are_tests() {
+    let text = "def go():\n    return 1\n";
+    let changed = [Hunk {
+        path: "src/run.py".into(),
+        start: 2,
+        body: "+    return 1\n".into(),
+    }];
+    let names = names(&changed, &[("src/run.py".to_owned(), text.to_owned())]);
+    assert!(names.is_empty(), "{names:?}");
+    let dir = tempfile::tempdir().unwrap();
+    let mut response = json!({"hookSpecificOutput": {"additionalContext": "What changed:"}});
+    add_tests(
+        &mut response,
+        (dir.path(), dir.path(), "codex", None),
+        Some(Changed {
+            text: String::new(),
+            names,
+        }),
+        &[],
+        Duration::from_secs(5),
+        || true,
+        &mut Vec::new(),
+    );
+    end_note(&mut response, "codex", 0, None);
+    let note = context(&response);
+    assert!(note.contains("and then check the result"), "{note}");
+}
+
 /// What `add_tests` adds for a change to `Group.split_value`, with
 /// `src/group.py` on disk or not.
 fn tests_shown(with_source: bool) -> String {
@@ -138,7 +170,7 @@ assert Group([]).split_value(\"a b\") == [\"a\", \"b\"]\n";
         text: String::new(),
         names: names(&changed, &texts),
     };
-    let mut response = serde_json::json!({
+    let mut response = json!({
         "hookSpecificOutput": { "additionalContext": "What changed:" }
     });
     let at = (guard_home.path(), root.as_path(), "codex", None);
