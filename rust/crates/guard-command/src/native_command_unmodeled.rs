@@ -563,19 +563,28 @@ impl CompiledNativeCommandControls {
                 // yet, which is all that made it look unopened.
                 None if written::runs_only_scripts_it_wrote(text, context) => {}
                 None => {
-                    let listed = compound::listed_inline_sources(
-                        &bare,
-                        Some(shell),
-                        sourced_bounded,
-                        context,
-                    )?;
-                    startup_unproven |= listed.startup_unproven;
-                    named.extend(
-                        listed
-                            .programs
-                            .iter()
-                            .flat_map(|source| named_words(source)),
-                    );
+                    // A script this command wrote runs before the others and
+                    // could rewrite one, so none of them counts as read.
+                    let mixed = written::without_written_launches(text, &bare, shell, context);
+                    startup_unproven |= mixed.is_some();
+                    let (bare, shell) = mixed
+                        .as_ref()
+                        .map_or((bare.as_str(), shell), |(bare, shell)| (bare, shell));
+                    // With those gone, a program spelled on standard input
+                    // leaves no file to open, as when it stands alone.
+                    let settled = mixed.is_some()
+                        && !prefix::interpreter_launch_reads_a_file(bare, sourced_bounded);
+                    if !settled {
+                        let listed = compound::listed_inline_sources(
+                            bare,
+                            Some(shell),
+                            sourced_bounded,
+                            context,
+                        )?;
+                        startup_unproven |= listed.startup_unproven;
+                        let programs = listed.programs.iter();
+                        named.extend(programs.flat_map(|source| named_words(source)));
+                    }
                 }
             }
         }
@@ -2129,6 +2138,9 @@ fn is_assignment(word: &str) -> bool {
 #[path = "native_command_unmodeled_prefix.rs"]
 mod prefix;
 
+#[cfg(test)]
+#[path = "native_command_unmodeled_looked_up_program_tests.rs"]
+mod looked_up_program_tests;
 #[cfg(test)]
 #[path = "native_command_unmodeled_tests.rs"]
 mod tests;

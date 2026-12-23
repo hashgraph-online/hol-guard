@@ -18,7 +18,6 @@ WORKFLOW = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
 CONFIGURED_SHARDS = str(WORKFLOW["env"]["CI_PYTEST_COVERAGE_SHARDS"])
 ALWAYS_ON = {"plan", "quality"}
 DATA_ONLY_PROVIDERS = {
-    "native-runtime-test-archive",
     "native-workspace",
     "native-workspace-runtime",
     "native-command-evaluators",
@@ -200,7 +199,6 @@ def test_python_plan_allows_platform_and_contract_provider_skips(gate: dict) -> 
     needs = _results(False)
     needs["python-focused"]["result"] = "success"
     for provider in (
-        "native-runtime-test-archive",
         "native-workspace",
         "native-workspace-runtime",
         "native-command-evaluators",
@@ -281,7 +279,6 @@ def test_data_only_plan_allows_python_focused_to_skip(gate: dict) -> None:
 def test_ci_contract_plan_allows_optional_native_and_behavioral_jobs_to_skip(gate: dict) -> None:
     needs = _results(False)
     for provider in (
-        "native-runtime-test-archive",
         "native-workspace",
         "native-workspace-runtime",
         "native-command-evaluators",
