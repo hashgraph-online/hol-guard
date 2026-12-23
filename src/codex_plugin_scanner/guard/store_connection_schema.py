@@ -832,7 +832,9 @@ class StoreConnectionSchemaMixin:
     def _initialize_fresh_schema_natively(self, deadline: float) -> bool:
         from .sqlite_fresh_initializer import initialize_fresh_schema
 
-        if os.name != "posix" or self.path != self.guard_home / "guard.db" or os.path.lexists(self.path):
+        # The pre-dispatch sidecar check also protects the compatible
+        # Python initializer on platforms without the native fresh builder.
+        if self.path != self.guard_home / "guard.db" or os.path.lexists(self.path):
             return False
         with self._hold_storage_gate(exclusive=True):
             return initialize_fresh_schema(self.guard_home, deadline=deadline)

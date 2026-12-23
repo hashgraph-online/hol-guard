@@ -74,6 +74,29 @@ pub(super) enum FreshSchemaError {
     PublishedDurabilityUnconfirmed,
 }
 
+/// A missing destination is proved only by lstat's NotFound. A dangling
+/// link or inaccessible entry is not permission to initialize a new store.
+#[cfg(unix)]
+fn require_missing_target(target: &Path) -> Result<(), FreshSchemaError> {
+    match fs::symlink_metadata(target) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        Ok(_) => Err(FreshSchemaError::AlreadyExists),
+        Err(_) => Err(FreshSchemaError::BeforePublication),
+    }
+}
+
+#[cfg(unix)]
+fn sidecars_absent(database: &Path) -> bool {
+    ["guard.db-wal", "guard.db-shm", "guard.db-journal"]
+        .into_iter()
+        .all(|name| {
+            matches!(
+                fs::symlink_metadata(database.with_file_name(name)),
+                Err(error) if error.kind() == io::ErrorKind::NotFound
+            )
+        })
+}
+
 /// Under the caller's existing migration lock, publish only a missing default store.
 /// Never replace a file or symlink, and never retry a publication with unknown durability.
 #[cfg(unix)]
@@ -92,19 +115,28 @@ pub(super) fn publish_fresh(home: &Path, staged: &Path) -> Result<(), FreshSchem
     }
     let directory = fs::File::open(parent).map_err(|_| BeforePublication)?;
     let target = parent.join("guard.db");
-    stage_private(&path, true).map_err(|_| BeforePublication)?;
-    for name in ["guard.db-wal", "guard.db-shm", "guard.db-journal"] {
-        match fs::symlink_metadata(path.with_file_name(name)) {
-            Err(error) if error.kind() == io::ErrorKind::NotFound => (),
-            _ => return Err(BeforePublication),
-        }
+    require_missing_target(&target)?;
+    if !sidecars_absent(&path) || !sidecars_absent(&target) {
+        return Err(BeforePublication);
     }
-    match fs::hard_link(&path, target) {
+    stage_private(&path, true).map_err(|_| BeforePublication)?;
+    // Neither side of the publication may hold another SQLite generation.
+    // Recheck the destination after staging, immediately before linking.
+    require_missing_target(&target)?;
+    if !sidecars_absent(&path) || !sidecars_absent(&target) {
+        return Err(BeforePublication);
+    }
+    match fs::hard_link(&path, &target) {
         Ok(()) => (),
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => return Err(AlreadyExists),
         Err(_) => return Err(BeforePublication),
     }
-    directory.sync_all().map_err(|_| PublishedDurabilityUnconfirmed)
+    directory.sync_all().map_err(|_| PublishedDurabilityUnconfirmed)?;
+    if !sidecars_absent(&target) {
+        // Publication may already be visible; never remove it or retry.
+        return Err(PublishedDurabilityUnconfirmed);
+    }
+    Ok(())
 }
 
 #[cfg(all(test, unix))]
@@ -124,6 +156,108 @@ mod fresh_tests {
         );
         assert!(!outside.path().join("guard.db").exists());
         assert!(!home.join("guard.db").exists());
+    }
+
+    #[test]
+    fn fresh_publish_refuses_an_orphaned_real_wal_without_touching_it() {
+        let temporary = tempfile::tempdir().unwrap();
+        let home = temporary.path().canonicalize().unwrap();
+        let source = tempfile::tempdir().unwrap();
+        let old = source.path().join("guard.db");
+        let old_connection = Connection::open(&old).unwrap();
+        old_connection
+            .execute_batch(
+                "pragma journal_mode=wal; pragma wal_autocheckpoint=0; \
+                 create table old_store_sentinel(value text); \
+                 insert into old_store_sentinel values ('synthetic-old-generation');",
+            )
+            .unwrap();
+        // Copy only the real committed WAL while its source connection keeps
+        // it live. The destination has no main database.
+        let old_wal = fs::read(old.with_file_name("guard.db-wal")).unwrap();
+        assert!(old_wal.len() > 32);
+        let orphan = home.join("guard.db-wal");
+        fs::write(&orphan, &old_wal).unwrap();
+        let stage = home.join("sqlite-recovery-orphan");
+        fs::create_dir(&stage).unwrap();
+        assert_eq!(
+            publish_fresh(&home, &stage.join("guard.db")),
+            Err(FreshSchemaError::BeforePublication)
+        );
+        assert!(!home.join("guard.db").exists());
+        assert!(!stage.join("guard.db").exists());
+        assert_eq!(fs::read(&orphan).unwrap(), old_wal);
+        assert_eq!(
+            old_connection
+                .query_row("select value from old_store_sentinel", [], |row| row.get::<_, String>(0))
+                .unwrap(),
+            "synthetic-old-generation"
+        );
+
+        // A genuinely missing, sidecar-free destination still initializes.
+        let clean = tempfile::tempdir().unwrap();
+        let clean_home = clean.path().canonicalize().unwrap();
+        let stage = clean_home.join("sqlite-recovery-clean");
+        fs::create_dir(&stage).unwrap();
+        publish_fresh(&clean_home, &stage.join("guard.db")).unwrap();
+        let connection = Connection::open(clean_home.join("guard.db")).unwrap();
+        assert!(!connection
+            .prepare("select 1 from sqlite_master where name='old_store_sentinel'")
+            .unwrap()
+            .exists([])
+            .unwrap());
+        assert!(connection
+            .prepare("select version from local_cli_schema_migration")
+            .is_ok());
+    }
+
+    #[test]
+    fn fresh_publish_refuses_every_destination_sidecar_entry() {
+        use std::os::unix::fs::{symlink, PermissionsExt};
+
+        for name in ["guard.db-wal", "guard.db-shm", "guard.db-journal"] {
+            for dangling in [false, true] {
+                let temporary = tempfile::tempdir().unwrap();
+                let home = temporary.path().canonicalize().unwrap();
+                let sidecar = home.join(name);
+                if dangling {
+                    symlink(home.join("absent"), &sidecar).unwrap();
+                } else {
+                    fs::write(&sidecar, b"synthetic stale bytes").unwrap();
+                    fs::set_permissions(&sidecar, fs::Permissions::from_mode(0o000)).unwrap();
+                }
+                let stage = home.join("sqlite-recovery-sidecar");
+                fs::create_dir(&stage).unwrap();
+                assert_eq!(
+                    publish_fresh(&home, &stage.join("guard.db")),
+                    Err(FreshSchemaError::BeforePublication),
+                    "{name}, dangling={dangling}"
+                );
+                assert!(!home.join("guard.db").exists());
+                let metadata = fs::symlink_metadata(&sidecar).unwrap();
+                assert_eq!(metadata.file_type().is_symlink(), dangling);
+                if !dangling {
+                    assert_eq!(metadata.permissions().mode() & 0o777, 0);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn fresh_publish_does_not_open_an_orphaned_staging_sidecar() {
+        let temporary = tempfile::tempdir().unwrap();
+        let home = temporary.path().canonicalize().unwrap();
+        let stage = home.join("sqlite-recovery-stale-stage");
+        fs::create_dir(&stage).unwrap();
+        let sidecar = stage.join("guard.db-wal");
+        fs::write(&sidecar, b"synthetic staging sidecar").unwrap();
+        assert_eq!(
+            publish_fresh(&home, &stage.join("guard.db")),
+            Err(FreshSchemaError::BeforePublication)
+        );
+        assert!(!home.join("guard.db").exists());
+        assert!(!stage.join("guard.db").exists());
+        assert_eq!(fs::read(sidecar).unwrap(), b"synthetic staging sidecar");
     }
 
     #[test]

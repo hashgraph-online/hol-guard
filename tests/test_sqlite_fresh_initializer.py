@@ -31,6 +31,120 @@ def test_fresh_initializer_leaves_existing_store_untouched(tmp_path, monkeypatch
     assert store.read_bytes() == b"existing"
 
 
+@pytest.mark.parametrize("platform", ["posix", "nt"])
+@pytest.mark.parametrize("suffix", ["-wal", "-shm", "-journal"])
+def test_missing_default_store_with_a_sidecar_never_falls_back(tmp_path, monkeypatch, platform, suffix):
+    sidecar = tmp_path / f"guard.db{suffix}"
+    sidecar.write_bytes(b"synthetic orphan")
+    monkeypatch.setattr(initializer, "os", SimpleNamespace(name=platform))
+    monkeypatch.setattr(initializer, "native_bundled_helper_status", lambda **kwargs: pytest.fail("native lookup"))
+    monkeypatch.setattr(initializer, "runtime_answer", lambda *args, **kwargs: pytest.fail("dispatched"))
+    with pytest.raises(RuntimeError, match="orphaned SQLite sidecar"):
+        initializer.initialize_fresh_schema(tmp_path, deadline=1.0)
+    assert not (tmp_path / "guard.db").exists()
+    assert sidecar.read_bytes() == b"synthetic orphan"
+
+
+def test_native_unavailable_with_no_sidecars_keeps_legacy_initializer_available(tmp_path, monkeypatch):
+    monkeypatch.setattr(initializer, "os", SimpleNamespace(name="posix"))
+    monkeypatch.setattr(
+        initializer,
+        "native_bundled_helper_status",
+        lambda **kwargs: SimpleNamespace(available=False, compatible=False, identity=None),
+    )
+    monkeypatch.setattr(initializer, "runtime_answer", lambda *args, **kwargs: pytest.fail("dispatched"))
+    assert initializer.initialize_fresh_schema(tmp_path, deadline=1.0) is False
+    assert not (tmp_path / "guard.db").exists()
+
+
+def test_sidecar_appearing_before_dispatch_refuses_legacy_fallback(tmp_path, monkeypatch):
+    monkeypatch.setattr(initializer, "os", SimpleNamespace(name="posix"))
+    sidecar = tmp_path / "guard.db-wal"
+
+    def answer(*args, **kwargs):
+        sidecar.write_bytes(b"synthetic late orphan")
+        return None
+
+    monkeypatch.setattr(initializer, "runtime_answer", answer)
+    with pytest.raises(RuntimeError, match="orphaned SQLite sidecar"):
+        initializer.initialize_fresh_schema(tmp_path, deadline=1.0)
+    assert not (tmp_path / "guard.db").exists()
+    assert sidecar.read_bytes() == b"synthetic late orphan"
+
+
+def test_inaccessible_sidecar_metadata_is_not_missing(tmp_path, monkeypatch):
+    original = Path.lstat
+
+    def lstat(path):
+        if path.name == "guard.db-wal":
+            raise PermissionError("synthetic inaccessible entry")
+        return original(path)
+
+    monkeypatch.setattr(Path, "lstat", lstat)
+    monkeypatch.setattr(initializer, "runtime_answer", lambda *args, **kwargs: pytest.fail("dispatched"))
+    with pytest.raises(RuntimeError, match="could not verify"):
+        initializer.initialize_fresh_schema(tmp_path, deadline=1.0)
+
+
+def test_dangling_sidecar_is_not_missing(tmp_path, monkeypatch):
+    import os
+
+    if os.name != "posix":
+        pytest.skip("requires unprivileged POSIX symlink creation")
+    sidecar = tmp_path / "guard.db-wal"
+    sidecar.symlink_to(tmp_path / "absent")
+    monkeypatch.setattr(initializer, "runtime_answer", lambda *args, **kwargs: pytest.fail("dispatched"))
+    with pytest.raises(RuntimeError, match="orphaned SQLite sidecar"):
+        initializer.initialize_fresh_schema(tmp_path, deadline=1.0)
+    assert sidecar.is_symlink()
+    assert not (tmp_path / "guard.db").exists()
+
+
+def test_existing_database_sidecars_are_not_mistaken_for_an_orphan(tmp_path, monkeypatch):
+    store = tmp_path / "guard.db"
+    store.write_bytes(b"synthetic existing")
+    sidecar = tmp_path / "guard.db-wal"
+    sidecar.write_bytes(b"synthetic existing generation")
+    monkeypatch.setattr(initializer, "runtime_answer", lambda *args, **kwargs: pytest.fail("dispatched"))
+    assert initializer.initialize_fresh_schema(tmp_path, deadline=1.0) is False
+    assert store.read_bytes() == b"synthetic existing"
+    assert sidecar.read_bytes() == b"synthetic existing generation"
+
+
+def test_real_legacy_store_creation_does_not_open_an_orphaned_wal(tmp_path, monkeypatch):
+    import sqlite3
+    from contextlib import closing
+
+    from codex_plugin_scanner.guard.store import GuardStore
+
+    source_dir = tmp_path / "old"
+    source_dir.mkdir()
+    old_db = source_dir / "guard.db"
+    home = tmp_path / "fresh"
+    home.mkdir()
+    with closing(sqlite3.connect(old_db)) as source:
+        assert source.execute("pragma journal_mode=wal").fetchone() == ("wal",)
+        source.execute("pragma wal_autocheckpoint=0")
+        source.execute("create table old_store_sentinel(value text)")
+        source.execute("insert into old_store_sentinel values ('synthetic')")
+        source.commit()
+        wal = (source_dir / "guard.db-wal").read_bytes()
+        assert len(wal) > 32
+        orphan = home / "guard.db-wal"
+        orphan.write_bytes(wal)
+        monkeypatch.setattr(
+            initializer,
+            "native_bundled_helper_status",
+            lambda **kwargs: SimpleNamespace(available=False, compatible=False, identity=None),
+        )
+        monkeypatch.setattr(initializer, "runtime_answer", lambda *args, **kwargs: pytest.fail("dispatched"))
+        with pytest.raises(RuntimeError, match="orphaned SQLite sidecar"):
+            GuardStore(home, prime_policy_integrity=False)
+        assert not (home / "guard.db").exists()
+        assert orphan.read_bytes() == wal
+        assert source.execute("select value from old_store_sentinel").fetchone() == ("synthetic",)
+
+
 @pytest.mark.parametrize("dispatched", [False, True])
 def test_fresh_initializer_only_falls_back_before_dispatch(tmp_path, monkeypatch, dispatched):
     monkeypatch.setattr(initializer, "os", SimpleNamespace(name="posix", path=initializer.os.path))

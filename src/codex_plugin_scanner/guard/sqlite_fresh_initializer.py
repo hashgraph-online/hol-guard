@@ -15,15 +15,36 @@ from .native_runtime import native_bundled_helper_status
 _SCHEMA_SHA256 = "18b6ac331be5f0c4931274ae51764bc6b5c6a64e84bbeb7c6bcab7087428c168"
 
 
+def _missing_entry(path: Path) -> bool:
+    """Only a successful lstat absence proves a missing SQLite entry."""
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        return True
+    except OSError as error:
+        raise RuntimeError("Guard could not verify its fresh store destination.") from error
+    return False
+
+
+def _fresh_destination(home: Path) -> bool:
+    if not _missing_entry(home / "guard.db"):
+        return False
+    for name in ("guard.db-wal", "guard.db-shm", "guard.db-journal"):
+        if not _missing_entry(home / name):
+            # This is not ordinary capability absence. The previous Python
+            # initializer must not open a new database beside old sidecars.
+            raise RuntimeError("Guard cannot initialize a fresh store beside an orphaned SQLite sidecar.")
+    return True
+
+
 def initialize_fresh_schema(home: Path, *, deadline: float) -> bool:
     """False only before native dispatch; an uncertain owner is never retried."""
-    if os.name != "posix":
-        return False
     home = home.resolve(strict=True)
-    if os.path.lexists(home / "guard.db"):
+    if not _fresh_destination(home) or os.name != "posix":
         return False
     bundled = native_bundled_helper_status(deadline_monotonic=deadline)
     if not bundled.available or not bundled.compatible or bundled.identity is None:
+        _fresh_destination(home)
         return False
     dispatched = False
     request_id = uuid4().hex
@@ -50,6 +71,7 @@ def initialize_fresh_schema(home: Path, *, deadline: float) -> bool:
             on_dispatch=mark_dispatch,
         )
         if not dispatched:
+            _fresh_destination(home)
             return False
         if (
             response
