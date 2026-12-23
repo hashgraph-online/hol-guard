@@ -46,10 +46,10 @@
 
 use super::{display, ShellCommandSubstitution};
 
-#[path = "chain_literals_assigned_number.rs"]
-pub(super) mod number;
 #[path = "chain_literals_assigned_exported.rs"]
 mod exported;
+#[path = "chain_literals_assigned_number.rs"]
+pub(super) mod number;
 #[path = "chain_literals_assigned_scan.rs"]
 mod scan;
 #[path = "chain_literals_assigned_word.rs"]
