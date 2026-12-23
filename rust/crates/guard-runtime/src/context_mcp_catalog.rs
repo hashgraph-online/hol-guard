@@ -75,7 +75,8 @@ const TOOLS: &[Tool] = &[
 
 /// The agent action tool `name` runs, when it is a context tool.
 pub(super) fn action(name: &str) -> Option<&'static str> {
-    TOOLS.iter()
+    TOOLS
+        .iter()
         .find(|tool| tool.name == name)
         .map(|tool| tool.action)
 }
@@ -105,7 +106,8 @@ fn properties(name: &str) -> Value {
 
 /// Every context tool's MCP definition, in a fixed order.
 pub(super) fn definitions() -> Vec<Value> {
-    TOOLS.iter()
+    TOOLS
+        .iter()
         .map(|tool| {
             let properties = properties(tool.name);
             let required: Vec<String> = if tool.name == "explain_guard_action" {
