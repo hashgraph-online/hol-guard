@@ -6,7 +6,7 @@ from datetime import date, datetime, timedelta, timezone
 
 from bundled_harness_names import prime
 
-from codex_plugin_scanner.guard.runtime.command_activity_api_contract import (
+from scripts.ci.command_activity_api_oracle import (
     CommandActivityAnalyticsQuery,
     CommandActivityFeedbackLabel,
     CommandActivityListQuery,

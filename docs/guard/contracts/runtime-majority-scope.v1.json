@@ -629,6 +629,13 @@
         "reason": "Reviewed: reads a saved policy record by id and adds its integrity and source metadata for Guard's policy presentation."
       },
       {
+        "path": [
+          "src/codex_plugin_scanner/guard/store_policy_projection.py",
+          "src/codex_plugin_scanner/guard/store_policy_projection_budget.py"
+        ],
+        "reason": "Reviewed: GuardStore's policy list and get calls use the negotiated native policy projection and its synchronous admission probe; both Python modules stay in runtime scope with the existing store policy readers."
+      },
+      {
         "path": "src/codex_plugin_scanner/guard/store_policy_integrity_handoff.py",
         "reason": "Reviewed: prepares the protected generation and persists Rust-validated control state in the host secret store. The native Claude writer imports it on the hook path, so its Python lines stay in runtime scope."
       },
