@@ -156,6 +156,6 @@ jobs:
           previous_runtime=$("$prior" -I -c 'from codex_plugin_scanner.guard.native_runtime import native_runtime_status; s = native_runtime_status(); assert s.compatible and s.identity and s.manifest and s.manifest.source_sha == "6da3cd22aa1d7bc0b2e8f20adedcea2c3c3355ce"; print(s.identity.path)')
           export HOL_GUARD_MCP_INSTALLED_WHEEL="${wheels[0]}"
           HOL_GUARD_MCP_RUNTIME_KIND=current HOL_GUARD_NATIVE_BINARY="$current_runtime" "$installed" -m pytest -q tests/test_installed_mcp_retirement.py::test_installed_mcp_relay_uses_real_native_decisions --tb=short
-          HOL_GUARD_MCP_RUNTIME_KIND=current HOL_GUARD_NATIVE_BINARY="$current_runtime" "$installed" -m pytest -q tests/test_installed_fleet_inventory_projection.py --tb=short
+          HOL_GUARD_MCP_PREVIOUS_BINARY="$previous_runtime" HOL_GUARD_MCP_RUNTIME_KIND=current HOL_GUARD_NATIVE_BINARY="$current_runtime" "$installed" -m pytest -q tests/test_installed_fleet_inventory_projection.py --tb=short
           HOL_GUARD_MCP_RUNTIME_KIND=previous HOL_GUARD_NATIVE_BINARY="$previous_runtime" "$installed" -m pytest -q tests/test_installed_mcp_retirement.py::test_installed_mcp_relay_uses_real_native_decisions --tb=short
           HOL_GUARD_MCP_RUNTIME_KIND=previous HOL_GUARD_NATIVE_BINARY="$previous_runtime" "$installed" -m pytest -q tests/test_installed_fleet_inventory_projection.py --tb=short

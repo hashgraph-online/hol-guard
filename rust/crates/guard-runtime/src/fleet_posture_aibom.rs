@@ -289,26 +289,18 @@ fn remember(args: &Map<String, Value>) -> KindResult {
 /// `fleet_inventory_rows`: the stored rows the table does not hold installed.
 /// A row Guard marked removed does not hide the same item found installed again.
 fn union(args: &Map<String, Value>) -> KindResult {
-    let table = chunked(args.get("table"))?;
-    let stored = chunked(args.get("stored"))?;
-    Ok(json!({"kept": union_indices(table, stored)}))
-}
-
-pub(super) fn union_indices<'a>(
-    table: impl IntoIterator<Item = &'a Value>,
-    stored: impl IntoIterator<Item = &'a Value>,
-) -> Vec<usize> {
-    let known: HashSet<String> = table
+    let known: HashSet<String> = chunked(args.get("table"))?
         .into_iter()
         .filter(|row| installed(row))
         .map(row_key)
         .collect();
-    stored
+    let kept: Vec<usize> = chunked(args.get("stored"))?
         .into_iter()
         .enumerate()
         .filter(|(_, row)| !known.contains(&row_key(row)))
         .map(|(index, _)| index)
-        .collect()
+        .collect();
+    Ok(json!({"kept": kept}))
 }
 
 pub(super) fn dispatch(args: &Map<String, Value>) -> KindResult {

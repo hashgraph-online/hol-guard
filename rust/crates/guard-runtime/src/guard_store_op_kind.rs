@@ -226,7 +226,7 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         // The Guard Cloud status rows, read as one view.
         | "cloud_status_rows"
         // Fleet opt-out, inventory request and accepted status, read as one view.
-        | "fleet_posture_build_from_store"
+        | "fleet_inventory_prepare_v3"
         | "fleet_posture_state"
         // Several named rows a caller combines, read as one view.
         | "sync_payload_snapshot"

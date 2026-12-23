@@ -40,8 +40,6 @@ use crate::guard_store_db::{StoreError, StoreResult};
 use crate::guard_store_devices as devices;
 use crate::guard_store_evidence as evidence;
 use crate::guard_store_inventory as inventory;
-#[path = "guard_store_fleet_inventory_projection.rs"]
-mod fleet_inventory_projection;
 use crate::guard_store_legacy_probe as legacy_probe;
 use crate::guard_store_local_cli as local_cli;
 use crate::guard_store_local_cli_catalog as local_cli_catalog;
@@ -362,7 +360,14 @@ pub(crate) fn dispatch(
         "record_inventory_artifact" => inventory::record_inventory_artifact(connection, args),
         "mark_inventory_removed" => inventory::mark_removed(connection, args),
         "list_artifact_inventory" => inventory::list_inventory(connection, args),
-        fleet_inventory_projection::METHOD => fleet_inventory_projection::build(connection, args),
+        crate::guard_store_fleet_prepared_v3::PREPARE => {
+            if source != "default" || std::path::Path::new(&request.store_path)
+                != std::path::Path::new(guard_home).join("guard.db").as_path()
+            {
+                return Err(StoreError::Invalid("native_guard_store_fleet_preparation_invalid"));
+            }
+            crate::guard_store_fleet_prepared_v3::prepare(connection, guard_home, args)
+        }
         "find_artifact_inventory_item" => inventory::find_inventory_item(connection, args),
         "save_artifact_capability" => inventory::save_capability(connection, args),
         "get_artifact_capability" => inventory::get_capability(connection, args),

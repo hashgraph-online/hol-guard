@@ -1,5 +1,7 @@
-"""The fleet collector negotiates one owner before asking for inventory."""
+"""Synthetic host order tests: no diagnostic probes are launched."""
 
+import hashlib
+import json
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -10,9 +12,22 @@ from codex_plugin_scanner.guard.runtime import fleet_posture as fleet
 from codex_plugin_scanner.guard.runtime import fleet_posture_aibom as aibom
 
 
-@pytest.mark.parametrize("native,fail", [(False, False), (True, False), (True, True)])
-def test_complete_fleet_projection_never_retries_a_selected_owner(monkeypatch, native, fail):
+@pytest.mark.parametrize(
+    "route",
+    [
+        "prior",
+        "unsupported",
+        "prepare_refusal",
+        "malformed",
+        "prepared",
+        "finish_refusal",
+        "probe_refusal",
+        "legacy_refusal",
+    ],
+)
+def test_prepare_order_and_no_repeated_probes_or_source_reads(monkeypatch, route):
     calls = []
+    home = Path("/synthetic")
     answer = {
         "payload": {"inventory": "fixture"},
         "next_state": {},
@@ -21,61 +36,145 @@ def test_complete_fleet_projection_never_retries_a_selected_owner(monkeypatch, n
         "advanced_inventory": True,
     }
 
-    def store_call(method, args):
-        calls.append("native")
-        assert method == "fleet_posture_build_from_store" and "rows" not in args
-        if fail:
-            raise RuntimeError("synthetic selected owner unavailable")
-        return answer
+    def prepare(method, args):
+        calls.append("prepare")
+        assert method == "fleet_inventory_prepare_v3"
+        assert set(args) == {"hash_key", "last", "now", "force_full", "detail", "max_payload_bytes"}
+        if route == "prepare_refusal":
+            raise RuntimeError("synthetic failure")
+        if route in {"unsupported", "legacy_refusal"}:
+            return {"status": "legacy_required"}
+        if route == "malformed":
+            return {"status": "prepared", "prepared": {}}
+        binding = hashlib.sha256(
+            json.dumps(
+                {"domain": "fleet-inventory-stateless-v3", "home": str(home), "known": args},
+                sort_keys=True,
+                separators=(",", ":"),
+                ensure_ascii=True,
+                allow_nan=False,
+            ).encode("ascii")
+        ).hexdigest()
+        item = {
+            "kind": "skill",
+            "name": "fixture",
+            "version": None,
+            "hash": None,
+            "harness": "codex",
+            "source": "project",
+            "pathHash": "sha256:" + "a" * 64,
+            "firstSeenAt": "2026-11-02T12:00:00Z",
+            "lastSeenAt": "2026-11-02T12:00:00Z",
+        }
+        return {
+            "status": "prepared",
+            "prepared": {
+                "schema": "fleet-inventory-prepared.v3",
+                "binding": binding,
+                "old_rows_ascii": 4096,
+                "old_rows_utf8": 4000,
+                "data": {
+                    "plan": {
+                        "current_count": 1,
+                        "changed_count": 1,
+                        "gone_count": 0,
+                        "detail": True,
+                        "refreshing": True,
+                        "resuming": False,
+                        "reset": [],
+                        "changed": [{"key": "a" * 32, "item": item}],
+                        "gone": [],
+                    },
+                    "facts": {
+                        "count": 1,
+                        "digest": "sha256:" + "b" * 64,
+                        "harnesses": {"codex": {"count": 1, "digest": "sha256:" + "b" * 64}},
+                    },
+                },
+            },
+        }
 
-    store = SimpleNamespace(
-        fleet_posture_state=lambda: {"full_inventory_requested": False, "last_sent": None},
-        _native_store_call=store_call,
-    )
-
-    def rows(store):
+    def old_rows(store):
         calls.append("legacy-read")
+        if route == "legacy_refusal":
+            raise RuntimeError("synthetic failure")
         return [{"artifact_name": "fixture"}]
 
-    def legacy(kind, args, home):
-        calls.append("legacy-build")
-        assert kind == "fleet_posture_build" and args["rows"] == [[{"artifact_name": "fixture"}]]
+    def runner(kind, args, home):
+        calls.append(kind)
+        if kind == "fleet_inventory_finish_v3":
+            assert "rows" not in args and args["prepared"]["schema"] == "fleet-inventory-prepared.v3"
+            if route == "finish_refusal":
+                raise RuntimeError("synthetic failure")
+        else:
+            assert kind == "fleet_posture_build" and args["rows"] == [[{"artifact_name": "fixture"}]]
         return answer
 
-    def cache(*args, **kwargs):
-        return SimpleNamespace(save=lambda: calls.append("cache-save"))
-
-    def runtimes(*args, defer_cache_write=None, **kwargs):
-        def save():
-            calls.append("runtime-cache-save")
-
-        if defer_cache_write is None:
-            save()
-        else:
-            defer_cache_write(save)
+    def lookup(harness, context):
+        calls.append("probe")
+        if route == "probe_refusal":
+            raise RuntimeError("synthetic failure")
         return None
 
-    monkeypatch.setattr(fleet, "_native_inventory_owner", lambda store: native)
+    def cache(*args, **kwargs):
+        return SimpleNamespace(lookup=lookup, save=lambda: calls.append("cache-save"))
+
+    def runtimes(*args, **kwargs):
+        calls.append("runtime-observation")
+        return None
+
+    store = SimpleNamespace(
+        guard_home=home,
+        fleet_posture_state=lambda: {"full_inventory_requested": False, "last_sent": None},
+        _native_store_call=prepare,
+    )
+    monkeypatch.setattr(fleet, "_native_inventory_owner", lambda store: route != "prior")
     monkeypatch.setattr(fleet, "runtimes_section", runtimes)
     monkeypatch.setattr(fleet, "load_hash_key", lambda *a: b"x" * 32)
-    monkeypatch.setattr(fleet, "native_runner_authority", legacy)
+    monkeypatch.setattr(fleet, "native_runner_authority", runner)
     monkeypatch.setattr(fleet, "DiagnosticsCache", cache)
     monkeypatch.setattr(fleet, "client_facts", lambda *a: {})
     monkeypatch.setattr(fleet, "machine_section", lambda **k: {})
     monkeypatch.setattr(fleet, "policy_section", lambda *a: {})
-    monkeypatch.setattr(aibom, "fleet_inventory_rows", rows)
+    monkeypatch.setattr(aibom, "fleet_inventory_rows", old_rows)
     settings = fleet.FleetPostureSettings(SimpleNamespace(), now=datetime.now(timezone.utc), reporting_enabled=True)
-    if fail:
-        with pytest.raises(RuntimeError, match="selected owner unavailable"):
-            fleet.build_fleet_posture_state(store, [], settings)
-        assert calls == ["native"]
-        return
-    result = fleet.build_fleet_posture_state(store, [], settings)
-    assert result.payload == answer["payload"]
-    assert calls == (
-        ["native", "cache-save", "runtime-cache-save"]
-        if native
-        else ["legacy-read", "cache-save", "runtime-cache-save", "legacy-build"]
+    if route in {"prepare_refusal", "malformed", "finish_refusal", "probe_refusal", "legacy_refusal"}:
+        with pytest.raises(RuntimeError):
+            fleet.build_fleet_posture_state(store, ["codex"], settings)
+    else:
+        assert fleet.build_fleet_posture_state(store, ["codex"], settings).payload == answer["payload"]
+    assert (
+        calls
+        == {
+            "prior": ["legacy-read", "probe", "cache-save", "runtime-observation", "fleet_posture_build"],
+            "unsupported": [
+                "prepare",
+                "legacy-read",
+                "probe",
+                "cache-save",
+                "runtime-observation",
+                "fleet_posture_build",
+            ],
+            "legacy_refusal": ["prepare", "legacy-read"],
+            "prepare_refusal": ["prepare"],
+            "malformed": ["prepare"],
+            "prepared": ["prepare", "probe", "cache-save", "runtime-observation", "fleet_inventory_finish_v3"],
+            "finish_refusal": ["prepare", "probe", "cache-save", "runtime-observation", "fleet_inventory_finish_v3"],
+            "probe_refusal": ["prepare", "probe"],
+        }[route]
+    )
+
+
+def test_default_fleet_runner_warm_and_cold_envelope_budget_have_equal_width():
+    from codex_plugin_scanner.guard.native_context import _COLD_START_ALLOWANCE_SECONDS
+    from codex_plugin_scanner.guard.native_runner_authority import _CALL
+
+    assert _CALL.timeout_seconds == 5.0
+    assert _COLD_START_ALLOWANCE_SECONDS == 3.0
+    assert (
+        len(str(round(_CALL.timeout_seconds * 1000)))
+        == len(str(round((_CALL.timeout_seconds + _COLD_START_ALLOWANCE_SECONDS) * 1000)))
+        == 4
     )
 
 
@@ -113,7 +212,7 @@ def test_scope_and_feature_are_selected_before_the_native_request(tmp_path, monk
 
     def status():
         checks.append("status")
-        features = [] if scope == "older" else ["native-fleet-posture-store-projection-v1"]
+        features = [] if scope == "older" else ["native-fleet-posture-stateless-v3"]
         return SimpleNamespace(
             available=True, compatible=True, identity=object(), capabilities=SimpleNamespace(features=features)
         )
@@ -121,3 +220,22 @@ def test_scope_and_feature_are_selected_before_the_native_request(tmp_path, monk
     monkeypatch.setattr(native_runtime, "native_runtime_status", status)
     assert fleet._native_inventory_owner(store) is (scope == "ordinary")
     assert checks == (["status"] if scope in {"ordinary", "older"} else [])
+
+
+def test_known_shape_incompatible_selects_legacy_before_prepare_dispatch(monkeypatch):
+    called = []
+    store = SimpleNamespace(guard_home=Path("/synthetic"), _native_store_call=lambda *args: called.append(args))
+    monkeypatch.setattr(fleet, "_native_inventory_owner", lambda store: True)
+    for invalid in ([0] * 4097, 2**80, 1.5, "\ud800"):
+        assert (
+            fleet._prepare_inventory(
+                store,
+                hash_key=b"x" * 32,
+                last={"synthetic": invalid},
+                now=datetime.now(timezone.utc),
+                force_full=False,
+                detail=True,
+            )
+            is None
+        )
+    assert not called

@@ -46,7 +46,7 @@ fn grants_approval(action: GuardAction) -> bool {
 }
 
 /// `_inventory_payload_from_row`.
-fn inventory_payload(row: &Map<String, Value>) -> StoreResult<Value> {
+pub(crate) fn inventory_payload(row: &Map<String, Value>) -> StoreResult<Value> {
     let (action, contract_error) =
         canonical(row.get("last_policy_action").unwrap_or(&Value::Null), false)?;
     let mut payload = Map::new();
@@ -96,7 +96,7 @@ fn inventory_payload(row: &Map<String, Value>) -> StoreResult<Value> {
 }
 
 /// Python `str(value)` for the text columns this table declares NOT NULL.
-pub(crate) fn cell_text(row: &Map<String, Value>, key: &str) -> Value {
+fn cell_text(row: &Map<String, Value>, key: &str) -> Value {
     match row.get(key) {
         Some(Value::String(text)) => Value::from(text.as_str()),
         Some(Value::Null) | None => Value::from("None"),

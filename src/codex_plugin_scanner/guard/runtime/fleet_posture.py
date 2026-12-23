@@ -15,10 +15,12 @@ request.
 
 from __future__ import annotations
 
+import hashlib
+import json
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from ..native_runner_authority import native_runner_authority
 from .fleet_posture_common import (
@@ -45,8 +47,6 @@ from .fleet_posture_tools import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-
     from ..config import GuardConfig
     from ..harness_context import HarnessContext
     from ..store import GuardStore
@@ -142,11 +142,10 @@ def policy_section(store: GuardStore, acknowledgement: Mapping[str, object] | No
 def _native_inventory_owner(store: GuardStore) -> bool:
     from ..native_runtime import native_runtime_status
     from ..store import GuardStore
+    from ..store_connection_scope import owns_scope
 
-    if type(store) is not GuardStore:
+    if type(store) is not GuardStore or owns_scope(store):
         return False
-    # The native store contract only accepts the direct, initialized store in
-    # this home. Keep other store modes on the existing inventory route.
     if (
         store._guard_source != "default"
         or store._daemon_managed_schema
@@ -162,8 +161,216 @@ def _native_inventory_owner(store: GuardStore) -> bool:
         and status.compatible
         and status.identity is not None
         and status.capabilities is not None
-        and "native-fleet-posture-store-projection-v1" in status.capabilities.features
+        and "native-fleet-posture-stateless-v3" in status.capabilities.features
     )
+
+
+def _hex(value: object, size: int) -> bool:
+    return isinstance(value, str) and len(value) == size and all(ch in "0123456789abcdef" for ch in value)
+
+
+def _digest(value: object) -> bool:
+    return isinstance(value, str) and value.startswith("sha256:") and _hex(value[7:], 64)
+
+
+def _bounded_count(value: object, maximum: int = 50_000) -> bool:
+    return type(value) is int and 0 <= value <= maximum
+
+
+def _valid_prepared_plan(plan: object, detail: bool) -> bool:
+    if not isinstance(plan, dict) or set(plan) != {
+        "current_count",
+        "changed_count",
+        "gone_count",
+        "detail",
+        "refreshing",
+        "resuming",
+        "reset",
+        "changed",
+        "gone",
+    }:
+        return False
+    if not all(_bounded_count(plan[k]) for k in ("current_count", "changed_count", "gone_count")):
+        return False
+    if plan["changed_count"] > plan["current_count"] or plan["detail"] is not detail:
+        return False
+    if not all(type(plan[k]) is bool for k in ("refreshing", "resuming")):
+        return False
+    reset, changed, gone = plan["reset"], plan["changed"], plan["gone"]
+    if not isinstance(reset, list) or len(reset) > 13:
+        return False
+    if any(not isinstance(chunk, list) or not 0 < len(chunk) <= 4096 for chunk in reset) or any(
+        len(chunk) != 4096 for chunk in reset[:-1]
+    ):
+        return False
+    indices = [index for chunk in reset for index in chunk]
+    if not all(_bounded_count(index, 49_999) for index in indices) or indices != sorted(set(indices)):
+        return False
+    if not isinstance(changed, list) or len(changed) != min(plan["changed_count"], 250):
+        return False
+    if not isinstance(gone, list) or len(gone) != min(plan["gone_count"], 250):
+        return False
+    if (not detail and (reset or changed or gone)) or (plan["resuming"] and not plan["refreshing"]):
+        return False
+    keys: list[str] = []
+    for entry in changed:
+        if not isinstance(entry, dict) or set(entry) != {"key", "item"} or not _hex(entry["key"], 32):
+            return False
+        item = entry["item"]
+        if not isinstance(item, dict) or set(item) != {
+            "kind",
+            "name",
+            "version",
+            "hash",
+            "harness",
+            "source",
+            "pathHash",
+            "firstSeenAt",
+            "lastSeenAt",
+        }:
+            return False
+        if item["kind"] not in ("skill", "mcp_server", "plugin", "package", "hook") or item["harness"] not in tuple(
+            HARNESS_IDS
+        ):
+            return False
+        if item["source"] not in ("marketplace", "project", "user", "lockfile", "config", "unknown"):
+            return False
+        if not isinstance(item["name"], str) or not 0 < len(item["name"]) <= 200:
+            return False
+        if item["version"] is not None or any(
+            item[key] is not None and not _digest(item[key]) for key in ("hash", "pathHash")
+        ):
+            return False
+        if not all(isinstance(item[key], str) for key in ("firstSeenAt", "lastSeenAt")):
+            return False
+        keys.append(entry["key"])
+    if keys != sorted(set(keys)):
+        return False
+    gone_indices: list[int] = []
+    for entry in gone:
+        if not isinstance(entry, dict) or set(entry) != {"prior_index", "report_removal"}:
+            return False
+        if not _bounded_count(entry["prior_index"], 49_999) or type(entry["report_removal"]) is not bool:
+            return False
+        gone_indices.append(entry["prior_index"])
+    return gone_indices == sorted(set(gone_indices)) and not set(indices).intersection(gone_indices)
+
+
+def _validate_preparation(prepared: object, *, binding: str, detail: bool) -> bool:
+    if (
+        not isinstance(prepared, dict)
+        or set(prepared)
+        != {
+            "schema",
+            "binding",
+            "old_rows_ascii",
+            "old_rows_utf8",
+            "data",
+        }
+        or prepared["schema"] != "fleet-inventory-prepared.v3"
+        or prepared["binding"] != binding
+    ):
+        return False
+    if not all(_bounded_count(prepared[k], 4 * 1024 * 1024) for k in ("old_rows_ascii", "old_rows_utf8")):
+        return False
+    if not 4 <= prepared["old_rows_utf8"] <= prepared["old_rows_ascii"]:
+        return False
+    try:
+        if (
+            len(json.dumps(prepared, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False))
+            > 1024 * 1024
+        ):
+            return False
+    except (TypeError, ValueError, RecursionError):
+        return False
+    data = prepared["data"]
+    if not isinstance(data, dict) or set(data) != {"plan", "facts"} or not _valid_prepared_plan(data["plan"], detail):
+        return False
+    facts = data["facts"]
+    if not isinstance(facts, dict) or set(facts) != {"count", "digest", "harnesses"}:
+        return False
+    if (
+        not _bounded_count(facts["count"])
+        or facts["count"] != data["plan"]["current_count"]
+        or not _digest(facts["digest"])
+    ):
+        return False
+    harnesses = facts["harnesses"]
+    if not isinstance(harnesses, dict) or not set(harnesses).issubset(HARNESS_IDS):
+        return False
+    count = 0
+    for fact in harnesses.values():
+        if not isinstance(fact, dict) or set(fact) != {"count", "digest"}:
+            return False
+        if not _bounded_count(fact["count"]) or not fact["count"] or not _digest(fact["digest"]):
+            return False
+        count += fact["count"]
+    return count == facts["count"]
+
+
+def _prepare_wire_shape(value: object, depth: int = 2) -> bool:
+    # Known args sit at depth 2 in the resident frame. The previous runner
+    # did not validate these fields until after diagnostics. Conservatively
+    # leave odd/deep/oversize/number representations to that old route.
+    if depth > 32:
+        return False
+    if value is None or type(value) is bool or isinstance(value, str):
+        return True
+    if type(value) is int:
+        return -(2**63) <= value <= 2**64 - 1
+    if isinstance(value, list):
+        return len(value) <= 4096 and all(_prepare_wire_shape(item, depth + 1) for item in value)
+    if isinstance(value, dict):
+        return len(value) <= 4096 and all(
+            isinstance(key, str) and _prepare_wire_shape(item, depth + 1) for key, item in value.items()
+        )
+    return False
+
+
+def _prepare_inventory(
+    store: GuardStore,
+    *,
+    hash_key: bytes,
+    last: dict[str, Any] | None,
+    now: datetime,
+    force_full: bool,
+    detail: bool,
+) -> dict[str, Any] | None:
+    if not _native_inventory_owner(store):
+        return None
+    # This purely constructs the already-known fields. Nonencodable/large
+    # prior data stays on the old route BEFORE dispatch; old build then owns
+    # its exact error at the original post-probe point.
+    try:
+        known = {
+            "hash_key": hash_key.decode("utf-8"),
+            "last": chunked_last(last),
+            "now": now.isoformat(),
+            "force_full": bool(force_full),
+            "detail": bool(detail),
+            "max_payload_bytes": MAX_PAYLOAD_BYTES,
+        }
+        material = json.dumps(
+            {"domain": "fleet-inventory-stateless-v3", "home": str(store.guard_home), "known": known},
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=True,
+            allow_nan=False,
+        ).encode("ascii")
+        utf8 = json.dumps(known, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode("utf-8")
+    except (UnicodeError, TypeError, ValueError, RecursionError):
+        return None
+    if max(len(material), len(utf8)) > 1024 * 1024 or not _prepare_wire_shape(known):
+        return None
+    reply = store._native_store_call("fleet_inventory_prepare_v3", known)
+    if reply == {"status": "legacy_required"}:
+        return None
+    if not isinstance(reply, dict) or set(reply) != {"status", "prepared"} or reply["status"] != "prepared":
+        raise RuntimeError("native fleet inventory preparation returned no complete answer")
+    prepared = reply["prepared"]
+    if not _validate_preparation(prepared, binding=hashlib.sha256(material).hexdigest(), detail=bool(detail)):
+        raise RuntimeError("native fleet inventory preparation returned an invalid plan")
+    return prepared
 
 
 def build_fleet_posture_state(
@@ -194,8 +401,8 @@ def build_fleet_posture_state(
     hash_key = load_hash_key(store, now_text)
     from .fleet_posture_aibom import fleet_inventory_rows
 
-    native_inventory = _native_inventory_owner(store)
-    rows = None if native_inventory else projected_rows(fleet_inventory_rows(store))
+    prepared = _prepare_inventory(store, hash_key=hash_key, last=last, now=now, force_full=force_full, detail=detail)
+    rows = None if prepared is not None else projected_rows(fleet_inventory_rows(store))
     diagnostics_cache = DiagnosticsCache(store, now=now, ttl_seconds=settings.diagnostics_ttl_seconds)
     tools: list[dict[str, object]] = []
     for harness in harnesses:
@@ -205,20 +412,11 @@ def build_fleet_posture_state(
         if diagnostics is None:
             continue
         tools.append(tool_row(harness=harness, diagnostics=diagnostics, store=store, config=config))
-    if not native_inventory:
-        diagnostics_cache.save()
+    diagnostics_cache.save()
 
     # Runtime identities are detail: a minimal report leaves them out.
-    runtime_cache_writes: list[Callable[[], None]] = []
     runtimes = (
-        runtimes_section(
-            store,
-            settings.context,
-            hash_key=hash_key,
-            now=now,
-            ttl_seconds=settings.runtimes_ttl_seconds,
-            defer_cache_write=runtime_cache_writes.append if native_inventory else None,
-        )
+        runtimes_section(store, settings.context, hash_key=hash_key, now=now, ttl_seconds=settings.runtimes_ttl_seconds)
         if detail
         else None
     )
@@ -235,8 +433,13 @@ def build_fleet_posture_state(
         "runtimes": runtimes,
         "tools": tools,
     }
-    if native_inventory:
-        built = store._native_store_call("fleet_posture_build_from_store", request)
+    if prepared is None:
+        built = native_runner_authority("fleet_posture_build", {**request, "rows": rows}, store_home(store))
+    else:
+        # Pure finish: no new SQLite read, no TTL/lease, no retry on refusal.
+        built = native_runner_authority(
+            "fleet_inventory_finish_v3", {**request, "prepared": prepared}, store_home(store)
+        )
         if (
             not isinstance(built, dict)
             or set(built) != {"payload", "next_state", "mode", "payload_bytes", "advanced_inventory"}
@@ -246,12 +449,7 @@ def build_fleet_posture_state(
             or type(built["payload_bytes"]) is not int
             or type(built["advanced_inventory"]) is not bool
         ):
-            raise RuntimeError("native fleet inventory projection returned no complete answer")
-        diagnostics_cache.save()
-        for save in runtime_cache_writes:
-            save()
-    else:
-        built = native_runner_authority("fleet_posture_build", {**request, "rows": rows}, store_home(store))
+            raise RuntimeError("native fleet inventory finish returned no complete answer")
     return FleetPostureBuild(
         payload=built["payload"],
         next_state=committed_state(last, built["next_state"]),

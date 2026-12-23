@@ -24,7 +24,6 @@ from typing import TYPE_CHECKING, Any, cast
 from .fleet_posture_common import iso, keyed_digest, utc
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
     from pathlib import Path
 
     from ..harness_context import HarnessContext
@@ -60,7 +59,6 @@ def runtimes_section(
     hash_key: bytes,
     now: datetime,
     ttl_seconds: int = RUNTIMES_TTL_SECONDS,
-    defer_cache_write: Callable[[Callable[[], None]], None] | None = None,
 ) -> dict[str, object] | None:
     """The cached section, refreshed when older than ``ttl_seconds``; ``None`` when it cannot be built."""
 
@@ -82,17 +80,10 @@ def runtimes_section(
         valid_until = source.get("valid_until") if isinstance(source, Mapping) else None
         if isinstance(valid_until, bool) or not isinstance(valid_until, (int, float)):
             valid_until = None
-
-        def save() -> None:
-            try:
-                store.record_fleet_posture_runtimes(scope=scope, section=section, valid_until=valid_until, now=iso(now))
-            except Exception:
-                _LOGGER.debug("fleet posture: runtime posture cache could not be saved", exc_info=True)
-
-        if defer_cache_write is None:
-            save()
-        else:
-            defer_cache_write(save)
+        try:
+            store.record_fleet_posture_runtimes(scope=scope, section=section, valid_until=valid_until, now=iso(now))
+        except Exception:
+            _LOGGER.debug("fleet posture: runtime posture cache could not be saved", exc_info=True)
     return section
 
 
