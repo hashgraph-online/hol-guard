@@ -49,11 +49,12 @@ fn plain_until_break(
 
 /// Whether `body` spells a quoted or escaped pattern character beside a path:
 /// the inner shell leaves it as text, so the print's shell would expand it.
-/// A numbered escape, as in `printf '\057srv\057\052'`, can print either one.
+/// A numbered escape, as in `printf '\057srv\057\052'`, can print either one,
+/// and so can a program that decodes its input.
 fn spells_pattern(body: &str) -> bool {
     let (mut single, mut double, mut escaped) = (false, false, false);
     let (mut pattern, mut path) = (false, false);
-    if numbered_escape(body) {
+    if numbered_escape(body) || decodes(body) {
         return true;
     }
     for character in body.chars() {
@@ -81,6 +82,20 @@ fn numbered_escape(body: &str) -> bool {
             && (matches!(three[1], b'x' | b'u' | b'U')
                 || (three[1].is_ascii_digit() && three[2].is_ascii_digit()))
     })
+}
+
+/// Whether `body` runs a program that turns encoded text into other text, or
+/// prints a character by its number.
+fn decodes(body: &str) -> bool {
+    const DECODERS: &[&str] = &["base32", "base64", "basenc", "openssl", "uudecode", "xxd"];
+    let spelled: String = body
+        .chars()
+        .filter(|c| !matches!(c, '\'' | '"' | '\\'))
+        .collect();
+    spelled
+        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
+        .any(|word| DECODERS.contains(&word))
+        || (spelled.contains("printf") && spelled.contains("%c"))
 }
 
 #[cfg(test)]

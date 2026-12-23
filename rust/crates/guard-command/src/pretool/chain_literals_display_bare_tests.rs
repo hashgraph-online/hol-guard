@@ -63,6 +63,11 @@ fn only_a_quoted_path_pattern_is_printed_as_one() {
         "printf '%b' '\\057a\\057*'",
         "printf '\\x2fa\\x2f*'",
         "echo -e '\\u002fa/b'",
+        // So does a program that decodes its input.
+        "echo 2f612f2a | xxd -r -p",
+        "echo L2EvKg== | base64 -d",
+        "echo L2EvKg== | bas\"e64\" -d",
+        "awk 'BEGIN{printf \"%ca%c*\", 47, 47}'",
     ] {
         assert!(spells_pattern(body), "{body}");
     }
@@ -70,6 +75,7 @@ fn only_a_quoted_path_pattern_is_printed_as_one() {
         "ls src/*.rs",
         "grep -c 'a*' notes",
         "cat /a/b",
+        "git log -1 --format=%cd",
         "tr -d '\\n' < notes",
         "sed 's/\\(a\\)b/\\1/' notes",
     ] {
