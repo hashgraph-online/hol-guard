@@ -26,13 +26,15 @@ class _Scope:
     imports: _Imports = field(default_factory=dict)
     definitions: _Definitions = field(default_factory=dict)
     lexical: _Scope | None = None
+    literals: dict[str, str] = field(default_factory=dict)
 
     def branch(self) -> _Scope:
-        return _Scope(self.imports.copy(), self.definitions.copy(), self.lexical or self)
+        return _Scope(self.imports.copy(), self.definitions.copy(), self.lexical or self, self.literals.copy())
 
     def forget(self, name: str) -> None:
         self.imports.pop(name, None)
         self.definitions.pop(name, None)
+        self.literals.pop(name, None)
 
 
 @dataclass
@@ -56,6 +58,7 @@ class _Bind:
     name: str
     bindings: frozenset[str]
     definitions: frozenset[_Function] = frozenset()
+    literal: str | None = None
 
 
 def _matches(node: ast.expr, member: str, imports: _Imports) -> bool:
@@ -81,7 +84,7 @@ def _key(node: ast.AST, imports: _Imports) -> ast.expr | None:
     return None
 
 
-def _literal_key(node: ast.expr) -> str | None:
+def _literal_key(node: ast.expr, literals: dict[str, str]) -> str | None:
     # Interpret bounded literal strings only. Never execute package code.
     todo = [node]
     parts: list[str] = []
@@ -92,13 +95,18 @@ def _literal_key(node: ast.expr) -> str | None:
         part = todo.pop()
         if isinstance(part, ast.BinOp) and isinstance(part.op, ast.Add):
             todo.extend((part.right, part.left))
-        elif isinstance(part, ast.Constant) and isinstance(part.value, str):
-            size += len(part.value)
+        else:
+            value = (
+                literals.get(part.id)
+                if isinstance(part, ast.Name)
+                else (part.value if isinstance(part, ast.Constant) and isinstance(part.value, str) else None)
+            )
+            if value is None:
+                return None
+            size += len(value)
             if size > 4096:
                 return None
-            parts.append(part.value)
-        else:
-            return None
+            parts.append(value)
     return None
 
 
@@ -167,7 +175,7 @@ def python_credential_reads(path: Path, content: str) -> list[Finding]:
     )
     # Visit defaults and decorators immediately. Function bodies look up globals
     # when called, so resolve them after the enclosing scope has been visited.
-    pending: list[tuple[_Function, _Imports]] = []
+    pending: list[tuple[_Function, _Scope]] = []
     called: dict[_Function, _Imports] = {}
     references: dict[_Function, set[str]] = {}
     stack: list[tuple[ast.AST | _Join | _Bind | _Fork | _ClassBody, _Scope]] = [(tree, _Scope())]
@@ -175,11 +183,10 @@ def python_credential_reads(path: Path, content: str) -> list[Finding]:
         if not stack:
             fn, outer = pending.pop()
             references.pop(fn, None)
-            local = outer.copy()
-            _merge_bindings(local, called.pop(fn, {}))
+            scope = _Scope(outer.imports.copy(), literals=outer.literals.copy())
+            _merge_bindings(scope.imports, called.pop(fn, {}))
             for name in _locals(fn, postponed):
-                local.pop(name, None)
-            scope = _Scope(local)
+                scope.forget(name)
             body = [fn.body] if isinstance(fn, ast.Lambda) else fn.body
             stack.extend((child, scope) for child in reversed(body))
         node, scope = stack.pop()
@@ -190,6 +197,8 @@ def python_credential_reads(path: Path, content: str) -> list[Finding]:
                 imports[node.name] = node.bindings
             if node.definitions:
                 scope.definitions[node.name] = node.definitions
+            if node.literal is not None:
+                scope.literals[node.name] = node.literal
             continue
         if isinstance(node, _Join):
             imports.clear()
@@ -199,6 +208,12 @@ def python_credential_reads(path: Path, content: str) -> list[Finding]:
             scope.definitions.update(node.body.definitions)
             for name, definitions in node.alternative.definitions.items():
                 scope.definitions[name] = scope.definitions.get(name, frozenset()) | definitions
+            scope.literals.clear()
+            scope.literals.update(
+                (name, value)
+                for name, value in node.body.literals.items()
+                if node.alternative.literals.get(name) == value
+            )
             continue
         if isinstance(node, _Fork):
             stmt = node.statement
@@ -216,12 +231,12 @@ def python_credential_reads(path: Path, content: str) -> list[Finding]:
             continue
         if isinstance(node, _ClassBody):
             definition = node.definition
-            child = _Scope(imports.copy(), lexical=scope.lexical or scope)
+            child = _Scope(imports.copy(), lexical=scope.lexical or scope, literals=scope.literals.copy())
             stack.append((ast.Name(id=definition.name, ctx=ast.Store()), scope))
             stack.extend((s, child) for s in reversed(definition.body))
             continue
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
-            pending.append((node, (scope.lexical or scope).imports))
+            pending.append((node, scope.lexical or scope))
             if not isinstance(node, ast.Lambda):
                 stack.append((_Bind(node.name, frozenset(), frozenset({node})), scope))
                 stack.extend((e, scope) for e in reversed(_definition_header(node, postponed)))
@@ -286,14 +301,18 @@ def python_credential_reads(path: Path, content: str) -> list[Finding]:
             definitions = (
                 scope.definitions.get(node.value.id, frozenset()) if isinstance(node.value, ast.Name) else frozenset()
             )
+            literal = _literal_key(node.value, scope.literals)
             for target in reversed(targets):
                 stack.append(
-                    (_Bind(target.id, bindings, definitions) if isinstance(target, ast.Name) else target, scope)
+                    (
+                        _Bind(target.id, bindings, definitions, literal) if isinstance(target, ast.Name) else target,
+                        scope,
+                    )
                 )
             stack.append((node.value, scope))
             continue
         if isinstance(node, (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
-            scope = _Scope(imports.copy(), scope.definitions.copy())
+            scope = _Scope(imports.copy(), scope.definitions.copy(), literals=scope.literals.copy())
             stack.extend(
                 (child, scope) for child in ast.iter_child_nodes(node) if not isinstance(child, ast.comprehension)
             )
@@ -302,7 +321,7 @@ def python_credential_reads(path: Path, content: str) -> list[Finding]:
         stack.extend((child, scope) for child in reversed(list(ast.iter_child_nodes(node))))
         key = _key(node, imports)
         if key is not None:
-            value = _literal_key(key)
+            value = _literal_key(key, scope.literals)
             if value is not None and _credential_name(value):
                 locations.add(key.lineno)
     return [
