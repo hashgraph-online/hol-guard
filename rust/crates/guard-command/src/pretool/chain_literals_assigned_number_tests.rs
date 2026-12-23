@@ -110,6 +110,7 @@ fn several_numbers_do_not_become_files() {
         "k=$(grep -n x a.txt | head -2 | cut -d: -f1); head -n $k a.txt",
         "k=$(git rev-list --count --left-right main...HEAD); head -n $k a.txt",
         "k=$(git rev-list --count --le'ft'-right main...HEAD); head -n $k a.txt",
+        "k=$(head -1 a.txt | awk '{print int($1)}' b.txt); head -n $k a.txt",
         "k=$(git rev-list --count --left-right main...HEAD | tr -d ' '); head -n $k a.txt",
         "k=$(git rev-list --count --cherry-mark main...HEAD); head -n $k a.txt",
         "k=$(awk '{print int($1)}' a.txt | tr -d ' '); head -n $k a.txt",

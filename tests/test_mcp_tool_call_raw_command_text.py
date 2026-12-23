@@ -184,7 +184,7 @@ def _failing_native(monkeypatch, error: Exception) -> None:
 
 
 def test_block_still_records_when_native_evidence_is_unavailable(tmp_path: Path, monkeypatch) -> None:
-    from codex_plugin_scanner.guard.native_mcp_runtime_evidence import NativeMcpRuntimeEvidenceError
+    from tests.legacy_mcp_driver.native_mcp_runtime_evidence import NativeMcpRuntimeEvidenceError
 
     _failing_native(monkeypatch, NativeMcpRuntimeEvidenceError("native_mcp_runtime_evidence_unavailable"))
     store = _make_store(tmp_path)
@@ -204,7 +204,7 @@ def test_block_still_records_when_native_evidence_is_unavailable(tmp_path: Path,
 
 
 def test_allow_keeps_receipt_event_and_local_evidence_when_native_evidence_fails(tmp_path: Path, monkeypatch) -> None:
-    from codex_plugin_scanner.guard.native_mcp_runtime_evidence import NativeMcpRuntimeEvidenceError
+    from tests.legacy_mcp_driver.native_mcp_runtime_evidence import NativeMcpRuntimeEvidenceError
 
     _failing_native(monkeypatch, NativeMcpRuntimeEvidenceError("native_mcp_runtime_evidence_unavailable"))
     store = _make_store(tmp_path)
@@ -230,9 +230,9 @@ def test_allow_keeps_receipt_event_and_local_evidence_when_native_evidence_fails
 
 
 def test_receipt_survives_native_firewall_enrichment_failure(tmp_path: Path, monkeypatch) -> None:
-    from codex_plugin_scanner.guard.native_mcp_runtime_evidence import NativeMcpRuntimeEvidenceError
-    from codex_plugin_scanner.guard.native_mcp_tool_evidence import NativeMcpToolEvidenceError
     from tests.legacy_mcp_driver import legacy_evidence as mcp_tool_call_evidence
+    from tests.legacy_mcp_driver.native_mcp_runtime_evidence import NativeMcpRuntimeEvidenceError
+    from tests.legacy_mcp_driver.native_mcp_tool_evidence import NativeMcpToolEvidenceError
 
     def fail(_artifact: object) -> object:
         raise NativeMcpToolEvidenceError("native_mcp_tool_evidence_resident_unavailable")
@@ -312,8 +312,8 @@ def test_native_evidence_uses_the_store_guard_home(tmp_path: Path, monkeypatch) 
 
 
 def test_client_runtime_error_degrades_instead_of_escaping(tmp_path: Path, monkeypatch) -> None:
-    from codex_plugin_scanner.guard import native_mcp_runtime_evidence as transport
     from codex_plugin_scanner.guard import native_resident_decision as resident
+    from tests.legacy_mcp_driver import native_mcp_runtime_evidence as transport
 
     class Features:
         features = frozenset({transport._FEATURE, resident._RESIDENT_PROTOCOL_FEATURE})

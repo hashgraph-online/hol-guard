@@ -1,4 +1,4 @@
-"""Typed client for the native MCP tool-evidence owner; no Python evaluator.
+"""Test-only legacy client for the native MCP tool-evidence owner; no Python evaluator.
 
 Rust owns the portal firewall evidence for ``mcp_server``, ``tool_call``
 and ``skill`` artifacts. Python ships the DTO -- for a skill, the document
@@ -19,13 +19,13 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
-from .models import GuardArtifact
-from .native_context import (
+from codex_plugin_scanner.guard.models import GuardArtifact
+from codex_plugin_scanner.guard.native_context import (
     _native_runtime_status_memo,
     _resolve_digest_home,
 )
-from .native_resident_decision import BoundCall, bound_resident_call
-from .runtime.json_safe_copy import json_safe_copy
+from codex_plugin_scanner.guard.native_resident_decision import BoundCall, bound_resident_call
+from codex_plugin_scanner.guard.runtime.json_safe_copy import json_safe_copy
 
 _FEATURE = "mcp-tool-evidence-v1"
 _REQUEST_SCHEMA = "guard-mcp-tool-evidence-request.v1"

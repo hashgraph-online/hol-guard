@@ -84,9 +84,12 @@ fn prints_number(body: &str) -> bool {
 }
 
 /// Whether a `body` that [`prints_number`] can print no more than one. A
-/// search prints a number for each match.
+/// search prints a number for each match, and a `head -1` limits it only where
+/// no later stage reads a file of its own.
 fn prints_one(body: &str) -> bool {
-    counted::prints_one_count(body) || super::super::line_number::first_match_only(body)
+    counted::prints_one_count(body)
+        || super::super::line_number::stand_in(body).is_some()
+            && super::super::line_number::first_match_only(body)
 }
 
 /// `NAME=$(( $(lookup) + 60 ))`: one lookup in an arithmetic that names no
