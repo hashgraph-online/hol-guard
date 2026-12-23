@@ -45,12 +45,12 @@ runs:
       with:
         normalize-toolchains: 'true'
     - name: Install content-addressed compiler cache
-      if: steps.runtime-cache.outputs.cache-hit != 'true'
+      if: steps.runtime-cache.outputs.cache-hit != 'true' && env.HOL_GUARD_CI_FAST_NATIVE != 'true'
       uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba
       with:
         version: v0.18.0
     - name: Build the Windows native runtime
-      if: steps.runtime-cache.outputs.cache-hit != 'true'
+      if: steps.runtime-cache.outputs.cache-hit != 'true' && env.HOL_GUARD_CI_FAST_NATIVE != 'true'
       env:
         HOL_GUARD_PACKAGE_VERSION: ${{ steps.runtime-platform.outputs.package-version }}
         HOL_GUARD_BUILD_SHA: ${{ github.sha }}
@@ -68,6 +68,18 @@ runs:
         $ErrorActionPreference = 'Stop'
         $PSNativeCommandUseErrorActionPreference = $true
         cargo build --manifest-path rust/Cargo.toml --locked --release -p hol-guard-runtime --bin hol-guard-runtime --timings
+    - name: Build the Windows native runtime without workspace optimization
+      if: steps.runtime-cache.outputs.cache-hit != 'true' && env.HOL_GUARD_CI_FAST_NATIVE == 'true'
+      env:
+        HOL_GUARD_PACKAGE_VERSION: ${{ steps.runtime-platform.outputs.package-version }}
+        HOL_GUARD_BUILD_SHA: ${{ github.sha }}
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $PSNativeCommandUseErrorActionPreference = $true
+        $optConfig = Join-Path $env:RUNNER_TEMP 'workspace-opt.toml'
+        python scripts/release/workspace_opt_profile.py --opt-level 0 --output $optConfig
+        cargo build --config $optConfig --manifest-path rust/Cargo.toml --locked --release -p hol-guard-runtime --bin hol-guard-runtime --timings
     - name: Save the Windows native runtime cache
       if: steps.runtime-cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
       uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830

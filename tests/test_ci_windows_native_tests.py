@@ -146,8 +146,7 @@ def test_only_trusted_main_runs_save_executables_and_they_are_optimized() -> Non
     assert save["with"]["key"] == "${{ steps.executables.outputs.cache-primary-key }}"
     # A pull request build is unoptimized, and never reaches the cache.
     build = _step("Build the Windows native tests")
-    assert build["env"]["FAST_BUILD"] == "${{ github.event_name == 'pull_request' }}"
-    assert "if ($env:FAST_BUILD -eq 'true')" in build["run"]
+    assert "if ($env:HOL_GUARD_CI_FAST_NATIVE -eq 'true')" in build["run"]
     assert "'READ_WRITE' || 'READ_ONLY'" in build["env"]["SCCACHE_GHA_RW_MODE"]
 
 

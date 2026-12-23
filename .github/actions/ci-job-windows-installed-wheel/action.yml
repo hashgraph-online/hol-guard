@@ -62,7 +62,12 @@ runs:
       uv build --wheel --out-dir $wheelDir
       $pureWheel = (Get-ChildItem -LiteralPath $wheelDir -Filter 'hol_guard-*.whl').FullName
       $programDigest = uv run --no-sync python -c 'import json,sys,zipfile; print(json.loads(zipfile.ZipFile(sys.argv[1]).read("codex_plugin_scanner/guard/contracts/data/extensions/native-command-program.v1.json"))["program_digest"])' $pureWheel
-      uv run --no-sync python scripts/build_native_hol_guard_wheel.py `
+      # Only an unoptimized pull-request runtime may exceed the published size.
+      $sizeLimit = @()
+      if ($env:HOL_GUARD_CI_FAST_NATIVE -eq 'true') {
+        $sizeLimit = @('--max-runtime-bytes', (512 * 1024 * 1024))
+      }
+      uv run --no-sync python scripts/build_native_hol_guard_wheel.py @sizeLimit `
         --wheel $pureWheel --runtime $runtime --output-dir $nativeDir `
         --version $caps.runtime_version --platform-tag win_amd64 --target x86_64-pc-windows-msvc `
         --source-sha $caps.build_sha --rule-digest $caps.rule_digest `

@@ -14,6 +14,11 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 
 
+@pytest.fixture(autouse=True)
+def _optimized_build(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("HOL_GUARD_CI_FAST_NATIVE", raising=False)
+
+
 @pytest.mark.skipif(os.name == "nt", reason="The compiler wrapper runs in Linux CI")
 @pytest.mark.parametrize(
     ("arguments", "extra"),
@@ -51,6 +56,24 @@ def test_compiler_wrapper_preserves_arguments(tmp_path: Path, arguments: list[st
         capture_output=True, text=True, check=True, timeout=5,
     )
     assert json.loads(completed.stdout) == [*arguments, *extra]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="The compiler wrapper runs in Linux CI")
+@pytest.mark.parametrize(
+    ("crate", "kind", "extra"),
+    [
+        ("hol_guard_runtime", "bin", ["-C", "opt-level=0", "-C", "strip=symbols"]),
+        ("hol_guard_runtime", "lib", ["-C", "opt-level=0"]),
+        ("guard_command", "lib", ["-C", "opt-level=0"]),
+        ("guard_contracts", "lib", []),
+    ],
+)
+def test_pull_requests_leave_only_the_two_large_crates_unoptimized(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, crate: str, kind: str, extra: list[str]
+) -> None:
+    monkeypatch.setenv("HOL_GUARD_CI_FAST_NATIVE", "true")
+    arguments = ["rustc", "--crate-name", crate, "--crate-type", kind, "src/lib.rs", "-C", "opt-level=1"]
+    test_compiler_wrapper_preserves_arguments(tmp_path, arguments, extra)
 
 
 @pytest.mark.skipif(os.name == "nt", reason="The compiler wrapper runs in Linux CI")

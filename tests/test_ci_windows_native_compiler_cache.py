@@ -19,7 +19,8 @@ def test_windows_runtime_cache_miss_still_builds_the_exact_release_binary() -> N
     upload = next(step for step in steps if step.get("name") == "Upload the Windows native runtime")
 
     assert steps.index(restore) < steps.index(rust) < steps.index(cache) < steps.index(build) < steps.index(upload)
-    assert rust["if"] == cache["if"] == build["if"] == miss
+    assert rust["if"] == miss
+    assert cache["if"] == build["if"] == f"{miss} && env.HOL_GUARD_CI_FAST_NATIVE != 'true'"
     assert cache["uses"] == "mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba"
     assert cache["with"]["version"] == "v0.18.0"
     assert not any(step.get("continue-on-error", False) for step in (cache, build, upload))

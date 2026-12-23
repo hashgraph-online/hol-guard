@@ -77,7 +77,8 @@ def test_macos_runtime_cache_requires_all_inputs_and_trusted_main_can_save() -> 
         "Route the runtime build through the compiler cache",
         "Build the macOS native runtime",
     ):
-        assert next(step for step in steps if step.get("name") == name)["if"] == miss
+        step = next(step for step in steps if step.get("name") == name)
+        assert step["if"] == f"{miss} && env.HOL_GUARD_CI_FAST_NATIVE != 'true'"
     build = next(step for step in steps if step.get("name") == "Build the macOS native runtime")
     assert "--config" not in build["run"]
     save = next(step for step in steps if step.get("name") == "Save the macOS native runtime cache")

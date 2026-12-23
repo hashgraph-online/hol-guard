@@ -101,7 +101,7 @@ def test_runtime_cache_key_and_build_gating_bind_profile_and_trusted_writes() ->
     assert save["with"]["key"] == "${{ steps.runtime-cache.outputs.cache-primary-key }}"
     cache_miss = "steps.runtime-cache.outputs.cache-hit != 'true'"
     build = next(step for step in steps if "cargo build" in step.get("run", ""))
-    assert build["if"] == cache_miss
+    assert build["if"] == f"{cache_miss} && env.HOL_GUARD_CI_FAST_NATIVE != 'true'"
     setup_rust = next(step for step in steps if step.get("uses") == "./.github/actions/setup-rust")
     assert setup_rust["if"] == cache_miss
 

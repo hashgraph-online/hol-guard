@@ -29,6 +29,7 @@ PUBLISHED_RUNTIME_CHECKS = (
 )
 DEVELOPMENT_WHEEL_BUILDS = (
     "scripts/ci/build-native-wheel-macos.sh",
+    ".github/workflows/ci.yml",
     ".github/workflows/gauntlet-full-task-runtime.yml",
     ".github/workflows/gauntlet-installed-acceptance.yml",
 )
@@ -46,6 +47,13 @@ def _development_wheel_bound(path: str) -> int:
     match = re.search(r"--max-runtime-bytes \$\(\(([\d\s*]+)\)\)", (ROOT / path).read_text(encoding="utf-8"))
     assert match, path
     return _mebibytes(match.group(1))
+
+
+def test_windows_pull_request_wheel_uses_the_development_bound() -> None:
+    action = (ROOT / ".github/actions/ci-job-windows-installed-wheel/action.yml").read_text(encoding="utf-8")
+    match = re.search(r"'--max-runtime-bytes', \(([\d\s*]+)\)", action)
+    assert match
+    assert _mebibytes(match.group(1)) == _development_wheel_bound(".github/workflows/ci.yml")
 
 
 def _rust_bound(path: str) -> int:
