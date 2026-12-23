@@ -137,9 +137,13 @@ fn search_word_may_be_an_option(words: &[Typed], fd: bool, command: &str) -> boo
     // is a file its reader checks.
     let mut pattern_seen = !fd && words.iter().any(|word| word.rest() == "--files");
     let mut previous = "";
+    // `rg -e WORD` reads the word as a pattern whatever it says.
+    let mut pattern_value = false;
     for word in words {
         let rest = word.rest();
-        if rest == "--" {
+        let value = pattern_value;
+        pattern_value = !fd && !value && matches!(rest, "-e" | "--regexp");
+        if rest == "--" && !value {
             return false;
         }
         if word.starts_with_pattern() {
@@ -154,7 +158,7 @@ fn search_word_may_be_an_option(words: &[Typed], fd: bool, command: &str) -> boo
             if !ordinary {
                 return true;
             }
-        } else if !word.literal && expansion::gives_an_option(rest, fd, command) {
+        } else if !word.literal && !value && expansion::gives_an_option(rest, fd, command) {
             return true;
         }
         pattern_seen |= !rest.starts_with('-') && !takes_a_pattern(previous, fd);
