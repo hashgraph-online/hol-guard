@@ -4223,7 +4223,7 @@
    },
    "omp-native-looked-up-number-arithmetic": {
     "expectation": "allow",
-    "sha256": "d4a9d6c963beeeb2f102ded2a81fdfb775485b4747b0193f7766f0240612ec94"
+    "sha256": "0f21896543567c08ed262b8214268ce23f61df63c7238edd64dc2f77d0966e00"
    },
    "omp-native-read-a-file-a-search-listed": {
     "expectation": "allow",

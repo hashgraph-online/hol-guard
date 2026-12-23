@@ -82,3 +82,35 @@ fn a_number_that_picks_a_target_is_not_read() {
         assert_eq!(read(command), None, "{command}");
     }
 }
+
+/// A search prints a number for each match. Unquoted, `head -n $n` is then a
+/// count and the names of files nobody judged.
+#[test]
+fn several_numbers_do_not_become_files() {
+    let every = "k=$(grep -n x a.txt | cut -d: -f1)";
+    let first = "k=$(grep -n x a.txt | head -1 | cut -d: -f1)";
+    for step in [
+        "head -n $k a.txt",
+        "head -n${k} a.txt",
+        "tail -n +$k a.txt",
+        "m=$k; head -n $m a.txt",
+    ] {
+        assert_eq!(read(&format!("{every}; {step}")), None, "{step}");
+        assert!(read(&format!("{first}; {step}")).is_some(), "{step}");
+    }
+    for command in [
+        "k=$(grep -n x a.txt | head -2 | cut -d: -f1); head -n $k a.txt",
+        "k=$(git rev-list --count --left-right main...HEAD); head -n $k a.txt",
+    ] {
+        assert_eq!(read(command), None, "{command}");
+    }
+    for step in [
+        "head -n \"$k\" a.txt",
+        "tail -n +$((k+1)) a.txt",
+        "sed -n \"${k}p\" a.txt",
+        "echo $k",
+    ] {
+        assert!(read(&format!("{every}; {step}")).is_some(), "{step}");
+    }
+    assert!(read("k=$(grep -n -m 1 x a.txt | cut -d: -f1); head -n $k a.txt").is_some());
+}

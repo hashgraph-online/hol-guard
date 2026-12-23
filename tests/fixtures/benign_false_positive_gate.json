@@ -56050,7 +56050,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "n=$(wc -l < src/one.ts); tail -n +$((n-5)) src/one.ts"
+        "command": "n=$(wc -l < src/one.ts); tail -n +$((n-1)) src/one.ts"
       },
       "cwd": "worktree",
       "expect": "allow"
@@ -56068,7 +56068,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "n=$(grep -n host src/one.ts | head -1 | cut -d: -f1); sed -n \"$n,$((n+20))p\" src/one.ts"
+        "command": "n=$(grep -n second src/one.ts | head -1 | cut -d: -f1); sed -n \"$n,$((n+20))p\" src/one.ts"
       },
       "cwd": "worktree",
       "expect": "allow"
@@ -56140,7 +56140,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "end=$(( $(date +%s) + 2 )); while [ $(date +%s) -lt $end ]; do grep -q host src/one.ts && break; sleep 1; done; tail -3 src/one.ts"
+        "command": "end=$(( $(date +%s) + 2 )); while [ $(date +%s) -lt $end ]; do grep -q second src/one.ts && break; sleep 1; done; tail -3 src/one.ts"
       },
       "cwd": "worktree",
       "expect": "allow"
@@ -56217,6 +56217,44 @@
       },
       "cwd": "worktree",
       "expect": "not_allow",
+      "sandbox_does_not_protect": true
+    },
+    {
+      "id": "neg-looked-up-numbers-unquoted-line-count",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "n=$(grep -n second src/one.ts | cut -d: -f1); head -n $n src/one.ts"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
+    },
+    {
+      "id": "neg-looked-up-number-pause-on-the-way-out",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "while [ -s src/one.ts ]; do if [ -s src/two.ts ]; then echo ok; sleep 1; break; fi; echo tick; done"
+      },
+      "cwd": "worktree",
+      "expect": "review",
       "sandbox_does_not_protect": true
     },
     {

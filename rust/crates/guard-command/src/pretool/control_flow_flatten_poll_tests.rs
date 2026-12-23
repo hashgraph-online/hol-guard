@@ -427,6 +427,8 @@ fn other_loops_with_a_question_keep_their_review() {
         "while cd ..; do grep -q done out.log && break; sleep 5; done",
         "while echo x >> out.log; do grep -q done out.log && break; sleep 5; done",
         "while [ -s a.lock ]; do grep -q done out.log && break; done",
+        // The pause is only on the way out, so the passes that stay spin.
+        "while test -f lock; do if test -f a; then echo ok; sleep 1; break; fi; echo tick; done",
         "while [ -s a.lock ]; do rm -rf notes; sleep 5; done",
         "while [ -s a.lock ]; do cd ..; sleep 5; done",
         "while [ -s a.lock ]; do v=$(git status --short); sleep 5; done; echo $v",

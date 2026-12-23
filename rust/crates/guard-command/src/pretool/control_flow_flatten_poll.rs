@@ -60,17 +60,11 @@ pub(super) fn flatten_poll(rest: &str, until: bool) -> Option<String> {
     // question reads no name, so no pass changes what it asks. It may be
     // answered before the first pass, so the commands after the loop may not
     // read a name the body binds. A pass pauses, as an endless poll's does.
-    if !asks(condition, &[]) || !body_pauses(after_test) {
+    if !asks(condition, &[]) {
         return None;
     }
     let body = poll_body(after_test, false, None, false)?;
     Some(format!("{}; {body}", condition.trim()))
-}
-
-/// Whether a loop body has a `sleep` of its own among its items.
-fn body_pauses(after_do: &str) -> bool {
-    body_items_keeping_substitutions(after_do, &["done"])
-        .is_some_and(|(body, _, _)| body.iter().any(|(text, _)| only_waits(text)))
 }
 
 /// `for NAME in WORD...; do BODY; done`, a poll that gives up after a
@@ -86,8 +80,9 @@ pub(super) fn flatten_counted_poll(command: &str) -> Option<String> {
 }
 
 /// The flat list of a poll body, the text after `do`. `forever` says the
-/// loop never ends on its own, so it needs exactly one exit and a pause.
-/// `loop_name` is a counted loop's variable, which the body may not bind.
+/// loop never ends on its own, so it needs exactly one exit.
+/// `loop_name` is a counted loop's variable, which the body may not bind;
+/// every other loop needs a pause.
 /// `enters` says the loop takes at least one pass.
 fn poll_body(
     after_test: &str,
@@ -181,8 +176,10 @@ fn poll_body(
         }
     }
     // A poll with no way out, or with no pause between asks, is some other
-    // loop: one spins, the other never stops on its own terms.
-    if exits > 1 || (forever && (exits != 1 || waits == 0)) {
+    // loop: one spins, the other never stops on its own terms. A pause on the
+    // way out of the loop is not one between asks, so `waits` leaves it out.
+    // Only a counted loop, which stops by itself, may go without.
+    if exits > 1 || (forever && exits != 1) || (loop_name.is_none() && waits == 0) {
         return None;
     }
     let after = trailing_list(tail)?;
