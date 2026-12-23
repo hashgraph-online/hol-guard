@@ -365,6 +365,7 @@
       "src/native_command_unmodeled_operands.rs",
       "src/native_command_unmodeled_parameter_input.rs",
       "src/native_command_unmodeled_parameter_scope.rs",
+      "src/native_command_unmodeled_parameter_target.rs",
       "src/native_command_unmodeled_pieces.rs",
       "src/native_command_unmodeled_prefix.rs",
       "src/native_command_unmodeled_quoted_angles.rs",
