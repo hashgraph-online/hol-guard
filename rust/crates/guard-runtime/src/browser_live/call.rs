@@ -37,32 +37,80 @@ const MAX_WAITING: usize = 1024;
 enum Record {
     Seen(Call),
     Acted(Call),
+    #[cfg(test)]
+    Barrier(SyncSender<()>),
 }
 
 /// Hands `record` to the one thread that writes them, so a session's steps are listed in the order
 /// Guard let them through.
 fn record_soon(record: Record) {
-    static RECORDER: OnceLock<SyncSender<Record>> = OnceLock::new();
-    let recorder = RECORDER.get_or_init(|| {
+    let _ = recorder().try_send(record);
+}
+
+static RECORDER: OnceLock<SyncSender<Record>> = OnceLock::new();
+
+fn recorder() -> &'static SyncSender<Record> {
+    RECORDER.get_or_init(|| {
         let (sender, records) = sync_channel(MAX_WAITING);
         let _ = std::thread::Builder::new()
             .name("guard-browser-strip".to_owned())
             .spawn(move || records.iter().for_each(|record: Record| record.write()));
         sender
-    });
-    let _ = recorder.try_send(record);
+    })
+}
+
+/// Wait for records already enqueued before removing their synthetic test home.
+/// The same FIFO consumer processes the barrier only after earlier stores have
+/// been closed. Production never waits for this best-effort recorder.
+#[cfg(test)]
+pub(crate) fn flush_records_for_test() {
+    use std::sync::mpsc::TrySendError;
+    use std::time::{Duration, Instant};
+
+    let Some(recorder) = RECORDER.get() else {
+        return;
+    };
+    let (done, received) = sync_channel(1);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut barrier = Record::Barrier(done);
+    loop {
+        match recorder.try_send(barrier) {
+            Ok(()) => break,
+            Err(TrySendError::Full(record)) => {
+                assert!(
+                    Instant::now() < deadline,
+                    "browser recorder queue did not drain"
+                );
+                barrier = record;
+                std::thread::yield_now();
+            }
+            Err(TrySendError::Disconnected(_)) => panic!("browser recorder disconnected"),
+        }
+    }
+    received
+        .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+        .expect("browser recorder did not finish queued fixture rows");
 }
 
 impl Record {
     fn write(self) {
         let now = super::now_unix();
-        let (Self::Seen(call) | Self::Acted(call)) = &self;
+        let call = match &self {
+            Self::Seen(call) | Self::Acted(call) => call,
+            #[cfg(test)]
+            Self::Barrier(done) => {
+                let _ = done.try_send(());
+                return;
+            }
+        };
         let Some(store) = super::open(&call.guard_home) else {
             return;
         };
         let _ = match &self {
             Self::Seen(call) => call.seen(&store.connection, now),
             Self::Acted(call) => call.acted_in(&store.connection, now),
+            #[cfg(test)]
+            Self::Barrier(_) => unreachable!("barrier already handled"),
         };
     }
 }
