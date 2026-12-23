@@ -396,16 +396,20 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
   if (step === "review" || step === "proof" || step === "approving" || step === "saving") return <div className="space-y-2 py-2">
     <p className="break-all font-semibold" dir="auto">{path}</p>
     <p>{detail}</p>
+    {!sending && (showFiles || files.length > 0) && <p>The app may send excerpts to its provider.</p>}
     {!sending && (filesAllowed ? <details className="space-y-2" onToggle={event => setShowFiles(event.currentTarget.open)}>
       <summary className="cursor-pointer py-2 font-semibold">
         Choose files for {name} {files.length ? `(${files.length} selected)` : "(optional)"}
       </summary>
-      {showFiles && <>
-        <p>Guard makes these files available to this app. The app may send excerpts to its provider.</p>
-        <ProjectFilesPicker workspace={path} selected={files} onChange={setFiles} preset={NO_PROJECT_FILES}
-          disabled={refreshing || step !== "review"} />
-      </>}
+      {showFiles && <ProjectFilesPicker workspace={path} selected={files} onChange={setFiles} preset={NO_PROJECT_FILES}
+        disabled={refreshing || step !== "review"} />}
     </details> : <p>No project files are shared. You can turn on file reading in CIGAR settings.</p>)}
+    {!sending && files.length > 0 && <div className="rounded-xl border border-slate-200 p-3">
+      <p id={group + "-files"} className="font-semibold">Files selected for {name}</p>
+      <ul aria-labelledby={group + "-files"} className="list-disc space-y-1 ps-5">
+        {files.map(file => <li key={file} className="break-all" dir="auto">{file}</li>)}
+      </ul>
+    </div>}
     {!sending && <fieldset disabled={refreshing || step !== "review"} className="space-y-2">
       <legend className="font-semibold">How should {name} work with notes?</legend>
       <p>These choices apply to this app’s project. Read and reply to messages from other people in Clusters.</p>

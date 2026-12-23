@@ -539,6 +539,7 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
   if (step === "review" || step === "proof" || step === "approving" || step === "saving") return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-2 py-2", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "break-all font-semibold", dir: "auto", children: path }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: detail }),
+    !sending && (showFiles || files.length > 0) && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "The app may send excerpts to its provider." }),
     !sending && (filesAllowed ? /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "space-y-2", onToggle: (event) => setShowFiles(event.currentTarget.open), children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("summary", { className: "cursor-pointer py-2 font-semibold", children: [
         "Choose files for ",
@@ -546,20 +547,24 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
         " ",
         files.length ? `(${files.length} selected)` : "(optional)"
       ] }),
-      showFiles && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Guard makes these files available to this app. The app may send excerpts to its provider." }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx(
-          ProjectFilesPicker,
-          {
-            workspace: path,
-            selected: files,
-            onChange: setFiles,
-            preset: NO_PROJECT_FILES,
-            disabled: refreshing || step !== "review"
-          }
-        )
-      ] })
+      showFiles && /* @__PURE__ */ jsxRuntimeExports.jsx(
+        ProjectFilesPicker,
+        {
+          workspace: path,
+          selected: files,
+          onChange: setFiles,
+          preset: NO_PROJECT_FILES,
+          disabled: refreshing || step !== "review"
+        }
+      )
     ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "No project files are shared. You can turn on file reading in CIGAR settings." })),
+    !sending && files.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "rounded-xl border border-slate-200 p-3", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { id: group + "-files", className: "font-semibold", children: [
+        "Files selected for ",
+        name
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { "aria-labelledby": group + "-files", className: "list-disc space-y-1 ps-5", children: files.map((file) => /* @__PURE__ */ jsxRuntimeExports.jsx("li", { className: "break-all", dir: "auto", children: file }, file)) })
+    ] }),
     !sending && /* @__PURE__ */ jsxRuntimeExports.jsxs("fieldset", { disabled: refreshing || step !== "review", className: "space-y-2", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("legend", { className: "font-semibold", children: [
         "How should ",
