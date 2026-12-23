@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import os
 import re
 import stat
@@ -12,9 +13,28 @@ from ..path_support import read_bytes_file_within_root
 # Only separate plain filename arguments from a literal syntax check. Keep
 # the whole line for substitutions, nested quoting and compound commands.
 _SYNTAX_CHECK = re.compile(
-    rb"[ \t]*(?:[a-zA-Z0-9_./-]+[ \t]+)*python(?:3(?:\.\d+)?)?[ \t]+-c[ \t]+"
-    rb"'(?P<code>[^'\"$\\\x60\r\n]{1,2048})'(?:[ \t]+[a-zA-Z0-9_./-]+\.py)+[ \t]*"
+    rb"[ \t]*python(?:3(?:\.\d+)?)?[ \t]+-c[ \t]+"
+    rb"'(?P<code>[^'\"$\\\x60\r\n]{1,2048})'[ \t]+[a-zA-Z0-9_./-]+\.py[ \t]*"
 )
+
+
+_SYNTAX_CHECK_AST = ast.dump(ast.parse("import ast, sys; ast.parse(open(sys.argv[1]).read())"))
+
+
+def _literal_syntax_check(line: bytes) -> re.Match[bytes] | None:
+    if len(line) > 4096:
+        return None
+    check = _SYNTAX_CHECK.fullmatch(line)
+    if check is None:
+        return None
+    # An arbitrary prefix, extra import or another statement is not proof
+    # that the trailing filename is only read as syntax-check input.
+    try:
+        if ast.dump(ast.parse(check.group("code").decode("ascii"))) == _SYNTAX_CHECK_AST:
+            return check
+    except (SyntaxError, UnicodeError, ValueError, RecursionError):
+        pass
+    return None
 
 
 def standalone_script(root: Path, script: Path, content: str) -> bool:
@@ -61,7 +81,7 @@ def standalone_script(root: Path, script: Path, content: str) -> bool:
                         return False
                     for line in flat.splitlines():
                         if b"import" in line:
-                            if len(line) <= 4096 and b"ast.parse(" in line and (check := _SYNTAX_CHECK.fullmatch(line)):
+                            if check := _literal_syntax_check(line):
                                 line = line[: check.end("code")]
                             start = re.search(rb"\b(?:from|import)\b", line)
                             if start and module.search(line, start.end()):
