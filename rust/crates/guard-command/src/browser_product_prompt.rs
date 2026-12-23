@@ -73,9 +73,11 @@ fn opens_named_page(matched: &BrowserDriverMatch<'_, '_>, arguments: &Value) -> 
             action.verb == BrowserVerbV1::Navigate
                 && action.sensitive_surface_flags.is_empty()
                 && !action.target.is_guard_origin
-                && action.target.origin.as_deref().is_some_and(|origin| {
-                    !crate::browser_guard_origin::is_guard_origin(origin)
-                })
+                && action
+                    .target
+                    .origin
+                    .as_deref()
+                    .is_some_and(|origin| !crate::browser_guard_origin::is_guard_origin(origin))
         }
         _ => false,
     }

@@ -116,7 +116,10 @@ fn a_product_browser_cannot_bypass_guard_site_decisions() {
             "mcp__claude-in-chrome__computer",
             json!({"action": "screenshot", "tabId": 1}),
         ),
-        ("mcp__Claude_Browser__navigate", json!({"url": "back", "tabId": 1})),
+        (
+            "mcp__Claude_Browser__navigate",
+            json!({"url": "back", "tabId": 1}),
+        ),
     ] {
         let held = call_through_hook(home.path(), reported, "default", tool, input);
         assert_ne!(held.reason_code, "native_browser_routine", "{tool}");

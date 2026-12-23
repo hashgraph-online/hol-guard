@@ -357,10 +357,7 @@ fn a_review_a_provider_upheld_is_never_answered_by_a_site_grant() {
 #[cfg(unix)]
 #[test]
 fn a_saved_site_deny_is_not_a_product_browser_approval() {
-    for (server, label) in [
-        ("Claude_Browser", "pane"),
-        ("claude-in-chrome", "chrome"),
-    ] {
+    for (server, label) in [("Claude_Browser", "pane"), ("claude-in-chrome", "chrome")] {
         let name = format!("product-browser-site-deny-{label}");
         let (path, connection) = local_store(&name);
         let home = path.parent().unwrap().to_str().unwrap().to_owned();
@@ -368,7 +365,10 @@ fn a_saved_site_deny_is_not_a_product_browser_approval() {
         let url = "https://docs.example.test/reference/api";
         let mut payload = navigation(url);
         payload.insert("permission_mode".into(), json!("default"));
-        payload.insert("tool_name".into(), json!(format!("mcp__{server}__navigate")));
+        payload.insert(
+            "tool_name".into(),
+            json!(format!("mcp__{server}__navigate")),
+        );
         let call = Call {
             payload,
             home,
