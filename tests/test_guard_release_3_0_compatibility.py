@@ -87,8 +87,8 @@ _SERVER_NOTIFICATIONS = [
 
 def _initialize(tmp_path: Path, **payload: object) -> dict[str, object]:
     daemon = GuardDaemonServer(GuardStore(tmp_path / "guard"), host="127.0.0.1", port=0)
-    daemon.start()
     try:
+        daemon.start()
         request = urllib.request.Request(
             f"http://127.0.0.1:{daemon.port}/v1/initialize",
             data=json.dumps(payload).encode("utf-8"),
