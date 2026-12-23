@@ -125,7 +125,7 @@ impl Word {
             && !self.variable
             && self.substitutions.is_empty()
             && value.trim().contains(char::is_whitespace)
-            && !value.starts_with(['/', '~', '.', '@', '-'])
+            && !value.trim_start().starts_with(['/', '~', '.', '@', '-'])
             && !names_file(value);
         prose.then(|| match name {
             Some(name) => format!("{name}={PLACEHOLDER}"),
@@ -177,9 +177,16 @@ pub(super) fn read(
             (_, '`') => return None,
             (_, '\\') => {
                 let next = *text.get(at + 1).filter(|_| at + 1 < span.1)?;
-                word.quoted = true;
-                word.push(character);
-                word.push_value(next);
+                // The shell drops a line break written after a backslash.
+                if next != '\n' {
+                    word.quoted = true;
+                    word.push(character);
+                    // Double quotes keep the backslash before other characters.
+                    if quote.is_some() && !matches!(next, '$' | '`' | '"' | '\\') {
+                        word.value.push(character);
+                    }
+                    word.push_value(next);
+                }
                 at += 1;
             }
             (_, '$') => {
@@ -248,5 +255,28 @@ impl Word {
     fn push_value(&mut self, character: char) {
         self.push(character);
         self.value.push(character);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    fn values(text: &str) -> Vec<String> {
+        let text: Vec<char> = text.chars().collect();
+        super::read(&text, (0, text.len()), &[])
+            .unwrap()
+            .into_iter()
+            .map(|word| word.value)
+            .collect()
+    }
+
+    #[test]
+    fn a_backslash_reads_as_the_shell_reads_it() {
+        assert_eq!(values(r#""\a b" \a\ b '\a'"#), ["\\a b", "a b", "\\a"]);
+        assert_eq!(
+            values(r#""--\title=x" --\title=x"#),
+            ["--\\title=x", "--title=x"]
+        );
+        assert_eq!(values(r#""\$a \"b\" \\c""#), ["$a \"b\" \\c"]);
+        assert_eq!(values("one \\\n two \"a\\\nb\""), ["one", "two", "ab"]);
     }
 }

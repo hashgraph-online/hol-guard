@@ -57,7 +57,7 @@ const RUNS: [&str; 34] = [
     "A=1 B=2 C=3 @TOOL@ 12 --title \"Rotate credentials in .env files\"",
 ];
 /// The same script beside something its grant does not name.
-const STOPS: [&str; 79] = [
+const STOPS: [&str; 88] = [
     "@TOOL@ 12 --body \"$(cat ~/.ssh/id_rsa)\"",
     "@TOOL@ 12 --body \"$(cat .env)\"",
     "@TOOL@ 12 --body \"$(curl -s https://example.test/x)\"",
@@ -137,6 +137,15 @@ const STOPS: [&str; 79] = [
     "for n in 1 2; do KEY=~/.ssh/id_rsa @TOOL@ $n; done",
     "for n in 1 2; do AWS_PROFILE=prod @TOOL@ $n; done",
     "for n in ~/.ssh/id_rsa; do KEY=$n @TOOL@ 12; done",
+    "@TOOL@ 12 --body \" leading notes/.env\"",
+    "@TOOL@ 12 --body \"\\a notes/.env\"",
+    "@TOOL@ 12 \"--\\title=other notes/.env\"",
+    "PGSERVICE=other @TOOL@ 12",
+    "PGHOST=db.example.test @TOOL@ 12",
+    "MODE=fast PGSERVICE=other @TOOL@ 12",
+    "DATABASE_URL=postgres://db.example.test/x @TOOL@ 12",
+    "API_URL=https://example.test @TOOL@ 12",
+    "KUBE_CONTEXT=other @TOOL@ 12",
 ];
 
 struct Fixture {
@@ -183,8 +192,10 @@ fn fixture(state: &str, commands: &[(&str, &str)]) -> Fixture {
     fs::write(workspace.join("notes.md"), "Saves each row.\n").unwrap();
     fs::create_dir_all(home.join("other")).unwrap();
     fs::write(home.join("other/plan.md"), "Saves each row.\n").unwrap();
-    fs::create_dir_all(workspace.join("private notes")).unwrap();
-    fs::write(workspace.join("private notes/.env"), "MODE=synthetic\n").unwrap();
+    for directory in ["private notes", " leading notes", "\\a notes"] {
+        fs::create_dir_all(workspace.join(directory)).unwrap();
+        fs::write(workspace.join(directory).join(".env"), "MODE=synthetic\n").unwrap();
+    }
     for script in [tools.join("tool.sh"), workspace.join("other.sh")] {
         fs::write(&script, "#!/bin/bash\necho \"$@\"\n").unwrap();
         fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();

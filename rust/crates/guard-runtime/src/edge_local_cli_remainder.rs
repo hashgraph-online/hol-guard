@@ -318,14 +318,19 @@ fn leading_change(
 /// above it, where a script may look for it. A directory it starts with
 /// counts too, since the file may be made before the script opens it.
 fn names_file(value: &str, bases: &[Option<&str>]) -> bool {
-    let value = value.trim();
-    let first = value.split('/').next().unwrap_or(value);
+    // A script may read the value as given or without the spaces around it.
+    let names = [value, value.trim()]
+        .map(|value| [value, value.split('/').next().unwrap_or(value)])
+        .concat();
     bases
         .iter()
         .flatten()
         .flat_map(|base| Path::new(base).ancestors())
-        .flat_map(|base| [base.join(value), base.join(first)])
-        .any(|path| std::fs::symlink_metadata(path).is_ok())
+        .any(|base| {
+            names
+                .iter()
+                .any(|name| std::fs::symlink_metadata(base.join(name)).is_ok())
+        })
 }
 
 /// The launch `segment` holds, nothing when it is only syntax or assigns

@@ -66,9 +66,9 @@ const REFUSED_PREFIXES: [&str; 22] = [
     "HOL_GUARD",
 ];
 
-/// Families that pick the account, role or endpoint a cloud, registry or
-/// code host client uses.
-const IDENTITY_PREFIXES: [&str; 11] = [
+/// Families that pick the account, role, endpoint or database a cloud,
+/// registry, code host, cluster or database client uses.
+const IDENTITY_PREFIXES: [&str; 20] = [
     "AWS_",
     "CLOUDSDK_",
     "GOOGLE_",
@@ -80,6 +80,15 @@ const IDENTITY_PREFIXES: [&str; 11] = [
     "VAULT_",
     "GH_",
     "GITHUB_",
+    "PG",
+    "MYSQL_",
+    "MARIADB_",
+    "MONGO",
+    "REDIS",
+    "DATABASE_",
+    "DB_",
+    "KUBE",
+    "TF_",
 ];
 /// Names of those families that only turn off prompts or notices.
 const SWITCHES: [&str; 2] = ["GH_PROMPT_DISABLED", "GH_NO_UPDATE_NOTIFIER"];
@@ -94,14 +103,20 @@ const CREDENTIAL_PARTS: [&str; 7] = [
     "CREDENTIALS",
 ];
 
-/// Whether `name` gives the script another identity than its usual one.
+/// Parts of a name that holds the address a client connects to.
+const ENDPOINT_PARTS: [&str; 6] = ["HOST", "HOSTNAME", "URL", "URI", "ENDPOINT", "DSN"];
+
+/// Whether `name` gives the script another identity or address than its
+/// usual one.
 fn picks_identity(name: &str) -> bool {
     !SWITCHES.contains(&name)
         && (IDENTITY_PREFIXES
             .iter()
             .any(|prefix| name.starts_with(prefix))
             || name.ends_with("_KEY")
-            || name.split('_').any(|part| CREDENTIAL_PARTS.contains(&part)))
+            || name
+                .split('_')
+                .any(|part| CREDENTIAL_PARTS.contains(&part) || ENDPOINT_PARTS.contains(&part)))
 }
 
 /// Whether setting `name` leaves the program a later step runs, and the
