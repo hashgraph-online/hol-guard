@@ -7,6 +7,10 @@
 //! no quotes, so it must be plain. And a value that spells a pattern lists
 //! file names, so an inner command that spells a quoted path pattern, as in
 //! `echo $(printf '%s' '/srv/*')`, is refused.
+//!
+//! A pattern that a file holds is not known here. `echo $(cat list.txt)` can
+//! show the names it matches, as `list=$(cat list.txt); echo $list` can, but
+//! never what those files hold.
 
 use crate::shell_structure::ShellCommandSubstitution;
 
