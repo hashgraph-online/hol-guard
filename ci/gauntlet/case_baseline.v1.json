@@ -9768,6 +9768,10 @@
    {
     "sha256": "37950d3f6fb2c79646a7742e160e5ea1d5e63dd8998dba2393bc2a344ef2fac6",
     "reason": "count a bound Windows sandbox run as one that asks the resident"
+   },
+   {
+    "sha256": "b18af8fd1bd41ec9b85879a125f7b8a4929098bb5f810974d1559e047022766d",
+    "reason": "The sandbox launcher's own question to Guard is accounted for by a bound sandboxed run, and the broker fault waits until the first read is on record as ended"
    }
   ]
  }

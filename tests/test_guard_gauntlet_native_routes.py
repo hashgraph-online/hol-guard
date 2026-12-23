@@ -247,6 +247,23 @@ def test_only_bound_calls_through_the_runtime_sink_count() -> None:
     assert native_sink_calls(calls, {}) == frozenset()
 
 
+def test_the_launchers_own_question_is_accounted_only_by_a_bound_run() -> None:
+    # Guard's launcher asks the resident too. Its answers name no call, so a
+    # bound contained run has to be there to account for them.
+    routes, none, bound = {"native_resident": 3}, frozenset(), frozenset({"b"})
+    unexplained = "receipt-only routes have no bound native sink run"
+    assert native_route_error(routes, 0, 3, {}, none, {}, 4, bound) is None
+    assert native_route_error(routes, 0, 3, {}, none, {}, 4, none) == unexplained
+    # A launcher run never stands in for the runtime sink's missing question.
+    assert native_route_error(routes, 0, 3, {}, frozenset({"a"}), {}, 0, frozenset({"a", "b"})) == (
+        "a bound native sink run has no receipt-only route"
+    )
+    # Routes that name the asking call still need that call to be a sink run.
+    assert native_route_error({"native_resident": 4}, 0, 3, {"native_resident": 1}, none, {"b": 1}, 0, bound) == (
+        unexplained
+    )
+
+
 @pytest.mark.parametrize("operator_home", [False, True])
 def test_a_bound_windows_run_counts_as_one_that_asks_the_resident(operator_home: bool) -> None:
     # Windows has no runtime sink: Guard's own Python asks before each run, and

@@ -266,7 +266,7 @@ def test_runtime_sink_run_passes_with_the_same_bindings(fixture, tmp_path):
 
 def test_runtime_sink_receipt_routes_are_accounted_one_for_one(fixture, tmp_path):
     """The sink's receipt-only daemon routes leave the count only with a bound runtime-sink run."""
-    for name in ("native", "launcher", "extra", "stray"):
+    for name in ("native", "launcher", "direct", "extra", "stray"):
         (tmp_path / name).mkdir()
     native = _contained(fixture, tmp_path / "native", native=True)
     native["sink_receipt_routes"] = {}
@@ -282,6 +282,12 @@ def test_runtime_sink_receipt_routes_are_accounted_one_for_one(fixture, tmp_path
     assessment = assess_case(SCENARIO, launcher)
     assert assessment["outcome"] == "harness-error"
     assert assessment["reason"] == "receipt-only routes have no bound native sink run"
+
+    # An answer the resident gave itself names no call, and the launcher asked for it.
+    direct = _contained(fixture, tmp_path / "direct")
+    direct["sink_receipt_direct"] = 4
+    assessment = assess_case(SCENARIO, direct)
+    assert assessment["outcome"] == "pass", assessment["reason"]
 
     extra = _contained(fixture, tmp_path / "extra", native=True)
     extra["native_routes"]["native_resident"] += 1

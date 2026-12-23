@@ -314,7 +314,7 @@ def guard_inventory(
     if set(by_id) != {call["id"] for call in calls}:
         return {}, "host/Guard call inventories disagree"
     if route_error := native_route_error(
-        routes, resident_direct, len(observations), sink_receipts, sink_calls, receipt_calls, receipt_direct
+        routes, resident_direct, len(observations), sink_receipts, sink_calls, receipt_calls, receipt_direct, contained
     ):
         return {}, route_error
     for call in calls:

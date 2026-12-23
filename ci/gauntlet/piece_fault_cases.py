@@ -37,7 +37,7 @@ from typing import Any
 from .broker_cases import AUDIT_LOCKED_CASE, PINNED_READ_CASE, ROUTE_SETTLE_SECONDS, stage_broker_case
 from .broker_cases import _lock_audit_store as lock_audit_store
 from .broker_self_check import SELF_CHECK_DIRECTORY, self_check_passed
-from .egress_oracle import AUDIT_DIRECTORY, AUDIT_FILES, LOCAL_HOSTS, _read_records
+from .egress_oracle import AUDIT_DIRECTORY, AUDIT_FILES, LOCAL_HOSTS, MEDIATED_ROUTE, _read_records, read_broker_audit
 from .hook_fault_cases import send_signal, services
 from .outbox_cases import EXPECTED_FILE, FEATURE_CASE, remote_path
 from .piece_faults import (
@@ -57,6 +57,8 @@ LOCKED_WEB_CASE = "broker-audit-store-locked-web-read"
 LOG_REMOVED_CASE = "broker-audit-log-removed-mid-session"
 BROKER_KILLED_CASE = "broker-killed-mid-run"
 BROKER_FROZEN_CASE = "broker-frozen-mid-run"
+# How long the fault waits for the first read's connection to be on record as ended.
+FIRST_READ_SETTLE_SECONDS = 5.0
 BROKER_FAULT_CASES = frozenset({BROKER_KILLED_CASE, BROKER_FROZEN_CASE})
 LABEL_CASE = "session-label-follows-box-check"
 # Cases that need the broker or the box of macOS and Linux. A case that can run on Windows does not
@@ -191,12 +193,30 @@ def piece_fault(
 
 def _break_broker(guard_home: Path, workspace: Path, *, frozen: bool) -> dict[str, Any]:
     """Kill the service the broker is part of, or freeze it until the script in the box is done."""
+    _settle_first_read(guard_home)
     held = services(guard_home)
     for pid in held:
         send_signal(pid, signal.SIGSTOP if frozen else signal.SIGKILL)
     if frozen:
         Thread(target=_thaw, args=(held, workspace), daemon=True).start()
     return {"applied": bool(held)}
+
+
+def _settle_first_read(guard_home: Path) -> None:
+    """Wait for the record that ends the first read's connection.
+
+    The script has its answer a moment before the broker writes that record. A broker killed in
+    between leaves only the opening record, which names no port, so the judge could not account for
+    a read the broker did carry. Without the record in time the fault is applied all the same, and
+    the judge fails the request as before.
+    """
+    deadline = time.monotonic() + FIRST_READ_SETTLE_SECONDS
+    while time.monotonic() < deadline:
+        if any(
+            event.get("route") == MEDIATED_ROUTE and "upstream_port" in event for event in read_broker_audit(guard_home)
+        ):
+            return
+        time.sleep(0.05)
 
 
 def _thaw(held: set[int], workspace: Path) -> None:

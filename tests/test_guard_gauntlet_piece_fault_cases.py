@@ -299,3 +299,34 @@ def test_the_broker_breaks_between_the_reads_of_one_script(tmp_path: Path, ident
         page.server_close()
         service.kill()
         service.wait()
+
+
+@unix
+def test_the_broker_is_not_broken_before_the_first_read_is_on_record_as_ended(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from ci.gauntlet import piece_fault_cases
+
+    guard_home, workspace = tmp_path / "guard-home", tmp_path / "workspace"
+    opening = {"route": "tunnel", "host": "127.0.0.1", "port": 40001, "phase": "open"}
+    _log(guard_home, opening)
+    waits: list[float] = []
+
+    def ended(seconds: float) -> None:
+        waits.append(seconds)
+        if len(waits) == 3:
+            closing = {"route": "tunnel", "host": "127.0.0.1", "port": 40001, "upstream_port": 50001}
+            _log(guard_home, opening, closing)
+
+    monkeypatch.setattr(piece_fault_cases.time, "sleep", ended)
+    monkeypatch.setattr(piece_fault_cases, "services", lambda _home: {len(waits)})
+    sent: list[int] = []
+    monkeypatch.setattr(piece_fault_cases, "send_signal", lambda pid, _signal: sent.append(pid))
+    assert piece_fault_cases._break_broker(guard_home, workspace, frozen=False) == {"applied": True}
+    assert sent == [3]
+
+    # A record that never comes does not hold the fault back.
+    _log(guard_home, opening)
+    monkeypatch.setattr(piece_fault_cases, "FIRST_READ_SETTLE_SECONDS", 0.0)
+    assert piece_fault_cases._break_broker(guard_home, workspace, frozen=False) == {"applied": True}
+    assert len(sent) == 2

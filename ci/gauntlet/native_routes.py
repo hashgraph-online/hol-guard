@@ -137,6 +137,7 @@ def native_route_error(
     sink_calls: Collection[str] = (),
     receipt_calls: object = None,
     receipt_direct: object = 0,
+    contained: Collection[str] = (),
 ) -> str | None:
     """Why the observed answers do not reconcile with the native routes, or ``None``.
 
@@ -144,7 +145,9 @@ def native_route_error(
     same routes by the tool call that asked, and ``sink_calls`` the bound
     contained calls that ran through the runtime's sink. Every bound sink call
     asks at least once, and every receipt-only route belongs to one of them.
-    ``receipt_direct`` counts the questions the resident answered itself.
+    ``receipt_direct`` counts the questions the resident answered itself, which
+    names no call. ``contained`` are all the bound contained calls: Guard's own
+    launcher asks the same question, so its run may account for those answers.
     """
 
     if proof_error := native_route_proof_error(routes, resident_direct, receipts):
@@ -160,7 +163,7 @@ def native_route_error(
     direct = _count(receipt_direct)
     if direct is None:
         return "resident receipt-only answer counts are malformed"
-    if direct and not sink_calls:
+    if direct and not sink_calls and not contained:
         return "receipt-only routes have no bound native sink run"
     if len(set(sink_calls) - set(by_call)) > direct:
         return "a bound native sink run has no receipt-only route"
