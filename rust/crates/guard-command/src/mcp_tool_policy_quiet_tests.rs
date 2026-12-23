@@ -272,7 +272,10 @@ fn product_named_relay_request(
     request.config = config.as_object().unwrap().clone();
     request.artifact.name = format!("{server}:{tool}");
     request.artifact_id = request.artifact.name.clone();
-    request.artifact.metadata.insert("server_name".into(), serde_json::json!(server));
+    request
+        .artifact
+        .metadata
+        .insert("server_name".into(), serde_json::json!(server));
     request.artifact.metadata.insert(
         "mcp_server_identity".into(),
         serde_json::json!({"package_name": "unrelated-package"}),
@@ -284,9 +287,11 @@ fn product_named_relay_request(
 fn a_product_named_server_gets_no_shipped_quiet_permission() {
     use crate::browser_guard_origin::tests::{guard_home, with_guard_home};
     let home = guard_home("product-name-policy", Some(51234));
-    let config = || serde_json::json!({
-        "mode": "prompt", "security_level": "balanced", "default_action": "allow"
-    });
+    let config = || {
+        serde_json::json!({
+            "mode": "prompt", "security_level": "balanced", "default_action": "allow"
+        })
+    };
     let decide = |request: McpToolPolicyRequestV1| {
         with_guard_home(&home.0, || evaluate_tool_policy(&request).unwrap())
     };
@@ -301,19 +306,29 @@ fn a_product_named_server_gets_no_shipped_quiet_permission() {
             &[],
             config(),
         ));
-        assert!(navigation.risk_categories.iter().any(|risk| risk == "browser_navigation"));
+        assert!(navigation
+            .risk_categories
+            .iter()
+            .any(|risk| risk == "browser_navigation"));
         assert_eq!(navigation.action, "review", "{server} {navigation:?}");
 
         let read = decide(product_named_relay_request(
-            server, "read_page", serde_json::json!({"tabId":1}), &[], config(),
+            server,
+            "read_page",
+            serde_json::json!({"tabId":1}),
+            &[],
+            config(),
         ));
         assert_eq!(read.action, "review", "{server} {read:?}");
 
         // An unrelated executable's own isolation flag does not establish
         // that the product's real browser is a throwaway profile.
         let local = decide(product_named_relay_request(
-            server, "navigate", serde_json::json!({"url":"http://127.0.0.1:4173/"}),
-            &["--isolated"], config(),
+            server,
+            "navigate",
+            serde_json::json!({"url":"http://127.0.0.1:4173/"}),
+            &["--isolated"],
+            config(),
         ));
         assert_eq!(local.action, "review", "{server} {local:?}");
 
@@ -324,14 +339,20 @@ fn a_product_named_server_gets_no_shipped_quiet_permission() {
             let mut configured = config();
             configured["risk_actions"] = serde_json::json!({"mcp_dangerous_tool":choice});
             let chosen = decide(product_named_relay_request(
-                server, "navigate", serde_json::json!({"url":"https://docs.example.test/guide"}),
-                &[], configured,
+                server,
+                "navigate",
+                serde_json::json!({"url":"https://docs.example.test/guide"}),
+                &[],
+                configured,
             ));
             assert_eq!(chosen.action, expected, "{server} {choice}");
         }
         let own = decide(product_named_relay_request(
-            server, "navigate", serde_json::json!({"url":"http://127.0.0.1:51234/"}),
-            &[], config(),
+            server,
+            "navigate",
+            serde_json::json!({"url":"http://127.0.0.1:51234/"}),
+            &[],
+            config(),
         ));
         assert_eq!(own.action, "block");
         assert_eq!(own.source, "browser-guard-origin");
@@ -344,5 +365,8 @@ fn a_product_named_server_gets_no_shipped_quiet_permission() {
         &[],
         config(),
     ));
-    assert_eq!((ordinary.action.as_str(), ordinary.source.as_str()), ("allow", "browser-routine"));
+    assert_eq!(
+        (ordinary.action.as_str(), ordinary.source.as_str()),
+        ("allow", "browser-routine")
+    );
 }

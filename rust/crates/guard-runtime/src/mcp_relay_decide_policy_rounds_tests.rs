@@ -81,7 +81,8 @@ fn settle_with_deny(
                     && deny_selector.is_some()
                     && need["selector"].as_str() == deny_selector)
                     .then_some(json!({"decision":{"action":"block","source":"approval-gate"}}));
-                let result = deny.or(none)
+                let result = deny
+                    .or(none)
                     .or_else(|| crate::browser_grant_scope::answer(None, Some(home), &need))
                     .or_else(|| crate::browser_agent_site_grants::answer(None, Some(home), &need))
                     .or_else(|| crate::relay_session_handoff::answer(Some(home), &need))
@@ -189,13 +190,20 @@ fn a_product_named_relay_still_obeys_a_saved_site_denial() {
         subject.artifact.name = format!("{server}:navigate");
         subject.artifact.command = Some("navigate".to_owned());
         subject.artifact_id = format!("codex:project:{server}:navigate");
-        subject.artifact.metadata.insert("server_name".into(), json!(server));
+        subject
+            .artifact
+            .metadata
+            .insert("server_name".into(), json!(server));
         subject.config = json!({
             "mode": "prompt", "security_level": "balanced", "default_action": "allow"
-        }).as_object().unwrap().clone();
+        })
+        .as_object()
+        .unwrap()
+        .clone();
         assert_eq!(settle(&subject, home.path()).1, GuardAction::Review);
         let denies = crate::browser_site_deny::call_deny_selectors(
-            None, Some("https://docs.example.test/guide/getting-started")
+            None,
+            Some("https://docs.example.test/guide/getting-started"),
         );
         assert!(!denies.is_empty());
         for selector in &denies {
@@ -207,7 +215,9 @@ fn a_product_named_relay_still_obeys_a_saved_site_denial() {
 
         // Even a deliberate risk-policy allow cannot override a saved
         // denial of this destination, in the actual resident decision pass.
-        subject.config.insert("risk_actions".into(), json!({"mcp_dangerous_tool":"allow"}));
+        subject
+            .config
+            .insert("risk_actions".into(), json!({"mcp_dangerous_tool":"allow"}));
         assert_eq!(settle(&subject, home.path()).1, GuardAction::Allow);
         for selector in &denies {
             assert_eq!(

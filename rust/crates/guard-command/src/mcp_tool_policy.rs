@@ -228,7 +228,11 @@ pub fn evaluate_tool_policy(
 fn unverified_product_browser(request: &McpToolPolicyRequestV1) -> bool {
     use crate::browser_provider_switches::{browser_protection_mode, BrowserProtectionMode};
     browser_protection_mode() == BrowserProtectionMode::Current
-        && request.artifact.metadata.get("server_name").and_then(Value::as_str)
+        && request
+            .artifact
+            .metadata
+            .get("server_name")
+            .and_then(Value::as_str)
             .is_some_and(|server| {
                 server.eq_ignore_ascii_case("claude-in-chrome")
                     || server.eq_ignore_ascii_case("claude_browser")
@@ -261,7 +265,8 @@ pub fn evaluate_tool_policy_on_page(
             risk_categories: categories,
         });
     }
-    if !unverified_product && explicit.is_none()
+    if !unverified_product
+        && explicit.is_none()
         && loopback_dev_quiet_call(request, &categories, page)
     {
         // D10: quiet with no grant. Only an action the user configured for this artifact,
@@ -286,7 +291,8 @@ pub fn evaluate_tool_policy_on_page(
             risk_categories: categories,
         });
     }
-    let (raw_action, mut source, mut summary_code) = if categories.is_empty() && !unverified_product {
+    let (raw_action, mut source, mut summary_code) = if categories.is_empty() && !unverified_product
+    {
         (Some("allow"), "heuristic", "no_risk")
     } else if !unverified_product && explicit.is_none() && routine_browser(&categories) {
         (Some("allow"), "browser-routine", "risk")
@@ -325,7 +331,8 @@ pub fn evaluate_tool_policy_on_page(
     // Product names are not proof of authority. Keep at least review unless
     // the user explicitly configured the risk action; saved exact approvals
     // and site denials are checked by the later resident decision flow.
-    if unverified_product && explicit.is_none()
+    if unverified_product
+        && explicit.is_none()
         && most_restrictive_of(effective, GuardAction::Review) != effective
     {
         effective = GuardAction::Review;
