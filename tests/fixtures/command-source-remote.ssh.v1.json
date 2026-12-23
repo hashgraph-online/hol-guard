@@ -4125,6 +4125,50 @@
                   },
                   "title": "Key listing that also changes the agent",
                   "variant_id": "agent-change"
+                },
+                {
+                  "matcher": {
+                    "config": {
+                      "executables": [
+                        "ssh",
+                        "ssh.cmd",
+                        "ssh.exe"
+                      ],
+                      "forbidden_flags": [
+                        "-G",
+                        "-O",
+                        "-Q"
+                      ],
+                      "minimum_operands": 2,
+                      "options_with_values": [
+                        "-B",
+                        "-D",
+                        "-E",
+                        "-F",
+                        "-I",
+                        "-J",
+                        "-L",
+                        "-O",
+                        "-P",
+                        "-Q",
+                        "-R",
+                        "-S",
+                        "-W",
+                        "-b",
+                        "-c",
+                        "-e",
+                        "-i",
+                        "-l",
+                        "-m",
+                        "-o",
+                        "-p",
+                        "-w"
+                      ]
+                    },
+                    "op": "leading-operand-count.v1"
+                  },
+                  "title": "Remote command whose own flags look like a status request",
+                  "variant_id": "remote-command-flags"
                 }
               ],
               "safer_alternatives": [
@@ -6262,6 +6306,28 @@
       "expected_action": "review",
       "expected_effective_segments": [],
       "id": "ssh_client_status_not_shared_log",
+      "rule_id": "command.remote.ssh.client-status"
+    },
+    {
+      "command": "ssh host.example ls -G",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "ssh_client_status_not_remote_flag_g",
+      "rule_id": "command.remote.ssh.client-status"
+    },
+    {
+      "command": "ssh host.example ./run.sh -Q",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "ssh_client_status_not_remote_flag_q",
       "rule_id": "command.remote.ssh.client-status"
     }
   ],

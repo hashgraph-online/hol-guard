@@ -106,6 +106,27 @@ fn client_status_commands_follow_their_own_permission() {
     }
 }
 
+/// A flag of the remote command is not a status request, so a user who enabled
+/// only remote execution is not asked about client status.
+#[test]
+fn a_remote_command_with_a_lookalike_flag_is_only_an_execution() {
+    let execution = controls(json!([permission("execution", "enabled")]));
+    let status = controls(json!([permission("client-status", "enabled")]));
+    for command in [
+        "ssh web-1 ls -G",
+        "ssh -p 2222 web-1 ./run.sh -Q",
+        "ssh web-1 ./run.sh -O check",
+    ] {
+        let (action, rules) = decide(&execution, command);
+        assert_eq!(action, "allow", "{command}");
+        assert!(
+            !rules.iter().any(|rule| rule == STATUS),
+            "{command}: {rules:?}"
+        );
+        assert_ne!(decide(&status, command).0, "allow", "{command}");
+    }
+}
+
 #[test]
 fn an_enabled_client_status_hides_nothing_beside_it() {
     let enabled = controls(json!([permission("client-status", "enabled")]));
