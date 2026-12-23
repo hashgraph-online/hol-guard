@@ -10,8 +10,6 @@ from .local_cli_errors import LocalCliCatalogLimitError
 from .runtime.local_cli_commands import (
     LocalCliCommand,
     LocalCliCommandState,
-    is_local_cli_command_id,
-    is_local_cli_command_state,
     local_cli_command_state,
 )
 from .runtime.local_cli_identity import UnlistedCliIdentity, is_local_cli_id
@@ -19,7 +17,6 @@ from .runtime.local_mcp_stdio import McpCatalogResult
 from .store_custom_extension_continuity import _native_grant_write
 from .store_local_cli_capabilities import LocalCliCapabilityState, capability_map
 from .store_local_cli_retention import utc_now_iso
-from .store_local_cli_rows import _row_int, _row_values
 
 # How many times one listing starts over because the inventory changed between
 # its pages. Each restart means a connector was observed or granted mid-walk;
@@ -196,7 +193,10 @@ class StoreLocalCliMixin:
         return present
 
     def read_local_cli_revision(self) -> int:
-        return _row_int(self._native_store_call("read_local_cli_revision", {}))
+        value = self._native_store_call("read_local_cli_revision", {})
+        if type(value) is not int:
+            raise ValueError("invalid local CLI row")
+        return value
 
     def upsert_local_cli_grant(
         self,
@@ -292,34 +292,3 @@ class StoreLocalCliMixin:
             for command_id, raw_state in states.items()
             if (state := local_cli_command_state(raw_state)) is not None
         }
-
-
-def _write_command_states(
-    connection: sqlite3.Connection,
-    cli_id: str,
-    states: Mapping[str, LocalCliCommandState],
-) -> None:
-    if "review" in states.values():
-        row = connection.execute("select surface from local_cli_observation where cli_id = ?", (cli_id,)).fetchone()
-        if row is None or _row_values(row, 1)[0] != "mcp":
-            raise ValueError("explicit review is supported only for MCP tools")
-    known = {
-        str(_row_values(row, 1)[0])
-        for row in connection.execute(
-            "select command_id from local_cli_command where cli_id = ?",
-            (cli_id,),
-        ).fetchall()
-    }
-    for command_id, state in states.items():
-        if command_id not in known or not is_local_cli_command_id(command_id):
-            raise ValueError("invalid local CLI command id")
-        if not is_local_cli_command_state(state):
-            raise ValueError("invalid local CLI command state")
-        _ = connection.execute(
-            """
-            insert into local_cli_command_grant (cli_id, command_id, state)
-            values (?, ?, ?)
-            on conflict(cli_id, command_id) do update set state = excluded.state
-            """,
-            (cli_id, command_id, state),
-        )

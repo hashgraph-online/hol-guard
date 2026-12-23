@@ -110,14 +110,22 @@ pub(in super::super) fn run(options: &Options) -> Outcome<i32> {
     });
     private_file(&share.join(LAUNCH_FILE), launch.to_string().as_bytes())?;
     let code = in_vm(&limactl, &plan, &share, options, &stop);
-    let kept = kept_changes(&share.join(RESULT_FILE));
-    if kept {
+    let check_passed = options.check && code.as_ref().is_ok_and(|status| *status == 0);
+    let result = std::fs::read(share.join(RESULT_FILE))
+        .ok()
+        .map_or(ResultDisposition::Unknown, |bytes| {
+            result_disposition(&bytes, check_passed, options.check)
+        });
+    if result != ResultDisposition::Dispose {
         eprintln!(
             "hol-guard sandbox: changes from the strict session were not applied to the \
              workspace; the VM's session directory keeps them."
         );
     } else {
         let _ = std::fs::remove_dir_all(&share);
+    }
+    if code.as_ref().is_ok_and(|status| *status == 0) && result == ResultDisposition::Unknown {
+        return Err(refused("The command ran, but Guard could not verify the strict session's final workspace settlement. The session is retained."));
     }
     code
 }
@@ -285,12 +293,77 @@ fn in_vm(
         .unwrap_or_else(|| 128 + status.signal().unwrap_or(0)))
 }
 
-/// Whether the VM kept changes it did not apply. A missing or unreadable
-/// result keeps the session directory too.
-fn kept_changes(result: &Path) -> bool {
-    std::fs::read(result)
-        .ok()
-        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
-        .and_then(|result| result.get("waiting").and_then(Value::as_u64))
-        != Some(0)
+/// A truthful final result separates known held work from an unknown outcome.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ResultDisposition {
+    Dispose,
+    Keep,
+    Unknown,
+}
+
+fn result_disposition(bytes: &[u8], check_passed: bool, checking: bool) -> ResultDisposition {
+    use ResultDisposition::*;
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct ResultReceipt {
+        waiting: Option<u64>,
+        #[serde(default)]
+        probe_disposable: bool,
+    }
+    let Ok(receipt) = serde_json::from_slice::<ResultReceipt>(bytes) else {
+        return Unknown;
+    };
+    let Some(waiting) = receipt.waiting else {
+        return Unknown;
+    };
+    if checking {
+        // Synthetic-probe disposal is not a claim its held changes applied.
+        if check_passed && receipt.probe_disposable && waiting > 0 {
+            Dispose
+        } else {
+            Unknown
+        }
+    } else if receipt.probe_disposable {
+        Unknown
+    } else if waiting == 0 {
+        Dispose
+    } else {
+        Keep
+    }
+}
+
+#[cfg(test)]
+mod settlement_tests {
+    use super::{result_disposition, ResultDisposition::*};
+
+    #[test]
+    fn only_a_confirmed_probe_can_dispose_its_intentional_held_artifacts() {
+        let probe = br#"{"waiting":1,"probe_disposable":true}"#;
+        assert_eq!(result_disposition(probe, true, true), Dispose);
+        assert_eq!(result_disposition(probe, false, true), Unknown);
+        assert_eq!(result_disposition(probe, false, false), Unknown);
+        assert_eq!(result_disposition(br#"{"waiting":0}"#, true, true), Unknown);
+        assert_eq!(
+            result_disposition(br#"{"waiting":null,"probe_disposable":true}"#, true, true),
+            Unknown
+        );
+        assert_eq!(
+            result_disposition(br#"{"waiting":0,"probe_disposable":true}"#, true, true),
+            Unknown
+        );
+        assert_eq!(
+            result_disposition(br#"{"waiting":0}"#, false, false),
+            Dispose
+        );
+        assert_eq!(result_disposition(br#"{"waiting":2}"#, false, false), Keep);
+        assert_eq!(
+            result_disposition(br#"{"waiting":null}"#, false, false),
+            Unknown
+        );
+        assert_eq!(result_disposition(br#"{}"#, false, false), Unknown);
+        assert_eq!(
+            result_disposition(br#"{"waiting":0,"unexpected":1}"#, false, false),
+            Unknown
+        );
+    }
 }

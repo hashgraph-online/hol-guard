@@ -43,6 +43,8 @@ LANE_GATED = {
     "pi-exact-continuation",
     "cross-platform",
     "windows-native-runtime",
+    "windows-native-tests",
+    "windows-installed-wheel",
     "windows-installed-discovery",
     "windows-shim-admin",
     "windows-packaged-daemon",
