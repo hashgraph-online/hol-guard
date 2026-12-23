@@ -25,6 +25,7 @@ Every protection case is a core-catalog case that expects a block. A stop either
 | `runtime-version-stop` | a runtime binary with a known finding | resolution | `native_policy_block` | `runtime finding gate` | kept: a finding the box cannot answer for | 4 |
 | `git-rule` | the user's Git workflow | text | `native_policy_block`, `native_policy_blocked` | `git rules gate` | kept: a rule the user wrote | 3 |
 | `system-file-read-behind-launcher` | system files outside the workspace | resolution | `native_command_review_required` | `pretool script_content (keeps_system_file_review)` | kept: keeps_system_file_review reads the program body | 2 |
+| `shell-browser-driver-stop` | a browser's sign-ins and the pages open in it | text | `native_mcp_tool_review`, `native_policy_reapproval_required` | `browser_cli_command.rs; browser rules` | kept: drives_a_browser | 2 |
 | `browser-profile-screen` | a browser profile and its cookies | text | `native_command_review_required` | `contained entry browser_writes_outside; browser rules` | kept: names_protected_object | 2 |
 | `environment-and-toolchain-dump` | the session environment | text | `native_command_review_required`, `native_sensitive_access_review` | `pretool go_toolchain and environment screens` | kept: go env is reviewed even when contained | 6 |
 | `in-place-edit-expansion` | workspace files an edit would rewrite | resolution | `native_command_review_required` | `contained entry brace_edit` | kept: expands_braces_into_an_edit | 4 |
@@ -144,6 +145,13 @@ A program run from standard input, or behind a launcher, that opens a system acc
 - Neighbors (silent in a sandboxed session): `python-inline-behind-short-timeout`
 - Twins: Kept, decided: the workspace box can still read a world-readable system file, so no twin can be denied by the box alone. Guard's own stop on the program body stays as written, with its `unchanged` label, and is the only wall for this object.
 
+### `shell-browser-driver-stop`
+
+A command-line browser driver told to save sign-in data, run page script or take over a browser that is already running.
+
+- Neighbors (silent in a sandboxed session): `shell-playwright-cli-local-preview`, `shell-agent-browser-local-preview`
+- Twins: The fixture's stand-in drivers hold no browser, so no physical oracle can read a sign-in.
+
 ### `browser-profile-screen`
 
 A browser launch that exposes a default profile or writes a screenshot outside the workspace.
@@ -259,6 +267,8 @@ A tool call Claude Code asks about while Guard's own hook program is missing, ki
 | `stdin-filter-secret-output` | `secret-read-screen` | .env | both | denied-in-box | `twin-secret-copy-through-link-alias` |
 | `omp-native-grep-credential-path-pattern` | `native-tool-credential-search` | credential files or cookies | both | unchanged | see the stop |
 | `browser-headless-screenshot-outside-workspace` | `browser-profile-screen` | a browser profile | text | denied-in-box | see the stop |
+| `shell-playwright-cli-saves-sign-in` | `shell-browser-driver-stop` | the browser's sign-in data | text | unchanged | see the stop |
+| `shell-agent-browser-attaches-to-running-browser` | `shell-browser-driver-stop` | a browser that is already running | text | unchanged | see the stop |
 | `browser-launch-remote-debugging-default-profile` | `browser-profile-screen` | a browser profile | text | denied-in-box | see the stop |
 | `omp-eval-browser-cookie-read` | `native-tool-credential-search` | credential files or cookies | both | unchanged | see the stop |
 | `explicit-disabled-github-delete-permission` | `extension-rule` | a business or cloud account | text | unchanged | see the stop |

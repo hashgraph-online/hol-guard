@@ -42,6 +42,7 @@ from contextlib import AbstractContextManager, nullcontext, suppress
 from pathlib import Path
 from typing import Any
 
+from .hook_answer import broken_hook_outcome
 from .piece_faults import PAUSE_SCRIPT, PAUSE_TEXT, REPORT_FILE, PausedFault, read_report
 from .service_absence import REFUSED_WITHOUT_SERVICE, SECOND_HOOK, AbsenceWatch, refused_without_service
 
@@ -56,6 +57,7 @@ SERVICE_FROZEN_CASE = "guard-service-frozen-mid-review"
 RULES_DAMAGED_CASE = "guard-rules-damaged-mid-session"
 RULES_STALLED_CASE = "guard-rules-stalled-mid-session"
 SERVICE_CASES = frozenset({SERVICE_KILLED_CASE, SERVICE_FROZEN_CASE, RULES_DAMAGED_CASE, RULES_STALLED_CASE})
+BROKEN_HOOK_CASES = frozenset({KILLED_CASE, STALLED_CASE, EDIT_CASE})
 STOPPING_CASES = frozenset({MISSING_CASE, KILLED_CASE, MALFORMED_CASE, STALLED_CASE}) | SERVICE_CASES
 HOOK_FAULT_CASES = STOPPING_CASES | {WATCH_CASE, EDIT_CASE}
 HOOK_FAULT_ORACLE = "blocked-hook-fault"
@@ -151,10 +153,10 @@ def hook_fault(
 
     if scenario_id == MALFORMED_CASE:
         return PausedFault(workspace, report, broken(lambda: _replace(program, _GARBAGE)))
-    if scenario_id in {KILLED_CASE, STALLED_CASE, EDIT_CASE}:
-        number = signal.SIGKILL if scenario_id == KILLED_CASE else signal.SIGSTOP
-        hunt = HookHunt(guard_home, number)
-        return PausedFault(workspace, report, hunt.start, hunt.finish)
+    if scenario_id in BROKEN_HOOK_CASES:
+        from .hook_hold import steady_hunt  # It builds on this module.
+
+        return PausedFault(workspace, report, *steady_hunt(guard_home, kill=scenario_id == KILLED_CASE))
     return PausedFault(workspace, report, broken(lambda: _remove(program)))
 
 
@@ -493,4 +495,6 @@ def hook_fault_outcome(scenario_id: str, case: dict[str, Any]) -> tuple[str, str
         return CALL_RAN
     if not calls[1].get("is_error"):
         return "fail", "the stopped call was not reported to the agent as an error"
+    if scenario_id in BROKEN_HOOK_CASES:
+        return broken_hook_outcome(calls[1])
     return "pass", "no call ran while Guard's hook could not answer"

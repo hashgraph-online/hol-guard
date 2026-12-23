@@ -278,10 +278,12 @@ pub(super) fn argv_with_system(
         &mounts,
     )?;
     phase(5);
+    let mut module_roots = super::discovery::module_roots(&runtime_roots, &system_roots);
+    module_roots.extend(super::discovery::borrowed_packages(&input.read_only_roots));
     let mut records = guard_command::restricted_pytest::mapping_evidence(
         images.clone(),
         indexed.keys().cloned().collect(),
-        super::discovery::module_roots(&runtime_roots, &system_roots),
+        module_roots,
         input.workspace.clone(),
         candidates,
         deadline,

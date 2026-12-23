@@ -7,9 +7,11 @@ use crate::sfrs_patterns::{GIT_GLOBAL_FLAG_OPTIONS, GIT_GLOBAL_OPTIONS_WITH_VALU
 
 /// Programs whose only purpose is a privilege the sandbox never grants.
 const PRIVILEGE_PROGRAMS: [&str; 5] = ["sudo", "doas", "su", "login", "pkexec"];
-/// Programs that exist to act on a remote service. The sandbox has no network
-/// and no cloud credential, so a run there could only fail.
-const REMOTE_SERVICE_PROGRAMS: [&str; 30] = [
+/// Programs that exist to act on a remote service, or on a browser that runs
+/// outside the sandbox. The sandbox has no network and no cloud credential, so
+/// a run there could only fail.
+const REMOTE_SERVICE_PROGRAMS: [&str; 32] = [
+    "agent-browser",
     "ansible",
     "ansible-playbook",
     "aws",
@@ -28,6 +30,7 @@ const REMOTE_SERVICE_PROGRAMS: [&str; 30] = [
     "heroku",
     "kubectl",
     "netlify",
+    "playwright-cli",
     "pulumi",
     "railway",
     "rclone",

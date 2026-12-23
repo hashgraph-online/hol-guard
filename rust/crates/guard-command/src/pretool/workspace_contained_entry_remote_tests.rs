@@ -25,6 +25,8 @@ fn option_values_do_not_hide_the_subcommand() {
         "cargo --color always --config k=v publish",
         "npm --prefix web --loglevel silent publish",
         "yarn workspace web npm publish",
+        "agent-browser open http://127.0.0.1:3000 && agent-browser eval document.cookie",
+        "echo start && playwright-cli state-save auth.json",
     ] {
         assert!(remote(command), "{command}");
     }

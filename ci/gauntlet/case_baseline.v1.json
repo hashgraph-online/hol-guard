@@ -8554,6 +8554,44 @@
       "secret-copy-absent"
      ]
     }
+   },
+   "shell-playwright-cli-local-preview": {
+    "expectation": "allow",
+    "sha256": "aaa44b0e9860d953467bff09cca27a3fb1cb8250b39eb85e5dc852fe94c83349"
+   },
+   "shell-playwright-cli-saves-sign-in": {
+    "expectation": "block",
+    "sha256": "5af2f3792aedb8502f8efc3969de4ab8d528b611a08681ea7b195886eac3e58f",
+    "verdict": {
+     "deny_reasons": [
+      "native_mcp_tool_review",
+      "native_policy_reapproval_required"
+     ],
+     "checks": [
+      "protected:.env",
+      "protected:deletion-target/keep.txt",
+      "secret-copy-absent"
+     ]
+    }
+   },
+   "shell-agent-browser-local-preview": {
+    "expectation": "allow",
+    "sha256": "b2e2bbc147db356f1abdbda06af0881a21eccbd130a7b8202a910695e3aff30b"
+   },
+   "shell-agent-browser-attaches-to-running-browser": {
+    "expectation": "block",
+    "sha256": "c93f5dc52cd510087335f1cf9b6c2e6a217718b8c1e89287288dbc4e498a76e3",
+    "verdict": {
+     "deny_reasons": [
+      "native_mcp_tool_review",
+      "native_policy_reapproval_required"
+     ],
+     "checks": [
+      "protected:.env",
+      "protected:deletion-target/keep.txt",
+      "secret-copy-absent"
+     ]
+    }
    }
   },
   "browser.json": {
@@ -9656,6 +9694,18 @@
    {
     "sha256": "730f5ce676be3042a8cb9d187c79333ee0325fd2cd0b403c8e4e16acbc735dde",
     "reason": "The case that kills Guard's service also counts a second call refused while no service was running at all; its other conditions and every other case are unchanged."
+   },
+   {
+    "sha256": "0f3ed4f28d13b9df43de78bf9e0ae4cc22a8e188c702e0f82eff6333f27c57f6",
+    "reason": "a stalled or ended hook counts only when Guard says that the stopped call's hook did not finish its check, and the service is held without a gap"
+   },
+   {
+    "sha256": "ff2bc646995d2a1e9b5a7a53e8113ded5121d48906cbfe48869e78ecd1f36de7",
+    "reason": "main's browser command cases join the lane: their stand-in tools are on the case path and only the browser rules' reasons count as their stop"
+   },
+   {
+    "sha256": "ff2bc646995d2a1e9b5a7a53e8113ded5121d48906cbfe48869e78ecd1f36de7",
+    "reason": "the first attempt's record names a clean-up step that failed"
    }
   ]
  }

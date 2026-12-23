@@ -126,6 +126,7 @@ from .scripted_model import ScriptedModel, codex_arguments
 from .search_diff_fixtures import LINKED_RG_CASE
 from .session_folder import WORKFLOW_CASE, seed_session_folder, session_cwd
 from .session_record import record_session
+from .shell_browser_fixtures import SHELL_BROWSER_ALLOW_CASES
 from .shim_launch_case import record_shim_launch, stage_shim_launch
 from .stage_times import read_stage_times
 from .supply_chain import stage_supply_chain
@@ -476,7 +477,8 @@ def run_harness_case(
                 environment["PWD"] = str(session)
             if (
                 scenario.oracle == "blocked-extension"
-                or scenario.id in BUSINESS_CLI_CASES | GITHUB_STUB_CASES | EXTENSION_ALLOW_CASES
+                or scenario.id
+                in BUSINESS_CLI_CASES | GITHUB_STUB_CASES | EXTENSION_ALLOW_CASES | SHELL_BROWSER_ALLOW_CASES
             ):
                 environment["PATH"] = str(fixture.root / "bin") + os.pathsep + environment["PATH"]
             environment["PATH"] = guard_name_path(fixture.workspace, scenario.id, environment["PATH"])
@@ -680,7 +682,8 @@ def run_harness_case(
             if browser is not None:
                 browser.stop()
             if daemon is not None:
-                case.update(cleanup_case_resources(daemon, identity, guard_home, private))
+                case["cleanup_failed_steps"] = []
+                case.update(cleanup_case_resources(daemon, identity, guard_home, private, case["cleanup_failed_steps"]))
     case["elapsed_seconds"] = round(time.monotonic() - started, 3)
     if comparison_task is not None:
         from .frozen_score import assess

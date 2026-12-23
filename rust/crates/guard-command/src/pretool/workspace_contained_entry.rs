@@ -86,8 +86,7 @@ pub(in crate::pretool) struct Call<'a> {
 /// Send a generic review into the sandbox when contained entry is on for
 /// this harness and nothing above keeps it.
 pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
-    // The first hook in a folder starts the search its launch will run, so
-    // the answer is usually there before a command needs the box.
+    // The first hook in a folder starts early the search its launch will run.
     #[cfg(unix)]
     if crate::contained_entry::enabled(call.context.guard_home.map(Path::new), call.harness) {
         let home = call.context.home_dir.map(Path::new);
@@ -113,6 +112,7 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
         || crate::contained_entry::runtime_sink_off(
             std::env::var_os(crate::contained_entry::RUNTIME_SINK_SWITCH).as_deref(),
         )
+        || crate::contained_entry::drives_a_browser(call.payload)
     {
         return;
     }

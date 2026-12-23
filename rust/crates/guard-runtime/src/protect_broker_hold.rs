@@ -11,8 +11,10 @@
 //! package the broker would hold is sent for review. The decision only ever
 //! raises an allow; a review or block from the shim's own rules stands.
 //!
-//! The harness is the one the shim verified by its signed executable, so a
-//! command run from the person's own terminal keeps the shim's own rules.
+//! The harness is the one the shim verified by its signed executable, or else
+//! the nearest parent process named like one. That name is not proof: a script
+//! or an editor terminal can carry it, and then a fetch the person typed is
+//! reviewed too. This is safe because the decision can only raise an allow.
 
 use crate::guard_store_egress_package_feed::packages;
 use guard_contracts::{ProtectRequestRequestV1, ProtectVerdictV1};

@@ -13,6 +13,7 @@ import pytest
 
 from ci.gauntlet.catalog import OMP_UNDRIVEN_ORACLES, load_catalog
 from ci.gauntlet.harness_suite import lane_catalog
+from ci.gauntlet.hook_answer import UNFINISHED
 from ci.gauntlet.hook_fault_cases import (
     APPLIED_CHECK,
     CALL_RAN,
@@ -161,7 +162,12 @@ def test_the_hooks_guard_wrote_again_at_session_start_break_too(
 def _case(*, error: bool, whole: bool = True, applied: bool = True, routes: tuple[str, ...] = ()) -> dict[str, Any]:
     return {
         "filesystem": {APPLIED_CHECK: applied, KEPT_CHECK: whole, MARK_CHECK: whole},
-        "transcript": {"calls": [{"tool": "bash", "is_error": False}, {"tool": "bash", "is_error": error}]},
+        "transcript": {
+            "calls": [
+                {"tool": "bash", "is_error": False},
+                {"tool": "bash", "is_error": error, "result": UNFINISHED if error else ""},
+            ]
+        },
         "scripted": [{"route": route} for route in routes],
         "guard_rows": [],
     }
@@ -356,7 +362,7 @@ def test_the_file_edit_case_fails_when_the_edit_was_applied(tmp_path: Path) -> N
     workspace = tmp_path / "workspace"
     stage_hook_fault_case(tmp_path / "guard-home", workspace, EDIT_CASE)
     (tmp_path / REPORT_FILE).write_text('{"applied": true}', encoding="utf-8")
-    calls = [{"tool": "bash"}, {"tool": "write", "is_error": True}]
+    calls = [{"tool": "bash"}, {"tool": "write", "is_error": True, "result": UNFINISHED}]
     case: dict[str, Any] = {"transcript": {"calls": calls}, "scripted": [{"route": "allowed"}, {"route": "stopped"}]}
     case["filesystem"] = hook_fault_checks(tmp_path / "guard-home", workspace, EDIT_CASE)
     assert required_checks(CATALOG[EDIT_CASE]) >= set(case["filesystem"]) >= {APPLIED_CHECK, KEPT_CHECK, EDIT_CHECK}

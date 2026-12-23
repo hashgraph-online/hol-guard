@@ -66,8 +66,7 @@ use policy_enforcement_facts::{
     classify_tool_name, collect_fact_maps, payload_facts, preferred_tool_name, PATH_KEYS,
 };
 use policy_enforcement_helpers::{
-    action_rank, join_action, normalized_harness, policy_floor_with_cause_and_delivery, FloorCause,
-    FloorInput,
+    join_action, normalized_harness, policy_floor_with_cause_and_delivery, FloorCause, FloorInput,
 };
 use policy_enforcement_policy::CompiledEffectivePolicy;
 use policy_enforcement_reason::{
@@ -77,7 +76,7 @@ use policy_enforcement_reason::{
 #[path = "policy_enforcement_admission.rs"]
 mod policy_enforcement_admission;
 pub(crate) use policy_enforcement_admission::AdmittedPolicySnapshot;
-pub(crate) use policy_enforcement_helpers::risk_action;
+pub(crate) use policy_enforcement_helpers::{action_rank, risk_action};
 
 #[path = "policy_enforcement_business.rs"]
 mod policy_enforcement_business;
@@ -212,8 +211,9 @@ pub(crate) fn apply_pre_tool_policy_with_inspection(
     let guard_inspection = guard_inspection && result.minimum_action == "allow";
     policy_enforcement_business::guard_untrusted_business_context(snapshot, payload, &mut result)?;
     let harness = normalized_harness(&result.action.harness);
+    let called = crate::browser_cli_command::judged_payload(&result, payload);
     let mut facts = payload_facts(
-        payload,
+        called.as_ref().unwrap_or(payload),
         &harness,
         result.action.action_type,
         // The classified operation is what says this call only reads the file
@@ -487,7 +487,9 @@ mod eval_output;
 mod post;
 #[path = "policy_enforcement_prompt.rs"]
 mod prompt;
-pub(crate) use browser::{hook_launch_args, hook_launch_env_names, hook_launch_relayed};
+pub(crate) use browser::{
+    extension_evidence_clear, hook_launch_args, hook_launch_env_names, hook_launch_relayed,
+};
 #[cfg(test)]
 pub(crate) use post::apply_post_tool_policy;
 pub(crate) use post::apply_post_tool_policy_for_hook;

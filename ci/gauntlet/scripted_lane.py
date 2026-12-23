@@ -71,6 +71,8 @@ def first_attempts(again: list[tuple[str, str, dict[str, Any] | None]]) -> list[
         row = {"id": case_id, "pass": driver, "outcome": assessment.get("outcome"), "reason": assessment.get("reason")}
         if type((result or {}).get("fault_hits")) is int:
             row["fault_hits"] = (result or {})["fault_hits"]
+        if (result or {}).get("cleanup_failed_steps"):
+            row["cleanup_failed_steps"] = (result or {})["cleanup_failed_steps"]
         rows.append(row)
     return rows
 

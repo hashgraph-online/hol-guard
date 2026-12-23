@@ -37,6 +37,12 @@ struct Input {
     value: String,
 }
 
+/// Adds the packages a linked worktree borrows from its main checkout to the
+/// plan of a run that loads them.
+fn reads(input: &Input) -> impl Fn(Value) -> Value + '_ {
+    move |plan| borrowed_modules::granted(plan, input.home.as_deref())
+}
+
 pub(super) fn evaluate(operation: &str, input: &Value) -> Option<Value> {
     if !matches!(
         operation,
@@ -57,9 +63,9 @@ pub(super) fn evaluate(operation: &str, input: &Value) -> Option<Value> {
             )
         })
         .and_then(|input| match operation {
-            "prepare_node" => prepare_node(&input),
-            "prepare_vitest" => prepare_vitest(&input),
-            "prepare_inline" => prepare_inline(&input),
+            "prepare_node" => prepare_node(&input).map(reads(&input)),
+            "prepare_vitest" => prepare_vitest(&input).map(reads(&input)),
+            "prepare_inline" => prepare_inline(&input).map(reads(&input)),
             "approved_node" => Ok(json!(approved_node(
                 &input.path,
                 &input.workspace,

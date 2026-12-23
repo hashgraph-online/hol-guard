@@ -143,6 +143,17 @@ pub(super) fn module_roots(runtime_roots: &[PathBuf], system_roots: &[PathBuf]) 
     found
 }
 
+/// The packages a linked worktree borrows from its main checkout, among the read-only folders of
+/// a run. Their native modules load as those of the workspace's own packages do; no other
+/// read-only folder offers one.
+pub(super) fn borrowed_packages(read_only_roots: &[PathBuf]) -> Vec<PathBuf> {
+    read_only_roots
+        .iter()
+        .filter_map(|root| root.canonicalize().ok())
+        .filter(|root| root.ends_with("node_modules"))
+        .collect()
+}
+
 fn holds_system_folder(root: &Path, system_roots: &[PathBuf]) -> bool {
     system_roots
         .iter()

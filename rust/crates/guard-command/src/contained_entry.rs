@@ -390,6 +390,19 @@ pub fn runtime_sink_off(value: Option<&std::ffi::OsStr>) -> bool {
     value.is_some_and(|value| value == "0")
 }
 
+/// Whether the call is one command of a command-line browser driver. The browser rules judge what it
+/// does to the browser, and the browser runs outside the sandbox, so the sandbox would only hide
+/// the question the person has to answer.
+#[cfg(not(guard_source_bootstrap))]
+pub(crate) fn drives_a_browser(payload: &serde_json::Value) -> bool {
+    crate::browser_cli_driver::cli_browser_call(payload).is_some()
+}
+
+#[cfg(guard_source_bootstrap)]
+pub(crate) fn drives_a_browser(_payload: &serde_json::Value) -> bool {
+    false
+}
+
 #[cfg(test)]
 #[path = "contained_entry_tests.rs"]
 mod tests;

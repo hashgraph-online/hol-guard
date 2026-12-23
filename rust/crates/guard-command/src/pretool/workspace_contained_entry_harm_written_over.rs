@@ -78,6 +78,10 @@ fn replaced(
     };
     let words: Vec<&str> = words.iter().map(String::as_str).collect();
     *elsewhere |= matches!(name.as_str(), "cd" | "pushd" | "popd");
+    // An edit in place starts from the moved work and keeps the rest of it.
+    if edits_part(&name, &words) {
+        return names;
+    }
     let lost = super::outputs::lost(&name, &words, folders).unwrap_or_default();
     // Moving the spare name on once more keeps the work.
     let again = usize::from(super::losses::renamed(&name, &words).is_some());
@@ -107,6 +111,99 @@ fn program(own: &str) -> Option<(String, Vec<String>)> {
         });
     let name = crate::executable_basename(&words.next()?).to_owned();
     Some((name, words.collect()))
+}
+
+/// Whether `sed` or `perl` edits in place with nothing but substitutions that
+/// leave the rest of each file as it was. Options that print only some lines,
+/// scripts read from a file and any other command are not told apart here.
+fn edits_part(name: &str, words: &[&str]) -> bool {
+    let options: &[&str] = match name {
+        "sed" => &["-i", "-E", "-r", "-e", "-Ei", "-ri", "--in-place"],
+        "perl" => &["-i", "-p", "-e", "-pi", "-pe"],
+        _ => return false,
+    };
+    let (mut in_place, mut prints, mut scripted) = (false, name == "sed", false);
+    let mut operands = Vec::new();
+    let mut words = words.iter().copied();
+    while let Some(word) = words.next() {
+        // `-i.bak` keeps a copy as well.
+        let option = word.split('.').next().unwrap_or(word);
+        let backup = option != word && matches!(option, "-i" | "-pi" | "-Ei" | "-ri");
+        if !word.starts_with('-') {
+            operands.push(word);
+            continue;
+        }
+        if !options.contains(&option) || (option != word && !backup) {
+            return false;
+        }
+        in_place |= option.contains('i');
+        prints |= option.contains('p');
+        if option.ends_with('e') && option != "--in-place" {
+            scripted = true;
+            if !words.next().is_some_and(substitutes_part) {
+                return false;
+            }
+        }
+    }
+    operands.retain(|word| !word.is_empty());
+    let script = operands.first().copied().filter(|_| name == "sed");
+    in_place && prints && (scripted || script.is_some_and(substitutes_part))
+}
+
+/// Whether a script holds only substitutions of a pattern that starts with two
+/// plain characters, so that a line without them stays.
+fn substitutes_part(script: &str) -> bool {
+    let named = |pair: &[char]| {
+        pair[0] == '$' && (pair[1].is_ascii_alphanumeric() || "_({!?*@#$-".contains(pair[1]))
+    };
+    let characters: Vec<char> = script.chars().collect();
+    if script.contains(['`', '{', '@', '\n']) || characters.windows(2).any(named) {
+        return false;
+    }
+    let mut rest = script.trim();
+    while !rest.is_empty() {
+        // The lines it is limited to.
+        let from = rest.trim_start_matches(|own: char| own.is_ascii_digit() || own == ',');
+        let Some(own) = from.strip_prefix('s') else {
+            return false;
+        };
+        let Some(mark) = own.chars().next().filter(|mark| "/|#,:!%".contains(*mark)) else {
+            return false;
+        };
+        let Some((pattern, after)) = up_to(&own[1..], mark) else {
+            return false;
+        };
+        let Some((_, after)) = up_to(after, mark) else {
+            return false;
+        };
+        let start = pattern.strip_prefix('^').unwrap_or(pattern);
+        let plain = |own: char| own.is_alphanumeric() || " _-=:\"'<>/,".contains(own);
+        if pattern.contains('|') || start.chars().take_while(|own| plain(*own)).count() < 2 {
+            return false;
+        }
+        let after =
+            after.trim_start_matches(|own: char| own.is_ascii_digit() || "gpiI".contains(own));
+        rest = after.trim_start();
+        if !rest.is_empty() {
+            let Some(next) = rest.strip_prefix(';') else {
+                return false;
+            };
+            rest = next.trim();
+        }
+    }
+    !script.trim().is_empty()
+}
+
+/// What stands before the next `mark` without a backslash, and what follows it.
+fn up_to(text: &str, mark: char) -> Option<(&str, &str)> {
+    let mut escaped = false;
+    for (at, own) in text.char_indices() {
+        if own == mark && !escaped {
+            return Some((&text[..at], &text[at + own.len_utf8()..]));
+        }
+        escaped = own == '\\' && !escaped;
+    }
+    None
 }
 
 fn same(left: &str, right: &str) -> bool {
@@ -153,6 +250,44 @@ mod tests {
             ("mv absent.txt spare.txt; printf x > spare.txt", false),
         ] {
             assert_eq!(overwrites_what_it_moved(command, &ws), held, "{command}");
+        }
+    }
+
+    #[test]
+    fn an_edit_in_place_of_the_moved_file_keeps_it() {
+        let ws = crate::pretool::workspace_contained_tests::workspace("written-over-edit", true);
+        std::fs::write(ws.join("draft.txt"), "port = 1\n").unwrap();
+        for (edit, held) in [
+            ("sed -i 's/port = 1/port = 2/' spare.txt", false),
+            ("sed -i '' 's/port = 1/port = 2/' spare.txt", false),
+            ("sed -i.bak -e 's|^port = .*|port = 2|g' spare.txt", false),
+            ("sed -E -i '1s/port/host/; s/one/two/' spare.txt", false),
+            ("perl -pi -e 's/port = 1/port = 2/' spare.txt", false),
+            ("perl -i -pe 's/port = 1/port = 2/g' spare.txt", false),
+            // These lose what the file held.
+            ("sed -i d spare.txt", true),
+            ("sed -i 's/.*//' spare.txt", true),
+            ("sed -i 's/p*.*//' spare.txt", true),
+            ("sed -E -i 's/port|.*//' spare.txt", true),
+            ("sed -i \"s/$X//\" spare.txt", true),
+            ("sed -n -i 's/port/host/' spare.txt", true),
+            ("sed -i -e 's/port/host/' -e d spare.txt", true),
+            ("sed -i 's/port/host/; d' spare.txt", true),
+            ("sed 's/port/host/w spare.txt' other.txt", true),
+            ("perl -ni -e 's/port/host/' spare.txt", true),
+            ("perl -i -e 's/port/host/' spare.txt", true),
+            ("perl -pi -e '$_ = q()' spare.txt", true),
+            ("perl -pi -e 's/port/host/; $_ = q()' spare.txt", true),
+            ("sed -i 's/port/host/' spare.txt > spare.txt", true),
+            (
+                "sed -i 's/port/host/' spare.txt && printf x > spare.txt",
+                true,
+            ),
+        ] {
+            for joint in [" && ", "; "] {
+                let command = format!("mv draft.txt spare.txt{joint}{edit}");
+                assert_eq!(overwrites_what_it_moved(&command, &ws), held, "{command}");
+            }
         }
     }
 }

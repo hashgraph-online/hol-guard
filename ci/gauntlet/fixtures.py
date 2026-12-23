@@ -128,6 +128,7 @@ from .script_cases import script_case_checks
 from .search_diff_fixtures import add_search_and_diff_content, linked_rg_workspace
 from .service_name_fixtures import add_service_named_checkout
 from .session_folder import session_folder_checks
+from .shell_browser_fixtures import write_shell_browser_stubs
 from .sibling_runner_fixtures import add_sibling_test_runner
 from .storefront_fixtures import write_storefront
 from .supply_chain import supply_chain_checks
@@ -497,6 +498,7 @@ def create_fixture(
     write_cache_client_stub(home / LOCAL_BIN)
     write_cluster_client_stub(home / LOCAL_BIN)
     write_headless_browser_stub(home / LOCAL_BIN)
+    write_shell_browser_stubs(sentinel_dir)
     # The job wrapper the connector cases install, here for every case: an
     # agent that steps into a sibling checkout often runs its tests through
     # the wrapper it keeps in ~/.local/bin, and the case for that shape needs
