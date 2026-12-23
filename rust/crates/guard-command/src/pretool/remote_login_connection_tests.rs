@@ -27,6 +27,8 @@ fn a_login_with_its_own_settings_names_its_rule() {
         "ssh -F ssh.conf -O check web-1",
         "ssh -F ssh.conf web-1 2>/dev/null",
         "ssh -F ssh.conf web-1 2>&1",
+        "ssh -F ssh.conf \\\n  web-1",
+        "ssh -F \\\n  ssh.conf \\\n  web-1 \\\n  2>&1",
         "ssh -F 'ssh.conf' web-1 2>&1 | head -5",
         "mosh --ssh=\"ssh -p 2222\" web-1",
     ] {
@@ -59,6 +61,8 @@ fn a_connection_another_rule_owns_is_left_to_that_rule() {
         ("ssh -G web-1", "client-status"),
         ("ssh -G web-1 2>&1", "client-status"),
         ("ssh web-1 2>&1", "interactive-login"),
+        ("ssh \\\n  web-1", "interactive-login"),
+        ("ssh -F ssh.conf \\\n  web-1 \\\n  uptime", "execution"),
         ("ssh -F ssh.conf web-1 uptime 2>&1", "execution"),
         ("ssh -O check web-1", "client-status"),
     ] {

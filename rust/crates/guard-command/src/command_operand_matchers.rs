@@ -9,8 +9,8 @@ use serde_json::Value;
 use crate::command_database_matchers::check_command_bounds;
 use crate::command_option_parsing::{python_is_alphabetic, python_is_whitespace};
 use crate::command_structured_matchers::{
-    arguments_without_streams, check_deadline, normalize_lower_set, normalize_option_set,
-    operands_without_options, present_flags, segment_matches_executable,
+    check_deadline, normalize_lower_set, normalize_option_set, operands_without_options,
+    present_flags, received_arguments, segment_matches_executable,
 };
 use crate::CanonicalCommandV1;
 
@@ -188,7 +188,7 @@ impl OperandMatcher {
             if !segment_matches_executable(segment, &common.executables)? {
                 continue;
             }
-            let arguments = arguments_without_streams(segment);
+            let arguments = received_arguments(segment);
             // Dispatch exclusions examine the literal raw first argument.
             if arguments
                 .first()

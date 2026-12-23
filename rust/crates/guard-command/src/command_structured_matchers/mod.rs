@@ -18,7 +18,7 @@ use crate::{CanonicalCommandV1, CommandSegmentV1};
 mod grammar;
 
 pub(crate) use grammar::{
-    arguments_without_streams, leading_flags_and_operands, operands_without_options, present_flags,
+    leading_flags_and_operands, operands_without_options, present_flags, received_arguments,
 };
 use grammar::{option_region, option_values, split_option_setting};
 
@@ -214,7 +214,7 @@ impl StructuredMatcher {
                     if !segment_matches_executable(segment, &config.executables)? {
                         continue;
                     }
-                    let arguments = arguments_without_streams(segment);
+                    let arguments = received_arguments(segment);
                     let (flags, operands) =
                         leading_flags_and_operands(&arguments, &config.options_with_values)?;
                     config.forbidden_flags.is_disjoint(&flags)
@@ -227,7 +227,7 @@ impl StructuredMatcher {
                     if !segment_matches_executable(segment, &config.executables)? {
                         continue;
                     }
-                    let command_arguments = arguments_without_streams(segment);
+                    let command_arguments = received_arguments(segment);
                     let (_, leading_operands) = leading_flags_and_operands(
                         &command_arguments,
                         &config.leading_options_with_values,
@@ -261,7 +261,7 @@ impl StructuredMatcher {
                     if !segment_matches_executable(segment, &config.executables)? {
                         continue;
                     }
-                    let arguments = arguments_without_streams(segment);
+                    let arguments = received_arguments(segment);
                     let (flags, region_end) = option_region(&arguments, &config.all_value_options);
                     if !config.forbidden_flags.is_disjoint(&flags) {
                         continue;

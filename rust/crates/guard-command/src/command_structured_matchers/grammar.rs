@@ -8,24 +8,35 @@ use crate::CommandSegmentV1;
 
 use super::{lowercase, normalize_option_token, python_trim};
 
-/// The arguments a program receives, without stream joins such as `2>&1`.
+/// The arguments a program receives, without the shell's own words.
 ///
-/// The parser keeps a join among the arguments, where it would count as an
-/// operand. A quote or an escape turns the same text into a real argument, so
-/// one such word keeps the whole list as it is.
-pub(crate) fn arguments_without_streams(segment: &CommandSegmentV1) -> Cow<'_, [String]> {
-    if !segment.arguments.iter().any(|word| joins_streams(word))
-        || writes_a_join_as_text(&segment.text)
-    {
+/// The parser keeps a stream join such as `2>&1` and an escaped line break among
+/// the arguments, where each would count as an operand. A quote or an escape
+/// turns the text of a join into a real argument, so one such word keeps every
+/// join. A blank line in front of a word names no option or operand, whoever
+/// wrote it.
+pub(crate) fn received_arguments(segment: &CommandSegmentV1) -> Cow<'_, [String]> {
+    let breaks = segment.arguments.iter().any(|word| word.starts_with('\n'));
+    let joins = segment
+        .arguments
+        .iter()
+        .any(|word| joins_streams(unbroken(word)))
+        && !writes_a_join_as_text(&segment.text);
+    if !breaks && !joins {
         return Cow::Borrowed(&segment.arguments);
     }
     segment
         .arguments
         .iter()
-        .filter(|word| !joins_streams(word))
-        .cloned()
+        .filter(|word| word.is_empty() || !unbroken(word).is_empty())
+        .map(|word| unbroken(word).to_owned())
+        .filter(|word| !joins || !joins_streams(word))
         .collect::<Vec<_>>()
         .into()
+}
+
+fn unbroken(word: &str) -> &str {
+    word.trim_start_matches('\n')
 }
 
 fn joins_streams(word: &str) -> bool {
