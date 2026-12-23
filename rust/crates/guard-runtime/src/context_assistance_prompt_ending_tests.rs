@@ -16,9 +16,10 @@ fn session(app: &str, id: &str) -> Session {
 /// prompt Guard added nothing to, get no ending.
 #[test]
 fn only_a_note_guard_added_ends_with_the_harness_hint() {
+    let codex = with_script(ACT_ON_IT);
     for (harness, ending) in [
         ("claude-code", Some(BATCHING)),
-        ("codex", Some(ACT_ON_IT)),
+        ("codex", Some(codex.as_str())),
         ("omp", Some(SKIP_THE_LIST)),
         ("pi", None),
     ] {
@@ -38,9 +39,15 @@ fn only_a_note_guard_added_ends_with_the_harness_hint() {
     }
 }
 
+/// A Codex ending as a project with tests gets it.
+fn with_script(ending: &str) -> String {
+    format!("{ending}\n\n{ONE_SCRIPT}")
+}
+
 /// The conversation keeps the first note's hint, so a later note of the same
 /// session leaves it off; another session, or a prompt Guard added nothing
-/// to, does not use it up.
+/// to, does not use it up. Codex forgets notes when it summarizes, so each
+/// of its notes still ends with the one-script line.
 #[test]
 fn a_session_gets_the_hint_once() {
     let note = |harness: &str, session: &Session, added: bool| {
@@ -55,11 +62,18 @@ fn a_session_gets_the_hint_once() {
             .unwrap()
             .to_owned()
     };
-    for (harness, ending) in [("codex", ACT_ON_IT), ("claude-code", BATCHING)] {
+    let codex = with_script(ACT_ON_IT);
+    let later = format!("notice\n\nmap\n\n{ONE_SCRIPT}");
+    for (harness, ending, later) in [
+        ("codex", codex.as_str(), later.as_str()),
+        ("claude-code", BATCHING, "notice\n\nmap"),
+    ] {
         let first = session(harness, "hint-once");
         assert_eq!(note(harness, &first, false), "notice", "{harness}");
         assert!(note(harness, &first, true).ends_with(ending), "{harness}");
-        assert_eq!(note(harness, &first, true), "notice\n\nmap", "{harness}");
+        assert_eq!(note(harness, &first, false), "notice", "{harness}");
+        assert_eq!(note(harness, &first, true), later, "{harness}");
+        assert_eq!(note(harness, &first, true), later, "{harness}");
         let other = session(harness, "hint-once-other");
         assert!(note(harness, &other, true).ends_with(ending), "{harness}");
     }
@@ -71,7 +85,7 @@ fn a_session_gets_the_hint_once() {
 /// never for one script that does both.
 #[test]
 fn the_codex_hint_asks_for_the_edit_and_the_test_as_two_tool_calls() {
-    assert!(ACT_ON_IT.contains("call apply_patch and then run the test command, as two tool calls"));
+    assert!(ONE_SCRIPT.contains("from one exec script, as two tool calls"));
     assert!(ACT_ON_IT.contains("not with a shell or Python script that writes files"));
     assert!(!ACT_ON_IT.contains("apply the patch and run the tests)"));
 }
@@ -203,10 +217,10 @@ fn documents_only_notes_get_the_document_ending() {
             .to_owned()
     };
     let docs = "a.md (lines 1-3)\n````markdown\n# Plans\n```\nx\n```\n````\n\nb.csv (lines 1-2)\n```csv\nname,price\n```";
-    assert!(ending(docs).ends_with(ACT_ON_DOCUMENTS));
+    assert!(ending(docs).ends_with(&with_script(ACT_ON_DOCUMENTS)));
     let mixed = format!("{docs}\n\nc.py (lines 1-2)\n```python\ndef f():\n```");
-    assert!(ending(&mixed).ends_with(ACT_ON_IT));
-    assert!(ending("notice only").ends_with(ACT_ON_IT));
+    assert!(ending(&mixed).ends_with(&with_script(ACT_ON_IT)));
+    assert!(ending("notice only").ends_with(&with_script(ACT_ON_IT)));
 }
 
 /// Told to run the note's rename command and also to edit only with
@@ -226,7 +240,7 @@ fn a_codex_note_with_the_rename_command_asks_to_run_it() {
     let command = "cd '/p' && sed -i x a.py";
     let note = format!("notice\n\n{title}\n{command}");
     gave_rename_command(&title, command);
-    assert!(ending(&note, "codex").ends_with(ACT_ON_IT_RENAME));
+    assert!(ending(&note, "codex").ends_with(&with_script(ACT_ON_IT_RENAME)));
     assert!(!ACT_ON_IT_RENAME.contains("Make edits with apply_patch"));
     assert!(ACT_ON_IT_RENAME.contains("Make the rename with the one command this note gives"));
     gave_rename_command(&title, command);
@@ -237,7 +251,7 @@ fn a_codex_note_with_the_rename_command_asks_to_run_it() {
     // even when a shown file holds the title at a line start.
     let dropped = format!("notice\n\n```python\n{title}\n```");
     gave_rename_command(&title, command);
-    assert!(ending(&dropped, "codex").ends_with(ACT_ON_IT));
+    assert!(ending(&dropped, "codex").ends_with(&with_script(ACT_ON_IT)));
 }
 
 /// Project text shown in a note can hold the title's words at a line start;
@@ -256,11 +270,11 @@ fn project_text_holding_the_rename_title_does_not_switch_the_ending() {
             .unwrap()
             .to_owned()
     };
-    assert!(ends("codex").ends_with(ACT_ON_IT));
+    assert!(ends("codex").ends_with(&with_script(ACT_ON_IT)));
     // `end_note` takes the mark, so it never reaches the next prompt.
     gave_rename_command(&title, command);
     ends("omp");
-    assert!(ends("codex").ends_with(ACT_ON_IT));
+    assert!(ends("codex").ends_with(&with_script(ACT_ON_IT)));
 }
 
 /// A later note keeps the conversation's first ending, which says to edit
@@ -278,13 +292,13 @@ fn a_later_rename_note_in_a_session_still_asks_to_run_the_command() {
             .unwrap()
             .to_owned()
     };
-    assert!(note("map").ends_with(ACT_ON_IT));
+    assert!(note("map").ends_with(&with_script(ACT_ON_IT)));
     let title = format!("{WHOLE_RENAME}: it writes `b`.");
     let command = "cd '/p' && sed -i x a.py";
     let rename = format!("{title}\n{command}");
     gave_rename_command(&title, command);
-    assert!(note(&rename).ends_with(RENAME_EXCEPTION));
-    assert_eq!(note("map"), "notice\n\nmap");
+    assert!(note(&rename).ends_with(&with_script(RENAME_EXCEPTION)));
+    assert_eq!(note("map"), format!("notice\n\nmap\n\n{ONE_SCRIPT}"));
 }
 
 /// Told to run the test that covers the change where there is none, Codex
@@ -309,9 +323,9 @@ fn a_codex_note_without_test_indicators_still_requires_applicable_tests() {
     assert!(note.contains("Run applicable tests or add tests when the task requires them"));
     assert!(!note.contains("the change needs no test script"));
     assert!(!note.contains("Run the test that covers the change"));
-    assert!(ending("map", "codex").ends_with(ACT_ON_IT));
+    assert!(ending("map", "codex").ends_with(&with_script(ACT_ON_IT)));
     found_no_tests(false);
-    assert!(ending("map", "codex").ends_with(ACT_ON_IT));
+    assert!(ending("map", "codex").ends_with(&with_script(ACT_ON_IT)));
     found_no_tests(true);
     assert!(ending("map", "claude-code").ends_with(BATCHING));
     // A note of documents alone already says there is no test to run.
@@ -348,5 +362,27 @@ fn a_rename_note_without_test_indicators_does_not_ask_for_a_covering_test() {
         assert!(!text.contains("test that covers the change"));
         assert!(text.contains("Run applicable tests or add tests when the task requires them"));
     }
-    assert!(note(false).ends_with(RENAME_EXCEPTION));
+    assert!(note(false).ends_with(&with_script(RENAME_EXCEPTION)));
+}
+
+/// Every Codex note asks for the edit and its check from one exec script. A
+/// project without test indicators is left out: its first note says when to
+/// run a check, and a later one adds nothing.
+#[test]
+fn a_later_codex_note_repeats_the_one_script_line_where_there_are_tests() {
+    let session = session("codex", "one-script");
+    let note = |untested: bool| {
+        found_no_tests(untested);
+        let mut response = json!({"hookSpecificOutput": {"additionalContext": "notice"}});
+        let before = context_len(&response);
+        add_context(&mut response, "map");
+        end_note(&mut response, "codex", before, Some(&session));
+        response["hookSpecificOutput"]["additionalContext"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    assert!(note(true).ends_with(ACT_ON_IT_UNTESTED));
+    assert_eq!(note(true), "notice\n\nmap");
+    assert_eq!(note(false), format!("notice\n\nmap\n\n{ONE_SCRIPT}"));
 }

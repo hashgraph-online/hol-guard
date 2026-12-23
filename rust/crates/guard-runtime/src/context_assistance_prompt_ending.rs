@@ -17,19 +17,27 @@ const BATCHING: &str = "Each tool call re-sends this whole conversation. When yo
 already know several ranges to read or several edits to make, make those tool calls together in \
 one response, not one per turn. Once the check a note names passes, the change is done: a full \
 test run or a commit nobody asked for costs another turn each.";
-/// Codex models tend to read again lines a note already shows, then patch and
-/// test in separate turns; each turn re-sends the whole conversation. The
-/// edit and the test go out as two tool calls from one exec script: a shell
-/// command that writes files and then runs tests is one Guard cannot match to
-/// the project's controls, so it is held and the turn is spent anyway. They
-/// also run the whole suite, and print `git diff` of edits apply_patch already
-/// reported, after the focused check has passed, unasked.
+/// Codex models tend to read again lines a note already shows. They also run
+/// the whole suite, and print `git diff` of edits apply_patch already
+/// reported, after the focused check has passed, unasked. `ONE_SCRIPT` goes
+/// after it.
 const ACT_ON_IT: &str = "The code and diffs in this note are what the files hold now: \
-work from them instead of reading those lines again. When you can, make the edit and run its check \
-in the same turn: one exec script can call apply_patch and then run the test command, as two tool \
-calls. Make edits with apply_patch, not with a shell or Python script that writes files. Run the \
-test that covers the change before you finish. Once it passes, the change is done: a full test run, \
-or a diff of your own edits, that nobody asked for costs another turn.";
+work from them instead of reading those lines again. Make edits with apply_patch, not with a shell \
+or Python script that writes files. Run the test that covers the change before you finish. Once it \
+passes, the change is done: a full test run, or a diff of your own edits, that nobody asked for \
+costs another turn.";
+
+/// Codex models patch and test in separate turns, or together, and mostly do
+/// what the turn before did; each turn re-sends the whole conversation. This
+/// ends every Codex note, not only the first of a session: Codex drops
+/// earlier notes when it summarizes a long conversation, which Guard is not
+/// told of, and falls back to one call per turn. The edit and the check are
+/// two tool calls because a shell command that writes files and then runs
+/// tests is one Guard cannot match to the project's controls, so it would be
+/// held and the turn spent anyway.
+const ONE_SCRIPT: &str = "When you change a file, call apply_patch and then the command that \
+checks the change from one exec script, as two tool calls. Put reads that do not depend on each \
+other in one exec script too.";
 
 /// `ACT_ON_IT` when a bounded project scan found no test indicators. Do not
 /// send Codex hunting for a test that might not exist, or have it invent a
@@ -141,20 +149,25 @@ pub(super) fn end_note(
         "codex" if untested => ACT_ON_IT_UNTESTED,
         _ => ending,
     };
-    if !adds_hint(response, before, session) {
+    let added = context_len(response) > before;
+    let first = adds_hint(response, before, session);
+    if first {
+        add_context(response, ending);
+    } else if rename && added {
         // An earlier ending may have said to edit only with apply_patch.
-        if rename && context_len(response) > before {
-            let exception = if untested {
-                RENAME_EXCEPTION_UNTESTED
-            } else {
-                RENAME_EXCEPTION
-            };
-            add_context(response, exception);
-        }
-        return;
+        let exception = if untested {
+            RENAME_EXCEPTION_UNTESTED
+        } else {
+            RENAME_EXCEPTION
+        };
+        add_context(response, exception);
     }
-    add_context(response, ending);
-    if let Some(session) = session {
+    // A project without tests has an ending of its own on when to run a check;
+    // told of a check with every note, Codex wrote scripts for one.
+    if harness == "codex" && added && !untested {
+        add_context(response, ONE_SCRIPT);
+    }
+    if let (true, Some(session)) = (first, session) {
         seen::remember(session, &[seen::hint()]);
     }
 }
