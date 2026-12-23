@@ -12,6 +12,7 @@ import pytest
 import yaml
 
 from scripts.ci import normalize_rust_toolchains as normalize
+from tests.support.ci_workflow import load_ci_workflow
 
 ROOT = Path(__file__).resolve().parents[1]
 PINNED = "1.89.0-x86_64-unknown-linux-gnu"
@@ -260,7 +261,7 @@ def test_normalization_is_opt_in_and_precedes_full_environment_hashing() -> None
     assert "add-rust-environment-hash-key" not in cache["with"]
     assert "cache-workspace-crates" in cache["with"]
     assert "refs/heads/main" in cache["with"]["save-if"]
-    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+    workflow = load_ci_workflow()
     setup = next(
         step
         for step in workflow["jobs"]["native-workspace"]["steps"]

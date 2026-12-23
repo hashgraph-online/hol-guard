@@ -146,8 +146,13 @@ def test_only_trusted_main_runs_save_executables_and_they_are_optimized() -> Non
     assert save["with"]["key"] == "${{ steps.executables.outputs.cache-primary-key }}"
     build = _step("Build the Windows native tests")
     assert "--config" not in build["run"]
-    assert build["env"]["RUSTC_WRAPPER"] == "sccache"
-    assert "'READ_WRITE' || 'READ_ONLY'" in build["env"]["SCCACHE_GHA_RW_MODE"]
+    assert "RUSTC_WRAPPER" not in build["env"]
+    route = _step("Route Windows native builds and tests through the compiler cache")
+    ready = _step("Check Windows native compiler cache readiness")
+    assert route["if"] == ready["if"] == MISS
+    assert "'READ_WRITE' || 'READ_ONLY'" in route["env"]["SCCACHE_MODE"]
+    assert '"SCCACHE_IDLE_TIMEOUT=0" >> $env:GITHUB_ENV' in route["run"]
+    assert 'echo "RUSTC_WRAPPER=" >> "$GITHUB_ENV"' in ready["run"]
 
 
 def test_build_uses_the_locked_release_profile() -> None:
