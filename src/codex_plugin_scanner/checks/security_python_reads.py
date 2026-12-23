@@ -9,24 +9,26 @@ from ..models import Finding, Severity
 from .security_shell_reads import _credential_name
 
 
-def _environment(node: ast.expr) -> bool:
+def _matches(node: ast.expr, member: str, imports: dict[str, str]) -> bool:
+    if isinstance(node, ast.Name):
+        return imports.get(node.id) == member
     return (
         isinstance(node, ast.Attribute)
-        and node.attr == "environ"
+        and node.attr == member
         and isinstance(node.value, ast.Name)
-        and node.value.id == "os"
+        and imports.get(node.value.id) == "os"
     )
 
 
-def _key(node: ast.AST) -> ast.expr | None:
-    if isinstance(node, ast.Subscript) and isinstance(node.ctx, ast.Load) and _environment(node.value):
+def _key(node: ast.AST, imports: dict[str, str]) -> ast.expr | None:
+    if isinstance(node, ast.Subscript) and isinstance(node.ctx, ast.Load) and _matches(node.value, "environ", imports):
         return node.slice
-    if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.args:
-        owner = node.func.value
-        if node.func.attr == "getenv" and isinstance(owner, ast.Name) and owner.id == "os":
-            return node.args[0]
-        if node.func.attr == "get" and _environment(owner):
-            return node.args[0]
+    if isinstance(node, ast.Call):
+        func = node.func
+        if _matches(func, "getenv", imports) or (
+            isinstance(func, ast.Attribute) and func.attr == "get" and _matches(func.value, "environ", imports)
+        ):
+            return node.args[0] if node.args else next((k.value for k in node.keywords if k.arg == "key"), None)
     return None
 
 
@@ -37,13 +39,27 @@ def python_credential_reads(path: Path, content: str) -> list[Finding]:
         tree = ast.parse(content)
     except (SyntaxError, ValueError, RecursionError, OverflowError):
         return []
-    if not any(
-        isinstance(stmt, ast.Import) and any(a.name == "os" and not a.asname for a in stmt.names) for stmt in tree.body
-    ):
-        return []
-    locations = set()
-    for node in ast.walk(tree):
-        key = _key(node)
+    locations: set[int] = set()
+    stack: list[tuple[ast.AST, dict[str, str]]] = [(tree, {})]
+    while stack:
+        node, imports = stack.pop()
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+            imports = imports.copy()
+            if not isinstance(node, ast.ClassDef):
+                args = node.args
+                for param in (*args.posonlyargs, *args.args, *args.kwonlyargs, args.vararg, args.kwarg):
+                    if param:
+                        imports.pop(param.arg, None)
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                imports[alias.asname or alias.name] = "os" if alias.name == "os" else ""
+        elif isinstance(node, ast.ImportFrom):
+            for alias in node.names:
+                imports[alias.asname or alias.name] = (
+                    alias.name if not node.level and node.module == "os" and alias.name in {"getenv", "environ"} else ""
+                )
+        stack.extend((child, imports) for child in reversed(list(ast.iter_child_nodes(node))))
+        key = _key(node, imports)
         if isinstance(key, ast.Constant) and isinstance(key.value, str) and _credential_name(key.value):
             locations.add(key.lineno)
     return [

@@ -160,7 +160,7 @@ def _checked_env(args: list[Any], nodes: list[Any], edits: dict[Any, str], forwa
     return True
 
 
-def _forwarded(call: Any, args: list[Any], nodes: list[Any], edits: dict[Any, str]) -> bool:
+def _forwarded(call: Any, args: list[Any], nodes: list[Any], edits: dict[Any, str], exports: list[int]) -> bool:
     if any(n.type != "identifier" for n in args[:2]):
         return False
     parent = call.parent
@@ -212,7 +212,7 @@ def _forwarded(call: Any, args: list[Any], nodes: list[Any], edits: dict[Any, st
             n.parent.type == "call_expression"
             and n.parent.named_children[0] == n
             and _checked_env(n.parent.named_children[-1].named_children, nodes, edits)
-            and _fixed_args(n.parent.named_children[-1].named_children, nodes, [])
+            and _fixed_args(n.parent.named_children[-1].named_children, nodes, exports)
             for n in uses
         )
     ):
@@ -452,7 +452,7 @@ def javascript_evidence(content: str) -> ProcessEvidence:
                 return ProcessEvidence()
             if not (
                 (_checked_env(args, nodes, edits) and _fixed_args(args, nodes, exports))
-                or _forwarded(call, args, nodes, edits)
+                or _forwarded(call, args, nodes, edits, exports)
             ):
                 return ProcessEvidence()
             if len(args) == 3:
