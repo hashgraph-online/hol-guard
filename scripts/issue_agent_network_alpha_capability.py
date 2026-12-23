@@ -19,6 +19,10 @@ from cryptography.hazmat.primitives.serialization import load_pem_private_key
 from verify_agent_network_release import eligible
 
 _MANIFEST_PATH = "codex_plugin_scanner/_native/runtime-manifest.json"
+ARTIFACT_MANIFEST_PATHS = {
+    "native-wheel": _MANIFEST_PATH,
+    "desktop-core": f"hol-guard/_internal/{_MANIFEST_PATH}",
+}
 _MAX_MANIFEST_BYTES = 16 * 1024
 
 
@@ -26,7 +30,13 @@ def base64url(value: bytes) -> str:
     return base64.urlsafe_b64encode(value).decode("ascii").rstrip("=")
 
 
-def verify_artifact(args: argparse.Namespace) -> None:
+def require_alpha(version: str, build_sha: str) -> None:
+    if not eligible(version, build_sha):
+        raise ValueError("a canonical alpha version and build SHA are required")
+
+
+def verify_artifact(args: argparse.Namespace, *, artifact_family: str | None = None) -> None:
+    require_alpha(args.version, args.build_sha)
     digest = hashlib.sha256()
     with args.artifact.open("rb") as artifact:
         for chunk in iter(lambda: artifact.read(1024 * 1024), b""):
@@ -36,12 +46,14 @@ def verify_artifact(args: argparse.Namespace) -> None:
         try:
             with ZipFile(artifact) as package:
                 manifests = [
-                    member
-                    for member in package.infolist()
-                    if member.filename in {_MANIFEST_PATH, f"hol-guard/_internal/{_MANIFEST_PATH}"}
+                    member for member in package.infolist() if member.filename in ARTIFACT_MANIFEST_PATHS.values()
                 ]
                 if len(manifests) != 1 or manifests[0].file_size > _MAX_MANIFEST_BYTES:
                     raise ValueError("the artifact must have exactly one bounded native runtime manifest")
+                if artifact_family is not None and manifests[0].filename != ARTIFACT_MANIFEST_PATHS.get(
+                    artifact_family
+                ):
+                    raise ValueError("the runtime manifest does not match the approved artifact family")
                 with package.open(manifests[0]) as manifest_file:
                     manifest = json.loads(manifest_file.read(_MAX_MANIFEST_BYTES))
         except (BadZipFile, UnicodeError, json.JSONDecodeError):
@@ -55,9 +67,9 @@ def verify_artifact(args: argparse.Namespace) -> None:
         raise ValueError("the artifact manifest does not match the asserted alpha version and build")
 
 
-def issue(args: argparse.Namespace, now: datetime) -> dict[str, str]:
-    if not eligible(args.version, args.build_sha):
-        raise ValueError("a canonical alpha version and build SHA are required")
+def sign_verified_release(args: argparse.Namespace, now: datetime, private_key: Ed25519PrivateKey) -> dict[str, str]:
+    """Sign for an artifact that was checked against trusted release inventory."""
+    require_alpha(args.version, args.build_sha)
     if not re.fullmatch(r"[0-9a-f]{64}", args.verified_sha256):
         raise ValueError("the verified artifact digest must be 64 lowercase hex characters")
     device_bound = args.device_proof_thumbprint is not None
@@ -74,14 +86,6 @@ def issue(args: argparse.Namespace, now: datetime) -> dict[str, str]:
     if not 1 <= args.valid_hours <= 24:
         raise ValueError("validity must be between 1 and 24 hours")
 
-    verify_artifact(args)
-    try:
-        private_key = load_pem_private_key(args.signing_key.read_bytes(), password=None)
-    except (TypeError, ValueError):
-        raise ValueError("the signing key must be an Ed25519 PEM on the release signing host") from None
-    if not isinstance(private_key, Ed25519PrivateKey):
-        raise ValueError("the signing key must be Ed25519")
-
     assertion = {
         "schema_version": "network-alpha-capability/v2" if device_bound else "network-alpha-capability/v1",
         "build_identity": args.build_sha,
@@ -97,6 +101,21 @@ def issue(args: argparse.Namespace, now: datetime) -> dict[str, str]:
     }
     canonical = json.dumps(assertion, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return {**assertion, "signature": base64url(private_key.sign(canonical))}
+
+
+def load_signing_key(path: Path) -> Ed25519PrivateKey:
+    try:
+        private_key = load_pem_private_key(path.read_bytes(), password=None)
+    except (TypeError, ValueError):
+        raise ValueError("the signing key must be an Ed25519 PEM on the release signing host") from None
+    if not isinstance(private_key, Ed25519PrivateKey):
+        raise ValueError("the signing key must be Ed25519")
+    return private_key
+
+
+def issue(args: argparse.Namespace, now: datetime) -> dict[str, str]:
+    verify_artifact(args)
+    return sign_verified_release(args, now, load_signing_key(args.signing_key))
 
 
 def main() -> None:
