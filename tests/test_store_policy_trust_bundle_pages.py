@@ -11,6 +11,7 @@ import pytest
 
 from codex_plugin_scanner.guard import store_policy_trust_bundle_pages as pages
 from codex_plugin_scanner.guard import store_policy_trust_rows as trust
+from codex_plugin_scanner.guard.native_guard_store import NativeGuardStoreUnavailable
 
 
 def _stamp(raw: bytes, role: str = "current") -> dict[str, object]:
@@ -105,7 +106,7 @@ def test_invalid_native_pages_never_fall_back(monkeypatch: pytest.MonkeyPatch, b
     monkeypatch.setattr(trust, "bundle_pages_available", lambda: True)
     store = Store(_raw())
     store.bad_reply = bad_reply
-    with pytest.raises(RuntimeError, match="no bound answer"):
+    with pytest.raises(NativeGuardStoreUnavailable, match="native_guard_store_policy_bundle_page_unbound"):
         store.policy_bundle_trust_rows()
     assert store.legacy_calls == []
 
@@ -130,7 +131,7 @@ def test_same_stamp_aba_rejects_unbound_assembly(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(trust, "bundle_pages_available", lambda: True)
     store = Store(_raw())
     store.change_after_page = store.restore_after_page = True
-    with pytest.raises(RuntimeError, match="no bound answer"):
+    with pytest.raises(NativeGuardStoreUnavailable, match="native_guard_store_policy_bundle_page_unbound"):
         store.policy_bundle_trust_rows()
     assert store.raw == store.original and store.legacy_calls == []
 
@@ -156,6 +157,32 @@ def test_unsupported_stamp_length_is_rejected_before_page_dispatch(size: int) ->
     store = Store(_raw())
     stamp = _stamp(store.raw)
     stamp["bytes"] = size
-    with pytest.raises(RuntimeError, match="no bound answer"):
+    with pytest.raises(NativeGuardStoreUnavailable, match="native_guard_store_policy_bundle_page_unbound"):
         pages.read_deferred_bundle(store, "current", stamp)
     assert not store.calls and not store.legacy_calls
+
+
+def test_malformed_timestamp_is_a_typed_native_outage() -> None:
+    store = Store(_raw())
+    stamp = _stamp(store.raw)
+    stamp["updated_at"] = "\ud800"
+    with pytest.raises(NativeGuardStoreUnavailable) as raised:
+        pages.read_deferred_bundle(store, "current", stamp)
+    assert raised.value.reason == "native_guard_store_policy_bundle_page_unbound"
+    assert not store.calls and not store.legacy_calls
+
+
+def test_unbound_page_remains_retryable_in_policy_sync(monkeypatch: pytest.MonkeyPatch) -> None:
+    from codex_plugin_scanner.guard.native_policy_bundle import NATIVE_UNAVAILABLE_REJECTION
+    from codex_plugin_scanner.guard.routes import policy_sync_call
+
+    monkeypatch.setattr(trust, "bundle_pages_available", lambda: True)
+    store = Store(_raw())
+    store.bad_reply = "digest"
+    # _validated_bundle converts only native outage/unstable snapshots into
+    # retryable 503s, and must not reach signed-bundle admission or activation.
+    with pytest.raises(policy_sync_call._RejectedError) as raised:
+        policy_sync_call._validated_bundle(store, {}, {})
+    assert raised.value.reply["status"] == 503
+    assert raised.value.reply["body"]["error"] == NATIVE_UNAVAILABLE_REJECTION
+    assert not store.legacy_calls

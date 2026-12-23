@@ -6,7 +6,13 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-from .store_policy_trust_bundle_pages import CHANGED, UNBOUND, bundle_pages_available, read_deferred_bundle
+from .store_policy_trust_bundle_pages import (
+    CHANGED,
+    UNBOUND,
+    bundle_page_unavailable,
+    bundle_pages_available,
+    read_deferred_bundle,
+)
 
 
 class _NativeStore(Protocol):
@@ -140,7 +146,7 @@ class StorePolicyTrustRowsMixin:
                 bundle = _deferred_bundle(self, role)
             if self._native_store_call("policy_bundle_trust_rows", args) == answer:
                 if bundle is UNBOUND:
-                    raise RuntimeError("native policy trust bundle page returned no bound answer")
+                    raise bundle_page_unavailable()
                 return PolicyBundleTrustRows.from_native(answer, policy_bundle=bundle)
         raise PolicyTrustRowsUnstableError("policy bundle trust rows kept changing while the bundle was read")
 
