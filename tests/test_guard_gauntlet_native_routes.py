@@ -16,6 +16,7 @@ from ci.gauntlet.native_routes import (
     native_sink_calls,
     resident_direct_answers,
 )
+from tests.gauntlet_contained_helpers import _wrapper
 
 
 class _Snapshot:
@@ -244,6 +245,23 @@ def test_only_bound_calls_through_the_runtime_sink_count() -> None:
     assert native_sink_calls(calls, {"a": {}, "b": {}, "d": {}}) == frozenset({"a"})
     assert native_sink_calls(calls, frozenset({"a", "c"})) == frozenset({"a", "c"})
     assert native_sink_calls(calls, {}) == frozenset()
+
+
+@pytest.mark.parametrize("operator_home", [False, True])
+def test_a_bound_windows_run_counts_as_one_that_asks_the_resident(operator_home: bool) -> None:
+    # Windows has no runtime sink: Guard's own Python asks before each run, and
+    # a resident that answers directly counts it there.
+    windows = _wrapper("0" * 64, windows=True, operator_home=operator_home)
+    calls = [{"id": "a", "args": {"command": windows}}, {"id": "b", "args": {"command": windows}}]
+    sinks = native_sink_calls(calls, {"a": {}})
+    assert sinks == frozenset({"a"})
+    routes = {"native_resident": 3}
+    assert native_route_error(routes, 0, 3, {}, sinks, {}, 3) is None
+    assert native_route_error(routes, 0, 3, {}, sinks, {}, 0) == "a bound native sink run has no receipt-only route"
+    # An unbound wrapper earns nothing, so its answers stay unexplained.
+    assert native_route_error(routes, 0, 3, {}, native_sink_calls(calls, {}), {}, 3) == (
+        "receipt-only routes have no bound native sink run"
+    )
 
 
 class _Recorder:

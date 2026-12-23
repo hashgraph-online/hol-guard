@@ -9764,6 +9764,10 @@
    {
     "sha256": "7a186e21251249619d7ad79ee30420ede112cb3e4903d3c92b184a4590eb3835",
     "reason": "a sandboxed run's own question to Guard may be answered by the resident, which counts it apart"
+   },
+   {
+    "sha256": "37950d3f6fb2c79646a7742e160e5ea1d5e63dd8998dba2393bc2a344ef2fac6",
+    "reason": "count a bound Windows sandbox run as one that asks the resident"
    }
   ]
  }

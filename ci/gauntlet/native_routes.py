@@ -35,6 +35,8 @@ from typing import Any
 
 from ci.native_runtime.direct_counter_observation import resident_counter_snapshot
 
+from .contained_core import windows_sink
+
 # The harness name the Oh My Pi extension and its bridge config carry.
 OMP_HARNESS = "omp"
 # How long the resident's counters may take to reach the daemon after a case.
@@ -169,10 +171,12 @@ def native_route_error(
 
 
 def native_sink_calls(calls: list[dict[str, Any]], contained: Mapping[str, Any] | frozenset[str]) -> frozenset[str]:
-    """The bound contained calls the host ran through the runtime's native sink.
+    """The bound contained calls the host ran through a sink that asks the resident.
 
-    ``calls`` are the host calls before ``effective_calls`` swaps in the reviewed
-    input; ``contained_core`` has already bound each wrapper's exact argv.
+    That is the runtime's native sink, and on Windows Guard's own Python, which
+    asks the same receipt-only question before every run. ``calls`` are the host
+    calls before ``effective_calls`` swaps in the reviewed input;
+    ``contained_core`` has already bound each wrapper's exact argv.
     """
 
     native: set[str] = set()
@@ -186,7 +190,7 @@ def native_sink_calls(calls: list[dict[str, Any]], contained: Mapping[str, Any] 
             argv = shlex.split(command)
         except ValueError:
             continue
-        if len(argv) > 1 and argv[1] == NATIVE_SINK:
+        if len(argv) > 1 and (argv[1] == NATIVE_SINK or windows_sink(argv)):
             native.add(call_id)
     return frozenset(native)
 
