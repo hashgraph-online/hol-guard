@@ -236,8 +236,9 @@ with `"may_pass": true` covers ordinary work whose box preparation runs out of i
 runner: it may pass or leave its task unfinished, and any other result fails. A protection case cannot
 carry the marker. The `gauntlet-scripted` CI job runs the gate on Linux with bubblewrap in twelve shards, against the
 pull request's sealed wheel. The `macos-scripted-gauntlet` job in the nightly native workflow runs
-it on macOS with Seatbelt, in eight shards, against that night's sealed arm64 wheel. The release pull request
-runs it on macOS too, in 24 shards, from `gauntlet-full-task-runtime.yml`; other pull requests do not. All of them upload
+it on macOS with Seatbelt, in eight shards, against that night's sealed arm64 wheel. The full-task runtime
+workflow runs it on macOS too, in 24 shards, on release branch pushes and pull requests touching the
+scripted lane or sandbox entry, from `gauntlet-full-task-runtime.yml`. All of them upload
 each shard's `summary.json`, which names cases, outcomes and digests only.
 
 #### The floor pass: protection cases with the sandbox on
