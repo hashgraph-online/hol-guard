@@ -103,10 +103,13 @@ const REDIRECT: &str = "<\0";
 
 /// Whether a `git rev-list` count in `body` takes no option but `--count`.
 /// `--left-right`, `--cherry-mark` and the like print a count per side, in
-/// any quoting the shell removes.
+/// any quoting the shell removes, and a `tr` after it keeps them apart.
 pub(in super::super::super) fn plain_rev_list(body: &str) -> bool {
     stages(body)
-        .and_then(|stages| stages.into_iter().last())
+        .and_then(|stages| {
+            let mut stages = stages.into_iter().rev();
+            stages.find(|stage| stage.first().is_none_or(|program| program != "tr"))
+        })
         .is_some_and(|stage| match stage.as_slice() {
             [git, rev_list, rest @ ..] if git == "git" && rev_list == "rev-list" => rest
                 .iter()
