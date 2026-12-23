@@ -1,7 +1,7 @@
 //! The pre-tool verdict chain, shared by the hook and by the steps of a
 //! chained command judged one at a time.
 
-use crate::browser_live::hook::{only_recorded, refused};
+use crate::browser_live::hook::{only_recorded, refused, Observation};
 use crate::policy_enforcement::AdmittedPolicySnapshot;
 use crate::{git_rules, runtime_known_vulnerable as runtime_risk};
 use guard_contracts::{GuardHookEnvelopeV2, PreToolResultV1};
@@ -31,12 +31,12 @@ pub(super) fn native_check_budget_ms(budget_ms: Option<u64>) -> u64 {
 /// stop: the native review, then every policy layer joined over it. It holds
 /// no session state, so it also judges one step of a chained command alone
 /// (`edge_local_cli_compound.rs`).
-fn judge_pre_tool(
+fn judge_pre_tool_with_observation(
     envelope: &GuardHookEnvelopeV2,
     harness: &str,
     event_name: &str,
     policy_snapshot: Option<&AdmittedPolicySnapshot>,
-) -> Result<PreToolResultV1, String> {
+) -> Result<(PreToolResultV1, Option<Observation>), String> {
     // Every layer reads Guard's own approval center against the envelope's Guard home, not the
     // home the runtime process started with.
     let _guard_home = guard_command::browser_guard_origin::scope_call_guard_home(Some(
@@ -98,9 +98,25 @@ fn judge_pre_tool(
         evaluated,
         runtime_risk::apply_to_envelope,
     );
-    let evaluated = crate::browser_live::hook::apply_to_envelope(envelope, harness, evaluated);
+    let (evaluated, observation) =
+        crate::browser_live::hook::evaluate_for_envelope(envelope, harness, evaluated);
     let evaluated = crate::policy_enforcement::deferred_prompt_review(evaluated);
-    Ok(evaluated)
+    Ok((evaluated, observation))
+}
+
+/// Judge a standalone step and record its strip observation, without granting CLI start authority.
+fn judge_pre_tool(
+    envelope: &GuardHookEnvelopeV2,
+    harness: &str,
+    event_name: &str,
+    policy_snapshot: Option<&AdmittedPolicySnapshot>,
+) -> Result<PreToolResultV1, String> {
+    let (verdict, observation) =
+        judge_pre_tool_with_observation(envelope, harness, event_name, policy_snapshot)?;
+    if let Some(observation) = observation {
+        observation.enqueue();
+    }
+    Ok(verdict)
 }
 
 /// The pre-tool chain, with the Watch flag settled around it: a call of a stopped or paused browser
@@ -113,8 +129,14 @@ pub(crate) fn evaluate_pre_tool_chain(
     policy_snapshot: Option<&AdmittedPolicySnapshot>,
 ) -> Result<PreToolResultV1, String> {
     envelope.recording_only = only_recorded(envelope, harness, event_name);
-    let evaluated = judge_pre_tool(envelope, harness, event_name, policy_snapshot)?;
+    let (evaluated, observation) =
+        judge_pre_tool_with_observation(envelope, harness, event_name, policy_snapshot)?;
+    // Record the allowed CLI start before a best-effort strip writer for the
+    // same call can take the SQLite write reservation.
     crate::browser_cli_command::note_verdict(envelope, harness, &evaluated);
+    if let Some(observation) = observation {
+        observation.enqueue();
+    }
     // Read again: a pause given while an earlier check blocked the call left no refusal of its own.
     envelope.recording_only = only_recorded(envelope, harness, event_name) && !refused(&evaluated);
     Ok(evaluated)
