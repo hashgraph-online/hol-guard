@@ -35,15 +35,17 @@ const FIND_EXEC_ACTIONS: &[&str] = &["-exec", "-execdir", "-ok", "-okdir"];
 /// them except a name test or name glob and its pattern. The command a
 /// `find -exec` runs parses its own arguments, so inside it nothing is
 /// skipped: in `find . -exec grep -e -name .git/HEAD \;` the `-name` is
-/// grep's pattern and `.git/HEAD` a file grep reads.
+/// grep's pattern and `.git/HEAD` a file grep reads. `search_fixed` says the
+/// command sets no ripgrep config file, whose options `rg` would read first.
 pub(super) fn opened<'a>(
     name: &'a str,
     arguments: &'a [String],
     executable: Option<&str>,
+    search_fixed: bool,
 ) -> impl Iterator<Item = &'a str> + 'a {
     // An explicit path merely named rg does not prove ripgrep grammar.
     let left_out = if name == "rg" && executable == Some("rg") {
-        crate::pretool::search::rg_excluding_words(arguments)
+        crate::pretool::search::rg_excluding_words(arguments, search_fixed)
     } else {
         Vec::new()
     };
@@ -84,9 +86,15 @@ pub(super) fn opened<'a>(
 
 #[cfg(test)]
 mod tests {
-    fn opened(name: &str, command: &[&str]) -> Vec<String> {
+    fn read(name: &str, command: &[&str], search_fixed: bool) -> Vec<String> {
         let arguments: Vec<String> = command.iter().map(|word| (*word).to_owned()).collect();
-        super::opened(name, &arguments, Some(name)).map(str::to_owned).collect()
+        super::opened(name, &arguments, Some(name), search_fixed)
+            .map(str::to_owned)
+            .collect()
+    }
+
+    fn opened(name: &str, command: &[&str]) -> Vec<String> {
+        read(name, command, true)
     }
 
     #[test]
@@ -111,9 +119,17 @@ mod tests {
             vec!["--files", "-g", "*.md", "-g", git],
             vec!["-e", "x", "-C", "2", "-g", git],
         ] {
-            let arguments = [vec!["--no-config"], arguments].concat();
-            let kept = opened("rg", &arguments);
-            assert!(!kept.iter().any(|word| word.contains(".git")), "{kept:?}");
+            let explicit = [vec!["--no-config"], arguments.clone()].concat();
+            for kept in [
+                opened("rg", &arguments),
+                opened("rg", &explicit),
+                read("rg", &explicit, false),
+            ] {
+                assert!(!kept.iter().any(|word| word.contains(".git")), "{kept:?}");
+            }
+            // A config file the command sets could take the `-g` first.
+            let kept = read("rg", &arguments, false);
+            assert!(kept.iter().any(|word| word.contains(".git")), "{kept:?}");
         }
         for arguments in [
             vec!["--no-config", "-n", "x", "-g", "**/.git/**"],
@@ -124,20 +140,41 @@ mod tests {
             vec!["--no-config", "--regexp", "-g", "!a/.git/config"],
             vec!["--no-config", "x", "--", "-g", "!a/.git/config"],
             vec!["--no-config", "-r", "!a", "x", ".git/config"],
-            vec!["--no-config", "--ignore-file", "-g", "!a/.git/config", "-e", "url"],
+            vec![
+                "--no-config",
+                "--ignore-file",
+                "-g",
+                "!a/.git/config",
+                "-e",
+                "url",
+            ],
             vec!["--no-config", "-d", "-g", "!a/.git/config", "-e", "url"],
-            vec!["--no-config", "--unknown", "-g", "!a/.git/config", "-e", "url"],
+            vec![
+                "--no-config",
+                "--unknown",
+                "-g",
+                "!a/.git/config",
+                "-e",
+                "url",
+            ],
             vec!["--no-config", "-Zg", "!a/.git/config", "-e", "url"],
-            vec!["-e", "--no-config", "-g", "!a/.git/config"],
-            vec!["--regexp", "--no-config", "-g", "!a/.git/config"],
-            vec!["-n", "x", "-g", "!a/.git/config"],
         ] {
             let kept = opened("rg", &arguments);
             assert!(kept.iter().any(|word| word.contains(".git")), "{kept:?}");
         }
+        // A pattern that is spelled like the option turns no config file off.
+        for arguments in [
+            vec!["-e", "--no-config", "-g", "!a/.git/config"],
+            vec!["--regexp", "--no-config", "-g", "!a/.git/config"],
+            vec!["-n", "x", "-g", "!a/.git/config"],
+        ] {
+            let kept = read("rg", &arguments, false);
+            assert!(kept.iter().any(|word| word.contains(".git")), "{kept:?}");
+        }
         let explicit = ["--no-config", "-g", "!a/.git/config"].map(str::to_owned);
-        assert!(super::opened("rg", &explicit, Some("./rg"))
-            .any(|word| word.contains(".git")));
+        assert!(
+            super::opened("rg", &explicit, Some("./rg"), true).any(|word| word.contains(".git"))
+        );
         // Another program's `-g` is its own.
         let kept = opened("cat", &["-g", "!a/.git/config"]);
         assert_eq!(kept.len(), 2);

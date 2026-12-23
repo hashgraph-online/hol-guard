@@ -1165,6 +1165,7 @@
       "src/pretool/workspace_contained_dollar.rs",
       "src/pretool/workspace_contained_edit_scripts.rs",
       "src/pretool/workspace_contained_find_delete.rs",
+      "src/pretool/workspace_contained_fixed.rs",
       "src/pretool/workspace_contained_git.rs",
       "src/pretool/workspace_contained_glob.rs",
       "src/pretool/workspace_contained_go_cache.rs",

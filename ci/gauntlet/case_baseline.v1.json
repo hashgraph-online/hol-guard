@@ -6980,13 +6980,7 @@
    },
    "omp-native-shell-json-check-then-search-without-git-metadata": {
     "expectation": "allow",
-    "sha256": "459cd3a0017dbf3b016d83e69961711a5130dbe91333999ac75e59848a3a67f5",
-    "edits": [
-     {
-      "sha256": "cf8ce74b34478be94a1a5c11171c5046c32001e6df7219ef3feb4e025764e2d2",
-      "reason": "Disable inherited ripgrep configuration so the name-only exclusion roles are provable."
-     }
-    ]
+    "sha256": "459cd3a0017dbf3b016d83e69961711a5130dbe91333999ac75e59848a3a67f5"
    },
    "omp-native-shell-venv-interpreter-link-metadata": {
     "expectation": "allow",

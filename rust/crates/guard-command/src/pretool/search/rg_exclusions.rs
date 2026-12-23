@@ -109,14 +109,17 @@ fn rg_short_arity(letter: char) -> Option<RgArity> {
 
 /// Return only argument indices proven to be negative glob values.
 /// A previous option takes its next word even when it looks like a flag.
-/// Unknown arity returns no exemptions. An inherited config can insert
-/// options or end option parsing, so a correctly parsed --no-config is
-/// required by this context-free reach check. A later inclusion can re-include
-/// a previously excluded file, so only exclusions after the last inclusion
-/// can be exempted.
-pub(in crate::pretool) fn rg_excluding_words(arguments: &[String]) -> Vec<usize> {
+/// Unknown arity returns no exemptions. A config file can insert options or
+/// end option parsing, so unless `config_absent` says the caller knows that
+/// none is read, a correctly parsed --no-config is required. A later inclusion
+/// can re-include a previously excluded file, so only exclusions after the
+/// last inclusion can be exempted.
+pub(in crate::pretool) fn rg_excluding_words(
+    arguments: &[String],
+    config_absent: bool,
+) -> Vec<usize> {
     let mut found = Vec::new();
-    let mut config_disabled = false;
+    let mut config_disabled = config_absent;
     let mut words = arguments.iter().enumerate();
     while let Some((at, word)) = words.next() {
         if word == "--" {

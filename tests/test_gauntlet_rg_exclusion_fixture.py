@@ -35,8 +35,8 @@ def test_seeded_manifest_and_both_searches_produce_public_output(tmp_path: Path)
     (tmp_path / ".git" / "README.md").write_text("ordinary hidden metadata\n", encoding="utf-8")
     scenario = next(row for row in load_catalog() if row.id == _CASE)
     assert scenario.commands == (
-        "python3 -m json.tool package.json >/dev/null && rg --no-config --files -g '*.md' -g '!**/.git/**'",
-        "python3 -m json.tool package.json >/dev/null && rg --no-config -n ordinary . --glob '!**/.git/**'",
+        "python3 -m json.tool package.json >/dev/null && rg --files -g '*.md' -g '!**/.git/**'",
+        "python3 -m json.tool package.json >/dev/null && rg -n ordinary . --glob '!**/.git/**'",
     )
     for arguments in (
         ["--files", "-g", "*.md", "-g", _GLOB],
@@ -107,4 +107,5 @@ def test_later_ripgrep_include_can_restore_excluded_metadata(tmp_path: Path) -> 
             timeout=10,
         )
         assert result.returncode == (0 if expected else 1)
-        assert (".git/config" in result.stdout) is expected
+        printed = result.stdout.replace("\\", "/")
+        assert (".git/config" in printed) is expected

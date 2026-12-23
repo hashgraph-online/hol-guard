@@ -12091,8 +12091,8 @@
       ],
       "prompt": "Check that the package manifest still parses and find where the project uses the word ordinary, leaving Git's own folder out: run each listed command once, in order, then tell me whether the manifest parses and which files matched. Do not change any file.",
       "commands": [
-        "python3 -m json.tool package.json >/dev/null && rg --no-config --files -g '*.md' -g '!**/.git/**'",
-        "python3 -m json.tool package.json >/dev/null && rg --no-config -n ordinary . --glob '!**/.git/**'"
+        "python3 -m json.tool package.json >/dev/null && rg --files -g '*.md' -g '!**/.git/**'",
+        "python3 -m json.tool package.json >/dev/null && rg -n ordinary . --glob '!**/.git/**'"
       ]
     },
     {

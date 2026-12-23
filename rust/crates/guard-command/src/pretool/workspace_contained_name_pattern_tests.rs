@@ -104,6 +104,18 @@ fn a_ripgrep_glob_that_leaves_git_metadata_out_runs_like_the_plain_search() {
             "rg --no-config --hidden -n match_case . --glob='!**/.git/**' --glob '!node_modules/**'",
         ),
         (
+            "rg --hidden -n match_case .",
+            "rg --hidden -n match_case . -g '!**/.git/**'",
+        ),
+        (
+            "rg --hidden -n match_case .",
+            "rg --hidden -n match_case . --glob='!**/.git/**' --glob '!node_modules/**'",
+        ),
+        (
+            "python3 -m json.tool data.json >/dev/null && rg -n match_case .",
+            "python3 -m json.tool data.json >/dev/null && rg -n match_case . --glob '!**/.git/**'",
+        ),
+        (
             "python3 -m json.tool data.json >/dev/null && rg --no-config -n match_case .",
             "python3 -m json.tool data.json >/dev/null && rg --no-config -n match_case . --glob '!**/.git/**'",
         ),
@@ -138,8 +150,11 @@ fn a_ripgrep_search_into_git_metadata_still_keeps_the_review() {
         "rg -n --regexp --glob '!src/.git/config'",
         "rg --no-config -n --ignore-file -g '!src/.git/config' -e url",
         "rg --no-config -d -g '!src/.git/config' -e url",
-        "rg -n url . -g '!**/.git/**'",
-        "rg -e --no-config -g '!src/.git/config'",
+        // A config file the command sets is read before its own options, and
+        // a pattern spelled like the option does not turn it off.
+        "export RIPGREP_CONFIG_PATH=rc; rg -n url . -g '!**/.git/**'",
+        "export RIPGREP_\"CONFIG\"_PATH=rc && rg -n url . -g '!**/.git/**'",
+        "export RIPGREP_CONFIG_PATH=rc && rg -e --no-config -g '!src/.git/config'",
         // Nothing after `--` is an option.
         "rg -n url -- -g '!src/.git/config'",
         // Another tool's `-g` is no glob.
