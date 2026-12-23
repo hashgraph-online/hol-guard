@@ -14,13 +14,12 @@ import { grantContextWorkspace, listContextWorkspaces, manageContextWorkspace, t
 import { fetchSettings } from "./guard-api";
 import type { GuardApprovalGatePublicConfig, GuardSettings } from "./guard-types";
 import { SettingsSaveProofModal } from "./settings-save-proof-modal";
-import { LocalNoteShare } from "./network-local-note";
 import { ClusterAppSetup } from "./network-app-setup";
 
-export function ProjectConnection({ scope, name, settings, checking, reload, draft, removed, network, device, peers, approved, onApproved, nativeSetup }: {
+export function ProjectConnection({ scope, name, settings, checking, reload, draft, removed, network, device, approved, onApproved, nativeSetup }: {
   nativeSetup?: boolean;
   approved?: ApprovedSuggestion; onApproved: (note: ApprovedSuggestion) => void;
-  network: string; device: string; peers: ContextWorkspaceScope[];
+  network: string; device: string;
   removed: () => void;
   draft: (scope: ContextWorkspaceScope, note: ApprovedSuggestion) => void;
   scope: ContextWorkspaceScope; name: string; settings: () => void; checking: boolean; reload: () => void;
@@ -97,10 +96,7 @@ export function ProjectConnection({ scope, name, settings, checking, reload, dra
       {review && <ContextNotesPanel scope={scope} disabled={checking} gate={gate} onChanged={reload} onApproved={onApproved} />}
       {approved && approved.revision.epoch === scope.sharing.notes.revision?.epoch && approved.revision.version === scope.sharing.notes.revision.version &&
         <div className="space-y-2">
-          <p role="status">Approved here. Only this app’s paired sessions can read the note until you share it.</p>
-          {!peers.length && <p>To share here, connect a second app to this folder with permission to read notes. Then return to {name}.</p>}
-          {peers.length > 0 && <LocalNoteShare key={approved.proposalId} scope={scope} suggestion={approved}
-            network={network} device={device} peers={peers} gate={gate} disabled={checking} />}
+          <p role="status">Note approved for this project. Review the text and choose who to share it with in Clusters.</p>
           <ActionButton type="button" disabled={checking} onClick={() => draft(scope, approved)}>Draft a Cluster message</ActionButton>
         </div>}
     </>}

@@ -57,17 +57,11 @@ Only an existing proof-protected operator grant can bind a pending connection to
 
 Each connection can explain only snapshots it prepared. A replacement connection cannot reuse the preceding connection's retained snapshots, even if the owner later gives it the same app scope. Current source, workspace policy, effective feature flags, runtime generation, lease and snapshot checks still apply. Context is supporting data and gives no command approval or execution confirmation. Logical scopes are not OS isolation between hostile processes running as the same user.
 
-## Share one approved note on this computer
+## Review a note from an app in Clusters
 
-In the alpha, enable Clusters under Settings → Experimental. Add both apps to the same Cluster and pair each conversation separately with the same folder. Allow both to read shared notes and allow the sender to suggest notes. Choosing the same folder keeps each app’s notes separate.
+In the alpha, enable Clusters under Settings → Experimental. In the Cluster, open **Manage** for the app, open its project access, and choose **Review suggestions**. Open the suggestion to inspect it. Approving it adds it to that app’s project. Each app has its own notes even when two apps use the same folder.
 
-After approving a suggestion, choose **Share with another app here**. Check the preview. Ask the receiving app to run `get_context_status` and match its session code before choosing **Share once**. Its AI provider may see the text. Keep both sessions connected. In the receiving conversation, refresh the tools and call `read_guard_cluster_note` without arguments. The grant covers one read of the approved addition. It grants no file or command access.
-
-Choose **Cancel unread share** to stop a pending read. **Done** closes the instructions and leaves the share active. Disconnecting either conversation cancels an unread share. Guard cannot recall text the app has already read.
-
-If the receiving app can suggest notes, expand **Ask to reply** after it reads the note. Paste **Copy reply request** in that conversation. Choose **Done**, open the receiving app’s suggestions and review its acknowledgement. Sharing the reply back requires a separate decision.
-
-If delivery is uncertain, check the receiving conversation before sharing again. A changed note or expired connection requires fresh review. Turning Clusters off cancels pending local shares. Turning it back on requires a new sharing decision. Ending access cannot recall text already received.
+Choose **Draft a Cluster message** to open the approved note in Guard’s message editor. You can edit the message before sending to a verified recipient. Without a recipient, Guard shows the unsent note and lets you discard it. On the receiving device, open **Shared context** to preview the note and start a reply.
 
 ## Limits and recovery
 

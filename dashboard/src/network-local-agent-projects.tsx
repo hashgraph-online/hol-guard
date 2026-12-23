@@ -197,8 +197,7 @@ export function LocalAgentProjects({ choose, setup, refresh, apps, roster, faile
                 <ProjectConnection key={scope.policy_revision} scope={scope} name={name} settings={setup} checking={checking || !roster} reload={loadProjects} draft={choose}
                   nativeSetup={nativeSetup} approved={recent?.scopeId === scope.scope_id ? recent.note : undefined}
                   onApproved={note => setRecent({ scopeId: scope.scope_id, note })}
-                  network={network} device={device} peers={foldersInUse.has(scope.workspace) ? (projects ?? []).filter(p =>
-                    p.workspace === scope.workspace && p.app !== scope.app && attached.has(p.app) && p.sharing?.notes.read) : []}
+                  network={network} device={device}
                   removed={() => { setEnded({ app, folder: scope.workspace }); loadProjects(); }} />
               </Suspense>}
               <button type="button" disabled={!roster || checking} className="block min-h-11 break-all text-left font-medium text-blue-700 underline"

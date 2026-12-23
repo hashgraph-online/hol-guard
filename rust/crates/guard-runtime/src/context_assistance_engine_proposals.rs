@@ -1,48 +1,6 @@
 use super::*;
 
 impl Engine {
-    // Keep only references in the receiving session. Recheck both grants and the
-    // approved revision on every delivery. No files, snapshots or authority cross.
-    #[cfg(feature = "agent_network_mls")]
-    pub(super) fn reviewed_cluster_note(
-        &mut self,
-        runtime: &mut VerifiedRuntime,
-        handoff: &crate::context_assistance_agents::Handoff,
-    ) -> Result<(String, Value), RuntimeError> {
-        for id in [&handoff.scope_id, &handoff.target_scope_id] {
-            let scope = self.scopes.get_mut(id).ok_or(RuntimeError::ScopeDenied)?;
-            policy_current(&self.home, scope, runtime)?;
-            current_sources(scope)?;
-            if !scope.graph.access().read || !scope.graph.can_admit_network_context(runtime) {
-                return Err(RuntimeError::ScopeDenied);
-            }
-        }
-        let source = &self.scopes[&handoff.scope_id];
-        let target = &self.scopes[&handoff.target_scope_id];
-        if source.root.path() != target.root.path()
-            || source.app == target.app
-            || source.app != handoff.apps[0]
-            || target.app != handoff.apps[1]
-        {
-            return Err(RuntimeError::ScopeDenied);
-        }
-        let detail = source
-            .graph
-            .proposal_detail(runtime, &handoff.proposal_id)?;
-        check_basis(source, &detail)?;
-        let (owner, text) = source.graph.reviewed_note(runtime, handoff)?;
-        self.agents.handoff(owner, &handoff.scope_id)?;
-        if (!handoff.sender_session.is_empty() && handoff.sender_session != owner)
-            || !handoff.current(&self.home)
-        {
-            return Err(RuntimeError::ScopeDenied);
-        }
-        Ok((
-            owner.to_owned(),
-            json!({"data_role":true,"approval_grant":false,"from_app":source.app,"note_id":handoff.note_id,"text":text}),
-        ))
-    }
-
     pub(super) fn proposal_request(
         &mut self,
         runtime: &mut VerifiedRuntime,

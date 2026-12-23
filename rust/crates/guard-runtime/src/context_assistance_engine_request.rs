@@ -21,26 +21,6 @@ pub(crate) enum Request {
         proposal_id: String,
     },
     #[cfg(feature = "agent_network_mls")]
-    ShareClusterNote {
-        session_id: String,
-        handoff: Box<crate::context_assistance_agents::Handoff>,
-    },
-    #[cfg(feature = "agent_network_mls")]
-    PendingClusterShares {
-        network_id: String,
-        device_ref: String,
-        scope_id: String,
-        proposal_id: String,
-        note_id: String,
-    },
-    #[cfg(feature = "agent_network_mls")]
-    CancelClusterNote {
-        session_id: String,
-        target_scope_id: String,
-        scope_id: String,
-        share_id: String,
-    },
-    #[cfg(feature = "agent_network_mls")]
     AdmitNetworkContext {
         scope_id: String,
         package_id: String,

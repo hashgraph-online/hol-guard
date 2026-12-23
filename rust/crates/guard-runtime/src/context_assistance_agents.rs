@@ -73,11 +73,6 @@ pub(crate) enum Input {
         credential: Credential,
         arguments: CompileArguments,
     },
-    #[cfg(feature = "agent_network_mls")]
-    ReadClusterNote {
-        credential: Credential,
-        arguments: EmptyArguments,
-    },
     Explain {
         credential: Credential,
         arguments: ExplainArguments,
@@ -104,10 +99,6 @@ pub(crate) enum Input {
 }
 impl Input {
     pub(crate) fn uses_context(&self) -> bool {
-        #[cfg(feature = "agent_network_mls")]
-        if matches!(self, Self::ReadClusterNote { .. }) {
-            return true;
-        }
         matches!(
             self,
             Self::Compile { .. }
@@ -119,48 +110,7 @@ impl Input {
     }
 }
 
-#[cfg(feature = "agent_network_mls")]
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct Handoff {
-    // Bound by the resident. Never accept the opt-in epoch from a caller.
-    #[serde(skip)]
-    pub(crate) epoch: Option<[u8; 32]>,
-    #[serde(skip)]
-    pub(crate) share_id: String,
-    #[serde(skip)]
-    pub(crate) sender_session: String,
-    // Removing and re-adding either app creates a different local registration.
-    #[serde(skip)]
-    pub(crate) apps: [String; 2],
-    #[serde(skip)]
-    pub(crate) registrations: Vec<String>,
-    pub(crate) network_id: String,
-    pub(crate) device_ref: String,
-    pub(crate) scope_id: String,
-    pub(crate) target_scope_id: String,
-    pub(crate) proposal_id: String,
-    pub(crate) note_id: String,
-    pub(crate) revision: guard_context_assistance::BrokerRevision,
-}
-
-#[cfg(feature = "agent_network_mls")]
-impl Handoff {
-    pub(crate) fn current(&self, home: &std::path::Path) -> bool {
-        crate::agent_network_local::network_epoch(home).is_ok_and(|epoch| epoch == self.epoch)
-            && crate::agent_network_local::local_app_ids(
-                home,
-                &self.network_id,
-                &self.device_ref,
-                &[&self.apps[0], &self.apps[1]],
-            )
-            .is_some_and(|ids| ids == self.registrations)
-    }
-}
-
 struct Session {
-    #[cfg(feature = "agent_network_mls")]
-    handoff: Option<Box<Handoff>>,
     secret_hash: [u8; 32],
     scope_id: Option<String>,
     expires: Instant,
@@ -175,18 +125,6 @@ impl Sessions {
     pub(crate) fn sweep(&mut self, now: Instant) -> BTreeSet<String> {
         self.sessions.retain(|_, s| s.expires > now);
         self.sessions.keys().cloned().collect()
-    }
-    #[cfg(feature = "agent_network_mls")]
-    pub(crate) fn retain_shares(&mut self, current: impl Fn(&Handoff) -> bool) {
-        for session in self.sessions.values_mut() {
-            if session
-                .handoff
-                .as_deref()
-                .is_some_and(|grant| !current(grant))
-            {
-                session.handoff = None;
-            }
-        }
     }
     pub(crate) fn begin(&mut self, now: Instant) -> Result<Value, RuntimeError> {
         self.sessions.retain(|_, session| session.expires > now);
@@ -203,8 +141,6 @@ impl Sessions {
         self.sessions.insert(
             id.clone(),
             Session {
-                #[cfg(feature = "agent_network_mls")]
-                handoff: None,
                 secret_hash: Sha256::digest(credential.as_bytes()).into(),
                 scope_id: None,
                 expires: now + PENDING_TTL,
@@ -278,10 +214,6 @@ impl Sessions {
                 return None;
             }
             session.snapshots.clear();
-            #[cfg(feature = "agent_network_mls")]
-            {
-                session.handoff = None;
-            }
             Some(id.as_str())
         })
     }
@@ -290,27 +222,6 @@ impl Sessions {
             .get(id)
             .filter(|s| s.expires > Instant::now())
             .map(|s| s.expires)
-            .ok_or(RuntimeError::ScopeDenied)
-    }
-    #[cfg(feature = "agent_network_mls")]
-    pub(crate) fn pending_shares(&self) -> impl Iterator<Item = (&str, &Handoff)> {
-        let now = Instant::now();
-        self.sessions.iter().filter_map(move |(id, session)| {
-            let grant = session.handoff.as_deref()?;
-            (session.expires > now && session.scope_id.as_ref() == Some(&grant.target_scope_id))
-                .then_some((id.as_str(), grant))
-        })
-    }
-    #[cfg(feature = "agent_network_mls")]
-    pub(crate) fn handoff(
-        &mut self,
-        id: &str,
-        scope: &str,
-    ) -> Result<&mut Option<Box<Handoff>>, RuntimeError> {
-        self.sessions
-            .get_mut(id)
-            .filter(|s| s.expires > Instant::now() && s.scope_id.as_deref() == Some(scope))
-            .map(|s| &mut s.handoff)
             .ok_or(RuntimeError::ScopeDenied)
     }
     pub(crate) fn revoke(&mut self, id: &str) -> Result<(), RuntimeError> {
