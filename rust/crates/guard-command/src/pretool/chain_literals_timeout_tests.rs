@@ -133,6 +133,29 @@ fn an_allowed_producer_is_judged_as_before() {
 }
 
 #[test]
+fn an_unlaunchable_projected_containment_preserves_the_original_refusal() {
+    let allowed = verdict("allow", "native_command_allowed");
+    // This fixture's allowed producer reaches the real chain projection, but
+    // its raw command has no workspace, and hence no containment launch proof.
+    let (result, producer_checks) = judge(
+        &allowed,
+        &verdict("sandbox-required", crate::pretool::workspace_contained::REASON),
+    );
+    assert_eq!(result, verdict("block", EVALUATION_FAILED));
+    assert!(producer_checks > 0);
+
+    // Ordinary projected Allow and Review are not containment and still hold.
+    for (action, reason) in [
+        ("allow", "native_command_allowed"),
+        ("review", "native_command_extension_review"),
+    ] {
+        let projected = verdict(action, reason);
+        let (result, _) = judge(&allowed, &projected);
+        assert_eq!(result, projected);
+    }
+}
+
+#[test]
 fn another_reading_that_ran_out_of_time_also_turns_the_block_into_a_timeout_review() {
     let allowed = verdict("allow", "native_command_allowed");
     let (result, _) = judge_with(&allowed, &verdict("review", TIMED_OUT), &allowed);
