@@ -195,6 +195,12 @@ fn a_script_this_scan_does_not_read_reaches_review() {
     let result = evaluate_in(&open, command, home.path(), &project);
     assert_eq!(result.minimum_action, "review", "{command}");
     assert_ne!(result.reason_code, FAILED, "{command}");
+    // With a permission turned off, neither spelling is refused.
+    let typed = "python3 -m tools.gone --since 2026-01-02 | tail -3";
+    let answer =
+        |command| evaluate_in(&merge_turned_off(), command, home.path(), &project).minimum_action;
+    assert_eq!(answer(command), "review", "{command}");
+    assert_ne!(answer(typed), "block", "{typed}");
     // A shell script that runs a program its own words do not name is not
     // read either.
     for (script, body) in [

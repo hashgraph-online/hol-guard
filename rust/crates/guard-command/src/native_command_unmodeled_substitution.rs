@@ -47,6 +47,10 @@ pub(super) use clock::{without_arithmetic_brackets, without_clock_arithmetic};
 mod arithmetic_value;
 #[path = "native_command_unmodeled_substitution_mask.rs"]
 mod mask;
+#[path = "native_command_unmodeled_substitution_script.rs"]
+mod script;
+pub(super) use script::expansions_are_arguments;
+use script::{hands_to_a_named_program, runs_a_named_script};
 
 use super::{find_exec_programs, is_assignment, named_words, INTERPRETERS, SHELL_PREFIXES};
 
@@ -901,69 +905,6 @@ fn receiving_program(
     Some(Some(name))
 }
 
-/// Interpreters whose first word, when it is not an option, is the file they
-/// run. Every word after that file is an argument the script receives.
-/// `node` is left out because `node inspect` names a subcommand there.
-const SCRIPT_RUNNERS: &[&str] = &[
-    "sh", "bash", "zsh", "dash", "ksh", "ash", "python", "python2", "python3", "perl", "ruby",
-    "php", "lua",
-];
-
-/// Python flags that take no value, so the word after them is still the file
-/// or the `-m` that names what runs.
-const PYTHON_FLAGS: &[&str] = &["-B", "-E", "-I", "-O", "-S", "-b", "-q", "-s", "-u"];
-
-/// Whether an interpreter receives the output as an argument of a script the
-/// text names, rather than as code, a script path or an option value.
-///
-/// `bash scripts/run.sh $(git rev-parse HEAD)` hands the printed SHA to
-/// `run.sh` as `$1`, exactly as the same command with the SHA typed out does,
-/// and that command reaches review. Refusing every interpreter blocked it with
-/// no approval left to give. The script must already stand before the output
-/// as a plain word with no option ahead of it: `bash -c`, `python3 -m`,
-/// `bash +O name` and `bash $(...)` leave the output where it can be code or
-/// the file that runs, so they keep the evaluation failure.
-fn runs_a_named_script(name: &str, operands: &[String]) -> bool {
-    SCRIPT_RUNNERS.contains(&name)
-        && operands.first().is_some_and(|script| {
-            // A quote or an escape can hide an option: the shell reads
-            // `''-c`, `"-c"` and `\-c` as `-c`, which runs the output as code.
-            !script.starts_with(['-', '+'])
-                && !script.contains(['$', '`', '(', ')', '<', '>', '=', '{', '\'', '"', '\\'])
-                && !script.contains(OUTPUT)
-        })
-}
-
-/// Whether the output is an argument of a script or a module the launch names.
-///
-/// Python may carry flags that take no value first, and `python3 -m NAME`
-/// names a module the way a path names a file. `node inspect` names a
-/// subcommand, so Node's first word has to look like a file.
-fn hands_to_a_named_program(name: &str, operands: &[String]) -> bool {
-    if name == "node" {
-        return operands.first().is_some_and(|script| {
-            [".js", ".mjs", ".cjs"]
-                .iter()
-                .any(|end| script.ends_with(end))
-                && runs_a_named_script("sh", operands)
-        });
-    }
-    let mut operands = operands;
-    if name.starts_with("python") {
-        let flags = operands
-            .iter()
-            .take_while(|word| PYTHON_FLAGS.contains(&word.as_str()))
-            .count();
-        operands = &operands[flags..];
-        if let [module, rest @ ..] = operands {
-            if module == "-m" {
-                operands = rest;
-            }
-        }
-    }
-    runs_a_named_script(name, operands)
-}
-
 /// The text inside each `$(...)`. `None` when one is spelled with backticks
 /// or is left open.
 pub(super) fn substitution_bodies(text: &str) -> Option<Vec<String>> {
@@ -982,48 +923,6 @@ pub(super) fn substitution_bodies(text: &str) -> Option<Vec<String>> {
         index += 1;
     }
     Some(bodies)
-}
-
-/// Whether every expansion in `text`, a command whose substitutions already
-/// read as the word they print, stands as an argument of a program or of the
-/// script an interpreter names, and such a script receives one of them. `trap`
-/// runs its argument as code.
-pub(super) fn expansions_are_arguments(text: &str) -> bool {
-    let expands = |word: &str| word.contains(['$', '`']) || word.contains(OUTPUT);
-    let ends = |character| matches!(character, ';' | '&' | '|' | '\n' | '(' | ')');
-    let Some(pieces) = super::compound::split_unquoted(text, ends) else {
-        return false;
-    };
-    let mut a_script_receives_one = false;
-    let bounded = pieces.into_iter().all(|piece| {
-        let Some(words) = super::compound::split_unquoted(piece, char::is_whitespace) else {
-            return false;
-        };
-        let words: Vec<String> = words
-            .into_iter()
-            .filter(|word| !word.is_empty())
-            .skip_while(|word| {
-                matches!(
-                    *word,
-                    "do" | "then" | "else" | "elif" | "if" | "while" | "until" | "!" | "{" | "time"
-                )
-            })
-            .map(str::to_owned)
-            .collect();
-        if !words.iter().any(|word| expands(word)) {
-            return true;
-        }
-        let name = program_name(&words[0]);
-        if expands(&words[0]) || words[0].contains(['\'', '"', '\\', '=']) {
-            return false;
-        }
-        if INTERPRETERS.contains(&name.as_str()) {
-            a_script_receives_one = true;
-            return hands_to_a_named_program(&name, &words[1..]);
-        }
-        !matches!(name.as_str(), "trap" | "alias" | ".") && !LAUNCHERS.contains(&name.as_str())
-    });
-    bounded && a_script_receives_one
 }
 
 /// Builtins that keep `NAME=VALUE` in this shell the way a bare assignment
