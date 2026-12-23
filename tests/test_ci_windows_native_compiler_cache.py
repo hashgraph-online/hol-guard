@@ -20,6 +20,8 @@ def test_windows_runtime_cache_miss_still_builds_the_exact_release_binary() -> N
 
     assert steps.index(rust) < steps.index(restore) < steps.index(cache) < steps.index(build) < steps.index(upload)
     assert "if" not in rust and "if" not in cache
+    # Installer integrity errors fail closed; only post-install readiness can fall back.
+    assert not cache.get("continue-on-error", False)
     assert rust["with"] == {"normalize-toolchains": "true"}
     assert build["if"] == miss
     assert cache["uses"] == "mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba"
