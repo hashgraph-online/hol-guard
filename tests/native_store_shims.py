@@ -32,7 +32,6 @@ from codex_plugin_scanner.guard.runtime.command_activity_contract import (
     CorrelationKind,
     ReceiptLinkStatus,
 )
-from codex_plugin_scanner.guard.runtime.composio_contract import composio_tool_role
 from codex_plugin_scanner.guard.runtime.effect_contract import UncertaintyKind
 from codex_plugin_scanner.guard.runtime.effect_decision import FinalDisposition
 from codex_plugin_scanner.guard.runtime.observed_mcp_tools import ObservedMcpTool
@@ -47,6 +46,7 @@ from scripts.ci.command_shadow_oracle import (
     CommandShadowComparison,
     CommandShadowObservation,
 )
+from tests.legacy_mcp_driver.composio_contract import composio_tool_role
 from tests.python_oracles.composio_discovery import ComposioActionSchema
 from tests.python_oracles.composio_workflows import ComposioWorkflowProposal
 from tests.python_oracles.observed_mcp_tools import observed_mcp_tool
