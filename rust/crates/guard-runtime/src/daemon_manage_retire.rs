@@ -25,9 +25,9 @@ pub(super) use leftovers::identity_for_retirement;
 pub(super) use state::record_retirement;
 use state::retire_state_daemon;
 
-const ORPHAN_REAP_TIMEOUT: Duration = Duration::from_secs(15);
-const ORPHAN_REAP_LAUNCH_RESERVE: Duration = Duration::from_millis(250);
-const ORPHAN_REAP_MAX_BUDGET_MS: u128 = 60_000;
+#[path = "daemon_manage_retire_reap.rs"]
+mod reap;
+pub(super) use reap::reap_orphaned_workers;
 
 /// What one retirement attempt may expect of the process it signals.
 #[derive(Default)]
@@ -482,29 +482,6 @@ pub(super) fn retire_all(
     }
     reap_orphaned_workers(caller, deadline);
     retired
-}
-
-/// `reap_orphaned_daemon_workers`.
-pub(super) fn reap_orphaned_workers(caller: &Caller, deadline: Deadline) {
-    if host::nt() {
-        return;
-    }
-    let deadline = deadline
-        .0
-        .unwrap_or_else(|| Instant::now() + ORPHAN_REAP_TIMEOUT);
-    let budget = deadline
-        .saturating_duration_since(Instant::now())
-        .saturating_sub(ORPHAN_REAP_LAUNCH_RESERVE);
-    if budget.is_zero() {
-        return;
-    }
-    let request = json!({
-        "schema": "orphaned-worker-reap.v1",
-        "self_pid": caller.own_pid,
-        "budget_ms": budget.as_millis().min(ORPHAN_REAP_MAX_BUDGET_MS),
-    });
-    let text = request.to_string();
-    let _ = crate::orphaned_worker_reap::run_command(text.as_bytes());
 }
 
 /// `guard_daemon_retirement_is_complete`.

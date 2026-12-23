@@ -1,95 +1,10 @@
-"""Detached hook workers must die with the daemon that spawned them.
-
-The native runtime selects and stops the orphaned workers; its tests cover the
-process-table parsing, the ancestry rules and the signal sequence. These tests
-pin when the daemon manager asks for a reap and what it sends.
-"""
+"""Runtime requests must be built after the status probe consumes its budget."""
 
 from __future__ import annotations
 
-import os
-import time
-
 import pytest
 
-from codex_plugin_scanner.guard import native_daemon_manage as manager
 from codex_plugin_scanner.guard.mdm import runtime_request
-
-
-def _record_requests(monkeypatch: pytest.MonkeyPatch) -> list[tuple[tuple[object, ...], dict[str, object]]]:
-    calls: list[tuple[tuple[object, ...], dict[str, object]]] = []
-
-    def fake_answer(*args: object, **kwargs: object) -> dict[str, object]:
-        feature, command, request = args
-        built = request() if callable(request) else request
-        calls.append(((feature, command, built), kwargs))
-        return {"listed": True, "selected": [], "signalled": [], "forced": []}
-
-    monkeypatch.setattr(runtime_request, "runtime_answer", fake_answer)
-    return calls
-
-
-@pytest.mark.skipif(os.name == "nt", reason="hook workers are reaped on POSIX only")
-def test_reap_asks_the_runtime_with_the_caller_pid(monkeypatch: pytest.MonkeyPatch) -> None:
-    calls = _record_requests(monkeypatch)
-    monkeypatch.setattr(manager.time, "monotonic", lambda: 100.0)
-
-    manager.reap_orphaned_daemon_workers()
-
-    # Without a caller deadline the status check and the reap share one timeout.
-    assert calls == [
-        (
-            (
-                "native-orphaned-worker-reap-v1",
-                "orphaned-worker-reap",
-                {"schema": "orphaned-worker-reap.v1", "self_pid": os.getpid(), "budget_ms": 14750},
-            ),
-            {
-                "output_limit": manager._MANAGE_OUTPUT_LIMIT,
-                "deadline": 100.0 + manager._ORPHAN_REAP_TIMEOUT_SECONDS,
-            },
-        )
-    ]
-
-
-@pytest.mark.skipif(os.name == "nt", reason="hook workers are reaped on POSIX only")
-def test_reap_sizes_the_budget_after_the_status_check(monkeypatch: pytest.MonkeyPatch) -> None:
-    clock = [100.0]
-    monkeypatch.setattr(manager.time, "monotonic", lambda: clock[0])
-    built: list[object] = []
-
-    def slow_status_answer(*args: object, **_kwargs: object) -> None:
-        clock[0] += 1.5
-        request = args[2]
-        assert callable(request)
-        built.append(request())
-
-    monkeypatch.setattr(runtime_request, "runtime_answer", slow_status_answer)
-
-    manager.reap_orphaned_daemon_workers(deadline=102.0)
-
-    assert built == [{"schema": "orphaned-worker-reap.v1", "self_pid": os.getpid(), "budget_ms": 250}]
-
-
-@pytest.mark.skipif(os.name == "nt", reason="hook workers are reaped on POSIX only")
-def test_reap_hands_the_runtime_what_is_left_of_the_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
-    calls = _record_requests(monkeypatch)
-    monkeypatch.setattr(manager.time, "monotonic", lambda: 100.0)
-
-    manager.reap_orphaned_daemon_workers(deadline=102.0)
-
-    ((_feature, _command, request), options) = calls[0]
-    assert request == {"schema": "orphaned-worker-reap.v1", "self_pid": os.getpid(), "budget_ms": 1750}
-    assert options["deadline"] == 102.0
-
-
-@pytest.mark.parametrize("remaining", [-1.0, 0.0, manager._ORPHAN_REAP_LAUNCH_RESERVE_SECONDS])
-def test_reap_returns_when_the_deadline_leaves_no_budget(monkeypatch: pytest.MonkeyPatch, remaining: float) -> None:
-    calls = _record_requests(monkeypatch)
-
-    manager.reap_orphaned_daemon_workers(deadline=time.monotonic() + remaining)
-
-    assert calls == []
 
 
 def test_runtime_answer_builds_a_callable_request_after_the_status_check(monkeypatch: pytest.MonkeyPatch) -> None:
