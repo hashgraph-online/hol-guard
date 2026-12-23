@@ -7,7 +7,9 @@ use crate::extension_control_mutation_op::validate;
 use crate::extension_control_op::typed_layers;
 use crate::extension_control_proof::{mutation_digest, Mutation};
 
-pub(crate) fn prepare(query: &ExtensionControlQueryV1) -> Result<ExtensionControlPayloadV1, String> {
+pub(crate) fn prepare(
+    query: &ExtensionControlQueryV1,
+) -> Result<ExtensionControlPayloadV1, String> {
     let ExtensionControlQueryV1::MutationPrepare {
         registry,
         catalog_digest,
