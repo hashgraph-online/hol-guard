@@ -305,6 +305,7 @@ mod lockfile_install;
 mod omp_file_url;
 mod omp_hashline_recovery;
 mod omp_hashline_writes;
+mod option_patterns;
 pub(crate) mod pipe_attacks;
 mod planted_instructions;
 mod pure_expression;

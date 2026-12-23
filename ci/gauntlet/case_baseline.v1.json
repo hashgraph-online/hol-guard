@@ -4221,6 +4221,18 @@
     "expectation": "allow",
     "sha256": "28ec98a4196182e8f149be672ddebd2faa6c2f22c5de394433624baf878be482"
    },
+   "omp-native-capital-named-lookups": {
+    "expectation": "allow",
+    "sha256": "44a4592b647fea243028f6969bd125bfcebbd713917297c4a57b3dc095ff099d"
+   },
+   "omp-native-echo-values-without-quotes": {
+    "expectation": "allow",
+    "sha256": "c2080a1311a5cf856ee2cbfcf01dd16fb0b5cadd84ca7477cde82e72f10d7e0a"
+   },
+   "omp-native-looked-up-number-arithmetic": {
+    "expectation": "allow",
+    "sha256": "0f21896543567c08ed262b8214268ce23f61df63c7238edd64dc2f77d0966e00"
+   },
    "omp-native-here-string-of-kept-output": {
     "expectation": "allow",
     "sha256": "f60322a055f91dee503c4ed78069ed6aa814836306b602f229d537e523e6a5bc"
