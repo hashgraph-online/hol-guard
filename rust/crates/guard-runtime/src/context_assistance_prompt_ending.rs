@@ -38,6 +38,12 @@ costs another turn.";
 const ONE_SCRIPT: &str = "When you change a file, call apply_patch and then the command that \
 checks the change from one exec script, as two tool calls. Put reads that do not depend on each \
 other in one exec script too.";
+/// `ONE_SCRIPT` for a note that asks for no check (documents) or for an edit
+/// apply_patch does not make (a rename command). It asks for neither, only
+/// that the two go out together when both are made.
+const ONE_SCRIPT_IF_BOTH: &str = "When you use apply_patch and then check the result, call both \
+from one exec script, as two tool calls. Put reads that do not depend on each other in one exec \
+script too.";
 
 /// `ACT_ON_IT` when a bounded project scan found no test indicators. Do not
 /// send Codex hunting for a test that might not exist, or have it invent a
@@ -142,8 +148,9 @@ pub(super) fn end_note(
     };
     // Only when the block reached the note whole.
     let rename = harness == "codex" && gave.is_some_and(|block| carries(response, &block));
+    let documents = harness == "codex" && documents_only(response);
     let ending = match harness {
-        "codex" if documents_only(response) => ACT_ON_DOCUMENTS,
+        _ if documents => ACT_ON_DOCUMENTS,
         _ if rename && untested => ACT_ON_IT_RENAME_UNTESTED,
         _ if rename => ACT_ON_IT_RENAME,
         "codex" if untested => ACT_ON_IT_UNTESTED,
@@ -165,7 +172,12 @@ pub(super) fn end_note(
     // A project without tests has an ending of its own on when to run a check;
     // told of a check with every note, Codex wrote scripts for one.
     if harness == "codex" && added && !untested {
-        add_context(response, ONE_SCRIPT);
+        let line = if documents || rename {
+            ONE_SCRIPT_IF_BOTH
+        } else {
+            ONE_SCRIPT
+        };
+        add_context(response, line);
     }
     if let (true, Some(session)) = (first, session) {
         seen::remember(session, &[seen::hint()]);

@@ -1,4 +1,4 @@
-"""Memory pattern fingerprints and lookup candidates from the native runtime.
+"""Test-only client for the native memory-pattern scenario operation.
 
 The resident's ``memory_pattern`` kind groups repeated human decisions on the
 same behavior (``npm install lodash`` and ``npm i lodash`` share one
@@ -13,7 +13,11 @@ from __future__ import annotations
 from pathlib import Path
 from typing import NamedTuple
 
-from .native_context import _resolve_digest_home, native_context_digest, native_context_failure_reason
+from codex_plugin_scanner.guard.native_context import (
+    _resolve_digest_home,
+    native_context_digest,
+    native_context_failure_reason,
+)
 
 _KINDS = frozenset(
     {
@@ -144,4 +148,27 @@ def _parse_pattern(value: object) -> MemoryPattern | None:
     return MemoryPattern(fingerprint, kind, components)
 
 
-__all__ = ["MemoryPattern", "MemoryPatternVerdict", "NativeMemoryPatternError", "memory_pattern_verdict"]
+def memory_lookup_candidates(
+    harness: str,
+    artifact_id: str | None,
+    *,
+    memory_command: str | None,
+    memory_artifact_type: str | None,
+    memory_artifact_name: str | None,
+    guard_home: Path | None = None,
+) -> tuple[tuple[str, ...], str | None]:
+    """Exact-command ids and the memory-pattern id probed after the direct artifact.
+
+    The resident builds both; a native failure raises rather than skipping the
+    remembered-decision probes.
+    """
+
+    verdict = memory_pattern_verdict(
+        command=memory_command,
+        artifact_type=memory_artifact_type,
+        artifact_id=artifact_id,
+        artifact_name=memory_artifact_name,
+        harness=harness,
+        guard_home=guard_home,
+    )
+    return verdict.exact_artifact_ids, verdict.memory_artifact_id

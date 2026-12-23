@@ -6,8 +6,8 @@ import sqlite3
 from datetime import date, datetime, timezone
 from pathlib import Path
 
-from codex_plugin_scanner.guard.runtime.command_activity_api_contract import CommandActivityListQuery
 from codex_plugin_scanner.guard.store import GuardStore
+from scripts.ci.command_activity_api_oracle import CommandActivityListQuery
 from tests.guard_command_activity_api_support import evidence
 from tests.guard_command_activity_read_shims import list_command_activity_page
 from tests.native_store_shims import record_command_activity
