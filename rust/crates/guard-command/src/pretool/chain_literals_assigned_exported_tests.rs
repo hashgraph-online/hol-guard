@@ -42,6 +42,14 @@ fn a_program_that_starts_another_keeps_the_name() {
         "awk -f run.awk notes",
         "rg --pre ./run.sh host",
         "sort --compress-program=./run.sh notes",
+        "jq -n env",
+        "jq '$ENV.P' notes.json",
+        "jq -f read.jq notes.json",
+        "gh pr view 5 --web",
+        "gh pr view 5 -w",
+        "gh pr view 5 -cw",
+        "ls | xargs -n 1 make",
+        "ls | xargs -dn make cat",
         "gh pr checkout 5",
         "gh pr merge 5",
         "gh run rerun 5",
@@ -58,7 +66,8 @@ fn a_program_that_starts_another_keeps_the_name() {
         let kept = format!("P=$(ls); echo $P; {later}");
         assert!(!read(&kept), "{kept}");
         // A lowercase name reaches none of them.
-        assert!(read("p=$(ls); echo $p"), "{later}");
+        let followed = format!("p=$(ls); echo $p; {later}");
+        assert!(read(&followed), "{followed}");
     }
 }
 
@@ -82,6 +91,20 @@ fn a_name_a_program_reads_is_never_kept() {
     ] {
         let command = format!("{name}=$(ls); gh run view 5; echo ${name}");
         assert!(!read(&command), "{command}");
+    }
+}
+
+#[test]
+fn option_values_are_not_taken_for_the_program() {
+    for later in [
+        "find src -name '*.ts' -print0 | xargs -0 -n 1 cat",
+        "ls | xargs -P 2 -L 1 basename",
+        "ls | xargs -n1 wc -l",
+        "gh run list -w ci.yml",
+        "jq -r '.items | length' notes.json",
+    ] {
+        let kept = format!("P=$(ls); echo $P; {later}");
+        assert!(read(&kept), "{kept}");
     }
 }
 

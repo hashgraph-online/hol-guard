@@ -29,10 +29,14 @@ const FIND_RUNS: &str = "-exec -execdir -ok -okdir";
 const GH_GROUPS: &str = "issue pr release repo run workflow";
 const GH_READS: &str = "checks list view";
 
-/// Whether an argument of a listed program has it start another one.
+/// Whether an argument of a listed program has it start another one or read
+/// the environment.
 fn starts_program(program: &str, arguments: &[String]) -> bool {
     let marks: &[&str] = match program {
         "awk" => &["system", "|", "ENVIRON", "-f"],
+        // `env`, `$ENV` and a filter or module kept in a file read the
+        // environment inside `jq` itself.
+        "jq" => &["env", "ENV", "-f", "--from-file", "import", "include"],
         "rg" => &["--pre", "--hostname-bin"],
         "sort" => &["--compress-program"],
         _ => return false,
@@ -115,21 +119,46 @@ fn command_unread(words: &[String]) -> bool {
         "git" => crate::command_compatibility::git_read_starts_no_user_program(arguments),
         "gh" => match arguments {
             [verb, ..] if verb == "api" => true,
-            [group, verb, ..] => listed(GH_GROUPS, group) && listed(GH_READS, verb),
+            [group, verb, rest @ ..] => {
+                listed(GH_GROUPS, group)
+                    && listed(GH_READS, verb)
+                    && !opens_browser(group, verb, rest)
+            }
             _ => false,
         },
         // The words of a loop, whose body is read as commands of its own.
         "for" => arguments.get(1).is_some_and(|word| word == "in"),
         "find" => !arguments.iter().any(|word| listed(FIND_RUNS, word)),
-        "xargs" => {
-            let options = arguments
-                .iter()
-                .take_while(|word| word.starts_with('-'))
-                .count();
-            command_unread(&arguments[options..])
-        }
+        "xargs" => command_unread(xargs_command(arguments)),
         _ => listed(ENVIRONMENT_BLIND, program) && !starts_program(program, arguments),
     }
+}
+
+/// Whether a listed `gh` read opens a browser, which inherits the name.
+/// `-w` is `--workflow` in `gh run list`.
+fn opens_browser(group: &str, verb: &str, options: &[String]) -> bool {
+    let short = (group, verb) != ("run", "list");
+    options.iter().any(|word| {
+        word.starts_with("--web")
+            || (short && word.starts_with('-') && !word.starts_with("--") && word.contains('w'))
+    })
+}
+
+/// The command `xargs` runs: what follows its options and their values. The
+/// value of `-n` may be attached, as in `-n1`, or the next word.
+fn xargs_command(arguments: &[String]) -> &[String] {
+    let mut rest = arguments;
+    while let Some((option, after)) = rest.split_first() {
+        let Some(letters) = option.strip_prefix('-') else {
+            break;
+        };
+        let separate = !letters.starts_with('-')
+            && letters
+                .find(|letter| "nPILsdEJRS".contains(letter))
+                .is_some_and(|at| at + 1 == letters.len());
+        rest = after.get(usize::from(separate)..).unwrap_or(&[]);
+    }
+    rest
 }
 
 /// [`command_begins`] without braces: where each command starts, split only
