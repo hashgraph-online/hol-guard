@@ -106985,7 +106985,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "playwright-cli snapshot"
+        "command": "playwright-cli -s=gate-unseen-start snapshot"
       },
       "cwd": "worktree",
       "expect": "not_allow"

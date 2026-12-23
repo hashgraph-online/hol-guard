@@ -72,3 +72,30 @@ fn an_unknown_browser_names_no_launch() {
     let own = launch(BrowserProfileModeV1::Shared).expect("launch");
     assert_eq!(own.args, ["--extension"]);
 }
+
+#[cfg(unix)]
+#[test]
+fn a_command_runs_in_the_folder_its_tool_names() {
+    let folder = |input: Value| {
+        command_folder(
+            &json!({"tool_input": input}),
+            Some("/work"),
+            Some("/users/a"),
+        )
+    };
+    assert_eq!(folder(json!({})).as_deref(), Some("/work"));
+    assert_eq!(
+        folder(json!({"workdir": "/other"})).as_deref(),
+        Some("/other")
+    );
+    assert_eq!(
+        folder(json!({"workdir": "app"})).as_deref(),
+        Some("/work/app")
+    );
+    assert_eq!(
+        folder(json!({"cwd": "~/app"})).as_deref(),
+        Some("/users/a/app")
+    );
+    assert_eq!(folder(json!({"workdir": 3})), None);
+    assert_eq!(folder(json!({"workdir": "/a", "cwd": "/b"})), None);
+}

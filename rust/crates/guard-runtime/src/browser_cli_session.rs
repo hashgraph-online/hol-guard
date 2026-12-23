@@ -25,6 +25,7 @@ use crate::browser_session_store::{
     browser_session, ensure_browser_session_schema, prune_idle_browser_sessions,
     record_browser_session, BrowserSessionObservation,
 };
+use crate::guard_paths::expanduser;
 use crate::hook_evidence_store_gate::{hold_storage_gate, StorageGateHold};
 use crate::local_store_read::{open_read_only, table_exists, STORE_FILE_NAME};
 
@@ -32,6 +33,8 @@ const DOMAIN: &str = "hol-guard.cli-browser-session.v1";
 /// The rows that belong to no harness session.
 const ANY_SESSION: &str = "any";
 const SESSIONS_TABLE: &str = "guard_browser_sessions";
+/// The names a shell tool gives the folder its command runs in.
+const FOLDER_FIELDS: [&str; 4] = ["workdir", "cwd", "working_directory", "workingDirectory"];
 const BUSY_TIMEOUT: Duration = Duration::from_millis(250);
 /// The package the matched driver profile names for the tools these commands are read as.
 const PROFILE_PACKAGE: &str = "@playwright/mcp";
@@ -217,6 +220,43 @@ fn row_digest(call: &CliBrowserCall, session: &str) -> String {
         call.driver.program(),
         call.session.as_deref().unwrap_or("default"),
     ))
+}
+
+/// The folder the command in `payload` runs in: the one its shell tool names, read from the
+/// session's `cwd`, or `cwd` itself. `None` when the named one cannot be read.
+pub(crate) fn command_folder(
+    payload: &Value,
+    cwd: Option<&str>,
+    home_dir: Option<&str>,
+) -> Option<String> {
+    let input = payload
+        .get("tool_input")
+        .or_else(|| payload.get("toolInput"));
+    let mut named = FOLDER_FIELDS
+        .iter()
+        .filter_map(|name| input?.get(*name))
+        .filter(|folder| !folder.is_null());
+    let Some(folder) = named.next() else {
+        return cwd.map(str::to_owned);
+    };
+    // Two names for the folder leave Guard unsure which one the tool uses.
+    if named.next().is_some() {
+        return None;
+    }
+    let folder = folder.as_str().map(str::trim)?;
+    if folder.is_empty() {
+        return cwd.map(str::to_owned);
+    }
+    let folder = if folder.starts_with('~') {
+        expanduser(folder, home_dir?).ok()?
+    } else {
+        folder.to_owned()
+    };
+    if Path::new(&folder).is_absolute() {
+        return Some(folder);
+    }
+    let joined = Path::new(cwd?).join(folder);
+    joined.to_str().map(str::to_owned)
 }
 
 /// Whether the tool reads a settings file here. A folder Guard does not know counts as one.

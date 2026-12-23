@@ -13,7 +13,9 @@ use guard_command::browser_cli_driver::{as_mcp_payload, cli_browser_call};
 use guard_contracts::{GuardHookEnvelopeV2, PreToolActionTypeV1, PreToolResultV1};
 use serde_json::Value;
 
-use crate::policy_enforcement::{action_rank, extension_evidence_clear, AdmittedPolicySnapshot};
+use crate::policy_enforcement::{
+    action_rank, extension_evidence_clear, risk_action, AdmittedPolicySnapshot,
+};
 
 const UNRECORDED_REASON: &str = "browser_session_not_recorded";
 const UNRECORDED_TEXT: &str = "Guard could not record which browser this command uses, so it \
@@ -53,11 +55,41 @@ pub(crate) fn apply_to_envelope(
         }
         None => native,
     };
-    let joined = join(shell, browser);
-    if joined.minimum_action == "allow" {
-        crate::browser_cli_session::note_started(guard_home, harness, payload, &call);
+    if policy_snapshot.is_some_and(|snapshot| commands_ask(snapshot, harness)) {
+        return Ok(stricter(shell, browser));
     }
-    Ok(joined)
+    Ok(join(shell, browser))
+}
+
+/// Records the browser a driver command started, once `verdict` is the answer of the whole chain:
+/// a later layer may still hold a command this one let through, and a held command starts nothing.
+pub(crate) fn note_verdict(
+    envelope: &GuardHookEnvelopeV2,
+    harness: &str,
+    verdict: &PreToolResultV1,
+) {
+    if verdict.action.event != "PreToolUse"
+        || !matches!(verdict.minimum_action.as_str(), "allow" | "warn")
+    {
+        return;
+    }
+    if let Some(call) = cli_browser_call(&envelope.raw_payload) {
+        crate::browser_cli_session::note_started(
+            Path::new(&envelope.source.guard_home),
+            harness,
+            &envelope.raw_payload,
+            &call,
+        );
+    }
+}
+
+/// Whether the person set every shell command to ask. The browser rules do not judge that setting,
+/// so their answer may not replace the shell review it stands behind.
+fn commands_ask(snapshot: &AdmittedPolicySnapshot, harness: &str) -> bool {
+    let asks = |action: &str| action_rank(action) >= action_rank("review");
+    asks(&snapshot.effective_policy.subprocess_action)
+        || risk_action(snapshot, harness, "execution")
+            .map_or(true, |action| action.is_some_and(|action| asks(&action)))
 }
 
 /// The payload `result` answers, when it is the browser call of a driver command.
@@ -71,6 +103,10 @@ fn join(shell: PreToolResultV1, browser: PreToolResultV1) -> PreToolResultV1 {
     if shell.minimum_action == "allow" || only_names_the_browser_step(&shell) {
         return browser;
     }
+    stricter(shell, browser)
+}
+
+fn stricter(shell: PreToolResultV1, browser: PreToolResultV1) -> PreToolResultV1 {
     if action_rank(&browser.minimum_action) > action_rank(&shell.minimum_action) {
         browser
     } else {
