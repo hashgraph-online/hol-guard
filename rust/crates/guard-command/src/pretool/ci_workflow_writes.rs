@@ -272,7 +272,7 @@ fn wrapper_option_takes_value(wrapper: &str, option: &str) -> bool {
             "--close-from",
         ],
         "env" => &["-u", "-C", "--unset", "--chdir"],
-        "caffeinate" => &["-t", "-w"],
+        "caffeinate" => return crate::parser_wrappers::caffeinate_value_follows(option),
         "timeout" | "gtimeout" => &["-s", "-k", "--signal", "--kill-after"],
         "nice" => &["-n", "--adjustment"],
         "time" => &["-f", "-o", "--format", "--output"],

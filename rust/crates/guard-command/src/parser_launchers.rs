@@ -191,6 +191,17 @@ fn option_words(grammar: &Grammar, tokens: &[String], index: usize) -> Option<us
     value_safe(grammar, glued).then_some(0)
 }
 
+/// Whether this `caffeinate` option reads the next word as its value: `-t`,
+/// `-w`, or a cluster of switches that ends in one of them, as in `-it 60`.
+pub(crate) fn caffeinate_value_follows(option: &str) -> bool {
+    option.strip_prefix('-').is_some_and(|cluster| {
+        matches!(
+            cluster.trim_start_matches(|letter| "dimsu".contains(letter)),
+            "t" | "w"
+        )
+    })
+}
+
 /// Whether a value is the one its launcher documents: a scheduling adjustment
 /// for `nice`, a buffering mode for `stdbuf`, seconds or a process number for
 /// `caffeinate`.

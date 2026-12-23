@@ -9,6 +9,7 @@
 //! existing decision.
 
 use crate::parser_segments::{shell_tokens, split_pipelines_including_background};
+use crate::parser_wrappers::caffeinate_value_follows;
 use crate::{assignment_name, executable_basename, CanonicalCommandV1};
 
 #[path = "pipe_stdin_programs.rs"]
@@ -92,8 +93,7 @@ fn program_words(tokens: &[String]) -> &[String] {
             "env" => &["-u", "--unset", "-C", "--chdir"],
             "nice" => &["-n", "--adjustment"],
             "timeout" | "gtimeout" => &["-s", "--signal", "-k", "--kill-after"],
-            "caffeinate" => &["-t", "-w"],
-            "command" | "nohup" | "setsid" | "stdbuf" | "time" => &[],
+            "caffeinate" | "command" | "nohup" | "setsid" | "stdbuf" | "time" => &[],
             _ => break,
         };
         let start = index;
@@ -103,7 +103,9 @@ fn program_words(tokens: &[String]) -> &[String] {
                 index += 1;
                 break;
             }
-            if value_options.contains(&token.as_str()) {
+            if value_options.contains(&token.as_str())
+                || (wrapper == "caffeinate" && caffeinate_value_follows(token))
+            {
                 index += 2;
             } else if token.starts_with('-')
                 || (wrapper == "env" && assignment_name(token).is_some())

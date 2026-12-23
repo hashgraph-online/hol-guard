@@ -7,7 +7,7 @@ mod env_prefix;
 #[path = "parser_launchers.rs"]
 mod launchers;
 
-pub(crate) use launchers::launcher_program;
+pub(crate) use launchers::{caffeinate_value_follows, launcher_program};
 
 /// Strips `sudo` wrappers and `timeout`/`command`/`time`/`env` prefixes, and
 /// the scheduling prefixes `launchers` reads.

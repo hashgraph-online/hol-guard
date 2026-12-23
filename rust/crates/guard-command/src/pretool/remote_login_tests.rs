@@ -145,7 +145,7 @@ fn a_prefixed_command_is_judged_as_the_command_itself() {
     for prefix in [
         "caffeinate",
         "caffeinate -dims",
-        "caffeinate -i -t 60",
+        "caffeinate -it 60",
         "gtimeout 60",
     ] {
         for command in ["ssh web-1", "ssh web-1 uptime", "mosh web-1"] {
