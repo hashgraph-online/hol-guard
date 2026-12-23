@@ -17,6 +17,20 @@ on:
       - 'rust/crates/guard-runtime/src/mcp_relay*.rs'
       - 'src/codex_plugin_scanner/guard/cli/commands_mcp_relay_launch.py'
       - 'tests/test_installed_mcp_retirement.py'
+      - 'tests/test_installed_settings_policy_view.py'
+      - 'tests/test_settings_policy_view.py'
+      - 'src/codex_plugin_scanner/guard/settings_policy_view.py'
+      - 'src/codex_plugin_scanner/guard/native_guard_config.py'
+      - 'src/codex_plugin_scanner/guard/harness_posture.py'
+      - 'src/codex_plugin_scanner/guard/config_constants.py'
+      - 'rust/crates/guard-runtime/src/guard_config_harness.rs'
+      - 'rust/crates/guard-runtime/src/harness_contract_registry.rs'
+      - 'rust/crates/guard-runtime/src/resident_op_features.rs'
+      - 'rust/crates/guard-contracts/src/harness_posture_config.rs'
+      - 'rust/crates/guard-contracts/src/risk_action_config.rs'
+      - 'src/codex_plugin_scanner/guard/config.py'
+      - 'rust/crates/guard-runtime/src/guard_config_settings_view*.rs'
+      - 'rust/crates/guard-runtime/src/guard_config_resolve.rs'
       - 'tests/benign_fp_gate_mcp.py'
       - 'rust/crates/guard-runtime/src/hook_launch_cli.rs'
       - 'rust/crates/guard-runtime/src/hook_process_spawn.rs'
@@ -144,3 +158,8 @@ jobs:
           export HOL_GUARD_MCP_INSTALLED_WHEEL="${wheels[0]}"
           HOL_GUARD_MCP_RUNTIME_KIND=current HOL_GUARD_NATIVE_BINARY="$current_runtime" "$installed" -m pytest -q tests/test_installed_mcp_retirement.py::test_installed_mcp_relay_uses_real_native_decisions --tb=short
           HOL_GUARD_MCP_RUNTIME_KIND=previous HOL_GUARD_NATIVE_BINARY="$previous_runtime" "$installed" -m pytest -q tests/test_installed_mcp_retirement.py::test_installed_mcp_relay_uses_real_native_decisions --tb=short
+          export HOL_GUARD_NATIVE=force
+          HOL_GUARD_MCP_RUNTIME_KIND=current HOL_GUARD_NATIVE_BINARY="$current_runtime" \
+            "$installed" -m pytest -q tests/test_installed_settings_policy_view.py --tb=short
+          HOL_GUARD_MCP_RUNTIME_KIND=previous HOL_GUARD_NATIVE_BINARY="$previous_runtime" \
+            "$installed" -m pytest -q tests/test_installed_settings_policy_view.py --tb=short

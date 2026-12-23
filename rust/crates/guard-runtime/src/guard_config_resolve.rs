@@ -39,6 +39,7 @@ use crate::package_authority_config as base;
 use crate::risk_action::configured_risk_action;
 
 const SCHEMA: &str = "guard-config-resolve.v1";
+pub(crate) const SETTINGS_VIEW_FEATURE: &str = "guard-config-settings-view-v1";
 const MAX_REQUEST_BYTES: u64 = 4 * 1024 * 1024;
 const INVALID: &str = "guard_config_request_invalid";
 
@@ -146,6 +147,11 @@ fn resolve(request: &Request) -> Result<Value, &'static str> {
             let facts = request.postures.as_ref().ok_or(INVALID)?;
             Ok(harness_postures(facts))
         }
+        "settings_policy_view" => crate::guard_config_settings_view::view(
+            request.postures.as_ref().ok_or(INVALID)?,
+            request.facts.as_ref().ok_or(INVALID)?,
+            &request.watch.as_ref().ok_or(INVALID)?.harness_watch_entered_at,
+        ),
         "watch_auto_revert_deadlines" => {
             let watch = request.watch.as_ref().ok_or(INVALID)?;
             Ok(watch_auto_revert_deadlines(watch))

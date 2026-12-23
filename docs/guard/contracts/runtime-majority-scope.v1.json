@@ -491,6 +491,10 @@
     ],
     "reviewed_runtime": [
       {
+        "path": "src/codex_plugin_scanner/guard/settings_policy_view.py",
+        "reason": "Count the complete lazily imported settings display adapter and prior-runtime compatibility path. The current native resolver supplies effective posture, ordered harness rows and risk-action projection; Python preserves the editable public DTO and validates the bounded response."
+      },
+      {
         "path": "src/codex_plugin_scanner/guard/launcher_input_pipe.py",
         "reason": "Count bounded request delivery and cancellation polling for the existing contained runtime launch. The bridge does not select native commands or change containment rules."
       },

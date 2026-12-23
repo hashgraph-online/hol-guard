@@ -257,6 +257,41 @@ def resolve_native_guard_config(op: str, fields: Mapping[str, object]) -> dict[s
     )
     deadline = time.monotonic() + GUARD_CONFIG_LOAD_TIMEOUT_SECONDS
     path, runtime_sha = _runtime_identity(deadline, GUARD_CONFIG_RESOLVE_FEATURE)
+    return _resolve_text(request_text, path, runtime_sha, deadline)
+
+
+def resolve_optional_guard_config(op: str, fields: Mapping[str, object], *, feature: str) -> dict[str, Any] | None:
+    """An explicitly versioned pure read, with predispatch prior selection."""
+    from .native_runtime import native_runtime_status
+
+    deadline = time.monotonic() + GUARD_CONFIG_LOAD_TIMEOUT_SECONDS
+    status = native_runtime_status(deadline_monotonic=deadline)
+    if (
+        not status.available
+        or not status.compatible
+        or status.identity is None
+        or status.capabilities is None
+        or GUARD_CONFIG_RESOLVE_FEATURE not in status.capabilities.features
+    ):
+        raise ConfigFileTrustError("native_guard_config_unavailable")
+    if feature not in status.capabilities.features:
+        return None
+    request_text = json.dumps(
+        {"schema": GUARD_CONFIG_RESOLVE_SCHEMA, "op": op, **fields},
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    # The two legacy reads have independent request bounds. Never make a
+    # formerly readable configuration fail merely because we combined them.
+    # json.dumps produces ASCII by default, so character count is byte count.
+    if len(request_text) > 512 * 1024:
+        return None
+    # Use exactly the identity whose feature was checked. A failed command
+    # is never interpreted as old-runtime compatibility.
+    return _resolve_text(request_text, status.identity.path, status.identity.sha256, deadline)
+
+
+def _resolve_text(request_text: str, path: Path, runtime_sha: str, deadline: float) -> dict[str, Any]:
     # Prefixed so a resolution can never share a flight with a load.
     key = f"resolve\0{runtime_sha}\0{path}\0{request_text}"
     with _MEMO_LOCK:
