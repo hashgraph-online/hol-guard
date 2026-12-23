@@ -123,7 +123,15 @@ fn ignored_or_excluded_paths_do_not_prove_absence_of_tests() {
         ("tests/test_app.py", "def test_app(): pass\n"),
     ]));
     assert!(!untested(&[SCHEMA, ("vendor/check.py", "pass\n")]));
-    assert!(!untested(&[SCHEMA, ("secrets.py", "pass\n")]));
+    let credential = "fixtures/github-token.txt";
+    assert!(credential_named_path(Path::new(credential)));
+    assert!(!untested(&[SCHEMA, (credential, "ordinary fixture text\n")]));
+    assert!(credential_directory_path(Path::new("secrets")));
+    assert!(!untested(&[SCHEMA, ("secrets/check.py", "pass\n")]));
+
+    // Source-file names are not credential data merely because of their name.
+    assert!(!credential_named_path(Path::new("secrets.py")));
+    assert!(untested(&[SCHEMA, ("secrets.py", "pass\n")]));
 }
 
 #[cfg(unix)]
