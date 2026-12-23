@@ -82,6 +82,21 @@ fn a_built_value_keeps_the_stop_of_what_it_reaches() {
 }
 
 #[test]
+fn a_keyword_opens_a_value_only_where_a_statement_starts() {
+    for (text, opens) in [
+        ("for f in a; do g=x${f}y; done", true),
+        ("if a; then g=x${f}y; fi", true),
+        ("if a\nthen g=x${f}y; fi", true),
+        ("tool do g=x${f}y", false),
+        ("tool then g=x${f}y", false),
+        ("redo g=x${f}y", false),
+    ] {
+        let at = text.find('$').unwrap();
+        assert_eq!(super::starts_a_statement_value(text, at), opens, "{text}");
+    }
+}
+
+#[test]
 fn a_wide_space_in_front_of_a_value_is_read_whole() {
     for space in ['\u{2003}', '\u{a0}', '\u{3000}'] {
         let text = format!("echo a{space}g=src/$f");

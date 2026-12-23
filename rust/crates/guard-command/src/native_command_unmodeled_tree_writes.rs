@@ -134,9 +134,11 @@ fn own_tree_verb<'a>(rest: &[&'a str], folders: &mut Vec<&'a str>) -> Option<&'a
 /// Whether a `-c` setting only names a person, a colour or a message.
 fn sets_no_program(setting: &str) -> bool {
     let setting = setting.to_ascii_lowercase();
-    ["user.", "color.", "advice.", "commit.gpgsign="]
-        .iter()
-        .any(|known| setting.starts_with(known))
+    // Turned on, signing runs the program `gpg.program` names.
+    setting == "commit.gpgsign=false"
+        || ["user.", "color.", "advice."]
+            .iter()
+            .any(|known| setting.starts_with(known))
 }
 
 /// Whether the text can point Git at another working tree, or at one an

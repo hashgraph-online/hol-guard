@@ -84,26 +84,33 @@ fn name_length(text: &str) -> usize {
 
 /// Whether `text` names `name` anywhere but in an expansion or in front of a
 /// value of plain path characters or `$(mktemp -d)`. A `for`, a `read`, a
-/// quoted value and one another variable builds can each hold a blank.
+/// quoted value and one another variable builds can each hold a blank, and so
+/// can a name the text never sets, which comes from the session.
 fn may_hold_a_blank(name: &str, text: &str) -> bool {
-    text.match_indices(name).any(|(at, _)| {
-        let after = &text[at + name.len()..];
-        let before = &text[..at];
-        let part_of_a_longer_name = name_length(after) > 0
-            || before.ends_with(|c: char| c.is_ascii_alphanumeric() || c == '_');
-        if part_of_a_longer_name || before.ends_with('$') || before.ends_with("${") {
-            return false;
-        }
-        let Some(value) = after.strip_prefix('=') else {
-            return true;
-        };
-        let value = value.strip_prefix("$(mktemp -d)").unwrap_or(value);
-        let end = value
-            .find(|c: char| !(c.is_ascii_alphanumeric() || "/._-+,@:".contains(c)))
-            .unwrap_or(value.len());
-        value.starts_with('-')
-            || !value[end..].is_empty() && !value[end..].starts_with([' ', '\n', ';', '&'])
-    })
+    let set_here = matches!(name, "HOME" | "PWD" | "OLDPWD" | "TMPDIR")
+        || text.match_indices(name).any(|(at, _)| {
+            text[at + name.len()..].starts_with('=')
+                && !text[..at].ends_with(|c: char| c.is_ascii_alphanumeric() || c == '_')
+        });
+    !set_here
+        || text.match_indices(name).any(|(at, _)| {
+            let after = &text[at + name.len()..];
+            let before = &text[..at];
+            let part_of_a_longer_name = name_length(after) > 0
+                || before.ends_with(|c: char| c.is_ascii_alphanumeric() || c == '_');
+            if part_of_a_longer_name || before.ends_with('$') || before.ends_with("${") {
+                return false;
+            }
+            let Some(value) = after.strip_prefix('=') else {
+                return true;
+            };
+            let value = value.strip_prefix("$(mktemp -d)").unwrap_or(value);
+            let end = value
+                .find(|c: char| !(c.is_ascii_alphanumeric() || "/._-+,@:".contains(c)))
+                .unwrap_or(value.len());
+            value.starts_with('-')
+                || !value[end..].is_empty() && !value[end..].starts_with([' ', '\n', ';', '&'])
+        })
 }
 
 fn leaves_a_quote_open(piece: &str) -> bool {

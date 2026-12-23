@@ -104,6 +104,12 @@ fn only_a_launch_that_names_its_script_first_is_left_out() {
         ("IFS=x; bash a.sh", None),
         ("unset x; bash a.sh", None),
         ("read -r PATH; bash a.sh", None),
+        ("read -r -aPATH < l; bash a.sh", None),
+        ("read -raPATH < l; bash a.sh", None),
+        (
+            "read -ra names < l; bash a.sh",
+            Some("read -ra names < l; true a.sh"),
+        ),
         ("export PATH; bash a.sh", None),
         ("bash a.sh 'open", None),
     ] {

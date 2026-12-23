@@ -88,9 +88,13 @@ fn program_position(words: &[(usize, &str)]) -> Option<Option<usize>> {
     let mut operands = without_redirects(words[at + 1..].iter().map(|(_, word)| *word));
     let ordinary = match *program {
         "for" | "select" => operands.take(1).all(ordinary_shell_variable),
-        "read" => operands
-            .filter(|word| !word.starts_with('-'))
-            .all(ordinary_shell_variable),
+        // `-aNAME` hands the option the name it sets.
+        "read" => operands.all(|word| match word.strip_prefix('-') {
+            Some(options) => options
+                .split_once(['a', 'A'])
+                .is_none_or(|(_, name)| name.is_empty() || ordinary_shell_variable(name)),
+            None => ordinary_shell_variable(word),
+        }),
         "export" | "declare" | "typeset" | "readonly" | "local" => {
             operands.all(|word| is_assignment(word) && sets_an_ordinary_name(word))
         }

@@ -61,12 +61,14 @@ pub(in super::super) fn starts_a_statement_value(text: &str, at: usize) -> bool 
         .find(splits)
         .map_or(text.len(), |after| at + after);
     let before = text[..start].trim_end_matches([' ', '\t']);
-    let opens = before.is_empty()
-        || before.ends_with([';', '\n'])
-        || before
-            .rsplit(splits)
-            .next()
-            .is_some_and(|word| matches!(word, "do" | "then" | "else"));
+    let starts = |before: &str| before.is_empty() || before.ends_with([';', '\n']);
+    // `do` is a keyword only where a statement starts: `tool do X=…` hands it on.
+    let opens = starts(before)
+        || ["do", "then", "else"].iter().any(|keyword| {
+            before
+                .strip_suffix(keyword)
+                .is_some_and(|front| starts(front.trim_end_matches([' ', '\t'])))
+        });
     let word = &text[start..end];
     opens
         && super::super::is_assignment(word)

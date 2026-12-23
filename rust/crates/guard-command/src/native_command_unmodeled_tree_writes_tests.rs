@@ -80,6 +80,7 @@ fn a_branch_change_beside_a_log_outside_the_repository_is_reviewed() {
             format!("git {verb}; make check 2>&1 | tail -3 > SCRATCH/o.log"),
             format!("cd REPO/src; cd REPO; git {verb}; make check > SCRATCH/o.log"),
             format!("git -c user.name=dev {verb}; make check > SCRATCH/evaluated.log"),
+            format!("git -c commit.gpgsign=false {verb}; make check > SCRATCH/o.log"),
             format!("for j in 1 2; do git {verb}; make check > SCRATCH/o.log; done"),
         ] {
             let found = decision(&place, "REPO", &command);
@@ -111,6 +112,8 @@ fn a_write_the_tree_could_redirect_keeps_the_failure() {
         "export GIT_WORK_TREE=SCRATCH; git checkout main; make check > SCRATCH/o.log",
         "git -c Core.WorkTree=SCRATCH checkout main; make check > SCRATCH/o.log",
         "git -c include.path=SCRATCH/c checkout main; make check > SCRATCH/o.log",
+        "git -c commit.gpgsign=true merge topic; make check > SCRATCH/o.log",
+        "git -c commit.gpgsign merge topic; make check > SCRATCH/o.log",
         "git -c core.hooksPath=SCRATCH/h checkout main; make check > SCRATCH/o.log",
         "git -c Core.HooksPath=SCRATCH/h checkout main; make check > SCRATCH/o.log",
         "git -c filter.x.smudge=tool checkout main; make check > SCRATCH/o.log",
@@ -182,7 +185,7 @@ fn an_option_of_another_command_makes_no_copy_a_link() {
         "cp a.txt b.txt; while read -r l; do echo $l; done < b.txt > o.log",
         "for f in a b; do cp a.txt b.txt; make check > o.log 2>&1; ls -l; done",
         "cd src && cp a.txt \"b.txt\" && git status -s > o.log",
-        "cd src && cp a.txt $out/b.txt && git status -s > o.log",
+        "cd src && cp a.txt \"$out/b.txt\" && git status -s > o.log",
         "git worktree list; ls > SCRATCH/o.log",
     ] {
         assert_ne!(decision(&place, "REPO", command).1, FAILED, "{command}");
@@ -246,6 +249,8 @@ fn a_copy_whose_words_may_split_keeps_the_failure() {
         "f=a\\ -s; cp src/$f/b out; wc -l out; echo changed > out",
         "f=a; f+=' -s'; cp src/$f/b out; wc -l out; echo changed > out",
         "read -r f; cp src/$f/b out; wc -l out; echo changed > out",
+        "cp $args/a.txt out; wc -l out; echo changed > out",
+        "cp a.txt $out/b.txt; git status -s > o.log",
     ] {
         assert_eq!(decision(&place, "REPO", command).1, FAILED, "{command}");
     }
