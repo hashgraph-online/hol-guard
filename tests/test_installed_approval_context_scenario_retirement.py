@@ -114,9 +114,18 @@ def test_installed_context_scenarios_bind_real_native_identity(
         target.write_bytes(original)
         target.chmod(0o700)
         executable = scenarios.context_runtime_executable_identity(str(target), cwd=tmp_path, search_path="")
-        assert executable["status"] == "verified"
-        assert Path(executable["path"]).resolve() == target.resolve()
-        assert executable["sha256"] == hashlib.sha256(original).hexdigest()
+        expected_sha256 = hashlib.sha256(original).hexdigest()
+        if sys.platform == "win32":
+            # The standalone executable probe is intentionally unsupported on
+            # Windows; only the launch vector can verify its executable.
+            assert executable["status"] == "unsupported_platform"
+            assert executable["path"] is None
+            assert "sha256" not in executable
+            assert isinstance(executable["reuse_nonce"], str) and executable["reuse_nonce"]
+        else:
+            assert executable["status"] == "verified"
+            assert Path(executable["path"]).resolve() == target.resolve()
+            assert executable["sha256"] == expected_sha256
         launch_args = {
             "args": ("synthetic-argument",),
             "structured_command": True,
@@ -126,9 +135,26 @@ def test_installed_context_scenarios_bind_real_native_identity(
             "launch_env": {"PATH": ""},
         }
         launch = approval_context.build_runtime_launch_identity(str(target), **launch_args)
+        # The launch path really hashes the file on every supported platform.
+        launched_executable = launch["executable"]
+        assert launched_executable["status"] == "verified"
+        assert Path(launched_executable["path"]).resolve() == target.resolve()
+        assert launched_executable["sha256"] == expected_sha256
         assert Path(scenarios.resolved_runtime_launch_executable(launch)).resolve() == target.resolve()
+        if sys.platform == "win32":
+            # A verified executable is not a reusable saved approval or a
+            # verified argv on Windows, where entrypoint binding is unsupported.
+            assert launch["entrypoint"]["status"] == "unproven"
+            assert launch["entrypoint"]["reason"] == "unsupported_platform"
+            assert not approval_context.runtime_launch_identity_is_reusable(launch)
+            assert approval_context.resolved_runtime_launch_argv(launch, args=launch_args["args"]) is None
         assert scenarios.runtime_launch_identity_matches(launch, str(target), **launch_args)
         target.write_bytes(original + b" ")
+        changed_launch = approval_context.build_runtime_launch_identity(str(target), **launch_args)
+        changed_executable = changed_launch["executable"]
+        assert changed_executable["status"] == "verified"
+        assert Path(changed_executable["path"]).resolve() == target.resolve()
+        assert changed_executable["sha256"] == hashlib.sha256(original + b" ").hexdigest()
         assert not scenarios.runtime_launch_identity_matches(launch, str(target), **launch_args)
     finally:
         native_context.reset_context_digest_home(binding)
