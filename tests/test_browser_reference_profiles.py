@@ -22,6 +22,8 @@ REFERENCE_PROFILES = (
     ("browser.browserbase", "browserbase", "remote-debugging"),
     ("browser.browser-use", "browser-use", "unknown"),
     ("browser.harness-builtins", "harness-builtins", "unknown"),
+    ("browser.claude-in-chrome", "claude-in-chrome", "shared"),
+    ("browser.claude-browser-pane", "claude_browser", "dedicated"),
 )
 
 
