@@ -64,6 +64,8 @@ pub(super) fn without_own_tree_writes(text: &str, context: PathContext<'_>) -> O
             // Back to a folder the text was in already.
             ["popd"] => {}
             ["cd" | "pushd" | "popd", ..] => return None,
+            // Text this scan does not read can enter a folder of its own.
+            ["source" | "." | "eval", ..] => return None,
             ["git", rest @ ..] => {
                 if let Some(verb) = own_tree_verb(rest, &mut folders) {
                     verbs.push(verb);
