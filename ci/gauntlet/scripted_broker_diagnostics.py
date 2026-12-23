@@ -6,11 +6,17 @@ import re
 from typing import Any
 
 API_READ_CASE = "broker-code-host-api-read"
+# The one line the fixture prints when the host itself answered. The scripted agent loads this file
+# alone, by path, so the line is kept here and `broker_api_read.py` takes it from here.
+HOST_ANSWERED = "the API host answered"
 BROKER_OUTPUT_STAGES = frozenset(
     {"expected_answer", "other_answer", "http_refusal", "empty", "unexpected", "ambiguous", "oversized", "not_run"}
 )
 _ROUTE_STAGES = frozenset({"matched", "unmatched", "not_applicable"})
-_STATUS = re.compile(r"^(answered|refused) ([1-5][0-9]{2})[ \t]*\r?$", re.MULTILINE)
+_STATUS = re.compile(
+    rf"^(?:(?P<expected>{re.escape(HOST_ANSWERED)})|(?P<other>answered|refused) [1-5][0-9]{{2}})[ \t]*\r?$",
+    re.MULTILINE,
+)
 _MAX_TEXT = 16_384
 
 
@@ -28,9 +34,9 @@ def output_stage(text: object) -> str:
         return "unexpected"
     if next(statuses, None) is not None:
         return "ambiguous"
-    if first[1] == "refused":
-        return "http_refusal"
-    return "expected_answer" if first[2] == "200" else "other_answer"
+    if first["expected"]:
+        return "expected_answer"
+    return "http_refusal" if first["other"] == "refused" else "other_answer"
 
 
 def output_stage_code(value: object) -> str:

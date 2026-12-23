@@ -147,6 +147,20 @@ impl CompiledBrowserDriverV1 {
     }
 }
 
+/// The profile the browser behind `server` runs in when its launch arguments read as `launched`.
+/// A driver that always attaches to another browser is never isolated, whatever flag it was given.
+pub(crate) fn first_party_isolation(
+    server: &str,
+    launched: BrowserProfileModeV1,
+) -> BrowserProfileModeV1 {
+    match first_party_server_driver(&server.to_lowercase()).and_then(driver) {
+        Some(driver) if launched == BrowserProfileModeV1::Isolated => {
+            driver.launched_profile(launched)
+        }
+        _ => launched,
+    }
+}
+
 /// Whether `operation` on the server registered as `server` hands browser work to another agent
 /// (`Delegate` or `DelegateRead`, any case of a discriminated tool) on a shared or
 /// remote-debugging browser. The launch decides the profile; when it names none, the claiming
