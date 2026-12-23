@@ -144,3 +144,43 @@ jobs:
           export HOL_GUARD_MCP_INSTALLED_WHEEL="${wheels[0]}"
           HOL_GUARD_MCP_RUNTIME_KIND=current HOL_GUARD_NATIVE_BINARY="$current_runtime" "$installed" -m pytest -q tests/test_installed_mcp_retirement.py::test_installed_mcp_relay_uses_real_native_decisions --tb=short
           HOL_GUARD_MCP_RUNTIME_KIND=previous HOL_GUARD_NATIVE_BINARY="$previous_runtime" "$installed" -m pytest -q tests/test_installed_mcp_retirement.py::test_installed_mcp_relay_uses_real_native_decisions --tb=short
+      - name: Prove installed macOS current local CLI history replay
+        shell: bash
+        env:
+          HOL_GUARD_TEST_USE_INSTALLED: "1"
+          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
+          HOL_GUARD_HISTORY_RUNTIME_KIND: current
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ARCH" = ARM64
+          work="$RUNNER_TEMP/hol-guard-discovery-wheel"
+          wheels=("$work"/dist/hol_guard-*.whl)
+          test "${#wheels[@]}" = 1
+          test -f "${wheels[0]}"
+          installed="$work/venv/bin/python"
+          identity_python="$work/venv/bin/python"
+          runtime=$("$identity_python" -I -c 'from codex_plugin_scanner.guard.native_runtime import native_runtime_status; s = native_runtime_status(); assert s.compatible and s.identity and s.manifest; print(s.identity.path)')
+          export HOL_GUARD_HISTORY_INSTALLED_WHEEL="${wheels[0]}"
+          export HOL_GUARD_HISTORY_EXPECTED_BINARY="$runtime"
+          export HOL_GUARD_NATIVE_BINARY="$runtime"
+          "$installed" -m pytest -q tests/test_installed_local_cli_history_replay.py --tb=short
+      - name: Prove installed macOS prior stable local CLI history replay
+        shell: bash
+        env:
+          HOL_GUARD_TEST_USE_INSTALLED: "1"
+          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
+          HOL_GUARD_HISTORY_RUNTIME_KIND: previous
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ARCH" = ARM64
+          work="$RUNNER_TEMP/hol-guard-discovery-wheel"
+          wheels=("$work"/dist/hol_guard-*.whl)
+          test "${#wheels[@]}" = 1
+          test -f "${wheels[0]}"
+          installed="$work/venv/bin/python"
+          identity_python="$work/previous/bin/python"
+          runtime=$("$identity_python" -I -c 'from codex_plugin_scanner.guard.native_runtime import native_runtime_status; s = native_runtime_status(); assert s.compatible and s.identity and s.manifest; print(s.identity.path)')
+          export HOL_GUARD_HISTORY_INSTALLED_WHEEL="${wheels[0]}"
+          export HOL_GUARD_HISTORY_EXPECTED_BINARY="$runtime"
+          export HOL_GUARD_NATIVE_BINARY="$runtime"
+          "$installed" -m pytest -q tests/test_installed_local_cli_history_replay.py --tb=short
