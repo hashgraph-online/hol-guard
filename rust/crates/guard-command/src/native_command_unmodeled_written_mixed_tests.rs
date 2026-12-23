@@ -190,6 +190,12 @@ fn a_program_on_standard_input_beside_a_written_script_reaches_review() {
         // The program prints over the script, or over another code file.
         format!("{one}python3 - <<'PY' > {dir}/one.py\nprint(4)\nPY\npython3 {dir}/one.py"),
         format!("{one}python3 - <<'PY' > {dir}/lib.py\nprint(4)\nPY\npython3 {dir}/one.py"),
+        // What runs is the operand behind the heredoc, not its text.
+        format!("{one}python3 <<'PY' tools/check.py\nprint(4)\nPY\npython3 {dir}/one.py"),
+        format!(
+            "{one}python3 <<'PY' > {dir}/o.log tools/check.py\nprint(4)\nPY\npython3 {dir}/one.py"
+        ),
+        format!("{one}python3 <<'PY' -m tool\nprint(4)\nPY\npython3 {dir}/one.py"),
         // Standard input is a file nobody showed.
         format!("{one}python3 - < {dir}/two.py\npython3 {dir}/one.py"),
         // The write may be skipped, or another program stands in between.

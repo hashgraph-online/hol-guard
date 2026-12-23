@@ -148,12 +148,32 @@ pub(super) fn fed_program(words: &[String]) -> Option<(Vec<String>, String)> {
     let (delimiter, quoted) = heredoc_delimiter(&spec)?;
     match kept.iter().position(|word| word == "-") {
         Some(dash) => kept[dash] = FED.to_owned(),
-        None => kept.insert(at, FED.to_owned()),
+        // `python3 <<'D' tools/check.py` and `python3 <<'D' -m tool` run what
+        // follows the heredoc, not its text.
+        None if only_output_redirects(&kept[at..]) => kept.insert(at, FED.to_owned()),
+        None => return None,
     }
     let fed = quoted
         && !kept.iter().any(|word| word.contains('<'))
         && launch(&kept).is_some_and(|run| run.path == FED);
     fed.then_some((kept, delimiter))
+}
+
+/// Whether the words are output redirects and their targets, so none of them
+/// is an operand.
+fn only_output_redirects(words: &[String]) -> bool {
+    let mut target = false;
+    for word in words {
+        let operator = word
+            .trim_start_matches(|first: char| first.is_ascii_digit())
+            .trim_start_matches('&');
+        target = match operator.strip_prefix('>') {
+            _ if target => false,
+            Some(rest) => matches!(rest, "" | ">" | "|"),
+            None => return false,
+        };
+    }
+    !target
 }
 
 /// Whether the step runs a program this command spells on standard input and
