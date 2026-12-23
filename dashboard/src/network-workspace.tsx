@@ -89,7 +89,10 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
     if (value === "swarm" && selectedNetwork && activeTab === value) return focusNetworkName;
     return undefined;
   }
-  const defaultTab = routeNetworkId ? 'swarm' : props.enrollmentAgent !== undefined && route === '/clusters' ? 'agents' : 'activity';
+  const hasCluster = (status?.networks ?? 0) > 0 || localNetworks.length > 0;
+  const enrolling = route === "/clusters" && props.enrollmentAgent !== undefined &&
+    (props.enrollmentAgent !== "" || hasCluster);
+  const defaultTab = routeNetworkId ? 'swarm' : enrolling ? 'agents' : 'activity';
   const activeTab = section?.route === route ? section.tab : defaultTab;
   const inviteSetup = section?.route === route && section.inviteSetup && section.owner === enrollmentScope;
   const [sectionTitle, sectionDescription] = sectionCopy(activeTab, !!routeNetworkId);
@@ -335,7 +338,7 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
   const setup = creatingNetwork || route === "/clusters/join";
   const setupTitle = creatingNetwork ? "Create a Cluster" : "Join a Cluster";
   const firstUse = route === "/clusters" && activeTab === "activity" && status?.enabled &&
-    !statusUnavailable && !status.recovery_required && status.networks === 0 && !localNetworks.length;
+    !statusUnavailable && !status.recovery_required && !hasCluster;
   const showCreation = creatingNetwork && !uncertain && status?.enabled && !statusUnavailable && !status.recovery_required;
   const membership = <section className={setup ? "mx-auto max-w-2xl" : "rounded-2xl border border-brand-dark/10 bg-surface-1 p-6 sm:p-8"}>
       <div className="flex flex-wrap items-start justify-between gap-4">

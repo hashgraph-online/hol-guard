@@ -3,6 +3,23 @@ import { openNetwork } from "./network-enrollment-fixtures";
 
 const device = "device:" + "a".repeat(64);
 
+test("Swarm offers to create or join a first Cluster before adding an agent", async ({ page }) => {
+  const { calls } = await openNetwork(page);
+  await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
+    enabled: true, enrollment_auth: "cloud_dpop_v1", enrollment_provisioned: false,
+    networks: 0, local_networks: [],
+  } }));
+  const swarm = new URL(page.url());
+  swarm.pathname = "/swarm";
+  await page.goto(swarm.href);
+  await page.getByRole("button", { name: "Add an agent", exact: true }).press("Enter");
+  await expect(page.getByRole("heading", { name: "Who do you want to work with?" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Join a Cluster", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Create a Cluster", exact: true }).press("Enter");
+  await expect(page.getByLabel("Cluster name", { exact: true })).toBeVisible();
+  expect(calls).toEqual([]);
+});
+
 async function markStaleBuild(page: Page) {
   await page.evaluate(() => {
     document.querySelector('meta[name="guard-dashboard-build"]')?.remove();
