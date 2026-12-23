@@ -4221,6 +4221,10 @@
     "expectation": "allow",
     "sha256": "28ec98a4196182e8f149be672ddebd2faa6c2f22c5de394433624baf878be482"
    },
+   "omp-native-kept-output-in-conditions": {
+    "expectation": "allow",
+    "sha256": "f7a35f8db34a4fb6a9d89364ae34ae54edc8d0ded0a6f46e126cd6ade582f1f7"
+   },
    "omp-native-capital-named-lookups": {
     "expectation": "allow",
     "sha256": "44a4592b647fea243028f6969bd125bfcebbd713917297c4a57b3dc095ff099d"
@@ -8922,6 +8926,10 @@
    {
     "sha256": "ebfa82e4f1a97b8524cab0aaebe1b54064e1ddc53b4f5044a002439c287ed1d0",
     "reason": "Cases that type at a page through a browser command tool name their own stop reason; no existing case changes its verdict"
+   },
+   {
+    "sha256": "ebfa82e4f1a97b8524cab0aaebe1b54064e1ddc53b4f5044a002439c287ed1d0",
+    "reason": "The verifier accepts a source manifest of up to 2 MB so a larger scenario catalog still fits. No verdict rule changed."
    }
   ]
  }
