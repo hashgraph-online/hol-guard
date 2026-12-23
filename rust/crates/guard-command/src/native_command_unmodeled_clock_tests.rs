@@ -6,12 +6,12 @@ const FAILED: &str = "native_command_extension_evaluation_failed";
 /// `$(( $(date +%s) - start ))` times a step. `date` prints the seconds as
 /// digits and nothing else, so the arithmetic around it evaluates a number
 /// the way `$((count + 1))` does. Each of these blocked with no approval to
-/// give, while the same timing kept in a variable first reached review.
+/// give, while the same timing kept in a variable first reached review. A
+/// timing whose every step only reads is now read as those steps.
 #[test]
 fn arithmetic_over_the_clock_reaches_review() {
     let controls = controls(github("enabled", None), false);
     for command in [
-        "s=$(date +%s); sleep 1; echo \"secs=$(( $(date +%s)-s ))\"",
         "start=$(date +%s); npm test; echo \"took $(( $(date +%s) - start ))s\"",
         "echo $(( $(date -u +%s) / 3600 ))",
         "echo $(( ($(date +%s%N) - 5) / 1000000 ))",
@@ -25,6 +25,8 @@ fn arithmetic_over_the_clock_reaches_review() {
         assert_ne!(code, FAILED, "{command}");
         assert_eq!(action, "review", "{command}: {code}");
     }
+    let timed = "s=$(date +%s); sleep 1; echo \"secs=$(( $(date +%s)-s ))\"";
+    assert_eq!(decision(&controls, timed).0, "allow", "{timed}");
 }
 
 /// A clock reading that `echo` or `printf` receives through the arithmetic,

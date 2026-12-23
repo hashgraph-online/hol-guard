@@ -16,7 +16,7 @@ from __future__ import annotations
 import itertools
 from dataclasses import dataclass
 
-from .native_resident_decision import BoundCall, ResidentCallError, bound_resident_call
+from codex_plugin_scanner.guard.native_resident_decision import BoundCall, ResidentCallError, bound_resident_call
 
 _REQUEST_SCHEMA = "guard-composio-role-request.v1"
 _CALL = BoundCall(
