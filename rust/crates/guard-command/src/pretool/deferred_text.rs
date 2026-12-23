@@ -383,14 +383,19 @@ fn calls_back(builtin: &str, operands: &[String]) -> bool {
 fn trap_action(operands: &[String]) -> Option<&str> {
     let mut words = without_null_redirections(operands).into_iter();
     let mut action = words.next()?;
+    // `-` resets and `-p` lists. After `--`, or in zsh, any other word that
+    // starts with a dash is run.
+    let letters = |word: &str| word.chars().all(|c| c.is_ascii_alphabetic());
+    let mut lists = action.strip_prefix('-').is_some_and(letters);
     if action == "--" {
-        action = words.next()?;
+        (action, lists) = (words.next()?, false);
     }
     // A number in the action's place resets the signals named with it. A name
     // resets its own signal, unless another operand follows: then it is the
     // action, whichever signal that operand names.
     let runs = !action.is_empty()
-        && !action.starts_with('-')
+        && action != "-"
+        && !lists
         && !is_number(action)
         && (!is_signal(action) || words.any(|word| !opens_redirection(word)));
     runs.then_some(action)

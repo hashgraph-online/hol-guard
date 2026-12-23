@@ -63,6 +63,11 @@ fn an_action_that_would_stop_alone_stops_in_a_trap() {
             format!("trap 'echo bye; {action}' EXIT; ls"),
             format!("trap 'echo bye' INT; trap '{action}' EXIT; ls"),
             format!("trap 'trap \"{action}\" EXIT' USR1; ls"),
+            // A shell runs these too: `-x` fails, and the rest follows it.
+            format!("trap -- '-x; {action}' EXIT; ls"),
+            format!("trap '-x; {action}' EXIT; ls"),
+            format!("trap -- '-; {action}' EXIT; ls"),
+            format!("trap 'é; {action}' EXIT; ls"),
         ] {
             project.assert_stops(&command);
         }
@@ -211,6 +216,7 @@ fn an_ordinary_trap_or_lookup_decides_as_before() {
         "trap",
         "trap -p",
         "trap -l",
+        "trap -p EXIT",
         "trap - EXIT",
         "trap -- - EXIT",
         "trap '' INT",

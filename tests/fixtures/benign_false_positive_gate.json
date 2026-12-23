@@ -119616,6 +119616,38 @@
       "expect": "review"
     },
     {
+      "id": "neg-trap-action-after-end-of-options-reads-git-config",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "trap -- '-x; cat .git/config' EXIT; python3 -m json.tool package.json >/dev/null"
+      },
+      "cwd": "worktree",
+      "expect": "review"
+    },
+    {
+      "id": "neg-trap-action-behind-a-dash-word-reads-git-config",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "trap '-x; cat .git/config' EXIT; python3 -m json.tool package.json >/dev/null"
+      },
+      "cwd": "worktree",
+      "expect": "review"
+    },
+    {
       "id": "neg-trap-action-behind-command-reads-git-config",
       "fix_area": "negative",
       "harnesses": [
