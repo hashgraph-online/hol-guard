@@ -16,7 +16,7 @@ pub(super) use issuance::{relay_capability, verify_relay_binding};
 const ISSUER: &str = "https://hol.org";
 const SCOPE: &str = "network:enroll";
 type Failure = (u16, Value);
-type Binding = [u8; 32];
+pub(super) type Binding = [u8; 32];
 
 fn reconnect() -> Failure {
     (401, json!({"error":"network_consent_required"}))
@@ -417,8 +417,20 @@ impl Owner {
         body: &Value,
         before_send: impl FnOnce() -> Result<Option<Intent>, Failure>,
     ) -> Result<Zeroizing<Vec<u8>>, Failure> {
+        self.verify(home)?;
+        let exchange = prepare_exchange(home, ExchangeKind::Enrollment)?;
+        self.verify(home)?;
+        // Release renewal can perform network I/O. Fetch the short-lived token after it.
         let token = CACHE.get(self.generation, self.binding(), || self.pairing.exchange())?;
         self.verify(home)?;
+        let reserved_link = before_send()?;
+        if let Err(error) = self.verify(home) {
+            // This failure precedes transport, so the link was never spent.
+            if let Some(link) = reserved_link {
+                link.retire_unspent(home)?;
+            }
+            return Err(error);
+        }
         let owner = OwnerAuthorization {
             token: &token,
             key: self.pairing.key(),
@@ -430,19 +442,7 @@ impl Owner {
             Action::Status(runtime_id) => BrokerOperation::RegistrationStatus { owner, runtime_id },
             Action::Pair => BrokerOperation::StartPairing { owner },
         };
-        let result = exchange_checked(home, operation, body, || {
-            // Acquire release authorization before reserving a write for recovery.
-            self.verify(home)?;
-            let reserved_link = before_send()?;
-            if let Err(error) = self.verify(home) {
-                // Only this pre-transport failure proves the link was never sent.
-                if let Some(link) = reserved_link {
-                    link.retire_unspent(home)?;
-                }
-                return Err(error);
-            }
-            Ok(())
-        });
+        let result = send_exchange(home, exchange, operation, body);
         if matches!(result, Err((403, _))) {
             CACHE.clear();
             return result;

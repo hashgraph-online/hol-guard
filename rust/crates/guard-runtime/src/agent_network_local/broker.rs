@@ -78,35 +78,61 @@ fn exchange(
     operation: BrokerOperation<'_>,
     body: &Value,
 ) -> Result<Zeroizing<Vec<u8>>, (u16, Value)> {
-    exchange_checked(home, operation, body, || Ok(()))
-}
-
-fn exchange_checked(
-    home: &Path,
-    operation: BrokerOperation<'_>,
-    body: &Value,
-    before_send: impl FnOnce() -> Result<(), (u16, Value)>,
-) -> Result<Zeroizing<Vec<u8>>, (u16, Value)> {
-    let generation = owner_access::generation(home)?;
-    let (assertion, relay_binding) = match operation {
+    let kind = match operation {
         BrokerOperation::MembershipInbox { .. }
         | BrokerOperation::ContextInbox { .. }
         | BrokerOperation::SendCiphertext { .. }
         | BrokerOperation::MembershipReceipt { .. }
         | BrokerOperation::ContextReceipt { .. }
         | BrokerOperation::Acknowledge { .. }
-        | BrokerOperation::ContextDisplayed { .. } => owner_access::relay_capability(home)?,
+        | BrokerOperation::ContextDisplayed { .. } => ExchangeKind::Relay,
         BrokerOperation::Quote { .. }
         | BrokerOperation::Register { .. }
         | BrokerOperation::RegistrationStatus { .. }
         | BrokerOperation::StartPairing { .. }
-        | BrokerOperation::Pair => (owner_access::broker_capability(home)?, None),
+        | BrokerOperation::Pair => ExchangeKind::Enrollment,
+    };
+    send_exchange(home, prepare_exchange(home, kind)?, operation, body)
+}
+
+enum ExchangeKind {
+    Enrollment,
+    Relay,
+}
+
+struct PreparedExchange {
+    generation: u64,
+    encoded: String,
+    relay_binding: Option<owner_access::Binding>,
+}
+
+fn prepare_exchange(home: &Path, kind: ExchangeKind) -> Result<PreparedExchange, (u16, Value)> {
+    let generation = owner_access::generation(home)?;
+    let (assertion, relay_binding) = match kind {
+        ExchangeKind::Enrollment => (owner_access::broker_capability(home)?, None),
+        ExchangeKind::Relay => owner_access::relay_capability(home)?,
     };
     owner_access::check_generation(home, generation)?;
     gate(home)?;
-    let encoded = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(assertion.to_string());
+    Ok(PreparedExchange {
+        generation,
+        encoded: base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(assertion.to_string()),
+        relay_binding,
+    })
+}
+
+fn send_exchange(
+    home: &Path,
+    prepared: PreparedExchange,
+    operation: BrokerOperation<'_>,
+    body: &Value,
+) -> Result<Zeroizing<Vec<u8>>, (u16, Value)> {
+    let PreparedExchange {
+        generation,
+        encoded,
+        relay_binding,
+    } = prepared;
     let body = Zeroizing::new(body.to_string());
-    before_send()?;
     let response = brokered(|| {
         // The in-process egress scope replays the recorded answer without a
         // second network call. It enforces the managed network policy.
