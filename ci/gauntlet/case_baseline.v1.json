@@ -6998,6 +6998,10 @@
     "expectation": "allow",
     "sha256": "a21e5bcfac7bfa6010721a358557487666b04144c59e9ec5431e79faccc0f05d"
    },
+   "omp-native-shell-json-check-then-search-without-git-metadata": {
+    "expectation": "allow",
+    "sha256": "459cd3a0017dbf3b016d83e69961711a5130dbe91333999ac75e59848a3a67f5"
+   },
    "omp-native-shell-venv-interpreter-link-metadata": {
     "expectation": "allow",
     "sha256": "c82aed915de106515643743125e6eb0ebdf66dab51d5e8d19fd269aedd45fbce"
@@ -8503,6 +8507,10 @@
     "expectation": "allow",
     "sha256": "ccfa53b56d99ae2a34f6c5ef93c173c9978c22c0a6a75f162ef90eb81c803d28",
     "original": true
+   },
+   "approved-retry-script-revision-argument-in-a-list": {
+    "expectation": "allow",
+    "sha256": "51edaac74b829d3a99be7b7e1c033ae7e3811a95435da04103ab531e966604da"
    },
    "approved-retry-script-run-with-shell-options": {
     "expectation": "allow",
