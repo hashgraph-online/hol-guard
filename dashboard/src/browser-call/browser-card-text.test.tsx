@@ -34,7 +34,7 @@ function problems(headline: string, line: string, label: string): string[] {
     assert(found.length === 0, `T-BCT-2: vector card text passes the lint: ${found.join("; ")}`);
     checked += 1;
   }
-  assert(checked === 9, "T-BCT-3: all nine vector cards were checked");
+  assert(checked === 11, `T-BCT-3: all eleven vector cards were checked, not ${checked}`);
 }
 
 // The lint itself catches each rule.

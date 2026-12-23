@@ -188,7 +188,10 @@ fn a_cli_start_is_persisted_before_its_strip_observation_is_enqueued() {
         || desk.judge("s1", "playwright-cli open https://example.com"),
     );
     assert_eq!(verdict.minimum_action, "allow", "{}", verdict.reason_code);
-    assert!(observed, "full hook must request the synthetic strip observation");
+    assert!(
+        observed,
+        "full hook must request the synthetic strip observation"
+    );
 }
 
 #[test]

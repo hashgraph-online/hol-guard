@@ -220,3 +220,38 @@ fn a_store_that_cannot_be_read_refuses_the_call() {
         Some((control::UNREADABLE_REASON, control::UNREADABLE_LINE))
     );
 }
+
+#[test]
+fn recorder_barrier_finishes_real_fixture_writes_before_cleanup() {
+    let home = home("recorder-barrier");
+    let observed = Call::of(
+        &home,
+        "fixture-session".to_owned(),
+        HARNESS,
+        HOOK_ROUTE,
+        &json!({
+            "intent": "browser.navigation",
+            "target_origin": "https://docs.example",
+            "profile_mode": "shared",
+            "mcp_tool_name": "browser_navigate",
+        }),
+        &Map::new(),
+        None,
+    )
+    .unwrap();
+    observed.acted_soon();
+    super::super::call::flush_records_for_test();
+    {
+        let store = open(&home).unwrap();
+        let count: i64 = store
+            .connection
+            .query_row(
+                "select count(*) from browser_live_actions where session_key = ?",
+                ["fixture-session"],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(count, 1);
+    }
+    std::fs::remove_dir_all(home).expect("remove drained browser recorder fixture");
+}
