@@ -23,16 +23,42 @@ impl Fixed {
     pub(super) fn of(text: &str) -> Self {
         // A shell joins `RIPGREP_"CONFIG"_PATH` back into one name, and a name
         // broken over two lines by a backslash.
-        let joined = text
-            .replace("\\\n", "")
-            .replace(['"', '\'', '\\'], "")
-            .to_ascii_uppercase();
+        let continued = without_continuations(text).unwrap_or_else(|| text.replace("\\\n", ""));
+        let joined = continued.replace(['"', '\'', '\\'], "").to_ascii_uppercase();
         Self {
             temp: !super::rebinds_private_temp(text),
             home: !text.contains("HOME"),
             search: !joined.contains("RIPGREP"),
         }
     }
+}
+
+/// Remove line continuations in a simple quoted command, not literal
+/// backslash-newlines in single quotes. For syntax this small scan does not
+/// account for, retain the original conservative possible-name check.
+fn without_continuations(text: &str) -> Option<String> {
+    let mut chars = text.chars();
+    let mut quote = None;
+    let mut result = String::with_capacity(text.len());
+    while let Some(c) = chars.next() {
+        match (quote, c) {
+            (Some('\''), '\'') => quote = None,
+            (Some('\''), _) => {}
+            (Some('"'), '"') => quote = None,
+            (None, '\'' | '"') => quote = Some(c),
+            (_, '$' | '`' | '#') => return None,
+            (None, '<' | '>' | '(' | ')') => return None,
+            (_, '\\') => {
+                if chars.next() != Some('\n') {
+                    return None;
+                }
+                continue;
+            }
+            _ => {}
+        }
+        result.push(c);
+    }
+    quote.is_none().then_some(result)
 }
 
 #[cfg(test)]
@@ -44,6 +70,7 @@ mod tests {
         for text in [
             "rg -n url . -g '!**/.git/**'",
             "python3 -m json.tool data.json >/dev/null && rg -n url .",
+            "rg -F -U 'RIP\\\nGREP' . -g '!**/.git/**'",
         ] {
             assert!(Fixed::of(text).search, "{text}");
         }
@@ -54,6 +81,10 @@ mod tests {
             "export RIP\\GREP_CONFIG_PATH=rc && rg -n url .",
             "export RIP\\\nGREP_CONFIG_PATH=rc && rg -n url .",
             "export ripgrep_config_path=rc && rg -n url .",
+            "export \"RIP\\\nGREP_CONFIG_PATH\"=rc && rg -n url .",
+            "export RIP\\\nGREP_CONFIG_PATH=rc; rg -F -U 'RIP\\\nGREP' .",
+            "rg -F -U 'RIP\\\nGREP' .; export RIPGREP_CONFIG_PATH=rc",
+            "echo $(printf x); export RIP\\\nGREP_CONFIG_PATH=rc; rg x .",
         ] {
             assert!(!Fixed::of(text).search, "{text}");
         }

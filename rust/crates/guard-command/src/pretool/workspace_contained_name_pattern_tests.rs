@@ -112,6 +112,10 @@ fn a_ripgrep_glob_that_leaves_git_metadata_out_runs_like_the_plain_search() {
             "rg --hidden -n match_case . --glob='!**/.git/**' --glob '!node_modules/**'",
         ),
         (
+            "rg -F -U 'RIP\\\nGREP' .",
+            "rg -F -U 'RIP\\\nGREP' . -g '!**/.git/**'",
+        ),
+        (
             "python3 -m json.tool data.json >/dev/null && rg -n match_case .",
             "python3 -m json.tool data.json >/dev/null && rg -n match_case . --glob '!**/.git/**'",
         ),
