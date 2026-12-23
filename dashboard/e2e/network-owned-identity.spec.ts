@@ -2,18 +2,24 @@ import { expect, test } from "@playwright/test";
 import { makeAgent } from "./swarm-fixture";
 import { openNetwork, intent_id, selection, runtimeId, uaid, storageKey } from "./network-enrollment-fixtures";
 
-test("local Swarm and a Cluster use the same agent picker without registering", async ({ page }) => {
+for (const devicePicker of [true, false]) test(`Swarm opens the agent picker without registering (device picker: ${devicePicker})`, async ({ page }) => {
   const { calls } = await openNetwork(page);
-  await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
+  if (devicePicker) await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
     enabled: true, enrollment_auth: "cloud_dpop_v1", networks: 1,
     local_networks: [{ network_id: "alpha", display_name: "Labs", can_invite: true,
       device_enrollment_ref: "device:" + "a".repeat(64) }],
   } }));
   await page.goto("/swarm?guardDaemon=http://127.0.0.1:4175");
   await page.getByRole("button", { name: "Add an agent" }).click();
-  await expect(page).toHaveURL(/\/clusters\/alpha(?:[?#]|$)/);
-  await expect(page.getByRole("heading", { name: "Use an app on this device" })).toBeFocused();
-  await expect(page.getByRole("button", { name: "Register or link a cloud identity" })).toBeVisible();
+  if (devicePicker) {
+    await expect(page).toHaveURL(/\/clusters\/alpha(?:[?#]|$)/);
+    await expect(page.getByRole("heading", { name: "Use an app on this device" })).toBeFocused();
+    await expect(page.getByRole("button", { name: "Register or link a cloud identity" })).toBeVisible();
+  } else {
+    await expect(page.getByRole("heading", { name: "Add an agent to a Cluster" })).toBeFocused();
+    await expect(page.getByLabel("Managed agent")).toHaveValue(selection.agent_ref);
+    await expect(page.getByLabel("Cluster for registration")).toHaveValue("alpha");
+  }
   expect(calls).toEqual([]);
 });
 

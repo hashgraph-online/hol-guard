@@ -89,7 +89,7 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
     if (value === "swarm" && selectedNetwork && activeTab === value) return focusNetworkName;
     return undefined;
   }
-  const defaultTab = routeNetworkId ? 'swarm' : props.enrollmentAgent && route === '/clusters' ? 'agents' : 'activity';
+  const defaultTab = routeNetworkId ? 'swarm' : props.enrollmentAgent !== undefined && route === '/clusters' ? 'agents' : 'activity';
   const activeTab = section?.route === route ? section.tab : defaultTab;
   const inviteSetup = section?.route === route && section.inviteSetup && section.owner === enrollmentScope;
   const [sectionTitle, sectionDescription] = sectionCopy(activeTab, !!routeNetworkId);
@@ -453,7 +453,7 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
     )}
     {activeTab === 'agents' && status?.enabled && !status.recovery_required && (!routeNetworkId || savedNetwork)
       ? <div hidden={statusUnavailable} inert={statusUnavailable}>
-          <NetworkEnrollmentPanel key={enrollmentScope} suggestion={props.cloudProfile?.display_name ?? undefined} initialAgent={props.enrollmentAgent || undefined} scope={routeNetworkId ?? undefined} status={status}
+          <NetworkEnrollmentPanel key={enrollmentScope} suggestion={props.cloudProfile?.display_name ?? undefined} initialAgent={route === "/clusters" ? props.enrollmentAgent : undefined} scope={routeNetworkId ?? undefined} status={status}
             continueMessaging={inviteSetup ? reviewClusterRequest : undefined} continueLabel={inviteSetup ? "Return to join request" : undefined}
             selection={!inviteSetup && selectedNetwork ? { choose: openContext, setup: () => props.onNavigate("/cigar?section=runtime"), apps: props.localApps, failed: rosterState === "failed",
               roster: rosterState === "ready" ? roster : undefined, refresh: () => setRosterRevision(v => v + 1) } : undefined}
