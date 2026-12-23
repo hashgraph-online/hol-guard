@@ -125,7 +125,10 @@ fn ignored_or_excluded_paths_do_not_prove_absence_of_tests() {
     assert!(!untested(&[SCHEMA, ("vendor/check.py", "pass\n")]));
     let credential = "fixtures/github-token.txt";
     assert!(credential_named_path(Path::new(credential)));
-    assert!(!untested(&[SCHEMA, (credential, "ordinary fixture text\n")]));
+    assert!(!untested(&[
+        SCHEMA,
+        (credential, "ordinary fixture text\n")
+    ]));
     assert!(credential_directory_path(Path::new("secrets")));
     assert!(!untested(&[SCHEMA, ("secrets/check.py", "pass\n")]));
 

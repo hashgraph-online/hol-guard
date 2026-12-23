@@ -84,6 +84,20 @@ another turn.";
 const RENAME_EXCEPTION: &str = "Make this rename with the one command this note gives, not by \
 editing the lines it lists; it is the one edit not to make with apply_patch. Run the test that \
 covers the change before you finish, unless the command already ran it.";
+/// Both rename texts for a project whose bounded scan found no test
+/// indicators. The command then runs no test, so asking for "the test that
+/// covers the change" sends Codex looking for one that might not exist.
+const ACT_ON_IT_RENAME_UNTESTED: &str = "The code and diffs in this note are what the files hold \
+now: work from them instead of reading those lines again. Make the rename with the one command \
+this note gives, not by editing the lines it lists: the command also covers lines the list leaves \
+out. Make any other edit with apply_patch, not with a shell or Python script that writes files. \
+For this prompt, Guard found no test indicators in its bounded project scan. Run applicable tests \
+or add tests when the task requires them. Once the requested work and its checks are done, a diff \
+of your own edits that nobody asked for costs another turn.";
+const RENAME_EXCEPTION_UNTESTED: &str = "Make this rename with the one command this note gives, \
+not by editing the lines it lists; it is the one edit not to make with apply_patch. For this \
+prompt, Guard found no test indicators in its bounded project scan. Run applicable tests or add \
+tests when the task requires them.";
 
 /// A note that shows only documents and data (copy, notes, price lists,
 /// exports) has no test to run; Codex models otherwise go looking for one.
@@ -122,6 +136,7 @@ pub(super) fn end_note(
     let rename = harness == "codex" && gave.is_some_and(|block| carries(response, &block));
     let ending = match harness {
         "codex" if documents_only(response) => ACT_ON_DOCUMENTS,
+        _ if rename && untested => ACT_ON_IT_RENAME_UNTESTED,
         _ if rename => ACT_ON_IT_RENAME,
         "codex" if untested => ACT_ON_IT_UNTESTED,
         _ => ending,
@@ -129,7 +144,12 @@ pub(super) fn end_note(
     if !adds_hint(response, before, session) {
         // An earlier ending may have said to edit only with apply_patch.
         if rename && context_len(response) > before {
-            add_context(response, RENAME_EXCEPTION);
+            let exception = if untested {
+                RENAME_EXCEPTION_UNTESTED
+            } else {
+                RENAME_EXCEPTION
+            };
+            add_context(response, exception);
         }
         return;
     }

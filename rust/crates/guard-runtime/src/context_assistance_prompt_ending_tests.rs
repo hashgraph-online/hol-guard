@@ -318,3 +318,35 @@ fn a_codex_note_without_test_indicators_still_requires_applicable_tests() {
     found_no_tests(true);
     assert!(ending("```markdown\n# Plans\n```", "codex").ends_with(ACT_ON_DOCUMENTS));
 }
+
+/// Where the scan found no test indicators the rename command runs no test,
+/// so neither rename text asks for the one that covers the change. Both keep
+/// the command and still ask for the task's actual checks.
+#[test]
+fn a_rename_note_without_test_indicators_does_not_ask_for_a_covering_test() {
+    let session = session("codex", "rename-untested");
+    let title = format!("{WHOLE_RENAME}: it writes `b`.");
+    let command = "cd '/p' && sed -i x a.go";
+    let rename = format!("{title}\n{command}");
+    let note = |untested: bool| {
+        gave_rename_command(&title, command);
+        found_no_tests(untested);
+        let mut response = json!({"hookSpecificOutput": {"additionalContext": "notice"}});
+        let before = context_len(&response);
+        add_context(&mut response, &rename);
+        end_note(&mut response, "codex", before, Some(&session));
+        response["hookSpecificOutput"]["additionalContext"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let (first, later) = (note(true), note(true));
+    assert!(first.ends_with(ACT_ON_IT_RENAME_UNTESTED));
+    assert!(later.ends_with(RENAME_EXCEPTION_UNTESTED));
+    for text in [&first, &later] {
+        assert!(text.contains(&rename));
+        assert!(!text.contains("test that covers the change"));
+        assert!(text.contains("Run applicable tests or add tests when the task requires them"));
+    }
+    assert!(note(false).ends_with(RENAME_EXCEPTION));
+}
