@@ -8,6 +8,7 @@ it.
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -65,7 +66,7 @@ def _event_artifact_id(event: Mapping[str, object]) -> object:
     return payload.get("artifact_id") if isinstance(payload, dict) else None
 
 
-def _history(store: GuardStore, harness: str, artifact_id: str, publisher: str | None) -> dict[str, object]:
+def _legacy_history(store: GuardStore, harness: str, artifact_id: str, publisher: str | None) -> dict[str, object]:
     item = store.find_inventory_item(artifact_id)
     names = [
         event["event_name"]
@@ -94,6 +95,105 @@ def _history(store: GuardStore, harness: str, artifact_id: str, publisher: str |
         "event_names": names,
         "advisories": advisories,
     }
+
+
+def _native_history_result(answer: object) -> dict[str, object] | None:
+    """Validate the exact history reply; None is the bound legacy-decode outcome."""
+    if answer == {"outcome": "legacy_decode_required"}:
+        return None
+    if (
+        not isinstance(answer, dict)
+        or set(answer) != {"outcome", "history"}
+        or answer.get("outcome") != "history"
+        or not isinstance(history := answer.get("history"), dict)
+        or set(history) != {"inventory_item", "decision_counts", "event_names", "advisories"}
+    ):
+        raise ValueError("native_consumer_history_invalid")
+    item = history["inventory_item"]
+    counts = history["decision_counts"]
+    names = history["event_names"]
+    advisories = history["advisories"]
+    if (
+        (
+            item is not None
+            and (
+                not isinstance(item, dict)
+                or set(item) != {"first_seen_at", "last_seen_at"}
+                or not all(value is None or isinstance(value, str) for value in item.values())
+            )
+        )
+        or not isinstance(counts, dict)
+        or not all(isinstance(key, str) and type(value) is int and value >= 0 for key, value in counts.items())
+        or not isinstance(names, list)
+        or len(names) > _EVENT_SCAN_LIMIT
+        or not all(isinstance(value, str) for value in names)
+        or not isinstance(advisories, list)
+        or len(advisories) > _ADVISORY_SCAN_LIMIT
+        or not all(
+            isinstance(row, dict)
+            and set(row) == {"severity", "signature_verified", "attestation_verified", "advisory_id"}
+            and isinstance(row["severity"], str)
+            and isinstance(row["signature_verified"], bool)
+            and isinstance(row["attestation_verified"], bool)
+            and (row["advisory_id"] is None or isinstance(row["advisory_id"], str))
+            for row in advisories
+        )
+    ):
+        raise ValueError("native_consumer_history_invalid")
+    return history
+
+
+def _history(store: GuardStore, harness: str, artifact_id: str, publisher: str | None) -> dict[str, object]:
+    """One consistent resident snapshot, or the verified older compatibility path."""
+    from ..native_guard_store import CONSUMER_HISTORY_FEATURE, GUARD_STORE_FEATURE
+    from ..native_runtime import native_runtime_status
+    from ..store_connection_scope import owns_scope
+
+    # Partial store test adapters implement the original read protocol, not
+    # the native store boundary. This is not an unavailable-resident fallback.
+    # Do not introduce a new snapshot inside a caller's shared connection
+    # scope. Preserve the old method-by-method behavior there.
+    if not isinstance(store, GuardStore) or owns_scope(store):
+        return _legacy_history(store, harness, artifact_id, publisher)
+    status = native_runtime_status()
+    capabilities = status.capabilities
+    if (
+        status.available
+        and status.compatible
+        and status.identity is not None
+        and capabilities is not None
+        and GUARD_STORE_FEATURE in capabilities.features
+        and CONSUMER_HISTORY_FEATURE not in capabilities.features
+    ):
+        return _legacy_history(store, harness, artifact_id, publisher)
+
+    # Python's JSON recursion limit includes the caller stack. Leave a
+    # conservative reserve for JSON decoder, store, and transport frames.
+    depth = 0
+    frame = sys._getframe()
+    while frame is not None:
+        depth += 1
+        frame = frame.f_back
+    remaining_depth = sys.getrecursionlimit() - depth - 64
+    if remaining_depth <= 0:
+        return _legacy_history(store, harness, artifact_id, publisher)
+    max_int_digits = sys.get_int_max_str_digits() if hasattr(sys, "get_int_max_str_digits") else 0
+    answer = store._native_store_call(
+        "consumer_artifact_history",
+        {
+            "harness": harness,
+            "artifact_id": artifact_id,
+            "publisher": publisher,
+            "max_int_digits": max_int_digits,
+            "validate_depth": min(128, remaining_depth),
+        },
+    )
+    history = _native_history_result(answer)
+    if history is None:
+        # Exact acknowledged no-write result: the active Python decoder alone
+        # can preserve unusual stored JSON and its precise error behavior.
+        return _legacy_history(store, harness, artifact_id, publisher)
+    return history
 
 
 def _home(store: GuardStore) -> Path | None:

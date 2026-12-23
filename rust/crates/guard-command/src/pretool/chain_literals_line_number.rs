@@ -48,6 +48,26 @@ pub(super) fn stand_in(body: &str) -> Option<&'static str> {
     found.then_some(LINE_VALUE)
 }
 
+/// Whether a lookup [`stand_in`] takes stops at its first match, so it prints
+/// one number and not one for each match.
+pub(super) fn first_match_only(body: &str) -> bool {
+    stages(body).is_some_and(|stages| {
+        stages.iter().any(|stage| {
+            let words: Vec<&str> = stage.iter().map(String::as_str).collect();
+            match words.as_slice() {
+                ["head", "-1" | "-n1"] | ["head", "-n", "1"] => true,
+                ["grep", rest @ ..] => {
+                    // `grep` keeps the last limit it is given.
+                    rest.iter().filter(|word| word.starts_with("-m")).count() == 1
+                        && (rest.contains(&"-m1")
+                            || rest.windows(2).any(|pair| pair == ["-m", "1"]))
+                }
+                _ => false,
+            }
+        })
+    })
+}
+
 /// Whether the substitution opens the script of a `sed` command and a `,`
 /// follows it. Every word before it is an option, so the word it opens is the
 /// script, and a whitespace or an opening quote before it means nothing is

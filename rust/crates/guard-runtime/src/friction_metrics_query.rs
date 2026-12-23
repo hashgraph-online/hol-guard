@@ -13,6 +13,11 @@ use super::classes;
 use super::stages::StageSummary;
 use super::Window;
 
+/// How long before a contained run's start the sink may have asked the resident, in seconds. A
+/// run's own receipt-only questions are logged as prevented calls; they are not the agent's
+/// re-issues, so a receipt inside a run's window is not counted as one.
+const RUN_ASK_SECONDS: f64 = 10.0;
+
 /// Per-harness counts inside the window.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub(in crate::friction_metrics_cli) struct HarnessCounts {
@@ -339,12 +344,21 @@ pub(in crate::friction_metrics_cli) fn collect_with<T>(
     }
 
     let mut statement = connection.prepare(
-        "select harness, count(*) from command_activity
+        "select harness, count(*) from command_activity as activity
          where occurred_at >= ?1 and occurred_at < ?2 and hook_phase = 'pre'
            and execution_status = 'prevented' and policy_action = 'sandbox-required'
+           and not exists (
+             select 1 from guard_events as run
+             where run.event_name in ('contained_run_finished', 'contained_run_failed')
+               and json_extract(run.payload_json, '$.harness') = activity.harness
+               and julianday(activity.occurred_at) between
+                     julianday(run.occurred_at)
+                       - coalesce(json_extract(run.payload_json, '$.duration_ms'), 0) / 86400000.0
+                       - ?3 / 86400.0
+                     and julianday(run.occurred_at) + 1.0 / 86400.0)
          group by harness",
     )?;
-    let rows = statement.query_map(params![since, until], |row| {
+    let rows = statement.query_map(params![since, until, RUN_ASK_SECONDS], |row| {
         Ok((row.get::<_, String>(0)?, count(row, 1)?))
     })?;
     for row in rows {

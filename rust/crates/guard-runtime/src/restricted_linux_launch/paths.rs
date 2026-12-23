@@ -1,5 +1,6 @@
 //! Descriptor-rooted discovery without file reads, symlinks or hardlink aliases.
 use super::BoundaryResult as Result;
+use guard_command::restricted_pytest::venv_record::VenvRecords;
 use nix::dir::Dir;
 use nix::fcntl::{open, openat, AtFlags, OFlag};
 use nix::sys::stat::{fstatat, Mode};
@@ -10,6 +11,7 @@ use std::fs::File;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::time::Instant;
 
 const MAX_ENTRIES: usize = 240_000;
@@ -101,11 +103,91 @@ pub(super) fn collect(root: &Path, limit: usize, deadline: Instant) -> Result<Va
     ))
 }
 
-#[allow(clippy::unnecessary_cast)]
+/// Where one lenient subtree of a system folder began, so a subtree that would push the walk past
+/// its entry budget can be dropped whole instead of failing the folder.
+struct Checkpoint {
+    path: PathBuf,
+    depth: usize,
+    visited: usize,
+    grants: usize,
+    inserted: usize,
+}
+
+/// Forgets everything the walk added since `mark` and keeps `depth` frames on the stack.
+fn roll_back(
+    mark: Checkpoint,
+    stack: &mut Vec<Frame>,
+    visited: &mut usize,
+    buffered: &mut usize,
+    grants: &mut Vec<Grant>,
+    candidates: &mut Candidates,
+    inserted: &mut Vec<(String, PathBuf)>,
+) {
+    stack.truncate(mark.depth);
+    *visited = mark.visited;
+    *buffered = stack.iter().map(|frame| frame.names.len()).sum();
+    grants.truncate(mark.grants);
+    for (name, parent) in inserted.drain(mark.inserted..) {
+        if let Some(parents) = candidates.get_mut(&name) {
+            parents.remove(&parent);
+            if parents.is_empty() {
+                candidates.remove(&name);
+            }
+        }
+    }
+}
+
 pub(super) fn collect_with_candidates(
     root: &Path,
     limit: usize,
     deadline: Instant,
+) -> Result<(Vec<Grant>, Candidates)> {
+    let records = Mutex::default();
+    walk(root, limit, deadline, 0, limit, &[], &records)
+}
+
+/// Discovery for a system library folder. A subtree that would push the walk past `limit` is
+/// left ungranted as a whole, so a program cannot read a file in it, instead of the run failing
+/// for every command. `depth` is how many folders down the dropped subtree starts: 1 for the
+/// children of `root`, 2 when `root` only holds the system folders (for example `/usr/local`
+/// above `/usr/local/lib`). A subtree with more than `unit_limit` entries is dropped too, even
+/// when the folder as a whole fits, so a few huge vendor trees cannot crowd out the libraries a
+/// program loads from the plan's overall budget. Granting less never widens what the box can read. The workspace and
+/// the runtime folders a program needs still use `collect_with_candidates`, which fails when it
+/// cannot grant everything. A subtree holding a `required` path is never dropped.
+#[cfg(test)]
+pub(super) fn collect_system_with_candidates(
+    root: &Path,
+    limit: usize,
+    deadline: Instant,
+    depth: usize,
+    unit_limit: usize,
+    required: &[PathBuf],
+) -> Result<(Vec<Grant>, Candidates)> {
+    if depth == 0 || unit_limit == 0 {
+        return Err("Invalid Linux workspace discovery boundary.");
+    }
+    let records = Mutex::default();
+    walk(root, limit, deadline, depth, unit_limit, required, &records)
+}
+
+/// A subtree that holds, or is, a path the run cannot start without (an executable image, its
+/// loader, a runtime folder) is never dropped: the walk fails as a strict one would.
+fn needed(unit: &Path, required: &[PathBuf]) -> bool {
+    required.iter().any(|path| path.starts_with(unit))
+}
+
+/// The walk behind the collectors. `records` holds the package files this
+/// launch has verified: walks that run side by side share it and its bounds.
+#[allow(clippy::unnecessary_cast)]
+pub(super) fn walk(
+    root: &Path,
+    limit: usize,
+    deadline: Instant,
+    lenient_depth: usize,
+    unit_limit: usize,
+    required: &[PathBuf],
+    records: &Mutex<VenvRecords>,
 ) -> Result<(Vec<Grant>, Candidates)> {
     if !root.is_absolute() || limit == 0 || limit > MAX_ENTRIES {
         return Err("Invalid Linux workspace discovery boundary.");
@@ -135,18 +217,45 @@ pub(super) fn collect_with_candidates(
     let mut visited = 0;
     let mut grants = Vec::new();
     let mut candidates = Candidates::new();
-    while let Some(frame) = stack.last_mut() {
+    let mut inserted: Vec<(String, PathBuf)> = Vec::new();
+    let mut checkpoint: Option<Checkpoint> = None;
+    loop {
+        let unit_parent = lenient_depth > 0 && stack.len() == lenient_depth;
+        let Some(frame) = stack.last_mut() else {
+            break;
+        };
         if Instant::now() >= deadline {
             return Err(TIME_BUDGET);
         }
         let Some(owned) = frame.names.next() else {
             stack.pop();
+            if lenient_depth > 0 && stack.len() == lenient_depth {
+                checkpoint = None;
+            }
             continue;
         };
         let name = owned.as_c_str();
         buffered -= 1;
         visited += 1;
-        if visited > limit {
+        let over_unit = checkpoint
+            .as_ref()
+            .is_some_and(|mark| visited - mark.visited > unit_limit);
+        if visited > limit || over_unit {
+            if let Some(mark) = checkpoint.take() {
+                if needed(&mark.path, required) {
+                    return Err(ENTRY_BUDGET);
+                }
+                roll_back(
+                    mark,
+                    &mut stack,
+                    &mut visited,
+                    &mut buffered,
+                    &mut grants,
+                    &mut candidates,
+                    &mut inserted,
+                );
+                continue;
+            }
             return Err(ENTRY_BUDGET);
         }
         let path = frame
@@ -164,11 +273,19 @@ pub(super) fn collect_with_candidates(
         if protected(&path, root)? {
             continue;
         }
-        if kind == libc::S_IFLNK || (kind == libc::S_IFREG && metadata.st_nlink == 1) {
+        // Asked once: an environment's files are hashed against a bound.
+        #[allow(clippy::unnecessary_cast)]
+        let readable = kind == libc::S_IFREG
+            && (super::system_links::grantable(&path, metadata.st_nlink)
+                || records.lock().is_ok_and(|mut records| {
+                    records.verifies(&path, metadata.st_dev as u64, metadata.st_ino as u64)
+                }));
+        if kind == libc::S_IFLNK || readable {
             candidates
                 .entry(text.to_owned())
                 .or_default()
                 .insert(frame.path.clone());
+            inserted.push((text.to_owned(), frame.path.clone()));
         }
         if kind == libc::S_IFLNK {
             continue;
@@ -180,10 +297,51 @@ pub(super) fn collect_with_candidates(
                 metadata.st_dev as u64,
                 metadata.st_ino as u64,
             )?;
-            let frame = Frame::new(path, file, limit - visited - buffered, deadline)?;
-            buffered += frame.names.len();
-            stack.push(frame);
-        } else if kind == libc::S_IFREG && metadata.st_nlink == 1 {
+            let mark = Checkpoint {
+                path: if unit_parent {
+                    path.clone()
+                } else {
+                    PathBuf::new()
+                },
+                depth: lenient_depth,
+                visited,
+                grants: grants.len(),
+                inserted: inserted.len(),
+            };
+            let child_frame = match Frame::new(path, file, limit - visited - buffered, deadline) {
+                Ok(child_frame) => child_frame,
+                Err(ENTRY_BUDGET) if lenient_depth > 0 => {
+                    if !unit_parent {
+                        if let Some(mark) = checkpoint.take() {
+                            if needed(&mark.path, required) {
+                                return Err(ENTRY_BUDGET);
+                            }
+                            roll_back(
+                                mark,
+                                &mut stack,
+                                &mut visited,
+                                &mut buffered,
+                                &mut grants,
+                                &mut candidates,
+                                &mut inserted,
+                            );
+                            continue;
+                        }
+                        return Err(ENTRY_BUDGET);
+                    }
+                    if needed(&mark.path, required) {
+                        return Err(ENTRY_BUDGET);
+                    }
+                    continue;
+                }
+                Err(message) => return Err(message),
+            };
+            buffered += child_frame.names.len();
+            if unit_parent {
+                checkpoint = Some(mark);
+            }
+            stack.push(child_frame);
+        } else if readable {
             grants.push((path, metadata.st_dev as u64, metadata.st_ino as u64));
         }
     }

@@ -13,9 +13,11 @@ import { durableSiteGrantFields, parseTemporaryMcpApproval } from "../temporary-
 import type { McpConsequence, McpFact } from "./mcp-call-types";
 import type { McpEffectKind } from "./mcp-effects";
 import { codeOf, textOf } from "./mcp-input";
+import { parseCallFacts } from "../browser-call/browser-call-facts";
 import { driverArguments, parseCardFiles } from "../browser-call/browser-files";
 import { MASKED_VALUE, maskProseSecrets, maskScriptSecrets } from "./script-mask";
 import { cookieFacts } from "./browser-cookie-scope";
+import { parseBrowserSecret } from "./browser-secret";
 import { browserStepConsequence, parseBrowserStep } from "./browser-step";
 import { localTargetFacts } from "./browser-local-target";
 
@@ -200,6 +202,7 @@ export function parseBrowserCard(value: unknown): GuardBrowserCardV1 | null {
       input_length: lengthOrNull(detail.input_length),
       input_masked: detail.input_masked === true,
       ...parseCardFiles(detail),
+      ...parseCallFacts(detail),
     },
     risk_chips: [...new Set(chips)],
     provider_findings: parseProviderFindings(value.provider_findings),
@@ -207,8 +210,13 @@ export function parseBrowserCard(value: unknown): GuardBrowserCardV1 | null {
     choices: Array.isArray(value.choices) ? value.choices.filter((choice): choice is string => typeof choice === "string") : [],
     steps: [],
     step: parseBrowserStep(value.step),
+    secret: parseBrowserSecret(value.secret),
     if_you_allow: cardLineOrNull(value.if_you_allow, "If you allow: "),
     always_allow_label: cardLineOrNull(value.always_allow_label, "Always allow "),
+    user_request: cardLineOrNull(value.user_request, "You asked: "),
+    skips_browser_prompt: value.skips_browser_prompt === true,
+    runs_at: stringOrNull(value.runs_at),
+    site_unseen: cardLineOrNull(value.site_unseen, "Guard cannot see "),
   };
 }
 
@@ -307,30 +315,6 @@ export function browserSecretUploadConsequence(site: string | null): McpConseque
     tone: "danger",
     text: `Sends what looks like a key or sign-in file to ${site ?? "the page"}. Whoever receives it may be able to sign in as you, and it cannot be taken back once sent.`,
   };
-}
-
-/** Why a password entry's site may not be the one the person meant. */
-export type BrowserPasswordSiteDoubt = "left-granted-site" | "first-visit" | null;
-
-const PASSWORD_DOUBT_WHERE: Record<Exclude<BrowserPasswordSiteDoubt, null>, string> = {
-  "left-granted-site": "outside the site you allowed",
-  "first-visit": "a site this task only just reached",
-};
-
-/**
- * Typing into a password field. A look-alike sign-in page is the usual way an agent is tricked into
- * handing over a password, so the card leads with whose site receives it, and turns red when the
- * agent left the site the person allowed or reached the site only partway through the task.
- */
-export function browserPasswordEntryConsequence(site: string | null, doubt: BrowserPasswordSiteDoubt): McpConsequence {
-  const on = site ?? "this page";
-  if (doubt) {
-    return {
-      tone: "danger",
-      text: `Types into a password field on ${on}, ${PASSWORD_DOUBT_WHERE[doubt]}. If this is not the site you meant, whoever runs it gets what is typed and can sign in as you.`,
-    };
-  }
-  return { tone: "care", text: `Types into a password field on ${on}. What is typed goes to that site.` };
 }
 
 export function browserConsequence(

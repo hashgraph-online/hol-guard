@@ -28,6 +28,14 @@ pub(super) fn names_credential_path(model: &CanonicalCommandV1, cwd: &Path) -> b
             .is_none_or(|words| words.iter().any(|word| credential_pattern(word, cwd)))
 }
 
+/// Whether an unquoted wildcard or brace list in the shell script `text` could
+/// expand to a credential store, reading patterns against the workspace the
+/// script starts in. A pattern whose targets are unknown counts as one.
+pub(super) fn script_patterns_reach_credential(text: &str, workspace: &Path) -> bool {
+    shell_patterns(text)
+        .is_none_or(|words| words.iter().any(|word| credential_pattern(word, workspace)))
+}
+
 /// Whether a word the shell expands reaches a credential store. A wildcard
 /// reaches the command as the entries it matches, so each entry is checked.
 /// When the expansion cannot be read in full, or the word is a brace list,
@@ -296,7 +304,7 @@ fn brace_list(value: &str) -> bool {
         })
 }
 
-fn credential_operand(value: &str, cwd: &Path) -> bool {
+pub(super) fn credential_operand(value: &str, cwd: &Path) -> bool {
     if value.is_empty() || value.starts_with('-') {
         return false;
     }

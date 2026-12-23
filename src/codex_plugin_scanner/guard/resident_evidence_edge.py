@@ -29,6 +29,13 @@ def post_tool_edge_request_too_large(
     return len(json.dumps(envelope).encode("utf-8")) > max_request_bytes
 
 
+def writer_steps(phase: str, facts: tuple[bool, bool, bool]) -> list[str]:
+    """Use the packaged writer order even when only split submissions are available."""
+    from .hook_review.hook_fail_closed import EVIDENCE_DELIVERY
+
+    return next(steps for flags, steps in EVIDENCE_DELIVERY["writer"][phase] if tuple(flags) == facts)
+
+
 def _transport(
     client: ResidentEvidenceClient,
     phase: str,
@@ -44,7 +51,7 @@ def _transport(
     )
 
     plan = EVIDENCE_DELIVERY["writer"]
-    steps = next(steps for flags, steps in plan[phase] if tuple(flags) == facts)
+    steps = writer_steps(phase, facts)
     features = frozenset(runtime.capabilities.features) if runtime and runtime.capabilities is not None else frozenset()
     queued = False
     for step in steps:

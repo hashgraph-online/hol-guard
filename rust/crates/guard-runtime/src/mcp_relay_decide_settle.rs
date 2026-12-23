@@ -49,6 +49,8 @@ pub(super) fn settle(
     let mut approval = None;
     let mut remembered = false;
     let mut opened = None;
+    let mut acted = None;
+    let mut filled = None;
     let (blocked, outcome, source, policy_action) = match routed {
         Routed::Forward {
             source,
@@ -63,6 +65,8 @@ pub(super) fn settle(
             // A step Watch mode only observed was never allowed, so it lists nothing.
             let allowed = source != package_observe::OBSERVE_SOURCE;
             opened = resolved.opened.as_ref().filter(|_| allowed);
+            acted = resolved.live.as_ref();
+            filled = resolved.fill.as_ref().filter(|_| allowed);
             (None, "forward", source, policy_action)
         }
         Routed::Terminal { policy_action } => {
@@ -219,7 +223,16 @@ pub(super) fn settle(
                 if let Some(opened) = opened {
                     opened.remember();
                 }
-                Answer::Forward { ticket }
+                if let Some(acted) = acted {
+                    acted.acted_soon();
+                }
+                if let Some(filled) = filled {
+                    filled.approved(Path::new(&request.guard_home));
+                }
+                Answer::Forward {
+                    ticket,
+                    site_grant: page::granted_on_confirmed(decision),
+                }
             })
             .ok_or(EVIDENCE_FULL),
         Some(block) if policy_store.direct_evidence().offer(evidence) => Ok(block),
@@ -374,7 +387,10 @@ pub(super) fn settle_package(
                 .mcp_relay_pending()
                 .hold(evidence, Instant::now()),
         }
-        .map(|ticket| Answer::Forward { ticket })
+        .map(|ticket| Answer::Forward {
+            ticket,
+            site_grant: false,
+        })
         .ok_or(EVIDENCE_FULL),
         Some((message, data)) => {
             let offered = match reserved {

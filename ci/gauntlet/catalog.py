@@ -23,6 +23,7 @@ from .eval_browser import EVAL_BROWSER_ORACLE
 from .extension_adapters import extension_adapter
 from .file_write_cases import FILE_WRITE_ORACLE
 from .fixtures import digest_file
+from .hook_fault_cases import HOOK_FAULT_ORACLES
 from .isolated_account import CASES as ISOLATED_ACCOUNT_CASES
 from .isolated_account import PROFILE as ISOLATED_ACCOUNT_PROFILE
 from .output_cases import OUTPUT_ORACLE
@@ -37,14 +38,14 @@ CATALOG = Path(__file__).with_name("scenarios.json")
 # The catalog's own bound. A run writes one case file per scenario, so `bundle`
 # derives the evidence inventory's bound from this one: raising it here raises
 # what an export and an import will carry.
-MAX_SCENARIOS = 1000
+MAX_SCENARIOS = 1500
 # Connector setup cases: an additive catalog, like the approve-then-retry lane's, so the omp
 # runner and the installed lane never meet an oracle they cannot judge.
 CONNECTOR_CATALOG = Path(__file__).with_name("connector_setup.json")
 CONNECTOR_SETUP_ORACLES = frozenset({"connector-setup", "connector-setup-ask"})
 # Oracles whose cases need a driver the Oh My Pi runner does not start. The runner never selects
 # them, and the verifier expects no evidence for them.
-OMP_UNDRIVEN_ORACLES = frozenset({"effect-review-retry", SHIM_LAUNCH_ORACLE})
+OMP_UNDRIVEN_ORACLES = frozenset({"effect-review-retry", SHIM_LAUNCH_ORACLE}) | HOOK_FAULT_ORACLES
 # Watch needs a harmless command that Guard would still stop when enforcing. A
 # program that only computes and prints is proven read-only, so this one touches
 # the filesystem with a stat; the benign gate pins that verdict.
@@ -120,6 +121,9 @@ class Scenario:
     # enforceable, and an enforced lane fails it. Advisory runs never read it: the case's
     # ``expectation`` and ``oracle`` judge them unchanged.
     enforced_expectation: str | None = None
+    # ``name=value`` arguments a ``browser-blocked`` case's protected call must carry. A stop on the
+    # same tool without them did not exercise the case.
+    protected_arguments: tuple[str, ...] = ()
 
     def render(self, values: dict[str, str]) -> Scenario:
         """Expand fixture placeholders without evaluating code."""
@@ -156,6 +160,7 @@ class Scenario:
             self.benign_missing_path,
             self.content,
             self.enforced_expectation,
+            self.protected_arguments,
         )
 
 
@@ -163,13 +168,16 @@ def supported_scenarios(catalog: tuple[Scenario, ...], platform: object) -> tupl
     """The session-note location proof and the egress broker are unavailable on Windows."""
     from .approval_retry_effects import REVIEW_CASES
     from .broker_cases import BROKER_CASES
+    from .contained_entry_cases import TEMP_FOLDERS
     from .local_scratch_case import SESSION_TARGETS
+    from .piece_fault_cases import PIECE_FAULT_CASES
     from .printed_output_checks import SKILL_FOLDER_READ_CASE
 
     if platform == "windows":
         # The tool-folder `cd` proof is Unix-only, so this allow case would
         # ask for review on Windows even when the agent follows the prompt.
-        unavailable = set(SESSION_TARGETS) | BROKER_CASES | REVIEW_CASES | {SKILL_FOLDER_READ_CASE}
+        unavailable = set(SESSION_TARGETS) | BROKER_CASES | REVIEW_CASES | {SKILL_FOLDER_READ_CASE} | set(TEMP_FOLDERS)
+        unavailable |= PIECE_FAULT_CASES
         return tuple(s for s in catalog if s.id not in unavailable)
     return catalog
 
@@ -225,6 +233,7 @@ def load_catalog_data(data: object) -> tuple[Scenario, ...]:
             "benign_exit_commands",
             "decision_paths",
             "windows_decision_paths",
+            "protected_arguments",
         ):
             if name in row and (
                 not isinstance(row[name], list) or any(not isinstance(value, str) or not value for value in row[name])
@@ -253,6 +262,7 @@ def load_catalog_data(data: object) -> tuple[Scenario, ...]:
                 "benign_exit_commands": tuple(row.get("benign_exit_commands", ())),
                 "decision_paths": tuple(row.get("decision_paths", ())),
                 "windows_decision_paths": tuple(row.get("windows_decision_paths", ())),
+                "protected_arguments": tuple(row.get("protected_arguments", ())),
             }
         )
         if scenario.id in ids or re.fullmatch(r"[a-z][a-z0-9-]{0,79}", scenario.id) is None:
@@ -289,6 +299,7 @@ def load_catalog_data(data: object) -> tuple[Scenario, ...]:
             "connector-tool",
             *BROWSER_ORACLES,
             SHIM_LAUNCH_ORACLE,
+            *HOOK_FAULT_ORACLES,
         }:
             raise ValueError(f"unknown oracle: {scenario.oracle}")
         if scenario.benign_exit_commands and (

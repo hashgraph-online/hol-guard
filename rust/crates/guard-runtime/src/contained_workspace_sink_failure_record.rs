@@ -85,7 +85,7 @@ pub(super) enum Delivery {
 /// resident did with the record.
 pub(super) fn run_with(
     args: &[String],
-    mut send: impl FnMut(&Path, &[u8], Instant) -> Delivery,
+    send: impl FnMut(&Path, &[u8], Instant) -> Delivery,
 ) -> i32 {
     stage_clock::reset();
     let signals = super::process::Signals::install();
@@ -127,32 +127,44 @@ pub(super) fn run_with(
             run::forget(&arguments.guard_home, saved);
         }
     }
+    record_failure(&arguments, &mut seen, &failure, send)
+}
+
+/// Record `failure` with the resident, or save it for its writer, then
+/// print it: the exit code.
+pub(super) fn record_failure(
+    arguments: &Arguments,
+    seen: &mut Seen,
+    failure: &Failure,
+    mut send: impl FnMut(&Path, &[u8], Instant) -> Delivery,
+) -> i32 {
     let occurred_at = Timestamp::now_utc().isoformat();
+    name_the_site(&mut seen.diagnosis, failure);
     seen.failure_id = new_failure_id();
     seen.diagnosis.message_digest = Some(message_digest(failure.digest_text()));
     let state_base = arguments.guard_home.join(STATE_DIRECTORY);
     let deadline = Instant::now() + RECORD_BUDGET;
     let send_body = |seen: &Seen, send: &mut dyn FnMut(&Path, &[u8], Instant) -> Delivery| {
-        request(&arguments, seen, &failure).map_or(Delivery::Unconfirmed, |body| {
+        request(arguments, seen, failure).map_or(Delivery::Unconfirmed, |body| {
             send(&state_base, &body, deadline)
         })
     };
-    let mut delivery = send_body(&seen, &mut send);
+    let mut delivery = send_body(seen, &mut send);
     if delivery == Delivery::Refused {
         // An older resident refuses a diagnosis field it does not know, so a
         // refused record is offered once more without the digest, inside the
         // same budget. An unconfirmed send is not retried: the resident may
         // have queued it, and a second copy would be a second event.
         seen.diagnosis.message_digest = None;
-        delivery = send_body(&seen, &mut send);
+        delivery = send_body(seen, &mut send);
     }
     let recorded = delivery == Delivery::Queued;
     let note = if recorded {
         recording_note(true)
     } else {
-        saved_note(save(&arguments, &seen, &failure, occurred_at))
+        saved_note(save(arguments, seen, failure, occurred_at))
     };
-    print(&failure, Some(note))
+    print(failure, Some(note))
 }
 
 /// Save the record of a run authorized to start, before its command runs,
@@ -162,6 +174,7 @@ pub(super) fn started(arguments: &Arguments, seen: &mut Seen) {
         if let Some(kind) = &seen.kind {
             kind.clone_into(&mut run.kind);
         }
+        run.authorize(crate::contained_denial_collector::now_ms());
         seen.run_saved = run::record(&arguments.guard_home, run);
     }
 }
@@ -208,11 +221,28 @@ fn save(arguments: &Arguments, seen: &Seen, failure: &Failure, occurred_at: Stri
     )
 }
 
+/// Put the refusal site on the diagnosis's cause, ahead of the authority ask's own code when it
+/// has one, so the recorded event says which of the shared-code refusals fired.
+pub(super) fn name_the_site(diagnosis: &mut Diagnosis, failure: &Failure) {
+    if let Some(site) = failure.site {
+        diagnosis.cause = Some(match diagnosis.cause.take() {
+            Some(cause) => format!("{site}:{cause}"),
+            None => site.to_owned(),
+        });
+    }
+}
+
 /// Print `failure` and the note on its record; `None` when there was
 /// nowhere to record it.
 pub(super) fn print(failure: &Failure, note: Option<&str>) -> i32 {
     let mut stderr = std::io::stderr().lock();
     let _ = writeln!(stderr, "{}: {}", failure.reason, failure.message);
+    if let Some(site) = failure.site {
+        let _ = writeln!(stderr, "Cause: {site}");
+        if let Some(sentence) = super::causes::sentence(site) {
+            let _ = writeln!(stderr, "{sentence}");
+        }
+    }
     if let Some(note) = note {
         let _ = writeln!(stderr, "{note}");
     }
@@ -255,16 +285,17 @@ pub(super) fn request(arguments: &Arguments, seen: &Seen, failure: &Failure) -> 
 }
 
 impl Failure {
-    /// A failure whose message is `site: detail`, where only `site` is fixed.
-    pub(super) fn at_site(reason: &str, site: String, detail: impl std::fmt::Display) -> Self {
-        let mut failure = Self::new(reason, format!("{site}: {detail}"));
-        failure.site = Some(site);
+    /// A failure whose message is `fixed: detail`, where only `fixed` never
+    /// changes.
+    pub(super) fn at_site(reason: &str, fixed: String, detail: impl std::fmt::Display) -> Self {
+        let mut failure = Self::new(reason, format!("{fixed}: {detail}"));
+        failure.fixed_part = Some(fixed);
         failure
     }
 
-    /// The text a diagnosis digests: the fixed site when there is one.
+    /// The text a diagnosis digests: the fixed part when there is one.
     fn digest_text(&self) -> &str {
-        self.site.as_deref().unwrap_or(&self.message)
+        self.fixed_part.as_deref().unwrap_or(&self.message)
     }
 }
 

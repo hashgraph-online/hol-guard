@@ -11,10 +11,10 @@ from pathlib import Path
 from typing import Any
 
 from codex_plugin_scanner.guard.approvals import queue_blocked_approvals
-from codex_plugin_scanner.guard.mcp_tool_calls import build_tool_call_artifact
 from codex_plugin_scanner.guard.models import GuardArtifact, HarnessDetection
 from codex_plugin_scanner.guard.runtime.mcp_protection import build_mcp_server_identity
 from codex_plugin_scanner.guard.store import GuardStore
+from tests.legacy_mcp_driver.legacy_tool_calls import build_tool_call_artifact
 
 SERVER = "playwright"
 

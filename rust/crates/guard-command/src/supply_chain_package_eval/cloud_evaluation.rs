@@ -196,7 +196,7 @@ impl CloudContext<'_> {
         let outage = super::cloud_failures::refresh_outage_as_validation(error);
         let error = outage.as_ref().unwrap_or(error);
         match error {
-            EvalError::Validation(reason) => {
+            EvalError::Validation(reason) | EvalError::HttpStatus(429, reason) => {
                 if self.can_fallback_from_cloud_failure() {
                     let (code, message) = super::cloud_failures::auth_failure_reason(reason, true);
                     return (None, Some(cloud_fallback_reason(code, &message)));

@@ -16,7 +16,7 @@ use std::collections::{HashMap, HashSet};
 mod lex;
 #[path = "chain_literals_loop.rs"]
 mod loops;
-use lex::{identifier, items, names_variable, opaque, tokenize, Token};
+use lex::{identifier, items, names_variable, opaque, spelled, tokenize, Token};
 #[path = "chain_literals_inert.rs"]
 pub(crate) mod inert;
 #[path = "chain_literals_launch.rs"]
@@ -24,10 +24,12 @@ pub(super) mod launch;
 use launch::{launches_as_judged, reviewed};
 #[path = "chain_literals_exit_status.rs"]
 mod exit_status;
-use exit_status::{bindable, Receives};
+use exit_status::{bind, bindable, Receives};
 #[path = "chain_literals_expand.rs"]
 pub(crate) mod expand;
 use expand::ReplacementBudget;
+#[path = "chain_literals_fixed.rs"]
+pub(super) mod fixed;
 #[path = "chain_literals_home.rs"]
 mod home;
 #[path = "chain_literals_pwd.rs"]
@@ -72,7 +74,7 @@ const PRECOMMANDS: &str = "- command nocorrect noglob";
 /// They are never substituted.
 const SPECIAL_NAMES: &str = "ALIASES ARGC ARGV AUTO_RESUME BAUD BROWSER BUFFER BUILTINS CDPATH \
     COLUMNS COMMANDS COPROC CPUTYPE CURSOR DIRSTACK EDITOR EGID ENV ERRNO ERRNOS EUID FIGNORE \
-    FPATH FUNCTIONS GALIASES GID GLOBIGNORE GROUPS HOME HOST HOSTNAME HOSTTYPE IFS INPUTRC \
+    FPATH FUNCTIONS GALIASES GID GLOBIGNORE GROUPS HOME HOSTNAME HOSTTYPE IFS INPUTRC \
     JOBDIRS JOBSTATES JOBTEXTS KEYMAP KEYMAPS KEYTIMEOUT KILLRING LANG LANGINFO LBUFFER \
     LESSCLOSE LESSOPEN LINENO LINES LISTMAX LOGNAME MACHTYPE MAIL MAILCHECK MAILPATH MANPATH \
     MAPFILE MATCH MBEGIN MEND MODULE_PATH MODULES NAMEDDIRS NULLCMD NUMERIC OLDPWD OPTARG OPTERR \
@@ -86,6 +88,15 @@ const SPECIAL_PREFIXES: &str = "ANTHROPIC_ AWS_ AZURE_ BASH CARGO CLAUDE CLOUDSD
     DIS_ DOCKER_ DYLD_ EPOCH FUNC GCLOUD_ GH_ GIT GO GOOGLE_ GUARD_ HIST HOL_ JAVA_ KUBE LC_ LD_ \
     NODE_ NPM_ OPENAI_ PERL PIP_ PROMPT PS PYTHON REPORT RPROMPT RPS RUBY RUST SPROMPT SSH_ SUDO_ \
     TERM XDG_ ZCURSES_ ZLE ZSH";
+
+/// Names scripts give the parts of a remote login. OpenSSH reads none of them:
+/// what it takes from the environment is `SSH_ASKPASS`, `SSH_ASKPASS_REQUIRE`,
+/// `SSH_AUTH_SOCK` and its helper programs, which stay refused by the prefix.
+/// So `SSH_OPTS="-o BatchMode=yes"; ssh $SSH_OPTS web-1` is read with the
+/// options written out, and a rule that owns one of them still applies. A bare
+/// `OPTS` is no program's setting either.
+const REMOTE_LOGIN_NAMES: &str = "OPTS SSH_ARGS SSH_CMD SSH_DEST SSH_FLAGS SSH_HOST SSH_KEY \
+    SSH_OPTIONS SSH_OPTS SSH_PORT SSH_SERVER SSH_TARGET SSH_USER";
 
 const CREDENTIAL_MARKERS: &str = "API_KEY AUTH CREDENTIAL PASSWD PASSWORD PRIVATE_KEY PROXY \
     SECRET TOKEN";
@@ -222,6 +233,9 @@ fn project(
         .filter(|_| context.shell_home_matches && !git_floor)
         .and_then(|home| home::project(base, home));
     let base = homed.as_deref().unwrap_or(base);
+    // `$$` and `$PPID` after the `-p` of `ps` each select one process.
+    let pid = inert::shell_pid::project(base);
+    let base = pid.as_deref().unwrap_or(base);
     // A substitution that reads `$PWD` or `$HOME` (`t=$(head -1 "$PWD/a")`)
     // opens once those name the literal directory they expand to.
     let reopened = (opened.is_none() && base != command)
@@ -235,7 +249,13 @@ fn project(
     if budget.exhausted() {
         return raw;
     }
-    let Some(substituted) = substituted.or(reopened).or(homed).or(directory).or(opened) else {
+    let Some(substituted) = substituted
+        .or(reopened)
+        .or(pid)
+        .or(homed)
+        .or(directory)
+        .or(opened)
+    else {
         return raw;
     };
     let projected_payload = super::payload_with_command(payload, &command, &substituted);
@@ -251,11 +271,19 @@ fn project(
         "review" | "require-reapproval"
             if unevaluated && projected.reason_code != EVALUATION_FAILED =>
         {
+            // The launch reader declined the text for a protected path in a
+            // variable. Written out, only a rule that names it may answer.
+            if projected.reason_code == "native_command_review_required"
+                && crate::native_command_controls::launch_text_hides_a_protected_path(&command)
+            {
+                return raw;
+            }
             projected
         }
-        // The sandbox would launch the raw text, which was never judged.
-        "sandbox-required" if unevaluated => reviewed(projected),
-        _ => raw,
+        // Required containment cannot launch this raw shape. Preserve the
+        // original refusal rather than offering uncontained approval.
+        "sandbox-required" if unevaluated => raw,
+        _ => timeout::name_budget_hold(raw, &projected),
     }
 }
 
@@ -291,6 +319,8 @@ fn substitute_in(
     let list = items(&tokens)?;
     let assigned: HashSet<String> = list
         .iter()
+        // `echo rc=$?` prints its words and sets no name.
+        .filter(|(stages, _)| !loops::only_prints(&spelled(&chars, &stages[0]), stages.len() > 1))
         .flat_map(|(stages, _)| stages.iter().flatten())
         .filter_map(|&(start, end)| assignment(&chars[start..end]).map(|(name, _)| name))
         .collect();
@@ -302,7 +332,7 @@ fn substitute_in(
     // Where each word starts that its command only prints.
     let mut printed: HashSet<usize> = HashSet::new();
     let mut first_in_list = true;
-    let mut constructs = loops::Constructs::default();
+    let mut constructs = loops::Constructs::over(&chars, &list);
     let mut sealed_rest = false;
     // The bindings of each pass while a loop over plain words is open.
     let mut passes: Vec<HashMap<String, Binding>> = Vec::new();
@@ -319,15 +349,18 @@ fn substitute_in(
         }
         let piped = stages.len() > 1;
         let mut assigns_only = false;
-        let texts: Vec<String> = stages[0]
-            .iter()
-            .map(|&(start, end)| chars[start..end].iter().collect())
-            .collect();
+        let texts = spelled(&chars, &stages[0]);
         let assigns = stages
             .iter()
             .flatten()
-            .any(|&(start, end)| assignment(&chars[start..end]).is_some());
+            .any(|&(start, end)| assignment(&chars[start..end]).is_some())
+            && !loops::only_prints(&texts, piped);
         let keyed = constructs.item(&texts, piped, assigns)?;
+        for name in constructs.forgotten() {
+            for seen in passes.iter_mut().chain([&mut bindings]) {
+                seen.remove(&name);
+            }
+        }
         if constructs.closed() {
             passes.clear();
         }
@@ -377,11 +410,15 @@ fn substitute_in(
                     Some(value)
                 });
                 let known = value.as_deref().is_some_and(|value| bindable(&name, value));
-                bind(&mut bindings, name.clone(), value, first_in_list)?;
+                for seen in passes.iter_mut().chain([&mut bindings]) {
+                    bind(seen, name.clone(), value.clone(), first_in_list)?;
+                }
                 names.extend(known.then_some(name));
             }
-            // A literal value cannot fail to assign.
-            if names.len() == words.len() {
+            constructs.saved(&names);
+            // A literal value cannot fail to assign. An item that also opens
+            // or continues a construct stays, for its keyword does.
+            if names.len() == words.len() && skip == 0 {
                 candidates.push((position, names));
                 assigns_only = true;
             }
@@ -454,7 +491,8 @@ fn substitute_in(
                         }) {
                             return None;
                         }
-                        sealed |= opaque(&word);
+                        // `[` naming the command is the builtin, as `test` is.
+                        sealed |= opaque(&word) && !(offset == 0 && word == "[");
                     }
                     printed.extend((receives == Receives::Text).then_some(start));
                     if let Some(text) = text {
@@ -471,7 +509,8 @@ fn substitute_in(
             }
             // A prefix setting may outlive its command (POSIX special
             // builtins, zsh's last pipeline stage); stop trusting the name.
-            for stage in &stages {
+            for (index, stage) in stages.iter().enumerate() {
+                let stage = &stage[if index == 0 { skip } else { 0 }..];
                 for &(start, end) in stage {
                     let text = exit_status::printed(&chars, stage, start);
                     if let Some((name, _)) = assignment(&chars[start..end]).filter(|_| !text) {
@@ -516,31 +555,6 @@ fn substitute_in(
     (out.len() <= MAX_COMMAND_CHARS).then_some(out)
 }
 
-fn bind(
-    bindings: &mut HashMap<String, Binding>,
-    name: String,
-    value: Option<String>,
-    unconditional: bool,
-) -> Option<()> {
-    match value.filter(|value| bindable(&name, value)) {
-        Some(value) => {
-            let exit_status = value == exit_status::EXIT_STATUS;
-            bindings.insert(
-                name,
-                Binding {
-                    value: if exit_status { "0".to_owned() } else { value },
-                    exit_status,
-                    unconditional,
-                },
-            );
-        }
-        None => {
-            bindings.remove(&name);
-        }
-    }
-    Some(())
-}
-
 /// `NAME=VALUE` with an unquoted name: the name, and the value when it is a
 /// plain literal (bare, or wholly single- or double-quoted). Appends,
 /// subscripts and other near-assignments refuse the command.
@@ -582,9 +596,10 @@ pub(crate) fn ordinary_name(name: &str) -> bool {
     name != "_"
         && name.len() <= 64
         && !listed(SPECIAL_NAMES, &upper)
-        && !SPECIAL_PREFIXES
-            .split_ascii_whitespace()
-            .any(|prefix| upper.starts_with(prefix))
+        && (listed(REMOTE_LOGIN_NAMES, &upper)
+            || !SPECIAL_PREFIXES
+                .split_ascii_whitespace()
+                .any(|prefix| upper.starts_with(prefix)))
         && !CREDENTIAL_MARKERS
             .split_ascii_whitespace()
             .any(|marker| shell_variable::author_names::carries_marker(&upper, marker))

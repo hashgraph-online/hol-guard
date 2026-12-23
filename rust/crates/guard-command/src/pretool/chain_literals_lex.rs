@@ -155,6 +155,14 @@ fn expansion_end(chars: &[char], index: usize) -> Option<usize> {
 /// A pipeline stage's words as `(start, end)` spans.
 pub(super) type Stage = Vec<(usize, usize)>;
 
+/// The words of `stage` as the text spells them.
+pub(super) fn spelled(chars: &[char], stage: &[(usize, usize)]) -> Vec<String> {
+    stage
+        .iter()
+        .map(|&(start, end)| chars[start..end].iter().collect())
+        .collect()
+}
+
 /// `(stages, separator)` for each `&&` / `;` list item; a trailing `;` is
 /// allowed, an empty item or stage is not.
 pub(super) fn items(tokens: &[Token]) -> Option<Vec<(Vec<Stage>, Token)>> {

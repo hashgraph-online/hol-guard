@@ -666,24 +666,6 @@ def native_context_digest(
 _UNBOUND_PREFIX = "guard-context-unbound:"
 
 
-def context_mcp_launch_environment(
-    inherited: Mapping[str, str],
-    configured: Mapping[str, str],
-    *,
-    guard_home: Path | None = None,
-) -> dict[str, str]:
-    """Transport native MCP child environment selection; no fallback."""
-    result = native_context_digest(
-        "mcp_launch_environment",
-        {"inherited": dict(inherited), "configured": dict(configured)},
-        guard_home=_resolve_digest_home(guard_home),
-    )
-    values = result.get("mcp_launch_environment") if isinstance(result, dict) else None
-    if not isinstance(result, dict) or result.get("status") != "ok" or not isinstance(values, dict):
-        raise _unavailable("native_mcp_launch_environment_unavailable")
-    return values
-
-
 def _ambient_launch_environment(launch_env: Mapping[str, str] | None) -> dict[str, str]:
     """Mirror `launch_env if launch_env is not None else os.environ`.
 
@@ -696,36 +678,6 @@ def _ambient_launch_environment(launch_env: Mapping[str, str] | None) -> dict[st
     """
 
     return dict(launch_env) if launch_env is not None else dict(os.environ)
-
-
-def context_runtime_executable_identity(
-    command: object,
-    *,
-    search_path: str | None = None,
-    cwd: Path | None = None,
-    home_dir: Path | None = None,
-    require_executable: bool = True,
-    guard_home: Path | None = None,
-) -> dict[str, Any]:
-    """Resolve and content-bind an executable through native authority; no fallback."""
-    result = native_context_digest(
-        "runtime_executable_identity",
-        {
-            "command": command if command is None or isinstance(command, (str, int, float, bool, list, dict)) else None,
-            # The in-process reference resolved a bare command with
-            # `shutil.which(..., path=search_path or os.environ["PATH"])`; the
-            # resident cannot see the ambient PATH, so fall back here.
-            "search_path": search_path if search_path is not None else os.environ.get("PATH"),
-            "cwd": str(cwd) if cwd is not None else None,
-            "home_dir": str(home_dir) if home_dir is not None else None,
-            "require_executable": require_executable,
-        },
-        guard_home=_resolve_digest_home(guard_home),
-    )
-    identity = result.get("runtime_identity") if isinstance(result, dict) else None
-    if not isinstance(result, dict) or result.get("status") != "ok" or not isinstance(identity, dict):
-        raise _unavailable("native_runtime_executable_identity_unavailable")
-    return identity
 
 
 def context_guard_run_launch_plans(
@@ -834,39 +786,6 @@ def context_runtime_launch_identity(
     return identity
 
 
-def context_runtime_launch_identity_matches(
-    expected_identity: Mapping[str, object],
-    command: object,
-    *,
-    args: Sequence[object] = (),
-    structured_command: bool = False,
-    direct_executable: bool = False,
-    search_path: str | None = None,
-    cwd: Path | None = None,
-    launch_env: Mapping[str, str] | None = None,
-    guard_home: Path | None = None,
-) -> bool:
-    """`runtime_launch_identity_matches` — rebuild current identity natively and compare."""
-    result = native_context_digest(
-        "runtime_launch_identity_matches",
-        {
-            "expected_identity": dict(expected_identity),
-            "command": command if command is None or isinstance(command, (str, int, float, bool, list, dict)) else None,
-            "args": list(args),
-            "structured_command": structured_command,
-            "direct_executable": direct_executable,
-            "search_path": search_path,
-            "cwd": str(cwd) if cwd is not None else None,
-            "launch_env": _ambient_launch_environment(launch_env),
-        },
-        guard_home=_resolve_digest_home(guard_home),
-    )
-    verdict = result.get("runtime_identity_match") if isinstance(result, dict) else None
-    if not isinstance(result, dict) or result.get("status") != "ok" or not isinstance(verdict, bool):
-        raise _unavailable("native_runtime_launch_identity_matches_unavailable")
-    return verdict
-
-
 def context_runtime_launch_identity_projection(
     identity: Mapping[str, object],
     *,
@@ -895,44 +814,6 @@ def context_runtime_launch_identity_projection(
             raise _unavailable("native_runtime_launch_identity_projection_unavailable")
         resolved_argv = tuple(argv)
     return reusable, executable, resolved_argv
-
-
-def context_mcp_tool_catalog_fingerprint(
-    entries: Sequence[tuple[str, Mapping[str, object]]] | Mapping[str, Mapping[str, object]],
-    *,
-    state: str,
-    version: str = "mcp-advertised-tool-catalog-v2",
-    guard_home: Path | None = None,
-) -> tuple[str | None, dict[str, dict[str, object]] | None]:
-    """Canonical tools/list fingerprint + normalized page — no fallback.
-
-    ``entries`` accepts either a ``name → definition`` mapping or a sequence
-    of ``(name, definition)`` pairs; the latter preserves duplicate names so
-    the native validator can reject them the same way the raw ``tools`` page
-    boundary does. Returns ``(fingerprint, page)``: ``fingerprint`` is ``None``
-    when the canonical document can't be serialized (Python ``json.dumps``
-    ``allow_nan=False`` raises; ``None`` mirrors that failure) and ``page`` is
-    ``None`` for any malformed payload (mirrors
-    ``_normalized_tools_catalog_page``).
-    """
-    if isinstance(entries, Mapping):
-        wire_entries = [[name, definition] for name, definition in entries.items()]
-    else:
-        wire_entries = [[name, dict(definition)] for name, definition in entries]
-    result = native_context_digest(
-        "mcp_tool_catalog_fingerprint",
-        {"entries": wire_entries, "state": state, "version": version},
-        guard_home=_resolve_digest_home(guard_home),
-    )
-    if not isinstance(result, dict) or result.get("status") != "ok":
-        raise _unavailable("native_mcp_tool_catalog_fingerprint_unavailable")
-    digest = result.get("digest")
-    page = result.get("tool_catalog")
-    if digest is not None and (not isinstance(digest, str) or not digest):
-        raise _unavailable("native_mcp_tool_catalog_fingerprint_unavailable")
-    if page is not None and not isinstance(page, dict):
-        raise _unavailable("native_mcp_tool_catalog_fingerprint_unavailable")
-    return digest, page
 
 
 def context_package_evidence(
@@ -982,30 +863,6 @@ def _record_refusal(result: object) -> None:
         _digest_failed(code)
 
 
-_MCP_RISK_CATEGORIES = frozenset(
-    {
-        "filesystem_access",
-        "command_execution",
-        "destructive_mutation",
-        "outbound_network",
-        "privileged_system_mutation",
-        "secret_access",
-        "tool_schema_mismatch",
-        "browser_navigation",
-        "browser_inspection",
-        "browser_interaction",
-        "browser_transfer",
-        "browser_privileged",
-        "browser_external_domain",
-        "browser_shared_profile",
-        "browser_sensitive_surface",
-        "browser_guard_origin",
-        "browser_lookalike_site",
-        "browser_special_address",
-    }
-)
-
-
 def context_mcp_redact_json(value: object) -> object:
     """stdio `_redact_json` parity for recorded MCP traffic; terminal on failure."""
     fields = json.loads(json.dumps({"material": value}))
@@ -1026,11 +883,8 @@ __all__ = [
     "context_digest_guard_home",
     "context_mcp_identity",
     "context_mcp_redact_json",
-    "context_mcp_tool_catalog_fingerprint",
     "context_package_evidence",
-    "context_runtime_executable_identity",
     "context_runtime_launch_identity",
-    "context_runtime_launch_identity_matches",
     "context_runtime_launch_identity_projection",
     "native_context_digest",
     "reset_context_digest_budget",

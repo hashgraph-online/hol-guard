@@ -49,9 +49,13 @@ def _load_contract() -> dict[str, Any]:
 _CONTRACT: Final = _load_contract()
 LIBRARY_REFUSALS: Final[dict[str, Any]] = _CONTRACT["library_refusals"]
 WORKSPACE_STEPS: Final[dict[str, Any]] = _CONTRACT["workspace_steps"]
-EVIDENCE_DELIVERY: Final[dict[str, Any]] = _CONTRACT["evidence_delivery"]
+EVIDENCE_DELIVERY: Final[dict[str, Any]] = json.loads(
+    ENVELOPES_CONTRACT_PATH.with_name("hook-evidence-delivery.v1.json").read_text(encoding="utf-8")
+)
 PAUSE_DELIVERY: Final[dict[str, Any]] = _CONTRACT["review_pause_delivery"]
-OFFLINE_AVAILABILITY: Final[dict[str, Any]] = _CONTRACT["offline_availability"]
+OFFLINE_AVAILABILITY: Final[dict[str, Any]] = json.loads(
+    ENVELOPES_CONTRACT_PATH.with_name("hook-offline-availability.v1.json").read_text(encoding="utf-8")
+)
 CURSOR_FROZEN: Final[dict[str, tuple[str, int]]] = {
     name: (output, code) for name, (output, code) in _CONTRACT["cursor_frozen"].items()
 }

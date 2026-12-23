@@ -1,5 +1,7 @@
 //! The private namespace launcher executes only the fixed, hash-bound plan.
 #[cfg(target_os = "linux")]
+mod approved_images;
+#[cfg(target_os = "linux")]
 mod argv;
 #[cfg(target_os = "linux")]
 mod json;
@@ -8,15 +10,23 @@ mod mounts;
 #[cfg(target_os = "linux")]
 mod plan;
 mod socket;
+#[cfg(unix)]
+mod system_links;
 type BoundaryResult<T> = Result<T, &'static str>;
 #[cfg(target_os = "linux")]
 mod admission;
 #[cfg(all(test, target_os = "linux"))]
 mod alias_tests;
 #[cfg(all(test, target_os = "linux"))]
+mod borrowed_packages_tests;
+#[cfg(all(test, target_os = "linux"))]
 mod boundary_tests;
 #[cfg(target_os = "linux")]
 mod capabilities;
+#[cfg(target_os = "linux")]
+mod device_tree;
+#[cfg(any(target_os = "linux", all(test, unix)))]
+mod discovery;
 #[cfg(unix)]
 mod elf;
 #[cfg(unix)]
@@ -37,6 +47,17 @@ mod prepare;
 mod read;
 #[cfg(all(test, target_os = "linux"))]
 mod tests;
+
+/// The step a launch preparation was in when its budget ran out.
+#[cfg(target_os = "linux")]
+pub(crate) fn budget_spent_code() -> &'static str {
+    prepare::budget_spent_code()
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn budget_spent_code() -> &'static str {
+    crate::request_context_op::BUDGET_EXCEEDED
+}
 
 pub(crate) fn evaluate(
     operation: &str,
@@ -126,8 +147,14 @@ fn reply(result: BoundaryResult<serde_json::Value>) -> serde_json::Value {
 
 #[cfg(target_os = "linux")]
 fn enter(digest: &str) -> plan::Result<()> {
-    pipeline::enter(read::load(digest)?)
+    let mut plan = read::load(digest)?;
+    // Only after the plan loads, which it does only inside the launch namespace.
+    plan.shared_memory = Some(device_tree::seal()?);
+    pipeline::enter(plan)
 }
+
+/// The launch helper's first line when it could not enforce the boundary.
+pub(crate) const REFUSED_LINE: &str = "HOL Guard could not enforce the validated Linux execution boundary. Execution was not started.";
 
 pub(crate) fn launch(digest: &str) -> i32 {
     #[cfg(target_os = "linux")]
@@ -137,8 +164,10 @@ pub(crate) fn launch(digest: &str) -> i32 {
         let _ = digest;
         Err("Unsupported Linux boundary.")
     };
-    if result.is_err() {
-        crate::runtime_output::stderr_line(format_args!("HOL Guard could not enforce the validated Linux execution boundary. Execution was not started."));
+    if let Err(reason) = result {
+        crate::runtime_output::stderr_line(format_args!("{REFUSED_LINE}"));
+        // The reason is a fixed sentence, never a path or an argument, so it is safe to show.
+        crate::runtime_output::stderr_line(format_args!("Boundary check failed: {reason}"));
     }
     126
 }

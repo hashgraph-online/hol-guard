@@ -197,7 +197,7 @@ fn clean_is_dry_run(rest: &[&str]) -> bool {
 }
 
 /// Whether `argv` (a git invocation, starting at `git`) discards work.
-fn discards_work(argv: &[String]) -> bool {
+pub(in crate::pretool) fn discards_work(argv: &[String]) -> bool {
     let mut words = argv.iter().skip(1).map(String::as_str);
     let subcommand = loop {
         let Some(word) = words.next() else {
@@ -293,6 +293,42 @@ pub(super) fn spells_destructive_git(code: &str) -> bool {
     })
 }
 
+/// One shell redirection with its target on the same line: `>out.log`,
+/// `2>&1`, `&>> log`, `>| log`, `< input`.
+static REDIRECTION: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?:&>>?|[0-9]*(?:<<<|<<-?|<>|<&|<|>>|>&|>\||>))[ \t]*[^\s;&|()<>`]*").unwrap()
+});
+
+/// Whether the shell script `text` runs a git command that discards work, or
+/// removes a repository's `.git` directory. The command counts wherever it
+/// stands on its line, so one behind `if`, `env` or an assignment is found; a
+/// message that only mentions it is read as running it, which keeps a review.
+pub(in crate::pretool) fn shell_text_spells_destructive_git(text: &str) -> bool {
+    let text = text.replace("\\\n", "");
+    // Read once with quoted words kept whole and once with every quote gone,
+    // which also reads the command a nested `sh -c '...'` is handed.
+    let unquoted = text.replace(['\'', '"', '\\'], "");
+    // The shell takes redirections out of the arguments, wherever they stand,
+    // so `git reset --hard>out.log` is also read with them removed.
+    let views = [
+        REDIRECTION.replace_all(&text, " ").into_owned(),
+        REDIRECTION.replace_all(&unquoted, " ").into_owned(),
+        text,
+        unquoted,
+    ];
+    spells_destructive_git(&views[2])
+        || views.iter().any(|text| {
+            text.split(['&', '|', ';', '\n', '(', ')', '{', '}', '`'])
+                .map(shell_words)
+                .any(|words| {
+                    (0..words.len()).any(|at| {
+                        let argv = &words[at..];
+                        removes_git_directory(argv) || (is_git(&argv[0]) && discards_work(argv))
+                    })
+                })
+        })
+}
+
 /// Inline source given to an interpreter the shared program reader does not
 /// model (`ruby -e`, `perl -e`, `php -r`).
 pub(super) fn other_inline_sources(
@@ -328,16 +364,39 @@ pub(super) fn other_inline_sources(
 }
 
 fn programs_spell_destructive_git(model: &CanonicalCommandV1, context: PathContext<'_>) -> bool {
+    programs_spell(model, context, &spells_destructive_git)
+}
+
+/// Whether an inline program of `model` spells a `git worktree add`, which
+/// starts the repository's checkout hook as the typed command does.
+pub(in crate::pretool) fn programs_add_a_worktree(
+    model: &CanonicalCommandV1,
+    context: PathContext<'_>,
+) -> bool {
+    programs_spell(model, context, &|code| {
+        spelled_commands(code).iter().any(|argv| {
+            argv.first().is_some_and(|word| is_git(word))
+                && argv.windows(2).any(|pair| pair == ["worktree", "add"])
+        })
+    })
+}
+
+/// Whether `spells` finds something in the source of an inline program.
+fn programs_spell(
+    model: &CanonicalCommandV1,
+    context: PathContext<'_>,
+    spells: &dyn Fn(&str) -> bool,
+) -> bool {
     let modeled = assess_programs(model, context, false).iter().any(|found| {
         found.sources.iter().any(|source| match found.language {
-            Some(language) => spells_destructive_git(&without_comments(language, source)),
-            None => spells_destructive_git(source),
+            Some(language) => spells(&without_comments(language, source)),
+            None => spells(source),
         })
     });
     modeled
         || other_inline_sources(model, context)
             .iter()
-            .any(|source| spells_destructive_git(source))
+            .any(|source| spells(source))
 }
 
 /// Whether an inline program the POSIX shell text `command` launches spells a

@@ -244,7 +244,12 @@ _GUARD_STOPPED = -32001
 # Without "ask" a reviewed call is blocked with no row to approve (the safe-alternative default).
 # The default "prompt" mode asks for a native prompt the MCP relay cannot raise,
 # so every call would be stopped with no decision; the Gauntlet browser config sets "enforce" too.
-REVIEW = 'mode = "enforce"\nblocked_request_mode = "ask"\n\n[risk_actions]\nmcp_dangerous_tool = "review"\n'
+# The check asks about six other sites in one session. That is more than the default ask cap of
+# five, which would pause the session part way through.
+REVIEW = (
+    'mode = "enforce"\nblocked_request_mode = "ask"\nbrowser_ask_cap = 100\n\n'
+    '[risk_actions]\nmcp_dangerous_tool = "review"\n'
+)
 
 
 class Browser:

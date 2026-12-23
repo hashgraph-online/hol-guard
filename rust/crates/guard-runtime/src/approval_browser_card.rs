@@ -11,18 +11,23 @@ use serde_json::{Map, Value};
 use guard_command::browser_action_project::{
     project_screened_browser_action, BrowserProjection, BrowserProjectionContext,
 };
+use guard_command::browser_call_facts::{call_facts, CallPlaces};
 use guard_command::browser_card::browser_card;
 use guard_command::browser_driver_match::{match_browser_driver, BrowserToolCallIdentity};
 use guard_command::browser_first_party_drivers::first_party_browser_drivers;
 use guard_command::browser_hook_mcp::cursor_hook_server;
 use guard_command::browser_upload_files::upload_files_marking;
 use guard_contracts::{
-    BrowserCardProviderFindingV1, BrowserCardRequestV1, BrowserInputPreviewClassV1, BrowserVerbV1,
+    BrowserCardProviderFindingV1, BrowserCardRequestV1, BrowserInputPreviewClassV1,
+    BrowserSecretKindV1, BrowserVerbV1,
 };
 
 /// The cached provider rows for one origin. The approval read model passes the provider cache;
 /// a caller without one passes a closure that lists nothing.
 pub(crate) type ProviderRows<'a> = &'a dyn Fn(&str) -> Vec<BrowserCardProviderFindingV1>;
+
+/// Whether Guard has no earlier approval for this kind of secret on this origin (BPN-T075).
+pub(crate) type FirstSecret<'a> = &'a dyn Fn(BrowserSecretKindV1, &str) -> bool;
 
 /// Where the harness payload keeps the tool input, in the order the dashboard reads them.
 const TOOL_INPUT_KEYS: [&str; 4] = ["tool_input", "toolInput", "toolArgs", "arguments"];
@@ -139,6 +144,7 @@ pub(crate) fn approval_browser_card(
     harness: &str,
     browser_intent: &Value,
     provider_rows: ProviderRows<'_>,
+    first_secret: FirstSecret<'_>,
 ) -> Option<Value> {
     let envelope = envelope.as_object()?;
     let tool_name = envelope_text(envelope, "tool_name");
@@ -170,9 +176,24 @@ pub(crate) fn approval_browser_card(
             holds_redaction(&Value::String(path.to_owned()))
         })
     });
+    let workspace = envelope_text(envelope, "workspace").map(std::path::Path::new);
+    let home = crate::vault_path_browse::user_home_dir();
+    let facts = call_facts(
+        &matched,
+        &arguments,
+        &CallPlaces {
+            workspace,
+            home: home.as_deref(),
+            secret: &|name| holds_redaction(&Value::String(name.to_owned())),
+            inspect_file_metadata: true,
+        },
+    );
     // A redacted value was a secret when the hook saw it. Its stored stand-in has neither the
     // secret's class nor its length, so the card masks the input and names no length. A value the
     // hook cut short is treated the same way, because its stored length is not the real one.
+    let saved_secrets = crate::browser_fill::named(&arguments)
+        .map(|named| named.uses.into_keys().collect())
+        .unwrap_or_default();
     let redacted = holds_redaction(&Value::Object(arguments));
     if redacted {
         if let Some(input) = action.input.as_mut() {
@@ -189,8 +210,18 @@ pub(crate) fn approval_browser_card(
         .cloned()
         .and_then(|kind| serde_json::from_value(kind).ok());
     action.step_kind = filed_step.or(action.step_kind);
+    // The filed secret wins the same way, and the stored text may be redacted.
+    let filed_secret = browser_intent
+        .get("secret_kind")
+        .cloned()
+        .and_then(|kind| serde_json::from_value(kind).ok());
+    action.secret_kind = filed_secret.or(action.secret_kind);
     // A step's Always allow is bound to the site it was filed on, so its card names that site too.
-    let names_filed_site = left_granted_site || first_visit_in_task || action.step_kind.is_some();
+    // A card for a secret always names the site that receives it (PRD N4).
+    let names_filed_site = left_granted_site
+        || first_visit_in_task
+        || action.step_kind.is_some()
+        || action.secret_kind.is_some();
     if names_filed_site && action.target.origin.is_none() {
         action.target.origin = browser_intent
             .get("target_origin")
@@ -203,6 +234,10 @@ pub(crate) fn approval_browser_card(
         .as_deref()
         .map(provider_rows)
         .unwrap_or_default();
+    let first_secret_here = action
+        .secret_kind
+        .zip(action.target.origin.as_deref())
+        .is_some_and(|(kind, origin)| first_secret(kind, origin));
     let request = BrowserCardRequestV1 {
         action: *action,
         agent: agent_name(harness).to_owned(),
@@ -212,12 +247,16 @@ pub(crate) fn approval_browser_card(
             .get("lookalike_of")
             .and_then(Value::as_str)
             .map(str::to_owned),
+        saved_secrets,
+        first_secret_here,
+        facts,
         provider_findings,
     };
     let mut card = browser_card(&request).ok()?;
     if redacted {
         card.detail.input_length = None;
     }
+    card.skips_browser_prompt = flag(crate::browser_own_gate::SKIPS_PROMPT_FIELD);
     if let Some(uploads) = uploads {
         card.detail.files = uploads.files;
         card.detail.more_files = uploads.more;

@@ -62,6 +62,8 @@ const TARGET_LABELS: Record<string, string> = {
   "site-group": "Routine actions on a site and its related sites",
   "site-category": "One kind of action on one site",
   "session-site": "One site, this browser session only",
+  "own-browser-session": "Your own browser, this agent session only",
+  "own-browser": "Your own browser, until you remove it",
   "session-site-read": "Opening and reading one site, this browser session only",
   "site-verb": "One action on one site",
   "deny-site": "Blocked on one site",
@@ -206,6 +208,8 @@ const ERROR_COPY: Record<string, string> = {
   browser_store_unavailable: "Guard could not read its browser records. Try again in a moment.",
   browser_site_group_not_registrable: "Name the site group by its registrable domain, for example example.test.",
   invalid_request: "Guard could not read that site. Use a full origin such as https://shop.example.test.",
+  browser_session_not_found: "That session is no longer listed. It may have ended.",
+  browser_session_already_stopped: "That session is already stopped.",
   browser_ask_not_found: "That card is no longer waiting. It was answered or asked again already.",
   browser_ask_already_asked_again: "Guard already asked again once. Ask the agent to try the action again.",
 };

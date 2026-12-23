@@ -22,7 +22,6 @@ from ..native_hook_render import (
 )
 from ..native_hook_review_binding import (
     admit_accepted_call,
-    native_review_policy_binding,
     native_review_settle,
     relay_launch,
 )
@@ -239,7 +238,6 @@ def pause_native_pre_tool_for_approval(
         review_binding=identity,
         connector_candidate=facts["connector_candidate"],
         package_approval=package_approval,
-        policy_binding_verified=True,
         queue_stamp=queue_stamp,
         silent=None,
         respond={"native_review": {}},
@@ -279,21 +277,11 @@ def queue_native_pre_tool_review(
     bound_bash: Mapping[str, object] | None = None,
     package_approval: Mapping[str, str] | None = None,
     queue_stamp: object = None,
-    policy_binding_verified: bool = False,
     silent: bool | None = None,
     respond: dict[str, object] | None = None,
 ) -> dict[str, object] | None:
-    if not policy_binding_verified:
-        try:
-            native_review_policy_binding(
-                harness=harness,
-                native_result=native_result,
-                verified_receipt=native_receipt,
-                guard_home=guard_home,
-                deadline=deadline,
-            )
-        except ValueError:
-            return None
+    # The edge supplies validated evidence. The store checks the binding
+    # against the exact queue input, including the prepared Bash reply.
     queue = getattr(store, "queue_native_review_pause_effect", None)
     if not callable(queue):
         queue = getattr(store, "queue_native_review", None)

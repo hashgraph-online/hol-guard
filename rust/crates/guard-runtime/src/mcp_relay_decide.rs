@@ -125,10 +125,17 @@ pub(crate) struct McpRelayDecideRequestV1 {
     /// rejects the field, so the call fails closed until the resident is restarted.
     #[serde(default)]
     pub(crate) browser_blank_source: bool,
+    /// BPN-T074: set when the call types a saved secret and the relay can type its value.
+    #[serde(default)]
+    pub(crate) browser_fill_ready: bool,
     /// BP-T127: the relay's random id for its agent session, sent on browser calls only. A
     /// resident that predates it rejects the field, so the call fails closed until it restarts.
     #[serde(default)]
     pub(crate) noise_session: Option<String>,
+    /// BPN-T070: how many times the user had stopped every browser session when this relay
+    /// started, sent beside `noise_session`. A later stop reaches a session no call has named yet.
+    #[serde(default)]
+    pub(crate) browser_stops: Option<i64>,
 }
 
 pub(crate) use page::BrowserPageV1;
@@ -156,6 +163,8 @@ pub(crate) struct Inline {
 enum Answer {
     Forward {
         ticket: String,
+        /// A site grant allowed the call on a page Guard confirmed.
+        site_grant: bool,
     },
     Block {
         message: String,
@@ -245,6 +254,10 @@ struct Resolved {
     opened: Option<crate::browser_read_sites::OpenedSite>,
     /// The call's provider noise session, written once the call is answered with a review.
     noise: Option<crate::provider_noise_session::NoiseCall>,
+    /// What the ask ledger and the browser strip record about a browser call.
+    live: Option<crate::browser_live::call::Call>,
+    /// How a call that types saved secrets stands (`browser_fill.rs`).
+    fill: Option<crate::browser_fill::Fill>,
 }
 
 /// What one resolve does with the package request the gate found.
@@ -414,6 +427,8 @@ use flow::decide;
 use flow::evaluation_leg;
 #[path = "mcp_relay_decide_inline.rs"]
 pub(crate) mod inline;
+#[path = "mcp_relay_decide_live.rs"]
+mod live;
 #[path = "mcp_relay_decide_observe.rs"]
 mod observe;
 #[path = "mcp_relay_decide_package.rs"]

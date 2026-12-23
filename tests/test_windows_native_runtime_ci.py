@@ -29,14 +29,18 @@ def _cache_key_globs() -> list[str]:
 
 def _covered(path: str, globs: list[str]) -> bool:
     """Match a repo-relative path against a hashFiles glob."""
+    covered = False
     for glob in globs:
-        if glob.endswith("/**"):
-            prefix = glob[: -len("/**")]
-            if path == prefix or path.startswith(prefix + "/"):
-                return True
-        elif path == glob:
-            return True
-    return False
+        excluded = glob.startswith("!")
+        pattern = glob[1:] if excluded else glob
+        if pattern.endswith("/**"):
+            prefix = pattern[: -len("/**")]
+            matches = path == prefix or path.startswith(prefix + "/")
+        else:
+            matches = path == pattern
+        if matches:
+            covered = not excluded
+    return covered
 
 
 def _embedded_inputs() -> list[str]:
@@ -77,6 +81,9 @@ def _build_script_inputs() -> list[str]:
 def test_runtime_cache_key_covers_every_build_input_outside_rust() -> None:
     """Assert the runtime cache key hashes every non-rust build input."""
     globs = _cache_key_globs()
+    assert globs[-1] == "!rust/target/**"
+    assert not _covered("rust/target/release/deps/example.rlib", globs)
+    assert _covered("rust/Cargo.toml", globs)
     embedded = _embedded_inputs()
     selected = _build_script_inputs()
     assert any(path.startswith("contributions/command-sources/") for path in selected)
@@ -103,7 +110,12 @@ def test_runtime_cache_key_and_build_gating_bind_profile_and_trusted_writes() ->
     build = next(step for step in steps if "cargo build" in step.get("run", ""))
     assert build["if"] == cache_miss
     setup_rust = next(step for step in steps if step.get("uses") == "./.github/actions/setup-rust")
-    assert setup_rust["if"] == cache_miss
+    # The release executable may be cached, but the source tests still need
+    # the pinned compiler and dependency cache on every run.
+    assert "if" not in setup_rust
+    assert setup_rust["with"] == {"normalize-toolchains": "true"}
+    # Partial dependency-cache restoration can delete the top-level executable.
+    assert steps.index(setup_rust) < steps.index(_restore_step())
 
 
 def test_packaged_daemon_matrix_tracks_the_frozen_bootstrap_parametrization() -> None:

@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+
 from scripts import refresh_extension_artifacts as refresh
 from scripts.ci import detect_pending_extension_regen as detector
 from tests.support.ci_workflow import expand_ci_job_actions
@@ -376,10 +377,18 @@ def test_installed_windows_discovery_shards_cover_each_fixture_once():
     shards = runpy.run_path(str(verifier))["DISCOVERY_SHARDS"]
     jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))["jobs"]
     job = jobs["windows-installed-discovery"]
-    assert list(shards) == job["strategy"]["matrix"]["discovery-shard"]
-    assert job["needs"] == ["plan", "cross-platform"]
+    assert [*shards, "mcp-retirement"] == job["strategy"]["matrix"]["discovery-shard"]
+    steps = {step.get("name"): step for step in job["steps"]}
+    discovery = steps["Check installed Windows discovery and replay"]
+    retirement = steps["Prove installed Windows current and prior stable MCP relays"]
+    assert discovery["if"] == "matrix.discovery-shard != 'mcp-retirement'"
+    assert retirement["if"] == "matrix.discovery-shard == 'mcp-retirement'"
+    assert "continue-on-error" not in retirement
+    assert "test_installed_mcp_relay_uses_real_native_decisions" in retirement["run"]
+    assert "test_windows_installed_mcp_session_watchdog_retires_child" in retirement["run"]
+    assert job["needs"] == ["plan", "windows-installed-wheel"]
     required = next(job for job in jobs.values() if job.get("name") == "hol-guard / required")
-    assert "windows-installed-discovery" in required["needs"]
+    assert {"windows-installed-discovery", "windows-installed-wheel", "cross-platform"} <= set(required["needs"])
     labels = [label for members in shards.values() for label in members]
     assert len(labels) == len(set(labels))
     assert set(labels) == {

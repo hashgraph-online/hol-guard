@@ -39,7 +39,6 @@ from codex_plugin_scanner.guard.cli.approval_commands import run_approval_comman
 from codex_plugin_scanner.guard.cli.commands import run_guard_command
 from codex_plugin_scanner.guard.config import editable_guard_settings, load_guard_config, reset_guard_settings
 from codex_plugin_scanner.guard.consumer.service import record_policy
-from codex_plugin_scanner.guard.mcp_tool_calls import allow_tool_call
 from codex_plugin_scanner.guard.models import GuardApprovalRequest, GuardArtifact, PolicyDecision
 from codex_plugin_scanner.guard.policy_integrity import PolicyIntegrityVerificationResult
 from codex_plugin_scanner.guard.runtime import runner as guard_runner_module
@@ -48,6 +47,7 @@ from codex_plugin_scanner.guard.store import GuardStore
 from tests.claude_native_gate_fallback import queue_claude_native_approval_gate_fallback
 from tests.cloud_exception_bundle_fixtures import build_cloud_exception_policy_bundle
 from tests.guard_totp_support import read_totp_secret, totp_code_at_counter
+from tests.legacy_mcp_driver.legacy_tool_calls import allow_tool_call
 from tests.native_permission_plan_stub import write_native_allow
 from tests.policy_bundle_signing_helpers import policy_bundle_test_keyring, sign_policy_bundle
 from tests.policy_store_support import replace_remote_policies, resolve_policy

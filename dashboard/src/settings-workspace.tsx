@@ -97,6 +97,7 @@ import { isLocalSettingsTabKey, type LocalSettingsTabKey } from "./settings/sett
 import { ApprovalPasswordSection } from "./settings/approval-password-copy";
 import { CloudReviewSettings } from "./settings/cloud-review-settings";
 import { BrowserSettings } from "./settings/browser-settings";
+import { wholeNumber } from "./settings/whole-number";
 import { CloudActionsSettings } from "./settings/cloud-actions-settings";
 import { ContextAssistanceSettings } from "./context-assistance/settings-panel";
 import { ContextDataRepairPanel } from "./context-assistance/data-repair-panel";
@@ -534,7 +535,10 @@ type SettingsWorkspaceProps = {
 const writeSettingsDirectly = (write: () => Promise<GuardSettingsPayload>) => write();
 
 export function SettingsWorkspace({ onApprovalGateChange, performSettingsWrite = writeSettingsDirectly, contextOnly = false, onNavigate }: SettingsWorkspaceProps) {
-  const [returnToExtensions] = useState(() => new URLSearchParams(window.location.search).get("returnTo") === "extensions");
+  const [returnTo] = useState(() => new URLSearchParams(window.location.search).get("returnTo"));
+  const returnToExtensions = returnTo === "extensions";
+  const joiningCluster = returnTo === "cluster-join";
+  const clusterPath = joiningCluster ? "/clusters/join" : "/clusters";
   const approvalSetupRef = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<SettingsState>({ kind: "loading" });
   const [draft, setDraft] = useState<GuardSettings | null>(null);
@@ -738,8 +742,7 @@ export function SettingsWorkspace({ onApprovalGateChange, performSettingsWrite =
 
   const handleNumberChange = useCallback(
     (key: keyof GuardSettings) => (event: ChangeEvent<HTMLInputElement>) => {
-      const parsed = Number.parseInt(event.target.value, 10);
-      const value = Number.isNaN(parsed) ? 0 : parsed;
+      const value = wholeNumber(event.target.value);
       setDraft((settings) => settings === null ? settings : { ...settings, [key]: value });
       setSaveError(null);
     },
@@ -2033,7 +2036,15 @@ export function SettingsWorkspace({ onApprovalGateChange, performSettingsWrite =
           </div>
         )}
 
-        {activeTab === "browser" && <BrowserSettings />}
+        {activeTab === "browser" && (
+          <BrowserSettings
+            askLimit={{
+              value: draft.browser_ask_cap,
+              locked: lockedSetting(draft, "browser_ask_cap"),
+              onChange: handleNumberChange("browser_ask_cap"),
+            }}
+          />
+        )}
 
         {activeTab === "cloud-actions" && <CloudActionsSettings />}
         {activeTab === "experimental" && (
@@ -2043,17 +2054,24 @@ export function SettingsWorkspace({ onApprovalGateChange, performSettingsWrite =
                 <HiMiniBeaker className="mt-0.5 h-5 w-5 shrink-0 text-brand-blue" aria-hidden="true" />
                 <div>
                   <p className="font-medium text-brand-dark">Agent Clusters <Badge tone="warning">Alpha</Badge></p>
-                  <p className="mt-1 text-sm text-slate-500">Connect trusted local, cloud, and external agents through endpoint-encrypted envelopes. Guard keeps keys and approvals local. The broker can route metadata but cannot read conversation content.</p>
+                  <p className="mt-1 text-sm text-slate-500">Let apps work together on this device or invite others to a Cluster. You choose what to share. Messages between devices are encrypted end to end. HOL can see routing details, but can’t read the messages. A receiving app may send notes to its AI provider.</p>
                 </div>
               </div>
               <SettingsToggleRow
                 label="Enable Agent Clusters"
-                description={draft.network_alpha_eligible === true ? "Off by default. Turning this off stops new activity on this device and removes local relay credentials. Encrypted history stays here. Pair again to reconnect. To withdraw permission, open Guard Cloud → Settings → Security → Clusters access." : "Requires an eligible Guard alpha release. Stable builds keep this unavailable."}
+                description={draft.network_alpha_eligible === true ? "Off by default. Turning this off cancels unread local shares and disconnects this device from the relay. Encrypted history and separate app permissions stay in place. Pair again to reconnect. To revoke cloud access, open Guard Cloud → Settings → Security → Clusters access." : "Requires an eligible Guard alpha release. Stable builds keep this unavailable."}
                 checked={draft.experimental_agent_networks_enabled === true}
                 disabled={draft.network_alpha_eligible !== true || saving || proofModalOpen}
                 onChange={(checked) => setDraft((current) => current ? { ...current, experimental_agent_networks_enabled: checked } : current)}
               />
-              {draft.network_alpha_eligible !== true ? <p className="pb-4 text-sm text-slate-500">This build is not eligible for the alpha capability.</p> : null}
+              {draft.network_alpha_eligible === true && draft.experimental_agent_networks_enabled === true && (
+                state.payload.settings.experimental_agent_networks_enabled === true
+                  ? <ActionButton type="button" variant="outline" disabled={saving || proofModalOpen || hasUnsavedChanges(savedSettingsRef.current, draft)}
+                      onClick={() => onNavigate ? onNavigate(clusterPath) : commitDashboardLocation(guardAwareHref(clusterPath))}>
+                      {joiningCluster ? "Continue to join" : "Open Clusters"}
+                    </ActionButton>
+                  : <p role="status" className="pb-4 text-sm text-slate-600">{joiningCluster ? "Save settings to continue to your invite." : "Save settings to create or join a Cluster."}</p>
+              )}
             </SettingsFormSection>
           </div>
         )}

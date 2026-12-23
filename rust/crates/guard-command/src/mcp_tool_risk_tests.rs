@@ -194,7 +194,8 @@ fn a_high_stakes_click_adds_its_own_category() {
         assert!(crate::mcp_tool_policy::loopback_dev_quiet_artifact(
             &local,
             &delete,
-            &categories
+            &categories,
+            None,
         ));
     });
 }

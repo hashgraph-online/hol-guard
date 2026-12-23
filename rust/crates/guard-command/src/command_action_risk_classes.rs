@@ -164,6 +164,7 @@ pub static COMMAND_ACTION_RISK_CLASSES: &[(&str, &[&str])] = &[
         &["policy_bypass", "destructive_shell"],
     ),
     ("ssh agent identity removal", &["destructive_shell"]),
+    ("ssh client status command", &["network_egress"]),
     (
         "persistent ssh session command",
         &["execution", "network_exposure", "network_egress"],

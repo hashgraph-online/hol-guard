@@ -1,4 +1,4 @@
-use super::apply_patch_targets;
+use super::PatchTarget;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -38,10 +38,19 @@ fn fixture() -> Fixture {
     }
 }
 
+/// The paths a patch names, when it parses.
+fn apply_patch_targets(body: &str) -> Option<Vec<String>> {
+    super::apply_patch_targets(body)
+        .map(|targets| targets.into_iter().map(|target| target.path).collect())
+}
+
 fn patch(headers: &[&str]) -> String {
     let mut body = vec!["*** Begin Patch".to_owned()];
     for header in headers {
         body.push((*header).to_owned());
+        if header.starts_with("*** Delete File: ") {
+            continue;
+        }
         if header.trim_start().starts_with("*** Add File: ") {
             body.push("+export const added = true;".to_owned());
         } else {
@@ -163,7 +172,6 @@ fn protected_or_unbounded_targets_stay_unproven() {
         "*** Add File: .github/copilot-instructions.md",
         "*** Add File: .husky/pre-commit",
         "*** Update File: ../outside.ts",
-        "*** Delete File: src/settings.ts",
         outside.as_str(),
     ] {
         let command = patch(&["*** Update File: src/settings.ts", header]);
@@ -323,4 +331,96 @@ fn links_named_as_agent_instructions_stay_unproven() {
     }
     let routine = patch(&["*** Update File: docs/rules.md"]);
     assert!(proven(&review("codex", &routine, &fixture)));
+}
+
+#[test]
+fn an_unproven_patch_over_ordinary_files_is_a_file_write_review() {
+    let fixture = fixture();
+    // The body is file content: a delete call in it is never read as a command.
+    // Deleting a missing file is not proven, so the patch is reviewed.
+    let body = "*** Begin Patch\n*** Delete File: src/gone.ts\n*** Add File: src/clean.mjs\n+import { spawnSync } from \"node:child_process\";\n+spawnSync(\"rm\", [\"-rf\", dir]);\n*** End Patch";
+    let result = review("codex", body, &fixture);
+    assert_eq!(result.minimum_action, "review", "{result:?}");
+    assert_eq!(result.reason_code, "native_file_write_review");
+    let moved = "*** Begin Patch\n*** Update File: src/settings.ts\n*** Move to: src/other.ts\n@@\n-a\n+b\n*** End Patch";
+    let result = review("codex", moved, &fixture);
+    assert_eq!(result.reason_code, "native_file_write_review", "{result:?}");
+}
+
+#[test]
+fn deleting_one_workspace_file_is_proven() {
+    let fixture = fixture();
+    let absolute = format!(
+        "*** Delete File: {}",
+        fixture.workspace.join("src/settings.ts").display()
+    );
+    for command in [
+        patch(&["*** Delete File: src/settings.ts"]),
+        patch(&[absolute.as_str()]),
+        // Codex rewrites a file by deleting it and adding it again.
+        patch(&[
+            "*** Delete File: src/settings.ts",
+            "*** Add File: src/settings.ts",
+        ]),
+    ] {
+        let result = review("codex", &command, &fixture);
+        assert!(proven(&result), "{command}: {result:?}");
+    }
+    assert_eq!(
+        super::apply_patch_targets(&patch(&["*** Delete File: src/settings.ts"])),
+        Some(vec![PatchTarget {
+            path: "src/settings.ts".to_owned(),
+            deleted: true,
+        }])
+    );
+}
+
+#[test]
+fn deletes_of_protected_outside_or_missing_files_stay_unproven() {
+    let fixture = fixture();
+    let sibling = fixture.home.join("other-project/notes.md");
+    std::fs::create_dir_all(sibling.parent().unwrap()).unwrap();
+    std::fs::write(&sibling, "notes\n").unwrap();
+    std::fs::create_dir_all(fixture.workspace.join(".codex")).unwrap();
+    std::fs::write(fixture.workspace.join(".codex/config.toml"), "a = 1\n").unwrap();
+    let outside = format!("*** Delete File: {}", sibling.display());
+    for header in [
+        "*** Delete File: .env",
+        "*** Delete File: AGENTS.md",
+        "*** Delete File: .git/config",
+        "*** Delete File: .codex/config.toml",
+        "*** Delete File: src",
+        "*** Delete File: src/missing.ts",
+        "*** Delete File: ../other-project/notes.md",
+        "*** Delete File: ~/other-project/notes.md",
+        outside.as_str(),
+    ] {
+        let alone = patch(&[header]);
+        assert!(!proven(&review("codex", &alone, &fixture)), "{header}");
+        let mixed = patch(&["*** Update File: src/settings.ts", header]);
+        assert!(!proven(&review("codex", &mixed, &fixture)), "{header}");
+    }
+    // A delete has no body, so a line after it is not a patch Codex accepts.
+    assert_eq!(
+        apply_patch_targets("*** Begin Patch\n*** Delete File: src/settings.ts\n+x\n*** End Patch"),
+        None
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn deletes_through_links_stay_unproven() {
+    let fixture = fixture();
+    let sibling = fixture.home.join("other-project");
+    std::fs::create_dir_all(&sibling).unwrap();
+    std::fs::write(sibling.join("notes.md"), "notes\n").unwrap();
+    std::os::unix::fs::symlink(&sibling, fixture.workspace.join("linked")).unwrap();
+    std::os::unix::fs::symlink("settings.ts", fixture.workspace.join("src/alias.ts")).unwrap();
+    for header in [
+        "*** Delete File: linked/notes.md",
+        "*** Delete File: src/alias.ts",
+    ] {
+        let command = patch(&[header]);
+        assert!(!proven(&review("codex", &command, &fixture)), "{header}");
+    }
 }

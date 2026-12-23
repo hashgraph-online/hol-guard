@@ -23,6 +23,7 @@ from ..hook_review.hook_fail_closed import (
     offline_document_delivery,
 )
 from ..hook_review.hook_worker import HookWorker
+from ..hook_review.hook_worker_unavailable import structured_outage_overlay
 from ..native_hook_availability import (
     availability_harness_response,
     canonical_hook_event_name,
@@ -44,6 +45,22 @@ _DIAGNOSTIC_DRAIN_TIMEOUT_SECONDS = 0.25
 # What writing a finished answer is allowed to take when the review itself has
 # already used the hook's whole budget.
 _DELIVERY_BUDGET_SECONDS = 1.0
+
+
+# What a direct lane that is being bound again answers. The daemon publishes the
+# acknowledgement these wait for, so the same question asked a moment later is
+# answered. A lane bound without a home answers that its binding is incomplete
+# and never opens, so that answer is not waited for.
+_LANE_REOPENING = frozenset(
+    {
+        "direct_lane_ack_expired",
+        "direct_lane_ack_mismatch",
+        "direct_lane_ack_missing",
+        "direct_lane_snapshot_unavailable",
+        "direct_lane_unbound",
+    }
+)
+_LANE_PAUSE_SECONDS = 0.25
 
 
 def _delivery_deadline(deadline: float | None) -> float | None:
@@ -161,19 +178,27 @@ def _unavailable_cli_response(
     event_name: str,
     reason_code: str,
     *,
-    worker_available: bool = False,
+    destination_checked: bool = False,
     guard_home: Path | None = None,
     deadline: float | None = None,
 ) -> dict[str, object]:
-    return availability_harness_response(
+    reason = "HOL Guard could not complete the native hook decision safely."
+    response = availability_harness_response(
         harness=harness,
         event_name=event_name,
         reason_code=reason_code,
-        reason="HOL Guard could not complete the native hook decision safely.",
-        missing_worker=not worker_available,
+        reason=reason,
+        missing_worker=not destination_checked,
         guard_home=guard_home,
         deadline=deadline,
     )
+    if destination_checked and deadline is not None and time.monotonic() >= deadline:
+        return fail_closed_response(harness, event_name, reason=reason, reason_code=reason_code, missing_worker=True)
+    return response
+
+
+def _lane_reopening(direct: dict[str, object] | None) -> bool:
+    return isinstance(direct, dict) and direct.get("outcome") == "defer" and direct.get("reason") in _LANE_REOPENING
 
 
 def try_native_hook_authority(
@@ -187,11 +212,18 @@ def try_native_hook_authority(
     deadline: float | None = None,
     event_name: str | None = None,
     trace: dict[str, object] | None = None,
+    lane_wait_seconds: float = 0.0,
 ) -> dict[str, Any]:
     """Review one hook with the same fail-closed worker the daemon uses.
 
     ``trace`` receives the direct lane's defer code, for a caller that reports
     why an answer took the worker route.
+
+    ``lane_wait_seconds`` is how long a caller outside the hook's clock asks a
+    direct lane that is reopening again before it starts a worker. The worker
+    publishes a policy snapshot of its own, which withdraws the acknowledgement
+    every other command is waiting for. The wait comes on top of ``deadline``,
+    so the worker keeps its whole budget.
 
     Rust's direct lane answers settled requests without starting a short-lived
     Python worker. Deferred reviews keep the worker route because it owns the
@@ -199,15 +231,32 @@ def try_native_hook_authority(
     the daemon.
     """
     worker: HookWorker | None = None
+    direct_uncertain = False
+
+    def lost_reply() -> None:
+        nonlocal direct_uncertain
+        direct_uncertain = True
+
     try:
-        direct = native_hook_direct(
-            harness=harness,
-            guard_home=guard_home,
-            payload=payload,
-            workspace=workspace,
-            home_dir=home_dir,
-            deadline=deadline,
-        )
+        started = time.monotonic()
+        budget = None if deadline is None else deadline - started
+        while True:
+            direct = native_hook_direct(
+                on_uncertain=lost_reply,
+                harness=harness,
+                guard_home=guard_home,
+                payload=payload,
+                workspace=workspace,
+                home_dir=home_dir,
+                deadline=deadline,
+            )
+            waited = time.monotonic() - started
+            # A request that may have reached the store is never sent again here.
+            if direct_uncertain or waited >= lane_wait_seconds or not _lane_reopening(direct):
+                break
+            time.sleep(_LANE_PAUSE_SECONDS)
+            if budget is not None:
+                deadline = time.monotonic() + budget
         if isinstance(direct, dict) and direct.get("outcome") != "defer":
             rendered = direct.get("harness_response")
             if isinstance(rendered, dict):
@@ -232,6 +281,7 @@ def try_native_hook_authority(
             deadline=deadline,
             event_name=event_name,
             worker_route=worker_route if isinstance(worker_route, str) else None,
+            direct_uncertain=direct_uncertain,
         )
     except Exception as error:
         event_name = event_name or canonical_hook_event_name(payload, guard_home=guard_home, deadline=deadline)
@@ -256,25 +306,21 @@ def try_native_hook_authority(
                     and (deadline is None or time.monotonic() < deadline)
                 ):
                     return rendered[1]
-        # Earlier residents deliver the envelope and destination separately.
-        response = _unavailable_cli_response(
-            harness,
-            event_name,
-            "native_hook_worker_exception",
-            worker_available=worker is not None,
-            guard_home=guard_home,
-            deadline=deadline,
-        )
-        if worker is None:
-            return response
-        # The worker withholds a managed structured destination on its own
-        # unavailable answers; an answer it never returned stays withheld too.
-        return worker._apply_structured_unavailable_overlay(
-            response,
+        # Earlier residents expose only the destination probe. Ask Rust for
+        # the complete envelope and never merge fields from a peer into it.
+        checked = worker is not None and not structured_outage_overlay(
             harness=harness,
             event_name=event_name,
             guard_home=guard_home,
             workspace=workspace,
+            deadline=deadline,
+        )
+        return _unavailable_cli_response(
+            harness,
+            event_name,
+            "native_hook_worker_exception",
+            destination_checked=checked,
+            guard_home=guard_home,
             deadline=deadline,
         )
     finally:

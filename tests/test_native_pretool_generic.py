@@ -323,12 +323,11 @@ def test_supported_cli_pretool_worker_exception_is_fail_safe(
         def review_http_payload(self, **_kwargs: object) -> dict[str, object]:
             raise RuntimeError("worker fixture failure")
 
-        def _apply_structured_unavailable_overlay(
-            self, response: dict[str, object], **_kwargs: object
-        ) -> dict[str, object]:
-            deadlines.append(_kwargs["deadline"])
-            return response
+    def probe(**kwargs: object) -> dict[str, object]:
+        deadlines.append(kwargs["deadline"])
+        return {}
 
+    monkeypatch.setattr(commands_hook_native_authority, "structured_outage_overlay", probe)
     monkeypatch.setattr(commands_hook_native_authority, "HookWorker", BrokenWorker)
     monkeypatch.setattr(commands_hook_native_authority, "native_hook_direct", lambda **_kwargs: None)
     response = commands_hook_native_authority.try_native_hook_authority(

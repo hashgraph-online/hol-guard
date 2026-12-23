@@ -21,11 +21,25 @@ mod routes;
 /// the same ordering after its policy fence. Only a pre-tool answer can
 /// create a new command activity at settlement.
 fn worker() -> Value {
+    fn route(edge: &str, receipt: [&str; 2]) -> Value {
+        // After the policy fence, an uncertain direct submission must never
+        // be repeated, even if settlement fails. Otherwise a final writer
+        // links the receipt on success or flushes it separately on failure.
+        let claimed = receipt.map(|writer| match writer {
+            "final" => vec!["flush_on_failure", "activity"],
+            _ if edge == "review" => vec!["receipt", "activity"],
+            _ => vec!["receipt"],
+        });
+        json!({
+            "edge": edge, "receipt": receipt, "settled_activity": edge == "review",
+            "claimed": [claimed, [[], []]]
+        })
+    }
     json!({
-        "PreToolUse": {"edge": "review", "receipt": ["split", "final"], "settled_activity": true},
-        "PostToolUse": {"edge": "post", "receipt": ["post", "post"], "settled_activity": false},
-        "UserPromptSubmit": {"edge": "prompt", "receipt": ["split", "split"], "settled_activity": false},
-        "*": {"edge": "return", "receipt": ["split", "split"], "settled_activity": false}
+        "PreToolUse": route("review", ["split", "final"]),
+        "PostToolUse": route("post", ["post", "post"]),
+        "UserPromptSubmit": route("prompt", ["split", "split"]),
+        "*": route("return", ["split", "split"])
     })
 }
 

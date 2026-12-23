@@ -11,9 +11,10 @@
 //! followed by literal path characters, with no component that starts with a
 //! dot, outside the folders that start programs on their own (`Library`,
 //! `bin`, `Applications`), and not a credential name. Startup files, harness
-//! and credential folders, launch agents and computed targets keep the
-//! evaluation failure and its block. This reading only decides whether the
-//! redirect shape is reviewable; the command that runs is the raw text.
+//! and credential folders and launch agents keep the evaluation failure and
+//! its block. `named_targets` reads a target that holds a variable. This
+//! reading only decides whether the redirect shape is reviewable; the command
+//! that runs is the raw text.
 //!
 //! A target wholly inside one pair of quotes is read as the bare path the
 //! shell opens. `gh pr view 12 > "./pr.json"` blocked outright while the
@@ -22,6 +23,9 @@
 use std::sync::OnceLock;
 
 use regex::Regex;
+
+#[path = "native_command_unmodeled_named_targets.rs"]
+mod named_targets;
 
 /// A path the projection accepts as literal and absolute in place of the
 /// home folder. It is never written: only the shape of the text is read.
@@ -50,7 +54,16 @@ pub(super) fn with_plain_home_targets(text: &str) -> Option<String> {
             continue;
         };
         let target = rest.trim_start();
-        let Some(path) = plain_target(target) else {
+        // The reported target ends at its closing quote. The file the shell
+        // opens for `"$OUT"/a.txt` is named by the whole word.
+        let end = word_end(&chars, redirect.end);
+        let path = if end == redirect.end {
+            plain_target(target).or_else(|| named_targets::named_target(target, text))
+        } else {
+            let tail: String = chars[redirect.end..end].iter().collect();
+            named_targets::named_target(&format!("{target}{tail}"), text)
+        };
+        let Some(path) = path else {
             continue;
         };
         let replacement = format!(
@@ -59,11 +72,28 @@ pub(super) fn with_plain_home_targets(text: &str) -> Option<String> {
             &rest[..rest.len() - target.len()]
         );
         chars
-            .splice(redirect.start..redirect.end, replacement.chars())
+            .splice(redirect.start..end, replacement.chars())
             .for_each(drop);
         found = true;
     }
     found.then(|| chars.into_iter().collect())
+}
+
+/// Where the shell word that reaches `from` ends.
+fn word_end(chars: &[char], from: usize) -> usize {
+    let mut quote = None;
+    let mut at = from;
+    while let Some(&character) = chars.get(at) {
+        match quote {
+            Some(open) if character == open => quote = None,
+            Some(_) => {}
+            None if matches!(character, '"' | '\'') => quote = Some(character),
+            None if character.is_whitespace() || ";&|<>()".contains(character) => break,
+            None => {}
+        }
+        at += 1;
+    }
+    at
 }
 
 /// The path the projection should read for `target`, or `None` to leave it

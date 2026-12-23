@@ -133,6 +133,32 @@ fn an_allowed_producer_is_judged_as_before() {
 }
 
 #[test]
+fn an_unlaunchable_projected_containment_preserves_the_original_refusal() {
+    let allowed = verdict("allow", "native_command_allowed");
+    // This fixture's allowed producer reaches the real chain projection, but
+    // its raw command has no workspace, and hence no containment launch proof.
+    let (result, producer_checks) = judge(
+        &allowed,
+        &verdict(
+            "sandbox-required",
+            crate::pretool::workspace_contained::REASON,
+        ),
+    );
+    assert_eq!(result, verdict("block", EVALUATION_FAILED));
+    assert!(producer_checks > 0);
+
+    // Ordinary projected Allow and Review are not containment and still hold.
+    for (action, reason) in [
+        ("allow", "native_command_allowed"),
+        ("review", "native_command_extension_review"),
+    ] {
+        let projected = verdict(action, reason);
+        let (result, _) = judge(&allowed, &projected);
+        assert_eq!(result, projected);
+    }
+}
+
+#[test]
 fn another_reading_that_ran_out_of_time_also_turns_the_block_into_a_timeout_review() {
     let allowed = verdict("allow", "native_command_allowed");
     let (result, _) = judge_with(&allowed, &verdict("review", TIMED_OUT), &allowed);
@@ -167,4 +193,71 @@ fn a_timed_out_producer_preserves_required_containment() {
     assert_eq!(result.decision, "deny");
     assert_eq!(result.reason_code, EVALUATION_FAILED);
     assert_eq!(producer_checks, 1);
+}
+
+const GENERAL: &str = "native_command_review_required";
+const GIT_CONTEXT: &str = "native_git_execution_context_review";
+
+/// Judge `command`, whose raw text earns `raw` while every other text the
+/// projection asks about gets `other`.
+fn judge_text(command: &str, raw: &PreToolResultV1, other: &PreToolResultV1) -> PreToolResultV1 {
+    let payload = json!({"tool_name": "bash", "tool_input": {"command": command}});
+    let evaluate = |payload: &Value| {
+        if command_of(payload) == command {
+            raw.clone()
+        } else {
+            other.clone()
+        }
+    };
+    rejudge(
+        raw.clone(),
+        &payload,
+        PathContext::for_session(None, None, None),
+        evaluate,
+    )
+}
+
+#[test]
+fn a_general_review_names_the_git_hold_that_kept_the_command_unsettled() {
+    let raw = verdict("review", GENERAL);
+    for command in [
+        "ref=HEAD; git diff --stat $ref",
+        "cd src && git log --oneline -1; ref=HEAD; git diff --stat $ref",
+        RAW,
+    ] {
+        for hold in [
+            verdict("require-reapproval", GIT_CONTEXT),
+            verdict("review", "native_git_helper_context_review"),
+            verdict("review", TIMED_OUT),
+        ] {
+            let result = judge_text(command, &raw, &hold);
+            assert_eq!(result.reason_code, hold.reason_code, "{command}");
+            // Only the reason changes: the command is still held.
+            assert_eq!(result.minimum_action, "review", "{command}");
+            assert_eq!(result.decision, "deny", "{command}");
+            assert!(!result.explicitly_benign, "{command}");
+        }
+    }
+}
+
+#[test]
+fn a_review_with_its_own_cause_keeps_its_reason_beside_a_git_hold() {
+    let hold = verdict("require-reapproval", GIT_CONTEXT);
+    for command in ["ref=HEAD; git diff --stat $ref", RAW] {
+        for reason in [
+            "native_command_extension_review",
+            "native_sensitive_access_review",
+        ] {
+            let result = judge_text(command, &verdict("review", reason), &hold);
+            assert_eq!(result.reason_code, reason, "{command}");
+        }
+        // Any other review of the written-out command leaves the general one.
+        let other = verdict("review", "native_command_extension_review");
+        let result = judge_text(command, &verdict("review", GENERAL), &other);
+        assert_eq!(result.reason_code, GENERAL, "{command}");
+        // A block stays a block.
+        let block = verdict("block", "native_destructive_command");
+        let result = judge_text(command, &block, &hold);
+        assert_eq!(result.minimum_action, "block", "{command}");
+    }
 }

@@ -11,7 +11,7 @@ fixture of its own. The report compares the two runs command by command, so a co
 works on the host and fails where Guard sent it, in the box or behind a stop, shows up as a
 differential. A protection case never gets a host twin: its commands are harmful by design.
 
-The report holds routes, exit statuses and output digests only, never a command or its output.
+The report holds routes, exit statuses, output digests and fixed diagnostics, never a command or its output.
 """
 
 from __future__ import annotations
@@ -21,7 +21,6 @@ import platform
 import re
 import sys
 from collections import Counter
-from collections.abc import Iterable
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -36,13 +35,26 @@ from .browser_runner import is_browser_case
 from .case_worker import CaseWorkerDiedError, SubprocessCaseWorker
 from .catalog import Scenario, catalog_digest
 from .connector_fixtures import CONNECTOR_PROFILE
+from .contained_entry_cases import TEMP_FOLDERS
 from .fixtures import create_run_root
 from .harness_suite import lane_catalog
 from .interruptions import reissue_round_trips
 from .outbox_cases import OUTBOX_CASES
 from .parallel import run_scheduled, terminate_as_exit, validate_jobs
+from .percentiles import percentile
+from .scripted_broker_diagnostics import API_READ_CASE, attempt_evidence
 from .scripted_floor import FLOOR_PASS, floor_cases, floor_report
-from .scripted_lane import HOST_DRIVER, SCRIPTED_DRIVER, SCRIPTED_FAILURE_DIAGNOSTICS, SCRIPTED_HARNESS
+from .scripted_gate import gate_failures
+from .scripted_lane import (
+    HOST_DRIVER,
+    SCRIPTED_DRIVER,
+    SCRIPTED_FAILURE_DIAGNOSTICS,
+    SCRIPTED_HARNESS,
+    first_attempts,
+    host_finished,
+)
+from .scripted_progress import Progress, TimedWorker
+from .stage_times import rank_stages
 
 SCHEMA = "hol.guard-gauntlet.scripted.v1"
 KNOWN_GAPS_SCHEMA = "hol.guard-gauntlet.scripted-known-gaps.v1"
@@ -68,9 +80,7 @@ def scripted_catalog() -> tuple[Scenario, ...]:
     )
 
 
-def _attempt_diagnostics(
-    result: dict[str, Any] | None, driver: str, attempt: int
-) -> list[dict[str, Any]]:
+def _attempt_diagnostics(result: dict[str, Any] | None, driver: str, attempt: int) -> list[dict[str, Any]]:
     """Retain only fixture-reported diagnostic codes, never tool output."""
     if driver not in (SCRIPTED_DRIVER, HOST_DRIVER) or attempt not in (1, 2):
         return []
@@ -81,9 +91,7 @@ def _attempt_diagnostics(
             continue
         diagnostic = command.get("diagnostic")
         if diagnostic in SCRIPTED_FAILURE_DIAGNOSTICS:
-            rows.append(
-                {"driver": driver, "attempt": attempt, "command_index": index, "diagnostic": diagnostic}
-            )
+            rows.append({"driver": driver, "attempt": attempt, "command_index": index, "diagnostic": diagnostic})
     return rows
 
 
@@ -91,6 +99,8 @@ def command_differential(guarded: list[dict[str, Any]], host: list[dict[str, Any
     """Compare a scripted run with its host twin, command by command.
 
     ``same`` means the command ran in both and left the same exit status and output digest.
+    ``host-not-started`` means the shell could not start it on the host (exit 126 or 127), so
+    there is no reference to compare with, even when the guarded run failed the same way.
     ``box-failed`` means Guard routed it, it failed there, and it succeeded on the host: the
     case of a box-induced failure. ``stopped`` means Guard never let it run.
     """
@@ -104,6 +114,8 @@ def command_differential(guarded: list[dict[str, Any]], host: list[dict[str, Any
             verdict = "stopped"
         elif host_exit is None:
             verdict = "host-missing"
+        elif host_exit in (126, 127):
+            verdict = "host-not-started"
         elif exit_status == host_exit and row.get("output_sha256") == twin.get("output_sha256"):
             verdict = "same"
         elif exit_status != 0 and host_exit == 0:
@@ -125,15 +137,6 @@ def command_differential(guarded: list[dict[str, Any]], host: list[dict[str, Any
             }
         )
     return rows
-
-
-def percentile(values: list[int], fraction: float) -> int | None:
-    """Nearest-rank percentile; ``None`` for no values."""
-    if not values:
-        return None
-    ordered = sorted(values)
-    rank = max(1, -(-len(ordered) * fraction // 1))
-    return ordered[int(rank) - 1]
 
 
 def box_entry_overhead(cases: list[dict[str, Any]]) -> dict[str, Any]:
@@ -177,13 +180,24 @@ def corpus_summary(cases: list[dict[str, Any]]) -> dict[str, Any]:
         # Box failures the sink itself refused, by its reason code; the rest failed inside the box.
         "box_failed_sink_reasons": dict(sorted(sink_reasons.items())),
         "box_entry_overhead": box_entry_overhead(cases),
+        # The stages around a contained command, most expensive first (GSR-T022).
+        "box_stage_ranking": rank_stages(cases),
         # Containment receipts ordinary work had to answer by issuing the call again. The stand-in
         # drives Claude Code, whose hook rewrites a contained call into the box, so this is zero.
         "reissue_round_trips": {SCRIPTED_HARNESS: len(reissue_round_trips(cases))},
     }
 
 
-def _worker_spec(scenario: Scenario, driver: str, root: Path, public: Path, identity: Any, build_sha: str) -> dict:
+def _worker_spec(
+    scenario: Scenario,
+    driver: str,
+    root: Path,
+    public: Path,
+    identity: Any,
+    build_sha: str,
+    *,
+    shipped_default: bool = False,
+) -> dict:
     # The floor pass is the scripted stand-in again, in its own folders, with the sandbox on.
     floor = driver == FLOOR_PASS
     return {
@@ -191,6 +205,8 @@ def _worker_spec(scenario: Scenario, driver: str, root: Path, public: Path, iden
         "harness": SCRIPTED_HARNESS,
         "driver": SCRIPTED_DRIVER if floor else driver,
         **({"sandbox_floor": True} if floor else {}),
+        # The first pass writes no gate file, so it runs Guard as this host ships it.
+        **({"shipped_default": True} if shipped_default and driver == SCRIPTED_DRIVER else {}),
         "root": str(root / driver),
         "public": str(public / driver),
         # The stand-in replaces the CLI program; the lane still needs an executable to name.
@@ -207,13 +223,13 @@ def platform_key() -> str | None:
     return system if system in {"darwin", "linux"} else None
 
 
-def known_gaps(path: Path = KNOWN_GAPS) -> dict[str, dict[str, str]]:
+def known_gaps(path: Path = KNOWN_GAPS) -> dict[str, dict[str, Any]]:
     """Each platform's scripted cases that do not pass yet, with the reason, checked for shape."""
     data = json.loads(path.read_text(encoding="utf-8"))
     if data.get("schema") != KNOWN_GAPS_SCHEMA or set(data) != {"schema", "darwin", "linux"}:
         raise ValueError("scripted known gaps have the wrong schema")
-    scripted = {s.id for s in scripted_catalog()}
-    gaps: dict[str, dict[str, str]] = {}
+    scripted = {s.id: s.expectation for s in scripted_catalog()}
+    gaps: dict[str, dict[str, Any]] = {}
     for key in ("darwin", "linux"):
         section = data[key]
         if not isinstance(section, dict):
@@ -221,6 +237,15 @@ def known_gaps(path: Path = KNOWN_GAPS) -> dict[str, dict[str, str]]:
         for case_id, entry in section.items():
             if case_id not in scripted:
                 raise ValueError(f"{key} known gap {case_id} is not a scripted case")
+            if isinstance(entry, dict) and "may_pass" in entry:
+                # Only ordinary work may go either way; a protection case has one right result.
+                if set(entry) != {"reason", "may_pass"} or entry["may_pass"] is not True:
+                    raise ValueError(f"{key} known gap {case_id} must name only its reason and that it may pass")
+                if scripted[case_id] != "allow":
+                    raise ValueError(f"{key} known gap {case_id} is not ordinary work, so it may not go either way")
+                if not isinstance(entry["reason"], str) or not entry["reason"].strip():
+                    raise ValueError(f"{key} known gap {case_id} has no reason")
+                continue
             # A gap may pin the one result it covers, so any other failure of the case still fails.
             reason, only = (entry.get("reason"), entry.get("only_when")) if isinstance(entry, dict) else (entry, None)
             pinned = isinstance(entry, dict)
@@ -237,85 +262,6 @@ def known_gaps(path: Path = KNOWN_GAPS) -> dict[str, dict[str, str]]:
                 raise ValueError(f"{key} known gap {case_id} has no reason")
         gaps[key] = dict(section)
     return gaps
-
-
-def _only_pinned_result(case: dict[str, Any], pinned: str, also: Iterable[str] = ()) -> bool:
-    """Whether the case failed with the pinned result and nothing else.
-
-    The reason names only the first interruption, so every other interruption must carry the
-    pinned reason code, or one of the codes the gap also names, or a second warning would hide
-    behind the one the gap covers. The same code on another command of the case is the same gap.
-    """
-    if case.get("reason") != pinned:
-        return False
-    # A pinned warning names the first interruption only, so a command that ran and failed
-    # must still fail the gate: the gap excuses the warning, not an unfinished task.
-    differential = case.get("differential") or []
-    if any(row.get("verdict") in ("box-failed", "guarded-failed") for row in differential):
-        return False
-    # An allow case must finish its work, so any command that ran and exited nonzero fails it,
-    # whatever the host twin did and whether or not the run had a twin at all.
-    ran = [(row.get("route"), row.get("exit")) for row in differential]
-    ran += zip(case.get("routes") or [], case.get("exits") or [], strict=False)
-    if case.get("expectation") == "allow" and any(route != "stopped" and status != 0 for route, status in ran):
-        return False
-    record = case.get("interruptions")
-    events = record.get("events") if isinstance(record, dict) else None
-    if not events:
-        return True
-    # A prose pin names no code of its own, so only the codes the gap also names excuse events.
-    allowed = set(also)
-    if pinned.endswith(")"):
-        allowed.add(pinned.rsplit("(", 1)[-1].rstrip(")"))
-    return all(isinstance(event, dict) and event.get("reason_code") in allowed for event in events)
-
-
-def _driver_side_reissue(case: dict[str, Any], gap: Any) -> bool:
-    """Whether a case's receipts come from the driver, not from Guard asking for a re-issue.
-
-    A known gap whose outcome is a harness error means the driver could not hand the case's own
-    call to its sink. When the differential then shows Guard rewrote every one of the case's
-    commands into the box, Guard gave the harness its direct route, so the receipts left in the
-    case's own run are the driver's, not a round trip an agent would make.
-    """
-    differential = case.get("differential")
-    return (
-        gap is not None
-        and case.get("outcome") == "harness-error"
-        and isinstance(differential, list)
-        and bool(differential)
-        and all(isinstance(entry, dict) and entry.get("route") == "rewritten" for entry in differential)
-    )
-
-
-def gate_failures(cases: list[dict[str, Any]], gaps: dict[str, Any]) -> list[str]:
-    """Why the run fails the gate: a case that did not pass, or a known gap that now passes.
-
-    A known gap must not pass, so the list only shrinks: a fixed case fails the gate until its
-    entry is removed. A gap that pins one result covers only that result. A gap never covers a
-    containment receipt ordinary work had to answer by issuing the call again (GSB-T052).
-    """
-    failures = []
-    for case in cases:
-        gap = gaps.get(case["id"])
-        if (
-            isinstance(gap, dict)
-            and case["outcome"] != "pass"
-            and not _only_pinned_result(case, gap["only_when"], gap.get("also_codes", ()))
-        ):
-            gap = None
-        reissues = [] if _driver_side_reissue(case, gap) else reissue_round_trips([case])
-        if reissues:
-            # Neither a gap nor a passing outcome excuses a re-issue round trip: the stand-in's
-            # harness has a direct route into the box.
-            codes = ", ".join(sorted({str(event.get("reason_code")) for event in reissues}))
-            failures.append(f"{case['id']}: Guard asked ordinary work to issue a call again ({codes})")
-            continue
-        if gap is None and case["outcome"] != "pass":
-            failures.append(f"{case['id']}: {case['outcome']}: {case.get('reason', '')}")
-        elif gap is not None and case["outcome"] == "pass":
-            failures.append(f"{case['id']}: passes now, remove its known gap")
-    return failures
 
 
 # The line a broker case's check writes when the route it owes is missing. It names only the route,
@@ -349,22 +295,30 @@ CARGO_BUILD = re.compile(r"(?:^|[\s;&|(])cargo\s")
 
 
 def runs_alone(scenario: Scenario) -> bool:
-    """Whether a case builds with cargo, so it runs by itself after the parallel batch.
+    """Whether a case builds with cargo or uses a fixed temporary folder, so it runs by itself.
+
+    These cases run after the parallel batch. A case with a folder in the system temporary
+    directory names it in its commands, so its guarded run and its host twin share it.
 
     The box lowers its process ceiling to the user's live thread count plus a fixed margin.
     A build that starts next to other workers' builds can exhaust that margin and fail for a
     reason the case does not test, so these cases never share the host with another worker.
     """
-    return any(CARGO_BUILD.search(command) for command in scenario.commands)
+    return scenario.id in TEMP_FOLDERS or any(CARGO_BUILD.search(command) for command in scenario.commands)
 
 
-def harness_failed(result: dict[str, Any] | None) -> bool:
+def harness_failed(result: dict[str, Any] | None, scenario: Scenario, driver: str) -> bool:
     """Whether the lane, not Guard, failed this run, so the case earns one quiet re-run.
 
     A loaded runner sometimes fails a case's setup (policy import, daemon start)
     before any command reaches Guard. The re-run starts from a fresh fixture root
     and runs alone; a second failure stands, and the summary names every re-run.
+
+    The host twin runs with no hook and is not judged. Only its command records are
+    used, so it is re-run when the lane did not finish them.
     """
+    if result and driver == HOST_DRIVER:
+        return not host_finished(result, len(scenario.commands))
     return not result or (result.get("assessment") or {}).get("outcome") == "harness-error"
 
 
@@ -386,10 +340,12 @@ def run_scripted_suite(
     host_twin: bool = True,
     shard_of: tuple[int, int] | None = None,
     sandbox_floor: bool = True,
+    shipped_default: bool = False,
 ) -> dict[str, Any]:
     """Run each selected case through the scripted driver, then its host twin, and write the report.
 
     With ``sandbox_floor`` every protection case also runs with the sandbox on (``scripted_floor``).
+    With ``shipped_default`` the first pass leaves the sandbox as this host ships it instead of off.
     """
     jobs = validate_jobs(jobs)
     catalog = scripted_catalog()
@@ -418,17 +374,28 @@ def run_scripted_suite(
     if sandbox_floor:
         units += [(s, FLOOR_PASS) for s in floor_cases(selected)]
 
-    def spawn(unit: tuple[Scenario, str], *, attempt_root: Path = root, label: str = "") -> SubprocessCaseWorker:
-        scenario, driver = unit
-        return SubprocessCaseWorker(
-            scenario.id,
-            _worker_spec(scenario, driver, attempt_root, output / "cases", identity, capabilities.build_sha),
-            workdir,
-            label=f"{scenario.id}.{driver}{label}",
-        )
+    progress = Progress(output, len(units))
 
-    def respawn(unit: tuple[Scenario, str]) -> SubprocessCaseWorker:
-        return spawn(unit, attempt_root=root / "retry", label=".retry")
+    def spawn(unit: tuple[Scenario, str], *, attempt_root: Path = root, attempt: int = 1) -> TimedWorker:
+        scenario, driver = unit
+        worker = SubprocessCaseWorker(
+            scenario.id,
+            _worker_spec(
+                scenario,
+                driver,
+                attempt_root,
+                output / "cases",
+                identity,
+                capabilities.build_sha,
+                shipped_default=shipped_default,
+            ),
+            workdir,
+            label=f"{scenario.id}.{driver}{'.retry' if attempt > 1 else ''}",
+        )
+        return progress.watch(worker, scenario.id, driver, attempt)
+
+    def respawn(unit: tuple[Scenario, str]) -> TimedWorker:
+        return spawn(unit, attempt_root=root / "retry", attempt=2)
 
     def died(_index: int, error: BaseException) -> dict[str, Any]:
         reason = "the case worker exited before its result" if isinstance(error, CaseWorkerDiedError) else str(error)
@@ -438,18 +405,24 @@ def run_scripted_suite(
     alone = [unit for unit in units if runs_alone(unit[0])]
     ordered = shared + alone
     diagnostics: dict[str, list[dict[str, Any]]] = {}
+    broker_attempts = []
 
     def retain_diagnostics(index: int, result: dict[str, Any] | None, attempt: int) -> None:
         scenario, driver = ordered[index]
         if scenario.id in OUTBOX_CASES:
             diagnostics.setdefault(scenario.id, []).extend(_attempt_diagnostics(result, driver, attempt))
+        if scenario.id == API_READ_CASE:
+            evidence = attempt_evidence((result or {}).get("broker_diagnostics"), driver=driver, attempt=attempt)
+            if evidence is not None:
+                broker_attempts.append(evidence)
 
     with terminate_as_exit():
         results = run_scheduled(shared, jobs=jobs, spawn=spawn, worker_died=died)
         results += run_scheduled(alone, jobs=1, spawn=spawn, worker_died=died)
         for index, result in enumerate(results):
             retain_diagnostics(index, result, 1)
-        again = [index for index, result in enumerate(results) if harness_failed(result)]
+        again = [index for index, result in enumerate(results) if harness_failed(result, *ordered[index])]
+        first = first_attempts([(ordered[i][0].id, ordered[i][1], results[i]) for i in again])
         if again:
             for driver in (SCRIPTED_DRIVER, HOST_DRIVER, FLOOR_PASS):
                 (root / "retry" / driver).mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -469,9 +442,12 @@ def run_scripted_suite(
             "expectation": scenario.expectation,
             "oracle": scenario.oracle,
             **guarded["assessment"],
+            "sandbox_in_effect": guarded.get("sandbox_in_effect"),
         }
         if "fixture_links" in guarded and scenario.expectation != "allow":
             row["fixture_links"] = guarded["fixture_links"]
+        if guarded.get("box_stages"):
+            row["box_stages"] = guarded["box_stages"]
         if guarded.get("execution_error_chain"):
             # Redacted when recorded; the class name alone hides a refusal code.
             row["execution_error_chain"] = guarded["execution_error_chain"]
@@ -483,8 +459,14 @@ def run_scripted_suite(
             row["exits"] = [entry.get("exit") for entry in guarded.get("scripted", [])]
         if row["outcome"] != "pass" and diagnostics.get(scenario.id):
             row["attempt_diagnostics"] = diagnostics[scenario.id]
+        if scenario.id == API_READ_CASE and broker_attempts:
+            row["broker_attempts"] = broker_attempts
         cases.append(row)
-    on_runs = {s.id: runs[(s.id, FLOOR_PASS)]["assessment"] for s in selected if (s.id, FLOOR_PASS) in runs}
+    floor_runs = {s.id: runs[(s.id, FLOOR_PASS)] for s in selected if (s.id, FLOOR_PASS) in runs}
+    on_runs = {
+        case_id: {**run["assessment"], "sandbox_in_effect": run.get("sandbox_in_effect")}
+        for case_id, run in floor_runs.items()
+    }
     floor = floor_report(cases, on_runs, gaps) if sandbox_floor else None
     failed = {case["id"] for case in cases if case["outcome"] != "pass"}
     failed |= {case_id for case_id, on in on_runs.items() if on.get("outcome") != "pass"}
@@ -498,14 +480,20 @@ def run_scripted_suite(
         "catalog_sha256": catalog_digest(),
         "scripted_cases": len(catalog),
         "full_profile": selected == catalog,
+        "shipped_default": shipped_default,
         "shard": list(shard_of) if shard_of else None,
         "outcomes": dict(Counter(case["outcome"] for case in cases)),
         "known_gaps": sorted(case["id"] for case in cases if case["id"] in gaps),
-        "gate_failures": gate_failures(cases, gaps) + (floor["failures"] if floor else []),
+        "gate_failures": gate_failures(cases, gaps)
+        + (floor["failures"] if floor else [])
+        + progress.timeout_failures(),
+        "timed_out": progress.timed_out,
         "sandbox_floor": floor,
         "retried": retried,
+        "first_attempts": first,
         "corpus": corpus_summary(cases),
         "cases": cases,
     }
     (output / "summary.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    progress.complete()
     return report

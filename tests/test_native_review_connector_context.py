@@ -41,7 +41,6 @@ def test_the_queue_receives_raw_input_for_the_residents_lookup(
         review_binding="binding",
         approval_center_url="http://guard.example.test",
         connector_candidate=candidate,
-        policy_binding_verified=True,
     )
 
     assert row == {"request_id": "example-row"}

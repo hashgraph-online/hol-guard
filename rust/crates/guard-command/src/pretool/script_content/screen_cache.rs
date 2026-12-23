@@ -30,13 +30,14 @@ pub(super) struct Screened {
     pub(super) host_reach: bool,
     pub(super) host_reach_beyond_dynamic_code: bool,
     pub(super) host_reach_beyond_library_text: bool,
+    pub(super) host_reach_beyond_library_symbols: bool,
 }
 
 /// Everything besides the source text a screen's answer depends on: the
 /// language, whether the program is Python fed on standard input (only that
 /// is screened for host reach) and the facts about the program's other
 /// sources (`host_reach::Graph::facts`).
-pub(super) type ScreenScope = (Language, bool, (bool, bool, Vec<String>));
+pub(super) type ScreenScope = (Language, bool, ([bool; 3], Vec<String>));
 
 thread_local! {
     static DEPTH: Cell<usize> = const { Cell::new(0) };

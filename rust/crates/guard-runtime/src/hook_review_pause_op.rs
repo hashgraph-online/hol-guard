@@ -104,6 +104,8 @@ fn reuse_delivery() -> Value {
 /// Each leaf contains the dispositions without and with a reuse candidate.
 pub(crate) fn delivery_plan() -> Value {
     let mut rows = Vec::new();
+    let mut fallback = std::collections::BTreeSet::new();
+    let mut preferred = std::collections::BTreeSet::new();
     for saved_decision in [false, true] {
         for custom_response in [false, true] {
             for containment_receipt_only in [false, true] {
@@ -114,6 +116,11 @@ pub(crate) fn delivery_plan() -> Value {
                         containment_receipt_only,
                         package_response,
                     };
+                    if plan.action(true) == "reuse" {
+                        fallback.insert(plan.action(false));
+                    } else {
+                        preferred.insert(plan.action(true));
+                    }
                     rows.push(json!([
                         [
                             saved_decision,
@@ -127,7 +134,25 @@ pub(crate) fn delivery_plan() -> Value {
             }
         }
     }
+    let mut expired = preferred.clone();
+    expired.insert("expired");
+    let mut terminal = expired.clone();
+    terminal.extend(&fallback);
     json!({
+        "replies": {
+            "preferred": preferred,
+            "fallback": fallback,
+            "inspect": [null, "blocked"],
+            "expired": {"empty": expired, "reuse": ["pending"]},
+            "terminal": {"empty": terminal, "reuse": ["allowed", "blocked", "pending"]},
+            "early": ["custom_block", "policy_binding", "exact_command_block"],
+            "receipt": {
+                "actions": ["review", "sandbox-required", "block"],
+                "reject": ["continue", "approval_reuse_status"],
+                "decision": "deny",
+                "specific": {"permissionDecision": "deny", "hookEventName": "PreToolUse"}
+            }
+        },
         "handoff": handoff::project(),
         "failures": {
             "binding": {

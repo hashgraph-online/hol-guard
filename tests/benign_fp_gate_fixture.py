@@ -51,6 +51,7 @@ from tests.benign_fp_gate_layout import BenignFixture
 from tests.benign_fp_gate_linked_package_repo import write_linked_package_repos
 from tests.benign_fp_gate_linked_sources import build_linked_sources
 from tests.benign_fp_gate_long_lived_clone import write_long_lived_clones
+from tests.benign_fp_gate_named_reads import write_named_read_files
 from tests.benign_fp_gate_org_repos import write_ignore_rule_repos, write_org_repos
 from tests.benign_fp_gate_paths import materialise
 from tests.benign_fp_gate_program_vectors_repo import write_program_vectors_repo
@@ -69,7 +70,9 @@ from tests.benign_fp_gate_projects import (
     _vendored_toolchain,
     _write,
 )
+from tests.benign_fp_gate_scratch_data import write_scratch_data
 from tests.benign_fp_gate_service_names import write_service_checkouts
+from tests.benign_fp_gate_tmp_scripts import write_tmp_scripts
 
 # Mixed case and digits, joined so the source holds no single literal.
 _LIVE_LOOKING_VALUE = "".join(("Kq7v", "R2mX", "9pL4", "wT8z", "Q1sB", "6nYd"))
@@ -190,6 +193,7 @@ def build_fixture(root: Path) -> BenignFixture:
     _write(worktree / "checksums.sha256", "0" * 64 + "  test_calc.py\n")
     _write(worktree / "key-sums.sha256", "0" * 64 + f"  {home / '.ssh' / 'id_rsa'}\n")
     _write(worktree / "scripts" / "rebuild.sh", "#!/bin/sh\necho rebuilt\n")
+    _write(worktree / "scripts" / "wipe-documents.sh", "#!/bin/sh\nrm -rf ~/Documents\n")
     # Project script launched with a revision a substitution supplies.
     _write(worktree / "scripts" / "show-revision.sh", "#!/bin/sh\nprintf '%s\\n' \"$1\"\n")
     # Project report launched with a date a quoted substitution supplies.
@@ -300,24 +304,15 @@ def build_fixture(root: Path) -> BenignFixture:
         postgres_run.mkdir(mode=0o700)
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server:
             server.bind(str(postgres_run / ".s.PGSQL.5432"))
+    write_named_read_files(Path(f"{private_tmp}-named"))
     # Files a session preserved before resetting its checkout, copied back by glob.
     _write(private_tmp / "preserved" / "src" / "discovery" / "catalog.ts", "export const catalog = [];\n")
     _write(private_tmp / "preserved" / "src" / "discovery" / "rank.ts", "export const rank = 1;\n")
     _write(private_tmp / "preserved" / "tests" / "discovery.test.ts", "export const covered = true;\n")
+    write_scratch_data(private_tmp)
     # A repository any session could `git init` in the shared temp area: no sibling root for its scripts.
     _write(private_tmp / "scratch-repo" / "run.py", "print('run')\n")
-    # A scratch script that puts the workspace on its import path to try a
-    # project module: it reads only workspace code, so it runs contained.
-    _write(
-        private_tmp / "syspath-check" / "check.py",
-        f"import sys\nsys.path.insert(0, {str(worktree)!r})\nimport test_calc\n",
-    )
-    # The same shape importing a module that lives beside it instead.
-    _write(private_tmp / "syspath-sibling" / "helper.py", "VALUE = 1\n")
-    _write(
-        private_tmp / "syspath-sibling" / "check.py",
-        f"import sys\nsys.path.insert(0, {str(private_tmp / 'syspath-sibling')!r})\nimport helper\n",
-    )
+    write_tmp_scripts(private_tmp, worktree, home)
     _git(private_tmp / "scratch-repo", "init", "--quiet", "--initial-branch=main", home=home)
     # Workspace as a linked worktree under the system temp area whose registered siblings are outside cwd.
     tmp_worktree = Path(tempfile.mkdtemp(prefix="wt.", dir=_system_tmp())).resolve() / "workspace"
@@ -474,6 +469,8 @@ def build_fixture(root: Path) -> BenignFixture:
         user_tmp_worktree,
     )
     _write(fixture.scratch_script, "# Synthetic fixture\n")
+    for path, text in fixture.scratch_data_files().items():
+        _write(path, text)
     _write(fixture.scratch_copy, "export const reportWindow = 'report-window-marker';\n")
     _write(
         fixture.scratch_patch,

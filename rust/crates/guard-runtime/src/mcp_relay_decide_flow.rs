@@ -1,6 +1,7 @@
 //! One decide request, from admission to its settled answer.
 
 use super::*;
+use crate::browser_fill::Fill;
 use crate::mcp_relay_receipt::remember::{save_now, Allow};
 use guard_contracts::{McpInlineApprovalV1, McpToolPolicyProxyInputV1};
 use rusqlite::Connection;
@@ -12,6 +13,15 @@ impl Resolved {
     fn count_review(&mut self) {
         if let Some(noise) = self.noise.take() {
             noise.commit();
+        }
+    }
+
+    /// Counts this call's card in its session's ask ledger (BPN-T068), once the
+    /// card is the call's answer. A review `safe-alternative` files silently
+    /// asks nobody, so it is not counted.
+    fn count_ask(&self) {
+        if let Some(live) = self.live.as_ref() {
+            live.asked();
         }
     }
 }
@@ -111,6 +121,15 @@ fn decide_once(
     let written = store::write_audit(&request.guard_home, &audit);
     let (mut resolved, legged) = resolved?;
     written?;
+    if let Some(refusal) = live::refusal(request, connection.as_deref())? {
+        return live::refuse(request, &mut resolved, refusal, policy_store);
+    }
+    if let Some(answer) = page::probe_fill(request, resolved.fill.as_ref()) {
+        return Ok(answer);
+    }
+    if let Some(refusal) = resolved.fill.as_ref().and_then(Fill::refusal) {
+        return live::refuse(request, &mut resolved, refusal, policy_store);
+    }
     if let Some(unpaged) = unpaged {
         match page::check(request, unpaged?.0) {
             page::Checked::Keep => {}
@@ -122,7 +141,9 @@ fn decide_once(
         if let Some(answer) = page::local_source_gate(request, &resolved.identity.artifact)? {
             return Ok(answer);
         }
-        if let Some(answer) = page::probe_unknown(request, &resolved.decision) {
+        let probe = page::probe_unknown(request, &resolved.decision)
+            .or_else(|| page::probe_mock(request, &resolved.decision));
+        if let Some(answer) = probe {
             return Ok(answer);
         }
     }
@@ -174,6 +195,7 @@ fn decide_once(
         if let Some(answer) = answer {
             if answer.is_ok() {
                 resolved.count_review();
+                resolved.count_ask();
             }
             return answer;
         }
@@ -222,6 +244,19 @@ fn decide_once(
     // is raised: both passes then read the same session count, so the second
     // pass raises the review the user answered and a denial still blocks.
     let prompted = request.inline.answer.is_some();
+    // BPN-T069: an ask past the cap pauses the session instead of raising one
+    // more card. An ask already answered inline was within it.
+    // Its place is given back when no card follows.
+    let mut place = None;
+    if asks && !prompted && matches!(routed, Routed::Elicit | Routed::Queue { .. }) {
+        match live::over_cap(request, &resolved) {
+            Ok(taken) => place = taken,
+            Err(refusal) => return live::refuse(request, &mut resolved, refusal, policy_store),
+        }
+    }
+    if let (Routed::Terminal { .. }, Some(call)) = (&routed, resolved.live.as_ref()) {
+        call.listed_soon();
+    }
     let answer = match routed {
         Routed::Claim {
             source,
@@ -322,6 +357,9 @@ fn decide_once(
             // below, once.
             if answer.is_ok() && !prompted {
                 resolved.count_review();
+                if asks {
+                    resolved.count_ask();
+                }
             }
             answer
         }
@@ -329,6 +367,10 @@ fn decide_once(
     };
     if prompted && answer.is_ok() {
         resolved.count_review();
+        resolved.count_ask();
+    }
+    if let (Ok(_), Some(place)) = (&answer, place) {
+        place.keep();
     }
     answer
 }

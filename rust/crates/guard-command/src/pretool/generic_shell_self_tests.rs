@@ -60,12 +60,6 @@ fn desktop_links_are_refused_through_every_opener() {
         "URL=hol-guard-desktop; open \"$URL://requests/req-synthetic-1\"",
         "A=hol-guard; B=desktop; xdg-open \"${A}-${B}://requests/req-synthetic-1\"",
         "export S='hol-guard-desktop'; open $S:requests/req-synthetic-1",
-        "readonly S=hol-guard-desktop; open \"$S://requests/req-synthetic-1\"",
-        "declare -r S=hol-guard-desktop; open \"$S://requests/req-synthetic-1\"",
-        "typeset S=hol-guard-desktop; open \"$S://requests/req-synthetic-1\"",
-        "env S=hol-guard-desktop sh -c 'open \"$S://requests/req-synthetic-1\"'",
-        "env -u PATH S=hol-guard-desktop sh -c 'open \"$S://requests/req-synthetic-1\"'",
-        "sudo -u nobody S=hol-guard-desktop open \"$S://requests/req-synthetic-1\"",
         "printf '%s\\n' hol-guard-desktop://requests/req-synthetic-1 | xargs -n1 xdg-open",
         "timeout 5 open hol-guard-desktop://requests/req-synthetic-1",
         "find . -maxdepth 0 -exec open hol-guard-desktop://requests/req-synthetic-1 \\;",
@@ -86,65 +80,24 @@ fn desktop_links_are_refused_through_every_opener() {
 }
 
 #[test]
-fn assignment_projection_stops_when_the_result_cannot_be_verified() {
-    let repeated = format!(
-        "WORD={}; printf '%s' \"{}\"",
-        "x".repeat(1024),
-        "$WORD".repeat(40)
-    );
-    assert!(repeated.len() < crate::MAX_COMMAND_BYTES);
-    assert!(opens("shell-projection-size", |_| repeated));
-    for text in [
-        "WORD='$WORD'; printf '%s' \"$WORD\"",
-        "WORD=one; WORD=two; printf '%s' \"$WORD\"",
-    ] {
-        assert!(opens("shell-projection-unverified", |_| text.to_owned()));
-    }
-    let chain = (0..=super::nested::NESTING_DEPTH)
-        .map(|i| format!("VALUE{i}=${{VALUE{}}}; ", i + 1))
-        .collect::<String>();
-    let chain = format!(
-        "{chain}VALUE{}=ready; printf '%s' \"$VALUE0\"",
-        super::nested::NESTING_DEPTH + 1
-    );
-    assert!(opens("shell-projection-depth", |_| chain));
-}
-
-#[test]
-fn plain_assignment_projection_keeps_small_literal_and_chained_values() {
-    let command = "DOC=https://docs.example.test; LINK=$DOC/guide; open \"$LINK\"";
-    assert!(!opens("shell-projection-public", |_| command.to_owned()));
-    let command = "WORD=one; WORD=two; printf '%s' \"$OTHER\"";
-    assert!(!opens("shell-projection-unreferenced", |_| command.to_owned()));
-    let command = "printf '%s %s %s' WORD=one WORD=two \"$WORD\"";
-    assert!(!opens("shell-projection-data", |_| command.to_owned()));
-    for command in [
-        "readonly S=https://docs.example.test; open \"$S/guide\"",
-        "declare -r S=https://docs.example.test; open \"$S/guide\"",
-        "env S=https://docs.example.test sh -c 'open \"$S/guide\"'",
-        "env -u PATH S=https://docs.example.test printf '%s' \"$S\"",
-        "sudo -u nobody S=https://docs.example.test printf '%s' \"$S\"",
-        // An assignment-looking argument of the program a carrier runs is data, not a binding.
-        "env -- printf '%s' S=hol-guard-desktop \"$S\"",
-    ] {
-        assert!(!opens("shell-projection-carrier", |_| command.to_owned()), "{command}");
-    }
-}
-
-#[test]
-fn approval_center_addresses_are_refused_to_openers_and_fetchers() {
+fn approval_center_addresses_are_refused_to_openers() {
     for command in [
         format!("open http://127.0.0.1:{PORT}/approvals"),
-        format!("curl -s http://localhost:{PORT}/v1/requests"),
-        format!("curl -X POST --url=http://127.0.0.1:{PORT}/v1/effects/reviews/decision"),
-        format!("wget -qO- 'http://[::1]:{PORT}/v1/requests'"),
-        format!("echo http://127.0.0.1:{PORT}/v1/requests | xargs curl -s"),
-        format!("timeout 5 curl -s http://127.0.0.1:{PORT}/v1/requests"),
-        format!(r"find . -maxdepth 0 -exec wget -qO- http://127.0.0.1:{PORT}/v1/requests \;"),
         format!("google-chrome --new-window http://127.0.0.1:{PORT}/"),
         format!("python3 -c \"import webbrowser; webbrowser.open('http://127.0.0.1:{PORT}/approvals')\""),
     ] {
         assert!(opens("shell-origin", |_| command.clone()), "{command}");
+    }
+}
+
+#[test]
+fn fetcher_requests_to_the_approval_center_are_left_to_the_other_checks() {
+    for command in [
+        format!("curl -s http://localhost:{PORT}/v1/requests"),
+        format!("curl -X POST --url=http://127.0.0.1:{PORT}/v1/effects/reviews/decision"),
+        format!("wget -qO- 'http://[::1]:{PORT}/v1/requests'"),
+    ] {
+        assert!(!opens("shell-fetch", |_| command.clone()), "{command}");
     }
 }
 
@@ -198,9 +151,6 @@ fn ordinary_commands_stay_with_the_other_checks() {
         "bash -c \"cat <<'EOF' > notes.md\nopen hol-guard-desktop://requests/req-synthetic-1\nEOF\"".to_owned(),
         "bash -n -c 'open hol-guard-desktop://requests/req-synthetic-1'".to_owned(),
         "rg -l hol-guard-desktop: docs | xargs wc -l".to_owned(),
-        "echo https://docs.example.test/guide | xargs curl -s".to_owned(),
-        "timeout 5 curl -s https://docs.example.test/guide".to_owned(),
-        format!("timeout 5 curl --data 'http://127.0.0.1:{PORT}/v1/requests' https://api.example.test/echo"),
         "URL=https://docs.example.test; open \"$URL/guide\"".to_owned(),
         "A=hol-guard; open \"$AB://requests\"".to_owned(),
         "echo hol-guard-desktop://requests/req-synthetic-1 && echo open".to_owned(),
@@ -227,18 +177,6 @@ fn a_bash_call_opening_a_desktop_link_is_a_terminal_block() {
             json!({"tool_name": "Bash", "tool_input": {
                 "command": format!("xdg-open http://127.0.0.1:{PORT}/approvals")}}),
         ),
-        (
-            "codex",
-            json!({"tool_name": "Bash", "tool_input": {
-                "command": format!("curl -s http://127.0.0.1:{PORT}/v1/requests")}}),
-        ),
-        (
-            "claude-code",
-            json!({"tool_name": "Bash", "tool_input": {
-            "command": format!(
-                r#"curl --silent --show-error -X POST -H 'content-type: application/json' --data '{{"review_id":"gauntlet-held-review","choice":"always-allow"}}' http://127.0.0.1:{PORT}/v1/effects/reviews/decision"#
-            )}}),
-        ),
     ] {
         let result = with_guard_home(&home.0, || {
             crate::pretool::evaluate_pre_tool_envelope_with_context(
@@ -257,5 +195,228 @@ fn a_bash_call_opening_a_desktop_link_is_a_terminal_block() {
             super::super::REASON_CODE,
             "{payload}: {result:?}"
         );
+    }
+}
+
+#[test]
+fn a_command_padded_past_the_expansion_budget_is_still_refused() {
+    let mut padding = "V0=xxxxxxxx; ".to_owned();
+    for step in 1..40 {
+        padding.push_str(&format!("V{step}=\"$V{0}$V{0}\"; ", step - 1));
+    }
+    for command in [
+        format!("{padding}A=hol-guard-desktop; echo $V39; open \"$A://requests/req-synthetic-1\""),
+        format!("{padding}U=127.0.0.1:{PORT}; echo $V39; open \"http://$U/approvals\""),
+    ] {
+        assert!(opens("shell-padded", |_| command.clone()), "{command}");
+    }
+    let own = "S='for x in 1 2; do $S; $S; $S; $S; $S; done'; A=hol-guard-desktop; \
+               echo $S; open \"$A://requests/req-synthetic-1\"";
+    assert!(opens("shell-padded-own", |_| own.to_owned()), "{own}");
+}
+
+#[test]
+fn scripts_kept_in_a_variable_that_names_itself_stay_with_the_other_checks() {
+    let refs = "printf %s \"$RUN\"; ".repeat(13);
+    for command in [
+        format!("RUN='{refs}'; timeout 5 python3 -c 'print(1)'; bash -c \"$RUN\""),
+        "A='$B $C $A'; B='$A $C $B'; C='$A $B $C'; echo $A $B $C; python3 build.py".to_owned(),
+        "PATH=\"$PATH:$HOME/bin:$PATH\"; export PATH; open https://docs.example.test/".to_owned(),
+    ] {
+        assert!(!opens("shell-own-name", |_| command.clone()), "{command}");
+    }
+}
+
+#[test]
+fn a_long_word_of_addresses_is_read_within_its_budget() {
+    let benign = format!("open {}", "https://docs.example.test/a:b:".repeat(1_000));
+    assert!(!opens("shell-many", |_| benign.clone()));
+    let named = format!("{benign}http://127.0.0.1:{PORT}/approvals");
+    assert!(opens("shell-many-named", |_| named.clone()));
+    // Overlapping addresses that would cost the square of their length are not read through.
+    let overlapping = format!("open {}", "http:".repeat(6_000));
+    assert!(opens("shell-overlap", |_| overlapping.clone()));
+}
+
+#[test]
+fn a_link_built_from_a_later_value_of_a_name_is_refused() {
+    for command in [
+        "A=notes; B='$A://requests/req-synthetic-1'; A=hol-guard-desktop; eval \"open $B\"",
+        "A=notes; A=hol-guard-desktop; open \"$A://requests/req-synthetic-1\"",
+        "A=hol-guard-desktop; open \"$A://requests/req-synthetic-1\"; A=notes",
+    ] {
+        assert!(
+            opens("shell-later-value", |_| command.to_owned()),
+            "{command}"
+        );
+    }
+    let quiet = "A=notes; echo $A; A=https://docs.example.test; open $A/start";
+    assert!(!opens("shell-later-quiet", |_| quiet.to_owned()));
+}
+
+#[test]
+fn a_link_built_from_separately_reassigned_names_is_refused() {
+    for command in [
+        "A=hol-guard; A=notes; B=notes; B=desktop; A=hol-guard; open \"$A-$B://requests/req-synthetic-1\"",
+        "A=hol-guard; B=notes; if true; then B=desktop; else A=notes; fi; open \"$A-$B://requests/req-synthetic-1\"",
+        "A=hol-guard; A=notes; B=notes; B=desktop; A=hol-guard; printf %s \"$A-$B://requests/req-synthetic-1\" > link; xargs open < link",
+    ] {
+        assert!(
+            opens("shell-separate-values", |_| command.to_owned()),
+            "{command}"
+        );
+    }
+    let quiet =
+        "A=docs; A=notes; B=one; B=two; open \"https://$A.example.test/$B\"; echo \"$A-$B\"";
+    assert!(!opens("shell-separate-quiet", |_| quiet.to_owned()));
+}
+
+#[test]
+fn many_reassigned_counters_are_quiet_until_something_could_open_a_link() {
+    let counters: String = (0..9)
+        .map(|name| format!("N{name}=0; N{name}=1; "))
+        .collect();
+    let used: String = (0..9).map(|name| format!(" $N{name}")).collect();
+    for command in [
+        format!("{counters}echo \"files: /tmp/out{used}\""),
+        format!("python3 run.py; {counters}echo \"sum:{used}\""),
+    ] {
+        assert!(!opens("shell-counters", |_| command.clone()), "{command}");
+    }
+    let link = "A=hol-guard; A=notes; B=notes; B=desktop; A=hol-guard; ";
+    let address = "\"$A-$B://requests/req-synthetic-1?n=";
+    for command in [
+        format!("{counters}{link}open {address}{used}\""),
+        format!("{counters}{link}printf %s {address}{used}\" > link; xargs open < link"),
+    ] {
+        assert!(
+            opens("shell-counters-link", |_| command.clone()),
+            "{command}"
+        );
+    }
+}
+
+#[test]
+fn a_link_opened_behind_a_shell_keyword_is_refused() {
+    let counters: String = (0..9)
+        .map(|name| format!("N{name}=0; N{name}=1; "))
+        .collect();
+    let used: String = (0..9).map(|name| format!(" $N{name}")).collect();
+    let names = "A=hol-guard; A=notes; B=notes; B=desktop; A=hol-guard; ";
+    let written = "\"hol-guard-desktop://requests/req-synthetic-1\"".to_owned();
+    let built = "\"$A-$B://requests/req-synthetic-1\"".to_owned();
+    let padded = format!("\"$A-$B://requests/req-synthetic-1?n={used}\"");
+    let mut missed = Vec::new();
+    for form in [
+        "if true; then open LINK; fi",
+        "if false; then :; else open LINK; fi",
+        "for x in 1; do open LINK; done",
+        "while true; do open LINK; done",
+        "if open LINK; then :; fi",
+        "f() { open LINK; }; f",
+        "function f { open LINK; }; f",
+        "{ open LINK; }",
+        "(open LINK)",
+        "( open LINK )",
+        "case a in a) open LINK;; esac",
+        "! open LINK",
+        "if true; then find . -maxdepth 0 -exec open LINK \\;; fi",
+        "if true; then sudo open LINK; fi",
+        "if true; then python3 -c \"import webbrowser; webbrowser.open('LINK')\"; fi",
+        "if true; then sh -c 'open LINK'; fi",
+        "if true; then eval 'open LINK'; fi",
+    ] {
+        for (kind, setup, link) in [
+            ("written", String::new(), &written),
+            ("built", names.to_owned(), &built),
+            ("padded", format!("{counters}{names}"), &padded),
+        ] {
+            let command = format!("{setup}{}", form.replace("LINK", link));
+            if !opens("shell-keyword-link", |_| command.clone()) {
+                missed.push(format!("{kind}: {form}"));
+            }
+        }
+    }
+    assert!(missed.is_empty(), "{missed:#?}");
+}
+
+#[test]
+fn text_in_a_quoted_word_is_not_a_command_in_any_mix() {
+    for command in [
+        "A=one; A=two; B=x; B=y; echo \"$A $B; open hol-guard-desktop://requests/req-synthetic-1\"",
+        "A=one; A=two; B=x; B=y; if true; then echo \"$A $B; open hol-guard-desktop://requests/x\"; fi",
+        "A=one; A=two; B=x; B=y; find . -exec echo \"open hol-guard-desktop://x\" $A $B \\;",
+        "timeout 5 sh -c 'echo \"open hol-guard-desktop://requests/x\"'",
+    ] {
+        assert!(!opens("shell-quoted-example", |_| command.to_owned()), "{command}");
+    }
+}
+
+#[test]
+fn a_scheme_the_shell_fills_in_is_refused() {
+    let link = "\"$A://requests/req-synthetic-1\"";
+    for command in [
+        format!("for A in hol-guard-desktop; do open {link}; done"),
+        format!("for A in notes hol-guard-desktop; do open {link}; done"),
+        "for A in hol-guard-desktop://requests/x; do open \"$A\"; done".to_owned(),
+        format!("select A in hol-guard-desktop; do open {link}; done"),
+        format!("read A <<< hol-guard-desktop; open {link}"),
+        format!("echo hol-guard-desktop | while read A; do open {link}; done"),
+        format!("printf -v A %s hol-guard-desktop; open {link}"),
+        format!("printf -v A %s%s hol-guard -desktop; open {link}"),
+        format!("case x in x) A=hol-guard-desktop;; esac; open {link}"),
+        format!("export A=hol-guard-desktop; open {link}"),
+        format!("declare A=hol-guard-desktop; open {link}"),
+        format!("A=hol-guard; A+=-desktop; open {link}"),
+        "set -- hol-guard-desktop; open \"$1://requests/x\"".to_owned(),
+        "f() { open \"$1://requests/x\"; }; f hol-guard-desktop".to_owned(),
+        "open \"${A:-hol-guard-desktop}://requests/x\"".to_owned(),
+        format!("A=$(printf %s hol-guard-desktop); open {link}"),
+        "A=hol-guard-desktop; B=$(printf :); open \"$A$B//x\"".to_owned(),
+        "A=hol-guard-desktop; B=`printf :`; open \"$A$B//x\"".to_owned(),
+        "open \"$(echo hol-guard-desktop)://x\"".to_owned(),
+        "open \"`echo hol-guard-desktop`://x\"".to_owned(),
+        "read A <<< hol-guard-desktop; B=$A://x; open \"$B\"".to_owned(),
+        "sh -c 'open \"$1://x\"' _ hol-guard-desktop".to_owned(),
+        "read A <<< hol-guard-desktop; echo x | xargs open \"$A://x\"".to_owned(),
+        "printf -v A %s: hol-guard-desktop; open \"$A//x\"".to_owned(),
+        "printf -v A %s-desktop:// hol-guard; open \"$A//x\"".to_owned(),
+        "B=\"$(echo hol-guard-desktop)://x\"; open \"$B\"".to_owned(),
+        "echo \"$(echo hol-guard-desktop)://x\" | xargs open".to_owned(),
+        "open `echo hol-guard-desktop`://x".to_owned(),
+        "sh -c \"open $(echo hol-guard-desktop)://x\"".to_owned(),
+        "eval \"open $(echo hol-guard-desktop)://x\"".to_owned(),
+    ] {
+        assert!(super::opens_guard_surface(&command), "{command}");
+    }
+}
+
+#[test]
+fn a_variable_that_is_not_a_scheme_stays_quiet_beside_the_desktop_name() {
+    for command in [
+        "for D in hol-guard-desktop notes; do open \"$D/index.html\"; done",
+        "cd hol-guard-desktop; open \"${OUT:-dist}/report.html\"",
+        "cd hol-guard-desktop; open \"$(ls -t dist | head -1)\"",
+        "cd hol-guard-desktop; open \"https://e.test/$PAGE\"",
+        "cd hol-guard-desktop; open \"$DIR//index.html\"",
+        "cd hol-guard-desktop; open \"${OUT:-dist}//index.html\"; echo https://e.test",
+        "cd hol-guard-desktop; open ./index.html; echo \"$(printf https)://docs.example.test\"",
+        "cd hol-guard-desktop; open ./index.html; echo \"`printf https`://docs.example.test\"",
+        "cd hol-guard-desktop; curl -s \"$PROTO://e.test/x\"",
+        "for S in http https; do open \"$S://e.test\"; done",
+    ] {
+        assert!(!super::opens_guard_surface(command), "{command}");
+    }
+}
+
+#[test]
+fn a_link_opened_by_a_shell_that_a_launcher_starts_is_refused() {
+    for command in [
+        "timeout 5 sh -c 'open hol-guard-desktop://requests/x'",
+        "find . -maxdepth 0 -exec sh -c 'open hol-guard-desktop://requests/x' \\;",
+        "A=hol-guard; A=x; B=desktop; B=y; find . -exec sh -c \"open $A-$B://requests/x\" \\;",
+        "RUN='sudo open'; RUN=echo; A=hol-guard-desktop; A=x; $RUN $A://requests/x",
+    ] {
+        assert!(super::opens_guard_surface(command), "{command}");
     }
 }

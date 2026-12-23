@@ -26,7 +26,6 @@ import {
 } from "./guard-api";
 import { ApprovalCenterLayout, type BulkGateCredentials } from "./approval-center-layout";
 import { EffectReviewsPanel } from "./effect-review-card";
-import { EffectSessionsPanel } from "./effect-sessions-panel";
 import { EffectPolicyPanel } from "./effect-policy-panel";
 import { bulkApprovalProof, bulkApproveCooldownOpen } from "./queue-bulk-approval-credentials";
 import type { AppView } from "./approval-center-primitives";
@@ -1170,7 +1169,6 @@ export function App() {
       homeContent={
         <Suspense fallback={<LazyFallback />}>
           <EffectReviewsPanel approvalGate={approvalGate} />
-          <EffectSessionsPanel />
           <EffectPolicyPanel />
           <HomeWorkspace
             onOpenCigar={() => navigate("/cigar")}
@@ -1267,7 +1265,7 @@ export function App() {
             onCheckApp={handleTestHarness}
             cloudWorkspace={runtime.kind === "ready" ? runtime.snapshot.cloud_workspace_id : undefined}
             cloudProfile={networkProfile(runtime)} />
-        </Suspense> : <NetworkUnavailable alphaEligible={networkAccess && networkAccess.alphaEligible} onNavigate={navigate} />
+        </Suspense> : <NetworkUnavailable joining={pathname === "/clusters/join"} alphaEligible={networkAccess && networkAccess.alphaEligible} onNavigate={navigate} />
       }
       networkAvailable={networkAvailable}
       vaultContent={

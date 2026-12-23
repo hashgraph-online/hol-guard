@@ -131,14 +131,6 @@
       {
         "module": "codex_plugin_scanner.guard.runtime.surface_server",
         "surface": "mcp_proxy_surface_tool_calls"
-      },
-      {
-        "module": "codex_plugin_scanner.guard.mcp_tool_call_evaluation",
-        "surface": "mcp_proxy_surface_tool_calls"
-      },
-      {
-        "module": "codex_plugin_scanner.guard.mcp_tool_calls",
-        "surface": "mcp_proxy_surface_tool_calls"
       }
     ],
     "exclusions": [
@@ -633,6 +625,13 @@
         "reason": "Reviewed: reads a saved policy record by id and adds its integrity and source metadata for Guard's policy presentation."
       },
       {
+        "path": [
+          "src/codex_plugin_scanner/guard/store_policy_projection.py",
+          "src/codex_plugin_scanner/guard/store_policy_projection_budget.py"
+        ],
+        "reason": "Reviewed: GuardStore's policy list and get calls use the negotiated native policy projection and its synchronous admission probe; both Python modules stay in runtime scope with the existing store policy readers."
+      },
+      {
         "path": "src/codex_plugin_scanner/guard/store_policy_integrity_handoff.py",
         "reason": "Reviewed: prepares the protected generation and persists Rust-validated control state in the host secret store. The native Claude writer imports it on the hook path, so its Python lines stay in runtime scope."
       },
@@ -669,7 +668,7 @@
           "src/codex_plugin_scanner/guard/trust_metadata_boundary.py",
           "src/codex_plugin_scanner/guard/policy_bundle_decisions.py"
         ],
-        "reason": "Reviewed: shared policy, inventory, store and consumer modules: consumer/service (runtime runner), capabilities, local_cli_* trust decisions (native_mcp_tool_policy), business_policy_document_import (policy snapshot publisher and recovery), store_* mixins on the policy/MCP/extension paths, skill_document_evidence, trust_metadata_boundary, inventory_item_description and policy_bundle_decisions (local_supply_chain policy-bundle handling)."
+        "reason": "Reviewed: shared policy, inventory, store and consumer modules: consumer/service (runtime runner), capabilities, local_cli_* trust decisions (native MCP relay), business_policy_document_import (policy snapshot publisher and recovery), store_* mixins on the policy/MCP/extension paths, skill_document_evidence, trust_metadata_boundary, inventory_item_description and policy_bundle_decisions (local_supply_chain policy-bundle handling)."
       },
       {
         "path": [
@@ -752,10 +751,9 @@
           "src/codex_plugin_scanner/guard/codex_hook_authority_record.py",
           "src/codex_plugin_scanner/guard/codex_hook_file_integrity.py",
           "src/codex_plugin_scanner/guard/codex_hook_integrity.py",
-          "src/codex_plugin_scanner/guard/codex_hook_manifest.py",
-          "src/codex_plugin_scanner/guard/local_authority_integrity.py"
+          "src/codex_plugin_scanner/guard/codex_hook_manifest.py"
         ],
-        "reason": "Codex launch validation and installer operations load the manifest and integrity clients lazily. codex_hook_integrity uses codex_hook_authority_record to request the key identity from the Rust runtime. codex_hook_recovery, codex_hook_repair_request, codex_publication_inverse, and runtime_transition call local_authority_integrity for record authentication. These calls keep the modules in runtime scope even though the bridge imports them on demand."
+        "reason": "Codex launch validation and installer operations load the manifest and integrity clients lazily. codex_hook_integrity uses codex_hook_authority_record to request the key identity from the Rust runtime. The native runtime constructs and authenticates recovery, repair request, publication inverse, and runtime transition records directly. The remaining manifest and integrity clients stay in runtime scope even though the bridge imports them on demand."
       },
       {
         "path": "src/codex_plugin_scanner/guard/protection_coverage.py",

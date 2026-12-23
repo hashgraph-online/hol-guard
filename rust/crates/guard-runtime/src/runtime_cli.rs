@@ -123,6 +123,12 @@ pub(super) fn run() -> Result<(), String> {
         [command, rest @ ..] if command == contained_entry_cli::COMMAND => {
             std::process::exit(contained_entry_cli::run(rest))
         }
+        #[cfg(unix)]
+        [command, guard_home, home]
+            if command == guard_command::contained_cache_spare::COMMAND =>
+        {
+            std::process::exit(contained_cache_refill(guard_home.as_ref(), home.as_ref()))
+        }
         [command, rest @ ..] if command == context_mcp::COMMAND => {
             std::process::exit(context_mcp::run(rest))
         }
@@ -518,6 +524,10 @@ pub(super) fn run() -> Result<(), String> {
         [command, flag] if device_key_helper::is_command(command) && flag == "--stdin" => {
             let response = device_key_helper::run_command(io::stdin().lock())?;
             write_bytes_response(&response)
+        }
+        [command, flag] if command == crate::desktop_bootstrap_projection::COMMAND && flag == "--stdin" => {
+            let bytes = read_stdin_bounded()?;
+            write_json(&crate::desktop_bootstrap_projection::project(&bytes)?)
         }
         [command, flag] if desktop_foreign_installs::is_command(command) && flag == "--stdin" => {
             let response = desktop_foreign_installs::run_command(io::stdin().lock())?;
@@ -1123,4 +1133,16 @@ pub(super) fn run() -> Result<(), String> {
                 .into(),
         ),
     }
+}
+
+/// Refill the spare package caches, giving up after the refill's time limit so
+/// a stuck filesystem cannot leave the process running.
+#[cfg(unix)]
+fn contained_cache_refill(guard_home: &std::path::Path, home: &std::path::Path) -> i32 {
+    std::thread::spawn(|| {
+        std::thread::sleep(guard_command::contained_cache_spare::REFILL_LIMIT);
+        std::process::exit(1);
+    });
+    guard_command::contained_cache_spare::refill(guard_home, home);
+    0
 }

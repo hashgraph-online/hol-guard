@@ -29,6 +29,7 @@ from .restricted_pytest_sandbox import (
     _run_backend_process,
     link_private_caches,
 )
+from .restricted_workspace_git_links import GitDataWatch, watched_git_data
 from .restricted_workspace_grant_lookup import (
     contained_guard_home,
     decided_grant,
@@ -73,7 +74,13 @@ def _checks(command: str, suffix: object) -> str | None:
 
 
 def _validated_plan(
-    plan: object, command: str, workspace: Path, *, publish: bool = False, grant: ExpectedGrant | None = None
+    plan: object,
+    command: str,
+    workspace: Path,
+    *,
+    publish: bool = False,
+    grant: ExpectedGrant | None = None,
+    home: Path | None = None,
 ) -> dict[str, object]:
     # A base plan without a decided grant; with one, a plan widened by exactly it.
     if not isinstance(plan, dict) or set(plan) != PLAN_FIELDS:
@@ -109,7 +116,7 @@ def _validated_plan(
         )
         or Path(str(plan["workspace"])) != workspace.resolve(strict=True)
         or plan["allowed_executables"] != []
-        or not read_grants_valid(scripts, command)
+        or not read_grants_valid(scripts, command, workspace=workspace.resolve(strict=True), home=home)
         or not (plan["linked_git"] is None or _linked_git(plan["linked_git"]))
     ):
         raise _reject("The workspace sandbox plan does not match the authorized command.")
@@ -248,6 +255,7 @@ def run_workspace_contained(
         workspace,
         publish=publish,
         grant=expected,
+        home=home,
     )
     # A second receipt taken after planning must still bind the same evidence.
     second = settled_authority(authorize, payload)
@@ -281,6 +289,8 @@ def run_workspace_contained(
         link_state_dir(private_home, plan, expected)
         link_private_caches(private_tmp, exec_roots)
 
+        git_data = GitDataWatch()
+
         def contained(argv_to_run: list[str]) -> int:
             launch_env = _restricted_environment(
                 os.environ,
@@ -313,36 +323,38 @@ def run_workspace_contained(
                     merge_stderr=merge_stderr,
                     hidden_home=hidden_home,
                 )
-            profile = restricted_native(
-                "macos_profile",
-                {
-                    "profile_version": plan["profile_version"],
-                    "capabilities": plan["capabilities"],
-                    "home": home,
-                    "workspace": workspace,
-                    "cwd": cwd,
-                    "private_root": private_root,
-                    "allowed_executables": [],
-                    "read_only_roots": read_files,
-                    "output_roots": [],
-                    "exec_roots": exec_roots,
-                    "write_denials": write_denials,
-                    "linked_git": plan["linked_git"],
-                    "command": argv_to_run,
-                    "backend_executable": Path(str(plan["backend_executable"])),
-                    **hidden_home,
-                },
-                str,
-            )
-            argv = [str(plan["backend_executable"]), "-p", profile, "--", *argv_to_run]
-            return _run_backend_process(
-                argv,
-                env=launch_env,
-                timeout_seconds=timeout_seconds,
-                cwd=cwd,
-                merge_stderr=merge_stderr,
-                write_denial_note=granted_denial_note(grant),
-            )
+            with watched_git_data(git_data, plan, workspace=workspace, guard_home=guard_home) as box_marks:
+                profile = restricted_native(
+                    "macos_profile",
+                    {
+                        "profile_version": plan["profile_version"],
+                        "capabilities": plan["capabilities"],
+                        "home": home,
+                        "workspace": workspace,
+                        "cwd": cwd,
+                        "private_root": private_root,
+                        "allowed_executables": [],
+                        "read_only_roots": read_files,
+                        "output_roots": [],
+                        "exec_roots": exec_roots,
+                        "write_denials": write_denials,
+                        "linked_git": plan["linked_git"],
+                        "command": argv_to_run,
+                        "backend_executable": Path(str(plan["backend_executable"])),
+                        **hidden_home,
+                        **box_marks,
+                    },
+                    str,
+                )
+                argv = [str(plan["backend_executable"]), "-p", profile, "--", *argv_to_run]
+                return _run_backend_process(
+                    argv,
+                    env=launch_env,
+                    timeout_seconds=timeout_seconds,
+                    cwd=cwd,
+                    merge_stderr=merge_stderr,
+                    write_denial_note=granted_denial_note(grant),
+                )
 
         if isinstance(prefix, str):
             # `prefix && git init && rest`: a failed prefix ends the command.
@@ -350,6 +362,7 @@ def run_workspace_contained(
             if exit_code != 0:
                 return exit_code
         if plan["bootstrap_git"] is not None:
+            git_data.require()
             _bootstrap_init(plan["bootstrap_git"], workspace=workspace, private_root=private_root)
             if not sandbox_argv[2]:
                 return 0
@@ -357,6 +370,7 @@ def run_workspace_contained(
     suffix = plan["native_suffix"]
     if exit_code != 0 or not isinstance(suffix, str):
         return exit_code
+    git_data.require()
     return _run_publish_steps(
         payload,
         suffix,

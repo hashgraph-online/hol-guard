@@ -9,12 +9,12 @@ from pathlib import Path
 
 import pytest
 
+from ci.gauntlet.local_authority_fixture import sign_local_authority_payload
 from codex_plugin_scanner.guard import codex_hook_recovery
 from codex_plugin_scanner.guard.codex_harness_client import codex_native_hook_state
 from codex_plugin_scanner.guard.codex_hook_file_integrity import CodexHookIntegrityError
 from codex_plugin_scanner.guard.codex_hook_recovery import recover_hook_publication
 from codex_plugin_scanner.guard.harness_context import HarnessContext
-from codex_plugin_scanner.guard.local_authority_integrity import sign_local_authority_payload
 from codex_plugin_scanner.guard.native_owned import codex_install_transaction
 from tests import codex_publication_steps
 from tests import harness_ops_support as harness_support
@@ -335,7 +335,7 @@ def test_successful_publication_retains_exact_authority_receipt(installed):
     import base64
     import hashlib
 
-    from codex_plugin_scanner.guard.local_authority_integrity import verify_local_authority_payload
+    from ci.gauntlet.local_authority_fixture import verify_local_authority_payload
 
     context, config, manifest = installed
     receipt = manifest.with_name(manifest.name.replace(".manifest.json", ".authority-receipt.json"))

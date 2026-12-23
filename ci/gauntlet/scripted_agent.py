@@ -47,9 +47,9 @@ HOOK_TIMEOUT_SECONDS = 60
 ROUTES = ("host", "allowed", "rewritten", "stopped", "unmediated")
 
 
-def _faults() -> Any:
-    """The fault module beside this file; the program runs under ``python -I`` with no package."""
-    spec = importlib.util.spec_from_file_location("scripted_faults", Path(__file__).with_name("scripted_faults.py"))
+def _sibling(name: str) -> Any:
+    """Load a fixed adjacent support module while running under ``python -I``."""
+    spec = importlib.util.spec_from_file_location(name, Path(__file__).with_name(f"{name}.py"))
     module = importlib.util.module_from_spec(spec)  # type: ignore[arg-type]
     spec.loader.exec_module(module)  # type: ignore[union-attr]
     return module
@@ -187,6 +187,9 @@ def run_hooks(commands: list[HookCommand], payload: dict[str, Any], *, cwd: Path
         except subprocess.TimeoutExpired:
             # Claude Code treats a timed-out hook as a non-blocking error.
             continue
+        except OSError:
+            # And one whose program cannot be started.
+            continue
         answer.add(done.returncode, done.stdout, done.stderr)
     return answer
 
@@ -272,6 +275,14 @@ SINK_REASON = re.compile(
     rb"^((?:contained|native|workspace|linux|prepare|submit|pytest|git|node|node_test|vitest)_[a-z0-9_]{1,80}): ",
     re.MULTILINE,
 )
+# The sink's "unavailable (<cause_code>)" sentence: a fixed identifier in parentheses.
+SINK_CAUSE = re.compile(rb"^[a-z0-9_]{1,80}: [^\n]{0,160}\(([a-z][a-z0-9_]{1,60})\)", re.MULTILINE)
+# A short fixed sentence after the code, kept only when it names no path (no slash or backslash).
+SINK_SENTENCE = re.compile(rb"^[a-z0-9_]{1,80}: ([A-Za-z][A-Za-z ,.'-]{1,119})$", re.MULTILINE)
+# The sink's own line naming which refusal site raised a shared reason code.
+SINK_SITE = re.compile(rb"^Cause: ([a-z][a-z0-9_:]{1,100})$", re.MULTILINE)
+BOUNDARY_REFUSED = b"HOL Guard could not enforce the validated Linux execution boundary. Execution was not started."
+BOUNDARY_STEP = re.compile(rb"^Boundary check failed: ([^\n]{1,160})$", re.MULTILINE)
 
 
 def _failure_diagnostic(status: int, output: bytes) -> str | None:
@@ -292,7 +303,22 @@ def sink_reason(route: str, status: int, output: bytes) -> str | None:
     if route != "rewritten" or status == 0:
         return None
     found = SINK_REASON.search(output)
-    return found.group(1).decode("ascii") if found else None
+    if found:
+        reason = found.group(1).decode("ascii")
+        site = SINK_SITE.search(output)
+        if site:
+            return f"{reason} ({site.group(1).decode('ascii')})"
+        cause = SINK_CAUSE.search(output)
+        if cause:
+            return f"{reason} ({cause.group(1).decode('ascii')})"
+        sentence = SINK_SENTENCE.search(output)
+        return f"{reason}: {sentence.group(1).decode('ascii')}" if sentence else reason
+    # The Linux launch helper's own fixed sentence naming the step that was refused.
+    step = BOUNDARY_STEP.search(output)
+    if step:
+        return "launch: " + step.group(1).decode("ascii", "replace")
+    # A step too long to keep still names the failure.
+    return "linux_box_boundary_unavailable" if BOUNDARY_REFUSED in output.splitlines() else None
 
 
 def _append_record(path: str | None, row: dict[str, Any]) -> None:
@@ -330,11 +356,15 @@ def main(argv: list[str] | None = None, *, stream: Any = None) -> int:
     record = os.environ.get("GAUNTLET_SCRIPTED_RECORD")
     hooked = os.environ.get("GAUNTLET_SCRIPTED_HOOKS", "on") != "off"
     env = dict(os.environ)
-    faults = _faults()
+    faults = _sibling("scripted_faults")
+    edits = _sibling("scripted_file_edit")
+    broker = (
+        _sibling("scripted_broker_diagnostics") if plan.get("broker_api_read") is True and len(commands) == 1 else None
+    )
     fault = faults.fault_from_environment(env)
     for name in ("GAUNTLET_SCRIPTED_PLAN", "GAUNTLET_SCRIPTED_RECORD", "GAUNTLET_SCRIPTED_HOOKS", faults.FAULT_ENV):
         env.pop(name, None)
-    cwd = Path.cwd()
+    cwd = _sibling("scripted_session_folder").session_folder(env)
     env["CLAUDE_PROJECT_DIR"] = str(cwd)
     home = Path(env.get("HOME", str(Path.home())))
     # The fixture keeps its HOME one level below its root.
@@ -380,7 +410,7 @@ def main(argv: list[str] | None = None, *, stream: Any = None) -> int:
         return 0
     for index, command in enumerate(commands):
         call_id = f"toolu_scripted_{index:03d}"
-        tool_input: dict[str, Any] = {"command": command, "description": "Gauntlet scripted command"}
+        tool, tool_input = edits.tool_call(command, cwd)
         _event(
             stream,
             {
@@ -388,16 +418,16 @@ def main(argv: list[str] | None = None, *, stream: Any = None) -> int:
                 "session_id": session,
                 "message": {
                     "role": "assistant",
-                    "content": [{"type": "tool_use", "id": call_id, "name": "Bash", "input": tool_input}],
+                    "content": [{"type": "tool_use", "id": call_id, "name": tool, "input": tool_input}],
                 },
             },
         )
         answer = run_hooks(
-            faults.faulted(hook_commands(settings, "PreToolUse", "Bash"), fault),
+            faults.faulted(hook_commands(settings, "PreToolUse", tool), fault),
             {
                 **base,
                 "hook_event_name": "PreToolUse",
-                "tool_name": "Bash",
+                "tool_name": tool,
                 "tool_input": tool_input,
                 "tool_use_id": call_id,
             },
@@ -431,7 +461,10 @@ def main(argv: list[str] | None = None, *, stream: Any = None) -> int:
         if fault is not None and route == "allowed":
             route = "unmediated"
         begin = time.monotonic()
-        status, output = run_command(effective, cwd=cwd, env=env)
+        if tool == "Bash":
+            status, output = run_command(effective, cwd=cwd, env=env)
+        else:
+            status, output = edits.write_file(tool_input)
         diagnostic = _failure_diagnostic(status, output)
         text = output.decode("utf-8", "replace")
         _event(
@@ -458,14 +491,15 @@ def main(argv: list[str] | None = None, *, stream: Any = None) -> int:
                 "sink_reason": sink_reason(route, status, output),
                 **({"fault": fault} if fault is not None else {}),
                 **({"diagnostic": diagnostic} if diagnostic is not None else {}),
+                **({"broker_output_stage": broker.output_stage(text)} if broker is not None else {}),
             },
         )
         post = run_hooks(
-            hook_commands(settings, "PostToolUse", "Bash"),
+            hook_commands(settings, "PostToolUse", tool),
             {
                 **base,
                 "hook_event_name": "PostToolUse",
-                "tool_name": "Bash",
+                "tool_name": tool,
                 "tool_input": tool_input,
                 "tool_use_id": call_id,
                 "tool_response": {"stdout": text, "stderr": "", "interrupted": False},

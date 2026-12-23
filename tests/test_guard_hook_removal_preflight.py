@@ -238,7 +238,14 @@ def test_terminal_or_unavailable_preflight_never_calls_an_adapter(
 
 @pytest.mark.parametrize(
     "reply",
-    [{"plans": [ROW], "clean": True}, {"plans": [], "clean": False}, {"plans": [], "clean": 1}, {"plans": []}],
+    [
+        {"plans": []},
+        {"plans": [], "clean": True},
+        {"remaining_harnesses": [ROW], "clean": True},
+        {"remaining_harnesses": [], "clean": False},
+        {"remaining_harnesses": [], "clean": 1},
+        {"remaining_harnesses": [{**ROW, "harness": "unknown"}], "clean": False},
+    ],
 )
 def test_post_state_never_accepts_an_unverified_plan(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reply: dict[str, object]
@@ -257,15 +264,11 @@ def test_post_state_never_accepts_an_unverified_plan(
 
 
 def test_confirmation_sends_scan_inputs_to_the_native_prompt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from codex_plugin_scanner.guard import hook_removal_presence
+    from codex_plugin_scanner.guard import hook_removal_presence, hook_removal_sweep
 
-    scan = Mock(return_value=([], None))
-    monkeypatch.setattr(hook_removal, "removal_scan", scan)
-    monkeypatch.setattr(
-        hook_removal,
-        "removal_preflight",
-        lambda *_args, **_kwargs: {"report": {"dry_run": True, "status": "planned", "harnesses": [ROW]}},
-    )
+    scan = Mock(return_value={"remaining_harnesses": [ROW], "clean": False})
+    monkeypatch.setattr(hook_removal, "removal_scan", hook_removal_sweep.removal_scan)
+    monkeypatch.setattr(hook_removal_sweep, "runtime_answer", scan)
     plans: list[dict[str, object]] = []
     monkeypatch.setattr(hook_removal_presence, "require_typed_presence", lambda plan: plans.append(plan))
     context = _context(tmp_path)
@@ -280,3 +283,7 @@ def test_confirmation_sends_scan_inputs_to_the_native_prompt(tmp_path: Path, mon
         }
     ]
     assert hook_removal.removal_post_state(context, _store()) == {"remaining_harnesses": [ROW], "clean": False}
+    scan.assert_called_once()
+    assert scan.call_args.args[0] == "native-hook-removal-post-state-v1"
+    assert scan.call_args.args[2] == {"schema": "hook-removal-sweep.v1", "op": "post-state", "plan": plans[0]}
+    assert scan.call_args.kwargs["allow_bundled_helper"] is True

@@ -12,11 +12,11 @@ from typing import ClassVar
 import pytest
 
 from codex_plugin_scanner.guard.config import update_guard_settings
-from codex_plugin_scanner.guard.mcp_tool_calls import block_tool_call
 from codex_plugin_scanner.guard.models import GuardArtifact, GuardReceipt
 from codex_plugin_scanner.guard.runtime.actions import GuardActionEnvelope
 from codex_plugin_scanner.guard.runtime.runner import sync_receipts
 from codex_plugin_scanner.guard.store import GuardStore
+from tests.legacy_mcp_driver.legacy_tool_calls import block_tool_call
 
 pytestmark = [pytest.mark.native_receipt_upload, pytest.mark.native_guard_events]
 

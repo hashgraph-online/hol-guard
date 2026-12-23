@@ -230,6 +230,7 @@ fn segment_proofs(
                         | "cp"
                         | "mkdir"
                         | "touch"
+                        | "chmod"
                         | "mv"
                         | "ln"
                         | "rm"
@@ -389,6 +390,7 @@ fn jq_dollars_literal(segment: &crate::CommandSegmentV1) -> bool {
 pub(super) fn stdin_filter_segment(segment: &crate::CommandSegmentV1) -> bool {
     let basename = executable_basename(segment.executable.as_deref().unwrap_or(""));
     segment.pipeline_index > 0
+        && !super::option_patterns::may_become_an_option(basename, &segment.text, segment)
         && ((basename == "cat" && safe_reads::safe_cat_stdin_arguments(&segment.arguments))
             || (matches!(basename, "head" | "tail")
                 && safe_reads::safe_head_tail_stdin_arguments(&segment.arguments))
@@ -489,6 +491,9 @@ pub(super) fn exact_safe_segment_with_context(
         return false;
     }
     let basename = executable_basename(executable);
+    if super::option_patterns::may_become_an_option(basename, &model.normalized_text, segment) {
+        return false;
+    }
     // `jq` and `yq` both take an expression that selects fields inside the
     // document they read, so the words in it are not names on this machine.
     let filter_expression = match basename {
@@ -759,7 +764,7 @@ pub(super) fn exact_safe_segment_with_context(
                     context,
                 ))
         }
-        "mktemp" | "mkdir" | "touch" | "mv" | "ln" | "rm" => {
+        "mktemp" | "mkdir" | "touch" | "chmod" | "mv" | "ln" | "rm" => {
             let alone = basename != "ln" || model.segments.len() == 1;
             (model.segments.len() == 1
                 || (matches!(basename, "mkdir" | "touch")
@@ -942,13 +947,8 @@ pub(super) fn exact_safe_segment_with_context(
                 || super::sed_edits::safe_in_place_segment(model, segment, context)
         }
         "perl" => super::sed_edits::perl::safe_perl_in_place_segment(model, segment, context),
-        // A proof admits a file writer only as the whole command. `--check`
-        // writes nothing, so it may also lead a chain: no earlier step can
-        // swap the files it reads after the proof.
-        "rustfmt" => {
-            (model.segments.len() == 1 || super::rustfmt_writes::leading_check(model, segment))
-                && super::rustfmt_writes::safe_rustfmt_arguments(&segment.arguments, context)
-        }
+        // A rewrite stands alone; a run that only prints may share a chain.
+        "rustfmt" => super::rustfmt_writes::admitted(model, segment, context),
         // A piped stage's words must reach awk as written: an unquoted `$` in
         // an assignment operand can split into a file operand awk then reads.
         "awk" => {
