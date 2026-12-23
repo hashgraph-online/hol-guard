@@ -1,9 +1,11 @@
 """Regression tests for library methods named eval reported as Python's eval."""
 
+import time
+
 import pytest
 
 from codex_plugin_scanner.integrations import cisco_skill_scanner
-from codex_plugin_scanner.integrations.method_eval import review_method_evals
+from codex_plugin_scanner.integrations.method_eval import method_eval_lines, review_method_evals
 from codex_plugin_scanner.models import Finding, Severity
 
 TYPESETTER = """import json
@@ -32,7 +34,7 @@ def _finding(line: int, path: str = "tool.py") -> Finding:
 
 def _review(tmp_path, source: str, line: int | None = None) -> Severity:
     (tmp_path / "tool.py").write_text(source)
-    line = line or next(n for n, text in enumerate(source.splitlines(), 1) if "eval" in text)
+    line = line or next(n for n, text in enumerate(source.splitlines(), 1) if "eval(" in text or ".eval" in text)
     original = _finding(line)
     [reviewed] = review_method_evals(tmp_path, [original])
     assert (reviewed.rule_id, reviewed.file_path, reviewed.line_number) == (original.rule_id, "tool.py", line)
@@ -48,6 +50,11 @@ def _review(tmp_path, source: str, line: int | None = None) -> Severity:
         ("def answer(client, script):\n    return client.eval(script, 0)\n", Severity.MEDIUM),
         ("import torch\nmodel = torch.load(name)\nmodel.eval()\n", Severity.INFO),
         ("model.train()\nmodel.eval(); other.eval(expression)\n", Severity.MEDIUM),
+        (
+            "import importlib\ncompiler = importlib.import_module('typst')\n"
+            "tags = importlib.import_module(name)\ncompiler.eval(expression)\n",
+            Severity.MEDIUM,
+        ),
         ("result = (\n    client\n    .eval(\n        script\n    )\n)\n", Severity.MEDIUM),
     ],
 )
@@ -69,6 +76,22 @@ def test_library_eval_method_is_not_critical(tmp_path, source, severity):
         "from importlib import import_module\nimport_module('builtins').eval(text)\n",
         "import tools\ntools.__builtins__.eval(text)\n",
         "__import__(name).eval(text)\n",
+        "from sys import modules\nmodules['built' + 'ins'].eval(text)\n",
+        "import sys\nlibrary = sys.modules['built' + 'ins']\nlibrary.eval(text)\n",
+        "import importlib\nimportlib.import_module('built' + 'ins').eval(text)\n",
+        "import importlib\nfirst = importlib.import_module(name)\nsecond = first\nsecond.eval(text)\n",
+        "getattr(tools, name).eval(text)\n",
+        "from sys import modules as loaded\nloaded['built' + 'ins'].eval(text)\n",
+        "from importlib import import_module as load\nload('built' + 'ins').eval(text)\n",
+        "import importlib\nimportlib.__import__('built' + 'ins').eval(text)\n",
+        "import importlib\nimportlib.import_module('pandas').eval(text)\n",
+        "find = getattr\nfind(tools, name).eval(text)\n",
+        "found = []\nfound.append(getattr(tools, name))\nfound[0].eval(text)\n",
+        "def load():\n    return globals()[name]\nload().eval(text)\n",
+        "def run(library):\n    return library.eval(text)\nrun(vars(tools)[name])\n",
+        "class Tool:\n    def __init__(self, library):\n        self.library = library\n"
+        "    def run(self):\n        return self.library.eval(text)\nTool(getattr(tools, name)).run()\n",
+        "for library in [getattr(tools, name)]:\n    library.eval(text)\n",
         "import pandas as pd\npd.eval(text)\n",
         "from simpleeval import SimpleEval\nSimpleEval().eval(text)\n",
         "client.eval(script)\nsubprocess.run([python, '-c', 'import sys; eval(sys.argv[1])'])\n",
@@ -106,3 +129,15 @@ def test_skill_scan_lowers_the_reported_severity(tmp_path, monkeypatch):
     [finding] = summary.findings
     assert finding.severity == Severity.MEDIUM
     assert summary.findings_by_severity["critical"] == 0
+
+
+def test_long_assignment_chain_is_followed_quickly() -> None:
+    count = 8000
+    chain = "".join(f"a{n}=a{n + 1}\n" for n in range(count))
+    source = f"{chain}a{count}=getattr(tools, name)\na0.eval(text)\n"
+
+    started = time.monotonic()
+    lines = method_eval_lines(source)
+
+    assert lines == {}
+    assert time.monotonic() - started < 10
