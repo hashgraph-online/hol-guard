@@ -23,6 +23,9 @@ mod heredoc_inline_route;
 #[path = "inert_unquoted_heredocs.rs"]
 pub(in crate::pretool) mod inert_unquoted_heredocs;
 #[cfg(test)]
+#[path = "remote_login_connection_tests.rs"]
+mod remote_login_connection_tests;
+#[cfg(test)]
 #[path = "remote_login_tests.rs"]
 mod remote_login_tests;
 #[path = "windows_host_steps.rs"]

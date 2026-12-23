@@ -1,4 +1,4 @@
-"""Key, agent, mount and fan-out commands of the remote login extension."""
+"""Key, agent, mount, fan-out and custom connection commands of the remote login extension."""
 
 from __future__ import annotations
 
@@ -16,6 +16,8 @@ KEY_AND_TOOL_COMMANDS: tuple[tuple[str, str, str], ...] = (
     ("ssh-agent -s", "SSH agent session command", "agent-session"),
     ("sshfs web-1:/srv ./mnt", "SSH remote mount command", "remote-mount"),
     ("pdsh -w web-1 uptime", "Fan-out remote execution command", "fan-out-execution"),
+    ("ssh -F ./ssh.conf web-1", "SSH connection with custom settings", "custom-connection"),
+    ("ssh -N web-1", "SSH connection with custom settings", "custom-connection"),
 )
 
 

@@ -232,10 +232,14 @@ impl SpecializedMatcher {
                     if !segment_matches_executable(segment, &config.executables)? {
                         continue;
                     }
-                    let (flags, operands) = leading_flags_and_operands(
-                        &segment.arguments,
-                        &config.options_with_values,
-                    )?;
+                    let arguments: Vec<String> = segment
+                        .arguments
+                        .iter()
+                        .filter(|word| !joins_streams(word, &segment.text))
+                        .cloned()
+                        .collect();
+                    let (flags, operands) =
+                        leading_flags_and_operands(&arguments, &config.options_with_values)?;
                     operands.is_empty() && config.required_flags.is_subset(&flags)
                 }
                 Self::CurlElasticsearch(config) => {
@@ -380,6 +384,19 @@ impl TuiRunnerExpansionConfig {
         }
         Ok(false)
     }
+}
+
+/// Whether an operand is only a stream duplication such as `2>&1`. The parser
+/// keeps it among the arguments, but the program never receives it. A quote or
+/// an escape can make the same text a real argument, so either one keeps the
+/// word.
+fn joins_streams(word: &str, segment: &str) -> bool {
+    let target = word
+        .trim_start_matches(|value: char| value.is_ascii_digit())
+        .strip_prefix(">&");
+    target.is_some_and(|stream| {
+        !stream.is_empty() && stream.bytes().all(|byte| byte.is_ascii_digit())
+    }) && !segment.contains(['\'', '"', '\\', '`', '$'])
 }
 
 fn after_leading_options<'a>(arguments: &'a [String], options: &BTreeSet<String>) -> &'a [String] {
