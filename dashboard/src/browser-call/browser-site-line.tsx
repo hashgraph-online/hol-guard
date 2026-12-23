@@ -127,10 +127,13 @@ function PageAddress({ address, origin }: { address: string; origin: string }) {
 export function BrowserSiteLine({
   site,
   firstSecret = false,
+  unseen = null,
 }: {
   site: GuardBrowserCardV1["site"];
   /** Guard has no earlier approval of this kind of secret here (BPN-T075). */
   firstSecret?: boolean;
+  /** What Guard cannot see about a step that names no page, in Core's words. */
+  unseen?: string | null;
 }) {
   const label = browserSiteLabel(site.origin);
   const addressFlags = site.address_flags ?? [];
@@ -159,7 +162,7 @@ export function BrowserSiteLine({
       </span>
     );
   } else {
-    siteContent = <span className="text-brand-dark/80">Guard could not tell which site</span>;
+    siteContent = <span className="text-brand-dark/80">{unseen ?? "Guard could not tell which site"}</span>;
   }
   return (
     <CardRow icon={HiMiniGlobeAlt} label="Site">
