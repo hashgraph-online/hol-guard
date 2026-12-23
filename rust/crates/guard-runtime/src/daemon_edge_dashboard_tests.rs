@@ -37,6 +37,10 @@ fn owns_the_dashboard_routes_and_bundled_files_only() {
         // A reload or bookmark of the Swarm or Vault page gets the dashboard shell.
         "/swarm",
         "/vault",
+        "/clusters",
+        "/clusters/new",
+        "/clusters/join",
+        "/clusters/cluster-fixture",
         "/networks",
         "/networks/new",
         "/networks/join",
@@ -52,6 +56,7 @@ fn owns_the_dashboard_routes_and_bundled_files_only() {
     for path in [
         "/v1/requests",
         "/v1/agent-network/networks",
+        "/clusters/unknown/nested",
         "/networks/unknown/nested",
         "/approvals/x/decision",
         "/healthz",

@@ -53,25 +53,6 @@ def _recovery_executable(executable: str | None) -> str:
     return sys.executable
 
 
-def frozen_daemon_recovery_command(
-    guard_home: Path,
-    home_dir: Path,
-    *,
-    executable: str | None = None,
-) -> tuple[str, ...]:
-    """Build the authenticated frozen-Core daemon recovery command."""
-
-    payload = json.dumps(
-        {
-            "guard_home": str(guard_home.resolve(strict=False)),
-            "home_dir": str(home_dir.resolve(strict=False)),
-        },
-        sort_keys=True,
-        separators=(",", ":"),
-    )
-    return (_recovery_executable(executable), FROZEN_DAEMON_RECOVER_ARG, payload)
-
-
 def frozen_daemon_serve_command(
     guard_home: Path,
     home_dir: Path,
@@ -156,7 +137,6 @@ __all__ = [
     "FROZEN_DAEMON_SERVE_ARG",
     "consume_frozen_daemon_serve_gate",
     "decode_frozen_daemon_serve_payload",
-    "frozen_daemon_recovery_command",
     "frozen_daemon_serve_command",
     "frozen_windows_extension_control_commands",
     "is_frozen_guard_runtime",

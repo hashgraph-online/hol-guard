@@ -210,3 +210,200 @@ def test_package_component_names_are_not_serialized_into_public_json() -> None:
     package_payload = build_json_payload(result)["packages"][0]
 
     assert "components" not in package_payload
+
+
+def test_full_coverage_report_and_hostless_guidance(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+
+    from codex_plugin_scanner import guard_coverage_bridge as coverage
+    from codex_plugin_scanner.guard.mdm import runtime_request
+
+    result = SimpleNamespace(
+        ecosystems=("mcp",), packages=(SimpleNamespace(ecosystem="mcp", components=("mcp_files",)),)
+    )
+    expected = coverage._build_guard_coverage_bridge_compat(result)
+    assert expected is not None
+    markdown = coverage.guard_coverage_markdown_lines(expected)
+    text = coverage.guard_coverage_text_lines(expected)
+
+    def unselected(*_args, **_kwargs):
+        return None
+
+    def selected(feature, command, request, **kwargs):
+        assert feature == "native-scanner-guard-coverage-report-v2"
+        assert command == "scanner-guard-coverage-report"
+        assert kwargs["bounded_input"] and "allow_bundled_helper" not in kwargs
+        assert request() == {"schema": coverage._REPORT_SCHEMA, "harnesses": [], "detected": 1, "hostless": True}
+        return {"schema": coverage._REPORT_SCHEMA, "report": {"bridge": expected, "markdown": markdown, "text": text}}
+
+    monkeypatch.setattr(runtime_request, "runtime_answer", unselected)
+    assert coverage.build_guard_coverage_presentation(result) == (expected, markdown, text)
+    monkeypatch.setattr(runtime_request, "runtime_answer", selected)
+    assert coverage.build_guard_coverage_presentation(result) == (expected, markdown, text)
+
+    def rejected(_feature, _command, request, **_kwargs):
+        assert request() is not None
+        return {"schema": coverage._REPORT_SCHEMA, "report": {"bridge": expected}}
+
+    monkeypatch.setattr(runtime_request, "runtime_answer", rejected)
+
+    def unexpected_legacy(_result):
+        pytest.fail("selected runtime must not use the compatibility projection")
+
+    monkeypatch.setattr(coverage, "_build_guard_coverage_bridge_compat", unexpected_legacy)
+    assert coverage.build_guard_coverage_presentation(result) == (expected, markdown, text)
+
+
+@pytest.mark.parametrize("fault", ["refusal", "malformed", "deep"])
+def test_selected_hostless_failure_keeps_setup_only(monkeypatch: pytest.MonkeyPatch, fault: str) -> None:
+    from types import SimpleNamespace
+
+    from codex_plugin_scanner import guard_coverage_bridge as coverage
+    from codex_plugin_scanner.guard.mdm import runtime_request
+
+    def fail(feature, _command, request, **_kwargs):
+        assert feature == coverage._REPORT_FEATURE
+        assert request() is not None
+        if fault == "deep":
+            raise RecursionError
+        if fault == "malformed":
+            return {"schema": coverage._REPORT_SCHEMA, "report": {"bridge": None}}
+        return None
+
+    def unexpected_legacy(_result):
+        pytest.fail("selected runtime must not use the compatibility projection")
+
+    monkeypatch.setattr(runtime_request, "runtime_answer", fail)
+    monkeypatch.setattr(coverage, "_build_guard_coverage_bridge_compat", unexpected_legacy)
+    mcp = SimpleNamespace(ecosystem="mcp", components=("mcp_files",))
+    skill = SimpleNamespace(ecosystem="skill", components=("skills",))
+    dsh = SimpleNamespace(ecosystem="deepseek-harness", components=("bundle_patches", "clients"))
+    for result, surfaces in (
+        (SimpleNamespace(ecosystems=("mcp", "skill"), packages=(mcp, skill)), ["mcp_tool", "prompt"]),
+        (
+            SimpleNamespace(ecosystems=("mcp", "skill", "deepseek-harness"), packages=(mcp, skill, dsh)),
+            ["mcp_tool", "prompt", "shell"],
+        ),
+    ):
+        presentation = coverage.build_guard_coverage_presentation(result)
+        assert presentation is not None
+        assert presentation.bridge["detectedSurfaces"] == surfaces
+        assert presentation.bridge["harnesses"] == []
+        assert "check the coverage matrix for the host that loads it" in presentation.bridge["boundary"]
+        assert "is unavailable; no host-coverage claims were returned" not in presentation.bridge["boundary"]
+        assert "Install Guard locally" in "\n".join(presentation.markdown)
+        assert "Install Guard locally" in "\n".join(presentation.text)
+        assert all(
+            "is unavailable; no host-coverage claims were returned" not in "\n".join(lines)
+            for lines in (presentation.markdown, presentation.text)
+        )
+    assert coverage.build_guard_coverage_presentation(
+        SimpleNamespace(ecosystems=("deepseek-harness",), packages=(dsh,))
+    ) is None
+    codex = SimpleNamespace(ecosystem="codex", components=("skills",))
+    for result in (
+        SimpleNamespace(ecosystems=("codex",), packages=(codex,)),
+        SimpleNamespace(ecosystems=("codex", "mcp"), packages=(codex, mcp)),
+        SimpleNamespace(ecosystems=("mcp",), packages=(codex, mcp)),
+    ):
+        unavailable = coverage.build_guard_coverage_presentation(result)
+        assert unavailable is not None
+        assert unavailable.bridge["harnesses"] == []
+        assert "is unavailable; no host-coverage claims were returned" in unavailable.bridge["boundary"]
+        assert all(
+            "is unavailable; no host-coverage claims were returned" in "\n".join(lines)
+            for lines in (unavailable.markdown, unavailable.text)
+        )
+        if result.packages == (codex, mcp):
+            assert "check the coverage matrix for the host that loads it" in unavailable.bridge["boundary"]
+
+
+@pytest.mark.parametrize("form", ["markdown", "text"])
+def test_selected_render_disagreement_withholds_all_host_claims(monkeypatch: pytest.MonkeyPatch, form: str) -> None:
+    from types import SimpleNamespace
+
+    from codex_plugin_scanner import guard_coverage_bridge as coverage
+    from codex_plugin_scanner.guard.mdm import runtime_request
+
+    result = SimpleNamespace(
+        ecosystems=("codex",), packages=(SimpleNamespace(ecosystem="codex", components=("skills",)),)
+    )
+    monkeypatch.setattr(coverage, "_project_coverage", coverage._legacy_projection)
+    bridge = coverage._build_guard_coverage_bridge_compat(result)
+    assert bridge is not None and bridge["harnesses"]
+    markdown = coverage.guard_coverage_markdown_lines(bridge)
+    text = coverage.guard_coverage_text_lines(bridge)
+    report = {"bridge": bridge, "markdown": markdown, "text": text}
+
+    def answer(feature, _command, request, **_kwargs):
+        assert feature == coverage._REPORT_FEATURE
+        assert request()["harnesses"]
+        return {"schema": coverage._REPORT_SCHEMA, "report": report}
+
+    monkeypatch.setattr(runtime_request, "runtime_answer", answer)
+    monkeypatch.setattr(
+        coverage, "_build_guard_coverage_bridge_compat", lambda _result: pytest.fail("selected response retried")
+    )
+    native = coverage.build_guard_coverage_presentation(result)
+    assert native is not None and native.bridge == bridge
+    assert native.markdown is markdown and native.text is text
+    report[form] = [""]  # Well-shaped, but not a rendering of the validated bridge.
+    rejected = coverage.build_guard_coverage_presentation(result)
+    assert rejected is not None and rejected.bridge["harnesses"] == []
+    assert "is unavailable; no host-coverage claims were returned" in rejected.bridge["boundary"]
+    assert rejected.markdown == coverage.guard_coverage_markdown_lines(rejected.bridge)
+    assert rejected.text == coverage.guard_coverage_text_lines(rejected.bridge)
+
+
+def test_bound_native_no_claims_reply_is_not_unavailable(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+
+    from codex_plugin_scanner import guard_coverage_bridge as coverage
+    from codex_plugin_scanner.guard.mdm import runtime_request
+
+    result = SimpleNamespace(
+        ecosystems=("gemini",), packages=(SimpleNamespace(ecosystem="gemini", components=("skills",)),)
+    )
+
+    def no_claims(feature, _command, request, **_kwargs):
+        assert feature == coverage._REPORT_FEATURE
+        assert request()["harnesses"]
+        return {"schema": coverage._REPORT_SCHEMA, "report": None}
+
+    monkeypatch.setattr(runtime_request, "runtime_answer", no_claims)
+    monkeypatch.setattr(
+        coverage, "_build_guard_coverage_bridge_compat", lambda _result: pytest.fail("selected response retried")
+    )
+    assert coverage.build_guard_coverage_presentation(result) is None
+
+
+def test_installed_native_coverage_report_matches_compatibility_forms(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+
+    from codex_plugin_scanner import guard_coverage_bridge as coverage
+    from codex_plugin_scanner.guard.mdm.runtime_request import runtime_offers
+
+    if not runtime_offers(coverage._REPORT_FEATURE):
+        pytest.skip("packaged coverage report helper unavailable")
+    monkeypatch.setattr(coverage, "_project_coverage", coverage._legacy_projection)
+    expected_fn = coverage._build_guard_coverage_bridge_compat
+    for ecosystems, packages in [
+        (("mcp",), (("mcp", ("mcp_files",)),)),
+        (("codex", "claude"), (("claude", ("mcp_files",)), ("codex", ("skills", "hooks")))),
+        (("codex",), (("unknown", ("hooks",)),)),
+        ((), ()),
+    ]:
+        result = SimpleNamespace(
+            ecosystems=ecosystems,
+            packages=tuple(SimpleNamespace(ecosystem=name, components=components) for name, components in packages),
+        )
+        expected = expected_fn(result)
+        actual = coverage.build_guard_coverage_presentation(result)
+        if expected is None:
+            assert actual is None
+        else:
+            assert actual == (
+                expected,
+                coverage.guard_coverage_markdown_lines(expected),
+                coverage.guard_coverage_text_lines(expected),
+            )

@@ -63,8 +63,14 @@ def native_protect_request(
     guard_home: Path | None,
     store_path: Path | None,
     cwd: Path | None = None,
+    harness: str | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Return the parsed ``(request, verdict)`` dicts for one wrapped command.
+
+    ``harness`` is the harness the package shim verified by its signed
+    executable; the runtime then holds a runner fetch the egress broker would
+    hold for that harness. It is left out when ``None``, so every other
+    caller sends the bytes it always has.
 
     ``verdict["matched_advisories"]`` holds the matched cache rows rebuilt as
     ``{"cache_key", "updated_at", **payload}``, the shape the store lists.
@@ -85,6 +91,8 @@ def native_protect_request(
         # null: their request, and the digest the reply is bound to, stay the
         # bytes a caller that never knew about `cwd` would send.
         request["cwd"] = str(Path(cwd).absolute())
+    if harness is not None:
+        request["harness"] = harness
     decoded = _bound_reply(
         request,
         guard_home=guard_home,

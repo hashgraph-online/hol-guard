@@ -8,7 +8,6 @@ from pathlib import Path
 import pytest
 
 from codex_plugin_scanner.guard import codex_harness_client as adapter_module
-from codex_plugin_scanner.guard import codex_hook_rollback as rollback
 from codex_plugin_scanner.guard.codex_harness_client import codex_paths
 from codex_plugin_scanner.guard.codex_hook_file_integrity import CodexHookIntegrityError
 from codex_plugin_scanner.guard.harness_context import HarnessContext
@@ -231,7 +230,7 @@ def test_matching_bytes_and_inode_with_changed_timestamp_are_not_original_state(
     path = tmp_path / "config.toml"
     path.write_bytes(b"original")
     before = path.stat()
-    original_identity = rollback.rollback_file_identity(path)
+    original_identity = publication_steps.rollback_file_identity(path)
     assert original_identity is not None
     path.write_bytes(b"original")
     os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns + 1_000_000_000))

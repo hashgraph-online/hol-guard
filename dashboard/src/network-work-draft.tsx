@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { sha256 } from "./network-digest";
 
 export type WorkDraft = {
   mode: "plan" | "run";
@@ -19,13 +20,8 @@ export function validWork(draft: WorkDraft, epoch?: number | null) {
     && [15, 60, 240, 1440].includes(draft.minutes);
 }
 
-async function sha256(bytes: ArrayBuffer) {
-  const digest = await crypto.subtle.digest("SHA-256", bytes);
-  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
-}
-
 export async function workDocument(draft: WorkDraft, epoch: number, network: string, recipient: string) {
-  if (!validWork(draft, epoch)) throw new Error("Check the pack, budget and Network keys.");
+  if (!validWork(draft, epoch)) throw new Error("Check the pack, budget and Cluster keys.");
   const packageId = crypto.randomUUID().replaceAll("-", "");
   const expiresAt = new Date(Date.now() + draft.minutes * 60_000).toISOString();
   // A correlation digest only. Cancellation still requires authenticated local authority.

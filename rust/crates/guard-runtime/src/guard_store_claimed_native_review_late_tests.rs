@@ -15,6 +15,43 @@ fn effects(home: &std::path::Path) -> Value {
 }
 
 #[test]
+fn claimed_selection_respects_precedence_deadlines_and_missing_claims() {
+    for blocked in [false, true] {
+        let (home, mut args) = settle_home(&format!("claimed-selection-{blocked}"), blocked);
+        args["claimed_saved_allow_hash"] = json!("not-the-reviewed-hash");
+        args["pause_plan"] = json!({
+            "saved_decision": true,
+            "custom_response": true,
+            "containment_receipt_only": true,
+            "package_response": true,
+        });
+        let select = |args: &Value| call(&home, args, "select_claimed_native_review");
+        args["claim_saved_approval"] = json!(false);
+        assert_eq!(select(&args)["payload"]["action"], "saved_decision");
+        args["claim_saved_approval"] = json!(true);
+        assert_eq!(select(&args)["payload"]["action"], "saved_decision");
+        args["pause_plan"]["saved_decision"] = json!(false);
+        assert_eq!(select(&args)["payload"]["action"], "custom_response");
+        args["pause_plan"]["custom_response"] = json!(false);
+        let reply = select(&args);
+        assert_eq!(
+            reply["payload"]["action"],
+            if blocked { "reuse" } else { "containment" },
+            "{reply}"
+        );
+        args["spend_before_ms"] = json!(1);
+        let late = select(&args);
+        assert_eq!(
+            late["payload"]["reuse"],
+            json!(blocked.then_some("blocked")),
+            "{late}"
+        );
+        assert_eq!(effects(&home), json!([]));
+        std::fs::remove_dir_all(home).unwrap();
+    }
+}
+
+#[test]
 fn a_claimed_pause_plan_preserves_blocks_and_cannot_spend_an_approval() {
     for blocked in [false, true] {
         let (home, mut args) = settle_home(&format!("claimed-pause-plan-{blocked}"), blocked);
@@ -107,6 +144,14 @@ fn a_final_spend_requires_an_accepted_response_and_authority_to_claim() {
         call(&home, &args, "finish_claimed_native_review")["payload"],
         "pending"
     );
+    args["render_expired_retry"] = json!(true);
+    let reply = call(&home, &args, "finish_claimed_native_review");
+    assert_eq!(reply["payload"]["policy_action"], "block");
+    assert_eq!(
+        reply["payload"]["reason_code"],
+        "native_review_approval_kept_for_retry"
+    );
+    assert_eq!(effects(&home), json!([]));
     args["spend_before_ms"] = json!(i64::MAX);
     assert_eq!(
         call(&home, &args, "finish_claimed_native_review")["payload"],

@@ -34,12 +34,10 @@ use zeroize::Zeroizing;
 
 #[path = "policy_store_direct_lane_ack.rs"]
 mod ack;
-use ack::{
-    live_publisher_ack, DirectLaneAckV1, DIRECT_LANE_ACK_MAX_LEASE_MS, DIRECT_LANE_ACK_SCHEMA,
-};
+use ack::{live_publisher_ack, DirectLaneAckV1, DIRECT_LANE_ACK_MAX_LEASE_MS};
 pub(crate) use ack::{
     windows_ack_owner, DIRECT_LANE_ACK_DIRECTORY, DIRECT_LANE_ACK_FILE_NAME,
-    DIRECT_LANE_ACK_MAX_BYTES,
+    DIRECT_LANE_ACK_MAX_BYTES, DIRECT_LANE_ACK_SCHEMA,
 };
 
 /// What one store has settled about the publisher's ACK.
@@ -337,18 +335,26 @@ impl PolicySnapshotStore {
         &self,
         sealed: Option<&Arc<DirectLaneBinding>>,
     ) -> bool {
-        self.direct_lane.lock().is_ok_and(|binding| {
-            let same_binding = match (binding.as_ref(), sealed) {
-                (Some(current), Some(sealed)) => Arc::ptr_eq(current, sealed),
-                (None, None) => true,
-                _ => false,
-            };
-            same_binding
-                && matches!(
-                    self.read_direct_lane_ack(),
-                    Err(DirectLaneDefer::AckMissing)
-                )
-        })
+        self.with_legacy_evidence_seal(sealed, || ()).is_some()
+    }
+
+    pub(crate) fn with_legacy_evidence_seal<T>(
+        &self,
+        sealed: Option<&Arc<DirectLaneBinding>>,
+        effect: impl FnOnce() -> T,
+    ) -> Option<T> {
+        let binding = self.direct_lane.lock().ok()?;
+        let same_binding = match (binding.as_ref(), sealed) {
+            (Some(current), Some(sealed)) => Arc::ptr_eq(current, sealed),
+            (None, None) => true,
+            _ => false,
+        };
+        (same_binding
+            && matches!(
+                self.read_direct_lane_ack(),
+                Err(DirectLaneDefer::AckMissing)
+            ))
+        .then(effect)
     }
 
     /// The store source the bound daemon's evidence writer runs with, when

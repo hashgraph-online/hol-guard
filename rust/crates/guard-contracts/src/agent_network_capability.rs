@@ -1,3 +1,5 @@
+use crate::agent_network_envelope::lower_hex;
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use serde::{Deserialize, Serialize};
 
 pub const AGENT_NETWORK_ALPHA_CAPABILITY_SCHEMA_V1: &str = "network-alpha-capability/v1";
@@ -19,6 +21,13 @@ pub struct AgentNetworkAlphaCapabilityV1 {
     pub signature: String,
 }
 
+fn release_identifier(value: &str) -> bool {
+    (1..=128).contains(&value.len())
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b':' | b'-'))
+}
+
 impl AgentNetworkAlphaCapabilityV1 {
     pub fn validate(&self) -> Result<(), &'static str> {
         if self.schema_version != AGENT_NETWORK_ALPHA_CAPABILITY_SCHEMA_V1
@@ -30,45 +39,28 @@ impl AgentNetworkAlphaCapabilityV1 {
         if self.protocol_version != crate::AGENT_NETWORK_PROTOCOL_VERSION_V1 {
             return Err("invalid_protocol_version");
         }
-        for value in [
-            &self.build_identity,
-            &self.package_version,
-            &self.release_channel,
-            &self.artifact_reference,
-            &self.runtime_public_key,
-            &self.issued_at,
-            &self.expires_at,
-            &self.signing_key_id,
-            &self.signature,
-        ] {
+        for value in [&self.package_version, &self.issued_at, &self.expires_at] {
             if value.is_empty() || value.len() > 512 || !value.is_ascii() {
                 return Err("invalid_capability_field");
             }
         }
-        if !(1..=128).contains(&self.revocation_reference.len())
-            || !self.revocation_reference.bytes().all(|byte| {
-                byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b':' | b'-')
-            })
-        {
+        if !lower_hex(&self.build_identity, 40) || !release_identifier(&self.signing_key_id) {
+            return Err("invalid_capability_field");
+        }
+        if !release_identifier(&self.revocation_reference) {
             return Err("invalid_revocation_reference");
         }
-        if !self.artifact_reference.starts_with("sha256:")
-            || self.artifact_reference.len() != 71
-            || !self.artifact_reference[7..]
-                .bytes()
-                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        if !self
+            .artifact_reference
+            .strip_prefix("sha256:")
+            .is_some_and(|digest| lower_hex(digest, 64))
         {
             return Err("invalid_artifact_reference");
         }
-        if self.signature.len() < 64 || self.signature.len() > 256 {
+        if URL_SAFE_NO_PAD.decode_slice(&self.signature, &mut [0; 64]) != Ok(64) {
             return Err("invalid_capability_signature");
         }
-        if !(43..=44).contains(&self.runtime_public_key.len())
-            || !self
-                .runtime_public_key
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'='))
-        {
+        if URL_SAFE_NO_PAD.decode_slice(&self.runtime_public_key, &mut [0; 32]) != Ok(32) {
             return Err("invalid_runtime_public_key");
         }
         Ok(())
@@ -109,7 +101,7 @@ mod tests {
     fn requires_artifact_digest_and_revocation_identifier() {
         let mut capability = AgentNetworkAlphaCapabilityV1 {
             schema_version: AGENT_NETWORK_ALPHA_CAPABILITY_SCHEMA_V1.into(),
-            build_identity: "build".into(),
+            build_identity: "b".repeat(40),
             package_version: "3.61.0a1".into(),
             release_channel: "alpha".into(),
             artifact_reference: format!("sha256:{}", "a".repeat(64)),
@@ -122,6 +114,22 @@ mod tests {
             signature: "A".repeat(86),
         };
         assert!(capability.validate().is_ok());
+        for (field, invalid) in [
+            ("build_identity", "b".repeat(39)),
+            ("build_identity", "B".repeat(40)),
+            ("signing_key_id", "key,other".into()),
+            ("signing_key_id", "x".repeat(129)),
+            ("runtime_public_key", format!("{}=", "A".repeat(43))),
+            ("runtime_public_key", format!("{}B", "A".repeat(42))),
+            ("signature", "A".repeat(85)),
+            ("signature", format!("{}B", "A".repeat(85))),
+            ("signature", "/".repeat(86)),
+        ] {
+            let mut wire = serde_json::to_value(&capability).unwrap();
+            wire[field] = invalid.into();
+            let parsed: AgentNetworkAlphaCapabilityV1 = serde_json::from_value(wire).unwrap();
+            assert!(parsed.validate().is_err(), "accepted invalid {field}");
+        }
         let mut unsupported = capability.clone();
         unsupported.protocol_version = "hol-agent-network/2".into();
         assert_eq!(unsupported.validate(), Err("invalid_protocol_version"));

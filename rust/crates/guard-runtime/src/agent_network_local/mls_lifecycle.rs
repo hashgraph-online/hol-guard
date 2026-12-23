@@ -1,9 +1,9 @@
 use super::core::{gate, invite_key_pair, load, save};
 use super::delivery::{bounded_ascii, envelope_signing_bytes};
 use super::*;
-use crate::agent_network_mls::{
-    join_group_from_serialized, private_commit_epoch, LocalMlsGroup, LocalMlsMember,
-};
+#[cfg(test)]
+use crate::agent_network_mls::join_group_from_serialized;
+use crate::agent_network_mls::{private_commit_epoch, LocalMlsGroup, LocalMlsMember};
 use base64::Engine;
 
 const MEMBERSHIP_UPDATE_LIMIT: usize = 32;
@@ -126,6 +126,8 @@ mod tests;
 #[cfg(test)]
 #[path = "work/incoming_tests.rs"]
 mod work_tests;
+#[cfg(test)]
+pub(crate) use work_tests::deliver_test_document;
 
 pub(super) fn reset_send_window(state: &mut State, id: &str, epoch: u64) {
     state
@@ -220,6 +222,11 @@ fn apply_relay_membership_enabled(
     if !signature_valid {
         return (403, json!({"error":"network_mls_commit_signature_invalid"}));
     }
+    // A preview never acknowledges delivery. Only a joined group with
+    // the same pinned owner can retire its encrypted invitation.
+    if envelope.epoch == 0 && network.mls_snapshot.is_some() {
+        return (202, json!({"mls_epoch":0}));
+    }
     let Ok(commit) = decode_wire(&envelope.ciphertext) else {
         return (400, json!({"error":"network_mls_commit_invalid"}));
     };
@@ -288,14 +295,51 @@ fn persist_membership_update(
     )
 }
 
+pub(super) fn pending_member(state: &State) -> Result<LocalMlsMember, (u16, Value)> {
+    let snapshot = state
+        .mls_member_snapshot
+        .as_deref()
+        .and_then(|value| decode(Some(&json!(value)), 8 * 1024 * 1024))
+        .map(Zeroizing::new)
+        .ok_or_else(|| (409, json!({"error":"network_mls_key_package_required"})))?;
+    LocalMlsMember::from_encrypted_snapshot(state.device_key_id.as_bytes(), &snapshot)
+        .map_err(|_| (409, json!({"error":"network_mls_identity_invalid"})))
+}
+
+fn reply_binding<'a>(
+    invite: &'a str,
+    device: &'a str,
+    owner: &'a str,
+    recipient: &'a str,
+) -> [&'a [u8]; 5] {
+    [
+        b"guard-cluster-reply/v1",
+        invite.as_bytes(),
+        device.as_bytes(),
+        owner.as_bytes(),
+        recipient.as_bytes(),
+    ]
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReplyRoute {
+    device: String,
+    owner: String,
+    recipient: String,
+    signature: String,
+}
+
 pub(crate) fn join_material(
+    home: &Path,
     state: &mut State,
     network_id: &str,
     invite_id: &str,
     welcome: &[u8],
     tree: &[u8],
-    signature: &[u8],
+    material: (&[u8], Option<&Value>),
 ) -> Result<(), (u16, Value)> {
+    let (signature, reply_route) = material;
     let network = state
         .networks
         .iter()
@@ -307,16 +351,39 @@ pub(crate) fn join_material(
             json!({"error":"network_mls_material_signature_invalid"}),
         ));
     }
-    let member_snapshot = state
-        .mls_member_snapshot
-        .as_deref()
-        .and_then(|value| decode(Some(&json!(value)), 8 * 1024 * 1024))
-        .ok_or_else(|| (409, json!({"error":"network_mls_key_package_required"})))?;
-    let member =
-        LocalMlsMember::from_encrypted_snapshot(state.device_key_id.as_bytes(), &member_snapshot)
-            .map_err(|_| (409, json!({"error":"network_mls_identity_invalid"})))?;
-    let group = join_group_from_serialized(member, welcome, network_id.as_bytes(), tree)
+    let member = pending_member(state)?;
+    let group = member
+        .accept_invitation(welcome, network_id.as_bytes(), tree)
         .map_err(|_| (403, json!({"error":"network_mls_welcome_invalid"})))?;
+    if let Some(raw) = reply_route {
+        let invalid = || (403, json!({"error":"network_reply_route_invalid"}));
+        let route: ReplyRoute = serde_json::from_value(raw.clone()).map_err(|_| invalid())?;
+        let proof = base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .decode(&route.signature)
+            .map_err(|_| invalid())?;
+        let binding = reply_binding(invite_id, &route.device, &route.owner, &route.recipient);
+        if !owner_mls_signature_valid(network, &binding, &proof)
+            || !group.contains_peer(route.device.as_bytes())
+            || route.device == state.device_key_id
+        {
+            return Err(invalid());
+        }
+        // Never silently switch profiles while accepting an addressed invitation.
+        super::broker::membership_outbox::attach_invited_peer(
+            home,
+            state,
+            network_id,
+            &route.device,
+            &route.owner,
+            Some(&route.recipient),
+        )?;
+    }
+    let remaining = Zeroizing::new(
+        member
+            .encrypted_snapshot()
+            .map_err(|_| (500, json!({"error":"network_mls_snapshot_failed"})))?,
+    );
+    state.mls_member_snapshot = Some(encode(&remaining));
     let snapshot = group
         .snapshot()
         .map_err(|_| (500, json!({"error":"network_mls_snapshot_failed"})))?;

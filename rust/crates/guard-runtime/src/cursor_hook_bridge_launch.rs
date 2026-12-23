@@ -109,20 +109,39 @@ fn unavailable(event: &str) -> i32 {
 }
 
 pub(crate) fn run(python_argv: &[String]) -> i32 {
-    run_bridge(python_argv, false)
+    run_bridge(python_argv, Launch::Installed)
 }
 
 pub(crate) fn run_frozen(python_argv: &[String]) -> i32 {
-    run_bridge(python_argv, true)
+    run_bridge(python_argv, Launch::Frozen)
 }
 
-fn run_bridge(python_argv: &[String], frozen: bool) -> i32 {
+pub(crate) fn run_frozen_managed(python_argv: &[String]) -> i32 {
+    run_bridge(python_argv, Launch::FrozenManaged)
+}
+
+#[derive(Clone, Copy)]
+enum Launch {
+    Installed,
+    Frozen,
+    FrozenManaged,
+}
+
+fn run_bridge(python_argv: &[String], launch: Launch) -> i32 {
     let started = Instant::now();
-    let event = python_argv
-        .iter()
-        .position(|argument| argument == EVENT_FLAG)
-        .and_then(|index| python_argv.get(index + 1))
-        .map_or("", |event| py_strip(event));
+    let frozen = !matches!(launch, Launch::Installed);
+    let event = if frozen {
+        crate::cursor_hook_bridge_response::frozen_event(
+            python_argv.get(3).map(String::as_str),
+            python_argv.get(4).map(String::as_str),
+        )
+    } else {
+        python_argv
+            .iter()
+            .position(|argument| argument == EVENT_FLAG)
+            .and_then(|index| python_argv.get(index + 1))
+            .map_or("", |event| py_strip(event))
+    };
     let inputs = if frozen {
         if python_argv.get(1).map(String::as_str) != Some(FROZEN_CLIENT_COMMAND) {
             return unavailable(event);
@@ -134,6 +153,16 @@ fn run_bridge(python_argv: &[String], frozen: bool) -> i32 {
     } else {
         RuntimeInputs::current()
     };
+    if matches!(launch, Launch::FrozenManaged)
+        && !python_argv.get(2).is_some_and(|script| {
+            crate::harness_adapter::accepts_frozen_cursor_script(
+                Path::new(script),
+                inputs.cwd.as_deref(),
+            )
+        })
+    {
+        return 3;
+    }
     let Some(mut client) = client(python_argv, started, inputs.cwd.as_deref()) else {
         return unavailable(event);
     };

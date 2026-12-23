@@ -155,3 +155,139 @@ fn other_claude_session_state_keeps_its_review() {
         }
     }
 }
+
+/// Qoder's spilled output: `~/.qoder/tmp/<project>/tool-outputs/session-<id>/`.
+fn qoder_outputs(fixture: &Fixture, session: &str) -> PathBuf {
+    let slug = fixture.project();
+    fixture
+        .home
+        .join(".qoder/tmp")
+        .join(slug.file_name().unwrap())
+        .join("tool-outputs")
+        .join(format!("session-{session}"))
+}
+
+fn grep(path: &str) -> Value {
+    json!({
+        "hook_event_name": "PreToolUse",
+        "tool_name": "Grep",
+        "tool_input": {"pattern": "FAIL", "path": path, "output_mode": "content", "-n": true},
+    })
+}
+
+fn folder_searches(folder: &Path) -> Vec<Value> {
+    let folder = folder.to_string_lossy();
+    vec![
+        grep(&folder),
+        shell(&format!("grep -rn FAIL {folder}")),
+        shell(&format!("grep -rn FAIL {folder}/")),
+        shell(&format!("rg -n FAIL {folder}")),
+    ]
+}
+
+fn write_output(folder: &Path, leaf: &str) {
+    std::fs::create_dir_all(folder).unwrap();
+    std::fs::write(folder.join(leaf), "--- FAIL: TestRoute\n").unwrap();
+}
+
+#[test]
+fn a_harness_searches_its_own_saved_output_folder() {
+    let fixture = Fixture::new("folders");
+    let qoder = qoder_outputs(&fixture, OWN_SESSION);
+    write_output(&qoder, "b02h3bvjq.output");
+    write_output(&qoder, "b5jvah007.output");
+    write_output(&qoder_outputs(&fixture, OTHER_SESSION), "b6kn2hpl5.output");
+    let claude = fixture.project().join(OWN_SESSION).join("tool-results");
+    std::fs::remove_file(claude.join("linked.txt")).unwrap();
+    for leaf in [".hidden.txt", "notes.log"] {
+        std::fs::remove_file(claude.join(leaf)).unwrap();
+    }
+    for (harness, folder) in [("qoder", &qoder), ("claude-code", &claude)] {
+        for payload in folder_searches(folder) {
+            let result = fixture.evaluate(harness, payload.clone(), Some(OWN_SESSION));
+            assert!(
+                allowed(&result),
+                "{harness} {payload}: {}",
+                result.reason_code
+            );
+            // Without the session's id, from another session, or from
+            // another harness, the hidden folder keeps its review.
+            for (other, session) in [
+                (harness, None),
+                (harness, Some(OTHER_SESSION)),
+                ("codex", Some(OWN_SESSION)),
+            ] {
+                let result = fixture.evaluate(other, payload.clone(), session);
+                assert!(!allowed(&result), "{other} {session:?} {payload}");
+            }
+        }
+    }
+    // Another session's folder and the tree above the session keep theirs.
+    for folder in [
+        qoder_outputs(&fixture, OTHER_SESSION),
+        qoder.parent().unwrap().to_path_buf(),
+    ] {
+        for payload in folder_searches(&folder) {
+            let result = fixture.evaluate("qoder", payload.clone(), Some(OWN_SESSION));
+            assert!(!allowed(&result), "{payload}");
+        }
+    }
+}
+
+#[test]
+fn an_output_folder_holding_anything_else_keeps_its_review() {
+    for (name, plant) in [
+        ("env", ".env"),
+        ("notes", "notes.txt"),
+        ("hidden", ".b02h3bvjq.output"),
+        ("nested", "inner/b02h3bvjq.output"),
+    ] {
+        let fixture = Fixture::new(&format!("planted-{name}"));
+        let qoder = qoder_outputs(&fixture, OWN_SESSION);
+        write_output(&qoder, "b02h3bvjq.output");
+        let planted = qoder.join(plant);
+        write_output(
+            planted.parent().unwrap(),
+            planted.file_name().unwrap().to_str().unwrap(),
+        );
+        for payload in folder_searches(&qoder) {
+            let result = fixture.evaluate("qoder", payload.clone(), Some(OWN_SESSION));
+            assert!(!allowed(&result), "{plant} {payload}");
+        }
+    }
+    // A brace list the shell expands into a session folder and a link
+    // spelled as one that leads to another session's folder.
+    let fixture = Fixture::new("brace-folder");
+    let own = qoder_outputs(&fixture, OWN_SESSION);
+    let other = qoder_outputs(&fixture, OTHER_SESSION);
+    write_output(&other, "b02h3bvjq.output");
+    let tmp = own.ancestors().nth(3).unwrap().to_path_buf();
+    let session = own.file_name().unwrap();
+    write_output(
+        &tmp.join("safe/tool-outputs").join(session),
+        "b02h3bvjq.output",
+    );
+    std::fs::create_dir_all(tmp.join("linked/tool-outputs")).unwrap();
+    std::os::unix::fs::symlink(&other, tmp.join("linked/tool-outputs").join(session)).unwrap();
+    // Each literal folder holds this session's output, so the check sees an
+    // own folder while the shell searches the expanded roots.
+    for spelled in ["{safe,linked}", "`echo linked`", "$(echo linked)", "link?d"] {
+        let literal = tmp.join(spelled).join("tool-outputs").join(session);
+        write_output(&literal, "b02h3bvjq.output");
+        for payload in folder_searches(&literal) {
+            let result = fixture.evaluate("qoder", payload.clone(), Some(OWN_SESSION));
+            assert!(!allowed(&result), "{payload}");
+        }
+    }
+    // A link spelled as the session's folder points somewhere else.
+    let fixture = Fixture::new("linked-folder");
+    let real = fixture.workspace.join("elsewhere");
+    write_output(&real, "b02h3bvjq.output");
+    let qoder = qoder_outputs(&fixture, OWN_SESSION);
+    std::fs::create_dir_all(qoder.parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink(&real, &qoder).unwrap();
+    for payload in folder_searches(&qoder) {
+        let result = fixture.evaluate("qoder", payload.clone(), Some(OWN_SESSION));
+        assert!(!allowed(&result), "{payload}");
+    }
+}

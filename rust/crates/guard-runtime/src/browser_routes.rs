@@ -10,6 +10,8 @@
 //! | `/v1/browser/grants/revoke`            | POST   | revokes it when the proof matches   |
 //! | `/v1/browser/sites...`                 |        | see `browser_sites_routes.rs`       |
 //! | `/v1/browser/sites/block...`           |        | see `browser_site_block_routes.rs`  |
+//! | `/v1/browser/asks...`                  |        | see `browser_ask_expiry.rs`         |
+//! | `/v1/browser/live...`                  |        | see `browser_live_routes.rs`        |
 //!
 //! The daemon edge authenticates the caller (`daemon_edge_browser.rs`) and
 //! hands the request here with the store open. A challenge is bound to the
@@ -31,8 +33,11 @@ use rusqlite::{Connection, OptionalExtension};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
+use crate::browser_ask_expiry as asks;
 use crate::browser_drivers_route as drivers;
 use crate::browser_grant_shape::{grant_shape, MCP_GRANT_PREFIX, SITE_GRANT_PREFIX};
+use crate::browser_live_routes as live;
+pub use crate::browser_live_routes::SessionStop;
 use crate::browser_session_store::{live_browser_sessions, profile_mode_text, BrowserSession};
 use crate::browser_site_block_routes as block;
 pub use crate::browser_site_block_routes::SiteBlock;
@@ -65,6 +70,8 @@ pub fn owns(method: &str, path: &str) -> bool {
         ("GET", SESSIONS | GRANTS | drivers::DRIVERS) | ("POST", REVOKE_PREVIEW | REVOKE)
     ) || sites::owns(method, path)
         || block::owns(method, path)
+        || asks::owns(method, path)
+        || live::owns(method, path)
 }
 
 /// What a route reads besides the request.
@@ -93,6 +100,9 @@ pub enum Step {
     /// The proof was spent: file this site block, then answer with
     /// [`block::blocked`].
     Block(SiteBlock),
+    /// These sessions were stopped: clear their grants, then answer with
+    /// [`live::stopped`].
+    Stopped(SessionStop),
 }
 
 /// One live grant row.
@@ -129,6 +139,12 @@ pub fn answer(
     }
     if block::owns(method, path) {
         return Some(block::answer(ledger, context, path, body));
+    }
+    if asks::owns(method, path) {
+        return Some(Step::Done(asks::answer(context, path, body)));
+    }
+    if live::owns(method, path) {
+        return Some(live::answer(context, path, body));
     }
     if !owns(method, path) {
         return None;
@@ -242,6 +258,13 @@ pub(crate) fn table_exists(connection: &Connection) -> rusqlite::Result<bool> {
 /// newest [`MAX_LISTED`] of them.
 pub fn live_grants(context: &BrowserContext<'_>) -> Result<Vec<LiveGrant>, RouteAnswer> {
     select_live(context, None, MAX_LISTED)
+}
+
+/// Every live grant, past the listed rows too: a stop leaves none behind.
+pub(crate) fn every_live_grant(
+    context: &BrowserContext<'_>,
+) -> Result<Vec<LiveGrant>, RouteAnswer> {
+    select_live(context, None, usize::MAX)
 }
 
 /// The live grants, or the one row `decision_id` names, newest first and at

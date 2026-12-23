@@ -110,7 +110,7 @@ async function readCloudConnect(
   const status = parseGuardCloudConnectHttp(response.status, payload);
   if (enrollment && (!status.connect_required || !isRecord(payload)
     || !isRecord(payload.connect_flow) || payload.connect_flow.purpose !== "network_enrollment")) {
-    throw new Error("Guard could not verify the Networks sign-in. Try again.");
+    throw new Error("Guard could not verify the Clusters sign-in. Try again.");
   }
   return status;
 }

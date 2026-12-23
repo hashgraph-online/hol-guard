@@ -29,8 +29,7 @@ mod backend;
 #[path = "contained_readonly_node.rs"]
 pub(super) mod node_runtime;
 
-/// The read-only routes: the reason the resident gives and the profile it
-/// requires.
+/// The read-only routes: the reason the resident gives and the profile it requires.
 pub(super) type Route = (&'static str, &'static str);
 
 const ROUTES: [Route; 10] = [
@@ -178,8 +177,7 @@ pub(super) struct ReadonlyPlan {
     pub(super) output_roots: Vec<String>,
     #[allow(dead_code)]
     denied_capabilities: Vec<String>,
-    /// The account's own Python packages, linked into a pytest run's
-    /// private home for reading.
+    /// The account's own Python packages, linked into a pytest run's private home for reading.
     #[serde(skip)]
     user_site_root: Option<String>,
     /// The inert settings carried in front of the program, exported to the
@@ -210,16 +208,15 @@ pub(super) fn run(
         return Err(Failure::unauthorized());
     }
     // Settings in front of the program: like a wrapper, the call as issued
-    // draws the receipt, then the command behind them is asked and run as
-    // the plain run it is, with the inert settings carried into its
-    // environment.
+    // draws the receipt, then the command behind them is asked and run as the
+    // plain run it is, with the inert settings carried into its environment.
     let behind;
     let (payload, settings) = match carried {
         Some(Carried {
             settings,
             behind: words,
         }) => {
-            authorize_route(authority, payload, route)?;
+            authorize_route(authority, payload, route, Stage::Decision)?;
             behind = with_command(payload, &words, None);
             (&behind, settings)
         }
@@ -247,20 +244,21 @@ pub(super) fn run(
         ),
         Kind::Package => return Err(Failure::unauthorized()),
     };
-    let mut plan = prepare(operation, &argv, workspace, home)?;
+    let mut plan = clock::time(Stage::Profile, || {
+        prepare(operation, &argv, workspace, home)
+    })?;
     if profile.is_some_and(|profile| plan.profile_version != profile) {
         return Err(Failure::new(SANDBOX_UNAVAILABLE, INVALID_PLAN));
     }
     plan.settings = settings;
     let underlying;
     let (payload, route) = if package {
-        authorize_route(authority, payload, route)?;
+        authorize_route(authority, payload, route, Stage::Decision)?;
         underlying = with_command(payload, &argv, None);
         let route = match kind {
             Kind::Vitest => VITEST_ROUTE,
             // A test script holding a read-only tool run resolves to that
-            // tool's own call, so it runs under the tool route, not a
-            // runner's.
+            // tool's own call, so it runs under the tool route.
             Kind::NodeTool => ROUTES[7],
             _ => ROUTES[4],
         };
@@ -277,11 +275,9 @@ pub(super) fn run(
         }
         _ => {}
     }
-    // Asked again after planning, so the decision follows every file the
-    // planner read; then for the argv the plan runs. Guard's own sink asks
-    // nothing more for a Git inspection, whose plan proves its executable,
-    // or for pytest, whose planner admits only a pytest executable.
-    authorize_route(authority, payload, route)?;
+    // Asked again after planning, then for the planned argv except Git and
+    // pytest, whose plans prove their own executable.
+    authorize_route(authority, payload, route, Stage::SinkReceipt)?;
     if !matches!(kind, Kind::Git | Kind::Pytest) {
         authorize_route(
             authority,
@@ -291,12 +287,16 @@ pub(super) fn run(
                 None,
             ),
             route,
+            Stage::SinkReceipt,
         )?;
     }
     if plan.profile_version == NODE_BUILD_PROFILE {
         return super::node_build::run(payload, workspace, authority, plan, timeout, signals);
     }
-    let private = private_root()?;
+    // Removing the scratch directory is teardown, timed on every exit.
+    let teardown = clock::Deferred::new(Stage::Teardown);
+    let private = clock::time(Stage::Profile, private_root)?;
+    let _teardown_on_exit = teardown.begin_on_drop();
     signals.clean_up(private.path.clone());
     if kind == Kind::Pytest {
         plan.user_site_root = super::pytest::link_user_site(&private.path)?;
@@ -362,14 +362,15 @@ pub(super) fn with_command(
     asked
 }
 
-/// The resident's receipt for `asked`, which must name `route` again.
+/// The resident's receipt for `asked`, which must name `route` again, timed as `stage`.
 pub(super) fn authorize_route(
     authority: &Authority<'_>,
     asked: &Map<String, Value>,
     route: Route,
+    stage: Stage,
 ) -> Outcome<Map<String, Value>> {
     let receipt = authority
-        .authorize(asked)
+        .authorize_as(stage, asked)
         .ok_or_else(Failure::unauthorized)?;
     if readonly_route(&receipt) != Some(route) {
         return Err(Failure::unauthorized());
@@ -485,6 +486,8 @@ pub(super) fn launch(
         signals,
         timeout,
         notes,
+        // A read-only profile carries no denial tag.
+        false,
     )
 }
 

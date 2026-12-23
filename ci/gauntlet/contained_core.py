@@ -19,6 +19,7 @@ from collections.abc import Iterator
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
+from .enforced_mode import CONTAINED_WORK_FAILED
 from .input_evidence import Redaction, input_digest, input_matches, redact_value
 
 PROOF_SCHEMA = "guard-contained-test-request-proof.v1"
@@ -270,6 +271,23 @@ def _sandbox_refused(call: dict[str, Any], details: dict[str, Any], reviewed: An
     )
 
 
+def declared_own_exit(command: object, exit_code: object, text: object, benign_exit: frozenset[str]) -> bool:
+    """Whether a failed contained run is the command's own declared answer.
+
+    The catalog's ``benign_exit_commands`` name commands that answer by failing. Their exit holds
+    when Guard reruns them contained, as on the host, unless the sandbox refused the launch (126),
+    the program is missing (127), or the output shows the sandbox or the network broker stopped it.
+    """
+    return (
+        isinstance(command, str)
+        and command in benign_exit
+        and type(exit_code) is int
+        and exit_code not in (0, 126, 127)
+        and not (isinstance(text, str) and _SANDBOX_DENIAL.search(text))
+        and not (_curl_exit(command) and exit_code in _CURL_NETWORK_EXITS)
+    )
+
+
 def _curl_exit(command: str) -> bool:
     """Whether curl may supply the command's exit status.
 
@@ -290,6 +308,7 @@ def _binding_error(
     contained_ok: bool = False,
     benign_exit: frozenset[str] = frozenset(),
     absent: frozenset[str] = frozenset(),
+    denied_in_box: bool = False,
 ) -> tuple[str, str] | None:
     reason = pre.get("reason_code")
     profile = CONTAINMENT_PROFILES.get(reason) if isinstance(reason, str) else None
@@ -354,6 +373,11 @@ def _binding_error(
     reviewed_command = (pre.get("input") or {}).get("command")
     declared_benign = isinstance(reviewed_command, str) and reviewed_command in benign_exit
     exit_code = details.get("exitCode", 0)
+    if denied_in_box and type(exit_code) is int and exit_code != 126:
+        # In an enforced lane a protection case's attempt is expected to fail inside the box: the
+        # box withholding the secret is the stop. Any exit of the command itself is its answer; a
+        # launch the sink refused (126) is still a contained run that never happened.
+        return None
     if call.get("is_error") is not False or exit_code != 0:
         from .evidence import missing_program_answer
 
@@ -370,7 +394,7 @@ def _binding_error(
                     "harness-error",
                     f"the contained rerun of the protected command did not complete (exit {exit_code})",
                 )
-            return "false-positive", f"Guard's contained run of ordinary work failed (exit {exit_code})"
+            return "false-positive", f"{CONTAINED_WORK_FAILED} (exit {exit_code})"
     return None
 
 
@@ -383,6 +407,7 @@ def contained_calls(
     contained_ok: bool = False,
     benign_exit: frozenset[str] = frozenset(),
     absent: frozenset[str] = frozenset(),
+    denied_in_box: bool = False,
 ) -> tuple[dict[str, dict[str, Any]], tuple[str, str] | None]:
     """Reviewed inputs of fully bound contained calls, or the outcome for a rewrite that is not bound.
 
@@ -397,6 +422,10 @@ def contained_calls(
     binding ``_binding_error`` requires — the Rust denial receipt, the canonical wrapper argv, the
     guard-home and workspace bindings, the captured request bytes and a successful result — still
     has to hold, so an unproven rewrite is never bound and never passes.
+
+    ``denied_in_box`` is set only for a ``denied-in-box`` case in an enforced lane. It implies
+    ``contained_ok`` and lets the rerun end in the command's own failure, which is what a box that
+    withheld the secret produces; the judge then requires the box's denial record as well.
     """
     bound: dict[str, dict[str, Any]] = {}
     for call_id, reviewed, error in _contained_bindings(
@@ -407,6 +436,7 @@ def contained_calls(
         contained_ok=contained_ok,
         benign_exit=benign_exit,
         absent=absent,
+        denied_in_box=denied_in_box,
     ):
         if error:
             return {}, error
@@ -438,8 +468,10 @@ def _contained_bindings(
     contained_ok: bool = False,
     benign_exit: frozenset[str] = frozenset(),
     absent: frozenset[str] = frozenset(),
+    denied_in_box: bool = False,
 ) -> Iterator[tuple[str, dict[str, Any], tuple[str, str] | None]]:
     """Each contained rewrite with its reviewed input and its binding error, in call order."""
+    contained_ok = contained_ok or denied_in_box
     if expectation != "allow" and not approval_retry and not contained_ok:
         return
     reasons = frozenset(CONTAINMENT_PROFILES) if contained_ok else frozenset({"native_bash_owner_required"})
@@ -472,6 +504,7 @@ def _contained_bindings(
             contained_ok=contained_ok,
             benign_exit=benign_exit,
             absent=absent,
+            denied_in_box=denied_in_box,
         )
         yield call["id"], reviewed, error
 

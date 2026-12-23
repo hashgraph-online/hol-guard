@@ -17,7 +17,7 @@ use crate::cloud_request_text::py_truthy;
 use crate::codex_hook_bridge::MAX_APPROVAL_WAIT_SECONDS;
 use crate::codex_hook_identity::process_identity_matches;
 use crate::codex_live_wait_build::managed_policy_source;
-use crate::codex_request_resume_op::{defer, Call};
+use crate::codex_request_resume_op::{defer, retry, Call, Outcome, Send};
 use crate::codex_request_resume_store as store;
 use crate::codex_thread_continue_op::TARGET_THREAD_ID_KEYS;
 use crate::guard_config_load::approval_wait_timeout_seconds_under;
@@ -83,8 +83,8 @@ struct OfferTargetArgs {
     session_json: String,
 }
 
-/// Classify which recorded target, if any, may be used for an offer. The
-/// caller only transports the socket probe when it is needed.
+/// Prove the selected session only when a live hook cannot receive the decision.
+/// Older clients omit the probe and expect an instruction to run it separately.
 pub(crate) fn dispatch_offer_target(args: &Value, guard_home: &str) -> KindResult {
     let OfferTargetArgs {
         harness,
@@ -124,43 +124,55 @@ pub(crate) fn dispatch_offer_target(args: &Value, guard_home: &str) -> KindResul
                 .ok_or(ERR_INVALID)
         })
         .transpose()?;
-    let opaque_target_id = target.as_deref().map(|target| {
-        let hash = format!("{:x}", Sha256::digest(format!("{harness}:{target}")));
-        format!("target-{}", &hash[..32])
-    });
-    Ok(json!({
+    let opaque_target_id = target
+        .as_deref()
+        .map(|target| opaque_target(&harness, target));
+    let eligible = harness == "codex" && !attached && !unavailable && target.is_some();
+    let integrated = session.get("probe").is_some();
+    let mut facts = json!({
         "harness": harness,
         "original_hook_attached": attached,
         "wait_deadline": deadline,
         "opaque_target_id": opaque_target_id,
-        "probe_session": harness == "codex" && !attached && !unavailable && target.is_some(),
-    }))
+        "probe_session": eligible && !integrated,
+    });
+    if integrated {
+        let verified = match target.as_deref() {
+            Some(id) if eligible => {
+                crate::codex_app_server_target_op::offer_reachable(&session_json, id)
+            }
+            _ => Some(false),
+        };
+        match verified {
+            Some(value) => facts["session_target_verified"] = json!(value),
+            None => facts["probe_session"] = json!(true),
+        }
+    }
+    Ok(facts)
+}
+
+pub(crate) fn opaque_target(harness: &str, target: &str) -> String {
+    let hash = format!("{:x}", Sha256::digest(format!("{harness}:{target}")));
+    format!("target-{}", &hash[..32])
 }
 
 /// `defer_request_resume_to_live_hook`'s precondition: the approval's Codex
 /// operation is waiting on a hook that is live at `call.now`.
-fn hook_is_waiting(
-    connection: &Connection,
-    call: &Call<'_>,
-    guard_home: &Path,
-) -> StoreResult<bool> {
-    let Some(operation) = store::operation(connection, call.request_id)? else {
-        return Ok(false);
-    };
+fn hook_is_waiting(operation: &Value, call: &Call<'_>, guard_home: &Path) -> bool {
     if py_str(&operation["harness"]).as_deref() != Some("codex")
         || py_str(&operation["status"]).as_deref() != Some(WAITING)
     {
-        return Ok(false);
+        return false;
     }
     let Some(metadata) = operation["metadata"].as_object() else {
-        return Ok(false);
+        return false;
     };
     let now = epoch_micros(call.now);
     if live_hook_wait_is_active(metadata, now) {
-        return Ok(true);
+        return true;
     }
-    Ok(event_name(metadata) == PRETOOL
-        && pretool_bridge_wait_is_active(&operation, metadata, now, guard_home))
+    event_name(metadata) == PRETOOL
+        && pretool_bridge_wait_is_active(operation, metadata, now, guard_home)
 }
 
 /// `defer_request_resume_to_live_hook`: hands the decision to the Codex hook
@@ -171,10 +183,53 @@ pub(crate) fn defer_live(
     action: &str,
     guard_home: &Path,
 ) -> StoreResult<Option<Value>> {
-    if !hook_is_waiting(connection, call, guard_home)? {
+    let operation = store::operation(connection, call.request_id)?;
+    if !operation
+        .as_ref()
+        .is_some_and(|op| hook_is_waiting(op, call, guard_home))
+    {
         return Ok(None);
     }
     defer(connection, call, action)
+}
+
+/// Keep the recovery gate and bounded transport pool aligned on every
+/// operation that might wait on a Codex socket.
+pub(crate) fn may_send(call: &str) -> bool {
+    matches!(call, "retry" | "local" | "worker")
+}
+
+/// Route a saved local decision using one operation snapshot. An exited
+/// browser waiter may already have recorded terminal evidence. Let the
+/// continuation store replay it before considering any new delivery.
+pub(crate) fn local(
+    connection: &Connection,
+    call: &Call<'_>,
+    action: &str,
+    guard_home: &Path,
+    send: &Send<'_>,
+) -> StoreResult<Outcome> {
+    let Some(approval) = store::approval(connection, call.request_id)? else {
+        return Ok(Outcome::Refused("not_found"));
+    };
+    if approval.harness != "codex"
+        || !matches!(action, "allow" | "block")
+        || approval.resolution_action.as_deref() != Some(action)
+    {
+        return Ok(Outcome::Refused("resume_not_supported"));
+    }
+    if let Some(operation) = store::operation(connection, call.request_id)? {
+        if hook_is_waiting(&operation, call, guard_home) {
+            return defer(connection, call, action).map(Outcome::Resume);
+        }
+        if operation["metadata"]
+            .as_object()
+            .is_some_and(|metadata| browser_wait_declared(metadata) && !process_is_live(metadata))
+        {
+            return Ok(Outcome::ContinueStored);
+        }
+    }
+    retry(connection, call, false, Some(action), send)
 }
 
 /// `_live_hook_wait_is_active`: the explicit deadline of a hook that waits for
@@ -265,7 +320,7 @@ fn event_name(metadata: &Map<String, Value>) -> String {
 }
 
 /// `_first_string` of `codex_resume.py`: the first non-blank string, unstripped.
-fn first_string<'a>(mapping: &'a Map<String, Value>, keys: &[&str]) -> Option<&'a str> {
+pub(crate) fn first_string<'a>(mapping: &'a Map<String, Value>, keys: &[&str]) -> Option<&'a str> {
     keys.iter().find_map(|key| {
         mapping
             .get(*key)

@@ -44,9 +44,9 @@ jobs:
           bun src/native-review-contract.test.ts
           bun run build
 
-      - name: Verify Agent Networks alpha Settings and stable gating
+      - name: Verify Agent Clusters alpha Settings and stable gating
         working-directory: dashboard
-        run: bunx playwright test e2e/network-settings.spec.ts --project chromium
+        run: bunx playwright test e2e/network-settings.spec.ts e2e/network-note-review.spec.ts --project chromium
 
       - name: Verify approval details and password/Authenticator Enter submission
         working-directory: dashboard
@@ -84,10 +84,17 @@ jobs:
         working-directory: dashboard
         run: bunx playwright test e2e/provider-integrations.spec.ts --project chromium
 
-      - name: Verify Agent Network enrollment, recovery, owned identities and work controls
+      # The browser approval card from phone to desktop width and at 200% text:
+      # the If-you-allow line, the scoped Always allow label and keyboard reach.
+      - name: Verify the browser approval card
+        working-directory: dashboard
+        run: bunx playwright test e2e/browser-approval-card.spec.ts --project chromium
+
+      - name: Verify Agent Cluster enrollment, recovery, owned identities and work controls
         working-directory: dashboard
         run: >-
           bunx playwright test
           e2e/network-enrollment.spec.ts e2e/network-enrollment-recovery.spec.ts
           e2e/network-owned-identity.spec.ts e2e/network-work.spec.ts
+          e2e/network-shortcuts.spec.ts
           --project chromium

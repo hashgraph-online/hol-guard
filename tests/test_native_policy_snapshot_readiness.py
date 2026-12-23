@@ -12,8 +12,8 @@ import pytest
 
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 from codex_plugin_scanner.guard.hook_review.hook_worker_readiness import (
-    prepare_workspace_policy,
     workspace_readiness_facts,
+    workspace_readiness_step,
 )
 from codex_plugin_scanner.guard.native_policy_snapshot import NativePolicySnapshotPublisher
 from codex_plugin_scanner.guard.store import GuardStore
@@ -38,18 +38,21 @@ def test_cold_readiness_keeps_a_pending_overlay_separate_from_the_snapshot_ack(t
         workspace_admissible_without_overlay=lambda _workspace, **_: False,
         wait_until_ready=Mock(return_value=False),
         current_snapshot_binding=Mock(return_value={"generation": 1}),
+        current_covered_workspace_binding=Mock(return_value=None),
     )
     worker = cast(HookWorker, SimpleNamespace(_publish_native_policy=True, policy_snapshot_publisher=publisher))
     workspace = tmp_path / "workspace"
-    now = time.monotonic()
-    deadline = now + 1
+    deadline = time.monotonic() + 5
 
-    assert prepare_workspace_policy(worker, workspace, deadline=deadline, now=now) is None
-    publisher.current_snapshot_binding.assert_not_called()
-    assert workspace_readiness_facts(worker, workspace, deadline=deadline, now=now, include_proof=True) == {
-        "workspace_preparation": {"acknowledged": True, "covered_by_ack": False, "overlay_pending": True}
+    facts = workspace_readiness_step(worker, workspace, {"action": "begin"}, deadline=deadline, include_proof=True)
+    assert facts["workspace_preparation"] == {"acknowledged": True, "covered_by_ack": False, "overlay_pending": True}
+    assert workspace_readiness_facts(worker, workspace, deadline=deadline, include_proof=True) == {
+        "workspace_preparation": {"acknowledged": False, "covered_by_ack": False, "overlay_pending": True}
     }
     assert publisher.register_workspace.call_args.kwargs["deadline"] == deadline
+    workspace_readiness_step(
+        worker, workspace, {"action": "wait", "wait_ms": 5_000}, deadline=deadline, include_proof=True
+    )
     assert publisher.wait_until_ready.call_args.args == (deadline,)
     assert publisher.wait_until_ready.call_args.kwargs["workspace"] == workspace
 

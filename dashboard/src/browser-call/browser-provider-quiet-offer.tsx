@@ -54,7 +54,7 @@ export function ProviderQuietOffer(props: {
         Stop asking for “{props.offer.reason_label}” from {props.providerName}
       </button>
       {state === "failed" && (
-        <span role="alert" className="text-xs text-brand-danger">
+        <span role="alert" className="text-xs text-red-700">
           Could not change this. Try again.
         </span>
       )}

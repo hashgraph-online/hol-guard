@@ -8,6 +8,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from ..native_hook_direct_route import worker_evidence
 from ..native_hook_render import native_recording_only_for_binding
 from ..native_hook_review_binding import admit_accepted_call, native_review_settle_claimed_payload
 from ..native_policy_fence_window import (
@@ -27,6 +28,7 @@ from ..native_resident_client import (
     record_native_resident_client_failure_code,
     record_native_resident_client_failure_hold_key,
 )
+from .hook_fail_closed import OFFLINE_AVAILABILITY, PAUSE_DELIVERY
 from .hook_worker_native_evidence import (
     ReviewDelivery,
     StructuredOutage,
@@ -38,14 +40,15 @@ from .hook_worker_readiness import observed_workspace_policy_binding
 if TYPE_CHECKING:
     from .hook_worker_native import _HookWorkerNativeHost
 
-CONTROL_BINDING_REFRESH_ERRORS = frozenset(
-    {"native_command_control_mutation_in_progress", "native_command_control_authority_not_current"}
-)
-# The resident holds one current snapshot per Guard home. A short-lived CLI
-# hook or another publisher can supersede the generation this worker last
-# saw ACKed, so the worker refreshes its own binding and retries once.
-SNAPSHOT_NOT_CURRENT_ERROR = "native_policy_snapshot_not_current"
-NATIVE_REVIEW_REFRESH_ERRORS = CONTROL_BINDING_REFRESH_ERRORS | {SNAPSHOT_NOT_CURRENT_ERROR}
+# Rust projects these tables for the callback, including when a rejected
+# request has no time left for a second trip to the resident.
+_HANDOFF = PAUSE_DELIVERY["handoff"]
+_REVIEW = {tuple(flags): action for flags, action in _HANDOFF["review"]}
+_REFRESH = OFFLINE_AVAILABILITY["review_refresh"]
+ADMISSION_EVENTS = frozenset(_REFRESH["admission_events"])
+SNAPSHOT_NOT_CURRENT_ERROR: str = _REFRESH["post_tool_error"]
+NATIVE_REVIEW_REFRESH_ERRORS = frozenset(_REFRESH["modes"])
+CONTROL_BINDING_REFRESH_ERRORS = NATIVE_REVIEW_REFRESH_ERRORS - {SNAPSHOT_NOT_CURRENT_ERROR}
 
 
 class NativePolicyBindingRefreshError(RuntimeError):
@@ -58,6 +61,30 @@ class NativePolicyBindingRefreshError(RuntimeError):
         # Posture of the rejected ACKed binding, so a refresh that cannot
         # complete keeps a Watch binding recording instead of stopping.
         self.recording_only = recording_only is True
+
+
+def _refresh_binding_mode(decision: Mapping[str, object] | None, failure: str, generation: object) -> str | None:
+    if decision is None or decision.get("decision") != "refresh":
+        return None
+    # Earlier planners omit the generation. Compare only when the rejection
+    # identified a generation and the planner echoed one.
+    echoed = decision.get("generation", generation)
+    if type(generation) is int and (type(echoed) is not int or echoed != generation):
+        return None
+    mode = decision.get("replacement_mode")
+    return mode if isinstance(mode, str) and mode == _REFRESH["modes"].get(failure) else None
+
+
+def _accepts_refreshed_binding(snapshot: Mapping[str, object] | None, mode: str) -> bool:
+    row = _REFRESH["accepted"].get(mode)
+    return snapshot is not None and row is not None and row[int(snapshot.get("mode") == "enforce")] is True
+
+
+def refreshable_binding(event: str, failure: str, snapshot: Mapping[str, object]) -> bool:
+    mode = _REFRESH["modes"].get(failure)
+    if event not in ADMISSION_EVENTS or not isinstance(mode, str):
+        return False
+    return _accepts_refreshed_binding(snapshot, mode)
 
 
 def superseded_post_tool_snapshot(
@@ -78,7 +105,7 @@ def superseded_post_tool_snapshot(
     keeps the existing unavailable answer.
     """
     if (
-        event_name != "PostToolUse"
+        worker_evidence(event_name)["edge"] != "post"
         or policy_snapshot is None
         or deadline is None
         or time.monotonic() >= deadline
@@ -107,7 +134,8 @@ def superseded_post_tool_snapshot(
             generation=generation,
             deadline=deadline,
         )
-        if decision is None or decision.get("decision") != "refresh":
+        replacement_mode = _refresh_binding_mode(decision, SNAPSHOT_NOT_CURRENT_ERROR, generation)
+        if replacement_mode is None:
             return None
         if time.monotonic() >= deadline:
             return None
@@ -121,7 +149,9 @@ def superseded_post_tool_snapshot(
     finally:
         record_native_resident_client_failure_code(SNAPSHOT_NOT_CURRENT_ERROR)
         record_native_resident_client_failure_hold_key(hold_key)
-    return refreshed if refreshed is not None and time.monotonic() < deadline else None
+    if _accepts_refreshed_binding(refreshed, replacement_mode) and time.monotonic() < deadline:
+        return refreshed
+    return None
 
 
 def review_native_edge(
@@ -240,16 +270,14 @@ def review_native_edge(
                     generation=error.generation,
                     deadline=deadline,
                 )
-                if decision is not None and decision.get("decision") == "refresh" and deadline is not None:
+                replacement_mode = _refresh_binding_mode(decision, error.code, error.generation)
+                if not refreshed_once and replacement_mode is not None and deadline is not None:
                     publisher = getattr(worker, "policy_snapshot_publisher", None)
                     request_refresh = getattr(publisher, "request_control_binding_refresh", None)
                     if callable(request_refresh) and time.monotonic() < deadline:
                         request_refresh(error.generation, deadline=deadline)
                         snapshot = worker._native_policy_snapshot(workspace, deadline=deadline)
-                        refreshed = snapshot is not None and (
-                            error.code == SNAPSHOT_NOT_CURRENT_ERROR or snapshot.get("mode") == "enforce"
-                        )
-                        if refreshed and time.monotonic() < deadline:
+                        if _accepts_refreshed_binding(snapshot, replacement_mode) and time.monotonic() < deadline:
                             refreshed_once = True
                             continue
                 response = _record_unavailable_native(
@@ -261,7 +289,9 @@ def review_native_edge(
                     guard_home=guard_home,
                     # Control-binding failures only refresh enforce bindings and
                     # stay blocking; a superseded Watch snapshot keeps recording.
-                    watch_continue=error.code == SNAPSHOT_NOT_CURRENT_ERROR and error.recording_only,
+                    watch_reason=_REFRESH["watch_delivery"]
+                    .get(error.code, {})
+                    .get(event_name, (None, None))[int(error.recording_only)],
                     deadline=deadline,
                 )
                 response["native_failure_code"] = error.code
@@ -328,11 +358,11 @@ def _review_native_edge_once(
             # A claimed saved approval is only peeked here. Spend it after the
             # final binding check below, so a superseded binding cannot consume
             # an approval whose allow we refuse to deliver.
-            claim_for_review = (
-                claim_saved_approval
-                and claimed_saved_allow_hash is None
-                and not (fenced is None and unleased_binding is None)
-            )
+            handoff = _REVIEW[
+                claim_saved_approval,
+                claimed_saved_allow_hash is not None,
+                fenced is not None or unleased_binding is not None,
+            ]
             response, native_used = worker._review_native_edge_with_snapshot(
                 payload=payload,
                 harness=harness,
@@ -344,7 +374,7 @@ def _review_native_edge_once(
                 deadline=deadline,
                 policy_snapshot=policy_snapshot,
                 recording_only=recording_only,
-                claim_saved_approval=claim_for_review,
+                claim_saved_approval=handoff == "settle_in_review",
                 claimed_saved_allow_hash=claimed_saved_allow_hash,
                 claimed_approval_request_id=claimed_approval_request_id,
                 defer_accepted_recording=claimed_saved_allow_hash is not None,
@@ -378,10 +408,11 @@ def _review_native_edge_once(
         if claimed_saved_allow_hash is not None:
             from .hook_worker_native import _record_native_pre_activity
 
-            separate_receipt = event_name != "PreToolUse" or not final_pre_tool_handoff_supported(worker)
-            if separate_receipt and not delivery.post_tool_evidence_uncertain:
+            writers = worker_evidence(event_name)["claimed"][int(delivery.post_tool_evidence_uncertain)]
+            steps = writers[int(final_pre_tool_handoff_supported(worker))]
+            if "receipt" in steps:
                 submit_edge_receipt(worker, delivery.receipt, recorded=delivery.receipt_recorded)
-            if claim_saved_approval:
+            if handoff == "settle_after_check":
                 spent = native_review_settle_claimed_payload(
                     worker.store,
                     harness=harness,
@@ -396,12 +427,15 @@ def _review_native_edge_once(
                     if deadline is None
                     else int((time.time() + deadline - time.monotonic()) * 1000),
                 )
-                if spent == "pending":
-                    from .hook_native_review_approval import kept_for_retry
+                if isinstance(spent, dict):
+                    return spent
+                settlement = _HANDOFF["settlement"].get(spent) if isinstance(spent, str) else None
+                if settlement == "kept_for_retry":
+                    from .hook_fail_closed import kept_for_retry
 
                     return kept_for_retry(harness, guard_home=guard_home, deadline=deadline)
-                if spent not in ("allowed", "unchanged"):
-                    if not separate_receipt:
+                if settlement != "deliver":
+                    if "flush_on_failure" in steps:
                         submit_edge_receipt(worker, delivery.receipt, recorded=delivery.receipt_recorded)
                     return _record_unavailable_native(
                         worker,
@@ -412,7 +446,7 @@ def _review_native_edge_once(
                         guard_home=guard_home,
                         structured_outage=StructuredOutage(workspace, deadline),
                     )
-            if not delivery.post_tool_evidence_uncertain:
+            if "activity" in steps:
                 response = _record_native_pre_activity(
                     worker,
                     harness,
@@ -420,14 +454,15 @@ def _review_native_edge_once(
                     response,
                     delivery.receipt,
                     recorded=delivery.activity_recorded,
-                    receipt_recorded=delivery.receipt_recorded or separate_receipt,
+                    receipt_recorded=delivery.receipt_recorded or "receipt" in steps,
                 )
         if native_used:
             worker.metrics.record_route("native_resident")
-        if delivery.reviewed_harness is not None and claim_saved_approval:
+        if delivery.reviewed_harness is not None:
             return admit_accepted_call(
                 worker.store,
                 harness=delivery.reviewed_harness,
+                claim_saved_approval=claim_saved_approval,
                 payload=payload,
                 response=response,
                 relay_launch={

@@ -29,6 +29,7 @@ pub(crate) enum Request {
     #[cfg(feature = "agent_network_mls")]
     ApproveNetworkContextSend {
         scope_id: String,
+        recipient_uaid: String,
         envelope: Box<guard_contracts::AgentNetworkCiphertextEnvelopeV1>,
     },
     #[cfg(feature = "agent_network_mls")]
@@ -75,6 +76,7 @@ pub(crate) enum Request {
     },
     Revoke {
         scope_id: String,
+        keep_scope_id: Option<String>,
     },
     Compile {
         scope_id: String,

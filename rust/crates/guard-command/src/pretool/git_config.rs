@@ -3,6 +3,8 @@ use std::path::Path;
 use std::process::Command;
 use std::time::Instant;
 
+#[path = "git_config_diff_tracked.rs"]
+mod diff_tracked;
 #[path = "git_config_filters.rs"]
 mod filters;
 #[path = "git_config_pager.rs"]
@@ -710,6 +712,7 @@ fn probe(
         .flatten()
         .filter(|_| !super::git_hash_object::filters_disabled(&remaining[1..]));
     let filtered = matches!(operation, "status" | "diff-files")
+        || (operation == "apply" && remaining[1..].iter().any(|arg| arg == "--check"))
         || (matches!(operation, "diff" | "diff-index")
             && filters::reads_working_tree(operation, &remaining[1..]))
         || super::git_history_reads::cleans_working_tree(operation, &remaining[1..])
@@ -727,15 +730,12 @@ fn probe(
             execution_environment,
             deadline,
             hashed.as_deref().unwrap_or_default(),
-            operation == "status",
-            // Status and the working-tree diffs clean only tracked files.
-            (matches!(operation, "status" | "diff-files" | "diff-index")
-                || (operation == "diff"
-                    && remaining[1..]
-                        .iter()
-                        .take_while(|argument| *argument != "--")
-                        .all(|argument| argument.starts_with('-'))))
-                && !remaining.iter().any(|argument| argument == "--no-index"),
+            match operation {
+                "status" => filters::Scope::Status,
+                "apply" => filters::Scope::Patch,
+                _ => filters::Scope::Ordinary,
+            },
+            diff_tracked::tracked_only(operation, &remaining[1..]).as_deref(),
         )?;
     // A child told to page with no program of its own reads `core.pager`
     // itself, so the setting is read before the loop takes the map.

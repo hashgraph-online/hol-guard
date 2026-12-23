@@ -45,6 +45,7 @@ _MCP_STDIO_SESSION_RESULT_SCHEMA = "guard-mcp-stdio-session-result.v1"
 # Result envelopes that carry more than ``schema`` and ``result``.
 _RESULT_KEYS = {
     "contained_node_execute": frozenset({"schema", "result", "refusal"}),
+    "hook_protection_admission": frozenset({"schema", "request_id", "result"}),
     # Secret execution deliberately returns only child status and redacted
     # metadata. The secret value never crosses this bridge.
     "secret_execute": frozenset({"ok", "schema", "status", "redacted", "binding_digest"}),
@@ -94,10 +95,15 @@ def _resident_request(
     record_resilience: bool = True,
     status: NativeRuntimeStatus | None = None,
     diagnostic: bool = False,
+    idle_only: bool = False,
     deadline_monotonic: float | None = None,
     on_send: Callable[[], None] | None = None,
+    on_response: Callable[[], None] | None = None,
 ) -> dict[str, object] | None:
     """Envelope + transport shared by all contained-execution ops.
+
+    ``on_response`` marks a received frame before validation without exposing
+    response bytes; it is not called when the transport returns no frame.
 
     ``status`` is the caller's already-resolved runtime status; resolving it is
     a stat-heavy walk that a caller recording resident health needs too, so it
@@ -142,6 +148,10 @@ def _resident_request(
     send = native_resident_client_request
     if restart_deadline is not None:
         send = partial(send, deadline_monotonic=restart_deadline, native_restart_wait=True)
+    elif operation == "hook_review_pause" and deadline_monotonic is not None:
+        send = partial(send, deadline_monotonic=deadline_monotonic)
+    if idle_only:
+        send = partial(send, idle_only=True, deadline_monotonic=deadline_monotonic)
     if on_send is not None:
         on_send()
     response = send(
@@ -156,6 +166,8 @@ def _resident_request(
         if record_resilience:
             native_record_resident_failure(status.identity.sha256, guard_home, reason=f"native_{operation}_transport")
         return None
+    if on_response is not None:
+        on_response()
     try:
         decoded = json.loads(response.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError):
@@ -185,6 +197,7 @@ def _resident_request(
         "hook_connector_facts": "guard-hook-connector-facts-result.v1",
         "hook_policy_fence_window": "guard-hook-policy-fence-window-result.v1",
         "hook_policy_admission": "guard-hook-policy-admission-result.v1",
+        "hook_protection_admission": "guard-hook-protection-admission-result.v1",
         "hook_review_binding": "guard-hook-review-binding-result.v1",
         "hook_review_pause": "guard-hook-review-pause-result.v1",
         "hook_review_pause_effect": "guard-hook-review-pause-effect-result.v1",

@@ -90,6 +90,8 @@ impl Intent {
             return self.attach(home, id);
         };
         if !previous.finished
+            || previous.agent_ref.starts_with("device:")
+            || self.agent_ref.starts_with("device:")
             || previous.owner != self.owner
             || previous.network_id != self.network_id
         {

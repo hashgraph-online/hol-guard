@@ -9,6 +9,8 @@ use guard_contracts::{PreToolActionTypeV1, PreToolOperationV1, PreToolResultV1};
 
 #[path = "generic_build_review.rs"]
 mod build_review;
+#[path = "generic_guard_origin.rs"]
+mod guard_origin;
 
 pub(super) fn evaluate_signals(
     harness: &str,
@@ -53,6 +55,9 @@ pub(super) fn evaluate_signals(
         true,
         signals.sensitive_target && !benign_prompt,
     );
+    if let Some(refused) = guard_origin::refusal(&action, signals, cwd, home_dir) {
+        return refused;
+    }
     let command_proves_benign = command_decision
         .and_then(|decision| decision.as_ref().ok())
         .is_some_and(|decision| decision.explicitly_benign);
@@ -252,12 +257,12 @@ pub(super) fn evaluate_signals(
         && signals.url_values.is_empty()
         && signals.command.is_none()
         && signals.path_values.len() == 1
-        && super::omp::host_reference_reason(&signals.path_values[0]).is_some()
+        && super::omp::host_reference_reason(&signals.path_values[0], cwd).is_some()
     {
         return generic_result(
             action,
             "allow",
-            super::omp::host_reference_reason(&signals.path_values[0]).unwrap_or_default(),
+            super::omp::host_reference_reason(&signals.path_values[0], cwd).unwrap_or_default(),
             "This Oh My Pi artifact, skill, agent output, job or session-local reference names host-held content, not a filesystem path.",
         );
     }

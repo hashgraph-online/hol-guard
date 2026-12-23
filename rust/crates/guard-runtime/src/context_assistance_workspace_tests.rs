@@ -147,6 +147,15 @@ fn installed_native_sources_currentness_withdrawal_workspace_policy_and_opt_out(
             input,
         )
     };
+    for (keep, expected) in [
+        (id, "native_context_assistance_context_scope_denied"),
+        ("already-removed", "native_context_assistance_context_stale"),
+    ] {
+        assert_eq!(
+            ask("revoke", json!({"keep_scope_id":keep}))["code"],
+            expected
+        );
+    }
     let first = data(ask("compile", json!({"query":"deployment procedure"})));
     let brief = first["brief"].clone();
     assert!(brief["rendered"]

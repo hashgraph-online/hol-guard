@@ -88,8 +88,14 @@ pub(crate) fn maintain(connection: &Connection, args: &Args) -> StoreResult<Valu
     let guard_events_deleted = delete_guard_event_batch(connection, &limits)?;
     let cloud_events_deleted = delete_uploaded_cloud_event_batch(connection, &limits)?;
     let acked_outbox_deleted = delete_acked_review_outbox_batch(connection, &limits)?;
-    let stale_approvals_expired = expire_stale_pending_approvals_batch(connection, &limits)?;
+    let stale_approvals_expired = expire_stale_pending_approvals(
+        connection,
+        limits.now,
+        limits.approval_cutoff,
+        limits.batch_size,
+    )?;
     let aged_approvals_deleted = delete_aged_resolved_approvals_batch(connection, &limits)?;
+    crate::browser_ask_expiry::forget_deleted_asks(connection)?;
     let pages_reclaimed = reclaim_free_pages(connection, batch)?;
     let completed = receipts_archived < batch
         && native_complete
@@ -349,27 +355,36 @@ fn delete_acked_review_outbox_batch(connection: &Connection, limits: &Limits) ->
     Ok(deleted_old + deleted_excess)
 }
 
-fn expire_stale_pending_approvals_batch(
+/// Expire one batch of pending approvals last seen before `cutoff`.
+pub(crate) fn expire_stale_pending_approvals(
     connection: &Connection,
-    limits: &Limits,
+    now: &str,
+    cutoff: &str,
+    batch_size: i64,
 ) -> StoreResult<i64> {
     if !column_exists(connection, "approval_requests", "resolved_at")? {
         return Ok(0);
     }
-    exec(
-        connection,
-        "update approval_requests \
+    const EXPIRE: &str = "update approval_requests \
          set status = 'expired', resolved_at = coalesce(resolved_at, ?) \
          where request_id in ( \
            select request_id from approval_requests \
            where status = 'pending' and coalesce(last_seen_at, created_at) < ? \
-           order by created_at limit ?)",
-        &[
-            Value::from(limits.now),
-            Value::from(limits.approval_cutoff),
-            Value::from(limits.batch_size),
-        ],
-    )
+           order by created_at limit ?)";
+    let params = [
+        Value::from(now),
+        Value::from(cutoff),
+        Value::from(batch_size),
+    ];
+    if !column_exists(connection, "approval_requests", "browser_intent_json")? {
+        return exec(connection, EXPIRE, &params);
+    }
+    // BPN-T031: a browser ask nobody answered is counted once, on its first expiry.
+    let returning = format!("{EXPIRE} returning request_id, browser_intent_json");
+    let expired = query_all(connection, &returning, &params)?;
+    let first = crate::browser_ask_expiry::first_expiries(connection, &expired);
+    crate::browser_prompt_stats::record_expired_rows(connection, &first);
+    Ok(i64::try_from(expired.len()).unwrap_or(i64::MAX))
 }
 
 fn delete_aged_resolved_approvals_batch(

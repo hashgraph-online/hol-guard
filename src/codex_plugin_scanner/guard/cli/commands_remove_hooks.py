@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, TextIO
 from ..approval_gate import ApprovalGateError
 from ..hook_removal import confirm_hook_removal, format_removal_summary, remove_all_guard_hooks
 from ..hook_removal_presence import removal_gate_enabled
+from ..hook_removal_sweep import removal_control
 from .approval_gate_prompt import print_approval_gate_error
 from .commands_lifecycle_gate import LifecycleGateRequirement, lifecycle_authority_home
 from .commands_parser_hooks import configure_guard_hooks_parser as configure_guard_hooks_parser
@@ -53,7 +54,16 @@ def run_hook_removal(
                 return print_approval_gate_error(error, as_json=as_json, output_stream=output_stream)
     report = remove_all_guard_hooks(context=context, store=store, dry_run=dry_run)
     stop_failure: str | None = None
-    if bool(getattr(args, "stop_daemon", False)) and not dry_run:
+    stop_requested = bool(getattr(args, "stop_daemon", False))
+    try:
+        disposition = removal_control(
+            surface="cli", dry_run=dry_run, status=report.get("status"), stop_daemon=stop_requested
+        )
+    except (OSError, RuntimeError, ValueError):
+        # Preserve the original report. Never repeat a write to recover its exit status.
+        disposition = {}
+    success = disposition.get("success") is True and isinstance(disposition.get("stop_daemon"), bool)
+    if success and disposition["stop_daemon"] and stop_requested and not dry_run:
         from ..daemon_stop import DaemonStopUnconfirmedError, stop_guard_daemon
 
         try:
@@ -67,7 +77,7 @@ def run_hook_removal(
         print(format_removal_summary(report), file=output_stream or sys.stdout)
         if isinstance(report.get("daemon"), dict):
             print(stop_failure or "Guard daemon stopped.", file=output_stream or sys.stdout)
-    return int(report.get("status") == "partial" or stop_failure is not None)
+    return int(not success or stop_failure is not None)
 
 
 def _run_guard_hooks_command(

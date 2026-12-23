@@ -76,7 +76,7 @@ use super::{
 pub(crate) const ERR_INVALID: &str = "native_runner_authority_invalid";
 const ERR_SCHEMA: &str = "native_runner_authority_schema_mismatch";
 pub(crate) const ERR_TOO_LARGE: &str = "native_runner_authority_request_too_large";
-const ERR_RESPONSE_TOO_LARGE: &str = "native_runner_authority_response_too_large";
+pub(crate) const ERR_RESPONSE_TOO_LARGE: &str = "native_runner_authority_response_too_large";
 pub(crate) const ERR_KIND: &str = "native_runner_authority_unknown_kind";
 
 /// Result of one kind: its payload, or a stable failure code.
@@ -103,6 +103,7 @@ pub(crate) fn request_digest(request: &RunnerAuthorityRequestV1) -> Result<Strin
 
 pub(crate) fn dispatch(kind: &str, args: &Value) -> KindResult {
     match kind {
+        "hook_launch_approval" => crate::hook_launch_approval::dispatch(args),
         "approval_wait_hint" => crate::blocked_request_mode::wait_hint_projection(args),
         "approval_link" => crate::approval_link::dispatch(args),
         "protect_approval_plan" => crate::protect_approval_plan::dispatch(args),
@@ -162,6 +163,7 @@ pub(crate) fn dispatch(kind: &str, args: &Value) -> KindResult {
         "cli_profiles" => crate::cli_profiles::dispatch(args),
         "catalog_provenance" => crate::catalog_provenance::dispatch(args),
         "evaluation_contract" => crate::evaluation_contract::dispatch(args),
+        "evaluation_evidence_archive_layout" => crate::evaluation_evidence_archive::dispatch(args),
         "connector_regroup" => crate::connector_regroup::dispatch(args),
         "harness_adapter" => crate::harness_adapter::dispatch(args),
         "codex_hook_owners" => crate::harness_adapter::codex_owners(args),
@@ -194,6 +196,7 @@ pub(crate) fn dispatch(kind: &str, args: &Value) -> KindResult {
         "mcp_registry_search" => crate::mcp_registry_search::dispatch(args),
         "mcp_registry_setup" => crate::mcp_registry_setup::dispatch(args),
         "connector_setup_rows" => crate::connector_setup_rows::dispatch(args),
+        "connector_mcp_report" => crate::connector_setup_rows::mcp_report(args),
         "review_event_decode" => crate::review_event_decode::dispatch(args),
         "review_policy_memory_plan" => crate::review_policy_memory_plan::dispatch(args),
         "contained_denial_note" => crate::contained_denial_note::dispatch(args),
@@ -245,7 +248,10 @@ pub(crate) fn dispatch(kind: &str, args: &Value) -> KindResult {
         "oci_bundle_digest" => oci::oci_bundle_digest(args),
         "oci_bundle_plan" => oci::oci_bundle_plan(args),
         "isolation_provider" => crate::isolation_provider_registry::dispatch(args),
+        "policy_authoring_examples" => crate::policy_examples_op::dispatch(args),
         "aibom_trust_claims" => crate::aibom_trust_claims::dispatch(args),
+        "aibom_instruction_trust_claims" => crate::aibom_trust_claims::dispatch_instruction(args),
+        "aibom_mcp_surface_trust_claims" => crate::aibom_trust_claims::dispatch_mcp_surface(args),
         "aibom_workspace_artifacts" => aibom::workspace_artifacts(args),
         "aibom_workspace_plan" => aibom::workspace_merge_plan(args),
         "aibom_codex_skills" => aibom::codex_skills(args),
@@ -286,6 +292,7 @@ pub(crate) fn dispatch(kind: &str, args: &Value) -> KindResult {
         "harness_diagnostics" => crate::harness_diagnostics::dispatch(args),
         "hook_failure" => crate::hook_failure_op::dispatch(args),
         "harness_setup_contract" => crate::harness_setup_contract::dispatch(args),
+        "harness_setup_preview" => crate::harness_setup_contract::dispatch_preview(args),
         "harness_mcp_discovery" => crate::harness_mcp_discovery::dispatch(args),
         "hook_python_identity" => crate::hook_python_identity::dispatch(args),
         "isolated_hook_python" => crate::harness_adapter::isolated_python(args),
@@ -319,6 +326,7 @@ pub(crate) fn dispatch(kind: &str, args: &Value) -> KindResult {
         "cursor_editor_plan" => cursor_editor_plan::plan(args),
         "cursor_hook_script" => cursor_hook_script::dispatch(args),
         "fleet_inventory_rows"
+        | "fleet_extension_rows"
         | "fleet_inventory_items"
         | "fleet_posture_build"
         | "fleet_aibom_rows"
@@ -397,6 +405,9 @@ fn evaluate(request: &RunnerAuthorityRequestV1) -> KindResult {
         "dashboard_reconnect" => {
             crate::dashboard_reconnect::dispatch(&request.args, &request.guard_home)
         }
+        "review_target" => {
+            crate::native_review_link::review_target(&request.args, &request.guard_home)
+        }
         // The saved Cloud actions check lives in that home.
         "cloud_actions_status" => {
             crate::cloud_actions_status::dispatch(&request.args, &request.guard_home)
@@ -416,6 +427,9 @@ fn evaluate(request: &RunnerAuthorityRequestV1) -> KindResult {
             &request.args,
             &request.guard_home,
         ),
+        "continuation_store_begin" => {
+            crate::continuation_store::admission::dispatch(&request.args, &request.guard_home)
+        }
         "continuation_store_finalize" => {
             crate::continuation_store::finalize_current(&request.args, &request.guard_home)
         }
@@ -426,12 +440,19 @@ fn evaluate(request: &RunnerAuthorityRequestV1) -> KindResult {
 pub(crate) fn evaluate_runner_authority(
     request: &RunnerAuthorityRequestV1,
 ) -> Result<Vec<u8>, String> {
+    evaluate_runner_authority_with_encoder(request, crate::encode_response)
+}
+
+fn evaluate_runner_authority_with_encoder(
+    request: &RunnerAuthorityRequestV1,
+    encode: impl Fn(&RunnerAuthorityResultV1) -> Result<Vec<u8>, String>,
+) -> Result<Vec<u8>, String> {
     // Digest/size failures are this op's own typed error result, not a
     // transport error (which the resident would redact to invalid-json).
     let request_sha256 = match request_digest(request) {
         Ok(digest) => digest,
         Err(code) => {
-            return crate::encode_response(&RunnerAuthorityResultV1 {
+            return encode(&RunnerAuthorityResultV1 {
                 schema: RUNNER_AUTHORITY_RESULT_SCHEMA.to_owned(),
                 request_id: request.request_id.clone(),
                 request_sha256: String::new(),
@@ -445,7 +466,7 @@ pub(crate) fn evaluate_runner_authority(
         Ok(payload) => ("ok".to_owned(), "ok".to_owned(), Some(payload)),
         Err(code) => ("error".to_owned(), code.to_owned(), None),
     };
-    let encoded = crate::encode_response(&RunnerAuthorityResultV1 {
+    let encoded = encode(&RunnerAuthorityResultV1 {
         schema: RUNNER_AUTHORITY_RESULT_SCHEMA.to_owned(),
         request_id: request.request_id.clone(),
         request_sha256: request_sha256.clone(),
@@ -457,16 +478,14 @@ pub(crate) fn evaluate_runner_authority(
     // (2 MiB). A result past that bound is this op's own typed refusal, never
     // a bare transport error and never a partial answer.
     match encoded {
-        Err(reason) if reason == "native_response_too_large" => {
-            crate::encode_response(&RunnerAuthorityResultV1 {
-                schema: RUNNER_AUTHORITY_RESULT_SCHEMA.to_owned(),
-                request_id: request.request_id.clone(),
-                request_sha256,
-                status: "error".to_owned(),
-                code: ERR_RESPONSE_TOO_LARGE.to_owned(),
-                payload: None,
-            })
-        }
+        Err(reason) if reason == "native_response_too_large" => encode(&RunnerAuthorityResultV1 {
+            schema: RUNNER_AUTHORITY_RESULT_SCHEMA.to_owned(),
+            request_id: request.request_id.clone(),
+            request_sha256,
+            status: "error".to_owned(),
+            code: ERR_RESPONSE_TOO_LARGE.to_owned(),
+            payload: None,
+        }),
         other => other,
     }
 }

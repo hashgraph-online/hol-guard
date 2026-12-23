@@ -117,6 +117,52 @@ fn a_flattened_session_follows_its_target_through_navigations() {
 }
 
 #[test]
+fn a_refused_load_leaves_the_browsers_error_page() {
+    let mut tracker = Tracker::for_browser();
+    attached(&mut tracker, "S1", "T1", "https://docs.example.com/");
+    assert!(!tracker.error_page(Some("S1")));
+    navigated(
+        &mut tracker,
+        Some("S1"),
+        json!({"id": "F1", "url": "chrome-error://chromewebdata/"}),
+    );
+    assert!(tracker.error_page(Some("S1")));
+    assert_eq!(
+        tracker.origin(session("S1")),
+        None,
+        "an error page has no site"
+    );
+    tracker.observe(
+        "Page.frameStartedNavigating",
+        &json!({"frameId": "F1"}),
+        Some("S1"),
+    );
+    assert!(
+        !tracker.error_page(Some("S1")),
+        "a navigation may replace it"
+    );
+    navigated(
+        &mut tracker,
+        Some("S1"),
+        json!({"id": "F1", "url": "https://shop.example.com/"}),
+    );
+    assert!(!tracker.error_page(Some("S1")));
+    navigated(
+        &mut tracker,
+        Some("S1"),
+        json!({"id": "F2", "parentId": "F1", "url": "chrome-error://chromewebdata/"}),
+    );
+    assert!(
+        !tracker.error_page(Some("S1")),
+        "only the main frame's page counts"
+    );
+    assert!(
+        !tracker.error_page(Some("S2")),
+        "an unknown session shows no page"
+    );
+}
+
+#[test]
 fn a_forwarded_navigation_clears_the_site_until_it_commits() {
     let mut tracker = Tracker::for_page("P1");
     navigated(

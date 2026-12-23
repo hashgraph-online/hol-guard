@@ -49,6 +49,26 @@ fn invalid() -> RestrictedPytestError {
     )
 }
 
+/// What an in-place run in a linked worktree may change in the shared
+/// `.git`, for the undo journal: the shared `.git` (`common` in `linked`)
+/// and the paths under it the run may write, relative to it. `None` when
+/// `linked` does not name a shared directory and an admin entry under its
+/// `worktrees`.
+pub fn linked_git_journal_scope(linked: &serde_json::Value) -> Option<(PathBuf, Vec<PathBuf>)> {
+    let linked: LinkedGit = serde_json::from_value(linked.clone()).ok()?;
+    if linked.admin.parent() != Some(linked.common.join("worktrees").as_path()) {
+        return None;
+    }
+    let entry = linked.admin.strip_prefix(&linked.common).ok()?;
+    let scope = SHARED_TREES
+        .iter()
+        .chain(SHARED_FILES)
+        .map(PathBuf::from)
+        .chain(ADMIN_FILES.iter().map(|name| entry.join(name)))
+        .collect();
+    Some((linked.common, scope))
+}
+
 /// Whether a run may read and execute the main checkout holding the shared
 /// directory `common`: it must not be a root no workspace may be, such as
 /// `/`, a temporary root, a home directory or one of its credential folders.

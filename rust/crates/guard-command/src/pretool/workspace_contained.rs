@@ -47,10 +47,14 @@ mod compiled;
 mod credential_names;
 #[path = "workspace_contained_cwd.rs"]
 mod cwd;
+#[path = "workspace_contained_entry.rs"]
+pub(crate) mod entry;
 #[path = "workspace_contained_environment_reads.rs"]
 pub(crate) mod environment_reads;
 #[path = "workspace_contained_find_delete.rs"]
 mod find_delete;
+#[path = "workspace_contained_fixed.rs"]
+mod fixed;
 #[path = "workspace_contained_git.rs"]
 mod git_metadata;
 #[path = "workspace_contained_home_cd.rs"]
@@ -81,14 +85,22 @@ mod removal;
 pub(super) mod runner;
 #[path = "workspace_contained_script.rs"]
 mod script;
+#[path = "workspace_contained_script_data.rs"]
+mod script_data;
+pub(crate) use script::with_session_home;
+pub(crate) use script_data::script_inputs;
 #[path = "workspace_contained_search_widening.rs"]
 mod search_widening;
 #[path = "workspace_contained_sed.rs"]
 mod sed;
+#[path = "workspace_contained_sensitive.rs"]
+pub(crate) mod sensitive;
 #[path = "workspace_contained_settings.rs"]
 mod settings;
 #[path = "workspace_contained_sibling.rs"]
 pub(super) mod sibling;
+#[path = "workspace_contained_status.rs"]
+mod status;
 #[path = "workspace_contained_vendored.rs"]
 mod vendored;
 #[path = "workspace_contained_windows_chain.rs"]
@@ -99,6 +111,7 @@ use windows_chain_gate::windows_chain;
 mod windows_content_tests;
 
 pub(super) use keeps_work::{created_branch_name, keeping_arguments};
+pub(in crate::pretool) use reach::first_stage_status;
 pub(super) use reach::PRIVATE_TEMP_WITH_FALLBACK;
 pub(super) use reach::{private_temp_expansions_only, rebinds_private_temp};
 pub(super) use settings::{carry_settings, settings_carry_admits};
@@ -241,9 +254,7 @@ pub(crate) fn command_shape(
         return None;
     }
     let linked = super::worktree_writes::linked_worktree_common_dir(workspace).is_some();
-    let temp_fixed = !reach::rebinds_private_temp(&model.normalized_text);
-    // `~` is the private home the launcher seeds only while nothing rebinds it.
-    let home_fixed = !model.normalized_text.contains("HOME");
+    let fixed = fixed::Fixed::of(&model.normalized_text);
     // How far under the workspace root each segment's shell stands, so a
     // relative path may spend that many parent steps and stay inside.
     let below = cwd::depths(model, workspace);
@@ -256,12 +267,7 @@ pub(crate) fn command_shape(
         // A bare private assignment starts no program, and neither does one
         // that keeps the last exit status (`status=$?`), a number.
         if segment.executable.is_none()
-            && (cd::assigns_private(model, segment)
-                || (segment.tokens.len() == 1
-                    && crate::command_compatibility::sets_ordinary_variables(segment)
-                    && crate::pretool::generic::chain_literals::shell_variable::saves_exit_status(
-                        segment.text.trim(),
-                    )))
+            && (cd::assigns_private(model, segment) || status::kept(segment).is_some())
         {
             continue;
         }
@@ -283,6 +289,14 @@ pub(crate) fn command_shape(
         }
         let name = super::executable_basename(executable);
         if !sed::segment_without_execution(name, &segment.arguments) {
+            return None;
+        }
+        if sed::xargs_edit_unbounded(
+            &model.segments,
+            index,
+            workspace,
+            below.get(index).copied().unwrap_or(0),
+        ) {
             return None;
         }
         // A scratch script outside the workspace is read as that one file,
@@ -314,24 +328,27 @@ pub(crate) fn command_shape(
             && walked_inside
             && matches!(segment.arguments.as_slice(),
                 [target] if cd::walked(target) && !names_git_metadata(target));
-        let accounted = script
-            .as_ref()
-            .map(|(operand, _)| operand.as_str())
-            .or_else(|| walked_move.then(|| segment.arguments[0].as_str()));
+        let data = match &script {
+            Some((operand, _)) => script_data::data_files(segment, operand, workspace),
+            None => Vec::new(),
+        };
+        let accounted: Vec<&str> = (script.iter().map(|(operand, _)| operand.as_str()))
+            .chain(walked_move.then(|| segment.arguments[0].as_str()))
+            .chain(data.iter().map(|(operand, _)| operand.as_str()))
+            .collect();
         if (NETWORK_CLIENTS.contains(&name)
             && !(name == "rsync" && super::rsync_local::local_copy_segment(segment)))
             || reach::reaches_outside(
-                segment,
+                &status::spelled(model, index),
                 name,
                 workspace,
-                temp_fixed,
-                home_fixed,
-                accounted,
+                fixed,
+                &accounted,
                 below.get(index).copied().unwrap_or(0),
             )
             || (moves
                 && !matches!(segment.arguments.as_slice(),
-                    [target] if cd::bounded(target, workspace, temp_fixed)
+                    [target] if cd::bounded(target, workspace, fixed.temp)
                         || (walked_inside && cd::walked(target))))
         {
             return None;
@@ -341,6 +358,11 @@ pub(crate) fn command_shape(
             if read_files.first().is_some_and(|first| *first != path) {
                 return None;
             }
+            if !read_files.contains(&path) {
+                read_files.push(path);
+            }
+        }
+        for (_, path) in data {
             if !read_files.contains(&path) {
                 read_files.push(path);
             }
@@ -495,7 +517,8 @@ fn extensions_contain(
 /// Seatbelt, or a Linux bubblewrap that passed the overlay probe.
 ///
 /// Grok and Qoder apply a `PreToolUse` `updatedInput` on an allow, so their
-/// hooks reach the sink the same way Claude Code and ZCode do. Muse is absent
+/// hooks reach the sink the same way Claude Code and ZCode do, as does Devin
+/// for its `exec` tool (ADR 0028). Muse is absent
 /// on purpose: it applies `updatedInput` only from an `onFailure` correction,
 /// so a requirement it cannot route would record a contained run it ran
 /// uncontained.
@@ -503,9 +526,30 @@ pub(super) fn host_eligible(harness: &str, event: &str, payload: &Value) -> bool
     event == "PreToolUse"
         && (matches!(
             harness,
-            "omp" | "oh-my-pi" | "pi" | "zcode" | "claude-code" | "codex" | "grok" | "qoder"
-        ) || cursor_shell_route(harness, payload))
+            "omp"
+                | "oh-my-pi"
+                | "pi"
+                | "zcode"
+                | "claude-code"
+                | "codex"
+                | "grok"
+                | "qoder"
+                | "devin"
+        ) || cursor_shell_route(harness, payload)
+            || opencode_plugin_route(harness, payload))
         && sandbox_available()
+}
+
+/// Whether an OpenCode call can be rewritten into the contained sink.
+/// OpenCode runs the original command unless Guard's plugin replaces it, so
+/// only a `bash` call the plugin marks as one it rewrites qualifies, and the
+/// sink's own receipt-only check of the call it saved. A plugin from an older
+/// release sets no mark, so its calls keep their review.
+pub(crate) fn opencode_plugin_route(harness: &str, payload: &Value) -> bool {
+    let flag = |name: &str| payload.get(name).and_then(Value::as_bool) == Some(true);
+    let bash = payload.get("tool_name").and_then(Value::as_str) == Some("bash");
+    harness == "opencode"
+        && ((bash && flag("guard_applies_updated_input")) || flag("guard_containment_receipt_only"))
 }
 
 /// Whether a Cursor call can be rewritten into the contained sink. Cursor
@@ -530,9 +574,11 @@ pub(super) fn sandbox_available() -> bool {
         && (cfg!(target_os = "macos") || linux_workspace_sandbox_available())
 }
 
-/// Whether a redirect in `command` names a path outside `workspace`.
-pub(super) fn redirect_leaves(command: &str, workspace: &Path) -> bool {
-    reach::redirect_targets(command).any(|target| reach::outside(target, "", workspace))
+/// Whether a redirect in `command` names a path outside `workspace`, other
+/// than a file it feeds an outside script, which `fed` lists.
+pub(super) fn redirect_leaves(command: &str, workspace: &Path, fed: &[&str]) -> bool {
+    reach::redirect_targets(command)
+        .any(|target| !fed.contains(&target) && reach::outside(target, "", workspace))
 }
 
 /// The workspace the sandbox would confine for this session, if any.
@@ -567,6 +613,7 @@ pub(super) fn convert(
     payload: &Value,
     command_text: Option<&str>,
 ) {
+    let keyword_only = sensitive::keyword_only(result, model, context, payload);
     if !(host_eligible(harness, event, payload) || windows_eligible(harness, event))
         || !matches!(
             result.action.action_type,
@@ -575,7 +622,8 @@ pub(super) fn convert(
         // The sandbox's allowlisted environment holds no secret, so a program
         // that only reads its own environment no longer counts as sensitive.
         || (result.action.sensitive_target
-            && !environment_reads::only_environment_reads(command_text))
+            && !environment_reads::only_environment_reads(command_text)
+            && !keyword_only)
         // A spelled-out key, token or password is already in the transcript,
         // and the sandbox still lets the command write it into the workspace.
         || model.is_some_and(|model| super::literal_secrets::holds_literal_secret(&model.normalized_text))
@@ -618,13 +666,18 @@ pub(super) fn convert(
     // matched rule to carry only risks the sandbox bounds.
     let reviewable =
         |reason: &str| reason == floor_reason || (!package && reason == EXTENSION_REVIEW);
+    // A sensitive-data review raised only by a protected word in the command
+    // text: the sandbox withholds every credential path and the home folder,
+    // so it can stand in for the review once the workspace walk below finds
+    // no credential-named file the sandbox would leave readable.
+    let sensitive_review = !package && keyword_only;
     // A program whose only sensitive word is its own environment is reviewed
     // as a sensitive read on the host; the sandbox's environment holds no
     // secret, so that review is one the sandbox can stand in for.
     let environment_only = result.reason_code == "native_sensitive_access_review"
         && result.action.sensitive_target
         && environment_reads::only_environment_reads(command_text);
-    let generic = (reviewable(result.reason_code.as_str()) || environment_only)
+    let generic = (reviewable(result.reason_code.as_str()) || environment_only || sensitive_review)
         && result.minimum_action == "review";
     // The Git floor existed because unsandboxed helpers could run; inside the
     // sandbox the configuration is write-denied and helpers stay contained.
@@ -637,6 +690,10 @@ pub(super) fn convert(
     let (Some(model), Some(controls), Some(cwd)) = (model, controls, context.cwd) else {
         return;
     };
+    if cfg!(windows) && sensitive_review {
+        // The Windows planner has no workspace walk to bound the read.
+        return;
+    }
     if cfg!(windows) {
         // Windows runs no shell in its sandbox: only the command lists the
         // planner reads into steps are admitted, and Git steps keep their
@@ -703,10 +760,18 @@ pub(super) fn convert(
         cwd: Some(root),
         ..context
     };
+    // A home skill script is found under the session's home, not the runtime's.
+    let _home = script::SessionHome::enter(context.home_dir);
     // `npx vite` with vite installed runs `node_modules/.bin/vite`. `npx` and
     // `bunx` arrive as commands rather than package actions, so a runner is
     // held to every package check below whichever way it arrived.
-    let runners = runner::installed_tools(shaped, &workspace);
+    // A runner fetching its tool goes to the broker only when no inherited
+    // npm setting can move the registry it reads.
+    // A user `.npmrc` or `bunfig.toml` in the home folder can do the same.
+    let fetches = super::package_broker::judges_fetches()
+        && context.npm_config_inert
+        && runner::user_registry_config_absent(context.home_dir);
+    let runners = runner::installed_tools(shaped, &workspace, fetches);
     let package = package || runners.is_some();
     // A package-firewall permission records which manager ran. It is evidence
     // the command is a manager's, not that the work it does leaves the
@@ -760,6 +825,8 @@ pub(super) fn convert(
         || search_widening::widens_past_ignore_rules(shaped, Path::new(root))
         || credential_names::names_credential_path(issued, Path::new(cwd))
         || credential_names::names_credential_path(shaped, Path::new(root))
+        || entry::searches_a_linked_secret(issued, Path::new(cwd), context.home_dir)
+        || entry::searches_a_linked_secret(shaped, Path::new(root), context.home_dir)
         || removal::destroys_workspace(result, issued, &workspace)
         || removal::loses_work(result, issued, context, execution_environment)
         || find_delete::leaves_workspace(issued, Path::new(cwd), &workspace)
@@ -767,8 +834,11 @@ pub(super) fn convert(
     {
         return;
     }
-    // Last, so a check above that keeps the review keeps its own reason.
-    if super::script_content::keeps_network_review(result, issued, sent_text, launch_context) {
+    // Last, so a check above that keeps the review keeps its own reason. A
+    // run the egress broker serves reaches the network only through it.
+    if !super::script_content::carries_network(issued, sent_text, harness, launch_context)
+        && super::script_content::keeps_network_review(result, issued, sent_text, launch_context)
+    {
         return;
     }
     if super::script_content::keeps_system_file_review(result, issued, sent_text, launch_context) {
@@ -780,6 +850,9 @@ pub(super) fn convert(
         sent_text,
         launch_context,
     ) {
+        return;
+    }
+    if sensitive_review && !sensitive::workspace_holds_no_readable_credential_file(&workspace) {
         return;
     }
     if launch::outside(shaped, &workspace, context, execution_environment) {
@@ -796,6 +869,11 @@ pub(super) fn convert(
         return;
     }
     mark_contained(result);
+    if sensitive_review {
+        // The sandbox, not a review, now bounds the access, so the policy
+        // layer must not raise its secret-read setting for this run.
+        result.action.sensitive_target = false;
+    }
 }
 
 /// Whether every package-manager word in this command is a local runner the

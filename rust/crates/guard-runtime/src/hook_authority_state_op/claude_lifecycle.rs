@@ -199,7 +199,7 @@ pub(crate) fn claude_turn_stop_direct(
     session_id: Option<&str>,
     payload: &Object,
 ) -> Result<(), DirectNoticeDefer> {
-    let connection = begin_direct(store_path)?;
+    let (_gate, connection) = begin_direct(store_path)?;
     let rollback = |defer| {
         let _ = connection.execute_batch("ROLLBACK");
         Err(defer)

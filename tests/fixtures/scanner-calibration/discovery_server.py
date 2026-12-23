@@ -32,4 +32,6 @@ for line in sys.stdin:
             continue
     if "io.modelcontextprotocol/protocolVersion" in params.get("_meta", {}):
         result["resultType"] = "complete"
+        if request["method"].endswith("/list"):
+            result.update(ttlMs=0, cacheScope="private")
     print(json.dumps({"jsonrpc": "2.0", "id": request["id"], "result": result}), flush=True)

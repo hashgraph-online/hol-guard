@@ -40,7 +40,7 @@ use crate::local_store_read::require_store_path;
 use crate::managed_policy_load::{load_managed_policy, ManagedPolicySource};
 use crate::mcp_tool_policy_decision::Current;
 use crate::mcp_tool_policy_flow::Ctx;
-use crate::policy_decision_lookup_op::open_lookup_connection;
+use crate::policy_decision_lookup_op::{open_lookup_connection, LookupConnection};
 use crate::provider_integration_decide::{decide, DecideProvider, DecideRequest, ProviderDecision};
 use crate::provider_integration_fixture::served_providers;
 use crate::provider_integration_managed::{managed_settings, ManagedProviderSettings};
@@ -65,7 +65,9 @@ pub(crate) const PROVIDER_MANAGED_UNKNOWN_SOURCE: &str =
 /// The Guard store to read cached provider answers from for an in-process policy lookup, or `None`
 /// when no provider ships or the lookup cannot read the store. The relay passes the connection it
 /// already holds instead.
-pub(crate) fn open_provider_store(lookup: Option<&McpPolicyLookupInputV1>) -> Option<Connection> {
+pub(crate) fn open_provider_store(
+    lookup: Option<&McpPolicyLookupInputV1>,
+) -> Option<LookupConnection> {
     let lookup = lookup?;
     if served_providers().is_empty()
         || lookup.degraded_trust_status.is_some()

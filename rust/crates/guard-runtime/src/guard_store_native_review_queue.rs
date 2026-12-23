@@ -135,6 +135,8 @@ pub(crate) struct Delegated {
     connector_setup: Option<Value>,
     /// The queued review's noise session, tool call id and reason code (BP-T127).
     pub(crate) shown: (Option<String>, Option<String>, Option<String>),
+    /// The browser call the review holds, for the session's ask ledger.
+    pub(crate) live: Option<crate::browser_live::call::Call>,
 }
 
 #[derive(Deserialize)]
@@ -169,6 +171,20 @@ fn review_query_from_input(
     resident_request_id: Option<&str>,
 ) -> Result<(ReviewRequestQueryV1, Option<BTreeMap<String, String>>), StoreError> {
     let input: ReviewRequestInput = serde_json::from_value(value).map_err(|_| INVALID)?;
+    // The hook sends raw facts, unlike a preassembled connector review.
+    // Check those facts before lookup. The Bash owner checks them together
+    // with its prepared reply below.
+    if input.bound_bash.is_none()
+        && !input.result.as_object().is_some_and(|result| {
+            crate::native_exact_action_op::policy_binding_holds(
+                &input.harness,
+                result,
+                input.native_receipt.as_ref().and_then(Value::as_object),
+            )
+        })
+    {
+        return Err(REFUSED);
+    }
     let request_id =
         if let Some(request_id) = input.request_id.filter(|request_id| !request_id.is_empty()) {
             request_id
@@ -477,11 +493,17 @@ pub(crate) fn delegate_with_request_id(
         delegated.remove(crate::codex_live_wait_build::FACTS_KEY);
     }
     let connector_setup = connector.as_ref().map(|connector| {
-        json!({
+        let mut setup = json!({
             "name": connector.display_name(),
             "is_local": connector.is_local(),
-            "setup_reason": respond.as_ref().and_then(|respond| respond.setup_reason.clone()),
-        })
+            "setup_reason": respond.as_ref().and_then(|respond| respond.setup_reason.as_deref()),
+        });
+        // A readback may lack the rendered response. Include its presentation
+        // fields now so a second process isn't needed after the write.
+        if let Some(reason) = setup["setup_reason"].as_str() {
+            setup["verdict_fields"] = json!({"reason": reason});
+        }
+        setup
     });
     // The envelope's payload is wire-tagged; `built.fields` is plain JSON.
     let session = crate::mcp_tool_policy_provider::hook::session_id_of(
@@ -489,7 +511,17 @@ pub(crate) fn delegate_with_request_id(
         &built.fields,
     );
     let call = crate::mcp_tool_policy_provider::hook::call_id_of(&built.fields);
+    let live = crate::browser_live::hook::call(
+        Path::new(&query.guard_home),
+        &query.envelope.harness,
+        &built.fields,
+        crate::hook_direct::saved_decision::review_request::browser::HookLaunch {
+            workspace: query.envelope.workspace.as_deref(),
+            home_dir: query.envelope.home_dir.as_deref(),
+        },
+    );
     Ok(Delegated {
+        live,
         shown: (session, call, reason_code.map(str::to_owned)),
         method,
         context,

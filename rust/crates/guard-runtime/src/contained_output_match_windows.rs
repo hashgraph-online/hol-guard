@@ -32,6 +32,24 @@ pub(crate) fn matched_within(
     arguments: &[String],
     stdout_limit: u64,
 ) -> Option<(Vec<u8>, Vec<u8>, i32)> {
+    let (stdout, stderr, code) =
+        matched_with_limits(input, program, arguments, stdout_limit, u64::MAX)?;
+    Some((
+        stdout,
+        String::from_utf8_lossy(&stderr).into_owned().into_bytes(),
+        code,
+    ))
+}
+
+/// A matcher with both response streams bounded, before the chain wire
+/// encodes and measures their old lossy JSON representation.
+pub(crate) fn matched_with_limits(
+    input: &[u8],
+    program: &str,
+    arguments: &[String],
+    stdout_limit: u64,
+    stderr_limit: u64,
+) -> Option<(Vec<u8>, Vec<u8>, i32)> {
     let (name, switch) = match program {
         "egrep" => ("grep", Some("-E")),
         "fgrep" => ("grep", Some("-F")),
@@ -46,12 +64,7 @@ pub(crate) fn matched_within(
         return Some((Vec::new(), missing.into_bytes(), 127));
     };
     let command = filter_command(&binary, switch, arguments)?;
-    let (stdout, stderr, code) = run(command, input, stdout_limit)?;
-    Some((
-        stdout,
-        String::from_utf8_lossy(&stderr).into_owned().into_bytes(),
-        code,
-    ))
+    run(command, input, stdout_limit, stderr_limit)
 }
 
 // MSYS reconstructs argv when started by a native Windows parent. Disable
@@ -108,7 +121,12 @@ fn git_usr_tool(name: &str) -> Option<PathBuf> {
         })
 }
 
-fn run(mut command: Command, input: &[u8], stdout_limit: u64) -> Option<(Vec<u8>, Vec<u8>, i32)> {
+fn run(
+    mut command: Command,
+    input: &[u8],
+    stdout_limit: u64,
+    stderr_limit: u64,
+) -> Option<(Vec<u8>, Vec<u8>, i32)> {
     let mut child = command.spawn().ok()?;
     let (Some(mut stdin), Some(mut stdout), Some(mut stderr)) =
         (child.stdin.take(), child.stdout.take(), child.stderr.take())
@@ -130,7 +148,9 @@ fn run(mut command: Command, input: &[u8], stdout_limit: u64) -> Option<(Vec<u8>
     });
     let errors = std::thread::spawn(move || {
         let mut bytes = Vec::new();
-        let _ = stderr.read_to_end(&mut bytes);
+        let _ = (&mut stderr)
+            .take(stderr_limit.saturating_add(1))
+            .read_to_end(&mut bytes);
         bytes
     });
     let deadline = Instant::now() + FILTER_TIMEOUT;
@@ -150,7 +170,7 @@ fn run(mut command: Command, input: &[u8], stdout_limit: u64) -> Option<(Vec<u8>
     let _ = writer.join();
     let stdout = reader.join().ok()?;
     let stderr = errors.join().ok()?;
-    if stdout.len() as u64 > stdout_limit {
+    if stdout.len() as u64 > stdout_limit || stderr.len() as u64 > stderr_limit {
         return None;
     }
     Some((stdout, stderr, status.code().unwrap_or(1)))

@@ -19,6 +19,8 @@ fn a_pipeline_ending_in_a_counter_prints_only_a_count() {
         "uptime | awk '{ print int($10) }'",
         "grep ok out.log | awk 'END { print NR }'",
         "awk '{print int($1)}' load.txt",
+        "wc -l < out.log | tr -d ' '",
+        "ls dist | wc -l | tr -d '[:space:]'",
         "git rev-list --count HEAD",
         "git rev-list --count origin/main..HEAD",
         "date +%s",
@@ -34,6 +36,12 @@ fn a_pipeline_that_can_print_other_text_is_not_a_count() {
         // A file operand or a second file adds a name to the count.
         "wc -l out.log",
         "wc -l a.log b.log",
+        "wc -l out.log | tr -d ' '",
+        // Without `tr`, the counter prints the value, errors included.
+        "grep -c ok missing.log 2>&1 | tr -d ' '",
+        "tr -d ' '",
+        "wc -l < out.log | tr -d 0",
+        "wc -l < out.log | tr ' ' a",
         "grep -c ok a.log b.log",
         "grep ok out.log | grep -c warn extra.log",
         "grep -cH ok out.log",

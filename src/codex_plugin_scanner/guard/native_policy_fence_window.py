@@ -6,21 +6,16 @@ import math
 import time
 import uuid
 from collections.abc import Callable, Iterator, Mapping
-from contextlib import ExitStack, contextmanager
+from contextlib import contextmanager
 from contextvars import copy_context
 from pathlib import Path
 from threading import Event, Lock, Thread
 from typing import cast, final
 
 from .mdm.runtime_request import runtime_answer
-from .native_command_control_authority_io import (
-    NativeCommandControlAuthorityUnavailableError,
-    hold_command_control_authority_lock,
-)
 from .native_execution import _resident_request
 from .native_hook_review_binding import native_hook_review_binding
-
-LEASE_WAIT_SECONDS = 0.25
+from .native_hook_review_lease import hold_review_lease
 
 _WRITE_FEATURE = "hook-policy-fence-window-write-v1"
 _WAIT_FEATURE = "hook-policy-fence-window-wait-v1"
@@ -86,7 +81,11 @@ def _fence_request(
     except (OSError, RuntimeError, TypeError, ValueError):
         reply = None
     result = _bound_fence_result(reply, request_id)
-    if result is not None:
+    decision = result.get("decision") if result is not None else None
+    legacy_refresh = (
+        isinstance(decision, dict) and decision.get("decision") == "refresh" and "replacement_mode" not in decision
+    )
+    if result is not None and not legacy_refresh:
         return result
     if (
         deadline is not None
@@ -95,7 +94,8 @@ def _fence_request(
     ):
         # Limit this read-only planner to one short call. The hook still
         # needs time to acquire a binding and render under its own deadline.
-        # Fence waits use the resident, which registers the resulting attempt.
+        # An earlier resident may omit the mode. Only a Rust plan can supply it.
+        # Fence waits still use the resident, which registers the resulting attempt.
         fallback = _standalone_refresh(request, deadline)
         if fallback is not None and fallback.get("schema") == _RESULT_SCHEMA:
             return _bound_fence_result(fallback, request_id)
@@ -118,6 +118,7 @@ def _standalone_refresh(request: Mapping[str, object], hook_deadline: float) -> 
                 lambda: {**request, "remaining_ms": _remaining_ms(hook_deadline, time.monotonic())},
                 deadline=deadline,
                 output_limit=4096,
+                allow_bundled_helper=True,
             )
         except (OSError, RuntimeError, TypeError, ValueError):
             pass
@@ -369,23 +370,7 @@ def native_review_fence(
         if native:
             yield fenced
             return
-        # Compatibility transport for an older installation without the new
-        # resident operation. It carries no policy decision and is removed
-        # once the minimum resident version includes review fencing.
-        remaining = 0.0 if deadline is None else max(0.0, deadline - time.monotonic())
-        with ExitStack() as resources:
-            try:
-                resources.enter_context(
-                    hold_command_control_authority_lock(
-                        guard_home, timeout_seconds=min(LEASE_WAIT_SECONDS, remaining), shared=True
-                    )
-                )
-            except NativeCommandControlAuthorityUnavailableError:
-                if deadline is not None and time.monotonic() >= deadline:
-                    raise TimeoutError("native_review_fence_deadline") from None
-                yield None
-                return
+        with hold_review_lease(guard_home, deadline=deadline) as acquired:
             if deadline is not None and time.monotonic() >= deadline:
                 raise TimeoutError("native_review_fence_deadline")
-            yield True
-        return
+            yield acquired

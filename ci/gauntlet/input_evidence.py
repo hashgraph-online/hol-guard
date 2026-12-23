@@ -206,15 +206,33 @@ def selected_first_line(chunk: str, total: object) -> int | None:
     return int(first)
 
 
-def displays_selected_line(display: dict[str, Any], first: int, *, single: bool) -> bool:
+def shows_whole_file(display: dict[str, Any], total: object) -> bool:
+    """The display lists exactly lines 1 through the host's reported line count."""
+    if type(total) is not int or total < 1:
+        return False
+    numbers = display.get("lineNumbers")
+    return (
+        display.get("startLine") == 1
+        and isinstance(numbers, list)
+        and len(numbers) == total
+        and all(type(number) is int and number == line for line, number in enumerate(numbers, start=1))
+    )
+
+
+def displays_selected_line(display: dict[str, Any], first: int, *, single: bool, total: object = None) -> bool:
     """The host result starts at the selected line, or shows it after leading context.
 
     A range (`:1-15`) and a raw read start exactly at their first line. A single
     line (`:100000`) is shown with the line before it, so its display may start
     earlier, but the line numbers it lists must still contain the selected line.
+    Oh My Pi shows a small file whole, whatever range was asked for: `one.ts:2-2`
+    of a two-line file lists lines 1 and 2. That display must list every line of
+    the file, so it still contains the selected one.
     """
     start = display.get("startLine")
     if start == first:
+        return True
+    if isinstance(total, int) and shows_whole_file(display, total) and first <= total:
         return True
     if not single or not isinstance(start, int) or isinstance(start, bool) or not 1 <= start < first:
         return False
@@ -247,7 +265,24 @@ def post_input_matches(tool: str, reviewed: dict[str, Any], completed: dict[str,
     # (`:1-5:raw`, `:raw:1-5`); the prelude's own located read uses the latter.
     # A range may be open-ended (`:5-`) or a tail (`:-3`, the last three lines).
     selector = FILE_READ_SELECTOR.fullmatch(original)
-    if selector:
+    if original.endswith(":conflicts"):
+        # Conflict scans return a count and the resolved path, without a line window.
+        details = result.get("details") if isinstance(result, dict) else None
+        if not isinstance(details, dict):
+            return False
+        meta, count = details.get("meta"), details.get("conflictCount")
+        original = original.removesuffix(":conflicts")
+        if (
+            not original
+            or ":" in original.rsplit("/", 1)[-1]
+            or type(count) is not int
+            or count < 0
+            or details.get("resolvedPath") != resolved
+            or not isinstance(meta, dict)
+            or meta.get("source") != {"type": "path", "value": resolved}
+        ):
+            return False
+    elif selector:
         base, chunk, raw_after, raw_chunk = selector.groups()
         details = result.get("details") if isinstance(result, dict) else None
         if not isinstance(details, dict):
@@ -266,7 +301,7 @@ def post_input_matches(tool: str, reviewed: dict[str, Any], completed: dict[str,
             not isinstance(source, dict)
             or source != {"type": "internal" if internal else "path", "value": resolved}
             or not isinstance(display, dict)
-            or not displays_selected_line(display, first, single=single_line)
+            or not displays_selected_line(display, first, single=single_line, total=details.get("totalLines"))
         ):
             return False
         # The actual SDK result proves it resolved a selector rather than read

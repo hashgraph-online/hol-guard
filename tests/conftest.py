@@ -292,7 +292,11 @@ def _python_mcp_proxy_launcher(request: pytest.FixtureRequest, monkeypatch: pyte
         runtime = advertised()
         if runtime is None:
             return None
-        features = [feature for feature in runtime["features"] if feature != "mcp-stdio-relay-v1"]  # type: ignore[union-attr]
+        features = [
+            feature
+            for feature in runtime["features"]  # type: ignore[union-attr]
+            if feature not in {"mcp-stdio-relay-v1", "mcp-stdio-relay-no-python-handoff-v1"}
+        ]
         return {**runtime, "features": features}
 
     monkeypatch.setattr(native_caller, "_native_runtime", without_relay)
@@ -392,6 +396,16 @@ def _isolate_native_resident_launch(request: pytest.FixtureRequest, monkeypatch:
     from codex_plugin_scanner.guard import native_resident_stream
 
     monkeypatch.setattr(native_resident_stream, "subprocess", types.SimpleNamespace(**vars(subprocess)))
+
+
+@pytest.fixture(autouse=True)
+def _scoped_guard_cli_facade_test_overrides(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[None]:
+    from tests.guard_cli_facade_isolation import scoped_guard_cli_overrides
+
+    with scoped_guard_cli_overrides(monkeypatch, request.module):
+        yield
 
 
 class _GuardCommandsProxy:
@@ -704,6 +718,24 @@ class _FakeSystemKeyringModule:
             secrets = self._load()
             secrets.pop((service_name, secret_id), None)
             self._persist(secrets)
+
+
+@pytest.fixture
+def simulated_native_posture_transport(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Model the posture receipts in tests whose synthetic resident only returns in-memory ACKs."""
+    from codex_plugin_scanner.guard import native_policy_snapshot_publication as publication
+
+    from .native_resident_confirmation_support import resident_confirmed
+
+    def commit(_path, home, *, postures, resident_confirmation, **_kwargs):
+        samples = resident_confirmation["before"] or resident_confirmation["observed"]
+        if samples and not resident_confirmed(home, **resident_confirmation):
+            raise publication.NativePolicySnapshotError("native_policy_snapshot_resident_changed")
+        return postures
+
+    monkeypatch.setattr(publication, "posture_commit_runtime", lambda path, _features: path)
+    monkeypatch.setattr(publication, "sidecar_generation_to_retire", lambda *_a, **_kw: None)
+    monkeypatch.setattr(publication, "commit_native_harness_postures", commit)
 
 
 @pytest.fixture

@@ -71,25 +71,79 @@ def test_frozen_hook_uses_verified_spawn_with_environment_as_data(
     assert cursor_client.run_frozen_cursor_hook(argv) == 2
 
 
-@pytest.mark.parametrize(("event", "exit_code"), [("beforeReadFile", 2), ("After-MCP_Execution", 0)])
-def test_frozen_cursor_timeout_returns_one_complete_event_response(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], event: str, exit_code: int
+def _launch_plan(code: int) -> dict[str, object]:
+    return {"accepted": True, "unavailable": "observer" if code == 0 else "deny"}
+
+
+@pytest.mark.parametrize(("status", "output"), [(0, "{}\n"), (2, '{"permission":"deny"}\n'), (3, "")])
+def test_frozen_cursor_dispatch_checks_managed_script_in_the_bridge(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], status: int, output: str
 ) -> None:
     from codex_plugin_scanner.guard import native_hook_bridge
 
-    monkeypatch.setattr(cursor_client, "ask", lambda *_args, **_kwargs: {"accepted": True})
+    launcher = tmp_path / "hol-guard-runtime"
+    argv = [".cursor/hooks/hol-guard-cursor-hook.py", "--cursor-hook-event", "beforeReadFile"]
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+
+    def discover(feature, **_kwargs):
+        assert feature == "cursor-hook-frozen-managed-v1"
+        return launcher
+
+    def run(command, **_kwargs):
+        assert command == [str(launcher), "cursor-hook-frozen-managed", sys.executable, "__guard-cursor-hook", *argv]
+        return subprocess.CompletedProcess(command, status, stdout=output)
+
+    monkeypatch.setattr(native_hook_bridge, "native_hook_bridge_executable", discover)
+    monkeypatch.setattr(cursor_client, "ask", lambda *_args, **_kwargs: _launch_plan(2))
+    monkeypatch.setattr(cursor_client.subprocess, "run", run)
+    assert cursor_client.run_frozen_cursor_hook(argv) == status
+    assert capsys.readouterr().out == output
+
+
+@pytest.mark.parametrize(("event", "exit_code"), [("beforeReadFile", 2), ("After-MCP_Execution", 0)])
+@pytest.mark.parametrize("frozen", [False, True], ids=["legacy", "managed"])
+def test_frozen_cursor_timeout_returns_one_complete_event_response(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    event: str,
+    exit_code: int,
+    frozen: bool,
+) -> None:
+    from codex_plugin_scanner.guard import native_hook_bridge
+
+    monkeypatch.setattr(sys, "frozen", frozen, raising=False)
+    now = 1.0
+    plan_calls = []
+
+    def plan(*_args, **kwargs):
+        assert kwargs["args"] == ["--cursor-hook-event", event]
+        plan_calls.append(kwargs["timeout_seconds"])
+        if kwargs["timeout_seconds"] <= 0:
+            raise TimeoutError("hook deadline expired")
+        return _launch_plan(exit_code)
+
     runtime = tmp_path / "runtime"
-    monkeypatch.setattr(native_hook_bridge, "native_hook_bridge_executable", lambda *_args, **_kwargs: runtime)
-    samples = iter([1.0, 1.0, 5.0])
-    monkeypatch.setattr(cursor_client, "time", SimpleNamespace(monotonic=lambda: next(samples)))
+
+    def discover(*_args, **_kwargs):
+        nonlocal now
+        now = 5.0
+        return runtime
 
     def spawn(command, *, env, timeout, **_kwargs):
+        nonlocal now
         assert timeout == 41
         assert env["HOL_GUARD_CURSOR_FROZEN_BUDGET_MS"] == "40750"
+        assert command[1] == ("cursor-hook-frozen-managed" if frozen else "cursor-hook-frozen")
+        now += timeout
         raise subprocess.TimeoutExpired(command, timeout, output=b'{"partial":')
 
+    monkeypatch.setattr(cursor_client, "ask", plan)
+    monkeypatch.setattr(native_hook_bridge, "native_hook_bridge_executable", discover)
+    monkeypatch.setattr(cursor_client, "time", SimpleNamespace(monotonic=lambda: now))
     monkeypatch.setattr(cursor_client.subprocess, "run", spawn)
     assert cursor_client.run_frozen_cursor_hook(["managed.py", "--cursor-hook-event", event]) == exit_code
+    assert plan_calls == [45.0]
     answer = json.loads(capsys.readouterr().out)
     if exit_code:
         assert answer == {
@@ -123,7 +177,9 @@ def test_frozen_cursor_discovery_failure_requires_an_accepted_script(
 
     now = 0.0
     monkeypatch.setattr(cursor_client, "time", SimpleNamespace(monotonic=lambda: now))
-    monkeypatch.setattr(cursor_client, "ask", lambda *_args, **_kwargs: {"accepted": accepted})
+    monkeypatch.setattr(
+        cursor_client, "ask", lambda *_args, **_kwargs: _launch_plan(exit_code) if accepted else {"accepted": False}
+    )
 
     def discover(*_args, **_kwargs):
         nonlocal now
@@ -154,7 +210,7 @@ def test_frozen_cursor_incomplete_reply_uses_the_event_fallback(
 ) -> None:
     from codex_plugin_scanner.guard import native_hook_bridge
 
-    monkeypatch.setattr(cursor_client, "ask", lambda *_args, **_kwargs: {"accepted": True})
+    monkeypatch.setattr(cursor_client, "ask", lambda *_args, **_kwargs: _launch_plan(2))
     runtime = tmp_path / "runtime"
     monkeypatch.setattr(native_hook_bridge, "native_hook_bridge_executable", lambda *_args, **_kwargs: runtime)
     monkeypatch.setattr(
@@ -168,6 +224,26 @@ def test_frozen_cursor_incomplete_reply_uses_the_event_fallback(
         "permission": "deny",
         "user_message": "HOL Guard could not complete the native hook decision safely.",
     }
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {},
+        {"unavailable_code": 0, "unavailable_stdout": '{"permission":"allow"}'},
+        {"unavailable": "unknown"},
+        {"unavailable": []},
+    ],
+)
+def test_frozen_cursor_missing_or_invalid_plan_never_grants_permission(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], fields: dict[str, object]
+) -> None:
+    from codex_plugin_scanner.guard import native_hook_bridge
+
+    monkeypatch.setattr(cursor_client, "ask", lambda *_args, **_kwargs: {"accepted": True, **fields})
+    monkeypatch.setattr(native_hook_bridge, "native_hook_bridge_executable", lambda *_args, **_kwargs: None)
+    assert cursor_client.run_frozen_cursor_hook(["hook.py", "--cursor-hook-event", "beforeReadFile"]) == 2
+    assert json.loads(capsys.readouterr().out)["permission"] == "deny"
 
 
 def test_frozen_cursor_launch_reads_the_managed_client_without_running_it(
@@ -203,23 +279,27 @@ def test_frozen_cursor_launch_reads_the_managed_client_without_running_it(
     assert answer["permission"] == "deny"
     assert answer["user_message"].startswith("Guard could not process this hook request safely.")
 
-    with subprocess.Popen(
-        [
+    def managed_launch(path: Path) -> list[str]:
+        return [
             str(native_hook_force),
-            "cursor-hook-frozen",
+            "cursor-hook-frozen-managed",
             sys.executable,
             "__guard-cursor-hook",
-            str(script),
+            str(path),
             "--cursor-hook-event",
             "beforeReadFile",
-        ],
+        ]
+
+    bridge_env = {
+        **env,
+        "HOL_GUARD_CURSOR_FROZEN_CWD": str(context.home_dir),
+        "HOL_GUARD_CURSOR_FROZEN_BUDGET_MS": "50",
+    }
+    with subprocess.Popen(
+        managed_launch(script),
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
-        env={
-            **env,
-            "HOL_GUARD_CURSOR_FROZEN_CWD": str(context.home_dir),
-            "HOL_GUARD_CURSOR_FROZEN_BUDGET_MS": "50",
-        },
+        env=bridge_env,
         encoding="utf-8",
     ) as bridge:
         try:
@@ -238,6 +318,17 @@ def test_frozen_cursor_launch_reads_the_managed_client_without_running_it(
     refused = run(unmanaged)
     assert refused.returncode == 3, refused.stderr
     assert refused.stdout == ""
+    bridge_refused = subprocess.run(
+        managed_launch(unmanaged),
+        input="invalid JSON",
+        capture_output=True,
+        text=True,
+        env=bridge_env,
+        timeout=5,
+        check=False,
+    )
+    assert bridge_refused.returncode == 3, bridge_refused.stderr
+    assert bridge_refused.stdout == ""
 
 
 @pytest.mark.parametrize(

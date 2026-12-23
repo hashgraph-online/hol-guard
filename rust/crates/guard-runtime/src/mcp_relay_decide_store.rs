@@ -101,6 +101,34 @@ impl Saved<'_> {
     pub(super) fn read_after_own_write(&mut self, generation: u64) {
         after_own_write(&mut self.integrity_state, generation);
     }
+    /// Defer while a policy write's rows are signed past the generation read
+    /// with: read now, each would be a rollback and the approval re-asked.
+    pub(super) fn require_settled_rows(&self) -> Result<(), &'static str> {
+        let Some(generation) = self
+            .integrity_state
+            .get("generation")
+            .and_then(Value::as_u64)
+        else {
+            return Ok(());
+        };
+        let ahead = format!(
+            "select 1 from policy_decisions where source not in {REMOTE_SOURCES_SQL} \
+             and integrity_generation > {generation}"
+        );
+        let shape = Shape {
+            connection: self.connection,
+        };
+        // A store whose rows carry no generation has none signed ahead.
+        let signed = "select 1 from pragma_table_info('policy_decisions') \
+                      where name = 'integrity_generation'";
+        if !shape.any("policy_decisions", signed)? {
+            return Ok(());
+        }
+        if shape.any("policy_decisions", &ahead)? {
+            return Err(SAVED_REPUBLISHING);
+        }
+        Ok(())
+    }
 }
 
 /// Raise a published integrity state to the generation the relay's own

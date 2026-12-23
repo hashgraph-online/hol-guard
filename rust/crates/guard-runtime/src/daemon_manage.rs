@@ -25,6 +25,10 @@ use serde_json::{json, Map, Value};
 
 use crate::daemon_policy_authority::load_authenticated_daemon_identity;
 
+/// Default time a retirement attempt gives a process after a signal.
+/// A shorter management deadline still takes precedence.
+pub(crate) const RETIRE_SIGNAL_GRACE: Duration = Duration::from_secs(1);
+
 #[path = "daemon_manage_claude_session_start.rs"]
 pub(crate) mod claude_session_start;
 #[path = "daemon_manage_ensure.rs"]
@@ -73,6 +77,8 @@ mod serve_stderr;
 mod start_progress;
 #[path = "daemon_manage_state.rs"]
 mod state;
+#[path = "daemon_manage_status_report.rs"]
+pub(crate) mod status_report;
 #[path = "daemon_manage_stop.rs"]
 pub(crate) mod stop;
 #[cfg(all(test, unix))]

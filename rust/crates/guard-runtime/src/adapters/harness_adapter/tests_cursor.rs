@@ -8,6 +8,8 @@ use serde_json::{json, Map, Value};
 use super::{after, caller, dispatch, Home};
 use crate::runner_authority_op::KindResult;
 
+#[path = "tests_cursor_frozen.rs"]
+mod cursor_frozen_tests;
 #[path = "tests_cursor_rebind.rs"]
 mod cursor_rebind_tests;
 
@@ -73,26 +75,6 @@ fn bridge() -> Value {
 fn write(path: &Path, text: &str) {
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     fs::write(path, text).unwrap();
-}
-
-#[test]
-fn a_frozen_cursor_install_attests_the_launcher_natively() {
-    let home = Home::new();
-    let answer = run(&home, "install", bridge()).unwrap();
-    let manifest: Value = serde_json::from_str(answer["manifest"].as_str().unwrap()).unwrap();
-    let identity = &manifest["guard_cli_identity"];
-    assert_eq!(identity["runtime"], "frozen-core");
-    assert_eq!(identity["entry_point"], "hol-guard");
-    let launcher = home.home().join("core").join("hol-guard-core");
-    assert_eq!(identity["command"], json!([launcher]));
-    assert_eq!(identity["interpreter"]["invocation_path"], json!(launcher));
-    assert_eq!(
-        identity["interpreter"]["target_sha256"]
-            .as_str()
-            .unwrap()
-            .len(),
-        64
-    );
 }
 
 #[test]
@@ -202,20 +184,6 @@ fn cursor_uninstall_of_an_empty_home_reports_inactive() {
     let manifest: Value = serde_json::from_str(answer["manifest"].as_str().unwrap()).unwrap();
     assert_eq!(manifest["active"], false);
     assert_eq!(manifest["restored"], false);
-}
-
-#[test]
-fn cursor_rejects_a_missing_hook_script() {
-    let home = Home::new();
-    let missing = home
-        .home()
-        .join(".cursor")
-        .join("hooks")
-        .join("hol-guard-cursor-hook.py");
-    let mut fields = Map::new();
-    fields.insert("script".into(), json!(missing));
-    let answer = ask(&home, "frozen_hook_script", &fields).unwrap();
-    assert_eq!(answer["accepted"], false);
 }
 
 #[test]
@@ -508,6 +476,7 @@ fn describe_names_the_cursor_and_claude_launcher_flags() {
     assert_eq!(cursor["absence_proves_uninstalled"], false);
     assert_eq!(cursor["legacy_launchers"], json!(["cursor"]));
     assert_eq!(cursor["executable"], "cursor-agent");
+    assert_eq!(cursor["cursor_hooks_reconcile"], true);
     let claude = spec("claude-code");
     assert_eq!(claude["legacy_launchers"], json!(["claude-code"]));
     assert_eq!(claude["absence_proves_uninstalled"], true);

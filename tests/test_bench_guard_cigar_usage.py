@@ -93,6 +93,13 @@ def test_claude_transcript_counts_each_response_once_with_subagents(tmp_path: Pa
     }
 
 
+def test_usage_reads_a_record_whose_text_holds_a_unicode_line_separator(tmp_path: Path) -> None:
+    path = tmp_path / "session.jsonl"
+    record = json.loads(_assistant("m1", [{"type": "text", "text": "one\u2028two"}], fresh=7, out=2))
+    path.write_text(json.dumps(record, ensure_ascii=False) + "\n", encoding="utf-8")
+    assert usage.claude_transcript([path])["output_tokens"] == 2
+
+
 def test_claude_transcript_without_a_ledger_says_so(tmp_path: Path) -> None:
     assert usage.claude_transcripts(tmp_path, "missing") == []
     with pytest.raises(usage.NoUsageLedgerError, match="no Claude Code transcript"):

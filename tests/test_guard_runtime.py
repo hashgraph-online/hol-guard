@@ -56,6 +56,7 @@ from codex_plugin_scanner.guard.runtime import guard_run_evaluation as guard_run
 from codex_plugin_scanner.guard.runtime import runner as guard_runner_module
 from codex_plugin_scanner.guard.runtime import runner_native_sync, wrapper_run_finish
 from codex_plugin_scanner.guard.runtime import wrapper_run as wrapper_run
+from codex_plugin_scanner.guard.runtime.actions import normalize_harness_payload
 from codex_plugin_scanner.guard.runtime.approval_context import (
     APPROVAL_CONTEXT_TOKEN_PREFIX,
 )
@@ -71,6 +72,7 @@ from tests.claude_notice_support import (
     call_claude_authority_state,
     claude_guard_approval_question_text,
     record_claude_permission_notice,
+    submit_claude_question_hook,
 )
 from tests.codex_toml_support import read_toml_payload
 from tests.guard_signed_approval_fixtures import write_synthetic_daemon_auth_token
@@ -7143,7 +7145,7 @@ def test_guard_hook_emits_copilot_native_allow_response_for_uppercase_dev_null_r
     assert output["reason_code"] != "native_command_extension_evaluation_failed"
 
 
-def test_guard_hook_copilot_reviews_noclobber_dev_null_redirection(
+def test_guard_hook_copilot_allows_noclobber_dev_null_redirection(
     tmp_path,
     capsys,
     monkeypatch,
@@ -7174,9 +7176,9 @@ def test_guard_hook_copilot_reviews_noclobber_dev_null_redirection(
     output = json.loads(capsys.readouterr().out)
 
     assert rc == 0
-    # A literal `/dev/null` redirect no longer fails native evaluation, so this
-    # read-only pipeline takes the floor of `ls` and `head`.
-    _assert_copilot_holds_for_review(output)
+    # `2>|/dev/null` discards the error stream exactly as `2>/dev/null` does, so
+    # this read-only pipeline takes the floor of `ls` and `head`.
+    _assert_copilot_allows(output)
 
 
 def test_guard_hook_copilot_reviews_benign_node_transform_script(
@@ -9275,7 +9277,7 @@ def test_guard_hook_claude_tampered_pending_state_cannot_bootstrap_signed_allow(
             (json.dumps(tampered), pending_key),
         )
 
-    persisted = guard_commands_module._settle_claude_guard_question(
+    response = submit_claude_question_hook(
         store,
         {
             "session_id": session_id,
@@ -9296,7 +9298,7 @@ def test_guard_hook_claude_tampered_pending_state_cannot_bootstrap_signed_allow(
         },
     )
 
-    assert persisted is None
+    assert response is None or response.get("outcome") == "defer"
     assert store.list_policy_decisions("claude-code") == []
     assert store.get_sync_payload(pending_key) is None
     events = store.list_events(event_name="rule.ignored.local_integrity")
@@ -9338,7 +9340,7 @@ def test_guard_hook_claude_signed_unseen_pending_cannot_bootstrap_allow(tmp_path
     approval_question = str(pending["approval_question"])
     approval_options = pending["approval_options"]
     assert isinstance(approval_options, list)
-    question_saved = guard_commands_module._settle_claude_guard_question(
+    response = submit_claude_question_hook(
         store,
         {
             "session_id": session_id,
@@ -9356,7 +9358,7 @@ def test_guard_hook_claude_signed_unseen_pending_cannot_bootstrap_allow(tmp_path
             "tool_response": {"answers": {approval_question: "Allow once"}},
         },
     )
-    assert question_saved is False
+    assert response == {"harness_response": {}}
     assert store.list_policy_decisions("claude-code") == []
     events = store.list_events(event_name="approval.pending_prompt_unseen")
     event_payloads = [event_payload for event in events if isinstance(event_payload := event.get("payload"), dict)]
@@ -9393,7 +9395,7 @@ def test_guard_hook_claude_ask_user_question_unsigned_legacy_pending_state_canno
         now,
     )
 
-    persisted = guard_commands_module._settle_claude_guard_question(
+    response = submit_claude_question_hook(
         store,
         {
             "session_id": session_id,
@@ -9430,7 +9432,7 @@ def test_guard_hook_claude_ask_user_question_unsigned_legacy_pending_state_canno
     )
     policies = store.list_policy_decisions("claude-code")
 
-    assert persisted is None
+    assert response is None or response.get("outcome") == "defer"
     assert policies == []
     # The native store write provisions the local authority key, so the
     # resident can check the unsigned index and drops it instead of trusting it.
@@ -9468,7 +9470,7 @@ def test_guard_hook_claude_ask_user_question_unsigned_bound_pending_cannot_persi
         now,
     )
 
-    persisted = guard_commands_module._settle_claude_guard_question(
+    response = submit_claude_question_hook(
         store,
         {
             "session_id": session_id,
@@ -9505,7 +9507,7 @@ def test_guard_hook_claude_ask_user_question_unsigned_bound_pending_cannot_persi
     )
     policies = store.list_policy_decisions("claude-code")
 
-    assert persisted is None
+    assert response is None or response.get("outcome") == "defer"
     assert policies == []
 
 
@@ -9709,8 +9711,9 @@ def test_hook_runtime_artifact_prefers_raw_file_read_path_over_redacted_action_p
         "tool_input": {"file_path": str(outside_secret)},
         "source_scope": "project",
     }
-    action = guard_commands_module._hook_action_envelope(
+    action = normalize_harness_payload(
         harness="claude-code",
+        event_name="PreToolUse",
         payload=payload,
         home_dir=home_dir,
         workspace=workspace_dir,
@@ -10010,8 +10013,9 @@ def test_hook_runtime_artifact_routes_post_tool_package_installs_without_pretool
         "tool_input": {"command": "npm install react@18.3.0"},
         "source_scope": "project",
     }
-    action = guard_commands_module._hook_action_envelope(
+    action = normalize_harness_payload(
         harness="codex",
+        event_name="PreToolUse",
         payload=payload,
         home_dir=home_dir,
         workspace=workspace_dir,
@@ -11149,7 +11153,9 @@ def test_guard_hook_claude_notification_notice_falls_back_when_tool_name_is_miss
     assert "keep blocked" in notification_output["systemMessage"].lower()
 
 
-def test_guard_hook_claude_notification_native_lane_outage_is_fail_closed(tmp_path, capsys, monkeypatch):
+def test_guard_hook_claude_notification_native_lane_outage_is_fail_closed(
+    tmp_path, capsys, monkeypatch, native_hook_force
+):
     home_dir = tmp_path / "home"
     workspace_dir = tmp_path / "workspace"
     _build_guard_fixture(home_dir, workspace_dir)
@@ -11217,7 +11223,7 @@ def test_guard_hook_claude_notification_native_lane_outage_is_fail_closed(tmp_pa
     assert notification_output == {
         "continue": True,
         "policy_action": "allow",
-        "reason_code": "native_hook_render_unavailable",
+        "reason_code": "native_hook_event_unavailable",
         "hookSpecificOutput": {"hookEventName": "Notification"},
     }
 

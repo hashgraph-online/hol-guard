@@ -36,16 +36,16 @@ pub(super) fn preview_verified_context(state: &State, package_id: &str) -> (u16,
         &proposal.package,
         key,
     ) {
-        Ok(documents) => {
+        Ok((documents, sender)) => {
             match super::work::reviewed_request(state, proposal, source, "", Some(&documents)) {
                 Ok(None) => (
                     200,
-                    json!({"package_id":package_id,"ciphertext_digest":source.ciphertext_digest,"documents":documents}),
+                    json!({"package_id":package_id,"ciphertext_digest":source.ciphertext_digest,"documents":documents,"sender":sender}),
                 ),
                 Ok(Some(work)) => (
                     200,
                     json!({
-                        "package_id":package_id,"ciphertext_digest":source.ciphertext_digest,"documents":[],"work":{
+                        "package_id":package_id,"ciphertext_digest":source.ciphertext_digest,"documents":[],"sender":sender,"work":{
                             "mode":work.request.mode,"budget_units":work.request.budget_units,
                             "deadline_at":work.request.deadline_at,
                             "capability_pack_digest":work.request.capability_pack_digest,
@@ -207,7 +207,7 @@ pub(super) fn admit_verified_context_enabled(
         .content_key
         .as_ref()
         .map(|key| {
-            let documents = super::context_documents::open_documents(
+            let (documents, _) = super::context_documents::open_documents(
                 &source.network_id,
                 &state.device_key_id,
                 &proposal.package,
@@ -247,6 +247,7 @@ pub(super) fn admit_verified_context_enabled(
     if let Some(work) = work {
         state.work.push(work);
     }
+    super::delivery::audit_event(&mut state, "context_review", ciphertext_digest, "admitted");
     save(home, &state).map_err(|_| RuntimeError::StorageOutcomeUnknown)?;
     Ok(response())
 }

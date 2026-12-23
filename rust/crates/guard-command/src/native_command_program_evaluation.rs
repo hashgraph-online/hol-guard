@@ -74,8 +74,8 @@ impl Evaluation<'_> {
                 Ok(Arc::from(evidence))
             }
             Matcher::Pipeline(producer, consumer) => {
-                let producer = self.evaluate(*producer)?;
-                let consumer = self.evaluate(*consumer)?;
+                let producer = self.pipeline_side(*producer)?;
+                let consumer = self.pipeline_side(*consumer)?;
                 let mut evidence = Vec::new();
                 'pairs: for first in producer.iter() {
                     for second in consumer.iter() {
@@ -481,3 +481,6 @@ fn without_options(
 #[cfg(test)]
 #[path = "native_command_program_evaluation_tests.rs"]
 mod tests;
+
+#[path = "native_command_program_pipeline_side.rs"]
+mod pipeline_side;

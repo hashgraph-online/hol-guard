@@ -59,7 +59,7 @@ pub(crate) fn evaluate(args: &Value) -> KindResult {
         "status" => Ok(json!({"status":status(args["value"].as_str().ok_or(ERR_INVALID)?)})),
         "store_claim" | "store_finalize" => crate::continuation_store::evaluate(args),
         "store_finalize_projected" => {
-            let projection = finalize(args)?;
+            let projection = finalize_for_store(args)?;
             let mut request = projection["finalization"].clone();
             for key in ["guard_home", "store_path", "busy_timeout_ms"] {
                 request[key] = args[key].clone();
@@ -84,7 +84,7 @@ pub(crate) fn replay(args: &Value) -> KindResult {
 #[path = "continuation_frozen_offer.rs"]
 mod frozen;
 use frozen::frozen_offer;
-pub(crate) use frozen::legacy_frozen_offer;
+pub(crate) use frozen::{finalize_for_store, legacy_frozen_offer};
 
 pub(crate) fn replay_plan(args: &Value) -> KindResult {
     let offer = &args["offer"];
@@ -104,7 +104,7 @@ pub(crate) fn replay_plan(args: &Value) -> KindResult {
             .is_some_and(|status| status != "waiting")
     {
         let snapshot = if let Some(source) = args.get("snapshot_source") {
-            frozen_snapshot(source).unwrap_or(Value::Null)
+            frozen::replay_snapshot(source, existing, action).unwrap_or(Value::Null)
         } else {
             snapshot(&args["snapshot"])
         };
@@ -128,19 +128,6 @@ pub(crate) fn replay_plan(args: &Value) -> KindResult {
     }))
 }
 
-fn frozen_snapshot(source: &Value) -> Option<Value> {
-    let raw: Value = serde_json::from_str(source.as_str()?).ok()?;
-    let value = match raw {
-        Value::String(text) => serde_json::from_str(&text).ok()?,
-        value => value,
-    };
-    let mut validated = snapshot(&value);
-    let deadline = validated["waitDeadline"].as_str()?;
-    validated["waitDeadline"] =
-        crate::codex_hook_manifest_iso_time::canonical_aware_iso_datetime(deadline)?.into();
-    Some(validated)
-}
-
 fn replay_result(value: &Value, offer: &Value, action: &Value, hash: &str) -> Value {
     if value["continuation_offer_hash"] != hash || value["continuation_action"] != *action {
         return Value::Null;
@@ -161,9 +148,7 @@ fn replay_result(value: &Value, offer: &Value, action: &Value, hash: &str) -> Va
     };
     let completed = text(&value["continuation_completed_at"])
         .filter(|value| has_time_zone(value))
-        .and_then(guard_contracts::canonical_utc_timestamp)
-        // Python `isoformat()` spelling: whole seconds drop the fraction.
-        .and_then(|value| crate::guard_store_json::add_seconds_isoformat(&value, 0));
+        .and_then(public::replay_completed_at);
     let evidence = value["continuation_evidence"]
         .as_array()
         .and_then(|values| values.iter().find(|v| v.is_object()))
@@ -393,6 +378,14 @@ fn snapshot(value: &Value) -> Value {
 pub(crate) fn project(args: &Value) -> KindResult {
     let offer = &args["offer"];
     let result = &args["result"];
+    // Check evidence at the common publication and persistence boundary.
+    // A completed send or timed-out adapter needs no second validation RPC.
+    application::validate_result(result).map_err(|_| ERR_INVALID)?;
+    if result["correlation_id"] != offer["correlation_id"]
+        || result["capability"] != offer["capability"]
+    {
+        return Err(ERR_INVALID);
+    }
     let harness = offer["harness"].as_str().ok_or(ERR_INVALID)?;
     let capability = offer["capability"].as_str().ok_or(ERR_INVALID)?;
     let state = result["status"].as_str().ok_or(ERR_INVALID)?;

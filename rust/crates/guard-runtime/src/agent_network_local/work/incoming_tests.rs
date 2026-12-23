@@ -9,10 +9,10 @@ fn only_reviewed_peer_work_reaches_the_journal_once() {
     exercise_offer("run");
 }
 
-fn exercise_offer(mode: &str) {
-    let sender_home = tempfile::tempdir().unwrap();
-    let recipient_home = tempfile::tempdir().unwrap();
-    let home = recipient_home.path();
+fn paired_homes(
+    sender_home: &tempfile::TempDir,
+    home: &Path,
+) -> (String, State, State, LocalMlsGroup) {
     let (status, created) =
         super::super::core::create_enabled(sender_home.path(), &json!({"display_name":"Test"}));
     assert_eq!(status, 201);
@@ -36,6 +36,36 @@ fn exercise_offer(mode: &str) {
     reset_send_window(&mut sender, id, group.current_epoch());
     save(sender_home.path(), &sender).unwrap();
     save(home, &recipient).unwrap();
+    (id.into(), sender, recipient, group)
+}
+
+pub(crate) fn deliver_test_document(home: &Path, package: &str, text: &str) -> Value {
+    let sender = tempfile::tempdir().unwrap();
+    let (id, _, recipient, _) = paired_homes(&sender, home);
+    let (status, prepared) = encrypt_enabled(
+        sender.path(),
+        &json!({
+            "network_id":id, "context_documents":{
+                "recipient_key_id":recipient.device_key_id,"package_id":package,
+                "disclosure_class":"summary","expires_at":"2099-01-01T00:00:00Z",
+                "documents":[{"id":"example","text":text,"start_line":1}]
+            }
+        }),
+    );
+    assert_eq!(status, 200, "{prepared}");
+    let envelope = serde_json::from_value(prepared["envelope"].clone()).unwrap();
+    assert_eq!(apply_relay_context_enabled(home, &envelope, None).0, 202);
+    let (status, preview) =
+        super::super::context_workspace::preview_verified_context(&load(home), package);
+    assert_eq!(status, 200);
+    preview["ciphertext_digest"].clone()
+}
+
+fn exercise_offer(mode: &str) {
+    let sender_home = tempfile::tempdir().unwrap();
+    let recipient_home = tempfile::tempdir().unwrap();
+    let home = recipient_home.path();
+    let (id, sender, recipient, group) = paired_homes(&sender_home, home);
 
     let package_id = "0123456789abcdef0123456789abcdef";
     let deadline = (chrono::Utc::now() + chrono::Duration::minutes(15))
@@ -58,7 +88,21 @@ fn exercise_offer(mode: &str) {
     assert_eq!(code, 200, "{prepared}");
     assert_eq!(prepared["envelope"]["expires_at"], deadline);
     assert!(!prepared.to_string().contains("budget_units"));
-    let envelope = serde_json::from_value(prepared["envelope"].clone()).unwrap();
+    let wire = &prepared["envelope"];
+    let message = json!({"network_id":id, "ciphertext":wire["ciphertext"]});
+    assert_eq!(
+        messages::decrypt_enabled(home, &message),
+        (403, json!({"error":"network_mls_decrypt_failed"}))
+    );
+    let stripped = json!({
+        "network_id":id, "sender_key_id":wire["sender_key_id"], "mls_ciphertext":wire["ciphertext"]
+    });
+    assert_eq!(
+        crate::agent_network_local::context::quarantine_context(home, &stripped),
+        (403, json!({"error":"work_envelope_required"}))
+    );
+    assert!(load(home).context_proposals.is_empty());
+    let envelope = serde_json::from_value(wire.clone()).unwrap();
     assert_eq!(apply_relay_context_enabled(home, &envelope, None).0, 202);
     assert!(load(home).work.is_empty());
     let (code, preview) =
@@ -106,10 +150,13 @@ fn exercise_offer(mode: &str) {
                 super::super::agents::transition_context(&mut state, package_id, decision, stale)
                     .unwrap_err();
             assert_eq!(error.1["error"], "context_not_current");
+            assert!(state.audit.is_empty());
         }
         super::super::agents::transition_context(&mut state, package_id, decision, Some(digest))
             .unwrap();
         assert_eq!(state.context_proposals[0].state, decision);
+        assert_eq!(state.audit.len(), 1);
+        assert_eq!(state.audit[0].outcome, decision);
     }
     assert_eq!(
         admit_verified_context_enabled(home, package_id, &"0".repeat(64), "reviewed", |_| panic!()),
@@ -120,6 +167,7 @@ fn exercise_offer(mode: &str) {
         Err(RuntimeError::StorageOutcomeUnknown)
     });
     assert!(failed.is_err());
+    assert!(load(home).audit.is_empty());
     assert!(load(home).work.is_empty());
     assert!(
         admit_verified_context_enabled(home, package_id, digest, "other", |_| panic!()).is_err()
@@ -135,6 +183,15 @@ fn exercise_offer(mode: &str) {
     })
     .unwrap();
     let restored = load(home);
+    assert_eq!(restored.audit.len(), 1);
+    assert_eq!(restored.audit[0].action, "context_review");
+    assert_eq!(restored.audit[0].outcome, "admitted");
+    assert_eq!(
+        restored.audit[0].target_digest,
+        hex::encode(Sha256::digest(format!(
+            "hol-agent-network-audit-target|v1|{digest}"
+        )))
+    );
     assert_eq!(restored.work.len(), 1);
     let work = &restored.work[0];
     assert_eq!(work.state, "awaiting_approval");

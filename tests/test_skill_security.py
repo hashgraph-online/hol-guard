@@ -393,6 +393,13 @@ def test_cisco_skill_action_reports_use_known_metadata(tmp_path, monkeypatch, ou
     assert all(rule in output for rule in expected_rules)
 
 
+def _vendor_scans_unparseable_frontmatter() -> bool:
+    from importlib import resources
+
+    pack = resources.files("skill_scanner").joinpath("data/packs/core/pack.yaml")
+    return "SKILL_LOAD_FALLBACK_USED" in pack.read_text(encoding="utf-8")
+
+
 @pytest.mark.parametrize(
     "root_state, valid_child, expected_skipped",
     [
@@ -420,8 +427,15 @@ def test_cisco_scans_root_and_child_skill_manifests(tmp_path, root_state, valid_
 
     assert summary.status is CiscoIntegrationStatus.ENABLED
     valid_root = root_state == "valid"
-    assert summary.skills_scanned == valid_root + valid_child
-    assert summary.skills_skipped == expected_skipped
+    # Newer Cisco releases scan a skill with unparseable frontmatter through an inert
+    # fallback and report the loader failure instead of skipping the skill.
+    fallback = {"SKILL.md": root_state == "invalid-yaml", "child": not valid_child}
+    if not _vendor_scans_unparseable_frontmatter():
+        fallback = dict.fromkeys(fallback, False)
+    assert summary.skills_scanned == valid_root + valid_child + sum(fallback.values())
+    assert summary.skills_skipped == tuple(path for path in expected_skipped if not fallback[path])
+    if any(fallback.values()):
+        assert "skill_loader" in summary.analyzer_gaps
     manifests = {"SKILL.md": valid_root, "child/SKILL.md": valid_child}
     expected_paths = {path for path, valid in manifests.items() if valid}
     assert {

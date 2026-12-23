@@ -16,11 +16,10 @@ def outage_stderr_failure(event_name: str) -> tuple[str, str, int]:
     agent from stopping.
     """
 
-    from .hook_review.hook_fail_closed import fail_closed_event_kind
+    from .hook_review.hook_fail_closed import CLI_FAILURE_DELIVERY, fail_closed_event_kind
 
-    if fail_closed_event_kind(event_name) in {"pre_tool", "permission", "prompt"}:
-        return "", RUNTIME_MISSING, 2
-    return "", "", 0
+    message, code = CLI_FAILURE_DELIVERY["stderr"][fail_closed_event_kind(event_name)]
+    return "", message.replace("$reason", RUNTIME_MISSING), code
 
 
 def native_hook_failure(
@@ -29,6 +28,7 @@ def native_hook_failure(
     reason: str,
     *,
     reason_code: str | None = None,
+    prompt_reason: str | None = None,
     deadline: float | None = None,
 ) -> tuple[str, int] | None:
     """The document and exit status the runtime gives a hook it could not review.
@@ -37,13 +37,26 @@ def native_hook_failure(
     ``RUNTIME_MISSING``.
     """
 
-    from .native_runner_authority import native_runner_authority
+    from .native_runner_authority import NativeRunnerAuthorityRefusalError, native_runner_authority
 
     try:
         args: dict[str, Any] = {"harness": harness, "event_name": event_name, "reason": reason}
         if reason_code is not None:
             args["reason_code"] = reason_code
-        answer = native_runner_authority("hook_failure", args, deadline_monotonic=deadline)
+        if prompt_reason is not None:
+            args["prompt_reason"] = prompt_reason
+        try:
+            answer = native_runner_authority("hook_failure", args, deadline_monotonic=deadline)
+        except NativeRunnerAuthorityRefusalError as error:
+            if prompt_reason is None or str(error) != "native_runner_authority_invalid":
+                return None
+            # Earlier residents reject the extra field. Retry only this read-only
+            # render on explicit refusal, within the original deadline.
+            from .hook_review.hook_fail_closed import fail_closed_event_kind, failure_reason
+
+            del args["prompt_reason"]
+            args["reason"] = failure_reason(fail_closed_event_kind(event_name), reason, prompt_reason)
+            answer = native_runner_authority("hook_failure", args, deadline_monotonic=deadline)
     except Exception:
         return None
     document, exit_code = answer.get("document"), answer.get("exit_code")
@@ -88,6 +101,7 @@ def native_hook_failure_document(
     reason: str,
     *,
     reason_code: str | None = None,
+    prompt_reason: str | None = None,
     deadline: float | None = None,
 ) -> dict[str, object] | None:
     """Decode the Rust-owned fail-closed document at the transport boundary."""
@@ -97,6 +111,7 @@ def native_hook_failure_document(
         event_name,
         reason,
         reason_code=reason_code,
+        prompt_reason=prompt_reason,
         deadline=deadline,
     )
     if native is None:

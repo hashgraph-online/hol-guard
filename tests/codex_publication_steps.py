@@ -4,7 +4,7 @@ The runtime's ``publish_hooks`` op prepares the publication record, writes
 the files, records the config inode, verifies the live hooks and commits in
 one request, so a test cannot stop it between steps. This publisher drives
 the same native record ops in the same order from Python, so a test can
-patch one step (``codex_hook_recovery.prepare_hook_publication``,
+patch one step (``prepare_hook_publication``,
 ``record_owned_hook_config_publication``, ``commit_hook_publication``,
 ``_remove_record``, ``native_transition_files.publish_files`` or
 ``readback``) to fail or end the process there.
@@ -32,6 +32,43 @@ from tests.codex_hook_publication_helpers import (
     load_hook_manifest_baseline,
     manifest_bindings,
 )
+
+
+def prepare_hook_publication(
+    home: Path,
+    config: Path,
+    *,
+    before_config: bytes | None,
+    before_manifest: bytes | None,
+    after_config: bytes,
+    after_manifest: bytes,
+    key_created: bool,
+    before_receipt: bytes | None = None,
+    after_receipt: bytes | None = None,
+) -> None:
+    publication(
+        "prepare",
+        home,
+        operation_id=recovery._owned(home),
+        config=recovery._path_text(config),
+        key_created=key_created,
+        before_receipt=recovery._encode(before_receipt),
+        after_receipt=recovery._encode(after_receipt),
+        before_config=recovery._encode(before_config),
+        before_manifest=recovery._encode(before_manifest),
+        after_config=recovery._encode(after_config),
+        after_manifest=recovery._encode(after_manifest),
+    )
+
+
+def rollback_file_identity(path: Path) -> tuple[int, int, int, int, int] | None:
+    """Observe the native file identity between injected publication steps."""
+    target = Path(os.path.abspath(path.expanduser()))
+    value = publication("identity", target, path=str(target))
+    if value is None:
+        return None
+    assert isinstance(value, list) and len(value) == 5 and all(type(item) is int for item in value)
+    return value[0], value[1], value[2], value[3], value[4]
 
 
 def build_hook_authority_receipt(home: Path, config: Path, *, config_bytes: bytes, manifest_bytes: bytes) -> bytes:
@@ -83,7 +120,6 @@ def stepwise_publish_hooks(
 ) -> dict[str, Any]:
     """``publish_hooks``, one native record op at a time."""
     from codex_plugin_scanner.guard import native_transition_files
-    from codex_plugin_scanner.guard.codex_hook_rollback import rollback_file_identity
     from codex_plugin_scanner.guard.runtime_transition import TransitionError
     from tests.codex_hook_integrity_fixtures import remove_hook_secret_if_unused
 
@@ -98,7 +134,7 @@ def stepwise_publish_hooks(
     prepared = False
     written_identity: tuple[int, int, int, int, int] | None = None
     try:
-        recovery.prepare_hook_publication(
+        prepare_hook_publication(
             home,
             config,
             before_config=config_change.before,
@@ -185,7 +221,6 @@ def _wire_artifact(artifact: Any) -> dict[str, object]:
 def plan_install(context: HarnessContext, *, enroll: bool) -> _Plan:
     """The runtime's ``install_plan`` over freshly captured sources, as the install op asks it."""
     from codex_plugin_scanner.guard import codex_harness_client as codex
-    from codex_plugin_scanner.guard import codex_hook_self_binding
     from codex_plugin_scanner.guard.codex_hook_recovery import _snapshot
     from codex_plugin_scanner.guard.shims import shim_interpreter
 
@@ -208,7 +243,7 @@ def plan_install(context: HarnessContext, *, enroll: bool) -> _Plan:
             "create_key": enroll,
         },
         "interpreter": shim_interpreter(),
-        "package_root": str(codex_hook_self_binding.install_package_root()),
+        "package_root": str(codex._installed_package_root()),
     }
     answer = _ask_plan(context, request, spec.guard_home if enroll else None)
     files = tuple(codex._plan_file(item) for item in answer["files"])

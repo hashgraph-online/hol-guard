@@ -318,7 +318,7 @@ fn a_verified_plan_rechecks_runtime_metadata_after_authenticating_the_receipt() 
     });
     let args = request.as_object().unwrap();
     let ask = Ask::parse(args).unwrap();
-    let result = checked_before(args, &ask, |call| {
+    let result = checked_before(args, &ask, "generation_changed", |call| {
         let receipt = publication_receipt::load(call)?;
         fs::OpenOptions::new()
             .write(true)
@@ -410,4 +410,104 @@ fn different_invocation_contracts_or_bytes_do_not_merge() {
     written["after"] = json!(STANDARD.encode(b"x"));
     let error = merge(&artifact("bridge", None), &written).unwrap_err();
     assert!(error.contains("adapter_preparation_generation_conflict"));
+}
+
+#[test]
+fn legacy_inverse_is_read_only_and_bound_to_the_approved_subject() {
+    let home = Home::new();
+    let files = home.live_files();
+    let verified = home.verify(files.clone());
+    let mut request = json!({
+        "schema":"codex-hook-authority-record.v1",
+        "op":"plan_repair_inverse",
+        "payload":{
+            "home":home.guard(), "config":home.config(), "operation_id":OPERATION,
+            "files":files, "change":files[0], "publication":3.5,
+            "subject":verified["value"]["subject"]
+        }
+    });
+    let ask = |request| crate::codex_hook_authority_record::ask(request).unwrap();
+    let answer = ask(request.clone());
+    let fields = &answer["prepare"];
+    assert_eq!(fields["repair_plan"], verified["value"]["payload"]);
+    assert_eq!(fields["after_manifest"], files[0]["after"]);
+    assert_eq!(fields["before_manifest"], Value::Null);
+    assert_eq!(fields["before_config"], fields["after_config"]);
+    assert_eq!(fields["before_receipt"], fields["after_receipt"]);
+    assert_eq!(fields["repair_publication_monotonic"], 3.5);
+    assert!(fields.get("operation_id").is_none() && fields.get("home").is_none());
+    request["payload"]["subject"] = json!("different");
+    assert_eq!(
+        ask(request)["artifact_error"]["transition"],
+        "authority_repair_authorization_invalid"
+    );
+    assert!(!PathBuf::from(files[0]["path"].as_str().unwrap()).exists());
+    assert!(!super::publication::Call::record_path(&home.guard()).exists());
+}
+
+#[test]
+fn publication_writes_only_after_the_inverse_and_the_exact_claim_are_confirmed() {
+    let home = Home::new();
+    let files = home.live_files();
+    let manifest = PathBuf::from(files[0]["path"].as_str().unwrap());
+    let verified = home.verify(files.clone());
+    let mut request = json!({
+        "op": "publication_repair_claim",
+        "grant_id": format!("publish-{}", crate::unique_nanos::unique_nanos()),
+        "subject": verified["value"]["subject"],
+        "owner_operation_id": OPERATION, "owner_pid": 7,
+        "deadline": 12.5, "retirement": 60.0, "now": 0.0,
+        "home": home.guard(), "config": home.config(), "operation_id": OPERATION,
+        "change": files[0], "files": files,
+    });
+    assert_eq!(dispatch(&request).unwrap()["ok"], true);
+    request["op"] = json!("publication_repair_publish");
+    request["prepare_inverse"] = json!(true);
+    request["publication"] = json!(4.5);
+    request["owner_pid"] = json!(8);
+    assert_eq!(
+        dispatch(&request).unwrap()["error"]["transition"],
+        "authority_repair_authorization_invalid"
+    );
+    request["owner_pid"] = json!(7);
+    let answer = dispatch(&request).unwrap();
+    assert_eq!(answer["ok"], true, "{answer}");
+    assert_eq!(answer["value"]["native_manifest_apply"], true);
+    assert_eq!(answer["value"]["manifest"], request["change"]["after"]);
+    assert!(!manifest.exists());
+    assert_eq!(
+        dispatch(&request).unwrap()["error"]["transition"],
+        "authority_repair_publication_claimed"
+    );
+    request["op"] = json!("publication_repair_apply");
+    request["owner_pid"] = json!(8);
+    assert_eq!(
+        dispatch(&request).unwrap()["error"]["transition"],
+        "authority_repair_authorization_invalid"
+    );
+    assert!(!manifest.exists());
+    request["owner_pid"] = json!(7);
+    request["budget"] = json!({"inverse_ms": 0});
+    assert_eq!(
+        dispatch(&request).unwrap()["error"]["transition"],
+        "deadline_exceeded"
+    );
+    assert!(!manifest.exists());
+    request.as_object_mut().unwrap().remove("budget");
+    let answer = dispatch(&request).unwrap();
+    assert_eq!(answer["ok"], true, "{answer}");
+    let expected = STANDARD
+        .decode(request["change"]["after"].as_str().unwrap())
+        .unwrap();
+    assert_eq!(std::fs::read(&manifest).unwrap(), expected);
+    assert_eq!(answer["events"].as_array().unwrap().len(), 1);
+
+    // Even if another process deletes the manifest again, the grant cannot
+    // issue a second write against the same prepared inverse.
+    std::fs::remove_file(&manifest).unwrap();
+    assert_eq!(
+        dispatch(&request).unwrap()["error"]["transition"],
+        "authority_repair_publication_claimed"
+    );
+    assert!(!manifest.exists());
 }

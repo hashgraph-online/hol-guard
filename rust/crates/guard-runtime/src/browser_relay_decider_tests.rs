@@ -7,13 +7,13 @@ use serde_json::{json, Map, Value};
 use super::*;
 use crate::mcp_relay_authority::{ClaimTicket, ForwardTicket};
 
-const GUARD: &str = "http://localhost:5474";
+pub(super) const GUARD: &str = "http://localhost:5474";
 
 /// Answers each decide with the next scripted verdict and records what it was told.
 #[derive(Default)]
-struct Scripted {
+pub(super) struct Scripted {
     verdicts: VecDeque<&'static str>,
-    decided: Vec<Value>,
+    pub(super) decided: Vec<Value>,
     probes: Vec<Option<Value>>,
     claimed: usize,
     completed: Vec<Value>,
@@ -23,7 +23,7 @@ struct Scripted {
 }
 
 impl Scripted {
-    fn new(verdicts: &[&'static str]) -> Self {
+    pub(super) fn new(verdicts: &[&'static str]) -> Self {
         Self {
             verdicts: verdicts.iter().copied().collect(),
             ..Self::default()
@@ -99,11 +99,11 @@ impl RelayAuthority for Scripted {
     }
 }
 
-fn decider(verdicts: &[&'static str]) -> AuthorityDecider<Scripted> {
+pub(super) fn decider(verdicts: &[&'static str]) -> AuthorityDecider<Scripted> {
     AuthorityDecider::new(Scripted::new(verdicts), vec![GUARD.to_owned()])
 }
 
-fn facts(method: &str, site: Option<&str>, destination: Option<&str>) -> CommandFacts {
+pub(super) fn facts(method: &str, site: Option<&str>, destination: Option<&str>) -> CommandFacts {
     CommandFacts {
         method: method.to_owned(),
         site: site.map(str::to_owned),
@@ -111,6 +111,9 @@ fn facts(method: &str, site: Option<&str>, destination: Option<&str>) -> Command
         destination: destination.map(str::to_owned),
         script_hashes: Vec::new(),
         params_digest: "ab".repeat(32),
+        page_site: site.map(str::to_owned),
+        input_release: false,
+        error_page: false,
     }
 }
 
@@ -371,7 +374,7 @@ fn a_managed_relay_forwards_the_navigation_its_mcp_call_allowed_once() {
         unmanaged.decide(&navigate),
         RelayDecision::Hold { .. }
     ));
-    let mut managed = decider(&["block", "block", "block"]).covered(true);
+    let mut managed = decider(&["block", "block", "block"]).covered(Coverage::Named);
     // A command that is not a navigation to that exact URL is decided as before.
     let evaluate = facts("Runtime.evaluate", Some(allowed), None);
     assert!(matches!(
@@ -402,7 +405,7 @@ fn a_managed_relay_forwards_the_navigation_its_mcp_call_allowed_once() {
 fn a_cover_never_reaches_guard_pages() {
     let guard_page = format!("{GUARD}/requests/covered");
     armed_cover("decider-guard", &guard_page);
-    let mut managed = decider(&[]).covered(true);
+    let mut managed = decider(&[]).covered(Coverage::Named);
     let navigate = facts("Page.navigate", None, Some(&guard_page));
     assert!(matches!(
         managed.decide(&navigate),
@@ -424,7 +427,7 @@ fn a_managed_relay_forwards_one_routine_command_on_the_page_its_call_allowed() {
     let key = serde_json::to_string("decider-page").unwrap();
     crate::browser_relay_cover::open_page(&key, origin);
     crate::browser_relay_cover::arm(&serde_json::json!({"id": "decider-page"}));
-    let mut managed = decider(&["block", "block", "block", "block"]).covered(true);
+    let mut managed = decider(&["block", "block", "block", "block"]).covered(Coverage::Named);
     // A cookie read or a script on that page is decided as before, and spends nothing.
     for method in ["Network.getAllCookies", "Runtime.evaluate"] {
         assert!(matches!(

@@ -247,13 +247,13 @@ def test_install_uses_exec_argv_for_every_managed_hook_with_hostile_paths(tmp_pa
     payload = json.loads((context.home_dir / ".claude" / "settings.json").read_text(encoding="utf-8"))
     session_handlers = [entry["hooks"][0] for entry in payload["hooks"]["SessionStart"]]
     runtime_handlers = _runtime_hook_handlers(payload)
-    expected_session_argv = claude_hook_entry.claude_argv("session_start", context)
-    expected_runtime_argv = claude_hook_entry.claude_argv("daemon", context)
+    expected_session_argv = harness_support.claude_argv("session_start", context)
+    expected_runtime_argv = harness_support.claude_argv("daemon", context)
     bridge_config = json.loads(expected_runtime_argv[-1])
     assert all(_handler_argv(handler) == expected_session_argv for handler in session_handlers)
     assert all(_handler_argv(handler) == expected_runtime_argv for handler in runtime_handlers)
     assert all("shell" not in handler for handler in [*session_handlers, *runtime_handlers])
-    assert tuple(bridge_config["fallback_command"]) == claude_hook_entry.claude_argv("hook", context)
+    assert tuple(bridge_config["fallback_command"]) == harness_support.claude_argv("hook", context)
     assert f"--workspace={context.workspace_dir}" in bridge_config["fallback_command"]
     assert bridge_config["state_path"] == str(context.guard_home / "daemon-state.json")
 
@@ -269,10 +269,10 @@ def test_global_install_uses_exec_argv_without_workspace(tmp_path: Path) -> None
 
     payload = json.loads((context.home_dir / ".claude" / "settings.json").read_text(encoding="utf-8"))
     session_handler = payload["hooks"]["SessionStart"][0]["hooks"][0]
-    expected = claude_hook_entry.claude_argv("session_start", context)
+    expected = harness_support.claude_argv("session_start", context)
     assert _handler_argv(session_handler) == expected
     assert expected[-2:] == (str(context.guard_home), str(context.home_dir))
-    assert "--workspace" not in claude_hook_entry.claude_argv("hook", context)
+    assert "--workspace" not in harness_support.claude_argv("hook", context)
 
 
 def test_fallback_argv_preserves_leading_dash_paths_as_option_values() -> None:
@@ -282,7 +282,7 @@ def test_fallback_argv_preserves_leading_dash_paths_as_option_values() -> None:
         guard_home=Path("-guard-home trailing "),
     )
 
-    argv = claude_hook_entry.claude_argv("hook", context)
+    argv = harness_support.claude_argv("hook", context)
 
     assert "--guard-home=-guard-home trailing " in argv
     assert "--home=-home trailing " in argv
@@ -330,12 +330,12 @@ def test_daemon_hook_uses_the_native_bridge_when_the_runtime_offers_it(
     monkeypatch.setattr(claude_hook_entry, "load_guard_daemon_url", lambda _guard_home: "http://127.0.0.1:1")
     context = HarnessContext(home_dir=tmp_path / "h", workspace_dir=None, guard_home=tmp_path / "g")
 
-    argv = claude_hook_entry.claude_argv("daemon", context)
+    argv = harness_support.claude_argv("daemon", context)
 
     assert argv[:3] == (str(runtime), "claude-hook-bridge", CLAUDE_GUARD_DAEMON_HOOK_MARKER)
     config = json.loads(argv[3])
     assert config["state_path"] == str(context.guard_home / "daemon-state.json")
-    assert config["fallback_command"] == list(claude_hook_entry.claude_argv("hook", context))
+    assert config["fallback_command"] == list(harness_support.claude_argv("hook", context))
     assert config["recovery_command"]
     assert all(isinstance(part, str) for part in config["recovery_command"])
 
@@ -350,7 +350,7 @@ def test_daemon_hook_without_the_native_feature_asks_for_repair(
     context = HarnessContext(home_dir=tmp_path / "h", workspace_dir=None, guard_home=tmp_path / "g")
 
     with pytest.raises(RuntimeError, match="hol-guard repair"):
-        claude_hook_entry.claude_argv("daemon", context)
+        harness_support.claude_argv("daemon", context)
 
 
 def test_an_install_from_cursor_writes_no_cursor_attribution(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

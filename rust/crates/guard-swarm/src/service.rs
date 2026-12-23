@@ -145,7 +145,17 @@ impl Service {
     }
 
     pub fn launch(&self, request: Launch) -> Result<Agent, &'static str> {
-        self.launch_inner(request, None, false)
+        self.launch_with_fallback(request, |_| None)
+    }
+
+    /// The host may resolve a fixed installer location when Desktop has a minimal PATH.
+    /// No additional directory is inherited by the child or later requests.
+    pub fn launch_with_fallback(
+        &self,
+        request: Launch,
+        fallback: impl FnOnce(&str) -> Option<PathBuf>,
+    ) -> Result<Agent, &'static str> {
+        self.launch_inner(request, None, false, fallback)
     }
 
     fn launch_inner(
@@ -153,6 +163,7 @@ impl Service {
         request: Launch,
         limits: Option<RunLimits>,
         planning: bool,
+        fallback: impl FnOnce(&str) -> Option<PathBuf>,
     ) -> Result<Agent, &'static str> {
         let key = match limits {
             Some(value) if planning => request.bounded_plan_receipt_key(value)?,
@@ -180,6 +191,7 @@ impl Service {
         let cli_path = self.cli_path().map_err(|_| "swarm_unavailable")?;
         let executable = self
             .executable(&request.harness, &cli_path)
+            .or_else(|| fallback(&request.harness))
             .ok_or("swarm_cli_missing")?;
         let workspace = canonical_workspace(PathBuf::from(&request.workspace))?;
         if !workspace.is_dir() {

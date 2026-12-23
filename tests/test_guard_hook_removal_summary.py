@@ -25,6 +25,35 @@ def test_summary_outage_excludes_diagnostics_and_preserves_backup(monkeypatch: p
     render.assert_called_once_with(expected)
 
 
+def test_summary_keeps_tentative_directory_separate_on_outage(monkeypatch: pytest.MonkeyPatch) -> None:
+    render = Mock(side_effect=RuntimeError("renderer unavailable"))
+    monkeypatch.setattr(hook_removal_sweep, "removal_summary", render)
+    report = {
+        "status": "partial",
+        "outcome_unconfirmed": True,
+        "backup_dir": None,
+        "possible_backup_dir": "planned-copies",
+    }
+    assert json.loads(hook_removal.format_removal_summary(report)) == report
+    render.assert_called_once_with(report)
+
+
+def test_native_summary_distinguishes_a_possible_backup_from_a_verified_copy() -> None:
+    report = {
+        "dry_run": False,
+        "status": "partial",
+        "harnesses": [{"harness": "pi"}],
+        "outcome_unconfirmed": True,
+        "backup_dir": None,
+        "possible_backup_dir": "planned-copies",
+    }
+    summary = hook_removal.format_removal_summary(report)
+    assert "Backup copies may exist in: planned-copies" in summary
+    assert "Backups of every modified file" not in summary
+    confirmed = hook_removal.format_removal_summary({**report, "backup_dir": "verified-copies"})
+    assert "verified-copies" in confirmed and "planned-copies" not in confirmed
+
+
 def test_cli_hooks_remove_dry_run_lists_harness_without_edits(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

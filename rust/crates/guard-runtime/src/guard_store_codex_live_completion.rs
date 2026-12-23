@@ -383,7 +383,7 @@ fn finalize(
         (operation.carried, operation.nonfinite)
     });
     let prior = resume(connection, request_id)?.unwrap_or(Value::Null);
-    let mut request = authority::finalize(&json!({
+    let mut request = authority::finalize_for_store(&json!({
         "offer": finalizing.offer, "result": finalizing.result, "prior": prior,
         "operation": operation, "request_id": request_id, "action": finalizing.action,
         "now": finalizing.now, "claim_id": null, "approval_decision": finalizing.decision,

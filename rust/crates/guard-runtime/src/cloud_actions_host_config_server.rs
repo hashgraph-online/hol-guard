@@ -13,15 +13,60 @@ use super::{document, render_named_edit, servers, tool, Fields, Tool, EDIT_ERROR
 /// What adding a server would do to one settings text.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ServerPlan {
-    /// `create_file`, `add`, `already_connected`, `conflict` or `unreadable`.
+    /// `create_file`, `add`, `repin`, `already_connected`, `conflict` or
+    /// `unreadable`.
     pub(crate) action: &'static str,
     /// The entries that already launch this server, when `already_connected`.
     pub(crate) connected_as: Vec<String>,
     pub(crate) problem: Option<String>,
-    /// The whole settings text as it would be written, for `create_file` and `add`.
+    /// The whole settings text as it would be written, for `create_file`,
+    /// `add` and `repin`.
     pub(crate) after: Option<String>,
     /// The entry as the AI tool would read it.
     pub(crate) entry: Value,
+}
+
+/// One server entry an AI tool starts.
+pub(crate) struct ActiveServer {
+    pub(crate) name: String,
+    pub(crate) entry: Map<String, Value>,
+    /// Whether the entry has exactly the keys Guard writes, so replacing it
+    /// drops no setting of the person's.
+    pub(crate) guard_keys: bool,
+}
+
+/// The entries in `text` that are not turned off; none for an AI tool Guard
+/// does not edit or settings it cannot read.
+pub(crate) fn active_servers(ai_tool: &str, text: &str) -> Vec<ActiveServer> {
+    let Some(tool) = tool(ai_tool) else {
+        return Vec::new();
+    };
+    let written = Fields::Bridge {
+        command: String::new(),
+        args: Vec::new(),
+    }
+    .wanted(tool);
+    document(tool, text)
+        .and_then(|document| servers(tool, &document))
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|(_, entry)| !turned_off(entry))
+        .filter_map(|(name, entry)| match entry {
+            Value::Object(entry) => Some(ActiveServer {
+                guard_keys: same_keys(&written, &entry),
+                name,
+                entry,
+            }),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Whether `existing` has exactly the keys of the entry Guard writes.
+fn same_keys(written: &Value, existing: &Map<String, Value>) -> bool {
+    written.as_object().is_some_and(|written| {
+        written.len() == existing.len() && written.keys().all(|key| existing.contains_key(key))
+    })
 }
 
 /// The plan for adding `name` launching `command args`; `None` for an AI tool
@@ -92,9 +137,86 @@ pub(crate) fn plan_server_text(
     })
 }
 
+/// Replace the entry named `name` with one that runs `command` and `args`,
+/// for a person re-pinning the driver Guard connected. Only an entry with
+/// the same keys as the one Guard writes and that `replaceable` accepts is
+/// replaced; `None` leaves the caller to plan an ordinary connect.
+pub(crate) fn plan_server_replace(
+    ai_tool: &str,
+    before: &str,
+    name: &str,
+    command: &str,
+    args: &[String],
+    replaceable: &dyn Fn(&Map<String, Value>) -> bool,
+) -> Option<ServerPlan> {
+    let tool = tool(ai_tool)?;
+    let fields = Fields::Bridge {
+        command: command.to_owned(),
+        args: args.to_vec(),
+    };
+    let entry = fields.wanted(tool);
+    let (old, present) = document(tool, before)
+        .and_then(|document| servers(tool, &document).map(|servers| (document, servers)))
+        .ok()?;
+    let existing = present.get(name)?.as_object()?;
+    if !same_keys(&entry, existing)
+        || !replaceable(existing)
+        || Value::Object(existing.clone()) == entry
+    {
+        return None;
+    }
+    let rendered = render_named_edit(tool, before, name, &fields)
+        .and_then(|after| only_replaced(tool, &old, &after, name, &entry).map(|()| after));
+    Some(match rendered {
+        Ok(after) => ServerPlan {
+            action: "repin",
+            connected_as: vec![name.to_owned()],
+            problem: None,
+            after: Some(after),
+            entry,
+        },
+        Err(problem) => ServerPlan {
+            action: "unreadable",
+            connected_as: Vec::new(),
+            problem: Some(problem),
+            after: None,
+            entry,
+        },
+    })
+}
+
+/// Refuse a rendering that changes anything but the replaced entry.
+fn only_replaced(
+    tool: &Tool,
+    old: &Map<String, Value>,
+    after: &str,
+    name: &str,
+    entry: &Value,
+) -> Result<(), String> {
+    let mut new = document(tool, after)?;
+    let mut old = old.clone();
+    let (Some(Value::Object(servers)), Some(Value::Object(old_servers))) =
+        (new.get_mut(tool.table), old.get_mut(tool.table))
+    else {
+        return Err(EDIT_ERROR.to_owned());
+    };
+    if servers.remove(name).as_ref() != Some(entry) || old_servers.remove(name).is_none() {
+        return Err(EDIT_ERROR.to_owned());
+    }
+    if new != old {
+        return Err(EDIT_ERROR.to_owned());
+    }
+    Ok(())
+}
+
 /// Whether the AI tool skips this entry: Codex's `enabled = false`, or a
 /// `disabled: true` some JSON settings use.
 fn turned_off(entry: &Value) -> bool {
+    entry.as_object().is_some_and(entry_turned_off)
+}
+
+/// [`turned_off`] for an entry already read as an object.
+pub(crate) fn entry_turned_off(entry: &Map<String, Value>) -> bool {
     entry.get("enabled") == Some(&Value::Bool(false))
         || entry.get("disabled") == Some(&Value::Bool(true))
 }

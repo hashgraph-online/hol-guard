@@ -14,6 +14,9 @@ pub(in crate::pretool) mod agent_notes;
 
 pub(in crate::pretool) use agent_notes::{codex_notes_document, AGENT_NOTE_ROOTS};
 
+#[path = "read_path_skill_companions.rs"]
+mod skill_companions;
+
 /// A root the caller named, canonical and in the spelling these proofs
 /// compare in: Windows' verbatim `\\?\` prefix removed, as every other
 /// runtime path helper reports it.
@@ -133,8 +136,17 @@ pub(in crate::pretool) fn agent_skill_script(
     // Ask the directory question here, where the extension list is what
     // admits the file in the first place.
     !guard_secure_fs::credential_directory_path(canonical)
-        && skill_tree_file(canonical, home_dir, |extension| {
+        && (skill_tree_file(canonical, home_dir, |extension| {
             SKILL_SCRIPT_EXTENSIONS.contains(&extension)
+        }) || skill_companions::agent_skill_companion(canonical, home_dir))
+}
+
+/// A folder at or below a skill root, by the depth rule `skill_tree_file`
+/// applies to the files inside it.
+fn skill_folder(folder: &std::path::Path, home: &std::path::Path) -> bool {
+    folder.is_dir()
+        && skill_tree_parts(folder, home).any(|(root, parts)| {
+            root != ".zcode/cli/plugins/cache" || (parts.len() >= 5 && parts[3] == "skills")
         })
 }
 

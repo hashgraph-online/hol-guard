@@ -131,6 +131,7 @@ mod tests {
                 "guard-command-native-command-program-admission",
                 "guard-command-native-command-program-compile",
                 "guard-command-native-command-program-evaluation",
+                "guard-command-native-command-program-pipeline-side",
                 "guard-command-native-command-program-observations",
                 "guard-command-native-command-program-wire",
                 "guard-command-pretool-search-glob-class",

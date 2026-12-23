@@ -214,6 +214,7 @@ runs:
       env:
         INSTALL_SOURCE: ${{ inputs.install_source }}
         INSTALL_CISCO: ${{ inputs.install_cisco }}
+        MODE: ${{ inputs.mode }}
         PYTHONNOUSERSITE: "1"
         PYTHONSAFEPATH: "1"
       run: |
@@ -340,6 +341,27 @@ runs:
             python3 -P -m pip install --no-deps "$GUARD_WHEEL_PATH"
           fi
           python3 -P -m pip install --no-deps "$WHEEL_PATH"
+          # For thin scanner wheels, optionally add the exact native payload
+          # pinned by the already digest- and provenance-verified pure core.
+          if [ -n "$GUARD_WHEEL_PATH" ]; then
+            case "$MODE" in
+              scan|lint|submit)
+                # Earlier releases ship without the optional setup module.
+                BOOTSTRAP_MODULE=codex_plugin_scanner.action_native_bootstrap
+                HAS_BOOTSTRAP="$(python3 -I - "$GUARD_WHEEL_PATH" "$BOOTSTRAP_MODULE" <<'PY'
+        import sys, zipfile
+        with zipfile.ZipFile(sys.argv[1]) as wheel:
+            print(int(sys.argv[2].replace(".", "/") + ".py" in wheel.namelist()))
+        PY
+                )"
+                if [ "$HAS_BOOTSTRAP" = 0 ]; then
+                  echo "This release has no native setup module. Using the installed scanner."
+                elif ! python3 -I -m "$BOOTSTRAP_MODULE" "$GUARD_WHEEL_PATH" "$SCANNER_VERSION"; then
+                  echo "Native scanner setup was unavailable; the scanner will continue." >&2
+                fi
+                ;;
+            esac
+          fi
         else
           echo "Unsupported install_source: $INSTALL_SOURCE" >&2
           exit 1

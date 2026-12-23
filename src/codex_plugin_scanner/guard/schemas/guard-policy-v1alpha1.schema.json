@@ -598,6 +598,14 @@
               "permission",
               "tab_control",
               "attach",
+              "extension_manage",
+              "profile_manage",
+              "authenticator_manage",
+              "app_install",
+              "record",
+              "emulate",
+              "delegate",
+              "delegate_read",
               "other"
             ]
           }

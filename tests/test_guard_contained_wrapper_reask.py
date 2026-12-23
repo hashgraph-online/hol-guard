@@ -239,7 +239,9 @@ def test_a_call_without_its_own_folder_is_asked_again_from_the_workspace(
         "tool_name": "bash",
         "tool_input": {"command": issued},
     }
-    assert sink.run_authorized_contained_test(original, workspace=tmp_path, timeout_seconds=20, authorize=authorize) == 0
+    assert (
+        sink.run_authorized_contained_test(original, workspace=tmp_path, timeout_seconds=20, authorize=authorize) == 0
+    )
     assert executed == [plan]
     assert (anchored, None) in seen
 
@@ -260,7 +262,7 @@ def test_only_words_naming_a_path_in_the_run_folder_are_anchored(tmp_path: Path)
     """Subcommands and plain flag values stay as issued; real files are anchored."""
     (tmp_path / "tsconfig.json").write_text("{}\n", encoding="utf-8")
     argv = ("vite", "build", "--target", "es2020", "--module=esnext", "-p", "tsconfig.json", "--config=tsconfig.json")
-    assert sink._anchored(argv, tmp_path) == (
+    assert sink.anchored_argv(argv, tmp_path) == [
         "vite",
         "build",
         "--target",
@@ -269,4 +271,4 @@ def test_only_words_naming_a_path_in_the_run_folder_are_anchored(tmp_path: Path)
         "-p",
         str(tmp_path / "tsconfig.json"),
         f"--config={tmp_path / 'tsconfig.json'}",
-    )
+    ]

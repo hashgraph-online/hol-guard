@@ -133,6 +133,22 @@ def test_evidence_export_json_and_csv_include_warning_and_redaction(tmp_path: Pa
             details={"token": "sk-live-secret-value", "path": "/Users/alice/private/project/.env"},
         ),
     )
+    _store_record(
+        store,
+        _record(
+            "nested-evidence",
+            category="=1+2",
+            summary=(
+                'sample sync_state.credentials={"access_token":"fictional-access",'
+                '"metadata":{"refresh_token":"fictional-refresh",'
+                '"nested":{"authorization_code":"fictional-auth","dpop_private_key_pem":"fictional-dpop"}},'
+                '"user_code":"FICTIONAL-USER"}'
+            ),
+            details={"sample": "fictional-private-detector-details"},
+            action_identity="sample:action",
+            created_at="2026-05-13T10:00:00Z",
+        ),
+    )
     daemon = GuardDaemonServer(store, host="127.0.0.1", port=0)
     daemon.start()
 
@@ -164,6 +180,13 @@ def test_evidence_export_json_and_csv_include_warning_and_redaction(tmp_path: Pa
     assert invalid_status == 400
     assert json_headers["Content-Type"].startswith("application/json")
     assert csv_headers["Content-Type"].startswith("text/csv")
+    assert json_payload["total_rows"] == 3
+    assert json_payload["redaction"]["details"] == "omitted"
+    latest = json_payload["items"][0]
+    assert latest["evidence_id"] == "nested-evidence"
+    assert latest["action_identity"] == "sample:action"
+    assert "details" not in latest
+    assert latest["category"] == "=1+2" and ",'=1+2," in csv_text
     assert json_payload["privacy_warning"]
     assert "privacy_warning" in csv_text
     assert b'"confidence": 1e-07' in json_body
@@ -171,6 +194,8 @@ def test_evidence_export_json_and_csv_include_warning_and_redaction(tmp_path: Pa
     for exported in (json_encoded, csv_text):
         assert "network-sensitive" in exported
         assert all(credential not in exported for credential in credentials)
+        assert "sync_state.credentials" not in exported
+        assert "fictional-" not in exported and "FICTIONAL-USER" not in exported
     assert "sk-live-secret-value" not in json_encoded
     assert "sk-live-secret-value" not in csv_text
     assert "/Users/alice" not in json_encoded

@@ -1030,7 +1030,7 @@ pub fn review_post_tool(request: &NativeHookRequestV1) -> HookReviewResponseV1 {
 }
 
 /// Validate the approval-bound effect that a Guard hook worker may emit for an
-/// Agent Network. The worker never receives or returns plaintext through this
+/// Agent Cluster. The worker never receives or returns plaintext through this
 /// boundary. Callers persist the returned effect digest with the normal local
 /// receipt before submitting the opaque MLS envelope.
 pub fn review_agent_network_effect(effect: &AgentNetworkHookEffectV1) -> HookReviewResponseV1 {
@@ -1045,7 +1045,7 @@ pub fn review_agent_network_effect(effect: &AgentNetworkHookEffectV1) -> HookRev
     if binding.validate().is_err() {
         return HookReviewResponseV1::deny(
             "agent_network_binding_invalid",
-            "HOL Guard could not verify the Agent Network approval binding.",
+            "HOL Guard could not verify the Agent Cluster approval binding.",
         );
     }
     if binding.content_class.eq_ignore_ascii_case("plaintext")
@@ -1053,7 +1053,7 @@ pub fn review_agent_network_effect(effect: &AgentNetworkHookEffectV1) -> HookRev
     {
         return HookReviewResponseV1::deny(
             "agent_network_plaintext_forbidden",
-            "HOL Guard only permits encrypted Agent Network effects.",
+            "HOL Guard only permits encrypted Agent Cluster effects.",
         );
     }
     HookReviewResponseV1::allow("agent_network_effect_bound")

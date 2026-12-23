@@ -2,8 +2,12 @@
 mod evaluate;
 use evaluate::evaluate_signals;
 
+#[path = "generic_blank_command.rs"]
+mod blank_command;
 #[path = "chain_literals.rs"]
 pub(crate) mod chain_literals;
+#[path = "closed_input.rs"]
+pub(in crate::pretool) mod closed_input;
 #[path = "generic_command_rewrite.rs"]
 mod command_rewrite;
 #[path = "contained_publish.rs"]
@@ -18,11 +22,18 @@ mod env_prefix_projection;
 mod heredoc_inline_route;
 #[path = "inert_unquoted_heredocs.rs"]
 pub(in crate::pretool) mod inert_unquoted_heredocs;
+#[cfg(test)]
+#[path = "remote_login_tests.rs"]
+mod remote_login_tests;
 #[path = "windows_host_steps.rs"]
 mod windows_host_steps;
 #[cfg(unix)]
 pub(super) use env_prefix_projection::project_heredoc_script;
 pub use env_prefix_projection::{bindable_setting, reviewable_setting_name};
+pub(crate) use env_prefix_projection::{
+    shown_cleared_setting, shown_prefix_setting, shown_setting,
+};
+pub(in crate::pretool) use omp::local_scratch_file;
 #[cfg(test)]
 pub(crate) use omp::loopback_browser_program;
 pub use omp::omp_eval_commit_drafts;
@@ -35,6 +46,8 @@ mod browser_mcp;
 mod claude_host_tools;
 #[path = "generic_cline_view.rs"]
 mod cline_view;
+#[path = "generic_enter_worktree.rs"]
+mod enter_worktree;
 #[path = "generic_extract.rs"]
 mod extract;
 #[path = "generic_grok_tool_discovery.rs"]
@@ -45,8 +58,21 @@ pub(crate) mod inert_tool_settings;
 mod omp;
 #[path = "generic_omp_bash_cwd.rs"]
 mod omp_bash_cwd;
+#[path = "generic_omp_bash_session_run.rs"]
+mod omp_bash_session_run;
 #[path = "generic_read_decisions.rs"]
 mod read_decisions;
+
+/// Whether a tool input reads as sensitive only because its command text names
+/// a protected word: no sensitive path, URL, text or prompt value, and no
+/// intent to get around Guard.
+pub(crate) fn sensitive_only_from_command_text(payload: &serde_json::Value) -> bool {
+    extract::extract_generic_signals(payload).is_ok_and(|signals| {
+        signals.sensitive_target
+            && !signals.independent_sensitive_target
+            && !signals.guard_bypass_intent
+    })
+}
 
 /// Resolve the host's tool-level directory for an execution-owner preview.
 /// This is path observation only; the owner must still judge current policy.
@@ -85,6 +111,8 @@ mod read_note;
 mod redirect_projection;
 #[path = "redirect_tee.rs"]
 mod redirect_tee;
+#[path = "restated_input.rs"]
+mod restated_input;
 #[path = "generic_result.rs"]
 mod result;
 #[path = "redirect_substituted_input.rs"]
@@ -204,6 +232,16 @@ mod agent_metadata;
 /// Reuse the exact host-input proof after execution; output content still
 /// requires its independent native scan and installed policy enforcement.
 pub fn bounded_task_metadata_output(payload: &serde_json::Value, harness: &str) -> bool {
+    bounded_task_metadata_output_with_environment(payload, harness, None)
+}
+
+/// The OMP extension encrypts a copy of the host stamp alongside the result.
+/// Its PATH is transport metadata only if it matches the separate envelope.
+pub fn bounded_task_metadata_output_with_environment(
+    payload: &serde_json::Value,
+    harness: &str,
+    environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
+) -> bool {
     let Some(root) = payload.as_object() else {
         return false;
     };
@@ -219,7 +257,7 @@ pub fn bounded_task_metadata_output(payload: &serde_json::Value, harness: &str) 
     {
         return false;
     }
-    let input = root
+    let mut input: serde_json::Map<String, serde_json::Value> = root
         .iter()
         // The result, and Claude Code's `duration_ms` run time in whole milliseconds.
         .filter(|(key, value)| match key.as_str() {
@@ -229,6 +267,20 @@ pub fn bounded_task_metadata_output(payload: &serde_json::Value, harness: &str) 
         })
         .map(|(key, value)| (key.clone(), value.clone()))
         .collect();
+    if harness == "omp" && input.contains_key("guard_execution_environment") {
+        let Some(expected) = environment.filter(|env| env.has_valid_shape()) else {
+            return false;
+        };
+        // Typed equality accounts for omitted defaults and rejects unknown fields.
+        let stamp = input
+            .remove("guard_execution_environment")
+            .and_then(|value| {
+                serde_json::from_value::<guard_contracts::GuardExecutionEnvironmentV1>(value).ok()
+            });
+        if stamp.as_ref() != Some(expected) {
+            return false;
+        }
+    }
     let input = serde_json::Value::Object(input);
     if harness == "omp" && omp::bounded_delegation_metadata(&input) {
         return true;
@@ -249,6 +301,8 @@ mod github;
 mod tools;
 #[path = "generic_web_fetch.rs"]
 mod web_fetch;
+#[path = "generic_write_preview.rs"]
+mod write_preview;
 pub(in crate::pretool) use tools::{executable_is_package_tool, installs_from_registry};
 pub(in crate::pretool) use web_fetch::plain_public_url;
 
@@ -339,6 +393,8 @@ pub fn evaluate_pre_tool_envelope_with_execution_context(
     // A browser call on Guard's own approval center is read against the call's Guard home.
     #[cfg(not(guard_source_bootstrap))]
     let _guard_home = crate::browser_guard_origin::scope_call_guard_home(context.guard_home);
+    // A fetching package runner goes to the broker only where it judges it.
+    let _broker = super::package_broker::scope(context.guard_home, harness);
     // The session is rebuilt from the execution environment; the Guard home
     // the hook reported is not part of it, so it is carried across.
     let mut context = super::PathContext {
@@ -354,11 +410,31 @@ pub fn evaluate_pre_tool_envelope_with_execution_context(
             payload = &cline_payload;
         }
     }
+    let mut pending_review = false;
+    let mut session_view = None;
     if harness == "omp"
         && event == "PreToolUse"
         && payload.get("tool_name").and_then(Value::as_str) == Some("bash")
     {
-        match omp_bash_cwd::resolve(payload, context.home_dir, context.cwd) {
+        let resolved = omp_bash_cwd::resolve(payload, context.home_dir, context.cwd);
+        // Oh My Pi's `commit` prelude is judged as Git in the repository its
+        // own `repo` option names, which every host version honors, so it has
+        // no session run.
+        if !matches!(resolved, omp_bash_cwd::BashCwd::Session)
+            && !super::in_process_scope::active()
+            && !extract_generic_signals(payload).is_ok_and(|signals| {
+                signals.command.is_some_and(|command| {
+                    omp_bash_session_run::only_fails_in_session(
+                        &command,
+                        context,
+                        execution_environment,
+                    )
+                })
+            })
+        {
+            session_view = Some((payload, context));
+        }
+        match resolved {
             omp_bash_cwd::BashCwd::Session => {}
             omp_bash_cwd::BashCwd::Within(directory) => {
                 within = directory;
@@ -381,10 +457,57 @@ pub fn evaluate_pre_tool_envelope_with_execution_context(
                 payload = &projected_payload;
             }
             omp_bash_cwd::BashCwd::Missing => return omp_bash_cwd_missing(harness, event),
-            omp_bash_cwd::BashCwd::Unresolved => return omp_bash_cwd_review(harness, event),
+            omp_bash_cwd::BashCwd::Unresolved => {
+                pending_review = true;
+            }
         }
     }
-    let mut result = super::git_probe::with_memo(|| {
+    let view = |payload: &Value, context: super::PathContext<'_>| {
+        judged_in_directory(
+            harness,
+            event,
+            payload,
+            controls,
+            deadline,
+            context,
+            execution_environment,
+        )
+    };
+    // A directory Guard does not model leaves only the session run to judge;
+    // the call still needs review whatever that verdict is.
+    if pending_review {
+        let Some((session_payload, session_context)) = session_view else {
+            return omp_bash_cwd_review(harness, event);
+        };
+        return omp_bash_session_run::stricter(
+            omp_bash_cwd_review(harness, event),
+            view(session_payload, session_context),
+            || omp_bash_session_run_review(harness, event),
+        );
+    }
+    let mut result = view(payload, context);
+    // The same call judged in the session directory, where Oh My Pi 19.3 and
+    // later run it; the stricter verdict stands.
+    if let Some((session_payload, session_context)) = session_view {
+        result =
+            omp_bash_session_run::stricter(result, view(session_payload, session_context), || {
+                omp_bash_session_run_review(harness, event)
+            });
+    }
+    named_evaluation_failure(result, payload)
+}
+
+/// The verdict for a call run in the directory `context` names.
+fn judged_in_directory(
+    harness: &str,
+    event: &str,
+    payload: &Value,
+    controls: Option<&CompiledNativeCommandControls>,
+    deadline: Option<Instant>,
+    context: super::PathContext<'_>,
+    execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
+) -> PreToolResultV1 {
+    super::git_probe::with_memo(|| {
         super::search::with_walk_memo(|| {
             let evaluate = |payload: &Value| {
                 evaluate_envelope(
@@ -406,9 +529,21 @@ pub fn evaluate_pre_tool_envelope_with_execution_context(
             let settle = |payload: &Value| {
                 substituted_input::rejudge(judge(payload), payload, context, judge)
             };
-            inert_unquoted_heredocs::rejudge(settle(payload), payload, context, settle)
+            let quoted = |payload: &Value| {
+                inert_unquoted_heredocs::rejudge(settle(payload), payload, context, settle)
+            };
+            // A setting fixed above a loop, a heredoc or a substitution is
+            // read as the text it holds, by the same judges.
+            let fixed =
+                |payload: &Value| chain_literals::fixed::rejudge(quoted(payload), payload, quoted);
+            let closed =
+                |payload: &Value| closed_input::rejudge(fixed(payload), payload, context, fixed);
+            restated_input::rejudge(closed(payload), payload, context, closed)
         })
-    });
+    })
+}
+
+fn named_evaluation_failure(mut result: PreToolResultV1, payload: &Value) -> PreToolResultV1 {
     // Name what kept the extension controls from evaluating the command, a
     // code-loading or credential setting or an open quote, so the agent can
     // fix it and retry instead of guessing.
@@ -444,6 +579,10 @@ pub fn evaluate_pre_tool_envelope_with_execution_context(
             .is_some_and(open_quote::leaves_quote_open)
         {
             result.reason = "HOL Guard blocked this command because it has a shell syntax error: it leaves a quote open, so the shell cannot run it as written. Close or remove the stray quote and run it again.".into();
+        } else if let Some(operator) = command.as_deref().and_then(open_quote::ends_on_operator) {
+            result.reason = format!(
+                "HOL Guard blocked this command because it is unfinished: it ends with `{operator}` and no command after it. Finish or remove that last part and run it again."
+            );
         }
     }
     result
@@ -462,6 +601,22 @@ fn omp_bash_cwd_review(harness: &str, event: &str) -> PreToolResultV1 {
         "review",
         "native_omp_bash_cwd_review",
         "HOL Guard could not resolve the working directory this command runs in, so it requires review. Pass an existing directory as an absolute path, a path relative to the session directory, or a path under ~.",
+    )
+}
+
+fn omp_bash_session_run_review(harness: &str, event: &str) -> PreToolResultV1 {
+    generic_result(
+        generic_action(
+            harness,
+            event,
+            PreToolActionTypeV1::Command,
+            PreToolOperationV1::Execute,
+            false,
+            false,
+        ),
+        "review",
+        "native_omp_bash_cwd_review",
+        "HOL Guard requires review because Oh My Pi may run this command in the session directory instead of the directory it names, and there it needs more checks. Run it without the cwd argument, or with a leading cd, to have it judged where it runs.",
     )
 }
 
@@ -494,6 +649,7 @@ fn evaluate_envelope(
     execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
     project_redirects: bool,
 ) -> PreToolResultV1 {
+    let caller_context = context;
     let _git_sources = super::removal_git_sources::session_scope(execution_environment);
     let _which_path = super::which_on_path::session_scope(execution_environment);
     let context = super::PathContext {
@@ -504,9 +660,65 @@ fn evaluate_envelope(
     let yield_payload = (harness == "omp")
         .then(|| omp::yield_signal_payload(payload))
         .flatten();
+    if event == "PreToolUse"
+        && yield_payload.is_none()
+        && blank_command::blank_shell_command(payload)
+    {
+        return generic_result(
+            generic_action(
+                harness,
+                event,
+                PreToolActionTypeV1::Command,
+                PreToolOperationV1::Execute,
+                true,
+                false,
+            ),
+            "allow",
+            "native_empty_command",
+            "HOL Guard allowed this shell call because its command is empty and runs nothing.",
+        );
+    }
     let mut signals = match extract_generic_signals(yield_payload.as_ref().unwrap_or(payload)) {
         Ok(value) => value,
-        Err(error) => return generic_error_result(harness, event, error),
+        Err(error) => {
+            // An oversized Codex patch is judged one file section at a time.
+            // It passes only when every section is a proven ordinary write.
+            let parts = (error == extract::GenericExtractionError::Bounds
+                && event == "PreToolUse"
+                && harness == "codex")
+                .then(|| super::apply_patch_split::section_payloads(payload))
+                .flatten();
+            let every_part_proven = parts.as_ref().is_some_and(|parts| {
+                parts.iter().all(|part| {
+                    super::apply_patch_split::proven(&evaluate_envelope(
+                        harness,
+                        event,
+                        part,
+                        controls,
+                        deadline,
+                        caller_context,
+                        execution_environment,
+                        project_redirects,
+                    ))
+                })
+            });
+            if !every_part_proven {
+                return generic_error_result(harness, event, error);
+            }
+            return generic_result(
+                generic_action(
+                    harness,
+                    event,
+                    PreToolActionTypeV1::FileWrite,
+                    PreToolOperationV1::Write,
+                    true,
+                    false,
+                ),
+                "allow",
+                "native_exact_safe_file_write",
+                "The Rust authority checked this patch one file at a time and proved every file it adds or updates is an ordinary file that clears sensitive-path checks.",
+            );
+        }
     };
     signals.type_cursor_mcp_source(harness, payload);
     // Oh My Pi's `read` addresses a file by `file://` URL as well as by path.
@@ -576,7 +788,11 @@ fn evaluate_envelope(
         .flatten()
         .filter(|input| super::omp_hashline_writes::edit_keys(input).count() == 1)
         .and_then(|input| input.get("input")?.as_str())
-        .and_then(|patch| super::omp_hashline_writes::evaluate_hashline_edit(patch, home_dir, cwd));
+        .and_then(|patch| {
+            super::safe_writes::omp_notes::edit(patch, payload, home_dir, cwd).or_else(|| {
+                super::omp_hashline_writes::evaluate_hashline_edit(patch, home_dir, cwd)
+            })
+        });
     // Exporting only Git-config isolation (`GIT_CONFIG_GLOBAL=/dev/null`)
     // removes configuration sources, so the remaining command's allow carries.
     if let Some(projected) = signals
@@ -862,44 +1078,27 @@ fn evaluate_envelope(
     }
 
     // `diff <(sort a.txt) b.txt` hands `diff` a pipe to read. Prove the inner
-    // commands and the command around them separately, and keep the projected
-    // answer only when every one of them settles on its own.
-    if let Some(substitution) = signals
+    // commands and the command around them separately.
+    if let Some(proven) = signals
         .command
         .as_deref()
         .filter(|_| project_redirects && !search_scope_proven && !apply_patch_proven)
-        .and_then(process_substitution::project)
+        .and_then(|command| {
+            process_substitution::proven(command, payload, context, |payload| {
+                evaluate_envelope(
+                    harness,
+                    event,
+                    payload,
+                    controls,
+                    deadline,
+                    context,
+                    execution_environment,
+                    project_redirects,
+                )
+            })
+        })
     {
-        let raw_text = signals.command.as_deref().unwrap_or_default();
-        let inner_reads = substitution.inner.iter().all(|inner| {
-            let inner_payload = payload_with_command(payload, raw_text, inner);
-            process_substitution::reads_only(&evaluate_envelope(
-                harness,
-                event,
-                &inner_payload,
-                controls,
-                deadline,
-                context,
-                execution_environment,
-                project_redirects,
-            ))
-        });
-        if inner_reads {
-            let projected_payload = payload_with_command(payload, raw_text, &substitution.command);
-            let projected = evaluate_envelope(
-                harness,
-                event,
-                &projected_payload,
-                controls,
-                deadline,
-                context,
-                execution_environment,
-                project_redirects,
-            );
-            if process_substitution::reads_only(&projected) {
-                return projected;
-            }
-        }
+        return proven;
     }
 
     // `cmd | tee PATH` writes the same file `cmd > PATH` writes, but the
@@ -1106,6 +1305,12 @@ fn evaluate_envelope(
             false,
         );
         match edit {
+            super::omp_hashline_writes::HashlineEdit::SessionNote => generic_result(
+                action,
+                "allow",
+                "native_exact_safe_file_write",
+                "This edit updates a regular Markdown note in the active session's local folder.",
+            ),
             super::omp_hashline_writes::HashlineEdit::Routine => generic_result(
                 action,
                 "allow",
@@ -1161,6 +1366,10 @@ fn evaluate_envelope(
         host_tool
     } else if let Some(browser) = browser_mcp::evaluate(harness, event, payload, &signals) {
         browser
+    } else if let Some(entered) =
+        enter_worktree::evaluate(harness, event, payload, &signals, home_dir, cwd)
+    {
+        entered
     } else if task_metadata {
         generic_result(
             generic_action(harness, event, PreToolActionTypeV1::Harness,
@@ -1211,6 +1420,7 @@ fn evaluate_envelope(
         );
     }
     result = content_reviews::review_written_content(result, payload);
+    write_preview::add_preview(&mut result, payload, &signals.path_values);
     if harness == "omp"
         && signals.tool_name.as_deref() == Some("edit")
         && result.reason_code == "native_file_write_review"
@@ -1273,13 +1483,19 @@ fn evaluate_envelope(
                 NativePromptRiskClassV1::SensitiveMaterial
             });
         }
-        if signals.exfil_intent {
+        // A prompt no detector classed is sent for its everyday verbs, and the
+        // tool call that carries one out is reviewed there.
+        let unclassed = result.reason_code == "native_prompt_review";
+        let verbs = signals.ordinary_verbs;
+        if signals.exfil_intent || (unclassed && verbs.outbound) {
             classes.push(NativePromptRiskClassV1::ExfilIntent);
         }
-        if signals.destructive_intent {
+        if signals.destructive_intent || (unclassed && verbs.destructive) {
             classes.push(NativePromptRiskClassV1::DestructiveIntent);
         }
-        if signals.subprocess_intent {
+        if signals.subprocess_intent
+            || (unclassed && (signals.transfer_tool_named || verbs.follow_up))
+        {
             classes.push(NativePromptRiskClassV1::SubprocessIntent);
         }
         if signals.guard_bypass_intent {
@@ -1467,8 +1683,9 @@ fn evaluate_envelope(
         && event == "PreToolUse"
         && (matches!(
             harness,
-            "omp" | "oh-my-pi" | "pi" | "zcode" | "claude-code" | "codex" | "qoder"
-        ) || super::workspace_contained::cursor_shell_route(harness, payload))
+            "omp" | "oh-my-pi" | "pi" | "zcode" | "claude-code" | "codex" | "qoder" | "devin"
+        ) || super::workspace_contained::cursor_shell_route(harness, payload)
+            || super::workspace_contained::opencode_plugin_route(harness, payload))
         && cwd.is_some()
         && (result.action.action_type == PreToolActionTypeV1::Command
             || (matches!(
@@ -1522,6 +1739,14 @@ fn evaluate_envelope(
                     })
         })
         && contained_test_reason.is_some()
+        // A directory the sink's planner refuses would end the run before it
+        // starts, with nothing the user could approve.
+        && super::contained_workspace_root::sink_plans_from(
+            contained_test_reason,
+            signals.command.as_deref(),
+            cwd,
+            home_dir,
+        )
         // Inline source that needs the network would only fail in a sandbox
         // that withholds it; it keeps its review.
         && command_model.is_none_or(|model| {
@@ -1655,6 +1880,31 @@ fn evaluate_envelope(
             execution_environment,
         );
     }
+    // Last of the settles, so every proof that can allow a command has had
+    // its turn; what is still a generic review runs in the sandbox as issued
+    // when the user turned contained entry on for this harness.
+    {
+        let _entry_budget = super::search_scope_budget::begin_submission_budget(
+            super::workspace_contained::entry::screen_deadline(&result, deadline),
+        );
+        super::workspace_contained::entry::admit(
+            &mut result,
+            &super::workspace_contained::entry::Call {
+                model: command_model,
+                controls,
+                context: super::PathContext {
+                    home_dir,
+                    cwd,
+                    ..context
+                },
+                execution_environment,
+                harness,
+                event,
+                payload,
+                command_text: signals.command.as_deref(),
+            },
+        );
+    }
     crate::native_command_controls::explain_expired_proof(
         &mut result,
         super::git_probe::probe_budget_spent(deadline),
@@ -1770,6 +2020,7 @@ fn helper_context_settled_by_allow(
         && controls.explicit_allow_settles_command(
             model,
             observations,
+            deadline,
             context,
             execution_environment,
         )
@@ -1796,6 +2047,7 @@ fn git_read_settled_by_allow(
         && controls.explicit_allow_covers_command(
             model,
             observations,
+            deadline,
             context,
             execution_environment,
         )

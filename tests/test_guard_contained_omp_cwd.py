@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard.runtime import contained_run_directory as directory
+from codex_plugin_scanner.guard import native_restricted_pytest
 from codex_plugin_scanner.guard.runtime import contained_test_hook as sink
 from codex_plugin_scanner.guard.runtime.restricted_pytest import RestrictedPytestError
 
@@ -46,23 +46,24 @@ def session(tmp_path: Path) -> tuple[Path, Path, Path]:
     return home.resolve(), workspace.resolve(), worktree.resolve()
 
 
-def test_the_directory_reader_uses_the_advertised_native_resolution(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
+def test_directory_plan_requires_a_native_absolute_root(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     home, workspace, worktree = session(tmp_path)
-    monkeypatch.setattr(directory, "runtime_offers", lambda _: True)
+    answer: dict[str, object] = {"root": str(worktree), "bounded": True, "command": "cd target && pytest"}
 
-    def resolve(operation: str, fields: dict[str, object], expected: type) -> list[str]:
+    def resolve(operation: str, fields: dict[str, object], expected: type) -> dict[str, object]:
         assert operation == "contained_run_directory"
-        assert fields == {"cwd": "native-directory", "workspace": str(workspace), "home": str(home)}
-        assert expected is list
-        return [str(worktree)]
+        assert fields == {"cwd": "target", "workspace": workspace, "home": home, "command": COMMAND}
+        assert expected is dict
+        return answer
 
-    monkeypatch.setattr(directory, "restricted_native", resolve)
-    assert directory.requested_directory("native-directory", workspace=workspace, home=home) == worktree
-    monkeypatch.setattr(directory, "restricted_native", lambda *_: ["relative"])
-    with pytest.raises(RestrictedPytestError, match="could not resolve"):
-        directory.requested_directory("native-directory", workspace=workspace, home=home)
+    monkeypatch.setattr(native_restricted_pytest, "restricted_native", resolve)
+    root, bounded, rooted, changed = sink.directory_plan(call("target"), workspace=workspace, home=home)
+    assert root == worktree and bounded
+    assert rooted["tool_input"] == {"command": COMMAND}
+    assert changed["tool_input"] == {"command": answer["command"]}
+    answer["root"] = "relative"
+    with pytest.raises(RestrictedPytestError):
+        sink.directory_plan(call("target"), workspace=workspace, home=home)
 
 
 def run(monkeypatch: pytest.MonkeyPatch, original: dict[str, object], workspace: Path, home: Path, response=None):
@@ -77,8 +78,10 @@ def run(monkeypatch: pytest.MonkeyPatch, original: dict[str, object], workspace:
     monkeypatch.setattr(sink, "run_restricted_pytest", lambda *args, **kwargs: 0)
 
     def authorize(payload: dict[str, object]) -> dict[str, object]:
-        authorized.append(payload["tool_input"]["command"])
-        assert "cwd" not in payload["tool_input"] or len(authorized) == 1
+        tool_input = payload["tool_input"]
+        assert isinstance(tool_input, dict)
+        authorized.append(tool_input["command"])
+        assert "cwd" not in tool_input or len(authorized) == 1
         return response or required_profile()
 
     exit_code = sink.run_authorized_contained_test(
@@ -179,6 +182,7 @@ def run_rooted(monkeypatch: pytest.MonkeyPatch, original: dict[str, object], wor
 
     def authorize(payload: dict[str, object]) -> dict[str, object]:
         tool_input = payload["tool_input"]
+        assert isinstance(tool_input, dict)
         authorized.append((tool_input["command"], payload.get("cwd"), "cwd" in tool_input))
         return workspace_profile() if len(authorized) == 1 else verdict(payload)
 
@@ -198,6 +202,7 @@ def test_a_workspace_sandbox_chosen_inside_cwd_runs_there_as_issued(monkeypatch,
     # The call as issued, then the same text judged from the worktree itself.
     assert authorized == [(COMMAND, str(workspace), True), (COMMAND, str(worktree), False)]
     [(payload, root, cwd)] = launched
+    assert isinstance(payload["tool_input"], dict)
     assert (root, cwd) == (worktree, worktree)
     assert payload["cwd"] == str(worktree) and payload["tool_input"] == {"command": COMMAND}
 
@@ -252,7 +257,7 @@ def test_a_home_spelled_launcher_rooted_at_cwd_runs_as_its_projection(monkeypatc
     launcher.write_text("#!/bin/sh\n")
     launcher.chmod(0o755)
     (workspace / "app/build.js").write_text("\n")
-    original = {
+    original: dict[str, object] = {
         "hook_event_name": "PreToolUse",
         "tool_name": "bash",
         "tool_input": {"command": HOME_LAUNCHER, "cwd": str(workspace), "timeout": 3600},
@@ -267,6 +272,7 @@ def test_a_home_spelled_launcher_rooted_at_cwd_runs_as_its_projection(monkeypatc
     # be asked about, and run, the projection the pre-tool pass answered for.
     assert authorized[-1] == (projected, str(workspace), False)
     [(payload, root, cwd)] = launched
+    assert isinstance(payload["tool_input"], dict)
     assert (root, cwd) == (workspace, workspace)
     assert payload["tool_input"]["command"] == projected
 
@@ -283,7 +289,7 @@ def test_a_sibling_cd_sequence_runs_from_the_sibling_root(monkeypatch, tmp_path,
     tool_input: dict[str, object] = {"command": command, "timeout": 3600}
     if cwd_argument:
         tool_input["cwd"] = str(workspace)
-    original = {"hook_event_name": "PreToolUse", "tool_name": "bash", "tool_input": tool_input}
+    original: dict[str, object] = {"hook_event_name": "PreToolUse", "tool_name": "bash", "tool_input": tool_input}
     exit_code, _authorized, launched = run_rooted(
         monkeypatch, original, workspace, home, lambda _payload: workspace_profile()
     )
@@ -292,5 +298,6 @@ def test_a_sibling_cd_sequence_runs_from_the_sibling_root(monkeypatch, tmp_path,
     # call must reach it peeled and rooted at the sibling repository, with or
     # without a `cwd` argument naming the session folder.
     [(payload, root, cwd)] = launched
+    assert isinstance(payload["tool_input"], dict)
     assert (root, cwd) == (sibling, sibling)
     assert not payload["tool_input"]["command"].startswith("cd ")

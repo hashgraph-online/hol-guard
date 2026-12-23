@@ -1,0 +1,35 @@
+{
+  "schemaVersion": "guard.path-classes.v1",
+  "classes": [
+    {
+      "id": "root",
+      "boxAccess": "read-write-journaled",
+      "patterns": [
+        "{workspace}",
+        "{session-temp}"
+      ]
+    },
+    {
+      "id": "host-trigger",
+      "boxAccess": "denied",
+      "patterns": [
+        "{common-git-dir}/hooks",
+        "{common-git-dir}/config"
+      ]
+    },
+    {
+      "id": "secret",
+      "boxAccess": "denied",
+      "patterns": [
+        "{home}/.example-cloud/credentials"
+      ]
+    },
+    {
+      "id": "box-cache",
+      "boxAccess": "box-owned",
+      "patterns": [
+        "{guard-home}/box-cache"
+      ]
+    }
+  ]
+}

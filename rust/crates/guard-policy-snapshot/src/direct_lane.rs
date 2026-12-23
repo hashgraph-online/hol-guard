@@ -371,7 +371,7 @@ impl DirectLaneBindingV1 {
     }
 }
 
-fn direct_lane_path_valid(path: &str) -> bool {
+pub fn direct_lane_path_valid(path: &str) -> bool {
     !path.is_empty()
         && path.len() <= DIRECT_LANE_MAX_PATH_BYTES
         && !path.contains('\0')

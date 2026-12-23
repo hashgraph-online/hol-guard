@@ -13,6 +13,7 @@ def verify_selected_skill(
     server_name: str,
     skill_uri: str,
     expected_manifest: str | None,
+    expected_origin: str | None = None,
 ) -> VerificationResult:
     servers = payload.get("mcpServers") if isinstance(payload, dict) else None
     server = servers.get(server_name) if isinstance(servers, dict) else None
@@ -22,7 +23,9 @@ def verify_selected_skill(
     elif not isinstance(server, dict) or not server.get("command"):
         cases = [VerificationCase("mcp", "Skill server", False, "No named stdio server in .mcp.json", "unavailable")]
     else:
-        cases, trace = probe_mcp_stdio_server(plugin_dir, server_name, server, skill_uri=skill_uri)
+        cases, trace = probe_mcp_stdio_server(
+            plugin_dir, server_name, server, skill_uri=skill_uri, expected_origin=expected_origin
+        )
     if expected_manifest is not None:
         observed = trace.skill_manifest_sha256 if trace else None
         if observed is None:

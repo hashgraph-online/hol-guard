@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from codex_plugin_scanner.guard.harness_context import HarnessContext
-from tests.opencode_test_support import pretool_plugin_source
+from tests.opencode_test_support import pretool_plugin_test_module
 
 _WINDOWS_TEMPLATE = (
     Path(__file__).resolve().parents[1] / "rust/crates/guard-runtime/src/adapters/opencode_plugin_render_windows.ts.txt"
@@ -134,7 +134,7 @@ def test_windows_rendered_plugin_preserves_the_actual_bridge_denial(tmp_path: Pa
     context = HarnessContext(home_dir=tmp_path / "home", workspace_dir=None, guard_home=tmp_path / "guard home")
     context.home_dir.mkdir()
     context.guard_home.mkdir()
-    source = pretool_plugin_source(context)
+    source = pretool_plugin_test_module(context)
     assert 'nodeSpawn(runtime, ["hook-launch", "--stdin"]' in source
     (tmp_path / "plugin.ts").write_text(source, encoding="utf-8")
     base = {

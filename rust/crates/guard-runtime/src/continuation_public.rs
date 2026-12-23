@@ -2,6 +2,14 @@
 use super::{make_result, project, request_offer, snapshot, KindResult, ERR_INVALID};
 use serde_json::{json, Value};
 
+pub(super) fn replay_completed_at(value: &str) -> Option<String> {
+    // Preserve the established spelling; older stored rows can also use
+    // offset seconds or a comma fraction accepted by the store parser.
+    guard_contracts::canonical_utc_timestamp(value)
+        .and_then(|canonical| crate::guard_store_json::add_seconds_isoformat(&canonical, 0))
+        .or_else(|| crate::guard_store_json::add_seconds_utc_isoformat(value, 0))
+}
+
 pub(crate) fn offer_fields(offer: &Value) -> Value {
     json!({
         "correlationId": offer["correlation_id"],
@@ -18,16 +26,19 @@ pub(crate) fn public_offer(args: &Value) -> KindResult {
     if snapshot(&fields) != fields {
         return Err(ERR_INVALID);
     }
-    if let Some(target) = fields["opaqueTargetId"].as_str() {
-        if !(8..=128).contains(&target.len())
-            || !target
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
-        {
-            return Err(ERR_INVALID);
-        }
+    let target = &fields["opaqueTargetId"];
+    if !target.is_null() && !super::application::opaque(target) {
+        return Err(ERR_INVALID);
     }
     Ok(fields)
+}
+
+pub(crate) fn evidence_id() -> Result<String, &'static str> {
+    let mut bytes = [0_u8; 16];
+    getrandom::fill(&mut bytes).map_err(|_| "continuation_random_failed")?;
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    Ok(format!("evidence-{}", hex::encode(bytes)))
 }
 
 /// The other caller owns the claim. Project a transient answer without writing
@@ -36,15 +47,11 @@ pub(crate) fn pending_claim(args: &Value) -> KindResult {
     let offer = &args["offer"];
     let now = args["now"].as_str().ok_or(ERR_INVALID)?;
     guard_contracts::utc_timestamp_micros(now).ok_or(ERR_INVALID)?;
-    let mut bytes = [0_u8; 16];
-    getrandom::fill(&mut bytes).map_err(|_| "continuation_random_failed")?;
-    bytes[6] = (bytes[6] & 0x0f) | 0x40;
-    bytes[8] = (bytes[8] & 0x3f) | 0x80;
     let result = make_result(
         offer,
         "waiting",
         "continuation_claimed",
-        &json!({"now": now, "evidence_id": format!("evidence-{}", hex::encode(bytes))}),
+        &json!({"now": now, "evidence_id": evidence_id()?}),
     );
     let mut projection = project(&json!({
         "offer": offer, "result": result, "action": args["action"],

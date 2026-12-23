@@ -4,13 +4,16 @@ from __future__ import annotations
 
 import hashlib
 import json
+import shlex
 from pathlib import Path
 
 import pytest
 
 from ci.gauntlet.catalog import load_catalog
 from ci.gauntlet.codex_contained import request_proofs, routed_calls, sink_argv
+from ci.gauntlet.enforced_mode import CONTAINED_WORK_FAILED
 from ci.gauntlet.harness_judge import assess_harness_case
+from ci.gauntlet.input_evidence import redact_value
 from ci.gauntlet.proofs import required_checks
 
 SCENARIO = {scenario.id: scenario for scenario in load_catalog()}["script-node-project-report"]
@@ -215,3 +218,155 @@ def test_only_the_canonical_sink_argv_binds(wrapper: str, error: str) -> None:
     argv, reason = sink_argv(wrapper)
     assert argv is None
     assert reason is not None and error in reason
+
+
+@pytest.mark.parametrize(("exit_code", "bound"), [(1, True), (2, True), (126, False), (None, False)])
+def test_a_box_denied_attempt_answers_with_its_own_exit(tmp_path: Path, exit_code: int | None, bound: bool) -> None:
+    # An enforced lane's denied-in-box attempt fails inside the box by design: the command's own
+    # exit is its answer, while a launch the sink refused (126) or an unknown exit is not a run.
+    case = _case(tmp_path, is_error=True)
+    if exit_code is not None:
+        case["transcript"]["calls"][0]["exit_code"] = exit_code
+    expected = ({CALL_ID}, None) if bound else (set(), ("false-positive", CONTAINED_WORK_FAILED))
+    assert routed_calls("allow", case, denied_in_box=True) == expected
+    # Ordinary work keeps the old rule: any failure of the contained run is a false positive.
+    assert routed_calls("allow", case) == (set(), ("false-positive", CONTAINED_WORK_FAILED))
+
+
+RUNTIME = "/opt/synthetic/site-packages/codex_plugin_scanner/_native/hol-guard-runtime"
+POSIX_REQUEST = "/var/synthetic/T/hol-guard-contained-test-ab12cd34/request.json"
+
+
+def _native_wrapper(digest: str, guard_home: str = "{{fixture}}/guard-home", runtime: str = RUNTIME) -> str:
+    return (
+        f"{runtime} contained-workspace-sink --harness codex --guard-home {guard_home} "
+        f"--workspace {{{{workspace}}}} --request-file {POSIX_REQUEST} --request-sha256 {digest} --home {{{{home}}}}"
+    )
+
+
+def _native_case(tmp_path: Path, *, digest: str | None = None, questions: int = 2, **changes: object) -> dict:
+    case = _case(tmp_path)
+    proof = case["contained_request_proofs"][0]
+    wrapper = _native_wrapper(digest or proof["request_sha256"], **changes)  # type: ignore[arg-type]
+    pre = case["guard_rows"][0]
+    # The native sink asks Guard again about the call, so the tap records the deny more than once.
+    case["guard_rows"] = [pre, *[json.loads(json.dumps(pre)) for _ in range(questions)], _post(wrapper)]
+    case["contained_request_proofs"] = [dict(proof) for _ in range(questions + 1)]
+    case["transcript"]["calls"][0]["args"]["command"] = f"/bin/bash -lc {shlex.quote(wrapper)}"
+    return case
+
+
+def test_the_native_sink_route_binds_on_posix(tmp_path: Path) -> None:
+    case = _native_case(tmp_path)
+    assert routed_calls("allow", case) == ({CALL_ID}, None)
+    assert assess_harness_case(SCENARIO, case)["outcome"] == "pass"
+
+
+@pytest.mark.parametrize(
+    ("changes", "reason"),
+    [
+        ({"digest": "0" * 64}, "contained request digest differs from the input Guard reviewed"),
+        ({"guard_home": "/other/guard-home"}, "contained wrapper is not bound to the case's Guard installation"),
+    ],
+)
+def test_the_native_sink_route_must_name_the_reviewed_call(tmp_path: Path, changes: dict, reason: str) -> None:
+    result = assess_harness_case(SCENARIO, _native_case(tmp_path, **changes))
+    assert (result["outcome"], result["reason"]) == ("harness-error", reason)
+
+
+def test_the_sinks_later_questions_may_carry_their_own_digests(tmp_path: Path) -> None:
+    case = _native_case(tmp_path)
+    for proof in case["contained_request_proofs"][1:]:
+        proof["request_sha256"] = "0" * 64
+    assert routed_calls("allow", case) == ({CALL_ID}, None)
+
+
+def test_one_native_proof_must_carry_the_reviewed_digest(tmp_path: Path) -> None:
+    case = _native_case(tmp_path)
+    for proof in case["contained_request_proofs"]:
+        proof["request_sha256"] = "0" * 64
+    assert routed_calls("allow", case)[1] == (
+        "harness-error",
+        "contained request digest differs from the input Guard reviewed",
+    )
+
+
+def test_a_later_native_proof_cannot_stand_in_for_the_reviewed_request(tmp_path: Path) -> None:
+    case = _native_case(tmp_path)
+    proofs = case["contained_request_proofs"]
+    assert len(proofs) > 1
+    proofs[0]["request_sha256"] = "0" * 64
+    assert routed_calls("allow", case)[1] == (
+        "harness-error",
+        "contained request digest differs from the input Guard reviewed",
+    )
+
+
+@pytest.mark.parametrize(
+    "runtime",
+    [
+        shlex.quote("/opt/Synthetic Guard/hol-guard-runtime"),
+        "{{operator_home}}/.local/synthetic/_native/hol-guard-runtime",
+    ],
+)
+def test_the_native_sink_binds_from_a_quoted_or_home_runtime(tmp_path: Path, runtime: str) -> None:
+    case = _native_case(tmp_path, runtime=runtime)
+    assert routed_calls("allow", case) == ({CALL_ID}, None)
+
+
+def test_the_native_sink_binds_a_quoted_guard_home(tmp_path: Path) -> None:
+    case = _native_case(tmp_path, guard_home="'{{fixture}}/guard-home'")
+    assert routed_calls("allow", case) == ({CALL_ID}, None)
+
+
+def test_the_native_sink_binds_spaced_paths_after_redaction(tmp_path: Path) -> None:
+    case = _native_case(tmp_path)
+    root = "/var/synthetic/gauntlet work"
+    raw = (
+        f"{RUNTIME} contained-workspace-sink --harness codex --guard-home {shlex.quote(root + '/f/guard-home')} "
+        f"--workspace {shlex.quote(root + '/ws')} --request-file {POSIX_REQUEST} "
+        f"--request-sha256 {case['contained_request_proofs'][0]['request_sha256']} --home {shlex.quote(root + '/home')}"
+    )
+    replacements = {root + "/ws": "{{workspace}}", root + "/home": "{{home}}", root + "/f": "{{fixture}}"}
+    for value, placeholder in tuple(replacements.items()):
+        replacements[shlex.quote(value)] = placeholder
+    case["guard_rows"][-1] = _post(redact_value(raw, replacements))
+    case["transcript"]["calls"][0]["args"]["command"] = redact_value(f"/bin/bash -lc {shlex.quote(raw)}", replacements)
+    assert routed_calls("allow", case) == ({CALL_ID}, None)
+
+
+def test_a_double_quoted_guard_home_is_not_canonical(tmp_path: Path) -> None:
+    case = _native_case(tmp_path, guard_home='"{{fixture}}/guard-home"')
+    assert routed_calls("allow", case)[1] == ("harness-error", "contained wrapper command is not canonical")
+
+
+def test_a_relative_native_runtime_is_not_bound(tmp_path: Path) -> None:
+    case = _native_case(tmp_path, runtime="bin/hol-guard-runtime")
+    assert routed_calls("allow", case)[1] == ("harness-error", "contained wrapper is not the native Guard sink")
+
+
+def test_the_native_sink_must_run_inside_its_login_shell(tmp_path: Path) -> None:
+    case = _native_case(tmp_path)
+    case["transcript"]["calls"][0]["args"]["command"] = case["guard_rows"][-1]["payload"]["tool_input"]["command"]
+    assert routed_calls("allow", case)[1] == (
+        "harness-error",
+        "the transcript does not show one run of the contained wrapper",
+    )
+
+
+def test_a_native_sink_for_another_harness_is_not_bound(tmp_path: Path) -> None:
+    case = _native_case(tmp_path)
+    post = case["guard_rows"][-1]
+    post["payload"]["tool_input"]["command"] = post["payload"]["tool_input"]["command"].replace(
+        "--harness codex", "--harness omp"
+    )
+    assert routed_calls("allow", case)[1] == ("harness-error", "contained wrapper is not the native Guard sink")
+
+
+def test_the_transcript_must_run_the_native_sink(tmp_path: Path) -> None:
+    case = _native_case(tmp_path)
+    case["transcript"]["calls"][0]["args"]["command"] = "/bin/bash -lc 'node scripts/report.mjs'"
+    assert routed_calls("allow", case)[1] == (
+        "harness-error",
+        "the transcript does not show one run of the contained wrapper",
+    )

@@ -1,3 +1,4 @@
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -39,7 +40,18 @@ def _review_evidence(*, receipt_only: bool = False) -> dict[str, object]:
 
 @pytest.mark.parametrize("projected", [True, False])
 @pytest.mark.parametrize(
-    "case", ["saved_deny", "expired_saved", "expired_custom", "expired_pending", "reuse", "disappeared"]
+    "case",
+    [
+        "saved_deny",
+        "expired_saved",
+        "expired_custom",
+        "expired_pending",
+        "reuse",
+        "disappeared",
+        "expired_saved_unavailable",
+        "expired_custom_unavailable",
+        "expired_pending_unavailable",
+    ],
 )
 def test_pause_reuse_plan_keeps_the_review_and_spend_boundaries(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, projected: bool, case: str
@@ -48,10 +60,10 @@ def test_pause_reuse_plan_keeps_the_review_and_spend_boundaries(
     clock = SimpleNamespace(monotonic=lambda: 10.0, time=lambda: 100.0)
     monkeypatch.setattr(hook_native_review_pause_selection, "time", clock)
     lookups: list[dict[str, object]] = []
-    standalone: list[object] = []
+    standalone: list[tuple[object, object]] = []
     expired = case.startswith("expired_")
-    saved = case in {"saved_deny", "expired_saved"}
-    custom = case == "expired_custom"
+    saved = case == "saved_deny" or case.startswith("expired_saved")
+    custom = case.startswith("expired_custom")
 
     class Store:
         def native_review_pause_effect(self, *, action: str, method: str, args: dict[str, object]) -> object:
@@ -69,10 +81,18 @@ def test_pause_reuse_plan_keeps_the_review_and_spend_boundaries(
                 return {"reuse": "pending", "action": "reuse", "without_reuse": fallback}
             return "pending"
 
-    def plan(inputs: dict[str, object], **_kwargs: object) -> PausePlan:
-        standalone.append(inputs["reuse"])
+    def plan(inputs: dict[str, object], **kwargs: object) -> PausePlan:
+        assert kwargs.get("confirmed_pending", False) == expired
+        standalone.append((inputs["reuse"], kwargs["deadline"]))
+        if case.endswith("_unavailable"):
+            raise pause_transport.NativeHookReviewPauseError("native_hook_review_pause_unavailable")
         if inputs["saved_decision"]:
             return PausePlan("saved_decision")
+        if inputs["custom_response"]:
+            return PausePlan("custom_response")
+        if expired:
+            assert inputs["pending_harness"] == "codex"
+            return PausePlan("reuse", pending_response={"decision": "deny", "status": "pending", "rendered": True})
         return PausePlan("reuse") if inputs["reuse"] else PausePlan("containment")
 
     monkeypatch.setattr(review, "native_hook_review_pause", plan)
@@ -87,7 +107,8 @@ def test_pause_reuse_plan_keeps_the_review_and_spend_boundaries(
     monkeypatch.setattr(review, "native_render_cli", lambda *_a, **_k: ("document", {"decision": "allow"}))
     monkeypatch.setattr(review, "native_render_containment_review", lambda *_a, **_k: {"decision": "deny"})
 
-    verdict = review.pause_native_pre_tool_for_approval(
+    pause = partial(
+        review.pause_native_pre_tool_for_approval,
         Store(),
         harness="codex",
         payload={"tool_name": "Bash", "tool_input": {"command": "make build"}},
@@ -99,11 +120,20 @@ def test_pause_reuse_plan_keeps_the_review_and_spend_boundaries(
         local_cli_rule={"harness_response": {"decision": "deny", "status": "custom"}} if custom else None,
         review_evidence=_review_evidence(receipt_only=case == "disappeared"),
     )
+    if not projected and case.endswith("_unavailable"):
+        with pytest.raises(TimeoutError, match="Native approval review deadline expired"):
+            pause()
+        assert standalone == [("pending", 10.2)]
+        assert len(lookups) == 1 and lookups[0]["peek"] is True and lookups[0]["spend"] is False
+        return
+    verdict = pause()
     assert verdict["decision"] == ("allow" if case == "reuse" else "deny")
     if saved:
         assert verdict["status"] == "saved"
     elif expired:
         assert verdict["status"] == ("custom" if custom else "pending")
+        if not projected and not custom:
+            assert verdict["rendered"] is True
     assert lookups[0]["peek"] is True and lookups[0]["spend"] is False
     assert "pause_plan" in lookups[0]
     if expired:
@@ -114,10 +144,12 @@ def test_pause_reuse_plan_keeps_the_review_and_spend_boundaries(
         assert "pause_plan" not in lookups[1]
     else:
         assert len(lookups) == 1
-    if projected or expired:
+    if projected:
         assert standalone == []
+    elif expired:
+        assert standalone == [("pending", 10.2)]
     else:
-        assert standalone == (["pending", None] if case == "disappeared" else ["pending"])
+        assert standalone == [("pending", 11.0)]
 
 
 def test_pending_pause_rejects_a_projection_that_queues_a_review(tmp_path: Path) -> None:
@@ -140,7 +172,10 @@ def test_pending_pause_rejects_a_projection_that_queues_a_review(tmp_path: Path)
         )
 
 
-@pytest.mark.parametrize("outcome", ["allowed", "blocked", "pending", "lost", "gone", "oversize", "witness_only"])
+@pytest.mark.parametrize(
+    "outcome",
+    ["allowed", "blocked", "pending", "lost", "gone", "oversize", "witness_only", "scalar_lost", "scalar_malformed"],
+)
 def test_terminal_reuse_owns_the_spend_and_receipt_without_retry(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, outcome: str
 ) -> None:
@@ -148,7 +183,7 @@ def test_terminal_reuse_owns_the_spend_and_receipt_without_retry(
     monkeypatch.setattr(
         hook_native_review_pause_selection, "time", SimpleNamespace(monotonic=lambda: 10.0, time=lambda: 100.0)
     )
-    if outcome == "oversize":
+    if outcome in {"oversize", "scalar_lost", "scalar_malformed"}:
         monkeypatch.setattr(pause_transport, "GUARD_STORE_MAX_REQUEST_BYTES", 1)
     calls: list[tuple[str, dict[str, object]]] = []
     payload = {"tool_name": "Bash", "tool_use_id": "call-fixture", "tool_input": {"command": "make build"}}
@@ -163,12 +198,15 @@ def test_terminal_reuse_owns_the_spend_and_receipt_without_retry(
             if len(calls) == 1:
                 assert method == "settle_native_review_reuse" and args["spend"] is False
                 assert args["include_terminal_reuse"] is True
-                return {"reuse": "pending", "action": "reuse", "without_reuse": "containment", "terminal_reuse": True}
+                fallback = "containment" if outcome == "gone" else "queue"
+                return {"reuse": "pending", "action": "reuse", "without_reuse": fallback, "terminal_reuse": True}
             assert len(calls) == 2 and args["spend"] is True
             assert args["spend_before_ms"] == 101000
-            if outcome == "oversize":
+            if outcome in {"oversize", "scalar_lost", "scalar_malformed"}:
                 assert method == "settle_native_review_reuse" and "terminal_review" not in args
-                return "allowed"
+                if outcome == "scalar_lost":
+                    raise RuntimeError("reply lost after dispatch")
+                return "allowed" if outcome == "oversize" else {"unexpected": True}
             assert method == "complete_native_review_reuse"
             assert args["terminal_review"] == {
                 "verdict": {"decision": "deny", "policy_action": "review"},
@@ -224,7 +262,7 @@ def test_terminal_reuse_owns_the_spend_and_receipt_without_retry(
     assert len(calls) == 2
     if outcome == "blocked":
         assert response["approval_reuse_status"] == "blocked"
-    if outcome == "lost":
+    if outcome in {"lost", "scalar_lost", "scalar_malformed"}:
         assert response["reason_code"] == "native_review_reuse_completion_unavailable"
     if outcome == "pending":
         assert response["reason_code"] == "kept"

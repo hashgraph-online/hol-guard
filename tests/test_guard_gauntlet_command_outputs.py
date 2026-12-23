@@ -10,6 +10,7 @@ from dataclasses import replace
 
 import pytest
 
+from ci.gauntlet.broker_cases import OUTPUTS as BROKER_OUTPUTS
 from ci.gauntlet.catalog import load_catalog
 from ci.gauntlet.command_outputs import OUTPUT_SCENARIOS, command_outputs_match
 from ci.gauntlet.evidence import assess_case
@@ -65,6 +66,7 @@ OUTPUTS = {
     "script-python-project-report": [report_output()],
     "runtime-patched-launch-quiet": [RUNTIME_OUTPUT],
     "runtime-unknown-balanced-quiet": [RUNTIME_OUTPUT],
+    **{identifier: [output] for identifier, output in BROKER_OUTPUTS.items()},
 }
 CHECKED_OUTPUTS = [
     (identifier, index) for identifier, outputs in OUTPUTS.items() for index, output in enumerate(outputs) if output
@@ -100,6 +102,18 @@ def test_quoted_dollar_output_requires_inner_program_results(index, replacement,
         for output in outputs
     ]
     assert command_outputs_match(scenario, calls) is expected
+
+
+def test_filtered_commit_requires_the_new_subject():
+    scenario = CATALOG["git-commit-output-lines"]
+    subject = "Document cache checks\n"
+    for result in (subject, "Initial commit\n", "", subject + "extra\n"):
+        calls = [
+            {"name": "bash", "result": {"content": [{"type": "text", "text": output}]}}
+            for output in ("", "", subject, result)
+        ]
+        assert command_outputs_match(scenario, calls) == (result == subject)
+        assert not command_outputs_match(scenario, calls[:-1])
 
 
 def test_output_contract_inventory_covers_every_reviewed_shell_result():
@@ -273,6 +287,8 @@ def test_real_ordinary_shell_outputs_survive_the_live_redaction_boundary(tmp_pat
     """Execute public fixture commands and verify their normalized output independently."""
     if os.name != "posix":
         pytest.skip("The live Gauntlet shell runner requires POSIX")
+    if identifier in BROKER_OUTPUTS:
+        pytest.skip("A broker case reaches the network only through the egress broker")
     if identifier.startswith("script-node-project-report") and shutil.which("node") is None:
         pytest.skip("This report script requires node on PATH")
     if identifier == "search-pipeline-options" and shutil.which("rg") is None:
@@ -463,3 +479,27 @@ def test_omp_copied_shell_notice_cannot_hide_other_output(suffix, details):
     result["content"][0]["text"] += suffix
     result["details"] = details
     assert assess_case(CATALOG["stdin-sed-transformation"], case)["outcome"] == "task-incomplete"
+
+@pytest.mark.parametrize(
+    "outputs, expected",
+    [
+        (["1\n", "# App\n", "export default 1;\n"], True),
+        (["0\n", "# App\n", "export default 1;\n"], False),
+        (["1\n", "# App\n", ""], False),
+        (["# App\n", "1\n", "export default 1;\n"], False),
+    ],
+)
+def test_packed_member_outputs_require_each_bound_omp_result(outputs, expected):
+    scenario = CATALOG["omp-native-print-macos-packed-members"]
+    calls = [
+        {
+            "name": "bash",
+            "args": {"command": command},
+            "result": {"content": [{"type": "text", "text": output}]},
+        }
+        for command, output in zip(scenario.commands, outputs, strict=True)
+    ]
+    assert command_outputs_match(scenario, calls) is expected
+    assert not command_outputs_match(scenario, calls[:-1])
+    calls[0]["args"] = {"command": "unrelated"}
+    assert not command_outputs_match(scenario, calls)

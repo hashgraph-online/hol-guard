@@ -133,6 +133,7 @@ const HOSTED_API_PATHS: &[&str] = &[
     "/v1/command-activity",
     "/v1/command-activity/analytics",
     "/v1/command-activity/diagnostics",
+    "/v1/metrics/friction",
     "/v1/command-activity/events",
     "/v1/command-activity/feedback",
     "/v1/command-extensions",
@@ -200,6 +201,7 @@ const LOCAL_SURFACE_PATHS: &[&str] = &[
     "/v1/command-activity",
     "/v1/command-activity/analytics",
     "/v1/command-activity/diagnostics",
+    "/v1/metrics/friction",
     "/v1/command-activity/events",
     "/v1/command-activity/feedback",
     "/v1/command-extensions",
@@ -278,6 +280,8 @@ pub(crate) fn requires_header_token(path: &str) -> bool {
         || (n >= 3 && starts_with(&parts, &["v1", "browser"]))
         // Native Vault: local loopback only, never a hosted origin.
         || (n >= 3 && starts_with(&parts, &["v1", "vault"]))
+        // Undo journal: the edge answers it, never a hosted origin.
+        || (n >= 2 && starts_with(&parts, &["v1", "undo"]))
         || (n == 3
             && starts_with(&parts, &["v1", "apps"])
             && HEADLESS_APP_ACTIONS.contains(&parts[2]))
@@ -354,6 +358,8 @@ pub(crate) fn local_surface_session_allowed(method: &str, path: &str) -> bool {
         || (n >= 3 && starts_with(&parts, &["v1", "browser"]))
         // The local Vault screen's native reference index and write-only import.
         || (n >= 3 && starts_with(&parts, &["v1", "vault"]))
+        // The local Protection Center's undo screen.
+        || (n >= 2 && starts_with(&parts, &["v1", "undo"]))
     {
         return true;
     }
@@ -436,8 +442,13 @@ pub(crate) fn browser_connect_session_allowed(method: &str, path: &str) -> bool 
     }
 }
 
+#[path = "daemon_route_effect_paths.rs"]
+mod effect_paths;
+
 pub(crate) fn session_path(method: &str, path: &str) -> bool {
-    hosted_dashboard_api_path(path) || local_surface_session_allowed(method, path)
+    hosted_dashboard_api_path(path)
+        || local_surface_session_allowed(method, path)
+        || effect_paths::effect_session_path(method, path)
 }
 
 /// The supply-chain action a path names, for claim scoping.

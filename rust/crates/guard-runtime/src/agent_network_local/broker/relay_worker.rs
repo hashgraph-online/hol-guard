@@ -4,7 +4,7 @@ use super::membership::{poll, InboxLane};
 use super::*;
 use crate::agent_network_local::core::{load, save};
 
-const ACTIVE_RUNTIME_LIMIT: usize = 64;
+pub(super) const ACTIVE_RUNTIME_LIMIT: usize = 64;
 static IN_FLIGHT: AtomicBool = AtomicBool::new(false);
 static NEXT_RUNTIME: AtomicUsize = AtomicUsize::new(0);
 
@@ -63,7 +63,7 @@ impl Drop for Busy {
 }
 
 /// Reuse the daemon's heartbeat. A separate relay thread exists only during
-/// a bounded pass for an opted-in Network with a usable local pairing.
+/// a bounded pass for an opted-in Cluster with a usable local pairing.
 pub(crate) fn kick_membership_relay(home: &Path) {
     if gate(home).is_err() || IN_FLIGHT.load(Ordering::Acquire) {
         return;

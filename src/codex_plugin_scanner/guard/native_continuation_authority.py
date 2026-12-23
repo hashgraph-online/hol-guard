@@ -13,7 +13,7 @@ from dataclasses import asdict
 from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, NamedTuple, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from .mdm.runtime_request import runtime_answer
 from .native_runner_authority import native_runner_authority
@@ -32,16 +32,15 @@ _METADATA_TEXT_KEYS = (
 )
 
 
-def application_projection(op: str, *, guard_home: Path | None = None, **fields: object) -> dict[str, Any]:
-    payload = native_runner_authority("continuation_application", {"op": op, **fields}, guard_home=guard_home)
+def application_projection(
+    op: str, *, guard_home: Path | None = None, deadline_monotonic: float | None = None, **fields: object
+) -> dict[str, Any]:
+    payload = native_runner_authority(
+        "continuation_application", {"op": op, **fields}, guard_home=guard_home, deadline_monotonic=deadline_monotonic
+    )
     if "error" in payload:
         raise ValueError(payload["error"])
     return payload
-
-
-class LiveHookTarget(NamedTuple):
-    wait_deadline: datetime | None
-    process_unavailable: bool
 
 
 def live_hook_target_args(operation: Mapping[str, object] | None, metadata: Mapping[str, object]) -> dict[str, object]:
@@ -64,36 +63,6 @@ def live_hook_target_args(operation: Mapping[str, object] | None, metadata: Mapp
     except (TypeError, ValueError):
         return without_identity
     return carrier
-
-
-def native_live_hook_target(
-    guard_home: Path,
-    *,
-    operation: Mapping[str, object] | None = None,
-    metadata: Mapping[str, object],
-) -> LiveHookTarget:
-    """Read the resident's Codex continuation target facts."""
-    declared = metadata.get(_WAITS_KEY) is True
-    fallback = LiveHookTarget(None, declared)
-    identity = metadata.get(_PROCESS_KEY)
-    if not isinstance(identity, Mapping) or (operation is None and not declared):
-        return fallback
-    try:
-        answer = native_runner_authority(
-            "codex_live_hook_target",
-            live_hook_target_args(operation, metadata),
-            guard_home=guard_home,
-        )
-        unavailable = answer.get("process_unavailable")
-        deadline_text = answer["wait_deadline"]
-        if not isinstance(unavailable, bool) or (deadline_text is not None and not isinstance(deadline_text, str)):
-            return fallback
-        deadline = datetime.fromisoformat(deadline_text) if deadline_text is not None else None
-        if deadline is not None and deadline.utcoffset() is None:
-            return fallback
-    except (KeyError, TypeError, ValueError):
-        return fallback
-    return LiveHookTarget(deadline, unavailable)
 
 
 def parse_aware_timestamp(value: str) -> datetime:
@@ -128,13 +97,13 @@ def offer_wire(offer: ContinuationOffer) -> dict[str, Any]:
     return cast(dict[str, Any], _wire(asdict(offer)))
 
 
-def offer_dto(value: Mapping[str, Any]) -> ContinuationOffer:
-    from .continuation_contract import ContinuationOffer
+def offer_dto(value: Mapping[str, Any], *, admitted: bool = False) -> ContinuationOffer:
+    from .continuation_contract import _ADMITTED_OFFER, ContinuationOffer
 
     fields = dict(value)
     if fields["wait_deadline"] is not None:
         fields["wait_deadline"] = datetime.fromisoformat(fields["wait_deadline"])
-    return ContinuationOffer(**fields)
+    return ContinuationOffer(**fields, _admission=_ADMITTED_OFFER if admitted else None)
 
 
 def result_wire(result: ContinuationResult) -> dict[str, Any]:
@@ -202,6 +171,7 @@ def continuation_authority(call: str, *, guard_home: Path | None = None, **args:
     if call.startswith("store_") and guard_home is not None:
         carrier["guard_home"] = str(guard_home)
     kind = {
+        "store_begin": "continuation_store_begin",
         "store_finalize_current": "continuation_store_finalize",
         "store_coordinate": "continuation_store_coordinate",
     }.get(call, "continuation_authority")

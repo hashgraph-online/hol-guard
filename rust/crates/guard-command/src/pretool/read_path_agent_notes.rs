@@ -30,8 +30,15 @@ pub(in crate::pretool) fn codex_notes_document(
     {
         return false;
     }
+    note_location(canonical, &home)
+}
+
+pub(in crate::pretool) fn note_location(
+    canonical: &std::path::Path,
+    home: &std::path::Path,
+) -> bool {
     AGENT_NOTE_ROOTS.iter().any(|name| {
-        let root = under(&home, name);
+        let root = under(home, name);
         crate::runtime_read_paths::canonicalize_text(&root).is_ok_and(|resolved| resolved == root)
             && canonical.strip_prefix(&root).is_ok_and(|relative| {
                 visible_components(relative).is_some_and(|parts| !parts.is_empty())

@@ -289,8 +289,8 @@ fn the_full_check_still_finds_a_filter_the_quick_check_passed_on() {
             None,
             Instant::now() + Duration::from_secs(10),
             &[],
-            true,
-            true,
+            super::super::Scope::Status,
+            Some(&[]),
         )
     };
     assert_eq!(inspect(), Some(false));

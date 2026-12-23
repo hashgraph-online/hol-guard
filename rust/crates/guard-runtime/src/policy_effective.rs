@@ -56,6 +56,9 @@ struct Request {
     guard_config: bool,
     #[serde(default)]
     configs: Vec<Map<String, Value>>,
+    /// Available only to the local command. The resident composer is pure.
+    #[serde(default)]
+    workspace_publication: Option<workspaces::PublicationSource>,
     /// The operator's MCP choices, laid over the composed policy.
     #[serde(default)]
     observed: Option<observed::Observed>,
@@ -403,7 +406,7 @@ fn compose(
     configs: &[Map<String, Value>],
     guard_config: bool,
     observed: Option<observed::Observed>,
-) -> Result<Value, Fail> {
+) -> Result<(EffectiveNativePolicyV3, StringMap), Fail> {
     let policies = configs
         .iter()
         .map(|config| effective(config, guard_config))
@@ -412,13 +415,34 @@ fn compose(
     if let Some(choices) = observed {
         observed::overlay(&mut merged, choices)?;
     }
-    render(&merged, Some(&postures))
+    Ok((merged, postures))
 }
 
 /// The response fields beside `ok`.
+fn publication(
+    configs: &[Map<String, Value>],
+    observed: Option<observed::Observed>,
+) -> Result<Map<String, Value>, Fail> {
+    let views = views::views(configs);
+    let (policy, postures) = compose(configs, true, observed)?;
+    let config_digest =
+        guard_policy_snapshot::config_digest(&policy).map_err(|_| POLICY_INVALID)?;
+    Ok(Map::from_iter([
+        ("policy".into(), render(&policy, Some(&postures))?),
+        ("views".into(), views),
+        ("config_digest".into(), config_digest.into()),
+    ]))
+}
+
 fn run(request: Request) -> Result<Map<String, Value>, Fail> {
     if request.schema != SCHEMA {
         return Err(POLICY_INVALID);
+    }
+    if let Some(source) = request.workspace_publication {
+        if request.op != "publish" || !request.guard_config || !request.configs.is_empty() {
+            return Err(POLICY_INVALID);
+        }
+        return workspaces::publish(source, request.observed);
     }
     let mut body = Map::new();
     match request.op.as_str() {
@@ -433,18 +457,16 @@ fn run(request: Request) -> Result<Map<String, Value>, Fail> {
             body.insert("policy".into(), policy);
         }
         "compose" => {
-            let policy = compose(&request.configs, request.guard_config, request.observed)?;
-            body.insert("policy".into(), policy);
+            let (policy, postures) =
+                compose(&request.configs, request.guard_config, request.observed)?;
+            body.insert("policy".into(), render(&policy, Some(&postures))?);
         }
         // The composed policy plus the direct-lane views its binding carries.
         "publish" => {
             if !request.guard_config || request.configs.is_empty() {
                 return Err(POLICY_INVALID);
             }
-            let views = views::views(&request.configs);
-            let policy = compose(&request.configs, true, request.observed)?;
-            body.insert("policy".into(), policy);
-            body.insert("views".into(), views);
+            return publication(&request.configs, request.observed);
         }
         _ => return Err(POLICY_INVALID),
     }
@@ -469,14 +491,19 @@ pub(crate) fn run_command(reader: impl Read) -> Result<Vec<u8>, String> {
 
 /// The resident `policy_effective` operation advertises this feature.
 pub(crate) const RESIDENT_FEATURE: &str = "policy-effective-resident-v1";
+pub(crate) const WORKSPACE_PUBLICATION_FEATURE: &str = "native-policy-workspace-publication-v1";
+pub(crate) const WORKSPACE_MCP_PUBLICATION_FEATURE: &str =
+    "native-policy-workspace-mcp-publication-v1";
+pub(crate) const WORKSPACE_PUBLICATION_RESIDENT_FEATURE: &str =
+    "policy-workspace-publication-resident-v1";
 
 /// The `policy-effective --stdin` answer, given inside the resident.
 ///
-/// Composition is pure: it reads no file, store or environment, so the
-/// resident gives the same bytes the one-shot command prints. The publisher
-/// asks here so a new workspace's first publish does not start a process,
-/// which costs over a second on a loaded Windows host.
-pub(crate) fn evaluate_resident(request: &Value) -> Result<Vec<u8>, String> {
+/// Workspace loads require a dispatcher that has bound the request to its home.
+pub(crate) fn evaluate_resident(request: &Value, home_bound: bool) -> Result<Vec<u8>, String> {
+    if !home_bound && request.get("workspace_publication").is_some() {
+        return Err("policy_effective_request_invalid".to_owned());
+    }
     let bytes =
         serde_json::to_vec(request).map_err(|_| "policy_effective_request_invalid".to_owned())?;
     if bytes.len() as u64 > MAX_REQUEST_BYTES {
@@ -512,6 +539,8 @@ fn evaluate(bytes: &[u8]) -> Result<Vec<u8>, String> {
 mod observed;
 #[path = "policy_effective_views.rs"]
 mod views;
+#[path = "policy_effective_workspaces.rs"]
+mod workspaces;
 
 #[cfg(test)]
 #[path = "policy_effective_tests.rs"]

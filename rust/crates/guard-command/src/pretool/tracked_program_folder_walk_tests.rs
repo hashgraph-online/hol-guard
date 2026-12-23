@@ -79,6 +79,7 @@ fn an_rg_glob_reads_committed_files_in_a_credential_tool_s_folder() {
             &["*.json"],
             home.to_str(),
             project.to_str(),
+            false,
         )
     };
     write(&project.join("src/one.ts"), "export const one = 1;\n");

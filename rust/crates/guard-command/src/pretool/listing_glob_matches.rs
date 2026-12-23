@@ -24,6 +24,10 @@
 //! directories they name. A hidden directory or a link the pattern matches is
 //! still refused, and so is a pattern expanded in a directory anyone may
 //! write, where another user could plant a link after this check.
+//!
+//! The listed word may be a regular file, as in
+//! `ls ~/.rustup/toolchains/*/bin/rustfmt`: each typed-out path then takes the
+//! proof `ls` of that file takes, and a link there is still refused.
 
 use crate::pretool::{safe_reads, PathContext};
 use std::path::{Component, Path, PathBuf};
@@ -40,7 +44,7 @@ const MAX_INSPECTED: usize = 4096;
 
 /// Whether `ls` of the glob `value`, with the option words in `arguments`,
 /// lists only what the same `ls` of every path the glob matches lists.
-pub(super) fn lists_like_its_matches(
+pub(in crate::pretool) fn lists_like_its_matches(
     value: &str,
     arguments: &[String],
     context: PathContext<'_>,
@@ -48,6 +52,14 @@ pub(super) fn lists_like_its_matches(
     let Some(matches) = expand(value, context) else {
         return false;
     };
+    // A listed file is only a program a tool installed, whose metadata the
+    // program screen already proves; the typed-out listing is judged below.
+    if !matches.iter().all(|path| {
+        std::fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_dir())
+            || crate::pretool::home_program_metadata::home_program_metadata(path, context)
+    }) {
+        return false;
+    }
     let typed: Vec<String> = arguments
         .iter()
         .filter(|argument| argument.starts_with('-') && argument.as_str() != "--")
@@ -107,10 +119,11 @@ fn expand(value: &str, context: PathContext<'_>) -> Option<Vec<String>> {
     let mut current = vec![base];
     let mut expanded = false;
     let mut inspected_total = 0_usize;
-    for component in &components {
+    for (index, component) in components.iter().enumerate() {
         if *component == "." || *component == ".." {
             return None;
         }
+        let listed = index + 1 == components.len();
         let mut next = Vec::new();
         for directory in &current {
             if !component.contains(['*', '?']) {
@@ -123,9 +136,14 @@ fn expand(value: &str, context: PathContext<'_>) -> Option<Vec<String>> {
                 }
                 let path = directory.join(component);
                 match std::fs::symlink_metadata(&path) {
-                    // Below a matched entry every word, the listed one too,
-                    // must be a real directory, never a link or a file.
-                    Ok(metadata) if expanded && !metadata.is_dir() => return None,
+                    // Below a matched entry every word must be a real
+                    // directory, never a link. The listed word may also be a
+                    // regular file, whose typed-out listing is judged below.
+                    Ok(metadata)
+                        if expanded && !metadata.is_dir() && !(listed && metadata.is_file()) =>
+                    {
+                        return None
+                    }
                     Ok(_) => next.push(path),
                     Err(_) => {}
                 }

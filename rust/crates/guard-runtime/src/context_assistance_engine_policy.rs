@@ -50,6 +50,18 @@ pub(super) fn policy_current(
     scope: &mut Scope,
     runtime: &mut VerifiedRuntime,
 ) -> Result<(), RuntimeError> {
+    if refresh_scope(home, scope, runtime)? {
+        return Err(RuntimeError::ContextStale);
+    }
+    Ok(())
+}
+
+/// Returns true when a successful refresh invalidated previously compiled context.
+pub(super) fn refresh_scope(
+    home: &std::path::Path,
+    scope: &mut Scope,
+    runtime: &mut VerifiedRuntime,
+) -> Result<bool, RuntimeError> {
     if scope.revoked {
         return Err(RuntimeError::ScopeDenied);
     }
@@ -57,9 +69,9 @@ pub(super) fn policy_current(
         #[cfg(feature = "agent_network_mls")]
         if scope.graph.refresh_network_sources(runtime, home)? {
             scope.clear_contexts();
-            return Err(RuntimeError::ContextStale);
+            return Ok(true);
         }
-        return Ok(());
+        return Ok(false);
     }
     scope.revoked = true;
     scope.clear_contexts();

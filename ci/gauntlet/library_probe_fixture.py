@@ -89,9 +89,7 @@ _LARGE_LIBRARY_RECIPE = (
     '    """Multiply *values* together."""\n'
     "    return reduce(mul, values, start)\n\n\n"
 )
-LARGE_LIBRARY_MODULE = _LARGE_LIBRARY_HEAD + "".join(
-    _LARGE_LIBRARY_RECIPE.format(n=n) for n in range(90)
-)
+LARGE_LIBRARY_MODULE = _LARGE_LIBRARY_HEAD + "".join(_LARGE_LIBRARY_RECIPE.format(n=n) for n in range(90))
 
 # A template-engine style utility module: it quotes URLs with
 # `urllib.parse` and loads objects by dotted name with `__import__`. The
@@ -133,9 +131,119 @@ SIGNATURES_MODULE = (
     "DOC = take.__doc__\n"
 )
 
+# An iteration toolkit's id helper: it imports `socket` only to read the
+# local host name for a unique-id prefix, and looks attributes up by name with
+# `getattr`. Python fed on standard input that imports it was routed on the
+# strict network screen, where a dynamic lookup keeps every client name, so
+# the probe waited for review although the library names no network client.
+HOSTNAME_IDS_CASE = "omp-native-shell-python-heredoc-imports-a-lib-that-reads-the-host-name"
+HOSTNAME_IDS_PATH = "hostkit/__init__.py"
+HOSTNAME_IDS_MODULE = (
+    '"""Unique ids and attribute helpers."""\n\n'
+    "import os\n\n\n"
+    "class SeqIds:\n"
+    '    """Hand out ids prefixed with the host name and process id."""\n\n'
+    "    def __init__(self):\n"
+    "        import socket\n"
+    "        self.prefix = f'{socket.gethostname()}-{os.getpid()}'\n"
+    "        self.count = 0\n\n"
+    "    def next(self):\n"
+    "        self.count += 1\n"
+    "        return f'{self.prefix}-{self.count}'\n\n\n"
+    "def first_attr(obj, *names):\n"
+    '    """Return the first attribute of ``obj`` that is set."""\n'
+    "    for name in names:\n"
+    "        value = getattr(obj, name, None)\n"
+    "        if value is not None:\n"
+    "            return value\n"
+    "    return None\n"
+)
+
+STAT_DOC_CASE = "omp-native-shell-python-heredoc-imports-a-lib-with-a-one-colon-doc-note"
+STAT_DOC_PATH = "statkit/__init__.py"
+STAT_DOC_MODULE = (
+    '"""Small statistics helpers."""\n'
+    "\n"
+    "\n"
+    "def _copy_doc(func):\n"
+    "    return func.__doc__ or ''\n"
+    "\n"
+    "\n"
+    "class Stats:\n"
+    '    """Hold numeric values."""\n'
+    "\n"
+    "    def __init__(self, data):\n"
+    "        self.data = sorted(data)\n"
+    "\n"
+    "    def trim_relative(self, amount=0.15):\n"
+    '        """Cut a share of values off each end.\n'
+    "\n"
+    "        .. note:\n"
+    "\n"
+    "            This operation modifies the data in-place.\n"
+    "\n"
+    '        """\n'
+    "        size_diff = int(len(self.data) * amount)\n"
+    "        if size_diff:\n"
+    "            self.data = self.data[size_diff:-size_diff]\n"
+    "        return self\n"
+    "\n"
+    "    def mean(self):\n"
+    '        """Return the mean."""\n'
+    "        return sum(self.data) / len(self.data)\n"
+    "\n"
+    "\n"
+    "TRIM_DOC = _copy_doc(Stats.trim_relative)\n"
+)
+
+# The same registry library, probed after a `git status`.
+# Its text names builtins, which held the fed program for review in a chain
+# although `python3 -c` with the same import ran in the workspace sandbox.
+AFTER_STATUS_CASE = "omp-native-shell-python-heredoc-library-probe-after-git-status"
+
+# A small command-line tool of the project that adds up rows it reads from
+# standard input. Rows piped into it already ran in the workspace sandbox;
+# the same rows typed with a quoted heredoc waited for review.
+TYPED_ROWS_CASE = "omp-native-shell-heredoc-rows-typed-into-a-project-script"
+TYPED_ROWS_PATH = "tallykit/cli.py"
+TYPED_ROWS_MODULE = (
+    '"""Add up the count column for one name."""\n\n'
+    "import csv\n"
+    "import sys\n\n\n"
+    "def total(rows, name):\n"
+    "    return sum(int(count) for key, count in csv.reader(rows) if key == name)\n\n\n"
+    'if __name__ == "__main__":\n'
+    "    print(sys.argv[1], total(sys.stdin, sys.argv[1]))\n"
+)
+
+# A small template lexer whose operator and escape tables hold `~` and a lone
+# backslash. The host-reach screen read those symbols as the home directory and
+# a drive's root, so a check fed on standard input waited for review although
+# `python3 -c` with the same program ran in the read-only sandbox.
+LEXER_CASE = "omp-native-shell-python-heredoc-imports-a-lexer-library"
+LEXER_PATH = "lexkit/__init__.py"
+LEXER_MODULE = (
+    '"""Split a template expression into tokens."""\n\n'
+    "import re\n\n"
+    "OPERATORS = {'+': 'add', '-': 'sub', '/': 'div', '~': 'concat'}\n"
+    "ESCAPES = {'n': '\\n', 't': '\\t', 'b': '\\\\'}\n"
+    "WORD = re.compile(r'\\s*([a-z]+|[-+/~])')\n"
+    "ESCAPED = re.compile(r'\\\\[nt]')\n\n\n"
+    "def tokens(text):\n"
+    '    """Return the name of each token in ``text``.\n\n'
+    "    A name such as '..' is read as text and never opened.\n"
+    '    """\n'
+    "    return [OPERATORS.get(word, 'name') for word in WORD.findall(text)]\n"
+)
+
 LIBRARY_PROBE_MODULES = {
+    LEXER_CASE: (LEXER_PATH, LEXER_MODULE),
+    TYPED_ROWS_CASE: (TYPED_ROWS_PATH, TYPED_ROWS_MODULE),
     COMPUTED_IMPORT_CASE: (COMPUTED_IMPORT_PATH, COMPUTED_IMPORT_MODULE),
     SIGNATURES_CASE: (SIGNATURES_PATH, SIGNATURES_MODULE),
+    AFTER_STATUS_CASE: (SIGNATURES_PATH, SIGNATURES_MODULE),
     LARGE_LIBRARY_CASE: (LARGE_LIBRARY_PATH, LARGE_LIBRARY_MODULE),
     URL_HELPERS_CASE: (URL_HELPERS_PATH, URL_HELPERS_MODULE),
+    HOSTNAME_IDS_CASE: (HOSTNAME_IDS_PATH, HOSTNAME_IDS_MODULE),
+    STAT_DOC_CASE: (STAT_DOC_PATH, STAT_DOC_MODULE),
 }

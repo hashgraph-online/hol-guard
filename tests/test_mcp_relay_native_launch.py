@@ -22,7 +22,7 @@ from tests import codex_plan_segments as segments
 
 _RUNTIME = Path("/opt/guard/hol-guard-runtime")
 _RELAY_COMMAND = "mcp-relay"
-_RELAY_FEATURE = "mcp-stdio-relay-v1"
+_RELAY_FEATURE = "mcp-stdio-relay-no-python-handoff-v1"
 _RELAY_PROXIES = (
     "cline-mcp-proxy",
     "codex-mcp-proxy",
@@ -89,7 +89,9 @@ def test_codex_interpreter_refresh_reselects_the_launcher(tmp_path: Path, advert
     assert entry["args"][2:] == args
     payload, migrated = refresh(payload)
     assert migrated == ()
+    # Old v1-only relays could exec a removed Python proxy. Keep the CLI argv.
     advertised.clear()
+    advertised.add("mcp-stdio-relay-v1")
     payload, migrated = refresh(payload)
     assert migrated == ("fixture",)
     assert payload["mcp_servers"]["fixture"]["args"] == args  # type: ignore[index]

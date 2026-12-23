@@ -24,17 +24,27 @@ mod rg_exclusions;
 mod rg_unmatched_glob_tests;
 mod rg_whitelist;
 mod rg_whitelist_file;
+mod rg_widened;
 mod roots;
 mod sibling;
 mod tree;
 mod walk_memo;
 pub(super) use agent_root::{
-    agent_root_listing, skill_link_resolves_over_home, skill_listing_root, skill_tree_search_root,
+    agent_root_listing, linked_home_skill_folder, owner_only_home_folder,
+    skill_link_resolves_over_home, skill_listing_root, skill_tree_search_root, unadmitted_link,
 };
+
+/// A hidden folder in the agent's home that a content search may still start
+/// from: a skill tree, or the folder where the calling harness saved this
+/// session's tool output. The search walk still screens every file.
+pub(super) fn agent_search_root(target: &str, home_dir: Option<&str>, cwd: Option<&str>) -> bool {
+    skill_tree_search_root(target, home_dir, cwd)
+        || super::claude_session_outputs::own_output_folder(target, home_dir)
+}
 pub(super) use git_metadata::safe_git_entry;
 use options::unsafe_search_value;
 pub(super) use rg::{rg_hidden_whitelist_reason, safe_rg_stdin_arguments};
-pub(super) use rg_exclusions::rg_sensitive_reach_reason;
+pub(super) use rg_exclusions::{rg_excluding_words, rg_sensitive_reach_reason};
 pub(super) use sibling::named_path as sibling_repository_named_file;
 pub(super) use tree::{
     glob_matches_nothing, glob_matches_option_word, key_file_name, listable_spelling,

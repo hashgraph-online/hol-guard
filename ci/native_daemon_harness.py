@@ -11,8 +11,11 @@ from __future__ import annotations
 
 import json
 import os
+import queue
+import signal
 import subprocess
 import tempfile
+import threading
 import time
 from collections.abc import Mapping
 from pathlib import Path
@@ -22,6 +25,7 @@ from ci.gauntlet.host_process import windows_profile_folders
 from codex_plugin_scanner.guard.store import GuardStore
 
 _START_TIMEOUT_SECONDS = 30.0
+_ANNOUNCEMENT_LIMIT = 64 * 1024
 # The daemon gives its start-time hook warm-up this long.
 _HOOK_WARM_TIMEOUT_SECONDS = 60.0
 # Ask the kernel: tests patch ``sys.platform`` while a daemon starts.
@@ -48,6 +52,47 @@ def _stop_with_parent() -> None:
 
     pr_set_pdeathsig = 1
     ctypes.CDLL(None, use_errno=True).prctl(pr_set_pdeathsig, signal.SIGTERM)
+
+
+def _read_announcement(stream: IO[bytes], deadline: float) -> bytes:
+    """Read just one bounded line without letting a silent child hold the launcher."""
+    result: queue.Queue[bytes | None] = queue.Queue(maxsize=1)
+    # Use a duplicate raw descriptor, not BufferedReader.readline in the
+    # worker: stop() may close the original stream without waiting for its lock.
+    fd = os.dup(stream.fileno())
+
+    def read() -> None:
+        line = bytearray()
+        try:
+            while len(line) <= _ANNOUNCEMENT_LIMIT:
+                chunk = os.read(fd, min(4096, _ANNOUNCEMENT_LIMIT + 1 - len(line)))
+                if not chunk:
+                    break
+                end = chunk.find(b"\n")
+                if end >= 0:
+                    line.extend(chunk[: end + 1])
+                    result.put_nowait(bytes(line) if len(line) <= _ANNOUNCEMENT_LIMIT else None)
+                    return
+                line.extend(chunk)
+            result.put_nowait(None)
+        except OSError:
+            result.put_nowait(None)
+        finally:
+            os.close(fd)
+
+    thread = threading.Thread(target=read, name="native-daemon-announcement", daemon=True)
+    try:
+        thread.start()
+    except RuntimeError:
+        os.close(fd)
+        raise
+    try:
+        announcement = result.get(timeout=max(0.0, deadline - time.monotonic()))
+    except queue.Empty as exc:
+        raise TimeoutError("The native daemon did not announce readiness.") from exc
+    if announcement is None or time.monotonic() > deadline:
+        raise TimeoutError("The native daemon did not announce readiness.")
+    return announcement
 
 
 class HookWorkerWarmTimeoutError(RuntimeError):
@@ -82,6 +127,7 @@ class NativeGuardDaemon:
         self.pid = 0
         self._process: subprocess.Popen[bytes] | None = None
         self._log: IO[bytes] | None = None
+        self.requested_stop_completed = False
 
     @property
     def auth_token(self) -> str:
@@ -101,6 +147,7 @@ class NativeGuardDaemon:
 
         if self._process is not None:
             return
+        self.requested_stop_completed = False
         guard_home = self.store.guard_home
         config = launch_configuration(guard_home, self.port, user_home=self.home_dir)
         config["workers"] = self.workers
@@ -144,16 +191,17 @@ class NativeGuardDaemon:
         )
         self._process = process
         assert process.stdin is not None and process.stdout is not None
-        process.stdin.write(line)
-        process.stdin.flush()
         deadline = time.monotonic() + _START_TIMEOUT_SECONDS
-        announced = process.stdout.readline()
-        if not announced or time.monotonic() > deadline:
+        try:
+            process.stdin.write(line)
+            process.stdin.flush()
+            announced = _read_announcement(process.stdout, deadline)
+            facts = json.loads(announced)
+            port, pid = int(facts["port"]), int(facts["pid"])
+            self.port, self.pid = port, pid
+        except (OSError, ValueError, TypeError, KeyError, OverflowError, RuntimeError) as exc:
             self.stop()
-            raise RuntimeError("The native daemon did not start.")
-        facts = json.loads(announced)
-        self.port = int(facts["port"])
-        self.pid = int(facts["pid"])
+            raise RuntimeError("The native daemon did not start.") from exc
 
     def wait_for_hook_worker(self, timeout_seconds: float = _HOOK_WARM_TIMEOUT_SECONDS) -> bool:
         """Wait for the daemon's start-time hook warm-up; True when it built the worker.
@@ -209,6 +257,8 @@ class NativeGuardDaemon:
         if process is None:
             return
         self._process = None
+        self.requested_stop_completed = False
+        was_running = process.poll() is None
         if process.stdin is not None:
             process.stdin.close()
         if os.name != "nt":
@@ -216,10 +266,16 @@ class NativeGuardDaemon:
             # stop` stops it.
             process.terminate()
         try:
-            process.wait(timeout=5)
+            returncode = process.wait(timeout=5)
         except subprocess.TimeoutExpired:
             process.kill()
             process.wait(timeout=5)
+        else:
+            # Cleanup is still useful after an unexpected exit or forced kill,
+            # but neither is evidence that the requested stop finished normally.
+            # On POSIX the production watcher journals and re-raises SIGTERM.
+            expected = 0 if os.name == "nt" else -signal.SIGTERM
+            self.requested_stop_completed = was_running and returncode == expected
         if process.stdout is not None:
             process.stdout.close()
         log = self._log

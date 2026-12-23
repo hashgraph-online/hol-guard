@@ -6,6 +6,72 @@ use serde_json::{json, Value};
 pub(crate) const FEATURE: &str = "native-hook-edge-envelope-v1";
 pub(crate) const SOURCE_ROUTE_FEATURE: &str = "native-hook-edge-source-route-v1";
 pub(crate) const CLIENT_SCHEMA: &str = "guard-hook-edge-client.v1";
+pub(crate) const BASH_FEATURE: &str = "native-bound-bash-envelope-v1";
+pub(crate) const BASH_COMMAND: &str = "bound-bash-envelope";
+
+/// The sink has already applied the tool cwd. Keep the review and execution
+/// payloads identical, using only the environment observed at the sink.
+pub(crate) fn bash_envelope(input: &[u8]) -> Result<Value, String> {
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Request {
+        request_id: String,
+        harness: String,
+        cwd: String,
+        home_dir: String,
+        guard_home: String,
+        execution_environment: Value,
+        snapshot: Value,
+        payload: Value,
+    }
+    let invalid = || "native_bash_envelope_unavailable".to_owned();
+    let mut request: Request = serde_json::from_slice(input).map_err(|_| invalid())?;
+    let payload = request.payload.as_object_mut().ok_or_else(invalid)?;
+    if !matches!(request.harness.as_str(), "pi" | "omp")
+        || request.request_id.is_empty()
+        || payload.get("hook_event_name").and_then(Value::as_str) != Some("PreToolUse")
+        || payload.get("tool_name").and_then(Value::as_str) != Some("bash")
+        || !request.execution_environment.is_object()
+    {
+        return Err(invalid());
+    }
+    let tool = payload
+        .get_mut("tool_input")
+        .and_then(Value::as_object_mut)
+        .ok_or_else(invalid)?;
+    if tool
+        .get("command")
+        .and_then(Value::as_str)
+        .is_none_or(str::is_empty)
+    {
+        return Err(invalid());
+    }
+    tool.remove("cwd");
+    payload.remove("guard_execution_environment");
+    payload.insert("cwd".into(), json!(request.cwd));
+    let mut wire = json!({
+        "schema": CLIENT_SCHEMA,
+        "request_id": request.request_id,
+        "harness": request.harness,
+        "event": "PreToolUse",
+        "raw_payload": payload,
+        "deadline_budget_ms": 5000,
+        "policy_snapshot": {
+            "generation": request.snapshot["generation"],
+            "policy_digest": request.snapshot["policy_digest"],
+            "runtime_identity": request.snapshot["runtime_identity"],
+        },
+        "source": {
+            "cwd": request.cwd,
+            "home_dir": request.home_dir,
+            "guard_home": request.guard_home,
+            "execution_environment": request.execution_environment,
+            "source_ref_external_allowed": false,
+        },
+    });
+    materialize(&mut wire)?;
+    Ok(wire)
+}
 
 pub(crate) fn is_hook_envelope(schema: Option<&str>) -> bool {
     matches!(schema, Some(GUARD_HOOK_ENVELOPE_V2_SCHEMA | CLIENT_SCHEMA))

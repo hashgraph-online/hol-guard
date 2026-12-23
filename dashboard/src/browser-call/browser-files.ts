@@ -1,4 +1,4 @@
-import type { GuardApprovalRequest, GuardBrowserCardV1 } from "../guard-types";
+import type { GuardApprovalRequest, GuardBrowserCardFileV1, GuardBrowserCardV1 } from "../guard-types";
 import { CORE_STRING_LIMIT, recordOf, selectToolInput } from "../mcp-call/mcp-input";
 
 /**
@@ -15,7 +15,16 @@ const CLINE_SERVER_KEYS = ["server", "serverName", "server_name", "mcpServer"] a
 const CLINE_TOOL_KEYS = ["tool", "toolName", "tool_name", "resource"] as const;
 
 /** `cut`: the path is as long as core keeps and ends in an ellipsis, so its end may be missing. */
-export type BrowserFile = { name: string; folder: string | null; looksSensitive: boolean; cut: boolean };
+export type BrowserFile = {
+  name: string;
+  folder: string | null;
+  looksSensitive: boolean;
+  cut: boolean;
+  /** Bytes, when Core read the file. */
+  size?: number | null;
+  /** Core found the file outside the workspace the agent works in. */
+  outside?: boolean;
+};
 /** `moreSensitive` and `moreCut` count the files past the shown ones that look like keys or may be cut. */
 export type BrowserFiles = {
   direction: "sends" | "saves";
@@ -23,6 +32,8 @@ export type BrowserFiles = {
   more: number;
   moreSensitive: number;
   moreCut: number;
+  /** Core listed the files: `moreSensitive` then also counts files outside the workspace. */
+  core?: boolean;
 };
 
 /**
@@ -84,12 +95,61 @@ export function driverArguments(
   return inner !== null && identified ? inner : input;
 }
 
+const STRICT_MARKS = new Set(["secret_shaped", "outside_workspace"]);
+
+function countOrUndefined(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+}
+
+/** The upload file list a Core card carries (BPN-T064); anything malformed is dropped. */
+export function parseCardFiles(detail: Record<string, unknown>): Pick<GuardBrowserCardV1["detail"], "files" | "more_files" | "more_strict_files"> {
+  if (!Array.isArray(detail.files)) return {};
+  const files: GuardBrowserCardFileV1[] = [];
+  for (const entry of detail.files) {
+    const file = recordOf(entry);
+    if (file === null || typeof file.name !== "string" || file.name === "") continue;
+    const size = countOrUndefined(file.size);
+    const strict = typeof file.strict === "string" && STRICT_MARKS.has(file.strict)
+      ? (file.strict as GuardBrowserCardFileV1["strict"])
+      : undefined;
+    files.push({ name: file.name, ...(size === undefined ? {} : { size }), ...(strict === undefined ? {} : { strict }) });
+  }
+  return {
+    files,
+    more_files: countOrUndefined(detail.more_files) ?? 0,
+    more_strict_files: countOrUndefined(detail.more_strict_files) ?? 0,
+  };
+}
+
+/** The files Core listed for an upload, which it read from disk and marked strict. */
+function coreFiles(card: GuardBrowserCardV1): BrowserFiles | null {
+  const files = card.detail.files ?? [];
+  if (files.length === 0) return null;
+  return {
+    direction: "sends",
+    files: files.map((file) => ({
+      ...split(file.name),
+      // Core read the file and its marking is the answer; a name that only looks like a key
+      // file in the workspace is not flagged.
+      looksSensitive: file.strict === "secret_shaped",
+      outside: file.strict === "outside_workspace",
+      size: file.size ?? null,
+    })),
+    more: card.detail.more_files ?? 0,
+    moreSensitive: card.detail.more_strict_files ?? 0,
+    moreCut: 0,
+    core: true,
+  };
+}
+
 /**
  * The files an upload sends or a download saves, read from the live request the
  * way the card reads code it runs. Masked input stays hidden.
  */
 export function browserFiles(item: GuardApprovalRequest, card: GuardBrowserCardV1): BrowserFiles | null {
   if ((card.verb !== "upload" && card.verb !== "download") || card.detail.input_masked) return null;
+  const listed = card.verb === "upload" ? coreFiles(card) : null;
+  if (listed !== null) return listed;
   const input = driverArguments(
     selectToolInput(recordOf(item.action_envelope_json?.raw_payload_redacted)).record,
     item.harness,

@@ -175,7 +175,7 @@ def test_native_offline_previous_caches_pinned_artifacts_and_verifies_executable
     )
     key = restore["with"]["key"]
     for required in (
-        "native-offline-previous-v1-",
+        "native-offline-previous-v2-",
         "runner.arch",
         "steps.previous-platform.outputs.image",
         "steps.previous-platform.outputs.compiler-env",
@@ -189,6 +189,7 @@ def test_native_offline_previous_caches_pinned_artifacts_and_verifies_executable
     assert "restore-keys" not in restore["with"]
     assert build["if"] == PREVIOUS_MISS
     assert build["env"]["RUSTC_WORKSPACE_WRAPPER"] == "sccache"
+    assert build["env"]["HOL_GUARD_BUILD_SHA"] == "${{ env.NATIVE_OFFLINE_PREVIOUS_SHA }}"
     assert "if" not in require
     assert "test -x rust/target/previous-client/release/guard-command-source" in require["run"]
     assert "test -x rust/target/previous-client/release/hol-guard-runtime" in require["run"]

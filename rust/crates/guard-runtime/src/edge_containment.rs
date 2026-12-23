@@ -32,6 +32,7 @@ pub(super) const ROUTED: &str = "routed";
 pub(super) const KEPT: &str = "kept";
 const SINK_ROUTE: &str = "sink";
 const CURSOR: &str = "cursor";
+const OPENCODE: &str = "opencode";
 const ROUTED_REASON: &str = "native_contained_execution_routed";
 /// A review pauses for approval before any containment step.
 const REVIEW_ACTIONS: [&str; 2] = ["review", "require-reapproval"];
@@ -40,22 +41,25 @@ const REVIEW_ACTIONS: [&str; 2] = ["review", "require-reapproval"];
 /// the routed allow when the sink takes the call.
 pub(super) fn attach(envelope: &GuardHookEnvelopeV2, edge: &mut GuardHookEdgeResultV2) {
     let route = edge.containment_route.as_deref().unwrap_or("none");
-    if let Some(answer) = cursor_probe(
-        envelope,
-        &edge.harness,
-        &edge.event_name,
-        route,
-        &edge.result,
-        &mut edge.harness_response,
-    ) {
-        edge.containment_rewrite = Some(answer.to_owned());
-        prove_routed_shape(envelope, edge);
-        return;
-    }
     let custom_block = edge
         .local_cli_rule
         .as_ref()
         .is_some_and(|rule| rule.blocked);
+    // The checked block is already final. A probe must never replace it.
+    if !custom_block {
+        if let Some(answer) = cursor_probe(
+            envelope,
+            &edge.harness,
+            &edge.event_name,
+            route,
+            &edge.result,
+            &mut edge.harness_response,
+        ) {
+            edge.containment_rewrite = Some(answer.to_owned());
+            prove_routed_shape(envelope, edge);
+            return;
+        }
+    }
     edge.containment_rewrite = rewrite(
         envelope,
         &edge.harness,
@@ -196,7 +200,9 @@ fn inputs(
     ContainmentRewriteInputsV1 {
         harness: harness.to_owned(),
         platform: host_platform().to_owned(),
-        bridge: false,
+        // OpenCode's plugin, unlike the harness, applies the rewrite, and
+        // says so on each call it rewrites.
+        bridge: harness == OPENCODE && crate::hook_payload_facts_op::applies_updated_input(payload),
         receipt_only: crate::hook_payload_facts_op::receipt_only(payload),
         event_name: payload_text(&["hook_event_name", "hookEventName"]),
         tool_name: payload_text(&["tool_name", "toolName"]),

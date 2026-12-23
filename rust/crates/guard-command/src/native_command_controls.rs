@@ -233,7 +233,7 @@ impl CompiledNativeCommandControls {
         // which is not the same as a command the controls cannot match. The
         // evidence field stays one value for both, because consumers pin it;
         // this flag carries the difference to the floor below.
-        let mut deadline_expired = false;
+        let mut deadline_expired;
         let mut delegated_failed = false;
         // An administrator disable is a floor the user cannot clear. A check
         // that ran out of time keeps the block when a disabled extension
@@ -243,7 +243,10 @@ impl CompiledNativeCommandControls {
         // the timeout reviewable.
         let admin_disabled = || self.disabled_owner_in_reach(command, tool, packages);
         let (mut batch, unmodeled) = match observed {
-            Ok(observed) => observed,
+            Ok((mut batch, unmodeled)) => {
+                deadline_expired = inner_failure(&mut batch);
+                (batch, unmodeled)
+            }
             Err(error) => {
                 deadline_expired = is_deadline_error(error);
                 (
@@ -412,6 +415,7 @@ impl CompiledNativeCommandControls {
                 &result,
                 &batch,
                 command,
+                deadline,
                 context,
                 environment,
                 enabled_uncertainty,
@@ -505,6 +509,7 @@ impl CompiledNativeCommandControls {
         command: &CanonicalCommandV1,
         observations: &[NativeCommandObservationV1],
         permission_observations: &[NativeCommandPermissionObservationV1],
+        deadline: Option<Instant>,
         context: crate::pretool::PathContext<'_>,
         environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
     ) -> bool {
@@ -515,6 +520,16 @@ impl CompiledNativeCommandControls {
         {
             return false;
         }
+        let Some((observations, permission_observations)) = self.own_matches(
+            command,
+            observations,
+            permission_observations,
+            deadline,
+            context,
+            environment,
+        ) else {
+            return false;
+        };
         let benign: BTreeSet<_> = crate::pretool::benign_command_segments(command, context)
             .into_iter()
             .collect();
@@ -530,7 +545,7 @@ impl CompiledNativeCommandControls {
         // Steps a permission the user enabled covers, as opposed to a proof
         // Guard made itself about the directory the command started in.
         let mut permitted = BTreeSet::new();
-        for observation in observations {
+        for observation in &observations {
             if observation.effective_segment_indexes.is_empty() {
                 continue;
             }
@@ -555,7 +570,7 @@ impl CompiledNativeCommandControls {
         }
         // GitHub permission-only owners run last so they never hide an
         // ungranted rule.
-        let granted = self.github_granted_segments(permission_observations);
+        let granted = self.github_granted_segments(&permission_observations);
         // Grants that read the starting directory (its origin, a relative
         // body file) do not carry past a `cd` later in the list, so the
         // mid-list walk below counts only rules and whole-extension Allow.
@@ -654,6 +669,7 @@ impl CompiledNativeCommandControls {
         &self,
         command: &CanonicalCommandV1,
         observations: &NativeCommandObservationsV1,
+        deadline: Option<Instant>,
         context: crate::pretool::PathContext<'_>,
         environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
     ) -> bool {
@@ -669,6 +685,7 @@ impl CompiledNativeCommandControls {
                 command,
                 &observations.observations,
                 &observations.permission_observations,
+                deadline,
                 context,
                 environment,
             )
@@ -689,6 +706,7 @@ impl CompiledNativeCommandControls {
         &self,
         command: &CanonicalCommandV1,
         observations: &NativeCommandObservationsV1,
+        deadline: Option<Instant>,
         context: crate::pretool::PathContext<'_>,
         environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
     ) -> bool {
@@ -700,7 +718,13 @@ impl CompiledNativeCommandControls {
             || command.segments.iter().all(|segment| {
                 crate::command_compatibility::segment_settles_uncertainty(segment, context)
             }))
-            && self.explicit_allow_covers_command(command, observations, context, environment)
+            && self.explicit_allow_covers_command(
+                command,
+                observations,
+                deadline,
+                context,
+                environment,
+            )
     }
 
     /// Whether an enabled extension names `executable` among the programs it
@@ -757,13 +781,25 @@ mod full_allow;
 mod precedence;
 #[path = "native_command_unmodeled.rs"]
 mod unmodeled;
+/// Whether an unmodelled command's inner check, which keeps the floor and
+/// records its own error, stopped because its deadline passed. The recorded
+/// error becomes the one value consumers pin.
+fn inner_failure(batch: &mut NativeCommandObservationBatchV1) -> bool {
+    let Some(error) = batch.evaluation_error.as_mut() else {
+        return false;
+    };
+    let expired = is_deadline_error(error);
+    "native_command_evaluation_failed".clone_into(error);
+    expired
+}
+
 use floor::{add_authority_repair_hint, evaluation_error_reason, rank, rule_floor, strengthen};
 pub(crate) use floor::{explain_expired_proof, TIMED_OUT_REVIEW_REASON};
 pub(crate) use precedence::settle_with_explicit_allow;
 pub(crate) use unmodeled::{
-    bounds_its_owners, launcher_body, literal_inherited_pythonpath, local_pythonpath,
-    prefix_reads_a_program_file, python_is_builtin_only, python_stdin, unread_file_interpreter,
-    without_local_pythonpath, without_python_timeouts, Handover,
+    behind_launcher_prefix, bounds_its_owners, launcher_body, literal_inherited_pythonpath,
+    local_pythonpath, prefix_reads_a_program_file, python_is_builtin_only, python_stdin,
+    unread_file_interpreter, without_local_pythonpath, without_python_timeouts, Handover,
 };
 pub(crate) use unmodeled::{may_leave_a_link, parameters_only_root_paths};
 

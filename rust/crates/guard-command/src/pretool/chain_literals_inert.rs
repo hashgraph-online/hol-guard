@@ -32,6 +32,8 @@ use quoted::{heredoc_value, printf_value};
 
 #[path = "chain_literals_quoted.rs"]
 mod quoted;
+#[path = "chain_literals_inert_rounds.rs"]
+mod rounds;
 
 /// Absent root of the temporary-path stand-in.
 const TEMPORARY_ROOT: &str = "/hol-guard-substituted";
@@ -54,32 +56,7 @@ const DATE_CONVERSIONS: &str = "FHMSTYdjmsuwy";
 /// refuses its text as a command of its own, or a temporary path could be
 /// steered (`TMPDIR`) or climbed out of (`..`).
 pub(crate) fn project(command: &str, allowed: impl Fn(&str) -> bool) -> Option<String> {
-    project_with(command, &allowed, MAX_ASSIGNMENTS)
-}
-
-/// [`project`], reading up to `budget` standalone assignments of a
-/// substitution out of the chain when the chain does not project as written
-/// (see the `assigned` module).
-fn project_with(command: &str, allowed: &dyn Fn(&str) -> bool, budget: usize) -> Option<String> {
-    if let Some(projected) = project_direct(command, allowed) {
-        return Some(projected);
-    }
-    if budget == 0
-        || command.len() > MAX_COMMAND_CHARS
-        || command
-            .chars()
-            .any(|c| c.is_control() && !matches!(c, '\t' | '\n'))
-    {
-        return None;
-    }
-    let inlined = assigned::inline_one(command)?;
-    if !allowed(&inlined.judged) {
-        return None;
-    }
-    match substitution_spans(&inlined.text) {
-        Some((spans, _)) if spans.is_empty() => Some(inlined.text),
-        _ => project_with(&inlined.text, allowed, budget - 1),
-    }
+    rounds::project_with(command, &allowed, MAX_ASSIGNMENTS)
 }
 
 fn project_direct(command: &str, allowed: &dyn Fn(&str) -> bool) -> Option<String> {
@@ -150,10 +127,12 @@ fn project_direct(command: &str, allowed: &dyn Fn(&str) -> bool) -> Option<Strin
             _ => ("`", "`"),
         };
         // A `gh api` endpoint slot is one double-quoted word, where `?` and
-        // `&` in a query are literal and match nothing.
+        // `&` in a query are literal and match nothing. The same holds for a
+        // whole quoted word a print shows.
         if substitution.start < cursor
             || (patterned_word(&patterned, substitution)
-                && !display::gh_endpoint::endpoint_slot(&masked, &substitutions, substitution))
+                && !display::gh_endpoint::endpoint_slot(&masked, &substitutions, substitution)
+                && !display::printed_word(&masked, &substitutions, substitution))
         {
             return None;
         }
@@ -179,7 +158,10 @@ fn project_direct(command: &str, allowed: &dyn Fn(&str) -> bool) -> Option<Strin
                         if inner.trim() != substitution.body {
                             return None;
                         }
-                        let value = match stand_in(&substitution.body) {
+                        // A count arithmetic reads is a number (`display::arithmetic`).
+                        let counted =
+                            display::arithmetic::stand_in(&masked, &substitutions, substitution);
+                        let value = match counted.or_else(|| stand_in(&substitution.body)) {
                             // The message of the last commit, printed by Git
                             // into the message slot of a new one (`commit_message`).
                             _ if message && commit_message::logged_message(&substitution.body) => {
@@ -188,24 +170,7 @@ fn project_direct(command: &str, allowed: &dyn Fn(&str) -> bool) -> Option<Strin
                             // A lookup can print nothing; only a Git command reads
                             // a missing revision as the same kind of operation.
                             Some(value)
-                                if (value != git_value::COMMIT_VALUE
-                                    || (git_value::in_git_command(
-                                        &masked,
-                                        &substitutions,
-                                        substitution.start,
-                                    ) && git_value::standalone(&masked, substitution)))
-                                    && (value != line_number::LINE_VALUE
-                                        || line_number::opens_sed_range(
-                                            &masked,
-                                            &substitutions,
-                                            substitution,
-                                        ))
-                                    && (value != gh_id::ID_VALUE
-                                        || gh_id::id_slot(
-                                            &masked,
-                                            &substitutions,
-                                            substitution,
-                                        )) =>
+                                if slot_reads(value, &masked, &substitutions, substitution) =>
                             {
                                 value
                             }
@@ -228,33 +193,18 @@ fn project_direct(command: &str, allowed: &dyn Fn(&str) -> bool) -> Option<Strin
                             {
                                 display::DISPLAY_VALUE
                             }
-                            _ => return None,
+                            // A value that only narrows a read (`read_value`).
+                            _ => read_value::stand_in(&masked, &substitutions, substitution)?,
                         };
-                        (value.to_owned(), substitution.body.clone(), false)
+                        let judged = display::entered::judged(&masked, substitution, value);
+                        (value.to_owned(), judged, false)
                     }
                 },
             };
-        // A lookup can print nothing; only a Git command reads a missing
-        // revision as the same kind of operation.
-        if value == git_value::COMMIT_VALUE
-            && !(git_value::in_git_command(&masked, &substitutions, substitution.start)
-                && git_value::standalone(&masked, substitution))
-        {
-            return None;
-        }
-        // A heredoc that holds `1` prints exactly that; only the lookup's
+        // A heredoc that holds `1` prints exactly that; only a lookup's
         // stand-in depends on the place it fills.
-        if !heredoc
-            && value == line_number::LINE_VALUE
-            && !line_number::opens_sed_range(&masked, &substitutions, substitution)
-        {
-            return None;
-        }
-        // Only the first operand of `gh <noun> <verb>` reads every value the
-        // id lookup can print as an id (`gh_id`).
-        if !heredoc
-            && value == gh_id::ID_VALUE
-            && !gh_id::id_slot(&masked, &substitutions, substitution)
+        if (!heredoc || value == git_value::COMMIT_VALUE)
+            && !slot_reads(&value, &masked, &substitutions, substitution)
         {
             return None;
         }
@@ -282,8 +232,9 @@ fn project_direct(command: &str, allowed: &dyn Fn(&str) -> bool) -> Option<Strin
     // too; so must the one a bare `rev-parse` that misses prints into, in
     // every combination with the other lookups.
     judged.extend(readings.others()?);
-    // A substitution the scan did not delimit is still in the text.
-    if shell.contains("$(") || shell.contains('`') {
+    // A substitution the scan did not delimit is still in the text; a `$((`
+    // left is arithmetic whose substitutions the scan did delimit.
+    if shell.replace("$((", "").contains("$(") || shell.contains('`') {
         return None;
     }
     if temporary
@@ -378,12 +329,33 @@ fn patterned_word(chars: &[char], substitution: &ShellCommandSubstitution) -> bo
         .any(|c| matches!(c, '*' | '?' | '[' | '{'))
 }
 
+/// Whether the place `substitution` fills reads every value its lookup can
+/// print, nothing included, as it reads the stand-in `value`.
+fn slot_reads(
+    value: &str,
+    chars: &[char],
+    spans: &[ShellCommandSubstitution],
+    substitution: &ShellCommandSubstitution,
+) -> bool {
+    match value {
+        git_value::COMMIT_VALUE => {
+            git_value::in_git_command(chars, spans, substitution.start)
+                && git_value::standalone(chars, substitution)
+        }
+        line_number::LINE_VALUE => line_number::opens_sed_range(chars, spans, substitution),
+        gh_id::ID_VALUE => gh_id::id_slot(chars, spans, substitution),
+        process_id::ID_VALUE => process_id::id_slot(chars, spans, substitution),
+        _ => true,
+    }
+}
+
 /// The stand-in for a substitution body that is one simple value-producing
 /// command with literal arguments.
 fn stand_in(body: &str) -> Option<&'static str> {
     if let Some(value) = git_value::stand_in(body)
         .or_else(|| line_number::stand_in(body))
         .or_else(|| gh_id::stand_in(body))
+        .or_else(|| process_id::stand_in(body))
     {
         return Some(value);
     }
@@ -469,12 +441,23 @@ mod display;
 
 #[path = "chain_literals_git_value.rs"]
 mod git_value;
+pub(crate) use git_value::listing::{commit_listing, line_filter, stages as listing_stages};
 
 #[path = "chain_literals_line_number.rs"]
 mod line_number;
 
 #[path = "chain_literals_gh_id.rs"]
 mod gh_id;
+#[path = "chain_literals_listed_files.rs"]
+pub(super) mod listed_files;
+
+#[path = "chain_literals_process_id.rs"]
+mod process_id;
+
+#[path = "chain_literals_read_value.rs"]
+mod read_value;
+#[path = "chain_literals_shell_pid.rs"]
+pub(super) mod shell_pid;
 
 #[path = "chain_literals_temp_cd.rs"]
 pub(crate) mod temp_cd;
@@ -482,6 +465,10 @@ pub(crate) mod temp_cd;
 #[cfg(test)]
 #[path = "chain_literals_inert_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "chain_literals_display_whole_tests.rs"]
+mod display_whole_tests;
 
 #[cfg(test)]
 #[path = "chain_literals_gh_text_tests.rs"]

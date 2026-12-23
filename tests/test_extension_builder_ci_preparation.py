@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import runpy
 import shutil
 import subprocess
 import sys
@@ -369,3 +370,39 @@ def test_native_builds_stage_shared_trust_before_compilation(workflow_name, job_
         assert "if" not in steps[trust]
         assert "continue-on-error" not in steps[trust]
     assert "continue-on-error" not in steps[setup]
+
+
+def test_installed_windows_discovery_shards_cover_each_fixture_once():
+    verifier = ROOT / "scripts/ci/verify_extension_builder_install.py"
+    shards = runpy.run_path(str(verifier))["DISCOVERY_SHARDS"]
+    jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))["jobs"]
+    job = jobs["windows-installed-discovery"]
+    assert [*shards, "mcp-retirement"] == job["strategy"]["matrix"]["discovery-shard"]
+    steps = {step.get("name"): step for step in job["steps"]}
+    discovery = steps["Check installed Windows discovery and replay"]
+    retirement = steps["Prove installed Windows current and prior stable MCP relays"]
+    assert discovery["if"] == "matrix.discovery-shard != 'mcp-retirement'"
+    assert retirement["if"] == "matrix.discovery-shard == 'mcp-retirement'"
+    assert "continue-on-error" not in retirement
+    assert "test_installed_mcp_relay_uses_real_native_decisions" in retirement["run"]
+    assert "test_windows_installed_mcp_session_watchdog_retires_child" in retirement["run"]
+    assert job["needs"] == ["plan", "windows-installed-wheel"]
+    required = next(job for job in jobs.values() if job.get("name") == "hol-guard / required")
+    assert {"windows-installed-discovery", "windows-installed-wheel", "cross-platform"} <= set(required["needs"])
+    labels = [label for members in shards.values() for label in members]
+    assert len(labels) == len(set(labels))
+    assert set(labels) == {
+        "cli",
+        "help",
+        "click",
+        "oclif-colon",
+        "oclif-space",
+        "mcp",
+        "cli-schema",
+        "cli-reviewed",
+        "click-shape",
+        "mcp-shape",
+        "mcp-replay-binding",
+        "large-transport",
+    }
+    assert "mcp-replay-binding" in shards["mcp"]

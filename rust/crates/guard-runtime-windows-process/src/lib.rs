@@ -32,6 +32,8 @@ mod registry;
 #[cfg(windows)]
 mod secure_storage;
 #[cfg(windows)]
+mod socket_io;
+#[cfg(windows)]
 mod trusted_directories;
 #[cfg(all(test, windows))]
 #[path = "../../../test_support/unique_nanos.rs"]
@@ -40,13 +42,14 @@ mod unique_nanos;
 mod windows;
 
 #[cfg(windows)]
-pub use windows::ManagedChild;
-#[cfg(windows)]
 pub use windows::{
     attach_suspended_process, capture_managed_child, capture_owned_child, capture_pipes,
-    disinherit_standard_handles, CaptureCommand, CapturePipes, CapturedOutput, ChildJobGuard,
-    ChildTree, ChildTreeOptions, InheritWindow, ResourceLimits, CHILD_TREE_CREATION_FLAGS,
+    disinherit_standard_handles, spawn_contained_file_child, spawn_contained_output_child,
+    CaptureCommand, CapturePipes, CapturedOutput, ChildJobGuard, ChildTree, ChildTreeOptions,
+    InheritWindow, ResourceLimits, CHILD_TREE_CREATION_FLAGS,
 };
+#[cfg(windows)]
+pub use windows::{spawn_owned_browser_child, ManagedChild};
 
 #[cfg(windows)]
 pub use windows::{
@@ -65,6 +68,8 @@ pub use windows::{
 
 #[cfg(windows)]
 pub use boot_environment::{boot_identifier, tick_count_ms};
+#[cfg(windows)]
+pub use socket_io::cancel_socket_io;
 
 #[cfg(windows)]
 pub use console_input::with_raw_console_input;

@@ -25,6 +25,7 @@ mod label_sentence;
 mod line_view;
 mod masked_value;
 mod match_spans;
+mod number_token;
 mod path_segment;
 mod payment_key;
 mod prose_answer_value;
@@ -32,6 +33,7 @@ mod punctuation_value;
 mod reference_value;
 mod reserved_host_query;
 mod result_pass;
+mod search_hit_location;
 mod self_named_value;
 mod source_annotation;
 mod status_value;
@@ -444,8 +446,11 @@ fn is_sample(
             || typed_parameter::is_typed_parameter(matched, rest_of_line)
             || self_named_value::is_self_named(matched, rest_of_line)
             || (!continued && status_value::is_status_value(matched))
+            || (!continued
+                && number_token::is_number_token(matched, line.line_before(), rest_of_line))
             || result_pass::is_result_pass(matched)
             || finding_location::is_finding_location(matched, preceding, rest_of_line)
+            || search_hit_location::is_search_hit_prefix(matched, preceding, rest_of_line)
             || format_placeholder::is_format_placeholder(matched, line)
             || case_label::is_case_outcome(matched, rest_of_line)
             || (!continued && label_sentence::is_sentence_for_label(matched, preceding))

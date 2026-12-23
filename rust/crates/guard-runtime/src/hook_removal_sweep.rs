@@ -12,15 +12,14 @@
 //!   pruned payload; anything else is refused as `rewrite_not_lossless`.
 //! - A symlinked config is reported, never edited through the link.
 
-use std::fs::{self, OpenOptions};
-use std::io::{Read, Write};
+use std::fs;
+use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 
 use serde::Deserialize;
 use serde_json::{json, Value};
 use toml_edit::DocumentMut;
 
-use crate::encrypted_secret_store::random_bytes;
 use crate::hook_removal_prune::{
     prune_document, prune_guard_hooks, same, table_value, write_indented,
 };
@@ -30,6 +29,7 @@ const SCHEMA: &str = "hook-removal-sweep.v1";
 const REINSTALL_COMMAND: &str = "hol-guard install --all";
 pub(crate) const DISCOVERY_FEATURE: &str = "native-hook-removal-discovery-v1";
 pub(crate) const PLAN_FEATURE: &str = "native-hook-removal-plan-v1";
+pub(crate) const POST_STATE_FEATURE: &str = "native-hook-removal-post-state-v1";
 pub(crate) const REPORT_FEATURE: &str = "native-hook-removal-report-v1";
 pub(crate) const FULL_REPORT_FEATURE: &str = "native-hook-removal-full-report-v1";
 pub(crate) const FINISH_REPORT_FEATURE: &str = "native-hook-removal-finish-report-v1";
@@ -49,9 +49,15 @@ struct Request {
     roots: Vec<String>,
     scope: Option<HarnessScope>,
     plan: Option<plan::PlanRequest>,
+    start: Option<plan::preflight::Start>,
     report: Option<plan::ReportRequest>,
     finish_report: Option<plan::FinishReport>,
+    report_check: Option<progress::report_check::Check>,
+    next_target: Option<progress::Progress>,
+    target_answer: Option<Value>,
     summary: Option<summary::Report>,
+    control: Option<control::Control>,
+    controller: Option<controller::Controller>,
     #[serde(default)]
     path: Option<String>,
     #[serde(default)]
@@ -170,10 +176,21 @@ fn absolute(value: &str) -> Result<PathBuf, String> {
 
 fn answer(request: &Request) -> Result<Value, String> {
     if request.schema != SCHEMA
-        || request.plan.is_some() != matches!(request.op.as_str(), "plan" | "preflight")
+        || request.plan.is_some()
+            != matches!(request.op.as_str(), "plan" | "preflight" | "post-state")
+        || (request.start.is_some() && (request.op != "preflight" || request.dry_run))
         || request.report.is_some() != (request.op == "report")
         || request.finish_report.is_some() != (request.op == "finish-report")
+        || request.report_check.is_some() != (request.op == "check-report")
+        || request.next_target.is_some() != (request.op == "next-target")
+        || (request.target_answer.is_some() && request.next_target.is_none())
         || request.summary.is_some() != (request.op == "render-summary")
+        || request.control.is_some() != (request.op == "control")
+        || request.controller.is_some()
+            != matches!(
+                request.op.as_str(),
+                "run-workflow" | "run-workflow-local" | "recover-workflow"
+            )
         || (request.scope.is_some()
             && (!matches!(
                 request.op.as_str(),
@@ -194,17 +211,53 @@ fn answer(request: &Request) -> Result<Value, String> {
             backup::finalize(request)
         }
         _ if request.has_backup_fields() => Err(invalid()),
+        "offline-reports"
+            if request.path.is_none()
+                && request.candidates.is_empty()
+                && request.roots.is_empty()
+                && !request.dry_run =>
+        {
+            Ok(plan::preflight::offline_reports())
+        }
         "render-summary" => summary::answer(request),
-        "plan" | "preflight" | "report" | "finish-report"
+        "control" => control::answer(request),
+        "run-workflow" | "run-workflow-local" | "recover-workflow"
+            if request.path.is_none()
+                && request.candidates.is_empty()
+                && request.roots.is_empty()
+                && !request.dry_run =>
+        {
+            let controller = request.controller.as_ref().ok_or_else(invalid)?;
+            match request.op.as_str() {
+                "run-workflow" => controller.run(false),
+                "run-workflow-local" => controller.run(true),
+                _ => controller.recover(),
+            }
+        }
+        "next-target"
+            if request.path.is_none()
+                && request.candidates.is_empty()
+                && request.roots.is_empty()
+                && !request.dry_run =>
+        {
+            request
+                .next_target
+                .as_ref()
+                .ok_or_else(invalid)?
+                .target_request(request.target_answer.as_ref())
+        }
+        "plan" | "preflight" | "post-state" | "report" | "finish-report" | "check-report"
             if request.path.is_none()
                 && request.candidates.is_empty()
                 && request.roots.is_empty()
                 && (!request.dry_run || request.op == "preflight") =>
         {
-            if let Some(finish) = &request.finish_report {
+            if let Some(check) = &request.report_check {
+                check.verify()
+            } else if let Some(finish) = &request.finish_report {
                 plan::finish(finish)
             } else if let Some(plan) = &request.plan {
-                plan::answer(plan, (request.op == "preflight").then_some(request.dry_run))
+                plan::answer(plan, request)
             } else {
                 plan::report(request.report.as_ref().ok_or_else(invalid)?)
             }
@@ -268,47 +321,9 @@ fn sweep_results<'a>(
         }))
 }
 
-/// Existing candidates with a sweepable suffix, split into regular files
-/// inside a root and symlinks, each kept once in request order. The last
-/// result records a filesystem error that prevented checking the scope.
-fn split_candidates(candidates: Candidates, roots: &[PathBuf]) -> (Candidates, Candidates, bool) {
-    let mut incomplete = false;
-    let roots: Vec<PathBuf> = roots
-        .iter()
-        .filter_map(|root| match fs::canonicalize(root) {
-            Ok(resolved) => Some(resolved),
-            Err(error) => {
-                incomplete |= error.kind() != std::io::ErrorKind::NotFound;
-                None
-            }
-        })
-        .collect();
-    let mut files: Candidates = Vec::new();
-    let mut links: Candidates = Vec::new();
-    for (text, path) in candidates {
-        let sweepable = matches!(
-            path.extension().and_then(|suffix| suffix.to_str()),
-            Some("json" | "toml")
-        );
-        let seen = files.iter().chain(&links).any(|(_, known)| *known == path);
-        if !sweepable || seen {
-            continue;
-        }
-        match fs::symlink_metadata(&path) {
-            Ok(metadata) if metadata.file_type().is_symlink() => links.push((text, path)),
-            Ok(metadata) if metadata.is_file() => match fs::canonicalize(&path) {
-                Ok(resolved) if roots.iter().any(|root| resolved.starts_with(root)) => {
-                    files.push((text, path));
-                }
-                Err(_) => incomplete = true,
-                Ok(_) => {}
-            },
-            Err(error) if error.kind() != std::io::ErrorKind::NotFound => incomplete = true,
-            _ => {}
-        }
-    }
-    (files, links, incomplete)
-}
+#[path = "hook_removal_candidates.rs"]
+mod candidates;
+use candidates::split_candidates;
 
 struct SweepResult<'a> {
     path: &'a str,
@@ -461,46 +476,20 @@ fn render(config: Config, pruned: &PyVal, removed: usize) -> Option<String> {
     }
 }
 
-/// Write `bytes` beside `path` and rename it over the original, keeping the
-/// original's permissions.
-fn replace(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let metadata = fs::symlink_metadata(path)?;
-    let parent = path.parent().ok_or(std::io::ErrorKind::InvalidInput)?;
-    let name = path
-        .file_name()
-        .ok_or(std::io::ErrorKind::InvalidInput)?
-        .to_string_lossy();
-    let temporary = parent.join(format!(".{name}.{}.tmp", hex::encode(random_bytes(8))));
-    let result = write_temporary(&temporary, bytes, metadata.permissions())
-        .and_then(|()| fs::rename(&temporary, path));
-    if result.is_err() {
-        let _ = fs::remove_file(&temporary);
-    }
-    result
-}
-
-fn write_temporary(
-    temporary: &Path,
-    bytes: &[u8],
-    permissions: fs::Permissions,
-) -> std::io::Result<()> {
-    let mut options = OpenOptions::new();
-    options.write(true).create_new(true);
-    // Owner-only until the rewrite is complete, as `mkstemp` created it.
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    let mut file = options.open(temporary)?;
-    file.write_all(bytes)?;
-    file.sync_all()?;
-    drop(file);
-    fs::set_permissions(temporary, permissions)
-}
-
 #[path = "hook_removal_backup.rs"]
 mod backup;
+#[path = "hook_removal_control.rs"]
+pub(crate) mod control;
+#[path = "hook_removal_controller.rs"]
+pub(crate) mod controller;
+#[path = "hook_removal_sweep_replace.rs"]
+mod replacement;
+use replacement::replace;
 #[path = "hook_removal_plan.rs"]
 mod plan;
-pub(crate) use plan::{preflight::FEATURE as PREFLIGHT_FEATURE, PlanRequest};
+pub(crate) use plan::{
+    preflight::FEATURE as PREFLIGHT_FEATURE, preflight::START_FEATURE, PlanRequest,
+};
 #[path = "hook_removal_progress.rs"]
 pub(crate) mod progress;
 #[path = "hook_removal_scoped.rs"]

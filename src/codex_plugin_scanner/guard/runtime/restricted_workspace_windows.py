@@ -25,11 +25,12 @@ from pathlib import Path
 
 from ..native_restricted_pytest import restricted_native
 from .contained_authority import settled_authority
+from .contained_test_request import workspace_evidence
 from .contained_wrapper import bounded_output, output_filter
 from .host_steps import run_git_on_host
 from .restricted_pytest_model import PYTEST_READ_ONLY_PROFILE_VERSION, RestrictedPytestError
 from .restricted_pytest_sandbox import _run_backend_process
-from .restricted_workspace import WORKSPACE_PROFILE, WORKSPACE_PUBLISH_REASON, _reject, receipt_matches
+from .restricted_workspace import WORKSPACE_PROFILE, _reject
 from .restricted_workspace_windows_scratch import in_temporary_folder, report_only, report_status
 
 # The runner stages a private copy of the root before the run's own deadline
@@ -230,12 +231,7 @@ def _host_step(
     ):
         raise _reject("Invalid workspace sandbox plan.")
     response = settled_authority(authorize, {**payload, "tool_input": {**tool_input, "command": text}})
-    if (
-        not isinstance(response, Mapping)
-        or response.get("decision") != "allow"
-        or response.get("policy_action") not in _HOST_STEP_POLICY
-        or response.get("observe_mode") is True
-    ):
+    if workspace_evidence("windows_reader", response) != "allow":
         raise _reject("Guard could not prove the host step on its own; it did not run.")
     # `git status | tail -4`: the filters read the step's output, as a run's.
     filtered = output_filter(step.get("output"))
@@ -255,9 +251,6 @@ def _host_step(
     return status if filtered is None else filtered.ended(status)
 
 
-# An installed policy that only warns about a command still lets it run on its
-# own, so a step it warns about runs too; anything stricter stops the step.
-_HOST_STEP_POLICY = frozenset({"allow", "warn"})
 # The readers the planner may hand over as host steps, beside Git.
 _HOST_PROGRAMS = frozenset({"git", "cat", "grep", "head", "ls", "printf", "rg", "sed", "tail", "wc"})
 _PLAIN = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_./:=@%+,-")
@@ -475,9 +468,8 @@ def run_windows_chain(
 ) -> int | None:
     """Run the command list the workspace receipt names, or `None` when native
     authority reads no list there and the caller's other routes apply."""
-    if sys.platform != "win32" or not receipt_matches(first_receipt):
-        return None
-    if first_receipt.get("reason") == WORKSPACE_PUBLISH_REASON:
+    first_receipt = dict(first_receipt)
+    if sys.platform != "win32" or workspace_evidence("chain", first_receipt) != "sandbox":
         return None
     tool_input = payload.get("tool_input")
     if not isinstance(tool_input, dict) or not isinstance(tool_input.get("command"), str):
@@ -490,11 +482,10 @@ def run_windows_chain(
         raise _reject("Invalid workspace sandbox plan.")
     # A second receipt taken after planning must still bind the same evidence.
     second = settled_authority(authorize, payload)
-    if not receipt_matches(second) or not isinstance(second, Mapping):
+    result = workspace_evidence("recheck", second, first=first_receipt)
+    if result == "reject":
         raise _reject("Guard could not re-authorize this workspace sandbox execution.")
-    if second.get("command_binding_digest") != first_receipt.get("command_binding_digest") or (
-        second.get("reason") == WORKSPACE_PUBLISH_REASON
-    ):
+    if result != "same":
         raise _reject("The command evidence changed before launch.")
     current = Path(str(planned["root"]))
     status = 0

@@ -129,7 +129,7 @@ impl Service {
         let observation_reset = match &request {
             WorkspaceRequest::Refresh { scope_id }
             | WorkspaceRequest::Withdraw { scope_id, .. }
-            | WorkspaceRequest::Revoke { scope_id } => Some(Some(scope_id.clone())),
+            | WorkspaceRequest::Revoke { scope_id, .. } => Some(Some(scope_id.clone())),
             WorkspaceRequest::Clear
             | WorkspaceRequest::ForgetSaved
             | WorkspaceRequest::ForgetHistory => Some(None),
@@ -161,11 +161,16 @@ impl Service {
                 )
                 .map(network_workspace_result),
             #[cfg(feature = "agent_network_mls")]
-            WorkspaceRequest::ApproveNetworkContextSend { scope_id, envelope } => engine
+            WorkspaceRequest::ApproveNetworkContextSend {
+                scope_id,
+                recipient_uaid,
+                envelope,
+            } => engine
                 .approve_network_context_send(
                     runtime,
                     &scope_id,
                     network_policy.ok_or(guard_context_assistance::RuntimeError::ScopeDenied)?,
+                    &recipient_uaid,
                     *envelope,
                 )
                 .map(network_workspace_result),

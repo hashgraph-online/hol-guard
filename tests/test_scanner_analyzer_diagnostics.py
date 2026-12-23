@@ -15,6 +15,44 @@ FIXTURES = Path(__file__).parent / "fixtures"
 PRIVATE_DIAGNOSTIC = "private analyzer diagnostic"
 
 
+@pytest.mark.parametrize(
+    "override",
+    [
+        {"status": "interrupted"},
+        {"status": "skipped"},
+        {"targets_scanned": True},
+        {"skipped_inputs": "false"},
+        {"analyzer_gaps": {}},
+        {"analyzers_used": []},
+        {"analyzers_used": [None]},
+    ],
+)
+def test_inconsistent_subprocess_coverage_retains_real_findings(override):
+    payload = {
+        "status": "enabled",
+        "message": PRIVATE_DIAGNOSTIC,
+        "analyzers_used": ["yara"],
+        "analyzer_gaps": [],
+        "targets_scanned": 1,
+        "skipped_inputs": False,
+        "findings": [
+            {
+                "rule_id": "CISCO-MCP-SCRIPT-INJECTION",
+                "severity": "high",
+                "description": PRIVATE_DIAGNOSTIC,
+                "line_number": False,
+            }
+        ],
+        **override,
+    }
+    summary = cisco_mcp_scanner._summary_from_payload(payload)
+    assert "invalid-report" in summary.analyzer_gaps
+    assert summary.findings_by_severity["high"] == 1
+    assert summary.findings[0].line_number is None
+    assert "startup call" in summary.findings[0].description
+    assert PRIVATE_DIAGNOSTIC not in repr(summary)
+
+
 def test_mcp_loader_failure_withholds_diagnostics(monkeypatch, tmp_path):
     (tmp_path / ".mcp.json").write_text("{}", encoding="utf-8")
 

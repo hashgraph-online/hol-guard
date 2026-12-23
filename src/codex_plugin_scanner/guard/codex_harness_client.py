@@ -24,11 +24,16 @@ from .codex_hook_manifest import CodexHookManifestSpec
 from .config import MAX_APPROVAL_WAIT_TIMEOUT_SECONDS, load_guard_config, resolve_guard_home
 from .harness_context import HarnessContext
 from .native_harness_client import ask
+from .native_runtime import _installed_package_root
 
 if TYPE_CHECKING:
     from .runtime_transition import TransitionFile
 
-_MANAGED_HOOK_TIMEOUT_GRACE_SECONDS = 5
+# Five seconds for the hook to start and answer, plus the 20 s before the hook's
+# own deadline at which the native bridge ends the browser wait so its deny
+# reaches Codex in time. Without that margin the wait would fall short of the
+# configured approval wait.
+_MANAGED_HOOK_TIMEOUT_GRACE_SECONDS = 25
 _LIVE_STATE_TIMEOUT_SECONDS = 10.0
 # A spent budget still needs the runtime to read the files and decide.
 _LIVE_STATE_MIN_SECONDS = 5.0
@@ -177,11 +182,9 @@ def raise_untrusted(untrusted: object) -> None:
 
 def codex_install_facts(context: HarnessContext) -> dict[str, object]:
     """What the runtime's Codex install and uninstall cannot read: this launch and the installed package's root."""
-    from . import codex_hook_self_binding
-
     return {
         "launch": _launch_facts(context),
-        "package_root": str(codex_hook_self_binding.install_package_root()),
+        "package_root": str(_installed_package_root()),
     }
 
 

@@ -67,6 +67,7 @@ pub(super) fn option_values<'a>(
     option_names: &BTreeSet<String>,
     ordered_options: &[String],
     cluster_options_with_values: &BTreeSet<String>,
+    skip_other_values: bool,
 ) -> Vec<&'a str> {
     let mut values = Vec::new();
     let mut index = 0;
@@ -77,10 +78,10 @@ pub(super) fn option_values<'a>(
             .find(|option| argument.starts_with(option.as_str()));
         let clustered_match = clustered_short_value(argument, cluster_options_with_values);
         let Some(matched_option) = matched_option else {
-            if let Some((option, value)) = clustered_match {
-                if option_names.contains(&option) {
+            if let Some((option, value)) = &clustered_match {
+                if option_names.contains(option) {
                     if !value.is_empty() {
-                        values.push(value);
+                        values.push(*value);
                     } else if let Some(value) = arguments.get(index + 1) {
                         values.push(value);
                         index += 2;
@@ -88,7 +89,13 @@ pub(super) fn option_values<'a>(
                     }
                 }
             }
-            index += 1;
+            let takes_next = cluster_options_with_values.contains(argument)
+                || clustered_match.is_some_and(|(_, value)| value.is_empty());
+            index += if skip_other_values && takes_next {
+                2
+            } else {
+                1
+            };
             continue;
         };
         if argument == matched_option {
@@ -162,21 +169,84 @@ fn clustered_short_value<'a>(
 }
 
 pub(super) fn split_option_setting(value: &str) -> Result<(String, String), &'static str> {
+    // OpenSSH reads the keyword up to the first whitespace or `=`, then
+    // accepts one optional `=` surrounded by whitespace before the argument,
+    // so `SetEnv NAME=value` and `ControlPersist = 10m` keep their keyword.
     let normalized = python_trim(value);
-    let (key, setting) = if let Some(parts) = normalized.split_once('=') {
-        parts
-    } else if let Some((index, character)) = normalized
+    let key_end = normalized
         .char_indices()
-        .find(|(_, character)| python_is_whitespace(*character))
-    {
-        (
-            &normalized[..index],
-            &normalized[index + character.len_utf8()..],
-        )
-    } else {
-        (normalized, "")
-    };
-    Ok((lowercase(key)?, lowercase(python_trim(setting))?))
+        .find(|(_, character)| *character == '=' || python_is_whitespace(*character))
+        .map_or(normalized.len(), |(index, _)| index);
+    let key = &normalized[..key_end];
+    let mut setting = python_trim(&normalized[key_end..]);
+    if let Some(rest) = setting.strip_prefix('=') {
+        setting = python_trim(rest);
+    }
+    // OpenSSH strips one pair of quotes around an argument, so
+    // `ControlPersist = "no"` means the same as `ControlPersist no`.
+    for quote in ['"', '\''] {
+        if setting.len() >= 2 && setting.starts_with(quote) && setting.ends_with(quote) {
+            setting = &setting[1..setting.len() - 1];
+            break;
+        }
+    }
+    Ok((lowercase(key)?, lowercase(setting)?))
+}
+
+/// The option region of an OpenSSH-style command line and the flags in it.
+///
+/// The region is everything before the second operand: the client parses
+/// options before the destination and again right after it, then stops at
+/// the first word of the remote command, so a word inside that command never
+/// changes what the client does. Flags are collected in the same pass that
+/// finds the region, so a value consumed by a short-option cluster such as
+/// the login name in `-vl -G` is never read as a flag.
+pub(super) fn option_region(
+    arguments: &[String],
+    options_with_values: &BTreeSet<String>,
+) -> (BTreeSet<String>, usize) {
+    let mut flags = BTreeSet::new();
+    let mut operands = 0;
+    let mut index = 0;
+    while index < arguments.len() {
+        let argument = &arguments[index];
+        if argument == "--" {
+            return (flags, index);
+        }
+        if !argument.starts_with('-') || argument == "-" {
+            operands += 1;
+            if operands == 2 {
+                return (flags, index);
+            }
+            index += 1;
+            continue;
+        }
+        flags.insert(argument.clone());
+        let option_name = argument.split('=').next().unwrap_or("");
+        if argument.contains('=') {
+            flags.insert(option_name.to_owned());
+        }
+        let mut takes_next = options_with_values.contains(option_name) && !argument.contains('=');
+        if !argument.starts_with("--") && argument.chars().nth(2).is_some() {
+            // A short-option cluster ends at its first value-taking option.
+            // That option reads the rest of the word, or the next word when
+            // it is the final character.
+            for (offset, character) in argument.char_indices().skip(1) {
+                if !python_is_alphanumeric(character) {
+                    continue;
+                }
+                let flag = format!("-{character}");
+                let takes_value = options_with_values.contains(&flag);
+                flags.insert(flag);
+                if takes_value {
+                    takes_next = offset + character.len_utf8() == argument.len();
+                    break;
+                }
+            }
+        }
+        index += if takes_next { 2 } else { 1 };
+    }
+    (flags, arguments.len())
 }
 
 pub(crate) fn present_flags(

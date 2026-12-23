@@ -27,7 +27,7 @@ fn expandable(value: &str) -> bool {
 }
 
 /// Whether the shell expands `value` by reading a directory.
-pub(super) fn pattern(value: &str) -> bool {
+pub(in crate::pretool) fn pattern(value: &str) -> bool {
     value.chars().any(|c| matches!(c, '*' | '?' | '['))
 }
 

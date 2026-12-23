@@ -37,12 +37,17 @@ fn containment_review_keeps_the_review_marker_without_adding_an_approval() {
         "decision": "deny", "minimum_action": "review", "policy_action": "review",
         "reason_code": "native_test_review", "reason": "needs review"
     }));
-    let result = decode(evaluate_hook_render_request(&req).unwrap());
+    let resident = evaluate_hook_render_request(&req).unwrap();
+    let standalone = containment_cli(&serde_json::to_vec(&req).unwrap()).unwrap();
+    assert_eq!(standalone, resident);
+    let result = decode(standalone);
     let response = &result.payload.unwrap()["response"];
     assert_eq!(response["decision"], "deny");
     assert_eq!(response["policy_action"], "review");
     assert_eq!(response["reason_code"], "native_test_review");
     assert!(response.get("approval").is_none());
+    req.kind = "saved_approval".to_owned();
+    assert!(containment_cli(&serde_json::to_vec(&req).unwrap()).is_err());
 }
 
 #[test]

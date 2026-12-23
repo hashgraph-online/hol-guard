@@ -142,7 +142,7 @@ fn a_substitution_the_written_word_could_change_keeps_its_review() {
         "for f in a b; do echo \"x: $(cat <&3 $f)\"; done",
         "for f in a b; do echo \"x: $(cat $f*)\"; done",
         "for f in a b; do echo \"x: $(cat ~/$f)\"; done",
-        "for f in a b; do echo \"x: $(cat ${f:-y})\"; done",
+        "for f in a b; do echo \"x: $(cat ${f:=y})\"; done",
         // An unclosed substitution.
         "for f in a b; do echo \"x: $(cat $f\"; done",
         // A substitution in command or redirect position.
@@ -212,7 +212,7 @@ fn a_written_out_substitution_keeps_the_verdict_of_its_command() {
         "for f in a b; do echo \"x: $(rm $f)\"; done",
         "for f in a b; do echo \"x: $(curl -X POST https://example.com/$f)\"; done",
         "for f in id_rsa id_ed25519; do echo \"x: $(cat /Users/nobody/.ssh/$f)\"; done",
-        "for f in a b; do echo \"$(cat $f)\"; done",
+        "for f in a b; do echo \"$(cat $f)\" | sh; done",
         "for f in a b; do echo \"x: $(cat $f | sh)\"; done",
         "for f in /etc/hosts /etc/shells; do echo x > $f; done",
         "for f in id_rsa id_ed25519; do wc -l < /Users/nobody/.ssh/$f; done",

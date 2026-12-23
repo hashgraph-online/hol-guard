@@ -128,7 +128,7 @@ pub fn envelope_lifetime_valid(
             .is_ok_and(|d| d <= std::time::Duration::from_secs(86_400))
 }
 
-fn lower_hex(value: &str, length: usize) -> bool {
+pub(super) fn lower_hex(value: &str, length: usize) -> bool {
     value.len() == length
         && value
             .bytes()

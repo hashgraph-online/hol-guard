@@ -344,6 +344,30 @@ fn environment_settings(environment: &BTreeMap<String, String>) -> BTreeMap<Stri
     settings
 }
 
+/// Whether a bare `npx` keeps the inherited environment. A path-named npx or any
+/// variable its wrappers set or drop says no.
+pub(crate) fn launch_keeps_npm_environment(
+    raw: &[String],
+    normalized: &[String],
+    environment: &BTreeMap<String, String>,
+) -> bool {
+    if normalized
+        .first()
+        .is_none_or(|command| launch_name(command) != "npx")
+        || raw
+            .iter()
+            .any(|word| word != "npx" && launch_name(word) == "npx")
+    {
+        return false;
+    }
+    let Some(effective) = environment_after_wrappers(raw, environment) else {
+        return false;
+    };
+    // Any variable the wrappers set or drop keeps the review: a name list
+    // would miss loader, TLS or shell-startup settings that reach the launch.
+    effective == *environment
+}
+
 fn environment_after_wrappers(
     raw: &[String],
     environment: &BTreeMap<String, String>,
@@ -352,50 +376,56 @@ fn environment_after_wrappers(
         return None;
     }
     let mut env = environment.clone();
-    let mut index = 0;
-    while index < raw.len() && env_assignment_token(&raw[index]) {
-        if !apply_assignment(&mut env, &raw[index]) {
-            return None;
-        }
-        index += 1;
-    }
-    while index < raw.len() && matches!(launch_name(&raw[index]), "sudo" | "command" | "time") {
-        if launch_name(&raw[index]) == "sudo" {
-            index = skip_sudo(raw, index + 1)?;
-        } else {
-            index += 1;
-            while index < raw.len() && raw[index].starts_with('-') {
-                index += 1;
-            }
-        }
-        while index < raw.len() && env_assignment_token(&raw[index]) {
-            if !apply_assignment(&mut env, &raw[index]) {
+    let mut ignored_environment = false;
+    let mut rest = raw.to_vec();
+    // Wrappers nest in any order, and each one runs the next: `env A=1 command
+    // env HOME=/x npx` changes HOME, and `env FOO=1 env npm_config_package=left-pad
+    // npx tsx` installs left-pad. Every pass consumes at least one word.
+    loop {
+        let mut index = 0;
+        while index < rest.len() && env_assignment_token(&rest[index]) {
+            if !apply_assignment(&mut env, &rest[index]) {
                 return None;
             }
             index += 1;
         }
-    }
-    // Each `env` runs the next command, and that command may be `env` again.
-    // `env FOO=1 env npm_config_package=left-pad npx tsx` installs left-pad.
-    let mut ignored_environment = false;
-    let mut rest = raw[index..].to_vec();
-    while rest
-        .first()
-        .is_some_and(|token| launch_name(token) == "env")
-    {
-        let parsed = parse_env_wrapper(&rest[1..], Some(&env), None);
-        if !parsed.complete || parsed.error.is_some() {
-            return None;
+        let Some(word) = rest.get(index) else { break };
+        match launch_name(word) {
+            "sudo" => {
+                index =
+                    crate::package_intent_parser::launch_environment::skip_sudo(&rest, index + 1)?
+            }
+            "command" | "time" => {
+                index += 1;
+                while index < rest.len() && rest[index].starts_with('-') {
+                    index += 1;
+                }
+            }
+            "env" => {
+                let parsed = parse_env_wrapper(&rest[index + 1..], Some(&env), None);
+                // `-C` reads another folder's `.npmrc`; `-P` can find another `npx`.
+                let effects = &parsed.option_effects;
+                if !parsed.complete
+                    || parsed.error.is_some()
+                    || effects.chdir.is_some()
+                    || effects.search_path.is_some()
+                {
+                    return None;
+                }
+                if let Some(pairs) = parsed.effective_environment {
+                    env = pairs.into_iter().collect();
+                }
+                ignored_environment |= parsed.option_effects.ignore_environment;
+                // `executable_argv` is a suffix of `rest` after this `env`.
+                if parsed.executable_argv.len() >= rest.len() - index {
+                    return None;
+                }
+                rest = parsed.executable_argv;
+                continue;
+            }
+            _ => break,
         }
-        if let Some(pairs) = parsed.effective_environment {
-            env = pairs.into_iter().collect();
-        }
-        ignored_environment |= parsed.option_effects.ignore_environment;
-        // `executable_argv` is a suffix of `rest` with this `env` removed.
-        if parsed.executable_argv.len() >= rest.len() {
-            return None;
-        }
-        rest = parsed.executable_argv;
+        rest = rest.get(index..)?.to_vec();
     }
     if ignored_environment && !environment_settings(&env).contains_key("package") {
         // npm's home, and so its user config, is no longer the launch home.
@@ -430,28 +460,6 @@ fn env_assignment_token(token: &str) -> bool {
     chars.all(|character| character.is_ascii_alphanumeric() || character == '_')
 }
 
-fn skip_sudo(tokens: &[String], mut index: usize) -> Option<usize> {
-    const VALUE_OPTIONS: [&str; 7] = ["-u", "-g", "-h", "-p", "-r", "-t", "-C"];
-    while index < tokens.len() && tokens[index].starts_with('-') {
-        let token = &tokens[index];
-        if VALUE_OPTIONS.contains(&token.as_str()) {
-            if index + 1 >= tokens.len() {
-                return None;
-            }
-            index += 2;
-            continue;
-        }
-        if token.starts_with("--")
-            && !token.contains('=')
-            && !matches!(token.as_str(), "--" | "--preserve-env" | "--login")
-        {
-            return None;
-        }
-        index += 1;
-    }
-    Some(index)
-}
-
 fn launch_name(token: &str) -> &str {
     Path::new(token)
         .file_name()
@@ -459,12 +467,8 @@ fn launch_name(token: &str) -> &str {
         .unwrap_or(token)
 }
 
-fn dedup_specs(specs: Vec<String>) -> Vec<String> {
-    let mut unique = Vec::new();
-    for spec in specs {
-        if !unique.contains(&spec) {
-            unique.push(spec);
-        }
-    }
-    unique
+fn dedup_specs(mut specs: Vec<String>) -> Vec<String> {
+    let mut seen = std::collections::BTreeSet::new();
+    specs.retain(|spec| seen.insert(spec.clone()));
+    specs
 }

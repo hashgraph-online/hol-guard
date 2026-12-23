@@ -362,7 +362,11 @@ pub(super) fn peel(
                     .chars()
                     .any(|character| CORE_ARGUMENT_REJECT.contains(character)))
     });
-    if !exact || tokens.is_empty() || rejected {
+    if !exact
+        || tokens.is_empty()
+        || rejected
+        || quoted_leading_assignment(tokens.iter().map(|(value, _)| value.as_str()))
+    {
         return Err("unsupported wrapper shape");
     }
     Ok(Some(ContainedWrapperCore {
@@ -449,24 +453,6 @@ pub(in crate::pretool) fn lex_globbed(
     command: &str,
 ) -> Result<(Vec<Token>, bool, bool), &'static str> {
     lexer::lex_marked(command).map(|lexed| (lexed.tokens, lexed.exact, !lexed.inexact_beyond_globs))
-}
-
-/// A word as the shell would have to be given it back.
-fn shell_quote(value: &str) -> String {
-    if value.is_empty() {
-        return "''".to_owned();
-    }
-    if value
-        .chars()
-        .all(|character| character.is_ascii_alphanumeric() || "_@%+=:,./-".contains(character))
-    {
-        return value.to_owned();
-    }
-    format!("'{}'", value.replace('\'', "'\"'\"'"))
-}
-
-fn shlex_join<'a>(values: impl Iterator<Item = &'a str>) -> String {
-    values.map(shell_quote).collect::<Vec<_>>().join(" ")
 }
 
 /// The stages after a core's first `|`, or a refusal for any other shape.
@@ -739,8 +725,8 @@ fn filter_stage(tokens: &[Token]) -> Option<String> {
 }
 
 /// One command's words, quoted back into text, or `None` when a word is an
-/// operator or carries one inside quotes. A `;`, `|`, `<`, `>` or `&` that the
-/// sandbox's shell would read again cannot be rejoined as the word it was.
+/// operator or carries one inside quotes ([`CORE_ARGUMENT_REJECT`]): a `|`
+/// left in a word was quoted, and `shell_quote` single-quotes it back.
 fn plain_words(tokens: &[Token]) -> Option<String> {
     if tokens.is_empty()
         || tokens.iter().any(|token| {
@@ -748,8 +734,9 @@ fn plain_words(tokens: &[Token]) -> Option<String> {
                 || token
                     .0
                     .chars()
-                    .any(|character| ARGUMENT_REJECT.contains(character))
+                    .any(|character| CORE_ARGUMENT_REJECT.contains(character))
         })
+        || quoted_leading_assignment(tokens.iter().map(|token| token.0.as_str()))
     {
         return None;
     }
@@ -994,3 +981,12 @@ mod heredoc_tests;
 #[cfg(test)]
 #[path = "sink_peel_trailing_newline_tests.rs"]
 mod trailing_newline_tests;
+
+#[path = "sink_peel_quote.rs"]
+mod quote;
+pub(in crate::pretool) use quote::quoted_leading_assignment;
+use quote::shlex_join;
+
+#[cfg(test)]
+#[path = "sink_peel_quote_tests.rs"]
+mod quote_tests;

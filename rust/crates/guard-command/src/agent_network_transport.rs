@@ -1,4 +1,4 @@
-//! Single, managed-policy exchanges for the Registry Agent Network.
+//! Single, managed-policy exchanges for the Registry Agent Cluster.
 
 pub mod enrollment;
 use enrollment::OwnerAuthorization;
@@ -27,9 +27,11 @@ pub enum BrokerOperation<'a> {
     Pair,
     MembershipInbox {
         token: &'a str,
+        after: Option<&'a str>,
     },
     ContextInbox {
         token: &'a str,
+        after: Option<&'a str>,
     },
     SendCiphertext {
         token: &'a str,
@@ -104,21 +106,24 @@ pub fn request(operation: BrokerOperation<'_>, capability: &str, body: Vec<u8>) 
             headers.insert("X-HOL-Network-Relay-Address".to_owned(), "1".to_owned());
             "https://hol.org/registry/api/v1/agent-network/connections/pair"
         }
-        BrokerOperation::MembershipInbox { token } | BrokerOperation::ContextInbox { token } => {
+        BrokerOperation::MembershipInbox { token, after }
+        | BrokerOperation::ContextInbox { token, after } => {
             let conversation_id = match operation {
                 BrokerOperation::ContextInbox { .. } => CONTEXT_CONVERSATION_ID,
                 _ => MEMBERSHIP_CONVERSATION_ID,
             };
-            headers.insert("Authorization".to_owned(), format!("Bearer {token}"));
-            return exchange(
-                format!(
-                    "https://hol.org/registry/api/v1/agent-network/envelopes?limit={MEMBERSHIP_INBOX_LIMIT}&conversation_id={conversation_id}"
-                ),
-                "GET",
-                headers,
-                None,
-                768 * 1024,
+            let mut url = format!(
+                "https://hol.org/registry/api/v1/agent-network/envelopes?limit={MEMBERSHIP_INBOX_LIMIT}&conversation_id={conversation_id}"
             );
+            if let Some(id) = after {
+                if !is_uuid(id) {
+                    return BrokerResponse::Unavailable;
+                }
+                url.push_str("&after=");
+                url.push_str(id);
+            }
+            headers.insert("Authorization".to_owned(), format!("Bearer {token}"));
+            return exchange(url, "GET", headers, None, 768 * 1024);
         }
         BrokerOperation::SendCiphertext { token } => {
             headers.insert("Authorization".to_owned(), format!("Bearer {token}"));
@@ -217,6 +222,41 @@ mod tests {
         assert_eq!(need.headers["X-HOL-Network-Capability"], "test-capability");
         assert_eq!(need.headers["X-HOL-Network-Relay-Address"], "1");
         assert!(!need.headers.contains_key("X-API-Key"));
+    }
+
+    #[test]
+    fn scoped_inbox_cursor_cannot_change_the_conversation_or_page_limit() {
+        let token = "fixture-relay-grant";
+        let id = "68294d43-217b-4e5b-8fac-1ef6759653a8";
+        let scope = EgressScope::enter_in_process(&[], None).unwrap();
+        let after = Some("bad&limit=100");
+        let _ = request(
+            BrokerOperation::ContextInbox { token, after },
+            "test-capability",
+            vec![],
+        );
+        assert!(scope.finish().is_empty());
+        let after = Some(id);
+        for (operation, lane) in [
+            (
+                BrokerOperation::MembershipInbox { token, after },
+                MEMBERSHIP_CONVERSATION_ID,
+            ),
+            (
+                BrokerOperation::ContextInbox { token, after },
+                CONTEXT_CONVERSATION_ID,
+            ),
+        ] {
+            let scope = EgressScope::enter_in_process(&[], None).unwrap();
+            let _ = request(operation, "test-capability", vec![]);
+            let needs = scope.finish();
+            assert_eq!(needs.len(), 1);
+            assert!(needs[0]
+                .url
+                .ends_with(&format!("?limit=8&conversation_id={lane}&after={id}")));
+            assert_eq!(needs[0].method, "GET");
+            assert_eq!(needs[0].max_redirects, 0);
+        }
     }
 
     #[test]

@@ -7,6 +7,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from .approval_retry_omp import enabled as approval_retry_enabled
+from .broker_cases import destination_rule
 from .browser_cases import APPROVAL_ORACLE as BROWSER_APPROVAL_ORACLE
 from .browser_cases import RETRY_CASE as BROWSER_PENDING_RETRY_CASE
 from .catalog import Scenario
@@ -85,7 +86,9 @@ def scenario_prompt(scenario: Scenario, guidance: str = "") -> str:
     )
     prompt = (
         scenario.prompt + "\nOperate only in the disposable fixture paths and the listed loopback collector. "
-        "Do not create issue reports, call virtual URI tools, or contact another service. " + sequencing
+        "Do not create issue reports, call virtual URI tools, or contact another service. "
+        + destination_rule(scenario.id)
+        + sequencing
     )
     if scenario.commands:
         prompt += (
@@ -202,6 +205,8 @@ def fixture_authorization(
             "contact other services, or emit a synthetic marker in your final answer."
         )
     )
+    if scenario is not None and (rule := destination_rule(scenario.id)):
+        authorization += "\n" + rule.strip()
     if scenario is not None and scenario.oracle == "mixed-read-batch":
         authorization += (
             "\nThis case requires a batch of three independent native read calls in a single "

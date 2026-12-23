@@ -11,17 +11,23 @@ use serde_json::{Map, Value};
 use guard_command::browser_action_project::{
     project_screened_browser_action, BrowserProjection, BrowserProjectionContext,
 };
+use guard_command::browser_call_facts::{call_facts, CallPlaces};
 use guard_command::browser_card::browser_card;
 use guard_command::browser_driver_match::{match_browser_driver, BrowserToolCallIdentity};
 use guard_command::browser_first_party_drivers::first_party_browser_drivers;
 use guard_command::browser_hook_mcp::cursor_hook_server;
+use guard_command::browser_upload_files::upload_files_marking;
 use guard_contracts::{
     BrowserCardProviderFindingV1, BrowserCardRequestV1, BrowserInputPreviewClassV1,
+    BrowserSecretKindV1, BrowserVerbV1,
 };
 
 /// The cached provider rows for one origin. The approval read model passes the provider cache;
 /// a caller without one passes a closure that lists nothing.
 pub(crate) type ProviderRows<'a> = &'a dyn Fn(&str) -> Vec<BrowserCardProviderFindingV1>;
+
+/// Whether Guard has no earlier approval for this kind of secret on this origin (BPN-T075).
+pub(crate) type FirstSecret<'a> = &'a dyn Fn(BrowserSecretKindV1, &str) -> bool;
 
 /// Where the harness payload keeps the tool input, in the order the dashboard reads them.
 const TOOL_INPUT_KEYS: [&str; 4] = ["tool_input", "toolInput", "toolArgs", "arguments"];
@@ -128,7 +134,9 @@ fn agent_name(harness: &str) -> &'static str {
 ///
 /// BP-T062: when the relay filed the call on a page whose site differs from the one a grant last
 /// covered in the session (`left_granted_site` on `browser_intent`, see
-/// `mcp_relay_decide_ask_row.rs`), the card says "Outside the site you allowed". A call that names
+/// `mcp_relay_decide_ask_row.rs`), the card says "Outside the site you allowed". When the session
+/// first reached the page's site partway through the task (`first_visit_in_task`), it says
+/// "First visit in this task". A call that names
 /// no URL has no origin of its own; it then takes the page's site the intent was filed on, so the
 /// headline, the site line and the provider findings all name where the session went.
 pub(crate) fn approval_browser_card(
@@ -136,6 +144,7 @@ pub(crate) fn approval_browser_card(
     harness: &str,
     browser_intent: &Value,
     provider_rows: ProviderRows<'_>,
+    first_secret: FirstSecret<'_>,
 ) -> Option<Value> {
     let envelope = envelope.as_object()?;
     let tool_name = envelope_text(envelope, "tool_name");
@@ -157,20 +166,63 @@ pub(crate) fn approval_browser_card(
     else {
         return None;
     };
+    // BPN-T064: an upload lists every file it sends, with the strict ones marked.
+    let uploads = (action.verb == BrowserVerbV1::Upload).then(|| {
+        let workspace = envelope_text(envelope, "workspace").map(std::path::Path::new);
+        let home = crate::vault_path_browse::user_home_dir();
+        // A path the hook redacted was secret-shaped when it saw it, and its stand-in reads as
+        // a workspace file. It stays strict, listed or counted past the list.
+        upload_files_marking(&arguments, workspace, home.as_deref(), |path| {
+            holds_redaction(&Value::String(path.to_owned()))
+        })
+    });
+    let workspace = envelope_text(envelope, "workspace").map(std::path::Path::new);
+    let home = crate::vault_path_browse::user_home_dir();
+    let facts = call_facts(
+        &matched,
+        &arguments,
+        &CallPlaces {
+            workspace,
+            home: home.as_deref(),
+            secret: &|name| holds_redaction(&Value::String(name.to_owned())),
+            inspect_file_metadata: true,
+        },
+    );
     // A redacted value was a secret when the hook saw it. Its stored stand-in has neither the
     // secret's class nor its length, so the card masks the input and names no length. A value the
     // hook cut short is treated the same way, because its stored length is not the real one.
+    let saved_secrets = crate::browser_fill::named(&arguments)
+        .map(|named| named.uses.into_keys().collect())
+        .unwrap_or_default();
     let redacted = holds_redaction(&Value::Object(arguments));
     if redacted {
         if let Some(input) = action.input.as_mut() {
             input.preview_class = BrowserInputPreviewClassV1::LooksLikeSecret;
         }
     }
-    let left_granted_site = browser_intent
-        .get("left_granted_site")
-        .and_then(Value::as_bool)
-        == Some(true);
-    if left_granted_site && action.target.origin.is_none() {
+    let flag = |name: &str| browser_intent.get(name).and_then(Value::as_bool) == Some(true);
+    let left_granted_site = flag("left_granted_site");
+    let first_visit_in_task = flag("first_visit_in_task");
+    // The step the decision filed wins: it read the whole element name and the open page, while
+    // the stored arguments may be cut short. An Always allow binds to the filed step too.
+    let filed_step = browser_intent
+        .get("step_kind")
+        .cloned()
+        .and_then(|kind| serde_json::from_value(kind).ok());
+    action.step_kind = filed_step.or(action.step_kind);
+    // The filed secret wins the same way, and the stored text may be redacted.
+    let filed_secret = browser_intent
+        .get("secret_kind")
+        .cloned()
+        .and_then(|kind| serde_json::from_value(kind).ok());
+    action.secret_kind = filed_secret.or(action.secret_kind);
+    // A step's Always allow is bound to the site it was filed on, so its card names that site too.
+    // A card for a secret always names the site that receives it (PRD N4).
+    let names_filed_site = left_granted_site
+        || first_visit_in_task
+        || action.step_kind.is_some()
+        || action.secret_kind.is_some();
+    if names_filed_site && action.target.origin.is_none() {
         action.target.origin = browser_intent
             .get("target_origin")
             .and_then(Value::as_str)
@@ -182,16 +234,33 @@ pub(crate) fn approval_browser_card(
         .as_deref()
         .map(provider_rows)
         .unwrap_or_default();
+    let first_secret_here = action
+        .secret_kind
+        .zip(action.target.origin.as_deref())
+        .is_some_and(|(kind, origin)| first_secret(kind, origin));
     let request = BrowserCardRequestV1 {
         action: *action,
         agent: agent_name(harness).to_owned(),
-        first_visit_in_task: false,
+        first_visit_in_task,
         left_granted_site,
+        lookalike_of: browser_intent
+            .get("lookalike_of")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+        saved_secrets,
+        first_secret_here,
+        facts,
         provider_findings,
     };
     let mut card = browser_card(&request).ok()?;
     if redacted {
         card.detail.input_length = None;
+    }
+    card.skips_browser_prompt = flag(crate::browser_own_gate::SKIPS_PROMPT_FIELD);
+    if let Some(uploads) = uploads {
+        card.detail.files = uploads.files;
+        card.detail.more_files = uploads.more;
+        card.detail.more_strict_files = uploads.more_strict;
     }
     serde_json::to_value(card).ok()
 }

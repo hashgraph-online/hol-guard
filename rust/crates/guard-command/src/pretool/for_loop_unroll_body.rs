@@ -677,7 +677,7 @@ pub(crate) fn reads_the_variable_in_a_redirect(item: &str) -> bool {
 
 /// Where the loop variable stood in the body, kept out of the shell's own
 /// character set so no written word can collide with it.
-const MARKER: char = '\u{1}';
+pub(super) const MARKER: char = '\u{1}';
 
 /// Whether every reference to the loop variable is a whole unquoted word.
 ///
@@ -961,6 +961,9 @@ pub(crate) fn reads_the_variable(item: &str) -> bool {
 pub(crate) fn substitute(item: &str, word: &str) -> Option<String> {
     if !(stages_are_plain(item) || capture::standalone(item)) {
         return None;
+    }
+    if word.contains('\'') {
+        return super::apostrophe::spell(item, word);
     }
     Some(item.replace(MARKER, word))
 }

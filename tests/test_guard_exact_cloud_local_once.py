@@ -8,11 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard.codex_live_decision import (
-    complete_codex_live_decision,
-    resolve_codex_live_allow_authority,
-)
-from codex_plugin_scanner.guard.local_authority_integrity import sign_local_authority_payload
+from ci.gauntlet.local_authority_fixture import sign_local_authority_payload
 from codex_plugin_scanner.guard.native_guard_store import NativeGuardStoreUnavailable
 from codex_plugin_scanner.guard.runtime.exact_cloud_review import enable_exact_cloud_review
 from codex_plugin_scanner.guard.runtime.exact_cloud_review_apply import apply_exact_cloud_review
@@ -145,18 +141,16 @@ def test_live_completion_consumes_only_original_exact_cloud_request(tmp_path: Pa
         resolved_at=sibling_now,
     )
 
-    sibling_result = complete_codex_live_decision(
-        store,
-        request_id="exact-live-sibling",
+    sibling_result = store.complete_codex_live_decision(
+        "exact-live-sibling",
         now=sibling_now,
         fresh_allow_authorized=True,
     )
     assert sibling_result == {"completed": False, "error": "exact_approval_authority_missing"}
     assert _live_authority(store, "exact-live-original", resolved_at) is not None
 
-    original_result = complete_codex_live_decision(
-        store,
-        request_id="exact-live-original",
+    original_result = store.complete_codex_live_decision(
+        "exact-live-original",
         now=resolved_at,
         fresh_allow_authorized=True,
     )
@@ -170,7 +164,7 @@ def test_live_completion_consumes_only_original_exact_cloud_request(tmp_path: Pa
 def _live_authority(store: GuardStore, request_id: str, now: str) -> dict[str, object] | None:
     request = store.get_approval_request(request_id)
     assert request is not None
-    return resolve_codex_live_allow_authority(store, request=request, request_id=request_id, now=now)
+    return store.codex_live_allow_authority(request, now=now)
 
 
 class _Evidence:
@@ -188,6 +182,8 @@ _NO_PUBLISHED_EVIDENCE = _unavailable("native_guard_store_codex_live_evidence_re
 
 
 class _OneCallStore(StoreExactCloudLocalOnceMixin):
+    guard_home = Path("unused-guard-home")
+
     def __init__(
         self,
         *,

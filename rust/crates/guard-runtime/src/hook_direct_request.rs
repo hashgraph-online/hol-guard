@@ -36,6 +36,9 @@ pub(crate) struct HookDirectRequestV1 {
     pub(crate) lifecycle_only: bool,
     #[serde(default)]
     pub(crate) include_worker_route: bool,
+    /// Older clients accept only the original four worker routes.
+    #[serde(default)]
+    pub(crate) include_worker_continuation: bool,
     /// Set by the daemon when it asks while reviewing the hook itself. The
     /// daemon records such a hook as its own route, so the resident counts
     /// it apart from the harness's direct answers. Diagnostics only.
@@ -48,7 +51,7 @@ pub(crate) fn evaluate(
     request: HookDirectRequestV1,
     policy_store: &PolicySnapshotStore,
 ) -> Result<Vec<u8>, String> {
-    let worker_route = request.include_worker_route.then(|| {
+    let mut worker_route = request.include_worker_route.then(|| {
         request
             .payload
             .as_object()
@@ -66,7 +69,7 @@ pub(crate) fn evaluate(
     let _spend = super::saved_decision::consume::SpendLedger::begin();
     let outcome = crate::hook_direct_counters::counted(request, policy_store, |request, store| {
         // Every answer that reaches the hook has spent what it rests on.
-        let answered = answer(request, store)?;
+        let answered = answer(request, store, &mut worker_route)?;
         super::saved_decision::consume::commit(None)
             .then_some(answered)
             .ok_or(super::HookDirectDefer::SavedDecision)

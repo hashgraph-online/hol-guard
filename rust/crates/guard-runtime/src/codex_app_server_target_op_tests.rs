@@ -49,6 +49,98 @@ fn default_socket(home: &Path) -> PathBuf {
 }
 
 #[test]
+fn a_full_pool_requests_isolated_proof_instead_of_refusing_the_target() {
+    assert_eq!(
+        bounded_probe(0, Duration::from_millis(500), |_| panic!("no slot")),
+        None
+    );
+}
+
+#[test]
+fn an_expired_lookup_cannot_open_the_socket_or_report_success() {
+    let home = short_dir();
+    let listener = listen(&default_socket(home.path()));
+    listener.set_nonblocking(true).unwrap();
+    let request: Request = serde_json::from_value(json!({
+        "metadata":{"thread_id":"thread-safe-0001"}, "home_dir":home.path()
+    }))
+    .unwrap();
+    assert!(!request.reachable(Some(Instant::now())));
+    assert_eq!(
+        listener.accept().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+
+    let (release, wait) = mpsc::channel();
+    let start = Instant::now();
+    assert_eq!(
+        bounded_probe(8, Duration::from_millis(100), move |_| {
+            let _ = wait.recv_timeout(Duration::from_secs(5));
+            true
+        }),
+        Some(false)
+    );
+    assert!(start.elapsed() < Duration::from_secs(4));
+    let _ = release.send(());
+}
+
+#[test]
+fn offer_probes_only_the_selected_session_and_never_returns_paths() {
+    let home = short_dir();
+    let path = home.path().join("control.sock");
+    let listener = listen(&path);
+    listener.set_nonblocking(true).unwrap();
+    let mut session = json!({
+        "threadId": "thread-safe-0001",
+        "probe": {
+            "home_dir":home.path(), "temp_dir":home.path(), "cwd":home.path(),
+            "metadata":{"appServerSocket":path, "codex_thread_id":"other-safe-thread"}
+        }
+    });
+    let facts = |session: &Value, harness: &str, live: Value| {
+        let args = json!({
+            "harness":harness, "observed_at":"2026-10-01T00:00:00Z",
+            "live":{"metadata":live}, "session_json":session.to_string()
+        });
+        crate::codex_request_resume_live::dispatch_offer_target(
+            &args,
+            home.path().to_str().unwrap(),
+        )
+        .unwrap()
+    };
+    let answer = facts(&session, "codex", json!({}));
+    assert_eq!(answer["session_target_verified"], true);
+    assert_eq!(answer["probe_session"], false);
+    assert!(!answer.to_string().contains("thread-safe"));
+    assert!(!answer.to_string().contains(path.to_str().unwrap()));
+    listener.accept().unwrap();
+
+    assert_eq!(
+        facts(&session, "pi", json!({}))["session_target_verified"],
+        false
+    );
+    let stale = json!({"codex_hook_waits_for_browser_approval":true});
+    assert_eq!(
+        facts(&session, "codex", stale)["session_target_verified"],
+        false
+    );
+    session["threadId"] = json!("bad/thread");
+    assert_eq!(
+        facts(&session, "codex", json!({}))["session_target_verified"],
+        false
+    );
+    session["threadId"] = json!("thread-safe-0001");
+    session["probe"] = Value::Null;
+    let refused = facts(&session, "codex", json!({}));
+    assert_eq!(refused["session_target_verified"], false);
+    assert_eq!(refused["probe_session"], false);
+    assert_eq!(
+        listener.accept().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+}
+
+#[test]
 fn the_default_socket_of_the_callers_home_is_reachable() {
     let home = short_dir();
     let _listener = listen(&default_socket(home.path()));

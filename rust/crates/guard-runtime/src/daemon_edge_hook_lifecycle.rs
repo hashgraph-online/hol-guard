@@ -11,6 +11,7 @@
 //! A local vault write finalizes under that same lock. The shared policy store
 //! reacquires the lock to finalize its writes and observes the hook deadline.
 
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -146,9 +147,8 @@ pub(super) fn request(
 
 /// `claude_guard_question_request`: the fields the op reads, or `None` when
 /// the hook cannot be the question. Claude's `answers` map becomes ordered
-/// pairs, where the first matching question wins; the daemon's maps do not
-/// keep the hook's order, so a call answering more than one question is left
-/// to the review, which keeps it.
+/// pairs. The daemon's maps do not keep the hook's order. Distinct normalized
+/// keys give the same match in any order. Leave collisions to the worker.
 pub(super) fn question(payload: &Map<String, Value>) -> Option<Map<String, Value>> {
     let tool_name = payload.get("tool_name")?;
     if py_strip(tool_name.as_str()?).to_lowercase() != "askuserquestion" {
@@ -158,7 +158,11 @@ pub(super) fn question(payload: &Map<String, Value>) -> Option<Map<String, Value
     let mut answers = Value::Null;
     if let Value::Object(fields) = &mut response {
         if let Some(Value::Object(raw)) = fields.get("answers") {
-            if raw.len() > 1 {
+            let mut questions = BTreeSet::new();
+            if !raw
+                .keys()
+                .all(|key| questions.insert(crate::claude_guard_question::normalize(key)))
+            {
                 return None;
             }
             answers = Value::Array(

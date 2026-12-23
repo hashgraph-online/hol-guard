@@ -6,6 +6,8 @@ use std::borrow::Cow;
 use std::path::Path;
 use std::time::Instant;
 
+use serde_json::Value;
+
 use super::super::handoff_record::Retirement;
 use super::super::EVIDENCE_SUBMISSION_UNCERTAIN;
 use super::super::{containment, handoff, handoff_record, lease};
@@ -16,15 +18,42 @@ use crate::resident_state::{
     validate_package_process_identity, validate_runtime_process_identity,
 };
 
-fn codex_prepare_delivery_uncertain(
+fn write_delivery_uncertain(
     payload: &[u8],
     error: &crate::resident_client::ResidentClientError,
 ) -> bool {
     error.request_may_have_arrived
         && crate::strict_json_value(payload).is_ok_and(|envelope| {
-            envelope["operation"] == "guard_store"
-                && envelope["request"]["method"] == "prepare_codex_live_decision"
+            match envelope["operation"].as_str() {
+                Some("guard_store") => {
+                    envelope["request"]["method"] == "prepare_codex_live_decision"
+                }
+                Some("runner_authority") => matches!(
+                    envelope["request"]["kind"].as_str(),
+                    Some("continuation_store_begin" | "continuation_store_finalize")
+                ),
+                _ => false,
+            }
         })
+}
+
+fn has_legacy_writer_wire(request: &Value) -> bool {
+    // These submissions serialize identically on the previous writer. A
+    // combined post-tool request would otherwise be partially interpreted by
+    // the old writer before it returned a mismatching request digest.
+    match request["action"].as_str() {
+        Some("submit_hook_edge_evidence" | "submit_native_decision_receipt") => true,
+        Some("submit_post_tool_activity") => {
+            request.get("receipt").is_none()
+                && request["harness"].is_string()
+                && matches!(
+                    request["event"].as_str(),
+                    Some("PostToolUse" | "PostToolUseFailure")
+                )
+                && request["payload"].is_object()
+        }
+        _ => false,
+    }
 }
 
 /// What asking one discovered resident came to.
@@ -118,7 +147,9 @@ fn try_state(
         .flatten();
     if foreign_request.as_ref().is_some_and(|request| {
         needs_same_live_runtime(request)
-            || (existing_only && request["operation"] == "hook_evidence_writer")
+            || (existing_only
+                && request["operation"] == "hook_evidence_writer"
+                && !has_legacy_writer_wire(&request["request"]))
     }) {
         // These operations require this runtime and must leave other peers running.
         return Ok(StateOutcome::Next);
@@ -282,7 +313,7 @@ fn try_state(
         }
         Err(error)
             if (existing_only && error.request_may_have_arrived)
-                || codex_prepare_delivery_uncertain(payload, &error) =>
+                || write_delivery_uncertain(payload, &error) =>
         {
             // The resident may have applied the operation before losing its reply.
             return Err(EVIDENCE_SUBMISSION_UNCERTAIN.to_owned());
@@ -341,4 +372,35 @@ pub(super) fn foreign_publication_payload(payload: &[u8]) -> Result<Cow<'_, [u8]
     serde_json::to_vec(&envelope)
         .map(Cow::Owned)
         .map_err(|_| "native_client_frame_invalid".to_owned())
+}
+
+#[cfg(test)]
+mod legacy_writer_tests {
+    use super::has_legacy_writer_wire;
+    use serde_json::json;
+
+    #[test]
+    fn previous_writer_only_receives_the_shared_submission_shapes() {
+        let mut post = json!({
+            "action": "submit_post_tool_activity",
+            "harness": "codex",
+            "event": "PostToolUse",
+            "payload": {},
+        });
+        assert!(has_legacy_writer_wire(&post));
+        post["event"] = json!("PostToolUseFailure");
+        assert!(has_legacy_writer_wire(&post));
+        post["receipt"] = json!({});
+        assert!(!has_legacy_writer_wire(&post));
+        post["receipt"] = json!(null);
+        assert!(!has_legacy_writer_wire(&post));
+        post["action"] = json!("submit_remaining_post_tool_activity");
+        assert!(!has_legacy_writer_wire(&post));
+        for action in [
+            "submit_hook_edge_evidence",
+            "submit_native_decision_receipt",
+        ] {
+            assert!(has_legacy_writer_wire(&json!({"action": action})));
+        }
+    }
 }

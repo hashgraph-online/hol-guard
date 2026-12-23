@@ -1,4 +1,47 @@
 use super::*;
+
+#[test]
+fn device_selection_requires_live_local_membership_without_a_run() {
+    if !crate::guard_config_load::network_alpha_eligible() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let config = home.join("config.toml");
+    std::fs::write(&config, "experimental_agent_networks_enabled = true\n").unwrap();
+    for name in ["Lab", "Studio"] {
+        assert_eq!(
+            core::create_enabled(home, &json!({"display_name":name})).0,
+            201
+        );
+    }
+    let status = network_status::status(home, true).1;
+    assert_eq!(status["enrollment_provisioned"], false);
+    let first = &status["local_networks"][0];
+    let network = first["network_id"].as_str().unwrap();
+    let reference = first["device_enrollment_ref"].as_str().unwrap();
+    assert_eq!(reference.len(), 71);
+    assert!(network_status::status(home, false).1["local_networks"][0]
+        .get("device_enrollment_ref")
+        .is_none());
+    assert_eq!(
+        target(home, network, reference).unwrap().as_deref(),
+        Some(reference)
+    );
+    let other = status["local_networks"][1]["network_id"].as_str().unwrap();
+    assert_eq!(target(home, other, reference).unwrap_err().0, 409);
+    let mut state = core::load(home);
+    assert!(state.enrollments.is_empty());
+    state.recovery.required = true;
+    assert!(network_status::device_reference(&state, network).is_none());
+    state.recovery.required = false;
+    state.networks[0].mls_snapshot = None;
+    core::save(home, &state).unwrap();
+    assert_eq!(target(home, network, reference).unwrap_err().0, 409);
+    std::fs::write(&config, "").unwrap();
+    assert_eq!(target(home, network, reference).unwrap_err().0, 403);
+}
+
 fn quoted() -> Intent {
     Intent {
         id: "intent".into(),
@@ -238,7 +281,7 @@ fn reviewed_free_relink_requires_a_disconnected_completed_binding() {
 fn an_unreachable_resident_is_not_an_ended_run() {
     let home = tempfile::tempdir().unwrap();
     let reference = format!("sha256:{}", "a".repeat(64));
-    assert_eq!(target(home.path(), &reference).unwrap_err().0, 503);
+    assert_eq!(target(home.path(), "test", &reference).unwrap_err().0, 503);
 }
 
 #[test]

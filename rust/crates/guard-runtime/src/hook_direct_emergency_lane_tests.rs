@@ -19,6 +19,7 @@ fn emergency(lane: &Lane, harness: &str, command: &str) -> Value {
         emergency_safe_only: true,
         lifecycle_only: false,
         include_worker_route: false,
+        include_worker_continuation: false,
         via_daemon: false,
         payload: json!({
             "hook_event_name": "PreToolUse",
@@ -107,6 +108,7 @@ fn an_emergency_claude_question_bypasses_normal_settlement() {
         emergency_safe_only: true,
         lifecycle_only: false,
         include_worker_route: false,
+        include_worker_continuation: false,
         via_daemon: false,
         payload: json!({
             "hook_event_name": "PostToolUse",

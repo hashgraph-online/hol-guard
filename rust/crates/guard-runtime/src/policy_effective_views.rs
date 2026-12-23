@@ -65,7 +65,10 @@ pub(super) fn views(configs: &[Map<String, Value>]) -> Value {
     {
         views["publication_settings"] = json!({
             "structured_output": uniform_structured_output_view(configs),
-            "watch_ends": merged_watch_deadlines(configs),
+            "watch_ends": merged_watch_deadlines(configs.iter().map(|config| {
+                let input = config.get("publication_settings")?.get("watch")?;
+                serde_json::from_value(input.clone()).ok()
+            })),
         });
     }
     views
@@ -99,13 +102,13 @@ fn uniform_structured_output_view(configs: &[Map<String, Value>]) -> Option<&Val
         .then_some(view)
 }
 
-fn merged_watch_deadlines(configs: &[Map<String, Value>]) -> Option<Value> {
+pub(super) fn merged_watch_deadlines(
+    watches: impl IntoIterator<Item = Option<WatchInput>>,
+) -> Option<Value> {
     let mut posture: Option<i64> = None;
     let mut harnesses: BTreeMap<String, i64> = BTreeMap::new();
-    for config in configs {
-        let input = config.get("publication_settings")?.get("watch")?;
-        let watch: WatchInput = serde_json::from_value(input.clone()).ok()?;
-        let (end, overrides) = watch_deadlines(&watch);
+    for watch in watches {
+        let (end, overrides) = watch_deadlines(&watch?);
         if let Some(end) = end {
             posture = Some(posture.map_or(end, |current| current.min(end)));
         }
@@ -226,6 +229,10 @@ fn stable(value: &Value) -> bool {
     plain(value, 0) && encoded_len(value) <= MAX_VIEW_BYTES
 }
 
+pub(super) fn stable_structured_output(value: &Value) -> bool {
+    plain(value, 0) && encoded_len(value) <= 65_536
+}
+
 fn plain(value: &Value, depth: usize) -> bool {
     if depth > MAX_JSON_DEPTH {
         return false;
@@ -291,6 +298,29 @@ mod publication_settings_tests {
     }
 
     #[test]
+    fn structured_output_rejects_lossy_and_oversized_views() {
+        for value in [
+            json!({"version": 1.5}),
+            json!({"limit": 9_007_199_254_740_992_i64}),
+            json!({"text": "x".repeat(70_000)}),
+        ] {
+            assert!(!stable_structured_output(&value));
+        }
+        assert!(stable_structured_output(&json!({"harnesses": ["omp"]})));
+    }
+
+    #[test]
+    fn workspace_only_watch_survives_an_unbounded_home() {
+        let home = config(Value::Null, 0, "unreadable");
+        let workspace = config(Value::Null, 1, "2024-01-01T00:00:00Z");
+        let settings = &views(&[home, workspace])["publication_settings"];
+        assert_eq!(
+            settings["watch_ends"]["harnesses"],
+            json!({"codex": 1_704_070_800_000_000_i64})
+        );
+    }
+
+    #[test]
     fn publication_settings_keep_the_common_view_and_each_earliest_watch_end() {
         let structured = json!({
             "managed_policy_status": "valid",
@@ -311,7 +341,7 @@ mod publication_settings_tests {
             ],
         });
         let command = crate::policy_effective::run_command(request.to_string().as_bytes()).unwrap();
-        let resident = crate::policy_effective::evaluate_resident(&request).unwrap();
+        let resident = crate::policy_effective::evaluate_resident(&request, false).unwrap();
         assert_eq!(command, resident);
         let values: Value = serde_json::from_slice(&command).unwrap();
         let settings = &values["views"]["publication_settings"];

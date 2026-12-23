@@ -85,34 +85,41 @@ fn completion_accepts_a_server_clock_within_the_skew_and_rejects_one_past_it() {
         "credential_binding":"d".repeat(64),
         "identity":{"ownerUserId":"owner","workspaceId":"workspace","deviceId":"device","runtimeId":"runtime"}});
     let manifest = view["manifest"].clone();
-    let two_seconds = std::time::Duration::from_secs(2);
-    let past_skew = std::time::Duration::from_secs(305);
+    let fixed_clock = 1_800_000_000_000_000_u64;
+    let skew = super::super::completion::SERVER_CLOCK_SKEW;
+    let evaluate_at_fixed_time = |request: &Value| {
+        super::super::completion::evaluate_with_clock(request, &|| Ok(fixed_clock))
+    };
+    let mut last_accepted = None;
     for (server_clock, accepted) in [
-        (now_since_epoch() + two_seconds, true),
-        (now_since_epoch() - two_seconds, true),
-        (now_since_epoch() + past_skew, false),
-        (now_since_epoch() - past_skew, false),
+        (fixed_clock + skew, true),
+        (fixed_clock - skew - 999, true),
+        (fixed_clock + skew + 1, false),
+        (fixed_clock - skew - 1000, false),
     ] {
         request["action"] = json!("completion_begin");
-        let begun = evaluate(&request);
-        assert!(begun.get("error").is_none(), "{begun}");
+        let begun = evaluate_at_fixed_time(&request).unwrap();
         let observation = json!({"schemaVersion":"guard.catalog-observation.v2",
-            "nonce":begun["payload"]["idempotencyKey"],"credentialBinding":request["credential_binding"],
+            "nonce":begun["idempotencyKey"],"credentialBinding":request["credential_binding"],
             "identity":request["identity"],"catalogDigest":manifest["catalogDigest"],
             "enforcementCatalogDigest":manifest["enforcementCatalogDigest"],"guardVersion":manifest["guardVersion"],
-            "controlSchemaVersion":manifest["controlSchemaVersion"],"observedAt":utc_timestamp(server_clock)});
+            "controlSchemaVersion":manifest["controlSchemaVersion"],"observedAt":utc_timestamp(std::time::Duration::from_micros(server_clock))});
         request["action"] = json!("completion_accept");
         request["response"] = json!({"schemaVersion":"guard.extension-catalog-sync.v2",
             "catalogDigest":manifest["catalogDigest"],"accepted":true,"complete":true,
             "observation":observation});
-        let result = evaluate(&request);
-        if !accepted {
-            assert!(result.get("error").is_some(), "{result}");
-            continue;
+        let result = evaluate_at_fixed_time(&request);
+        if accepted {
+            assert_eq!(result.unwrap(), observation);
+            last_accepted = Some(observation);
+        } else {
+            assert!(matches!(result, Err(Error::Invalid)));
         }
-        assert!(result.get("error").is_none(), "{result}");
         request["action"] = json!("completion_read");
-        assert_eq!(evaluate(&request)["payload"], observation);
+        assert_eq!(
+            evaluate_at_fixed_time(&request).unwrap(),
+            *last_accepted.as_ref().unwrap()
+        );
     }
 }
 
@@ -122,8 +129,7 @@ fn now_since_epoch() -> std::time::Duration {
         .unwrap()
 }
 
-// Produce an exact UTC timestamp without introducing a test clock parameter
-// into the production acceptance boundary.
+// Produce an exact UTC timestamp, including the subsecond cutoff.
 fn utc_timestamp(clock: std::time::Duration) -> String {
     let unix = clock.as_secs();
     let mut days = unix / 86400;

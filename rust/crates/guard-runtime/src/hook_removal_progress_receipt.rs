@@ -13,20 +13,33 @@ use crate::runner_authority_op::ERR_INVALID;
 
 #[path = "hook_removal_progress_receipt_files.rs"]
 mod files;
+#[path = "hook_removal_progress_receipt_interrupted.rs"]
+mod interruption;
+pub(crate) use interruption::interrupted;
+pub(in super::super) use interruption::{observe_interrupted, InterruptedReport};
 
 pub(crate) const FEATURE: &str = "native-hook-removal-progress-receipt-v1";
+pub(crate) const ACK_FEATURE: &str = "native-hook-removal-receipt-ack-v1";
+pub(crate) const INTERRUPTED_FEATURE: &str = "native-hook-removal-interrupted-report-v1";
 const SCHEMA: &str = "hol-guard.hook-removal-progress-receipt.v1";
 const MAX_BYTES: u64 = 1024 * 1024;
 pub(crate) const UNAVAILABLE: &str = "hook_removal_progress_receipt_unavailable";
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RecoverWorkflow {
-    receipt_workflow: Progress,
-    receipt_id: String,
-    guard_home: String,
-    home: String,
-    workspace: Option<String>,
+    pub(in super::super) receipt_workflow: Progress,
+    pub(in super::super) receipt_id: String,
+    pub(in super::super) guard_home: String,
+    pub(in super::super) home: String,
+    pub(in super::super) workspace: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct InterruptedWorkflow {
+    pub(in super::super) interrupted_workflow: RecoverWorkflow,
+    pub(in super::super) transport_error: String,
 }
 
 #[derive(Deserialize)]
@@ -181,6 +194,14 @@ fn require_active(receipt: &Receipt, directory: &files::Directory) -> io::Result
 /// Reconcile the receipt with exactly the last acknowledged prefix. This
 /// never acquires a claim or continues the workflow.
 pub(crate) fn recover(work: &RecoverWorkflow) -> Result<Value, String> {
+    abandoned(&AbandonedWorkflow {
+        abandoned_workflow: acknowledged_successor(work)?,
+        guard_home: work.guard_home.clone(),
+        unanswered: None,
+    })
+}
+
+pub(in super::super) fn acknowledged_successor(work: &RecoverWorkflow) -> Result<Progress, String> {
     let state = &work.receipt_workflow;
     state.validate()?;
     if state.next_harness().is_none() {
@@ -200,11 +221,7 @@ pub(crate) fn recover(work: &RecoverWorkflow) -> Result<Value, String> {
     let directory = files::directory(&receipt, false).map_err(|_| UNAVAILABLE.to_owned())?;
     let record = read_record(&receipt, &directory)?;
     let mut advanced = state.clone().advance(record.answer)?;
-    abandoned(&AbandonedWorkflow {
-        abandoned_workflow: Progress::decode(advanced["workflow"].take())?,
-        guard_home: work.guard_home.clone(),
-        unanswered: None,
-    })
+    Progress::decode(advanced["workflow"].take())
 }
 
 fn read_record(receipt: &Receipt, directory: &files::Directory) -> Result<Record, String> {
@@ -241,6 +258,56 @@ fn bounded_content(file: File) -> io::Result<Vec<u8>> {
         return Err(io::ErrorKind::InvalidData.into());
     }
     Ok(bytes)
+}
+
+/// Bind the final state to the same roots and receipt ID as its individual steps.
+pub(in super::super) fn completion_binding(work: &RecoverWorkflow) -> Result<String, String> {
+    let state = &work.receipt_workflow;
+    state.validate()?;
+    if state.next_harness().is_some() || state.results.is_empty() {
+        return Err(invalid());
+    }
+    Receipt::new(
+        &work.receipt_id,
+        state,
+        &absolute(&work.guard_home)?,
+        &absolute(&work.home)?,
+        work.workspace
+            .as_deref()
+            .map(absolute)
+            .transpose()?
+            .as_deref(),
+    )
+    .map(|receipt| receipt.binding)
+    .map_err(str::to_owned)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ConfirmedWorkflow {
+    initial: RecoverWorkflow,
+    acknowledgement: String,
+}
+
+/// Reconstruct the exact result from the original request and durable receipts.
+/// Never redispatch a target or rerun finalization during acknowledgement.
+pub(crate) fn confirm(work: &ConfirmedWorkflow) -> Result<Value, String> {
+    let initial = &work.initial;
+    let steps = initial.receipt_workflow.initial_harnesses()?.len();
+    let mut cursor = initial.clone();
+    for _ in 0..steps {
+        cursor.receipt_workflow = acknowledged_successor(&cursor)?;
+    }
+    if completion_binding(&cursor)? != work.acknowledgement {
+        return Err(invalid());
+    }
+    retire(&RetireWorkflow {
+        retired_workflow: cursor.receipt_workflow,
+        receipt_id: cursor.receipt_id,
+        guard_home: cursor.guard_home,
+        home: cursor.home,
+        workspace: cursor.workspace,
+    })
 }
 
 /// An acknowledged finish may retire result data. The no-replay tombstones
@@ -288,160 +355,5 @@ pub(crate) fn retire(work: &RetireWorkflow) -> Result<Value, String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::fs;
-
-    use super::*;
-    use crate::harness_adapter::dispatch;
-    use crate::hook_removal_sweep::tests::claude_settings;
-    use crate::hook_removal_sweep::{run_command, SCHEMA as WIRE_SCHEMA};
-
-    #[test]
-    fn occupied_backup_root_skips_and_acknowledged_finish_retires_only_receipt_data() {
-        let temp = tempfile::tempdir().unwrap();
-        let guard = temp.path().join("guard");
-        let home = temp.path().join("home");
-        let config = home.join(".claude/settings.json");
-        fs::create_dir(&guard).unwrap();
-        #[cfg(windows)]
-        crate::resident_state::protect_windows_private_path(&guard, true, &guard).unwrap();
-        fs::create_dir_all(config.parent().unwrap()).unwrap();
-        let original = claude_settings().to_string();
-        fs::write(&config, &original).unwrap();
-        let backup_root = guard.join("backups");
-        fs::write(&backup_root, b"occupied").unwrap();
-
-        let id = "0123456789abcdef0123456789abcdef";
-        let step = json!({
-            "op": "hook_removal_workflow",
-            "harness": "claude-code",
-            "context": { "home": home, "guard_home": guard, "user_home": home, "probes": false },
-            "workflow_receipt_id": id,
-            "workflow": {
-                "stamp": "20261211T000000Z", "now": "2026-12-11T00:00:00+00:00", "source": "default",
-                "targets": [{ "harness": "claude-code", "hook_count": 2, "reasons": [] }],
-            },
-        });
-        let answer = dispatch(&step).unwrap();
-        assert_eq!(answer["next_harness"], Value::Null);
-        assert_eq!(
-            answer["workflow"]["results"][0]["adapter_uninstall"],
-            "skipped"
-        );
-        assert!(answer["workflow"]["results"][0]["backup_error"]
-            .as_str()
-            .unwrap()
-            .starts_with("backup_failed: "));
-        assert_eq!(answer["workflow"]["entries"], json!([]));
-        assert_eq!(fs::read_to_string(config).unwrap(), original);
-        assert_eq!(fs::read(backup_root).unwrap(), b"occupied");
-
-        let recover = json!({
-            "schema": WIRE_SCHEMA, "op": "finish-report",
-            "finish_report": {
-                "receipt_workflow": step["workflow"], "receipt_id": id, "guard_home": guard, "home": home,
-            },
-        });
-        assert!(run_command(recover.to_string().as_bytes()).is_ok());
-        let retired = json!({
-            "schema": WIRE_SCHEMA, "op": "finish-report",
-            "finish_report": {
-                "retired_workflow": answer["workflow"], "receipt_id": id, "guard_home": guard, "home": home,
-            },
-        });
-        assert!(run_command(retired.to_string().as_bytes()).is_ok());
-        let paths = fs::read_dir(guard.join("hook-removal-receipts"))
-            .unwrap()
-            .map(|file| {
-                file.unwrap()
-                    .path()
-                    .extension()
-                    .unwrap()
-                    .to_string_lossy()
-                    .into_owned()
-            })
-            .collect::<std::collections::BTreeSet<_>>();
-        assert_eq!(paths, ["attempt".to_owned(), "retired".to_owned()].into());
-        assert!(run_command(recover.to_string().as_bytes()).is_err());
-        assert_eq!(dispatch(&step), Err(UNAVAILABLE));
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn reads_an_applied_step_once_and_leaves_a_stopped_attempt_unknown() {
-        use std::os::unix::fs::symlink;
-
-        let temp = tempfile::tempdir().unwrap();
-        let guard = temp.path().join("guard");
-        let home = temp.path().join("home");
-        let config = home.join(".claude/settings.json");
-        fs::create_dir(&guard).unwrap();
-        let backup_volume = temp.path().join("backup-volume");
-        fs::create_dir(&backup_volume).unwrap();
-        symlink(&backup_volume, guard.join("backups")).unwrap();
-        fs::create_dir_all(config.parent().unwrap()).unwrap();
-        fs::write(&config, "{}").unwrap();
-        let id = "0123456789abcdef0123456789abcdef";
-        let targets = ["claude-code", "codex", "cursor"]
-            .map(|harness| json!({"harness": harness, "hook_count": 1, "reasons": []}));
-        let mut step = json!({
-            "op": "hook_removal_workflow",
-            "harness": "claude-code",
-            "context": { "home": home, "guard_home": guard, "user_home": home, "probes": false },
-            "workflow_receipt_id": id,
-            "adapter_error": "fixture adapter outcome",
-            "workflow": {
-                "stamp": "20261211T000000Z", "now": "2026-12-11T00:00:00+00:00", "source": "default",
-                "targets": targets,
-            },
-        });
-        let first = dispatch(&step).unwrap();
-        step["harness"] = json!("codex");
-        step["workflow"] = first["workflow"].clone();
-        let state = Progress::decode(step["workflow"].clone()).unwrap();
-        let mut read = json!({
-            "schema": WIRE_SCHEMA, "op": "finish-report",
-            "finish_report": { "receipt_workflow": state, "receipt_id": id, "guard_home": guard, "home": home },
-        });
-        let recover = |request: &Value| {
-            run_command(request.to_string().as_bytes())
-                .map(|bytes| serde_json::from_slice::<Value>(&bytes).unwrap())
-        };
-        assert!(recover(&read).is_err());
-        let stopped_id = "1123456789abcdef0123456789abcdef";
-        let stopped = claim(stopped_id, &state, &guard, &home, None).unwrap();
-        let unpublished = serde_json::to_vec(&Record {
-            binding: stopped.receipt.binding.clone(),
-            answer: json!({"result":{"adapter_uninstall":"ok"},"backups":[]}),
-        })
-        .unwrap();
-        write_file(
-            &stopped.receipt,
-            &stopped.directory,
-            &stopped.receipt.step_name(stopped.receipt.step, "data"),
-            &unpublished,
-        )
-        .unwrap();
-        read["finish_report"]["receipt_id"] = json!(stopped_id);
-        assert!(recover(&read).is_err());
-        drop(stopped);
-        assert!(claim(stopped_id, &state, &guard, &home, None).is_err());
-
-        let _lost = dispatch(&step).unwrap();
-        assert_eq!(dispatch(&step), Err(UNAVAILABLE));
-        read["finish_report"]["receipt_id"] = json!(id);
-        let report = recover(&read).unwrap();
-        assert_eq!(report["status"], "partial");
-        assert_eq!(
-            report["harnesses"][1]["adapter_error"],
-            "fixture adapter outcome"
-        );
-        assert_eq!(report["harnesses"][2]["adapter_uninstall"], "skipped");
-        assert_eq!(report["backups"][0]["original_path"], json!(config));
-        let saved = Path::new(report["backups"][0]["backup_path"].as_str().unwrap());
-        assert_eq!(fs::read_to_string(saved).unwrap(), "{}");
-        assert!(!saved.parent().unwrap().join("manifest.json").exists());
-        read["finish_report"]["home"] = json!(home.join("different"));
-        assert!(recover(&read).is_err());
-    }
-}
+#[path = "hook_removal_progress_receipt_tests.rs"]
+mod tests;

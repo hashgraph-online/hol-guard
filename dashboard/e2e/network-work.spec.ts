@@ -1,6 +1,144 @@
+import { Buffer } from "node:buffer";
 import { expect, test } from "@playwright/test";
+import { openEnabledNetworks } from "./network-settings-fixture";
 import { openNetwork } from "./network-enrollment-fixtures";
 import { defaultSettingsPayload } from "./fixture-states";
+
+test("work requests send only bounded terms through the approved context hook", async ({ page }) => {
+  await openEnabledNetworks(page);
+  const digest = "d".repeat(64);
+  const binding = { network_id: "alpha", recipient_key_id: "peer-a", effect_digest: digest };
+  const envelope = { message_id: "work", network_id: "alpha", epoch: 3, recipient_key_id: "peer-a", ciphertext: "sealed", expires_at: "" };
+  const actions: string[] = [];
+  let stale = true;
+  let revision = digest;
+  let expireDuringApproval = true;
+  let full = false;
+  let epoch = 1;
+  await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
+    enabled: true, networks: 1, local_networks: [{ network_id: "alpha", display_name: "Design", mls_epoch: epoch,
+      mls_epoch_update_required: full,
+      context_recipients: [{ key_id: "peer-a", uaid: epoch === 1 ? "uaid:aid:original" : "uaid:aid:design" },
+        { key_id: "peer-" + epoch, uaid: full ? "uaid:aid:window-full" : "uaid:aid:new-" + epoch }] }],
+  } }));
+  await page.route("**/v1/agent-network/context/proposals", route => route.fulfill({ json: { items: [] } }));
+  await page.route("**/v1/context-assistance/workspace*", async route => {
+    const input = route.request().postDataJSON().input;
+    if (input.action !== "list") {
+      expect(input).toEqual({ action: "approve_network_context_send", scope_id: "scope", recipient_uaid: "uaid:aid:design", envelope });
+      actions.push("approve");
+      if (expireDuringApproval) await page.clock.setFixedTime(new Date(envelope.expires_at));
+      else if (!full) return route.fulfill({ status: 503, json: { error: "busy" } });
+    }
+    return route.fulfill({ json: { schema: "guard-cigar-workspace-result.v1", data_role: true,
+      result: input.action === "list" ? { scopes: [{ scope_id: "scope", app: "dashboard", workspace: "Design project",
+        revoked: false, retained_contexts: 0, policy_revision: revision, sources: [] }] } : { binding, status: { message_id: envelope.message_id } } } });
+  });
+  await page.route("**/v1/agent-network/encrypt", route => {
+    const draft = route.request().postDataJSON().context_documents;
+    expect(draft.disclosure_class).toBe("work-request-v1");
+    expect(draft.recipient_key_id).toBe("peer-a");
+    expect(draft.package_id).toMatch(/^[a-f0-9]{32}$/);
+    expect(JSON.parse(draft.documents[0].text)).toEqual({ epoch: 3, request: {
+      schema_version: "guard-agent-network-work/v1", mode: "plan", work_id: draft.package_id,
+      capability_pack_digest: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+      cancellation_digest: expect.stringMatching(/^[a-f0-9]{64}$/), deadline_at: draft.expires_at, budget_units: 25,
+    } });
+    actions.push("encrypt");
+    envelope.expires_at = draft.expires_at;
+    return route.fulfill({ json: { envelope: stale ? { ...envelope, epoch: 4 } : envelope } });
+  });
+  await page.route("**/v1/agent-network/hooks/effect", route => {
+    expect(route.request().postDataJSON()).toEqual({ effect: "Submit", binding });
+    actions.push("submit");
+    return route.fulfill({ json: { review: { decision: "allow" }, dispatch: { message_id: envelope.message_id, state: "accepted" } } });
+  });
+  await page.getByText("Browse Clusters", { exact: true }).click();
+  await page.getByRole("list", { name: "Local Clusters" }).getByRole("button", { name: "Design" }).click();
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.getByRole("navigation", { name: "Cluster sections" }).getByRole("button", { name: "Context" }).click();
+  await page.getByRole("combobox", { name: "Recipient" }).selectOption("peer-a");
+  await page.getByRole("combobox", { name: "CIGAR project" }).selectOption("scope");
+  const refresh = async (next: number) => {
+    epoch = next;
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(page.getByRole("option", { name: "uaid:aid:new-" + next })).toBeAttached();
+  };
+  const note = page.getByRole("textbox", { name: /^Context/ });
+  await note.fill("Keep this private draft");
+  await refresh(2);
+  const recipient = page.getByRole("combobox", { name: "Recipient" });
+  await expect(recipient).toHaveValue("");
+  await expect(page.getByText(/Recipient changed/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Approve and send" })).toBeDisabled();
+  await recipient.selectOption("peer-a");
+  await expect(note).toHaveValue("Keep this private draft");
+  await page.getByRole("combobox", { name: "Send" }).selectOption("plan");
+  await page.getByLabel("Capability pack", { exact: true }).setInputFiles({
+    name: "oversized.md", mimeType: "text/markdown", buffer: Buffer.alloc(256 * 1024 + 1, "a"),
+  });
+  await expect(page.getByText(/up to 256 KiB/)).toBeVisible();
+  await page.getByLabel("Capability pack", { exact: true }).setInputFiles({
+    name: "private-pack", mimeType: "application/octet-stream", buffer: Buffer.from("abc"),
+  });
+  const send = page.getByRole("button", { name: "Approve and send" });
+  await page.getByLabel("Runtime limit (seconds)").fill("86401");
+  await expect(send).toBeDisabled();
+  await page.getByLabel("Runtime limit (seconds)").fill("25");
+  await expect(send).toBeEnabled();
+  await refresh(3);
+  await expect(page.getByLabel("Runtime limit (seconds)")).toHaveValue("25");
+  await expect(send).toBeEnabled();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+  await send.press("Enter");
+  await expect(page.getByText(/Cluster keys changed/)).toBeVisible();
+  expect(actions).toEqual(["encrypt"]);
+  stale = false;
+  // Keep the same folder and scope ID while changing the policy during encryption.
+  const project = page.getByRole("combobox", { name: "CIGAR project" });
+  await page.route("**/v1/agent-network/encrypt", async route => {
+    revision = "b".repeat(64);
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(project).toHaveValue("");
+    await route.fallback();
+  }, { times: 1 });
+  await send.press("Enter");
+  await expect(page.getByText(/Project access changed/)).toBeVisible();
+  await expect(send).toBeDisabled();
+  await expect(page.getByLabel("Runtime limit (seconds)")).toHaveValue("25");
+  await project.selectOption("scope");
+  await expect(send).toBeEnabled();
+  expect(actions).toEqual(["encrypt", "encrypt"]);
+  actions.length = 0;
+  await page.route("**/v1/context-assistance/workspace-grant", async route => {
+    revision = "c".repeat(64);
+    actions.push("approve");
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(project).toHaveValue("");
+    await route.fulfill({ json: { schema: "guard-cigar-workspace-result.v1", data_role: true,
+      result: { binding, status: { message_id: envelope.message_id } } } });
+  }, { times: 1 });
+  await send.press("Enter");
+  await expect(page.getByText(/Access changed during approval/)).toBeVisible();
+  await expect(send).toBeDisabled();
+  expect(actions).toEqual(["encrypt", "approve"]);
+  await project.selectOption("scope");
+  actions.length = 0;
+  await send.press("Enter");
+  await expect(page.getByText(/expired during approval/)).toBeVisible();
+  expect(actions).toEqual(["encrypt", "approve"]);
+  expireDuringApproval = false;
+  await send.press("Enter");
+  const retry = page.getByRole("button", { name: "Retry approval" });
+  await expect(retry).toBeEnabled();
+  full = true;
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(page.getByRole("option", { name: "uaid:aid:window-full" })).toBeAttached();
+  await expect(retry).toBeEnabled();
+  await retry.press("Enter");
+  await expect(page.getByText("Sent · waiting for the device")).toBeVisible();
+  expect(actions).toEqual(["encrypt", "approve", "encrypt", "approve", "approve", "submit"]);
+});
 
 for (const mode of ["plan", "run"]) test("peer work uses a local draft without replay after a lost " + mode + " response", async ({ page }) => {
   const plan = mode === "plan";
@@ -40,8 +178,8 @@ for (const mode of ["plan", "run"]) test("peer work uses a local draft without r
       work_id: "peer-job", state: submissions && !plan ? "dispatching" : "awaiting_approval", mode, budget_units: 30,
       deadline_at: "2099-01-01T00:00:00Z", updated_at: new Date().toISOString(), capability_pack_digest: pack,
       origin: { network_id: "alpha", sender_key_id: "e".repeat(64), epoch: 2, package_id: "p1", scope_id: "admitted" },
-    }, { work_id: "other", state: "running", mode: "run", budget_units: 60,
-      deadline_at: "2099-01-01T00:00:00Z", origin: { network_id: "alpha", sender_key_id: "other" } }] } });
+    }, { work_id: "peer-" + "a".repeat(64), state: "running", mode: "run", budget_units: 60,
+      deadline_at: "2099-01-01T00:00:00Z", origin: { network_id: "alpha", sender_key_id: "e".repeat(64) } }] } });
   });
   await page.route("**/v1/swarm", route => route.fulfill({ json: {
     schema: "guard-swarm-snapshot.v1", epoch: "local", observed_at_ms: 1, agents: [],
@@ -78,6 +216,9 @@ for (const mode of ["plan", "run"]) test("peer work uses a local draft without r
     return route.abort();
   });
   await openTab("Work");
+  await expect(page.getByRole("status").filter({ hasText: "peer-job. Awaiting approval" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "work item 2 ending in aaaaaa. Running" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Stop work item 2 ending in aaaaaa" })).toBeVisible();
   await page.getByRole("button", { name: "Set up " + mode }).click();
   const unavailable = page.getByRole("dialog", { name: "Local run setup" });
   await expect(unavailable.getByText(/hasn’t verified local execution/)).toBeVisible();
@@ -138,7 +279,7 @@ test("a lost dispatch cancellation keeps its pending receipt until refresh", asy
   await openTab("Work");
   await page.getByRole("button", { name: "Cancel job" }).click();
   await expect(page.getByText(/Guard could not load work/)).toBeVisible();
-  await expect(page.getByText("Cancellation requested")).toBeVisible();
+  await expect(page.getByText("Cancellation requested", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Cancel job" })).toHaveCount(0);
 });
 
@@ -154,7 +295,8 @@ test("a missing launch receipt only refreshes the original request", async ({ pa
     }] } });
   });
   await openTab("Work");
-  await expect(page.getByText("Start unconfirmed")).toBeVisible();
+  await expect(page.getByText("Start unconfirmed", { exact: true })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Start unconfirmed" })).toContainText("Refresh work to check the original request");
   await expect(page.getByRole("button", { name: "Cancel job-1" })).toBeEnabled();
   state = "failed";
   await page.getByRole("button", { name: /Refresh work/i }).click();
@@ -254,8 +396,11 @@ test("a lost stop reply stays uncertain until a receipt arrives and never resend
     }] } });
   });
   await openTab("Work");
+  const status = page.getByRole("listitem").filter({ hasText: "job-1" }).getByRole("status");
+  await expect(status).toContainText("job-1. Running");
+  const original = await status.elementHandle();
   await page.getByRole("button", { name: "Stop job-1" }).click();
-  await expect(page.getByText("Stop requested", { exact: true })).toBeVisible();
+  await expect(status).toContainText("Stop requested");
   await expect(page.getByRole("button", { name: "Stop job-1" })).toHaveCount(0);
   await page.clock.fastForward(3100);
   await expect(page.getByText(/Guard could not load work/)).toBeVisible();
@@ -266,12 +411,13 @@ test("a lost stop reply stays uncertain until a receipt arrives and never resend
   await page.clock.fastForward(22500);
   await expect.poll(() => readsAfterStop).toBe(4);
   await page.clock.fastForward(2000);
-  await expect(page.getByText("Status unknown", { exact: true })).toBeVisible();
+  await expect(status).toHaveText(/Status unknown.*Refresh work to check again/);
   releasePoll();
   await expect(page.getByRole("button", { name: "Refresh work" })).toBeEnabled();
   confirmed = true;
   await page.getByRole("button", { name: "Refresh work" }).click();
-  await expect(page.getByText("Stopped", { exact: true })).toBeVisible();
+  await expect(status).toContainText("job-1. Stopped");
+  expect(await original.evaluate(node => node.isConnected && node.textContent?.includes("job-1. Stopped"))).toBe(true);
   expect(sent).toBe(1);
 });
 

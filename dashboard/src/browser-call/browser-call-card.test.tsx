@@ -4,6 +4,7 @@ import { PrimaryActionCard } from "../review-states";
 import { maskScriptSecrets } from "../mcp-call/browser-card";
 import { browserGatePromptShown } from "./browser-gate-prompt";
 import { assert, card, item, render } from "./browser-call-fixtures";
+import "./browser-call-address-card.test";
 
 // The card names the step, the site and the browser.
 {
@@ -439,3 +440,33 @@ import { assert, card, item, render } from "./browser-call-fixtures";
   assert(camel.includes(">b.txt<") && resource.includes(">c.txt<"), "T-BCC-54: every Cline field spelling core reads unwraps the same way");
 }
 
+
+// Typing into a password field away from the allowed site leads with who receives it.
+{
+  const typing = (site: GuardBrowserCardV1["site"]) =>
+    render(
+      item(
+        "browser_type",
+        { element: "Sign-in field", ref: "e3", text: "sample-value" },
+        card({
+          headline: "Claude Code wants to type on login.example.test.other.test",
+          verb: "type",
+          site,
+          detail: { element_preview: "Sign-in field", input_kind: "text", input_length: 12, input_masked: true },
+          risk_chips: ["password_field"],
+        }),
+      ),
+    );
+  const away = typing({
+    origin: "https://login.example.test.other.test",
+    registrable_domain: "other.test",
+    first_visit_in_task: true,
+    left_granted_site: true,
+  });
+  assert(away.includes("Types into a password field on other.test, outside the site you allowed"), "T-BCC-77: a password away from the allowed site names who receives it");
+  assert(!away.includes("as if it were you"), "T-BCC-78: the password lead replaces the generic note");
+  const home = typing({ origin: "https://shop.example.test", first_visit_in_task: false, left_granted_site: false });
+  assert(home.includes("Types into a password field on shop.example.test. What is typed goes to that site."), "T-BCC-79: a password on the allowed site stays a plain note");
+  const fresh = typing({ origin: "https://sign-in.example.invalid", first_visit_in_task: true, left_granted_site: false });
+  assert(fresh.includes("Types into a password field on sign-in.example.invalid, a site this task only just reached"), "T-BCC-80: a password on a site first reached mid-task leads with that");
+}

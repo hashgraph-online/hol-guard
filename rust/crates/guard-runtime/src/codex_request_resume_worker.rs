@@ -1,5 +1,5 @@
 //! Derive bounded continuation evidence from an already completed retry.
-//! Only the client projects evidence. The resident always returns the resume record.
+//! Worker calls return evidence only. Older retry callers use client projection.
 
 use guard_contracts::{
     CodexRequestResumeRequestV1, CODEX_REQUEST_RESUME_MAX_BYTES,
@@ -11,6 +11,93 @@ use std::time::Instant;
 use crate::guard_store_json::py_strip;
 use crate::package_authority_op::request_digest_with_limit;
 
+use crate::codex_request_resume_op::{retry, Call, Outcome, Send};
+use crate::continuation_authority_op::{application::worker_allowed, public::evidence_id};
+use crate::guard_store_db::{StoreError, StoreResult};
+
+const INVALID: &str = "native_codex_request_resume_invalid";
+
+pub(crate) fn validate(request: &CodexRequestResumeRequestV1) -> Result<(), &'static str> {
+    match (request.call.as_str(), request.worker_offer.as_ref()) {
+        ("worker", Some(offer))
+            if !request.force
+                && worker_allowed(offer, &json!(request.action))
+                && crate::codex_hook_manifest_iso_time::canonical_aware_iso_datetime(
+                    &request.now,
+                )
+                .is_some() =>
+        {
+            Ok(())
+        }
+        ("worker", _) | (_, Some(_)) => Err(INVALID),
+        _ => Ok(()),
+    }
+}
+
+pub(crate) fn execute(
+    request: &CodexRequestResumeRequestV1,
+    connection: &rusqlite::Connection,
+    call: &Call<'_>,
+    send: &Send<'_>,
+) -> StoreResult<Outcome> {
+    let offer = request
+        .worker_offer
+        .as_ref()
+        .ok_or(StoreError::Invalid(INVALID))?;
+    // Acquire entropy before sending. Never reissue a send to recover evidence.
+    let id = evidence_id().map_err(StoreError::Invalid)?;
+    let matches = |thread: &str| {
+        offer["opaque_target_id"]
+            == crate::codex_request_resume_live::opaque_target("codex", py_strip(thread))
+    };
+    if crate::codex_request_resume_store::resume(connection, call.request_id)?
+        .as_ref()
+        .and_then(|resume| resume["thread_id"].as_str())
+        .is_some_and(|thread| !matches(thread))
+    {
+        return Ok(Outcome::Refused("resume_not_supported"));
+    }
+    let bound = |metadata: &serde_json::Map<String, Value>| {
+        crate::cloud_request_text::first_optional_string(
+            metadata,
+            &crate::codex_thread_continue_op::TARGET_THREAD_ID_KEYS,
+        )
+        .is_some_and(matches)
+    };
+    if !crate::codex_request_resume_store::codex_operation(connection, call.request_id)?
+        .as_ref()
+        .and_then(|operation| operation["metadata"].as_object())
+        .is_some_and(bound)
+    {
+        return Ok(Outcome::Refused("resume_not_supported"));
+    }
+    // Recheck the exact metadata consumed by the send after the store update.
+    let bound_send = |action: &str, metadata: &serde_json::Map<String, Value>| {
+        match crate::cloud_request_text::first_optional_string(
+            metadata,
+            &crate::codex_thread_continue_op::THREAD_ID_KEYS,
+        ) {
+            Some(thread) if bound(metadata) && matches(thread) => send(action, metadata),
+            None => Value::Null,
+            _ => json!({"status":"failed","reason":"session_target_changed"}),
+        }
+    };
+    let fields = match retry(connection, call, false, Some("allow"), &bound_send)? {
+        Outcome::Resume(Some(resume))
+            if resume["status"] != "already_sent"
+                || resume["thread_id"].as_str().is_some_and(matches) =>
+        {
+            result(&resume)
+        }
+        _ => json!({"status":"failed","reason":"codex_app_server_failed"}),
+    };
+    Ok(Outcome::Worker(json!({
+        "correlation_id":offer["correlation_id"], "capability":offer["capability"],
+        "status":fields["status"], "reason":fields["reason"],
+        "completed_at":call.now, "evidence_id":id,
+    })))
+}
+
 fn result(resume: &Value) -> Value {
     let field = |name: &str| {
         resume[name]
@@ -18,6 +105,9 @@ fn result(resume: &Value) -> Value {
             .map(py_strip)
             .filter(|s| !s.is_empty())
     };
+    if field("status") == Some("in_progress") {
+        return json!({"status":"failed","reason":"codex_app_server_unconfirmed"});
+    }
     let status = match field("status") {
         Some("sent") => "resumed",
         Some("already_sent") => "already_resumed",

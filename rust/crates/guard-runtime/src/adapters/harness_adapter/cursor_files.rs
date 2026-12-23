@@ -141,11 +141,11 @@ pub(super) fn managed_script_name(path: &Path) -> bool {
 }
 
 /// `_cursor_hook_path_contains_symlink`: an error counts as a link.
-fn contains_symlink(ctx: &Ctx, path: &Path) -> bool {
+fn contains_symlink(path: &Path, absolute: impl Fn(&Path) -> PathBuf) -> bool {
     let mut current = PathBuf::new();
     for part in path.components() {
         current.push(part);
-        match fs::symlink_metadata(ctx.absolute(&current)) {
+        match fs::symlink_metadata(absolute(&current)) {
             Ok(meta) if meta.file_type().is_symlink() => return true,
             Ok(_) => {}
             Err(error) if error.kind() == ErrorKind::NotFound || not_a_directory(&error) => {}
@@ -168,7 +168,23 @@ pub(super) fn live_script(ctx: &Ctx, path: &Path) -> bool {
     {
         return crate::cursor_hook_descriptor::read(&ctx.absolute(path)).is_some();
     }
-    managed_script_name(path) && !contains_symlink(ctx, path) && ctx.absolute(path).is_file()
+    live_legacy_script(path, |path| ctx.absolute(path))
+}
+
+fn live_legacy_script(path: &Path, absolute: impl Fn(&Path) -> PathBuf) -> bool {
+    managed_script_name(path) && !contains_symlink(path, &absolute) && absolute(path).is_file()
+}
+
+pub(crate) fn accepts_frozen_cursor_script(path: &Path, cwd: Option<&Path>) -> bool {
+    let legacy = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name.eq_ignore_ascii_case(SCRIPT_NAME));
+    legacy
+        && live_legacy_script(path, |path| match cwd {
+            Some(cwd) if !path.is_absolute() => cwd.join(path),
+            _ => path.to_path_buf(),
+        })
 }
 
 /// `prune_empty_project_cursor_dir`: drop the emptied legacy project dirs.

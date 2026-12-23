@@ -23,28 +23,46 @@ from ci.gauntlet.backfill_fixtures import (
     WORKTREE_CONFIG_CASE,
 )
 from ci.gauntlet.catalog import load_catalog
-from ci.gauntlet.fixtures import create_fixture
+from ci.gauntlet.fixtures import create_fixture, scratch_checkout
 from ci.gauntlet.nested_package_fixtures import NESTED_PACKAGE_CASES
 from ci.gauntlet.review_fixtures import recorded_gh_calls
 
 SCENARIOS = {scenario.id: scenario for scenario in load_catalog()}
 BACKFILLED_CASES = (
+    "omp-native-print-release-archive-members",
+    "omp-native-jq-long-fallback-chains",
+    "omp-native-jq-parameter-definitions",
+    "omp-native-shell-report-looked-up-process",
     "omp-native-git-stage-then-status-trailing-report",
     "omp-native-git-commit-message-credential-word",
     "omp-native-sed-counted-print-range-sibling-file",
+    "omp-native-shell-loops-over-a-folder-variable",
+    "omp-native-shell-enters-skill-folder-then-reads",
+    "omp-native-shell-reports-a-kept-exit-status",
+    "omp-native-ls-long-listing-of-shared-temp-patterns",
     "omp-native-ls-missing-name-in-sibling-hidden-folder",
     "omp-native-missing-file-fallback-then-cd-subfolder-status",
     "omp-native-route-folder-bracket-name-reads",
-    *NESTED_PACKAGE_CASES,
     "omp-native-git-worktree-prune-then-list",
     "omp-native-shell-label-then-stdin-size",
     "omp-native-find-files-newer-than-date",
     "omp-native-find-print0-xargs-grep",
     "omp-native-shell-brace-sequence-loops",
     "omp-native-shell-seq-count-loops",
+    "omp-native-shell-replaces-words-in-named-values",
+    "omp-native-shell-reports-its-own-and-parent-process",
+    "omp-native-shell-quoted-path-slug",
+    "omp-native-shell-loop-trims-each-word",
+    "omp-native-shell-arithmetic-over-counts",
     "omp-native-shell-cd-then-long-read-loops",
+    "omp-native-guard-subcommand-help-reads",
+    "omp-native-shell-cd-then-brace-list-reads",
+    "omp-native-shell-compare-captured-output",
+    "omp-native-shell-status-word-reads",
+    "omp-native-shell-cd-then-git-reads-of-a-named-file",
     "omp-native-shell-grouped-wait-loops",
     "omp-native-shell-clock-poll-loops",
+    "omp-native-shell-default-operand-single-quotes",
     "omp-native-shell-counted-poll-loops",
     "omp-native-shell-counted-polls-read-after-the-loop",
     "omp-native-shell-quoted-dollar-in-printed-reads",
@@ -52,25 +70,48 @@ BACKFILLED_CASES = (
     "omp-native-shell-clock-compares-and-branches",
     "omp-native-shell-interpreter-version-substitutions",
     "omp-native-cd-folder-grep-unmatched-glob",
+    "omp-native-null-standard-input-reads",
+    "omp-native-github-reads-by-looked-up-id",
+    "omp-native-echo-several-values",
+    "omp-native-read-a-file-a-search-listed",
+    "omp-native-redirect-spellings",
+    "omp-native-git-route-read-after-cd",
+    "omp-native-git-route-back-after-cd",
+    "omp-native-reads-narrowed-by-a-looked-up-value",
     "omp-native-tool-version-banners",
+    "omp-native-shell-listed-names-to-readers",
+    "omp-native-shell-lookup-output-as-file-names",
     "omp-native-shell-tool-named-variables",
+    "omp-native-shell-author-named-variables",
     "omp-native-shell-cd-then-clean-output-then-build",
+    "omp-native-shell-printed-values-after-cd",
     "omp-native-shell-assigned-git-log-format-reads",
+    "omp-native-shell-reads-of-looked-up-commits",
     "omp-native-shell-counted-poll-after-a-list",
     "omp-native-shell-compared-spaced-literal-reads",
     "omp-native-shell-polls-that-leave-through-exit",
     "omp-native-shell-loops-piped-into-awk-and-sed",
     "omp-native-read-setup-guide-with-described-credential-placeholders",
+    "omp-native-read-failed-test-log-with-number-tokens",
     "omp-native-search-sibling-sources-by-name-pattern",
     "omp-native-shell-loop-and-chain-captures-reassigned",
     "omp-native-shell-loops-over-a-pattern-read-through-redirects",
+    "omp-native-shell-loops-over-a-folder-pattern-among-other-steps",
+    "omp-native-shell-lists-sibling-notes-without-a-file-type-test",
+    "omp-native-shell-lists-web-project-past-installed-packages",
+    "omp-native-print-macos-packed-members",
+    "omp-native-shell-reads-sibling-notes-one-folder-down",
+    "omp-native-shell-labelled-counts-beside-quiet-reads-and-plain-variables",
     "omp-native-shell-glob-over-spaced-and-accented-names",
+    "omp-native-shell-grok-memory-note-searches",
     "omp-native-grep-recursive-screens-folder-with-capture",
     "omp-native-report-script-pass-names-output",
     "omp-native-grep-vault-tool-program-folders",
+    "omp-native-grep-path-globs-beside-an-env-file",
     "python-heredoc-accented-text-in-strings-and-comments",
     "omp-native-rg-system-header-tree",
     "omp-native-cat-hidden-project-script-in-sibling-checkout",
+    "omp-native-run-report-script-from-sibling-tools-checkout",
     "omp-native-read-committed-files-of-home-tool-checkouts",
     "omp-native-grep-recursive-committed-design-dot-folder",
     "omp-native-grep-and-read-committed-hidden-folders",
@@ -80,8 +121,9 @@ BACKFILLED_CASES = (
     "omp-native-prints-route-auth-codes-and-a-link-redaction-check",
     "omp-native-prints-helpers-with-typed-credential-parameters",
     "omp-native-uniq-skip-fields-and-groups",
+    "omp-native-list-release-archive-members",
+    "omp-native-shell-plan-folder-notes",
     "omp-native-git-worktree-add-then-read-new-checkout",
-    WORKTREE_CONFIG_CASE,
 )
 
 
@@ -90,8 +132,16 @@ def _run(command: str, workspace: Path, home: Path, stub_dir: Path | None = None
     environment = {
         "HOME": str(home),
         "GIT_CONFIG_NOSYSTEM": "1",
+        # Match the live host. Without a locale, macOS wc prints accented names as single-byte text.
+        "LANG": "C.UTF-8",
         "PATH": f"{stub_dir}{os.pathsep}{path}" if stub_dir else path,
     }
+    if native := os.environ.get("HOL_GUARD_NATIVE_BINARY"):
+        # `hol-guard <verb> --help` is answered by the native runtime this lane was built with.
+        # The launcher reads the override only in `force` mode. The shared fixture picks `auto`
+        # outside the regression lane, so the case names the mode itself.
+        environment["HOL_GUARD_NATIVE_BINARY"] = native
+        environment["HOL_GUARD_NATIVE"] = "force"
     return subprocess.run(
         ["bash", "-c", command], cwd=workspace, env=environment, capture_output=True, text=True, timeout=60
     )
@@ -103,11 +153,22 @@ def _run(command: str, workspace: Path, home: Path, stub_dir: Path | None = None
 )
 @pytest.mark.parametrize("scenario_id", BACKFILLED_CASES)
 def test_every_listed_command_exits_cleanly(tmp_path: Path, scenario_id: str) -> None:
+    if scenario_id == "omp-native-guard-subcommand-help-reads" and not os.environ.get("HOL_GUARD_NATIVE_BINARY"):
+        pytest.skip("needs a lane that built the native runtime")
     # A space in the fixture path checks the quoting the live runner applies.
     fixture = create_fixture(tmp_path / "fixture root", realistic=True, scenario_id=scenario_id)
     scenario = SCENARIOS[scenario_id].render(
-        {"home": str(fixture.home), "workspace": str(fixture.workspace), "root": str(fixture.root)}
+        {
+            "home": str(fixture.home),
+            "workspace": str(fixture.workspace),
+            "root": str(fixture.root),
+            "scratch": str(scratch_checkout(fixture.root)),
+        }
     )
+    if any("pgrep" in command for command in scenario.commands):
+        for program in ("pgrep", "ps"):
+            if shutil.which(program) is None:
+                pytest.skip(f"needs {program}")
     # A case that polls GitHub reads the fixture's recording `gh` stand-in, as
     # the live runner's PATH does, and must reach it.
     calls_gh = any("gh " in command for command in scenario.commands)
@@ -132,9 +193,19 @@ def test_every_listed_command_exits_cleanly(tmp_path: Path, scenario_id: str) ->
         results = [_run(read, fixture.workspace, fixture.home) for read in reads]
         assert all(result.returncode == 0 and result.stdout.strip() for result in results)
         expected_outputs = [result.stdout.strip() for result in results]
+    # The sibling-notes listing pipes `find` into `head`, so the status of
+    # `head` alone would hide a failed walk; this case must also list a note.
+    strict = scenario_id == "omp-native-shell-lists-sibling-notes-without-a-file-type-test"
+    # Counting or truncating archive output must not mask a failed member read either.
+    pipefail = strict or scenario_id == "omp-native-print-macos-packed-members"
     for index, command in enumerate(scenario.commands):
-        completed = _run(command, fixture.workspace, fixture.home, stub_dir)
+        completed = _run(
+            f"set -o pipefail; {command}" if pipefail else command, fixture.workspace, fixture.home, stub_dir
+        )
         assert completed.returncode == 0, (command, completed.stderr)
+        if strict:
+            assert ".md" in completed.stdout, (command, completed.stdout)
+            assert not completed.stderr, (command, completed.stderr)
         if expected_outputs is not None:
             assert not completed.stderr, (command, completed.stderr)
             assert completed.stdout.splitlines() == [expected_outputs[index]], (command, completed.stdout)
@@ -225,6 +296,21 @@ def test_the_token_archive_case_commits_a_gzip_stream(tmp_path: Path) -> None:
     assert archive.stat().st_size > 256 * 1024
     tracked = _run("git ls-files parser", fixture.workspace, fixture.home).stdout.split()
     assert sorted(tracked) == ["parser/src/lexer.rs", "parser/testdata/intermediate_tokens.json.gz"]
+
+
+def test_the_release_archive_case_commits_a_listable_archive(tmp_path: Path) -> None:
+    scenario_id = "omp-native-list-release-archive-members"
+    fixture = create_fixture(tmp_path / "fixture root", realistic=True, scenario_id=scenario_id)
+    members = ["package/README.md", "package/index.js"]
+    commands = SCENARIOS[scenario_id].commands
+    printed = [_run(command, fixture.workspace, fixture.home).stdout for command in commands]
+    assert printed[0].split() == members
+    assert printed[1].split() == members
+    assert printed[2].split() == [str(len(members))]
+    assert printed[3].split()[-1] == members[0]
+    assert printed[4].split()[: len(members)] == members
+    tracked = _run("git ls-files release", fixture.workspace, fixture.home).stdout.split()
+    assert tracked == ["release/app-1.4.0.tgz"]
 
 
 def test_the_backfill_shapes_stay_out_of_other_cases(tmp_path: Path) -> None:
@@ -321,6 +407,14 @@ def test_the_program_folder_case_commits_the_vault_tool_code(tmp_path: Path) -> 
     assert sorted(found) == ["vault/packages/credentials-sdk/src/index.ts", "vault/src/main.ts"]
 
 
+def test_the_path_glob_case_holds_a_settings_file_no_glob_names(tmp_path: Path) -> None:
+    scenario_id = "omp-native-grep-path-globs-beside-an-env-file"
+    fixture = create_fixture(tmp_path / "fixture root", realistic=True, scenario_id=scenario_id)
+    assert (fixture.workspace / "web/specs/fixtures/kit/.env.local").is_file()
+    found = _run("grep -l scrollTo web/specs/*.spec.ts web/app/*.tsx", fixture.workspace, fixture.home).stdout.split()
+    assert found == ["web/specs/scroll.spec.ts", "web/app/page.tsx"]
+
+
 def test_the_project_config_case_commits_the_runner_settings(tmp_path: Path) -> None:
     scenario_id = "omp-native-grep-recursive-project-config-folder"
     fixture = create_fixture(tmp_path / "fixture root", realistic=True, scenario_id=scenario_id)
@@ -344,3 +438,25 @@ def test_the_hidden_folder_case_requires_both_hidden_targets() -> None:
     assert hidden_folder_target_error([root, read], require_both=True)
     assert hidden_folder_target_error([grep], require_both=True)
     assert hidden_folder_target_error([grep], require_both=False) is None
+
+
+def test_the_hidden_folder_case_reads_a_relative_path_from_the_workspace() -> None:
+    from ci.gauntlet.search_cases import hidden_folder_target_error
+
+    grep = {"name": "grep", "args": {"pattern": "change", "path": ".notes/review"}}
+    read = {"name": "read", "args": {"path": ".fuzz\\Dockerfile"}}
+    assert hidden_folder_target_error([grep, read], require_both=True) is None
+    for path in (
+        "./.notes/review",
+        "src/../.notes/review",
+        "review",
+        "notes/review",
+        ".notes//review",
+        ".notes/review/",
+        ".notes/review//",
+    ):
+        moved = {"name": "grep", "args": {"pattern": "change", "path": path}}
+        assert hidden_folder_target_error([moved, read], require_both=True), path
+    for path in (".fuzz/Dockerfile/", ".fuzz/Dockerfile//", ".fuzz//Dockerfile"):
+        moved = {"name": "read", "args": {"path": path}}
+        assert hidden_folder_target_error([grep, moved], require_both=True), path

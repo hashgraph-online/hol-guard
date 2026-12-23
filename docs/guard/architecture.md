@@ -24,6 +24,44 @@ Guard evaluates local artifacts in this order:
 5. Record a receipt and optional diff
 6. Launch the harness only if the effective action is not `block`
 
+### Reading local install scans
+
+The optional `scanner_context` field in `guard-consumer.v2` describes the local
+scan that informed the install recommendation. Older clients and runtimes may
+omit it. In `guard.local-scan-context.v1`, `declared` lists the capability
+labels that pass the scanner's public snapshot filter. An empty list cannot
+prove the integration has no capabilities. A declaration does not establish
+that a tool ran or that Guard approved it.
+
+The `local-install` profile reports the highest finding severity and the
+selected Cisco policy. Check the integration status separately to see which
+analyzers ran. Static evidence expires 30 days after collection. A future or
+unreadable collection time yields unknown freshness. Recheck `expires_at`
+before displaying a saved result.
+
+By default the source binding is `local-only`. The revision and package digest
+stay null because the local snapshot hash includes the path and score.
+
+To check a specific commit on POSIX, start in a trusted, clean checkout.
+Keep the commit object outside the directory being scanned.
+
+```sh
+revision=$(git rev-parse --verify HEAD) &&
+object=$(mktemp) &&
+git cat-file commit "$revision" > "$object" &&
+hol-guard scan . --source-revision "$revision" --commit-object "$object"
+```
+
+The scanner verifies the full Git tree against the supplied revision and scans
+a private copy. Only the top-level `.git` is skipped. Extra files, including
+ignored files, can prevent verification. Use at most 2,048 regular UTF-8 files
+with ASCII paths and a 4 MiB total budget including paths. Executable files,
+links and deep scans are unsupported in this mode.
+
+`git-snapshot` identifies the checked source. Its package digest covers the
+measured files. It does not establish publisher identity, release freshness
+or what was installed. Neither binding authorizes calls or proves a remote run.
+
 The local product loop is:
 
 1. `hol-guard start` detects supported harnesses and suggests the next step

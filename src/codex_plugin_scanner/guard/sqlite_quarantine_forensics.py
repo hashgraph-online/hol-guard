@@ -87,28 +87,15 @@ def write_quarantine_forensics(
     store's first page at `store_path` and writes the owner-only record.
     """
 
-    record: dict[str, object] = {
-        "store_path": None if store_path is None else str(store_path),
-        "quarantined_at": quarantined_at.isoformat(),
-        "error_class": type(error).__name__,
-        "error_message": str(error).encode("utf-8", "replace").decode("utf-8"),
-        "probe": (
-            None
-            if probe is None
-            else {
-                "first_state": probe.first_state,
-                "second_state": probe.second_state,
-                "guard_home_accepts_write": probe.guard_home_accepts_write,
-                "identity_stable": probe.identity_stable,
-            }
-        ),
-        "pid": os.getpid(),
-        "guard_version": _guard_version(),
-        "sqlite_version": sqlite3.sqlite_version,
-        "sqlite_errorcode": _int_or_none(getattr(error, "sqlite_errorcode", None)),
-        "sqlite_errorname": _text_or_none(getattr(error, "sqlite_errorname", None)),
-        "process": _forensics_process_name(),
-    }
+    record = sqlite_quarantine_facts(error, quarantined_at)
+    record["store_path"] = None if store_path is None else str(store_path)
+    if probe is not None:
+        record["probe"] = {
+            "first_state": probe.first_state,
+            "second_state": probe.second_state,
+            "guard_home_accepts_write": probe.guard_home_accepts_write,
+            "identity_stable": probe.identity_stable,
+        }
 
     def build(features: tuple[str, ...]) -> dict[str, object]:
         facts = dict(record)
@@ -120,6 +107,21 @@ def write_quarantine_forensics(
 
     _record(guard_home, quarantine_id, build)
     return quarantine_forensics_path(guard_home, quarantine_id)
+
+
+def sqlite_quarantine_facts(error: BaseException, quarantined_at: datetime) -> dict[str, object]:
+    """Facts supplied by the process that originally observed the error."""
+    return {
+        "quarantined_at": quarantined_at.isoformat(),
+        "error_class": type(error).__name__,
+        "error_message": str(error).encode("utf-8", "replace").decode("utf-8"),
+        "pid": os.getpid(),
+        "guard_version": _guard_version(),
+        "sqlite_version": sqlite3.sqlite_version,
+        "sqlite_errorcode": _int_or_none(getattr(error, "sqlite_errorcode", None)),
+        "sqlite_errorname": _text_or_none(getattr(error, "sqlite_errorname", None)),
+        "process": _forensics_process_name(),
+    }
 
 
 def update_quarantine_forensics_outcome(

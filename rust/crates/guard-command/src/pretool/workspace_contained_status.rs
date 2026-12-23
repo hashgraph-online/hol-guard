@@ -1,0 +1,193 @@
+//! An exit status a variable keeps, read in the sandbox shape.
+//!
+//! `make build; rc=$?; echo "rc=$rc"; exit $rc` reports the status `$?` holds
+//! right after the build. The shape already takes `$?` itself, because a
+//! decimal number names no path the sandbox would resolve differently. The
+//! variable holds the same number, so a command that only prints, compares or
+//! exits with it is read as if it were written `$?`.
+
+use crate::command_parse_surface::{CanonicalCommandV1, CommandSegmentV1};
+use std::borrow::Cow;
+
+/// Commands that open no file and run no program named by their operands.
+const REPORTERS: &[&str] = &["echo", "printf", "exit", "[", "test"];
+
+/// The variable `segment` sets when it does nothing but keep the last exit
+/// status.
+pub(super) fn kept(segment: &CommandSegmentV1) -> Option<&str> {
+    let text = segment.text.trim();
+    (segment.executable.is_none()
+        && segment.tokens.len() == 1
+        && crate::command_compatibility::sets_ordinary_variables(segment)
+        && crate::pretool::generic::chain_literals::shell_variable::saves_exit_status(text))
+    .then(|| text.split_once('='))?
+    .map(|(name, _)| name)
+}
+
+/// The segment at `index`, with each variable an earlier one keeps a status
+/// in written as `$?` where the segment only reports it.
+pub(super) fn spelled(model: &CanonicalCommandV1, index: usize) -> Cow<'_, CommandSegmentV1> {
+    let segment = &model.segments[index];
+    if !segment.text.contains('$')
+        || segment.text.contains("$(")
+        || !segment
+            .executable
+            .as_deref()
+            .is_some_and(|name| REPORTERS.contains(&name))
+        || super::reach::redirect_targets(&segment.text).any(|target| target.contains('$'))
+    {
+        return Cow::Borrowed(segment);
+    }
+    let (mut names, mut assigned): (Vec<&str>, Vec<&str>) = (Vec::new(), Vec::new());
+    for earlier in &model.segments[..index] {
+        // A later command that names the variable may set it to anything,
+        // and a name saved twice is no longer one plain status.
+        names.retain(|name| !rebinds(earlier, name));
+        if let Some(name) = kept(earlier) {
+            if !assigned.contains(&name) {
+                names.push(name);
+            }
+            assigned.push(name);
+        }
+    }
+    names.retain(|name| {
+        !sets(segment.executable.as_deref(), &segment.arguments, name) && compared(segment, name)
+    });
+    let mut spelled = Cow::Borrowed(segment);
+    for name in names {
+        let text = status_for(&spelled.text, name);
+        if text != spelled.text {
+            let segment = spelled.to_mut();
+            segment.text = text;
+            for argument in &mut segment.arguments {
+                *argument = status_for(argument, name);
+            }
+        }
+    }
+    spelled
+}
+
+/// Whether an earlier segment may change `name`. A reporting command changes
+/// it only through `printf -v`, so a label such as `rc=` in the text it
+/// prints keeps the saved status. A `${...}` form other than a plain
+/// `${name}`, which may assign, or a substitution, which may run anything,
+/// counts as a change.
+fn rebinds(earlier: &CommandSegmentV1, name: &str) -> bool {
+    let text = &earlier.text;
+    let reporter = earlier
+        .executable
+        .as_deref()
+        .is_some_and(|executable| REPORTERS.contains(&executable));
+    if !reporter || operator_expansion(text) || text.contains("$(") || text.contains('`') {
+        return names_bare(text, name);
+    }
+    sets(earlier.executable.as_deref(), &earlier.arguments, name)
+}
+
+/// Whether `text` holds a `${...}` form that is not a plain `${name}`, such
+/// as `${rc:=x}` or `${a[i=1]}`, either of which may assign.
+fn operator_expansion(text: &str) -> bool {
+    text.split("${").skip(1).any(|rest| {
+        rest.find('}').is_none_or(|end| {
+            let inner = &rest[..end];
+            inner.is_empty()
+                || !inner
+                    .bytes()
+                    .all(|b| b == b'_' || b.is_ascii_alphanumeric())
+        })
+    })
+}
+
+/// Whether `text` names `name` other than as `$name` or `${name}`: as an
+/// assignment, a `printf -v` or `read` target, or any other word.
+fn names_bare(text: &str, name: &str) -> bool {
+    let bytes = text.as_bytes();
+    let word = |value: u8| value == b'_' || value.is_ascii_alphanumeric();
+    text.match_indices(name).any(|(at, _)| {
+        let end = at + name.len();
+        let before = at.checked_sub(1).map(|index| bytes[index]);
+        let expanded = match before {
+            Some(b'$') => true,
+            Some(b'{') => at >= 2 && bytes[at - 2] == b'$',
+            _ => false,
+        };
+        !expanded && !before.is_some_and(word) && !bytes.get(end).copied().is_some_and(word)
+    })
+}
+
+/// Whether a reporting command may set `name`. Only `printf -v` sets a
+/// variable; a label such as `rc=` in the text it prints is only text. A
+/// target spelled with `$` may name any variable.
+fn sets(executable: Option<&str>, arguments: &[String], name: &str) -> bool {
+    let words: Vec<String> = arguments
+        .iter()
+        .map(|word| {
+            word.chars()
+                .filter(|c| !matches!(c, '\'' | '"' | '\\'))
+                .collect()
+        })
+        .collect();
+    if executable != Some("printf") {
+        return false;
+    }
+    // Options end at `--` or the format; a word after it is printed data. A
+    // word the shell expands there may itself be `-v`.
+    let mut words = words.iter().map(String::as_str);
+    while let Some(word) = words.next() {
+        let target = match word.strip_prefix("-v") {
+            Some("") => words.next(),
+            Some(target) => Some(target),
+            None if word.starts_with('$') => return true,
+            None if word == "--" || !word.starts_with('-') => return false,
+            None => continue,
+        };
+        if target
+            .is_some_and(|target| target.contains('$') || target.split('[').next() == Some(name))
+        {
+            return true;
+        }
+    }
+    false
+}
+
+/// Whether a `test` or `[` segment uses `name` only as a number: next to a
+/// numeric comparison. Other reporters print or exit with it.
+fn compared(segment: &CommandSegmentV1, name: &str) -> bool {
+    const NUMERIC: &[&str] = &["-eq", "-ne", "-lt", "-le", "-gt", "-ge"];
+    if !matches!(segment.executable.as_deref(), Some("test" | "[")) {
+        return true;
+    }
+    let arguments = &segment.arguments;
+    arguments.iter().enumerate().all(|(index, argument)| {
+        status_for(argument, name) == *argument
+            || [index.checked_sub(1), Some(index + 1)]
+                .into_iter()
+                .flatten()
+                .filter_map(|at| arguments.get(at))
+                .any(|operator| NUMERIC.contains(&operator.as_str()))
+    })
+}
+
+/// `text` with `$NAME` and `${NAME}` written as `$?`.
+fn status_for(text: &str, name: &str) -> String {
+    let text = text.replace(&format!("${{{name}}}"), "$?");
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text.as_str();
+    while let Some(at) = rest.find('$') {
+        let (before, from) = rest.split_at(at);
+        out.push_str(before);
+        out.push('$');
+        rest = &from[1..];
+        if let Some(after) = rest.strip_prefix(name).filter(|after| {
+            !after.starts_with(|c: char| c == '_' || c == '[' || c.is_ascii_alphanumeric())
+        }) {
+            out.push('?');
+            rest = after;
+        }
+    }
+    out + rest
+}
+
+#[cfg(test)]
+#[path = "workspace_contained_status_tests.rs"]
+mod tests;

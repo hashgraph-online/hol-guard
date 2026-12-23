@@ -9,13 +9,11 @@ from typing import TYPE_CHECKING, TextIO
 
 if TYPE_CHECKING:
     from ..native_daemon_manage import GuardDaemonHookFailureKind
-    from ..native_daemon_manage import _guard_daemon_pid_is_running, _guard_daemon_pid_matches_command
     from ._commands_shared import _now
     from .commands_support_connect import _guard_service_runtime_profile
     from .commands_support_interaction import _emit, _resolve_cisco_scan_options
     from .commands_support_runtime_artifacts import _optional_string
 
-from ..native_daemon_peer import load_guard_daemon_endpoint_url
 from ..native_daemon_manage import GuardDaemonStillStartingError
 from ._commands_shared import *
 from .commands_parser_helpers import *
@@ -141,28 +139,9 @@ def _guard_sync_failure_message(error: GuardSyncNotConfiguredError) -> str:
     return _guard_sync_prerequisite_message()
 
 def _build_abom_payload(store: GuardStore) -> dict[str, object]:
-    inventory = store.list_inventory()
-    artifacts = []
-    markdown_lines = [
-        "# HOL Guard ABOM",
-        "",
-        "| Artifact | Harness | Type | Scope | Verdict | Present | Last changed |",
-        "| --- | --- | --- | --- | --- | --- | --- |",
-    ]
-    for item in inventory:
-        trust_verdict = str(item.get("last_policy_action") or "unknown")
-        artifacts.append({**item, "trust_verdict": trust_verdict})
-        markdown_lines.append(
-            "| "
-            f"{item['artifact_name']} | {item['harness']} | {item['artifact_type']} | {item['source_scope']} | "
-            f"{trust_verdict} | {'yes' if item['present'] else 'no'} | {item.get('last_changed_at') or 'never'} |"
-        )
-    return {
-        "generated_at": _now(),
-        "artifact_count": len(artifacts),
-        "artifacts": artifacts,
-        "markdown": "\n".join(markdown_lines) + "\n",
-    }
+    from .abom_export import build_abom_payload
+
+    return build_abom_payload(store, now=_now)
 
 def _build_explain_payload(
     store: GuardStore,
@@ -198,53 +177,9 @@ def _matching_advisories(store: GuardStore, publisher: object) -> list[dict[str,
     return [item for item in store.list_cached_advisories() if item.get("publisher") == publisher]
 
 def _handle_daemon_status(guard_home: Path, as_json: bool) -> int:
-    from codex_plugin_scanner.version import __version__
-    from codex_plugin_scanner.guard.native_daemon_manage import (
-        load_authenticated_daemon_state,
-        load_daemon_lifecycle_events,
-    )
+    from .daemon_status import daemon_status_payload
 
-    running = False
-    port: int | None = None
-    pid: int | None = None
-    state_path = guard_home / "daemon-state.json"
-    if state_path.is_file():
-        import json as _json
-
-        try:
-            state = _json.loads(state_path.read_text())
-            pid = state.get("pid") if isinstance(state, dict) else None
-            port = state.get("port") if isinstance(state, dict) else None
-            if (
-                isinstance(pid, int)
-                and pid > 0
-                and _guard_daemon_pid_is_running(pid)
-                and _guard_daemon_pid_matches_command(pid, expected_guard_home=guard_home)
-            ):
-                running = True
-        except Exception:
-            pass
-    url = load_guard_daemon_endpoint_url(guard_home) if running else None
-    authenticated_state = load_authenticated_daemon_state(guard_home) if running else None
-    package_version = authenticated_state.get("package_version") if authenticated_state is not None else None
-    daemon_version = package_version if isinstance(package_version, str) and package_version else None
-    payload: dict[str, object] = {
-        "running": running,
-        "guard_home": str(guard_home),
-        "version": daemon_version or ("unknown" if running else __version__),
-        "cli_version": __version__,
-        "daemon_version": daemon_version,
-    }
-    if port is not None:
-        payload["port"] = port
-    if pid is not None:
-        payload["pid"] = pid
-    if url is not None:
-        payload["url"] = url
-    lifecycle_events = load_daemon_lifecycle_events(guard_home, limit=1)
-    if lifecycle_events:
-        payload["last_lifecycle_event"] = lifecycle_events[-1]
-    _emit("daemon", payload, as_json)
+    _emit("daemon", daemon_status_payload(guard_home), as_json)
     return 0
 
 def _repair_resident_update_marker(guard_home: Path) -> dict[str, object] | None:

@@ -86,6 +86,7 @@ fn run_as(lane: &Lane, harness: &str, home_dir: Option<&str>, payload: Value) ->
         emergency_safe_only: false,
         lifecycle_only: false,
         include_worker_route: false,
+        include_worker_continuation: false,
         via_daemon: false,
         payload,
     };
@@ -119,6 +120,34 @@ fn deferred_replies_include_the_worker_route_only_when_requested() {
         serde_json::from_slice(&evaluate(request, &lane.fixture.store).unwrap()).unwrap();
     assert_eq!(missing["outcome"], "defer");
     assert_eq!(missing["worker_route"], "hook_review");
+}
+
+#[test]
+fn deferred_question_resumes_only_after_an_actual_settlement_attempt() {
+    let lane = lane("question-continuation", json!({}));
+    let mut request: HookDirectRequestV1 = serde_json::from_value(json!({
+        "harness": "claude-code",
+        "guard_home": lane.fixture.root,
+        "home_dir": HOME,
+        "include_worker_route": true,
+        "payload": {"hook_event_name": "PostToolUse", "tool_name": "AskUserQuestion",
+                    (super::TRANSITION_PROBE_FIELD): true},
+    }))
+    .unwrap();
+    let route = |request| {
+        let reply: Value =
+            serde_json::from_slice(&evaluate(request, &lane.fixture.store).unwrap()).unwrap();
+        assert_eq!(reply["outcome"], "defer");
+        reply["worker_route"].clone()
+    };
+    assert_eq!(route(request.clone()), "claude_question");
+    request.include_worker_continuation = true;
+    assert_eq!(route(request.clone()), "review_without_claim");
+    request.emergency_safe_only = true;
+    assert_eq!(route(request.clone()), "claude_question");
+    request.emergency_safe_only = false;
+    request.payload["tool_name"] = json!("Read");
+    assert_eq!(route(request), "hook_review");
 }
 
 /// A shell command the edge allows outright.

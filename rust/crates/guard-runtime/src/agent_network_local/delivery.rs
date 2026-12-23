@@ -274,6 +274,9 @@ fn submit_context_through_resident(
         return unavailable();
     }
     match reply["dispatch_error"].as_str() {
+        Some("network_context_rate_limited") => {
+            return (429, json!({"error":"network_context_rate_limited"}));
+        }
         Some(
             "network_context_approval_stale"
             | "network_context_grant_changed"
@@ -287,7 +290,7 @@ fn submit_context_through_resident(
     if reply["dispatch"]["message_id"].as_str().is_none()
         || !matches!(
             reply["dispatch"]["state"].as_str(),
-            Some("accepted" | "acknowledged" | "expired")
+            Some("accepted" | "acknowledged" | "peer_verified" | "expired")
         )
     {
         return unavailable();
@@ -309,6 +312,16 @@ pub(crate) fn hook_effect_action(home: &Path, effect_digest: &str, action: &str)
     }
     if !is_digest(effect_digest) {
         return (400, json!({"error":"validation_failed"}));
+    }
+    #[cfg(feature = "agent_network_mls")]
+    if action == "cancel" {
+        return match super::broker::context_dispatch::cancel_unsent(home, effect_digest) {
+            Ok(()) => (
+                200,
+                json!({"state":"canceled","effect_digest":effect_digest}),
+            ),
+            Err(_) => (409, json!({"error":"network_context_cancel_conflict"})),
+        };
     }
     let next_state = match action {
         "submit" => "submitted",
@@ -368,13 +381,9 @@ pub(crate) fn audit_event(state: &mut State, action: &str, target: &str, outcome
     let mut digest = Sha256::new();
     digest.update(b"hol-agent-network-audit-target|v1|");
     digest.update(target.as_bytes());
-    let mut event = Sha256::new();
-    event.update(action.as_bytes());
-    event.update(target.as_bytes());
-    event.update(outcome.as_bytes());
-    event.update(state.audit.len().to_le_bytes());
     state.audit.push(AuditRecord {
-        event_id: hex::encode(event.finalize()),
+        // Length stops advancing once retention begins.
+        event_id: hex::encode(crate::encrypted_secret_store::random_bytes(32)),
         action: action.to_owned(),
         target_digest: hex::encode(digest.finalize()),
         outcome: outcome.to_owned(),

@@ -5,7 +5,6 @@ from pathlib import Path
 from codex_plugin_scanner.guard.native_hook_render import (
     availability_harness_response,
     canonical_hook_event_name,
-    hook_event_pauses_when_unavailable,
 )
 
 
@@ -143,17 +142,6 @@ def test_availability_blocks_grok_prompt_and_tools_but_continues_passive_lifecyc
     assert alias["hookSpecificOutput"]["permissionDecision"] == "deny"
 
 
-def test_availability_wrapper_uses_the_native_posture(monkeypatch) -> None:
-    from codex_plugin_scanner.guard import native_hook_availability as policy
-
-    monkeypatch.setattr(
-        policy,
-        "_runtime_availability",
-        lambda _payload, **_kwargs: {"pauses": False},
-    )
-    assert hook_event_pauses_when_unavailable("PreToolUse") is False
-
-
 def test_canonical_event_uses_only_the_resident_event_projection(monkeypatch, tmp_path: Path) -> None:
     from codex_plugin_scanner.guard import native_hook_availability as availability
 
@@ -174,20 +162,14 @@ def test_complete_native_outage_preserves_wire_event_and_safe_fallback(monkeypat
 
     monkeypatch.setattr(policy, "_runtime_availability", lambda *_args, **_kwargs: None)
     assert canonical_hook_event_name({"hook_event_name": "PostToolUse"}) == "PostToolUse"
-    # With no Rust projection, the existing fail-closed contract keeps passive
-    # lifecycle events observable and still blocks deciding events.
-    assert hook_event_pauses_when_unavailable("PostToolUse") is False
-    assert hook_event_pauses_when_unavailable("Stop") is False
-    assert hook_event_pauses_when_unavailable("PreToolUse") is True
     assert canonical_hook_event_name({"hook_event_name": "post_toolcall"}) == "post_toolcall"
-    assert hook_event_pauses_when_unavailable("tool.execute.before") is True
-    assert hook_event_pauses_when_unavailable("unknownEvent") is True
 
 
 def test_prompt_alias_stays_blocked_when_rust_is_unavailable(monkeypatch) -> None:
     from codex_plugin_scanner.guard import native_hook_availability as policy
 
     monkeypatch.setattr(policy, "_runtime_availability", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(policy, "_standalone_unavailable_response", lambda *_args, **_kwargs: None)
     event_name = canonical_hook_event_name({"hook_event_name": "prompt"})
     assert event_name == "UserPromptSubmit"
     response = availability_harness_response(
@@ -197,3 +179,93 @@ def test_prompt_alias_stays_blocked_when_rust_is_unavailable(monkeypatch) -> Non
         reason="Native review unavailable.",
     )
     assert response["decision"] == "block"
+
+
+def test_offline_worker_delivery_is_independent_across_calls(monkeypatch) -> None:
+    from codex_plugin_scanner.guard import native_hook_availability as policy
+
+    monkeypatch.setattr(policy, "native_render_fail_closed_response", lambda *args, **kwargs: None)
+
+    def offline(host, event="PostToolUse"):
+        return availability_harness_response(
+            harness=host, event_name=event, reason="Unavailable", reason_code="$reason", missing_worker=True
+        )
+
+    for host in ("pi", "omp", "pi-agent", "pi_coding_agent", " OH_MY_PI "):
+        answer = offline(host)
+        assert answer["reason_code"] == "$reason"
+        mediation = answer["structured_content_mediation"]
+        assert isinstance(mediation, dict) and mediation["action"] == "withhold"
+        mediation.clear()
+        assert offline(host)["structured_content_mediation"]
+        assert "structured_content_mediation" not in offline(host, "PreToolUse")
+    assert "structured_content_mediation" not in offline("codex")
+
+
+def test_missing_worker_uses_complete_delivery_for_an_earlier_resident(monkeypatch) -> None:
+    from codex_plugin_scanner.guard import native_hook_availability as policy
+    from codex_plugin_scanner.guard import native_hook_render
+
+    legacy = {"policy_action": "observe", "structured_outage": {}}
+    monkeypatch.setattr(native_hook_render, "native_render_cli", lambda *_args, **_kwargs: ("document", legacy))
+    delivery = {"policy_action": "observe", "structured_content_mediation": {"action": "withhold"}}
+
+    def bundled(feature, request, *, deadline):
+        assert feature == "native-hook-availability-delivery-v1"
+        assert request["delivery"] and request["missing_worker"]
+        assert deadline == 1.0
+        return {"delivery": delivery}
+
+    monkeypatch.setattr(policy, "_standalone_unavailable_response", bundled)
+    assert (
+        availability_harness_response(
+            harness="pi-agent",
+            event_name="PostToolUse",
+            reason="Worker unavailable.",
+            reason_code="native_hook_worker_unavailable",
+            missing_worker=True,
+            deadline=1.0,
+        )
+        == delivery
+    )
+    assert "structured_outage" in legacy
+
+
+def test_missing_resident_uses_standalone_availability_response(monkeypatch) -> None:
+    from codex_plugin_scanner.guard import native_hook_render
+    from codex_plugin_scanner.guard.mdm import runtime_request
+
+    monkeypatch.setattr(native_hook_render, "native_render_cli", lambda *_args, **_kwargs: None)
+
+    def answer(feature, command, request, *, output_limit, deadline, bounded_input, allow_bundled_helper):
+        assert feature == "native-hook-availability-delivery-v1"
+        assert command == "hook-unavailable-event"
+        assert request == {
+            "harness": "pi-agent",
+            "event_name": "PostToolUse",
+            "reason": "Worker unavailable.",
+            "reason_code": "native_hook_worker_unavailable",
+            "prompt_reason": None,
+            "missing_worker": True,
+            "delivery": True,
+        }
+        assert output_limit == 64 * 1024
+        assert deadline == 1.0
+        assert bounded_input is True
+        assert allow_bundled_helper is True
+        return {
+            "delivery": {"policy_action": "observe", "structured_content_mediation": {"action": "withhold"}},
+        }
+
+    monkeypatch.setattr(runtime_request, "runtime_answer", answer)
+    assert availability_harness_response(
+        harness="pi-agent",
+        event_name="PostToolUse",
+        reason="Worker unavailable.",
+        reason_code="native_hook_worker_unavailable",
+        missing_worker=True,
+        deadline=1.0,
+    ) == {
+        "policy_action": "observe",
+        "structured_content_mediation": {"action": "withhold"},
+    }

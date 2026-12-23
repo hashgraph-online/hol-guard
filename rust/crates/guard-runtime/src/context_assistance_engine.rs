@@ -37,8 +37,8 @@ mod policy;
 mod prompt;
 use policy::{allowed, current_sources, effective, policy_current, policy_document, revision};
 pub(crate) use prompt::{
-    definition, opened, project_context_on, prose, quick_excerpts, screened_texts, withheld_texts,
-    written_name, PickedExcerpt,
+    definition, opened, picked_paths, project_context_on, prose, quick_excerpts, screened_texts,
+    withheld_texts, written_name, PickedExcerpt,
 };
 #[cfg(target_os = "macos")]
 #[path = "context_assistance_engine_execution.rs"]
@@ -279,8 +279,9 @@ impl Engine {
             | Request::LaunchNetworkWork { .. } => Err(RuntimeError::ScopeDenied),
             Request::List => {
                 for scope in self.scopes.values_mut().filter(|scope| !scope.revoked) {
-                    match policy_current(&self.home, scope, runtime) {
-                        Ok(()) | Err(RuntimeError::ScopeDenied) => {}
+                    // List only reads metadata after invalidated contexts have been cleared.
+                    match policy::refresh_scope(&self.home, scope, runtime) {
+                        Ok(_) | Err(RuntimeError::ScopeDenied) => {}
                         Err(error) => return Err(error),
                     }
                 }
@@ -343,7 +344,22 @@ impl Engine {
                 self.revoke_agent(runtime, &session_id)?;
                 Ok(json!({"session_id":session_id,"revoked":true}))
             }
-            Request::Revoke { scope_id } => {
+            Request::Revoke {
+                scope_id,
+                keep_scope_id,
+            } => {
+                // A pairing review must retain another grant in the selected
+                // project. Check inside the actor before changing saved picks.
+                if let Some(keep) = keep_scope_id {
+                    if keep == scope_id {
+                        return Err(RuntimeError::ScopeDenied);
+                    }
+                    let retained = self
+                        .scopes
+                        .get_mut(&keep)
+                        .ok_or(RuntimeError::ContextStale)?;
+                    policy_current(&self.home, retained, runtime)?;
+                }
                 // The live folder closes even when its record cannot be updated.
                 let forgotten = self.forget_pick(&scope_id);
                 let scope = self

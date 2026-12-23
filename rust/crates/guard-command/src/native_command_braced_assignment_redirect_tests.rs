@@ -10,7 +10,6 @@ fn a_braced_assignment_beside_a_null_redirect_is_never_an_evaluation_failure() {
     let binding = binding_with_layers(serde_json::json!([]));
     for command in [
         r#"for t in A; do id=${t%%:*}; echo "$id" >/dev/null; done"#,
-        r#"t=A:b; id=${t%%:*}; echo "$id" >/dev/null"#,
         r#"t=v1:x; id=${t}; git log "$id" >/dev/null"#,
         r#"for t in av1; do id=${t#a}; git log "$id" 2>/dev/null; done"#,
         r#"for t in A; do id=${t%%:*}; gh pr view "$id" >/dev/null; done"#,
@@ -32,6 +31,15 @@ fn a_braced_assignment_beside_a_null_redirect_is_never_an_evaluation_failure() {
             result.reason_code
         );
     }
+    // Here the earlier step is a plain literal, so `id` is the literal `A`
+    // and the command is `echo A >/dev/null`, which prints nothing anywhere.
+    let command = r#"t=A:b; id=${t%%:*}; echo "$id" >/dev/null"#;
+    let result = evaluate_in(&binding, command, home.path(), &project);
+    assert_eq!(
+        result.minimum_action, "allow",
+        "{command}: {}",
+        result.reason_code
+    );
 }
 
 /// Reading the assignment as a plain copy never rewrites where a redirect

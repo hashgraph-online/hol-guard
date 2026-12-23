@@ -9,8 +9,8 @@ import pytest
 from codex_plugin_scanner.guard.config import GuardConfig
 from codex_plugin_scanner.guard.runtime.actions import GuardActionEnvelope
 from codex_plugin_scanner.guard.runtime.detectors import DetectorContext
-from codex_plugin_scanner.guard.runtime.skill_protection import detect_skill_content_risk
 from tests.native_detector_support import NativeDetector
+from tests.support.native_skill_content_transport import detect_skill_content_risk
 
 pytestmark = pytest.mark.usefixtures("native_approval_reuse_runtime")
 

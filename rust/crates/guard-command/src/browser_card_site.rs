@@ -9,10 +9,43 @@ use guard_contracts::BrowserSiteAddressFlagV1;
 /// Host suffixes that name a private or local network rather than a public site.
 const LOCAL_NETWORK_SUFFIXES: &[&str] = &[".local", ".internal", ".lan", ".home.arpa"];
 
+/// Schemes whose addresses browsers read leniently: any run of `/` and `\` follows the scheme.
+const SPECIAL_SCHEMES: [&str; 6] = ["http", "https", "ws", "wss", "ftp", "file"];
+
+/// The address after its scheme and slashes. A web address may be written with fewer, extra or
+/// backward slashes after the scheme, and browsers still read the host that follows them; a
+/// `view-source:` prefix wraps the address it shows.
+fn after_scheme(address: &str) -> &str {
+    let mut rest = address;
+    loop {
+        let Some((scheme, tail)) = rest.split_once(':') else {
+            return rest;
+        };
+        let scheme = scheme.to_ascii_lowercase();
+        if scheme == "view-source" {
+            rest = tail;
+        } else if SPECIAL_SCHEMES.contains(&scheme.as_str()) {
+            return tail.trim_start_matches(['/', '\\']);
+        } else {
+            return tail.strip_prefix("//").unwrap_or(rest);
+        }
+    }
+}
+
 /// The lowercase host of a display origin (`scheme://host[:port][/...]`), brackets kept for IPv6.
 pub(crate) fn origin_host(origin: &str) -> Option<String> {
-    let rest = origin.split_once("://").map_or(origin, |(_, rest)| rest);
-    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    // Browsers drop tabs and line breaks from a web address before reading it.
+    let origin: String = origin
+        .chars()
+        .filter(|character| !matches!(character, '\t' | '\n' | '\r'))
+        .collect();
+    let rest = after_scheme(origin.trim_start());
+    // Browsers read `\` as `/` in web addresses, so it ends the host part too.
+    let authority = rest.split(['/', '\\', '?', '#']).next().unwrap_or_default();
+    // Sign-in details ahead of `@` are not the host, however much they look like one.
+    let authority = authority
+        .rsplit_once('@')
+        .map_or(authority, |(_, host)| host);
     let host = if authority.starts_with('[') {
         authority.split_inclusive(']').next().unwrap_or_default()
     } else {
@@ -26,6 +59,8 @@ pub(crate) fn origin_host(origin: &str) -> Option<String> {
                 }
             })
     };
+    // Browsers decode percent escapes in a web host, so `paypa%31.com` opens `paypa1.com`.
+    let host = percent_decoded(host);
     let host = host.trim_end_matches('.').to_ascii_lowercase();
     // A page can report a Unicode host; classify its ASCII (`xn--`) form so a look-alike is flagged
     // and its owner found exactly as when the driver sent the encoded name.
@@ -35,6 +70,31 @@ pub(crate) fn origin_host(origin: &str) -> Option<String> {
         idna::domain_to_ascii(&host).ok()?
     };
     (!host.is_empty()).then_some(host)
+}
+
+/// `text` with each `%XX` escape replaced by its byte, read back as UTF-8.
+fn percent_decoded(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        let escape = bytes
+            .get(index + 1..index + 3)
+            .and_then(|pair| std::str::from_utf8(pair).ok())
+            .filter(|_| bytes[index] == b'%')
+            .and_then(|pair| u8::from_str_radix(pair, 16).ok());
+        match escape {
+            Some(byte) => {
+                decoded.push(byte);
+                index += 3;
+            }
+            None => {
+                decoded.push(bytes[index]);
+                index += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&decoded).into_owned()
 }
 
 /// The registrable domain when it is shorter than the host, so the card can name the owner of
@@ -63,8 +123,8 @@ fn ipv6_is_local_network(address: Ipv6Addr) -> bool {
 pub(crate) fn origin_address_flags(origin: &str) -> Vec<BrowserSiteAddressFlagV1> {
     // A host IDNA rejects (such as one holding U+FFFD) is still shown, so it is still flagged.
     let mut flags = origin_host(origin).map_or_else(Vec::new, |host| address_flags(&host));
-    let rest = origin.split_once("://").map_or(origin, |(_, rest)| rest);
-    let shown = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let rest = after_scheme(origin.trim_start());
+    let shown = rest.split(['/', '\\', '?', '#']).next().unwrap_or_default();
     if !shown.is_ascii() && !flags.contains(&BrowserSiteAddressFlagV1::International) {
         flags.insert(0, BrowserSiteAddressFlagV1::International);
     }
@@ -77,6 +137,9 @@ pub(crate) fn address_flags(host: &str) -> Vec<BrowserSiteAddressFlagV1> {
     let mut flags = Vec::new();
     if host.split('.').any(|label| label.starts_with("xn--")) {
         flags.push(BrowserSiteAddressFlagV1::International);
+    }
+    if crate::browser_lookalike::mixed_script(host) {
+        flags.push(BrowserSiteAddressFlagV1::MixedScript);
     }
     let bracketed = host
         .strip_prefix('[')
@@ -100,6 +163,12 @@ pub(crate) fn address_flags(host: &str) -> Vec<BrowserSiteAddressFlagV1> {
         flags.push(BrowserSiteAddressFlagV1::LocalNetwork);
     }
     flags
+}
+
+/// The known site `origin` imitates, from the bundled list (PRD B5).
+pub(crate) fn origin_looks_like(origin: &str) -> Option<String> {
+    let host = origin_host(origin)?;
+    crate::browser_lookalike::bundled_lookalike(&host).map(str::to_owned)
 }
 
 #[cfg(test)]
@@ -179,7 +248,10 @@ mod tests {
 
     #[test]
     fn look_alike_ip_and_private_addresses_are_flagged() {
-        assert_eq!(address_flags("xn--pple-43d.com"), vec![International]);
+        assert_eq!(
+            address_flags("xn--pple-43d.com"),
+            vec![International, MixedScript]
+        );
         assert_eq!(address_flags("shop.xn--p1ai"), vec![International]);
         assert_eq!(
             address_flags("169.254.169.254"),

@@ -1,6 +1,41 @@
 use super::*;
 
 #[test]
+fn join_request_is_consumed_across_clusters_and_restarts() {
+    let guest = LocalMlsMember::new(b"guest").unwrap();
+    let first = guest.key_package().unwrap();
+    let second = guest.key_package().unwrap();
+    let issue = |id: &[u8], package: &KeyPackageBundle| {
+        let mut owner = LocalMlsMember::new(b"owner")
+            .unwrap()
+            .create_group(id)
+            .unwrap();
+        let welcome = owner.add_member(package.key_package()).unwrap();
+        (welcome, owner.serialized_ratchet_tree().unwrap())
+    };
+    let (welcome, tree) = issue(b"first", &first);
+    let (replay, other_tree) = issue(b"other", &first);
+    let (next, next_tree) = issue(b"next", &second);
+    let before = guest.encrypted_snapshot().unwrap();
+    assert!(guest.accept_invitation(&welcome, b"wrong", &tree).is_err());
+    assert_eq!(guest.encrypted_snapshot().unwrap(), before);
+    let joined = guest.accept_invitation(&welcome, b"first", &tree).unwrap();
+    let restarted =
+        LocalMlsMember::from_encrypted_snapshot(b"guest", &guest.encrypted_snapshot().unwrap())
+            .unwrap();
+    assert!(restarted
+        .accept_invitation(&replay, b"other", &other_tree)
+        .is_err());
+    assert!(joined
+        .member
+        .accept_invitation(&next, b"next", &next_tree)
+        .is_err());
+    restarted
+        .accept_invitation(&next, b"next", &next_tree)
+        .unwrap();
+}
+
+#[test]
 fn two_members_create_join_and_exchange_e2ee_message() {
     let alice = LocalMlsMember::new(b"alice").expect("alice member");
     let bob = LocalMlsMember::new(b"bob").expect("bob member");

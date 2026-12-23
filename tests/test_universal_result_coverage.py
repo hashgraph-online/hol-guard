@@ -9,6 +9,7 @@ from codex_plugin_scanner.checks.security_failures import unreadable_scan_input_
 from codex_plugin_scanner.models import CategoryResult, CheckResult, IntegrationResult, ScanOptions, ScanResult
 from codex_plugin_scanner.reporting import build_json_payload
 from codex_plugin_scanner.scanner import scan_plugin
+from codex_plugin_scanner.universal_result import build_universal_result
 
 NOW = datetime(2026, 11, 30, tzinfo=timezone.utc)
 MANIFEST = CheckResult("Review manifest", True, 10, 10, "Check passed")
@@ -22,6 +23,40 @@ RESULT = ScanResult(
     plugin_dir="example-plugin",
     integrations=(ANALYZER,),
 )
+
+
+def test_discovery_cannot_substitute_for_missing_static_checks() -> None:
+    trace = {
+        "evidenceType": "behavior",
+        "transport": "stdio",
+        "discoveryComplete": True,
+        "evidenceHash": "c" * 64,
+        "redacted": True,
+        "timed_out": False,
+        "returncode": 0,
+    }
+    for checks in ((), (replace(MANIFEST, applicable=False),), (replace(MANIFEST, completed=False),)):
+        report = build_universal_result(
+            replace(RESULT, categories=(CategoryResult("manifest", checks),)),
+            profile="default",
+            policy_pass=True,
+            verify_pass=True,
+            raw_score=100,
+            effective_score=100,
+            source_revision="a" * 40,
+            package_digest="sha256:" + "b" * 64,
+            verification={"verify_pass": True, "traces": [trace]},
+            now=NOW,
+        )
+        assert report["decision"]["confidence"] == "medium"
+        assert report["decision"]["safetyGate"] == "review"
+        assert "check_coverage_incomplete" in report["decision"]["reasonCodes"]
+        assert report["decision"]["rawSecurityScore"] == 100
+        assert report["decision"]["securityScore"] == 0
+        assert report["decision"]["scoreDimensions"]["securityBehavior"]["score"] == 0
+        assert report["decision"]["scoreDimensions"]["runtimeBehavior"]["score"] == 100
+        assert report["coverage"]["pointsCovered"] == 0
+        assert report["dimensionEvidence"]["securityBehavior"]["coverage"] == "missing"
 
 
 def test_successful_unscored_checks_count_when_earned_points_change() -> None:

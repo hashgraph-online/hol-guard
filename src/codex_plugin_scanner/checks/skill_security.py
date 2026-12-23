@@ -11,6 +11,7 @@ from pathlib import Path
 from ..integrations.cisco_skill_scanner import (
     CiscoIntegrationStatus,
     CiscoSkillScanSummary,
+    _build_unavailable_summary,
     run_cisco_skill_scan,
 )
 from ..models import SEVERITY_ORDER, CheckResult, Finding, ScanOptions, Severity, max_severity
@@ -23,8 +24,11 @@ from ..path_support import (
 )
 from ..skill_frontmatter import resolve_skill_files
 from .manifest import load_manifest
+from .manifest_support import codex_skill_path
 from .skill_command_urls import CommandUrlPattern
 from .skill_curl_context import read_only_curl_spans
+from .skill_disclosure import review_skill_prose
+from .skill_linked_documents import linked_disclosures
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,7 +102,17 @@ def _availability_check(summary: CiscoSkillScanSummary, mode: str) -> CheckResul
         )
 
     findings = ()
-    if mode == "on":
+    # An optional analyzer may be absent, but a failed attempt is a coverage gap.
+    if mode == "on" or summary.status in (CiscoIntegrationStatus.FAILED, CiscoIntegrationStatus.TIMED_OUT):
+        if summary.status == CiscoIntegrationStatus.TIMED_OUT:
+            recovery = "Check the time limit and available resources for the full skill scan."
+        elif summary.status == CiscoIntegrationStatus.FAILED:
+            recovery = "Check for symbolic links and unreadable skill files, then review the analyzer error locally."
+        else:
+            recovery = (
+                "Install the hol-guard[cisco] extra from a trusted source in the scanner environment. "
+                "Check that local files do not shadow the skill_scanner package."
+            )
         findings = (
             Finding(
                 rule_id="CISCO-SCANNER-UNAVAILABLE",
@@ -106,7 +120,7 @@ def _availability_check(summary: CiscoSkillScanSummary, mode: str) -> CheckResul
                 category="skill-security",
                 title="Cisco skill scanner unavailable",
                 description=summary.message,
-                remediation="Install scanner dependencies or disable the Cisco scan requirement for this run.",
+                remediation=f"{recovery} Rerun with --cisco-skill-scan on and verify coverage of all expected skills.",
                 source="cisco-skill-scanner",
             ),
         )
@@ -117,6 +131,7 @@ def _availability_check(summary: CiscoSkillScanSummary, mode: str) -> CheckResul
             max_points=3,
             message=summary.message,
             findings=findings,
+            completed=False,
         )
 
     return CheckResult(
@@ -205,6 +220,16 @@ def _analyzability_check(summary: CiscoSkillScanSummary) -> CheckResult:
             completed=False,
         )
 
+    if summary.analyzer_gaps:
+        return CheckResult(
+            name="Skills analyzable",
+            passed=False,
+            points=0,
+            max_points=4,
+            message="Cisco reported incomplete analysis. Resolve the analyzer gaps and rescan.",
+            completed=False,
+        )
+
     if summary.skills_scanned > 0:
         return CheckResult(
             name="Skills analyzable",
@@ -256,11 +281,29 @@ def _local_skill_instruction_findings(plugin_dir: Path, skills_dir: Path) -> tup
         except (OSError, UnicodeError):
             completed = False
             continue
+        relative_path = _relative_skill_path(plugin_dir, skill_path)
+        linked, links_complete = linked_disclosures(skill_path, content, relative_path)
+        findings.extend(linked)
+        completed = completed and links_complete
+        disclosure, directives, reviewed = review_skill_prose(content, relative_path)
+        findings.extend(directives)
+        completed = completed and reviewed
+        if disclosure:
+            findings.append(
+                Finding(
+                    rule_id="RISKY_SKILL_INSTRUCTION",
+                    severity=Severity.HIGH,
+                    category="skill-security",
+                    title="Skill requests a secret in chat",
+                    description="The skill asks for a secret in chat, where it could remain in message history.",
+                    remediation="Use a local secret manager or a secure sign-in flow. Keep secret values out of chat.",
+                    file_path=relative_path,
+                )
+            )
         # A shell comment does not continue after its trailing backslash.
         # Preserve physical comment lines so they cannot absorb executable text.
         content = _normalize_skill_instruction_content(content)
         safe_curl_spans = read_only_curl_spans(content)
-        relative_path = _relative_skill_path(plugin_dir, skill_path)
         for pattern, behavior in _RISKY_SKILL_PATTERNS:
             match = None
             for candidate in pattern.finditer(content):
@@ -308,7 +351,7 @@ def _local_skill_instruction_check(plugin_dir: Path, skills_dir: Path | None) ->
             passed=False,
             points=0,
             max_points=5 if findings else 0,
-            message="Local skill instruction review is incomplete because a skill file could not be read safely.",
+            message="A skill file could not be read safely or exceeded the Markdown review limits.",
             findings=findings,
             completed=False,
         )
@@ -326,7 +369,7 @@ def _local_skill_instruction_check(plugin_dir: Path, skills_dir: Path | None) ->
         passed=False,
         points=0,
         max_points=5,
-        message="Guard found risky local skill instructions that can expose secrets or contact remote endpoints.",
+        message="Review the flagged skill instructions and their requested permissions.",
         findings=findings,
     )
 
@@ -366,15 +409,17 @@ def resolve_skill_security_context(
             skip_message="plugin.json is unavailable; skill security checks skipped.",
         )
 
-    skills_path_value = manifest.get("skills") if manifest is not None else skills_path
+    skills_path_value = codex_skill_path(plugin_dir, manifest.get("skills")) if manifest is not None else skills_path
     if not isinstance(skills_path_value, str) or not skills_path_value.strip():
         return SkillSecurityContext(summary=None, skills_dir=None, skip_message="No skills declared in plugin.json.")
 
-    if not is_safe_relative_path(plugin_dir, skills_path_value):
+    if not is_safe_relative_path(plugin_dir, skills_path_value) or (plugin_dir / skills_path_value).is_symlink():
+        if scan_options.cisco_skill_scan != "off":
+            return _unsafe_skill_context()
         return SkillSecurityContext(
             summary=None,
             skills_dir=None,
-            skip_message=f'Skills directory "{skills_path_value}" is unsafe; skill security checks skipped.',
+            skip_message="The skills directory is unsafe. Skill security checks skipped.",
         )
 
     skills_dir = (plugin_dir / skills_path_value).resolve()
@@ -382,20 +427,22 @@ def resolve_skill_security_context(
         return SkillSecurityContext(
             summary=None,
             skills_dir=skills_dir,
-            skip_message=f'Skills directory "{skills_path_value}" is missing; see best-practice checks.',
+            skip_message="The skills directory is missing. See best-practice checks.",
         )
     safe_skill_files, unsafe_entries_detected = resolve_skill_files(plugin_dir, skills_dir)
     if unsafe_entries_detected:
+        if scan_options.cisco_skill_scan != "off":
+            return _unsafe_skill_context()
         return SkillSecurityContext(
             summary=None,
             skills_dir=None,
-            skip_message=f'Skills directory "{skills_path_value}" contains paths outside the plugin root.',
+            skip_message="The skills directory contains paths outside the plugin root.",
         )
     if not safe_skill_files:
         return SkillSecurityContext(
             summary=None,
             skills_dir=skills_dir,
-            skip_message=f'No safe SKILL.md files were found in "{skills_path_value}".',
+            skip_message="No safe SKILL.md files were found in the declared directory.",
         )
 
     return SkillSecurityContext(
@@ -406,6 +453,15 @@ def resolve_skill_security_context(
             policy_name=scan_options.cisco_policy,
             report_root=plugin_dir,
         ),
+    )
+
+
+def _unsafe_skill_context() -> SkillSecurityContext:
+    return SkillSecurityContext(
+        summary=_build_unavailable_summary(
+            "Skill files must be inside the plugin without symbolic links.",
+            status=CiscoIntegrationStatus.FAILED,
+        )
     )
 
 

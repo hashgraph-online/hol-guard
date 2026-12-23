@@ -11,12 +11,9 @@ from pathlib import Path
 from codex_plugin_scanner.guard.store import GuardStore
 from codex_plugin_scanner.guard.store_evidence import (
     EvidenceRecord,
-    _sanitize_csv_formula_cell,
     count_evidence,
     evidence_index_statements,
     evidence_schema_statement,
-    export_evidence_csv,
-    export_evidence_json,
     list_evidence,
     store_evidence,
 )
@@ -285,76 +282,6 @@ class TestCountEvidence:
         assert count_evidence(store, harness="codex", category="secret", severity="high") == 1
 
 
-class TestExportEvidence:
-    def test_export_returns_privacy_envelope(self, tmp_path: Path) -> None:
-        store = _store(tmp_path)
-        for i in range(3):
-            store_evidence(store, _rec(evidence_id=f"e{i}", action_id=f"a{i}"))
-        exported = export_evidence_json(store)
-        data = json.loads(exported)
-        assert data["privacy_warning"]
-        assert data["total_rows"] == 3
-        assert len(data["items"]) == 3
-
-    def test_export_fields_present(self, tmp_path: Path) -> None:
-        store = _store(tmp_path)
-        store_evidence(store, _rec(evidence_id="ev-X", category="exfil", summary="found token"))
-        data = json.loads(export_evidence_json(store))
-        record = data["items"][0]
-        assert record["evidence_id"] == "ev-X"
-        assert record["category"] == "exfil"
-        assert record["summary"] == "found token"
-
-    def test_export_limit(self, tmp_path: Path) -> None:
-        store = _store(tmp_path)
-        for i in range(20):
-            store_evidence(store, _rec(evidence_id=f"e{i}", action_id=f"a{i}"))
-        data = json.loads(export_evidence_json(store, limit=5))
-        assert data["total_rows"] == 5
-        assert len(data["items"]) == 5
-
-    def test_export_csv_includes_warning_and_redacted_rows(self, tmp_path: Path) -> None:
-        store = _store(tmp_path)
-        store_evidence(
-            store,
-            _rec(
-                evidence_id="csv-1",
-                workspace="/Users/alice/private/project",
-                summary="token sk-live-secret-value in /Users/alice/private/project/.env",
-            ),
-        )
-        exported = export_evidence_csv(store)
-        assert "privacy_warning" in exported
-        assert "sk-live-secret-value" not in exported
-        assert "/Users/alice" not in exported
-        assert "csv-1" in exported
-
-    def test_export_csv_sanitizes_formula_prefixed_cells(self, tmp_path: Path) -> None:
-        store = _store(tmp_path)
-        store_evidence(
-            store,
-            _rec(
-                evidence_id="csv-formula-1",
-                summary='=HYPERLINK("https://evil.example")',
-                category="@formula",
-                signal_id="\tsecret-tab",
-            ),
-        )
-
-        exported = export_evidence_csv(store)
-
-        assert "'=HYPERLINK(" in exported
-        assert "'@formula" in exported
-        assert "'\tsecret-tab" in exported
-        assert ",=HYPERLINK(" not in exported
-        for dangerous_value in (
-            "+cmd",
-            "-cmd",
-            "\n=FORMULA()",
-        ):
-            assert f"'{dangerous_value}" == _sanitize_csv_formula_cell(dangerous_value)
-
-
 class TestActionIdentityField:
     def test_store_and_retrieve_action_identity(self, tmp_path: Path) -> None:
         store = _store(tmp_path)
@@ -499,108 +426,3 @@ class TestLargeScalePagination:
         assert page[0].evidence_id == "p-9"
         assert page[1].evidence_id == "p-8"
         assert page[2].evidence_id == "p-7"
-
-
-class TestExportRedaction:
-    def test_export_omits_details_by_default(self, tmp_path: Path) -> None:
-        store = _store(tmp_path)
-        store_evidence(store, _rec(evidence_id="ex-1", details={"secret": "password123"}))
-        exported = json.loads(export_evidence_json(store))
-        assert len(exported["items"]) == 1
-        assert "details" not in exported["items"][0]
-        assert "password123" not in json.dumps(exported)
-
-    def test_export_includes_details_when_redact_empty(self, tmp_path: Path) -> None:
-        store = _store(tmp_path)
-        store_evidence(store, _rec(evidence_id="ex-2", details={"key": "val"}))
-        exported = json.loads(export_evidence_json(store, redact_fields=()))
-        assert len(exported["items"]) == 1
-        assert exported["items"][0]["details"] == {"key": "val"}
-
-    def test_export_includes_action_identity(self, tmp_path: Path) -> None:
-        store = _store(tmp_path)
-        store_evidence(store, _rec(evidence_id="ex-3", action_identity="tool:bash"))
-        exported = json.loads(export_evidence_json(store))
-        assert exported["items"][0]["action_identity"] == "tool:bash"
-
-    def test_export_fields_include_required_keys(self, tmp_path: Path) -> None:
-        store = _store(tmp_path)
-        store_evidence(store, _rec(evidence_id="ex-4"))
-        exported = json.loads(export_evidence_json(store))
-        row = exported["items"][0]
-        for key in ("evidence_id", "action_id", "request_id", "harness", "category", "severity", "summary"):
-            assert key in row, f"missing key: {key}"
-
-    def test_export_redacts_paths_and_tokens_from_all_strings(self, tmp_path: Path) -> None:
-        store = _store(tmp_path)
-        store_evidence(
-            store,
-            _rec(
-                evidence_id="ex-5",
-                workspace="/Users/alice/private/project",
-                summary="Read /Users/alice/private/project/.env with token=secret-value",
-                action_identity="/Users/alice/private/project/.env",
-                details={"path": "/Users/alice/private/project/.env", "token": "sk-test-secret-value"},
-            ),
-        )
-        exported = json.loads(export_evidence_json(store, redact_fields=()))
-        encoded = json.dumps(exported)
-        assert "/Users/alice" not in encoded
-        assert "secret-value" not in encoded
-        assert "sk-test-secret-value" not in encoded
-
-    def test_export_redacts_oauth_secret_fields_from_evidence_strings(self, tmp_path: Path) -> None:
-        store = _store(tmp_path)
-        oauth_blob = (
-            'sync_state.credentials={"access_token":"eyJtest.payload.signature",'
-            '"refresh_token":"refresh-secret-value",'
-            '"authorization_code":"auth-code-secret",'
-            '"user_code":"ABCD-EFGH",'
-            '"dpop_private_key_pem":"dpop-private-key-secret"}'
-        )
-        store_evidence(
-            store,
-            _rec(
-                evidence_id="ex-oauth-redaction",
-                summary=f"oauth debug dump {oauth_blob}",
-                details={"oauth_blob": oauth_blob},
-            ),
-        )
-
-        exported = json.loads(export_evidence_json(store, redact_fields=()))
-        encoded = json.dumps(exported)
-
-        assert "sync_state.credentials" not in encoded
-        assert "eyJtest.payload.signature" not in encoded
-        assert "refresh-secret-value" not in encoded
-        assert "auth-code-secret" not in encoded
-        assert "ABCD-EFGH" not in encoded
-        assert "dpop-private-key-secret" not in encoded
-
-    def test_export_redacts_nested_oauth_secret_fields_from_evidence_strings(self, tmp_path: Path) -> None:
-        store = _store(tmp_path)
-        oauth_blob = (
-            'sync_state.credentials={"access_token":"eyJtest.payload.signature",'
-            '"metadata":{"refresh_token":"refresh-secret-value",'
-            '"nested":{"authorization_code":"auth-code-secret",'
-            '"dpop_private_key_pem":"dpop-private-key-secret"}},'
-            '"user_code":"ABCD-EFGH"}'
-        )
-        store_evidence(
-            store,
-            _rec(
-                evidence_id="ex-oauth-redaction-nested",
-                summary=f"nested oauth debug dump {oauth_blob}",
-                details={"oauth_blob": oauth_blob},
-            ),
-        )
-
-        exported = json.loads(export_evidence_json(store, redact_fields=()))
-        encoded = json.dumps(exported)
-
-        assert "sync_state.credentials" not in encoded
-        assert "eyJtest.payload.signature" not in encoded
-        assert "refresh-secret-value" not in encoded
-        assert "auth-code-secret" not in encoded
-        assert "ABCD-EFGH" not in encoded
-        assert "dpop-private-key-secret" not in encoded

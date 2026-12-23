@@ -481,7 +481,10 @@ fn linked_review_reason(
 
 #[path = "native_review_link_session.rs"]
 mod session;
+#[path = "native_review_target.rs"]
+mod target;
 pub(crate) use session::{bound_session_token, session_token};
+pub(crate) use target::review_target;
 
 #[path = "native_review_link_repair.rs"]
 mod repair;
@@ -492,6 +495,9 @@ mod relay;
 pub(crate) use relay::RELAY_SIGNED_LINK;
 pub(crate) use relay::{redirect_relay, with_relay_note};
 
+#[path = "native_review_link_presence.rs"]
+mod presence;
+pub(crate) use presence::{agent_link_token, agent_review_reason};
 #[cfg(test)]
 #[path = "native_review_link_tests.rs"]
 mod tests;

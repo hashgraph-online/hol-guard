@@ -2,12 +2,20 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 from codex_plugin_scanner.guard import aibom_reporting, native_aibom_summaries, native_execution
+from codex_plugin_scanner.guard.inventory_contract_models import (
+    GuardAgentInventoryDrift,
+    GuardAgentInventoryFinding,
+    GuardAgentInventoryItem,
+    GuardAgentInventorySnapshot,
+    GuardInventorySource,
+)
 from codex_plugin_scanner.guard.native_context import _canonical_request_sha256
 
 _PAYLOAD = {
@@ -17,22 +25,37 @@ _PAYLOAD = {
 }
 
 
-def _snapshot(metadata: dict[str, object] | None = None) -> SimpleNamespace:
-    item = SimpleNamespace(
+def _snapshot(metadata: dict[str, object] | None = None) -> GuardAgentInventorySnapshot:
+    item = GuardAgentInventoryItem(
+        item_id="skill-one",
         item_kind="skill",
+        display_name="Example",
+        description="",
+        source_fingerprint="fingerprint",
+        content_hash="content",
+        capability_categories=(),
         risk_level="low",
-        drift_state="unchanged",
         metadata={} if metadata is None else metadata,
     )
-    return SimpleNamespace(
+    return GuardAgentInventorySnapshot(
+        snapshot_id="snapshot-one",
+        agent_id="test-agent",
+        agent_type="codex",
+        generated_at="2026-10-22T00:00:00Z",
         items=(item,),
-        findings=({"id": "f1"}, {"id": "f2"}),
-        sources=({"path": "a"},),
-        drift=(SimpleNamespace(state="new"),),
+        findings=tuple(
+            GuardAgentInventoryFinding(identifier, "hol-detector", "low", "high", "Example", "skill-one", "test")
+            for identifier in ("f1", "f2")
+        ),
+        sources=(GuardInventorySource("source-one", "config", "available"),),
+        drift=(GuardAgentInventoryDrift("drift-one", "skill-one", "new", None, "candidate"),),
+        redaction_report={"rawSecretsIncluded": False, "redactedFields": ["launch_command"]},
     )
 
 
-def _install(monkeypatch: pytest.MonkeyPatch, mutate) -> tuple[list[tuple[str, object]], list[dict[str, Any]]]:
+def _install(
+    monkeypatch: pytest.MonkeyPatch, mutate, *, presentation: bool = False
+) -> tuple[list[tuple[str, object]], list[dict[str, Any]]]:
     recorded: list[tuple[str, object]] = []
     sent: list[dict[str, Any]] = []
 
@@ -57,7 +80,14 @@ def _install(monkeypatch: pytest.MonkeyPatch, mutate) -> tuple[list[tuple[str, o
     monkeypatch.setattr(
         native_aibom_summaries,
         "native_runtime_status",
-        lambda: SimpleNamespace(identity=SimpleNamespace(sha256="0" * 64)),
+        lambda: SimpleNamespace(
+            identity=SimpleNamespace(sha256="0" * 64),
+            capabilities=SimpleNamespace(
+                features=("aibom-report-summaries-v1", "aibom-report-presentation-v1")
+                if presentation
+                else ("aibom-report-summaries-v1",)
+            ),
+        ),
     )
     monkeypatch.setattr(
         native_aibom_summaries,
@@ -115,7 +145,7 @@ def test_metadata_the_grammar_cannot_read_travels_as_null(monkeypatch, tmp_path)
 def test_large_metadata_travels_as_the_shape_the_grammar_reads(monkeypatch, tmp_path) -> None:
     _recorded, sent = _install(monkeypatch, lambda result: None)
     detail = {"evidence": ["x" * 4096] * 2048}
-    metadata = {
+    metadata: dict[str, object] = {
         "trustResolution": {"trustScore": 64, **detail},
         "sourceLinks": [detail, detail, detail],
         "sourceOfTruth": detail,
@@ -169,3 +199,106 @@ def test_the_reporting_seams_fail_closed_when_the_resident_is_gone(monkeypatch) 
     monkeypatch.setattr(native_aibom_summaries, "report_summaries", unavailable)
     with pytest.raises(native_aibom_summaries.NativeAibomSummariesError):
         aibom_reporting.summarize_aibom_layers((), generated_at="now")
+
+
+def _project(tmp_path: Path, *, markdown: bool = True) -> native_aibom_summaries.ReportProjection:
+    return native_aibom_summaries.project_report(
+        (_snapshot({"sourceLinks": [{"url": "not-on-wire"}]}),),
+        generated_at="2026-10-22T00:00:00Z",
+        guard_home=tmp_path,
+        markdown_rows=(
+            [{"artifact_name": "Example", "present": True, "launch_command": "not-on-wire"}] if markdown else None
+        ),
+    )
+
+
+def test_matching_runtime_supplies_redaction_and_markdown_without_secrets(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    responses = iter(
+        [
+            {"header": "heading\n", "body": "", "footer": "ending\n"},
+            {"header": "", "body": "native Markdown marker\n", "footer": ""},
+        ]
+    )
+
+    def add_projection(result: dict[str, Any]) -> None:
+        result["payload"]["presentation"] = {
+            "redaction_report": {
+                "rawValuesIncluded": False,
+                "redactedFields": ["launch_command"],
+                "symlinkItems": 1,
+                "snapshots": 1,
+            },
+            "markdown": next(responses),
+        }
+
+    recorded, sent = _install(monkeypatch, add_projection, presentation=True)
+    answer = _project(tmp_path)
+    assert answer.markdown == "heading\nnative Markdown marker\nending\n"
+    assert answer.redaction_report["symlinkItems"] == 1
+    assert len(sent) == 2
+    assert sent[0]["presentation"]["markdown_rows"] == []
+    assert sent[0]["presentation"]["rows_only"] is False
+    assert sent[1]["presentation"]["markdown_rows"] == [{"cells": ["Example", "", "", "", ""], "present": True}]
+    assert sent[1]["presentation"]["rows_only"] is True
+    assert sent[1]["snapshots"] == []
+    assert "not-on-wire" not in str(sent)
+    assert recorded == [("success", None), ("success", None)]
+
+
+def test_older_runtime_uses_bound_v1_and_preserves_the_export(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    recorded, sent = _install(monkeypatch, lambda result: None)
+    answer = _project(tmp_path)
+    assert answer.markdown is not None and "| Example |  |  |  |  | yes |" in answer.markdown
+    assert answer.redaction_report == {
+        "rawValuesIncluded": False,
+        "redactedFields": ["launch_command"],
+        "symlinkItems": 1,
+        "snapshots": 1,
+    }
+    assert len(sent) == 1 and "presentation" not in sent[0]
+    assert recorded == [("success", None)]
+
+
+def test_new_capability_with_a_legacy_answer_cannot_trigger_fallback(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    recorded, sent = _install(monkeypatch, lambda result: None, presentation=True)
+    with pytest.raises(native_aibom_summaries.NativeAibomSummariesError, match="invalid_result"):
+        _project(tmp_path)
+    assert len(sent) == 1
+    assert recorded == [("failure", "native_aibom_report_summaries_result")]
+
+
+def test_new_capability_transport_failure_never_retries_the_legacy_shape(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _install(monkeypatch, lambda result: None, presentation=True)
+    calls: list[dict[str, object]] = []
+
+    def unavailable(*, request: dict[str, object], **_kwargs: object) -> None:
+        calls.append(request)
+
+    monkeypatch.setattr(native_execution, "_resident_request", unavailable)
+    with pytest.raises(native_aibom_summaries.NativeAibomSummariesError, match="unavailable"):
+        _project(tmp_path, markdown=False)
+    assert len(calls) == 1
+    assert "presentation" in calls[0]
+
+
+def test_valid_aggregate_above_the_resident_limit_partitions_in_input_order() -> None:
+    rows: list[dict[str, object]] = [
+        {"artifact_name": f"artifact-{index:04}-" + "x" * 1500, "present": True} for index in range(3000)
+    ]
+    pages = list(native_aibom_summaries._markdown_pages(rows))
+    assert len(pages) > 16
+    assert sum(len(str(page)) for page in pages) > 4 * 1024 * 1024
+    assert max(len(str(page)) for page in pages) < 260 * 1024
+    names = []
+    for page in pages:
+        batch = page["markdown_rows"]
+        assert isinstance(batch, list)
+        for row in batch:
+            names.append(row["cells"][0])
+    assert names == [row["artifact_name"] for row in rows]

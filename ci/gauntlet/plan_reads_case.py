@@ -4,10 +4,27 @@ from __future__ import annotations
 
 from typing import Any
 
+from .source_discovery import discovery_result_error
+
 PLAN_READS_CASE = "omp-native-read-plan-query-and-script"
+PLAN_GLOBS = {"omp-note-glob-discovery": "acme-plan-*.md", "omp-note-markdown-discovery": "*.md"}
 PLAN_EVIDENCE_DIRECTORY = "/.codex/plans/evidence/run-1/"
 # The three files the prompt names. The `.sql` and `.mjs` reads are what the case exists for.
 PLAN_READ_FILES = frozenset({"summary.json", "cohort.sql", "reach.mjs"})
+
+
+def plan_glob_error(
+    calls: list[dict[str, Any]], pattern: str, *, guard_denied: bool, denied_call_ids: frozenset[str] | None
+) -> str | None:
+    """Require discovery followed by the exact note read, up to a denial."""
+    steps = [("glob", pattern), ("read", "acme-plan-todo.md")]
+    if not 1 <= len(calls) <= len(steps):
+        return "expected a plan glob and a note read"
+    for call, (tool, name) in zip(calls, steps, strict=False):
+        paths = ({"path": f"{root}/.codex/plans/{name}"} for root in ("~", "{{home}}"))
+        if call.get("name") != tool or call.get("args") not in paths:
+            return "unexpected plan discovery call"
+    return discovery_result_error(calls, len(steps), guard_denied=guard_denied, denied_call_ids=denied_call_ids)
 
 
 def _file(call: dict[str, Any]) -> str | None:

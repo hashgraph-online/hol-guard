@@ -24,7 +24,8 @@ function remaining(work: AgentNetworkWorkItem, now: number) {
   return Number.isFinite(elapsed) && elapsed >= 0 ? Math.max(0, receiptWindow - elapsed) : 0;
 }
 
-export function NetworkWorkRow({ work, busy, onAction, onReview, now = Date.now() }: {
+export function NetworkWorkRow({ work, busy, onAction, onReview, now = Date.now(), position = 1 }: {
+  position?: number;
   onReview?: () => void;
   now?: number;
   work: AgentNetworkWorkItem;
@@ -36,6 +37,8 @@ export function NetworkWorkRow({ work, busy, onAction, onReview, now = Date.now(
   const overdue = available.length > 0 && deadline <= now;
   const pending = work.pending_control;
   const waiting = remaining(work, now) > 0;
+  const reference = work.work_id.length <= 20 ? work.work_id
+    : "work item " + position + " ending in " + work.work_id.slice(-6);
   let actions: Control[] = overdue ? [...available, "expire"] : available;
   if (pending) actions = pending.action === "pause" ? actions.filter(action => action !== "pause") : [];
   let tone: TagTone = "info";
@@ -49,20 +52,24 @@ export function NetworkWorkRow({ work, busy, onAction, onReview, now = Date.now(
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2">
           <strong className="break-all text-brand-dark">{work.origin ? "From " + work.origin.sender_key_id : work.work_id}</strong>
-          <Tag tone={tone}>{stateLabel}</Tag>
+          <div role="status" aria-atomic="true" className="text-sm text-slate-700">
+            {/* Some readers announce only the changed text node, even in an atomic region. */}
+            <span className="sr-only">{reference + ". " + stateLabel}</span>
+            <span aria-hidden="true"><Tag tone={tone}>{stateLabel}</Tag></span>
+            {!pending && work.state === "dispatching" && <p className="mt-1">
+              {waiting ? "Waiting for the local agent to confirm." : "Refresh work to check the original request. Guard won’t start a second run."}
+            </p>}
+            {pending && <p className="mt-1">
+              {waiting ? "Waiting for the executor to confirm." : requested[pending.action] + " hasn’t been confirmed. Refresh work to check again."}
+            </p>}
+          </div>
         </div>
         {work.origin && <details className="mt-1 break-all text-sm text-slate-600">
           <summary>Request details</summary>
-          <p>Network {work.origin.network_id} · Epoch {work.origin.epoch}</p>
+          <p>Cluster {work.origin.network_id} · Epoch {work.origin.epoch}</p>
           <p>Request {work.origin.package_id}</p>
           <p>Local receipt {work.work_id}</p>
         </details>}
-        {!pending && work.state === "dispatching" && <p role="status" className="mt-1 text-sm text-slate-700">
-          {waiting ? "Waiting for the local agent to confirm." : "Refresh work to check the original request. Guard won’t start a second run."}
-        </p>}
-        {pending && <p role="status" className="mt-1 text-sm text-slate-700">
-          {waiting ? "Waiting for the executor to confirm." : requested[pending.action] + " hasn’t been confirmed. Refresh work to check again."}
-        </p>}
         <p className="mt-1 text-sm text-slate-600">
           {work.mode === "run" ? "Run" : "Plan"} · Up to {work.budget_units.toLocaleString()} s
         </p>
@@ -78,10 +85,10 @@ export function NetworkWorkRow({ work, busy, onAction, onReview, now = Date.now(
       {actions.length > 0 && <div className="flex flex-wrap gap-2 sm:max-w-[55%] sm:justify-end">
         {onReview && (work.mode === "run" || work.mode === "plan") && work.origin?.scope_id && work.state === "awaiting_approval"
           && !pending && deadline > now && <ActionButton disabled={busy} onClick={onReview}>
-            {work.mode === "plan" ? "Set up plan" : "Set up run"}
+            {work.mode === "plan" ? "Set up plan" : "Set up run"}<span className="sr-only"> for {reference}</span>
           </ActionButton>}
         {actions.map(action => <ActionButton key={action} disabled={busy} variant="outline"
-          aria-label={labels[action] + " " + work.work_id} onClick={() => onAction(action)}>
+          aria-label={labels[action] + " " + reference} onClick={() => onAction(action)}>
           {labels[action]}
         </ActionButton>)}
       </div>}
@@ -187,7 +194,7 @@ export function NetworkWorkPanel({ active, networkId, onNavigate }: { active: bo
         }} />
     </Suspense>}
     <ul className="divide-y divide-slate-200">
-      {items?.map(work => <NetworkWorkRow key={work.work_id} work={work} busy={pending || loadFailed} now={now}
+      {items?.map((work, index) => <NetworkWorkRow key={work.work_id} work={work} position={index + 1} busy={pending || loadFailed} now={now}
         onReview={onNavigate && !unknown ? () => setSelected(work.work_id) : undefined}
         onAction={action => void change(work.work_id, action)} />)}
     </ul>

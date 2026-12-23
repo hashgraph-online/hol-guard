@@ -286,7 +286,7 @@ function MobileBottomNavigation(
 
 export function ShellNavigation(input: ShellNavigationProps) {
   const props = input.networkAvailable && input.view === "swarm"
-    ? { ...input, view: "networks" as const }
+    ? { ...input, view: "clusters" as const }
     : input;
   const [drawerOpen, setDrawerOpen] = useState(false);
   const openDrawer = useCallback(() => setDrawerOpen(true), []);

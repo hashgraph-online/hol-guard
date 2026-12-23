@@ -6,6 +6,36 @@ export const selection = { agent_ref: "sha256:" + "a".repeat(64), network_id: "a
 export const runtimeId = "68294d43-217b-4e5b-8fac-1ef6759653a8";
 export const uaid = "uaid:aid:fixture;uid=fixture;registry=hol;proto=a2a;nativeId=runtime%3Afixture";
 export const storageKey = "guard-network-enrollment-confirmation-v2";
+export function switchTabs(stayHidden: boolean | void = false) {
+  Object.defineProperty(document, "hidden", { configurable: true, value: true });
+  document.dispatchEvent(new Event("visibilitychange"));
+  if (stayHidden) return;
+  Reflect.deleteProperty(document, "hidden");
+  document.dispatchEvent(new Event("visibilitychange"));
+}
+
+export async function mockConsent(page: Page) {
+  await page.route("**/v1/cloud/connect", async route => {
+    if (route.request().method() !== "POST") {
+      return route.fulfill({ json: { connect_required: false, connect_flow: null } });
+    }
+    expect(route.request().postDataJSON()).toEqual({ network_enrollment: true });
+    await page.evaluate(switchTabs);
+    return route.fulfill({ status: 202, json: { connect_required: true, connect_flow: {
+      purpose: "network_enrollment", state: "running", browser_opened: true,
+      connect_url: "https://hol.org/guard/connect", poll_after_ms: 250,
+      authorize_url: "https://hol.org/api/guard/oauth/authorize?network_enrollment=on",
+    } } });
+  });
+}
+
+export const profileRetries = [
+  ["Refresh profiles", "network_authorization_unavailable"],
+  ["Continue with Guard Cloud", "network_consent_required"],
+  ["Check alpha access", "alpha_capability_invalid", "alpha_capability_unavailable"],
+  ["Check availability", "broker_network_unavailable"],
+  ["Check availability", "broker_unavailable"],
+] as const;
 export const confirmation = { intent_id,
   display_name: "Research agent",
   declared_provider: "other",
@@ -15,9 +45,10 @@ export const confirmation = { intent_id,
 
 type EnrollmentMode = "recover" | "refuse" | "stale" | "stale-pending" | "manual" | "pending" | "unsent";
 
-export async function openNetwork(page: Page, mode: EnrollmentMode = "recover") {
+export async function openNetwork(page: Page, mode: EnrollmentMode = "recover", secondTool?: string) {
   const calls: Array<{ action: string; body: unknown }> = [];
   let epoch = "one";
+  let stopped = false;
   const expiresAt = new Date(Date.now() + 60_000).toISOString();
   let registrationRequests = 0;
   let associated = false;
@@ -41,11 +72,16 @@ export async function openNetwork(page: Page, mode: EnrollmentMode = "recover") 
     else if (path === "/v1/agent-network/status") json = { enabled: true, enrollment_auth: "cloud_dpop_v1",
       networks: 1, local_networks: [{ network_id: "alpha", display_name: "Labs", can_invite: true }] };
     else if (path === "/v1/swarm") json = {
-      schema: "guard-swarm-snapshot.v1", epoch, observed_at_ms: 1, adapters: [],
+      schema: "guard-swarm-snapshot.v1", epoch, observed_at_ms: 1,
+      adapters: secondTool && secondTool !== "codex" ? [{ id: "codex", label: "Codex" }, { id: secondTool, label: "Claude Code" }]
+        .map(tool => ({ ...tool, installed: true, launch_supported: true, detail: "" })) : [],
       discovery: { state: "ready", limited: false, detail: "" },
-      agents: ["managed", "observed"].map(origin => ({ origin,
-        agent_ref: epoch === "one" ? selection.agent_ref : "sha256:" + "b".repeat(64), id: origin, label: "Local", harness: "codex",
-        state: "running", workspace: null, task: "private", model: null, pid: null, activity: null, detail: "", started_at_ms: 1,
+      agents: (secondTool ? ["managed", "observed", "second"] : ["managed", "observed"]).map(id => ({
+        origin: id === "second" ? "managed" : id, id, label: secondTool === "codex" && id === "second" ? "LOCAL " : "Local",
+        harness: id === "second" ? secondTool : "codex",
+        agent_ref: id === "second" ? "sha256:" + "c".repeat(64) : epoch === "one" ? selection.agent_ref : "sha256:" + "b".repeat(64),
+        state: stopped && id !== "observed" ? "stopped" : "running",
+        workspace: null, task: "private", model: null, pid: null, activity: null, detail: "", started_at_ms: 1,
         updated_at_ms: 1, revision: 1, queued: 0, context_calls: 0, input_tokens: 0, output_tokens: 0,
         controls: { message: false, stop: false, steer: false, interrupt: false } })),
     };
@@ -86,16 +122,17 @@ export async function openNetwork(page: Page, mode: EnrollmentMode = "recover") 
     }
     await route.fulfill({ json });
   });
-  await page.goto("/networks?guardDaemon=http://127.0.0.1:4175");
+  await page.goto("/clusters?guardDaemon=http://127.0.0.1:4175");
 
-  const openTab = (name: "Agents" | "Activity" | "Work" | "Audit") => page.getByRole("navigation", { name: "Network sections" })
+  const openTab = (name: "Agents" | "Activity" | "Work" | "Audit") => page.getByRole("navigation", { name: "Cluster sections" })
     .getByRole("button", { name, exact: true }).click();
-  return { calls, openTab, releaseFirst, restart: () => { epoch = "two"; } };
+  return { calls, openTab, releaseFirst, stopTools: () => { stopped = true; },
+    restart: () => { stopped = false; epoch = "two"; } };
 }
 
 export async function enrollFixture(page: Page, mode: EnrollmentMode = "recover") {
   const { calls, openTab, releaseFirst } = await openNetwork(page, mode);
-  const panel = page.getByRole("region", { name: "Register an agent with Broker" });
+  const panel = page.getByRole("region", { name: "Add an agent to a Cluster" });
   const readSaved = () => page.evaluate((key) => {
     const saved = sessionStorage.getItem(key);
     return saved === null ? null : JSON.parse(saved);
@@ -105,7 +142,7 @@ export async function enrollFixture(page: Page, mode: EnrollmentMode = "recover"
   const agent = panel.getByLabel("Managed agent");
   await expect(agent.locator("option")).toHaveCount(2);
   await agent.selectOption(selection.agent_ref);
-  await panel.getByLabel("Network for registration").selectOption("alpha");
+  await panel.getByLabel("Cluster for registration").selectOption("alpha");
   const name = panel.getByRole("textbox", { name: "Agent name" });
   const quote = panel.getByRole("button", { name: "Get registration quote" });
   await name.fill("Research\u0085agent");

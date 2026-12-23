@@ -83,7 +83,11 @@ def isolated_environment(dll_directories: Callable[[], list[str]]) -> dict[str, 
     for key in os.environ:
         upper = key.upper()
         if upper in _ALLOWED or upper.startswith("LC_"):
-            environment[key] = os.environ[key]
+            # A foreground hook can clear a diagnostic flag while the
+            # background publisher is iterating the earlier key snapshot.
+            value = os.environ.get(key)
+            if value is not None:
+                environment[key] = value
     if os.name == "nt":
         dll_path = os.pathsep.join(dll_directories())
         if dll_path:

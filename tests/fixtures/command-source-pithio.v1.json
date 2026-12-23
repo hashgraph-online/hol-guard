@@ -297,8 +297,10 @@
       "enabled_extensions": [
         "command.pithio"
       ],
-      "expected_action": "block",
-      "expected_effective_segments": [],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
       "id": "write-wrapped",
       "rule_id": "command.pithio.init"
     },

@@ -13,8 +13,13 @@ from pathlib import Path, PureWindowsPath
 
 from ..models import Finding, Severity, severity_from_value
 from ..path_support import read_text_file_within_root, resolves_within_root
-from .cisco_skill_coverage import extract_analyzer_gaps, extract_analyzers_used
+from ..rules.analyzer_guidance import ANALYZER_GUIDANCE
+from .cisco_skill_coverage import extract_analyzer_gaps, extract_analyzers_used, report_findings
 from .cisco_skill_rule_ids import CISCO_SKILL_RULE_IDS
+from .cisco_skill_scanner_options import scanner_options
+from .cisco_skill_tree import skill_directories, verify_skill_directories
+from .method_eval import review_method_evals
+from .process_evidence import review_processes
 from .scanner_subprocess import MAX_SCANNER_OUTPUT_BYTES, run_bounded_scanner_process, scrubbed_scanner_env
 
 DEFAULT_CISCO_SKILL_TIMEOUT_SECONDS = 30.0
@@ -46,8 +51,8 @@ class CiscoSkillScanSummary:
     analyzer_gaps: tuple[str, ...] = ()
 
 
-def _empty_counts() -> dict[str, int]:
-    return {severity.value: 0 for severity in Severity}
+def _severity_counts(findings: list[Finding]) -> dict[str, int]:
+    return {s.value: sum(f.severity == s for f in findings) for s in Severity}
 
 
 def cisco_runtime_unavailable_message() -> str | None:
@@ -84,7 +89,7 @@ def _build_unavailable_summary(message: str, *, status: CiscoIntegrationStatus) 
         analyzers_used=(),
         policy_name="balanced",
         total_findings=0,
-        findings_by_severity=_empty_counts(),
+        findings_by_severity=_severity_counts([]),
         analyzer_gaps=(),
     )
 
@@ -96,20 +101,13 @@ def _scan_directory_payload(skills_dir: Path, policy_name: str) -> dict[str, obj
     scanner_type = skill_module.SkillScanner
     policy_type = policy_module.ScanPolicy
 
-    scanner = scanner_type(policy=policy_type(preset_base=policy_name))
-    report = scanner.scan_directory(skills_dir)
-    # The vendor's directory scan starts at child directories and skips a root skill.
-    manifest = skills_dir / "SKILL.md"
-    if not manifest.is_symlink() and manifest.is_file():
-        try:
-            root_result = scanner.scan_skill(skills_dir)
-        except Exception:
-            # Preserve child results when the vendor cannot load or analyze the root.
-            report.skills_skipped.append({"skill_path": str(manifest)})
-        else:
-            report.add_scan_result(root_result)
+    policy = policy_type(preset_base=policy_name)
+    scanner = scanner_type(policy=policy, **scanner_options(scanner_type, policy))
+    expected = skill_directories(skills_dir)
+    # Both supported recursive walkers include a manifest at the root.
+    report = scanner.scan_directory(skills_dir, recursive=True)
     payload = report.to_dict()
-    return payload if isinstance(payload, dict) else {}
+    return verify_skill_directories(expected, payload)
 
 
 def _is_inside_prefix(path: Path) -> bool:
@@ -316,33 +314,40 @@ def _finding_location(root: Path, value: object) -> Path | None:
 
 def _to_local_finding(
     plugin_dir: Path,
-    skill_result: dict[str, object],
+    skill_result: dict[str, object] | None,
     finding: dict[str, object],
     *,
     scan_root: Path | None = None,
 ) -> Finding:
     root = scan_root or plugin_dir
-    skill_path = _finding_location(root, skill_result.get("skill_path"))
     finding_path = finding.get("file_path")
-    location = skill_path
-    if skill_path is not None and finding_path:
-        location = _finding_location(skill_path, finding_path)
+    if skill_result is None:
+        location = _finding_location(root, finding_path)
+    else:
+        location = _finding_location(root, skill_result.get("skill_path"))
+        if location is not None and finding_path:
+            location = _finding_location(location, finding_path)
     relative_location = None
     if location is not None and location.is_relative_to(plugin_dir):
         relative_location = location.relative_to(plugin_dir).as_posix()
     line_number = finding.get("line_number")
     reported_rule = finding.get("rule_id")
-    rule_id = reported_rule if isinstance(reported_rule, str) and reported_rule in CISCO_SKILL_RULE_IDS else None
+    rule_id = (
+        reported_rule
+        if isinstance(reported_rule, str) and reported_rule in CISCO_SKILL_RULE_IDS
+        else "CISCO-SKILL-SCANNER"
+    )
 
     # Analyzer prose can quote instructions and bundled files.
     return Finding(
-        rule_id=rule_id or "CISCO-SKILL-SCANNER",
+        rule_id=rule_id,
+        remediation=ANALYZER_GUIDANCE[rule_id].remediation,
         severity=severity_from_value(str(finding.get("severity") or "info")),
         category="skill-security",
         title="Cisco Skill Scanner finding",
-        description="Review the reported rule and the skill file at the listed location.",
+        description=ANALYZER_GUIDANCE[rule_id].summary,
         file_path=relative_location,
-        line_number=int(line_number) if isinstance(line_number, int) else None,
+        line_number=line_number if type(line_number) is int and line_number > 0 else None,
         source="cisco-skill-scanner",
     )
 
@@ -352,7 +357,13 @@ def _extract_skipped_skills(summary: object, results: object, report_root: Path)
 
     if isinstance(summary, dict):
         for key in ("skills_skipped", "skipped_skills", "skipped_skill_paths"):
-            skipped.extend(_normalize_string_items(summary.get(key)))
+            if key not in summary:
+                continue
+            raw = summary[key]
+            entries = _normalize_string_items(raw)
+            skipped.extend(entries)
+            if not isinstance(raw, list | tuple) or len(entries) != len(raw):
+                skipped.append("Unknown skill")
 
     if isinstance(results, list):
         for result in results:
@@ -425,48 +436,57 @@ def run_cisco_skill_scan(
 
     plugin_dir = report_root.resolve() if report_root is not None else scan_root.parent
     findings: list[Finding] = []
-    results = payload.get("results", [])
+    results = payload.get("results")
+    rows, scanned, valid_rows = report_findings(results, payload.get("cross_skill_findings", []))
     if not isinstance(results, list):
         results = []
-    for result in results:
-        if not isinstance(result, dict):
-            continue
-        skill_findings = result.get("findings", [])
-        if not isinstance(skill_findings, list):
-            continue
-        for finding in skill_findings:
-            if isinstance(finding, dict):
-                findings.append(_to_local_finding(plugin_dir, result, finding, scan_root=scan_root))
+    for result, finding in rows:
+        findings.append(_to_local_finding(plugin_dir, result, finding, scan_root=scan_root))
 
     summary = payload.get("summary", {})
     if not isinstance(summary, dict):
         summary = {}
-    counts = _empty_counts()
-    findings_by_severity = summary.get("findings_by_severity", {})
-    if isinstance(findings_by_severity, dict):
-        for key, value in findings_by_severity.items():
-            if key in counts and isinstance(value, int):
-                counts[key] = value
+    counts = _severity_counts(findings)
+    reported_counts = summary.get("findings_by_severity", counts)
+    valid_histogram = (
+        isinstance(reported_counts, dict)
+        and all(key in counts and type(value) is int for key, value in reported_counts.items())
+        and all(reported_counts.get(key, 0) == count for key, count in counts.items())
+    )
 
     analyzers_used = extract_analyzers_used(results)
-    skills_skipped = _extract_skipped_skills(summary, results, plugin_dir)
-    analyzer_gaps = extract_analyzer_gaps(summary, results)
+    # Recursive reports identify a skipped root by directory, unlike the former single-skill call.
+    root_label = scan_root.relative_to(plugin_dir).as_posix() if scan_root.is_relative_to(plugin_dir) else None
+    skills_skipped = tuple(
+        (Path(path) / "SKILL.md").as_posix() if path == root_label else path
+        for path in _extract_skipped_skills(summary, results, plugin_dir)
+    )
+    analyzer_gaps = extract_analyzer_gaps(summary, results, report=payload)
     skills_scanned = summary.get("total_skills_scanned", 0)
     total_findings = summary.get("total_findings", len(findings))
     valid_counts = (
-        type(skills_scanned) is int and skills_scanned >= 0 and type(total_findings) is int and total_findings >= 0
+        valid_rows
+        and valid_histogram
+        and type(skills_scanned) is int
+        and skills_scanned == scanned
+        and type(total_findings) is int
+        and total_findings == len(findings)
     )
     if not valid_counts:
         skills_scanned = 0
         total_findings = len(findings)
         analyzer_gaps = (*analyzer_gaps, "invalid-report-counts")
+    elif not analyzer_gaps and not skills_skipped and skills_scanned:
+        # Verify the original histogram before applying local severity adjustments.
+        findings = review_method_evals(plugin_dir, review_processes(plugin_dir, findings))
+        counts = _severity_counts(findings)
 
     return CiscoSkillScanSummary(
         status=CiscoIntegrationStatus.ENABLED,
         message=(
             f"Cisco skill scanner completed using the {policy_name} policy preset."
-            if valid_counts
-            else "Cisco skill scanner reported findings without valid coverage counts."
+            if valid_counts and not analyzer_gaps and not skills_skipped and skills_scanned
+            else "Cisco skill scanner returned incomplete coverage."
         ),
         findings=tuple(findings),
         skills_scanned=skills_scanned,

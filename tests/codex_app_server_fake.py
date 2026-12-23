@@ -14,7 +14,7 @@ import socket
 import struct
 import tempfile
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -73,7 +73,9 @@ def _send(client: socket.socket, message: dict[str, object]) -> None:
     client.sendall(header + payload)
 
 
-def _serve_connection(client: socket.socket, messages: list[dict[str, object]]) -> None:
+def _serve_connection(
+    client: socket.socket, messages: list[dict[str, object]], before_continue_reply: Callable[[], None] | None
+) -> None:
     client.settimeout(5)
     headers = b""
     while not headers.endswith(b"\r\n\r\n"):
@@ -89,12 +91,14 @@ def _serve_connection(client: socket.socket, messages: list[dict[str, object]]) 
     while (message := _frame(client)) is not None:
         messages.append(message)
         if "id" in message:
+            if before_continue_reply is not None and message.get("method") in ("turn/start", "turn/steer"):
+                before_continue_reply()
             result = _RESULTS.get(str(message.get("method")), {})
             _send(client, {"jsonrpc": "2.0", "id": message["id"], "result": result})
 
 
 @contextmanager
-def codex_app_server() -> Iterator[CodexAppServer]:
+def codex_app_server(*, before_continue_reply: Callable[[], None] | None = None) -> Iterator[CodexAppServer]:
     """Serve `<codex_home>/app-server-control/app-server-control.sock`."""
 
     # Unix socket paths must fit macOS's 104-byte sockaddr_un limit as well.
@@ -119,7 +123,7 @@ def codex_app_server() -> Iterator[CodexAppServer]:
                     continue
                 with client:
                     try:
-                        _serve_connection(client, server.messages)
+                        _serve_connection(client, server.messages, before_continue_reply)
                     except (TimeoutError, EOFError, BrokenPipeError, ConnectionResetError):
                         pass
                     except BaseException as error:

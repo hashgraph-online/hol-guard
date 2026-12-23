@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.mcp_oauth_metadata import _metadata_url_from_challenge
+from codex_plugin_scanner.mcp_oauth_challenge import bearer_parameters
 from codex_plugin_scanner.pinned_https import PinnedHTTPSResponse, probe_pinned_https
 from codex_plugin_scanner.verification import (
     MAX_VALIDATED_HTTPS_ADDRESSES,
@@ -171,17 +171,14 @@ def test_remote_auth_metadata_rejects_a_document_for_another_resource(monkeypatc
 
 
 def test_remote_auth_metadata_challenge_matches_exact_parameter_name():
-    assert (
-        _metadata_url_from_challenge(
+    assert bearer_parameters(
+        (
             (
-                (
-                    "www-authenticate",
-                    'Bearer x_resource_metadata="https://wrong.example", resource_metadata="https://example.com/meta"',
-                ),
-            )
+                "www-authenticate",
+                'Bearer x_resource_metadata="https://wrong.example", resource_metadata="https://example.com/meta"',
+            ),
         )
-        == "https://example.com/meta"
-    )
+    ) == ("https://example.com/meta", None)
 
 
 def test_repository_trace_prefix_preserves_remote_evidence_type() -> None:
@@ -197,7 +194,7 @@ def test_repository_trace_prefix_preserves_remote_evidence_type() -> None:
         evidence_type="remote",
     )
 
-    prefixed = _prefixed_traces("demo", (trace,))
+    prefixed = _prefixed_traces("demo", (trace,), "plugins/demo")
 
     assert prefixed[0].name == "demo · remote"
     assert prefixed[0].evidence_type == "remote"

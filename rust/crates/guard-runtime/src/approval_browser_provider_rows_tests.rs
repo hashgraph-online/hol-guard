@@ -264,6 +264,7 @@ fn the_approval_card_carries_the_rows_for_its_site() {
         "claude-code",
         &Value::Null,
         &rows,
+        &|_, _| false,
     )
     .expect("card");
     let findings = card["provider_findings"].as_array().expect("provider rows");
@@ -276,6 +277,7 @@ fn the_approval_card_carries_the_rows_for_its_site() {
         "claude-code",
         &Value::Null,
         &rows,
+        &|_, _| false,
     )
     .expect("card");
     let missing = elsewhere["provider_findings"]
@@ -303,7 +305,8 @@ fn a_url_less_call_outside_the_granted_site_carries_the_rows_for_its_page() {
         "origin_source": "page",
         "left_granted_site": true,
     });
-    let card = approval_browser_card(&click, "claude-code", &intent, &rows).expect("card");
+    let card =
+        approval_browser_card(&click, "claude-code", &intent, &rows, &|_, _| false).expect("card");
     assert_eq!(card["site"]["left_granted_site"], true);
     let findings = card["provider_findings"].as_array().expect("provider rows");
     assert_eq!(findings.len(), 1);

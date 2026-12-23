@@ -1,10 +1,99 @@
 import { expect, test } from "@playwright/test";
 import { openNetwork, enrollFixture, intent_id, selection, runtimeId, storageKey, confirmation } from "./network-enrollment-fixtures";
 
+test("a default on another device never substitutes a different public work name", async ({ page }) => {
+  const { openTab, calls } = await openNetwork(page);
+  await page.route("**/broker/pair", route => route.fulfill({ json: {
+    account: { account_suffix: "11223344", workspace_suffix: "55667788" }, scope: "a".repeat(64),
+    profiles: [
+      { id: crypto.randomUUID(), name: "Design", isDefault: true, thisDevice: false },
+      { id: crypto.randomUUID(), name: "Studio", isDefault: false, thisDevice: true },
+    ],
+  } }));
+  await openTab("Agents");
+  const panel = page.getByRole("region", { name: "Add an agent to a Cluster" });
+  await panel.getByLabel("Managed agent").selectOption(selection.agent_ref);
+  await panel.getByLabel("Cluster for registration").selectOption(selection.network_id);
+  const name = panel.getByLabel("Agent name", { exact: true });
+  const quote = panel.getByRole("button", { name: "Get registration quote" });
+  await name.fill("Draft");
+  await expect(quote).toBeEnabled();
+  await panel.getByRole("button", { name: "Use my work name" }).click();
+  await expect(panel.getByText(/default profile isn’t linked/)).toBeVisible();
+  await expect(name).toHaveValue("");
+  await expect(quote).toBeDisabled();
+  const picker = panel.getByRole("combobox", { name: "Work profile", exact: true });
+  await expect(picker.getByRole("option", { name: "Design" })).toHaveCount(0);
+  await picker.selectOption({ label: "Studio" });
+  await expect(name).toHaveValue("Studio");
+  await expect(quote).toBeEnabled();
+  await page.route("**/broker/quote", route => route.fulfill({
+    status: 503, json: { error: "broker_network_unavailable" }
+  }), { times: 1 });
+  await quote.click();
+  await expect(panel.getByRole("alert")).toContainText("Clusters service is unavailable");
+  await expect(name).toHaveValue("Studio");
+  await expect(quote).toBeEnabled();
+  await panel.getByRole("button", { name: "Use another name" }).click();
+  await expect(name).toHaveValue("Draft");
+  expect(calls).toEqual([]);
+});
+
+test("opening Agents from a Cluster keeps both registration paths scoped without a charge", async ({ page }) => {
+  const { calls, openTab } = await openNetwork(page);
+  await page.getByRole("button", { name: "Labs", exact: true }).click();
+  await openTab("Agents");
+  const destination = page.getByLabel("Cluster for registration");
+  await expect(destination).toHaveValue("alpha");
+  await expect(destination).toBeDisabled();
+  await expect(page.getByLabel("Public key", { exact: true })).toHaveCount(0);
+  const help = page.getByText(/Keep private keys with the agent/);
+  await expect(help).toBeHidden();
+  await page.getByRole("button", { name: "Pair manually" }).click();
+  await expect(help).toBeVisible();
+  await expect(page.getByLabel("Destination Cluster").locator("option:checked")).toHaveText("Labs");
+  const manual = page.getByLabel("Destination Cluster");
+  await expect(manual).toHaveValue("alpha");
+  await expect(manual).toBeDisabled();
+  await page.evaluate(() => {
+    const timeout = AbortSignal.timeout.bind(AbortSignal);
+    AbortSignal.timeout = ms => {
+      if (ms !== 20_000) return timeout(ms);
+      const deadline = new AbortController();
+      window.addEventListener("expire-registration", () => deadline.abort(), { once: true });
+      return deadline.signal;
+    };
+  });
+  let finish!: () => void;
+  const held = new Promise<void>(resolve => { finish = resolve; });
+  await page.route("**/v1/agent-network/agents", async route => {
+    if (route.request().method() === "POST") {
+      await held;
+      return route.abort();
+    }
+    return route.fulfill({ json: { items: [] } });
+  });
+  for (const field of ["Agent id", "Display name", "Fingerprint sha256", "Capability digest", "Public key"]) {
+    await page.getByRole("textbox", { name: field, exact: true }).fill("a".repeat(64));
+  }
+  const post = page.waitForRequest(req => req.url().endsWith("/agent-network/agents") && req.method() === "POST");
+  await page.getByRole("button", { name: "Register securely" }).click();
+  expect((await post).postDataJSON().network_id).toBe("alpha");
+  const key = page.getByLabel("Public key", { exact: true });
+  await expect(key).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Registering…", exact: true })).toBeDisabled();
+  await page.evaluate(() => window.dispatchEvent(new Event("expire-registration")));
+  await expect(key).toBeEnabled();
+  finish();
+  await expect(page.getByText(/Guard could not confirm registration/)).toBeVisible();
+  await expect(key).toHaveValue("a".repeat(64));
+  expect(calls).toEqual([]);
+});
+
 test("Swarm rechecks the run epoch before enrollment even when the name and ID match", async ({ page }) => {
   const { calls, restart } = await openNetwork(page);
   await page.goto("/swarm?agent=managed&guardDaemon=http://127.0.0.1:4175");
-  const enroll = page.getByRole("button", { name: "Add to Network" });
+  const enroll = page.getByRole("button", { name: "Add to Cluster" });
   await expect(enroll).toBeVisible();
   await page.clock.install();
   await page.clock.pauseAt(new Date(Date.now() + 500));
@@ -20,7 +109,7 @@ test("Swarm offers enrollment only for managed runs and keeps the selection on d
   for (const origin of ["observed", "managed"]) {
     await page.goto("/swarm?agent=" + origin + "&guardDaemon=http://127.0.0.1:4175");
     await expect(page.getByText("Local", { exact: true }).first()).toBeVisible();
-    const enroll = page.getByRole("button", { name: "Add to Network" });
+    const enroll = page.getByRole("button", { name: "Add to Cluster" });
     if (origin === "observed") {
       await expect(page.getByRole("button", { name: "App setup" })).toBeVisible();
       await expect(enroll).toHaveCount(0);
@@ -34,18 +123,19 @@ test("Swarm offers enrollment only for managed runs and keeps the selection on d
   }
 });
 
-test("missing or expired alpha access preserves the draft without another sign-in or purchase", async ({ page }) => {
+test("missing alpha access or unavailable service preserves the draft without another sign-in or purchase", async ({ page }) => {
   const { calls, openTab } = await openNetwork(page);
   await openTab("Agents");
-  const panel = page.getByRole("region", { name: "Register an agent with Broker" });
+  const panel = page.getByRole("region", { name: "Add an agent to a Cluster" });
   await panel.getByLabel("Managed agent").selectOption(selection.agent_ref);
-  await panel.getByLabel("Network for registration").selectOption("alpha");
+  await panel.getByLabel("Cluster for registration").selectOption("alpha");
   await panel.getByLabel("Agent name").fill("Research");
   const quote = panel.getByRole("button", { name: "Get registration quote" });
-  for (const error of ["alpha_capability_unavailable", "alpha_capability_invalid"]) {
+  for (const error of ["alpha_capability_unavailable", "alpha_capability_invalid", "broker_network_unavailable", "broker_unavailable"]) {
     await page.route("**/broker/quote", route => route.fulfill({ status: 503, json: { error } }), { times: 1 });
     await quote.click();
-    await expect(panel.getByRole("alert")).toContainText("renew access for this build");
+    await expect(panel.getByRole("alert")).toContainText(error.startsWith("broker_")
+      ? "Clusters service is unavailable" : "renew access for this build");
     await expect(panel.getByRole("button", { name: "Continue with Guard Cloud" })).toHaveCount(0);
     await expect(panel.getByLabel("Agent name")).toHaveValue("Research");
     expect(calls).toEqual([]);
@@ -74,10 +164,10 @@ test("one Cloud consent request preserves the selection and never submits a purc
     status: 401, json: { error: "network_consent_required" },
   }), { times: 1 });
   await openTab("Agents");
-  const panel = page.getByRole("region", { name: "Register an agent with Broker" });
+  const panel = page.getByRole("region", { name: "Add an agent to a Cluster" });
   const agent = panel.getByLabel("Managed agent");
   await agent.selectOption(selection.agent_ref);
-  await panel.getByLabel("Network for registration").selectOption("alpha");
+  await panel.getByLabel("Cluster for registration").selectOption("alpha");
   await panel.getByLabel("Agent name").fill("Research");
   const quote = panel.getByRole("button", { name: "Get registration quote" });
   await quote.click();
@@ -129,9 +219,9 @@ test("declined consent keeps the selection private and never repeats sign-in or 
     } } });
   });
   await openTab("Agents");
-  const panel = page.getByRole("region", { name: "Register an agent with Broker" });
+  const panel = page.getByRole("region", { name: "Add an agent to a Cluster" });
   await panel.getByLabel("Managed agent").selectOption(selection.agent_ref);
-  await panel.getByLabel("Network for registration").selectOption("alpha");
+  await panel.getByLabel("Cluster for registration").selectOption("alpha");
   await panel.getByLabel("Agent name").fill("Research");
   await panel.getByRole("button", { name: "Get registration quote" }).click();
   const connect = panel.getByRole("button", { name: "Continue with Guard Cloud" });
@@ -140,7 +230,7 @@ test("declined consent keeps the selection private and never repeats sign-in or 
   decline();
   await expect(panel.getByRole("button", { name: "Retry connection" })).toBeEnabled();
   await expect(panel.getByLabel("Managed agent")).toHaveValue(selection.agent_ref);
-  await expect(panel.getByLabel("Network for registration")).toHaveValue("alpha");
+  await expect(panel.getByLabel("Cluster for registration")).toHaveValue("alpha");
   await expect(panel.getByRole("link", { name: "Open sign-in" })).toHaveCount(0);
   await panel.getByRole("button", { name: "Back to agent selection" }).click();
   await expect(panel.getByRole("button", { name: "Get registration quote" })).toBeEnabled();
@@ -163,14 +253,14 @@ test("previous API-key references stay local and oversized quotes cannot be acce
     expires_at: new Date(Date.now() + 60000).toISOString(),
   } }));
   await openTab("Agents");
-  const panel = page.getByRole("region", { name: "Register an agent with Broker" });
+  const panel = page.getByRole("region", { name: "Add an agent to a Cluster" });
   await panel.getByText("Earlier registration saved on this device").click();
   await expect(panel.getByText("Registration ID " + runtimeId)).toBeVisible();
   await expect(panel).not.toContainText("Private old name");
   await panel.getByRole("button", { name: "Check earlier registration" }).click();
   await expect(panel.getByText("Earlier registration is pending.")).toBeVisible();
   await panel.getByLabel("Managed agent").selectOption(selection.agent_ref);
-  await panel.getByLabel("Network for registration").selectOption("alpha");
+  await panel.getByLabel("Cluster for registration").selectOption("alpha");
   await panel.getByLabel("Agent name").fill("Research");
   await panel.getByRole("button", { name: "Get registration quote" }).click();
   await expect(panel.getByRole("alert")).toContainText("could not complete");
@@ -196,9 +286,9 @@ test("paid registration requires a recoverable confirmation", async ({ page }) =
 test("a preview returned after leaving the tab cannot authorize a purchase", async ({ page }) => {
   const { calls, openTab } = await openNetwork(page);
   await openTab("Agents");
-  const panel = page.getByRole("region", { name: "Register an agent with Broker" });
+  const panel = page.getByRole("region", { name: "Add an agent to a Cluster" });
   await panel.getByLabel("Managed agent").selectOption(selection.agent_ref);
-  await panel.getByLabel("Network for registration").selectOption("alpha");
+  await panel.getByLabel("Cluster for registration").selectOption("alpha");
   await panel.getByRole("textbox", { name: "Agent name" }).fill(confirmation.display_name);
   await page.route("**/broker/quote", async route => {
     await page.evaluate(() => {
@@ -260,8 +350,8 @@ test("manual relay codes clear immediately and never go to enrollment", async ({
     submits++;
     return route.fulfill({ status: 403, json: { error: "broker_authorization_failed" } });
   });
-  await page.getByRole("button", { name: "Join a Network", exact: true }).click();
-  await page.getByText("Connect a relay for automatic membership updates").click();
+  await page.getByRole("button", { name: "Join a Cluster", exact: true }).click();
+  await page.getByText("Set up automatic updates with a pairing code (optional)").click();
   const input = page.getByLabel("One-time relay pairing code");
   await expect(input).toHaveAttribute("type", "password");
   await input.fill(code);

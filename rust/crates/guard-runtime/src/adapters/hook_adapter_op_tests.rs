@@ -20,6 +20,73 @@ fn host() -> Value {
 }
 
 #[test]
+fn payload_event_precedes_the_cli_default_in_the_bound_envelope() {
+    for (fields, expected) in [
+        (json!(["d"]), "PreToolUse"),
+        (
+            json!(["d", "event", " POSTtooluse ", "hook_event_name", "Stop"]),
+            "PostToolUse",
+        ),
+        (
+            json!([
+                "d",
+                "event",
+                "\u{1c}",
+                "hook_event_name",
+                "permissionRequestV2",
+                "hook_name",
+                "Stop"
+            ]),
+            "PermissionRequest",
+        ),
+        (
+            json!(["d", "event", 42, "hookEventName", "userPromptSubmitted"]),
+            "UserPromptSubmit",
+        ),
+        (json!(["d", "hook_name", "preToolUse"]), "PreToolUse"),
+        (
+            json!([
+                "d",
+                "eventName",
+                "Stop",
+                "hook_name",
+                "beforeShellExecution"
+            ]),
+            "Stop",
+        ),
+        (json!(["d", "hookName", "customEvent"]), "customEvent"),
+    ] {
+        let run = |payload: &Value, event: &str| {
+            let reply = resident(envelope(
+                HOOK_ADAPTER_REQUEST_SCHEMA,
+                json!({
+                    "kind": "action_envelope", "event_name": event, "payload": payload,
+                    "harness": "codex", "host": host(), "home_dir": null,
+                    "workspace": null, "path_env": null, "devin_project_dir": null,
+                }),
+            ))
+            .unwrap();
+            assert_eq!(reply["status"], "ok", "{reply}");
+            super::ordered_map(&reply["payload"]).ok().unwrap()
+        };
+        let actual = run(&fields, "PreToolUse");
+        assert_eq!(
+            actual.get("event_name").and_then(super::OValue::as_str),
+            Some(expected)
+        );
+        let explicit = if fields == json!(["d"]) {
+            run(&json!(["d", "hook_event_name", expected]), "PostToolUse")
+        } else {
+            run(&fields, "PostToolUse")
+        };
+        assert_eq!(
+            super::OValue::Map(actual).compact_json(),
+            super::OValue::Map(explicit).compact_json()
+        );
+    }
+}
+
+#[test]
 fn codex_live_precheck_uses_the_adapter_payload_and_rebuilds_the_envelope() {
     use super::{envelope_map, OValue};
 
@@ -64,6 +131,48 @@ fn codex_live_precheck_uses_the_adapter_payload_and_rebuilds_the_envelope() {
         resident(packet).unwrap()
     };
     let matching = raw_check(raw_query.clone());
+    let mut projection = json!({
+        "kind": "codex_live_projection", "adapter": raw_query["adapter"],
+        "hook_input": [raw_query["hook_input"]],
+    });
+    let split = raw_check(projection.clone());
+    assert!(split["payload"].get("hook_payload").is_none());
+    let mut large = projection.clone();
+    let input = json!({
+        "hook_event_name": "PreToolUse",
+        "tool_name": "Write",
+        "tool_input": {"file_path": "example.txt", "content": "x".repeat(1024 * 1024)}
+    })
+    .to_string();
+    let (first, second) = input.split_at(512 * 1024);
+    large["hook_input"] = json!([first, second]);
+    let facts = raw_check(large.clone());
+    assert_eq!(facts["code"], "ok");
+    assert!(facts["payload"]["fresh_envelope"].is_object());
+    large["adapter"] = Value::Null;
+    assert!(raw_check(large)["payload"]["hook_payload"].is_array());
+    assert_eq!(split["payload"]["fresh_envelope"], stored);
+    assert_eq!(split["payload"]["hook_event_name"], "PreToolUse");
+    projection["adapter"]["payload"] = query["adapter"]["payload"].clone();
+    assert_eq!(
+        raw_check(projection.clone())["code"],
+        "native_hook_adapter_payload_invalid"
+    );
+    projection["adapter"] = Value::Null;
+    assert_eq!(
+        raw_check(projection.clone())["payload"],
+        json!({"hook_payload": matching["payload"]["hook_payload"]})
+    );
+    projection["hook_input"] = json!([r#"{"\ufdd0":"\ufdd0"}"#]);
+    assert_eq!(
+        raw_check(projection.clone())["payload"]["hook_payload"],
+        json!(["d", "\u{fdd0}", "\u{fdd0}"])
+    );
+    projection["hook_input"] = json!(["[]"]);
+    assert_eq!(
+        raw_check(projection)["payload"],
+        json!({"hook_payload": null})
+    );
     assert_eq!(matching["payload"]["precheck"]["review_required"], true);
     assert_eq!(
         matching["payload"]["hook_payload"],

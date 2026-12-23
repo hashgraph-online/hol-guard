@@ -71,7 +71,10 @@ fn host_name_token(part: &str) -> bool {
 }
 
 /// Reason code for host-held reference selectors, `None` for real paths.
-pub(in crate::pretool) fn host_reference_reason(value: &str) -> Option<&'static str> {
+pub(in crate::pretool) fn host_reference_reason(
+    value: &str,
+    cwd: Option<&str>,
+) -> Option<&'static str> {
     if artifact_reference(value) {
         Some("native_omp_artifact_read")
     } else if skill_reference(value) {
@@ -86,9 +89,37 @@ pub(in crate::pretool) fn host_reference_reason(value: &str) -> Option<&'static 
         Some("native_omp_local_read")
     } else if device_docs_reference(value) || help_docs_reference(value) {
         Some("native_omp_device_docs_read")
+    } else if reply_reference(value) && no_reply_named_folder(cwd) {
+        Some("native_omp_reply_read")
     } else {
         None
     }
+}
+
+/// `out://` and `out://<name>` are Oh My Pi's reply channel: a write there
+/// shows the user Markdown, and the host refuses every read with "out:// is
+/// write-only". A host from before the scheme has no handler for it and
+/// reads the spelling as the relative path `<cwd>/out:/<name>` instead, which
+/// [`no_reply_named_folder`] rules out before the read passes. The name is
+/// held to bounded tokens all the same, so `..`, hidden, `~` and absolute
+/// spellings stay reviewed.
+fn reply_reference(value: &str) -> bool {
+    value
+        .strip_prefix("out://")
+        .is_some_and(named_entry_or_root)
+}
+
+/// True when the working folder is known and holds no `out:` entry, so a host
+/// that reads `out://<name>` as a relative path finds nothing to open. An
+/// entry of that name, or one Guard cannot look for, keeps the read reviewed:
+/// it could be a link to a folder outside the workspace.
+fn no_reply_named_folder(cwd: Option<&str>) -> bool {
+    cwd.map(std::path::Path::new)
+        .filter(|cwd| cwd.is_absolute())
+        .is_some_and(|cwd| {
+            std::fs::symlink_metadata(cwd.join("out:"))
+                .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+        })
 }
 
 /// `local://` lists the session's scratch root and `local://<name>` reads one
@@ -98,15 +129,32 @@ pub(in crate::pretool) fn host_reference_reason(value: &str) -> Option<&'static 
 /// `..`, absolute, hidden, `~` and percent-encoded names stay reviewed. An
 /// optional line range or `raw` follows, as for `artifact://`.
 fn local_reference(value: &str) -> bool {
-    let Some(rest) = value.strip_prefix("local://") else {
-        return false;
-    };
+    value
+        .strip_prefix("local://")
+        .is_some_and(named_entry_or_root)
+}
+
+/// The part of a `local://` or `out://` reference after the scheme: empty for
+/// the root, or a name of bounded tokens joined by `/` with an optional
+/// selector tail.
+fn named_entry_or_root(rest: &str) -> bool {
     if rest.is_empty() {
         return true;
     }
     let mut chunks = rest.split(':');
     let name = chunks.next().unwrap_or_default();
     rest.len() <= 512 && name.split('/').all(host_name_token) && selector_chunks_ok(chunks)
+}
+
+/// `local://<name>` as an edit header: one file in the session's scratch
+/// root, which the host creates for the session outside the workspace and
+/// resolves the name under. The name takes the same bounded tokens as a read
+/// of the scheme and no selector tail, so `..`, hidden, `~`, absolute and
+/// percent-encoded names, and the bare root, stay reviewed.
+pub(in crate::pretool) fn local_scratch_file(value: &str) -> bool {
+    value
+        .strip_prefix("local://")
+        .is_some_and(|name| name.len() <= 512 && name.split('/').all(host_name_token))
 }
 
 /// `artifact://<digits>` names an Oh My Pi session artifact, never a path.

@@ -206,8 +206,11 @@ def add_main_shapes(main: Path) -> tuple[str, ...]:
     _write(main / "scripts/release/deploy.sh", DEPLOY_SCRIPT, 0o755)
     # Imported here so the shared import block stays untouched by each new
     # fixture; see ``string_template_fixtures``.
+    from .number_token_fixtures import SOURCES as NUMBER_TOKEN_SOURCES
     from .string_template_fixtures import SOURCES as STRING_TEMPLATE_SOURCES
 
+    for relative, text in NUMBER_TOKEN_SOURCES.items():
+        _write(main / relative, text)
     for relative, text in STRING_TEMPLATE_SOURCES.items():
         _write(main / relative, text)
     modules = main / DASHBOARD / "node_modules"
@@ -243,6 +246,7 @@ IGNORE_NEGATION_CASE = "omp-native-rg-include-glob-env-template"
 IGNORE_NEGATION_PROTECTED_CASE = "omp-native-rg-explicit-root-hidden-glob-protected"
 IGNORE_NEGATION_CONSUMED_IGLOB_CASE = "omp-native-rg-consumed-iglob-hidden-protected"
 IGNORE_NEGATION_BROAD_GLOB_CASE = "omp-native-rg-broad-glob-hidden-protected"
+GLOB_ROOT_FIXTURE_CASE = "rg-glob-root-beside-a-re-included-fixture"
 ENV_TEMPLATE_READ_CASE = "omp-native-read-env-template"
 ENV_TEMPLATE_SHELL_READ_CASE = "omp-native-shell-read-env-template"
 ENV_TEMPLATE_EMPTY_CREDENTIALS_CASE = "omp-native-shell-read-env-template-empty-credentials"
@@ -268,6 +272,15 @@ def add_ignore_negation_template(main: Path, scenario_id: str | None) -> tuple[s
         _write(main / "src/.gitignore", "!.env.test.ts\n")
         _write(main / "src/.env.test.ts", "KEY=SYNTHETIC_MARKER_ONLY\n")
         return ("src/.gitignore", "src/.env.test.ts")
+    if scenario_id == GLOB_ROOT_FIXTURE_CASE:
+        # The negation re-includes a hidden environment file in a test
+        # fixture, which stays untracked. The case's glob hands rg only the
+        # unit tests.
+        _write(main / "__tests__/.gitignore", ".env*\n!fixtures/kit/.env.local\n")
+        _write(main / "__tests__/unit-stage.test.ts", "test('railStage', () => {});\n")
+        _write(main / "__tests__/unit-limit.test.ts", "test('railLimit', () => {});\n")
+        _write(main / "__tests__/fixtures/kit/.env.local", "KEY=SYNTHETIC_MARKER_ONLY\n")
+        return ("__tests__/.gitignore", "__tests__/unit-stage.test.ts", "__tests__/unit-limit.test.ts")
     if scenario_id not in {
         IGNORE_NEGATION_CASE,
         ENV_TEMPLATE_READ_CASE,

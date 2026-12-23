@@ -23,8 +23,8 @@ pub struct ResourceLimits {
 /// A process is assigned while suspended; no uncontained instruction can run.
 pub struct ChildJobGuard {
     pub(super) process: OwnedHandle,
-    job: Option<OwnedHandle>,
-    process_id: u32,
+    pub(super) job: Option<OwnedHandle>,
+    pub(super) process_id: u32,
 }
 
 pub fn attach_suspended_process(

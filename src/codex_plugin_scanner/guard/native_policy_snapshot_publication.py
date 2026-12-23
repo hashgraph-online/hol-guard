@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import os
 import secrets
 import sqlite3
@@ -11,18 +10,19 @@ from typing import TYPE_CHECKING, Any, cast
 
 from .catalog_delivery import lifecycle
 from .native_command_control_authority_io import hold_command_control_authority_lock
+from .native_policy_publisher_transitions import publisher_transitions
 from .native_policy_snapshot_codec import _strict_json_loads_v3
 from .native_policy_snapshot_constants import (
-    _PUBLISH_RETRY_MAX_SECONDS,
     _REQUIRED_PUBLISH_FEATURES,
-    _TRANSIENT_PUBLISH_RETRY_MAX_SECONDS,
-    TRANSIENT_PUBLICATION_ERRORS,
+    POSTURE_RETIREMENT_FEATURE,
     NativePolicySnapshotError,
 )
 from .native_policy_snapshot_direct_lane import (
+    DIRECT_LANE_OBSERVATIONS_FEATURE,
     contained_sink_command,
     direct_lane_binding,
     direct_lane_integrity_key,
+    direct_lane_observations,
     local_cli_block_rules_present,
     with_direct_hook_state,
 )
@@ -36,10 +36,15 @@ from .native_policy_snapshot_direct_lane_saved import refresh_integrity_state, w
 from .native_policy_snapshot_direct_lane_structured import bound_structured_output_view, with_structured_output_view
 from .native_policy_snapshot_harness_postures import (
     HARNESS_POSTURES_BINDING_KEY,
+    commit_native_harness_postures,
+    posture_commit_runtime,
     sidecar_generation_to_retire,
-    signed_watch_ends,
     valid_harness_postures,
-    write_harness_postures_sidecar,
+)
+from .native_policy_snapshot_publisher_transport import (
+    NativePolicySnapshotRetryError,
+    plan_publication_renewal,
+    publication_resident_observation,
 )
 from .native_policy_snapshot_reconcile import reconcile_policy_inputs
 from .native_process_stop_scope import native_process_stop_scope
@@ -94,21 +99,33 @@ class NativePolicySnapshotPublicationMixin:
             # against invalidation, so hooks waiting on the barrier lock do
             # not wait for the file write too.
             publisher._renew_direct_lane_ack()
+            # Resolve the immutable plan before sampling timers. Loading it
+            # can take longer than the remaining time until a renewal.
+            plan = publisher_transitions()
             with publisher._condition:
                 if publisher._closed:
                     return
-                now = publisher._monotonic_clock()
                 wait_seconds = publisher._poll_interval_seconds
-                if publisher._retry_not_before_monotonic is not None:
-                    wait_seconds = min(
-                        wait_seconds,
-                        max(0.0, publisher._retry_not_before_monotonic - now),
-                    )
-                if publisher._acked and publisher._renewal_due_monotonic is not None:
-                    wait_seconds = min(
-                        wait_seconds,
-                        max(0.0, publisher._renewal_due_monotonic - now),
-                    )
+                if plan is None:
+                    if not publisher._acked and publisher._last_error is None:
+                        publisher._last_error = "native_policy_publisher_transitions_unavailable"
+                        publisher._condition.notify_all()
+                else:
+                    now = publisher._monotonic_clock()
+                    retry = publisher._retry_not_before_monotonic
+                    renewal = publisher._renewal_due_monotonic
+                    timers = {
+                        "poll": wait_seconds,
+                        "retry": retry - now if retry is not None else float("inf"),
+                        "renewal": renewal - now if renewal is not None else float("inf"),
+                    }
+                    timer = plan.wake[
+                        publisher._acked,
+                        timers["retry"] < wait_seconds,
+                        timers["renewal"] < wait_seconds,
+                        timers["renewal"] < timers["retry"],
+                    ]
+                    wait_seconds = max(0.0, timers[timer])
             publisher._publish_event.wait(timeout=wait_seconds)
             publisher._publish_event.clear()
             with publisher._condition:
@@ -120,11 +137,15 @@ class NativePolicySnapshotPublicationMixin:
                 if publisher._closed:
                     return
                 now = publisher._monotonic_clock()
-                if (
-                    publisher._acked
-                    and publisher._renewal_due_monotonic is not None
-                    and now >= publisher._renewal_due_monotonic
-                ):
+                if plan is None:
+                    continue
+                action = plan.tick[
+                    publisher._acked,
+                    publisher._renewal_due_monotonic is not None and now >= publisher._renewal_due_monotonic,
+                    publisher._renewal_after_generation is not None,
+                    publisher._retry_not_before_monotonic is None or now >= publisher._retry_not_before_monotonic,
+                ]
+                if action == "renew":
                     snapshot = publisher._snapshot
                     generation = snapshot.get("generation") if snapshot is not None else None
                     publisher._renewal_due_monotonic = None
@@ -133,13 +154,8 @@ class NativePolicySnapshotPublicationMixin:
                     )
                     publisher._retry_not_before_monotonic = now
                     publisher._failure_count = 0
-                should_publish = (
-                    not publisher._closed
-                    and (not publisher._acked or publisher._renewal_after_generation is not None)
-                    and (publisher._retry_not_before_monotonic is None or now >= publisher._retry_not_before_monotonic)
-                )
                 renewal_after_generation = publisher._renewal_after_generation
-            if should_publish:
+            if action == "publish" or (action == "renew" and renewal_after_generation is not None):
                 publisher._note_publish_attempt()
                 publisher._publish_once(renew_after_generation=renewal_after_generation)
 
@@ -200,39 +216,6 @@ class NativePolicySnapshotPublicationMixin:
             publisher._failure_count = 0
         publisher._publish_event.set()
 
-    def _record_error(self, error: str) -> None:
-        publisher = cast("NativePolicySnapshotPublisher", self)
-        safe = error.strip().lower()
-        if not safe or len(safe) > 128 or not all(character.isalnum() or character in "_-=,:?" for character in safe):
-            safe = "native_policy_snapshot_publish_failed"
-        with publisher._condition:
-            publisher._last_error = safe
-            expires = publisher._snapshot.get("expires_at_ms") if publisher._snapshot else None
-            if not (publisher._acked and isinstance(expires, int) and expires > int(publisher._wall_clock() * 1_000)):
-                publisher._acked = False
-            publisher._failure_count += 1
-            revive_due = publisher._note_publish_failure_locked(safe)
-            delay = min(
-                _TRANSIENT_PUBLISH_RETRY_MAX_SECONDS
-                if safe in TRANSIENT_PUBLICATION_ERRORS
-                else _PUBLISH_RETRY_MAX_SECONDS,
-                publisher._poll_interval_seconds * (2 ** min(publisher._failure_count - 1, 5)),
-            )
-            retry_seed = hashlib.sha256(f"{publisher._failure_count}:{safe}".encode("ascii")).digest()
-            retry_fraction = int.from_bytes(retry_seed[:2], "big") / float(1 << 16)
-            publisher._retry_not_before_monotonic = (
-                publisher._monotonic_clock()
-                + delay
-                + min(
-                    0.1,
-                    publisher._poll_interval_seconds * 0.25,
-                )
-                * retry_fraction
-            )
-            publisher._condition.notify_all()
-        if revive_due:
-            publisher._start_resident_revival()
-
     # Every authenticated read in one attempt shares a single verified runtime
     # instead of verifying and copying it again for each read.
     @lifecycle.one_runtime
@@ -250,6 +233,8 @@ class NativePolicySnapshotPublicationMixin:
                 renew_after_generation = publisher._renewal_after_generation
             publish_epoch = publisher._epoch
         readiness_lease: WorkspaceReadinessLease | None = None
+        failure_timing = None
+        failure_recovery = None
         try:
             # A cold verified read may itself migrate authenticated catalog
             # state and close the mutation barrier. Recapture once before IPC;
@@ -266,12 +251,9 @@ class NativePolicySnapshotPublicationMixin:
                 # a stat mismatch, never a stale pass. The binding is optional, so an
                 # observation failure only keeps the lane closed.
                 try:
-                    direct_lane = direct_lane_binding(
-                        inputs=publisher._current_policy_input_stats(),
-                        workspaces=compiled_workspaces,
-                    )
+                    input_stats = publisher._current_policy_input_stats()
                 except (OSError, RuntimeError, ValueError, sqlite3.Error):
-                    direct_lane = None
+                    input_stats = None
                 local_cli_revision = publisher._current_local_cli_revision()
                 # Probed after the revision: a rule saved in between fails the
                 # revision recheck below rather than escaping the binding.
@@ -296,17 +278,34 @@ class NativePolicySnapshotPublicationMixin:
                 return
             identity, capabilities, master_key, config, command_extensions, client = context
             features = getattr(capabilities, "features", ())
+            build_lane = (
+                direct_lane_observations if DIRECT_LANE_OBSERVATIONS_FEATURE in features else direct_lane_binding
+            )
+            direct_lane = (
+                build_lane(inputs=input_stats, workspaces=compiled_workspaces) if input_stats is not None else None
+            )
             evidence_owned = publisher.direct_evidence_bound() and EVIDENCE_BATCH_FEATURE in features
             bound_postures = valid_harness_postures(config.get(HARNESS_POSTURES_BINDING_KEY))
-            bound_watch_ends = signed_watch_ends(bound_postures, publisher._compiled_watch_ends)
+            bound_watch_ends = publisher._compiled_watch_ends
+            if bound_watch_ends is None:
+                raise NativePolicySnapshotError("native_policy_snapshot_policy_invalid")
+            posture_runtime = posture_commit_runtime(identity.path, features)
             # A posture-only change keeps the materialized generation. Move
             # past the sidecar's, so a publish that stops before the new
             # sidecar is written leaves the old one bound to nothing.
-            retired_generation = sidecar_generation_to_retire(
-                publisher.store, postures=bound_postures, watch_ends=bound_watch_ends
-            )
-            if retired_generation is not None:
-                renew_after_generation = max(renew_after_generation or 0, retired_generation)
+            posture_authority = None
+            if POSTURE_RETIREMENT_FEATURE in features:
+                posture_authority = {
+                    "harness_postures": bound_postures,
+                    "harness_watch_ends_at_us": bound_watch_ends[1],
+                    "watch_ends_at_us": bound_watch_ends[0],
+                }
+            else:
+                retired_generation = sidecar_generation_to_retire(
+                    publisher.guard_home, postures=bound_postures, watch_ends=bound_watch_ends
+                )
+                if retired_generation is not None:
+                    renew_after_generation = max(renew_after_generation or 0, retired_generation)
             direct_lane = with_direct_hook_state(
                 direct_lane,
                 home_dir=publisher._direct_lane_home_dir(),
@@ -333,7 +332,7 @@ class NativePolicySnapshotPublicationMixin:
                 evidence_owned
                 and EVIDENCE_CONSUMER_FEATURE in features
                 and EVIDENCE_HEALTH_FEATURE in features
-                and publisher.native_evidence_consumer_enabled()
+                and publisher.native_evidence_consumer_enabled(features)
                 # Preserve an unconfirmed nonce for shutdown until a
                 # replacement binding is itself confirmed.
                 and publisher.direct_evidence_consumer_attempt() is None
@@ -372,11 +371,17 @@ class NativePolicySnapshotPublicationMixin:
             elif readiness_lease is not None and os.name != "nt":
                 consumer_receipt = readiness_lease.confirm_consumer
             resident_fingerprint_before = publisher._current_input_fingerprint()[1]
+            resident_observation: list[object] = []
             renewal_due_at_ms: int | None = None
 
             def record_renewal_due(due_at_ms: int) -> None:
                 nonlocal renewal_due_at_ms
                 renewal_due_at_ms = due_at_ms
+
+            def record_consumer_attempt(publication: str | None, resident_generation: int | None) -> None:
+                if publication is not None and resident_generation is None:
+                    resident_generation = publisher._live_resident_generation()
+                publisher._record_direct_evidence_consumer_attempt(publication, resident_generation=resident_generation)
 
             try:
                 business_source = publisher._compiled_business_source()
@@ -386,9 +391,12 @@ class NativePolicySnapshotPublicationMixin:
                 if (
                     direct_lane is not None
                     and "evidence_consumer" in direct_lane
-                    and not publisher.native_evidence_consumer_enabled()
+                    and not publisher.native_evidence_consumer_enabled(features)
                 ):
                     return
+                with publisher._condition:
+                    retry_timing = publisher._failure_count + 1, publisher._poll_interval_seconds
+                    resident_recovery = publisher._resident_failure_streak, publisher._resident_revive_attempts
                 snapshot, resident_generation = _publisher_api()._publish_snapshot_v3(
                     publisher=publisher,
                     identity=identity,
@@ -398,14 +406,15 @@ class NativePolicySnapshotPublicationMixin:
                     master_key=master_key,
                     client=client,
                     renew_after_generation=renew_after_generation,
+                    posture_authority=posture_authority,
                     direct_lane=direct_lane,
                     readiness_receipt=readiness_lease.confirm if readiness_lease is not None else None,
-                    consumer_attempt=lambda publication: publisher._record_direct_evidence_consumer_attempt(
-                        publication,
-                        resident_generation=publisher._live_resident_generation() if publication is not None else None,
-                    ),
+                    consumer_attempt=record_consumer_attempt,
                     consumer_receipt=consumer_receipt,
                     renewal_receipt=record_renewal_due,
+                    observation_receipt=resident_observation.append,
+                    retry_timing=retry_timing,
+                    resident_recovery=resident_recovery,
                     business_policy=(
                         cast(Mapping[str, object], _strict_json_loads_v3(business_source.binding_bytes))
                         if business_source is not None
@@ -424,8 +433,15 @@ class NativePolicySnapshotPublicationMixin:
                 # The master is only an ephemeral input to derivation/signing;
                 # never retain it in publisher state or an exception context.
                 master_key = None
-            resident_fingerprint = publisher._current_input_fingerprint()[1]
-            resident_directory_fingerprint = publisher._resident_directory_fingerprint()
+            if renewal_due_at_ms is None:
+                renewal_due_at_ms = plan_publication_renewal(
+                    snapshot,
+                    observed_at_ms=int(publisher._wall_clock() * 1_000),
+                    stop_event=publisher._close_event,
+                )
+            resident_fingerprint, resident_directory_fingerprint = publication_resident_observation(
+                publisher, resident_observation
+            )
             # A separate process may commit authority while the resident is
             # acknowledging this candidate. Re-read verified authority outside
             # the hook barrier and reject an ACK for the earlier controls.
@@ -457,26 +473,29 @@ class NativePolicySnapshotPublicationMixin:
                         raise NativePolicySnapshotError("native_business_source_binding_changed")
                     # Bind the ACK to the resident observed before publication,
                     # after publication, and at the barrier commit point.
-                    resident_fingerprint_confirmed = publisher._confirm_resident_fingerprint(
-                        resident_fingerprint_before,
-                        resident_fingerprint,
-                        resident_generation,
-                        resident_directory_fingerprint,
-                    )
-                    if (
-                        resident_fingerprint_confirmed is None
-                        and snapshot.get("mode") == "observe"
-                        and _publisher_api()._same_resident_paths(resident_fingerprint_before, resident_fingerprint)
-                        and publisher._resident_fingerprint_matches_generation(
-                            resident_fingerprint, resident_generation
+                    resident_confirmation: dict[str, object] = {
+                        "before": resident_fingerprint_before,
+                        "observed": resident_fingerprint,
+                        "directory": resident_directory_fingerprint,
+                        "resident_generation": resident_generation,
+                    }
+                    generation = cast(int, snapshot["generation"])
+                    policy_digest = cast(str, snapshot["policy_digest"])
+                    try:
+                        persisted_postures = commit_native_harness_postures(
+                            posture_runtime,
+                            publisher.guard_home,
+                            generation=generation,
+                            policy_digest=policy_digest,
+                            postures=bound_postures,
+                            watch_ends=bound_watch_ends,
+                            resident_confirmation=resident_confirmation,
                         )
-                    ):
-                        # Hook reviews touch resident generation files in flight; Watch
-                        # still matches the resident that ACKed, so do not drop it.
-                        resident_fingerprint_confirmed = resident_fingerprint
-                    if resident_fingerprint_confirmed is None:
+                    except NativePolicySnapshotError as error:
                         publisher._acked = False
-                        raise NativePolicySnapshotError("native_policy_snapshot_resident_changed")
+                        if str(error) != "native_policy_snapshot_resident_changed":
+                            publisher._close_direct_lane_ack()
+                        raise
                     # The first client request may create the resident generation
                     # state files. Treat those files as the state of this ACK,
                     # otherwise the observer loop immediately mistakes its own
@@ -485,7 +504,7 @@ class NativePolicySnapshotPublicationMixin:
                     # before publication so a config change observed during the
                     # request still forces a republish on the next poll.
                     if publisher._input_fingerprint is not None:
-                        publisher._input_fingerprint = (publisher._input_fingerprint[0], resident_fingerprint_confirmed)
+                        publisher._input_fingerprint = (publisher._input_fingerprint[0], resident_fingerprint)
                     publisher._snapshot = snapshot
                     publisher._resident_startup_required = False
                     publisher._published_config_digest = cast(str, snapshot["config_digest"])
@@ -501,13 +520,7 @@ class NativePolicySnapshotPublicationMixin:
                     # never a later re-read of config.toml.
                     # Bind only what the sidecar write persisted, so daemon hooks
                     # and readers of the signed file never disagree.
-                    publisher._harness_postures = write_harness_postures_sidecar(
-                        publisher.store,
-                        generation=cast(int, snapshot["generation"]),
-                        policy_digest=cast(str, snapshot["policy_digest"]),
-                        postures=bound_postures,
-                        watch_ends=bound_watch_ends,
-                    )
+                    publisher._harness_postures = persisted_postures
                     publisher._acked = True
                     if publisher._harness_postures == bound_postures:
                         publisher._direct_lane_local_cli_revision = local_cli_revision
@@ -539,13 +552,25 @@ class NativePolicySnapshotPublicationMixin:
                     publisher._schedule_renewal_locked(snapshot, renewal_due_at_ms=renewal_due_at_ms)
                     publisher._commit_workspace_readiness_locked(compiled_workspaces)
                     publisher._condition.notify_all()
+        except NativePolicySnapshotRetryError as error:
+            failure = str(error)
+            failure_timing = error.timing
+            failure_recovery = error.recovery
         except NativePolicySnapshotError as error:
-            publisher._record_error(str(error))
+            failure = str(error)
         except (OSError, RuntimeError, TypeError, ValueError, AttributeError, sqlite3.Error) as error:
-            publisher._record_error(type(error).__name__)
+            failure = type(error).__name__
+        else:
+            return
         finally:
             if readiness_lease is not None:
                 readiness_lease.close()
+        publisher._record_error(
+            failure,
+            retry_timing=failure_timing,
+            resident_recovery=failure_recovery,
+            publish_epoch=publish_epoch,
+        )
 
     def _publication_context(
         self,
@@ -591,7 +616,7 @@ class NativePolicySnapshotPublicationMixin:
             ):
                 publisher._record_error("native_policy_snapshot_integrity_key_unavailable")
                 return None
-            config = publisher._compiled_effective_policy(workspaces=workspaces)
+            config, _ = publisher._compiled_effective_policy(workspaces=workspaces)
             command_extensions = publisher._compiled_command_extensions()
             client = publisher._client_request
             if client is None:

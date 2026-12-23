@@ -12,7 +12,7 @@ from collections.abc import Mapping
 from datetime import date, datetime, time
 from pathlib import Path
 
-from codex_plugin_scanner.guard.codex_config import _Wire
+from tests.codex_wire_fixture import CodexFixtureWire
 from tests.python_oracles.codex_hook_inventory import (
     CODEX_HOOK_INVENTORY_SOURCE_DUPLICATE,
     CODEX_HOOK_INVENTORY_SOURCE_MALFORMED,
@@ -115,7 +115,7 @@ def dump_toml(payload: dict[str, object], *, original: str | bytes | None = None
             original = original.decode("utf-8")
         except UnicodeDecodeError:
             original = None
-    wire = _Wire(payload)
+    wire = CodexFixtureWire(payload)
     answer = native_runner_authority(
         "codex_toml_render",
         {"payload": wire.text(payload), "tokens": wire.meanings, "original": original or None},

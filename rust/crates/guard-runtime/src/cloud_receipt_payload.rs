@@ -174,6 +174,47 @@ fn envelope_redacted(
     Value::Object(enriched)
 }
 
+// Only the explicit no-redaction setting shares even this request summary.
+// Stored evidence is extensible. Rebuild the payload from a closed vocabulary
+// and ignore ambiguous records instead of forwarding any original fields.
+fn request_summary(receipt: &Map<String, Value>) -> Option<Value> {
+    let mut actions = receipt
+        .get("scanner_evidence")?
+        .as_array()?
+        .iter()
+        .filter_map(|item| item.get("runtimeAction"));
+    let action = actions.next()?;
+    if actions.next().is_some() || action.get("basis")?.as_str()? != "request" {
+        return None;
+    }
+    let indicators = action.get("requestIndicators")?.as_array()?;
+    let allowed = [
+        "path",
+        "network",
+        "command",
+        "package_manager",
+        "sensitive_data",
+        "other_risk",
+    ];
+    let retained: Vec<_> = allowed
+        .into_iter()
+        .filter(|name| indicators.iter().any(|value| value.as_str() == Some(*name)))
+        .collect();
+    let described = action
+        .get("claimedCapabilities")
+        .and_then(Value::as_array)
+        .is_some_and(|items| items.iter().any(|item| item == "tool_description"));
+    if retained.is_empty() && !described {
+        return None;
+    }
+    Some(json!({
+        "basis": "request",
+        "source": "mcp_tool_call",
+        "requestIndicators": retained,
+        "claimedCapabilities": if described { vec!["tool_description"] } else { vec![] },
+    }))
+}
+
 /// `_cloud_sync_receipt_payload`.
 fn receipt_payload(
     receipt: &Map<String, Value>,
@@ -225,7 +266,43 @@ fn receipt_payload(
         "summary": sanitize_text(summary_input, &fallback_summary),
     });
     let object = payload.as_object_mut().ok_or(ERR_INVALID)?;
-    if let Some(raw) = optional_string(receipt.get("raw_command_text")) {
+    // Relay IDs are scoped to the harness. The first change is the fixed
+    // call category, while later entries can be user-controlled labels.
+    let relay_call = receipt
+        .get("changed_capabilities")
+        .and_then(|changes| changes.get(0))
+        .and_then(Value::as_str)
+        == Some("runtime_tool_call");
+    if level == "none"
+        && (artifact_id.starts_with("mcp:") || relay_call)
+        && artifact_type(&artifact_id) != "skill"
+    {
+        if let Some(summary) = request_summary(receipt) {
+            object.insert("runtimeAction".into(), summary);
+        }
+    }
+    // A tool command is an argument. Neither the legacy command field nor
+    // the encoded action envelope may disclose it alongside the summary.
+    // Older stored actions may have only the scope or the envelope. These
+    // hints can suppress detail, but cannot authorize request indicators.
+    let mcp_envelope = ["action_envelope_json", "envelope_redacted_json"]
+        .iter()
+        .filter_map(|key| receipt.get(*key))
+        .any(|action| {
+            action["action_type"] == "mcp_tool"
+                || action["mcp_server"].is_string()
+                || action["mcp_tool"].is_string()
+        });
+    let tool_request = relay_call
+        || mcp_envelope
+        || optional_string(receipt.get("source_scope")) == Some("mcp")
+        || artifact_id.starts_with("mcp:")
+        || artifact_id.contains(":mcp:")
+        || receipt
+            .get("scanner_evidence")
+            .and_then(Value::as_array)
+            .is_some_and(|items| items.iter().any(|item| item.get("runtimeAction").is_some()));
+    if let Some(raw) = optional_string(receipt.get("raw_command_text")).filter(|_| !tool_request) {
         object.insert(
             "raw_command_text".to_owned(),
             json!(command_display_part(raw)),
@@ -235,7 +312,7 @@ fn receipt_payload(
         object.insert("publisher".to_owned(), json!(publisher));
     }
     if let Some(Value::Object(redacted)) = receipt.get("envelope_redacted_json") {
-        if !redacted.is_empty() {
+        if !tool_request && !redacted.is_empty() {
             object.insert(
                 "envelopeRedacted".to_owned(),
                 envelope_redacted(receipt, redacted, level),
@@ -266,4 +343,104 @@ pub(crate) fn cloud_sync_receipt_payloads(args: &Value) -> KindResult {
         )?);
     }
     Ok(json!({ "payloads": payloads }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn request_details_stay_local_even_when_indicators_are_unavailable() {
+        let mut row = json!({
+            "artifact_id":"local:project:example:run", "policy_decision":"block",
+            "raw_command_text":"private-marker",
+            "envelope_redacted_json":{"tool_name":"example"},
+            "action_envelope_json":{"command":"private-marker","network_hosts":["private.invalid"]},
+            "changed_capabilities":["runtime_tool_call","denied"]
+        });
+        let project = |row: &Value, level: &str| {
+            receipt_payload(row.as_object().unwrap(), "device", "name", level, "now").unwrap()
+        };
+        for level in ["none", "partial", "full", "invalid"] {
+            for (id, changes, evidence) in [
+                (
+                    "local:project:example:run",
+                    json!(["runtime_tool_call"]),
+                    json!([]),
+                ),
+                ("mcp:example/run", json!([]), json!([])),
+                ("local:runtime:mcp:example:run", json!([]), json!([])),
+                ("other", json!([]), json!([{"runtimeAction":null}])),
+            ] {
+                let mut call = row.clone();
+                call["artifact_id"] = json!(id);
+                call["changed_capabilities"] = changes;
+                call["scanner_evidence"] = evidence;
+                let payload = project(&call, level);
+                assert_eq!(payload["policyDecision"], "block");
+                assert!(payload.get("raw_command_text").is_none());
+                assert!(payload.get("envelopeRedacted").is_none());
+                assert!(!payload.to_string().contains("private"));
+            }
+        }
+        row["changed_capabilities"] = json!(["shell"]);
+        assert!(project(&row, "full").get("raw_command_text").is_some());
+        for (key, marker) in [
+            ("source_scope", json!("mcp")),
+            ("action_envelope_json", json!({"action_type":"mcp_tool"})),
+            ("action_envelope_json", json!({"mcp_server":"example"})),
+            ("envelope_redacted_json", json!({"mcp_tool":"run"})),
+        ] {
+            let mut legacy = row.clone();
+            legacy[key] = marker;
+            for level in ["none", "partial", "full"] {
+                let payload = project(&legacy, level);
+                assert!(payload.get("raw_command_text").is_none());
+                assert!(payload.get("envelopeRedacted").is_none());
+                assert!(payload.get("runtimeAction").is_none());
+            }
+        }
+    }
+
+    #[test]
+    fn only_explicit_mcp_sync_can_include_bounded_request_indicators() {
+        let entry = json!({"runtimeAction": {
+            "basis":"request", "requestIndicators":["path","path","private-marker","network"],
+            "claimedCapabilities":["tool_description","private-marker"],
+            "observedCapabilities":["private-marker"], "domainsContacted":["private-marker"]
+        }});
+        let mut receipt = json!({"artifact_id":"mcp:example/run","scanner_evidence":[entry]});
+        let project = |row: &Value, level: &str| {
+            receipt_payload(row.as_object().unwrap(), "device", "name", level, "now").unwrap()
+        };
+        for level in ["full", "partial", "invalid", ""] {
+            assert!(project(&receipt, level).get("runtimeAction").is_none());
+        }
+        let payload = project(&receipt, "none");
+        assert_eq!(
+            payload["runtimeAction"],
+            json!({
+                "basis":"request", "source":"mcp_tool_call", "requestIndicators":["path","network"],
+                "claimedCapabilities":["tool_description"]
+            })
+        );
+        assert!(!payload.to_string().contains("private-marker"));
+        receipt["artifact_id"] = json!("local:project:example:run");
+        receipt["changed_capabilities"] = json!(["other", "runtime_tool_call"]);
+        assert!(project(&receipt, "none").get("runtimeAction").is_none());
+        receipt["changed_capabilities"] = json!(["runtime_tool_call", "policy"]);
+        assert_eq!(
+            project(&receipt, "none")["runtimeAction"],
+            payload["runtimeAction"]
+        );
+        assert!(project(&receipt, "full").get("runtimeAction").is_none());
+        receipt["artifact_id"] = json!("skill:example");
+        assert!(project(&receipt, "none").get("runtimeAction").is_none());
+        receipt["artifact_id"] = json!("mcp:example/run");
+        receipt["scanner_evidence"] = json!([entry, entry]);
+        assert!(project(&receipt, "none").get("runtimeAction").is_none());
+        receipt["scanner_evidence"] =
+            json!([{"runtimeAction":{"observedCapabilities":["network"]}}]);
+        assert!(project(&receipt, "none").get("runtimeAction").is_none());
+    }
 }

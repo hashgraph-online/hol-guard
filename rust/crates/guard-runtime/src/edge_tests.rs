@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "edge_fixture_cleanup.rs"]
+mod fixture_cleanup;
+
 static EDGE_FIXTURE_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 #[path = "edge_transition_tests.rs"]
@@ -148,7 +151,8 @@ pub(crate) fn evaluate_isolated(envelope: GuardHookEnvelopeV2) -> Result<Vec<u8>
     let guard_home = std::path::PathBuf::from(&envelope.source.guard_home);
     let result = validate_envelope_shape(&envelope)
         .and_then(|_| evaluate_validated_envelope(envelope, None, None, (), false));
-    std::fs::remove_dir_all(guard_home).expect("remove edge generation fixture");
+    crate::browser_live::call::flush_records_for_test();
+    fixture_cleanup::remove_fixture(&guard_home);
     result
 }
 

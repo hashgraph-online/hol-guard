@@ -14,6 +14,26 @@ from collections.abc import Mapping
 from typing import Any
 
 _KIND = "harness_attribution"
+CLI_ATTRIBUTION_FEATURE = "native-hook-cli-attribution-v1"
+CLI_STDIN_ATTRIBUTION_KEY = "HOL_GUARD_HOOK_STDIN_ATTRIBUTION"
+# Versioned transport vocabulary for the native runtime_hook attribution.
+CLI_HOOK_MARKERS = (
+    "CLAUDECODE",
+    "CLAUDE_CODE_ENTRYPOINT",
+    "CURSOR_VERSION",
+    "CURSOR_PROJECT_DIR",
+    "CURSOR_TRACE_ID",
+    "CURSOR_SESSION_ID",
+    "CURSOR_TRANSCRIPT_PATH",
+)
+
+
+def cli_hook_attribution(requested_harness: str) -> dict[str, object]:
+    """Send marker presence without disclosing their values."""
+    return {
+        "requested_harness": requested_harness,
+        "markers": {name: "1" for name in CLI_HOOK_MARKERS if os.environ.get(name, "").strip()},
+    }
 
 
 def _ask(op: str, **fields: object) -> dict[str, Any]:

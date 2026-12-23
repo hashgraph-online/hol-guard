@@ -3,6 +3,7 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Map, Value};
 
 use super::*;
+use crate::browser_relay_call_cover::Coverage;
 
 const PAGE: &str = "https://docs.example.test/guide/";
 
@@ -142,7 +143,7 @@ fn only_a_managed_relay_page_opens_and_closes_covers() {
     arm(&message);
     assert!(!take(url));
     let mut page = BrowserPage::default();
-    page.cover_protocol_commands();
+    page.cover_protocol_commands(Coverage::Named);
     page.cover(&message);
     // Opened but not yet written: nothing is covered.
     assert!(!take(url));
@@ -177,7 +178,7 @@ fn a_call_with_no_destination_opens_a_cover_for_the_known_page() {
     use crate::mcp_relay_browser_page::BrowserPage;
     let message = json!({"jsonrpc": "2.0", "id": "page-shot", "params": {"name": "browser_take_screenshot", "arguments": {}}});
     let mut page = BrowserPage::default();
-    page.cover_protocol_commands();
+    page.cover_protocol_commands(Coverage::Named);
     // No known page: nothing is covered.
     page.cover(&message);
     arm(&message);

@@ -64,10 +64,15 @@ pub(super) fn bounded_glob_scope_proven(
                 },
             );
     }
+    // A `(group)` segment, such as a route group, is literal text to one
+    // matcher and a pattern group to another. Either way it matches inside
+    // the folder above it, so the literal folders before it or the whole
+    // tree may prove the call, but the names it selects may not.
+    let grouped = pattern.contains(['(', ')']);
     if pattern.is_empty()
         || pattern.len() > 1024
         || pattern.starts_with(['/', '~', '\\'])
-        || pattern.contains(['\0', '\n', '\r', '$', '`', '\\', '{', '}', '(', ')', '!'])
+        || pattern.contains(['\0', '\n', '\r', '$', '`', '\\', '{', '}', '!'])
         || pattern.split('/').any(|part| part == "..")
         || pattern.as_bytes().get(1) == Some(&b':')
     {
@@ -88,7 +93,7 @@ pub(super) fn bounded_glob_scope_proven(
             return true;
         }
     }
-    selected_names_proven(pattern, target, home_dir, cwd)
+    (!grouped && selected_names_proven(pattern, target, home_dir, cwd))
         || unfiltered_directory_scope_proven(target, home_dir, cwd)
         || super::omp_glob_scope_proven(target, home_dir, cwd, false)
 }
@@ -270,7 +275,7 @@ fn literal_directory_prefix(pattern: &str) -> Option<&str> {
         }
         if part.is_empty()
             || part.starts_with('.')
-            || part.contains(['*', '?', '[', ']', '{', '}', '\\'])
+            || part.contains(['*', '?', '[', ']', '{', '}', '(', ')', '\\'])
         {
             break;
         }
@@ -345,8 +350,12 @@ pub(in crate::pretool) fn claude_grep_directory_scope_proven(
     let Some(root) = verified_directory_root(target, home_dir, cwd)
         .or_else(|| crate::pretool::search::committed_hidden_search_root(target, home_dir, cwd))
     else {
-        return SearchFilter::from_input(input).is_some()
-            && super::absent_search_root(target, home_dir, cwd);
+        return SearchFilter::from_input(input).is_some_and(|filter| {
+            super::absent_search_root(target, home_dir, cwd)
+                // Claude does not expand `~`, so that spelling names no note.
+                || (!target.starts_with('~')
+                    && super::note_tree_proven(target, Some(&filter), home_dir, cwd))
+        });
     };
     let typed = Path::new(target);
     let typed = if typed.is_absolute() {
@@ -427,3 +436,7 @@ mod glob_brace_alternatives_tests;
 #[cfg(test)]
 #[path = "committed_hidden_root_grep_tests.rs"]
 mod committed_hidden_root_grep_tests;
+
+#[cfg(test)]
+#[path = "glob_route_group_tests.rs"]
+mod glob_route_group_tests;

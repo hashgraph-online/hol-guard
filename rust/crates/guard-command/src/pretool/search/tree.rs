@@ -217,7 +217,7 @@ fn safe_walk_target(
     if parent_component(value) {
         return false;
     }
-    if !super::super::safe_reads::bounded_read_target(value, context.home_dir, context.cwd, true) {
+    if !super::super::claude_session_outputs::walk_root(value, context.home_dir, context.cwd) {
         return false;
     }
     let Some(root) = expanded_operand(value, context) else {
@@ -367,6 +367,21 @@ fn unmatched_glob_operand(
 pub(in crate::pretool) fn glob_matches_nothing(value: &str, context: ReadContext<'_>) -> bool {
     glob_expand::expand_glob_matches_strict(value, context)
         .is_some_and(|matches| matches.is_empty())
+}
+
+/// Every path a program could search for the glob root `value`, and whether
+/// a case-sensitive shell can match nothing, so that `nullglob` drops the
+/// word; `None` when the expansion stopped or refused. The strict list folds
+/// case, and so does the shell list for some scopes.
+pub(super) fn glob_root_matches(
+    value: &str,
+    context: ReadContext<'_>,
+) -> Option<(Vec<PathBuf>, bool)> {
+    let matches = glob_expand::expand_glob_matches_strict(value, context)?;
+    let shell = glob_expand::expand_glob_matches(value, context);
+    let can_vanish = shell.is_none_or(|found| found.is_empty())
+        || glob_expand::shell_list_folds_case(value, context);
+    Some((matches, can_vanish))
 }
 
 /// Content-search glob operand: every match is walked, and matches inside an

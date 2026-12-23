@@ -1359,7 +1359,7 @@ fn unmodeled_scalar_options_are_reviewed() {
             json!({"path": "~/clean", "follow": true}),
             json!({"path": "~/clean", "depth": 3}),
             json!({"path": "~/clean", "limit": -1}),
-            json!({"path": "~/clean", "limit": 1000000}),
+            json!({"path": "~/clean", "limit": 1.5}),
         ] {
             assert!(!allowed(&omp(&f, tool, input.clone())), "{tool} {input}");
         }
@@ -1383,6 +1383,9 @@ fn unmodeled_scalar_options_are_reviewed() {
     )));
     for tool in ["ls", "glob", "find"] {
         let input = json!({"path": "~/clean", "hidden": true, "gitignore": true, "limit": 50});
+        assert!(allowed(&omp(&f, tool, input.clone())), "{tool} {input}");
+        // A result limit only stops the walk early, so "all of them" is the same call.
+        let input = json!({"path": "~/clean", "limit": 1000000});
         assert!(allowed(&omp(&f, tool, input.clone())), "{tool} {input}");
     }
 }

@@ -5,12 +5,29 @@ pub(super) fn git_helper_context_required(
     model: &CanonicalCommandV1,
     context: PathContext<'_>,
 ) -> bool {
-    if !exact_safe_command_with_context(model, true, context) {
-        return false;
-    }
+    exact_safe_command_with_context(model, true, context) && runs_helpers(model, context)
+}
+
+/// Whether any Git read in `model` can start a configured helper in a
+/// directory it can run in.
+///
+/// The directories are the ones [`helper_proof`] probes. `cd <dir> && <head>;
+/// git -C app log` finds `app` below `<dir>` and nothing by that name where
+/// the command started, so a check of the starting directory alone would call
+/// the read helper-free and the probe that clears it would never run.
+fn runs_helpers(model: &CanonicalCommandV1, context: PathContext<'_>) -> bool {
     // A proven read prefix holds no Git segment; judge from its `cd` onward.
     let rest = super::segment_proof::after_read_prefix(model, context);
     let model = rest.as_ref().unwrap_or(model);
+    if let Some(parts) = directory_parts(model, context) {
+        return parts.iter().any(|(part, cwd)| {
+            let there = PathContext {
+                cwd: cwd.as_deref().or(context.cwd),
+                ..context
+            };
+            runs_helpers(part, there)
+        });
+    }
     // A relative `-C` after a verified `cd` resolves against the destination.
     let destination = super::segment_proof::git_read_cwd_compound_context(model, context);
     let context = PathContext {
@@ -21,6 +38,29 @@ pub(super) fn git_helper_context_required(
         let child = super::fanout_reads::git_xargs_child(model, index);
         segment_runs_helpers(child.as_ref().unwrap_or(&model.segments[index]), context)
     })
+}
+
+/// The parts of a command that a `cd` sends to different directories, each
+/// with the directory it runs in (`None` for the one the command started in).
+///
+/// `cd <dir>; <rest>` and `cd <dir> && <head>; <tail>` leave their later
+/// reads running in the new directory when the `cd` succeeded and in the
+/// original one when it failed, the split the Git execution-context floor
+/// already makes. In `cd <a> && git status && cd <b> && git log` each run of
+/// steps between `cd`s runs only in the directory it entered. Every part is
+/// split again by its reader, so a later `cd` in a part moves that part's
+/// reads in turn.
+fn directory_parts(
+    model: &CanonicalCommandV1,
+    context: PathContext<'_>,
+) -> Option<Vec<(CanonicalCommandV1, Option<String>)>> {
+    if let Some((cwd, rest)) = super::safe_reads::leading_semicolon_cd_nested(model, context) {
+        return Some(vec![(rest.clone(), Some(cwd)), (rest, None)]);
+    }
+    if let Some((cwd, rest, tail)) = super::safe_reads::leading_and_cd_nested(model, context) {
+        return Some(vec![(rest, Some(cwd)), (tail, None)]);
+    }
+    super::safe_reads::and_chained_cds(model, context)
 }
 
 /// Whether this segment's one `-C` route lands where Git discovers no
@@ -257,43 +297,9 @@ fn helper_proof(
     };
     let rest = super::segment_proof::after_read_prefix(model, context);
     let model = rest.as_ref().unwrap_or(model);
-    // `cd <dir>; <rest>` and `cd <dir> && <head>; <tail>` leave their later
-    // reads running in the new directory when the `cd` succeeded and in the
-    // original one when it failed. Inspect each read in every directory it
-    // can run in, the split the Git execution-context floor already makes,
-    // and keep the strongest answer any of them produced.
-    // Each part is inspected again by this same split, so a later `cd` in a
-    // part moves that part's reads in turn rather than leaving them probed in
-    // the directory the part started in.
-    if let Some((cwd, rest)) = super::safe_reads::leading_semicolon_cd_nested(model, context) {
-        let moved = PathContext {
-            cwd: Some(&cwd),
-            ..context
-        };
-        let moved_proof = helper_proof(&rest, moved, deadline, execution_environment);
-        return moved_proof.max(helper_proof(
-            &rest,
-            context,
-            deadline,
-            execution_environment,
-        ));
-    }
-    if let Some((cwd, rest, tail)) = super::safe_reads::leading_and_cd_nested(model, context) {
-        let moved = PathContext {
-            cwd: Some(&cwd),
-            ..context
-        };
-        let moved_proof = helper_proof(&rest, moved, deadline, execution_environment);
-        return moved_proof.max(helper_proof(
-            &tail,
-            context,
-            deadline,
-            execution_environment,
-        ));
-    }
-    // `cd <a> && git status && cd <b> && git log`: each run of steps between
-    // `cd`s runs only in the directory it entered, so it is probed there.
-    if let Some(parts) = super::safe_reads::and_chained_cds(model, context) {
+    // Inspect each read in every directory it can run in, and keep the
+    // strongest answer any of them produced.
+    if let Some(parts) = directory_parts(model, context) {
         return parts
             .iter()
             .map(|(part, cwd)| {
@@ -301,7 +307,7 @@ fn helper_proof(
                     cwd: cwd.as_deref().or(context.cwd),
                     ..context
                 };
-                segments_proof(part, there, deadline, environment)
+                helper_proof(part, there, deadline, execution_environment)
             })
             .max()
             .unwrap_or(HelperProof::Refused);

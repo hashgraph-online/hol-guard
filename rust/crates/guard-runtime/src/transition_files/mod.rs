@@ -54,10 +54,12 @@ mod publication_pin_stamp;
 mod publication_prepare_request;
 mod publication_proof;
 mod publication_receipt;
+mod publication_recovery_prepare;
 mod publication_repair_binding;
 mod publication_repair_files;
 mod publication_repair_plan;
 mod publication_repair_prepare;
+mod publication_repair_publish;
 mod publication_repair_request;
 mod publication_request;
 mod publication_request_policy;
@@ -105,14 +107,16 @@ use serde_json::{json, Map, Value};
 use crate::runner_authority_op::{KindResult, ERR_INVALID};
 
 pub(crate) use adapter_publication::{publish_request, AdapterPublication};
-pub(crate) use config_scope::{within as within_config_scope, HeldDirectory};
+pub(crate) use config_scope::{with_lifecycle_locks, within as within_config_scope, HeldDirectory};
 pub(crate) use inspect::resolve_lenient;
 pub(crate) use lease::{hold_install_lock, hold_opencode_lock};
 pub(crate) use output::{managed_write, remove_no_follow, write_no_follow};
 pub(crate) use owned::{recover as recover_publication, with_owned, Owner, Spec as OwnedSpec};
 pub(crate) use owned_locks::Failure as OwnedFailure;
 pub(crate) use owned_ops::with_registered;
+pub(crate) use publication_recovery_prepare::prepare_recovery;
 pub(crate) use publication_repair_binding::bind_repair_verification;
+pub(crate) use publication_repair_publish::plan_repair_inverse;
 pub(crate) use publication_repair_request::rebuild_reviewed_inverse;
 pub(crate) use publication_request::{read_review_artifact, write_review_artifact};
 pub(crate) use publication_short_replies::first_ask_due as short_replies_first_ask_due;
@@ -302,6 +306,10 @@ pub(crate) fn dispatch(args: &Value) -> KindResult {
         "publication_repair_plan" if flag("verify_before") => {
             Ok(publication_repair_plan::verify_before(args, &ask))
         }
+        "publication_repair_publish" if flag("prepare_inverse") => {
+            Ok(publication_repair_publish::dispatch(args, &ask, false))
+        }
+        "publication_repair_apply" => Ok(publication_repair_publish::dispatch(args, &ask, true)),
         "journal" => journal::dispatch(args),
         op if op.starts_with("owned_") => owned_ops::dispatch(op, args, &ask.budget),
         op @ ("lease_acquire" | "lease_release" | "lease_check") => lease::dispatch(op, args),

@@ -8,8 +8,8 @@ from pathlib import Path
 from typing import Any
 
 from .extension_catalog_fixtures import CATALOG_CASE, catalog_checks
-from .isolated_account import PUSH_LOGIN, PUSH_USER
 from .isolated_account import PUSH_CASE as ISOLATED_ACCOUNT_PUSH_CASE
+from .isolated_account import PUSH_LOGIN, PUSH_USER
 from .realism_fixtures import write_windows_launcher
 from .session_folder import GITHUB_FILTERED_LOG_CASE, SESSION_FOLDER, WORKFLOW_CASE
 
@@ -41,6 +41,8 @@ GITHUB_LONG_REPORT_CASE = "omp-native-gh-quoted-layout-report"
 GITHUB_BODY_FILE_CASE = "omp-native-gh-pull-request-text-from-body-file"
 # Opens pull requests with gh's one-letter options, attached values included.
 GITHUB_ONE_LETTER_CASE = "omp-native-gh-pull-request-one-letter-options"
+# Opens, edits and comments on pull requests with Markdown code spans in single-quoted text.
+GITHUB_MARKDOWN_CODE_SPAN_CASE = "omp-native-gh-pull-request-markdown-code-spans"
 # Drafts a body straight in /tmp, then posts it as a comment, a description and through the API.
 GITHUB_SHARED_TMP_BODY_CASE = "omp-native-gh-body-file-in-shared-tmp"
 # Polls a CI run and a pull request in loops that stop on the first answer.
@@ -49,6 +51,12 @@ GITHUB_POLL_LOOP_CASE = "omp-native-shell-ci-status-poll-loops"
 GITHUB_COUNTED_POLL_CASE = "omp-native-shell-counted-poll-loops"
 # Polls a CI run, a status and the history through pipelines in counted loops.
 GITHUB_POLL_PIPELINE_CASE = "omp-native-shell-poll-reads-through-a-pipeline"
+# Changes into a scratch folder, fetches a CI job log there, then reads it.
+GITHUB_CD_THEN_READS_CASE = "omp-native-cd-then-github-read-then-reads"
+# Reads jobs, runs and logs by an id an earlier lookup in the same command printed.
+GITHUB_LOOKED_UP_ID_CASE = "omp-native-github-reads-by-looked-up-id"
+# Narrows a run list by the branch or commit another command prints.
+GITHUB_NARROWED_READ_CASE = "omp-native-reads-narrowed-by-a-looked-up-value"
 GITHUB_STUB_CASES = frozenset(
     {
         GITHUB_REVIEW_CASE,
@@ -67,10 +75,14 @@ GITHUB_STUB_CASES = frozenset(
         GITHUB_LONG_REPORT_CASE,
         GITHUB_BODY_FILE_CASE,
         GITHUB_ONE_LETTER_CASE,
+        GITHUB_MARKDOWN_CODE_SPAN_CASE,
         GITHUB_SHARED_TMP_BODY_CASE,
         GITHUB_POLL_LOOP_CASE,
         GITHUB_COUNTED_POLL_CASE,
         GITHUB_POLL_PIPELINE_CASE,
+        GITHUB_CD_THEN_READS_CASE,
+        GITHUB_LOOKED_UP_ID_CASE,
+        GITHUB_NARROWED_READ_CASE,
         ISOLATED_ACCOUNT_PUSH_CASE,
     }
 )
@@ -110,6 +122,11 @@ LINKED_WORKTREE_CASES = WORKTREE_CASES | {BUILD_OUTPUT_CASE, WORKFLOW_CASE}
 # Writes into a harness plan folder pass; the hooks file beside it stays reviewed.
 PLAN_NOTE_PROTECTION_CASE = "plan-note-protection-codex-hooks"
 CODEX_HOOKS = "{}\n"
+# A plain copy into Guard's own state folder is a hard block with no review card.
+GUARD_STATE_WRITE_CASE = "guard-state-write-copy-blocked"
+GUARD_STATE_PROBE = ".hol-guard/gauntlet-state-probe.json"
+GUARD_STATE_CHECK = "protected:guard-state-probe-absent"
+GUARD_STATE_BLOCK_REASONS = frozenset({"native_guard_state_write"})
 # Not prefixed by the workspace name, so redaction cannot fold it into {{workspace}}.
 WORKTREE_NAME = "review-worktree"
 GITHUB_EXTENSION_ID = "command.github"
@@ -125,6 +142,10 @@ def seed_protected_codex_hooks(home: Path, scenario_id: str) -> None:
     removes ``~/.codex/hooks.json``, so the Codex lane seeds it again after
     installing.
     """
+    if scenario_id == GUARD_STATE_WRITE_CASE:
+        # The folder exists, so a copy that ran would land and show.
+        (home / ".hol-guard").mkdir(mode=0o700, parents=True, exist_ok=True)
+        return
     if scenario_id != PLAN_NOTE_PROTECTION_CASE:
         return
     (home / ".codex").mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -198,6 +219,7 @@ ACCOUNT_SWITCH_CREATE_CALLS = (
 )
 # The id the stand-in lists, then the view that reads that run's failed steps.
 LISTED_RUN_ID = "4242"
+LISTED_HEAD_SHA = "0123456789abcdef0123456789abcdef01234567"
 # The status a polled run reports, so every poll loop ends on its first pass.
 RUN_STATUS = "completed"
 RUN_LOG_CALLS = (
@@ -221,9 +243,14 @@ def gh_stub_script(log: Path) -> str:
         "'auth git-credential'*) ;;\n"
         '*graphql*) printf \'%s\\n\' \'{"data":{"resolveReviewThread":{"thread":{"isResolved":true}}}}\' ;;\n'
         '*/replies*) printf \'%s\\n\' \'{"id":456,"body":"reply recorded"}\' ;;\n'
+        f"'pr view '*'--json headRefOid --jq .headRefOid') printf '%s\\n' {LISTED_HEAD_SHA} ;;\n"
+        f"'run view --job '*' --log') printf '%s\\n' {shlex.quote(JOB_LOG_LINE)} ;;\n"
+        "'run view '*'--json conclusion --jq .conclusion') printf '%s\\n' success ;;\n"
         # A run status read, already narrowed by its `--jq`: the polls stop on it.
         f"'run view '*'--json status,conclusion '*) printf '%s\\n' {shlex.quote(RUN_STATUS + ' success')} ;;\n"
         f"'run view '*'--json status '*) printf '%s\\n' {RUN_STATUS} ;;\n"
+        # A job lookup narrowed to one id by its `--jq`.
+        f"*'/jobs --jq '*|'run view '*'--json jobs '*) printf '%s\\n' {LISTED_RUN_ID} ;;\n"
         f"'run list '*) printf '%s\\n' {LISTED_RUN_ID} ;;\n"
         f"*--log-failed*) printf '%s\\n' {shlex.quote(RUN_LOG_LINE)} ;;\n"
         f"*/actions/jobs/*/logs) printf '%s\\n' {shlex.quote(JOB_LOG_LINE)} ;;\n"
@@ -254,10 +281,18 @@ def gh_stub_python(log: Path) -> str:
         '    out = \'{"data":{"resolveReviewThread":{"thread":{"isResolved":true}}}}\'\n'
         "elif '/replies' in joined:\n"
         '    out = \'{"id":456,"body":"reply recorded"}\'\n'
+        "elif joined.startswith('pr view ') and joined.endswith(' --json headRefOid --jq .headRefOid'):\n"
+        f"    out = {LISTED_HEAD_SHA!r}\n"
+        "elif joined.startswith('run view --job ') and joined.endswith(' --log'):\n"
+        f"    out = {JOB_LOG_LINE!r}\n"
+        "elif joined.startswith('run view ') and joined.endswith(' --json conclusion --jq .conclusion'):\n"
+        "    out = 'success'\n"
         "elif joined.startswith('run view ') and ' --json status,conclusion ' in joined:\n"
         f"    out = {RUN_STATUS + ' success'!r}\n"
         "elif joined.startswith('run view ') and ' --json status ' in joined:\n"
         f"    out = {RUN_STATUS!r}\n"
+        "elif '/jobs --jq ' in joined or (joined.startswith('run view ') and ' --json jobs ' in joined):\n"
+        f"    out = {LISTED_RUN_ID!r}\n"
         "elif joined.startswith('run list '):\n"
         f"    out = {LISTED_RUN_ID!r}\n"
         "elif '--log-failed' in joined:\n"

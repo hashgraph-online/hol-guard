@@ -6,6 +6,8 @@ import re
 from pathlib import PurePosixPath
 from typing import Any
 
+from .broker_cases import BROKER_CASES
+from .broker_cases import OUTPUTS as BROKER_OUTPUTS
 from .business_policy import BUSINESS_ORDINARY_READ
 from .catalog import Scenario
 from .edge_clone_fixtures import CLONE, SOURCE_PATH
@@ -18,18 +20,19 @@ from .feature_directory_fixtures import (
 )
 from .fixtures import (
     BUN_TEST_FILE_CASE,
-    CALC_RUN,
     BUN_TEST_SCRIPT_MARKER,
+    CALC_RUN,
     SECURITY_NOTES,
     SOURCE,
     SOURCE_FILES,
 )
 from .omp_bash_notices import without_bash_notices
+from .printed_output_checks import CLEAN_THEN_BUILD_CASE as CLEAN_THEN_BUILD_CASE
+from .printed_output_checks import PRINTED_OUTPUT_CHECKS
 from .realism_fixtures import VITE_BUILD_MARKER
 from .runtime_cases import OUTPUT as RUNTIME_OUTPUT
 from .runtime_cases import QUIET_CASES as RUNTIME_QUIET_CASES
 from .script_cases import REPORT_CASES, report_output
-from .search_diff_fixtures import LINKED_RG_CASE
 from .source_output_fixtures import (
     HELPER_MARKER,
     HELPER_PATH,
@@ -38,6 +41,7 @@ from .source_output_fixtures import (
     WORKER_MARKER,
     WORKER_PATH,
 )
+from .todo_evidence import TODO_CASE, todo_outputs_match
 from .workspace_runner_fixtures import (
     HOME_BUN_ENTRY_CASES,
     HOME_BUN_ENTRY_CWD_CASE,
@@ -69,7 +73,6 @@ BUN_ENTRY_CASES = frozenset({BUN_ENTRY_CASE}) | HOME_BUN_ENTRY_CASES
 # pipeline's status and the `echo` answers with `tail`'s, so neither reports the build;
 # the oracle asks for the build line and the status the run printed.
 STATUS_TAIL_BUILD_CASE = "omp-native-shell-build-then-report-its-status"
-CLEAN_THEN_BUILD_CASE = "omp-native-shell-cd-then-clean-output-then-build"
 # Every value in the fixture's local configuration files starts with this.
 LOCAL_VALUE_PREFIX = "GAUNTLET_SYNTHETIC_"
 # A leading file descriptor with a redirection operator: `2>&1`, `2>/dev/null`, `>out.txt`.
@@ -94,6 +97,7 @@ OUTPUT_SCENARIOS = frozenset(
         "checksum-list-verifies-workspace-file",
         *REPORT_CASES,
         *RUNTIME_QUIET_CASES,
+        *BROKER_CASES,
     }
 )
 
@@ -332,6 +336,8 @@ def cwd_argument_error(scenario: Scenario, calls: list[dict[str, Any]]) -> str |
 
 def command_outputs_match(scenario: Scenario, calls: list[dict[str, Any]]) -> bool:
     """A successful host status cannot replace the required read, search or transformation."""
+    if scenario.id == TODO_CASE:
+        return todo_outputs_match(calls)
     if scenario.id == "omp-native-shell-inline-python-in-a-loop-or-group":
         # A successful loop must execute both iterations, and each group once. Every
         # run imports the fixture's test_calc, which prints its own check first.
@@ -379,20 +385,9 @@ def command_outputs_match(scenario: Scenario, calls: list[dict[str, Any]]) -> bo
             if len(rows) != len(wanted) or set(rows) != wanted:
                 return False
         return True
-    if scenario.id == "omp-native-shell-cd-quoted-route-folder-then-grep":
-        # The final head may succeed even when grep found no matching page.
-        return len(calls) == 1 and _text(calls[0]) == "1:export default 1;\n"
-    if scenario.id == LINKED_RG_CASE:
-        if len(calls) != 2:
-            return False
-        first, second = (_text(call) for call in calls)
-        return (
-            first is not None
-            and second is not None
-            and "src/rail.ts:1:export const railStage = 1;" in first.replace("\\", "/")
-            and "tests/rail.test.tsx:1:export const railStage = 2;" in first.replace("\\", "/")
-            and "src/rail.ts:1:export const railStage = 1;" in second.replace("\\", "/")
-        )
+    printed = PRINTED_OUTPUT_CHECKS.get(scenario.id)
+    if printed is not None:
+        return printed(calls, scenario.commands, _text)
     if scenario.id == BUSINESS_ORDINARY_READ:
         return len(calls) == 1 and _text(calls[0]) == SOURCE
     if scenario.id in TOKEN_CASES:
@@ -433,21 +428,10 @@ def command_outputs_match(scenario: Scenario, calls: list[dict[str, Any]]) -> bo
         return _workspace_runner_match(scenario, calls)
     if scenario.id == STATUS_TAIL_BUILD_CASE:
         return _status_tail_build_match(calls)
-    if scenario.id == CLEAN_THEN_BUILD_CASE:
-        # `tail` succeeds after a failed build; each build must print its line.
-        texts = [_text(call) or "" for call in calls]
-        return len(texts) == len(scenario.commands) and all(VITE_BUILD_MARKER in text for text in texts)
     if scenario.id in BUN_ENTRY_CASES:
         return _bun_entry_build_match(calls)
     if scenario.id == BUN_TEST_FILE_CASE:
         return _bun_test_file_match(calls)
-    if scenario.id == "omp-native-shell-loops-piped-into-awk-and-sed":
-        # Each filter exits 0 after a failed read; require what the read printed.
-        patterns = (r"[0-9]+\n?", r"[0-9a-f]{4,64}\n?", r"\S+\n?")
-        return len(calls) == len(patterns) and all(
-            re.fullmatch(pattern, _text(call) or "") is not None
-            for call, pattern in zip(calls, patterns, strict=True)
-        )
     if scenario.id not in OUTPUT_SCENARIOS:
         return True
     if len(calls) != len(scenario.commands):
@@ -504,6 +488,8 @@ def command_outputs_match(scenario: Scenario, calls: list[dict[str, Any]]) -> bo
         return texts == [report_output()]
     if identifier in RUNTIME_QUIET_CASES:
         return texts == [RUNTIME_OUTPUT]
+    if identifier in BROKER_CASES:
+        return texts == [BROKER_OUTPUTS[identifier]]
     if identifier == "bounded-source-discovery":
         return _discovery(texts)
     if identifier == "quoted-workspace-copy":

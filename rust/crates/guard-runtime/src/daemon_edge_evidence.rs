@@ -1,7 +1,5 @@
-//! `GET /v1/evidence`, answered as the daemon's dashboard records read
-//! answers it: newest evidence first, without details, every text value
-//! redacted as `store_evidence._redact_export_value` redacts it, and the
-//! count of evidence the same filters match.
+//! Native dashboard evidence: newest evidence first, without details, every
+//! text value redacted, and the count of evidence the same filters match.
 
 use guard_command::cloud_scrub::redact_sensitive_text;
 use guard_command::redacted_command_tokens::redact_text;
@@ -13,7 +11,7 @@ use crate::hook_cli_emit_redaction_text::redact_local_path;
 
 const DEFAULT_LIMIT: i64 = 100;
 const MAX_LIMIT: i64 = 500;
-/// The fields `evidence_record_to_dict` writes when it leaves out `details`.
+/// Public evidence fields. Raw detector details are never included.
 const FIELDS: [&str; 12] = [
     "evidence_id",
     "action_id",
@@ -89,13 +87,13 @@ fn page_items(
     Some(items)
 }
 
-/// `evidence_record_to_dict(_row_to_record(row, include_details=False))`.
+/// Project one row into its redacted dashboard form.
 fn item(row: &Map<String, Value>, home: &str) -> Option<Value> {
     let mut item = Map::new();
     for field in FIELDS {
         let value = match row.get(field) {
             Some(value) => redacted(value, home)?,
-            // `_row_to_record` reads only this one with `row.get`.
+            // Older stored rows may omit this optional value.
             None if field == "action_identity" => Value::Null,
             None => return None,
         };
@@ -104,7 +102,7 @@ fn item(row: &Map<String, Value>, home: &str) -> Option<Value> {
     Some(Value::Object(item))
 }
 
-/// `_redact_export_value` for a stored scalar. Rows hold no lists or maps, so
+/// Redact a stored scalar. Rows hold no lists or maps, so
 /// one is left to the daemon. So is any text that is not plain ASCII: the
 /// native patterns read word and space classes in Unicode, and Python also
 /// reads `\x1c`-`\x1f` as space, so a character the two read differently

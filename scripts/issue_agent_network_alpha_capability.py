@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Issue a bounded Agent Networks alpha assertion on the release signing host."""
+"""Issue a bounded Agent Clusters alpha assertion on the release signing host."""
 
 from __future__ import annotations
 

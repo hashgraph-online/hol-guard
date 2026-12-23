@@ -158,6 +158,7 @@ pub(crate) fn evaluate_resident_bytes_with_cancellation(
             ResidentOperationV1::HookPayloadFacts(request) => {
                 crate::hook_payload_facts_op::evaluate(&request)
             }
+            ResidentOperationV1::HookReviewAdmissionPlan(request) => encode_response(&request.answer()),
             ResidentOperationV1::HookReviewBinding(request) => {
                 crate::hook_review_binding_op::evaluate(&request)
             }
@@ -166,6 +167,9 @@ pub(crate) fn evaluate_resident_bytes_with_cancellation(
             }
             ResidentOperationV1::HookPolicyAdmission(request) => {
                 crate::hook_policy_admission_op::evaluate(&request)
+            }
+            ResidentOperationV1::HookProtectionAdmission(request) => {
+                crate::hook_protection_admission_op::evaluate(request, require_policy_store()?)
             }
             ResidentOperationV1::HookReviewPause(request) => {
                 crate::hook_review_pause_op::evaluate(&request)
@@ -790,6 +794,9 @@ pub(crate) fn evaluate_resident_bytes_with_cancellation(
             ResidentOperationV1::WorkspaceInventory(request) => {
                 crate::workspace_inventory_op::evaluate_workspace_inventory(&request)
             }
+            ResidentOperationV1::WorkspaceAuditTargetChunk(request) => {
+                crate::workspace_inventory_op::evaluate_workspace_audit_target_chunk(&request)
+            }
             #[cfg(unix)]
             ResidentOperationV1::ContainedNodeExecute(request) => {
                 crate::contained_op::evaluate_contained_node_execute(&request)
@@ -880,9 +887,10 @@ pub(crate) fn evaluate_resident_bytes_with_cancellation(
             ResidentOperationV1::ReleaseFeedProject(request) => {
                 crate::release_feed_op::evaluate_release_feed_project(&request)
             }
-            // Pure composition, the same bytes `policy-effective --stdin` prints.
+            // The same bytes `policy-effective --stdin` prints. Workspace
+            // publication is pinned to the resident's Guard home above.
             ResidentOperationV1::PolicyEffective(request) => {
-                crate::policy_effective::evaluate_resident(&request)
+                crate::policy_effective::evaluate_resident(&request, policy_store.is_some())
             }
             // The home's own configuration only: `guard_home` is pinned to
             // this resident's home above.
@@ -919,10 +927,16 @@ pub(crate) fn evaluate_resident_bytes_with_cancellation(
                 crate::aibom_report_summaries_op::evaluate_aibom_report_summaries(&request)
             }
             ResidentOperationV1::ProtectionHealthReport(request) => {
-                crate::protection_health_report_op::evaluate_protection_health_report(&request)
+                crate::protection_health_report_op::evaluate_protection_health_report_in(
+                    &request,
+                    policy_store.map(PolicySnapshotStore::guard_home),
+                )
             }
             ResidentOperationV1::ProtectionHealthFacts(request) => {
-                crate::protection_health_report_op::evaluate_protection_health_facts(&request)
+                crate::protection_health_report_op::evaluate_protection_health_facts_in(
+                    &request,
+                    policy_store.map(PolicySnapshotStore::guard_home),
+                )
             }
             // Diagnostic correlation only: the lineage never authorizes an action.
             ResidentOperationV1::RetryLineageCapture(request) => {

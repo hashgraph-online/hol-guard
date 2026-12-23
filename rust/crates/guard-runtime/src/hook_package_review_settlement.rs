@@ -2,6 +2,7 @@
 //! verdict and saved-policy result. The host forwards evidence when asked.
 
 use guard_command::hook_responses::{pre_tool, Object};
+use guard_command::supply_chain_package_eval::DEFAULT_BLOCK_MESSAGE;
 use serde_json::{json, Value};
 
 use crate::local_mcp_grant_identity::shlex_split;
@@ -29,7 +30,12 @@ pub(crate) fn answer(harness: &str, inputs: &Object) -> Object {
     let settlement = inputs.get("settlement").unwrap_or(&Value::Null);
     let action = text(settlement, "action");
     let reason = text(settlement, "reason").filter(|text| !text.is_empty());
-    if let (Some("block"), Some(reason)) = (action, reason) {
+    if action == Some("block")
+        || inputs.get("evaluation_decision").and_then(Value::as_str) == Some("block")
+    {
+        let reason = reason
+            .filter(|s| action == Some("block") && !s.trim().is_empty())
+            .unwrap_or(DEFAULT_BLOCK_MESSAGE);
         return document(Some(blocked(harness, verdict, reason)), None, None);
     }
 

@@ -46,27 +46,53 @@ impl PolicySnapshotStore {
     pub(crate) fn with_current_evidence_consumer<T>(
         &self,
         original: &Arc<DirectLaneBinding>,
+        after_withdrawal: bool,
         effect: impl FnOnce() -> T,
     ) -> Option<T> {
-        let binding =
-            self.evidence_consumer_binding(original.evidence_consumer.as_deref()?, false)?;
+        let binding = self
+            .evidence_consumer_binding(original.evidence_consumer.as_deref()?, after_withdrawal)?;
         if !Arc::ptr_eq(original, &binding) {
             return None;
         }
         #[cfg(windows)]
         let _publication = self.windows_ack_publication.try_lock().ok()?;
         let current = self.direct_lane.try_lock().ok()?;
-        if !current
+        let is_current = current
             .as_ref()
-            .is_some_and(|current| Arc::ptr_eq(current, &binding))
+            .is_some_and(|current| Arc::ptr_eq(current, &binding));
+        #[cfg(unix)]
+        let withdrawn = if after_withdrawal && !is_current {
+            Some(self.direct_lane_withdrawn.try_lock().ok()?)
+        } else {
+            None
+        };
+        #[cfg(unix)]
+        let is_current = is_current
+            || withdrawn
+                .as_ref()
+                .is_some_and(|entries| entries.iter().any(|held| Arc::ptr_eq(held, &binding)));
+        if !is_current {
+            return None;
+        }
+        if after_withdrawal
+            && !matches!(
+                self.read_direct_lane_ack(),
+                Err(DirectLaneDefer::AckMissing)
+            )
         {
             return None;
         }
         #[cfg(windows)]
-        if *binding.windows_evidence_ack.try_lock().ok()?
-            != super::windows_evidence::AckState::Published
         {
-            return None;
+            use super::windows_evidence::AckState;
+            let expected = if after_withdrawal {
+                AckState::Withdrawn
+            } else {
+                AckState::Published
+            };
+            if *binding.windows_evidence_ack.try_lock().ok()? != expected {
+                return None;
+            }
         }
         Some(effect())
     }

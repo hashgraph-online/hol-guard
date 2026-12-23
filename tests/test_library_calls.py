@@ -434,6 +434,21 @@ def test_worker_reconcile_answers_claude_with_the_daemon_it_runs_inside(
 
     assert reconciled["ok"]["ok"] is True  # type: ignore[index]
     assert seen == [bound or "http://127.0.0.1:9"]
+
+    home = tmp_path / "home"
+    workspace = str(home / "workspace")
+
+    def materialize(store: GuardStore, harness: str, directory: str, *, home_dir: Path) -> dict[str, object]:
+        assert (harness, directory, home_dir) == ("claude-code", workspace, home)
+        return {"claude": json.loads(claude_hook_entry.claude_facts(store.guard_home))}
+
+    monkeypatch.setattr(runtime_artifact_reconciliation, "managed_hook_repair_facts", materialize)
+    args = {"home": str(home), "daemon_url": daemon_url, "harness": "claude-code", "workspace": workspace}
+    facts = _call(tmp_path, "worker.artifact_facts", args)
+    if bound is None:
+        assert facts["error"]["type"] == "ValueError"  # type: ignore[index]
+    else:
+        assert facts == {"ok": {"claude": {"daemon_url": bound}}}
     # Nothing stays bound once the call ends.
     assert json.loads(claude_hook_entry.claude_facts(tmp_path))["daemon_url"] == "http://127.0.0.1:9"
 

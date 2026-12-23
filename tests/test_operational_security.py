@@ -267,6 +267,71 @@ def test_dependabot_accepts_single_quoted_github_actions_ecosystem():
         assert result.points == 3
 
 
+@pytest.mark.parametrize(
+    ("content", "pinned"),
+    [
+        ("sample==1.*", False),
+        ("sample==1.0,!=1.0.1", False),
+        ("sample==1.0\n-e ./local", False),
+        ("sample==1.0\n--requirement other.txt", False),
+        ("sample==1.0\n# note \\\nother>=1", False),
+        ("--no-index\n--find-links ./wheels\nsample==1.0", True),
+        ("--no-index --find-links ./wheels\nsample==1.0", True),
+        ('--find-links "./my wheels"\nsample==1.0', True),
+        ('--find-links "./my wheels\nsample==1.0', False),
+        ("sample==1.0\n--find-links ./wheels\\\n# note\nother>=1", False),
+        ("--no-index --requirement other.txt\nsample==1.0", False),
+        ("--find-links --no-index\nsample==1.0", False),
+        ("sample==1.0 --hash sha256:" + "a" * 64, True),
+        ("--require-hashes\nsample==1.0 \\\n --hash=sha256:" + "a" * 64 + " \\\n --hash=sha512:" + "b" * 128, True),
+        ("--require-hashes\n# no packages", False),
+        ("sample @ file:./sample.whl", False),
+        ("sample==1.0 --hash=sha256:abc", False),
+        ("sample==1.0 --hash=sha256:" + "a" * 64, True),
+        ("sample[extra] == 1.0rc1 \\\n    --hash=sha256:" + "b" * 64 + "  # release", True),
+        ("sample==1.0 --hash=sha256:" + "c" * 64 + "\nother>=1", False),
+    ],
+)
+def test_requirement_pin_credit(tmp_path, content, pinned):
+    _write_file(tmp_path / "requirements.txt", content)
+    result = check_dependency_lockfiles(tmp_path)
+    assert result.passed is pinned
+    assert result.points == (3 if pinned else 0)
+
+
+@pytest.mark.parametrize(
+    ("data", "pinned"),
+    [
+        (b"# -*- coding: latin-1 -*-\n# caf\xe9\nsample==1.0", True),
+        (b"# index\n# coding: cp1252\n# \x80\nsample==1.0", True),
+        (b"\xef\xbb\xbfsample==1.0", True),
+        (b"# coding: unknown-encoding\nsample==1.0", False),
+        (b"# coding: utf-8\n# \xff\nsample==1.0", False),
+        (b"# coding: base64_codec\nsample==1.0", False),
+    ],
+)
+def test_requirement_encoding(tmp_path, data, pinned):
+    (tmp_path / "requirements.txt").write_bytes(data)
+    assert check_dependency_lockfiles(tmp_path).passed is pinned
+
+
+def test_pinned_prefix_does_not_earn_credit_for_an_oversized_file(tmp_path):
+    from codex_plugin_scanner.path_support import DEFAULT_SAFE_READ_LIMIT_BYTES
+
+    _write_file(tmp_path / "requirements.txt", "sample==1.0\n#" + "a" * DEFAULT_SAFE_READ_LIMIT_BYTES)
+    assert not check_dependency_lockfiles(tmp_path).passed
+
+
+def test_oversized_logical_option_is_rejected_before_tokenization(tmp_path, monkeypatch):
+    def unexpected_split(*args, **kwargs):
+        pytest.fail("overlong option reached shell tokenization")
+
+    monkeypatch.setattr("shlex.split", unexpected_split)
+    path = "a" * 2200
+    _write_file(tmp_path / "requirements.txt", f'--find-links "{path}\\\n{path}"\nsample==1.0')
+    assert not check_dependency_lockfiles(tmp_path).passed
+
+
 def test_dependency_lockfiles_accept_pinned_requirements_with_pyproject():
     with tempfile.TemporaryDirectory() as tmpdir:
         plugin_dir = Path(tmpdir)

@@ -5,7 +5,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
+from .mcp_skill_integrity import SkillSnapshot
 from .models import ScanSkipTarget
+
+AuthorizationMetadata = Literal["advertised", "resource-invalid", "issuer-invalid", "scope-gap", "unverified"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,6 +50,11 @@ class RuntimeTrace:
     remote_rate_limit: RemoteRateLimit | None = None
     discovery_complete: bool | None = None
     skill_manifest_sha256: str | None = None
+    tool_inventory_sha256: str | None = None
+    captured_stdout_bytes: int | None = None
+    captured_stderr_bytes: int | None = None
+    skill_snapshot: SkillSnapshot | None = None
+    authorization_metadata: AuthorizationMetadata | None = None
 
 
 @dataclass(frozen=True, slots=True)

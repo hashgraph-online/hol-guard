@@ -34,21 +34,21 @@ def _read_manifest(root: Path, path: Path) -> dict[str, object] | None:
 def portable_skill_files(root: Path) -> tuple[tuple[Path, ...], bool]:
     """Identify the bounded set of fixed-location skill components and unsafe siblings."""
     skills_dir = root / "skills"
-    files, unsafe_entries = resolve_skill_files(root, skills_dir)
+    files, unsafe_entries = resolve_skill_files(root, skills_dir, portable=True)
     portable_files = (path for path in files if path.parent.parent == skills_dir and not path.is_symlink())
     return tuple(islice(portable_files, _MAX_PORTABLE_SKILLS)), unsafe_entries
 
 
-def _openai_settings(root: Path, manifest: dict[str, object]) -> tuple[dict[str, object], bool]:
+def _openai_settings(root: Path, manifest: dict[str, object]) -> tuple[dict[str, object], bool, str | None]:
     extensions = manifest.get("extensions")
     inline = extensions.get("com.openai") if isinstance(extensions, dict) else None
     if isinstance(inline, dict):
-        return inline, False
+        return inline, False, "plugin.json"
     overlay = root / ".codex-plugin" / "plugin.json"
     if not path_entry_exists(overlay):
-        return {}, False
+        return {}, False, None
     settings = _read_manifest(root, overlay)
-    return settings or {}, settings is None
+    return settings or {}, settings is None, overlay.relative_to(root).as_posix()
 
 
 def _openai_resource_path(root: Path, source: object) -> Path | None:
@@ -154,7 +154,7 @@ class AgentPluginsAdapter:
         manifest = _read_manifest(root, manifest_path) or {}
         components: dict[str, tuple[str, ...]] = {}
         component_manifests: list[dict[str, object]] = []
-        settings, unchecked_overlay = _openai_settings(root, manifest)
+        settings, unchecked_overlay, settings_source = _openai_settings(root, manifest)
         hook_files, hook_manifests, unchecked_hooks = (
             ((), (), 0) if unchecked_overlay else _openai_hook_components(root, settings)
         )
@@ -173,6 +173,8 @@ class AgentPluginsAdapter:
                 unchecked_settings.append(field)
             else:
                 components[component] = (path.relative_to(root).as_posix(),)
+        if unchecked_hooks and not unchecked_settings and "hooks" not in settings:
+            settings_source = "hooks/hooks.json"
         for component in ("skills", "assets"):
             path = root / component
             if resolves_within_root(root, path) and path.is_dir():
@@ -203,4 +205,5 @@ class AgentPluginsAdapter:
             component_manifests=tuple(component_manifests),
             openai_hook_sources_unchecked=unchecked_hooks,
             openai_settings_unchecked=tuple(unchecked_settings),
+            openai_settings_source=settings_source,
         )

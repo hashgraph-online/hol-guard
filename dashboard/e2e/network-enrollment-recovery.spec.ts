@@ -158,7 +158,7 @@ test("a withdrawn unspent quote frees the selection before expiry", async ({ pag
     runtime_id: null, confirmed: false, expired: false, cancelled: true,
   } }));
   await panel.getByRole("button", { name: "Check saved registration" }).click();
-  await expect(panel.getByRole("alert")).toContainText("selected run or Network is unavailable");
+  await expect(panel.getByRole("alert")).toContainText("selected run or Cluster is unavailable");
   await expect(panel.getByLabel("Managed agent")).toBeVisible();
   expect(await readSaved()).toBeNull();
   expect(calls.map(c => c.action)).toEqual(["quote", "register"]);
@@ -191,10 +191,37 @@ for (const focus of [true, false]) test(`pairing recovers a stored connection on
   expect(pairs).toBe(1);
 });
 
+test("returning to Guard keeps the editing position in a manual agent name", async ({ page }) => {
+  const { openTab, calls } = await openNetwork(page);
+  await openTab("Agents");
+  const name = page.getByLabel("Agent name", { exact: true });
+  await name.fill("My agent");
+  await name.evaluate((input: HTMLInputElement) => input.setSelectionRange(3, 3));
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  await page.route("**/v1/swarm", async route => {
+    await pending;
+    await route.fallback();
+  });
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event("blur"));
+    window.dispatchEvent(new Event("focus"));
+  });
+  try {
+    await expect(name).toBeHidden();
+  } finally {
+    release();
+  }
+  await expect(name).toBeFocused();
+  await page.keyboard.type("local ");
+  await expect(name).toHaveValue("My local agent");
+  expect(calls).toEqual([]);
+});
+
 test("a failed focus refresh hides the draft until status returns and recovery follows status", async ({ page }) => {
   const { openTab } = await openNetwork(page);
   await openTab("Agents");
-  const panel = page.getByRole("region", { name: "Register an agent with Broker" });
+  const panel = page.getByRole("region", { name: "Add an agent to a Cluster" });
   await panel.getByLabel("Agent name").fill("Local draft");
   await page.route("**/agent-network/status", route => route.fulfill({ status: 503 }), { times: 1 });
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
@@ -206,12 +233,12 @@ test("a failed focus refresh hides the draft until status returns and recovery f
   await page.route("**/agent-network/status", route => route.fulfill({ json: { enabled: true, recovery_required: true } }));
   await page.route("**/agent-network/recovery", route => route.fulfill({ json: { required: true } }));
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-  await expect(page.getByText("Recover the local keys before opening a Network.")).toBeVisible();
+  await expect(page.getByText("Recover the local keys before opening a Cluster.")).toBeVisible();
   await expect(panel).toBeHidden();
   // A malformed audit reply must not unmount the recovery controls.
   await page.route("**/agent-network/audit", route => route.fulfill({ json: {} }));
   await openTab("Audit");
-  await expect(page.getByText("Guard could not read local Network audit.")).toBeVisible();
+  await expect(page.getByText("Guard could not read local Cluster audit.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Acknowledge recovery" })).toBeVisible();
 });
 
@@ -274,14 +301,22 @@ test("workspace changes during a status check invalidate the response", async ({
   await expect(panel).not.toContainText(confirmation.display_name);
 });
 
-test("an ended run can be replaced explicitly without another registration", async ({ page }) => {
+for (const offline of [false, true]) test(`an ended run can be replaced without another registration (offline=${offline})`, async ({ page }) => {
   const { panel, calls } = await enrollFixture(page, "pending");
   const check = panel.getByRole("button", { name: "Check registration", exact: true });
   await check.click();
   await expect(panel.getByText(/Add credits/)).toBeVisible();
   await check.click();
   await page.route("**/broker/pair", route => route.fulfill({ status: 409, json: { error: "network_run_ended" } }), { times: 1 });
+  if (offline) await page.route("**/v1/swarm", route => route.fulfill({ status: 503, json: {} }), { times: 1 });
   await panel.getByRole("button", { name: "Connect agent" }).click();
+  if (offline) {
+    await expect(panel.getByRole("alert")).toContainText("couldn’t check Swarm sessions");
+    await expect(panel.getByLabel("Replacement agent")).toHaveCount(0);
+    await panel.getByRole("button", { name: "Refresh agents" }).click();
+    await expect(panel.getByLabel("Replacement agent")).toBeVisible();
+    expect(calls.some(c => c.action === "pair")).toBe(false);
+  }
   const connect = panel.getByRole("button", { name: "Connect replacement agent" });
   await expect(connect).toBeDisabled();
   await panel.getByLabel("Replacement agent").selectOption(selection.agent_ref);

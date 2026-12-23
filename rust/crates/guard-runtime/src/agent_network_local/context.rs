@@ -1,8 +1,6 @@
 use super::core::{gate, load, save};
 #[cfg(feature = "agent_network_mls")]
-use super::delivery::bounded_ascii;
-#[cfg(feature = "agent_network_mls")]
-use super::delivery::envelope_signing_bytes;
+use super::delivery::{bounded_ascii, envelope_signing_bytes};
 #[cfg(feature = "agent_network_mls")]
 use super::mls_lifecycle::{decode, encode, network_mut, restore_group};
 use super::*;
@@ -52,6 +50,14 @@ fn record_local_context(
     content_key: Option<ContextContentKey>,
     relay_receipt: Option<ContextRelayReceipt>,
 ) -> (u16, Value, bool) {
+    // A stripped offer must not consume the MLS generation before signed delivery.
+    let envelope = verified_source
+        .as_ref()
+        .and_then(|s| s.relay_envelope_digest.as_ref());
+    let incomplete = content_key.is_none() || envelope.is_none();
+    if package.disclosure_class == "work-request-v1" && incomplete {
+        return (403, json!({"error":"work_envelope_required"}), false);
+    }
     let now = chrono::Utc::now();
     if !context_is_current(&package, now) {
         let Some(source) = verified_source else {
@@ -105,11 +111,8 @@ fn record_local_context(
         cigar_source_installed: false,
         relay_receipt,
     });
-    (
-        202,
-        context_receipt(&package_id, "quarantined", false),
-        true,
-    )
+    let receipt = context_receipt(&package_id, "quarantined", false);
+    (202, receipt, true)
 }
 
 fn context_receipt(package_id: &str, state: &str, deduplicated: bool) -> Value {
@@ -214,7 +217,7 @@ pub(super) fn proposal_metadata(proposal: &ContextProposal) -> Value {
 }
 
 /// Stage one authenticated peer proposal and its MLS receive state together.
-/// The local caller has already passed the Network gate. The result is a
+/// The local caller has already passed the Cluster gate. The result is a
 /// quarantine receipt and can never admit CIGAR evidence or execute work.
 #[cfg(feature = "agent_network_mls")]
 pub(super) fn quarantine_context(home: &Path, body: &Value) -> (u16, Value) {
@@ -295,9 +298,23 @@ pub(super) fn apply_relay_context_enabled(
         stage_context(home, source, &ciphertext, Some(envelope), relay_receipt);
     if status == 202 {
         receipt["message_id"] = json!(envelope.message_id);
+        // Expired packages also return 202 to drain the inbox, even when
+        // they never reached quarantine. Never attest those or their retries.
+        if runtime_id.is_some()
+            && matches!(receipt["state"].as_str(), Some("quarantined" | "admitted"))
+        {
+            if let Some(proof) = receipt::sign_delivery(home, envelope) {
+                receipt["peer_signature"] = json!(proof);
+            }
+        }
     }
     (status, receipt)
 }
+
+#[cfg(feature = "agent_network_mls")]
+mod receipt;
+#[cfg(feature = "agent_network_mls")]
+pub(super) use receipt::verifies_delivery;
 
 #[cfg(feature = "agent_network_mls")]
 fn stage_context(

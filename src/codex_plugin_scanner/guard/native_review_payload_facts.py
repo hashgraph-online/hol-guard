@@ -5,6 +5,32 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import TypedDict, TypeGuard
 
+HOOK_EVENT_KEYS = ("event", "eventName", "hook_event_name", "hookEventName", "hook_name", "hookName")
+
+
+def native_hook_facts_payload(payload: Mapping[str, object], *, harness: str | None = None) -> dict[str, object]:
+    """Build the bounded payload projection accepted by the Rust facts owner."""
+    event_payload = {
+        key: payload[key]
+        for key in (
+            *HOOK_EVENT_KEYS,
+            "tool_input",
+            "toolInput",
+            "arguments",
+            "tool_name",
+            "toolName",
+            "tool",
+            "command",
+            "cmd",
+            "shell_command",
+            "shellCommand",
+        )
+        if key in payload
+    }
+    if isinstance(harness, str) and harness:
+        event_payload["_guard_hook_harness"] = harness
+    return event_payload
+
 
 class ReviewPayloadFacts(TypedDict):
     is_command: bool

@@ -35,14 +35,62 @@ def test_request_codec_classification_does_not_allow_archive_io(path, operation,
 
 
 @pytest.mark.parametrize(
+    ("operation", "category"),
+    [
+        ("process.stdout.read()", "transport_reply"),
+        ("json.loads(payload)", "transport_reply"),
+        ("file.read()", "unclassified_python_io"),
+        ("Path(source).read_bytes()", "unclassified_python_io"),
+    ],
+)
+def test_launcher_reply_classification_does_not_allow_file_io(operation: str, category: str) -> None:
+    path = "src/codex_plugin_scanner/guard/hook_launcher_transport.py"
+    tree = ast.parse(f"def reply(process, payload, file, source):\n    return {operation}\n")
+    (record,) = MODULE._functions(tree, path)
+
+    assert [observation.category for observation in MODULE._observations(record)] == [category]
+
+
+@pytest.mark.parametrize(
+    ("path", "operation", "category"),
+    [
+        (
+            "src/codex_plugin_scanner/guard/hook_review/hook_workspace_driver.py",
+            "line.decode('utf-8')",
+            "transport_reply",
+        ),
+        (
+            "src/codex_plugin_scanner/guard/hook_review/hook_workspace_driver.py",
+            "payload.decode('utf-8')",
+            "unclassified_python_content_io",
+        ),
+        (
+            "src/codex_plugin_scanner/guard/hook_review/hook_workspace_driver.py",
+            "Path(source).read_bytes()",
+            "unclassified_python_io",
+        ),
+        (
+            "src/codex_plugin_scanner/guard/native_windows_hook_readiness.py",
+            "line.decode('utf-8')",
+            "unclassified_python_content_io",
+        ),
+    ],
+)
+def test_workspace_reply_classification_is_exact(path: str, operation: str, category: str) -> None:
+    tree = ast.parse(f"def reply(line, payload, source):\n    return {operation}\n")
+    (record,) = MODULE._functions(tree, path)
+    assert [observation.category for observation in MODULE._observations(record)] == [category]
+
+
+@pytest.mark.parametrize(
     ("source", "category"),
     [
-        ("event_file", "transport_identity"),
+        ("event_file", "unclassified_python_io"),
         ("source_ref", "unclassified_python_io"),
         ('"other.json"', "unclassified_python_io"),
     ],
 )
-def test_cli_capture_classifies_only_the_event_file(source: str, category: str) -> None:
+def test_cli_capture_rejects_python_file_reads(source: str, category: str) -> None:
     path = "src/codex_plugin_scanner/guard/cli/commands_support_hook_payload_loader.py"
     tree = ast.parse(f"def read_hook_payload_text(event_file, source_ref):\n    return Path({source}).read_text()\n")
     (record,) = MODULE._functions(tree, path)
@@ -52,9 +100,9 @@ def test_cli_capture_classifies_only_the_event_file(source: str, category: str) 
 
 @pytest.mark.parametrize(
     ("source", "category"),
-    [("raw", "transport_identity"), ("source_ref", "unclassified_python_content_io")],
+    [("raw", "unclassified_python_content_io"), ("source_ref", "unclassified_python_content_io")],
 )
-def test_cli_capture_classifies_only_the_raw_hook_frame(source: str, category: str) -> None:
+def test_cli_capture_rejects_python_payload_loading(source: str, category: str) -> None:
     path = "src/codex_plugin_scanner/guard/cli/commands_support_hook_payload_loader.py"
     tree = ast.parse(f"def load_hook_payload(raw, source_ref):\n    return json.loads({source})\n")
     (record,) = MODULE._functions(tree, path)
@@ -105,8 +153,8 @@ def test_gate_inventories_reachable_io_and_passes_current_sources() -> None:
         "resolve_runtime_hook_harness",
     ) in reachable
     assert (
-        "src/codex_plugin_scanner/guard/cli/commands_support_hook_payload_loader.py",
-        "load_hook_payload",
+        "src/codex_plugin_scanner/guard/native_payload_facts.py",
+        "native_cli_hook_input",
     ) in reachable
 
 

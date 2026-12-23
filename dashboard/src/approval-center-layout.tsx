@@ -207,7 +207,7 @@ function renderInboxContent(props: LayoutProps): ReactNode {
 function NetworkScope(props: Pick<LayoutProps, "view" | "onNavigate">) {
   return (
     <nav aria-label="Swarm scope" className="mb-5 flex gap-4 border-b border-slate-200">
-      {([["swarm", "This device"], ["networks", "Browse Networks"]] as const).map(([view, label]) => (
+      {([["swarm", "This device"], ["clusters", "Browse Clusters"]] as const).map(([view, label]) => (
         <a
           key={view}
           href={shellHref("/" + view)}
@@ -252,7 +252,7 @@ function renderViewContent(props: LayoutProps): ReactNode {
   if (props.view === "settings" || props.view === "cigar") {
     return props.settingsContent;
   }
-  if (props.view === "networks") return props.networkContent ?? null;
+  if (props.view === "clusters") return props.networkContent ?? null;
   if (props.view === "vault") {
     return props.vaultContent ?? null;
   }
@@ -393,7 +393,7 @@ export function ApprovalCenterLayout(props: LayoutProps) {
                 />
               </div>
             ) : null}
-            {props.networkAvailable && (props.view === "swarm" || props.view === "networks") && (
+            {props.networkAvailable && (props.view === "swarm" || props.view === "clusters") && (
               <NetworkScope view={props.view} onNavigate={props.onNavigate} />
             )}
             <ErrorBoundary key={props.view} onReset={props.onGoHome}>

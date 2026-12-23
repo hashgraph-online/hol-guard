@@ -8,27 +8,7 @@ import pytest
 
 from codex_plugin_scanner.guard import resident_evidence_drain
 from codex_plugin_scanner.guard.resident_evidence_drain import ResidentEvidenceDrain, _decode_batch
-
-
-def _batch(*, record_count: int, pages: int = 1, more: bool = False, failed: bool = False, **signals: object) -> bytes:
-    value: dict[str, object] = {
-        "schema": "guard-hook-direct-evidence-batch.v1",
-        "record_count": record_count,
-        "pages": pages,
-        "more": more,
-        "failed": failed,
-        "epoch": "e1",
-        **signals,
-    }
-    return json.dumps(value).encode()
-
-
-def _host(tmp_path: Path) -> SimpleNamespace:
-    return SimpleNamespace(
-        guard_home=tmp_path,
-        policy_snapshot_publisher=object(),
-        activity_writer=None,
-    )
+from tests.resident_evidence_drain_support import _batch, _host
 
 
 def test_resident_drain_uses_one_request_for_all_pages_from_the_resident(tmp_path: Path) -> None:
@@ -105,142 +85,6 @@ def test_resident_drain_shutdown_commits_the_final_page_in_one_request(tmp_path:
     assert json.loads(requests[0]["payload"])["request"]["batch"]["shutdown"] is True
 
 
-@pytest.mark.parametrize("projected", [False, True])
-def test_native_observer_counts_without_replaying_a_lost_reply_and_requires_shutdown_proof(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, projected: bool
-) -> None:
-    host = _host(tmp_path)
-    executable = tmp_path / "runtime"
-    publication = "a" * 32
-    features = [resident_evidence_drain.EVIDENCE_CONSUMER_FEATURE]
-    if projected:
-        features.append("hook-direct-evidence-observation-v1")
-    host.policy_snapshot_publisher = SimpleNamespace(
-        _last_runtime_status=SimpleNamespace(
-            identity=SimpleNamespace(path=executable),
-            capabilities=SimpleNamespace(features=features),
-        ),
-        direct_evidence_consumer=lambda: (17, publication),
-    )
-    totals = {"pages": 2, "records": 5, "failures": 1}
-    observed = _batch(record_count=0, pages=0, consumer={"quiesced": False, "totals": totals})
-    complete = _batch(record_count=0, pages=0, consumer={"quiesced": True, "totals": totals})
-    if projected:
-        cursor = {"epoch": "e1", "totals": totals}
-        zero = {"pages": 0, "records": 0, "failures": 0}
-        first = _batch(record_count=0, pages=0, observation={"delta": totals, "cursor": cursor, "quiesced": None})
-        idle = _batch(record_count=0, pages=0, observation={"delta": zero, "cursor": cursor, "quiesced": None})
-        complete = _batch(record_count=0, pages=0, observation={"delta": zero, "cursor": cursor, "quiesced": True})
-        replies = iter([first, None, idle, None, observed, complete])
-    else:
-        replies = iter([observed, None, observed, None, observed, complete])
-    batches: list[dict[str, object]] = []
-    slept: list[float] = []
-    monkeypatch.setattr(resident_evidence_drain.time, "sleep", slept.append)
-
-    def client(*, payload: bytes, **_values: object) -> bytes | None:
-        batches.append(json.loads(payload)["request"]["batch"])
-        return next(replies)
-
-    drain = ResidentEvidenceDrain(host, transport=lambda: (executable, client))
-    for _ in range(3):
-        assert drain.drain_once() is False
-    assert (drain.pages, drain.records) == (2, 5)
-    assert drain.stop()
-    assert (drain.pages, drain.records) == (2, 5)
-    assert [batch["shutdown"] for batch in batches] == [False, False, False, True, True, True]
-    assert all(batch["consumer"] == {"resident_generation": 17, "publication": publication} for batch in batches)
-    if projected:
-        assert batches[0]["observation"] == {"cursor": None}
-        assert all(batch["observation"] == {"cursor": cursor} for batch in batches[1:])
-        assert drain.failures == 4
-    assert len(slept) == 2
-
-
-def test_native_shutdown_cannot_claim_quiescence_without_a_transport(tmp_path: Path) -> None:
-    host = _host(tmp_path)
-    host.policy_snapshot_publisher = SimpleNamespace(direct_evidence_consumer=lambda: (17, "b" * 32))
-    drain = ResidentEvidenceDrain(host, transport=lambda: None)
-    assert drain.stop(timeout_seconds=0) is False
-
-
-def test_legacy_batch_reconciles_unobserved_native_totals(tmp_path: Path) -> None:
-    host = _host(tmp_path)
-    executable = tmp_path / "runtime"
-    publications: list[tuple[int, str] | None] = [(17, "a" * 32)]
-    host.policy_snapshot_publisher = SimpleNamespace(
-        _last_runtime_status=SimpleNamespace(
-            identity=SimpleNamespace(path=executable),
-            capabilities=SimpleNamespace(features=[resident_evidence_drain.EVIDENCE_CONSUMER_FEATURE]),
-        ),
-        direct_evidence_consumer=lambda: publications[0],
-    )
-    before = {"pages": 1, "records": 2, "failures": 0}
-    later = {"pages": 2, "records": 5, "failures": 0}
-    replies = iter(
-        [
-            _batch(record_count=0, pages=0, consumer={"quiesced": False, "totals": before}),
-            _batch(record_count=2, native_totals=later),
-            _batch(record_count=0, pages=0, native_totals=later),
-        ]
-    )
-    drain = ResidentEvidenceDrain(host, transport=lambda: (executable, lambda **_: next(replies)))
-
-    assert drain.drain_once() is False
-    assert (drain.pages, drain.records) == (1, 2)
-    publications[0] = None
-    assert drain.drain_once() is False
-    assert drain.drain_once() is False
-    assert (drain.pages, drain.records) == (3, 7)
-
-
-@pytest.mark.parametrize(
-    ("reply", "quiet"),
-    [
-        (None, False),
-        (_batch(record_count=0, pages=0), False),
-        (_batch(record_count=0, pages=0, legacy_quiesced=True), True),
-        (
-            _batch(
-                record_count=0,
-                pages=0,
-                consumer={"quiesced": True, "totals": {"pages": 0, "records": 0, "failures": 0}},
-            ),
-            True,
-        ),
-    ],
-)
-def test_uncertain_consumer_shutdown_requires_reconciliation(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reply: bytes | None, quiet: bool
-) -> None:
-    host = _host(tmp_path)
-    executable = tmp_path / "runtime"
-    publication = "a" * 32
-    host.policy_snapshot_publisher = SimpleNamespace(
-        _last_runtime_status=SimpleNamespace(
-            identity=SimpleNamespace(path=executable),
-            capabilities=SimpleNamespace(features=[resident_evidence_drain.EVIDENCE_CONSUMER_FEATURE]),
-        ),
-        direct_evidence_consumer_attempt=lambda: (publication, 17),
-    )
-    clock = [0.0]
-
-    def sleep(seconds: float) -> None:
-        clock[0] += seconds
-
-    monkeypatch.setattr(resident_evidence_drain, "time", SimpleNamespace(monotonic=lambda: clock[0], sleep=sleep))
-
-    def client(*, payload: bytes, **_values: object) -> bytes | None:
-        batch = json.loads(payload)["request"]["batch"]
-        assert batch["consumer_candidates"] == {"attempted": publication, "previous": None, "resident_generation": 17}
-        assert batch["shutdown"] is True
-        assert "consumer" not in batch
-        return reply
-
-    drain = ResidentEvidenceDrain(host, transport=lambda: (executable, client))
-    assert drain.stop(timeout_seconds=0.025) is quiet
-
-
 def test_resident_drain_shutdown_uses_the_remaining_budget_for_another_batch(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -257,6 +101,19 @@ def test_resident_drain_shutdown_uses_the_remaining_budget_for_another_batch(
     assert drain.stop(timeout_seconds=3.5)
     assert deadlines == [2.0, 3.5]
     assert drain.records == 2
+
+
+def test_expiry_cannot_complete_an_unfinished_batch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = [0.0]
+    monkeypatch.setattr(resident_evidence_drain, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+
+    def client(**_kwargs):
+        clock[0] = 1.0
+        return _batch(record_count=1, more=True)
+
+    drain = ResidentEvidenceDrain(_host(tmp_path), transport=lambda: (tmp_path / "runtime", client))
+    assert not drain.stop(timeout_seconds=1.0)
+    assert drain.records == 1
 
 
 def test_resident_drain_does_not_record_page_contents_in_python(tmp_path: Path) -> None:
@@ -334,9 +191,12 @@ def test_drain_reuses_the_live_transport_for_fatal_acknowledgements(tmp_path: Pa
     ]
 
 
-@pytest.mark.parametrize("corrupt,shutdown", [(False, False), (True, False), (False, True)])
+@pytest.mark.parametrize(
+    "corrupt,shutdown,native_recovery",
+    [(False, False, False), (True, False, False), (False, True, False), (True, False, True), (False, True, True)],
+)
 def test_native_health_check_only_delegates_an_exact_corrupt_failure(
-    tmp_path: Path, corrupt: bool, shutdown: bool
+    tmp_path: Path, corrupt: bool, shutdown: bool, native_recovery: bool
 ) -> None:
     executable = tmp_path / "runtime"
     host = _host(tmp_path)
@@ -349,6 +209,7 @@ def test_native_health_check_only_delegates_an_exact_corrupt_failure(
                     resident_evidence_drain.EVIDENCE_CONSUMER_FEATURE,
                     resident_evidence_drain.EVIDENCE_HEALTH_FEATURE,
                     resident_evidence_drain.EVIDENCE_HEALTH_ACK_FEATURE,
+                    *(["hook-direct-evidence-recovery-v1"] if native_recovery else []),
                 ]
             ),
         ),
@@ -360,7 +221,7 @@ def test_native_health_check_only_delegates_an_exact_corrupt_failure(
         store_fatal_ack="fatal",
         consumer={"quiesced": True, "totals": {"pages": 0, "records": 0, "failures": 0}},
     )
-    repair = _batch(record_count=0, store_fatal=fatal, store_fatal_repair="fatal")
+    repair = _batch(record_count=0, store_fatal=fatal, store_fatal_repair=None if native_recovery else "fatal")
     replies = [first, None, _batch(record_count=0, store_fatal=fatal, store_fatal_repair="old")]
     replies.extend([repair, confirmed] if corrupt else [confirmed, _batch(record_count=0)])
     requests: list[dict[str, object]] = []
@@ -386,8 +247,12 @@ def test_native_health_check_only_delegates_an_exact_corrupt_failure(
     if not shutdown:
         checks.append(expected if corrupt else None)
     assert [request.get("store_fatal_check") for request in requests] == checks
+    assert [bool(request.get("recover_store")) for request in requests] == [
+        native_recovery and check is not None and not request["shutdown"]
+        for check, request in zip(checks, requests, strict=True)
+    ]
     assert all("store_fatal_ack" not in request for request in requests)
-    assert recoveries == ([(fatal, False)] if corrupt else [])
+    assert recoveries == ([(fatal, False)] if corrupt and not native_recovery else [])
     assert drain._pending_store_fatal is None
 
 
@@ -450,8 +315,8 @@ def test_older_drain_peer_still_uses_the_existing_writer_recovery(tmp_path: Path
 
 
 def test_page_decoder_is_independent_of_route_counters() -> None:
-    assert _decode_batch(_batch(record_count=0)) == (1, 0, False, False)
-    assert _decode_batch(_batch(record_count=0, counters={"by_harness": "bad"})) == (1, 0, False, False)
+    for output in (_batch(record_count=0), _batch(record_count=0, counters={"by_harness": "bad"})):
+        assert _decode_batch(output) == (1, 0, False, False, json.loads(output))
 
 
 def test_resident_drain_backs_off_while_idle_and_returns_to_base_after_records(tmp_path: Path) -> None:
@@ -492,3 +357,65 @@ def test_resident_drain_loop_polls_less_while_the_queue_is_empty(
     assert len(requests) == 5
     assert waits == sorted(waits)
     assert waits[0] > resident_evidence_drain._DRAIN_INTERVAL_SECONDS
+
+
+@pytest.mark.parametrize("native_shutdown_wait", [False, True])
+def test_resident_scheduled_observation_skips_background_rpc_only_while_confirmed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, native_shutdown_wait: bool
+) -> None:
+    executable = tmp_path / "runtime"
+    requests: list[dict[str, object]] = []
+    status = SimpleNamespace(
+        identity=SimpleNamespace(path=executable),
+        capabilities=SimpleNamespace(
+            features={
+                resident_evidence_drain.EVIDENCE_CONSUMER_FEATURE,
+                resident_evidence_drain.EVIDENCE_SCHEDULED_RECOVERY_FEATURE,
+                resident_evidence_drain.EVIDENCE_SHUTDOWN_RECOVERY_FEATURE,
+                resident_evidence_drain._EVIDENCE_SHUTDOWN_RECOVERY_V2_FEATURE,
+                resident_evidence_drain._EVIDENCE_SCHEDULED_OBSERVATION_FEATURE,
+            }
+        ),
+    )
+    if native_shutdown_wait:
+        status.capabilities.features.add(resident_evidence_drain._EVIDENCE_SHUTDOWN_WAIT_FEATURE)
+    publisher = SimpleNamespace(
+        direct_evidence_consumer=lambda: (1, "current"),
+        direct_evidence_consumer_attempt=lambda: None,
+        current_runtime_status=lambda: status,
+        _last_runtime_status=status,
+    )
+    host = _host(tmp_path)
+    host.policy_snapshot_publisher = publisher
+
+    def client(*, payload: bytes, **_values: object) -> bytes:
+        batch = json.loads(payload)["request"]["batch"]
+        requests.append(batch)
+        assert batch["consumer"] == {"resident_generation": 1, "publication": "current"}
+        return _batch(
+            record_count=0, pages=0, consumer={"totals": {"pages": 0, "records": 0, "failures": 0}, "quiesced": True}
+        )
+
+    drain = ResidentEvidenceDrain(host, transport=lambda: (executable, client))
+    wakes = 0
+
+    def wait(_seconds: float) -> bool:
+        nonlocal wakes
+        wakes += 1
+        if wakes == 1:
+            assert requests == []
+            publisher.current_runtime_status = lambda: None
+        else:
+            drain._stop.set()
+        return drain._stop.is_set()
+
+    monkeypatch.setattr(drain._stop, "wait", wait)
+    drain._run()
+    assert [batch["shutdown"] for batch in requests] == [False]
+    assert drain.stop() is True
+    assert [batch["shutdown"] for batch in requests] == [False, True]
+    assert "wait_for_quiescence" not in requests[0]
+    if native_shutdown_wait:
+        assert requests[1]["wait_for_quiescence"] is True
+    else:
+        assert "wait_for_quiescence" not in requests[1]

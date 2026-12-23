@@ -24,6 +24,8 @@ use std::path::Path;
 use super::*;
 use crate::direct_vitest::semver_spec_matches;
 
+#[path = "routine_local_runner_browser.rs"]
+mod browser;
 #[path = "routine_local_runner_lockfiles.rs"]
 mod lockfiles;
 #[path = "routine_local_runner_platform.rs"]
@@ -35,12 +37,15 @@ use lockfiles::locked_versions;
 /// commit-hook, TypeScript and build entry points a project pins in its own
 /// manifest and runs through `bunx` or `npx` on every change. A tool that can
 /// install another package when it starts, as `webpack` offers to fetch
-/// `webpack-cli`, stays out of the list.
-const ROUTINE_RUNNERS: [&str; 23] = [
+/// `webpack-cli`, stays out of the list. The browser test runners
+/// (`cypress`, `playwright`, `wdio`) can also download, so they count only
+/// for their run subcommand; see [`browser`].
+const ROUTINE_RUNNERS: [&str; 26] = [
     "ava",
     "biome",
     "borp",
     "cucumber-js",
+    "cypress",
     "esbuild",
     "eslint",
     "jasmine",
@@ -48,6 +53,7 @@ const ROUTINE_RUNNERS: [&str; 23] = [
     "lab",
     "lint-staged",
     "mocha",
+    "playwright",
     "poku",
     "qunit",
     "rollup",
@@ -60,6 +66,7 @@ const ROUTINE_RUNNERS: [&str; 23] = [
     "uvu",
     "vite",
     "vitest",
+    "wdio",
 ];
 
 /// Declared-version prefixes that name a source outside the registry, where a
@@ -103,6 +110,7 @@ pub(super) fn routine_local_runner(intent: &PackageIntent) -> bool {
         .command_tokens
         .iter()
         .any(|token| token == "--package" || token.starts_with("--package="))
+        || !browser::browser_runner_arguments(package_name, &intent.command_tokens)
     {
         return false;
     }
@@ -128,7 +136,10 @@ pub(super) fn routine_local_runner(intent: &PackageIntent) -> bool {
         return false;
     }
 
-    let local_only = install_refused(&intent.package_manager, &intent.command_tokens);
+    // A browser runner still needs matching lockfiles when it cannot fetch: the browser
+    // build it drives came with the locked install, so drift keeps the review.
+    let local_only = install_refused(&intent.package_manager, &intent.command_tokens)
+        && !browser::is_browser_runner(package_name);
     if execution.manifests.is_empty() || (execution.lockfiles.is_empty() && !local_only) {
         return false;
     }

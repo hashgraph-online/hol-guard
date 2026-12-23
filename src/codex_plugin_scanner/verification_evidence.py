@@ -5,6 +5,9 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 
+from .capabilities import public_observation
+from .mcp_stdio_protocol import MCP_PROTOCOL_VERSIONS
+
 _SHA256 = re.compile(r"[a-f0-9]{64}")
 _EVIDENCE_TRANSPORTS = (("behavior", "stdio"), ("remote", "streamable-http"))
 
@@ -21,6 +24,19 @@ def redacted_verification_traces(verification: Mapping[str, object] | None) -> l
             continue
         evidence_hash = trace.get("evidenceHash")
         transport = trace.get("transport")
+        protocol = trace.get("protocolVersion")
+        capabilities = trace.get("capabilities", [])
+        # A redaction flag alone cannot make arbitrary probe metadata public.
+        if protocol is not None and protocol not in MCP_PROTOCOL_VERSIONS:
+            continue
+        if not isinstance(capabilities, list) or any(
+            not isinstance(item, str) or not public_observation(f"capability:{item}") for item in capabilities
+        ):
+            continue
+        # Only a legacy stdio listing observes tasks. Extension declarations
+        # and remote reachability cannot establish a task inventory.
+        if "tasks" in capabilities and (transport != "stdio" or protocol != MCP_PROTOCOL_VERSIONS[1]):
+            continue
         if (
             (trace.get("evidenceType", "behavior"), transport) not in _EVIDENCE_TRANSPORTS
             or trace.get("redacted") is not True

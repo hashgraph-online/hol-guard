@@ -10,7 +10,6 @@
 
 use super::credentials::patterns;
 use super::*;
-use regex::Regex;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
@@ -39,6 +38,21 @@ pub(crate) const OVERLAY_PARENT: &str = "/tmp";
 const MAX_ENTRIES: usize = 500_000;
 const MAX_MASKS: usize = 256;
 const PROBE_SECONDS: u64 = 5;
+/// The runtime mode that relays the box's loopback port to the broker.
+pub const EGRESS_FORWARD_VERB: &str = "egress-forward";
+/// Where the box sees that relay, bound read-only over an empty name.
+pub const EGRESS_FORWARDER_IN_BOX: &str = "/run/guard-egress/forward";
+
+/// The box's route to the egress broker (GSB-T066): the runtime executable
+/// bound read-only into the box, the broker's port it listens on inside the
+/// box, and the socket in the private directory it relays to.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Broker {
+    port: u16,
+    socket: PathBuf,
+    forwarder: PathBuf,
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -60,9 +74,39 @@ struct Input {
     shared_upper: Option<PathBuf>,
     #[serde(default)]
     shared_work: Option<PathBuf>,
+    /// The broker route, when the run has an egress session. Without it
+    /// the box's network namespace holds only its own loopback.
+    #[serde(default)]
+    broker: Option<Broker>,
     /// Added to every request by the Python bridge; unused here.
     #[serde(default, rename = "search_path")]
     _search_path: String,
+    /// The caller's home, which no derived root may be or sit above.
+    #[serde(default)]
+    home: Option<PathBuf>,
+    /// The Guard home, which no derived root or prompted read may reach.
+    #[serde(default)]
+    guard_home: Option<PathBuf>,
+    /// Paths the user's own prompts named this session, read-only.
+    #[serde(default)]
+    session_reads: Vec<PathBuf>,
+    /// The folders of `session_reads` the user allowed: one that cannot be
+    /// mounted fails the launch instead of being left out.
+    #[serde(default)]
+    approved_reads: Vec<PathBuf>,
+    /// The directory this session's contained runs share as `$TMPDIR`.
+    #[serde(default)]
+    session_tmp: Option<PathBuf>,
+    /// Contained entry is on: grant the declared sibling checkouts read-only.
+    #[serde(default)]
+    derive_roots: bool,
+}
+
+/// Whether `root` is one of the folders the user allowed.
+fn allowed(approved: &[PathBuf], root: &Path) -> bool {
+    approved
+        .iter()
+        .any(|folder| folder == root || folder.canonicalize().is_ok_and(|folder| folder == root))
 }
 
 fn unavailable(message: &str) -> RestrictedPytestError {
@@ -211,92 +255,10 @@ fn overlay_argv(lower: &str, upper: &Path, work: &Path) -> Vec<String> {
     ]
 }
 
-/// What a directory the walk cannot enumerate does to the walk.
-#[derive(Clone, Copy, PartialEq)]
-enum Unreadable {
-    /// The workspace and the checkout it shares: a root Guard cannot read
-    /// whole is one it cannot promise to hold the credentials of, and the
-    /// launch is refused.
-    Refuse,
-    /// A granted dependency tree: the command is already authorized to run,
-    /// so refusing here would trade the review the grant removes for an
-    /// error. The directory is hidden whole instead, which withholds more
-    /// than naming the files inside it would, never less.
-    Hide,
-}
-
-/// `directory` hidden whole, in place of every mask and every unwalked
-/// directory below it. A mask below it would otherwise be mounted onto a path
-/// the empty directory does not hold, which fails the launch. False once the
-/// masks pass their budget, which a hidden directory counts against as a
-/// named credential does: each one is a mount of its own.
-fn hide(directory: &Path, masks: &mut Vec<(PathBuf, bool)>, pending: &mut Vec<PathBuf>) -> bool {
-    masks.retain(|(path, _)| !path.starts_with(directory));
-    pending.retain(|path| !path.starts_with(directory));
-    masks.push((directory.to_path_buf(), true));
-    masks.len() <= MAX_MASKS
-}
-
-/// Credential files and directories already inside `root`. Each is hidden
-/// behind an empty read-only mount, which also keeps it from being renamed or
-/// deleted. A directory the walk cannot enumerate is handled as `unreadable`
-/// says. `None` when `root` is too large to walk or holds too many.
-fn credential_masks(root: &Path, unreadable: Unreadable) -> Option<Vec<(PathBuf, bool)>> {
-    let credentials: Vec<Regex> = patterns()
-        .iter()
-        .map(|pattern| Regex::new(pattern).ok())
-        .collect::<Option<_>>()?;
-    let mut masks: Vec<(PathBuf, bool)> = Vec::new();
-    let mut pending = vec![root.to_path_buf()];
-    let mut visited = 0usize;
-    let hides = |directory: &Path| unreadable == Unreadable::Hide && directory != root;
-    while let Some(directory) = pending.pop() {
-        let listing = match std::fs::read_dir(&directory) {
-            Ok(listing) => listing,
-            Err(_) if hides(&directory) => {
-                if !hide(&directory, &mut masks, &mut pending) {
-                    return None;
-                }
-                continue;
-            }
-            Err(_) => return None,
-        };
-        for entry in listing {
-            visited += 1;
-            if visited > MAX_ENTRIES {
-                return None;
-            }
-            let named = entry.ok().and_then(|entry| {
-                entry
-                    .file_type()
-                    .ok()
-                    .map(|file_type| (entry.path(), file_type))
-            });
-            let Some((path, file_type)) = named else {
-                if hides(&directory) {
-                    if !hide(&directory, &mut masks, &mut pending) {
-                        return None;
-                    }
-                    break;
-                }
-                return None;
-            };
-            let text = path.to_string_lossy();
-            if credentials.iter().any(|pattern| pattern.is_match(&text)) {
-                if file_type.is_dir() || file_type.is_file() {
-                    masks.push((path, file_type.is_dir()));
-                    if masks.len() > MAX_MASKS {
-                        return None;
-                    }
-                }
-            } else if file_type.is_dir() {
-                pending.push(path);
-            }
-        }
-    }
-    masks.sort();
-    Some(masks)
-}
+#[path = "workspace_linux_masks.rs"]
+mod masks;
+use super::profiles::workspace_profile::links::linked_protected_aliases;
+use masks::{credential_masks, Unreadable};
 
 fn workspace_argv(input: &Input) -> Result<Vec<String>, RestrictedPytestError> {
     let paths = [
@@ -315,20 +277,46 @@ fn workspace_argv(input: &Input) -> Result<Vec<String>, RestrictedPytestError> {
     {
         return Err(invalid());
     }
+    // A Guard home that is the workspace cannot be hidden from a command run
+    // in it, and the sink's write denial is checked only after the run.
+    if input
+        .guard_home
+        .as_deref()
+        .and_then(|guard_home| {
+            crate::contained_entry::guard_home_within(&input.workspace, guard_home)
+        })
+        .is_some_and(|guard_home| guard_home == input.workspace)
+    {
+        return Err(unavailable(
+            "The Guard home is this workspace, so the workspace sandbox cannot hide it.",
+        ));
+    }
     let shared = shared_layers(input)?;
     let backend = trusted_backend_executable(&input.backend_executable)
         .ok_or_else(|| unavailable("The workspace sandbox backend is not trusted."))?;
-    let too_large = || unavailable("The workspace is too large for the workspace sandbox.");
+    // A walk that cannot finish fails the same way whether the tree is too
+    // large or a directory in it cannot be read, so the reason names both.
+    let uninspected =
+        || unavailable("The workspace sandbox could not inspect all of the workspace.");
     let exec_roots: Vec<PathBuf> = input
         .exec_roots
         .iter()
         .filter(|root| !root.starts_with(&input.workspace))
         .cloned()
         .collect();
-    let mut masks = credential_masks(&input.workspace, Unreadable::Refuse).ok_or_else(too_large)?;
+    // A hard link names the same file as the credential it was made from, so
+    // a mask over the credential's own name leaves the link readable. Every
+    // other name is masked as well.
+    let mut link_roots = vec![input.workspace.as_path()];
+    link_roots.extend(shared.as_ref().map(|(linked, _, _)| linked.checkout()));
+    let aliases = linked_protected_aliases(&link_roots)?;
+    let mut masks =
+        credential_masks(&input.workspace, Unreadable::Refuse).ok_or_else(uninspected)?;
+    masks.extend(aliases.into_iter().map(|alias| (alias, false)));
     if let Some((linked, _, _)) = shared {
-        masks
-            .extend(credential_masks(linked.checkout(), Unreadable::Refuse).ok_or_else(too_large)?);
+        masks.extend(
+            credential_masks(linked.checkout(), Unreadable::Refuse).ok_or_else(uninspected)?,
+        );
     }
     // An installed dependency tree is granted whole, because the links a tool
     // directory inside it holds point at the packages beside them. The rest
@@ -343,27 +331,52 @@ fn workspace_argv(input: &Input) -> Result<Vec<String>, RestrictedPytestError> {
         .filter(|root| is_package_tree(root.as_path()) && root.is_dir())
     {
         masks.extend(credential_masks(root, Unreadable::Hide).ok_or_else(|| {
-            unavailable("A granted package tree is too large for the workspace sandbox.")
+            unavailable("The workspace sandbox could not inspect all of a granted package tree.")
         })?);
     }
-    masks.sort();
-    masks.dedup();
-    // A committed, secret-free document those patterns name, which the read
-    // review already opens, is bound read-only over itself instead of being
-    // hidden, so a recursive search can read it and nothing can write,
-    // replace or rename it. Only a file the walk itself masked, outside every
-    // hidden directory, is reopened.
-    let documents: Vec<PathBuf> =
-        crate::pretool::search_scope_tracked::sandbox_readable_documents(&input.workspace)
-            .into_iter()
-            .filter(|document| {
-                masks.contains(&(document.clone(), false))
-                    && !masks
-                        .iter()
-                        .any(|(path, directory)| *directory && document.starts_with(path))
-            })
-            .collect();
-    masks.retain(|(path, directory)| *directory || !documents.contains(path));
+    // The sibling checkouts the workspace's manifests depend on by path are
+    // bound read-only, with any credential file inside them hidden.
+    let derived = if input.derive_roots {
+        super::derived_roots::declared(
+            &input.workspace,
+            input.home.as_deref(),
+            input.guard_home.as_deref(),
+        )
+    } else {
+        Vec::new()
+    };
+    for root in &derived {
+        masks.extend(credential_masks(root, Unreadable::Hide).ok_or_else(|| {
+            unavailable("The workspace sandbox could not inspect all of a derived root.")
+        })?);
+    }
+    // What the user's own prompts named this session, read-only, with any
+    // credential file inside a named directory hidden. A prompt-named
+    // directory too large to search is left out, so the run meets an
+    // ordinary error there. A folder the user allowed is never left out
+    // quietly: the allow stands, so every retry would meet the same missing
+    // mount, and the launch fails with the reason instead.
+    let mut prompted = Vec::new();
+    for root in crate::contained_prompt_reads::rechecked(
+        &input.session_reads,
+        &input.workspace,
+        input.home.as_deref(),
+        input.guard_home.as_deref(),
+    ) {
+        if root.is_dir() {
+            let Some(hidden) = credential_masks(&root, Unreadable::Hide) else {
+                if allowed(&input.approved_reads, &root) {
+                    return Err(unavailable(
+                        "The workspace sandbox could not inspect all of a folder you allowed.",
+                    ));
+                }
+                continue;
+            };
+            masks.extend(hidden);
+        }
+        prompted.push(root);
+    }
+    let (masks, documents) = masks::settle(masks, &input.workspace, input.guard_home.as_deref());
     let mut argv = base_argv(&backend, &exec_roots);
     for file in &input.read_files {
         let regular = std::fs::symlink_metadata(file).is_ok_and(|meta| meta.file_type().is_file());
@@ -381,8 +394,17 @@ fn workspace_argv(input: &Input) -> Result<Vec<String>, RestrictedPytestError> {
         let file = file.to_string_lossy().into_owned();
         argv.extend(["--ro-bind".to_owned(), file.clone(), file]);
     }
+    for root in derived.iter().chain(&prompted) {
+        let root = root.to_string_lossy().into_owned();
+        argv.extend(["--ro-bind".to_owned(), root.clone(), root]);
+    }
     let private = input.private_root.to_string_lossy().into_owned();
     argv.extend(["--bind".to_owned(), private.clone(), private]);
+    if let Some(tmp) = &input.session_tmp {
+        let tmp = crate::contained_session_tmp::checked(tmp).ok_or_else(invalid)?;
+        let tmp = tmp.to_string_lossy().into_owned();
+        argv.extend(["--bind".to_owned(), tmp.clone(), tmp]);
+    }
     if let Some((linked, upper, work)) = shared {
         // The main checkout is readable; only its shared `.git` takes writes,
         // which the overlay check confines to objects, refs and the entry.
@@ -392,26 +414,64 @@ fn workspace_argv(input: &Input) -> Result<Vec<String>, RestrictedPytestError> {
     }
     let workspace = input.workspace.to_string_lossy().into_owned();
     argv.extend(overlay_argv(&workspace, &input.upper, &input.work));
-    for (path, directory) in masks {
-        let path = path.to_string_lossy().into_owned();
-        if directory {
-            argv.extend([
-                "--tmpfs".to_owned(),
-                path.clone(),
-                "--remount-ro".to_owned(),
-                path,
-            ]);
-        } else {
-            argv.extend(["--ro-bind".to_owned(), "/dev/null".to_owned(), path]);
-        }
-    }
-    for document in documents {
-        let document = document.to_string_lossy().into_owned();
-        argv.extend(["--ro-bind".to_owned(), document.clone(), document]);
+    argv.extend(masks::mount_argv(masks, documents));
+    if let Some(broker) = &input.broker {
+        argv.extend(broker_argv(broker, &input.private_root)?);
     }
     argv.extend(["--chdir".to_owned(), workspace, "--".to_owned()]);
+    if let Some(broker) = &input.broker {
+        argv.extend([
+            EGRESS_FORWARDER_IN_BOX.to_owned(),
+            EGRESS_FORWARD_VERB.to_owned(),
+            broker.port.to_string(),
+            broker.socket.to_string_lossy().into_owned(),
+            "--".to_owned(),
+        ]);
+    }
     argv.extend(input.command.iter().cloned());
-    Ok(argv)
+    if !holds_no_host_network(&argv) {
+        return Err(invalid());
+    }
+    masks::fits(&argv)
+        .then_some(argv)
+        .ok_or_else(|| unavailable(masks::TOO_LONG))
+}
+
+/// The self-check before each run (GSB-T066): the box gets its own network
+/// namespace, whose only route out is the broker relay, and nothing before
+/// the command joins it back to the host's.
+pub(super) fn holds_no_host_network(argv: &[String]) -> bool {
+    let options = argv.iter().take_while(|argument| *argument != "--");
+    let mut unshared = false;
+    for option in options {
+        match option.as_str() {
+            "--unshare-all" | "--unshare-net" => unshared = true,
+            "--share-net" => return false,
+            _ => {}
+        }
+    }
+    unshared
+}
+
+/// The relay bound into the box. The socket must sit directly in the
+/// private directory, which the box already has, and the relay must be a
+/// regular file named by its canonical path.
+fn broker_argv(broker: &Broker, private_root: &Path) -> Result<Vec<String>, RestrictedPytestError> {
+    let regular = std::fs::symlink_metadata(&broker.forwarder)
+        .is_ok_and(|metadata| metadata.file_type().is_file());
+    if broker.port == 0
+        || broker.socket.parent() != Some(private_root)
+        || !broker.forwarder.is_absolute()
+        || !regular
+        || broker.forwarder.canonicalize().ok().as_deref() != Some(broker.forwarder.as_path())
+    {
+        return Err(invalid());
+    }
+    Ok(vec![
+        "--ro-bind".to_owned(),
+        broker.forwarder.to_string_lossy().into_owned(),
+        EGRESS_FORWARDER_IN_BOX.to_owned(),
+    ])
 }
 
 /// The linked worktree's shared directory and its overlay layers, when the
@@ -447,9 +507,16 @@ pub fn remove_overlay_root(root: &Path) {
     let _ = fs::remove_dir_all(root);
 }
 
+#[path = "workspace_linux_envelope.rs"]
+mod envelope;
+pub use envelope::{
+    ENVELOPE_BROKER_SOCKET, ENVELOPE_HOOK_SOCKET, ENVELOPE_PROBE, ENVELOPE_TRUST_DIR,
+    STRICT_VM_MARKER,
+};
+
 pub(super) fn evaluate(operation: &str, input: &Value) -> Option<Value> {
     if operation != "workspace_bubblewrap_argv" {
-        return None;
+        return envelope::evaluate(operation, input);
     }
     let result = serde_json::from_value::<Input>(input.clone())
         .map_err(|_| invalid())

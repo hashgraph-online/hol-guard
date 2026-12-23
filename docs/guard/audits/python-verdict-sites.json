@@ -110,16 +110,6 @@
       "note": "Picks the sentence that describes a verdict already rendered; the default is only the text for an unreadable payload."
     },
     {
-      "file": "src/codex_plugin_scanner/guard/hook_review/hook_native_review_approval.py",
-      "func": "pause_native_pre_tool_for_approval",
-      "root": "hook",
-      "reading": "fails-closed",
-      "actions": [
-        "review"
-      ],
-      "note": "Rust renders queue-write failures, with a fixed deny envelope if rendering is unavailable. A contained sink's receipt-only ask keeps the review the native verdict named on a denied answer, so the sink can re-ask the wrapped call."
-    },
-    {
       "file": "src/codex_plugin_scanner/guard/local_clis/local_cli_connector_group.py",
       "func": "_continuation",
       "root": "hook",
@@ -128,16 +118,6 @@
         "allow"
       ],
       "note": "Builds the retry copy for an approval the user already allowed."
-    },
-    {
-      "file": "src/codex_plugin_scanner/guard/cloud_control/server_control_connect_flow.py",
-      "func": "_repair_command_activity_persistence_health",
-      "root": "guard-run",
-      "reading": "health-probe",
-      "actions": [
-        "allow"
-      ],
-      "note": "Writes an ordinary probe row inside a savepoint and rolls it back; it proves the evidence write path and evaluates no policy."
     },
     {
       "file": "src/codex_plugin_scanner/guard/harness_resume.py",
@@ -159,16 +139,6 @@
         "block"
       ],
       "note": "Projects the unidentified-package block when package evaluation was stubbed. The only verdict it writes is block."
-    },
-    {
-      "file": "src/codex_plugin_scanner/guard/mcp_tool_calls.py",
-      "func": "allow_tool_call",
-      "root": "mcp",
-      "reading": "renders-native",
-      "actions": [
-        "allow"
-      ],
-      "note": "Files the policy row and receipt for a call the native route already allowed; `policy_action` is the caller's native action."
     },
     {
       "file": "src/codex_plugin_scanner/guard/native_package_evaluation_compose.py",
@@ -264,17 +234,6 @@
         "block"
       ],
       "note": "Decodes a signed one-time cloud decision."
-    },
-    {
-      "file": "src/codex_plugin_scanner/guard/runtime/extension_directory_operations.py",
-      "func": "_default_action",
-      "root": "none",
-      "reading": "presentation",
-      "actions": [
-        "block",
-        "review"
-      ],
-      "note": "Describes what an extension rule does for `scripts/export_extension_directory.py`; nothing in the runtime calls it."
     },
     {
       "file": "src/codex_plugin_scanner/guard/runtime/local_cli_commands.py",

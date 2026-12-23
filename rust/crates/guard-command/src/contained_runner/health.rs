@@ -10,7 +10,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
 
-use super::common::{file_sha256, framed_digest, sha256_hex};
+use super::common::{framed_digest, sha256_hex};
 use super::contract::{
     is_sha256, Attestation, Backend, Policy, Request, CONTAINMENT_POLICY_VERSION,
     CONTAINMENT_SCHEMA_VERSION,
@@ -196,6 +196,39 @@ fn resident_fingerprint() -> String {
     )
 }
 
+/// Some distributions ship both `true` paths as symlinks to `gnutrue`.
+/// Try only fixed paths, never a link target or a PATH lookup.
+#[cfg(target_os = "linux")]
+fn linux_probe_executable<'a>(
+    candidates: &[&'a str],
+    trusted_uid: u32,
+) -> Result<(&'a str, String), String> {
+    use std::os::unix::fs::MetadataExt;
+
+    for &candidate in candidates {
+        let path = Path::new(candidate);
+        let file = match super::common::open_nofollow(path) {
+            Ok(file) => file,
+            Err(error)
+                if error.kind() == std::io::ErrorKind::NotFound
+                    || error.raw_os_error() == Some(libc::ELOOP) =>
+            {
+                continue
+            }
+            Err(error) => return Err(error.to_string()),
+        };
+        let digest = super::common::hash_open_executable(path, file, |metadata| {
+            let mode = metadata.mode();
+            if metadata.uid() != trusted_uid || mode & 0o7022 != 0 || mode & 0o111 == 0 {
+                return Err("untrusted containment probe executable".to_owned());
+            }
+            Ok(())
+        })?;
+        return Ok((candidate, digest));
+    }
+    Err("containment probe executable is unavailable".to_owned())
+}
+
 /// Run a fresh execution-owned backend probe in this resident process.
 pub(crate) fn probe_containment_health(fingerprint: &str) -> Result<HealthEvidence, String> {
     if !is_sha256(fingerprint) {
@@ -210,10 +243,20 @@ pub(crate) fn probe_containment_health(fingerprint: &str) -> Result<HealthEviden
             false,
         ));
     }
-    let executable = ["/usr/bin/true", "/bin/true"]
-        .into_iter()
-        .find(|path| Path::new(path).is_file())
-        .ok_or_else(|| "containment probe executable is unavailable".to_owned())?;
+    #[cfg(target_os = "linux")]
+    let (executable, digest) =
+        linux_probe_executable(&["/usr/bin/true", "/bin/true", "/usr/bin/gnutrue"], 0)?;
+    #[cfg(not(target_os = "linux"))]
+    let (executable, digest) = {
+        let executable = ["/usr/bin/true", "/bin/true"]
+            .into_iter()
+            .find(|path| Path::new(path).is_file())
+            .ok_or_else(|| "containment probe executable is unavailable".to_owned())?;
+        (
+            executable,
+            super::common::file_sha256(Path::new(executable))?,
+        )
+    };
     let workspace = TempRoot::create("guard-containment-probe-")?;
     let canonical = std::fs::canonicalize(&workspace.0).map_err(|error| error.to_string())?;
     let canonical = canonical.to_string_lossy().into_owned();
@@ -224,7 +267,7 @@ pub(crate) fn probe_containment_health(fingerprint: &str) -> Result<HealthEviden
         Policy::new(&canonical)?,
         Vec::new(),
         &sha256_hex(b"guard-containment-health-probe-v1"),
-        &file_sha256(Path::new(executable))?,
+        &digest,
         "health-probe",
     )?;
     let result = execute_contained(&request, 5.0)?;
@@ -263,4 +306,66 @@ pub(crate) fn current_health() -> Result<(HealthEvidence, String), String> {
         return Err(format!("containment health incompatible: {error}"));
     }
     Ok((health, fingerprint))
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod linux_probe_tests {
+    use std::fs;
+    use std::os::unix::fs::{symlink, MetadataExt, PermissionsExt};
+
+    use super::super::vector_support::Workspace;
+    use super::{linux_probe_executable, sha256_hex};
+
+    #[test]
+    fn skips_aliases_without_following_their_targets() {
+        let workspace = Workspace::new();
+        let first = workspace.expand("{ws}/first");
+        let second = workspace.expand("{ws}/second");
+        let fallback = workspace.expand("{ws}/fallback");
+        let uid = fs::metadata(&workspace.path).unwrap().uid();
+        fs::write(&fallback, b"regular").unwrap();
+        fs::set_permissions(&fallback, fs::Permissions::from_mode(0o755)).unwrap();
+        symlink(&fallback, &first).unwrap();
+        symlink(&fallback, &second).unwrap();
+
+        assert!(linux_probe_executable(&[&first, &second], uid).is_err());
+        assert_eq!(
+            linux_probe_executable(&[&first, &second, &fallback], uid).unwrap(),
+            (fallback.as_str(), sha256_hex(b"regular"))
+        );
+        fs::remove_file(&first).unwrap();
+        fs::remove_file(&second).unwrap();
+        symlink(&first, &second).unwrap();
+        assert_eq!(
+            linux_probe_executable(&[&first, &second, &fallback], uid)
+                .unwrap()
+                .0,
+            fallback
+        );
+    }
+
+    #[test]
+    fn prefers_regular_true_and_fails_closed_on_untrusted_files() {
+        let workspace = Workspace::new();
+        let first = workspace.expand("{ws}/first");
+        let fallback = workspace.expand("{ws}/fallback");
+        let uid = fs::metadata(&workspace.path).unwrap().uid();
+        for path in [&first, &fallback] {
+            fs::write(path, b"probe").unwrap();
+            fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let candidates = [first.as_str(), fallback.as_str()];
+        assert_eq!(linux_probe_executable(&candidates, uid).unwrap().0, first);
+        assert!(linux_probe_executable(&candidates, uid.wrapping_add(1)).is_err());
+        for mode in [0o644, 0o775, 0o757, 0o4755, 0o2755, 0o1755] {
+            fs::set_permissions(&first, fs::Permissions::from_mode(mode)).unwrap();
+            assert!(
+                linux_probe_executable(&candidates, uid).is_err(),
+                "mode {mode:o}"
+            );
+        }
+        fs::remove_file(&first).unwrap();
+        fs::create_dir(&first).unwrap();
+        assert!(linux_probe_executable(&candidates, uid).is_err());
+    }
 }

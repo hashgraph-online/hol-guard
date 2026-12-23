@@ -127,6 +127,14 @@ pub(crate) fn evaluate(request: &GuardStoreRequestV1) -> StoreResult<(Value, Opt
     evaluate_with_owner(request, None)
 }
 
+/// Settle what the call staged for after its commit: the approval backfill
+/// mark and the shell shim's host receipts, kept only when `committed`.
+fn settle_staged(committed: bool) {
+    guard_store_approval_backfill::settle(committed);
+    #[cfg(unix)]
+    crate::shell_receipt::settle(committed);
+}
+
 /// Run one call and say whether its write committed, even when it fails.
 ///
 /// The outbox generation is read after the commit, so a call can fail with its
@@ -324,6 +332,7 @@ fn evaluate_mode(
         Kind::Snapshot => connection.execute_batch("BEGIN")?,
         Kind::Read => {}
     }
+    settle_staged(false);
     let outcome = if let Some(payload) = skipped_payload {
         Ok(payload)
     } else {
@@ -345,7 +354,7 @@ fn evaluate_mode(
             if kind != Kind::Read {
                 let _ = connection.execute_batch("ROLLBACK");
             }
-            guard_store_approval_backfill::settle(false);
+            settle_staged(false);
             return Err(error);
         }
     };
@@ -358,10 +367,11 @@ fn evaluate_mode(
         }
     }
     if kind == Kind::Snapshot {
+        settle_staged(false);
         connection.execute_batch("ROLLBACK")?;
     } else {
         let committed = finalize_and_commit(&connection, writes);
-        guard_store_approval_backfill::settle(committed.is_ok());
+        settle_staged(committed.is_ok());
         committed?;
         *committed_write |= writes;
     }
@@ -381,6 +391,9 @@ fn evaluate_mode(
                     call.as_deref(),
                     reason_code.as_deref(),
                 );
+                if let Some(live) = &delegated.live {
+                    live.asked_by_daemon();
+                }
             }
             if let Some((request_id, name)) = delegated.connector_notice(&payload) {
                 crate::hook_direct_evidence::notice::raise_connector(

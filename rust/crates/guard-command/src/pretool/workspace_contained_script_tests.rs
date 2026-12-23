@@ -43,7 +43,7 @@ impl Scratch {
             extraction_provenance: "pre-tool-generic".into(),
         })
         .unwrap();
-        outside_script(&model.segments[0], &self.workspace()).map(|(_, path)| path)
+        outside_script(model.segments.first()?, &self.workspace()).map(|(_, path)| path)
     }
 
     fn message_grant(&self, command: &str) -> Option<PathBuf> {
@@ -365,3 +365,106 @@ fn a_commit_message_file_outside_the_workspace_is_granted_alone() {
         );
     }
 }
+
+#[test]
+fn a_clean_shell_script_outside_the_workspace_is_granted() {
+    let scratch = Scratch::new();
+    let script = scratch.write("scratch/check.sh", "#!/bin/sh\nset -e\nls\ngit status\n");
+    let canonical = script.canonicalize().unwrap();
+    for command in [
+        format!("bash {}", script.display()),
+        format!("sh -eu {} --flag", script.display()),
+        format!("dash -o pipefail -- {}", script.display()),
+    ] {
+        assert_eq!(
+            scratch.grant(&command),
+            Some(canonical.clone()),
+            "{command}"
+        );
+    }
+}
+
+#[test]
+fn a_shell_script_with_reach_or_extra_input_is_not_granted() {
+    let scratch = Scratch::new();
+    let clean = scratch.write("scratch/check.sh", "#!/bin/sh\nls\n");
+    let network = scratch.write("scratch/net.sh", "#!/bin/sh\necho x | nc x.invalid 80\n");
+    let inside = scratch.write("workspace/check.sh", "#!/bin/sh\nls\n");
+    for command in [
+        format!("bash {}", network.display()),
+        format!("bash {}", inside.display()),
+        format!("zsh {}", clean.display()),
+        format!("bash -l {}", clean.display()),
+        format!("bash -o errexit {}", clean.display()),
+        format!("bash -c {}", clean.display()),
+        format!("bash - {}", clean.display()),
+    ] {
+        assert_eq!(scratch.grant(&command), None, "{command}");
+    }
+}
+
+#[test]
+fn a_shell_script_handing_network_code_to_an_interpreter_is_not_granted() {
+    let scratch = Scratch::new();
+    let local = scratch.write(
+        "scratch/local.sh",
+        "#!/bin/sh\npython3 -c 'import json; print(json.dumps(1))'\nnode -e 'console.log(1)'\n",
+    );
+    assert!(scratch
+        .grant(&format!("bash {}", local.display()))
+        .is_some());
+    for (name, body) in [
+        (
+            "py.sh",
+            "#!/bin/sh\npython3 -c 'import urllib.request; urllib.request.urlopen(\"https://x.invalid\")'\n",
+        ),
+        (
+            "heredoc.sh",
+            "#!/bin/sh\npython3 - <<'PY'\nimport socket\nsocket.create_connection((\"x.invalid\", 80))\nPY\n",
+        ),
+        ("node.sh", "#!/bin/sh\nnode -e 'fetch(\"https://x.invalid\")'\n"),
+        ("perl.sh", "#!/bin/sh\nperl -e 'print 1'\n"),
+        ("ruby.sh", "#!/bin/sh\n/usr/bin/ruby -e 'puts 1'\n"),
+        // A versioned interpreter name is the interpreter.
+        ("ruby31.sh", "#!/bin/sh\nruby3.1 -e 'puts 1'\n"),
+        // The shell drops these backslashes before node reads the code.
+        (
+            "node-escaped.sh",
+            "#!/bin/sh\nnode -e \"const h=require(\\\"https\\\")\"\n",
+        ),
+        // A client named right after a comment marker is still named.
+        ("comment.sh", "#!/bin/sh\n#curl https://x.invalid\nls\n"),
+        // A read of a credential-named file keeps the review it earns.
+        ("token.sh", "#!/bin/sh\ncat brand-github-token.txt\n"),
+        // The shell joins adjacent quoted fragments and continued lines.
+        ("split-token.sh", "#!/bin/sh\ncat brand-github-to''ken.txt\n"),
+        ("continued.sh", "#!/bin/sh\ncu\\\nrl x.invalid\n"),
+        ("split-py.sh", "#!/bin/sh\npython3 -c 'im''port socket'\n"),
+        ("cluster-py.sh", "#!/bin/sh\npython3 -Ic 'x=1;im''port socket'\n"),
+    ] {
+        let script = scratch.write(&format!("scratch/{name}"), body);
+        assert_eq!(scratch.grant(&format!("bash {}", script.display())), None, "{name}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_shell_script_that_is_not_a_plain_file_is_not_read() {
+    let scratch = Scratch::new();
+    let target = scratch.write("scratch/target.sh", "#!/bin/sh\nls\n");
+    let linked = target.with_file_name("linked.sh");
+    std::os::unix::fs::symlink(&target, &linked).unwrap();
+    let hard = target.with_file_name("hard.sh");
+    std::fs::hard_link(&target, &hard).unwrap();
+    for script in [&linked, &hard] {
+        assert_eq!(
+            scratch.grant(&format!("bash {}", script.display())),
+            None,
+            "{}",
+            script.display()
+        );
+    }
+}
+
+#[path = "workspace_contained_shell_script_tests.rs"]
+mod shell_script;

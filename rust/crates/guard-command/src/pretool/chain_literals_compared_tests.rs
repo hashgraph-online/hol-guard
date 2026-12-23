@@ -181,7 +181,7 @@ fn a_test_this_slot_does_not_read_keeps_the_substitution_opaque() {
         "{ [ -n \"$(git status --porcelain)\" ]; } && echo dirty",
         "cat \"$(git status --porcelain)\"",
         // Something ahead steers what the inner command reads.
-        "cd /tmp && [ -n \"$(git status --porcelain)\" ] && echo dirty",
+        "pwd && cd /tmp && [ -n \"$(git status --porcelain)\" ] && echo dirty",
         "GIT_DIR=/tmp/other; [ -n \"$(git status --porcelain)\" ] && echo dirty",
         "alias git=rm; [ -n \"$(git status --porcelain)\" ] && echo dirty",
         // The test runs again in a loop after something steers it.

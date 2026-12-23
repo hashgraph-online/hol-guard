@@ -242,6 +242,10 @@ pub(crate) fn join(home: &Path, body: &Value) -> (u16, Value) {
     if let Err(answer) = gate(home) {
         return answer;
     }
+    join_enabled(home, body)
+}
+
+pub(super) fn join_enabled(home: &Path, body: &Value) -> (u16, Value) {
     let _state_lock = NETWORK_STATE_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -319,11 +323,20 @@ pub(crate) fn join(home: &Path, body: &Value) -> (u16, Value) {
         return (403, json!({"error":"invite_signature_invalid"}));
     }
     let mut state = load(home);
-    if state
+    if let Some(existing) = state
         .networks
         .iter()
-        .any(|network| network.network_id == network_id)
+        .find(|network| network.network_id == network_id)
     {
+        if existing.owner_public_key.as_ref() != Some(&owner_public_key) {
+            return (403, json!({"error":"owner_fingerprint_mismatch"}));
+        }
+        #[cfg(feature = "agent_network_mls")]
+        if !super::mls_lifecycle::restore_group(&state, &network_id)
+            .is_ok_and(|group| group.require_active().is_ok())
+        {
+            return (409, json!({"error":"network_membership_unavailable"}));
+        }
         return (
             202,
             json!({"network_id":network_id,"deduplicated":true,"state":"joined","plaintext":false}),
@@ -381,12 +394,13 @@ pub(crate) fn join(home: &Path, body: &Value) -> (u16, Value) {
     });
     #[cfg(feature = "agent_network_mls")]
     if let Err(answer) = crate::agent_network_local::join_material(
+        home,
         &mut state,
         &network_id,
         &invite_id,
         &mls_welcome,
         &mls_ratchet_tree,
-        &mls_material_signature,
+        (&mls_material_signature, body.get("reply_route")),
     ) {
         return answer;
     }

@@ -108,13 +108,25 @@ fn windows_recovery(home: &str, verb: &str) -> String {
 }
 
 /// The signed confirmation page for `driver` and `harness`.
+#[cfg(test)]
 pub(crate) fn connect_link(
     guard_home: &Path,
     driver: &Driver,
     harness: &str,
 ) -> Result<String, LinkGap> {
+    pinned_connect_link(guard_home, driver, harness, None)
+}
+
+/// [`connect_link`] for a page that pins `version` instead of the version
+/// Guard ships with; the link's session can pin only that version.
+pub(crate) fn pinned_connect_link(
+    guard_home: &Path,
+    driver: &Driver,
+    harness: &str,
+    version: Option<&str>,
+) -> Result<String, LinkGap> {
     let daemon = local_service_url(guard_home)?;
-    link_for_service(guard_home, &daemon, driver, harness)
+    pinned_link_for_service(guard_home, &daemon, driver, harness, version)
 }
 
 /// The link through the approval-center locator alone, for prompt-time
@@ -136,16 +148,27 @@ pub(crate) fn link_for_service(
     driver: &Driver,
     harness: &str,
 ) -> Result<String, LinkGap> {
+    pinned_link_for_service(guard_home, daemon, driver, harness, None)
+}
+
+fn pinned_link_for_service(
+    guard_home: &Path,
+    daemon: &str,
+    driver: &Driver,
+    harness: &str,
+    version: Option<&str>,
+) -> Result<String, LinkGap> {
     let token = crate::daemon_policy_authority::load_guard_daemon_auth_token(guard_home)
         .ok_or(LinkGap::NoSigningKey)?;
     let page = format!(
         "{}{}",
         daemon.trim_end_matches('/'),
-        connect_page_path(driver, harness)
+        connect_page_path(driver, harness, version)
     );
     let now = crate::native_review_link::now_micros().ok_or(LinkGap::Unsigned)?;
     let load = || Some(token.clone());
-    let bindings = [("driver", driver.id), ("harness", harness)];
+    let mut bindings = vec![("driver", driver.id), ("harness", harness)];
+    bindings.extend(version.map(|version| ("driver_version", version)));
     match signed_bound_page_url(&page, BROWSER_CONNECT_SURFACE, &bindings, load, now) {
         RepairPage::Signed(url) => Ok(url),
         RepairPage::Absent | RepairPage::Unreproducible => Err(LinkGap::Unsigned),

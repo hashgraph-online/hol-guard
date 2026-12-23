@@ -25,6 +25,7 @@ fn count(raised: i64, allowed: i64, denied: i64) -> SiteCount {
         raised,
         allowed,
         denied,
+        expired: 0,
     }
 }
 

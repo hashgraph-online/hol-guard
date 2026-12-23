@@ -38,6 +38,8 @@ const MAX_HANDLER_LIST_ITEMS: usize = 4_096;
 pub(super) mod cloud_connect;
 #[path = "daemon_edge_context_assistance.rs"]
 pub(super) mod context_assistance;
+#[path = "daemon_edge_effects.rs"]
+mod effects;
 #[path = "daemon_edge_gate.rs"]
 mod gate;
 #[path = "daemon_edge_gate_config.rs"]
@@ -46,6 +48,8 @@ mod gate_config;
 pub(super) mod headless;
 #[path = "daemon_edge_policy_write.rs"]
 pub(super) mod policy_write;
+#[path = "daemon_edge_presence.rs"]
+mod presence;
 #[path = "daemon_edge_protection_repair.rs"]
 mod protection_repair;
 pub(in crate::daemon_edge) use protection_repair::record_diagnostic;
@@ -96,6 +100,7 @@ pub(super) fn respond(
                 | "/v1/agent-network/agents"
                 | "/v1/agent-network/recovery"
                 | "/v1/agent-network/key-package"
+                | "/v1/agent-network/invite-preview"
                 | "/v1/agent-network/members"
                 | "/v1/agent-network/members/remove"
                 | "/v1/agent-network/commits"
@@ -144,6 +149,8 @@ pub(super) fn respond(
         reads.report_activity();
         let answer = if request.path.ends_with("/networks") {
             crate::agent_network_local::create(config.guard_home(), &payload)
+        } else if request.path == "/v1/agent-network/invite-preview" {
+            crate::agent_network_local::preview_invite(config.guard_home(), &payload)
         } else if request.path == "/v1/agent-network/key-package" {
             crate::agent_network_local::key_package(config.guard_home())
         } else if request.path == "/v1/agent-network/members" {
@@ -293,6 +300,24 @@ pub(super) fn respond(
         let (status, body, no_store) =
             route_calls::respond(args, &payload, route_calls::extension_control(config))?;
         return Some((status, body, caller.cors_origin, no_store));
+    }
+    if request.method == "POST" && effects::writes(request.path) {
+        let caller = authorize_write(request, &config.token)?;
+        let payload = read_body!(json_payload(request, body), caller.cors_origin.clone());
+        reads.report_activity();
+        // The gate may have run, so the edge answers and never relays.
+        let (status, body) =
+            effects::post(request.path, &payload, config, reads).unwrap_or((DROPPED, Value::Null));
+        return Some((status, body, caller.cors_origin, true));
+    }
+    if request.method == "POST" && presence::writes(request.path) {
+        let caller = authorize_write(request, &config.token)?;
+        let payload = read_body!(json_payload(request, body), caller.cors_origin.clone());
+        reads.report_activity();
+        // The gate may have run, so the edge answers and never relays.
+        let (status, body) =
+            presence::post(request.path, &payload, config, reads).unwrap_or((DROPPED, Value::Null));
+        return Some((status, body, caller.cors_origin, true));
     }
     if request.method == "POST" && context_assistance::writes(request.path) {
         let caller = authorize_write(request, &config.token)?;
@@ -553,6 +578,9 @@ fn dashboard_network_payload_allowed(path: &str, body: &Value) -> bool {
         }
         "/v1/agent-network/broker/intent" => exact_fields(&["intent_id", "quote_id"]),
         "/v1/agent-network/connect-relay" => exact_fields(&["pairing_code"]),
+        "/v1/agent-network/broker/register" if body.get("list_owned").is_some() => {
+            exact_fields(&["list_owned", "offset"])
+        }
         "/v1/agent-network/broker/register" if body.get("link_existing_uaid").is_some() => {
             exact_fields(&[
                 "intent_id",
@@ -571,6 +599,41 @@ fn dashboard_network_payload_allowed(path: &str, body: &Value) -> bool {
         "/v1/agent-network/broker/registration" if body.get("legacy_runtime_id").is_some() => {
             exact_fields(&["legacy_runtime_id"])
         }
+        "/v1/agent-network/broker/pair" if body.get("profile_version") == Some(&json!(1)) => {
+            match body["action"].as_str() {
+                Some("list") => exact_fields(&["profile_version", "action"]),
+                Some("setup") => exact_fields(&["profile_version", "action", "scope", "name"]),
+                Some("create") => {
+                    exact_fields(&["profile_version", "action", "scope", "name", "request_id"])
+                }
+                Some("default" | "request_device" | "review_devices") => {
+                    exact_fields(&["profile_version", "action", "scope", "profile_id"])
+                }
+                Some("approve_device" | "deny_device") => exact_fields(&[
+                    "profile_version",
+                    "action",
+                    "scope",
+                    "profile_id",
+                    "request_id",
+                ]),
+                Some("remove_device") => exact_fields(&[
+                    "profile_version",
+                    "action",
+                    "scope",
+                    "profile_id",
+                    "device_id",
+                ]),
+                Some("rename") => exact_fields(&[
+                    "profile_version",
+                    "action",
+                    "scope",
+                    "profile_id",
+                    "expected_name",
+                    "name",
+                ]),
+                _ => false,
+            }
+        }
         "/v1/agent-network/broker/pair" if body.get("agent_ref").is_some() => {
             exact_fields(&["intent_id", "runtime_id", "agent_ref"])
         }
@@ -584,6 +647,9 @@ fn dashboard_network_payload_allowed(path: &str, body: &Value) -> bool {
                     .pointer("/binding/content_class")
                     .and_then(Value::as_str)
                     == Some("encrypted_context")
+        }
+        _ if path.starts_with("/v1/agent-network/hooks/effect/") => {
+            path.ends_with("/cancel") && exact_fields(&[])
         }
         _ if path.starts_with("/v1/agent-network/work/") => {
             matches!(
@@ -628,6 +694,26 @@ fn dashboard_broker_requests_keep_paid_and_link_payloads_separate() {
         ),
         (
             "/v1/agent-network/broker/pair",
+            json!({"profile_version":1,"action":"list"}),
+            json!({"profile_version":1,"action":"list","owner_key":"key"}),
+        ),
+        (
+            "/v1/agent-network/broker/pair",
+            json!({"profile_version":1,"action":"setup","scope":"current","name":"River"}),
+            json!({"profile_version":1,"action":"setup","profile_id":"id","name":"River"}),
+        ),
+        (
+            "/v1/agent-network/broker/pair",
+            json!({"profile_version":1,"action":"approve_device","scope":"current","profile_id":"id","request_id":"request"}),
+            json!({"profile_version":1,"action":"approve_device","scope":"current","profile_id":"id","machine_id":"machine"}),
+        ),
+        (
+            "/v1/agent-network/broker/pair",
+            json!({"profile_version":1,"action":"rename","scope":"current","profile_id":"id","expected_name":"River","name":"Studio"}),
+            json!({"profile_version":1,"action":"rename","scope":"current","profile_id":"id","name":"Studio"}),
+        ),
+        (
+            "/v1/agent-network/broker/pair",
             json!({"intent_id":"intent","runtime_id":"id"}),
             json!({"legacy_runtime_id":"id"}),
         ),
@@ -650,6 +736,16 @@ fn dashboard_broker_requests_keep_paid_and_link_payloads_separate() {
 #[cfg(test)]
 #[test]
 fn agent_network_dashboard_cannot_use_general_encryption_or_hook_effects() {
+    let cancel = format!("/v1/agent-network/hooks/effect/{}/cancel", "a".repeat(64));
+    assert!(dashboard_network_payload_allowed(&cancel, &json!({})));
+    assert!(!dashboard_network_payload_allowed(
+        &cancel,
+        &json!({"force":true})
+    ));
+    assert!(!dashboard_network_payload_allowed(
+        &cancel.replace("cancel", "submit"),
+        &json!({})
+    ));
     let encrypt = "/v1/agent-network/encrypt";
     let hook = "/v1/agent-network/hooks/effect";
     let intent = "/v1/agent-network/broker/intent";
@@ -784,7 +880,7 @@ fn control_post(
         return Some((status, body, caller.cors_origin, false));
     }
     if request.path == "/v1/protection/repair" {
-        let (status, body) = protection_repair::protection_repair(&payload, config, port)?;
+        let (status, body) = protection_repair::protection_repair(&payload, config, reads, port)?;
         return Some((status, body, caller.cors_origin, false));
     }
     if let Some(answer) = headless::post(request.path, &payload, config, args) {

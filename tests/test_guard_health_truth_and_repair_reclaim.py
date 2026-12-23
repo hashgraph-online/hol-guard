@@ -9,7 +9,6 @@ from pathlib import Path
 from unittest.mock import patch
 
 from codex_plugin_scanner.guard.cli.approval_commands import run_approval_command
-from codex_plugin_scanner.guard.models import GuardRuntimeRegistration
 from codex_plugin_scanner.guard.routes.repair_calls import daemon_registration
 from codex_plugin_scanner.guard.runtime import containment_health
 from codex_plugin_scanner.guard.store import GuardStore
@@ -76,11 +75,12 @@ def test_daemon_registration_reclaims_same_port_predecessor_and_leaves_live_othe
         encoding="utf-8",
     )
     # 1) Foreign row on the SAME port is guaranteed dead predecessor -> reclaimed.
-    store.try_touch_runtime_state(
+    store.upsert_runtime_state(
         session_id="dead-predecessor-1",
+        daemon_host="127.0.0.1",
+        daemon_port=5475,
+        started_at=now,
         last_heartbeat_at=now,
-        timeout_seconds=1.0,
-        registration=GuardRuntimeRegistration(daemon_host="127.0.0.1", daemon_port=5475, started_at=now),
     )
     reclaimed = daemon_registration(store, {"port": 5475})
     assert reclaimed == {"session_id": "serving-session-2", "expected": "serving-session-2"}

@@ -13,9 +13,72 @@
 /// [`crate::parser_segments::arithmetic_close`] reads it once each
 /// substitution inside is a [`clock_reading`].
 pub(super) fn clock_arithmetic_close(chars: &[char], start: usize) -> Option<usize> {
+    reading_arithmetic_close(chars, start, &clock_reading).map(|(close, _)| close)
+}
+
+/// The index of the second `)` closing the `$((` at `start` when every
+/// substitution inside is a clock reading or a count `prints_a_number` reads.
+/// `date` joins `programs` for a clock reading; a count's programs are named
+/// in its text and join through `named`, like any substitution's.
+pub(super) fn number_arithmetic_close(
+    chars: &[char],
+    start: usize,
+    programs: &mut std::collections::BTreeSet<String>,
+    named: impl Fn(&str) -> Option<Vec<String>>,
+) -> Option<usize> {
+    if let Some(close) = clock_arithmetic_close(chars, start) {
+        programs.insert("date".to_owned());
+        return Some(close);
+    }
+    let (close, counts) =
+        reading_arithmetic_close(chars, start, &super::arithmetic_value::prints_a_number)?;
+    if reads_a_name(&chars[start + 3..close]) {
+        return None;
+    }
+    for count in counts {
+        programs.extend(named(&count)?);
+    }
+    Some(close)
+}
+
+/// Whether an arithmetic body over counts reads a name outside its
+/// substitutions. Bash evaluates the text a name holds, and a subscript in
+/// it runs its own substitutions: with `x='a[$(id)]'` inherited,
+/// `$(( $(nproc) + x ))` runs `id`. The name checks read only arithmetic
+/// the shell closes on its own, so a count's arithmetic refuses any name.
+/// Digits glued to letters, as in `0x1f` or `16#ff`, name nothing.
+fn reads_a_name(body: &[char]) -> bool {
+    let mut index = 0;
+    while let Some(&character) = body.get(index) {
+        if character == '$' && body.get(index + 1) == Some(&'(') {
+            match body[index + 2..].iter().position(|value| *value == ')') {
+                Some(offset) => index += offset + 3,
+                None => return true,
+            }
+            continue;
+        }
+        let glued = index > 0
+            && (body[index - 1].is_ascii_alphanumeric() || matches!(body[index - 1], '_' | '#'));
+        if (character.is_ascii_alphabetic() || character == '_') && !glued {
+            return true;
+        }
+        index += 1;
+    }
+    false
+}
+
+/// The index of the second `)` closing the `$((` at `start` and the text of
+/// each substitution inside it, when every one of them `reads` as a command
+/// whose output is only a number. The arithmetic then evaluates a number,
+/// and the substitutions run only the programs their text names.
+pub(super) fn reading_arithmetic_close(
+    chars: &[char],
+    start: usize,
+    reads: &dyn Fn(&str) -> bool,
+) -> Option<(usize, Vec<String>)> {
+    let mut inners = Vec::new();
     let mut replaced = Vec::with_capacity(chars.len() - start);
     let mut origin = Vec::with_capacity(chars.len() - start);
-    let mut read_a_clock = false;
     // Parentheses open outside the clock readings. The scan ends where the
     // arithmetic at `start` closes, so a later substitution in the same text
     // is read by the scan that reaches it, not refused here.
@@ -31,10 +94,10 @@ pub(super) fn clock_arithmetic_close(chars: &[char], start: usize) -> Option<usi
                 .position(|value| *value == ')')
                 .map(|offset| index + 2 + offset)?;
             let inner: String = chars[index + 2..close].iter().collect();
-            if !clock_reading(&inner) {
+            if !reads(&inner) {
                 return None;
             }
-            read_a_clock = true;
+            inners.push(inner);
             replaced.push('1');
             origin.push(close);
             index = close + 1;
@@ -54,14 +117,15 @@ pub(super) fn clock_arithmetic_close(chars: &[char], start: usize) -> Option<usi
             _ => {}
         }
     }
-    if !read_a_clock {
+    if inners.is_empty() {
         return None;
     }
     let close = crate::parser_segments::arithmetic_close(&replaced, 0)?;
-    origin.get(close).copied()
+    origin.get(close).map(|&close| (close, inners))
 }
 
-/// The text with each arithmetic over the clock read as the number it prints.
+/// The text with each arithmetic over the clock or a count read as the number
+/// it prints.
 ///
 /// The word scans split at parentheses, so the `$(` that opens the clock
 /// reading in `$(( $(date +%s) + 60 ))` read as a command word the text builds
@@ -77,8 +141,8 @@ pub(crate) fn without_clock_arithmetic(text: &str) -> String {
             && chars.get(index + 1) == Some(&'(')
             && chars.get(index + 2) == Some(&'(');
         if opens && crate::parser_segments::arithmetic_close(&chars, index).is_none() {
-            if let Some(close) = clock_arithmetic_close(&chars, index)
-                .filter(|close| only_clock_expansions(&chars[index + 3..*close]))
+            if let Some((close, _)) = reading_arithmetic_close(&chars, index, &number_reading)
+                .filter(|(close, _)| only_clock_expansions(&chars[index + 3..*close]))
             {
                 out.push('1');
                 index = close + 1;
@@ -104,6 +168,10 @@ pub(crate) fn without_clock_arithmetic(text: &str) -> String {
 /// a program's name as in `python$((3))`, still reads as a word built at run
 /// time, and a name the body reads, bare or expanded, is spelled `$name` so
 /// it is still seen where its value goes.
+///
+/// `n=$((n+1))` assigns a number and starts nothing, so there the body is
+/// kept as one word with the assignment. Split at its blanks, `$n+1` stood
+/// where a program goes, and every loop that steps a counter blocked.
 /// An expansion `arithmetic_close` does not close, such as one holding a
 /// substitution or a quote, is left as written.
 pub(crate) fn without_arithmetic_brackets(text: &str) -> String {
@@ -118,7 +186,8 @@ pub(crate) fn without_arithmetic_brackets(text: &str) -> String {
             .then(|| crate::parser_segments::arithmetic_close(&chars, index))
             .flatten()
         {
-            out.push_str("$  ");
+            let value = opens_an_assigned_value(&out);
+            out.push_str(if value { "" } else { "$  " });
             let body = &chars[index + 3..close - 1];
             for (position, &character) in body.iter().enumerate() {
                 // A bare name reads the value it holds, so it is spelled as
@@ -132,13 +201,13 @@ pub(crate) fn without_arithmetic_brackets(text: &str) -> String {
                 {
                     out.push('$');
                 }
-                out.push(if "()|&<>".contains(character) {
-                    ' '
-                } else {
-                    character
-                });
+                if !"()|&<>".contains(character) && !character.is_whitespace() {
+                    out.push(character);
+                } else if !value {
+                    out.push(' ');
+                }
             }
-            out.push_str("  ");
+            out.push_str(if value { "" } else { "  " });
             index = close + 1;
             continue;
         }
@@ -148,7 +217,22 @@ pub(crate) fn without_arithmetic_brackets(text: &str) -> String {
     out
 }
 
-/// Whether every `$` in an arithmetic body opens a clock reading.
+/// Whether the text read so far ends in `NAME=` or `NAME="` that opens a word.
+fn opens_an_assigned_value(text: &str) -> bool {
+    let Some(before) = text.strip_suffix('"').unwrap_or(text).strip_suffix('=') else {
+        return false;
+    };
+    let named = |character: char| character.is_ascii_alphanumeric() || character == '_';
+    let rest = before.trim_end_matches(named);
+    !before[rest.len()..].starts_with(|character: char| character.is_ascii_digit())
+        && rest.len() < before.len()
+        && rest
+            .chars()
+            .next_back()
+            .is_none_or(|character| character.is_whitespace() || ";&|(".contains(character))
+}
+
+/// Whether every `$` in an arithmetic body opens a clock reading or a count.
 fn only_clock_expansions(body: &[char]) -> bool {
     let mut index = 0;
     while index < body.len() {
@@ -162,7 +246,7 @@ fn only_clock_expansions(body: &[char]) -> bool {
                     return false;
                 };
                 let inner: String = body[index + 2..index + close].iter().collect();
-                if !clock_reading(&inner) {
+                if !number_reading(&inner) {
                     return false;
                 }
                 index += close + 1;
@@ -171,6 +255,12 @@ fn only_clock_expansions(body: &[char]) -> bool {
         }
     }
     true
+}
+
+/// A clock reading, or a count `prints_a_number` reads: either prints only
+/// digits, so arithmetic over it evaluates a number.
+fn number_reading(inner: &str) -> bool {
+    clock_reading(inner) || super::arithmetic_value::prints_a_number(inner)
 }
 
 /// `date +%s`, `date -u +%s` or `date +%s%3N`: the `date` program with at

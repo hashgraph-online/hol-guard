@@ -87,7 +87,7 @@
     },
     {
       "name": "configure_webauthn",
-      "verb": "Other"
+      "verb": "AuthenticatorManage"
     },
     {
       "name": "dismiss_dialog",
@@ -107,7 +107,7 @@
     },
     {
       "name": "emulate",
-      "verb": "Click"
+      "verb": "Emulate"
     },
     {
       "name": "evaluate_script",
@@ -144,7 +144,7 @@
     },
     {
       "name": "get_auth_headers",
-      "verb": "Other"
+      "verb": "CookieRead"
     },
     {
       "name": "get_console",
@@ -212,7 +212,7 @@
     },
     {
       "name": "get_network_request",
-      "verb": "Other"
+      "verb": "Intercept"
     },
     {
       "name": "get_os_app_state",
@@ -248,11 +248,11 @@
     },
     {
       "name": "install_extension",
-      "verb": "Other"
+      "verb": "ExtensionManage"
     },
     {
       "name": "install_pwa",
-      "verb": "Other"
+      "verb": "AppInstall"
     },
     {
       "name": "launch_pwa",
@@ -291,15 +291,15 @@
     },
     {
       "name": "manage_extension",
-      "verb": "Other"
+      "verb": "ExtensionManage"
     },
     {
       "name": "manage_profile",
-      "verb": "Other"
+      "verb": "ProfileManage"
     },
     {
       "name": "manage_session",
-      "verb": "Other"
+      "verb": "ProfileManage"
     },
     {
       "name": "mock_network",
@@ -376,7 +376,7 @@
     },
     {
       "name": "reload_extension",
-      "verb": "Other"
+      "verb": "ExtensionManage"
     },
     {
       "name": "reload_page",
@@ -388,7 +388,7 @@
     },
     {
       "name": "resize_page",
-      "verb": "Click"
+      "verb": "Emulate"
     },
     {
       "name": "save_file",
@@ -436,7 +436,7 @@
     },
     {
       "name": "take_heapsnapshot",
-      "verb": "Other"
+      "verb": "Record"
     },
     {
       "name": "take_screenshot",
@@ -448,7 +448,7 @@
     },
     {
       "name": "trigger_extension_action",
-      "verb": "Other"
+      "verb": "ExtensionManage"
     },
     {
       "name": "type_text",
@@ -459,11 +459,11 @@
     },
     {
       "name": "uninstall_extension",
-      "verb": "Other"
+      "verb": "ExtensionManage"
     },
     {
       "name": "uninstall_pwa",
-      "verb": "Other"
+      "verb": "AppInstall"
     },
     {
       "name": "upload_file",

@@ -6,12 +6,9 @@ fn observations(command: &str) -> CompatibilityObservations {
     )
     .unwrap();
     let mut result = CompatibilityObservations::default();
-    observe_with_context(
-        &model.segments[0],
-        0,
-        &mut result,
-        crate::pretool::PathContext::default(),
-    );
+    let context = crate::pretool::PathContext::default();
+    let routes = Routes::unmoved(context);
+    observe_routed(&model.segments[0], 0, &mut result, &routes, context);
     result
 }
 
@@ -22,15 +19,12 @@ fn observations_in(command: &str, cwd: &std::path::Path) -> CompatibilityObserva
     .unwrap();
     let mut result = CompatibilityObservations::default();
     let cwd = cwd.to_string_lossy().into_owned();
-    observe_with_context(
-        &model.segments[0],
-        0,
-        &mut result,
-        crate::pretool::PathContext {
-            cwd: Some(cwd.as_str()),
-            ..crate::pretool::PathContext::default()
-        },
-    );
+    let context = crate::pretool::PathContext {
+        cwd: Some(cwd.as_str()),
+        ..crate::pretool::PathContext::default()
+    };
+    let routes = Routes::unmoved(context);
+    observe_routed(&model.segments[0], 0, &mut result, &routes, context);
     result
 }
 

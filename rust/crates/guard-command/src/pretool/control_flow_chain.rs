@@ -299,8 +299,14 @@ pub(super) fn changes_shell_state(item: &str) -> bool {
     })
 }
 
+/// Where the first `for` in a plain list starts, when everything in front of
+/// it is in the list grammar [`next_construct`] reads.
+pub(super) fn first_loop(command: &str) -> Option<usize> {
+    next_construct(command, "for")?
+}
+
 #[path = "control_flow_chain_loop.rs"]
-mod loops;
+pub(super) mod loops;
 
 #[cfg(test)]
 #[path = "control_flow_chain_tests.rs"]

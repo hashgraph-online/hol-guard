@@ -27,6 +27,7 @@ from typing import Any
 
 from . import qualify_roots, qualify_setup
 from .case_retry import MAX_CASE_RETRIES
+from .case_retry import interrupted as case_interrupted
 from .extension_adapters import RELEASE_ASSETS_ENV
 from .fixtures import create_numbered_dir
 from .lane_coverage import lane_coverage
@@ -150,9 +151,8 @@ def attempt_work_root(parent: Path) -> Path:
 
 
 def _interrupted(case: dict[str, Any]) -> bool:
-    """Ordinary work that raised any interruption event; protection denies are expected and do not count."""
-    record = case.get("interruptions")
-    return isinstance(record, dict) and record.get("benign") is True and bool(record.get("events"))
+    """The rule ``case_retry.interrupted`` applies, so attempts and case re-runs agree."""
+    return case_interrupted(case)
 
 
 def summarize_attempt(
@@ -395,6 +395,16 @@ def main(args: Any) -> int:
             qualify_roots.private_dir(args.cache_root, tighten=qualify_roots.driver_owned(args.cache_root))
             with timings.measure("preflight"):
                 info = qualify_setup.preflight(REPO)
+                # Hold the verifier and its trusted catalog as preflight saw them. Other agents
+                # advance this shared checkout to newer main during a long run; judging the
+                # candidate against a catalog that changed mid-run rejects a passing run for a
+                # case the candidate never touched.
+                from .catalog import load_catalog
+                from .interruptions import pin_trusted_catalog
+                from .verify import verify_report
+
+                trusted_catalog = load_catalog()
+                pin_trusted_catalog(trusted_catalog)
                 # The wheel build and every cargo case link through the host's SDK.
                 macos_sdk = ensure_linkable_macos_sdk(os.environ)
             if macos_sdk:
@@ -497,13 +507,12 @@ def main(args: Any) -> int:
                     break
                 if record["pass"]:
                     try:
-                        from .verify import verify_report
-
                         with timings.measure("verify"):
                             verify_result = verify_report(
                                 evidence,
                                 expected_sha=args.candidate_sha or sha,
                                 source_root=candidate,
+                                trusted=trusted_catalog,
                             )
                     except ValueError as exc:
                         record["verify_error"] = str(exc)

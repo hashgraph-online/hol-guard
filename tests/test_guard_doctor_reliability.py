@@ -20,6 +20,7 @@ import pytest
 from codex_plugin_scanner.guard.cli import commands_parser_policy, doctor_reliability
 from codex_plugin_scanner.guard.cli.commands_router import run_guard_command
 from codex_plugin_scanner.guard.native_daemon_manage import record_daemon_repair
+from scripts.ci.check_installed_doctor_reliability import _stable_text  # pyright: ignore[reportPrivateUsage]
 
 DAY_NS = 86_400 * 1_000_000_000
 
@@ -179,3 +180,159 @@ def test_the_native_report_counts_a_fixture_home(tmp_path, monkeypatch) -> None:
     assert report["orphaned_daemons"]["status"] in {"known", "unknown"}
     # The report itself writes nothing: the journal holds the fixture and the one repair.
     assert len(list((guard_home / "daemon-lifecycle").iterdir())) == 7
+
+
+_NATIVE_TEXT = (
+    "Guard daemon reliability, last 90 days\n\n"
+    "Daemon exits: 2\n"
+    "  exiting:sample_reason  2\n"
+    "Daemon starts: 0\n"
+    "Failed launches: 0 (no failures recorded)\n"
+    "Crash reports: unavailable\n"
+    "Repairs run: 0\n"
+    "Recovery requests: 1\n"
+    "  sample_recovery  1\n"
+    "Daemons besides the published one: none\n\n"
+    "Journal: ok; lifecycle records from 2026-11-20, recovery records from none\n"
+)
+_NATIVE_PARTIAL_TEXT = (
+    _NATIVE_TEXT.replace(
+        "Failed launches: 0 (no failures recorded)",
+        "Failed launches: 0 (a failure log could not be read safely; counts are partial)",
+    )
+    .replace("Crash reports: unavailable", "Crash reports: 2 (scan_limit, partial)\n  by origin: other 2")
+    .replace("Journal: ok", "Journal: journal_scan_limit")
+)
+
+
+def _native_text_reply(text: str) -> dict[str, object]:
+    return {"schema": "daemon-reliability-text-v1", "text": text}
+
+
+@pytest.mark.parametrize(
+    ("days", "response", "text"),
+    [
+        (90, None, None),
+        (90, {"window": {"days": 90}}, None),
+        (90, {"schema": "daemon-reliability-text-v1"}, None),
+        (90, {"schema": "unknown", "text": _NATIVE_TEXT}, None),
+        (90, {"schema": "unknown", "error": "private synthetic diagnostic", "kind": "os"}, None),
+        (90, _native_text_reply("unrelated\n"), None),
+        (90, _native_text_reply("Guard daemon reliability, last 90 days\nNative view\n"), None),
+        (90, _native_text_reply(_NATIVE_TEXT.replace("Repairs run: 0\n", "")), None),
+        (90, _native_text_reply(_NATIVE_TEXT.replace("Daemon exits: 2", "Daemon exits: none")), None),
+        (90, _native_text_reply(_NATIVE_TEXT.replace("Daemon starts: 0", "Recovery requests: 0")), None),
+        (90, _native_text_reply(_NATIVE_TEXT.replace("Journal: ok", "  Journal: ok")), None),
+        (90, _native_text_reply(_NATIVE_TEXT.replace("recovery records from none", "recovery unavailable")), None),
+        (90, _native_text_reply(_NATIVE_TEXT.replace("Journal: ok", "Journal: unknown_source")), None),
+        (90, _native_text_reply(_NATIVE_TEXT + "trailing\n"), None),
+        (30, _native_text_reply(_NATIVE_TEXT), None),
+        (90, _native_text_reply(_NATIVE_TEXT), _NATIVE_TEXT),
+        (
+            30,
+            _native_text_reply(_NATIVE_PARTIAL_TEXT.replace("90 days", "30 days")),
+            _NATIVE_PARTIAL_TEXT.replace("90 days", "30 days"),
+        ),
+        (1, _native_text_reply(_NATIVE_TEXT.replace("90 days", "1 days")), _NATIVE_TEXT.replace("90 days", "1 days")),
+    ],
+)
+def test_capable_local_text_uses_one_bound_route_without_legacy_fallback(
+    tmp_path, monkeypatch, capsys, days, response, text
+) -> None:
+    from types import SimpleNamespace
+
+    from codex_plugin_scanner import cli, install_integrity
+    from codex_plugin_scanner.guard import native_runtime
+
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.setattr(sys, "argv", ["hol-guard"])
+    # Installation-shadow warnings are independent of the reliability reply.
+    monkeypatch.setattr(install_integrity, "warn_if_shadowed", lambda: None)
+
+    monkeypatch.setattr(
+        native_runtime,
+        "native_runtime_status",
+        lambda **_kwargs: SimpleNamespace(
+            available=True,
+            compatible=True,
+            identity=SimpleNamespace(path=tmp_path / "runtime"),
+            capabilities=SimpleNamespace(features=("daemon-manage-v1", "daemon-reliability-text-v1")),
+        ),
+    )
+    calls = []
+
+    def respond(path, argv, *, input_text, **kwargs):
+        calls.append((path, argv, json.loads(input_text), kwargs))
+        return json.dumps(response) if response is not None else None
+
+    monkeypatch.setattr(native_runtime, "_run_native_process", respond)
+    monkeypatch.setattr(doctor_reliability, "render_reliability_report", lambda _: pytest.fail("legacy fallback"))
+    code = cli.main(
+        [
+            "doctor",
+            "reliability",
+            "--days",
+            str(days),
+            "--home",
+            str(home),
+            "--guard-home",
+            str(tmp_path / "guard-home"),
+        ]
+    )
+    output = capsys.readouterr()
+    if text is None:
+        expected = (
+            "Guard daemon management requires the native runtime."
+            if response is None
+            else "Guard daemon reliability returned an invalid native reply."
+        )
+        assert code == 1
+        assert output.err == expected + "\n"
+        assert output.out == ""
+    else:
+        assert code == 0
+        assert output.err == ""
+        assert output.out == text
+    [(path, argv, request, kwargs)] = calls
+    assert path == tmp_path / "runtime"
+    assert argv == ("daemon-manage", "--stdin")
+    assert request["op"] == "reliability"
+    assert request["args"]["format"] == "text"
+    assert request["args"]["days"] == days
+    assert kwargs["output_limit"] == 132 * 1024
+
+
+@pytest.mark.skipif(_runtime_binary() is None, reason="needs the native runtime binary")
+def test_public_text_matches_legacy_report_bytes_without_starting_daemon(tmp_path, monkeypatch) -> None:
+    from codex_plugin_scanner.guard.native_runtime import native_runtime_status
+
+    monkeypatch.setenv("HOL_GUARD_NATIVE", "force")
+    (tmp_path / "home").mkdir()
+    guard_home = tmp_path / "guard-home"
+    at = time.time_ns() - DAY_NS
+    _event(guard_home, at, 7, "ready")
+    _event(guard_home, at + 1, 7, "exiting", "sample_reason")
+    _event(guard_home, at + 2, 9, "recovery_requested", "sample_recovery")
+    real_legacy = doctor_reliability.render_reliability_report
+    raw = io.StringIO()
+    assert run_guard_command(_args(tmp_path, days=90), output_stream=raw) == 0
+    expected = real_legacy(json.loads(raw.getvalue()))
+
+    status = native_runtime_status()
+    if status.capabilities is not None and "daemon-reliability-text-v1" in status.capabilities.features:
+
+        def forbid(_report):
+            pytest.fail("native-capable local runtime invoked Python reliability rendering")
+
+        monkeypatch.setattr(doctor_reliability, "render_reliability_report", forbid)
+
+    def no_gate(*_args, **_kwargs):
+        pytest.fail("read-only reliability command entered lifecycle maintenance")
+
+    monkeypatch.setattr("codex_plugin_scanner.guard.cli.commands_router.enforce_lifecycle_gate", no_gate)
+    output = io.StringIO()
+    assert run_guard_command(_args(tmp_path, days=90, json=False), output_stream=output) == 0
+    assert _stable_text(output.getvalue()) == _stable_text(expected)

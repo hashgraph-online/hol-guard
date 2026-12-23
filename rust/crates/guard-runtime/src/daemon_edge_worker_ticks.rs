@@ -11,12 +11,11 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use serde_json::{json, Value};
 
 use super::super::super::reads::{NativeReads, ReadConfig};
+use crate::guard_store_cmd_maintenance::activity_args;
 use crate::policy_bundle_time::micros_to_utc_isoformat;
 
 const MICROS_PER_DAY: i64 = 86_400_000_000;
-/// Command-activity aggregates are kept for this many calendar months.
-const AGGREGATE_MONTHS: i64 = 13;
-const ACTIVITY_BATCH_SIZE: i64 = 1_000;
+const ACTIVITY_BATCH_SIZE: i64 = 5_000;
 const STORAGE_BATCH_SIZE: i64 = 500;
 const UPLOADED_CLOUD_EVENT_LIMIT: i64 = 10_000;
 const UPLOADED_CLOUD_EVENT_RETAIN_DAYS: i64 = 7;
@@ -38,6 +37,8 @@ const ONEFILE_MAX_UNMARKED_RECLAIMS: u64 = 250;
 const ONEFILE_UNMARKED_BUDGET_SECONDS: f64 = 120.0;
 /// When this daemon last retired leftovers.
 static LAST_REAP: Mutex<Option<Instant>> = Mutex::new(None);
+/// When this daemon last ran the filesystem retention sweep.
+static LAST_SWEEP: Mutex<Option<Instant>> = Mutex::new(None);
 
 /// Whether a reap that last ran at `last` is due again at `now`.
 fn reap_due(last: Option<Instant>, now: Instant) -> bool {
@@ -57,6 +58,22 @@ fn reap_when_due() {
         *last = Some(now);
     }
     let _ = crate::orphaned_worker_reap::reap_from_daemon(std::process::id(), REAP_BUDGET);
+}
+
+/// Prune aged filesystem caches and stale native-runtime directories at most
+/// once per hour even while SQLite storage maintenance is draining a backlog.
+fn sweep_when_due(guard_home: &std::path::Path) {
+    let now = Instant::now();
+    {
+        let Ok(mut last) = LAST_SWEEP.lock() else {
+            return;
+        };
+        if !reap_due(*last, now) {
+            return;
+        }
+        *last = Some(now);
+    }
+    crate::storage_retention::sweep_after_maintenance(guard_home);
 }
 
 /// Sends the weekly plugin install report when counts are on and the week
@@ -221,12 +238,13 @@ pub(super) fn maintain(reads: &NativeReads, config: &ReadConfig) -> bool {
     // removed runtime are retired once an hour from the daemon, not only
     // when a launcher asks for background maintenance.
     reap_when_due();
+    sweep_when_due(config.guard_home());
     let Ok((retain_days, receipt_limit, event_limit)) =
         crate::guard_config_load::evidence_retention(config.guard_home())
     else {
         return false;
     };
-    let Some(args) = activity_args(now, retain_days) else {
+    let Some(args) = activity_args(now, retain_days, ACTIVITY_BATCH_SIZE) else {
         return false;
     };
     // A command-activity backlog keeps the pass on its short retry, as an
@@ -262,31 +280,8 @@ pub(super) fn maintain(reads: &NativeReads, config: &ReadConfig) -> bool {
             json!({}),
             HOUSEKEEPING_BUSY_MS,
         );
-        crate::storage_retention::sweep_after_maintenance(config.guard_home());
     }
     completed && activity_done
-}
-
-/// `maintain_command_activity`'s instants and calendar boundaries for `now`.
-pub(super) fn activity_args(now: i64, retain_days: i64) -> Option<Value> {
-    let instant = isoformat(now)?;
-    let today = instant.get(..10)?.to_owned();
-    Some(json!({
-        "now": instant,
-        "today": today,
-        "detail_cutoff": isoformat(now.checked_sub(retain_days.checked_mul(MICROS_PER_DAY)?)?)?,
-        "aggregate_cutoff": aggregate_cutoff(&today)?,
-        "batch_size": ACTIVITY_BATCH_SIZE,
-    }))
-}
-
-/// The first day of the oldest month whose command-activity aggregates are
-/// kept, for `today` as `YYYY-MM-DD`.
-pub(super) fn aggregate_cutoff(today: &str) -> Option<String> {
-    let year: i64 = today.get(..4)?.parse().ok()?;
-    let month: i64 = today.get(5..7)?.parse().ok()?;
-    let index = year * 12 + month - 1 - (AGGREGATE_MONTHS - 1);
-    Some(format!("{:04}-{:02}-01", index / 12, index % 12 + 1))
 }
 
 pub(super) fn storage_args(

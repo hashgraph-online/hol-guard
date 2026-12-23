@@ -23,6 +23,7 @@ impl Engine {
         runtime: &mut VerifiedRuntime,
         scope_id: &str,
         policy_generation: u64,
+        recipient_uaid: &str,
         envelope: guard_contracts::AgentNetworkCiphertextEnvelopeV1,
     ) -> Result<Value, RuntimeError> {
         self.restore_picked(runtime);
@@ -39,9 +40,9 @@ impl Engine {
             &self.home,
             scope_id,
             policy_generation,
+            recipient_uaid,
             envelope,
         )
-        .map_err(|_| RuntimeError::ScopeDenied)
     }
 
     pub(super) fn expire_network_reviews(&mut self) {

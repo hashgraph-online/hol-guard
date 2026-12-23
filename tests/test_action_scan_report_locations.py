@@ -17,6 +17,47 @@ FIXTURES = Path(__file__).parent / "fixtures"
 REPORT_SCHEMA = Path(__file__).resolve().parents[1] / "schemas" / "scan-result.v1.json"
 
 
+@pytest.mark.parametrize(
+    ("setting", "content", "hint"),
+    [
+        ("CONFIG", "[invalid", "scanner config"),
+        ("BASELINE", "[invalid", "baseline"),
+        ("BASELINE", b"\xff", "baseline"),
+        ("DIFF_BASE", None, "Could not read DIFF_BASE"),
+        ("DIFF_BASE", "[]", "must contain a JSON object"),
+    ],
+)
+def test_action_input_errors_keep_local_paths_out_of_logs(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    setting: str,
+    content: str | bytes | None,
+    hint: str,
+) -> None:
+    path = tmp_path / "private-input-marker"
+    if content is not None:
+        _ = path.write_bytes(content if isinstance(content, bytes) else content.encode())
+    outputs = tmp_path / "outputs"
+    for key, value in {
+        "PLUGIN_DIR": str(FIXTURES / "good-plugin"),
+        "MODE": "scan",
+        "TRUST_REPOSITORY_POLICY": "true",
+        "CISCO_SCAN": "off",
+        "CISCO_MCP_SCAN": "off",
+        "PR_COMMENT": "off",
+        "WRITE_STEP_SUMMARY": "false",
+        "GITHUB_OUTPUT": str(outputs),
+        setting: str(path),
+    }.items():
+        monkeypatch.setenv(key, value)
+    assert action_runner.main() == 1
+    logs = capsys.readouterr()
+    assert hint in logs.err
+    assert path.name not in logs.err + logs.out
+    assert "action_exit_code=1" in outputs.read_text(encoding="utf-8")
+
+
 def test_action_json_report_and_sidecar_use_package_relative_paths(monkeypatch, tmp_path, capsys):
     root = tmp_path.resolve() / "local-runner-marker"
     shutil.copytree(FIXTURES / "good-plugin", root)
@@ -182,6 +223,18 @@ def test_sarif_encodes_filename_bytes_and_keeps_findings_with_unsupported_locati
             "plugin.json",
             "Correct the JSON syntax at the reported location",
             "a trailing comma",
+        ),
+        (
+            "MARKETPLACE_POLICY_FIELDS_MISSING",
+            "marketplace.json",
+            "policy.authentication",
+            "only the installation policy",
+        ),
+        (
+            "NPM_DEPENDENCY_INSTALL_SCRIPTS",
+            "package-lock.json",
+            "hasInstallScript",
+            "only the root package",
         ),
         (
             "SKILL_LOCAL_REFERENCE_UNAVAILABLE",

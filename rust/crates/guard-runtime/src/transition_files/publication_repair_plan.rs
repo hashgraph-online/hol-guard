@@ -42,8 +42,13 @@ pub(super) fn plan(call: &mut Call<'_>) -> Step<Value> {
 /// Bind the retained authority receipt to the plan while the before
 /// generation still holds. Return only the checked plan and the check result.
 pub(super) fn verify_before(args: &Map<String, Value>, ask: &Ask) -> Value {
-    match checked_before(args, ask, super::publication_receipt::load) {
-        Ok(value) => json!({"ok": true, "events": [], "value": value}),
+    match checked_before(
+        args,
+        ask,
+        "authority_repair_request_plan_invalid",
+        super::publication_receipt::load,
+    ) {
+        Ok((value, _)) => json!({"ok": true, "events": [], "value": value}),
         Err(fault) => json!({"error": fault.to_json(), "events": []}),
     }
 }
@@ -51,8 +56,9 @@ pub(super) fn verify_before(args: &Map<String, Value>, ask: &Ask) -> Value {
 pub(super) fn checked_before(
     args: &Map<String, Value>,
     ask: &Ask,
+    mismatch: &'static str,
     load_receipt: impl FnOnce(&mut Call<'_>) -> Step<Value>,
-) -> Step<Value> {
+) -> Step<(Value, Value)> {
     let mut answer = plan(&mut Call {
         args,
         budget: &ask.budget,
@@ -64,21 +70,21 @@ pub(super) fn checked_before(
         "home": args["home"],
         "config": args["config"],
         "expect_manifest": args["change"]["after"],
-        "mismatch": "authority_repair_request_plan_invalid",
+        "mismatch": mismatch,
     });
     let mut receipt_call = Call {
         args: receipt.as_object().ok_or(INVALID)?,
         budget: &ask.budget,
         events: Vec::new(),
     };
-    load_receipt(&mut receipt_call)?;
+    let retained = load_receipt(&mut receipt_call)?;
     // The plan's binding checks live runtime metadata independently of the
     // file digests. Repeat them after receipt authentication.
     let rechecked = payload(args)?;
     let files = rechecked["files"].as_array().ok_or(INVALID)?;
     super::compare(files, "before", false, ask)?;
     answer["before_verified"] = Value::Bool(true);
-    Ok(answer)
+    Ok((answer, retained))
 }
 
 fn text<'a>(args: &'a Map<String, Value>, key: &str) -> Step<&'a str> {

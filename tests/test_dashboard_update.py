@@ -2003,3 +2003,84 @@ def test_merge_dashboard_update_outcome_clears_when_install_is_current(tmp_path:
 
     assert "update_suppressed" not in payload
     assert not (guard_home / "dashboard-update-outcome.json").exists()
+
+
+def test_dashboard_retains_own_unverified_plan_and_allows_explicit_retry(tmp_path: Path) -> None:
+    from codex_plugin_scanner.guard.cli.update_release_candidates import PLAN_UNAVAILABLE_REASON
+
+    token = "a" * 64
+    lock = dashboard_update_module.dashboard_update_lock_path(tmp_path)
+    lock.write_text(
+        json.dumps(
+            {
+                "token": token,
+                "runner_pid": os.getpid(),
+                "previous_version": "3.0.1",
+                "target_version": "3.0.2",
+            }
+        ),
+        encoding="utf-8",
+    )
+    result = {
+        "status": "blocked",
+        "reason_code": PLAN_UNAVAILABLE_REASON,
+        "current_version": "3.0.1",
+        "message": "Guard could not verify the pending release.",
+        "version_check": {"latest_version": None, "update_available": None},
+    }
+    write_dashboard_update_outcome(tmp_path, result, attempt_token="different")
+    assert dashboard_update_module.read_dashboard_update_outcome(tmp_path) is None
+    write_dashboard_update_outcome(tmp_path, result, attempt_token=token)
+    unknown = {
+        "current_version": "3.0.1",
+        "latest_version": None,
+        "update_available": False,
+        "version_check": {
+            "reason_code": PLAN_UNAVAILABLE_REASON,
+            "update_available": None,
+        },
+    }
+    assert merge_dashboard_update_outcome(tmp_path, unknown) == unknown
+    matching = {
+        "current_version": "3.0.1",
+        "latest_version": "3.0.2",
+        "update_available": True,
+        "auto_updatable": True,
+    }
+    report = merge_dashboard_update_outcome(tmp_path, matching)
+    assert report["update_attempt_message"] == result["message"]
+    assert report["auto_updatable"] is True and "update_suppressed" not in report
+    other = {**matching, "latest_version": "3.0.3"}
+    assert merge_dashboard_update_outcome(tmp_path, other) == other
+    assert dashboard_update_module.read_dashboard_update_outcome(tmp_path) is None
+
+
+def test_dashboard_retains_the_release_actually_attempted(tmp_path: Path) -> None:
+    from codex_plugin_scanner.guard.cli.update_release_candidates import PLAN_UNAVAILABLE_REASON
+
+    token = "b" * 64
+    started_at = "2026-12-14T12:00:00+00:00"
+    dashboard_update_module.dashboard_update_lock_path(tmp_path).write_text(
+        json.dumps({
+            "token": token, "runner_pid": os.getpid(), "previous_version": "3.0.1",
+            "target_version": "3.0.2", "started_at": started_at,
+        }),
+        encoding="utf-8",
+    )
+    result = {
+        "status": "stale",
+        "current_version": "3.0.1",
+        "resulting_version": "3.0.1",
+        "message": "Guard is still at 3.0.1 after the attempted update to 3.0.3.",
+        "version_check": {
+            "reason_code": PLAN_UNAVAILABLE_REASON, "latest_version": None,
+            "update_available": None, "attempted_latest_version": "3.0.3",
+        },
+    }
+    write_dashboard_update_outcome(tmp_path, result, attempt_token=token)
+    report = merge_dashboard_update_outcome(
+        tmp_path, {"current_version": "3.0.1", "latest_version": "3.0.3", "update_available": True},
+    )
+    assert report["update_attempt_message"] == result["message"]
+    assert report["update_attempt_started_at"] == started_at
+    assert report["update_available"] is True

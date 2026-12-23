@@ -13,7 +13,7 @@ from typing import cast
 import pytest
 
 from codex_plugin_scanner.guard import bounded_cli_hook_bridge, native_caller, native_hook_bridge
-from codex_plugin_scanner.guard.bounded_cli_hook_native import NATIVE_BOUNDED_HOOK_COMMAND
+from codex_plugin_scanner.guard.bounded_cli_hook_bridge import NATIVE_BOUNDED_HOOK_COMMAND
 from codex_plugin_scanner.guard.harness_context import HarnessContext
 
 from .bounded_cli_hook_test_support import config as _config
@@ -46,7 +46,17 @@ def test_a_hook_without_a_native_runtime_is_blocked_with_a_repair_hint(
     assert "hol-guard repair" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("argv", [["not json"], ["[]"], ["{}", "extra"], []])
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["not json"],
+        ["[]"],
+        ["{}", "extra"],
+        [],
+        ['{"timeout_seconds":NaN}'],
+        [json.dumps({"timeout_seconds": 10**400})],
+    ],
+)
 def test_a_malformed_config_is_blocked(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], argv: list[str]
 ) -> None:
@@ -61,6 +71,22 @@ def test_a_malformed_config_is_blocked(
     assert "hol-guard repair" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("suffix", [["#", "invalid"], ["\udcff"], []])
+def test_invalid_frozen_launch_never_publishes(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, suffix: list[str]
+) -> None:
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+
+    def unexpected(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("invalid launch attempted to publish the runtime")
+
+    monkeypatch.setattr(native_hook_bridge, "native_hook_bridge_executable", unexpected)
+    config = _config(tmp_path, harness="zcode")
+    if not suffix:
+        config["guard_home"] = "relative"
+    assert _main([json.dumps(config), *suffix]) == (2, "")
+
+
 def test_a_runtime_that_cannot_start_is_blocked(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
@@ -73,7 +99,7 @@ def test_a_runtime_that_cannot_start_is_blocked(
     assert "hol-guard repair" in capsys.readouterr().err
 
 
-def test_the_runtime_gets_the_config_with_the_time_left(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_the_runtime_gets_the_original_config_and_elapsed_time(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     calls: list[list[str]] = []
 
     def fake_run(argv: list[str], **_kwargs: object) -> subprocess.CompletedProcess[bytes]:
@@ -89,11 +115,9 @@ def test_the_runtime_gets_the_config_with_the_time_left(monkeypatch: pytest.Monk
 
     [argv] = calls
     assert argv[:2] == [str(native), NATIVE_BOUNDED_HOOK_COMMAND]
-    assert len(argv) == 3
-    sent = _json_object(argv[2])
-    timeout = cast(float, sent.pop("timeout_seconds"))
-    assert 0 < timeout <= 1
-    assert sent == {key: value for key, value in hook_config.items() if key != "timeout_seconds"}
+    assert argv[2] == "--forward"
+    assert 0 <= int(argv[3]) < 1_000_000_000
+    assert argv[4:] == [json.dumps(hook_config)]
 
 
 @pytest.mark.parametrize(
@@ -106,22 +130,26 @@ def test_the_runtime_gets_the_config_with_the_time_left(monkeypatch: pytest.Monk
     ],
 )
 def test_cmd_exe_passes_zcode_marker_comment_as_arguments(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, trailing: list[str], dispatched: bool
+    tmp_path: Path,
+    trailing: list[str],
+    dispatched: bool,
+    native_hook_force: Path,
 ) -> None:
-    calls: list[list[str]] = []
-
-    def fake_run(argv: list[str], **_kwargs: object) -> subprocess.CompletedProcess[bytes]:
-        calls.append(argv)
-        return subprocess.CompletedProcess(argv, 0, b"", b"")
-
-    _runtime(monkeypatch, tmp_path / "hol-guard-runtime")
-    monkeypatch.setattr(bounded_cli_hook_bridge.subprocess, "run", fake_run)
-
-    _main([json.dumps(_config(tmp_path, harness="zcode")), *trailing])
-
-    assert bool(calls) is dispatched
+    config = _config(tmp_path, harness="zcode")
+    config["start_command"] = []
+    result = subprocess.run(
+        [str(native_hook_force), NATIVE_BOUNDED_HOOK_COMMAND, "--forward", "0", json.dumps(config), *trailing],
+        input=b'{"hook_event_name":"PreToolUse"}',
+        capture_output=True,
+        timeout=10,
+        check=False,
+    )
+    assert result.returncode == 2
     if dispatched:
-        assert calls[0][-2:] == trailing
+        assert json.loads(result.stdout)["hookSpecificOutput"]["permissionDecision"] == "deny"
+    else:
+        assert not result.stdout
+        assert b"hol-guard repair" in result.stderr
 
 
 def _command(tmp_path: Path, harness: str) -> tuple[str, ...]:

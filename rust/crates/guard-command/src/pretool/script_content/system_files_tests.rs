@@ -56,6 +56,46 @@ fn a_program_fed_on_a_heredoc_is_read_for_system_files() {
 }
 
 #[test]
+fn a_heredoc_program_behind_a_launcher_keeps_its_review() {
+    let home = std::env::temp_dir();
+    let home = home.to_str().unwrap();
+    let context = crate::pretool::PathContext {
+        home_dir: Some(home),
+        cwd: Some(home),
+        ..Default::default()
+    };
+    let parse = |command: &str| {
+        crate::parse_command(&crate::CommandModelRequestV1 {
+            command: command.to_owned(),
+            dialect: "posix".to_owned(),
+            transport: "shell_string".to_owned(),
+            extraction_provenance: "guard-shell".to_owned(),
+        })
+        .unwrap()
+    };
+    let review = |command: &str| {
+        let mut result = crate::pretool::evaluate_pre_tool_envelope_with_context(
+            "zcode",
+            "PreToolUse",
+            &serde_json::json!({"tool_name": "Bash", "tool_input": {"command": "true"}}),
+            None,
+            None,
+            None,
+            None,
+        );
+        super::keeps_system_file_review(&mut result, &parse(command), Some(command), context)
+    };
+    for launcher in ["timeout 30", "timeout -k 5 30s", "nice -n 5 timeout 30"] {
+        let named =
+            format!("{launcher} python3 -u - <<'PYEOF'\nprint(open('/etc/passwd').read())\nPYEOF");
+        assert!(review(&named), "{named}");
+        let local =
+            format!("{launcher} python3 -u - <<'PYEOF'\nprint(open('data.csv').read())\nPYEOF");
+        assert!(!review(&local), "{local}");
+    }
+}
+
+#[test]
 fn template_literals_and_bare_scratch_directories_are_read_by_quote_kind() {
     assert!(names_system_file(
         "require('fs').readFileSync(`/etc/passwd`, 'utf8')"

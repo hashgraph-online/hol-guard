@@ -152,7 +152,7 @@ fn without_the_switch_or_an_endpoint_the_launch_is_unchanged() {
             Path::new("/project"),
         )
         .unwrap();
-        assert!(!managed);
+        assert_eq!(managed.coverage, Coverage::None);
         assert_eq!(launch, before);
     }
 }
@@ -230,5 +230,99 @@ fn managed_mode_refuses_what_it_cannot_relay() {
         );
         assert!(refused.is_err());
         assert_eq!(launch, before);
+    }
+}
+
+fn connected(driver: &Driver) -> RelayArgs {
+    let mut args = server_args(&[]);
+    args.command = "npx".to_owned();
+    args.args = driver.args();
+    args
+}
+
+#[test]
+fn only_the_exact_connected_entry_gets_a_started_browser() {
+    for driver in &DRIVERS {
+        let entry = driver.args();
+        for command in ["npx", "/opt/node/bin/npx", r"C:\node\npx.cmd"] {
+            let found = started_driver(command, &entry).expect("the connected entry");
+            assert_eq!(found.id, driver.id);
+        }
+        assert!(started_driver("node", &entry).is_none());
+        let mut extra = entry.clone();
+        extra.push("--headless".to_owned());
+        assert!(started_driver("npx", &extra).is_none());
+        // Without its own profile the browser may be the person's.
+        assert!(started_driver("npx", &entry[..entry.len() - 1]).is_none());
+        let floating: Vec<String> = entry
+            .iter()
+            .map(|word| word.replace(driver.version(), "latest"))
+            .collect();
+        assert!(started_driver("npx", &floating).is_none());
+    }
+}
+
+#[test]
+fn each_driver_is_pointed_at_the_relay_after_its_own_arguments() {
+    for (driver, flag, address) in [
+        (&DRIVERS[0], "--cdp-endpoint", RELAY.to_owned()),
+        (
+            &DRIVERS[1],
+            "--wsEndpoint",
+            "ws://localhost:4100/cap/devtools/browser/guard-started".to_owned(),
+        ),
+    ] {
+        let args = connected(driver);
+        let mut launch = launch_for(&args);
+        let before = launch.clone();
+        assert!(start_for_driver(driver, &args, &mut launch, |options| {
+            assert_eq!(options.harness, "codex");
+            Ok(RELAY.to_owned())
+        }));
+        let configured = before.argv.len();
+        assert_eq!(launch.argv[..configured], before.argv);
+        assert_eq!(launch.argv[configured..], [flag.to_owned(), address]);
+        assert_eq!(launch.identity, before.identity);
+    }
+}
+
+#[test]
+fn a_throwaway_browser_falls_back_to_the_driver_when_the_relay_cannot_start() {
+    let args = connected(&DRIVERS[0]);
+    let mut launch = launch_for(&args);
+    let before = launch.clone();
+    let failed = |_| Err("Google Chrome is not installed".to_owned());
+    assert!(!start_for_driver(&DRIVERS[0], &args, &mut launch, failed));
+    assert_eq!(launch, before);
+    let mut elsewhere = connected(&DRIVERS[0]);
+    elsewhere.harness = "claude-code";
+    let unused = |_| -> Result<String, String> { panic!("no relay for this agent") };
+    assert!(!start_for_driver(
+        &DRIVERS[0],
+        &elsewhere,
+        &mut launch,
+        unused
+    ));
+    assert_eq!(launch, before);
+}
+
+#[test]
+fn off_leaves_a_connected_driver_as_it_was() {
+    for value in ["off", "OFF", " off "] {
+        let args = connected(&DRIVERS[0]);
+        let mut launch = launch_for(&args);
+        let before = launch.clone();
+        let managed = manage(
+            &args,
+            &mut launch,
+            &environment(Some(value)),
+            Path::new("/project"),
+        )
+        .unwrap();
+        assert_eq!(managed.coverage, Coverage::None);
+        assert_eq!(launch, before);
+    }
+    for value in [None, Some(""), Some("managed"), Some("no")] {
+        assert!(!turned_off(value), "{value:?}");
     }
 }

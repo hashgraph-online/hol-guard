@@ -40,6 +40,29 @@ pub(super) fn names_removable_storage(value: &str) -> bool {
         .is_match(value)
 }
 
+/// Whether `value` names a disk, a filesystem or removable storage anywhere.
+pub(in super::super) fn names_storage(value: &str) -> bool {
+    static STORAGE: OnceLock<Regex> = OnceLock::new();
+    static PSEUDO: OnceLock<Regex> = OnceLock::new();
+    let pseudo = PSEUDO.get_or_init(|| Regex::new(PSEUDO_DEVICE).expect("bounded pseudo device"));
+    let value = pseudo.replace_all(value, "stream");
+    STORAGE
+        .get_or_init(|| {
+            Regex::new(&format!(r"(?i)(?:{STORAGE_NOUN}|{FILESYSTEM})")).expect("bounded storage")
+        })
+        .is_match(&value)
+        || names_removable_storage(&value)
+}
+
+/// Whether `value` plugs in, attaches or ejects something, or names a drive
+/// by where it sits.
+pub(in super::super) fn names_hardware(value: &str) -> bool {
+    static HANDLED: OnceLock<Regex> = OnceLock::new();
+    HANDLED
+        .get_or_init(|| Regex::new(&format!("(?i){HARDWARE}")).expect("bounded hardware"))
+        .is_match(value)
+}
+
 /// Removable media and block device names that [`STORAGE_NOUN`] leaves out:
 /// `the memory card`, `the stick`, `sdb1`, `mmcblk0`, `PhysicalDrive0`.
 /// `sdk` is a software kit, not a disk.
@@ -201,7 +224,26 @@ pub(super) fn mask_code_format(value: &str) -> String {
         }
         format!("{}code-layout", &value[whole.start()..verb.start()])
     });
-    let value: &str = &labelled;
+    static PAIR_PLACED: OnceLock<Regex> = OnceLock::new();
+    let pair_placed = PAIR_PLACED.get_or_init(|| {
+        Regex::new(&PLACED_ON.replacen("(?:on|onto)", "(?:on|onto|to|into|in|at|for)", 1))
+            .expect("bounded pair place")
+    });
+    // Quotes never start a place, so read `to "Samsung T7"` and `to 'main'`
+    // without them.
+    let names_device_place = |text: &str| {
+        let unquoted = text.replace(
+            [
+                '"', '`', '\'', '\u{2018}', '\u{2019}', '\u{201c}', '\u{201d}',
+            ],
+            " ",
+        );
+        pair_placed
+            .captures_iter(&unquoted)
+            .any(|place| !code_place(&place["place"], place_is_code, place_ends))
+    };
+    let paired = mask_formatter_pairs(&labelled, names_code, hardware, names_device_place);
+    let value: &str = &paired;
     code.replace_all(value, |captures: &Captures| {
         let whole = captures.get(0).expect("whole match present");
         let (begin, finish) = sentence_bounds(value, whole.start(), whole.end());
@@ -228,6 +270,64 @@ pub(super) fn mask_code_format(value: &str) -> String {
             return kept;
         }
         "code-layout".to_owned()
+    })
+    .into_owned()
+}
+
+/// Replaces `format` with `code-layout` where it is the second half of a
+/// formatter pair: `ruff check/format`, `lint/format`, `black and format`,
+/// `check, format and test`. The pair counts only when its sentence names a
+/// formatter or a code word, only when nothing after `format` reads as its
+/// object (`lint and format the T7` keeps the verb), and never when the
+/// prompt handles hardware or its sentence names a place (after `on`, `to`,
+/// `into`, `in`, `at` or `for`) that is not code (`copy the repo to the
+/// Samsung T7, then check and format`). The
+/// caller has already kept every prompt that names storage.
+fn mask_formatter_pairs(
+    value: &str,
+    names_code: &Regex,
+    hardware: bool,
+    names_device_place: impl Fn(&str) -> bool,
+) -> String {
+    static PAIR: OnceLock<Regex> = OnceLock::new();
+    static BARE_FORMATTER: OnceLock<Regex> = OnceLock::new();
+    static NO_OBJECT: OnceLock<Regex> = OnceLock::new();
+    let no_object = NO_OBJECT.get_or_init(|| {
+        // Only a sentence end, a closing quote or a status word may follow:
+        // a comma, colon, slash or line break can lead into an object, as in
+        // `lint and format: the T7`. After `and`/`or` only another check may
+        // follow, as in `ruff check/format and mypy clean`, and that check
+        // must end the same way: `and test the T7` keeps the verb, and
+        // `and then` counts only before such a check.
+        const END: &str = r"(?:[ \t]*$|[.;!?][`'\x22)\]]*(?:\s|$)|[ \t]+(?:checks?|pass(?:es|ed|ing)?|fail(?:s|ed|ing)?|clean|green|ok|steps?|jobs?|before|after|are|is|were|was|too|must|should|needs?|has|have|will|runs?)\b)";
+        Regex::new(&format!(
+            r"(?i)^[`'\x22)\]]*(?:{END}|[ \t]+(?:and|or)[ \t]+(?:then[ \t]+(?:run[ \t]+)?)?(?:(?:(?:the[ \t]+)?(?:unit[ \t]+)?tests?\b|(?:the[ \t]+)?test[ \t]+suite\b|{FORMATTER}|mypy\b|pyright\b|pytest\b|clippy\b|eslint\b|tsc\b|lint\b|type-?check\b)[`'\x22)\]]*{END}))"
+        ))
+        .expect("bounded pair end")
+    });
+    let pair = PAIR.get_or_init(|| {
+        Regex::new(&format!(
+            r"(?i)\b(?:{FORMATTER}|lint(?:s|ing|er)?|check(?:s|ing)?|type-?check(?:s|ing)?)[ \t]*(?:/|&|\+|,[ \t]*|[ \t]and[ \t]+)(?P<verb>format(?:ting)?)\b"
+        ))
+        .expect("bounded formatter pair")
+    });
+    let bare_formatter = BARE_FORMATTER
+        .get_or_init(|| Regex::new(&format!(r"(?i)\b{FORMATTER}")).expect("bounded formatter"));
+    if hardware {
+        return value.to_owned();
+    }
+    pair.replace_all(value, |captures: &Captures| {
+        let whole = captures.get(0).expect("whole match present");
+        let verb = captures.name("verb").expect("verb present");
+        let (begin, finish) = sentence_bounds(value, whole.start(), whole.end());
+        let sentence = &value[begin..finish];
+        if !no_object.is_match(&value[whole.end()..])
+            || !(names_code.is_match(sentence) || bare_formatter.is_match(sentence))
+            || names_device_place(sentence)
+        {
+            return whole.as_str().to_owned();
+        }
+        format!("{}code-layout", &value[whole.start()..verb.start()])
     })
     .into_owned()
 }

@@ -2978,7 +2978,7 @@
         "existing": 2
       },
       "expected": {
-        "value": 67
+        "value": 515
       }
     },
     {
@@ -2987,7 +2987,7 @@
         "existing": 0
       },
       "expected": {
-        "value": 65
+        "value": 513
       }
     },
     {
@@ -2996,7 +2996,7 @@
         "existing": 40
       },
       "expected": {
-        "value": 105
+        "value": 553
       }
     }
   ]

@@ -309,6 +309,7 @@ export function SettingsSaveProofModal(props: SettingsSaveProofModalProps) {
       role="dialog"
       aria-modal="true"
       aria-labelledby="settings-save-proof-title"
+      aria-describedby="settings-save-proof-detail"
     >
       <form
         ref={dialogRef}
@@ -324,7 +325,7 @@ export function SettingsSaveProofModal(props: SettingsSaveProofModalProps) {
             <h2 id="settings-save-proof-title" className="text-lg font-semibold tracking-tight text-brand-dark">
               {props.title}
             </h2>
-            <p className="whitespace-pre-wrap break-words text-sm text-brand-dark/70">{props.detail}</p>
+            <p id="settings-save-proof-detail" className="whitespace-pre-wrap break-words text-sm text-brand-dark/70">{props.detail}</p>
           </div>
         </div>
 

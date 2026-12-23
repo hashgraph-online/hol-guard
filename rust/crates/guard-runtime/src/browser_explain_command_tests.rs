@@ -107,3 +107,29 @@ fn an_omitted_argument_object_means_no_arguments() {
     let answer = explain(json!({"driver": PLAYWRIGHT, "tool": "browser_snapshot"}));
     assert_eq!(answer["ok"], json!(true), "{answer}");
 }
+
+#[test]
+fn a_card_preview_names_what_the_live_card_reads_from_the_call() {
+    let card = |tool: &str, arguments: Value| {
+        let answer = explain(json!({
+            "driver": PLAYWRIGHT, "tool": tool, "arguments": arguments, "card": true,
+        }));
+        assert_eq!(answer["ok"], json!(true), "{answer}");
+        answer["card"].clone()
+    };
+    let saved = card("browser_storage_state", json!({"filename": "state.json"}));
+    assert_eq!(
+        saved["detail"]["facts"]["sign_in_file"],
+        json!({"use": "save", "file": {"name": "state.json"}}),
+        "{saved}"
+    );
+    let script = card(
+        "browser_evaluate",
+        json!({"function": "() => document.cookie"}),
+    );
+    assert_eq!(
+        script["detail"]["facts"]["script_touches"],
+        json!(["cookies"]),
+        "{script}"
+    );
+}

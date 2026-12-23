@@ -1,5 +1,6 @@
 import type { GuardBrowserVerbV1 } from "../guard-types";
 import { browserConsequence } from "./browser-card";
+import { browserSecretEntryConsequence } from "./browser-secret";
 import { codeOf } from "./mcp-input";
 
 function assert(condition: boolean, message: string): void {
@@ -9,6 +10,8 @@ function assert(condition: boolean, message: string): void {
 const VERBS: GuardBrowserVerbV1[] = [
   "navigate", "read", "click", "type", "key", "select", "scroll", "screenshot", "upload", "download", "evaluate",
   "cookie_read", "cookie_write", "storage_read", "storage_write", "intercept", "permission", "tab_control", "attach", "other",
+  "extension_manage", "profile_manage", "authenticator_manage", "app_install", "record", "emulate", "delegate",
+  "delegate_read",
 ];
 
 for (const verb of VERBS) {
@@ -22,7 +25,14 @@ for (const verb of VERBS) {
 for (const verb of ["cookie_read", "evaluate", "upload", "intercept"] as const) {
   assert(browserConsequence(verb, "shop.example").tone === "danger", `T-BCQ-4 ${verb}: steps that can take a sign-in or send data out are danger`);
 }
+for (const verb of ["extension_manage", "profile_manage", "authenticator_manage", "app_install", "record", "emulate", "delegate", "delegate_read"] as const) {
+  assert(!browserConsequence(verb, "shop.example").text.startsWith("Works on"), `T-BCQ-14 ${verb}: a revision 2 verb has its own note`);
+}
 assert(browserConsequence("screenshot", "shop.example").tone === "calm", "T-BCQ-5: looking at a page stays calm");
+const headers = browserConsequence("cookie_read", "shop.example", true, true, false, true);
+assert(/sign-in headers/.test(headers.text) && /cookies/.test(headers.text) && headers.tone === "danger", "T-BCQ-15: a header read names the headers and keeps the cookie warning");
+assert(/memory snapshot/.test(browserConsequence("record", "shop.example").text), "T-BCQ-16: a recording note covers traces and memory snapshots");
+assert(/every page open in this browser/.test(browserConsequence("record", "shop.example").text), "T-BCQ-17: a recording note covers every open page, not only the one in view");
 assert(browserConsequence("read", "shop.example").text.includes("private"), "T-BCQ-6: reading a page says it can see private content");
 assert(browserConsequence("click", "shop.example").text.includes("shop.example"), "T-BCQ-7: the note names the site it acts on");
 assert(/check the code below/.test(browserConsequence("evaluate", "shop.example").text), "T-BCQ-8: page code with a code panel points to it");
@@ -49,3 +59,11 @@ assert(
   "T-BCQ-18: a navigation that runs page code says so instead of describing a visit",
 );
 assert(/buy, post or change settings/.test(scripted.text), "T-BCQ-19: running page code keeps the act-as-you warning");
+const away = browserSecretEntryConsequence("password", "other.test", "left-granted-site");
+assert(away.tone === "danger" && /other\.test, outside the site you allowed/.test(away.text), "T-BCQ-20: a password typed outside the allowed site is danger and names the receiving site");
+assert(/sign in as you/.test(away.text), "T-BCQ-21: a password away from the allowed site says what a look-alike gets");
+const known = browserSecretEntryConsequence("password", "shop.example", null);
+assert(known.tone === "care" && /shop\.example/.test(known.text), "T-BCQ-22: a password on the allowed site stays care and names it");
+assert(/this page/.test(browserSecretEntryConsequence("password", null, null).text), "T-BCQ-23: an unnamed site still reads as a sentence");
+const fresh = browserSecretEntryConsequence("password", "sign-in.example.invalid", "first-visit");
+assert(fresh.tone === "danger" && /sign-in\.example\.invalid, a site this task only just reached/.test(fresh.text), "T-BCQ-24: a password on a site first reached mid-task is danger and says so");

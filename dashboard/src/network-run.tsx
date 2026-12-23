@@ -50,7 +50,7 @@ export default function NetworkRun({ work, onClose, onSubmitted, onNavigate }: {
         const scope = scopes.find(s => s.app === "dashboard" && !s.revoked
           && s.network_context_workspace_id && s.network_context_workspace_id === work.origin?.scope_id);
         if (scope && !scope.network_context_admission) {
-          setNotice("This project can’t admit Network evidence. Check the CIGAR version and persistent storage, then reopen the project.");
+          setNotice("This project can’t admit Cluster evidence. Check the CIGAR version and persistent storage, then reopen the project.");
           return;
         }
         if (scope && !scope.network_execution_verified) {

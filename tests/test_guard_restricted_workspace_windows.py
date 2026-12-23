@@ -15,6 +15,7 @@ from codex_plugin_scanner.guard.runtime.restricted_pytest_model import (
     RestrictedPytestError,
 )
 from codex_plugin_scanner.guard.runtime.restricted_workspace import WORKSPACE_PROFILE, WORKSPACE_REASON
+from tests.restricted_native_clients import stub_receipt_routes
 
 RECEIPT = {
     "decision": "deny",
@@ -87,6 +88,7 @@ def windows_sink(monkeypatch, tmp_path):
         )
         return state["codes"][len(launches) - 1]
 
+    stub_receipt_routes(monkeypatch)
     monkeypatch.setattr(windows, "restricted_native", native)
     monkeypatch.setattr(windows, "_run_backend_process", backend)
     monkeypatch.setattr(windows, "settled_authority", lambda authorize, payload: RECEIPT)

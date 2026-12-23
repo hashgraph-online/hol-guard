@@ -78,6 +78,17 @@ pub(crate) fn path_parts_protected<'a>(parts: impl IntoIterator<Item = &'a str>)
     false
 }
 
+/// True when a workspace-relative path, given as its components, is harness
+/// configuration or an agent instruction file. The effect summary counts a
+/// box's changes to these apart from its other workspace changes.
+pub fn steers_harness<'a>(parts: impl IntoIterator<Item = &'a str>) -> bool {
+    let parts: Vec<&str> = parts.into_iter().collect();
+    path_parts_protected(parts.iter().copied())
+        || parts.last().is_some_and(|name| {
+            HARNESS_INSTRUCTION_FILES.contains(&name.to_ascii_lowercase().as_str())
+        })
+}
+
 /// True when a write to `canonical` (the resolved target) or to `supplied`
 /// (the spelling the caller used) lands on harness configuration inside
 /// `workspace`. Both count: a link such as `AGENTS.md -> docs/rules.md`

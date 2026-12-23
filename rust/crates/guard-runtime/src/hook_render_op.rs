@@ -20,17 +20,32 @@ use guard_command::hook_responses::{
 use guard_contracts::{
     artifact_id_from_event, cursor_after_shell_observed, cursor_observer_event_for_payload,
     evaluation_has_terminal_policy_action, hook_render_max_bytes, HookRenderRequestV1,
-    HookRenderResultV1, HOOK_RENDER_RESULT_SCHEMA,
+    HookRenderResultV1, HOOK_RENDER_REQUEST_SCHEMA, HOOK_RENDER_RESULT_SCHEMA,
 };
 use serde_json::{json, Value};
 
 use crate::package_authority_op::request_digest_with_limit;
+
+pub(crate) const CONTAINMENT_CLI_COMMAND: &str = "hook-render-containment";
+pub(crate) const CONTAINMENT_CLI_FEATURE: &str = "native-hook-render-containment-v1";
 
 #[path = "hook_render_structured_outage.rs"]
 mod structured_outage;
 
 #[path = "hook_render_saved_approval.rs"]
 mod saved_approval;
+
+pub(crate) fn containment_cli(bytes: &[u8]) -> Result<Vec<u8>, String> {
+    let invalid = || "native_hook_render_invalid".to_owned();
+    if bytes.len() > hook_render_max_bytes("containment_review") {
+        return Err(invalid());
+    }
+    let request: HookRenderRequestV1 = serde_json::from_slice(bytes).map_err(|_| invalid())?;
+    if request.schema != HOOK_RENDER_REQUEST_SCHEMA || request.kind != "containment_review" {
+        return Err(invalid());
+    }
+    evaluate_with_store(&request, None)
+}
 
 #[path = "hook_render_unavailable_event.rs"]
 pub(crate) mod unavailable_event;
@@ -120,17 +135,24 @@ fn render(
             crate::hook_package_review_settlement::answer(harness, inputs),
         )));
     }
+    if request.kind == "cli_worker_failure" {
+        let params = object_of(request.cli.as_ref()).ok_or("native_hook_render_invalid")?;
+        let response = structured_outage::worker_failure(harness, params, store)?;
+        return Ok(cli_payload(CliOutcome::Document(response)));
+    }
     if request.kind == "structured_outage" {
         let params = object_of(request.cli.as_ref()).ok_or("native_hook_render_invalid")?;
         let event = params
             .get("event_name")
             .and_then(Value::as_str)
             .ok_or("native_hook_render_invalid")?;
+        let workspace = structured_outage::workspace(params)?;
         return Ok(structured_outage::render(
             harness,
             event,
             params.get("view").cloned(),
             store,
+            workspace,
         ));
     }
     if request.kind == "availability" {
@@ -151,44 +173,46 @@ fn render(
     ) {
         let params = object_of(request.cli.as_ref()).ok_or("native_hook_render_invalid")?;
         let payload = object_of(params.get("payload")).ok_or("native_hook_render_invalid")?;
+        let workspace = structured_outage::workspace(params)?;
         let mut document = unavailable_event::render(harness, payload, params, store)?;
         if params.get("include_structured_outage") == Some(&Value::Bool(true)) {
             let event = document["event_name"]
                 .as_str()
                 .ok_or("native_hook_render_invalid")?;
-            if let Some(outage) = structured_outage::bound(harness, event, store) {
-                document.insert("structured_outage".to_owned(), Value::Object(outage));
+            if let Some(outage) =
+                structured_outage::unavailable_event(harness, event, store, workspace)
+            {
+                unavailable_event::attach_structured_outage(&mut document, outage)?;
             }
         }
         return Ok(cli_payload(CliOutcome::Document(document)));
     }
     if request.kind == "review_queue_failed" {
         let params = object_of(request.cli.as_ref()).ok_or("native_hook_render_invalid")?;
-        let mut verdict = object_of(params.get("verdict"))
-            .ok_or("native_hook_render_invalid")?
-            .clone();
-        for (key, value) in [
-            ("decision", "deny"),
-            ("minimum_action", "block"),
-            ("policy_action", "block"),
-            ("reason_code", "native_review_queue_failed"),
-            (
-                "reason",
-                "HOL Guard could not record this review for approval.",
-            ),
-        ] {
-            verdict.insert(key.to_owned(), Value::String(value.to_owned()));
-        }
-        return Ok(cli_payload(CliOutcome::Document(pre_tool(
-            harness, &verdict,
-        ))));
+        // The original protocol requires an object even when the caller
+        // sends no verdict fields. Never forward its contents to the denial.
+        object_of(params.get("verdict")).ok_or("native_hook_render_invalid")?;
+        let response = guard_command::hook_responses::fail_closed::review_queue_failed(harness)?;
+        return Ok(cli_payload(CliOutcome::Document(response)));
     }
-    if request.kind == "fail_closed_verdict" {
+    if matches!(
+        request.kind.as_str(),
+        "fail_closed_verdict" | "fail_closed_review_verdict"
+    ) {
         let params = object_of(request.cli.as_ref()).ok_or("native_hook_render_invalid")?;
         let verdict = object_of(params.get("verdict")).ok_or("native_hook_render_invalid")?;
-        let response =
-            guard_command::hook_responses::fail_closed::verdict_response(harness, verdict)
-                .map_err(|_| "native_hook_render_invalid")?;
+        let approval_url = if request.kind == "fail_closed_review_verdict" {
+            Some(
+                params
+                    .get("approval_url")
+                    .and_then(Value::as_str)
+                    .filter(|url| !url.is_empty())
+                    .ok_or("native_hook_render_invalid")?,
+            )
+        } else {
+            None
+        };
+        let response = unavailable_event::verdict_response(harness, verdict, approval_url)?;
         return Ok(cli_payload(CliOutcome::Document(response)));
     }
     if request.kind == "claude_approval_copy" {

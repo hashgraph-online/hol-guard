@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import TypedDict
 
 from .checks.manifest import load_manifest
+from .checks.manifest_support import codex_skill_path
 from .checks.skill_security import SkillSecurityContext
 from .integrations.cisco_skill_scanner import CiscoIntegrationStatus
 from .path_support import is_safe_relative_path, iter_safe_matching_files
@@ -16,7 +17,6 @@ from .trust_helpers import (
     hcs_28_upvote_score,
     parse_skill_frontmatter,
     round_trust_score,
-    url_host,
 )
 from .trust_models import TrustDomainScore
 from .trust_specs import SKILL_TRUST_SPEC
@@ -35,13 +35,13 @@ def _skill_files(plugin_dir: Path, manifest: dict[str, object] | None) -> tuple[
     standalone_skill = plugin_dir / "SKILL.md"
     if manifest is None:
         return (standalone_skill,) if standalone_skill.is_file() else ()
-    skills_root = manifest.get("skills")
+    skills_root = codex_skill_path(plugin_dir, manifest.get("skills"))
     if not isinstance(skills_root, str) or not skills_root.strip():
         return (standalone_skill,) if standalone_skill.is_file() else ()
     if not is_safe_relative_path(plugin_dir, skills_root):
         return (standalone_skill,) if standalone_skill.is_file() else ()
     skills_dir = plugin_dir / skills_root
-    if not skills_dir.is_dir():
+    if skills_dir.is_symlink() or not skills_dir.is_dir():
         return (standalone_skill,) if standalone_skill.is_file() else ()
     skill_files = tuple(iter_safe_matching_files(plugin_dir, skills_dir, "**/SKILL.md"))
     if skill_files:
@@ -143,16 +143,9 @@ def build_skill_domain(
     descriptions = normalized["descriptions"]
     tags = normalized["tags"]
     languages = normalized["languages"]
-    repository = normalized["repository"]
-    homepage = normalized["homepage"]
-    commit = normalized["commit"]
-    author = manifest.get("author") if isinstance(manifest, dict) and isinstance(manifest.get("author"), dict) else None
-    has_author = isinstance(author, dict) and isinstance(author.get("name"), str) and bool(author.get("name"))
     all_frontmatter_valid = len(frontmatters) == len(skill_files) and all(
         has_required_skill_frontmatter(payload) for payload in frontmatters
     )
-    repo_host = url_host(repository or None)
-    home_host = url_host(homepage or None)
     description_length = (
         sum(len(description) for description in descriptions) / len(descriptions) if descriptions else 0
     )
@@ -160,43 +153,20 @@ def build_skill_domain(
     language_count = len(languages)
 
     adapter_inputs: dict[str, tuple[dict[str, float] | None, dict[str, str], bool]] = {
+        # Preserve the universal denominator while reporting missing independent evidence.
         "verification.review-status": (
-            {"score": 100.0} if isinstance(manifest, dict) and manifest.get("verified") is True else None,
-            {
-                "score": (
-                    "The bundled skill package declares explicit version-scoped verification."
-                    if isinstance(manifest, dict) and manifest.get("verified") is True
-                    else (
-                        "No explicit version-scoped verification record is present locally, "
-                        "so the HCS-28 review-status adapter remains 0."
-                    )
-                )
-            },
+            None,
+            {"score": "A manifest cannot verify its own release. No independent version review was checked."},
             True,
         ),
         "verification.publisher-bound": (
-            {"score": 100.0} if has_author else None,
-            {
-                "score": (
-                    "Local bundled-skill normalization maps publisher binding to the declared plugin author metadata."
-                    if has_author
-                    else "No plugin author metadata is present, so the local publisher-bound signal remains 0."
-                )
-            },
+            None,
+            {"score": "Author metadata alone cannot establish publisher control of this release."},
             True,
         ),
         "verification.repo-commit-integrity": (
-            {"score": 100.0} if repository and commit else None,
-            {
-                "score": (
-                    "The bundled skill metadata declares both a repository URL and an immutable commit reference."
-                    if repository and commit
-                    else (
-                        "Repo-commit integrity requires both a repository URL and "
-                        "a commit reference in local bundled-skill metadata."
-                    )
-                )
-            },
+            None,
+            {"score": "The local scan did not match the installed files to a verified repository revision."},
             True,
         ),
         "verification.manifest-integrity": (
@@ -211,14 +181,8 @@ def build_skill_domain(
             True,
         ),
         "verification.domain-proof": (
-            {"score": 100.0} if repo_host and repo_host == home_host else None,
-            {
-                "score": (
-                    "Homepage and repository hosts align, satisfying the local domain-proof mapping."
-                    if repo_host and repo_host == home_host
-                    else "Local domain-proof requires aligned homepage and repository hosts."
-                )
-            },
+            None,
+            {"score": "Matching homepage and repository hosts cannot establish domain ownership."},
             True,
         ),
         "metadata.links": (

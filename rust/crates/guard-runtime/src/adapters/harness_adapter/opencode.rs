@@ -28,7 +28,7 @@ pub(super) const PROXY: &str = "opencode-mcp-proxy";
 const PLUGIN_FILE: &str = "hol-guard-pretool.ts";
 pub(super) const RUNTIME_ENV_VAR: &str = "OPENCODE_CONFIG_CONTENT";
 /// The budget the plugin's bounded bridge answers a hook within.
-const HOOK_TIMEOUT_SECONDS: i64 = 25;
+const HOOK_TIMEOUT_SECONDS: i64 = crate::bounded_hook_bridge::opencode::TIMEOUT;
 
 pub(crate) fn dispatch(
     spec: &Spec,

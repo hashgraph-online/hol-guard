@@ -7,25 +7,15 @@ correlation, receipt, Composio and journal seams. This module is the client:
 it shapes the same calls Python made on the writer object and sends them to the
 resident.
 
-Fatal-store recovery uses ``GuardStore._recover_fatal_sqlite_store``, which
-quarantines a store a probe has proven unusable, writes the forensics beside it
-and rebuilds the database. That belongs to the ``GuardStore`` object this
-process owns, so the resident reports the failure instead and the recovery runs
-here.
-
-The resident reports that failure on every reply, not only on a counter read,
-because the writer drains on its own thread and a daemon that never reads
-counters would otherwise keep writing to a store it has already lost. It holds
-the failure until this client acknowledges the identifier it recovered from, so
-a reply lost in transport, or a recovery that itself fails, is retried rather
-than forgotten.
+The resident owns live keyed recovery. A failure that needs a client
+acknowledgement is forwarded to the native storage command and retried on
+later replies until recovery verifies the database. Older runtimes use
+the store's compatibility recovery path.
 """
 
 from __future__ import annotations
 
-import logging
 import re
-import sqlite3
 from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
@@ -39,6 +29,7 @@ from .native_resident_prerequisite_reason import prerequisite_unavailable_code
 from .native_runtime import native_runtime_status
 from .native_runtime_resilience import native_record_resident_failure, native_record_resident_success
 from .resident_evidence_edge import activity_response, post_tool_edge_request_too_large
+from .sqlite_recovery import apply_sqlite_evidence_recovery
 
 if TYPE_CHECKING:
     from .native_runtime import NativeRuntimeStatus
@@ -65,19 +56,20 @@ _TIMEOUT_SECONDS: Final = 5.0
 # waits for the writer it owns and this bounds the transport around that wait.
 _STOP_TRANSPORT_SLACK_SECONDS: Final = 5.0
 
-_FATAL_STORE_CODES: Final = frozenset({"native_guard_store_sqlite_corrupt", "native_guard_store_sqlite_io"})
 # The store client owns every `native_guard_store_*` code and maps it to the
 # exception the caller expects; the writer op's own codes are not store codes.
 _STORE_CODE_PREFIX: Final = "native_guard_store_"
 _CODE: Final = re.compile(r"[a-z0-9_]{1,64}")
-
-_LOGGER: Final = logging.getLogger(__name__)
 
 
 class ResidentEvidenceUnavailableError(RuntimeError):
     """The resident gave no authoritative answer; the evidence was not queued."""
 
     reason: str = "resident_evidence_client_unavailable"
+
+
+class _BoundWriterRefusalError(ResidentEvidenceUnavailableError):
+    """A verified writer reply is terminal even if its code resembles a local refusal."""
 
 
 class _PostToolEdgeRequestTooLargeError(ResidentEvidenceUnavailableError):
@@ -139,7 +131,7 @@ class ResidentEvidenceClient:
         # of the one it has finished with. Both outlive a single call: recovery
         # that fails is retried on the next reply, and the resident keeps the
         # failure until a request carries the acknowledgement.
-        self._pending_fatal: tuple[str, str] | None = None
+        self._pending_fatal: tuple[str, str, str | None] | None = None
         self._fatal_ack: str | None = None
 
     @property
@@ -245,7 +237,10 @@ class ResidentEvidenceClient:
         if isinstance(code, str) and code.startswith(_STORE_CODE_PREFIX):
             _raise_for_code(code, payload)
         named = code if isinstance(code, str) and _CODE.fullmatch(code) else "unavailable"
-        raise _unavailable(f"resident_evidence_client_{named}")
+        reason = f"resident_evidence_client_{named}"
+        refusal = _BoundWriterRefusalError(f"Resident evidence client unavailable ({reason}).")
+        refusal.reason = reason
+        raise refusal
 
     def start(self) -> bool:
         """Build the resident's writer for this home before a hook needs it.
@@ -442,7 +437,11 @@ class ResidentEvidenceClient:
         identifier, code = fatal.get("id"), fatal.get("code")
         if not isinstance(identifier, str) or not isinstance(code, str):
             return None
-        return identifier if self._try_recover_store(code, accept_healthy=accept_healthy) else None
+        key = fatal.get("store_key")
+        recovered = apply_sqlite_evidence_recovery(
+            self._store, self._guard_home, code, key if isinstance(key, str) else None, accept_healthy=accept_healthy
+        )
+        return identifier if recovered else None
 
     def stop(self, *, timeout_seconds: float = 1.0) -> bool:
         """Drain the resident's writer for this home and drop it.
@@ -477,7 +476,11 @@ class ResidentEvidenceClient:
         if isinstance(fatal, Mapping):
             identifier, code = fatal.get("id"), fatal.get("code")
             if isinstance(identifier, str) and isinstance(code, str):
-                self._pending_fatal = (identifier, code)
+                key = fatal.get("store_key")
+                if fatal.get("recovery_owner") == "resident" and isinstance(key, str):
+                    self._pending_fatal = None
+                else:
+                    self._pending_fatal = (identifier, code, key if isinstance(key, str) else None)
         self._recover_store()
 
     def _recover_store(self) -> None:
@@ -485,26 +488,9 @@ class ResidentEvidenceClient:
         pending = self._pending_fatal
         if pending is None:
             return
-        identifier, code = pending
-        if self._try_recover_store(code):
+        identifier, code, key = pending
+        if apply_sqlite_evidence_recovery(self._store, self._guard_home, code, key):
             self._pending_fatal, self._fatal_ack = None, identifier
-
-    def _try_recover_store(self, code: str, *, accept_healthy: bool | None = None) -> bool:
-        """Use the store's own error mapping and recovery."""
-        if code in _FATAL_STORE_CODES:
-            try:
-                _raise_for_code(code, None)
-            except sqlite3.DatabaseError as error:
-                try:
-                    if accept_healthy is not None:
-                        return self._store._recover_fatal_sqlite_store(error, accept_healthy=accept_healthy)
-                    self._store._recover_fatal_sqlite_store(error)
-                except Exception:
-                    # The store is still broken. Keep the failure pending; the
-                    # next reply from the resident asks for it again.
-                    _LOGGER.exception("Guard store recovery failed for %s.", code)
-                    return False
-        return accept_healthy is None
 
 
 __all__ = [

@@ -7,48 +7,31 @@ direct-lane binding.
 
 from __future__ import annotations
 
+from copy import deepcopy
 from pathlib import Path
 from time import monotonic
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
-from ..native_hook_availability import standalone_unavailable_event
-from ..native_hook_render import (
-    availability_harness_response,
-    canonical_hook_event_name,
-    native_render_cli,
-    native_unavailable_event_response,
-)
-from ..native_post_tool_evidence import POST_TOOL_EVIDENCE_ACK_FEATURE
-from ..native_runtime import native_runtime_status
+from ..native_hook_availability import offline_availability, offline_event_name, standalone_unavailable_event
+from ..native_hook_render import native_render_cli, native_unavailable_event_response
 
 if TYPE_CHECKING:
     from .hook_worker import HookWorker
 
-_PERMISSION_PASSTHROUGH_HARNESSES = frozenset({"codex", "copilot", "devin", "zcode", "muse"})
 MEDIATION_FIELD = "structured_content_mediation"
-_MEDIATION_SCHEMA = "guard-structured-content-mediation.v1"
-_PI_ALIASES = {"pi-agent": "pi", "pi-coding-agent": "pi", "oh-my-pi": "omp"}
 
 
 def withholds_structured_destination(*, harness: str, event_name: str) -> bool:
     """Identify which adapters need the fixed response during a full outage."""
 
     normalized = harness.strip().lower().replace("_", "-")
-    return event_name == "PostToolUse" and _PI_ALIASES.get(normalized, normalized) in {"pi", "omp"}
-
-
-def _withheld() -> dict[str, object]:
-    return {
-        "schema": _MEDIATION_SCHEMA,
-        "action": "withhold",
-        "reason_code": "structured_native_edge_unavailable",
-    }
+    return normalized in offline_availability()["structured"].get(event_name, ())
 
 
 def withhold_structured_destination(response: dict[str, object]) -> dict[str, object]:
     """Fixed adapter response for an unreachable native authority."""
 
-    return {**response, MEDIATION_FIELD: _withheld()}
+    return {**response, **deepcopy(offline_availability()["overlay"])}
 
 
 def structured_outage_overlay(
@@ -57,56 +40,66 @@ def structured_outage_overlay(
     event_name: str,
     guard_home: Path,
     deadline: float | None,
-    load_config: object | None = None,
+    workspace: Path | None = None,
     projection: object = None,
 ) -> dict[str, object]:
-    # Let the resident choose the harness alias and event disposition. The
-    # Python alias table remains only as the compatibility fallback when the
-    # resident cannot answer at all.
-    withhold = withhold_structured_destination({})
     if deadline is not None and monotonic() >= deadline:
-        return withhold if withholds_structured_destination(harness=harness, event_name=event_name) else {}
+        return _offline_overlay(harness, event_name)
     if isinstance(projection, dict):
         rendered = ("document", projection)
     else:
+        params = {"event_name": event_name}
+        if workspace is not None:
+            params["workspace"] = str(workspace)
         try:
             rendered = native_render_cli(
                 "structured_outage",
                 harness,
-                {"event_name": event_name},
+                params,
                 guard_home=guard_home,
                 deadline=deadline,
             )
         except (OSError, RuntimeError, TypeError, ValueError):
             rendered = None
-    if deadline is not None and monotonic() >= deadline:
-        native_overlay = rendered[1] if rendered is not None and rendered[0] == "document" else None
-        if native_overlay:
-            return withhold
-        return withhold if withholds_structured_destination(harness=harness, event_name=event_name) else {}
-    if rendered is not None and rendered[0] == "document":
-        overlay = rendered[1]
-        if overlay is not None and not overlay:
-            native_status = rendered[2] if len(rendered) > 2 else None
-            # Preserve the local GuardConfig floor for an explicitly absent
-            # machine policy. Rust owns native authority status, while this
-            # compatibility check keeps a configured local managed policy
-            # fail-closed when the native loader cannot see it yet.
-            if native_status == "absent" and callable(load_config):
-                try:
-                    configured = load_config()
-                    if getattr(configured, "managed_policy", None) is not None:
-                        return withhold
-                except Exception:
-                    return withhold
-            return {}
-        if overlay is not None and overlay != withhold:
-            return withhold
-        if overlay == withhold:
-            return withhold
+    document = rendered[1] if rendered is not None and rendered[0] == "document" else None
+    status = rendered[2] if rendered is not None and len(rendered) > 2 else None
+    observation = "missing" if document is None else "nonempty" if document else "empty"
+    expired = deadline is not None and monotonic() >= deadline
+    index = 2 * int(status == "absent") + int(expired)
+    action = offline_availability()["structured_delivery"][observation][index]
+    if action == "unchanged":
+        return {}
+    if action == "withhold":
+        return withhold_structured_destination({})
+    return _offline_overlay(harness, event_name)
+
+
+def _offline_overlay(harness: str, event_name: str) -> dict[str, object]:
     if withholds_structured_destination(harness=harness, event_name=event_name):
-        return withhold
+        return withhold_structured_destination({})
     return {}
+
+
+def current_outage_response(
+    native: dict[str, object], *, event_name: str, deadline: float | None
+) -> dict[str, object] | None:
+    if native.get("event_name") != event_name or (deadline is not None and monotonic() >= deadline):
+        return None
+    response = native.get("structured_outage_response")
+    return response if isinstance(response, dict) else None
+
+
+def _standalone_outage(payload: dict[str, object], harness: str, deadline: float | None) -> dict[str, object] | None:
+    try:
+        return standalone_unavailable_event(payload, harness, deadline=deadline, include_structured_outage=True)
+    except (OSError, RuntimeError, TypeError, ValueError):
+        return None
+
+
+def unavailable_event_code(event_name: str) -> str:
+    """Read the Rust outage contract for the event admitted by the worker."""
+    codes = offline_availability()["codes"]
+    return str(codes.get(event_name, codes["*"]))
 
 
 def unavailable_event_response(
@@ -120,82 +113,62 @@ def unavailable_event_response(
 ) -> dict[str, object]:
     """Return a fail-safe response after the resident misses event identity."""
 
-    capabilities = native_runtime_status(deadline_monotonic=deadline).capabilities
-    # Capable writers get one ordered submission after event identification.
-    # Keep the renderer read-only so a lost rendering reply cannot replay discovery.
-    render_records_activity = capabilities is None or POST_TOOL_EVIDENCE_ACK_FEATURE not in capabilities.features
+    # All supported writers accept a separate activity handoff. Rendering must
+    # be read-only so an unanswered call cannot cause a second evidence write.
     try:
         native = native_unavailable_event_response(
             payload,
             harness,
             guard_home=guard_home,
             deadline=deadline,
-            record_post_tool_activity=render_records_activity,
+            record_post_tool_activity=False,
             include_structured_outage=True,
+            workspace=workspace,
         )
     except (OSError, RuntimeError, TypeError, ValueError):
         native = None
     if native is None:
-        try:
-            native = standalone_unavailable_event(payload, harness, deadline=deadline)
-        except (OSError, RuntimeError, TypeError, ValueError):
-            native = None
-    if native is not None:
-        native_event = native.get("event_name")
-        native_response = native.get("response")
-        if isinstance(native_event, str) and isinstance(native_response, dict):
-            if native_event in {"PostToolUse", "PostToolUseFailure"} and native.get("activity_recorded") is not True:
-                worker._record_post_tool_activity(
-                    harness=harness,
-                    payload=payload,
-                    event=native_event,
-                )
-            return worker._apply_structured_unavailable_overlay(
-                cast("dict[str, object]", native_response),
-                harness=harness,
-                event_name=native_event,
-                guard_home=guard_home,
-                workspace=workspace,
-                deadline=deadline,
-                projection=native.get("structured_outage"),
-            )
+        native = _standalone_outage(payload, harness, deadline)
+    event = native.get("event_name") if native else None
+    response = native.get("response") if native else None
+    plan = offline_availability()
+    expired = deadline is not None and monotonic() >= deadline
+    if not isinstance(event, str) or not isinstance(response, dict):
+        from .hook_fail_closed import fail_closed_response
 
-    # A missing renderer leaves only the bounded compatibility response. This
-    # path is itself fail-closed and cannot claim that evidence was recorded.
-    fallback_event = canonical_hook_event_name(payload, guard_home=guard_home, deadline=deadline)
-    if fallback_event in {"PostToolUse", "PostToolUseFailure"}:
-        worker._record_post_tool_activity(
+        native = None
+        event = offline_event_name(payload, worker=True)
+        host = harness.strip().lower().replace("_", "-")
+        reply = plan["permission"].get(event, {}).get(host)
+        if isinstance(reply, dict):
+            return deepcopy(reply)
+        response = fail_closed_response(
             harness=harness,
-            payload=payload,
-            event=fallback_event,
+            event_name=event,
+            reason_code=unavailable_event_code(event),
+            reason=plan["reason"],
+            missing_worker=expired,
         )
-    normalized_harness = harness.strip().lower().replace("_", "-")
-    if normalized_harness == "copilot" and fallback_event == "copilotPermissionRequest":
-        return {"hookSpecificOutput": {"hookEventName": fallback_event}}
-    if fallback_event == "PermissionRequest":
-        if normalized_harness == "claude-code":
-            return {
-                "guard_permission_passthrough": True,
-                "hookSpecificOutput": {"hookEventName": "PermissionRequest"},
-            }
-        if normalized_harness in _PERMISSION_PASSTHROUGH_HARNESSES:
-            return {"hookSpecificOutput": {"hookEventName": "PermissionRequest"}}
-    response = availability_harness_response(
-        harness=harness,
-        event_name=fallback_event,
-        reason_code={
-            "PreToolUse": "native_pre_tool_unavailable",
-            "PostToolUse": "native_post_tool_unavailable",
-        }.get(fallback_event, "native_hook_event_unavailable"),
-        reason="HOL Guard could not check this action right now. Retry the same action once.",
-        guard_home=guard_home,
-        deadline=deadline,
-    )
+
+    # Rust orders each recorded group by absent, false and true pending stamps.
+    stamps = native or {}
+    pending = stamps.get("post_tool_activity_pending")
+    pending_slot = 1 + int(pending) if isinstance(pending, bool) else 0
+    index = 3 * int(stamps.get("activity_recorded") is True) + pending_slot
+    routes = plan["outage_activity"]
+    if routes.get(event, routes["*"])[index]:
+        worker._record_post_tool_activity(harness=harness, payload=payload, event=event)
+    delivery = current_outage_response(stamps, event_name=event, deadline=deadline)
+    if delivery is not None:
+        return delivery
+    if native is None and (expired or not withholds_structured_destination(harness=harness, event_name=event)):
+        return response
     return worker._apply_structured_unavailable_overlay(
         response,
         harness=harness,
-        event_name=fallback_event,
+        event_name=event,
         guard_home=guard_home,
         workspace=workspace,
         deadline=deadline,
+        projection=stamps.get("structured_outage"),
     )

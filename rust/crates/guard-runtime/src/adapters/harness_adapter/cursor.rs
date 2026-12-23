@@ -440,11 +440,19 @@ pub(crate) fn dispatch(
                     .and_then(Value::as_str)
                     .ok_or(Failure::Invalid)?,
             );
-            let legacy = path
-                .file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(|name| name.eq_ignore_ascii_case(SCRIPT_NAME));
-            Ok(json!({ "accepted": legacy && super::cursor_files::live_script(ctx, path) }))
+            if !super::cursor_files::accepts_frozen_cursor_script(path, ctx.cwd.as_deref()) {
+                return Ok(json!({ "accepted": false }));
+            }
+            // Prepare the timeout reply before bridge discovery consumes the
+            // remaining budget. Only the managed command's event slot counts.
+            let args = fields.get("args").unwrap_or(&Value::Null);
+            let event = crate::cursor_hook_bridge_response::frozen_event(
+                args.get(0).and_then(Value::as_str),
+                args.get(1).and_then(Value::as_str),
+            );
+            let (_, code) = crate::cursor_hook_bridge_response::unavailable_output(event);
+            let unavailable = if code == 0 { "observer" } else { "deny" };
+            Ok(json!({ "accepted": true, "unavailable": unavailable }))
         }
         _ => common(spec, op, ctx),
     }

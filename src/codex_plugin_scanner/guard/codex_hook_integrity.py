@@ -13,25 +13,14 @@ from __future__ import annotations
 import base64
 import os
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any
 
 from .codex_hook_file_integrity import CodexHookIntegrityError, check_hook_validation_deadline
-from .local_authority_integrity import LOCAL_AUTHORITY_INTEGRITY_MAC_ALGORITHM
 
 HOOK_MANIFEST_SCHEMA_VERSION = 2
-HOOK_MANIFEST_MAC_ALGORITHM = LOCAL_AUTHORITY_INTEGRITY_MAC_ALGORITHM
-
-
-@dataclass(frozen=True, slots=True)
-class HookSecretMaterial:
-    """The Codex hook key's public identity; the native runtime alone holds the key."""
-
-    installation_id: str
-    key_id: str
-    fingerprint: str
-    guard_home: Path = field(compare=False)
+HOOK_MANIFEST_MAC_ALGORITHM = "hmac-sha256"
 
 
 _KEY_MISSING_MESSAGE = (
@@ -101,26 +90,6 @@ def hook_secret_file(guard_home: Path) -> Path:
     return _named(_paths_answer(guard_home, None), "key_path")
 
 
-def load_hook_secret(guard_home: Path) -> HookSecretMaterial:
-    return _hook_key("key_identity", guard_home)
-
-
-def _home_text(guard_home: Path) -> str:
-    return os.path.abspath(guard_home)
-
-
-_KeyOp = Literal["key_identity", "key_ensure", "key_remove_if_unused"]
-
-
-def _hook_key_answer(op: _KeyOp, guard_home: Path) -> dict[str, object]:
-    from .codex_hook_authority_record import AuthorityRecordRefusedError, hook_key_answer
-
-    try:
-        return hook_key_answer(op, _home_text(guard_home))
-    except AuthorityRecordRefusedError as exc:
-        raise hook_key_refusal(exc.reason) from exc
-
-
 def hook_key_refusal(reason: str) -> CodexHookIntegrityError:
     """The error a refused hook key operation raises."""
     if reason in _KEY_UNAVAILABLE_REASONS:
@@ -134,18 +103,6 @@ def hook_key_refusal(reason: str) -> CodexHookIntegrityError:
         else "The private Codex hook authentication key is not usable; repair the Codex installation."
     )
     return CodexHookIntegrityError(reason, message)
-
-
-def _hook_key(op: _KeyOp, guard_home: Path) -> HookSecretMaterial:
-    answer = _hook_key_answer(op, guard_home)
-    fields = (answer.get("installation_id"), answer.get("key_id"), answer.get("fingerprint"))
-    if not all(isinstance(value, str) and value for value in fields):
-        raise CodexHookIntegrityError(
-            "codex_hook_manifest_verification_unavailable",
-            "Guard's native runtime did not answer for the Codex hook key; run `hol-guard repair`.",
-        )
-    installation_id, key_id, fingerprint = (str(value) for value in fields)
-    return HookSecretMaterial(installation_id, key_id, fingerprint, guard_home)
 
 
 _REPAIR = "run `hol-guard install codex` to repair it."
@@ -226,7 +183,6 @@ __all__ = [
     "HOOK_MANIFEST_MAC_ALGORITHM",
     "HOOK_MANIFEST_SCHEMA_VERSION",
     "CodexHookIntegrityError",
-    "HookSecretMaterial",
     "hook_manifest_file",
     "hook_secret_file",
 ]

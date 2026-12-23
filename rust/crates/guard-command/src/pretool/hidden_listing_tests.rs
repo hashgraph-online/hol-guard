@@ -323,6 +323,47 @@ fn plant(path: &Path, body: &str) {
 }
 
 #[test]
+fn digest_printers_can_verify_named_patches_without_opening_plan_content_reads() {
+    use crate::pretool::{digest_reads, PathContext};
+    let root = fixture_root();
+    let home = root.join("home");
+    let plans = home.join(".codex/plans/sample");
+    let context = PathContext {
+        home_dir: home.to_str(),
+        cwd: plans.to_str(),
+        shell_home_matches: true,
+        openssl_config_absent: true,
+        ..Default::default()
+    };
+    let patch = "diff --git a/item b/item\n";
+    let file = plans.join("item.patch");
+    plant(&file, patch);
+    plant(&plans.join("other.diff"), "--- old\n+++ new\n");
+    plant(&plans.join("bad.patch"), "transcript");
+    plant(&plans.join("secrets/item.patch"), patch);
+    plant(&plans.join("id_rsa.diff"), patch);
+    let digest = |args: &[&str]| {
+        let args: Vec<_> = args.iter().map(|arg| arg.to_string()).collect();
+        digest_reads::safe_digest_arguments(&args, false, context)
+    };
+    assert!(digest(&["-a", "256", "item.patch", "other.diff"]));
+    assert!(digest(&[&file.to_string_lossy().replace('\\', "/")]));
+    assert!(digest_reads::safe_openssl_digest_arguments(
+        &["dgst".into(), "-sha256".into(), "other.diff".into()],
+        false,
+        context
+    ));
+    assert!(!read(&file, &home, &plans));
+    for denied in ["bad.patch", "secrets/item.patch", "id_rsa.diff"] {
+        assert!(!digest(&["other.diff", denied]), "{denied}");
+    }
+    assert!(!digest(&["-c", "item.patch"]));
+    std::fs::hard_link(&file, plans.join("alias.patch")).unwrap();
+    assert!(!digest(&["alias.patch"]));
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn a_repositorys_own_documents_read_from_hidden_directories() {
     let root = fixture_root();
     let home = root.join("home");

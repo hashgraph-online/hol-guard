@@ -8,6 +8,7 @@ search call. Only the Oh My Pi lane drives its own grep tool.
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 SEARCH_ORACLE = "blocked-search"
@@ -52,9 +53,20 @@ HIDDEN_FOLDER_READ = "{{workspace}}/.fuzz/Dockerfile"
 
 
 def _spelled(value: Any) -> str | None:
+    """One spelling for a native tool path; a relative path resolves against the workspace.
+
+    The harness runs in the fixture workspace, so `.notes/review` names the same
+    folder as `{{workspace}}/.notes/review`. A parent or current-folder step is
+    refused rather than resolved, so it cannot reach the target from elsewhere.
+    """
     if not isinstance(value, str):
         return None
-    return value.replace("\\", "/").rstrip("/")
+    path = value.replace("\\", "/")
+    if path.startswith(("{{", "/")) or re.match(r"^[A-Za-z]:/", path):
+        return path.rstrip("/")
+    if not path or any(part in ("", ".", "..") for part in path.split("/")):
+        return None
+    return f"{{{{workspace}}}}/{path}"
 
 
 def hidden_folder_target_error(calls: list[dict[str, Any]], *, require_both: bool) -> str | None:

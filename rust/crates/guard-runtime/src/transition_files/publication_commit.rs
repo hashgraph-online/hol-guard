@@ -337,6 +337,9 @@ fn answer(op: &str, call: &mut Call<'_>) -> Step<Value> {
         "publication_inverse_verify" => super::publication_inverse_pinned::verify(call),
         "publication_inverse_pinned" => super::publication_inverse_pinned::pinned(call),
         "publication_inverse_bind" => super::publication_inverse_pinned::bind(call),
+        "publication_inverse_generations" => {
+            super::publication_inverse_publish::generations_op(call)
+        }
         "publication_inverse_record" => super::publication_inverse_publish::record_op(call),
         "publication_inverse_restore" => super::publication_inverse_publish::restore_op(call),
         "publication_request_create" => super::publication_request::create_op(call),
@@ -354,6 +357,7 @@ fn answer(op: &str, call: &mut Call<'_>) -> Step<Value> {
         }
         "publication_inverse_register" => super::publication_inverse_registry::register_op(call),
         "publication_authorize" => super::publication_authorize::plan(call),
+        "publication_repair_authorize" => super::repair_claims::authorize(call),
         "publication_repair_claim" => super::repair_claims::claim(call),
         "publication_repair_claim_check" => super::repair_claims::check(call),
         "publication_repair_publish" => super::repair_claims::publish(call),

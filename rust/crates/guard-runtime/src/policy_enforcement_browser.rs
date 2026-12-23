@@ -14,8 +14,12 @@
 //! reads from the harness's own MCP configuration (`policy_enforcement_browser_launch.rs`), so a
 //! shared-profile or remote-debugging launch keeps its review as on the relay.
 
-use super::browser_launch::{server_launches, server_relayed};
-use guard_command::hook_adapter_browser::{hook_browser_launch_args, hook_browser_routine};
+use super::browser_launch::{declared_entries, env_names, server_launches, server_relayed};
+use crate::browser_cli_session;
+use guard_command::browser_cli_driver::{as_mcp_payload, cli_browser_call};
+use guard_command::hook_adapter_browser::{
+    hook_browser_launch_args, hook_browser_routine, ServerLaunch,
+};
 use guard_command::hook_adapter_envelope::EnvelopeRequest;
 use guard_command::hook_adapter_paths::PathEnv;
 use guard_command::hook_adapter_value::parse_python_json;
@@ -45,9 +49,14 @@ pub(super) fn routine_browser_call(
     session_cwd: Option<&str>,
     home_dir: Option<&str>,
 ) -> bool {
+    // Product permission modes do not prove Guard's stored site decisions.
+    // Do not lift a built-in browser's review before the site-decision path.
     with_hook_request(payload, harness, event, session_cwd, |request, cwd| {
         hook_browser_routine(request, |server| {
-            server_launches(harness, server, cwd, home_dir)
+            match cli_launch(payload, harness, cwd, home_dir) {
+                Some(launch) => launch.map(|launch| vec![launch]),
+                None => server_launches(harness, server, cwd, home_dir),
+            }
         })
         .unwrap_or(false)
     })
@@ -67,12 +76,41 @@ pub(crate) fn hook_launch_args(
 ) -> Option<Vec<String>> {
     with_hook_request(payload, harness, event, session_cwd, |request, cwd| {
         hook_browser_launch_args(request, |server| {
-            server_launches(harness, server, cwd, home_dir)
+            match cli_launch(payload, harness, cwd, home_dir) {
+                Some(launch) => launch.map(|launch| vec![launch]),
+                None => server_launches(harness, server, cwd, home_dir),
+            }
         })
         .ok()
         .flatten()
     })
     .flatten()
+}
+
+/// The names of the environment variables the harness's configuration gives a hook browser call's
+/// server, from every entry that declares it. Empty when the lookup cannot read them.
+pub(crate) fn hook_launch_env_names(
+    payload: &Value,
+    harness: &str,
+    event: &str,
+    session_cwd: Option<&str>,
+    home_dir: Option<&str>,
+) -> Vec<String> {
+    // A driver command names no server entry, so no entry gives it an environment.
+    if cli_browser_call(payload).is_some() {
+        return Vec::new();
+    }
+    with_hook_request(payload, harness, event, session_cwd, |request, cwd| {
+        let mut names = Vec::new();
+        // The adapter names the server; only its environment names are wanted here.
+        let _ = hook_browser_launch_args(request, |server| {
+            let entries = declared_entries(harness, server, cwd, home_dir);
+            names.extend(entries.iter().flatten().flat_map(env_names));
+            None
+        });
+        names
+    })
+    .unwrap_or_default()
 }
 
 /// Whether a hook browser call's server reads as [`hook_launch_args`] reads it and every launch
@@ -86,6 +124,10 @@ pub(crate) fn hook_launch_relayed(
     home_dir: Option<&str>,
     guard_home: &std::path::Path,
 ) -> bool {
+    // A driver command starts its browser itself; no relay stands in between.
+    if cli_browser_call(payload).is_some() {
+        return false;
+    }
     with_hook_request(payload, harness, event, session_cwd, |request, cwd| {
         let mut relayed = false;
         let args = hook_browser_launch_args(request, |server| {
@@ -95,6 +137,30 @@ pub(crate) fn hook_launch_relayed(
         relayed && matches!(args, Ok(Some(_)))
     })
     .unwrap_or(false)
+}
+
+/// The launch a command-line driver's command stands for (BPN-T087): the outer `None` when
+/// `payload` carries no such command, the inner one when Guard does not know its browser.
+fn cli_launch(
+    payload: &Value,
+    harness: &str,
+    cwd: Option<&str>,
+    home_dir: Option<&str>,
+) -> Option<Option<ServerLaunch>> {
+    let call = cli_browser_call(payload)?;
+    let guard_home = guard_command::browser_guard_origin::current_guard_home();
+    let folder = browser_cli_session::command_folder(payload, cwd, home_dir);
+    Some(guard_home.and_then(|guard_home| {
+        let mode = browser_cli_session::profile_mode(
+            &guard_home,
+            harness,
+            payload,
+            folder.as_deref(),
+            home_dir,
+            &call,
+        );
+        browser_cli_session::launch(mode)
+    }))
 }
 
 /// Run `read` with the hook adapter's view of `payload` and the session directory the launch
@@ -107,6 +173,9 @@ fn with_hook_request<T>(
     session_cwd: Option<&str>,
     read: impl FnOnce(&EnvelopeRequest<'_>, Option<&str>) -> T,
 ) -> Option<T> {
+    // A driver command is read as the MCP call it makes.
+    let command = as_mcp_payload(payload);
+    let payload = command.as_ref().unwrap_or(payload);
     let parsed = parse_python_json(&payload.to_string()).ok()?;
     let map = parsed.as_map()?;
     let request = EnvelopeRequest {
@@ -184,7 +253,7 @@ pub(super) fn shipped_mcp_tool_setting(
 /// that names no MCP tool) with no uncertainty is no finding for a Cursor MCP call. A record for
 /// an MCP tool is an extension's own tool setting and keeps the review, as do any control
 /// observation, uncertainty, evaluation error, or a permission record on another harness.
-pub(super) fn extension_evidence_clear(result: &PreToolResultV1) -> bool {
+pub(crate) fn extension_evidence_clear(result: &PreToolResultV1) -> bool {
     result.command_extensions.as_ref().is_none_or(|evidence| {
         evidence.evaluation_error.is_none()
             && evidence.binding.uncertainty_count == 0
@@ -202,6 +271,30 @@ pub(super) fn extension_evidence_clear(result: &PreToolResultV1) -> bool {
 pub(super) fn liftable(result: &PreToolResultV1) -> bool {
     result.minimum_action == "allow"
         || (result.minimum_action == "review" && result.reason_code == "native_mcp_tool_review")
+}
+
+/// BP-T023: record the browser decision on `result`, unless the AI tool still runs the browser
+/// server it had before connect. The settings file then declares the connected entry while the
+/// old server answers the call, so the generic review stays and says to restart the tool. The
+/// review keeps its reason code and choices; only its text changes. `home_dir` is the user home
+/// the hook reports, whose settings also declared the launch. Whether lifted.
+pub(super) fn lift_unless_stale(result: &mut PreToolResultV1, home_dir: Option<&str>) -> bool {
+    let restart = (result.minimum_action == "review")
+        .then(|| crate::browser_driver_running::restart_for(&result.action.harness, home_dir))
+        .flatten();
+    lift_unless_restart(result, restart)
+}
+
+/// [`lift_unless_stale`] once the restart text, if any, is known.
+pub(super) fn lift_unless_restart(result: &mut PreToolResultV1, restart: Option<String>) -> bool {
+    if result.minimum_action == "review" {
+        if let Some(text) = restart {
+            result.reason = text;
+            return false;
+        }
+    }
+    lift(result);
+    true
 }
 
 /// Record the browser decision on `result`.

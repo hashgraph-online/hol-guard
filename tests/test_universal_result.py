@@ -8,7 +8,8 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from codex_plugin_scanner import universal_result
+from codex_plugin_scanner import score_registry
+from codex_plugin_scanner.guard.mdm import runtime_request
 from codex_plugin_scanner.models import (
     CategoryResult,
     CheckResult,
@@ -39,7 +40,7 @@ def test_universal_result_keeps_identity_and_security_decision_separate() -> Non
     result = ScanResult(
         score=42,
         grade="F",
-        categories=(),
+        categories=(CategoryResult("security", (CheckResult("fixture", False, 42, 100, "failed"),)),),
         timestamp="2026-11-28T00:00:00Z",
         plugin_dir="/private/worktree/source",
         findings=(finding,),
@@ -147,7 +148,7 @@ def test_universal_result_does_not_penalize_absent_optional_surfaces() -> None:
     result = ScanResult(
         score=96,
         grade="A",
-        categories=(),
+        categories=(CategoryResult("manifest", (CheckResult("fixture", True, 96, 100, "passed"),)),),
         timestamp="2026-11-28T00:00:00Z",
         plugin_dir="plugin",
         severity_counts=build_severity_counts(()),
@@ -178,9 +179,11 @@ def test_universal_gate_uses_unsuppressed_findings(
     missing_analyzer: bool, score_version: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     if score_version != SECURITY_SCORE_VERSION:
-        monkeypatch.setattr(universal_result, "SECURITY_SCORE_VERSION", score_version)
+        # This synthetic version changes the standalone registry, not the shipped native v1 protocol.
+        monkeypatch.setattr(runtime_request, "runtime_answer", lambda *args, **kwargs: None)
+        monkeypatch.setattr(score_registry, "SECURITY_SCORE_VERSION", score_version)
         monkeypatch.setattr(
-            universal_result,
+            score_registry,
             "SCORE_DIMENSION_WEIGHTS",
             {name: 100 if name == "packageProtocolConformance" else 0 for name in SCORE_DIMENSION_WEIGHTS},
         )
@@ -226,6 +229,7 @@ def test_universal_gate_uses_unsuppressed_findings(
     )["universal"]
     decision = universal["decision"]
     assert decision["scoreVersion"] == score_version
+    assert {item["rulesetVersion"] for item in universal["evidence"]} == {score_version}
     assert decision["weightedScore"] == 0
     assert decision["safetyGate"] == decision["tier"] == "blocked"
     assert {"critical_finding", "repository_policy_applied"} <= set(decision["reasonCodes"])
@@ -247,6 +251,43 @@ def test_universal_gate_downgrades_failed_verification() -> None:
     assert universal["decision"]["safetyGate"] == "review"
     assert universal["decision"]["tier"] == "reviewed"
     assert "verification_failed" in universal["decision"]["reasonCodes"]
+
+
+@pytest.mark.parametrize("version", ["2025-11-25", "2026-07-28", None])
+def test_only_legacy_listing_can_establish_task_inventory(version):
+    result = ScanResult(
+        score=100,
+        grade="A",
+        categories=(CategoryResult("security", (CheckResult("fixture", True, 100, 100, "passed"),)),),
+        timestamp="2026-11-28T00:00:00Z",
+        plugin_dir="plugin",
+        severity_counts=build_severity_counts(()),
+    )
+    trace = RuntimeTrace(
+        component="mcp",
+        name="stdio",
+        command=(),
+        returncode=0,
+        stdout="[]",
+        stderr="",
+        transport="stdio",
+        protocol_version=version,
+        discovery_complete=True,
+        capabilities=("tools", "tasks"),
+        evidence_hash="1" * 64,
+    )
+    other = replace(trace, protocol_version="2026-07-28", capabilities=("tools",), evidence_hash="2" * 64)
+    verification = VerificationResult(verify_pass=True, cases=(), workspace="sample", traces=(other, trace))
+    universal = build_json_payload(
+        result, source_revision=REVISION, package_digest=PACKAGE_DIGEST, verification=verification, now=TEST_NOW
+    )["universal"]
+    if version == "2025-11-25":
+        assert universal["decision"]["tier"] == "verified"
+        assert "capability:tasks" in universal["capabilitySnapshot"]["observed"]
+    else:
+        assert universal["decision"]["tier"] != "verified"
+        assert "capabilitySnapshot" not in universal
+        assert "tasks" not in json.dumps(universal["evidence"])
 
 
 def test_universal_behavior_receipts_omit_trace_names() -> None:
@@ -426,79 +467,3 @@ def test_remote_evidence_does_not_claim_runtime_verified() -> None:
     assert next(entry for entry in shorter["evidence"] if entry["type"] == "remote")["expiresAt"] == (
         "2026-11-28T06:00:00Z"
     )
-
-
-def test_capability_snapshot_and_drift_are_source_bound() -> None:
-    result = ScanResult(
-        score=100,
-        grade="A",
-        categories=(),
-        timestamp="2026-11-28T00:00:00Z",
-        plugin_dir="plugin",
-        severity_counts=build_severity_counts(()),
-    )
-    verification = VerificationResult(
-        verify_pass=True,
-        cases=(),
-        workspace="plugin",
-        traces=(
-            RuntimeTrace(
-                component="mcp",
-                name="stdio",
-                command=(),
-                returncode=0,
-                stdout="{}",
-                stderr="",
-                transport="stdio",
-                capabilities=("tools", "prompts"),
-                discovery_complete=True,
-                evidence_hash="a" * 64,
-            ),
-            RuntimeTrace(
-                component="mcp",
-                name="timed-out",
-                command=(),
-                returncode=None,
-                stdout="",
-                stderr="",
-                timed_out=True,
-                transport="stdio",
-                capabilities=("resources",),
-                evidence_hash="b" * 64,
-            ),
-        ),
-    )
-
-    first = build_json_payload(result, verification=verification, now=TEST_NOW)["universal"]
-    snapshot = first["capabilitySnapshot"]
-    assert snapshot["observed"] == ["capability:prompts", "capability:tools", "transport:stdio"]
-    assert first["drift"]["status"] == "observed"
-    assert first["drift"]["observedCapabilityDigest"] == snapshot["digest"]
-
-    second = build_json_payload(
-        result,
-        verification=verification,
-        previous_capability_snapshot=snapshot,
-        now=TEST_NOW,
-    )["universal"]
-    assert second["drift"]["status"] == "unchanged"
-    assert second["drift"]["changedCapabilities"] == []
-    assert snapshot["stdioDiscoveryVerified"] is True
-
-    legacy_snapshot = {key: value for key, value in snapshot.items() if key != "stdioDiscoveryVerified"}
-    legacy_baseline = build_json_payload(
-        result,
-        verification=verification,
-        previous_capability_snapshot=legacy_snapshot,
-        now=TEST_NOW,
-    )["universal"]
-    assert legacy_baseline["drift"] == {"status": "unknown", "changedCapabilities": []}
-
-    changed = build_json_payload(
-        result,
-        verification=verification,
-        previous_capability_snapshot={"observed": ["capability:tools"]},
-        now=TEST_NOW,
-    )["universal"]
-    assert changed["drift"]["status"] == "changed"
-    assert changed["drift"]["changedCapabilities"] == ["added:capability:prompts", "added:transport:stdio"]

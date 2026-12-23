@@ -9,7 +9,7 @@
 //! search runs no filter or text conversion, and the walk still reads each
 //! file it is given through its own checks.
 use super::Git;
-use crate::context_assistance_prompt_files::{named, walk_exact, Walk, WALK_BUDGET};
+use crate::context_assistance_prompt_files::{named, walk_in, worked_in, Walk, WALK_BUDGET};
 use crate::context_assistance_prompt_words::spellings;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
@@ -29,7 +29,7 @@ const MIN_NAME: usize = 5;
 /// found that it did not reach.
 pub(crate) fn walk(
     home: &Path,
-    root: &Path,
+    (root, cwd): (&Path, &Path),
     prompt: &str,
     (words, quoted): (&[String], &[String]),
     budget: Duration,
@@ -55,7 +55,11 @@ pub(crate) fn walk(
             .as_ref()
             .map_or_else(Vec::new, |answers| collected(answers, until))
     };
-    walk_exact(root, words, quoted, &files, (&exact, &searched), budget)
+    let folders = worked_in(prompt, root, cwd);
+    let exact = (exact.as_slice(), &searched as &dyn Fn() -> Vec<String>);
+    let walked = walk_in(&folders, root, words, quoted, &files, exact, budget);
+    super::super::ending::found_no_tests(walked.untested);
+    walked
 }
 
 /// Every answer that arrives by `until`, without repeats. Each lookup answers

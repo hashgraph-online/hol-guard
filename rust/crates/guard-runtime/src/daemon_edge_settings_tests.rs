@@ -99,6 +99,55 @@ fn settings_match_the_recorded_daemon_answers() {
 }
 
 #[test]
+fn authenticated_settings_export_omits_local_assistance_state() {
+    use super::super::super::http::parse_get;
+    use super::super::{routes, NativeReads};
+
+    let home = temp_home("edge-settings-portable-assistance");
+    let config = config(&home);
+    let reads = NativeReads::new(None);
+    let request = parse_get(
+        b"GET /v1/settings/export HTTP/1.1\r\nHost: localhost\r\nX-Guard-Token: settings-test-value\r\n\r\n",
+    )
+    .unwrap();
+    let unauthorized =
+        parse_get(b"GET /v1/settings/export HTTP/1.1\r\nHost: localhost\r\n\r\n").unwrap();
+    assert!(routes::respond(&unauthorized, None, &config, &reads).is_none());
+
+    let (status, default_export, _, _) = routes::respond(&request, None, &config, &reads).unwrap();
+    assert_eq!(status, 200);
+    assert_eq!(default_export["settings"]["mode"], "prompt");
+    assert_eq!(default_export["settings"]["security_level"], "balanced");
+    assert!(default_export["settings"]
+        .get("context_assistance")
+        .is_none());
+
+    let configured = "[context_assistance]\nenabled=true\nruntime_id='fixture-runtime'\n[context_assistance.sources]\nworkspace_documents=true\nsource_set_id='fixture-source-set'\n";
+    for body in [
+        configured.to_owned(),
+        configured.replace("enabled=true", "enabled='invalid'"),
+    ] {
+        std::fs::write(home.join("config.toml"), &body).unwrap();
+        let (status, exported, _, _) = routes::respond(&request, None, &config, &reads).unwrap();
+        assert_eq!(status, 200);
+        let settings = &exported["settings"];
+        let portable = &settings["context_assistance"];
+        assert_eq!(portable["enabled"], false);
+        assert_eq!(portable["runtime_id"], "");
+        assert_eq!(portable["sources"]["workspace_documents"], false);
+        assert_eq!(portable["sources"]["source_set_id"], "");
+        assert!(settings.get("context_assistance_diagnostic").is_none());
+        assert!(settings.get("context_assistance_requested").is_none());
+        assert!(!exported.to_string().contains("fixture-runtime"));
+        assert!(!exported.to_string().contains("fixture-source-set"));
+        assert_eq!(
+            std::fs::read_to_string(home.join("config.toml")).unwrap(),
+            body
+        );
+    }
+}
+
+#[test]
 fn a_watch_to_stamp_or_revert_goes_to_the_daemon() {
     for (name, toml) in [
         (

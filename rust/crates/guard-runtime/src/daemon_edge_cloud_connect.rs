@@ -244,7 +244,7 @@ fn resolve_flow(facts: &Map<String, Value>) -> Value {
                 == Some("network_enrollment")
                 && flow.get("browser_opened") == Some(&Value::Bool(true))
             {
-                "Choose Networks in your browser. Registration fees require separate approval."
+                "Choose Clusters in your browser. Registration fees require separate approval."
             } else if flow.get("browser_opened") == Some(&Value::Bool(true)) {
                 "HOL Guard opened the secure sign-in flow in your browser. Finish sign-in there and \
                  this modal will unlock public sharing automatically."
@@ -364,7 +364,7 @@ fn start(host: &mut Host<'_, '_>, kind: Kind, request_id: &str) -> Result<Reply,
                 409,
                 json!({
                     "error": "guard_cloud_connect_busy",
-                    "message": "Finish the other sign-in, then retry Networks."
+                    "message": "Finish the other sign-in, then retry Clusters."
                 }),
             ));
         }
@@ -393,7 +393,7 @@ fn start(host: &mut Host<'_, '_>, kind: Kind, request_id: &str) -> Result<Reply,
     let browser_opened = opened.get("browser_opened") == Some(&Value::Bool(true));
     let unlocks = match kind {
         Kind::Cloud if enrolling => {
-            "choose Networks for this workspace. Registration fees require separate approval."
+            "choose Clusters for this workspace. Registration fees require separate approval."
         }
         Kind::Cloud => "this modal will unlock public sharing automatically.",
         Kind::PackageFirewall => "this page will unlock package-firewall controls automatically.",

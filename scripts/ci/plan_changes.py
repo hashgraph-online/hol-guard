@@ -33,6 +33,7 @@ Lanes
 from __future__ import annotations
 
 import argparse
+import ast
 import json
 import os
 import re
@@ -73,8 +74,10 @@ _PYTHON_REUSABLE_GLOBS = (re.compile(r"^(src|tests)/.+\.py$"),)
 _PYTHON_PLATFORM_REQUIRED_GLOBS = (
     re.compile(r"^src/codex_plugin_scanner/guard/(cli|native|policy|runtime|store)([_./]|$)"),
     re.compile(r"^tests/test_native_[^/]+\.py$"),
+    re.compile(r"^tests/test_codex_install_transaction\.py$"),
     re.compile(r"^tests/test_guard_(benign_false_positive_gate|cli_hook_rpc_budget|gauntlet_replay_gate|shell_command_wrappers)\.py$"),
     re.compile(r"^tests/test_guard_package_intent_typescript\.py$"),
+    re.compile(r"^tests/test_guard_(github_command|local_cli|protection|restricted_node|workflow)_capabilities\.py$"),
     re.compile(r"^tests/test_opencode_(adapter|config_lock|native_bridge|pretool|pretool_description|v2_refresh)\.py$"),
     re.compile(r"^tests/test_mcp_relay_[^/]+\.py$"),
 )
@@ -153,13 +156,40 @@ def focused_tests_for_source(path: str, *, root: Path) -> list[str]:
     return sorted(candidate.relative_to(root).as_posix() for candidate in (root / "tests").glob(f"test_*{stem}*.py"))
 
 
+_NATIVE_RUNTIME_FIXTURE = "native_hook_force"
+
+
+def _uses_native_runtime(test: Path) -> bool:
+    """Whether a test file asks for the compiled runtime, which the focused job does not build.
+
+    Only a use counts: an import, a parameter, a name, or the fixture named by a whole string such as
+    ``usefixtures("native_hook_force")``. Source text quoted inside a longer string does not.
+    """
+    try:
+        tree = ast.parse(test.read_text(encoding="utf-8"))
+    except (OSError, SyntaxError, ValueError):
+        return True
+    for node in ast.walk(tree):
+        used = (
+            (isinstance(node, ast.alias) and node.name)
+            or (isinstance(node, ast.arg) and node.arg)
+            or (isinstance(node, ast.Name) and node.id)
+            or (isinstance(node, ast.Constant) and node.value)
+        )
+        if used == _NATIVE_RUNTIME_FIXTURE:
+            return True
+    return False
+
+
 def _python_change_requires_platform(path: str, *, root: Path) -> bool:
     if path.startswith("tests/"):
-        return not Path(path).name.startswith("test_")
+        return not Path(path).name.startswith("test_") or _uses_native_runtime(root / path)
     if not path.startswith("src/"):
         return False
     targets = focused_tests_for_source(path, root=root)
-    return not targets or any(_python_requires_platform(target) for target in targets)
+    return not targets or any(
+        _python_requires_platform(target) or _uses_native_runtime(root / target) for target in targets
+    )
 
 
 def plan(base: str, head: str, *, root: Path) -> Plan:

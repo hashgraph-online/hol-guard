@@ -17,6 +17,7 @@ pub(crate) fn agent_network_dashboard_path(method: &str, path: &str) -> bool {
                 path,
                 "networks"
                     | "key-package"
+                    | "invite-preview"
                     | "members"
                     | "commits"
                     | "commits/rekey"
@@ -36,6 +37,7 @@ pub(crate) fn agent_network_dashboard_path(method: &str, path: &str) -> bool {
             }
             let parts: Vec<_> = path.split('/').collect();
             match parts.as_slice() {
+                ["hooks", "effect", digest, "cancel"] => !digest.is_empty(),
                 ["context", "proposals", package, "admit" | "reject" | "report" | "preview"] => {
                     !package.is_empty()
                 }

@@ -13,14 +13,26 @@ from codex_plugin_scanner.guard.continuation_contract import ContinuationOffer
 from codex_plugin_scanner.guard.continuation_runtime import continue_request_after_application
 from codex_plugin_scanner.guard.native_continuation_authority import offer_hash, wait_for_claim_result
 from codex_plugin_scanner.guard.store import GuardStore
+from codex_plugin_scanner.guard.store_continuation import continuation_store_call
 
 NOW = "2026-10-29T01:00:00+00:00"
 
 
 @pytest.mark.usefixtures("native_context_digest")
-def test_pending_competitor_only_receives_transient_evidence(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_pending_competitor_only_receives_transient_evidence(tmp_path: Path) -> None:
     store = GuardStore(tmp_path / "pending")
-    monkeypatch.setattr(GuardStore, "claim_continuation_attempt", lambda *args, **kwargs: None)
+    owner = continuation_store_call(
+        store,
+        "store_begin",
+        request_id="competing-claim",
+        request={},
+        operation_metadata={},
+        facts={"harness": "pi", "now": NOW},
+        action="allow_once",
+        now=NOW,
+        timeout_seconds=5,
+    )
+    assert owner["claim_id"].startswith("claim-")
     answer = continue_request_after_application(
         store,
         request_row={"request_id": "competing-claim", "harness": "pi"},

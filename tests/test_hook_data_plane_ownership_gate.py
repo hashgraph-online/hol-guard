@@ -209,13 +209,20 @@ def test_pretool_graph_gate_rejects_cli_normalization_before_native(tmp_path: Pa
     _copy_pretool_graph_sources(tmp_path)
     cli = tmp_path / "src/codex_plugin_scanner/guard/cli/commands_hook.py"
     source = cli.read_text(encoding="utf-8")
-    raw_load = "load_hook_payload(event_file, captured_text=captured_text)"
+    raw_load = "event_file=event_file, started_at=started_at, requested_harness=requested_harness"
     assert source.count(raw_load) == 1
-    cli.write_text(source.replace(raw_load, raw_load[:-1] + ", normalize=True)", 1), encoding="utf-8")
+    cli.write_text(source.replace(raw_load, raw_load + ", normalize=True", 1), encoding="utf-8")
 
     failures = MODULE._graph_failures(tmp_path)
 
     assert any("normalizes payload before native authority" in failure for failure in failures)
+
+
+def test_pretool_graph_gate_requires_forwarding_admission(tmp_path: Path) -> None:
+    _copy_pretool_graph_sources(tmp_path)
+    cli = tmp_path / "src/codex_plugin_scanner/guard/cli/commands_hook.py"
+    cli.write_text(cli.read_text(encoding="utf-8").replace("admission=admission,", ""), encoding="utf-8")
+    assert "CLI hook command does not forward native admission and timing" in MODULE._graph_failures(tmp_path)
 
 
 def test_authority_job_diffs_against_the_base_with_full_history() -> None:

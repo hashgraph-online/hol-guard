@@ -7,7 +7,7 @@ use super::{
     HookEvidenceWriterRequestV1, HOOK_EVIDENCE_WRITER_REQUEST_SCHEMA,
 };
 
-fn valid_receipt() -> Value {
+pub(crate) fn valid_receipt() -> Value {
     json!({
         "schema": "guard-native-hook-decision-receipt.v1",
         "version": 1,

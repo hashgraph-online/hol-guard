@@ -45,8 +45,8 @@ use program::literal;
 
 const MAX_STAGES: usize = 16;
 
-/// How many `//` fallbacks one operand may chain.
-const MAX_ALTERNATIVES: usize = 4;
+/// How many `//` fallbacks one operand may chain, as many as `|` stages.
+const MAX_ALTERNATIVES: usize = MAX_STAGES;
 
 const VALUE_BUILTINS: &[&str] = &[
     "add",

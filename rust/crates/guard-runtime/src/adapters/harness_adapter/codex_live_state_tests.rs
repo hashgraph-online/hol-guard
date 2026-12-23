@@ -62,6 +62,10 @@ fn a_missing_manifest_reports_unprotected_with_its_path() {
     assert_eq!(state["protection_active"], json!(false));
     assert_eq!(state["config_present"], json!(true));
     assert_eq!(state["hooks_enabled"], json!(true));
+    assert!(matches!(
+        super::authorize_shell_launch(&ctx, &fields(&root, &config)),
+        Err(Failure::Runtime(message)) if message.starts_with(super::super::codex::HOOK_UNAVAILABLE)
+    ));
     let manifest = state["manifest_path"].as_str().unwrap();
     assert!(manifest.starts_with(root.join("guard").join("managed").to_str().unwrap()));
     assert!(manifest.ends_with(".manifest.json"));

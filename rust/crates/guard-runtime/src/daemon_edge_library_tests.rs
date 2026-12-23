@@ -181,7 +181,7 @@ fn a_call_line_names_its_deadline_before_its_arguments() {
     .unwrap();
     assert_eq!(
         line,
-        b"{\"id\":7,\"expires_in_ms\":1500,\"accept_hook_evidence\":true,\"call\":\"hook.review\",\"args\":{\"a\":1}}\n"
+        b"{\"id\":7,\"expires_in_ms\":1500,\"accept_hook_evidence\":true,\"accept_edge_facts\":\"fields-v1\",\"call\":\"hook.review\",\"args\":{\"a\":1}}\n"
     );
     let decoded: Value = serde_json::from_slice(&line).unwrap();
     assert_eq!(decoded["call"], "hook.review");
@@ -291,7 +291,7 @@ fn a_stalled_evidence_submission_retires_the_library_without_retrying() {
         Ok(json!("settled"))
     );
     let deadline = Instant::now() + Duration::from_secs(5);
-    while stalled.evidence_bytes.load(Ordering::SeqCst) != 0 {
+    while has_pending_evidence(&config) {
         assert!(
             Instant::now() < deadline,
             "stalled evidence retained the queue"

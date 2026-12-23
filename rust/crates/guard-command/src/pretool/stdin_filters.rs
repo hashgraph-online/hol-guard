@@ -66,7 +66,20 @@ pub(super) fn text_filter_program(name: &str) -> bool {
             | "xzcat"
             | "lzcat"
             | "zstdcat"
-    )
+    ) || super::decompress_reads::decompress_viewer(name)
+}
+
+/// Whether a later pipeline stage only filters standard input. A decompressor
+/// also reads options from the session, so that stage is proven only when
+/// neither the session nor the command sets one of those variables.
+pub(super) fn safe_stdin_segment(
+    tool: &str,
+    segment: &crate::CommandSegmentV1,
+    context: super::PathContext<'_>,
+) -> bool {
+    safe_arguments(tool, &segment.arguments)
+        && (!super::decompress_reads::decompress_viewer(tool)
+            || super::decompress_reads::environment_clear(segment, context))
 }
 
 pub(super) fn safe_arguments(tool: &str, arguments: &[String]) -> bool {
@@ -356,11 +369,21 @@ fn numeric_operand(operand: &str) -> bool {
         )
 }
 
-pub(super) fn safe_file_arguments(
+/// Whether `segment` runs the text filter `tool` over files that pass the
+/// read proof. A quoted `~` stays a folder of that name under the working
+/// directory, while the read proof reads it as home, so it is refused.
+pub(super) fn safe_file_segment(
     tool: &str,
-    arguments: &[String],
+    segment: &crate::CommandSegmentV1,
     context: super::PathContext<'_>,
 ) -> bool {
+    safe_file_arguments(tool, &segment.arguments, context)
+        && super::directory_targets::home_targets_unquoted(segment)
+        && (!super::decompress_reads::decompress_viewer(tool)
+            || super::decompress_reads::environment_clear(segment, context))
+}
+
+fn safe_file_arguments(tool: &str, arguments: &[String], context: super::PathContext<'_>) -> bool {
     let mut operands: Vec<&str> = Vec::new();
     let options_proven = match tool {
         "sort" => super::stdin_filter_sort::safe_sort_arguments(arguments, &mut operands),
@@ -393,9 +416,49 @@ pub(super) fn safe_file_arguments(
         && options_proven
         && !operands.is_empty()
         && operands.len() <= maximum
-        && operands
-            .iter()
-            .all(|operand| super::safe_reads::command_read_target(operand, context, false))
+        && operands.iter().all(|operand| {
+            // The proof reads a trimmed name, while the shell opens the word
+            // as spelled, so a padded name could open a different file.
+            operand.trim() == *operand
+                && retry_names(tool, operand, context)
+                    .all(|name| super::safe_reads::command_read_target(&name, context, false))
+        })
+}
+
+/// The names a viewer may open for `operand`. The gzip family retries a
+/// name that opens nothing with each of its known suffixes added, so for a
+/// missing name every one of them must pass the read proof the spelled name
+/// passes.
+fn retry_names<'a>(
+    tool: &str,
+    operand: &'a str,
+    context: super::PathContext<'_>,
+) -> impl Iterator<Item = String> + 'a {
+    const GZIP_SUFFIXES: [&str; 7] = ["", ".gz", ".z", "-z", "_z", "-gz", ".Z"];
+    let retries = matches!(tool, "zcat" | "gzcat" | "gzip" | "gunzip") && !opens(operand, context);
+    let suffixes: &[&str] = if retries {
+        &GZIP_SUFFIXES
+    } else {
+        &GZIP_SUFFIXES[..1]
+    };
+    suffixes
+        .iter()
+        .map(move |suffix| format!("{operand}{suffix}"))
+}
+
+/// Whether `operand` names something that opens now, following links as
+/// gzip does. Anything else counts as missing, so its retries are proven.
+fn opens(operand: &str, context: super::PathContext<'_>) -> bool {
+    let path = match super::read_paths::expand_home_read_path(operand, context.home_dir) {
+        Some(expanded) => std::path::PathBuf::from(expanded),
+        None if operand.starts_with('~') => return false,
+        None if std::path::Path::new(operand).is_absolute() => std::path::PathBuf::from(operand),
+        None => match context.cwd {
+            Some(cwd) => std::path::Path::new(cwd).join(operand),
+            None => return false,
+        },
+    };
+    std::fs::metadata(path).is_ok()
 }
 
 /// One delimiter character. A tab is the separator tabular output really

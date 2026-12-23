@@ -83,7 +83,7 @@ pub(super) fn unproven_steps_reason(
         .enumerate()
         .filter(|(index, segment)| {
             !((*index == 0 && cwd.is_some())
-                || stdin_filter_segment(segment)
+                || stdin_filter_proven(segment, proof_context)
                 || exact_safe_segment_with_context(model, segment, false, proof_context))
         })
         .map(|(index, _)| index)
@@ -99,7 +99,7 @@ pub(super) fn unproven_steps_reason(
     let splittable = model.segments.iter().enumerate().any(|(index, segment)| {
         let proven = !unproven.contains(&index);
         let leading_cd = index == 0 && cwd.is_some();
-        proven && !(stdin_filter_segment(segment) || leading_cd)
+        proven && !(stdin_filter_proven(segment, proof_context) || leading_cd)
     });
     let steps = unproven
         .iter()
@@ -134,6 +134,20 @@ pub(super) fn unproven_steps_reason(
         steps.join(", "),
         labels.join(", "),
     ))
+}
+
+/// A pipeline stage that only filters standard input, including the session
+/// variables a decompressor reads. Argument screening alone would call a
+/// steered `xz -dc` proven and leave it out of the review guidance.
+fn stdin_filter_proven(segment: &crate::CommandSegmentV1, context: super::PathContext<'_>) -> bool {
+    let basename = segment
+        .executable
+        .as_deref()
+        .map(super::executable_basename)
+        .unwrap_or("");
+    stdin_filter_segment(segment)
+        && (!super::decompress_reads::decompress_viewer(basename)
+            || super::decompress_reads::environment_clear(segment, context))
 }
 
 /// The executable basename plus a subcommand-shaped first argument, or a

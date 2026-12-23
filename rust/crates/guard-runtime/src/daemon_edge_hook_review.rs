@@ -50,6 +50,17 @@ use envelopes::{event_kind, fill, ENVELOPES, STARTING_REASON};
 const WORKER_UNAVAILABLE_REASON: &str =
     "HOL Guard could not complete the native hook decision safely.";
 const WORKER_UNAVAILABLE_CODE: &str = "native_hook_worker_unavailable";
+const WORKER_FAILURE: (&str, &str) = (
+    "HOL Guard could not complete local hook review safely.",
+    "daemon_worker_exception",
+);
+
+fn review_refusal(review: &Map<String, Value>) -> Option<(&str, &str)> {
+    if review.get("worker_failed") == Some(&Value::Bool(true)) {
+        return Some(WORKER_FAILURE);
+    }
+    review.get("fail_safe").and_then(refusal)
+}
 /// How far the hook's clock and the worker call's own may disagree. A step
 /// that went unanswered with no more than this left of the deadline and its
 /// grace spent the deadline waiting.
@@ -523,6 +534,7 @@ impl Hook<'_> {
                 "guard_home_effective": guard_home,
                 "remaining_seconds": remaining(),
                 "workspace_policy_observed": prepared.observed_workspace_policy,
+                "accept_worker_failure": true,
             }),
             expires,
         );
@@ -532,13 +544,13 @@ impl Hook<'_> {
         let Some(review) = review else {
             return unanswered();
         };
+        if let Some((reason, code)) = review_refusal(&review) {
+            return fail(reason, code);
+        }
         if let Some(answer) = review.get("answer").filter(|answer| answer.is_object()) {
             return answer.clone();
         }
-        review
-            .get("fail_safe")
-            .and_then(refusal)
-            .map_or_else(unavailable, |(reason, code)| fail(reason, code))
+        unavailable()
     }
 }
 

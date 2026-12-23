@@ -23,19 +23,23 @@ from ..path_support import (
 )
 from .mcp_credential_paths import check_mcp_credential_paths
 from .security_approval_defaults import RISKY_APPROVAL_PATTERNS, is_sandbox_mode_type_alias
+from .security_archives import ArchiveCoverage, exclude_binary
 from .security_binaries import UninspectedBinary, inspect_packaged_binary, uninspected_binary_check
 from .security_failures import ScanInputUnreadableError, unreadable_scan_input_failure
 from .security_secret_patterns import (
     DOCUMENTATION_EXTS,
     SECRET_PATTERNS,
     SecretPattern,
+    _documented_step_spans,
     _field_name_map_spans,
     _is_generated_token_expression,
     _is_symbolic_reference_literal,
     _python_symbolic_reference_spans,
     _screen_route_map_spans,
+    _token_union_spans,
 )
 from .security_shell_reads import ShellCredentialRead, _runtime_credential_findings, _shell_credential_reads
+from .security_test_values import TEST_FILE_RE, is_complete_literal, is_self_described_test_value, is_test_surface
 
 EXAMPLE_PATH_HINTS = {
     "docs",
@@ -61,7 +65,6 @@ EXAMPLE_PATH_HINTS = {
     "fixtures",
     "fixture",
 }
-TEST_FILE_RE = re.compile(r"(?:^test_|\.test\.[^.]+$|\.spec\.[^.]+$|_test\.[^.]+$)", re.I)
 PLACEHOLDER_MARKERS = (
     "redacted",
     "changeme",
@@ -101,29 +104,6 @@ MAX_SCAN_TOTAL_BYTES = 512 * 1024 * 1024
 MAX_SECRET_MATCHES_PER_FILE = 10_000
 MAX_SCAN_DEPTH = 64
 MAX_UNINSPECTED_BINARIES = 64
-
-BINARY_EXTS = {
-    ".png",
-    ".jpg",
-    ".jpeg",
-    ".gif",
-    ".ico",
-    ".webp",
-    ".woff",
-    ".woff2",
-    ".ttf",
-    ".eot",
-    ".otf",
-    ".zip",
-    ".tar",
-    ".gz",
-    ".7z",
-    ".rar",
-    ".wasm",
-    ".pyc",
-    ".so",
-    ".dylib",
-}
 
 DANGEROUS_MCP_PATTERNS: list[re.Pattern[str]] = [
     re.compile(r"rm\s+-rf"),
@@ -207,6 +187,7 @@ def _scan_all_files(
     plugin_dir: Path,
     files: tuple[Path, ...] | None = None,
     uninspected: list[UninspectedBinary] | None = None,
+    archives: ArchiveCoverage | None = None,
 ) -> list[Path]:
     """Recursively find all files, skipping excluded dirs.
 
@@ -216,13 +197,14 @@ def _scan_all_files(
     """
     if files is not None:
         discovered = []
+        seen_archives: set[Path] = set()
         try:
             for path in files:
                 metadata = path.lstat()
-                if (
-                    stat.S_ISREG(metadata.st_mode)
-                    and path.suffix.lower() not in BINARY_EXTS
-                    and resolves_within_root(plugin_dir, path, require_exists=True)
+                if not stat.S_ISREG(metadata.st_mode):
+                    continue
+                if not exclude_binary(plugin_dir, path, archives, seen_archives) and resolves_within_root(
+                    plugin_dir, path, require_exists=True
                 ):
                     discovered.append(path.resolve(strict=True))
         except OSError as error:
@@ -254,7 +236,7 @@ def _scan_all_files(
                 raise ScanBudgetExceededError(f"filesystem entries exceeded {MAX_SCAN_ENTRIES}")
             for name in sorted(names):
                 path = current / name
-                if path.is_symlink() or not path.is_file() or path.suffix.lower() in BINARY_EXTS:
+                if path.is_symlink() or not path.is_file() or exclude_binary(resolved_root, path, archives):
                     continue
                 if not resolves_within_root(resolved_root, path, require_exists=True):
                     continue
@@ -569,7 +551,11 @@ def _should_skip_secret_match(
     if effective_kind == "generic" and _provider_payload(candidate) is not None:
         effective_kind = "provider"
     if effective_kind == "generic":
-        return _looks_like_example_generic_secret(candidate)
+        return _looks_like_example_generic_secret(candidate) or (
+            is_test_surface(relative_path)
+            and is_complete_literal(content, *match.span(detector.value_group))
+            and is_self_described_test_value(_normalize_secret_candidate(candidate))
+        )
     if effective_kind == "provider":
         if not _has_illustrative_context(relative_path, content, match.start(), lines=lines, offsets=offsets):
             return False
@@ -589,7 +575,12 @@ def _first_hardcoded_secret_line(
     reads = _shell_credential_reads(relative_path, content) if shell_reads is None else shell_reads
     shell_read_spans = tuple(read.span for read in reads)
     field_name_spans = tuple(
-        sorted(_field_name_map_spans(relative_path, content) + _screen_route_map_spans(relative_path, content))
+        sorted(
+            _field_name_map_spans(relative_path, content)
+            + _screen_route_map_spans(relative_path, content)
+            + _token_union_spans(relative_path, content)
+            + _documented_step_spans(relative_path, content)
+        )
     )
     first_line = _first_private_key_line(relative_path, content, lines=lines, offsets=offsets)
     first_offset: int | None = None
@@ -739,11 +730,12 @@ def _check_no_hardcoded_secrets(
     files: tuple[Path, ...] | None,
     runtime_findings: list[Finding],
     uninspected: list[UninspectedBinary],
+    archives: ArchiveCoverage | None = None,
 ) -> CheckResult:
     findings: list[tuple[str, int]] = []
     resolved_plugin_dir = plugin_dir.resolve()
     try:
-        for fpath in _scan_all_files(resolved_plugin_dir, files, uninspected):
+        for fpath in _scan_all_files(resolved_plugin_dir, files, uninspected, archives):
             relative_path = fpath.relative_to(resolved_plugin_dir)
             try:
                 content = read_text_file_within_root(
@@ -811,11 +803,12 @@ def check_credential_access(
     files: tuple[Path, ...] | None = None,
     *,
     uninspected: list[UninspectedBinary] | None = None,
+    archives: ArchiveCoverage | None = None,
 ) -> tuple[CheckResult, CheckResult]:
     """Scan once and keep literal scoring separate from advisory capabilities."""
     runtime_findings: list[Finding] = []
     skipped = uninspected if uninspected is not None else []
-    literal_check = _check_no_hardcoded_secrets(plugin_dir, files, runtime_findings, skipped)
+    literal_check = _check_no_hardcoded_secrets(plugin_dir, files, runtime_findings, skipped, archives)
     complete = all(finding.rule_id == "HARDCODED_SECRET" for finding in literal_check.findings)
     if not complete:
         skipped.clear()
@@ -1359,7 +1352,8 @@ def run_security_checks(
 ) -> tuple[CheckResult, ...]:
     """Run the security checks; ``instruction_files`` are read as agent instructions by the approval check."""
     uninspected: list[UninspectedBinary] = []
-    credential_checks = check_credential_access(plugin_dir, uninspected=uninspected)
+    archives = ArchiveCoverage()
+    credential_checks = check_credential_access(plugin_dir, uninspected=uninspected, archives=archives)
     return (
         check_security_md(plugin_dir),
         check_license(plugin_dir),
@@ -1373,4 +1367,5 @@ def run_security_checks(
         ),
         check_no_approval_bypass_defaults(plugin_dir, instruction_files=instruction_files),
         *((uninspected_binary_check(plugin_dir.resolve(), uninspected),) if uninspected else ()),
+        *archives.checks(),
     )

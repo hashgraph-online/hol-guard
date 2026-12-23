@@ -41,7 +41,6 @@ GuardDaemonHookFailureKind = Literal[
 _AUTH_FILE = "daemon-auth-token"
 _STATE_FILE = "daemon-state.json"
 _START_LOCK_FILE = "daemon-start.lock"
-_RECOVERY_LOCK_FILE = "daemon-recovery.lock"
 _START_TIMEOUT_FLOOR_SECONDS = 14.0
 _RECOVERY_WORKER_TIMEOUT_SECONDS = 30.0
 _MANAGE_DEFAULT_SECONDS = 30.0
@@ -49,9 +48,6 @@ _MANAGE_OUTPUT_LIMIT = 64 * 1024
 _EPHEMERAL_REAP_INTERVAL_SECONDS = 30.0
 _LAUNCH_NONCE_ENV = "HOL_GUARD_DAEMON_LAUNCH_NONCE"
 _SHIM_TOOL_DIRS_ENV = "HOL_GUARD_SHIM_TOOL_DIRS"
-_ORPHAN_REAP_TIMEOUT_SECONDS = 15.0
-_ORPHAN_REAP_LAUNCH_RESERVE_SECONDS = 0.25
-_ORPHAN_REAP_MAX_BUDGET_MS = 60_000
 
 _runtime_fingerprint_cache: str | None = None
 _MAINTENANCE_LOCK = threading.Lock()
@@ -60,10 +56,8 @@ _last_ephemeral_reap_at = 0.0
 _LOCKS_GUARD = threading.Lock()
 _START_LOCKS: dict[str, threading.Lock] = {}
 _START_DEPTHS: dict[tuple[int, str], int] = {}
-_RECOVERY_LOCKS: dict[str, threading.Lock] = {}
 forget_in_child(_START_LOCKS)
 forget_in_child(_START_DEPTHS)
-forget_in_child(_RECOVERY_LOCKS)
 forget_in_child(_MAINTENANCE_IN_FLIGHT)
 
 
@@ -93,6 +87,8 @@ def _daemon_manage(
     args: Mapping[str, object] | Callable[[], Mapping[str, object]] | None = None,
     frozen_check: bool = True,
     extra_features: tuple[str, ...] = (),
+    output_limit: int | Callable[[tuple[str, ...]], int] = _MANAGE_OUTPUT_LIMIT,
+    args_with_features: Callable[[tuple[str, ...]], Mapping[str, object]] | None = None,
 ) -> dict[str, object] | None:
     """One `daemon-manage` answer from the native runtime, or `None`."""
 
@@ -140,7 +136,12 @@ def _daemon_manage(
         if launch_extra:
             payload.update({key: value for key, value in launch_extra.items() if value is not None})
         payload.update(launch_environment)
-        request_args = args() if callable(args) else args
+        if args_with_features is not None:
+            request_args = args_with_features(features)
+        elif callable(args):
+            request_args = args()
+        else:
+            request_args = args
         if request_args:
             payload["args"] = {key: value for key, value in request_args.items() if value is not None}
         budget = manage_deadline - time.monotonic()
@@ -152,8 +153,8 @@ def _daemon_manage(
     return runtime_answer(
         "daemon-manage-v1",
         "daemon-manage",
-        RequestWithFeatures(request) if launch else request,
-        output_limit=_MANAGE_OUTPUT_LIMIT,
+        RequestWithFeatures(request) if launch or args_with_features is not None else request,
+        output_limit=output_limit,
         deadline=manage_deadline + 1.0,
         extra_features=extra_features,
         allow_windows_breakaway=allow_windows_breakaway,
@@ -163,7 +164,10 @@ def _daemon_manage(
 def _ask(op: str, guard_home: Path, **args: object) -> dict[str, object]:
     """A state op's answer; a missing runtime or a bad argument raises."""
 
-    answer = _daemon_manage(op, guard_home, args=args)
+    return _checked_manage_answer(_daemon_manage(op, guard_home, args=args))
+
+
+def _checked_manage_answer(answer: dict[str, object] | None) -> dict[str, object]:
     if answer is None:
         raise RuntimeError("Guard daemon management requires the native runtime.")
     if "error" in answer:
@@ -641,46 +645,6 @@ def guard_daemon_retirement_is_complete(guard_home: Path) -> bool:
     return answer is not None and answer.get("complete") is True
 
 
-def guard_recovery_posture(guard_home: Path) -> str:
-    """Local protection for recovery: "on", "off" or "unknown" when unreadable."""
-
-    answer = _daemon_manage("posture", guard_home)
-    posture = None if answer is None else answer.get("posture")
-    if posture == "on":
-        return "on"
-    return "off" if posture == "off" else "unknown"
-
-
-def reap_orphaned_daemon_workers(*, deadline: float | None = None) -> None:
-    """Stop hook workers whose daemon parent is already gone."""
-
-    if os.name == "nt":
-        return
-    from .mdm.runtime_request import runtime_answer
-
-    reap_deadline = time.monotonic() + _ORPHAN_REAP_TIMEOUT_SECONDS if deadline is None else deadline
-
-    def request() -> dict[str, object] | None:
-        budget = reap_deadline - time.monotonic() - _ORPHAN_REAP_LAUNCH_RESERVE_SECONDS
-        if budget <= 0:
-            return None
-        return {
-            "schema": "orphaned-worker-reap.v1",
-            "self_pid": os.getpid(),
-            "budget_ms": min(int(budget * 1000), _ORPHAN_REAP_MAX_BUDGET_MS),
-        }
-
-    if request() is None:
-        return
-    runtime_answer(
-        "native-orphaned-worker-reap-v1",
-        "orphaned-worker-reap",
-        request,
-        output_limit=_MANAGE_OUTPUT_LIMIT,
-        deadline=reap_deadline,
-    )
-
-
 def _schedule_maintenance(guard_home: Path) -> None:
     """Retire duplicate daemons and reap stale test homes off the caller's path."""
 
@@ -910,21 +874,6 @@ def load_daemon_lifecycle_events(guard_home: Path, *, limit: int = 20) -> list[d
     """The newest lifecycle journal events, oldest first."""
 
     return _lifecycle_events(guard_home, limit=limit, incident=False)[0]
-
-
-def daemon_reliability_report(
-    guard_home: Path,
-    *,
-    days: int = 30,
-    crash_reports_dir: Path | None = None,
-    processes: bool = False,
-) -> dict[str, object]:
-    """The native reliability report for ``guard_home``; raises without the native runtime."""
-
-    args: dict[str, object] = {"days": days, "processes": processes}
-    if crash_reports_dir is not None:
-        args["crash_reports_dir"] = str(crash_reports_dir)
-    return _ask("reliability", guard_home, **args)
 
 
 def record_daemon_repair(guard_home: Path) -> None:
@@ -1186,30 +1135,6 @@ def guard_daemon_start_lock(guard_home: Path, *, deadline: float | None = None) 
 
 
 _guard_daemon_start_lock = guard_daemon_start_lock
-
-
-@contextmanager
-def _guard_daemon_recovery_lock(guard_home: Path, *, timeout_seconds: float | None = None) -> Generator[None]:
-    """Serialize a complete daemon recovery transaction for one Guard home."""
-
-    lock_key = str(guard_home.resolve())
-    with _LOCKS_GUARD:
-        thread_lock = _RECOVERY_LOCKS.setdefault(lock_key, threading.Lock())
-    deadline = None if timeout_seconds is None else time.monotonic() + max(0.0, timeout_seconds)
-    if not thread_lock.acquire(timeout=-1 if deadline is None else max(0.0, deadline - time.monotonic())):
-        raise RuntimeError("Timed out waiting for Guard daemon recovery ownership.")
-    try:
-        lock_path = guard_home / _RECOVERY_LOCK_FILE
-        lock_path.parent.mkdir(parents=True, exist_ok=True)
-        with lock_path.open("a+b") as handle:
-            if not _lock_file(handle, deadline):
-                raise RuntimeError("Timed out waiting for Guard daemon recovery ownership.")
-            try:
-                yield
-            finally:
-                release_file_lock(handle)
-    finally:
-        thread_lock.release()
 
 
 def _try_lock_once(handle: BinaryIO) -> None:

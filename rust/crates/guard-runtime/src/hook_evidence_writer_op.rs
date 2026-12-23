@@ -31,22 +31,9 @@
 //! caller can wake its own publishers. Rust still owns the write; Python only
 //! refreshes what it pushes.
 //!
-//! A fatal store failure is reported the same way. `_native_store_call`
-//! quarantines and rebuilds a store a probe has proven unusable, which the
-//! `GuardStore` object owns and this process has no handle on. The store seam
-//! records the failure instead and the caller runs
-//! `GuardStore._recover_fatal_sqlite_store` for it.
-//!
-//! Every reply carries that signal and the policy-mutation count, not only
-//! `stats` and `stop`. The writer drains on its own thread, so a store that
-//! fails there would otherwise wait for a read the daemon never has to make,
-//! and every later write would go to the same failed store. A submission is
-//! the one call the daemon always makes, so the signals ride back on it.
-//!
-//! Neither signal is cleared by the read that reports it. The reply can be
-//! lost in transport and the client's recovery can fail, so the resident
-//! holds the failure until the client acknowledges the identifier it
-//! recovered from in a later request.
+//! Replies carry the mutation count and any fatal store notice. The resident
+//! retries a live keyed failure. A notice without a live recovery owner stays
+//! pending until the client acknowledges its identifier after recovery.
 
 use std::io;
 use std::path::Path;
@@ -67,22 +54,25 @@ mod pre_tool;
 #[path = "hook_evidence_writer_registry.rs"]
 mod registry;
 
-#[cfg(all(test, unix))]
-pub(crate) use registry::seed_drained_fatal;
-#[cfg(test)]
-pub(crate) use registry::while_slot_busy;
 pub(crate) use registry::{
     acknowledge_current_drained_fatal, acknowledge_drained_fatal, drained_fatal,
     drained_writer_health, record_direct, record_drained, record_edge_activity,
-    record_edge_receipt, record_live_with_fatal, DrainedWriterHealth,
+    record_edge_receipt, record_live_with_fatal, recovered_drained_fatal_matches,
+    refresh_corrupt_store_key, DrainedWriterHealth,
 };
 use registry::{canonical_home, slot, with_running, with_writer, ResidentWriter};
+#[cfg(test)]
+pub(crate) use registry::{install_bounded_test_writer, while_slot_busy};
+#[cfg(all(test, unix))]
+pub(crate) use registry::{seed_drained_fatal, start_test_run_watcher};
 
 pub(crate) const HOOK_EVIDENCE_WRITER_REQUEST_SCHEMA: &str =
     "guard-hook-evidence-writer-request.v1";
 pub(crate) const HOOK_EVIDENCE_WRITER_RESULT_SCHEMA: &str = "guard-hook-evidence-writer-result.v1";
 /// The feature advertised to callers that route evidence here.
 pub(crate) const HOOK_EVIDENCE_WRITER_FEATURE: &str = "hook-evidence-writer-v1";
+pub(crate) const HOOK_POST_TOOL_DISCOVERY_HANDOFF_FEATURE: &str =
+    "hook-post-tool-discovery-handoff-v1";
 pub(crate) const HOOK_EVIDENCE_POST_TOOL_FEATURE: &str = "hook-evidence-post-tool-v1";
 pub(crate) const HOOK_POST_TOOL_EDGE_EVIDENCE_FEATURE: &str = "hook-post-tool-edge-evidence-v1";
 pub(crate) const HOOK_POST_TOOL_EDGE_EVIDENCE_V2_FEATURE: &str = "hook-post-tool-edge-evidence-v2";
@@ -203,17 +193,21 @@ fn stop_timeout(value: f64) -> f64 {
 
 /// The two signals a reply carries whatever it was asked for: the provider
 /// policy mutations this caller must wake its publishers for, and the fatal
-/// store failure it must recover from.
+/// store failure with its live recovery owner when available.
 ///
 /// The mutation count is read and cleared, because a second reader waking the
 /// same publishers again is waste. The failure is read and left, because the
-/// client that must recover from it may never receive this reply, or may fail
-/// to recover; it clears the slot by acknowledging the identifier.
+/// responsible recovery worker can retry. The exact identifier clears the slot.
 fn signals(resident: &ResidentWriter) -> (u64, Value) {
-    (
-        resident.mutations.swap(0, Ordering::SeqCst),
-        resident.fatal.peek(),
-    )
+    let mut fatal = resident.fatal.peek();
+    if resident.watched.load(Ordering::Relaxed)
+        && !resident.writer.is_stopping()
+        && !resident.writer.has_exited()
+        && fatal["store_key"].is_string()
+    {
+        fatal["recovery_owner"] = json!("resident");
+    }
+    (resident.mutations.swap(0, Ordering::SeqCst), fatal)
 }
 
 /// No writer runs for this home, so there is nothing to report.
@@ -481,7 +475,8 @@ fn evaluate(request: &HookEvidenceWriterRequestV1) -> Result<Value, WriterError>
             // queueing onto a writer that will never run its thread again or
             // appending to the journal the draining writer still owns.
             let drained = resident.writer.stop(stop_timeout(*timeout_seconds));
-            let (mutations, fatal) = signals(&resident);
+            let mutations = resident.mutations.swap(0, Ordering::SeqCst);
+            let fatal = resident.fatal.peek();
             if !drained && !resident.writer.has_exited() {
                 // The deadline passed with the worker still inside journal or
                 // store I/O. It owns the journal until it leaves, and it may
@@ -502,4 +497,4 @@ fn evaluate(request: &HookEvidenceWriterRequestV1) -> Result<Value, WriterError>
 
 #[cfg(test)]
 #[path = "hook_evidence_writer_op_tests.rs"]
-mod tests;
+pub(crate) mod tests;

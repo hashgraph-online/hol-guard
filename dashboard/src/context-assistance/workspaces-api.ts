@@ -164,8 +164,9 @@ export async function authorizeContextAgentSession(sessionId: string, scopeId: s
 export async function revokeContextAgentSession(sessionId: string, signal?: AbortSignal) {
   return ask("workspace-access", { action: "revoke_agent", session_id: sessionId }, undefined, signal);
 }
-export async function manageContextWorkspace(action: "refresh" | "withdraw" | "revoke" | "clear", scopeId?: string, sourceId?: string, signal?: AbortSignal) {
-  return ask("workspace-access", { action, ...(scopeId ? { scope_id: scopeId } : {}), ...(sourceId ? { source_id: sourceId } : {}) }, undefined, signal);
+export async function manageContextWorkspace(action: "refresh" | "withdraw" | "revoke" | "clear", scopeId?: string, sourceId?: string, signal?: AbortSignal, keepScopeId?: string) {
+  return ask("workspace-access", { action, ...(scopeId ? { scope_id: scopeId } : {}), ...(sourceId ? { source_id: sourceId } : {}),
+    ...(keepScopeId ? { keep_scope_id: keepScopeId } : {}) }, undefined, signal);
 }
 export async function compileWorkspaceContext(scopeId: string, query: string, signal?: AbortSignal) {
   const result = await ask("workspace", { action: "compile", scope_id: scopeId, query }, undefined, signal);

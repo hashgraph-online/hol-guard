@@ -315,7 +315,34 @@ fn preparation_projects_review_facts_and_requests_evidence_only_for_an_allow() {
         );
     }
 
+    let fallback = |native: bool| {
+        run_step(
+            home.path(),
+            source,
+            &json!({
+                "method": "codex_live_allow_authority",
+                "wire_args": {
+                    "request_id": request_id, "now": NOW,
+                    "precheck_projection": true, "native_evidence": native,
+                },
+            }),
+        )
+    };
+    for native in [true, false] {
+        assert_eq!(fallback(native)["payload"], projected["payload"]);
+    }
     resolution("allow");
+    assert_eq!(
+        fallback(true)["payload"]["message"],
+        NATIVE_EVIDENCE_REQUIRED
+    );
+    let gathered = fallback(false);
+    assert_eq!(gathered["status"], "ok", "{gathered}");
+    assert_eq!(gathered["payload"]["authority_resolved"], false);
+    let facts = &gathered["payload"]["precheck"]["facts"];
+    assert_eq!(facts["row_request_id"], request_id);
+    assert_eq!(facts["resolution_action"], "allow");
+    assert_eq!(facts["authority_resolved"], false);
     for projected in [false, true] {
         let reply = prepare(projected);
         assert_eq!(reply["status"], "error", "{reply}");

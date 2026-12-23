@@ -4,6 +4,57 @@
 //! program, open no file and run no code of their own, so each one is read
 //! here on its own operand rather than through the executable proofs.
 
+/// `true`, `false` and `:` only set the status the next `&&`, `||` or `if`
+/// reads.
+pub(super) fn status_word(name: &str) -> bool {
+    matches!(name, "true" | "false" | ":")
+}
+
+/// Every word here opens no path, so the directory it runs in changes nothing.
+pub(super) fn flow_word(name: &str) -> bool {
+    status_word(name) || matches!(name, "exit" | "break" | "continue")
+}
+
+/// A bare `:` does nothing. With an operand it is how a script assigns a
+/// default (`: "${DIR:=/tmp}"`), and a POSIX shell keeps an assignment written
+/// in front of it, so neither form is the null command.
+pub(super) fn safe_null_command(segment: &crate::CommandSegmentV1) -> bool {
+    segment.arguments.is_empty()
+        && segment.environment_names.is_empty()
+        && segment.text.trim() == ":"
+}
+
+/// Whether a `${NAME=word}` or `${NAME:=word}` in `text` may assign a variable.
+/// `true "${PATH:=/tmp/tools}"; ls` prints nothing, yet the next step may then
+/// find its program in the folder the operand named. Single quotes and a
+/// backslash keep the characters literal. A subscript such as `${PATH[0+0]:=x}`
+/// and the flags zsh takes before a name are not worked out, so any `=` after
+/// one counts.
+pub(super) fn expansion_assigns(text: &str) -> bool {
+    let (mut single, mut double, mut escaped) = (false, false, false);
+    for (at, character) in text.char_indices() {
+        if std::mem::take(&mut escaped) {
+            continue;
+        }
+        match character {
+            '\\' if !single => escaped = true,
+            '\'' if !double => single = !single,
+            '"' if !single => double = !double,
+            '$' if !single && text[at..].starts_with("${") => {
+                let body = text[at + 2..].trim_start_matches(|c: char| {
+                    c.is_ascii_alphanumeric() || matches!(c, '_' | '!' | '@' | '*')
+                });
+                let unread = body.starts_with(['[', '(', '~', '^', '#', '+']);
+                if body.trim_start_matches(':').starts_with('=') || (unread && body.contains('=')) {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
 /// `exit` with no operand or a literal status ends the shell running the
 /// command and touches nothing else. In `rg -n TODO notes.md && exit 1 || true`
 /// it only decides which later step runs, and each of those steps carries its

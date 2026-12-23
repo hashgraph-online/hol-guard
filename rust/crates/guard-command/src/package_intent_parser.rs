@@ -57,6 +57,10 @@ use managers_other::*;
 mod execution_context;
 use execution_context::*;
 
+#[path = "package_intent_parser/launch_environment.rs"]
+mod launch_environment;
+use launch_environment::*;
+
 #[path = "package_intent_parser/shell_normalization.rs"]
 mod shell_normalization;
 use shell_normalization::*;
@@ -179,6 +183,8 @@ pub(crate) fn local_executable_package_alias(name: &str) -> &str {
         "lab" => "@hapi/lab",
         "cucumber-js" => "@cucumber/cucumber",
         "biome" => "@biomejs/biome",
+        "playwright" => "@playwright/test",
+        "wdio" => "@wdio/cli",
         other => other,
     }
 }
@@ -258,6 +264,9 @@ struct CommandSegment {
     /// including assignments the wrapper strip removes before the runner
     /// verdict. Absent for a segment that is not an `npx` launch.
     npm_configured_packages: NpmConfiguredPackages,
+    /// Whether this segment's own assignments leave npm's configuration
+    /// environment as inherited. False for a segment that is not `npx`.
+    launch_keeps_npm_environment: bool,
 }
 
 // ---------------------------------------------------------------------------
@@ -403,6 +412,7 @@ pub fn parse_package_intent(
             }
             i.redacted_command = redacted_command(&segment.redacted_tokens);
             apply_npm_configured_packages(&mut i, segment);
+            i.launch_keeps_npm_environment = segment.launch_keeps_npm_environment;
             intents.push(i);
         }
     }
@@ -556,6 +566,7 @@ fn build_intent(
         execution_context_cwds: Vec::new(),
         execution_context_reason_codes: Vec::new(),
         routine_local_runner: false,
+        launch_keeps_npm_environment: false,
     }
 }
 

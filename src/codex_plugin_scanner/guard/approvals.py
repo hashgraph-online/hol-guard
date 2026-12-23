@@ -1059,11 +1059,22 @@ def approval_center_hint(
     review_url: str | None = None,
 ) -> str:
     del context
-    flow = approval_prompt_flow(harness, managed_install=managed_install)
-    count = len(queued)
-    risk_summary = _queue_risk_summary(queued)
-    resolved_review_url = review_url or (
-        primary_approval_url(
+    answer = _approval_link(
+        "hint",
+        queued,
+        harness=harness,
+        approval_center_url=approval_center_url,
+        request_id=request_id,
+        artifact_id=artifact_id,
+        review_url=review_url,
+        flow=approval_prompt_flow(harness, managed_install=managed_install),
+        signals=[_string_list(item.get("risk_signals")) for item in queued],
+    )
+    # Older residents can still bind the link even without the hint renderer.
+    return (
+        _text(answer.get("hint"))
+        or review_url
+        or primary_approval_url(
             queued,
             harness=harness,
             approval_center_url=approval_center_url,
@@ -1071,13 +1082,6 @@ def approval_center_hint(
             artifact_id=artifact_id,
         )
         or approval_center_url
-    )
-    return (
-        f"Guard queued {count} approval request{'s' if count != 1 else ''} for {harness}. "
-        f"{flow['summary']} "
-        f"Review them in the Guard approval center at {resolved_review_url}. "
-        f"{risk_summary} "
-        f"{flow['fallback_hint']}"
     )
 
 
@@ -1326,13 +1330,18 @@ def approval_prompt_flow(
     }
 
 
+def approval_prompt_plan(flow: Mapping[str, object], policy: str) -> dict[str, object]:
+    prompt = _approval_link("prompt", None, flow=dict(flow), policy=policy)
+    if not prompt:
+        # Preserve the adapter's display fields without inventing a destination
+        # or granting permission to open a browser.
+        return {"delivery": {key: flow[key] for key in ("summary", "prompt_channel") if key in flow}}
+    return prompt
+
+
 def approval_delivery_payload(flow: dict[str, object]) -> dict[str, object]:
-    auto_open_browser = bool(flow.get("auto_open_browser"))
-    return {
-        "destination": "browser" if auto_open_browser else "harness",
-        "prompt_channel": str(flow.get("prompt_channel") or "browser"),
-        "summary": str(flow.get("summary") or ""),
-    }
+    delivery = approval_prompt_plan(flow, "notify-only").get("delivery")
+    return delivery if isinstance(delivery, dict) else {}
 
 
 def wait_for_approval_requests(
@@ -1829,16 +1838,3 @@ def _optional_string(value: object) -> str | None:
 
 
 _non_negative_int = coerce_non_negative_int
-
-
-def _queue_risk_summary(queued: list[dict[str, object]]) -> str:
-    signals: list[str] = []
-    for item in queued:
-        for signal in _string_list(item.get("risk_signals")):
-            if signal not in signals:
-                signals.append(signal)
-    if len(signals) == 0:
-        return "No obvious secret-access or network signal was detected."
-    if len(signals) == 1:
-        return f"Risk signal: {signals[0]}."
-    return f"Risk signals: {signals[0]}, {signals[1]}."

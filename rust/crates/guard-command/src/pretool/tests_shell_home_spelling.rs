@@ -42,3 +42,18 @@ fn a_shell_started_without_home_has_no_tilde_home_outside_windows() {
     let lookup = |name: &str| (name == "USERPROFILE").then(|| "/home/dev".to_owned());
     assert_eq!(super::home_variable::shell_home_from(lookup), None);
 }
+
+#[test]
+fn an_empty_quote_before_a_tilde_keeps_it_literal() {
+    for text in [
+        "du -sh ''~/.cache/",
+        "du -sh \"\"~/.cache",
+        "ls ''\"\"~/x",
+        "ls 'a'~/x",
+    ] {
+        assert!(super::shell_keeps_tilde_literal(text), "{text}");
+    }
+    for text in ["du -sh ~/.cache", "ls '' ~/x", "ls x''~/y"] {
+        assert!(!super::shell_keeps_tilde_literal(text), "{text}");
+    }
+}

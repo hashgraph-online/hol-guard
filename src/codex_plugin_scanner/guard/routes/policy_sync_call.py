@@ -148,6 +148,7 @@ def _policy_sync(store: GuardStore, payload: dict[str, object]) -> dict[str, obj
     from ..policy_bundle_trusted_keys import policy_bundle_keyring_payload
     from ..policy_bundle_v2 import POLICY_BUNDLE_V2_CONTRACT
     from ..runtime import runner_native_sync as _sync
+    from ..runtime.extension_catalog_handshake import runtime_summary_device_id
     from ..runtime.extension_control_authority import ExtensionControlAuthorityError
     from ..runtime.managed_policy_delivery import daemon_managed_controls_candidate
     from ..runtime.runner import (
@@ -222,7 +223,11 @@ def _policy_sync(store: GuardStore, payload: dict[str, object]) -> dict[str, obj
     # The acknowledgement this sync replaces, from the snapshot the bundle was judged with.
     stored_ack = trust_rows.policy_bundle_ack
     ack = policy_bundle_acknowledgement_payload(
-        device_id=device_id,
+        device_id=(
+            runtime_summary_device_id(store.get_sync_payload("runtime_session_summary"), device_id)
+            if is_v2
+            else device_id
+        ),
         device_name=device_name,
         policy_bundle=validated,
         synced_at=applied_at,

@@ -40,21 +40,17 @@ pub(crate) fn git_route_within_workspace(target: &str, context: super::PathConte
     let Some(target) = expand_context_path(target) else {
         return false;
     };
-    let target = if target.is_absolute() {
-        target
-    } else {
-        workspace.join(target)
-    };
-    let Ok(target) = std::fs::canonicalize(target) else {
+    let Ok(target) = std::fs::canonicalize(workspace.join(target)) else {
         return false;
     };
     if !target.is_dir() {
         return false;
     }
+    let beside = || {
+        repository_below_home(&target, context) || repository_owned_outside_home(&target, context)
+    };
     if !target.starts_with(&workspace) {
-        return registered_worktree_of_workspace(&target, &workspace)
-            || repository_below_home(&target, context)
-            || repository_owned_outside_home(&target, context);
+        return registered_worktree_of_workspace(&target, &workspace) || beside();
     }
     target
         .ancestors()
@@ -64,7 +60,8 @@ pub(crate) fn git_route_within_workspace(target: &str, context: super::PathConte
             let metadata = std::fs::symlink_metadata(&entry).ok()?;
             Some(git_entry_within_workspace(&entry, &metadata, &workspace))
         })
-        .is_some_and(|allowed| allowed)
+        // The working directory is itself a folder inside a repository.
+        .unwrap_or_else(beside)
 }
 
 /// Agents working from a multi-repository parent read sibling repositories

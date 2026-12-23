@@ -45,6 +45,52 @@ mod harness_globs;
 const MAX_ENTRIES: usize = 4_096;
 const MAX_MATCHES: usize = 256;
 
+/// OMP lists only the entries of a literal directory when the wildcard is
+/// confined to the last component. Require every possible match to be a
+/// regular note that the host could already read by its full path.
+pub(in crate::pretool) fn note_glob(
+    selector: &str,
+    context: super::super::PathContext<'_>,
+) -> Option<()> {
+    let (directory, pattern) = selector.rsplit_once('/')?;
+    if !literal_pattern(pattern)
+        || !super::verified_path_context(context.home_dir, context.cwd)
+        || !pattern
+            .rsplit_once('.')
+            .is_some_and(|(_, ext)| guard_secure_fs::AGENT_NOTE_EXTENSIONS.contains(&ext))
+    {
+        return None;
+    }
+    let base = directory_path(directory, context)?;
+    super::super::directory_targets::notes::verified_note_directory_target(
+        base.to_str()?,
+        context,
+    )?;
+    let mut matches = 0;
+    for (index, entry) in std::fs::read_dir(&base).ok()?.enumerate() {
+        if index >= MAX_ENTRIES {
+            return None;
+        }
+        let entry = entry.ok()?;
+        let name = entry.file_name();
+        let name = name.to_str()?;
+        if !may_name(pattern, name) {
+            continue;
+        }
+        matches += 1;
+        let path = entry.path();
+        if matches > MAX_MATCHES
+            || !entry.file_type().ok()?.is_file()
+            || !readable_name(name, &base)
+            || !super::super::proven_agent_notes_document(&path, context.home_dir)
+            || !super::bounded_read_target(path.to_str()?, context.home_dir, context.cwd, false)
+        {
+            return None;
+        }
+    }
+    (matches > 0).then_some(())
+}
+
 /// True when `value` is `<directory>/<pattern>`, or a bare `<pattern>` in the
 /// working directory, and every name the shell can expand it to is a bounded,
 /// non-sensitive regular file. A pattern that matches nothing in a directory
@@ -110,7 +156,9 @@ fn glob_words(value: &str, context: super::super::PathContext<'_>) -> Option<Vec
     }
     // A pattern below a directory that is not there matches nothing, as
     // `cat docs/NOTE* 2>/dev/null` in a checkout with no `docs`.
-    if !super::bounded_read_target(directory, context.home_dir, context.cwd, true) {
+    if !super::bounded_read_target(directory, context.home_dir, context.cwd, true)
+        && !skill_folder(directory, context)
+    {
         return absent_directory(directory, context).then(Vec::new);
     }
     let base = directory_path(directory, context)?;
@@ -141,6 +189,23 @@ fn glob_words(value: &str, context: super::super::PathContext<'_>) -> Option<Vec
         matches.push(word);
     }
     Some(matches)
+}
+
+/// A folder in a user skill tree, such as `~/.agents/skills/<skill>/scripts`.
+/// The folder sits below a hidden home directory, so the read rule refuses it
+/// as a directory, while a names-only listing of it is admitted and each
+/// document or script in it clears the read rule on its own. Expanding the
+/// pattern prints nothing the listing does not, and every match still has to
+/// clear that per-file rule below. The folder is judged where it resolves,
+/// so a link to a key store is never mistaken for a skill.
+fn skill_folder(directory: &str, context: super::super::PathContext<'_>) -> bool {
+    let Some(canonical) =
+        directory_path(directory, context).and_then(|base| std::fs::canonicalize(base).ok())
+    else {
+        return false;
+    };
+    super::super::read_paths::agent_skill_listing_directory(&canonical, context.home_dir)
+        && canonical.is_dir()
 }
 
 /// The literal read of a missing name is admitted on the listing rule, so a
@@ -329,8 +394,10 @@ pub(in crate::pretool) fn wildcard_sure_match(pattern: &str, name: &str) -> bool
 ///
 /// A UTF-8 shell's `?` takes a whole character and a C-locale one a single
 /// byte, so `?` is read as `*` here. Case folding outside ASCII can map a
-/// letter onto an ASCII one (the Kelvin sign onto `k`), so a non-ASCII
-/// character on either side matches any single character.
+/// letter onto an ASCII one (the Kelvin sign onto `k`), so such a letter
+/// matches the letters it folds onto. Every other non-ASCII letter, such as
+/// the last one in `café`, has no ASCII spelling in any shell, and only a
+/// wildcard takes it.
 pub(in crate::pretool) fn wildcard_may_match(pattern: &str, name: &str) -> bool {
     let name: Vec<char> = name.chars().collect();
     let mut previous = vec![false; name.len() + 1];
@@ -347,13 +414,22 @@ pub(in crate::pretool) fn wildcard_may_match(pattern: &str, name: &str) -> bool 
                 let other = name[index - 1];
                 current[index] = previous[index - 1]
                     && (!token.is_ascii()
-                        || !other.is_ascii()
-                        || token.eq_ignore_ascii_case(&other));
+                        || token.eq_ignore_ascii_case(&other)
+                        || folds_onto(other, token));
             }
         }
         previous = current;
     }
     previous[name.len()]
+}
+
+/// Whether a case option could read the non-ASCII `letter` as `ascii`.
+fn folds_onto(letter: char, ascii: char) -> bool {
+    !letter.is_ascii()
+        && letter
+            .to_lowercase()
+            .chain(letter.to_uppercase())
+            .any(|folded| folded.eq_ignore_ascii_case(&ascii))
 }
 
 #[cfg(test)]

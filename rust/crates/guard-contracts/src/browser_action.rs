@@ -7,7 +7,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    BrowserIntentV1, BrowserProfileModeV1, BrowserSensitiveSurfaceV1, ProviderCapabilityV1,
+    browser_session_sites_are_valid, BrowserIntentV1, BrowserPlaceV1, BrowserProfileModeV1,
+    BrowserSecretKindV1, BrowserSensitiveSurfaceV1, BrowserStepKindV1, ProviderCapabilityV1,
     ProviderSignalStateV1, ProviderVerdictV1,
 };
 
@@ -101,6 +102,22 @@ pub enum BrowserVerbV1 {
     Permission,
     TabControl,
     Attach,
+    /// Installing, removing or changing a browser extension.
+    ExtensionManage,
+    /// Creating, switching or changing a browser profile.
+    ProfileManage,
+    /// Adding or using a virtual authenticator or passkey.
+    AuthenticatorManage,
+    /// Installing a web app or another app from the browser.
+    AppInstall,
+    /// Recording the screen, a video or a trace of the page.
+    Record,
+    /// Pretending to be another device, place or network.
+    Emulate,
+    /// Handing browser work to another agent or tool that may act on the page.
+    Delegate,
+    /// Handing a read-only task, such as extracting or observing, to another agent or tool.
+    DelegateRead,
     Other,
 }
 
@@ -121,6 +138,15 @@ pub struct BrowserSessionV2 {
     pub harness: String,
     pub session_ref_digest: Option<String>,
     pub profile_mode: BrowserProfileModeV1,
+    /// Where the browser runs. Left out when unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<BrowserPlaceV1>,
+    /// Sites the person let this session read. See [`browser_session_sites_are_valid`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub read_sites: Vec<String>,
+    /// Sites the person let this session act on.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub act_sites: Vec<String>,
 }
 
 /// Where the action lands. `url_redacted` keeps query keys but no query values: every value is
@@ -134,6 +160,12 @@ pub struct BrowserTargetV2 {
     pub is_loopback: bool,
     pub is_guard_origin: bool,
     pub url_redacted: Option<String>,
+    /// PRD B6: the class of an address that is not an ordinary web page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address_class: Option<crate::BrowserAddressClassV1>,
+    /// PRD B6: right-to-left controls or sign-in details found in the address and removed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub address_flags: Vec<crate::BrowserSiteAddressFlagV1>,
 }
 
 /// The page element an action touches, as the driver described it.
@@ -156,6 +188,8 @@ pub enum BrowserInputKindV1 {
     Key,
     File,
     Script,
+    /// A plain-language instruction handed to a tool that drives the browser on its own.
+    Instruction,
 }
 
 /// How the card may preview input. Typed text is never stored; the card reads the live request.
@@ -205,6 +239,12 @@ pub struct BrowserActionV2 {
     pub sensitive_surface_flags: Vec<BrowserSensitiveSurfaceV1>,
     pub cdp: Option<BrowserCdpCommandV1>,
     pub volatile_fields_dropped: Vec<String>,
+    /// The high-stakes step this action takes, when it takes one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step_kind: Option<BrowserStepKindV1>,
+    /// The kind of secret this action moves, when it moves one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secret_kind: Option<BrowserSecretKindV1>,
 }
 
 /// Contract-level shape errors. Classification rules live in the runtime.
@@ -216,6 +256,7 @@ pub enum BrowserActionShapeErrorV1 {
     CdpMissingForCdpDriver,
     UrlNotRedacted,
     DigestInvalid,
+    SiteListInvalid,
 }
 
 impl BrowserActionShapeErrorV1 {
@@ -227,6 +268,7 @@ impl BrowserActionShapeErrorV1 {
             Self::CdpMissingForCdpDriver => "browser_action_cdp_missing",
             Self::UrlNotRedacted => "browser_action_url_not_redacted",
             Self::DigestInvalid => "browser_action_digest_invalid",
+            Self::SiteListInvalid => "browser_action_site_list_invalid",
         }
     }
 }
@@ -275,6 +317,11 @@ impl BrowserActionV2 {
         {
             return Err(BrowserActionShapeErrorV1::DigestInvalid);
         }
+        if !browser_session_sites_are_valid(&self.session.read_sites)
+            || !browser_session_sites_are_valid(&self.session.act_sites)
+        {
+            return Err(BrowserActionShapeErrorV1::SiteListInvalid);
+        }
         Ok(())
     }
 }
@@ -308,18 +355,6 @@ impl From<BrowserProfileModeV1> for BrowserCardProfileLineV1 {
     }
 }
 
-/// Something about a site's address the person should notice before approving.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
-#[serde(rename_all = "snake_case")]
-pub enum BrowserSiteAddressFlagV1 {
-    /// A label is internationalized (`xn--`), so its letters can imitate another site's name.
-    International,
-    /// The address is a bare IP address, not a site name.
-    IpAddress,
-    /// The address is on a private, link-local or shared network, not the public internet.
-    LocalNetwork,
-}
-
 /// Site line on the card.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -333,7 +368,18 @@ pub struct BrowserCardSiteV1 {
     pub registrable_domain: Option<String>,
     /// Address facts to notice, in a fixed order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub address_flags: Vec<BrowserSiteAddressFlagV1>,
+    pub address_flags: Vec<crate::BrowserSiteAddressFlagV1>,
+    /// PRD B5: the known site this one imitates ("Looks like <site>, but is a different site").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub looks_like: Option<String>,
+    /// PRD B6: the class of an address that is not an ordinary web page, named on its own line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address_class: Option<crate::BrowserAddressClassV1>,
+    /// PRD B6: the page address with query values redacted and direction controls removed, when
+    /// it says more than the origin. The card shows the path and keeps the query behind
+    /// "Show full address".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
 }
 
 /// "What exactly" block. Input preview comes from the live pending request only.
@@ -344,6 +390,46 @@ pub struct BrowserCardDetailV1 {
     pub input_kind: Option<BrowserInputKindV1>,
     pub input_length: Option<u64>,
     pub input_masked: bool,
+    /// The files an upload sends, in the order the call names them, at most
+    /// [`BROWSER_CARD_MAX_FILES`] (BPN-T064).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<BrowserCardFileV1>,
+    /// Files past the listed ones.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub more_files: usize,
+    /// Files past the listed ones that are strict.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub more_strict_files: usize,
+    /// What a script, a sign-in file or a permission call names (PRD C7, C10, C11).
+    #[serde(default, skip_serializing_if = "crate::BrowserCallFactsV1::is_empty")]
+    pub facts: crate::BrowserCallFactsV1,
+}
+
+/// The most files an upload card lists.
+pub const BROWSER_CARD_MAX_FILES: usize = 8;
+
+/// One file an upload sends.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct BrowserCardFileV1 {
+    /// Workspace-relative for a file in the workspace, else the path with the home folder as `~`.
+    pub name: String,
+    /// Bytes, when the file exists.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<u64>,
+    /// Why the file is strict, when it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strict: Option<BrowserUploadStrictV1>,
+}
+
+/// Why an uploaded file is strict (PRD C6).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum BrowserUploadStrictV1 {
+    /// Environment files, keys, credential stores, browser profile folders, Guard's own folder.
+    SecretShaped,
+    /// Outside the workspace the agent works in.
+    OutsideWorkspace,
 }
 
 /// A durable or scoped choice offered under "More choices".
@@ -371,6 +457,18 @@ pub struct BrowserCardRequestV1 {
     pub first_visit_in_task: bool,
     #[serde(default)]
     pub left_granted_site: bool,
+    /// The granted site this one imitates, when the relay compared them (PRD B5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lookalike_of: Option<String>,
+    /// Names of the saved secrets the call types. Never their values.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub saved_secrets: Vec<String>,
+    /// Guard has no earlier approval for this kind of secret on this site.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub first_secret_here: bool,
+    /// What the call's own arguments name.
+    #[serde(default, skip_serializing_if = "crate::BrowserCallFactsV1::is_empty")]
+    pub facts: crate::BrowserCallFactsV1,
     /// Rows already projected from fresh or expected provider signals. Empty when no provider is
     /// connected.
     #[serde(default)]
@@ -439,6 +537,31 @@ pub struct BrowserCardV1 {
     pub choices: Vec<BrowserCardChoiceV1>,
     /// Coalesced steps when the card covers a burst. Empty for a single action.
     pub steps: Vec<String>,
+    /// The high-stakes step this card asks about (PRD B3). Left out for a routine step.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step: Option<crate::BrowserCardStepV1>,
+    /// The secret this card asks about (PRD B4). Left out when the step moves none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secret: Option<crate::BrowserCardSecretV1>,
+    /// What happens if the person allows the step, and what Guard still checks later (PRD B8).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub if_you_allow: String,
+    /// The Always allow button, naming what the saved answer covers (PRD B8).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub always_allow_label: String,
+    /// "You asked: ..." with the person's last request, masked and shortened (PRD B7). Left out
+    /// when the agent tool passes Guard no request.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user_request: Option<String>,
+    /// The agent's setup turns off the browser's own permission prompt (PRD C14).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub skips_browser_prompt: bool,
+    /// Who runs the browser, when it does not run on this computer (PRD D4).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runs_at: Option<String>,
+    /// What Guard cannot see about a step that names no page (PRD D3), in plain words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub site_unseen: Option<String>,
 }
 
 impl BrowserCardV1 {

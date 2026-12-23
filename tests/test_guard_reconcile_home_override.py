@@ -6,20 +6,20 @@ from pathlib import Path
 
 import pytest
 
+from codex_plugin_scanner.guard import codex_harness_client, native_harness_client, native_install_facts
 from codex_plugin_scanner.guard import runtime_artifact_reconciliation as reconciliation
 from codex_plugin_scanner.guard.harness_context import HarnessContext
 from codex_plugin_scanner.guard.shim_refresh import ShimRefreshResult
 
 
 class _Store:
+    guard_source = "test"
+
     def __init__(self, guard_home: Path) -> None:
         self.guard_home = guard_home
 
     def list_managed_installs(self) -> list[dict[str, object]]:
         return [{"harness": "codex", "active": True}]
-
-    def get_managed_install(self, _harness: str) -> dict[str, object] | None:
-        return {"harness": "codex", "active": True}
 
 
 def _use_home(home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -28,29 +28,18 @@ def _use_home(home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _observe_repair_contexts(
-    store: _Store,
     monkeypatch: pytest.MonkeyPatch,
 ) -> list[HarnessContext]:
     observed: list[HarnessContext] = []
-    calls = {"count": 0}
 
-    def verify(_installs: object, _store: object) -> dict[str, bool]:
-        calls["count"] += 1
-        return {"codex": calls["count"] > 1}
-
-    def apply(
-        _command: str,
-        _harness: str,
-        _install_all: bool,
-        context: HarnessContext,
-        _store: object,
-        _workspace: str | None,
-        _now: str,
-    ) -> None:
+    def reconcile(op: str, context: HarnessContext, **_fields: object) -> dict[str, object]:
+        assert op == "reconcile_managed_hooks"
         observed.append(context)
+        return {"repaired": ["codex"], "failed": []}
 
-    monkeypatch.setattr(reconciliation, "_live_hook_verification", verify)
-    monkeypatch.setattr(reconciliation, "apply_managed_install", apply)
+    monkeypatch.setattr(native_install_facts, "install_facts", lambda *_args: {})
+    monkeypatch.setattr(codex_harness_client, "live_hook_fields", lambda _context: ({}, 10.0))
+    monkeypatch.setattr(native_harness_client, "ask", reconcile)
     return observed
 
 
@@ -70,7 +59,7 @@ def test_daemon_reconcile_reinstalls_hooks_for_the_current_home_without_pinning_
     home.mkdir()
     _use_home(home, monkeypatch)
     store = _Store(home / ".hol-guard")
-    observed = _observe_repair_contexts(store, monkeypatch)
+    observed = _observe_repair_contexts(monkeypatch)
     monkeypatch.setattr(
         reconciliation,
         "refresh_stale_harness_shims",
@@ -94,12 +83,12 @@ def test_hook_repair_keeps_another_home_or_guard_home_explicit(
     _use_home(home, monkeypatch)
 
     other_home = tmp_path / "other"
-    observed = _observe_repair_contexts(_Store(other_home / ".hol-guard"), monkeypatch)
+    observed = _observe_repair_contexts(monkeypatch)
     reconciliation.repair_failing_managed_harness_hooks(_Store(other_home / ".hol-guard"), home_dir=other_home)
     assert [context.home_override_explicit for context in observed] == [True]
 
     # A custom Guard home stays explicit, so the hooks reach the state the
     # daemon serves rather than the default Guard home.
-    observed = _observe_repair_contexts(_Store(tmp_path / "custom-guard"), monkeypatch)
+    observed = _observe_repair_contexts(monkeypatch)
     reconciliation.repair_failing_managed_harness_hooks(_Store(tmp_path / "custom-guard"), home_dir=home)
     assert [context.home_override_explicit for context in observed] == [True]

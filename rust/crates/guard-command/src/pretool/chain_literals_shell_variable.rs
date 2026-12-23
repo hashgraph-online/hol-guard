@@ -15,7 +15,10 @@
 //! the same lists), a family a program does read in lower case (npm reads
 //! `npm_config_*`), or a name that marks a credential or a proxy.
 
-use super::{listed, ordinary_name, CREDENTIAL_MARKERS, SPECIAL_NAMES};
+#[path = "author_names.rs"]
+pub(crate) mod author_names;
+
+use super::{listed, ordinary_name, CREDENTIAL_MARKERS, REMOTE_LOGIN_NAMES, SPECIAL_NAMES};
 use crate::command_compatibility::environment;
 
 /// Families that stay refused in lower case: the shell's own parameters,
@@ -40,13 +43,16 @@ pub(crate) fn ordinary_shell_variable(name: &str) -> bool {
 }
 
 /// The name of a standalone assignment, such as `node_major=1`, that steers
-/// nothing: [`environment::ordinary_setting_name`], or a lowercase name
-/// [`ordinary_shell_variable`] accepts.
+/// nothing: [`environment::ordinary_setting_name`], a lowercase name
+/// [`ordinary_shell_variable`] accepts, or one of the names scripts give the
+/// parts of a remote login, which no program reads.
 pub(crate) fn ordinary_variable_setting(name: &str) -> bool {
-    environment::ordinary_setting_name(name) || lowercase_ordinary_name(name)
+    environment::ordinary_setting_name(name)
+        || lowercase_ordinary_name(name)
+        || listed(REMOTE_LOGIN_NAMES, name)
 }
 
-/// `status=$?` or `rc="$?"`: one assignment that keeps the previous step's
+/// `status=$?`, `rc="$?"` or `rc=${PIPESTATUS[0]}`: one assignment that keeps the previous step's
 /// exit status, a number from 0 to 255, as agents write in `pytest > out.log
 /// 2>&1; status=$?; tail out.log; exit $status`. A number steers nothing, so
 /// the name only has to be an ordinary one, or `status`, which zsh keeps the
@@ -54,7 +60,15 @@ pub(crate) fn ordinary_variable_setting(name: &str) -> bool {
 /// nothing).
 pub(crate) fn saves_exit_status(text: &str) -> bool {
     text.split_once('=').is_some_and(|(name, value)| {
-        matches!(value, "$?" | "\"$?\"") && (name == "status" || ordinary_variable_setting(name))
+        let value = value
+            .strip_prefix('"')
+            .and_then(|inner| inner.strip_suffix('"'))
+            .unwrap_or(value);
+        let first_stage = value.strip_prefix('$').is_some_and(|rest| {
+            let rest: Vec<char> = rest.chars().collect();
+            crate::pretool::workspace_contained::first_stage_status(&rest) == Some(rest.len())
+        });
+        (value == "$?" || first_stage) && (name == "status" || ordinary_variable_setting(name))
     })
 }
 
@@ -78,9 +92,20 @@ fn lowercase_ordinary_name(name: &str) -> bool {
             .any(|prefix| upper.starts_with(prefix))
         && !CREDENTIAL_MARKERS
             .split_ascii_whitespace()
-            .any(|marker| upper.contains(marker))
+            .any(|marker| author_names::carries_marker(&upper, marker))
         && !environment::trust_anchor_environment_name(name)
         && !environment::endpoint_steering_environment_name(name)
         && !environment::credential_routing_environment_name(name)
         && !environment::code_or_redirect_environment_name(name)
+}
+
+/// `NAME+=...` or `NAME[...]=...`, which change a variable in place.
+pub(super) fn modifies_in_place(word: &[char]) -> bool {
+    let Some(equals) = word.iter().position(|&c| c == '=') else {
+        return false;
+    };
+    let target: String = word[..equals].iter().collect();
+    let target = target.strip_suffix('+').unwrap_or(&target);
+    let name = target.split_once('[').map_or(target, |(name, _)| name);
+    name.len() < equals && super::identifier(name)
 }

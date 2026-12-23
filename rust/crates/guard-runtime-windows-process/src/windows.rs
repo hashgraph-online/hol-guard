@@ -35,6 +35,10 @@ use winapi::um::winbase::{
 };
 use winapi::um::winnt::{FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ, FILE_SHARE_WRITE, GENERIC_WRITE};
 
+#[path = "owned_browser_child.rs"]
+mod owned_browser_child;
+pub use owned_browser_child::spawn_owned_browser_child;
+
 #[path = "bound_open.rs"]
 mod bound_open;
 #[path = "windows/capture.rs"]
@@ -69,7 +73,8 @@ pub use capture::{
     CapturePipes, CapturedOutput, InheritWindow,
 };
 pub use child_tree::{
-    disinherit_standard_handles, ChildTree, ChildTreeOptions, CHILD_TREE_CREATION_FLAGS,
+    disinherit_standard_handles, spawn_contained_file_child, spawn_contained_output_child,
+    ChildTree, ChildTreeOptions, CHILD_TREE_CREATION_FLAGS,
 };
 pub use directory_binding::{
     bind_directory, bind_private_directory, bind_readonly_directory, create_private_directory,

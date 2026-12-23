@@ -218,7 +218,14 @@ pub(super) fn answer(
     if denied(context, connection, &selectors.deny)? {
         return Ok(None);
     }
-    for selector in &selectors.grant {
+    // A grant the same agent was given for this site on another route counts too (BPN-T059).
+    let elsewhere =
+        crate::browser_agent_site_grants::elsewhere(connection, context.harness, &selectors.grant);
+    let mut gate = crate::browser_own_gate::Gate::default();
+    for selector in selectors.grant.iter().chain(&elsewhere) {
+        if !gate.reads(selector) {
+            continue;
+        }
         // Only a selector with a saved row is looked up, so a call no grant names reads as before.
         let saved = StoreShape {
             connection,
@@ -229,7 +236,7 @@ pub(super) fn answer(
             continue;
         }
         let found = lookup::policy_lookup(context, connection, selector, None)?;
-        if !covers(&found, selector) {
+        if !covers(&found, selector) || !gate.answered_by(selector) {
             continue;
         }
         // A block saved while the grant was read still outranks it.

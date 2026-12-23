@@ -9,7 +9,9 @@
 //!   origin as pending; the page the driver reports in its answer has to be on that origin, so a
 //!   navigation that redirected elsewhere leaves nothing a later read could be scoped to.
 
+use std::io::ErrorKind;
 use std::path::Path;
+use std::time::Duration;
 
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 use serde_json::{json, Map, Value};
@@ -24,6 +26,7 @@ use crate::browser_page_scope::web_page_origin;
 use crate::browser_session_store::{
     browser_session, forget_current_origins, record_browser_session, BrowserSessionObservation,
 };
+use crate::hook_evidence_store_gate::hold_storage_gate;
 use crate::local_store_read::STORE_FILE_NAME;
 use crate::mcp_relay_browser_page::reported_page_url;
 
@@ -43,6 +46,12 @@ pub(crate) fn settle(
     let Some(harness_session) = harness_session_digest(harness, &Value::Object(payload.clone()))
     else {
         return true;
+    };
+    // Even when the active database name is missing, recovery may still have
+    // page state to restore. A mutating call must not pass an unsettled page.
+    let _gate = match hold_storage_gate(guard_home, Duration::ZERO) {
+        Ok(gate) => gate,
+        Err(error) => return error.kind() == ErrorKind::NotFound,
     };
     let store = guard_home.join(STORE_FILE_NAME);
     if !store.is_file() || remembered(&store, &harness_session) == Some(false) {
@@ -70,6 +79,9 @@ pub(crate) fn confirm(
     if harness != HARNESS || !is_mcp(payload) {
         return;
     }
+    let Ok(_gate) = hold_storage_gate(guard_home, Duration::ZERO) else {
+        return;
+    };
     let store = guard_home.join(STORE_FILE_NAME);
     if !store.is_file() {
         return;

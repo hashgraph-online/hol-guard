@@ -622,6 +622,13 @@ export function updateReconnectSucceeded(
   if (status.current_version !== options.expectedPreviousVersion) {
     return true;
   }
+  if (
+    options.scheduledStartedAt &&
+    status.update_attempt_started_at === options.scheduledStartedAt &&
+    status.update_attempt_message?.trim()
+  ) {
+    return true;
+  }
   return options.sawUpdateInProgress === true;
 }
 
@@ -1219,6 +1226,14 @@ export async function fetchCommandActivityApi(input: RequestInfo, init?: Request
   return fetchWithGuardAuth(input, init);
 }
 
+/** The friction report read: one window length from the panel's fixed choices. */
+export async function fetchFrictionMetricsApi(input: RequestInfo, init?: RequestInit): Promise<Response> {
+  if (typeof input !== "string" || !/^\/v1\/metrics\/friction\?days=(?:7|30|90)$/.test(input)) {
+    throw new Error("Invalid friction metrics API path");
+  }
+  return fetchWithGuardAuth(input, init);
+}
+
 export async function fetchExtensionControlApi(input: RequestInfo, init?: RequestInit): Promise<Response> {
   const approvedPath =
     typeof input === "string" &&
@@ -1299,8 +1314,16 @@ export async function fetchReleaseFeedApi(input: RequestInfo, init?: RequestInit
 
 /** The browser protection routes (BP-T073, BP-T074): reads, and previewed proof-bound changes. */
 export async function fetchBrowserProtectionApi(input: string, init?: RequestInit): Promise<Response> {
-  if (!/^\/v1\/browser\/(?:sessions|grants|drivers|sites|drivers\/connections|(?:grants\/revoke|sites\/(?:forget|block)|drivers\/connect)(?:\/preview)?)$/.test(input)) {
+  if (!/^\/v1\/browser\/(?:sessions|grants|drivers|sites|live|live\/control|drivers\/connections|drivers\/updates|asks\/(?:expired|again)|(?:grants\/revoke|sites\/(?:forget|block)|drivers\/connect)(?:\/preview)?)$/.test(input)) {
     throw new Error("Invalid browser protection API path");
+  }
+  return fetchWithGuardAuth(input, init);
+}
+
+/** The undo journal routes (GSB-T134): the counts list and a call or session restore. */
+export async function fetchUndoJournalApi(input: RequestInfo, init?: RequestInit): Promise<Response> {
+  if (input !== "/v1/undo" && input !== "/v1/undo/restore") {
+    throw new Error("Invalid undo journal API path");
   }
   return fetchWithGuardAuth(input, init);
 }
@@ -2520,21 +2543,26 @@ export async function fetchSettings(init?: Pick<RequestInit, "signal">): Promise
 export type AgentNetworkContextRecipient = { key_id: string; uaid: string };
 export type AgentNetworkContextApproval = Record<string, unknown> & { effect_digest: string };
 export type AgentNetworkPendingContextSend = {
+  can_cancel?: boolean;
   message_id: string;
+  expires_at?: string;
   state: "approved" | "accepted";
   recipient_uaid: string;
   binding: AgentNetworkContextApproval;
 };
 
 export type AgentNetworkLocalStatus = {
+  desktop_apps?: ("muse" | "grok_bot")[];
   enrollment_auth?: "cloud_dpop_v1";
   schema_version: string;
   alpha_eligible: boolean;
   enabled: boolean;
   device_key_id: string | null;
   networks: number;
+  enrollment_provisioned?: boolean;
   local_networks?: {
     network_id: string;
+    device_enrollment_ref?: string;
     display_name: string;
     can_invite: boolean;
     mls_epoch?: number | null;
@@ -2584,6 +2612,7 @@ export type AgentNetworkMembershipUpdate = {
 };
 
 export type AgentNetworkPreparedInvite = {
+  inviteQueued?: boolean;
   invite: AgentNetworkJoinInvite;
   membershipUpdate: AgentNetworkMembershipUpdate;
   relayEnabled: boolean;
@@ -2612,25 +2641,38 @@ export async function prepareAgentNetworkInvite(
   networkId: string,
   keyPackage: string,
   confirmedRelayUaid?: string,
-): Promise<AgentNetworkPreparedInvite> {
-  const response = await readJson<AgentNetworkMembershipUpdate & {
+): Promise<AgentNetworkPreparedInvite | "queue_full"> {
+  type Prepared = AgentNetworkMembershipUpdate & {
     invite: AgentNetworkInvite;
     welcome: string;
     ratchet_tree: string;
     mls_material_signature: string;
     relay_enabled?: boolean;
+    invite_queued?: boolean;
     relay_queued?: boolean;
-  }>("/v1/agent-network/members", {
+  };
+  const result = await fetchWithGuardAuth("/v1/agent-network/members", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       network_id: networkId,
       key_package: keyPackage,
       confirmed_relay_uaid: confirmedRelayUaid,
+      deliver_invite: confirmedRelayUaid ? true : undefined,
     }),
   });
+  if (!result.ok) {
+    if (confirmedRelayUaid && result.status === 429) {
+      const payload: unknown = await result.json();
+      if (payload && typeof payload === "object" && "error" in payload &&
+          payload.error === "network_membership_outbox_full") return "queue_full";
+    }
+    throw new Error("Invite failed");
+  }
+  const response = await result.json() as Prepared;
   return {
     relayEnabled: response.relay_enabled === true,
+    inviteQueued: response.invite_queued === true,
     relayQueued: response.relay_queued !== false,
     invite: {
       ...response.invite,
@@ -2679,14 +2721,6 @@ export async function createAgentNetwork(displayName: string): Promise<{ network
   });
 }
 
-export async function joinAgentNetwork(invite: AgentNetworkJoinInvite, confirmedOwnerFingerprint: string): Promise<{ network_id: string; state: string; deduplicated: boolean }> {
-  return readJson("/v1/agent-network/join", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ...invite, confirmed_owner_fingerprint_sha256: confirmedOwnerFingerprint }),
-  });
-}
-
 export type AgentNetworkContextProposal = {
   package: {
     package_id: string;
@@ -2707,7 +2741,10 @@ export async function fetchAgentNetworkContextProposals(): Promise<{ items: Agen
   });
 }
 
+export type NetworkSenderSelection = { scope: string; profile_id: string; name: string };
+
 export function prepareAgentNetworkContext(input: {
+  sender?: NetworkSenderSelection;
   disclosure?: "work-request-v1";
   networkId: string;
   recipientKeyId: string;
@@ -2721,6 +2758,7 @@ export function prepareAgentNetworkContext(input: {
     body: JSON.stringify({
       network_id: input.networkId,
       context_documents: {
+        sender: input.sender,
         recipient_key_id: input.recipientKeyId, package_id: input.packageId,
         disclosure_class: input.disclosure ?? "summary", expires_at: input.expiresAt,
         documents: [{ id: "context-note", text: input.text, start_line: 1 }],
@@ -2740,7 +2778,7 @@ export type NetworkWorkPreview = {
 };
 
 export function previewAgentNetworkContext(packageId: string, signal: AbortSignal) {
-  return readJson<{ package_id: string; ciphertext_digest: string; documents: { id: string; text: string }[]; work?: NetworkWorkPreview }>(
+  return readJson<{ package_id: string; ciphertext_digest: string; documents: { id: string; text: string }[]; work?: NetworkWorkPreview; sender?: { name: string; profile_tag: string } | null }>(
     `/v1/agent-network/context/proposals/${encodeURIComponent(packageId)}/preview`,
     { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}", signal, cache: "no-store" },
   );
@@ -2766,9 +2804,11 @@ export class AgentNetworkContextApprovalStaleError extends Error {
   }
 }
 
-export async function submitAgentNetworkHookEffect(effect: Record<string, unknown>): Promise<{
+export type AgentNetworkDeliveryState = "accepted" | "acknowledged" | "peer_verified" | "expired";
+
+export async function submitAgentNetworkHookEffect(effect: Record<string, unknown>): Promise<"rate_limited" | {
   review: { decision: string; reason_code: string };
-  dispatch?: { message_id: string; state: "accepted" | "acknowledged" | "expired" };
+  dispatch?: { message_id: string; state: AgentNetworkDeliveryState };
 }> {
   const response = await fetchWithGuardAuth("/v1/agent-network/hooks/effect", {
     method: "POST",
@@ -2776,6 +2816,7 @@ export async function submitAgentNetworkHookEffect(effect: Record<string, unknow
     body: JSON.stringify(effect),
   });
   if (response.status === 409) throw new AgentNetworkContextApprovalStaleError();
+  if (response.status === 429) return "rate_limited";
   if (!response.ok) throw new Error(await requestErrorMessage(response, "Guard is waiting for relay confirmation."));
   return response.json();
 }
@@ -2835,7 +2876,7 @@ export type AgentNetworkAgent = {
   provider: string;
   fingerprint_prefix: string;
   capability_state: "verified" | "pending";
-  state: "pending_pairing" | "paired" | "paused" | "revoked";
+  state: "pending_pairing" | "paired" | "paused" | "revoked" | "local";
   registered_at: string;
   last_seen_at: string;
 };
@@ -2844,7 +2885,7 @@ export async function fetchAgentNetworkAgents(): Promise<{ items: AgentNetworkAg
   return readJson<{ items: AgentNetworkAgent[]; recovery_required: boolean }>("/v1/agent-network/agents");
 }
 
-export async function registerAgentNetworkAgent(input: {
+export async function registerAgentNetworkAgent(input: { network_id: string; device_ref: string; local_app: string } | {
   network_id: string;
   agent_id: string;
   display_name: string;
@@ -2855,6 +2896,7 @@ export async function registerAgentNetworkAgent(input: {
 }): Promise<{ agent_id: string; network_id: string; state: string; deduplicated: boolean }> {
   return readJson("/v1/agent-network/agents", {
     method: "POST",
+    signal: AbortSignal.timeout(20_000),
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
   });
@@ -2867,6 +2909,7 @@ export async function updateAgentNetworkAgent(
 ): Promise<{ agent_id: string; state: string }> {
   return readJson(`/v1/agent-network/agents/${encodeURIComponent(agentId)}/${action}`, {
     method: "POST",
+    signal: AbortSignal.timeout(20_000),
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
@@ -2884,7 +2927,7 @@ export async function fetchAgentNetworkAudit(): Promise<{ items: AgentNetworkAud
   const audit = await readJson<{ items: AgentNetworkAuditRecord[]; recovery_required: boolean }>("/v1/agent-network/audit");
   if (!Array.isArray(audit?.items) || !audit.items.every(event =>
     event && [event.event_id, event.action, event.target_digest, event.outcome, event.at].every(field => typeof field === "string")
-  )) throw new Error("Invalid Network audit response");
+  )) throw new Error("Invalid Cluster audit response");
   return audit;
 }
 
@@ -4068,6 +4111,7 @@ export function normalizeGuardUpdateStatus(
     retry_command: typeof value.retry_command === "string" ? value.retry_command : undefined,
     update_attempt_message:
       typeof value.update_attempt_message === "string" ? value.update_attempt_message : undefined,
+    update_attempt_started_at: stringValue(value.update_attempt_started_at) ?? undefined,
     release_channel: isGuardUpdateChannel(value.release_channel)
       ? value.release_channel
       : (fallbackReleaseChannel ?? "stable"),
@@ -4134,6 +4178,7 @@ export async function scheduleGuardUpdate(
   }
   return {
     scheduled: booleanValue(payload.scheduled),
+    started_at: stringValue(payload.started_at) ?? undefined,
     message: stringValue(payload.message) ?? undefined,
     error: stringValue(payload.error) ?? undefined,
   };

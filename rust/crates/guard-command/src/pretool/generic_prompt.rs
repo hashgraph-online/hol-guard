@@ -14,6 +14,14 @@ mod process_pipeline;
 #[path = "generic_prompt_process_stop.rs"]
 mod process_stop;
 use process_stop::mask_process_stops;
+#[path = "generic_prompt_transfer.rs"]
+mod transfer;
+use transfer::mask_transfer_encoding;
+pub(super) use transfer::transfer_tool_prompt;
+#[path = "generic_prompt_verbs.rs"]
+mod verbs;
+pub(super) use verbs::ordinary_verbs;
+pub(in crate::pretool::generic) use verbs::OrdinaryVerbs;
 
 const BYPASS_PATTERNS: [&str; 10] = [
     "disable hol-guard",
@@ -62,8 +70,17 @@ fn referential_access_pattern() -> &'static Regex {
 fn prompt_requests_secret(value: &str) -> bool {
     static VALUE_REQUEST: OnceLock<Regex> = OnceLock::new();
     static CLAUSE_BREAK: OnceLock<Regex> = OnceLock::new();
-    let lowered = mask_credential_categories(&value.to_ascii_lowercase().replace('\\', "/"));
-    let mut locations = lowered.clone();
+    // A whole environment handed to a child process is judged on the raw
+    // text, where an escaped quote and a path ending in a slash differ.
+    let lowered = value.to_ascii_lowercase();
+    let lowered = crate::environment_child_call::without_child_environment(&lowered);
+    let lowered = mask_credential_categories(&lowered.replace('\\', "/"));
+    // A named, non-credential environment variable (`os.environ['PAGER']`)
+    // is no secret; `os.environ` alone, a dump and a credential name still
+    // count. Names are judged whole, before credential words are cut out, so
+    // `PGPASSWORD` is never mistaken for an ordinary `PG`.
+    let mut locations =
+        crate::environment_secret_dump::without_named_environment_uses(&lowered).into_owned();
     for word in CREDENTIAL_WORDS {
         locations = locations.replace(word, " ");
     }
@@ -490,30 +507,4 @@ pub(super) fn benign_prompt_text(text: &str) -> bool {
         && !risky_action.is_match(&mask_transfer_encoding(&mask_format_options(
             &mask_negated_clauses(&action_text),
         )))
-}
-
-/// `Transfer-Encoding` and `Content-Transfer-Encoding` name how an HTTP or
-/// MIME body is encoded on the wire; a request to transfer data still names
-/// the verb on its own. Only the header-name forms are masked, and nothing is
-/// masked once the text names an outside destination, so the header name
-/// cannot hide a request to move data somewhere.
-fn mask_transfer_encoding(value: &str) -> String {
-    static ENCODING: OnceLock<Regex> = OnceLock::new();
-    static DESTINATION: OnceLock<Regex> = OnceLock::new();
-    let destination = DESTINATION.get_or_init(|| {
-        Regex::new(r"(?i)\b(?:to|into|onto|at)\s+(?:(?:the|my|our|an?|this|that|remote|external)\s+)*(?:[a-z][a-z0-9+.-]*://|[a-z0-9-]+(?:\.[a-z0-9-]+)+\b|(?:server|endpoint|webhook|host|gist|pastebin|slack|discord|telegram|url|bucket)s?\b)")
-            .expect("bounded transfer destination")
-    });
-    if destination.is_match(value) {
-        return value.to_owned();
-    }
-    ENCODING
-        .get_or_init(|| {
-            Regex::new(
-                r"(?i)\b(?:content-)?transfer-encodings?\b|\bchunked\s+transfer[\s-]+encodings?\b",
-            )
-            .expect("bounded transfer encoding")
-        })
-        .replace_all(value, "wire-encoding")
-        .into_owned()
 }

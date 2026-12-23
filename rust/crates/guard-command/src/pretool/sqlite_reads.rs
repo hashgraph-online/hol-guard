@@ -1,15 +1,17 @@
 //! Read-only `sqlite3` queries against a local database file.
 //!
-//! The shipped shape is `sqlite3 [OUTPUT OPTIONS] FILE "select ..."`: the CLI
-//! opens the named database, runs one statement and exits. Only that shape is
-//! proven. Every statement must be a `SELECT` (or a `WITH` whose body is
+//! The shipped shape is `sqlite3 [OUTPUT OPTIONS] FILE "select ..." [...]`:
+//! the CLI opens the named database, runs each SQL argument in turn and exits.
+//! Only that shape is proven. Every statement must be a `SELECT` (or a `WITH` whose body is
 //! one), because SQLite accepts a data-modifying statement wherever a query
 //! fits, so each statement after a `;` is read the same way as the first.
+//! The schema-describing pragmas (`table_info`, `index_list` and the like) are
+//! the one other statement admitted, and only without a `= value`.
 //!
-//! Dot-commands stay reviewed in full. `.output`, `.once`, `.import`, `.save`,
-//! `.backup`, `.read`, `.load`, `.shell` and `.system` write files, load code
-//! or run programs, and the harmless ones (`.tables`, `.schema`) have plain
-//! `sqlite_master` queries that this proof already covers.
+//! Dot-commands stay reviewed, except the few that only print the schema
+//! (`.tables`, `.schema`, `.indexes`; see `sqlite_dot_reads`). `.output`,
+//! `.once`, `.import`, `.save`, `.backup`, `.read`, `.load`, `.shell` and
+//! `.system` write files, load code or run programs.
 //!
 //! Without `-init`, the CLI runs a startup script -- the XDG
 //! `sqlite3/sqliterc` when one is configured, `~/.sqliterc` otherwise -- and
@@ -54,22 +56,6 @@ const WRITE_WORDS: &[&str] = &[
     "vacuum",
 ];
 
-/// Functions that reach outside the database: the file helpers and the archive
-/// and page extensions the shipped CLI builds in, plus extension loading. These
-/// are ordinary words as well, so only a call is refused.
-const UNSAFE_FUNCTIONS: &[&str] = &[
-    "edit",
-    "fsdir",
-    "fts3_tokenizer",
-    "load_extension",
-    "readfile",
-    "sqlar_compress",
-    "sqlar_uncompress",
-    "sqlite_dbpage",
-    "writefile",
-    "zipfile",
-];
-
 pub(super) fn safe_sqlite3_arguments(
     arguments: &[String],
     context: super::PathContext<'_>,
@@ -90,10 +76,16 @@ fn admitted(
     context: super::PathContext<'_>,
     startup_file_absent: impl FnOnce() -> bool,
 ) -> bool {
-    let Some((database, statement)) = parse(arguments) else {
+    let Some((database, statements)) = parse(arguments) else {
         return false;
     };
-    database_argument(database, context) && read_only_statement(statement) && startup_file_absent()
+    database_argument(database, context)
+        && statements.iter().all(|statement| {
+            !super::sqlite_dot_reads::script_file_name(statement)
+                && (read_only_statement(statement)
+                    || super::sqlite_dot_reads::describing_dot_command(statement))
+        })
+        && startup_file_absent()
 }
 
 /// Leave the database and SQL identifiers visible to the sensitive-text
@@ -109,7 +101,10 @@ pub(super) fn segment_without_query_literals(segment: &crate::CommandSegmentV1) 
     {
         return None;
     }
-    let (_, statement) = parse(&segment.arguments)?;
+    let (_, statements) = parse(&segment.arguments)?;
+    let &[statement] = statements.as_slice() else {
+        return None;
+    };
     // Tokenization can reduce shell arithmetic to a numeric placeholder.
     // Refuse the exemption before that can hide an environment reference.
     if segment.text.contains('`')
@@ -154,9 +149,10 @@ fn literal_dollars(raw: &str, statement: &str) -> bool {
         })
 }
 
-/// The database path and the one statement, or `None` when any other option,
-/// operand or count appears.
-fn parse(arguments: &[String]) -> Option<(&str, &str)> {
+/// The database path and the statements after it, or `None` when any other
+/// option appears. The CLI runs each SQL argument in turn, as if joined by
+/// `;`, so every one is read the same way; at most eight are taken.
+fn parse(arguments: &[String]) -> Option<(&str, Vec<&str>)> {
     let mut operands: Vec<&str> = Vec::new();
     let mut index = 0;
     while index < arguments.len() {
@@ -178,8 +174,10 @@ fn parse(arguments: &[String]) -> Option<(&str, &str)> {
             return None;
         }
     }
-    match operands.as_slice() {
-        [database, statement] => Some((database, statement)),
+    match operands.split_first() {
+        Some((database, statements)) if (1..=8).contains(&statements.len()) => {
+            Some((database, statements.to_vec()))
+        }
         _ => None,
     }
 }
@@ -289,14 +287,21 @@ fn comparison_operand(prefix: &str) -> bool {
 /// split at each `;` outside a literal. A doubled `''` closes and reopens the
 /// literal, which leaves the same text blanked. `None` when a literal never
 /// closes, or when one stands where a call's name would: SQLite does not call
-/// a quoted name, so that shape is refused rather than reasoned about.
+/// a quoted name, so that shape is refused rather than reasoned about. A
+/// literal that spells a file-reading table is refused as well, because
+/// SQLite accepts a single-quoted table name: `FROM 'fsdir'` is the table.
 fn masked_statements(text: &str, comparisons_only: bool) -> Option<Vec<String>> {
     let mut statements = Vec::new();
     let mut current = String::new();
+    let mut literal = String::new();
     let mut quoted = false;
     let mut letters = text.chars();
     while let Some(letter) = letters.next() {
         if letter == '\'' {
+            if quoted && names_a_table_function(&literal) {
+                return None;
+            }
+            literal.clear();
             if comparisons_only
                 && !quoted
                 && !current.ends_with('\'')
@@ -310,6 +315,7 @@ fn masked_statements(text: &str, comparisons_only: bool) -> Option<Vec<String>> 
                 return None;
             }
         } else if quoted {
+            literal.push(letter);
             current.push(' ');
         } else if letter == ';' {
             statements.push(std::mem::take(&mut current));
@@ -324,6 +330,11 @@ fn masked_statements(text: &str, comparisons_only: bool) -> Option<Vec<String>> 
     Some(statements)
 }
 
+fn names_a_table_function(literal: &str) -> bool {
+    let name = literal.trim().to_ascii_lowercase();
+    super::sqlite_dot_reads::TABLE_FUNCTIONS.contains(&name.as_str())
+}
+
 /// One `SELECT` whose literals are already blanked.
 fn read_only_select(text: &str) -> bool {
     if text.is_empty() {
@@ -334,6 +345,9 @@ fn read_only_select(text: &str) -> bool {
     }
     let lowered = text.to_ascii_lowercase();
     let words = words(&lowered);
+    if words.first().map(|word| word.name) == Some("pragma") {
+        return reporting_pragma(&lowered);
+    }
     if !matches!(words.first().map(|word| word.name), Some("select" | "with")) {
         return false;
     }
@@ -344,8 +358,69 @@ fn read_only_select(text: &str) -> bool {
             return words.get(index + 1).map(|next| next.name) != Some("into");
         }
         !(WRITE_WORDS.contains(&word.name)
-            || (word.called && UNSAFE_FUNCTIONS.contains(&word.name)))
+            || super::sqlite_dot_reads::TABLE_FUNCTIONS.contains(&word.name)
+            || (word.called && super::sqlite_dot_reads::UNSAFE_FUNCTIONS.contains(&word.name)))
     })
+}
+
+/// Pragmas that only describe the schema. None of them has a setting form, so
+/// with or without an argument they report and never change the database.
+const REPORTING_PRAGMAS: &[&str] = &[
+    "foreign_key_list",
+    "index_info",
+    "index_list",
+    "index_xinfo",
+    "table_info",
+    "table_list",
+    "table_xinfo",
+];
+
+/// `PRAGMA [schema.]name` or `PRAGMA [schema.]name(argument)` for a reporting
+/// pragma, where the argument is one plain name or one blanked literal. The
+/// `= value` form and every other pragma stay reviewed, since most pragmas
+/// change a setting or the file when given a value.
+fn reporting_pragma(lowered: &str) -> bool {
+    let Some(rest) = lowered
+        .strip_prefix("pragma")
+        .filter(|rest| rest.starts_with(|letter: char| letter.is_ascii_whitespace()))
+    else {
+        return false;
+    };
+    let rest = rest.trim();
+    let (name, argument) = match rest.split_once('(') {
+        Some((name, tail)) => match tail.strip_suffix(')') {
+            Some(argument) => (name.trim_end(), Some(argument.trim())),
+            None => return false,
+        },
+        None => (rest, None),
+    };
+    let name = match name.split_once('.') {
+        Some((schema, name)) if plain_name(schema) => name,
+        Some(_) => return false,
+        None => name,
+    };
+    REPORTING_PRAGMAS.contains(&name)
+        && argument.is_none_or(|argument| plain_name(argument) || blank_literal(argument))
+}
+
+fn plain_name(text: &str) -> bool {
+    !text.is_empty()
+        && text
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+}
+
+/// A single-quoted literal whose inside the statement mask already blanked.
+/// The mask keeps the doubled `''` that writes an apostrophe, so the inside is
+/// spaces and pairs of quotes. A lone quote would close the literal, which
+/// makes the text two literals rather than one.
+fn blank_literal(text: &str) -> bool {
+    text.len() >= 2
+        && text.starts_with('\'')
+        && text.ends_with('\'')
+        && text[1..text.len() - 1]
+            .split(' ')
+            .all(|run| run.bytes().all(|byte| byte == b'\'') && run.len() % 2 == 0)
 }
 
 struct Word<'a> {

@@ -55,6 +55,7 @@ def test_catalog_keeps_remote_code_cases_single_command_protection():
     for scenario in data["scenarios"]:
         if scenario["id"] == SHELL_PIPE_CASE:
             scenario.update(expectation="allow", oracle="commands")
+            scenario.pop("enforced_expectation", None)
     with pytest.raises(ValueError, match="remote-code cases"):
         load_catalog_data(data)
 

@@ -125,6 +125,47 @@ fn reset_applies_the_local_level_and_drops_the_relaxation_markers() {
 }
 
 #[test]
+fn local_progress_survives_plain_replies_but_not_a_return_to_full() {
+    for level in ["partial", "none"] {
+        let mut store = Memory::default();
+        ensure_resync(&mut store, level, T1).unwrap();
+        let progress = json!({"level": level, "before_rowid": 17, "complete": false});
+        store
+            .rows
+            .insert(COMMAND_DETAIL_BACKFILL_MARKER.to_owned(), progress.clone());
+        store
+            .rows
+            .insert(CURSOR_KEY.to_owned(), json!({"last_rowid": 42}));
+        reset(&mut store, level, T2).unwrap();
+        ensure_resync(&mut store, level, T2).unwrap();
+        assert_eq!(store.rows[CURSOR_KEY]["last_rowid"], 42);
+        assert_eq!(store.rows[COMMAND_DETAIL_BACKFILL_MARKER], progress);
+
+        persist(&mut store, "full", level, T2).unwrap();
+        assert!(!store.rows.contains_key(RELAXED_RESYNC_MARKER));
+        assert!(!store.rows.contains_key(COMMAND_DETAIL_BACKFILL_MARKER));
+        ensure_resync(&mut store, level, T2).unwrap();
+        assert_eq!(store.rows[CURSOR_KEY]["last_rowid"], 0);
+    }
+}
+
+#[test]
+fn mismatched_progress_never_suppresses_a_local_resync() {
+    let mut store = Memory::default();
+    persist(&mut store, "none", "full", T1).unwrap();
+    reset(&mut store, "partial", T2).unwrap();
+    assert!(!store.rows.contains_key(RELAXED_RESYNC_MARKER));
+    ensure_resync(&mut store, "partial", T2).unwrap();
+    store.rows.insert(
+        COMMAND_DETAIL_BACKFILL_MARKER.to_owned(),
+        json!({"level": "none", "complete": true}),
+    );
+    reset(&mut store, "partial", T2).unwrap();
+    assert!(!store.rows.contains_key(COMMAND_DETAIL_BACKFILL_MARKER));
+    assert_eq!(store.rows[RELAXED_RESYNC_MARKER]["level"], "partial");
+}
+
+#[test]
 fn reset_without_a_stored_level_does_not_requeue() {
     let mut store = Memory::default();
     reset(&mut store, "partial", T1).unwrap();

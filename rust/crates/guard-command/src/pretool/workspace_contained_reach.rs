@@ -3,6 +3,7 @@
 //! state or another directory is not workspace work: it keeps the review or
 //! denial the evaluator gives it instead of failing quietly in the sandbox.
 
+use super::fixed::Fixed;
 use crate::CommandSegmentV1;
 use std::path::{Component, Path, PathBuf};
 
@@ -45,11 +46,10 @@ const DEVICES: &[&str] = &[
     "/dev/tty",
 ];
 
-/// `temp_fixed` says nothing in the command rebinds `TMPDIR`, so each
-/// `$TMPDIR` the shell expands is the one the sandbox launcher sets.
-/// `home_fixed` says nothing in the command rebinds `HOME`, so `~` is the
-/// private home the launcher seeds with the safety guide.
-/// `granted_script` is the operand of an outside script the sandbox may read.
+/// `fixed` says what the command leaves as the sandbox launcher sets it.
+/// `granted` holds the operands the sandbox may read outside the workspace:
+/// an outside script and the data files it is handed. A redirect is let
+/// through only where it reads one of them as standard input.
 /// `below` is how many directories down from the workspace root every shell
 /// that could run this segment stands, so that many leading parent steps in a
 /// relative path still land inside it.
@@ -57,9 +57,8 @@ pub(super) fn reaches_outside(
     segment: &CommandSegmentV1,
     name: &str,
     workspace: &Path,
-    temp_fixed: bool,
-    home_fixed: bool,
-    granted_script: Option<&str>,
+    fixed: Fixed,
+    granted: &[&str],
     below: usize,
 ) -> bool {
     if GUARD_CLIS.contains(&name) || DATABASE_CLIENTS.contains(&name) {
@@ -70,8 +69,8 @@ pub(super) fn reaches_outside(
     let fixed_expansions = identity_expansions_only(segment, name)
         || exit_status_expansions_only(&segment.text)
         || arithmetic_expansions_only(&segment.text)
-        || (temp_fixed && private_temp_expansions_only(&segment.text));
-    let guide = home_fixed && GUIDE_READERS.contains(&name);
+        || (fixed.temp && private_temp_expansions_only(&segment.text));
+    let guide = fixed.home && GUIDE_READERS.contains(&name);
     if (expands_variable(&segment.text, name) && !fixed_expansions)
         || segment.text.split_whitespace().any(|word| {
             // Only the bare word expands; a quoted or redirected guide does not.
@@ -83,7 +82,11 @@ pub(super) fn reaches_outside(
     {
         return true;
     }
-    if redirect_targets(&segment.text).any(|target| outside_from(target, name, workspace, below)) {
+    let inputs = super::script_data::input_sources(&segment.text);
+    if redirect_targets(&segment.text).any(|target| {
+        !(granted.contains(&target) && inputs.contains(&target))
+            && outside_from(target, name, workspace, below)
+    }) {
         return true;
     }
     // A proven stdin-only filter is handed the previous step's output, so its
@@ -98,8 +101,9 @@ pub(super) fn reaches_outside(
     }
     // A name pattern is matched against what the walk finds and never opened,
     // so `-not -path './.git/*'` or `--exclude-dir=.git` reaches nothing.
-    name_patterns::opened(name, &segment.arguments).any(|argument| {
-        if granted_script == Some(argument) || (guide && argument == SAFETY_GUIDE) {
+    let program = segment.executable.as_deref();
+    name_patterns::opened(name, &segment.arguments, program, fixed.search).any(|argument| {
+        if granted.contains(&argument) || (guide && argument == SAFETY_GUIDE) {
             return false;
         }
         let value = match argument.split_once('=') {
@@ -107,7 +111,9 @@ pub(super) fn reaches_outside(
             _ if argument.starts_with('-') => return false,
             _ => argument,
         };
-        !system_reads::readable(name, value) && outside_from(value, name, workspace, below)
+        !granted.contains(&value)
+            && !system_reads::readable(name, value)
+            && outside_from(value, name, workspace, below)
     })
 }
 
@@ -469,7 +475,9 @@ pub(super) fn through_root_link(path: &Path, workspace: &Path) -> bool {
 
 #[path = "workspace_contained_dollar.rs"]
 mod dollar;
-pub(super) use dollar::expands_variable;
+pub(in crate::pretool) use dollar::{
+    expands_variable, pipestatus_first_stage as first_stage_status,
+};
 
 #[path = "workspace_contained_name_patterns.rs"]
 mod name_patterns;

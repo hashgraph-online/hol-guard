@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from ..checks.manifest_support import codex_skill_path
 from ._json_support import load_json_object
 from .base import iter_safe_recursive_files
 from .types import Ecosystem, NormalizedPackage, PackageCandidate
@@ -55,6 +56,9 @@ class CodexAdapter:
     def parse(self, candidate: PackageCandidate) -> NormalizedPackage:
         manifest = _load_json(candidate.manifest_path) if candidate.manifest_path else {}
         skills_path = manifest.get("skills")
+        if candidate.package_kind == "single-plugin":
+            # Preserve declarations in the capability snapshot even if the host ignores them.
+            skills_path = codex_skill_path(candidate.root_path, skills_path) or skills_path
         components: dict[str, tuple[str, ...]] = {}
         if isinstance(skills_path, str) and skills_path.strip():
             components["skills"] = (skills_path,)

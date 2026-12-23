@@ -97,7 +97,7 @@ mod result_models;
 pub use result_models::{PackageEvalResult, SupplyChainUserCopy};
 #[path = "supply_chain_package_eval/review_settlement.rs"]
 mod review_settlement;
-pub use review_settlement::REVIEW_SETTLEMENT_KEY;
+pub use review_settlement::{DEFAULT_BLOCK_MESSAGE, REVIEW_SETTLEMENT_KEY};
 #[path = "supply_chain_package_eval/service_contracts.rs"]
 mod service_contracts;
 pub use service_contracts::{
@@ -312,6 +312,13 @@ use registry_install_tree::git_free_install_tree;
 #[path = "supply_chain_package_eval/registry_popularity.rs"]
 mod registry_popularity;
 use registry_popularity::POPULAR_REGISTRY_PACKAGE_FIELD;
+#[path = "supply_chain_package_eval/connected_driver.rs"]
+mod connected_driver;
+#[path = "supply_chain_package_eval/connected_driver_source.rs"]
+mod connected_driver_source;
+pub use connected_driver::{
+    CONNECTED_BROWSER_DRIVERS_KEY, CONNECTED_DRIVER_CODE, DRIVER_VERSION_MISMATCH_CODE,
+};
 pub use registry_popularity::{
     popular_watched_npm_package, NPM_WEEKLY_DOWNLOADS_BASE_URL, POPULAR_WEEKLY_DOWNLOADS,
 };

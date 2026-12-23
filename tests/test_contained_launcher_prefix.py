@@ -226,7 +226,9 @@ def test_the_sink_still_refuses_a_launcher_native_authority_does_not_read(
     assert refused.value.reason_code == "contained_run_authorization_failed"
 
 
-def _unavailable(*_: object, **__: object) -> object:
+def _unavailable(operation: str, fields: dict[str, object], _expected: object) -> object:
+    if operation == "contained_expectation" and "route" in fields:
+        return contained_expectation_reply(fields)
     raise RestrictedPytestError("native_contained_argv_unavailable", "native authority is unavailable")
 
 

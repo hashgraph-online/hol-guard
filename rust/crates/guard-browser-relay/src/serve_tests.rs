@@ -1,7 +1,7 @@
 //! The listener end to end against a fake browser on loopback.
 
 use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::{Shutdown, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -37,7 +37,7 @@ fn wait_for(flag: &AtomicBool) {
 
 /// Holds every command on one site and forwards the rest. A `Runtime.compileScript` decision
 /// waits, as one waiting on the person would, until the driver has seen the page move.
-struct HoldOneSite;
+pub(crate) struct HoldOneSite;
 
 impl RelayDecider for HoldOneSite {
     fn decide(&mut self, facts: &CommandFacts) -> RelayDecision {
@@ -58,34 +58,55 @@ impl RelayDecider for HoldOneSite {
 /// A fake browser: answers discovery, upgrades sockets, records each command's method, answers
 /// each with an empty result and reports a navigation as a committed main-frame navigation.
 /// After `Runtime.enable`, the page moves to another site on its own once a decision starts.
-struct Browser {
-    address: String,
-    methods: Arc<Mutex<Vec<String>>>,
+pub(crate) struct Browser {
+    pub(crate) address: String,
+    pub(crate) methods: Arc<Mutex<Vec<String>>>,
+    /// Every connection, in the order the browser took them.
+    pub(crate) sockets: Arc<Mutex<Vec<TcpStream>>>,
     connections: Arc<AtomicUsize>,
 }
 
-fn browser() -> Browser {
+pub(crate) fn browser() -> Browser {
+    browser_refusing("")
+}
+
+/// A browser that answers `refused` with an error.
+pub(crate) fn browser_refusing(refused: &'static str) -> Browser {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap().to_string();
     let methods = Arc::new(Mutex::new(Vec::new()));
     let connections = Arc::new(AtomicUsize::new(0));
+    let sockets = Arc::new(Mutex::new(Vec::new()));
     let (seen, count, own) = (methods.clone(), connections.clone(), address.clone());
+    let taken = sockets.clone();
     std::thread::spawn(move || {
         for stream in listener.incoming() {
             let Ok(stream) = stream else { return };
             count.fetch_add(1, Ordering::SeqCst);
+            taken.lock().unwrap().push(stream.try_clone().unwrap());
             let (seen, own) = (seen.clone(), own.clone());
-            std::thread::spawn(move || serve_browser(stream, &own, &seen));
+            std::thread::spawn(move || serve_browser(stream, &own, &seen, refused));
         }
     });
     Browser {
         address,
         methods,
+        sockets,
         connections,
     }
 }
 
-fn serve_browser(mut stream: TcpStream, own: &str, seen: &Mutex<Vec<String>>) {
+/// Serves one connection, then closes it even though the test keeps a handle: on Windows a
+/// relay thread blocked reading this socket only wakes when this side closes.
+fn serve_browser(stream: TcpStream, own: &str, seen: &Mutex<Vec<String>>, refused: &str) {
+    let closing = stream.try_clone();
+    serve_connection(stream, own, seen, refused);
+    if let Ok(closing) = closing {
+        let _ = closing.shutdown(Shutdown::Both);
+    }
+}
+
+fn serve_connection(mut stream: TcpStream, own: &str, seen: &Mutex<Vec<String>>, refused: &str) {
     let Ok(Ok((request, _))) = read_head(&mut stream, parse_request) else {
         return;
     };
@@ -118,11 +139,12 @@ fn serve_browser(mut stream: TcpStream, own: &str, seen: &Mutex<Vec<String>>) {
                     let event = json!({"method": "Page.frameNavigated", "params": {"frame": {"id": "F1", "url": command["params"]["url"]}}});
                     send(&mut stream, &Message::Text(event.to_string()), false);
                 }
-                send(
-                    &mut stream,
-                    &Message::Text(json!({"id": command["id"], "result": {}}).to_string()),
-                    false,
-                );
+                let reply = if method == refused {
+                    json!({"id": command["id"], "error": {"code": -32000, "message": "refused"}})
+                } else {
+                    json!({"id": command["id"], "result": {}})
+                };
+                send(&mut stream, &Message::Text(reply.to_string()), false);
             }
         }
     }
@@ -188,7 +210,7 @@ fn relay_to(upstream: &str) -> (String, String) {
     (listen, prefix)
 }
 
-fn http_get(listen: &str, path: &str) -> String {
+pub(crate) fn http_get(listen: &str, path: &str) -> String {
     let mut stream = TcpStream::connect(listen).unwrap();
     stream
         .set_read_timeout(Some(Duration::from_secs(10)))
@@ -218,7 +240,7 @@ pub(crate) fn open(listen: &str, path: &str) -> Option<(TcpStream, Vec<u8>)> {
 }
 
 /// Opens a driver socket once the relay has freed its slot from an earlier driver.
-fn open_when_free(listen: &str, path: &str) -> (TcpStream, Vec<u8>) {
+pub(crate) fn open_when_free(listen: &str, path: &str) -> (TcpStream, Vec<u8>) {
     for _ in 0..100 {
         if let Some(opened) = open(listen, path) {
             return opened;
@@ -228,7 +250,7 @@ fn open_when_free(listen: &str, path: &str) -> (TcpStream, Vec<u8>) {
     panic!("the relay never freed its driver slot");
 }
 
-fn command(stream: &mut TcpStream, buf: &mut Vec<u8>, text: Value) -> Value {
+pub(crate) fn command(stream: &mut TcpStream, buf: &mut Vec<u8>, text: Value) -> Value {
     let id = text["id"].as_u64().unwrap();
     send(stream, &Message::Text(text.to_string()), true);
     loop {

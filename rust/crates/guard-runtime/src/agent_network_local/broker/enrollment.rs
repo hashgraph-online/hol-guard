@@ -154,8 +154,20 @@ pub(super) fn pair_enrollment(home: &Path, body: &Value) -> Reply {
     let mut intent = Intent::load(home, body, &access)?;
     intent.check_runtime(runtime_id)?;
     if intent.repair_connection(home)? {
-        let grant = load_grant(home, &json!({"runtime_id":runtime_id}))?;
+        let generation = owner_access::generation(home)?;
         access.verify(home)?;
+        let _config = crate::guard_config_update::io::WriteLock::acquire(home)
+            .map_err(|_| (409, json!({"error":"network_state_busy"})))?;
+        let _state_lock = NETWORK_STATE_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        gate(home)?;
+        owner_access::check_generation(home, generation)?;
+        intent.verify_pair_locked(home, runtime_id)?;
+        let grant = load_grant(home, &json!({"runtime_id":runtime_id}))?;
+        // Only an explicit reconnect changes the preferred profile. Status reads
+        // also repair the journal and must leave the selected profile alone.
+        relay_worker::record_membership_runtime(home, runtime_id)?;
         return Ok(json!({"state":"paired","runtime_id":runtime_id,"relay_uaid":grant.relay_uaid}));
     }
     intent.prepare_pair(home, runtime_id, body)?;

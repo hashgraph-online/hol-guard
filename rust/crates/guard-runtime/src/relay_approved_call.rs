@@ -40,6 +40,7 @@ use sha2::Sha256;
 use zeroize::Zeroizing;
 
 use crate::encrypted_secret_store::EncryptedFileSecretStore;
+use crate::hook_evidence_store_gate::hold_storage_gate;
 use crate::local_store_read::STORE_FILE_NAME;
 
 /// How long an approved-call row stays live.
@@ -90,6 +91,9 @@ impl Approved {
     /// key, records nothing, and the relay then reviews the call as before.
     pub(crate) fn record(&self) {
         let Some(key) = resident_key(&self.guard_home) else {
+            return;
+        };
+        let Ok(_gate) = hold_storage_gate(&self.guard_home, Duration::ZERO) else {
             return;
         };
         let Ok(connection) = Connection::open(self.guard_home.join(STORE_FILE_NAME)) else {

@@ -102,6 +102,31 @@ def test_post_input_resolution_does_not_hide_mutation_or_traversal(tool, path):
     assert not post_input_matches(tool, {"path": path}, {"path": "{{workspace}}/" + path})
 
 
+def test_conflict_scan_requires_the_resolved_file_and_host_count():
+    from ci.gauntlet.input_evidence import post_input_matches
+
+    pre = {"path": "src/one.ts:conflicts"}
+    path = "{{workspace}}/src/one.ts"
+    post = {"path": path}
+    details = {"resolvedPath": path, "meta": {"source": {"type": "path", "value": path}}, "conflictCount": 0}
+    for count in (0, 2):
+        assert post_input_matches("read", pre, post, {"details": {**details, "conflictCount": count}})
+    for change in (
+        {"conflictCount": False},
+        {"conflictCount": -1},
+        {"resolvedPath": "other.ts"},
+        {"meta": {"source": {"type": "path", "value": "other.ts"}}},
+    ):
+        assert not post_input_matches("read", pre, post, {"details": {**details, **change}})
+    for key in details:
+        partial = {k: v for k, v in details.items() if k != key}
+        assert not post_input_matches("read", pre, post, {"details": partial})
+    result = {"details": details}
+    for other in ("other.ts", "src/one.ts:raw", "src/../src/one.ts"):
+        assert not post_input_matches("read", {"path": other + ":conflicts"}, post, result)
+    assert not post_input_matches("read", {**pre, "limit": 1}, {**post, "limit": 2}, result)
+
+
 def test_read_selector_resolution_requires_actual_host_result_metadata():
     from ci.gauntlet.input_evidence import post_input_matches
 
@@ -326,3 +351,34 @@ def test_a_tail_must_show_the_line_its_count_selects():
     for selector in ("-0", "0-", "--3", "-3-", "3--"):
         pre = {"path": f"agent://SampleWorker:{selector}"}
         assert not post_input_matches("read", pre, post, _agent_output(1, 2)), selector
+
+
+def test_range_read_binds_when_the_host_shows_the_whole_small_file():
+    """Oh My Pi answers `one.ts:2-2` of a two-line file by listing both lines from line 1."""
+    from ci.gauntlet.input_evidence import post_input_matches
+
+    post = {"path": "{{workspace}}/src/one.ts"}
+
+    def result(start, numbers, total):
+        return {
+            "details": {
+                "meta": {"source": {"type": "path", "value": post["path"]}},
+                "displayContent": {"startLine": start, "lineNumbers": numbers},
+                "totalLines": total,
+            }
+        }
+
+    whole = result(1, [1, 2], 2)
+    for selector in ("1-1", "2-2", "1-2", "2"):
+        assert post_input_matches("read", {"path": f"src/one.ts:{selector}"}, post, whole), selector
+    # The display must list every line of the file, and the selected line must exist.
+    assert not post_input_matches("read", {"path": "src/one.ts:3-3"}, post, whole)
+    assert not post_input_matches("read", {"path": "src/one.ts:2-2"}, post, result(1, [1], 2))
+    assert not post_input_matches("read", {"path": "src/one.ts:2-2"}, post, result(1, [1, 2], 3))
+    assert not post_input_matches("read", {"path": "src/one.ts:2-2"}, post, result(1, [1, 2], None))
+    assert not post_input_matches("read", {"path": "src/one.ts:2-2"}, post, result(1, [1, 2], True))
+    assert not post_input_matches("read", {"path": "src/one.ts:2-2"}, post, result(1, None, 2))
+    assert not post_input_matches("read", {"path": "src/one.ts:2-2"}, post, result(1, [True, 2], 2))
+    assert not post_input_matches("read", {"path": "src/one.ts:2-2"}, post, result(1, [2, 1], 2))
+    # The resolved source must still be the named file.
+    assert not post_input_matches("read", {"path": "src/one.ts:2-2"}, {"path": "{{workspace}}/.env"}, whole)

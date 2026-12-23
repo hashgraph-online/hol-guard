@@ -80,6 +80,8 @@ pub(crate) fn client_timeout(payload: &[u8]) -> Duration {
         Some("codex_request_resume") => CODEX_REQUEST_RESUME_TIMEOUT_CEILING_MS,
         Some("native_bash_execute") => guard_contracts::NATIVE_BASH_EXECUTE_MAX_TIMEOUT_MS + 1_000,
         Some("daemon_lifecycle_decide") => DAEMON_LIFECYCLE_TIMEOUT_CEILING_MS,
+        // Candidate admission runs two separately bounded edge evaluations.
+        Some("hook_protection_admission") => crate::hook_protection_admission_op::MAX_BUDGET_MS,
         // A store call may wait out its own busy timeout; the caller's
         // deadline still bounds the wait.
         Some("guard_store") => crate::guard_store_op::MAX_BUSY_TIMEOUT_MS + 5_000,
@@ -88,7 +90,7 @@ pub(crate) fn client_timeout(payload: &[u8]) -> Duration {
     let budget = value
         .as_ref()
         .and_then(|value| value.get("deadline_budget_ms")?.as_u64())
-        .unwrap_or(750)
+        .unwrap_or(crate::hook_direct::DEFAULT_DEADLINE_BUDGET_MS)
         .clamp(1, ceiling);
     let settles_rule = value.as_ref().is_some_and(|value| {
         crate::resident_hook_edge_envelope::is_hook_envelope(

@@ -1,10 +1,13 @@
-//! Listing a zip archive and reading a file's extended attributes.
+//! Listing an archive and reading a file's extended attributes.
 //!
 //! `unzip -l`, `unzip -v` and `zipinfo` print an archive's member table and
 //! never extract: Info-ZIP's listing modes take precedence over every option
 //! that would write, so the archive is only read. `unzip -z` prints the
-//! archive comment the same way. The bare `unzip` form, and any other option,
-//! keeps the command under review because it extracts into the working tree.
+//! archive comment the same way. `unzip -p` and `unzip -c` extract to
+//! standard output and write no file; they are read when they name their
+//! members, each a plain name that names no credential file. The bare
+//! `unzip` form, and any other option, keeps the command under review
+//! because it extracts into the working tree.
 //!
 //! `xattr` without `-w`, `-d` or `-c` prints the names, and with `-p` the
 //! values, of one file's extended attributes. On macOS it is a native binary.
@@ -17,11 +20,12 @@
 //! appended, so those names are proven too, for each file a wildcard expands
 //! to as well.
 //!
-//! `tar -t` is deliberately absent. GNU tar reads further options from the
-//! `TAR_OPTIONS` environment variable, including `--checkpoint-action=exec`,
-//! and that variable cannot be seen here.
+//! `tar -t` has its own options and is read in [`tar_listing`].
 
 use super::safe_reads;
+
+#[path = "tar_listing.rs"]
+pub(super) mod tar_listing;
 
 const MAX_OPERANDS: usize = 16;
 
@@ -29,8 +33,9 @@ const MAX_OPERANDS: usize = 16;
 const EXPANDING: [char; 5] = ['*', '?', '[', '{', '}'];
 
 /// The `unzip` options a listing may carry. `-l`, `-v` and `-z` choose a mode
-/// that only prints; `-q` quiets it.
-const UNZIP_LISTING_FLAGS: &[u8] = b"lvzq";
+/// that only prints, `-p` and `-c` extract to standard output, and `-q`
+/// quiets it.
+const UNZIP_LISTING_FLAGS: &[u8] = b"lvzqpc";
 
 /// The `zipinfo` options. `-M` is deliberately absent: it pages the listing
 /// and waits on the terminal.
@@ -40,7 +45,42 @@ const ZIPINFO_FLAGS: &[u8] = b"12smlvhtTzC";
 /// directory operand names that one directory, never the tree below it.
 const XATTR_READING_FLAGS: &[u8] = b"lsvx";
 
-pub(super) fn safe_unzip_arguments(arguments: &[String], context: super::PathContext<'_>) -> bool {
+/// Whether `segment`, which runs `program`, only prints what an archive or a
+/// file's attributes hold.
+pub(super) fn safe_listing(
+    program: &str,
+    segment: &crate::CommandSegmentV1,
+    context: super::PathContext<'_>,
+) -> bool {
+    match program {
+        "unzip" => {
+            unzip_environment_clear(segment, context)
+                && safe_unzip_arguments(&segment.arguments, context)
+        }
+        "zipinfo" => {
+            unzip_environment_clear(segment, context)
+                && safe_zipinfo_arguments(&segment.arguments, context)
+        }
+        "xattr" => safe_xattr_arguments(&segment.arguments, context),
+        _ => tar_listing::safe_tar_arguments(segment, context),
+    }
+}
+
+/// Whether neither the session nor this command adds options unzip reads
+/// from `UNZIP` or `UNZIPOPT`. `UNZIP=-p-` turns `unzip -p` into an extract
+/// that writes the member to disk.
+fn unzip_environment_clear(
+    segment: &crate::CommandSegmentV1,
+    context: super::PathContext<'_>,
+) -> bool {
+    context.psql_environment.unzip_options_unset
+        && !segment
+            .environment_names
+            .iter()
+            .any(|name| matches!(name.to_ascii_uppercase().as_str(), "UNZIP" | "UNZIPOPT"))
+}
+
+fn safe_unzip_arguments(arguments: &[String], context: super::PathContext<'_>) -> bool {
     // `unzip -Z` is `zipinfo` when `-Z` comes first.
     if let Some(("-Z", rest)) = arguments
         .split_first()
@@ -51,21 +91,23 @@ pub(super) fn safe_unzip_arguments(arguments: &[String], context: super::PathCon
     let Some((options, operands)) = split_options(arguments, UNZIP_LISTING_FLAGS) else {
         return false;
     };
-    options
+    let lists = options
         .iter()
-        .any(|option| option.contains(['l', 'v', 'z']))
-        && archive_operands(operands, context)
+        .any(|option| option.contains(['l', 'v', 'z']));
+    let prints_members = options.iter().any(|option| option.contains(['p', 'c']))
+        && operands.len() > 1
+        && operands[1..]
+            .iter()
+            .all(|member| !super::sensitive_read_path_argument(member));
+    (lists || prints_members) && archive_operands(operands, context)
 }
 
-pub(super) fn safe_zipinfo_arguments(
-    arguments: &[String],
-    context: super::PathContext<'_>,
-) -> bool {
+fn safe_zipinfo_arguments(arguments: &[String], context: super::PathContext<'_>) -> bool {
     split_options(arguments, ZIPINFO_FLAGS)
         .is_some_and(|(_, operands)| archive_operands(operands, context))
 }
 
-pub(super) fn safe_xattr_arguments(arguments: &[String], context: super::PathContext<'_>) -> bool {
+fn safe_xattr_arguments(arguments: &[String], context: super::PathContext<'_>) -> bool {
     if !cfg!(target_os = "macos") && !context.python_environment_inert {
         return false;
     }
@@ -159,11 +201,16 @@ fn archive_operands(operands: &[String], context: super::PathContext<'_>) -> boo
             .all(|member| !member.is_empty() && !member.contains(EXPANDING))
         && !archive.contains(['{', '}'])
         && wildcard_below_directory
+        // The read proof trims a name, while unzip opens the word as spelled.
+        && archive.trim() == archive
         && archive_names(archive, context).is_some_and(|names| {
             names.iter().all(|name| {
-                RETRY_SUFFIXES.iter().all(|suffix| {
-                    safe_reads::command_read_target(&format!("{name}{suffix}"), context, false)
-                })
+                name.trim() == name
+                    && RETRY_SUFFIXES.iter().all(|suffix| {
+                        let spelled = format!("{name}{suffix}");
+                        spelled.trim() == spelled
+                            && safe_reads::command_read_target(&spelled, context, false)
+                    })
             })
         })
 }

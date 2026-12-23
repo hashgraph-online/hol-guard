@@ -14,12 +14,9 @@ pub(super) fn bounded_task_list(payload: &Value, tool_name: Option<&str>, harnes
                     | "AskUserQuestion"
                     | "ReadNotifications"
                     | "ListAgents"
-                    | "TaskCreate"
-                    | "TaskUpdate"
-                    | "TaskList"
-                    | "TaskGet"
             )
         )
+        && !task_tools::session_tool_name(tool_name)
     {
         return false;
     }
@@ -33,14 +30,13 @@ pub(super) fn bounded_task_list(payload: &Value, tool_name: Option<&str>, harnes
     let Some(root) = payload.as_object() else {
         return false;
     };
-    // The app names the server that runs its turn tools in `mcp_server`, as
-    // `{"name": "ccd_turn", "source": "sdk"}`. Any other record there is a
-    // server someone configured, so the call keeps its review.
+    // A call that names its server in `mcp_server` is checked against the
+    // harness profile's host UI tools (`claude_host_tools`), not here. Only
+    // an app build that sends no server record reaches the closed-shape
+    // proof below.
     let mut envelope = root.clone();
-    if let Some(server) = envelope.remove("mcp_server") {
-        if !host_turn_tool || !super::claude_host_tools::in_process_server(&server, "ccd_turn") {
-            return false;
-        }
+    if envelope.remove("mcp_server").is_some() {
+        return false;
     }
     if let Some(context) = envelope.remove("skill_context") {
         if tool_name != Some("Skill") || !skill_context::bounded_skill_context(&context) {
@@ -95,10 +91,10 @@ pub(super) fn host_envelope_only(root: &serde_json::Map<String, Value>) -> bool 
                 | "transcript_path"
                 | "transcriptPath"
                 | "permission_mode"
-                // Claude Code's turn, reasoning effort and session scratch
-                // directory: host context that names nothing the tool runs.
+                // Claude Code's turn, effort, context size and scratch dir: nothing the tool runs.
                 | "prompt_id"
                 | "effort"
+                | "context_window"
                 | "scratchpad_dir"
                 | "harness"
                 | "guard_execution_environment"
@@ -210,7 +206,7 @@ fn bounded_task_input(input: &serde_json::Map<String, Value>, tool_name: Option<
         return false;
     };
     todos.len() <= 64
-        && task_tools::inert_task_text(input)
+        && inert_task_text(input)
         && todos.iter().all(|todo| {
             let Some(item) = todo.as_object() else {
                 return false;
@@ -498,3 +494,4 @@ mod qoder_tests;
 
 #[path = "agent_task_tools.rs"]
 mod task_tools;
+pub(super) use task_tools::inert_task_text;

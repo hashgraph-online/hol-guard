@@ -1,9 +1,9 @@
-//! Alpha-only MLS group state for Agent Networks.
+//! Alpha-only MLS group state for Agent Clusters.
 //!
 //! The broker receives only the serialized MLS wire messages returned by this
 //! module. Credentials, signature keys, ratchet trees, and group secrets stay
 //! in the local Guard process. The feature is deliberately opt-in because the
-//! stable runtime must not advertise or execute Agent Networks.
+//! stable runtime must not advertise or execute Agent Clusters.
 
 use openmls::extensions::RatchetTreeExtension;
 use openmls::key_packages::KeyPackageIn;
@@ -323,11 +323,14 @@ impl LocalMlsGroup {
         if self.fork_paused {
             return Err("MLS group is fork-paused".to_string());
         }
+        if !self.group.is_active() {
+            return Err("MLS membership is inactive".to_string());
+        }
         Ok(())
     }
 
     /// The snapshot contains key material. Store it only in the encrypted
-    /// local Network state and commit it atomically with membership changes.
+    /// local Cluster state and commit it atomically with membership changes.
     pub fn snapshot(&self) -> Result<Zeroizing<Vec<u8>>, String> {
         let snapshot = MlsGroupSnapshot {
             group_id: self.group.group_id().as_slice().to_vec(),
@@ -384,6 +387,8 @@ impl LocalMlsGroup {
     }
 }
 
+mod invitation;
+mod invite_delivery;
 #[path = "agent_network_mls_membership.rs"]
 mod membership;
 
@@ -392,13 +397,7 @@ pub fn join_group(
     serialized_welcome: &[u8],
     ratchet_tree: RatchetTree,
 ) -> Result<LocalMlsGroup, String> {
-    let welcome = match MlsMessageIn::tls_deserialize_exact(serialized_welcome)
-        .map_err(|error| format!("deserialize MLS Welcome: {error:?}"))?
-        .extract()
-    {
-        MlsMessageBodyIn::Welcome(welcome) => welcome,
-        _ => return Err("MLS join payload was not a Welcome".to_string()),
-    };
+    let welcome = invitation::decode_welcome(serialized_welcome)?;
     let config = MlsGroupCreateConfig::builder()
         .ciphersuite(AGENT_NETWORK_CIPHERSUITE)
         .build();
@@ -436,7 +435,11 @@ pub fn join_group_from_serialized(
             &GroupId::from_slice(network_id),
         )
         .map_err(|error| format!("verify MLS ratchet tree: {error:?}"))?;
-    join_group(member, serialized_welcome, tree)
+    let joined = join_group(member, serialized_welcome, tree)?;
+    if joined.group.group_id().as_slice() != network_id {
+        return Err("MLS Welcome belongs to a different group".into());
+    }
+    Ok(joined)
 }
 
 pub(crate) fn private_commit_epoch(bytes: &[u8], network_id: &[u8]) -> Option<u64> {

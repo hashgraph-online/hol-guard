@@ -67,6 +67,141 @@ REMOTE_REVIEW_CASES: tuple[tuple[str, str, str], ...] = (
         "SSH configured execution command",
         "command.remote.ssh.configured-execution",
     ),
+    (
+        "echo 'sudo reboot' | ssh host.example",
+        "SSH remote execution command",
+        "command.remote.ssh.stdin-execution",
+    ),
+    (
+        "cat deploy.sh | ssh -T host.example",
+        "SSH remote execution command",
+        "command.remote.ssh.stdin-execution",
+    ),
+    (
+        "sort commands.txt | ssh host.example",
+        "SSH remote execution command",
+        "command.remote.ssh.stdin-execution",
+    ),
+    (
+        "mosh host.example -- docker ps",
+        "SSH remote execution command",
+        "command.remote.ssh.mosh-execution",
+    ),
+    (
+        "ssh -I ./libexample-pkcs11.so host.example",
+        "SSH configured execution command",
+        "command.remote.ssh.provider-library",
+    ),
+    (
+        "ssh -oPKCS11Provider=./libexample.so host.example",
+        "SSH configured execution command",
+        "command.remote.ssh.provider-library",
+    ),
+    (
+        "ssh -N -L 8080:localhost:80 host.example",
+        "SSH port forwarding command",
+        "command.remote.ssh.port-forwarding",
+    ),
+    (
+        "ssh -fNL5432:localhost:5432 host.example",
+        "SSH port forwarding command",
+        "command.remote.ssh.port-forwarding",
+    ),
+    (
+        "ssh -N -R 9000:localhost:3000 host.example",
+        "SSH port forwarding command",
+        "command.remote.ssh.port-forwarding",
+    ),
+    (
+        "ssh -D 1080 -N host.example",
+        "SSH port forwarding command",
+        "command.remote.ssh.port-forwarding",
+    ),
+    (
+        "ssh -o RemoteForward='9000 localhost:3000' host.example",
+        "SSH port forwarding command",
+        "command.remote.ssh.port-forwarding",
+    ),
+    (
+        "ssh -W db.example.invalid:5432 bastion.example",
+        "SSH port forwarding command",
+        "command.remote.ssh.port-forwarding",
+    ),
+    (
+        "ssh -A host.example",
+        "SSH credential forwarding command",
+        "command.remote.ssh.credential-forwarding",
+    ),
+    (
+        "ssh -X host.example",
+        "SSH credential forwarding command",
+        "command.remote.ssh.credential-forwarding",
+    ),
+    (
+        "ssh -o ForwardAgent=yes host.example",
+        "SSH credential forwarding command",
+        "command.remote.ssh.credential-forwarding",
+    ),
+    (
+        "ssh -o StrictHostKeyChecking=no host.example",
+        "SSH host key verification bypass",
+        "command.remote.ssh.host-key-bypass",
+    ),
+    (
+        "ssh -vo StrictHostKeyChecking=no host.example",
+        "SSH host key verification bypass",
+        "command.remote.ssh.host-key-bypass",
+    ),
+    (
+        "ssh -voStrictHostKeyChecking=no host.example",
+        "SSH host key verification bypass",
+        "command.remote.ssh.host-key-bypass",
+    ),
+    (
+        "ssh -o UserKnownHostsFile=/dev/null host.example",
+        "SSH host key verification bypass",
+        "command.remote.ssh.host-key-bypass",
+    ),
+    (
+        "sshpass -p example-password sftp deploy@host.example",
+        "SSH password automation command",
+        "command.remote.ssh.password-automation",
+    ),
+    (
+        "sshpass -e sftp deploy@host.example",
+        "SSH password automation command",
+        "command.remote.ssh.password-automation",
+    ),
+    (
+        "ssh-copy-id -i ~/.ssh/id_example.pub deploy@host.example",
+        "SSH authorized key installation",
+        "command.remote.ssh.authorized-key-install",
+    ),
+    (
+        "ssh-keygen -R host.example",
+        "SSH known host key removal",
+        "command.remote.ssh.known-host-removal",
+    ),
+    (
+        "ssh-keygen -Rhost.example",
+        "SSH known host key removal",
+        "command.remote.ssh.known-host-removal",
+    ),
+    (
+        "ssh-add -D",
+        "SSH agent identity removal",
+        "command.remote.ssh.agent-identity-removal",
+    ),
+    (
+        "ssh-add -d ~/.ssh/id_example",
+        "SSH agent identity removal",
+        "command.remote.ssh.agent-identity-removal",
+    ),
+    (
+        "autossh -M 0 -f -N -L 5432:localhost:5432 host.example",
+        "Persistent SSH session command",
+        "command.remote.ssh.persistent-session",
+    ),
     ("scp artifact.zip host.example:/srv/app/", "SCP overwrite command", "command.remote.scp.transfer"),
     ("scp -p artifact.zip host.example:/srv/app/", "SCP overwrite command", "command.remote.scp.transfer"),
     (
@@ -246,25 +381,72 @@ def test_essh_rules_are_inert_until_local_admin_enable(tmp_path: Path) -> None:
         assert disabled.controlling_rule_id is None
 
 
-REMOTE_SAFE_COMMANDS: tuple[str, ...] = (
+# A login that names only a destination opens a shell that can run anything. The
+# hook always stopped these for review; the login rule now names them, and none of
+# the option rules that these spellings switch off matches.
+REMOTE_LOGIN_COMMANDS: tuple[str, ...] = (
+    "echo uptime | ssh -n host.example",
     "ssh host.example",
+    "ssh -voProxyCommand=none host.example",
+    "ssh -oProxyCommand=none host.example",
+    "ssh -o StrictHostKeyChecking=accept-new -T git@host.example",
+    "ssh -o StrictHostKeyChecking=yes host.example",
+    "ssh -o ForwardAgent=no host.example",
+    "ssh -o ForwardX11=no -o ForwardX11Trusted=yes host.example",
+    "ssh -a -x -T host.example",
+    "ssh -J jump.example host.example",
+    "mosh host.example",
+)
+
+
+def test_plain_remote_logins_match_only_the_login_rule(tmp_path: Path) -> None:
+    login = "command.remote.ssh.interactive-login"
+    assert_reviewed_command_cases(
+        tuple((command, "SSH remote execution command", login) for command in REMOTE_LOGIN_COMMANDS),
+        tmp_path,
+    )
+    for command in REMOTE_LOGIN_COMMANDS:
+        evaluation = real_native_command_evaluation(command, cwd=tmp_path).evaluation
+        assert {owned.match.rule.rule_id for owned in evaluation.matches} == {login}, command
+
+
+# Commands that only report on the client. No rule named them, so they were sent to a
+# sandbox without a network or an agent, or held for review.
+CLIENT_STATUS_COMMANDS: tuple[str, ...] = (
     "ssh -G host.example uptime",
     "ssh -vG host.example uptime",
+    "ssh -Q cipher host.example uptime",
+    "ssh -O check host.example uptime",
+    "ssh -O check host.example",
+    "ssh-keygen -F host.example",
+    "ssh-keygen -lf ./key.pub",
+    "ssh-keyscan -T 5 host.example",
+    "ssh-add -l",
+    "ssh-add -L",
+)
+
+
+def test_client_status_commands_name_the_status_rule(tmp_path: Path) -> None:
+    status = "command.remote.ssh.client-status"
+    assert_reviewed_command_cases(
+        tuple((command, "SSH client status command", status) for command in CLIENT_STATUS_COMMANDS),
+        tmp_path,
+    )
+    for command in CLIENT_STATUS_COMMANDS:
+        evaluation = real_native_command_evaluation(command, cwd=tmp_path).evaluation
+        assert {owned.match.rule.rule_id for owned in evaluation.matches} == {status}, command
+
+
+REMOTE_SAFE_COMMANDS: tuple[str, ...] = (
     "ssh -vGoProxyCommand='sh -c id' host.example",
     "ssh -V",
     "ssh -V host.example uptime",
-    "ssh -Q cipher host.example uptime",
     "ssh -N host.example uptime",
-    "ssh -W jump.example:22 host.example uptime",
-    "ssh -O check host.example uptime",
-    "ssh -o StrictHostKeyChecking=no host.example",
-    "ssh -vo StrictHostKeyChecking=no host.example",
-    "ssh -voStrictHostKeyChecking=no host.example",
-    "ssh -voProxyCommand=none host.example",
     "ssh -G -oProxyCommand='sh -c id' host.example",
-    "ssh -oProxyCommand=none host.example",
     "ssh -oLocalCommand='sh -c id' host.example",
     "ssh -oPermitLocalCommand=no -oLocalCommand='sh -c id' host.example",
+    "ssh-copy-id -n deploy@host.example",
+    "sshpass -V",
     "scp -h",
     "scp -vo StrictHostKeyChecking=no source",
     "rsync -av ./out/ host.example:/srv/app/",

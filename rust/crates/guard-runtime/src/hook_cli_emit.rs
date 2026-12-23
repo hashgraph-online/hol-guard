@@ -10,10 +10,12 @@
 //! the harness expects. Nothing here decides a verdict: the daemon already
 //! did, and this reads which one it gave.
 
+use std::io::Read;
 use std::path::Path;
 
 use guard_command::hook_responses::{hermes, Object};
-use guard_contracts::MAX_NATIVE_RESPONSE_BYTES;
+use guard_contracts::{GuardAction, MAX_NATIVE_RESPONSE_BYTES};
+use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::bounded_hook_bridge::muse::render_muse_document;
@@ -27,23 +29,39 @@ use crate::hook_cli_emit_redaction::redacted_hook_document;
 use crate::hook_failure_op::cli_delivery_failure;
 use crate::pyjson::{self, PyVal};
 
-/// `native_hook_exit_code._BLOCKING_ACTIONS`.
-const BLOCKING_ACTIONS: [&str; 4] = ["review", "require-reapproval", "sandbox-required", "block"];
-/// `native_hook_exit_code._PREEMPTIVE_EVENTS`: an envelope harness reads a
-/// blocking answer to these from its JSON, so the status stays 0.
-const PREEMPTIVE_EVENTS: [&str; 3] = ["PreToolUse", "UserPromptSubmit", "PermissionRequest"];
-
 // Leave room in the resident's bounded response for the schema, request ID,
 // and digest alongside the printed document.
 const CLI_EMIT_DOCUMENT_BUDGET_BYTES: usize = MAX_NATIVE_RESPONSE_BYTES - 128 * 1024;
+pub(crate) const CLI_COMMAND: &str = "hook-cli-emit";
+pub(crate) const CLI_FEATURE: &str = "native-hook-cli-emit-standalone-v1";
+pub(crate) const DELIVERY_FAILED_FEATURE: &str = "native-hook-cli-emit-delivery-failed-v1";
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StandaloneRequest {
+    harness: String,
+    params: Object,
+}
+
+/// Render a settled answer when a running older resident uses the old wire format.
+pub(crate) fn run_cli(reader: impl Read) -> Result<Object, String> {
+    let limit = guard_contracts::HOOK_RENDER_CLI_EMIT_MAX_BYTES;
+    let mut bytes = Vec::new();
+    reader
+        .take(limit as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| "native_hook_render_request_unreadable".to_owned())?;
+    if bytes.len() > limit {
+        return Err("native_hook_render_request_too_large".to_owned());
+    }
+    let request: StandaloneRequest =
+        serde_json::from_slice(&bytes).map_err(|_| "native_hook_render_invalid".to_owned())?;
+    render_request(&request.harness, &request.params).map_err(str::to_owned)
+}
 
 pub(crate) fn render_request(harness: &str, params: &Object) -> Result<Object, &'static str> {
     let event_name = params
         .get("event_name")
-        .and_then(Value::as_str)
-        .ok_or("native_hook_render_invalid")?;
-    let response_json = params
-        .get("response_json")
         .and_then(Value::as_str)
         .ok_or("native_hook_render_invalid")?;
     // Name the caller's store so a recovery line repairs that install.
@@ -66,6 +84,23 @@ pub(crate) fn render_request(harness: &str, params: &Object) -> Result<Object, &
         });
     let deliver =
         !bridge && printed.is_some() && params.get("deliver_failure") == Some(&Value::Bool(true));
+    // The transport cannot carry a cyclic or over-budget answer. Never
+    // interpret that loss as an empty (potentially silent) document.
+    if params.get("delivery_failed") == Some(&Value::Bool(true)) {
+        if !deliver || params.contains_key("response_json") {
+            return Err("native_hook_render_invalid");
+        }
+        return bounded_document(cli_delivery_failure(
+            harness,
+            event_name,
+            false,
+            guard_home.is_some(),
+        ));
+    }
+    let response_json = params
+        .get("response_json")
+        .and_then(Value::as_str)
+        .ok_or("native_hook_render_invalid")?;
     let result = match printed {
         Some(printed) => cli_hook_emit_printed_document(
             harness,
@@ -198,32 +233,6 @@ fn exit_policy_action(harness: &str, event_name: &str, response: &[(String, PyVa
     }
 }
 
-/// `native_hook_verdict_exit_code` for a harness that reads the printed
-/// document, with `emit_hook_review`'s Claude rule first: Claude reads a
-/// hook's JSON only on exit 0, so any other status would discard the
-/// document, a block and its reason included.
-fn document_exit_code(harness: &str, policy_action: &str, event_name: &str) -> i32 {
-    if harness == "claude-code" {
-        return 0;
-    }
-    let blocking = BLOCKING_ACTIONS.contains(&policy_action);
-    match harness {
-        "cursor" | "devin" | "kimi" | "hermes" => {
-            if blocking {
-                2
-            } else {
-                0
-            }
-        }
-        "codex" | "copilot" | "pi" | "omp" => {
-            i32::from(blocking && !PREEMPTIVE_EVENTS.contains(&event_name))
-        }
-        // opencode and superagent, and any harness without a contract of its
-        // own: a blocking verdict exits 1.
-        _ => i32::from(blocking),
-    }
-}
-
 /// What the caller prints for a harness that reads the daemon's document.
 pub(crate) struct PrintedDocument<'a> {
     /// The caller's `Path.home()`, whose prefix the document shortens to
@@ -300,7 +309,9 @@ fn cli_hook_emit(
                 }
             }
             let stdout = redacted_hook_document(response, printed.home_dir, parsed.mapped);
-            let exit_code = document_exit_code(harness, &action, event_name);
+            let verdict = GuardAction::from_canonical(&action).unwrap_or(GuardAction::Review);
+            let exit_code =
+                crate::hook_decision_directive::document_status(harness, verdict, event_name);
             document.insert("stdout".into(), Value::String(stdout));
             document.insert("exit_code".into(), json!(exit_code));
         }

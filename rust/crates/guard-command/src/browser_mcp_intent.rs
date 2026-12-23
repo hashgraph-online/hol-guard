@@ -14,10 +14,12 @@ use serde::de::{MapAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value};
 
+use crate::browser_action_target::browser_target;
 use crate::browser_first_party_drivers::{
     first_party_operation_intent, first_party_profile_mode, first_party_server_driver,
     BROWSERMCP_DRIVER_ID, CHROME_DEVTOOLS_DRIVER_ID, PLAYWRIGHT_DRIVER_ID, PUPPETEER_DRIVER_ID,
 };
+use crate::browser_new_tab::intent_with_arguments;
 use crate::browser_relay_intent::{is_relayed, relayed_call};
 use crate::cloud_audit_sync::{urlparse_path_end, urlsplit, urlunsplit, UrlSplit};
 use crate::local_supply_chain::{unquote_plus, urlencode};
@@ -247,6 +249,11 @@ impl ArgumentValues<'_> {
             Self::Object(values) => values.get(key),
             Self::Parsed(values) => values.get(key),
         }
+    }
+
+    fn entries(&self) -> impl Iterator<Item = (&str, &Value)> {
+        self.keys()
+            .filter_map(|key| self.get(key).map(|value| (key, value)))
     }
 
     fn contains_key(&self, key: &str) -> bool {
@@ -662,9 +669,50 @@ fn normalize_with_arguments<'a>(
     };
     let arguments = read_arguments()?;
     let target = target_url(&arguments.values);
+    // Only the tab tool's own `url` opens an address; other destination keys never promote it.
+    let tab_url = optional_str(arguments.values.get("url"));
+    let intent = intent_with_arguments(intent, operation, arguments.values.get("action"), tab_url);
+    if reads_address_only(artifact, &server, operation, &arguments.values) {
+        let read = BrowserIntentV1::Inspect;
+        let mut filed = intent_for(artifact, &server, operation, read, target, &arguments);
+        filed
+            .sensitive_surface_flags
+            .retain(|surface| *surface != BrowserSensitiveSurfaceV1::ScriptEval);
+        return Ok(Some(filed));
+    }
     Ok(Some(intent_for(
         artifact, &server, operation, intent, target, &arguments,
     )))
+}
+
+/// Whether the call only runs a tiny script that reads the page's address (PRD C10).
+fn reads_address_only(
+    artifact: &BrowserMcpArtifactV1,
+    server: &str,
+    operation: &str,
+    values: &ArgumentValues<'_>,
+) -> bool {
+    crate::browser_quiet_step::reads_address_only(
+        step_browser(artifact, server),
+        server,
+        operation,
+        values.entries(),
+    )
+}
+
+fn step_browser(
+    artifact: &BrowserMcpArtifactV1,
+    server: &str,
+) -> crate::browser_quiet_step::StepBrowser {
+    crate::browser_quiet_step::StepBrowser {
+        profile: crate::browser_first_party_drivers::first_party_isolation(
+            server,
+            profile_mode(&artifact.metadata),
+        ),
+        debugging_or_shared_launch: crate::browser_launch_args::debugging_or_shared_launch(
+            crate::browser_launch_args::launch_args(&artifact.metadata),
+        ),
+    }
 }
 
 /// The normalized intent of one browser call of kind `intent` whose own destination, if any,
@@ -677,6 +725,7 @@ fn intent_for(
     target: Option<&str>,
     arguments: &Arguments<'_>,
 ) -> BrowserAutomationIntentV1 {
+    let named_target = target;
     let target = target.or_else(|| optional_str(artifact.metadata.get("browser_current_page_url")));
     let parsed = target.and_then(|target| urlsplit(target).ok());
     let server_identity = artifact
@@ -728,6 +777,20 @@ fn intent_for(
             &artifact.metadata,
         ),
         volatile_fields_dropped: arguments.volatile.clone(),
+        site_group: target.and_then(|target| browser_target(target, &[]).site_group),
+        step_kind: crate::browser_step_kind::browser_step_kind(
+            intent,
+            operation,
+            |key| arguments.values.get(key),
+            crate::browser_step_kind::step_page(target, &artifact.metadata),
+        ),
+        secret_kind: secret_kind(
+            is_relayed(server, operation),
+            intent,
+            operation,
+            &arguments.values,
+            named_target,
+        ),
     }
 }
 
@@ -862,6 +925,20 @@ pub(crate) struct BrowserRiskFacts {
     pub profile: BrowserProfileModeV1,
     /// The server's launch arguments name a remote-debugging or shared-profile flag.
     pub debugging_or_shared_launch: bool,
+    /// The high-stakes step the call takes, if any (PRD B3).
+    pub step_kind: Option<guard_contracts::BrowserStepKindV1>,
+    /// The kind of secret the call moves, if any (PRD B4).
+    pub secret_kind: Option<guard_contracts::BrowserSecretKindV1>,
+    /// The call changes the browser itself (PRD C9).
+    pub browser_change: bool,
+    /// The call saves or loads the browser's sign-in as a file (PRD C11).
+    pub sign_in_state: bool,
+    /// The call gives a page a strict permission (PRD C7).
+    pub device_permission: bool,
+    /// The call mocks requests to a loopback development server, in a throwaway browser (PRD C12).
+    pub mocks_dev_server: bool,
+    /// A local address opened from the open web, or a cloud metadata address (BPN-T066).
+    pub local_reach: Option<&'static str>,
 }
 
 /// Whether the page the driver reports is where this action lands. Inspection and interaction act
@@ -873,6 +950,21 @@ fn current_page_is_destination(intent: &BrowserIntentV1, operation: &str) -> boo
     let name = operation.to_ascii_lowercase();
     let name = name.strip_prefix("browser_").unwrap_or(&name);
     name.starts_with("reload") || name.starts_with("wait_for")
+}
+
+/// The secret a driver tool's call or a relayed protocol command moves.
+fn secret_kind(
+    relayed: bool,
+    intent: BrowserIntentV1,
+    operation: &str,
+    values: &ArgumentValues<'_>,
+    url: Option<&str>,
+) -> Option<guard_contracts::BrowserSecretKindV1> {
+    if relayed {
+        let method = values.get("method").and_then(Value::as_str);
+        return crate::browser_secret_kind::protocol_secret_kind(method.unwrap_or_default(), url);
+    }
+    crate::browser_secret_kind::browser_secret_kind(intent, operation, |key| values.get(key), url)
 }
 
 pub(crate) fn browser_risk_facts(
@@ -901,12 +993,42 @@ pub(crate) fn browser_risk_facts(
         (call.intent, call.url, call.sensitive_surfaces)
     } else {
         let intent = classify_operation(operation, &server)?;
-        (intent, target_url(&values), Vec::new())
+        let url = target_url(&values);
+        let tab_url = optional_str(values.get("url"));
+        let intent = intent_with_arguments(intent, operation, values.get("action"), tab_url);
+        (intent, url, Vec::new())
     };
     let current_page = optional_str(artifact.metadata.get("browser_current_page_url"));
     let target = argument_target.or(current_page);
+    let step_kind = if relayed {
+        None
+    } else {
+        crate::browser_step_kind::browser_step_kind(
+            intent,
+            operation,
+            |key| values.get(key),
+            crate::browser_step_kind::step_page(target, &artifact.metadata),
+        )
+    };
+    let secret_kind = secret_kind(relayed, intent, operation, &values, argument_target);
+    let browser_change =
+        crate::browser_change::call_changes_browser(relayed, &server, operation, |key| {
+            values.get(key)
+        });
     let destination = argument_target
         .or_else(|| current_page.filter(|_| current_page_is_destination(&intent, operation)));
+    let navigation = crate::browser_local_reach::opens_destination(
+        matches!(intent, BrowserIntentV1::Navigation),
+        relayed
+            .then(|| values.get("method").and_then(Value::as_str))
+            .flatten(),
+    );
+    let local_reach = crate::browser_local_reach::step_reach(
+        navigation,
+        current_page,
+        destination,
+        &artifact.metadata,
+    );
     let external_domain = target.is_some_and(|target| {
         !crate::browser_guard_origin::loopback_port(target).is_some_and(|(loopback, _)| loopback)
             && urlsplit(target).ok().is_some_and(|parts| {
@@ -924,15 +1046,37 @@ pub(crate) fn browser_risk_facts(
     .into_iter()
     .flatten()
     .any(crate::browser_guard_origin::is_guard_origin);
-    let mut sensitive_surface = false;
-    visit_sensitive_surfaces(operation, &values, &artifact.metadata, |_| {
-        sensitive_surface = true
-    });
-    sensitive_surface |= !relayed_surfaces.is_empty();
+    let mut surfaces = sensitive_surfaces(operation, &values, &artifact.metadata);
+    let reads_address = !relayed && reads_address_only(artifact, &server, operation, &values);
+    let intent = if reads_address {
+        surfaces.retain(|surface| *surface != BrowserSensitiveSurfaceV1::ScriptEval);
+        BrowserIntentV1::Inspect
+    } else {
+        intent
+    };
+    let mocks_dev_server = !relayed
+        && crate::browser_quiet_step::mocks_dev_server(
+            step_browser(artifact, &server),
+            &server,
+            operation,
+            current_page,
+            &surfaces,
+            values.entries(),
+        );
+    let sensitive_surface = !surfaces.is_empty() || !relayed_surfaces.is_empty();
     let profile = if relayed {
         BrowserProfileModeV1::RemoteDebugging
     } else {
         profile_mode(&artifact.metadata)
+    };
+    // A delegated tool on a shared browser asks on every call: no grant covers it (PRD B2).
+    let intent = if !relayed
+        && crate::browser_first_party_drivers::first_party_delegated_on_shared(
+            &server, operation, profile,
+        ) {
+        BrowserIntentV1::Privileged
+    } else {
+        intent
     };
     Some(BrowserRiskFacts {
         intent,
@@ -948,6 +1092,19 @@ pub(crate) fn browser_risk_facts(
         debugging_or_shared_launch: crate::browser_launch_args::debugging_or_shared_launch(
             crate::browser_launch_args::launch_args(&artifact.metadata),
         ),
+        step_kind,
+        secret_kind,
+        browser_change,
+        sign_in_state: !relayed && crate::browser_sign_in_state::moves_sign_in(&server, operation),
+        device_permission: relayed
+            && values
+                .get("method")
+                .and_then(Value::as_str)
+                .is_some_and(|method| {
+                    crate::browser_permission::method_grants_strict(method, values.get("params"))
+                }),
+        mocks_dev_server,
+        local_reach,
     })
 }
 

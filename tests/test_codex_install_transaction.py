@@ -5,7 +5,6 @@ import subprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import suppress
 from contextvars import copy_context
 from pathlib import Path
 
@@ -14,11 +13,11 @@ import pytest
 from codex_plugin_scanner.guard import native_caller
 from codex_plugin_scanner.guard.codex_harness_client import codex_native_hook_state
 from codex_plugin_scanner.guard.codex_hook_file_integrity import CodexHookIntegrityError
-from codex_plugin_scanner.guard.codex_hook_runtime_trust import validate_codex_hook_launch
 from codex_plugin_scanner.guard.harness_context import HarnessContext
 from codex_plugin_scanner.guard.native_owned import codex_install_transaction, require_codex_install_owner
 from tests import codex_hook_publication_helpers as publication_helpers
 from tests import harness_ops_support as harness_support
+from tests.codex_hook_integrity_fixtures import validate_codex_hook_launch
 from tests.codex_hook_paths_support import hook_manifest_path
 
 
@@ -209,16 +208,20 @@ def test_fork_replaces_locks_owned_by_other_parent_threads(tmp_path: Path):
 
 
 def test_missing_manifest_is_rejected_before_key_access(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from codex_plugin_scanner.guard import codex_hook_integrity as integrity
+    from codex_plugin_scanner.guard import codex_hook_authority_record as authority
 
     home = tmp_path / "home"
     guard_home = home / ".hol-guard"
     manifest = hook_manifest_path(guard_home, home / ".codex" / "config.toml")
 
-    def forbidden_key_read(*_args, **_kwargs):
-        pytest.fail("a missing manifest must not read or rotate authority")
+    call = authority._call
 
-    monkeypatch.setattr(integrity, "load_hook_secret", forbidden_key_read)
+    def checked_call(request, **kwargs):
+        if request.get("op") in {"key_identity", "key_ensure", "key_remove_if_unused"}:
+            pytest.fail("a missing manifest must not read or rotate authority")
+        return call(request, **kwargs)
+
+    monkeypatch.setattr(authority, "_call", checked_call)
     with pytest.raises(CodexHookIntegrityError) as failure:
         validate_codex_hook_launch(
             manifest_path=manifest,
@@ -299,17 +302,15 @@ def test_failed_installer_cannot_remove_separate_process_winner(
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
         )
-        # Adapter admission now refuses busy configurations before discovery.
-        # The competing call must neither publish nor snapshot A's generation.
-        with suppress(subprocess.TimeoutExpired):
-            second.wait(timeout=1)
-        (tmp_path / "release-A").touch()
-        first_out, first_err = first.communicate(timeout=10)
-        second_out, second_err = second.communicate(timeout=10)
-        assert first.returncode == 0, (first_out, first_err)
+        # Keep A paused until B has actually attempted admission. Releasing A
+        # during B's interpreter startup would let B legitimately succeed.
+        second_out, second_err = second.communicate(timeout=8)
         assert second.returncode == 0, (second_out, second_err)
         assert (tmp_path / "B-refused-busy").exists()
         assert not (tmp_path / "B-committed").exists()
+        (tmp_path / "release-A").touch()
+        first_out, first_err = first.communicate(timeout=10)
+        assert first.returncode == 0, (first_out, first_err)
         # A new operation after the failed owner has retired can win safely.
         winner = subprocess.run(
             [sys.executable, "-c", INSTALLER, str(tmp_path), "B"],

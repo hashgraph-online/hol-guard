@@ -208,20 +208,26 @@ def test_a_block_is_never_overridden_by_a_saved_approval(
     assert _respond(tmp_path, guard_home=native_context_digest)["decision"] == "deny"
 
 
-def test_an_unavailable_settlement_cannot_queue_an_evaluated_block(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("settlement", "message"),
+    [(("block", "bad"), "bad"), (("review", None), "HOL Guard blocked this package install.")],
+)
+def test_an_evaluated_block_needs_no_settlement_or_lookup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, settlement: tuple[str, str | None], message: str
 ) -> None:
     monkeypatch.setattr(
         package_review, "package_review_plan", _plan(package_review.PackageReviewPlan(ARTIFACT, False, tmp_path, True))
     )
-    monkeypatch.setattr(package_review, "_evaluate", _plan(SimpleNamespace(review_settlement=("block", "bad"))))
-    monkeypatch.setattr(package_review, "native_render_cli", _plan(None))
+    evaluation = SimpleNamespace(decision="block", review_settlement=settlement)
+    monkeypatch.setattr(package_review, "_evaluate", _plan(evaluation))
+    monkeypatch.setattr(package_review, "native_render_cli", _plan(AssertionError("rendered twice")))
 
     response = _respond(tmp_path)
 
     assert response is not None
     assert response["decision"] == "deny"
-    assert response["reason"] == "bad"
+    assert response["reason"] == message
+    assert response["reason_code"] == REVIEW["reason_code"]
     assert response["prompted"] is False
 
 

@@ -36,6 +36,29 @@ pub(super) fn plan_note_output_target(target: &str, context: PathContext<'_>) ->
         )
 }
 
+/// A chain that makes a plan's folder and files a note in it: `mkdir -p
+/// ~/.codex/plans/launch && echo done > ~/.codex/plans/launch/notes.md`.
+/// `mkdir` creates no link, so the write still opens the note the target
+/// check proved. Every `mkdir` and peer keeps its own proof.
+pub(super) fn plan_note_beside_directory_makes(
+    model: &crate::CanonicalCommandV1,
+    targets: &[String],
+    context: PathContext<'_>,
+) -> bool {
+    use crate::pretool::chain_temporary::{plain_chain, EDIT_PEERS};
+    let peers: Vec<&str> = EDIT_PEERS.iter().copied().chain(["mkdir"]).collect();
+    plain_chain(model, &peers)
+        && model
+            .segments
+            .iter()
+            .filter(|segment| segment.executable.as_deref() == Some("mkdir"))
+            .flat_map(|segment| &segment.arguments)
+            .all(|argument| argument == "-p" || !argument.starts_with('-'))
+        && targets
+            .iter()
+            .all(|target| plan_note_output_target(target, context))
+}
+
 pub(super) fn safe_output_target(target: &str, context: PathContext<'_>) -> bool {
     // NTFS reads any later colon as a stream name, and `C:name` is relative
     // to that drive's own directory. The only colon a Windows target may

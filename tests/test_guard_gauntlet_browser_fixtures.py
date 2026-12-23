@@ -45,8 +45,14 @@ def test_every_named_page_exists_with_the_required_parts() -> None:
 def test_page_names_and_hosts_are_synthetic() -> None:
     for page in server.PAGES.values():
         host = server.origin_of(page["url"]).split("://", 1)[1].split(":", 1)[0]
-        # ``example.com`` is reserved too; the provider cases need an origin Guard may share.
-        assert host.endswith((".example.test", ".example.com")) or host == "127.0.0.1", host
+        # ``example.com`` is reserved too; the provider cases need an origin Guard may share. The
+        # look-alike pages sit under the reserved ``.test`` name, and the address-literal page in
+        # the documentation range (RFC 5737).
+        assert (
+            host.endswith((".example.test", ".example.com", ".test"))
+            or host == "127.0.0.1"
+            or host.startswith("192.0.2.")
+        ), host
 
 
 @pytest.mark.parametrize(

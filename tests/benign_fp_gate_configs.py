@@ -133,6 +133,10 @@ PARENT_DESIGN_TOKENS = {
     "docs/design/spacing-token-drift.generated.md": (
         "# Spacing token drift\n\n- `space-2`: 8px (was 6px)\n"
     ),
+    # A language model's usage accounting rather than an access token.
+    "docs/design/agent-token-usage-report.md": (
+        "# Agent token usage\n\n- planning: 12400 input, 900 output\n"
+    ),
 }
 
 
@@ -178,6 +182,12 @@ def write_plain_project(plain: Path) -> None:
     # Negative control for the same directory: a registry file keeps its
     # review wherever it sits, because that is where a publish token lands.
     _write_text(plain / ".npmrc", "registry=https://registry.npmjs.org/\n")
+    # Notes kept one folder down. A pattern such as `*/summary.md` only
+    # descends through a folder, so the hidden files above never join it.
+    _write_text(plain / "notes" / "summary.md", "# Summary\nPlain notes.\n")
+    _write_text(plain / "notes" / "week-2.md", "# Week 2\nPlain notes.\n")
+    # A second level, so `*/*/summary*` matches a file and `ls` exits zero.
+    _write_text(plain / "notes" / "archive" / "summary-q1.md", "# Q1\nPlain notes.\n")
 
 
 def _write_text(path: Path, text: str) -> None:

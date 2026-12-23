@@ -17,6 +17,26 @@ from codex_plugin_scanner.scanner import scan_plugin
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def test_remote_case_messages_hide_private_paths_and_transport_errors(monkeypatch):
+    def probe(parsed, *_args, **_kwargs):
+        if parsed.path == "/private-failure":
+            raise OSError("private-response")
+        return PinnedHTTPSResponse(200, (), b"", False)
+
+    monkeypatch.setattr(verification, "_validate_remote_url", lambda url, **_kwargs: (urlparse(url), None, ()))
+    monkeypatch.setattr(verification, "probe_pinned_https_response", probe)
+    remotes = [
+        {"url": f"https://scanner.example/private-{name}?private-query"} for name in ("first", "second", "failure")
+    ]
+    offline, _ = verification._check_mcp_http(remotes, online=False)
+    cases, traces = verification._check_mcp_http(remotes, online=True)
+    assert [case.passed for case in cases] == [True, True, False]
+    assert cases[-1].classification == "transport"
+    assert traces[0].evidence_hash != traces[1].evidence_hash
+    assert cases[0].message != cases[1].message
+    assert "private-" not in repr((offline, cases, traces))
+
+
 @pytest.mark.parametrize(
     ("values", "seconds"),
     [
@@ -97,6 +117,8 @@ def test_rate_limit_stops_metadata_fallback_and_same_origin_probes(monkeypatch, 
     result = verification.VerificationResult(False, tuple(cases), "sample", tuple(traces))
     payload = verification.build_verification_payload(result)
     assert "Retry after 42 seconds." in build_verification_text(payload)
+    schema = json.loads((ROOT / "schemas/verify-result.v1.json").read_text(encoding="utf-8"))
+    Draft202012Validator(schema).validate(payload)
     scan = scan_plugin(ROOT / "tests" / "fixtures" / "good-plugin")
     report = build_json_payload(scan, verification=result)
     scan_schema = json.loads((ROOT / "schemas" / "scan-result.v1.json").read_text(encoding="utf-8"))
@@ -108,6 +130,7 @@ def test_rate_limit_stops_metadata_fallback_and_same_origin_probes(monkeypatch, 
     remote = next(entry for entry in report["universal"]["evidence"] if entry["type"] == "remote")
     stage = {"/mcp": "endpoint", resource_path: "resource-metadata", issuer_path: "issuer-metadata"}[limited_path]
     assert remote["receipts"][0]["rateLimit"] == {"stage": stage, "retryAfterSeconds": 42}
+    assert "authorizationMetadata" not in remote["receipts"][0]
     assert remote["receipts"][0]["statusCode"] == (429 if limited_path == "/mcp" else 401)
     assert "rateLimit" not in remote["receipts"][1]
 

@@ -66,18 +66,15 @@ use policy_enforcement_facts::{
     classify_tool_name, collect_fact_maps, payload_facts, preferred_tool_name, PATH_KEYS,
 };
 use policy_enforcement_helpers::{
-    action_rank, join_action, normalized_harness, policy_floor_with_cause_and_delivery, FloorCause,
-    FloorInput,
+    join_action, normalized_harness, policy_floor_with_cause_and_delivery, FloorCause, FloorInput,
 };
 use policy_enforcement_policy::CompiledEffectivePolicy;
-use policy_enforcement_reason::{
-    policy_override_reason, PromptStop, NO_SCRIPT_INSTALL_ALTERNATIVE,
-};
+use policy_enforcement_reason::{policy_override_reason, PromptStop};
 
 #[path = "policy_enforcement_admission.rs"]
 mod policy_enforcement_admission;
 pub(crate) use policy_enforcement_admission::AdmittedPolicySnapshot;
-pub(crate) use policy_enforcement_helpers::risk_action;
+pub(crate) use policy_enforcement_helpers::{action_rank, risk_action};
 
 #[path = "policy_enforcement_business.rs"]
 mod policy_enforcement_business;
@@ -212,8 +209,9 @@ pub(crate) fn apply_pre_tool_policy_with_inspection(
     let guard_inspection = guard_inspection && result.minimum_action == "allow";
     policy_enforcement_business::guard_untrusted_business_context(snapshot, payload, &mut result)?;
     let harness = normalized_harness(&result.action.harness);
+    let called = crate::browser_cli_command::judged_payload(&result, payload);
     let mut facts = payload_facts(
-        payload,
+        called.as_ref().unwrap_or(payload),
         &harness,
         result.action.action_type,
         // The classified operation is what says this call only reads the file
@@ -351,8 +349,8 @@ pub(crate) fn apply_pre_tool_policy_with_inspection(
                     cwd,
                     home_dir,
                 )
+                && browser::lift_unless_stale(&mut result, home_dir)
             {
-                browser::lift(&mut result);
                 operator_allowed_mcp_tool = true;
                 if facts.publisher.is_none()
                     && snapshot.effective_policy.unknown_publisher_action == "review"
@@ -453,14 +451,6 @@ pub(crate) fn apply_pre_tool_policy_with_inspection(
         );
         output.reason_code = reason_code.to_owned();
         output.reason = reason;
-        if floor_cause == FloorCause::Risk("package_script")
-            && output.action.action_type == guard_contracts::PreToolActionTypeV1::Package
-            && output.action.operation == guard_contracts::PreToolOperationV1::Install
-            && guard_command::pretool::held_command_installs(payload)
-        {
-            output.reason.push(' ');
-            output.reason.push_str(NO_SCRIPT_INSTALL_ALTERNATIVE);
-        }
     }
     output.policy_action = effective.clone();
     output.minimum_action = effective.clone();
@@ -470,22 +460,30 @@ pub(crate) fn apply_pre_tool_policy_with_inspection(
         "deny".to_owned()
     };
     output.explicitly_benign = effective == "allow";
+    let raised_by = policy_raised.then_some(floor_cause);
+    alternative::name_alternative(&mut output, raised_by, payload);
     prompt::defer_prompt_review(&mut output);
     validate_pre_tool_result_matrix(&output)?;
     Ok(output)
 }
 
+#[path = "policy_enforcement_alternative.rs"]
+mod alternative;
 #[path = "policy_enforcement_browser.rs"]
 mod browser;
 #[path = "policy_enforcement_browser_launch.rs"]
 mod browser_launch;
+pub(crate) use browser_launch::every_entry as every_server_entry;
+pub(crate) use browser_launch::{relayed_launch, Relayed};
 #[path = "policy_enforcement_omp_eval.rs"]
 mod eval_output;
 #[path = "policy_enforcement_post.rs"]
 mod post;
 #[path = "policy_enforcement_prompt.rs"]
 mod prompt;
-pub(crate) use browser::{hook_launch_args, hook_launch_relayed};
+pub(crate) use browser::{
+    extension_evidence_clear, hook_launch_args, hook_launch_env_names, hook_launch_relayed,
+};
 #[cfg(test)]
 pub(crate) use post::apply_post_tool_policy;
 pub(crate) use post::apply_post_tool_policy_for_hook;

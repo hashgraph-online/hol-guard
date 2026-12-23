@@ -25,6 +25,22 @@ fn resident_policy_effective_answers_with_the_command_bytes() {
 }
 
 #[test]
+fn resident_policy_effective_workspace_publication_requires_a_bound_home() {
+    let request = json!({"operation": "policy_effective", "request": {
+        "schema": "guard-effective-policy.v1",
+        "op": "publish",
+        "guard_config": true,
+        "workspace_publication": {"guard_home": ".", "workspaces": []},
+    }});
+    let operation: ResidentOperationV1 = serde_json::from_value(request.clone()).unwrap();
+    assert_eq!(super::operation_guard_home(&operation), Some("."));
+    assert_eq!(
+        resident(&request).unwrap_err(),
+        "policy_effective_request_invalid"
+    );
+}
+
+#[test]
 fn resident_policy_effective_refuses_what_the_command_refuses() {
     let base =
         json!({"protection_posture": "protected", "security_level": "balanced", "mode": "prompt"});
@@ -70,6 +86,9 @@ fn resident_command_features_are_advertised() {
     let features = crate::resident_protocol::capabilities().features;
     for feature in [
         crate::policy_effective::RESIDENT_FEATURE,
+        crate::policy_effective::WORKSPACE_PUBLICATION_FEATURE,
+        crate::policy_effective::WORKSPACE_MCP_PUBLICATION_FEATURE,
+        crate::policy_effective::WORKSPACE_PUBLICATION_RESIDENT_FEATURE,
         crate::guard_config_load::RESIDENT_FEATURE,
     ] {
         assert!(features.iter().any(|known| known == feature), "{feature}");

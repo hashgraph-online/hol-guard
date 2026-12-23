@@ -341,3 +341,97 @@ fn an_inherited_entry_holding_a_startup_module_is_dropped() {
     );
     fs::remove_dir_all(&root).unwrap();
 }
+
+/// A workspace run selects every common tool cache inside its private
+/// directory, so it never writes a cache a host tool executes from, even
+/// when the caller's environment points a tool at the host's own cache.
+#[test]
+fn a_workspace_run_never_writes_a_cache_host_tools_execute_from() {
+    let mut random = [0u8; 16];
+    getrandom::fill(&mut random).unwrap();
+    let root = env::temp_dir().join(format!("guard-env-{}", hex::encode(random)));
+    fs::create_dir(&root).unwrap();
+    let root = root.canonicalize().unwrap();
+    let workspace = root.join("workspace");
+    let private = root.join("private");
+    for directory in [&workspace, &private] {
+        fs::create_dir(directory).unwrap();
+    }
+    let host_cache = root.join("host-home/.cache");
+    let inherited: BTreeMap<String, String> = box_caches(&private)
+        .iter()
+        .map(|(key, _)| ((*key).to_owned(), host_cache.to_string_lossy().into_owned()))
+        .collect();
+    let environment = filter(
+        &inherited,
+        &workspace,
+        &workspace,
+        &private,
+        &private,
+        &[],
+        false,
+        None,
+    )
+    .unwrap();
+    for (key, _) in box_caches(&private) {
+        let value = environment.get(key).map(PathBuf::from);
+        assert!(
+            value
+                .as_deref()
+                .is_some_and(|path| path.starts_with(&private)),
+            "{key} leaves the private directory"
+        );
+    }
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// A plain cloud region the run chose reaches it; anything else is dropped.
+#[test]
+fn a_plain_cloud_region_the_run_chose_is_kept() {
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path().canonicalize().unwrap();
+    let source = BTreeMap::from([
+        ("AWS_REGION".to_owned(), "us-west-2".to_owned()),
+        ("AWS_DEFAULT_REGION".to_owned(), "us west $(id)".to_owned()),
+    ]);
+    let environment = filter(&source, &root, &root, &root, &root, &[], false, None).unwrap();
+    assert_eq!(
+        environment.get("AWS_REGION").map(String::as_str),
+        Some("us-west-2")
+    );
+    assert!(!environment.contains_key("AWS_DEFAULT_REGION"));
+}
+
+/// A contained `rg -g '!**/.git/**'` is read by its own options alone, which
+/// holds because the environment is an allow-list carrying no
+/// `RIPGREP_CONFIG_PATH`. Pin that, so a name added to the list later cannot
+/// give the run a config file whose options `rg` would read first.
+#[test]
+fn a_contained_run_is_never_given_a_ripgrep_config() {
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path().canonicalize().unwrap();
+    let (workspace, private) = (root.join("workspace"), root.join("private"));
+    for directory in [&workspace, &private] {
+        fs::create_dir(directory).unwrap();
+    }
+    let config = workspace.join("rc");
+    fs::write(&config, "--max-count=1\n").unwrap();
+    let source = BTreeMap::from([(
+        "RIPGREP_CONFIG_PATH".to_owned(),
+        config.to_string_lossy().into_owned(),
+    )]);
+    let environment = filter(
+        &source,
+        &workspace,
+        &workspace,
+        &private,
+        &private,
+        &[],
+        false,
+        None,
+    )
+    .unwrap();
+    for name in environment.keys() {
+        assert!(!name.to_ascii_uppercase().contains("RIPGREP"), "{name}");
+    }
+}

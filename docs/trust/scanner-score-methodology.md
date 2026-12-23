@@ -2,9 +2,70 @@
 
 Run `plugin-scanner scan . --format json` and find `universal.decision` in the result. Start with `safetyGate`, `freshness`, and `confidence`. Use `weightedScore` to compare runs with the same `scoreVersion` and comparable evidence. The report lists check coverage under `universal.coverage` and records when each piece of evidence expires under `universal.evidence`.
 
+## Reading evidence for one score
+
+Match each key in `universal.decision.scoreDimensions` to `universal.dimensionEvidence`. Look up its
+`evidenceHash` in `universal.evidence` to see the producer and checks. Compare `expiresAt` with the
+current time before relying on the result. Local discovery can expire before static checks do.
+
+- `complete` means the scanner collected the inputs for that dimension. A completed check can still fail.
+  Confidence cannot exceed the overall decision and falls to low when freshness is stale or unknown.
+- `partial` means limited support with low confidence. Examples include incomplete discovery, missing
+  analyzers and a supplied package digest without independent release proof.
+- `missing` has unknown confidence and no hash or dates. An HTTP response alone leaves local runtime
+  behavior missing. A zero for maintenance means the scanner lacks verified history.
+
+Older reports may omit the index. Treat the support for each dimension as unknown in that case.
+
+## When a tool inventory is missing
+
+Run discovery again after the server finishes updating. A list change during discovery, even before the first reply,
+can mix two versions of the same catalog. Guard withholds the affected list and its comparison
+until a scan gets a consistent result. A missing comparison does not mean a tool was removed.
+
+Check the full set of pages from each server. Give each tool and prompt a unique name,
+each resource and skill a unique URI, and each argument within a prompt a unique name.
+Use JSON booleans for tool hints. Hints describe what the server claims and never authorize a call.
+
+For MCP 2026-07-28 lists,
+return `ttlMs` and `cacheScope` on every page. Use `0` for an immediately stale result
+and `private` for user-specific data. Keep the same scope across pages. Legacy
+2025-11-25 servers can omit both fields. The scanner never reuses these responses across users.
+
+### Task discovery and runtime credit
+
+The scanner uses the version negotiated by the existing stdio probe. It never
+downgrades a connection to look for tasks. With MCP 2026-07-28, the tasks
+extension is a declaration. Even if a server also sends a `tasks.list`
+capability, Guard sends no task requests and awards no points for the declaration.
+
+With MCP 2025-11-25, a server advertising `tasks.list` commits to returning
+valid metadata on every page. A partial list or a repeated task ID prevents
+that scan from earning runtime credit. Check page cursors, timestamps and
+durations before rescanning. Guard discards task IDs, status messages and
+cursors. It never requests task results or changes task state.
+
+During legacy stdio discovery, a server can cancel its own pending ping
+before the scanner sends a reply. This does not cancel a scanner request
+with the same ID. Cancelled pings use no reply budget and earn no credit.
+If the first process times out, exits with an error or receives a fatal
+signal, the scanner records the failure and skips the legacy retry.
+
+When comparing tool schemas, the scanner preserves numeric limits that
+would otherwise round to the same value. For example, changing a minimum
+from `0.5` to `0.50000000000000001` changes the tool inventory digest.
+Adding a trailing zero to the latter leaves the digest unchanged. Compare
+releases scanned with the same scanner version and complete coverage.
+
 ## Security score v4
 
 The scanner multiplies each dimension's score by its weight and rounds the total. `scoreDimensions` includes the inputs and their evidence labels.
+
+If no applicable static check finished, the report keeps the original score in
+`rawSecurityScore` and awards zero security behavior points. It reports
+`check_coverage_incomplete` and requires review unless already blocked. A successful
+discovery receipt can still earn runtime points. Unfinished checks earn no points
+toward package conformance.
 
 Use `coverage.checkCoveragePercent` for the share of applicable checks with a recorded result and `coverage.analyzerGapCount` for missing analyzer evidence. `coverage.coveragePercent` is the share of available points earned. Compare reports with the same `coverage.coverageFingerprint` to match the scan profile, applicable checks and analyzer coverage.
 
@@ -21,6 +82,49 @@ Critical findings and a failed policy set the weighted score to zero and block t
 
 The verified scan tier requires fresh, complete checks, a passing local behavior receipt, a full source commit and SHA-256 digest, and at least 90 points in both static security and check conformance. The tier describes the observed scan. Confirm publisher ownership and release integrity separately. The weighted score still reflects missing provenance and maintenance evidence.
 
+## Review dependency sources
+
+A release can replace a registry version with a direct download and keep the same
+dependency count. Compare `dependencySources` on the two static receipts. Each
+declaration counts once per scope. A package listed for development and runtime
+contributes twice. The scanner reads `package.json` and `pyproject.toml` offline.
+
+| Field | What to check |
+| --- | --- |
+| `direct` | Review URL and source control references, including repository shorthand. Verify the commit or archive digest. |
+| `local` | Confirm file, link and workspace references resolve inside the intended release. |
+| `exact` | Check simple numeric npm versions and single Python equality pins against the lockfile. |
+| `other` | Review ranges, tags and requirements outside the recognized forms. |
+
+The scanner omits this field for incomplete graphs and when there are no supported
+declarations. Equal totals can hide a package swap. Check the manifest diff for
+specific changes. These counts describe declarations and carry no score credit.
+
+## Why two scans can score 82 and need different actions
+
+An analyzer can start successfully and still skip files. Check `coverage.analyzerGaps` when
+`decision.reasonCodes` includes `analyzer_coverage_incomplete`. A `review` decision tells you to
+inspect the gap and rerun the affected checks. It does not imply the skipped file is dangerous.
+
+These synthetic examples use `security-score.v4`. To isolate the effect of each decision rule,
+they hold the static score and point coverage at 100. The baseline has a source commit, package
+digest and successful local discovery. It has no lockfile or maintenance evidence. Each row
+changes one condition. The reported weighted score rounds to the nearest integer, with ties
+going to the even integer.
+
+| Change from baseline | Weighted score | Safety gate | Confidence | Tier |
+| --- | ---: | --- | --- | --- |
+| None | 82 | pass | high | verified |
+| Analyzer skipped an input | 82 | review | medium | reviewed |
+| Analyzer unavailable | 82 | review | medium | reviewed |
+| Evidence expired | 82 | review | medium | reviewed |
+| Static scan only, no behavior receipt | 68 | pass | medium | reviewed |
+| High severity finding | 69 | review | high | reviewed |
+| Critical finding | 0 | blocked | high | blocked |
+
+Confidence describes the evidence. A scanner can have high confidence in a critical finding.
+Use the safety gate and the reasons alongside the score.
+
 ## Check the evidence before relying on a result
 
 - Match the source revision or package digest to the artifact you are reviewing. Keep the scanner version and score version with any saved report.
@@ -34,6 +138,24 @@ The verified scan tier requires fresh, complete checks, a passing local behavior
 Check that the report matches the public revision or package digest you meant to scan. If the finding or score still looks wrong, use the [False positive form](https://github.com/hashgraph-online/hol-guard/issues/new?template=false-positive.yml). Include the rule ID or score dimension, the scanner and score versions, and what you expected. Include the result hash if you have it so the reviewer can identify the report.
 
 Share a public example or a redacted reproduction. Follow the [private reporting instructions](../../SECURITY.md#reporting-a-vulnerability) if the details would expose a vulnerability. After a correction, scan the same revision or package again and compare the affected finding or score dimension.
+
+## Check the ZIP before a hosted plugin upload
+
+Run `plugin-scanner verify-hosted-plugin ./plugin.zip --metadata ./request.json`.
+Supply just the upload's `name` and `description` in the local JSON file.
+Omit `--metadata` for a layout check alone. The report records whether both fields
+were compared and the SHA-256 digest of the ZIP. Use that same ZIP for the upload.
+
+The [Agents API upload format](https://developers.openai.com/api/docs/guides/agents-api/tools/plugins)
+requires one top-level folder containing `.codex-plugin/plugin.json`. A root
+`plugin.json` alone does not meet this requirement. The check reads the manifest
+without extracting or uploading files. It skips desktop hook execution and does
+not verify the contents of other members, grant permissions or change the score.
+
+Exit 0 means the checked layout and any supplied metadata matched. Exit 1 reports
+a packaging problem. Exit 2 means inspection was incomplete. Local limits are
+4 MiB of ZIP data, 500 entries, 32 MiB of declared expanded data, 200-fold expansion
+per member, and 256 KiB each for manifest and request. Use stored or deflated files.
 
 ## Verify a published release
 
@@ -61,6 +183,71 @@ identity to the release it expected. A submitted JSON result can be fabricated, 
 is distinct from a scan's file-tree digest. Release verification is separate from the scan's score and
 safety decisions.
 
+### Compare two published builds
+
+Add all four options below to the same command to check an earlier release.
+The repository ID and workflow apply to both artifacts. Supply independent
+pins for each tag and revision. This comparison makes online GitHub API
+requests after both build attestations pass.
+
+```text
+--previous-artifact ./previous.mcpb --previous-bundle ./previous.intoto.jsonl \
+  --previous-source-ref refs/tags/v1.1.0 --previous-source-revision "$PREVIOUS_REVISION"
+```
+
+Use stable three-part versions with an optional v prefix. The comparator
+requires two distinct immutable releases. Each tag must resolve to its
+pinned commit and each archive digest must match exactly one uploaded
+asset. Choose the same asset name on both releases, or names that differ
+only by a delimited release version. The later release must advance the
+version, publication time and commit history. Its bytes must also change.
+
+The JSON format for this mode is `guard.scanner-release-history.v1`.
+On success, `history` contains both commit IDs, both archive digests,
+publication times, commit distance, check time and expiry in Unix seconds.
+Refresh the comparison after 24 hours. An unsupported pair returns
+`unverified` and unavailable verification returns `unavailable`. Both omit
+evidence by setting `history` to null and exit with status 1.
+
+This proves ordering for the selected builds. It does not establish
+that they were consecutive, that a finding was fixed or that the code
+was tested. No maintenance points are awarded from publication alone.
+
+### Compare static findings for the two releases
+
+Add these four inputs to the two-build command on a POSIX host.
+Use complete source trees with ordinary UTF-8 files and the raw commit
+bodies from `git cat-file commit` for each pinned revision. Keep the
+commit bodies outside both trees.
+
+```text
+--previous-source-tree ./earlier --previous-commit-object ./earlier.commit \
+  --source-tree ./current --commit-object ./current.commit
+```
+
+After verifying the releases, the scanner reconstructs each Git tree,
+checks the commit ID and scans a separate copy. The reader supports
+up to 2,048 files and a 4 MiB encoded request. Executable files, symlinks,
+binary content or changed files can prevent verification. The source
+snapshot digest and the downloaded archive digest cover different bytes.
+
+Read `history.sourceComparison` for counts of new, retained and previously
+observed findings, including the number of new high or critical findings.
+The scanner compares rule, source, category, path and severity, counting
+duplicates. A move or a severity change can make a finding appear new.
+Investigate the two reports before describing a fix. An incomplete scan,
+a package scope change or different checks return exit code 1 and no
+comparison.
+
+Only a verified pair produces a separate `history.sourceComparison.universal`
+assessment under `security-score.v5`. A changed snapshot earns 25 of 100
+maintenance points when it adds no findings, preserves or improves covered
+points, passes the default policy and has no high or critical findings.
+That contributes 2.5 points before rounding the weighted total. Otherwise
+the comparison earns zero. The static security score stays unchanged.
+This assessment expires within 24 hours. It cannot establish runtime
+behavior or clear a review. Ordinary scans continue to use v4.
+
 ### Track scanner appeal outcomes
 
 During triage, apply `scanner-appeal` to reports about the scanner CLI, GitHub Action, or a marketplace scanner result. Record the public revision or package digest and the disputed rule or score dimension where available. Apply one outcome label after review.
@@ -83,13 +270,52 @@ The report counts appeals, pending cases, and cases closed without a decision. I
 
 ## Measure changes against the offline fixture set
 
+### Check the MCP script warning
+
+Run `uv run --no-sync python -m scripts.scanner_calibration --include-mcp-rules`
+with the local MCP analyzer installed and remote analyzer credentials unset.
+The three extra source examples are scanned as text. They cover a server
+starting on stdio, a constant response and untrusted text inserted into a
+script. Inspect the outcomes for `CISCO-MCP-SCRIPT-INJECTION` separately.
+The local rule can confuse Python's FastMCP startup with VBScript's Run.
+For a single script warning on a recognized literal stdio entry point,
+the scanner masks the method name and rescans the entire file locally.
+Only a clean second result clears that warning. Other calls, dynamic
+arguments and any remaining script matches still need review.
+If the analyzer could not run, the case counts as unavailable. Two benign
+examples and one positive control are regression checks. They cannot estimate
+the false alarm rate across repositories.
+
 From a repository checkout with test dependencies installed, run `uv run --no-sync python -m scripts.scanner_calibration`. Save its JSON and pass `--baseline path/to/report.json` on the next run to see which fields changed for each fixture. When the fixture set changes, the comparison uses only cases with matching digests of their inputs and expected results. It lists new, removed, and redefined cases separately. Older reports without those digests can still be compared against the identical fixture set. Check `scoreVersion` before interpreting a score change.
+
+Each calibration case records completed and applicable check counts, `checkCoveragePercent`,
+`analyzerGapCount` and `coverageFingerprint`. A completed check can find a problem and earn
+zero points. If `coveragePercent` drops, compare the fingerprints to see whether the checks
+also changed. Comparisons skip these five measurements when an older baseline lacks them.
 
 With the `cisco-mcp` dependency group installed and MCP containment available, add
 `--include-behavior` to measure accuracy in the high-confidence bucket. It runs read-only discovery
 against a bundled local fixture while checking a labeled pair of workflow configurations. If the
 analyzer or contained probe cannot produce high-confidence evidence, the two cases count as unavailable.
 The default run uses static checks only.
+
+Read `errorRateByConfidence` alongside the sample counts in `correctnessByConfidence`.
+Each rate counts false positives and false negatives divided by evaluated labeled cases
+at that level. Empty levels show `null`. Confidence describes the evidence available
+for a scan. It has no assigned probability of being correct.
+
+`maxConfidenceErrorIncrease` measures the largest rise in error rate from any lower
+confidence level to a higher one. For example, if low confidence has 1 error in 10
+and high confidence has 3 in 10, the increase is 0.20 (20 percentage points).
+Zero means no observed increase. Fewer than two populated levels yield `null`.
+Check the rule and integration breakdown before drawing conclusions because the
+levels can contain different kinds of fixtures.
+
+`evaluatedReproducibility` shows how often both runs returned identical measurements
+for cases with a labeled outcome on either run. If only one run was available,
+the pair counts as a difference in either order. The report includes `repeatOutcome`
+when the second outcome changed. Cases unavailable on both runs stay outside this rate.
+Accuracy and `labeledCaseCoverage` use the first run only.
 
 Each fixture runs twice in separate temporary directories with a fixed observation time. The report counts false positives and negatives against the designated rule, reports unavailable scans separately, and shows how many labeled cases were correct at each confidence level. Ambiguous and incomplete fixtures stay outside the error-rate denominators. The report contains rule IDs and decision fields. Both modes use local fixtures with reserved domains.
 

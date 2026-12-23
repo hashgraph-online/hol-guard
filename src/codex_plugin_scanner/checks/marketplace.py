@@ -233,7 +233,8 @@ def check_policy_fields(plugin_dir: Path) -> CheckResult:
         if not isinstance(plugin, dict):
             issues.append(f"plugin[{i}]: not an object")
             continue
-        policy = plugin.get("policy") or {}
+        raw_policy = plugin.get("policy")
+        policy = raw_policy if isinstance(raw_policy, dict) else {}
         if not policy.get("installation"):
             issues.append(f"plugin[{i}]: missing policy.installation")
         if not policy.get("authentication"):

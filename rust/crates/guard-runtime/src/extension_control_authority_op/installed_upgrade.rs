@@ -227,14 +227,30 @@ impl Ctx<'_> {
             "floor":evidence["floor"],"candidate":installed,"ancestry":null}),
         )
         .map_err(|_| refused("release floor transition refused"))?;
+        let released = crate::pack_lifecycle::evaluate(
+            &json!({"kind":"read","key":hex::encode(policy_key),"floor":evidence["floor"]}),
+        )
+        .map_err(|_| refused("release floor unreadable"))?;
         let checks = [
             (
                 floor["record"] != evidence["next_floor"],
                 "release floor moved",
             ),
+            // On the same engine this is an upgrade only when the previous
+            // packs came from the floor's last installed release and this
+            // release differs from it: a release that changed only extension
+            // data must still replace them. Packs from a remote publication,
+            // or from this release, stay. A committed subset keeps the root
+            // it was cut from, so the root, not the profile, shows whether a
+            // subset came from that installed release or a remote one.
             (
-                previous["engine"] == installed["engine"],
-                "previous activation already uses the installed engine",
+                previous["engine"] == installed["engine"]
+                    && (previous["authority_profile"] == "remote"
+                        || previous["authority_profile"].is_null()
+                        || previous["source_sha"] == installed["source"]
+                        || previous["source_sha"] != released["installed"]["source"]
+                        || previous["root_digest"] != released["installed"]["root"]),
+                "previous activation already uses the installed release",
             ),
             (
                 candidate["authority_profile"] != "installed",

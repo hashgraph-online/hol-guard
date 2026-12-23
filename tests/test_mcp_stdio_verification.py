@@ -16,6 +16,56 @@ from codex_plugin_scanner.mcp_stdio_verification import (
 from codex_plugin_scanner.verification import verify_plugin
 
 
+@pytest.mark.skipif(os.name != "posix", reason="Requires POSIX child limits")
+@pytest.mark.parametrize("limit", ["RLIMIT_CPU", "RLIMIT_NOFILE", "RLIMIT_FSIZE", "RLIMIT_AS"])
+def test_stdio_refuses_unavailable_child_limits(tmp_path, monkeypatch, limit):
+    import resource
+
+    if limit == "RLIMIT_AS" and not sys.platform.startswith("linux"):
+        pytest.skip("The address space cap is required on Linux")
+    original = resource.setrlimit
+
+    def reject(resource_id, limits):
+        if resource_id == getattr(resource, limit):
+            raise ValueError("fixture-private-value")
+        original(resource_id, limits)
+
+    monkeypatch.setattr(resource, "setrlimit", reject)
+    cases, trace = probe_mcp_stdio_server(tmp_path, "sample", {"command": sys.executable, "args": ["-c", "pass"]})
+    assert trace is None
+    (failure,) = cases
+    assert not failure.passed and failure.classification == "sandbox"
+    assert "fixture-private-value" not in str(failure)
+
+
+def test_stdio_missing_command_omits_input(tmp_path, monkeypatch):
+    monkeypatch.setattr("shutil.which", lambda _: None)
+    cases, trace = probe_mcp_stdio_server(tmp_path, "sample", {"command": "fixture-private-value"})
+    assert trace is None
+    (failure,) = cases
+    assert failure.classification == "sandbox"
+    assert "fixture-private-value" not in str(failure)
+
+
+@pytest.mark.parametrize("failure_attempt", [1, 2])
+def test_stdio_redacts_launch_errors_on_both_attempts(tmp_path, monkeypatch, failure_attempt):
+    calls = []
+
+    def probe(*args, **kwargs):
+        calls.append(1)
+        if len(calls) == failure_attempt:
+            raise OSError("fixture-private-value")
+        return ScannerProcessResult(0, "", "", False)
+
+    monkeypatch.setattr("codex_plugin_scanner.mcp_stdio_verification.run_bounded_scanner_process", probe)
+    cases, trace = probe_mcp_stdio_server(tmp_path, "sample", {"command": sys.executable})
+    assert len(calls) == failure_attempt
+    assert trace is None
+    (failure,) = cases
+    assert not failure.passed and failure.classification == "sandbox"
+    assert "fixture-private-value" not in str(failure)
+
+
 def test_mcp_message_parser_accepts_line_and_content_length_frames() -> None:
     line_message = '{"jsonrpc":"2.0","id":1,"result":{}}\n'
     body = '{"jsonrpc":"2.0","id":2,"result":{"tools":[],"label":"é"}}'
@@ -140,7 +190,7 @@ def test_stdio_only_records_the_verified_protocol_version(
 
 
 def test_stdio_input_required_does_not_count_as_completed_modern_discovery(tmp_path, monkeypatch):
-    tools_result = {"resultType": "input_required", "tools": []}
+    tools_result = {"ttlMs": 0, "cacheScope": "private", "resultType": "input_required", "tools": []}
     messages = [
         {
             "jsonrpc": "2.0",
@@ -183,7 +233,7 @@ def test_stdio_paginated_discovery_reports_incomplete_evidence(tmp_path, monkeyp
             "supportedVersions": [protocol_version],
             "capabilities": {"resources": {}},
         }
-        page = {"resultType": "complete", "resources": [], "nextCursor": cursor}
+        page = {"ttlMs": 0, "cacheScope": "private", "resultType": "complete", "resources": [], "nextCursor": cursor}
     else:
         handshake = {"protocolVersion": protocol_version, "capabilities": {"resources": {}}}
         page = {"resources": [], "nextCursor": cursor}
@@ -224,7 +274,7 @@ def test_duplicate_stdio_lifecycle_replies_do_not_verify_discovery(tmp_path, mon
         tools: dict[str, object] = {"tools": []}
         if request["method"] == "server/discover":
             handshake.update(resultType="complete", supportedVersions=["2026-07-28"])
-            tools["resultType"] = "complete"
+            tools.update(resultType="complete", ttlMs=0, cacheScope="private")
         else:
             handshake["protocolVersion"] = "2025-11-25"
         messages = [
@@ -264,7 +314,7 @@ def test_legacy_server_requests_do_not_collide_with_discovery_replies(tmp_path, 
 def test_stdio_transcript_boundary_keeps_raw_content_out_of_reports(tmp_path, monkeypatch, extra_bytes):
     discovery = {"resultType": "complete", "supportedVersions": ["2026-07-28"], "capabilities": {"tools": {}}}
     marker = "private-fixture-output"
-    listing = {"resultType": "complete", "tools": [], "note": marker}
+    listing = {"ttlMs": 0, "cacheScope": "private", "resultType": "complete", "tools": [], "note": marker}
 
     def transcript() -> bytes:
         return b"".join(
@@ -343,6 +393,8 @@ for line in sys.stdin:
         continue
     if "io.modelcontextprotocol/protocolVersion" in request.get("params", {}).get("_meta", {}):
         result["resultType"] = "complete"
+        if method.endswith("/list"):
+            result.update(ttlMs=0, cacheScope="private")
     if "AWS_SECRET_ACCESS_KEY" in os.environ:
         raise SystemExit("ambient credential leaked")
     print("token=fixture-secret", file=sys.stderr, flush=True)
@@ -422,9 +474,18 @@ def test_stdio_does_not_credit_a_paginated_unadvertised_list(tmp_path, monkeypat
                 "capabilities": {"tools": {}},
             },
         },
-        {"id": 2, "result": {"resultType": "complete", "tools": []}},
-        {"id": 3, "result": {"resultType": "complete", "resources": [], "nextCursor": "next-page"}},
-        {"id": 3, "result": {"resultType": "complete", "resources": []}},
+        {"id": 2, "result": {"ttlMs": 0, "cacheScope": "private", "resultType": "complete", "tools": []}},
+        {
+            "id": 3,
+            "result": {
+                "ttlMs": 0,
+                "cacheScope": "private",
+                "resultType": "complete",
+                "resources": [],
+                "nextCursor": "next-page",
+            },
+        },
+        {"id": 3, "result": {"ttlMs": 0, "cacheScope": "private", "resultType": "complete", "resources": []}},
     ]
     output = "\n".join(json.dumps({"jsonrpc": "2.0", **message}) for message in messages)
     monkeypatch.setattr(

@@ -31,8 +31,15 @@ STAGED_CASES = frozenset({SHELL_CASE, LISTING_CASE})
 TEE_STAGE_CASE = "omp-native-shell-tee-stage-listing"
 MERGE_STREAM_STAGE_CASE = "omp-native-shell-merge-stream-listing"
 GITHUB_FILTERED_LOG_CASE = "omp-native-filter-ci-log-to-scratch"
+# Changes into the stage, then saves a GitHub job log there and reads it back.
+GITHUB_CD_READ_CASE = "omp-native-cd-then-github-read-then-reads"
 STAGE_DIR_CASES = STAGED_CASES | frozenset(
-    {TEE_STAGE_CASE, MERGE_STREAM_STAGE_CASE, GITHUB_FILTERED_LOG_CASE}
+    {
+        TEE_STAGE_CASE,
+        MERGE_STREAM_STAGE_CASE,
+        GITHUB_FILTERED_LOG_CASE,
+        GITHUB_CD_READ_CASE,
+    }
 )
 
 REPORT_BEFORE = "report-window-marker"

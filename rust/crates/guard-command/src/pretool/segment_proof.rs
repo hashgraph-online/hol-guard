@@ -13,14 +13,14 @@ pub(crate) use super::stderr_merge::{without_quiet_stderr, without_stderr_merge}
 
 #[path = "segment_proof_cwd.rs"]
 mod cwd;
-pub(in crate::pretool) use cwd::{verified_cd_step_target, verified_leading_cd_target};
+pub(crate) use cwd::{git_read_cwd_compound_context, verified_leading_cd_target};
 #[path = "github_metadata_text.rs"]
 mod github_metadata_text;
 #[path = "jq_filter_text.rs"]
 mod jq_filter_text;
 pub(super) use cwd::{
     after_read_prefix, cwd_read_executable, exact_safe_absolute_cd_chain, exact_safe_cwd_compound,
-    git_read_cwd_compound_context, sequenced_list_cwd_context, verified_cwd_compound_context,
+    sequenced_list_cwd_context, verified_cd_step_target, verified_cwd_compound_context,
     verified_cwd_list_context,
 };
 
@@ -194,10 +194,6 @@ fn segment_proofs(
             let path_free = matches!(
                 basename,
                 "pwd"
-                    | "true"
-                    | "exit"
-                    | "break"
-                    | "continue"
                     | "echo"
                     | "printf"
                     | "which"
@@ -211,7 +207,8 @@ fn segment_proofs(
                     | "lsof"
                     | "pg_isready"
                     | "psql"
-            ) || segment.arguments.is_empty()
+            ) || super::shell_flow::flow_word(basename)
+                || segment.arguments.is_empty()
                 || stdin_filter
                 // `date -r FILE` prints a file's modification time, so that
                 // form takes the path context a file read takes.
@@ -338,19 +335,10 @@ fn segment_proofs(
             // list is not enough: a build tool with no arguments still acts
             // on whichever directory it runs in.
             let cwd_independent = stdin_filter
+                || super::shell_flow::flow_word(basename)
                 || matches!(
                     basename,
-                    "pwd"
-                        | "true"
-                        | "exit"
-                        | "break"
-                        | "continue"
-                        | "echo"
-                        | "printf"
-                        | "whoami"
-                        | "uname"
-                        | "sleep"
-                        | "uptime"
+                    "pwd" | "echo" | "printf" | "whoami" | "uname" | "sleep" | "uptime"
                 )
                 || (basename == "date" && !safe_reads::date_reads_file(&segment.arguments));
             let covered = benign
@@ -401,6 +389,7 @@ fn jq_dollars_literal(segment: &crate::CommandSegmentV1) -> bool {
 pub(super) fn stdin_filter_segment(segment: &crate::CommandSegmentV1) -> bool {
     let basename = executable_basename(segment.executable.as_deref().unwrap_or(""));
     segment.pipeline_index > 0
+        && !super::option_patterns::may_become_an_option(basename, &segment.text, segment)
         && ((basename == "cat" && safe_reads::safe_cat_stdin_arguments(&segment.arguments))
             || (matches!(basename, "head" | "tail")
                 && safe_reads::safe_head_tail_stdin_arguments(&segment.arguments))
@@ -501,6 +490,9 @@ pub(super) fn exact_safe_segment_with_context(
         return false;
     }
     let basename = executable_basename(executable);
+    if super::option_patterns::may_become_an_option(basename, &model.normalized_text, segment) {
+        return false;
+    }
     // `jq` and `yq` both take an expression that selects fields inside the
     // document they read, so the words in it are not names on this machine.
     let filter_expression = match basename {
@@ -603,6 +595,16 @@ pub(super) fn exact_safe_segment_with_context(
             &segment.arguments,
             context,
         ) && super::headless_browser_reads::no_peer_creates_page(model, segment))
+        // A capture writes one file, so like every other writer it is
+        // admitted only as the whole command, and with no redirect that could
+        // write a second file the capture check never saw.
+        || (model.segments.len() == 1
+            && !segment.text.contains(['<', '>'])
+            && super::headless_browser_captures::safe_headless_browser_capture(
+                basename,
+                &segment.arguments,
+                context,
+            ))
         || super::property_list_reads::safe_property_list_read(
             basename,
             &segment.arguments,
@@ -621,11 +623,13 @@ pub(super) fn exact_safe_segment_with_context(
                 && super::directory_targets::drive_targets_quoted(segment)
         }
         // `printf -v NAME` and `%n` assign a shell variable rather than print.
-        "pwd" | "true" | "echo" | "printf" | "whoami" | "uname" => {
+        "pwd" | "true" | "false" | "echo" | "printf" | "whoami" | "uname" => {
             !super::printf_words::printf_sets_variable(segment)
+                && !super::shell_flow::expansion_assigns(&segment.text)
                 && !super::control_flow_flatten::command_word_changes_shell_state(&segment.text)
                 && super::glob_words::printed_globs_listable(model, segment, context)
         }
+        ":" => super::shell_flow::safe_null_command(segment),
         "exit" => super::shell_flow::safe_exit_arguments(&segment.arguments),
         "break" | "continue" => super::shell_flow::safe_loop_control_arguments(&segment.arguments),
         "unset" | "set" => super::inert_environment::safe_shell_setting(basename, segment),
@@ -709,11 +713,7 @@ pub(super) fn exact_safe_segment_with_context(
             super::find_reads::safe_find_listing_arguments(&segment.arguments, quoted)
                 || super::fanout_reads::safe_find_exec(model, segment, context)
         }
-        "xargs" => {
-            super::fanout_reads::safe_xargs(model, segment, context)
-                || super::fanout_reads::safe_listing_xargs(model, segment, context)
-                || super::fanout_reads::safe_git_xargs(model, segment, context)
-        }
+        "xargs" => super::safe_scalar::process_ids::safe_xargs(model, segment, context),
         // Operand-free `cat` after a pipe only copies the proven producer's output.
         // A quoted or escaped route file such as `'app/[[...slug]]/page.tsx'`
         // is read by its literal name, so the read screens learn which
@@ -733,15 +733,15 @@ pub(super) fn exact_safe_segment_with_context(
                     && super::stdin_filters::safe_arguments(basename, &segment.arguments))
         }
         "dd" => super::dd_reads::safe_dd_arguments(&segment.arguments, context),
-        "du" => super::metadata_reads::safe_du_arguments(&segment.arguments, context),
+        "du" => super::listing_reads::du_quiet::safe_du(segment, context, stripped.is_some()),
         "df" => super::metadata_reads::safe_df_arguments(&segment.arguments),
         "diff" => super::metadata_reads::safe_diff_arguments(segment, context),
         "cmp" => super::metadata_reads::safe_cmp_arguments(segment, context),
         "file" => super::metadata_reads::safe_file_arguments(&segment.arguments, context),
         "stat" => super::metadata_reads::safe_stat_arguments(&segment.arguments, context),
-        "unzip" => super::archive_listing::safe_unzip_arguments(&segment.arguments, context),
-        "zipinfo" => super::archive_listing::safe_zipinfo_arguments(&segment.arguments, context),
-        "xattr" => super::archive_listing::safe_xattr_arguments(&segment.arguments, context),
+        "unzip" | "zipinfo" | "xattr" | "tar" | "gtar" | "bsdtar" => {
+            super::archive_listing::safe_listing(basename, segment, context)
+        }
         "dirname" | "basename" => {
             super::path_word_reads::safe_path_word_arguments(basename, &segment.arguments)
                 && super::glob_words::printed_globs_listable(model, segment, context)
@@ -889,6 +889,7 @@ pub(super) fn exact_safe_segment_with_context(
         // so the file `openssl` opens is not the one the proof screened.
         "openssl" => {
             super::directory_targets::drive_targets_quoted(segment)
+                && super::directory_targets::home_targets_unquoted(segment)
                 && super::digest_reads::safe_openssl_digest_arguments(
                     &segment.arguments,
                     segment.pipeline_index > 0,
@@ -906,11 +907,12 @@ pub(super) fn exact_safe_segment_with_context(
                 && super::media_reads::safe_media_arguments(name, &segment.arguments, context)
         }
         name if super::digest_reads::digest_program(name) => {
-            super::digest_reads::safe_digest_arguments(
-                &segment.arguments,
-                segment.pipeline_index > 0,
-                context,
-            )
+            super::directory_targets::home_targets_unquoted(segment)
+                && super::digest_reads::safe_digest_arguments(
+                    &segment.arguments,
+                    segment.pipeline_index > 0,
+                    context,
+                )
         }
         // `numfmt` takes numbers, not files. Its operands are the numbers it
         // rewrites, and it reads standard input when it is given none, so a
@@ -920,8 +922,8 @@ pub(super) fn exact_safe_segment_with_context(
         "numfmt" => super::stdin_filters::safe_number_arguments(&segment.arguments),
         name if super::stdin_filters::text_filter_program(name) => {
             (segment.pipeline_index > 0
-                && super::stdin_filters::safe_arguments(basename, &segment.arguments))
-                || super::stdin_filters::safe_file_arguments(basename, &segment.arguments, context)
+                && super::stdin_filters::safe_stdin_segment(basename, segment, context))
+                || super::stdin_filters::safe_file_segment(basename, segment, context)
         }
         "rg" | "grep" | "egrep" | "fgrep" | "fd" => {
             (match basename {
@@ -944,13 +946,8 @@ pub(super) fn exact_safe_segment_with_context(
                 || super::sed_edits::safe_in_place_segment(model, segment, context)
         }
         "perl" => super::sed_edits::perl::safe_perl_in_place_segment(model, segment, context),
-        // A proof admits a file writer only as the whole command. `--check`
-        // writes nothing, so it may also lead a chain: no earlier step can
-        // swap the files it reads after the proof.
-        "rustfmt" => {
-            (model.segments.len() == 1 || super::rustfmt_writes::leading_check(model, segment))
-                && super::rustfmt_writes::safe_rustfmt_arguments(&segment.arguments, context)
-        }
+        // A rewrite stands alone; a run that only prints may share a chain.
+        "rustfmt" => super::rustfmt_writes::admitted(model, segment, context),
         // A piped stage's words must reach awk as written: an unquoted `$` in
         // an assignment operand can split into a file operand awk then reads.
         "awk" => {

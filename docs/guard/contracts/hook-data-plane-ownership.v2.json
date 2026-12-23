@@ -285,7 +285,6 @@
    "class": "python_transport",
    "paths": [
     "src/codex_plugin_scanner/guard/bounded_cli_hook_bridge.py",
-    "src/codex_plugin_scanner/guard/bounded_cli_hook_native.py",
     "src/codex_plugin_scanner/guard/hook_failure_bridge.py",
     "src/codex_plugin_scanner/guard/native_hook_bridge.py",
     "src/codex_plugin_scanner/guard/codex_hook_launch_runtime.py",
@@ -347,6 +346,7 @@
     "src/codex_plugin_scanner/guard/native_command_capability.py",
     "src/codex_plugin_scanner/guard/native_command_envelope.py",
     "src/codex_plugin_scanner/guard/native_auto_update_state.py",
+    "src/codex_plugin_scanner/guard/native_upgrade_nudge_state.py",
     "src/codex_plugin_scanner/guard/native_command_state.py",
     "src/codex_plugin_scanner/guard/native_command_result.py",
     "src/codex_plugin_scanner/guard/native_command_job_plan.py",
@@ -361,6 +361,7 @@
     "src/codex_plugin_scanner/guard/native_runtime_detectors.py",
     "src/codex_plugin_scanner/guard/native_verified_read_decision.py",
     "src/codex_plugin_scanner/guard/native_aibom_summaries.py",
+    "src/codex_plugin_scanner/guard/native_aibom_stored_export.py",
     "src/codex_plugin_scanner/guard/native_runner_authority.py",
     "src/codex_plugin_scanner/guard/native_owned.py",
     "src/codex_plugin_scanner/guard/native_transition_files.py",
@@ -370,7 +371,9 @@
     "src/codex_plugin_scanner/guard/native_signal_projection.py",
     "src/codex_plugin_scanner/guard/runtime/runner_native_authority.py",
     "src/codex_plugin_scanner/guard/native_approval_proof.py",
+    "src/codex_plugin_scanner/guard/native_hook_review_admission.py",
     "src/codex_plugin_scanner/guard/native_hook_review_binding.py",
+    "src/codex_plugin_scanner/guard/native_hook_review_lease.py",
     "src/codex_plugin_scanner/guard/native_hook_review_pause.py",
     "src/codex_plugin_scanner/guard/native_policy_fence_window.py",
     "src/codex_plugin_scanner/guard/native_store_policy.py",
@@ -401,10 +404,7 @@
     "src/codex_plugin_scanner/guard/native_consumer_artifact_project.py",
     "src/codex_plugin_scanner/guard/native_hook_adapter.py",
     "src/codex_plugin_scanner/guard/native_hook_adapter_wire.py",
-    "src/codex_plugin_scanner/guard/native_composio_role.py",
     "src/codex_plugin_scanner/guard/native_extension_control_terminal.py",
-    "src/codex_plugin_scanner/guard/native_mcp_tool_policy.py",
-    "src/codex_plugin_scanner/guard/native_mcp_extension_input.py",
     "src/codex_plugin_scanner/guard/native_git_execution_safety.py",
     "src/codex_plugin_scanner/guard/native_sensitive_request.py",
     "src/codex_plugin_scanner/guard/native_policy_bundle.py",
@@ -414,9 +414,6 @@
     "src/codex_plugin_scanner/guard/native_daemon_lifecycle.py",
     "src/codex_plugin_scanner/guard/native_extension_control_authority.py",
     "src/codex_plugin_scanner/guard/native_extension_control_authority_memo.py",
-    "src/codex_plugin_scanner/guard/native_mcp_runtime_evidence.py",
-    "src/codex_plugin_scanner/guard/native_mcp_tool_evidence.py",
-    "src/codex_plugin_scanner/guard/native_mcp_tool_call_identity.py",
     "src/codex_plugin_scanner/guard/native_skill_workflow_preflight.py",
     "src/codex_plugin_scanner/guard/native_package_approval_hash.py",
     "src/codex_plugin_scanner/guard/native_artifact_content_hash.py",
@@ -425,6 +422,7 @@
     "src/codex_plugin_scanner/guard/native_supply_chain_posture.py",
     "src/codex_plugin_scanner/guard/native_package_audit_projection.py",
     "src/codex_plugin_scanner/guard/native_workspace_inventory.py",
+    "src/codex_plugin_scanner/guard/native_workspace_audit_report.py",
     "src/codex_plugin_scanner/guard/native_workspace_snapshot.py",
     "src/codex_plugin_scanner/guard/native_workspace_mcp_config.py",
     "src/codex_plugin_scanner/guard/native_workspace_fix.py",
@@ -435,8 +433,8 @@
     "src/codex_plugin_scanner/guard/native_inventory_scan_targets.py",
     "src/codex_plugin_scanner/guard/native_inventory_snapshot_digest.py",
     "src/codex_plugin_scanner/guard/native_package_authority.py",
+    "src/codex_plugin_scanner/guard/native_package_authority_wire.py",
     "src/codex_plugin_scanner/guard/native_package_workspace_scope.py",
-    "src/codex_plugin_scanner/guard/native_supply_chain_bundle.py",
     "src/codex_plugin_scanner/guard/native_package_evaluation_compose.py",
     "src/codex_plugin_scanner/guard/native_supply_chain_eval.py",
     "src/codex_plugin_scanner/guard/native_supply_chain_egress.py",
@@ -454,7 +452,6 @@
     "src/codex_plugin_scanner/guard/local_cli_hook.py",
     "src/codex_plugin_scanner/guard/risk.py",
     "src/codex_plugin_scanner/guard/trusted_local_tools.py",
-    "src/codex_plugin_scanner/guard/native_memory_pattern.py",
     "src/codex_plugin_scanner/guard/native_guard_store.py",
     "src/codex_plugin_scanner/guard/native_skill_directory_identity.py",
     "src/codex_plugin_scanner/guard/native_package_context_build.py",
@@ -478,6 +475,24 @@
    "target": "minimal launcher, serialization, and response projection only"
   },
   {
+   "id": "codebase_report_transport",
+   "class": "python_transport",
+   "paths": [
+    "src/codex_plugin_scanner/guard/native_codebase_report.py"
+   ],
+   "current": "capability negotiation, bounded pagination, and typed response validation for the native read-only Codebases report",
+   "target": "same"
+  },
+  {
+   "id": "codebase_report_legacy",
+   "class": "python_semantic",
+   "paths": [
+    "src/codex_plugin_scanner/guard/codebase_report_legacy.py"
+   ],
+   "current": "read-only Codebases status and display projection only for supported older runtimes without the native report feature",
+   "target": "retire when that runtime pairing is no longer supported"
+  },
+  {
    "id": "python_reference_oracle",
    "class": "python_semantic",
    "paths": [
@@ -491,9 +506,10 @@
    "class": "python_semantic",
    "paths": [
     "src/codex_plugin_scanner/guard/cli/commands_hook*.py",
-    "src/codex_plugin_scanner/guard/cli/commands_support_*.py"
+    "src/codex_plugin_scanner/guard/cli/commands_support_*.py",
+    "src/codex_plugin_scanner/guard/cli/daemon_status_legacy.py"
    ],
-   "current": "hook CLI presentation, approval continuation, and final harness projection",
+   "current": "hook CLI presentation, approval continuation, final harness projection, and passive daemon status compatibility for a missing or pre-report runtime",
    "target": "presentation and orchestration only"
   },
   {
@@ -512,6 +528,9 @@
     "src/codex_plugin_scanner/guard/native_resident_transport.py",
     "src/codex_plugin_scanner/guard/native_resident_watchdog.py",
     "src/codex_plugin_scanner/guard/native_runtime.py",
+    "src/codex_plugin_scanner/guard/native_runtime_fd.py",
+    "src/codex_plugin_scanner/guard/native_windows_evidence_ack_driver.py",
+    "src/codex_plugin_scanner/guard/native_windows_hook_readiness.py",
     "src/codex_plugin_scanner/guard/native_transport_error.py",
     "src/codex_plugin_scanner/guard/native_runtime_request_scope.py",
     "src/codex_plugin_scanner/guard/native_process_stop_scope.py",
@@ -522,7 +541,6 @@
     "src/codex_plugin_scanner/guard/native_runtime_values.py",
     "src/codex_plugin_scanner/guard/native_directory_trust.py",
     "src/codex_plugin_scanner/guard/native_execution.py",
-    "src/codex_plugin_scanner/guard/native_secret_execution.py",
     "src/codex_plugin_scanner/guard/native_prompt.py",
     "src/codex_plugin_scanner/guard/native_rich_command_model.py",
     "src/codex_plugin_scanner/guard/native_runtime_resilience.py",
@@ -534,9 +552,11 @@
     "src/codex_plugin_scanner/guard/native_mode.py",
     "src/codex_plugin_scanner/guard/native_daemon_launch_environment.py",
     "src/codex_plugin_scanner/guard/native_daemon_manage.py",
+    "src/codex_plugin_scanner/guard/cli/daemon_status.py",
     "src/codex_plugin_scanner/guard/native_claude_session_start_transport.py",
     "src/codex_plugin_scanner/guard/native_daemon_failure.py",
     "src/codex_plugin_scanner/guard/native_daemon_client.py",
+    "src/codex_plugin_scanner/guard/native_daemon_reliability.py",
     "src/codex_plugin_scanner/guard/native_daemon_peer.py",
     "src/codex_plugin_scanner/guard/native_recovery_store.py",
     "src/codex_plugin_scanner/guard/frozen_runtime_commands.py",
@@ -559,11 +579,14 @@
     "src/codex_plugin_scanner/guard/path_resolution_cache.py",
     "src/codex_plugin_scanner/guard/config_mutation.py",
     "src/codex_plugin_scanner/guard/native_policy_snapshot.py",
+    "src/codex_plugin_scanner/guard/native_policy_publisher_transitions.py",
     "src/codex_plugin_scanner/guard/native_policy_effective.py",
     "src/codex_plugin_scanner/guard/native_policy_snapshot_*.py",
     "src/codex_plugin_scanner/guard/native_business_*.py",
     "src/codex_plugin_scanner/guard/native_command_control_*.py",
     "src/codex_plugin_scanner/guard/hook_review/hook_worker_readiness.py",
+    "src/codex_plugin_scanner/guard/hook_review/hook_workspace_convergence.py",
+    "src/codex_plugin_scanner/guard/hook_review/hook_workspace_driver.py",
     "src/codex_plugin_scanner/guard/store_approvals.py",
     "src/codex_plugin_scanner/guard/native_package_review_plan.py",
     "src/codex_plugin_scanner/guard/hook_review/hook_native_review_approval.py",
@@ -696,9 +719,11 @@
     "rust/crates/guard-google-identity/**",
     "rust/crates/guard-yanez-pulse/**",
     "rust/crates/guard-provider-integrations/**",
-    "rust/crates/guard-browser-relay/**"
+    "rust/crates/guard-browser-relay/**",
+    "rust/crates/guard-egress-broker/**",
+    "rust/crates/guard-undo-journal/**"
    ],
-   "current": "PostToolUse output extraction, source validation, secure reads, identity, hashing, equivalence, scanning, OS-bound containment primitives, and bounded fixed-endpoint HTTPS Google signing-key retrieval and registered code exchange with native identity verification and private credential retention, and fixed-endpoint HTTPS Yanez Pulse receipt retrieval with native verification of the Yanez and approver signatures",
+   "current": "PostToolUse output extraction, source validation, secure reads, identity, hashing, equivalence, scanning, OS-bound containment primitives, contained-run undo journal capture and restore, and bounded fixed-endpoint HTTPS Google signing-key retrieval and registered code exchange with native identity verification and private credential retention, and fixed-endpoint HTTPS Yanez Pulse receipt retrieval with native verification of the Yanez and approver signatures",
    "target": "all decision-critical hook content and source I/O"
   }
  ],

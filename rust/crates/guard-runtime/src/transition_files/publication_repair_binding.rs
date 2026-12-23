@@ -55,7 +55,6 @@ fn bind(args: &Map<String, Value>, ask: &Ask) -> Step<Map<String, Value>> {
         },
     )?;
     let dependency = artifact(executable.as_object().ok_or(BINDING)?, None)?;
-    compare(&[Value::Object(dependency.clone())], "before", false, ask)?;
 
     let mut bound_files = unbound_files
         .iter()
@@ -70,6 +69,7 @@ fn bind(args: &Map<String, Value>, ask: &Ask) -> Step<Map<String, Value>> {
         args.get("verification_workspace").cloned().ok_or(BINDING)?,
     );
     let bound = payload(&bound)?;
+    // Recheck the complete bound plan, including the verifier just pinned.
     compare(files(&bound)?, "before", false, ask)?;
     alive(deadline)?;
     Ok(bound)

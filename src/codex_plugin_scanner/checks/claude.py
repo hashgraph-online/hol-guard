@@ -228,16 +228,15 @@ def check_relative_paths(package: NormalizedPackage) -> CheckResult:
     invalid_paths: list[str] = []
     path_fields = ("path", "pluginPath", "directory")
 
-    def walk(value: object, breadcrumb: str = "") -> None:
+    def walk(value: object) -> None:
         if isinstance(value, dict):
             for key, item in value.items():
-                child = f"{breadcrumb}.{key}" if breadcrumb else str(key)
                 if key in path_fields and isinstance(item, str) and item and not item.startswith("./"):
-                    invalid_paths.append(f"{child}={item}")
-                walk(item, child)
+                    invalid_paths.append(key)
+                walk(item)
         elif isinstance(value, list):
-            for index, item in enumerate(value):
-                walk(item, f"{breadcrumb}[{index}]")
+            for item in value:
+                walk(item)
 
     walk(manifest)
 
@@ -260,7 +259,7 @@ def check_relative_paths(package: NormalizedPackage) -> CheckResult:
             _finding(
                 "CLAUDE_PATH_NOT_RELATIVE",
                 "Claude path is not relative",
-                f'The path "{entry}" does not start with "./".',
+                f'The value of "{entry}" does not start with "./".',
                 'Use "./" relative paths for Claude plugin components.',
                 file_path=_manifest_label(package),
                 severity=Severity.LOW,

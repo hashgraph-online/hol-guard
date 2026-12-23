@@ -33,18 +33,22 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, cast, final
 
 from ..codex_hook_launch_runtime import hook_processes_contained
-from ..config import load_guard_config
 from ..hook_execution_environment import HOOK_EXECUTION_ENVIRONMENT_KEY
 from ..native_hook_adapter import hook_adapter_memo
-from ..native_hook_availability import native_runtime_harness_values, native_worker_event_route
+from ..native_hook_availability import (
+    native_runtime_harness_values,
+    native_worker_event_route,
+    permission_prompt_reply,
+    worker_delivery,
+)
 from ..native_hook_edge import review_raw_hook_native
 from ..native_policy_snapshot import get_native_policy_snapshot_publisher
 from ..native_policy_snapshot_acked import acked_snapshot_binding_for_store as acked_snapshot_binding_for_store
-from ..native_policy_snapshot_constants import _PUBLISH_TIMEOUT_SECONDS, TRANSIENT_PUBLICATION_ERRORS
+from ..native_policy_snapshot_constants import _PUBLISH_TIMEOUT_SECONDS
 from ..native_post_tool_evidence import PostToolEvidenceAttempt
 from ..native_runtime import NativeRuntimeStatus, native_runtime_status
 from ..native_runtime_status_share import share_verified_runtime_status
-from ..resident_evidence_dispatch import ResidentEvidenceDispatch, dispatch_hook_evidence
+from ..resident_evidence_dispatch import dispatch_hook_evidence
 from ..runtime.extension_control_runtime import current_extension_control_binding_digest
 from .hook_worker_native import HookWorkerNativeMixin
 from .hook_worker_readiness import prepare_workspace_policy, workspace_readiness_facts
@@ -53,7 +57,6 @@ from .hook_worker_unavailable import unavailable_event_response
 if TYPE_CHECKING:
     from typing import TypedDict
 
-    from ..config import GuardConfig
     from ..resident_evidence_drain import ResidentEvidenceDrain
     from ..store import GuardStore
 
@@ -82,10 +85,6 @@ _NATIVE_POLICY_STARTUP_READY_TIMEOUT_SECONDS = _PUBLISH_TIMEOUT_SECONDS
 _NATIVE_POLICY_READY_TIMEOUT_SECONDS = 25.0
 # Session setup uses this bounded window before any timed runtime hook starts.
 WORKSPACE_POLICY_READINESS_TIMEOUT_SECONDS = _NATIVE_POLICY_READY_TIMEOUT_SECONDS
-# The publisher retries these on its own: another writer re-committed the
-# command-control authority, or a late renewal let the snapshot expire. A hook
-# waits for that fresh ACK within its deadline instead of failing at once.
-_TRANSIENT_RESIDENT_PUBLICATION_ERRORS = TRANSIENT_PUBLICATION_ERRORS | {"native_policy_snapshot_expired"}
 # Notification fallback remains a bounded compatibility response while the
 # Rust direct lane cannot observe a Python-side storage fault injected by the
 # daemon tests. Permission and Stop lifecycle decisions are Rust-owned.
@@ -102,7 +101,6 @@ class HookWorker(HookWorkerNativeMixin):
         workspace: Path | None = None,
         home_dir: Path | None = None,
         activity_writer: CommandActivityWriter | None = None,
-        evidence_dispatch: ResidentEvidenceDispatch | None = None,
         wait_for_native_policy: bool = True,
         publish_native_policy: bool = True,
         start_native_policy: bool = True,
@@ -114,9 +112,6 @@ class HookWorker(HookWorkerNativeMixin):
         self.daemon_origin = daemon_origin
         self.guard_home = store.guard_home
         self.activity_writer = activity_writer
-        # Without one, evidence is recorded on the thread that answered the
-        # hook, exactly as it was before the dispatch existed.
-        self.evidence_dispatch = evidence_dispatch
         self._publish_native_policy = publish_native_policy
         from ..route_metrics import RouteMetricsRecorder
 
@@ -154,9 +149,6 @@ class HookWorker(HookWorkerNativeMixin):
             self.policy_snapshot_publisher.register_workspace(workspace)
         self._start_direct_evidence_drain()
         self.policy_snapshot_publisher.start()
-
-    def _load_config(self, guard_home: Path, workspace: Path | None) -> GuardConfig:
-        return load_guard_config(guard_home, workspace=workspace)
 
     def _review_raw_hook_native(
         self,
@@ -310,9 +302,7 @@ class HookWorker(HookWorkerNativeMixin):
         )
 
     def workspace_readiness_facts(self, workspace: Path, *, deadline: float, include_proof: bool) -> dict[str, object]:
-        return workspace_readiness_facts(
-            self, workspace, deadline=deadline, now=time.monotonic(), include_proof=include_proof
-        )
+        return workspace_readiness_facts(self, workspace, deadline=deadline, include_proof=include_proof)
 
     def _native_policy_snapshot(
         self,
@@ -337,6 +327,7 @@ class HookWorker(HookWorkerNativeMixin):
         deadline: float | None = None,
         event_name: str | None = None,
         worker_route: str | None = None,
+        direct_uncertain: bool = False,
         claim_saved_approval: bool = True,
         claimed_saved_allow_hash: str | None = None,
         claimed_approval_request_id: str | None = None,
@@ -377,11 +368,20 @@ class HookWorker(HookWorkerNativeMixin):
         harness = runtime_harness or default_harness
         # Direct library callers may omit the daemon's Rust route. Project it
         # alongside the event so that they use the same routing rules.
-        if worker_route is None or not event_name:
-            event_name, worker_route = native_worker_event_route(
+        delivery = worker_delivery(worker_route)
+        if delivery is None or not event_name:
+            event_name, worker_route, reply = native_worker_event_route(
                 payload, harness=harness, event_name=event_name, guard_home=guard_home, deadline=deadline
             )
-        if worker_route is None or not event_name:
+            # Reconstruct missing event metadata without losing a continuation
+            # sent by the resident after an attempted settlement.
+            if delivery is None or not delivery.get("continuation"):
+                if reply is not None:
+                    return reply
+                delivery = worker_delivery(worker_route, initial=True)
+        if direct_uncertain and delivery is not None and "after_loss" in delivery:
+            delivery = worker_delivery(delivery["after_loss"])
+        if delivery is None or not event_name:
             return unavailable_event_response(
                 self,
                 payload=payload,
@@ -390,11 +390,13 @@ class HookWorker(HookWorkerNativeMixin):
                 workspace=workspace,
                 deadline=deadline,
             )
-        lifecycle_settlement_attempted = False
-        if worker_route == "claude_question":
-            # The Rust resident owns the settlement transaction. Ask it before
-            # the normal review fence so a question can settle even when no
-            # direct policy snapshot is currently leased.
+        if delivery["call"] == "permission":
+            # Rust packages the exact stateless response for older callers
+            # that send only a route. Never settle from an unverified reply.
+            expected = permission_prompt_reply(harness, event_name)
+            if expected is not None:
+                return expected
+        elif delivery["call"] == "question":
             from ..native_hook_direct import native_hook_direct
 
             settled = native_hook_direct(
@@ -408,33 +410,11 @@ class HookWorker(HookWorkerNativeMixin):
             )
             if isinstance(settled, Mapping) and settled.get("harness_response") == {}:
                 return {}
-            if isinstance(settled, Mapping) and settled.get("outcome") == "defer":
-                lifecycle_settlement_attempted = True
-        if worker_route == "permission_passthrough":
-            # Rust owns the permission passthrough when its direct lane is
-            # available. The fixed response below remains only as the
-            # bounded outage adapter when the resident cannot answer.
-            from ..native_hook_direct import native_hook_direct
-
-            settled = native_hook_direct(
-                harness=harness,
-                guard_home=guard_home,
-                payload=payload,
-                workspace=workspace,
-                home_dir=home_dir,
-                deadline=deadline,
-                lifecycle_only=True,
-            )
-            if isinstance(settled, Mapping):
-                rendered = settled.get("harness_response")
-                if isinstance(rendered, Mapping):
-                    return {str(key): value for key, value in rendered.items()}
-            # These harnesses ask this only for a call their PreToolUse hook
-            # already sent to Guard. A deny here would refuse every approval
-            # the harness asks for, so the decision stays with the harness's
-            # own approval prompt.
-            return {"hookSpecificOutput": {"hookEventName": event_name}}
-        if worker_route == "cursor_pretool":
+        if "next" in delivery:
+            delivery = worker_delivery(delivery["next"])
+            if delivery is None:
+                raise RuntimeError("invalid native worker continuation")
+        if delivery["call"] == "cursor":
             from ..native_hook_render import native_cursor_shell_route
 
             routed = native_cursor_shell_route(
@@ -464,7 +444,7 @@ class HookWorker(HookWorkerNativeMixin):
                 deadline=deadline,
                 claimed_saved_allow_hash=claimed_saved_allow_hash,
                 claimed_approval_request_id=claimed_approval_request_id,
-                claim_saved_approval=claim_saved_approval and not lifecycle_settlement_attempted,
+                claim_saved_approval=claim_saved_approval and delivery["claim"] is True,
                 workspace_policy_observed=workspace_policy_observed,
             )
 
@@ -483,7 +463,6 @@ class HookWorker(HookWorkerNativeMixin):
 
         # Keep the writer round trip out of the hook's decision budget.
         dispatch_hook_evidence(
-            self,
             "submit_post_tool_activity",
             {"harness": harness, "event": event, "payload": payload},
             writer.submit_post_tool_activity,

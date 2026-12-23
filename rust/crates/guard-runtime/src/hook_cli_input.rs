@@ -1,5 +1,6 @@
 //! Read and admit the CLI's hook input before the review starts.
 
+use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -9,6 +10,7 @@ use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
 use crate::bounded_hook_bridge::{read_hook_input_bounded, Input};
+use crate::harness_attribution::runtime_hook_harness;
 use crate::hook_env_stamp::HOOK_EXECUTION_ENVIRONMENT_KEY;
 use crate::hook_payload_facts_op::{
     cli_admission_result, cli_environment_projection, CLI_EVENT_KEYS, HINT_MILLISECONDS,
@@ -23,7 +25,10 @@ pub(crate) const STDIN_COMMAND: &str = "hook-cli-stdin";
 pub(crate) const STDIN_FEATURE: &str = "native-hook-cli-stdin-v1";
 pub(crate) const STDIN_ADMISSION_COMMAND: &str = "hook-cli-stdin-admit";
 pub(crate) const STDIN_ADMISSION_FEATURE: &str = "native-hook-cli-stdin-admit-v1";
+pub(crate) const ATTRIBUTION_FEATURE: &str = "native-hook-cli-attribution-v1";
 const STDIN_ENVIRONMENT: &str = "HOL_GUARD_HOOK_STDIN_ENVIRONMENT";
+const STDIN_ATTRIBUTION: &str = "HOL_GUARD_HOOK_STDIN_ATTRIBUTION";
+const MAX_STDIN_ATTRIBUTION_BYTES: usize = 2_048;
 const MAX_STDIN_ENVIRONMENT_BYTES: usize = 12_000;
 const MAX_PAYLOAD_BYTES: usize = 6 * 1024 * 1024;
 const MAX_REQUEST_BYTES: usize = 2 * MAX_PAYLOAD_BYTES + 512 * 1024;
@@ -35,6 +40,21 @@ struct Request {
     payload_json: Option<String>,
     event_file: Option<PathBuf>,
     execution_environment_inputs: Option<Value>,
+    attribution: Option<Attribution>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Attribution {
+    requested_harness: String,
+    markers: BTreeMap<String, String>,
+}
+
+impl Attribution {
+    fn apply(&self, answer: &mut Value) {
+        answer["resolved_harness"] =
+            json!(runtime_hook_harness(&self.requested_harness, &self.markers));
+    }
 }
 
 /// Read the caller's real stdin. The next CLI step admits the captured text
@@ -61,6 +81,13 @@ pub(crate) fn run_stdin_admission(timeout_millis: &str) -> Result<Value, String>
         Err(std::env::VarError::NotPresent) => None,
         _ => return Err("hook_cli_stdin_environment_invalid".to_owned()),
     };
+    let attribution: Option<Attribution> = match std::env::var(STDIN_ATTRIBUTION) {
+        Ok(text) if text.len() <= MAX_STDIN_ATTRIBUTION_BYTES => {
+            Some(serde_json::from_str(&text).map_err(|_| "hook_cli_stdin_attribution_invalid")?)
+        }
+        Err(std::env::VarError::NotPresent) => None,
+        _ => return Err("hook_cli_stdin_attribution_invalid".to_owned()),
+    };
     let started = Instant::now();
     let text = run_stdin(timeout_millis)?;
     let capture_elapsed_ms = started
@@ -69,6 +96,9 @@ pub(crate) fn run_stdin_admission(timeout_millis: &str) -> Result<Value, String>
         .min(u128::from(MAX_STDIN_WAIT_MILLIS)) as u64;
     let mut answer = admit_text(text, execution_environment_inputs);
     answer["capture_elapsed_ms"] = json!(capture_elapsed_ms);
+    if let Some(attribution) = attribution {
+        attribution.apply(&mut answer);
+    }
     Ok(answer)
 }
 
@@ -124,14 +154,18 @@ pub(crate) fn run(input: impl Read) -> Result<Value, String> {
     let request: Request =
         serde_json::from_slice(&packet).map_err(|_| "hook_cli_input_request_invalid".to_owned())?;
     let text = match (request.payload_json, request.event_file) {
-        (Some(text), None) => text,
-        (None, Some(path)) => match read_event_file(&path) {
-            Ok(text) => text,
-            Err(error) => return Ok(json!({ "input_error": error })),
-        },
+        (Some(text), None) => Ok(text),
+        (None, Some(path)) => read_event_file(&path),
         _ => return Err("hook_cli_input_request_invalid".to_owned()),
     };
-    Ok(admit_text(text, request.execution_environment_inputs))
+    let mut answer = match text {
+        Ok(text) => admit_text(text, request.execution_environment_inputs),
+        Err(error) => json!({ "input_error": error }),
+    };
+    if let Some(attribution) = request.attribution {
+        attribution.apply(&mut answer);
+    }
+    Ok(answer)
 }
 
 fn admit_text(text: String, execution_environment_inputs: Option<Value>) -> Value {
@@ -147,7 +181,7 @@ fn admit_text(text: String, execution_environment_inputs: Option<Value>) -> Valu
         (parsed.value, parsed.mapped)
     };
     let mut fields = Map::new();
-    for name in CLI_EVENT_KEYS {
+    for name in CLI_EVENT_KEYS.into_iter().chain(["cwd"]) {
         if let Some(PyVal::Str(text)) = parsed.get(name) {
             fields.insert(name.to_owned(), Value::String(text.clone()));
         }
@@ -185,6 +219,44 @@ fn admit_text(text: String, execution_environment_inputs: Option<Value>) -> Valu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn attribution_uses_transport_markers_before_answering_invalid_input() {
+        for (markers, expected) in [
+            (json!({"CURSOR_SESSION_ID": "1"}), "cursor"),
+            (
+                json!({"CURSOR_SESSION_ID": "1", "CLAUDE_CODE_ENTRYPOINT": "1"}),
+                "claude-code",
+            ),
+        ] {
+            let request = json!({
+                "payload_json": "{",
+                "attribution": {"requested_harness": "claude-code", "markers": markers},
+            });
+            let answer = run(request.to_string().as_bytes()).unwrap();
+            assert_eq!(answer["resolved_harness"], expected);
+            assert_eq!(answer["input_error"], "invalid");
+        }
+    }
+
+    #[test]
+    fn captured_admission_preserves_the_raw_limit_and_only_selects_absolute_cwd() {
+        let root = std::env::current_dir().unwrap();
+        for (cwd, selected) in [
+            (json!(root), true),
+            (json!("relative"), false),
+            (json!(" "), false),
+            (json!(true), false),
+            (Value::Null, false),
+        ] {
+            let payload = json!({"cwd": cwd, "guard_remaining_ms": 30, "use_payload_cwd": true});
+            let result = admit_text(payload.to_string(), None);
+            assert_eq!(result["use_payload_cwd"], selected);
+            assert_eq!(result["transport_seconds"], 0.03);
+            assert_eq!(result["budget_seconds"], 0.1);
+            assert_eq!(result["payload"], payload);
+        }
+    }
 
     #[test]
     fn cli_stdin_replaces_invalid_utf8_and_only_removes_the_first_bom() {

@@ -22,7 +22,6 @@ use guard_command::hook_adapter_value::{parse_python_json, OMap, OValue, PyJsonE
 use guard_contracts::write_json_string;
 
 use crate::claude_hook_bridge_render::py_strip;
-use crate::daemon_policy_authority::load_guard_daemon_auth_token;
 use crate::hook_env_stamp::{dumps, json_string};
 use crate::native_review_link::{carries_handoff_link, live_review_url, OPEN_GUARD};
 use crate::pyjson;
@@ -170,7 +169,7 @@ fn reason(response: &OMap, guard_home: &Path) -> Option<String> {
             review_url,
         ));
     }
-    let token = load_guard_daemon_auth_token(guard_home);
+    let token = crate::native_review_link::agent_link_token(guard_home);
     let live_url = match now_micros() {
         Some(now) => live_review_url(review_url, token.as_deref(), now)?,
         None => review_url.to_owned(),
@@ -261,6 +260,13 @@ fn compact_after_event(event: &str) -> bool {
         .filter(|character| !matches!(character, '_' | '-'))
         .collect();
     AFTER_EVENTS.contains(&compact.as_str())
+}
+
+pub(crate) fn frozen_event<'a>(flag: Option<&str>, event: Option<&'a str>) -> &'a str {
+    match (flag, event) {
+        (Some(crate::cursor_hook_bridge::EVENT_FLAG), Some(name)) => py_strip(name),
+        _ => "",
+    }
 }
 
 /// `_cursor_unavailable_response` for a hook the client names `event`: its

@@ -8,6 +8,10 @@ from enum import Enum
 from .trust_models import TrustReport
 
 
+class RequiredScanEvidenceUnavailableError(RuntimeError):
+    """A required scan verdict is unavailable; do not project a completed scan."""
+
+
 class Severity(str, Enum):
     """Severity levels for actionable findings."""
 
@@ -74,6 +78,32 @@ class IntegrationResult:
     findings_count: int = 0
     metadata: dict[str, str] = field(default_factory=dict)
 
+    def __post_init__(self) -> None:
+        # Third-party adapters can omit status or return malformed metadata.
+        # Preserve readable findings and make the gap explicit on every surface.
+        if not isinstance(self.status, str) or not self.status.strip():
+            object.__setattr__(self, "status", "unknown")
+        if not isinstance(self.metadata, dict):
+            object.__setattr__(self, "metadata", {"input_coverage": "incomplete"})
+            return
+        fields = dict(self.metadata)
+        if "analyzer_gaps" in fields and not isinstance(fields["analyzer_gaps"], str):
+            fields["analyzer_gaps"] = "unknown"
+        if "input_coverage" in fields:
+            value = fields["input_coverage"]
+            if not isinstance(value, str) or value.strip().lower() not in {"complete", "incomplete", "skipped"}:
+                fields["input_coverage"] = "incomplete"
+        if "applicability" in fields and not isinstance(fields["applicability"], str):
+            fields.pop("applicability")
+            fields["input_coverage"] = "incomplete"
+        if self.status.strip().lower() == "not_applicable" and (
+            self.findings_count or fields.get("applicability", "not_applicable") != "not_applicable"
+        ):
+            fields["input_coverage"] = "incomplete"
+        if self.status.strip().lower() == "skipped" and self.findings_count:
+            fields["input_coverage"] = "incomplete"
+        object.__setattr__(self, "metadata", fields)
+
 
 @dataclass(frozen=True, slots=True, order=True)
 class DependencyDeclaration:
@@ -99,6 +129,8 @@ class PackageSummary:
     marketplace_entry_name: str | None = None
     dependencies: tuple[DependencyDeclaration, ...] = ()
     dependencies_incomplete: bool = False
+    dependency_sources: tuple[str, ...] | None = None
+    host_format: dict[str, str | None] | None = None
 
 
 @dataclass(frozen=True, slots=True)

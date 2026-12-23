@@ -17,20 +17,24 @@ from .checks.cursor import run_cursor_checks
 from .checks.deepseek_harness import run_deepseek_harness_checks
 from .checks.gemini import run_gemini_checks
 from .checks.kimi import run_kimi_checks
-from .checks.manifest import run_manifest_checks
+from .checks.manifest_native import run_manifest_checks
 from .checks.marketplace import run_marketplace_checks
 from .checks.mcp_security import resolve_mcp_security_context, run_mcp_security_checks
 from .checks.npm_dependency_scripts import NPM_DEPENDENCY_SCRIPT_CHECK
 from .checks.opencode import run_opencode_checks
 from .checks.operational_security import NPM_INSTALL_SCRIPT_CHECK, run_operational_security_checks
+from .checks.sbom_inventory import SBOM_CHECK
 from .checks.security import run_mcp_static_checks, run_security_checks
 from .checks.skill_file_references import check_bundled_skill_references, check_skill_file_references
+from .checks.skill_resources import check_skill_resources
 from .checks.skill_security import resolve_skill_security_context, run_skill_security_checks
-from .dependency_declarations import read_dependency_declarations
+from .dependency_declarations import dependency_evidence
 from .ecosystems.base import EcosystemAdapter
 from .ecosystems.detect import detect_packages
 from .ecosystems.registry import get_default_adapters, resolve_ecosystem
 from .ecosystems.types import Ecosystem, NormalizedPackage, PackageCandidate
+from .host_formats import host_format
+from .manifest_report import manifest_report_checks, report_name, report_version
 from .models import (
     CategoryResult,
     CheckResult,
@@ -135,22 +139,24 @@ def _is_path_within(path: Path, root: Path) -> bool:
 
 
 def _summarize_package(package: NormalizedPackage) -> PackageSummary:
-    dependencies, dependencies_incomplete = read_dependency_declarations(package.root_path)
+    dependencies, dependencies_incomplete, sources = dependency_evidence(package.root_path)
     return PackageSummary(
         ecosystem=package.ecosystem.value,
         package_kind=package.package_kind,
         root_path=str(package.root_path),
         manifest_path=str(package.manifest_path) if package.manifest_path is not None else None,
-        name=package.name,
-        version=package.version,
+        name=report_name(package.name),
+        version=report_version(package.version),
         components=tuple(
             sorted({name for name, values in package.components.items() if values}.union(package.inline_components))
         ),
         declared_capabilities=extract_declared_capabilities((package,)),
         marketplace_manifest_path=str(package.marketplace_manifest_path) if package.marketplace_manifest_path else None,
-        marketplace_entry_name=package.marketplace_entry_name,
+        marketplace_entry_name=report_name(package.marketplace_entry_name),
         dependencies=dependencies,
         dependencies_incomplete=dependencies_incomplete,
+        dependency_sources=sources,
+        host_format=host_format(package),
     )
 
 
@@ -217,9 +223,9 @@ def _rebase_plugin_result(plugin_result: ScanResult, plugin_target: LocalPluginT
         )
         for category in plugin_result.categories
     )
+    name = report_name(plugin_target.name) or "plugin"
     rebased_integrations = tuple(
-        replace(integration, name=f"{plugin_target.name} / {integration.name}")
-        for integration in plugin_result.integrations
+        replace(integration, name=f"{name} / {integration.name}") for integration in plugin_result.integrations
     )
     rebased_findings = tuple(
         _rebase_finding(finding, plugin_target.plugin_dir, repo_root) for finding in plugin_result.findings
@@ -230,7 +236,7 @@ def _rebase_plugin_result(plugin_result: ScanResult, plugin_target: LocalPluginT
         findings=rebased_findings,
         severity_counts=build_severity_counts(rebased_findings),
         integrations=rebased_integrations,
-        plugin_name=plugin_target.name,
+        plugin_name=name,
     )
 
 
@@ -244,7 +250,7 @@ def _scan_single_plugin(
     skill_security_context = resolve_skill_security_context(plugin_dir, options)
     mcp_security_context = resolve_mcp_security_context(plugin_dir, options)
     categories: list[CategoryResult] = [
-        CategoryResult(name="Manifest Validation", checks=run_manifest_checks(plugin_dir)),
+        CategoryResult(name="Manifest Validation", checks=manifest_report_checks(run_manifest_checks(plugin_dir))),
         CategoryResult(
             name="Security",
             checks=run_security_checks(plugin_dir, excluded_mcp_credential_paths=excluded_mcp_credential_paths)
@@ -301,7 +307,8 @@ def _build_repository_categories(
                 checks = tuple(
                     check
                     for check in checks
-                    if check.applicable and check.name in (NPM_INSTALL_SCRIPT_CHECK, NPM_DEPENDENCY_SCRIPT_CHECK)
+                    if check.applicable
+                    and check.name in (NPM_INSTALL_SCRIPT_CHECK, NPM_DEPENDENCY_SCRIPT_CHECK, SBOM_CHECK)
                 )
                 if not checks:
                     continue
@@ -310,9 +317,13 @@ def _build_repository_categories(
 
 
 def _scan_repository(
-    repo_root: Path, options: ScanOptions, *, excluded_mcp_credential_paths: frozenset[Path] = frozenset()
+    repo_root: Path,
+    options: ScanOptions,
+    *,
+    excluded_mcp_credential_paths: frozenset[Path] = frozenset(),
+    portable_scan_roots: frozenset[Path] = frozenset(),
 ) -> ScanResult:
-    discovery = discover_scan_targets(repo_root)
+    discovery = discover_scan_targets(repo_root, portable_scan_roots=portable_scan_roots)
     plugin_results = tuple(
         _rebase_plugin_result(
             _scan_single_plugin(
@@ -383,6 +394,9 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
         package.root_path.resolve() for package in packages if package.ecosystem is Ecosystem.SKILL
     }
     scanned_mcp_configs = {path.resolve() for path in standalone_mcp_configs}
+    portable_scan_roots = frozenset(
+        package.root_path.resolve() for package in packages if package.ecosystem is Ecosystem.AGENT_PLUGINS
+    )
     host_security_checks = partial(run_security_checks, excluded_mcp_credential_paths=standalone_mcp_configs)
     for package in packages:
         if package.ecosystem == Ecosystem.CLAUDE and package.package_kind == "single-plugin":
@@ -406,7 +420,10 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
         if package.ecosystem == Ecosystem.CODEX:
             if package.package_kind == "marketplace":
                 codex_repo_result = _scan_repository(
-                    package_root, options, excluded_mcp_credential_paths=standalone_mcp_configs
+                    package_root,
+                    options,
+                    excluded_mcp_credential_paths=standalone_mcp_configs,
+                    portable_scan_roots=portable_scan_roots,
                 )
                 codex_categories = list(codex_repo_result.categories)
                 codex_integrations = list(codex_repo_result.integrations)
@@ -439,7 +456,7 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
             codex_result = _scan_single_plugin(
                 package_root, options, excluded_mcp_credential_paths=standalone_mcp_configs
             )
-            package_name = package.name or package_root.name
+            package_name = report_name(package.name or package_root.name) or "plugin"
             if needs_rebase:
                 codex_plugin_result = _rebase_plugin_result(
                     codex_result,
@@ -698,7 +715,9 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
             skill_context = resolve_skill_security_context(
                 package_root, options, skills_path="skills" if portable else None
             )
-            mcp_context = resolve_mcp_security_context(package_root, options, config_path=mcp_config_path)
+            sources = package.components.get("mcp_source", ())
+            analysis_target = package_root / sources[0] if sources else mcp_config_path
+            mcp_context = resolve_mcp_security_context(package_root, options, config_path=analysis_target)
             security_checks = _maybe_rebase_checks(
                 run_security_checks(
                     package_root,
@@ -741,8 +760,19 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
                 )
                 integrations.append(integration)
                 if package.openai_hook_sources_unchecked or package.openai_settings_unchecked:
+                    # Keep the declaration path even when the overlay is an unreadable symlink.
+                    declaration = package.openai_settings_source
+                    if declaration and needs_rebase:
+                        declaration = (
+                            (package_root.relative_to(scan_root_resolved) / declaration).as_posix()
+                            if package_root.is_relative_to(scan_root_resolved)
+                            else None
+                        )
                     settings_check, settings_gap = report_openai_settings_gaps(
-                        package.openai_hook_sources_unchecked, package.openai_settings_unchecked, package_index
+                        package.openai_hook_sources_unchecked,
+                        package.openai_settings_unchecked,
+                        package_index,
+                        declaration,
                     )
                     compatibility_checks += (settings_check,)
                     integrations.append(settings_gap)
@@ -757,9 +787,12 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
                 references, reference_gap = check_skill_file_references(
                     package_root, f"skill-file-references:{package_index}"
                 )
+                layout, layout_gap = check_skill_resources(package_root, f"skill-resources:{package_index}")
                 compatibility_checks = _maybe_rebase_checks(
-                    (references,), package_root, scan_root_resolved, needs_rebase
+                    (references, layout), package_root, scan_root_resolved, needs_rebase
                 )
+                if layout_gap:
+                    integrations.append(layout_gap)
                 if reference_gap is not None:
                     integrations.append(reference_gap)
             else:

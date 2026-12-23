@@ -13,7 +13,7 @@ use super::super::brace_words::shell_brace_words;
 /// or tilde inside the braced part keeps the loop as written. Glob characters
 /// pass through: each word the braces make is then checked as the pattern it
 /// is, as any other loop word is.
-pub(super) fn list_words(prefix: &str, text: &str) -> Option<(Vec<String>, usize)> {
+pub(in crate::pretool) fn list_words(prefix: &str, text: &str) -> Option<(Vec<String>, usize)> {
     let end = text.find([' ', '\t', ';', '\n']).unwrap_or(text.len());
     let raw = &text[..end];
     if !raw

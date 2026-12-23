@@ -9,10 +9,15 @@
 use super::read_paths::hidden_listing;
 use super::{safe_reads, search};
 
+#[path = "du_quiet_summary.rs"]
+pub(super) mod du_quiet;
 #[path = "listing_glob_matches.rs"]
 mod glob_matches;
 #[path = "listing_leaf_glob.rs"]
 mod leaf_glob;
+#[path = "listing_shared_root_glob.rs"]
+mod shared_root_glob;
+pub(super) use glob_matches::lists_like_its_matches;
 pub(super) use leaf_glob::{leaf_glob_operand, matched_leaf_glob_operand};
 #[path = "listing_words.rs"]
 mod words;
@@ -74,11 +79,20 @@ pub(super) fn safe_listing_segment(
     // `nullglob` removes an unmatched bracket operand. A remaining plain,
     // quoted, or matched operand is what the shell actually lists.
     let mut surviving = 0_usize;
+    let mut options_done = false;
     for (index, argument) in arguments.iter().enumerate() {
         if argument == "-" {
             return false;
         }
-        if argument.starts_with('-') {
+        // Only the first `--` ends the options; a second one names a file.
+        if !options_done && argument == "--" {
+            options_done = true;
+            continue;
+        }
+        // After `--`, a dash-prefixed word is an operand, as in
+        // `ls -la -- -private` or `ls -la -- --`. Skipping it would list that directory
+        // without the listing check.
+        if !options_done && argument.starts_with('-') {
             continue;
         }
         let kind = match &kinds {
@@ -126,6 +140,7 @@ pub(super) fn safe_listing_segment(
                         && glob_matches::lists_like_its_matches(argument, arguments, context))
                     || (!recursive
                         && search::safe_literal_bracket_listing_target(argument, context))
+                    || shared_root_glob::link_free_shared_root_glob(argument, arguments, context)
             }
         };
         if !allowed || !search::listable_spelling(argument, context, recursive, kinds.is_some()) {

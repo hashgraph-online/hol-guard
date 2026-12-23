@@ -100,7 +100,7 @@ def _build_parser(program_name: str, *, program_mode: str) -> argparse.ArgumentP
         "--cisco-skill-scan",
         choices=("auto", "on", "off"),
         default="auto",
-        help="Run Cisco skill scanning from the baseline install.",
+        help="Use the optional hol-guard[cisco] extra to scan skills.",
     )
     scan_parser.add_argument(
         "--cisco-mcp-scan",
@@ -130,6 +130,12 @@ def _build_parser(program_name: str, *, program_mode: str) -> argparse.ArgumentP
     verify_parser.add_argument("plugin_dir", nargs="?", default=".")
     verify_parser.add_argument("--online", action="store_true")
     verify_parser.add_argument(
+        "--mcp-discovery",
+        nargs=2,
+        metavar=("URL", "VERSION"),
+        help="Authorize anonymous discovery POSTs to one exact .mcp.json HTTPS URL (2026-07-28 or 2025-11-25).",
+    )
+    verify_parser.add_argument(
         "--behavior",
         action="store_true",
         help="Run bounded MCP stdio discovery probes with credentials removed and network access denied.",
@@ -145,7 +151,16 @@ def _build_parser(program_name: str, *, program_mode: str) -> argparse.ArgumentP
         metavar="DIGEST",
         help="Compare --mcp-skill with skillManifestSha256 from a trusted JSON verification report.",
     )
+    verify_parser.add_argument(
+        "--expect-skill-origin-sha256",
+        metavar="DIGEST",
+        help="Check skillSnapshot.originSha256 against the server command and skill address before launch.",
+    )
     verify_parser.add_argument("--format", choices=("text", "json"), default="text")
+
+    layout = subparsers.add_parser("verify-hosted-plugin", help="Check an Agents API plugin ZIP without extracting it")
+    layout.add_argument("archive", help="Local ZIP containing one plugin folder")
+    layout.add_argument("--metadata", help="Local JSON with the upload request's name and description")
 
     release_parser = subparsers.add_parser("verify-release", help="Verify a release artifact's GitHub build provenance")
     release_parser.add_argument("artifact", help="Path to the downloaded release artifact")
@@ -156,6 +171,15 @@ def _build_parser(program_name: str, *, program_mode: str) -> argparse.ArgumentP
     release_parser.add_argument("--source-ref", required=True, help="Expected full release tag ref (refs/tags/...)")
     release_parser.add_argument("--workflow", required=True, help="Expected .github/workflows/*.yml path")
     release_parser.add_argument("--format", choices=("text", "json"), default="text")
+    history = release_parser.add_argument_group("Compare two immutable GitHub releases online")
+    history.add_argument("--previous-artifact", help="Earlier downloaded artifact of the same kind")
+    history.add_argument("--previous-bundle", help="Earlier GitHub attestation bundle")
+    history.add_argument("--previous-source-ref", help="Earlier stable tag ref")
+    history.add_argument("--previous-source-revision", help="Earlier full source commit SHA")
+    history.add_argument("--previous-source-tree", help="Earlier complete Git export for static comparison")
+    history.add_argument("--previous-commit-object", help="Raw earlier Git commit body")
+    history.add_argument("--source-tree", help="Current complete Git export for static comparison")
+    history.add_argument("--commit-object", help="Raw current Git commit body")
 
     submit_parser = subparsers.add_parser("submit", help="Emit artifact after scan+verify+policy pass")
     submit_parser.add_argument("plugin_dir", nargs="?", default=".")

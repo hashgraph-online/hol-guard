@@ -332,6 +332,8 @@ mod delivery;
 mod journal;
 #[cfg(feature = "agent_network_mls")]
 mod mls_lifecycle;
+#[cfg(all(test, feature = "agent_network_mls"))]
+pub(crate) use mls_lifecycle::deliver_test_document;
 mod network_status;
 mod release_capability;
 #[cfg(feature = "agent_network_mls")]
@@ -347,7 +349,7 @@ pub(crate) use broker::context_dispatch::{approve_context_envelope, dispatch_con
 pub(crate) use broker::{
     broker_intent, broker_membership_configure, broker_membership_flush, broker_membership_poll,
     broker_membership_queue, broker_pair, broker_quote, broker_register,
-    broker_registration_status, clear_owner_access, kick_membership_relay,
+    broker_registration_status, clear_owner_access, kick_membership_relay, preview_invite,
 };
 pub(crate) use context::{list_context, propose_context};
 #[cfg(feature = "agent_network_mls")]
@@ -401,6 +403,10 @@ pub(crate) fn broker_membership_queue(_home: &Path, _body: &Value) -> (u16, Valu
 }
 #[cfg(not(feature = "agent_network_mls"))]
 pub(crate) fn broker_membership_configure(_home: &Path, _body: &Value) -> (u16, Value) {
+    (404, json!({"error":"not_found"}))
+}
+#[cfg(not(feature = "agent_network_mls"))]
+pub(crate) fn preview_invite(_home: &Path, _body: &Value) -> (u16, Value) {
     (404, json!({"error":"not_found"}))
 }
 #[cfg(not(feature = "agent_network_mls"))]

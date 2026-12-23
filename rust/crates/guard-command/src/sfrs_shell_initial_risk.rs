@@ -11,6 +11,7 @@ use std::path::Path;
 
 use serde_json::Value;
 
+use crate::browser_download_ledger::{segment_download, DownloadRecord};
 use crate::codex_output_env::Ctx;
 use crate::codex_output_fs as pyfs;
 use crate::codex_output_py::PyPath;
@@ -78,12 +79,22 @@ impl RiskInputs<'_> {
     }
 
     fn reviewed_script(&self, script_identity: Option<String>) -> ToolActionRequestMatch {
+        let reason = match self.browser_download() {
+            Some(download) => format!("{LOCAL_CODE_REASON} {}", download.provenance()),
+            None => LOCAL_CODE_REASON.to_owned(),
+        };
         ToolActionRequestMatch {
             guard_default_action: Some("require-reapproval".to_owned()),
             reason_code: Some("shell_local_script_execution_review".to_owned()),
             script_read_identity_sha256: script_identity,
-            ..self.request(LOCAL_SCRIPT_ACTION_CLASS, LOCAL_CODE_REASON)
+            ..self.request(LOCAL_SCRIPT_ACTION_CLASS, &reason)
         }
+    }
+
+    /// BPN-T063: the browser download this command runs or opens, from the Guard home's ledger.
+    fn browser_download(&self) -> Option<DownloadRecord> {
+        let guard_home = crate::browser_guard_origin::current_guard_home()?;
+        segment_download(&guard_home, self.cwd, &self.canonical_command.segments)
     }
 }
 
@@ -324,7 +335,7 @@ pub(crate) fn direct_shell_risk_match(inputs: &RiskInputs) -> Option<ToolActionR
         }
         return Some(inputs.reviewed_script(Some(assessment.identity_sha256())));
     }
-    if search_executes_code {
+    if search_executes_code || inputs.browser_download().is_some() {
         return Some(inputs.reviewed_script(None));
     }
     None

@@ -24,7 +24,6 @@ from codex_plugin_scanner.guard.extension_control_host import (
     ExtensionControlHost,
     installed_authority_migration_turn,
 )
-from codex_plugin_scanner.guard.models import GuardRuntimeRegistration
 from codex_plugin_scanner.guard.native_policy_snapshot_direct_lane import (
     DIRECT_LANE_ACK_DIRECTORY,
     DIRECT_LANE_ACK_FILE_NAME,
@@ -311,15 +310,12 @@ def scenario_s6_health_contradiction_and_foreign_registration(*, profile: str = 
         guard_home.mkdir(parents=True, exist_ok=True)
         store = GuardStore(guard_home)
         now = datetime.now(timezone.utc).isoformat()
-        store.try_touch_runtime_state(
+        store.upsert_runtime_state(
             session_id="foreign-dead-session-0001",
+            daemon_host="127.0.0.1",
+            daemon_port=5475,
+            started_at=now,
             last_heartbeat_at=now,
-            timeout_seconds=1.0,
-            registration=GuardRuntimeRegistration(
-                daemon_host="127.0.0.1",
-                daemon_port=5475,
-                started_at=now,
-            ),
         )
         # 1) approvals list --json health check on an active runtime row
         snapshot = run_approval_command(

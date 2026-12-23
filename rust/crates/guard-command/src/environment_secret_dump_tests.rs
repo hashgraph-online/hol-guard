@@ -1,6 +1,6 @@
 use super::{
     command_reads_environment_secrets, command_reads_environment_secrets_with_caller_cwd,
-    printer_expands_secret, without_node_port_reads,
+    printer_expands_secret, without_named_environment_uses, without_node_port_reads,
 };
 use serde_json::Value;
 
@@ -127,6 +127,89 @@ fn only_dotted_port_variables_are_blanked_from_the_node_environment() {
     ] {
         assert!(
             without_node_port_reads(text).contains("process.env"),
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn named_non_credential_environment_uses_are_blanked() {
+    for text in [
+        "os.environ['pager'] = str(p.resolve())",
+        "os.environ.pop('less', none)",
+        "print(os.environ['pager'])",
+        "os.environ.get('home')",
+        "os.environ.get(/\"home/\")",
+        "os.environ.setdefault('term', 'dumb')",
+        "os.environb[b'lang']",
+        "os.getenv('lang')",
+        "process.env['node_env']",
+        "process.env.node_env === 'test'",
+        "import os/nos.environ['pager'] = 'x'/nos.environ.pop('less', none)",
+        "/tos.getenv('lang')/rprocess.env.node_env",
+    ] {
+        let kept = without_named_environment_uses(text);
+        assert!(
+            !kept.contains("os.environ")
+                && !kept.contains("os.getenv")
+                && !kept.contains("process.env"),
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn named_path_and_home_uses_are_blanked() {
+    for text in ["os.environ['path']", "os.environ.get('home', '/tmp')"] {
+        let kept = without_named_environment_uses(text);
+        assert!(!kept.contains("os.environ"), "{text}: {kept}");
+    }
+}
+
+#[test]
+fn environment_dumps_and_credential_names_stay_in_place() {
+    for text in [
+        "os.environ",
+        "print(os.environ)",
+        "dict(os.environ.items())",
+        "os.environ.copy()",
+        "os.environ[name]",
+        "os.environ['github_token']",
+        "os.environ['openai_api_key']",
+        "os.environ['pgpassword']",
+        "os.environ['database_url']",
+        "os.environ.get('aws_session_token')",
+        "os.getenv('signing_secret')",
+        "process.env['npm_auth']",
+        "process.env.githubtoken",
+        "process.env.port/u005ftoken",
+        "process.env.porté",
+        "{...process.env}",
+        "os.environ['pager']; print(os.environ)",
+        "print({**os.environ})",
+        "print({**os.environ, 'x': 1})",
+        "env={**os.environ}; print(env)",
+        "/nos.environ['github_token']",
+        "xos.environ['pager'] and /nos.environ",
+        "print(dict(env=os.environ))",
+        "print(os.environ.get('github' + '_token'))",
+        "os.getenv('aws_' + suffix)",
+        "console.log(process.env.valueof())",
+        "os.environ['github_pat']",
+        "os.environ['mongo_uri']",
+        "console.log(process.env.valueof?.())",
+        "console.log(process.env.valueof`x`)",
+        "console.log(process.env['valueof']?.())",
+        "console.log(process.env.valueof /*x*/ ())",
+        "console.log(process.env.valueof // x\n())",
+        "console.log(process.env['valueof'] /*x*/ ())",
+        "console.log(process.env.valueof.call(process))",
+    ] {
+        let kept = without_named_environment_uses(text);
+        assert!(
+            kept.contains("os.environ")
+                || kept.contains("os.getenv")
+                || kept.contains("process.env"),
             "{text}"
         );
     }

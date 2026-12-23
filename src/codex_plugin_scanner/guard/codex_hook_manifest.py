@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import os
 import time
-import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -120,7 +119,7 @@ class PreparedCodexHookRepair:
 
     def bound_verification_files(
         self, native: dict[str, object], workspace: Path, deadline: float
-    ) -> tuple[TransitionFile, ...] | None:
+    ) -> tuple[TransitionFile, ...]:
         """Have the launcher pin the verifier and compare the complete plan."""
         from .codex_hook_authority_record import AuthorityRecordRefusedError, bind_repair_verification
         from .native_transition_files import _exception, transition_context
@@ -142,7 +141,7 @@ class PreparedCodexHookRepair:
             reason = "deadline_exceeded" if time.monotonic() >= deadline else "native_transition_invalid"
             raise TransitionError(reason) from exc
         if answer is None:
-            return None
+            raise TransitionError("deadline_exceeded" if time.monotonic() >= deadline else "native_transition_invalid")
         if "artifact_error" in answer:
             raise _exception(answer["artifact_error"])
         payload = answer.get("payload")
@@ -180,22 +179,19 @@ def prepare_authenticated_hook_manifest_repair(spec: CodexHookManifestSpec) -> P
     launch artifact, compares them and checks the plan. This sends the facts
     of this process and settles the answer.
     """
+    from .codex_hook_authority_record import prepare_recovery
     from .harness_context import HarnessContext
     from .native_harness_client import wire_context
-    from .native_transition_files import publication
     from .runtime_transition import TransitionError
 
     context = HarnessContext(home_dir=spec.home_dir, workspace_dir=spec.workspace_dir, guard_home=spec.guard_home)
-    operation_id = str(uuid.uuid4())
-    answer = publication(
-        "repair_prepare",
+    prepared, operation_id = prepare_recovery(
+        "prepare_repair",
         spec.guard_home,
         config=os.path.abspath(spec.config_path),
-        operation_id=operation_id,
         spec=spec.payload(),
         context=wire_context(context),
     )
-    prepared: dict[str, object] = answer if isinstance(answer, dict) else {}
     change, pinned = prepared.get("change"), prepared.get("files")
     guard_home, config = prepared.get("guard_home"), prepared.get("config")
     if (

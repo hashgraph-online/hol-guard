@@ -1,4 +1,4 @@
-use super::{CommandSegmentV1, CompatibilityObservations};
+use super::{git_entered::Routes, CommandSegmentV1, CompatibilityObservations};
 
 #[path = "git_allow_scope.rs"]
 mod git_allow_scope;
@@ -656,23 +656,12 @@ fn read_owner(command: &str) -> &str {
     }
 }
 
-#[cfg(test)]
-pub(super) fn observe_with_context(
+/// `routes` is where a `-C` resolves, `proof_context` where native proofs ran.
+pub(super) fn observe_routed(
     segment: &CommandSegmentV1,
     index: usize,
     result: &mut CompatibilityObservations,
-    context: crate::pretool::PathContext<'_>,
-) {
-    observe_with_contexts(segment, index, result, context, context);
-}
-
-/// `proof_context` is where native proofs ran this segment: the directory a
-/// verified leading `cd` entered, or `context` itself.
-pub(super) fn observe_with_contexts(
-    segment: &CommandSegmentV1,
-    index: usize,
-    result: &mut CompatibilityObservations,
-    context: crate::pretool::PathContext<'_>,
+    routes: &Routes<'_>,
     proof_context: crate::pretool::PathContext<'_>,
 ) {
     let arguments = &segment.arguments;
@@ -691,14 +680,16 @@ pub(super) fn observe_with_contexts(
         return;
     };
     let command = arguments[command_index].as_str();
-    let inspection = inspection_arguments(arguments, context)
+    let inspection = routes
+        .admitted(arguments, inspection_arguments)
         .filter(|_| crate::pretool::directory_targets::drive_targets_quoted(segment))
         .filter(|_| crate::pretool::directory_targets::home_targets_unquoted(segment));
     // A remote operation behind proven `-C` routes names its subcommand
     // exactly, like the bare form; its own floors then apply.
     let routed_remote = command_index != 0
         && matches!(command, "push" | "fetch" | "pull")
-        && routed_arguments(&remote_arguments(arguments, command), context)
+        && routes
+            .admitted(&remote_arguments(arguments, command), routed_arguments)
             .filter(|_| crate::pretool::directory_targets::drive_targets_quoted(segment))
             .filter(|_| crate::pretool::directory_targets::home_targets_unquoted(segment))
             .is_some_and(|remaining| remaining.first().map(String::as_str) == Some(command));
@@ -746,10 +737,13 @@ pub(super) fn observe_with_contexts(
     let plain_config_write = command == "config"
         && crate::pretool::directory_targets::drive_targets_quoted(segment)
         && crate::pretool::directory_targets::home_targets_unquoted(segment)
-        && routed_arguments(arguments, context).is_some_and(|remaining| {
-            remaining.first().map(String::as_str) == Some("config")
-                && crate::pretool::git_config_reads::writes::plain_write(&remaining[1..]).is_some()
-        });
+        && routes
+            .admitted(arguments, routed_arguments)
+            .is_some_and(|remaining| {
+                remaining.first().map(String::as_str) == Some("config")
+                    && crate::pretool::git_config_reads::writes::plain_write(&remaining[1..])
+                        .is_some()
+            });
     if plumbing
         || plain_config_write
         || remote_listing
@@ -825,12 +819,15 @@ pub(super) fn observe_with_contexts(
             .take_while(|argument| argument.as_str() != "--")
             .any(|argument| matches!(argument.as_str(), "--cached" | "--staged"))
         && !inspection.is_some_and(|remaining| {
-            let route = routed_with_route(arguments, context, true).and_then(|(_, route)| route);
-            bounded_cached_diff(
-                &remaining[1..],
-                operand_directory(proof_context.cwd, route.as_deref(), proof_context.home_dir)
-                    .as_deref(),
-            )
+            let route = routes
+                .admitted(arguments, |words, at| routed_with_route(words, at, true))
+                .and_then(|(_, route)| route);
+            routes.run_in(arguments).all(|at| {
+                bounded_cached_diff(
+                    &remaining[1..],
+                    operand_directory(at.cwd, route.as_deref(), at.home_dir).as_deref(),
+                )
+            })
         })
     {
         result.rule("command.git.index-inspection", index, true);

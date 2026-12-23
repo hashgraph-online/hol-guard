@@ -21,9 +21,9 @@ use crate::pyjson::PyVal;
 /// The harnesses whose Python bridge the native bridge answers for. Grok
 /// runs its own generated client, which `bounded_hook_bridge_grok` answers.
 /// Pi and OMP reach it from their Windows extension route.
-pub(crate) const NATIVE_HARNESSES: [&str; 12] = [
+pub(crate) const NATIVE_HARNESSES: [&str; 13] = [
     "copilot", "kimi", "devin", "zcode", "openclaw", "hermes", "cline", "opencode", "muse", "pi",
-    "omp", "qoder",
+    "omp", "qoder", "gemini",
 ];
 
 pub(crate) const FAILURE_REASON: &str =

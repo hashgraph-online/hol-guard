@@ -13,6 +13,7 @@ import pytest
 from codex_plugin_scanner.guard import store_connection_schema
 from codex_plugin_scanner.guard.sqlite_recovery import SQLiteStoreProbe, SQLiteStoreProbeDetail
 from codex_plugin_scanner.guard.store import GuardStore
+from tests.guard_sqlite_recovery_support import use_legacy_recovery
 
 
 def _corrupt_store(path: Path) -> bytes:
@@ -75,6 +76,7 @@ def test_quarantine_writes_an_owner_only_forensics_record(tmp_path: Path, monkey
 
 
 def test_recovery_runs_a_single_probe_sequence(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    use_legacy_recovery(monkeypatch)
     guard_home = tmp_path / "guard"
     guard_home.mkdir()
     _corrupt_store(guard_home / "guard.db")
@@ -110,6 +112,7 @@ def test_recovery_can_confirm_a_healthy_store_without_quarantine(
     stable: bool,
     confirmed: bool,
 ) -> None:
+    use_legacy_recovery(monkeypatch)
     guard_home = tmp_path / "guard"
     store = GuardStore(guard_home, prime_policy_integrity=False)
     probe = SQLiteStoreProbeDetail(False, first, second, None, stable)
@@ -153,6 +156,7 @@ def test_forensics_write_failure_does_not_block_recovery(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    use_legacy_recovery(monkeypatch)
     guard_home = tmp_path / "guard"
     guard_home.mkdir()
     corrupt_bytes = _corrupt_store(guard_home / "guard.db")
@@ -176,6 +180,7 @@ def test_restored_recovery_marks_the_forensics_outcome(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    use_legacy_recovery(monkeypatch)
     store = GuardStore(tmp_path / "guard", prime_policy_integrity=False)
     monkeypatch.setattr(store, "_store_is_proven_unusable", lambda _error: True)
 

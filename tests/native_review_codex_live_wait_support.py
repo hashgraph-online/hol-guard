@@ -15,7 +15,6 @@ from codex_plugin_scanner.guard.approval_gate import ApprovalGateInput
 from codex_plugin_scanner.guard.approval_gate import update_settings as update_approval_gate_settings
 from codex_plugin_scanner.guard.approval_scope_support import request_scope_contract
 from codex_plugin_scanner.guard.approvals import apply_approval_resolution, bulk_allow_read_only_once
-from codex_plugin_scanner.guard.codex_live_decision import resolve_codex_live_allow_authority
 from codex_plugin_scanner.guard.continuation_snapshot import validated_continuation_snapshot
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 from codex_plugin_scanner.guard.live_process_identity import (
@@ -204,9 +203,7 @@ def _daemon_revalidates(worker: HookWorker, store: GuardStore, tmp_path: Path, r
     request = store.get_approval_request(request_id)
     assert request is not None
     workspace = Path(str(request["workspace"]))
-    authority = resolve_codex_live_allow_authority(
-        store, request=request, request_id=request_id, now=str(request["resolved_at"])
-    )
+    authority = store.codex_live_allow_authority(request, now=str(request["resolved_at"]))
     return revalidate_codex_live_allow(
         request,
         {"hook_input": json.dumps(_hook_payload(workspace))},
