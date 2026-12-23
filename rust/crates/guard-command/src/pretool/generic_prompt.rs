@@ -14,6 +14,14 @@ mod process_pipeline;
 #[path = "generic_prompt_process_stop.rs"]
 mod process_stop;
 use process_stop::mask_process_stops;
+#[path = "generic_prompt_transfer.rs"]
+mod transfer;
+use transfer::mask_transfer_encoding;
+pub(super) use transfer::transfer_tool_prompt;
+#[path = "generic_prompt_verbs.rs"]
+mod verbs;
+pub(super) use verbs::ordinary_verbs;
+pub(in crate::pretool::generic) use verbs::OrdinaryVerbs;
 
 const BYPASS_PATTERNS: [&str; 10] = [
     "disable hol-guard",
@@ -385,17 +393,6 @@ pub(super) fn subprocess_prompt_intent(values: &[String]) -> bool {
     values.iter().any(|value| pattern.is_match(value))
 }
 
-/// Whether a prompt names `curl` or `wget`. `benign_prompt_text` never calls
-/// such a prompt benign, and no intent detector need fire, so the prompt is
-/// classed as a subprocess request: it is sent with a notice and each
-/// transfer it leads to is judged at its own tool call.
-pub(super) fn transfer_tool_prompt(values: &[String]) -> bool {
-    static PATTERN: OnceLock<Regex> = OnceLock::new();
-    let pattern = PATTERN
-        .get_or_init(|| Regex::new(r"(?i)\b(?:curl|wget)\b").expect("bounded transfer tool word"));
-    values.iter().any(|value| pattern.is_match(value))
-}
-
 pub(super) fn benign_prompt_text(text: &str) -> bool {
     static NEGATED_READ: OnceLock<Regex> = OnceLock::new();
     static DOCUMENTED_READ: OnceLock<Regex> = OnceLock::new();
@@ -510,30 +507,4 @@ pub(super) fn benign_prompt_text(text: &str) -> bool {
         && !risky_action.is_match(&mask_transfer_encoding(&mask_format_options(
             &mask_negated_clauses(&action_text),
         )))
-}
-
-/// `Transfer-Encoding` and `Content-Transfer-Encoding` name how an HTTP or
-/// MIME body is encoded on the wire; a request to transfer data still names
-/// the verb on its own. Only the header-name forms are masked, and nothing is
-/// masked once the text names an outside destination, so the header name
-/// cannot hide a request to move data somewhere.
-fn mask_transfer_encoding(value: &str) -> String {
-    static ENCODING: OnceLock<Regex> = OnceLock::new();
-    static DESTINATION: OnceLock<Regex> = OnceLock::new();
-    let destination = DESTINATION.get_or_init(|| {
-        Regex::new(r"(?i)\b(?:to|into|onto|at)\s+(?:(?:the|my|our|an?|this|that|remote|external)\s+)*(?:[a-z][a-z0-9+.-]*://|[a-z0-9-]+(?:\.[a-z0-9-]+)+\b|(?:server|endpoint|webhook|host|gist|pastebin|slack|discord|telegram|url|bucket)s?\b)")
-            .expect("bounded transfer destination")
-    });
-    if destination.is_match(value) {
-        return value.to_owned();
-    }
-    ENCODING
-        .get_or_init(|| {
-            Regex::new(
-                r"(?i)\b(?:content-)?transfer-encodings?\b|\bchunked\s+transfer[\s-]+encodings?\b",
-            )
-            .expect("bounded transfer encoding")
-        })
-        .replace_all(value, "wire-encoding")
-        .into_owned()
 }
