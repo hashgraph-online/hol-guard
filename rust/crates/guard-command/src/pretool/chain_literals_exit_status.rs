@@ -79,8 +79,7 @@ pub(super) fn receives(
                 && (1..words.len()).all(|at| !redirects(&text(at)))
                 && !word.contains("$(")
                 && !word.contains('`')
-                && (command == "echo"
-                    || prints_only(&chars[words[1].0..words[1].1], bindings, budget)) =>
+                && (command == "echo" || prints_only(chars, &words[1..], bindings, budget)) =>
         {
             Receives::Text
         }
@@ -126,16 +125,22 @@ fn compared(word: &str) -> bool {
         || word.trim_matches('"').starts_with('$')
 }
 
-/// Whether `printf` only prints with the format `word`: `-v` and bash's `%n`
-/// set a variable.
+/// Whether `printf` only prints with `words`, its format and operands: `-v`,
+/// bash's `%n` and arithmetic in a number's operand set a variable.
 fn prints_only(
-    word: &[char],
+    chars: &[char],
+    words: &[(usize, usize)],
     bindings: &HashMap<String, Binding>,
     budget: &ReplacementBudget,
 ) -> bool {
-    let format = substitute_word(word, bindings, Receives::Text, budget)
-        .unwrap_or_else(|| word.iter().collect());
-    plain_format(&format)
+    let mut texts = words.iter().map(|&(start, end)| {
+        let word = &chars[start..end];
+        substitute_word(word, bindings, Receives::Text, budget)
+            .unwrap_or_else(|| word.iter().collect::<String>())
+    });
+    texts.next().is_some_and(|format| {
+        plain_format(&format) && sets_nothing(&format, texts.collect::<Vec<_>>().iter())
+    })
 }
 
 /// Whether `format` is written out and has only `%s`, `%d` and `%i` fields.
@@ -146,9 +151,15 @@ pub(super) fn plain_format(format: &str) -> bool {
         && fields(format).all(|field| matches!(field, Some('s' | 'd' | 'i')))
 }
 
-/// Whether `format` has a field `printf` reads as a number.
-pub(super) fn takes_numbers(format: &str) -> bool {
-    fields(format).any(|field| field != Some('s'))
+/// Whether each operand a `%d` or `%i` field of `format` takes is a status or
+/// written out in digits. zsh reads such an operand as arithmetic, where `x=5`
+/// and `x++` set `x`. The format is used again for operands past its fields.
+pub(super) fn sets_nothing<'a>(format: &str, operands: impl Iterator<Item = &'a String>) -> bool {
+    let fields: Vec<_> = fields(format).collect();
+    operands.zip(fields.iter().cycle()).all(|(word, field)| {
+        let word = word.trim_matches(['"', '\'']);
+        *field == Some('s') || word == "$?" || word.bytes().all(|byte| byte.is_ascii_digit())
+    })
 }
 
 /// The conversion letter of each `%` field in `format`.
@@ -158,7 +169,7 @@ fn fields(format: &str) -> impl Iterator<Item = Option<char>> {
         .split('%')
         .skip(1)
         .map(|rest| {
-            rest.trim_start_matches(|c: char| c.is_ascii_digit() || c == '-')
+            rest.trim_start_matches(|c: char| c.is_ascii_digit() || "+-. #".contains(c))
                 .chars()
                 .next()
         })

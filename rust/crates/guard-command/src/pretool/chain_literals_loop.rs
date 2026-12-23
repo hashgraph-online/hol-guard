@@ -214,8 +214,7 @@ fn saves_statuses(words: &[String]) -> bool {
 }
 
 /// Whether an item only prints its words, so `echo rc=$?` and
-/// `printf rc=%s "$?"` set nothing. zsh reads a `%d` operand as arithmetic,
-/// where `x=5` sets `x`, so such a format takes no operand with a `=`.
+/// `printf rc=%s "$?"` set nothing.
 pub(super) fn only_prints(words: &[String], piped: bool) -> bool {
     let mut said = words.iter().skip_while(|word| is_keyword(word));
     !piped
@@ -223,8 +222,7 @@ pub(super) fn only_prints(words: &[String], piped: bool) -> bool {
             Some("echo") => true,
             Some("printf") => said.next().is_some_and(|format| {
                 super::exit_status::plain_format(format)
-                    && (!super::exit_status::takes_numbers(format)
-                        || said.all(|word| !word.contains('=')))
+                    && super::exit_status::sets_nothing(format, said)
             }),
             _ => false,
         }

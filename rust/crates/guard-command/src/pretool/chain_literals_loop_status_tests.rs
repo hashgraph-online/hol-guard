@@ -34,6 +34,22 @@ fn a_status_a_loop_step_prints_or_compares_is_a_number() {
             "for t in a b; do wc -l $t.md; printf rc=%s \"0\"; done",
         ),
         (
+            "for t in a b; do wc -l $t.md; printf '%+d\\n' \"$?\"; done",
+            "for t in a b; do wc -l $t.md; printf '%+d\\n' \"0\"; done",
+        ),
+        (
+            "for t in a b; do wc -l $t.md; printf '% d\\n' \"$?\"; done",
+            "for t in a b; do wc -l $t.md; printf '% d\\n' \"0\"; done",
+        ),
+        (
+            "for t in a b; do wc -l $t.md; printf '%.2d\\n' \"$?\"; done",
+            "for t in a b; do wc -l $t.md; printf '%.2d\\n' \"0\"; done",
+        ),
+        (
+            "for t in a b; do wc -l $t.md; printf '%s rc=%d\\n' \"$?\"; done",
+            "for t in a b; do wc -l $t.md; printf '%s rc=%d\\n' \"0\"; done",
+        ),
+        (
             "for t in a b; do wc -l $t.md; printf 'rc=%d\\n' \"$?\"; done",
             "for t in a b; do wc -l $t.md; printf 'rc=%d\\n' \"0\"; done",
         ),
@@ -84,6 +100,11 @@ fn a_status_that_could_name_a_file_or_an_option_stays_unread() {
         "for t in a b; do wc -l $t.md; printf -v r=%s \"$?\"; done",
         "for t in a b; do wc -l $t.md; printf r=%n \"$?\"; done",
         "for t in a b; do wc -l $t.md; printf %d t=5 \"$?\"; done",
+        "for t in 1 2; do wc -l $t.md; printf %d t++ \"$?\"; done",
+        "for t in 1 2; do wc -l $t.md; printf %d --t \"$?\"; done",
+        "for t in 1 2; do wc -l $t.md; printf '%s %d' \"$?\" t++; done",
+        "for t in 1 2; do wc -l $t.md; printf '%s %d' x \"$?\" x t++; done",
+        "for t in a b; do wc -l $t.md; printf %.0f \"$?\"; done",
         // Names a shell or a program reads.
         "for t in a b; do wc -l $t.md; PATH=$?; echo $PATH; done",
         "for t in a b; do wc -l $t.md; IFS=$?; echo $IFS; done",
