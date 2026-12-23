@@ -21,13 +21,13 @@
   },
   "riskClasses": ["external-network-read", "external-content-ingestion"],
   "tools": [
-    { "name": "find_contact_form", "state": "allow" },
+    { "name": "find_contact_form", "state": "review" },
     { "name": "scan_domains", "state": "review" },
-    { "name": "audit_website", "state": "allow" },
-    { "name": "other", "state": "inherit" }
+    { "name": "audit_website", "state": "review" },
+    { "name": "other", "state": "review" }
   ],
   "referenceUrls": ["https://github.com/zshahkazmi/formscout"],
   "saferAlternatives": [
-    "Use find_contact_form or audit_website for a single site; keep scan_domains on review because it fetches up to 50 domains at once."
+    "Use find_contact_form or audit_website to limit the scope to a single site. Review the destination for each request, since the tools fetch user-supplied targets and may follow redirects."
   ]
 }
