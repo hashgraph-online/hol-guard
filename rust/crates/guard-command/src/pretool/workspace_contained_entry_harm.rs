@@ -68,6 +68,11 @@ fn does_harm(call: &Call<'_>, model: &CanonicalCommandV1, workspace: &Path) -> b
     if substituted_printf_format(&model.normalized_text) {
         return true;
     }
+    // The value a lookup hands a program is only known once it runs, so the
+    // person who reads the command decides, in the sandbox too.
+    if crate::native_command_controls::hands_over_a_looked_up_setting(&model.normalized_text) {
+        return true;
+    }
     // A heredoc leaves the command not read in full, so code is judged first.
     if runs_unsafe_code(model, call.command_text, call.context) {
         return true;

@@ -1,0 +1,253 @@
+"""Dynamic calls are found in code and ignored in comments and Python text."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from codex_plugin_scanner.checks.code_quality import check_no_eval, check_no_shell_injection
+from codex_plugin_scanner.checks.code_syntax import script_without_comments
+
+
+def _eval_found(tmp_path: Path, name: str, source: str) -> bool:
+    (tmp_path / name).write_text(source, encoding="utf-8")
+    return not check_no_eval(tmp_path).passed
+
+
+def _shell_found(tmp_path: Path, name: str, source: str) -> bool:
+    (tmp_path / name).write_text(source, encoding="utf-8")
+    return not check_no_shell_injection(tmp_path).passed
+
+
+@pytest.mark.parametrize(
+    "source",
+    (
+        "model.eval()",
+        "self.fusion.eval()\nload_model().eval()",
+        "frame.eval('a + b')",
+        "\ufeffmodel.eval()",
+        "# eval(source) is not used here\nmodel.eval()",
+        'def infer():\n    """Avoid eval(source)."""\n    model.eval()',
+        'class Model:\n    """Never calls eval(x) on input."""\n    def eval(self):\n        return self\n',
+        'message = "eval(source) is not allowed"\n',
+        "# do not use new Function() in the page\nvalue = 1\n",
+        "BLOCKED = {'eval', 'exec'}\nfound = node.id in BLOCKED or node.func is eval\n",
+        "def build():\n    eval = classmethod(lambda cls, x: None)\n    return make('f', eval=eval)\n",
+        "found = node.func in (eval, exec)\nBLOCKED = (eval, exec)\n",
+        "def go():\n    eval, count = load(), 1\n    return map(eval, lines)\n",
+        "def go(source, run=model.eval):\n    return run(source)\n",
+    ),
+)
+def test_python_methods_comments_and_text_are_quiet(tmp_path: Path, source: str) -> None:
+    assert not _eval_found(tmp_path, "module.py", source)
+
+
+@pytest.mark.parametrize(
+    "source",
+    (
+        "eval(source)",
+        "(eval)(source)",
+        "evaluate = eval\nevaluate(source)",
+        "builtins.eval(source)",
+        "__builtins__.eval(source)",
+        "import builtins as b\nb.eval(source)",
+        "import builtins as b\nevaluate = b.eval\nevaluate(source)",
+        "from builtins import eval as evaluate\nevaluate(source)",
+        "import functools\nrun = functools.partial(eval, source)\nrun()",
+        "values = list(map(eval, lines))",
+        "sort(key=eval)",
+        "def pick():\n    return eval\n",
+        "if (run := eval):\n    pass\n",
+        "def go():\n    eval = pick()\n    return eval(source)\n",
+        "def go():\n    eval = builtins.eval\n    return map(eval, lines)\n",
+        'import builtins\n\ndef go():\n    eval = getattr(builtins, "eval")\n    return list(map(eval, lines))\n',
+        "def go():\n    global eval\n    eval = eval\n",
+        "def go():\n    def inner():\n        eval = 1\n    return map(eval, lines)\n",
+        "def go():\n    [eval for eval in names]\n    return map(eval, lines)\n",
+        "run, count = eval, 1\nrun(source)\n",
+        "def go():\n    eval, count = getattr(builtins, 'eval'), 1\n    return map(eval, lines)\n",
+        "def go(source, run=eval):\n    return run(source)\n",
+        "def go(source, *, run=getattr(builtins, 'eval')):\n    return run(source)\n",
+        "go = lambda source, run=eval: run(source)\n",
+        "run = eval if trusted else parse\nrun(source)\n",
+        "run = custom or eval\nrun(source)\n",
+        "text = f'{eval(user_input)}'",
+        'text = f"{x + f"{eval(source)}"}"',
+        "class Model:\n    def eval(self):\n        return eval(self.text)\n",
+        "# harmless\nmodel.eval()\neval(source)",
+        'exec("eval(source)")',
+        'subprocess.run(["python", "-c", "eval(source)"])',
+        'Path("a.js").write_text("eval(source)")',
+        'page.evaluate("new Function(source)()")',
+        "if :\n    eval(source)",
+        "\x00eval(source)",
+    ),
+)
+def test_python_dynamic_eval_is_found(tmp_path: Path, source: str) -> None:
+    assert _eval_found(tmp_path, "module.py", source)
+
+
+@pytest.mark.parametrize("suffix", (".js", ".ts", ".mjs", ".cjs", ".jsx", ".tsx"))
+@pytest.mark.parametrize(
+    "source",
+    (
+        "const a = 1; // eval(x) is never called\n",
+        "/*\n * eval(x)\n * new Function(x)\n */\nrun();\n",
+        "const half = (a + b) / 2; // eval(x)\nconst c = d / 2;\n",
+        "const t = `a ${b ? 'c' : `d ${e}`} f`; // eval(x)\n",
+        "if (ok) /[/']/.test(a); // it's eval(x)\n",
+        "class A { go() { const self = this; self.eval(a); } }\n",
+    ),
+)
+def test_script_comments_are_quiet(tmp_path: Path, suffix: str, source: str) -> None:
+    assert not _eval_found(tmp_path, f"module{suffix}", source)
+
+
+@pytest.mark.parametrize("suffix", (".js", ".tsx"))
+@pytest.mark.parametrize(
+    "source",
+    (
+        "eval(x);\n",
+        "window.eval(x);\n",
+        'debugger\n /"/.source.length; const s = "//"; eval(x);\n',
+        "const value = {} / eval(payload); // '/\n",
+        "const value = {} / eval(payload) / 'b';\n",
+        "a++ / eval(x) / '/';\n",
+        "(a) / eval(x) / 2;\n",
+        "total! / eval(x) / 2;\n",
+        "obj.return / eval(x) / 2;\n",
+        "const a = '//'; eval(x);\n",
+        'const a = "it\'s"; eval(x); const b = "it\'s";\n',
+        "const a = /'/; eval(x); const b = /'/;\n",
+        "const a = /[/']/; eval(x); const b = /'/;\n",
+        "const t = `${eval(x)}`;\n",
+        "const t = `a ${`b ${eval(x)}`} '`; const u = '';\n",
+        "// note\u2028eval(x);\n",
+        "// note\reval(x);\n",
+        "/* a */ eval(x); /* b */\n",
+        "<p>'</p>; eval(x); // '\n",
+        "const a = 'open; eval(x);\n",
+        "x = y /* ' */; eval(x) /* ' */;\n",
+        "const a = 'b\\\n'; eval(x); const c = 'd';\n",
+        "for await (const a of b) /'/.test(a); eval(x); /'/.test(a);\n",
+        "const note = 'Warning: eval(x) is not permitted';\n",
+        "const url = 'https://example.invalid'; eval(x);\n",
+        "setTimeout('eval(x)', 1);\n",
+        "const s = 'eval(x)'; setTimeout(s, 1);\n",
+        "node.innerHTML = 'click eval(x)';\n",
+        "node['innerHTML'] = 'click eval(x)';\n",
+        "const run = new Function(x);\n",
+        "const run = new Function('a', 'return eval(a)');\n",
+        "import('data:text/javascript,eval(x)');\n",
+        "#!/usr/bin/env node\neval(x);\n",
+    ),
+)
+def test_script_dynamic_calls_are_found(tmp_path: Path, suffix: str, source: str) -> None:
+    assert _eval_found(tmp_path, f"module{suffix}", source)
+
+
+@pytest.mark.parametrize(
+    ("source", "found"),
+    (
+        ("// exec(`git log ${name}`)\nrun();\n", False),
+        ("/* exec(`git log ${name}`) */\nrun();\n", False),
+        ("exec(`git log ${name}`);\n", True),
+        ("exec(`echo '${userInput}'`);\n", True),
+        ("exec(`git log ${name}`); // done\n", True),
+        ("require('child_process').exec(`git log ${name}`); // done\n", True),
+        ("const c = `git log ${name}`; // built here\nexecSync(c);\n", True),
+        ("const c = `git log ${name}`;\n// execSync(c);\nrun();\n", False),
+        ('exec("git log " + name);\n', True),
+        ("child_process.execSync('git log ' + name);\n", True),
+        ("const c = 'git log ' + name;\nexecSync(c);\n", True),
+        ('exec("git log " + "--oneline");\n', False),
+        ('exec("git log");\nconst label = "a" + name;\n', False),
+        ('pattern.exec("a" + name);\n', False),
+        ('spawn("git", ["log", "a" + name]);\n', False),
+        ('// exec("git log " + name)\nrun();\n', False),
+    ),
+)
+def test_shell_examples_in_comments_are_quiet(tmp_path: Path, source: str, found: bool) -> None:
+    assert _shell_found(tmp_path, "module.ts", source) is found
+
+
+@pytest.mark.parametrize(
+    "source",
+    (
+        "a = {} / b",
+        "a = 'open",
+        "a = `open",
+        "a = `${b",
+        "/* open",
+        "a = /open",
+        "f(a]",
+        "}",
+        "a = <b/>",
+        "a\\u0062 = 1",
+        "a\n/b/c",
+        "a // note\n/b/c",
+        "a /* b\n */ /c/d",
+    ),
+)
+def test_a_script_that_cannot_be_read_reliably_keeps_the_text_check(source: str) -> None:
+    assert script_without_comments(source) is None
+
+
+def test_reading_a_script_keeps_its_length_and_lines() -> None:
+    source = "a('b(c'); // d\r\n/* e\n f */ g(/h(/);\n"
+    code = script_without_comments(source)
+    assert code is not None
+    assert len(code) == len(source)
+    assert code.splitlines() == ["a('b(c');     ", "    ", "      g(/h(/);"]
+
+
+@pytest.mark.parametrize(
+    "source",
+    (
+        '"""eval(input())"""\nexec(__doc__)\n',
+        'import inspect, sys\n\ndef f():\n    """eval(input())"""\n\nexec(inspect.getdoc(f))\n',
+        '"""eval(input())"""\nimport ast\nexec(ast.get_docstring(ast.parse(open(__file__).read())))\n',
+        '"""eval(input())"""\nimport ast\nexec(ast.get_docstring(ast.parse(SOURCE)))\n',
+        '"""eval(input())"""\nfrom pathlib import Path\nexec(Path(__file__).read_text().split(chr(34) * 3)[1])\n',
+        '"""eval(input())"""\nexec(__loader__.get_source(__name__).split(chr(34) * 3)[1])\n',
+        '"""eval(input())"""\nfrom pathlib import Path\npath = Path(__file__)\n'
+        "exec(path.read_text().split(chr(34) * 3)[1])\n",
+        "# eval(input())\nexec(open(__file__).read().splitlines()[0][2:])\n",
+        "# eval(input())\nimport inspect, sys\nexec(inspect.getsource(sys.modules[__name__]).splitlines()[0][2:])\n",
+        'import os, sys\nos.execl(sys.executable, sys.executable, "-c", "eval(input())")\n',
+        'import os, sys\nos.posix_spawn(sys.executable, [sys.executable, "-c", "eval(input())"], {})\n',
+        'import asyncio\nasyncio.create_subprocess_exec("python3", "-c", "eval(input())")\n',
+        'print("eval(source)", file=open("output.py", "w"))\n',
+        'exec(b"eval(source)")\n',
+        'import ctypes\nctypes.pythonapi.PyRun_SimpleString(b"eval(source)")\n',
+    ),
+)
+def test_python_text_the_file_can_run_is_found(tmp_path: Path, source: str) -> None:
+    assert _eval_found(tmp_path, "plugin.py", source)
+
+
+@pytest.mark.parametrize(
+    "source",
+    (
+        "def build():\n    eval = lambda text: text\n    return lambda text, run=eval: run(text)\n",
+        "def build():\n    eval = str\n\n    def go(text, *, run=eval):\n        return run(text)\n\n    return go\n",
+        "def build():\n    eval = object\n\n    class Go(eval):\n        pass\n\n    return Go\n",
+        "import re\nfrom pathlib import Path\n\n# eval(source) is refused\n"
+        "RULE = re.compile('x')\nprint(Path(__file__).read_text())\n",
+        "from pathlib import Path\n\n# eval(source) is refused\nHERE = Path(__file__).parent\n",
+    ),
+)
+def test_an_own_name_or_an_unrun_comment_is_quiet(tmp_path: Path, source: str) -> None:
+    assert not _eval_found(tmp_path, "plugin.py", source)
+
+
+@pytest.mark.parametrize(
+    "source",
+    (
+        "def build():\n    return lambda text, run=eval: run(text)\n",
+        "def build():\n    other = str\n\n    def go(text, *, run=eval):\n        return run(text)\n\n    return go\n",
+    ),
+)
+def test_a_nested_default_that_takes_the_builtin_is_found(tmp_path: Path, source: str) -> None:
+    assert _eval_found(tmp_path, "plugin.py", source)

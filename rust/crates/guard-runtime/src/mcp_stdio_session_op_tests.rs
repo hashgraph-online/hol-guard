@@ -6,7 +6,9 @@ use std::sync::Mutex as TestMutex;
 static LOCK: TestMutex<()> = TestMutex::new(());
 
 fn decode(bytes: Vec<u8>) -> Value {
-    serde_json::from_slice(&bytes).expect("result json")
+    let result: Value = serde_json::from_slice(&bytes).expect("result json");
+    assert_eq!(result["schema"], "guard-mcp-stdio-session-result.v1");
+    result
 }
 
 fn open_req(id: &str, argv: Vec<&str>) -> McpStdioSessionOpenRequestV1 {

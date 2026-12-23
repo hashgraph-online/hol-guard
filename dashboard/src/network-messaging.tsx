@@ -42,7 +42,7 @@ export function NetworkMessaging({ network, recipients, refresh, cloudProfile, s
         body: JSON.stringify({ action, network_id: network,
           ...(action !== "start" && { local, peer }),
           ...((action === "confirm" || action === "finish") && { comparison }),
-          ...(action === "finish" && { receipt: other }) }),
+          ...(action === "finish" && { local_receipt: receipt, receipt: other }) }),
       });
       const data = await response.json();
       if (!response.ok) {
@@ -74,12 +74,13 @@ export function NetworkMessaging({ network, recipients, refresh, cloudProfile, s
     }
   }
 
-  const enroll = profile && status?.enrollment_provisioned && status.enrollment_auth === "cloud_dpop_v1";
+  const enroll = profile && status?.enrollment_available && status?.enrollment_auth === "cloud_dpop_v1";
   const recipientExists = recipients?.some(r => r.key_id === saved);
   return <div className="my-3 space-y-3 text-sm text-slate-700">
     {!local && <>
       {!profile && <ActionButton variant="outline" disabled={busy} onClick={() => void run("start")}>Set up messaging</ActionButton>}
       {enroll && <NetworkEnrollmentPanel scope={network} status={status} suggestion={cloudProfile?.display_name ?? undefined}
+        signInFirst={cloudProfile === null ? "required" : cloudProfile === undefined ? "offer" : undefined}
         continueMessaging={() => { if (!busy) void run("start"); }} />}
       {profile && !enroll && <div role="status">
           <p>You’re still a member. {checked && !busy

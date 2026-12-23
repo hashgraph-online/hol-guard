@@ -26,6 +26,19 @@ fn git_forms_that_change_records_keep_their_review() {
 }
 
 #[test]
+fn a_program_handed_a_looked_up_setting_keeps_its_review() {
+    check(
+        "gaps-looked-up-setting",
+        &[
+            r##"rg --no-ignore kept; DEBUG=$(id) npm test"##,
+            r##"rg --no-ignore kept; DEBUG="$(id)" npm test"##,
+            r##"rg --no-ignore kept; CI=1 DEBUG=$(id) npm test"##,
+        ],
+        &[r##"rg --no-ignore kept; id=$(id); echo "$id""##],
+    );
+}
+
+#[test]
 fn code_nobody_reads_keeps_its_review() {
     check(
         "gaps-code",
