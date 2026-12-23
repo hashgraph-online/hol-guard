@@ -69,9 +69,7 @@ use policy_enforcement_helpers::{
     join_action, normalized_harness, policy_floor_with_cause_and_delivery, FloorCause, FloorInput,
 };
 use policy_enforcement_policy::CompiledEffectivePolicy;
-use policy_enforcement_reason::{
-    policy_override_reason, PromptStop, NO_SCRIPT_INSTALL_ALTERNATIVE,
-};
+use policy_enforcement_reason::{policy_override_reason, PromptStop};
 
 #[path = "policy_enforcement_admission.rs"]
 mod policy_enforcement_admission;
@@ -406,17 +404,18 @@ pub(crate) fn apply_pre_tool_policy_with_inspection(
             && intrinsic_rank <= action_rank("warn").unwrap_or(1)
             && output.decision == "allow";
         if policy_only_warning {
-            // Only a warn floor over a proven allow is the silent policy
-            // warning. A stronger floor, or one over an intrinsic warning,
+            // Only a warn floor over a proven allow is silent. Any other raise
             // keeps a rendered code so the harness still sees it.
-            output.reason_code = if output.minimum_action == "allow" && effective == "warn" {
-                "native_policy_warning"
-            } else {
-                "native_policy_observed_floor"
+            if !browser::keeps_reason(&output, &effective) {
+                output.reason_code = if output.minimum_action == "allow" && effective == "warn" {
+                    "native_policy_warning"
+                } else {
+                    "native_policy_observed_floor"
+                }
+                .to_owned();
+                output.reason =
+                    "HOL Guard observed a stricter installed native policy floor.".to_owned();
             }
-            .to_owned();
-            output.reason =
-                "HOL Guard observed a stricter installed native policy floor.".to_owned();
             output.policy_action = "warn".to_owned();
             output.minimum_action = "warn".to_owned();
             output.decision = "allow".to_owned();
@@ -437,7 +436,7 @@ pub(crate) fn apply_pre_tool_policy_with_inspection(
         return Ok(output);
     }
 
-    if policy_raised {
+    if policy_raised && !browser::keeps_reason(&output, &effective) {
         let (reason_code, reason) = policy_override_reason(
             &effective,
             Some(floor_cause),
@@ -453,14 +452,6 @@ pub(crate) fn apply_pre_tool_policy_with_inspection(
         );
         output.reason_code = reason_code.to_owned();
         output.reason = reason;
-        if floor_cause == FloorCause::Risk("package_script")
-            && output.action.action_type == guard_contracts::PreToolActionTypeV1::Package
-            && output.action.operation == guard_contracts::PreToolOperationV1::Install
-            && guard_command::pretool::held_command_installs(payload)
-        {
-            output.reason.push(' ');
-            output.reason.push_str(NO_SCRIPT_INSTALL_ALTERNATIVE);
-        }
     }
     output.policy_action = effective.clone();
     output.minimum_action = effective.clone();
@@ -470,11 +461,15 @@ pub(crate) fn apply_pre_tool_policy_with_inspection(
         "deny".to_owned()
     };
     output.explicitly_benign = effective == "allow";
+    let raised_by = policy_raised.then_some(floor_cause);
+    alternative::name_alternative(&mut output, raised_by, payload);
     prompt::defer_prompt_review(&mut output);
     validate_pre_tool_result_matrix(&output)?;
     Ok(output)
 }
 
+#[path = "policy_enforcement_alternative.rs"]
+mod alternative;
 #[path = "policy_enforcement_browser.rs"]
 mod browser;
 #[path = "policy_enforcement_browser_launch.rs"]

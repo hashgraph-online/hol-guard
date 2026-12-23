@@ -22,13 +22,14 @@ def test_warmer_runs_only_on_relevant_main_pushes_and_has_its_own_queue() -> Non
         "ci-job-native-command-build",
         "ci-job-macos-native-runtime",
         "ci-job-windows-native-runtime",
+        "ci-job-windows-native-tests",
     ):
         assert f".github/actions/{action}/**" in paths
     assert ".github/workflows/ci.yml" in paths
     assert warm["permissions"] == {"contents": "read"}
     assert warm["concurrency"]["group"] != ci["concurrency"]["group"]
     assert warm["concurrency"]["cancel-in-progress"] is False
-    assert set(warm["jobs"]) == {"linux", "macos", "windows"}
+    assert set(warm["jobs"]) == {"linux", "macos", "windows", "windows-tests"}
     assert all("needs" not in job and "secrets" not in job for job in warm["jobs"].values())
 
 
@@ -77,3 +78,16 @@ def test_warmer_and_ci_share_builds_profiles_and_per_commit_deduplication() -> N
     gates = raw_ci["jobs"]["macos-gates"]["strategy"]
     assert gates["max-parallel"] == 12
     assert len(gates["matrix"]["shard-index"]) == 24
+
+
+def test_warmer_and_ci_share_the_windows_test_builds() -> None:
+    raw_ci = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+    warm = yaml.safe_load((ROOT / ".github/workflows/native-ci-cache-warm.yml").read_text())
+    job, required = warm["jobs"]["windows-tests"], raw_ci["jobs"]["windows-native-tests"]
+    for field in ("runs-on", "timeout-minutes", "strategy", "steps"):
+        assert job[field] == required[field]
+    assert job["concurrency"]["group"] == "native-ci-build-${{ github.sha }}-windows-tests-${{ matrix.suite }}"
+    assert (
+        "format('native-ci-build-{0}-windows-tests-{1}', github.sha, matrix.suite)" in required["concurrency"]["group"]
+    )
+    assert "tests/fixtures/**" in warm[True]["push"]["paths"]

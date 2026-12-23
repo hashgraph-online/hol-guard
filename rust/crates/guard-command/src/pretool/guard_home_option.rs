@@ -24,6 +24,10 @@ pub(super) fn safe_hol_guard_segment(
     segment: &crate::CommandSegmentV1,
     context: super::PathContext<'_>,
 ) -> bool {
+    let executable = segment.executable.as_deref().unwrap_or(basename);
+    if super::guard_launcher_name::may_start_another(executable, context.cwd, context.home_dir) {
+        return false;
+    }
     let proven = |arguments: &[String]| {
         super::guard_diagnostics::safe_hol_guard_segment(
             basename,
@@ -224,6 +228,7 @@ pub fn guard_approval_inspection_command(
     };
     let words: Vec<&str> = arguments.iter().map(String::as_str).collect();
     super::guard_diagnostics::approval_inspection(&words)
+        && !super::guard_launcher_name::may_start_another(executable, cwd, None)
         && super::guard_diagnostics::safe_hol_guard_segment(executable, &arguments, cwd, 0)
 }
 

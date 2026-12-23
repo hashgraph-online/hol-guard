@@ -149,6 +149,10 @@ def test_report_retains_only_safe_stages_for_original_retry_and_host(
         "host": [
             {
                 "assessment": {"outcome": "pass"},
+                # A host twin that finished every command is not run again.
+                "timed_out": False,
+                "returncode": 0,
+                "scripted": [{"exit": 0}],
                 "broker_diagnostics": {
                     "fixture_route": "not_applicable",
                     "process_output": "expected_answer",

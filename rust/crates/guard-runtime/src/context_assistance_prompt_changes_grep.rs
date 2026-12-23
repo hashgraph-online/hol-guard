@@ -57,7 +57,9 @@ pub(crate) fn walk(
     };
     let folders = worked_in(prompt, root, cwd);
     let exact = (exact.as_slice(), &searched as &dyn Fn() -> Vec<String>);
-    walk_in(&folders, root, words, quoted, &files, exact, budget)
+    let walked = walk_in(&folders, root, words, quoted, &files, exact, budget);
+    super::super::ending::scanned(&walked);
+    walked
 }
 
 /// Every answer that arrives by `until`, without repeats. Each lookup answers

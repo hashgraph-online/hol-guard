@@ -1,7 +1,6 @@
 //! One Linux session envelope: its directory, egress, hook socket, launch
 //! and sync loop.
 
-use std::collections::BTreeSet;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::os::unix::net::UnixListener;
@@ -27,6 +26,10 @@ use crate::contained_workspace_sink::{
 };
 #[cfg(test)]
 use std::sync::atomic::AtomicI32;
+
+#[path = "contained_workspace_sink_envelope_sync_reply.rs"]
+mod sync_reply;
+use sync_reply::SyncProgress;
 
 /// Sync this long after the last one even when no hook reported a call.
 const QUIET: Duration = Duration::from_secs(30);
@@ -152,20 +155,17 @@ struct Totals {
     failed: usize,
     /// Changes left for a later sync, such as those below a held path.
     pending: usize,
+    /// Confirmed synthetic-only paths; never used to claim normal settlement.
+    disposable_probe_paths: bool,
 }
 
-fn listed(value: &Value, key: &str) -> Vec<PathBuf> {
-    value
-        .get(key)
-        .and_then(Value::as_array)
-        .map(|items| {
-            items
-                .iter()
-                .filter_map(Value::as_str)
-                .map(PathBuf::from)
-                .collect()
-        })
-        .unwrap_or_default()
+impl Totals {
+    fn waiting(self) -> Option<usize> {
+        self.held
+            .checked_add(self.conflicts)?
+            .checked_add(self.failed)?
+            .checked_add(self.pending)
+    }
 }
 
 /// Check the upper layer, keep an undo copy of what passes, and apply it.
@@ -175,33 +175,48 @@ fn sync(
     base: &Value,
     workspace: &Path,
     keeper: &journal::Keeper,
-    leftover: &mut BTreeSet<PathBuf>,
+    progress: &mut SyncProgress,
 ) -> Outcome<Totals> {
-    let incomplete = |reply: &Value| reply.get("incomplete") == Some(&Value::Bool(true));
-    let checked = native("sync_session_overlay", base.clone())?;
-    if incomplete(&checked) {
+    if !progress.can_sync() {
+        return Err(final_sync_unverified());
+    }
+    let checked = progress
+        .read_reply(native("sync_session_overlay", base.clone())?)
+        .ok_or_else(|| unavailable("sync_invalid_reply"))?;
+    // A check writes nothing to the workspace. One cut short, such as by a
+    // file the harness removed during the walk, is safe to retry.
+    if checked.incomplete {
         return Err(unavailable("sync_incomplete"));
     }
-    let applied = listed(&checked, "applied");
-    let settled = if applied.is_empty() {
+    let settled = if checked.applied.is_empty() {
         checked
     } else {
-        let writer = journal::keep_applied(keeper, workspace, &applied)?;
+        let writer = journal::keep_applied(keeper, workspace, &checked.applied)?;
         let mut request = base.clone();
-        request["apply"] = json!(applied);
-        let settled = native("sync_session_overlay", request)?;
-        leftover.extend(listed(&settled, "leftover"));
-        journal::settle_applied(writer, &listed(&settled, "applied"))?;
-        if incomplete(&settled) {
-            return Err(unavailable("sync_incomplete"));
+        request["apply"] = json!(checked.applied);
+        let value = native("sync_session_overlay", request).inspect_err(|_| {
+            progress.mark_unverified();
+        })?;
+        let settled = progress
+            .read_reply(value)
+            .ok_or_else(|| unavailable("sync_invalid_reply"))?;
+        if !progress.may_narrow_undo(&checked, &settled) {
+            // A partial or unchecked receipt cannot narrow the prior
+            // published undo record, even if some writes are reported.
+            return Err(unavailable("sync_unverified_apply"));
         }
+        journal::settle_applied(writer, &settled.applied).inspect_err(|_| {
+            progress.mark_unverified();
+        })?;
         settled
     };
     Ok(Totals {
-        held: listed(&settled, "held").len(),
-        conflicts: listed(&settled, "conflicts").len(),
-        failed: listed(&settled, "failed").len(),
-        pending: listed(&settled, "pending").len(),
+        held: settled.held.len(),
+        conflicts: settled.conflicts.len(),
+        failed: settled.failed.len(),
+        pending: settled.pending.len(),
+        disposable_probe_paths: settled
+            .only_probe_paths(Path::new(conformance::SYNCED), Path::new(conformance::HELD)),
     })
 }
 
@@ -355,8 +370,7 @@ pub(super) fn drive(
         "write_denials": launch.write_denials,
         "record": path_text(&session.path.join("record.json"))?,
     });
-    // The launcher takes the blocked stop signals back before it starts the
-    // backend, which would otherwise inherit them blocked.
+    // The launcher restores stop signals before starting the backend.
     let launcher = std::env::current_exe().map_err(start)?;
     let mut child = Command::new(launcher)
         .arg(crate::contained_workspace_sink::LAUNCH_COMMAND)
@@ -370,7 +384,7 @@ pub(super) fn drive(
     stop.child
         .store(i32::try_from(child.id()).unwrap_or(0), Ordering::SeqCst);
     let (sync_root, keeper) = (&launch.sync_root, &launch.keeper);
-    let mut leftover = BTreeSet::new();
+    let mut progress = SyncProgress::default();
     let mut last = Instant::now();
     let status = loop {
         if let Some(status) = child.try_wait().map_err(start)? {
@@ -381,38 +395,63 @@ pub(super) fn drive(
         // its own and the final sync still runs.
         forward_stop(&stop.received, child.id());
         let reported = events.recv_timeout(POLL).is_ok();
-        // A check syncs only once the probe ends, so its file never
-        // reaches the host before the final sync.
+        // The check syncs only after the probe ends.
         if launch.check.is_none() && (reported || last.elapsed() >= QUIET) {
             while events.try_recv().is_ok() {}
-            // A failed sync leaves every change in the upper layer; the
-            // next one, or the final one, tries again.
-            let _ = sync(&base, sync_root, keeper, &mut leftover);
+            // Retry known pre-apply failures; uncertain settlement stays refused.
+            let _ = sync(&base, sync_root, keeper, &mut progress);
             last = Instant::now();
         }
     };
     if let Some(check) = &launch.check {
         let before = conformance::synced(sync_root);
-        let held = sync(&base, sync_root, keeper, &mut leftover).map(|totals| totals.held);
-        if let Some(result) = &launch.result {
-            let _ = std::fs::write(result, json!({ "waiting": 0 }).to_string());
+        let totals = sync(&base, sync_root, keeper, &mut progress).ok();
+        let waiting = progress.final_waiting(totals.and_then(Totals::waiting));
+        // Only a successful explicit conformance probe with exclusively its
+        // own synthetic paths may dispose its intentionally held artifacts.
+        let disposable = status.success()
+            && totals.is_some_and(|totals| totals.disposable_probe_paths)
+            && progress.leftover.is_empty()
+            && waiting.is_some_and(|count| count > 0);
+        let confirmed_held = if disposable {
+            totals.map(|totals| totals.held)
+        } else {
+            None
+        };
+        let status = check.finish(sync_root, &upper, before, confirmed_held);
+        let probe_disposable = disposable && status == 0 && progress.can_sync();
+        if !probe_disposable {
+            session.keep = true;
         }
-        return Ok(check.finish(sync_root, &upper, before, held.ok()));
+        if let Some(result) = &launch.result {
+            if std::fs::write(
+                result,
+                json!({ "waiting": waiting, "probe_disposable": probe_disposable }).to_string(),
+            )
+            .is_err()
+            {
+                session.keep = true;
+                return Err(final_sync_unverified());
+            }
+        }
+        if waiting.is_none() {
+            return Err(final_sync_unverified());
+        }
+        return Ok(if probe_disposable { status } else { 1 });
     }
-    // Only the final sync's own count is reported; an earlier one is stale.
-    // An entry any sync left aside is still in the workspace, so it counts.
-    let waiting = sync(&base, sync_root, keeper, &mut leftover)
+    // Only the final sync count and retained leftovers count.
+    let waiting = sync(&base, sync_root, keeper, &mut progress)
         .ok()
-        .map(|totals| totals.held + totals.conflicts + totals.failed + totals.pending);
-    if !leftover.is_empty() {
+        .and_then(Totals::waiting);
+    if !progress.leftover.is_empty() {
         session.keep = true;
         eprintln!(
             "hol-guard sandbox: {} entry(s) a sync moved aside could not be removed from the \
              workspace; each sits beside the path it made way for.",
-            leftover.len()
+            progress.leftover.len()
         );
     }
-    let waiting = waiting.map(|waiting| waiting + leftover.len());
+    let waiting = progress.final_waiting(waiting);
     match waiting {
         Some(0) => {}
         Some(waiting) => {
@@ -432,12 +471,22 @@ pub(super) fn drive(
     }
     if let Some(result) = &launch.result {
         // The host keeps its share of the session unless this says none.
-        let _ = std::fs::write(result, json!({ "waiting": waiting }).to_string());
+        if std::fs::write(result, json!({ "waiting": waiting }).to_string()).is_err() {
+            session.keep = true;
+            return Err(final_sync_unverified());
+        }
+    }
+    if waiting.is_none() {
+        return Err(final_sync_unverified());
     }
     use std::os::unix::process::ExitStatusExt;
     Ok(status
         .code()
         .unwrap_or_else(|| 128 + status.signal().unwrap_or(0)))
+}
+
+fn final_sync_unverified() -> Failure {
+    Failure::new(SANDBOX_UNAVAILABLE, "The command ran, but Guard could not verify final workspace settlement. Unconfirmed changes and any published undo record are retained.")
 }
 
 #[cfg(test)]
