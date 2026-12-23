@@ -370,3 +370,61 @@ class ProjectionHostTests(unittest.TestCase):
             self.assertTrue(budget.projection_fits(db, _SELECTION))
         with patch.object(budget, "_MAX_CONTEXT_ROWS", 1):
             self.assertFalse(budget.projection_fits(db, _SELECTION))
+
+    def test_refresh_marker_reserve_covers_absent_and_short_marker(self) -> None:
+        from codex_plugin_scanner.guard import store_policy_projection_budget as budget
+
+        db = self.host.db
+        selection = {"selection": "get", "decision_id": 1}
+        for marker in (None, "{}"):
+            with self.subTest(marker=marker):
+                db.execute("delete from sync_state")
+                if marker is not None:
+                    db.execute("insert into sync_state values ('policy_integrity',?)", (marker,))
+                db.commit()
+                # Tune only the synthetic admission budget; the real row and
+                # marker calculations remain unchanged.
+                with patch.object(budget, "_BUDGET", 8_000):
+                    with patch.object(budget, "_MARKER_REFRESH_RESERVE", 0):
+                        self.assertTrue(budget.projection_fits(db, selection))
+                    self.assertFalse(budget.projection_fits(db, selection))
+                    self.host.calls.clear()
+                    with patch.object(projection, "projection_available", return_value=True):
+                        self.assertEqual(self.host.get_policy_decision(1)["decision_id"], 1)
+                    self.assertFalse(
+                        any(
+                            isinstance(call, tuple) and call[0] in {projection._PLAN, projection._PROJECT}
+                            for call in self.host.calls
+                        )
+                    )
+
+    def test_marker_reserve_covers_actual_refresh_payload(self) -> None:
+        from codex_plugin_scanner.guard import store_policy_projection_budget as budget
+        from codex_plugin_scanner.guard.local_trust_contract import LOCAL_TRUST_DEGRADED_REASON_LABELS
+        from codex_plugin_scanner.guard.store_base import _POLICY_INTEGRITY_KEY_REF
+        from codex_plugin_scanner.guard.store_secret_policy_integrity import StoreSecretPolicyIntegrityMixin
+
+        host = PendingGenerationHost(None)
+        self.addCleanup(host.db.close)
+        host.trusted = {
+            "version": 1,
+            "generation": (1 << 63) - 1,
+            "pending_generation": None,
+            "cutover_complete": False,
+        }
+        base_ref = StoreSecretPolicyIntegrityMixin._build_scoped_secret_ref(host, _POLICY_INTEGRITY_KEY_REF)
+        key_id = StoreSecretPolicyIntegrityMixin._versioned_secret_ref(base_ref, "f" * 64)
+        with (
+            patch.object(
+                host, "_policy_integrity_path_warnings", return_value=list(LOCAL_TRUST_DEGRADED_REASON_LABELS)
+            ),
+            patch.object(host, "_policy_integrity_backend_name", return_value="encrypted-file"),
+            patch.object(host, "_policy_integrity_secret_material", return_value=(_KEY, key_id)),
+            host._connect() as connection,
+        ):
+            state = host._refresh_policy_integrity_state(connection, now="2026-12-23", create_key=False)
+        payload = host.db.execute("select payload_json from sync_state where state_key='policy_integrity'").fetchone()[
+            0
+        ]
+        self.assertEqual(json.loads(payload), state)
+        self.assertLessEqual(len(payload.encode("utf-8")), budget._MARKER_REFRESH_RESERVE)

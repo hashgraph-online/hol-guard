@@ -150,14 +150,9 @@ fn aggregate(
     Ok((read("n")?, read("total")?, read("widest")?))
 }
 
-fn contexts_fit(
-    connection: &Connection,
-    count: i64,
-    primary: i64,
-    widest: i64,
-) -> StoreResult<bool> {
+fn contexts_fit(connection: &Connection, count: i64, primary: i64, widest: i64) -> bool {
     if count == 0 {
-        return Ok(true);
+        return true;
     }
     let mut max_context = widest;
     let mut total = 0_i64;
@@ -170,22 +165,18 @@ fn contexts_fit(
             Ok(result) => result,
             // Preserve the existing optional-context behavior if schema or
             // query is unavailable; do not read any context rows in that case.
-            Err(StoreError::Sqlite(_)) => return Ok(false),
-            Err(error) => return Err(error),
+            Err(_) => return false,
         };
         total = total.saturating_add(width);
         max_context = max_context.max(row_max);
         if n > MAX_CONTEXT_ROWS || total >= MAX_CONTEXT_READ_BYTES {
-            return Err(INVALID);
+            return false;
         }
     }
     let context = count
         .saturating_mul(ESCAPE * 5)
         .saturating_mul(max_context.saturating_add(64));
-    if primary.saturating_add(context) >= FRAME_BUDGET {
-        return Err(INVALID);
-    }
-    Ok(true)
+    primary.saturating_add(context) < FRAME_BUDGET
 }
 
 struct Snapshot {
@@ -232,7 +223,7 @@ fn snapshot(connection: &Connection, selection: Selection<'_>) -> StoreResult<Sn
     } else {
         None
     };
-    let contexts_fit = contexts_fit(connection, rows.len() as i64, primary, widest)?;
+    let contexts_fit = contexts_fit(connection, rows.len() as i64, primary, widest);
     // Bind the selected rows in display order, including all signed fields;
     // bind the raw marker, not merely its generation or a lossy parsed value.
     // No key bytes are in this digest. A limit error is explicit, never a

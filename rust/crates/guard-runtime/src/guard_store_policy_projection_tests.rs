@@ -308,7 +308,7 @@ fn native_projection_rejects_a_list_beyond_the_admission_row_limit() {
 }
 
 #[test]
-fn context_growth_after_plan_is_rejected_without_a_partial_reply() {
+fn context_growth_after_plan_omits_only_optional_context() {
     let mut connection = Connection::open_in_memory().unwrap();
     seed(&connection);
     let vectors: Value = serde_json::from_str(include_str!(
@@ -332,5 +332,49 @@ fn context_growth_after_plan_is_rejected_without_a_partial_reply() {
         .unwrap();
     let tx = connection.transaction().unwrap();
     // Primary rows and marker are unchanged; only secondary context grew.
-    assert_eq!(run(&tx, &args).unwrap_err().message(), INVALID.message());
+    let reply = run(&tx, &args).unwrap();
+    assert_eq!(reply["snapshot_sha256"], args["snapshot_sha256"]);
+    assert_eq!(reply["contexts_available"], false);
+    assert_eq!(reply["rows"][0]["decision_id"], 1);
+    assert_eq!(reply["rows"][0]["integrity_status"], "valid");
+    for key in CONTEXT_KEYS {
+        assert!(reply["rows"][0].get(key).is_none());
+    }
+    tx.commit().unwrap();
+
+    // Separately force the actual context row-count cap, not just width.
+    connection.execute("delete from runtime_receipts", []).unwrap();
+    connection
+        .execute_batch(
+        "with recursive n(i) as (select 1 union all select i+1 from n where i < 4097)
+         insert into runtime_receipts(receipt_id,harness,artifact_id,artifact_hash,policy_decision,changed_capabilities_json,provenance_summary,timestamp)
+         select 'receipt-' || i,'codex','codex:project:tool-1','hash','allow','[]','','2026-12-22' from n",
+        )
+        .unwrap();
+    let tx = connection.transaction().unwrap();
+    let reply = run(&tx, &args).unwrap();
+    assert_eq!(reply["contexts_available"], false);
+    assert_eq!(reply["rows"][0]["integrity_status"], "valid");
+    for key in CONTEXT_KEYS {
+        assert!(reply["rows"][0].get(key).is_none());
+    }
+}
+
+#[test]
+fn primary_growth_after_plan_still_refuses_projection() {
+    let connection = Connection::open_in_memory().unwrap();
+    seed(&connection);
+    let current = state("protected", json!(3));
+    let selection = json!({"selection": "get", "decision_id": 1});
+    let args = evidence_args(plan_args(&connection, &selection), &current, true);
+    connection
+        .execute(
+            "update policy_decisions set reason = ? where decision_id = 1",
+            ["x".repeat(500_000)],
+        )
+        .unwrap();
+    assert_eq!(
+        run(&connection, &args).unwrap_err().message(),
+        INVALID.message()
+    );
 }
