@@ -1,4 +1,4 @@
-"""Portal-aligned MCP/skill firewall metadata for Guard artifacts and receipts.
+"""Test-only legacy portal-aligned MCP/skill firewall metadata.
 
 Rust owns every fingerprint. Python reads a skill document because the
 resident does no IO, then ships the text; nothing here derives an identity,
@@ -10,8 +10,8 @@ from __future__ import annotations
 from dataclasses import replace
 from pathlib import Path
 
-from ..models import GuardArtifact
-from ..native_mcp_tool_evidence import (
+from codex_plugin_scanner.guard.models import GuardArtifact
+from tests.legacy_mcp_driver.native_mcp_tool_evidence import (
     native_firewall_metadata_patch,
     native_skill_firewall_metadata_patch,
 )

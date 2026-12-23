@@ -15,7 +15,7 @@ from typing import Any, cast
 
 from codex_plugin_scanner.guard.models import GuardArtifact
 from codex_plugin_scanner.guard.native_mcp_proxy_decision import NativeMcpProxyDecisionError
-from codex_plugin_scanner.guard.native_mcp_tool_evidence import risk_input
+from tests.legacy_mcp_driver.native_mcp_tool_evidence import risk_input
 from tests.legacy_mcp_proxy_decision_driver import native_mcp_proxy_decide
 
 _UNAVAILABLE = "native_mcp_arguments_projection_unavailable"
