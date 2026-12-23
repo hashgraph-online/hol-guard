@@ -37,6 +37,7 @@ from codex_plugin_scanner.guard.runtime.runner import (
 )
 from codex_plugin_scanner.guard.shims import install_package_shims
 from codex_plugin_scanner.guard.store import GuardStore
+from tests.cloud_connect_retirement_support import assert_native_cloud_connect_views
 from tests.cloud_exception_bundle_fixtures import build_cloud_exception_policy_bundle
 from tests.daemon_control_patching import patch_daemon_global
 from tests.guard_review_signing_helpers import (
@@ -1046,25 +1047,7 @@ def test_package_firewall_and_guard_cloud_connect_share_in_flight_browser_start(
 
 
 def test_guard_cloud_connect_status_preserves_package_firewall_in_flight_flow(tmp_path: Path) -> None:
-    store = GuardStore(tmp_path / "guard-home")
-    daemon = GuardDaemonServer(store, host="127.0.0.1", port=0)
-    server = daemon._server
-    _ctl_connect_state._set_package_firewall_connect_state(
-        server,
-        {
-            "state": "starting",
-            "request_id": "shared-connect-request",
-            "authorize_url": None,
-            "browser_opened": False,
-        },
-    )
-
-    flow = _ctl_connect_state._resolve_guard_cloud_connect_flow(server=server, store=store)
-
-    assert flow is not None
-    assert flow["state"] == "starting"
-    assert flow["request_id"] == "shared-connect-request"
-    assert flow["poll_after_ms"] == 1500
+    assert_native_cloud_connect_views(GuardStore(tmp_path / "guard-home"), network_enrollment=True)
 
 
 def test_supply_chain_package_firewall_status_reports_reconnect_gate_for_expired_cloud_auth(
