@@ -25,6 +25,7 @@ import sqlite3
 import sys
 import tempfile
 from datetime import date, datetime, time, timedelta, timezone
+from importlib import import_module
 from pathlib import Path
 
 # `auto` selects the runtime bundled beside the imported package and nothing
@@ -40,15 +41,28 @@ except ImportError:
 if not hasattr(StoreCommandActivityApiMixin, "list_command_activity_page"):
     sys.exit("refusing to record: the original Python read implementation is gone")
 
-from command_activity_read_scenarios import SCENARIOS, seed_statements
-from vector_support import dump, schema_sql, shadow_wire, tracked_tables
+# Bind the original store's types for the historical recorder only.
 
-from codex_plugin_scanner.guard.runtime.command_activity_contract import (
+sys.path.insert(0, str(Path(__file__).resolve().parents[5]))
+sys.modules["scripts.ci.command_activity_oracle"] = import_module(
+    "codex_plugin_scanner.guard.runtime.command_activity_contract"
+)
+sys.modules["scripts.ci.command_activity_extension_evidence_oracle"] = import_module(
+    "codex_plugin_scanner.guard.runtime.extension_evidence"
+)
+sys.modules["scripts.ci.command_activity_api_oracle"] = import_module(
+    "codex_plugin_scanner.guard.runtime.command_activity_api_contract"
+)
+
+from command_activity_read_scenarios import SCENARIOS, seed_statements  # noqa: E402
+from vector_support import dump, schema_sql, shadow_wire, tracked_tables  # noqa: E402
+
+from codex_plugin_scanner.guard.runtime.command_activity_contract import (  # noqa: E402
     COMMAND_ACTIVITY_HARNESSES,
     CommandProofLevel,
 )
-from codex_plugin_scanner.guard.runtime.command_extensions import BUILT_IN_COMMAND_EXTENSION_REGISTRY
-from codex_plugin_scanner.guard.store import GuardStore
+from codex_plugin_scanner.guard.runtime.command_extensions import BUILT_IN_COMMAND_EXTENSION_REGISTRY  # noqa: E402
+from codex_plugin_scanner.guard.store import GuardStore  # noqa: E402
 
 API_SCHEMA = "guard.command-activity-api.v1"
 ERROR_CLASSES = [

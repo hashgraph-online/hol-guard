@@ -40,7 +40,10 @@ pub(super) fn name_alternative(
         }
         Some(FloorCause::Risk("persistence"))
             if output.decision == "deny"
-                && matches!(output.minimum_action.as_str(), "review" | "require-reapproval")
+                && matches!(
+                    output.minimum_action.as_str(),
+                    "review" | "require-reapproval"
+                )
                 && rename_marker_in_patch(payload) =>
         {
             append(output, RENAME_MARKER_NOTICE);

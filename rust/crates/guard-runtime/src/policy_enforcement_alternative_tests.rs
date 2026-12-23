@@ -52,7 +52,8 @@ fn a_stopped_rename_marker_keeps_the_underlying_explanation() {
     for key in ["command", "input", "patch"] {
         let installed = snapshot(policy("allow"));
         let stopped = stopped("native_command_review_required");
-        let before = apply_pre_tool_policy(&installed, &patch(key, PLAIN), stopped.clone()).unwrap();
+        let before =
+            apply_pre_tool_policy(&installed, &patch(key, PLAIN), stopped.clone()).unwrap();
         let after = apply_pre_tool_policy(&installed, &patch(key, RENAME), stopped).unwrap();
         assert_eq!(before.reason, "original text.");
         assert_notice_only(after, before);
@@ -128,7 +129,11 @@ fn the_proven_no_script_install_advice_is_unchanged() {
     held.action.operation = PreToolOperationV1::Install;
     let before = held.clone();
     let payload = json!({"tool_name": "Bash", "tool_input": {"command": "npm ci"}});
-    name_alternative(&mut held, Some(FloorCause::Risk("package_script")), &payload);
+    name_alternative(
+        &mut held,
+        Some(FloorCause::Risk("package_script")),
+        &payload,
+    );
     for form in [
         "bun install --frozen-lockfile --ignore-scripts",
         "npm ci --ignore-scripts",
