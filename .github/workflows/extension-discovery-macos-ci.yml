@@ -22,6 +22,19 @@ on:
       - 'src/codex_plugin_scanner/guard/cloud_control/server_control_connect_state.py'
       - 'rust/crates/guard-runtime/src/daemon_edge_cloud_connect*.rs'
       - 'tests/test_installed_daemon_lifecycle_scenario_retirement.py'
+      - 'tests/test_installed_command_activity_retirement.py'
+      - 'scripts/ci/command_activity*oracle.py'
+      - 'src/codex_plugin_scanner/guard/runtime/command_activity*contract.py'
+      - 'src/codex_plugin_scanner/guard/runtime/extension_evidence.py'
+      - 'tests/test_guard_command_activity_api_access.py'
+      - 'tests/test_guard_command_activity_privacy_access.py'
+      - 'tests/guard_command_activity_api_support.py'
+      - 'ci/command_activity_wire.py'
+      - 'rust/crates/guard-runtime/src/daemon_edge_dispatch.rs'
+      - 'rust/crates/guard-runtime/src/daemon_edge_reads_routes.rs'
+      - 'rust/crates/guard-runtime/src/daemon_edge_writes.rs'
+      - 'rust/crates/guard-runtime/src/daemon_edge_activity.rs'
+      - 'rust/crates/guard-runtime/src/guard_store_cmd_*.rs'
       - 'tests/daemon_lifecycle_scenario_client.py'
       - 'tests/test_native_daemon_lifecycle_transport.py'
       - 'tests/test_guard_daemon_slow_start.py'
@@ -176,6 +189,7 @@ jobs:
           export HOL_GUARD_LIFECYCLE_SCENARIO_EXPECTED_BINARY="$runtime"
           export HOL_GUARD_NATIVE_BINARY="$runtime"
           "$installed" -m pytest -q tests/test_installed_daemon_lifecycle_scenario_retirement.py --tb=short
+          "$installed" -m pytest -q tests/test_installed_command_activity_retirement.py --tb=short
       - name: Prove installed macOS prior stable daemon lifecycle scenario retirement
         shell: bash
         env:
@@ -196,6 +210,7 @@ jobs:
           export HOL_GUARD_LIFECYCLE_SCENARIO_EXPECTED_BINARY="$runtime"
           export HOL_GUARD_NATIVE_BINARY="$runtime"
           "$installed" -m pytest -q tests/test_installed_daemon_lifecycle_scenario_retirement.py --tb=short
+          "$installed" -m pytest -q tests/test_installed_command_activity_retirement.py --tb=short
       - name: Prove installed macOS current cloud connect retirement
         shell: bash
         env:
