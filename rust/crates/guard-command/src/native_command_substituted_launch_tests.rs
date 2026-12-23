@@ -113,15 +113,13 @@ fn a_substituted_launch_that_could_run_other_text_keeps_the_failure() {
         assert_ne!(result.minimum_action, "allow", "{command}");
         assert_ne!(result.reason_code, "native_exact_safe_command", "{command}");
     }
-    // A redirect that rewrites the script is caught by the write review that
-    // follows, so it reaches review rather than the failure, never allow.
+    // Redirecting onto the script changes what the launch can read. A
+    // projected sandbox decision cannot prove containment for that raw form.
+    // Keep the original terminal refusal, not an uncontained write review.
     let command = "bash scripts/show-revision.sh $(date +%s) > scripts/show-revision.sh";
     let result = evaluate_in(&binding, command, home.path(), &project);
-    assert_ne!(result.minimum_action, "allow", "{command}");
-    assert_eq!(
-        result.reason_code, "native_command_review_required",
-        "{command}"
-    );
+    assert_eq!(result.minimum_action, "block", "{command}");
+    assert_eq!(result.reason_code, FAILED, "{command}");
 }
 
 /// The merge permission turned off on this machine.
