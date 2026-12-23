@@ -32,7 +32,7 @@ pub(crate) const HOOK_EVIDENCE_FEATURES: [&str; 18] = [
 ];
 
 pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
-    "native-fleet-posture-stateless-v3",
+    crate::guard_store_fleet_prepared_v3::FEATURE,
     crate::fleet_posture_inventory::EXTENSIONS_LIST_FEATURE,
     crate::connector_setup_rows::MCP_REPORT_FEATURE,
     crate::guard_store_advisory_cache::CLI_READ_FEATURE,
