@@ -539,6 +539,14 @@ function presentPulseConfirmation(confirmation, showRecovery, applySettings, ref
   }
   return recovery2;
 }
+function presentPulseDisabled(payload, clearProof, applySettings, refreshFailed) {
+  clearProof();
+  try {
+    applySettings(payload);
+  } catch {
+    refreshFailed();
+  }
+}
 function boxWithin(inner, outer) {
   return inner.top >= outer.top && inner.bottom <= outer.bottom;
 }
@@ -1070,6 +1078,7 @@ function PulseSettingsPanel({ gateConfig, savedGateConfig, onSettingsPayload, on
   const [recoveryCode, setRecoveryCode] = reactExports.useState("");
   const [pending, setPending] = reactExports.useState(false);
   const [error, setError] = reactExports.useState(null);
+  const [refreshRequired, setRefreshRequired] = reactExports.useState(false);
   const cancelWait = reactExports.useRef(null);
   const [waitingFor, setWaitingFor] = reactExports.useState(null);
   const [confirmingShowCommand, setConfirmingShowCommand] = reactExports.useState(false);
@@ -1082,8 +1091,14 @@ function PulseSettingsPanel({ gateConfig, savedGateConfig, onSettingsPayload, on
     setRecoveryCode("");
     setError(null);
   }, []);
+  const finishDisable = reactExports.useCallback((payload) => {
+    presentPulseDisabled(payload, reset, onSettingsPayload, () => {
+      setRefreshRequired(true);
+      setError("Pulse is off. Reload settings to see the updated state.");
+    });
+  }, [onSettingsPayload, reset]);
   const run = reactExports.useCallback(async (action) => {
-    if (running.current) return;
+    if (running.current || refreshRequired) return;
     running.current = true;
     setPending(true);
     setError(null);
@@ -1095,21 +1110,26 @@ function PulseSettingsPanel({ gateConfig, savedGateConfig, onSettingsPayload, on
       running.current = false;
       setPending(false);
     }
-  }, []);
+  }, [refreshRequired]);
   const runWithCancel = reactExports.useCallback(
     (kind, change) => run(async () => {
       const controller = new AbortController();
       cancelWait.current = controller;
       setWaitingFor(kind);
       try {
-        onSettingsPayload(await change(controller.signal));
-        reset();
+        const payload = await change(controller.signal);
+        if (kind === "disable") {
+          finishDisable(payload);
+        } else {
+          onSettingsPayload(payload);
+          reset();
+        }
       } finally {
         cancelWait.current = null;
         setWaitingFor(null);
       }
     }),
-    [onSettingsPayload, reset, run]
+    [finishDisable, onSettingsPayload, reset, run]
   );
   const handleDisable = reactExports.useCallback(() => runWithCancel("disable", disableApprovalGatePulse), [runWithCancel]);
   const saveShowCommand = reactExports.useCallback(
@@ -1124,9 +1144,8 @@ function PulseSettingsPanel({ gateConfig, savedGateConfig, onSettingsPayload, on
     void saveShowCommand(false);
   }, [saveShowCommand]);
   const handleRecover = reactExports.useCallback(() => run(async () => {
-    onSettingsPayload(await recoverApprovalGatePulse({ approval_password: password, pulse_recovery_code: recoveryCode.trim() }));
-    reset();
-  }), [onSettingsPayload, password, recoveryCode, reset, run]);
+    finishDisable(await recoverApprovalGatePulse({ approval_password: password, pulse_recovery_code: recoveryCode.trim() }));
+  }), [finishDisable, password, recoveryCode, run]);
   const field = (label2, value, onChange) => /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "block", htmlFor: `${id2}-${label2}`, children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-xs font-medium text-slate-500", children: label2 }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(
@@ -1148,10 +1167,10 @@ function PulseSettingsPanel({ gateConfig, savedGateConfig, onSettingsPayload, on
         /* @__PURE__ */ jsxRuntimeExports.jsx(SectionLabel, { children: "Yanez Pulse" }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 max-w-xl text-xs leading-5 text-slate-500", children: "Approve in the YID app with a face scan instead of a password or authenticator code." })
       ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-4", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Tag, { tone: pulseEnabled ? "green" : "slate", children: pulseEnabled ? "Enabled" : "Not connected" }) })
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "px-4", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Tag, { tone: pulseEnabled && !refreshRequired ? "green" : "slate", children: pulseEnabled && !refreshRequired ? "Enabled" : "Not connected" }) })
     ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-3 border-t border-slate-100 bg-slate-50/50 px-4 py-3", children: [
-      !gateActive ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-xs leading-5 text-slate-500", children: wasConfigured ? "Turn on Ask for proof to manage Yanez Pulse." : "Set an approval password first, then connect Yanez Pulse to approve with a face scan." }) : pulseEnabled && step === "closed" ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+      refreshRequired ? null : !gateActive ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-xs leading-5 text-slate-500", children: wasConfigured ? "Turn on Ask for proof to manage Yanez Pulse." : "Set an approval password first, then connect Yanez Pulse to approve with a face scan." }) : pulseEnabled && step === "closed" ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-xs leading-5 text-slate-600", children: [
           "Cooldown:",
           " ",
@@ -1197,8 +1216,8 @@ function PulseSettingsPanel({ gateConfig, savedGateConfig, onSettingsPayload, on
         ] }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", onClick: () => setStep("setup"), children: "Set up Pulse" })
       ] }) : null,
-      step === "setup" ? /* @__PURE__ */ jsxRuntimeExports.jsx(PulseSetupModal, { totpEnabled, onSettingsPayload, onClose: reset }) : null,
-      step === "recover" ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-3", children: [
+      !refreshRequired && step === "setup" ? /* @__PURE__ */ jsxRuntimeExports.jsx(PulseSetupModal, { totpEnabled, onSettingsPayload, onClose: reset }) : null,
+      !refreshRequired && step === "recover" ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-3", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-xs leading-5 text-slate-600", children: "Enter your approval password and the recovery code you saved when you set up Pulse." }),
         field("Approval password", password, setPassword),
         field("Recovery code", recoveryCode, setRecoveryCode),

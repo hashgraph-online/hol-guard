@@ -1331,7 +1331,7 @@ export function SettingsWorkspace({ onApprovalGateChange, performSettingsWrite =
   }, [totpActionPassword, approvalGateTotpCode, onApprovalGateChange]);
 
   const handlePulseSettingsPayload = useCallback((payload: GuardPulseSettingsPayload) => {
-    // Confirmation can return only the committed gate when settings projection fails.
+    // A committed Pulse mutation can return only its gate when settings projection fails.
     const nextGate = "settings" in payload ? normalizeSettingsPayload(payload).settings.approval_gate : payload.approval_gate;
     if (!nextGate) return;
     setState((current) => current.kind === "ready"

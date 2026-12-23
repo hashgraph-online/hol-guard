@@ -17,3 +17,20 @@ export function presentPulseConfirmation(
   }
   return recovery;
 }
+
+
+/** Pulse is already off; close and clear the proof form even if applying settings fails. */
+export function presentPulseDisabled(
+  payload: GuardPulseSettingsPayload,
+  clearProof: () => void,
+  applySettings: (payload: GuardPulseSettingsPayload) => void,
+  refreshFailed: () => void,
+): void {
+  clearProof();
+  try {
+    applySettings(payload);
+  } catch {
+    // Do not let a stale view invite another mutation or consumed recovery code.
+    refreshFailed();
+  }
+}

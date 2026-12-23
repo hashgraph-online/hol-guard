@@ -351,3 +351,43 @@ for (const reduced of [true, false]) {
     expect(runtimeErrors).toEqual([]);
   });
 }
+
+
+// A successful mutation must stay committed even without a full settings view.
+for (const action of ["disable", "recover"] as const) {
+  for (const reduced of [true, false]) {
+    test(`Pulse off keeps committed ${action} with ${reduced ? "reduced" : "full"} settings`, async ({ page }) => {
+      const runtimeErrors: string[] = [];
+      page.on("pageerror", (error) => runtimeErrors.push(error.message));
+      const gate = { ...gatedSettingsPayload.settings.approval_gate, pulse_enabled: true, pulse_cooldown_seconds: 0 };
+      const initial = { ...gatedSettingsPayload, settings: { ...gatedSettingsPayload.settings, approval_gate: gate } };
+      const committed = { ...gate, pulse_enabled: false };
+      await mountSettingsFixture(page, initial);
+      const posts: Record<string, unknown>[] = [];
+      await page.route(`**/v1/approval-gate/pulse/${action}`, async (route) => {
+        posts.push(route.request().postDataJSON());
+        await route.fulfill({ json: reduced ? { approval_gate: committed } : {
+          ...initial, settings: { ...initial.settings, approval_gate: committed },
+        } });
+      });
+
+      await page.goto(`/settings?${DAEMON}&section=approval`);
+      await expect(page.getByRole("tabpanel", { name: "Approval gate settings" })).toBeVisible();
+      await page.getByRole("button", { name: /Approval gate/ }).click();
+      if (action === "recover") {
+        await page.getByRole("button", { name: "Lost the YID app?" }).click();
+        await page.getByLabel("Approval password", { exact: true }).fill("synthetic-password");
+        await page.getByLabel("Recovery code", { exact: true }).fill("synthetic-code");
+      }
+      await page.getByRole("button", { name: "Turn off Pulse" }).click();
+      await expect(page.getByRole("button", { name: "Set up Pulse" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Turn off Pulse" })).toHaveCount(0);
+      await expect(page.getByLabel("Recovery code", { exact: true })).toHaveCount(0);
+      expect(posts).toHaveLength(1);
+      if (action === "recover") {
+        expect(posts[0]).toMatchObject({ approval_password: "synthetic-password", pulse_recovery_code: "synthetic-code" });
+      }
+      expect(runtimeErrors).toEqual([]);
+    });
+  }
+}
