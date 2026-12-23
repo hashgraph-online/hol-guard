@@ -228,6 +228,14 @@ def test_import_scope_across_statements(tmp_path, command, severity):
     assert review_processes(tmp_path, [finding])[0].severity == severity
 
 
+def test_sibling_launcher_keeps_syntax_check_ambiguous(tmp_path):
+    path = tmp_path / "wrap.py"
+    path.write_text(GIT)
+    (tmp_path / "check.sh").write_text("python3 -c 'import ast, sys; ast.parse(open(sys.argv[1]).read())' wrap.py")
+    (tmp_path / "start.sh").write_text('python3() { custom_runner "$@"; }\n. ./check.sh\n')
+    assert not process_evidence(GIT, ".py", root=tmp_path, path=path).lines
+
+
 def test_python_dynamic_module_scope_keeps_finding_visible(tmp_path):
     path = tmp_path / "unproved.py"
     path.write_text(GIT.replace("def check", "register_observer()\ndef check"))

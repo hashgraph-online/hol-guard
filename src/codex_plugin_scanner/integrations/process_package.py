@@ -45,6 +45,8 @@ def standalone_script(root: Path, script: Path, content: str) -> bool:
         return False
     pending = [root]
     found = False
+    siblings = 0
+    relies_on_syntax_check = False
     remaining = 2 * 1024 * 1024
     entries = 512
     loader = re.compile(rb"\b(?:importlib|__import__|runpy|zipimport|sys\.modules)\b|\b(?:exec|eval)\s*\(", re.I)
@@ -79,16 +81,17 @@ def standalone_script(root: Path, script: Path, content: str) -> bool:
                     flat = data.replace(b"\\\r\n", b"").replace(b"\\\n", b"")
                     if loader.search(flat):
                         return False
-                    # A surrounding shell script can redefine the interpreter.
-                    # Only consider a standalone command in the original bytes.
-                    check = _literal_syntax_check(data.rstrip(b"\r\n")) if b"ast.parse(" in data else None
+                    siblings += 1
                     for line in flat.splitlines():
                         if b"import" in line:
-                            if check is not None:
-                                line = line[: check.end("code")]
                             start = re.search(rb"\b(?:from|import)\b", line)
                             if start and module.search(line, start.end()):
-                                return False
+                                check = _literal_syntax_check(data.rstrip(b"\r\n"))
+                                if check is None or module.search(line, start.end(), check.end("code")):
+                                    return False
+                                relies_on_syntax_check = True
     except (OSError, RuntimeError, ValueError):
         return False
-    return found
+    # Even an otherwise literal check can be sourced by another launcher
+    # that redefines Python. Decide after visiting the entire package.
+    return found and (not relies_on_syntax_check or siblings == 1)
