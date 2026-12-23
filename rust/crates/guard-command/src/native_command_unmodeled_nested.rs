@@ -12,6 +12,7 @@
 //! counts segments of the command inside, not of the text around it, so a
 //! permission the user enabled covers no segment through one (see `own`).
 
+use super::wrapped::{runs_a_wrapper, wrapped_command};
 use super::xargs::{command_index, xargs_command};
 
 /// Words a command follows in the same statement.
@@ -42,13 +43,15 @@ pub(super) fn nested_commands(text: &str) -> Vec<String> {
         // Only a stage that holds a command of its own is read apart. A plain
         // one is not: `cat run.sh | ssh web-1` alone would read as a login
         // with nobody typing.
-        found.extend(
-            stages
-                .into_iter()
-                .filter(|stage| opens_a_compound(stage) || xargs_command(stage).is_some()),
-        );
+        found.extend(stages.into_iter().filter(|stage| {
+            opens_a_compound(stage)
+                || xargs_command(stage).is_some()
+                || wrapped_command(stage).is_some()
+        }));
     } else if let Some(inside) = xargs_command(text).or_else(|| behind_an_opener(text)) {
         found.push(inside.to_owned());
+    } else if let Some(inside) = wrapped_command(text) {
+        found.push(inside);
     } else {
         found.extend(trap_action(text));
         found.extend(find_actions(text));
@@ -84,6 +87,7 @@ pub(super) fn may_hold_a_command(text: &str) -> bool {
             text[at + word.len()..]
                 .starts_with(|next: char| next.is_whitespace() || matches!(next, '"' | '\'' | '\\'))
         })
+        || runs_a_wrapper(text)
 }
 
 /// The bodies of each `<(...)` and `>(...)` outside quotes.
@@ -177,7 +181,7 @@ fn find_actions(text: &str) -> Vec<String> {
 /// The words of `text` as they are written, quotes included. A blank inside
 /// quotes or after a backslash ends no word, so `-printf ' -exec a +'` holds
 /// no `-exec` word.
-fn spelled_words(text: &str) -> Vec<&str> {
+pub(super) fn spelled_words(text: &str) -> Vec<&str> {
     let mut words = Vec::new();
     let (mut start, mut at) = (None, 0);
     while let Some(next) = text[at..].chars().next() {
