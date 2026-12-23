@@ -71,7 +71,8 @@ def test_new_tools_get_a_profile_patch_and_gate_rows(tmp_path):
     [drift] = check(repository, _lister(["navigate", "click", "read_title", "Bad Name!"]), _generate(calls))
     assert drift.new_tools == ["read_title"]
     assert drift.removed_tools == []
-    assert drift.skipped_tools == 1
+    # The reviewed release already listed that name, so it is not new.
+    assert drift.skipped_tools == 0
     assert calls == [("drift-example-driver", "example-browser", "Example driver", ["read_title"])]
     assert f"+++ b/{SOURCE}" in drift.patch
     assert '+      "name": "read_title",' in drift.patch
@@ -186,6 +187,54 @@ def test_a_driver_that_cannot_be_listed_is_reported_not_fatal(tmp_path):
     assert "no longer match their first-party profiles" not in body
 
 
+def _failing_release(failed: str, tools: list[dict]):
+    def list_tools(_package: str, version: str) -> list[dict]:
+        if version == failed:
+            raise DriftError("the server did not start")
+        return tools
+
+    return list_tools
+
+
+def test_a_reviewed_release_that_fails_does_not_hide_new_tools(tmp_path):
+    repository = _repository(tmp_path, ["navigate"])
+    lister = _failing_release("1.0.0", [_tool("navigate"), _tool("hover")])
+    [drift] = check(repository, lister, _generate([]))
+    assert drift.new_tools == ["hover"]
+    assert drift.removed_tools == [] and drift.renamed_tools == []
+    body = issue_body([drift]) or ""
+    assert "Not complete: the reviewed release was not checked: the server did not start." in body
+    assert issue_body(report_drifts(repository, _report([drift.__dict__]))) == body
+
+
+def test_a_newest_release_that_fails_does_not_hide_a_missing_reviewed_tool(tmp_path):
+    repository = _repository(tmp_path, ["navigate"])
+    lister = _failing_release("latest", [_tool("navigate"), _tool("click")])
+    [drift] = check(repository, lister, _unused)
+    assert drift.unmapped_pinned_tools == ["click"]
+    assert drift.removed_tools == []
+    assert drift.error == "the newest release was not checked: the server did not start"
+
+
+def test_a_new_name_a_profile_cannot_hold_is_drift(tmp_path):
+    repository = _repository(tmp_path, ["navigate"])
+    lister = _releases([_tool("navigate"), _tool("oldName")], [_tool("navigate"), _tool("oldName"), _tool("newName")])
+    [drift] = check(repository, lister, _unused)
+    assert drift.has_drift and drift.skipped_tools == 1
+    body = issue_body([drift]) or ""
+    assert "New tools whose names a profile cannot hold: 1" in body
+    assert "newName" not in body
+    assert issue_body(report_drifts(repository, _report([drift.__dict__]))) == body
+
+
+def test_the_scheduled_run_fails_when_no_driver_is_found(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(browser_tool_drift, "check", lambda *_args: [])
+    assert browser_tool_drift.main(["--repository", str(tmp_path), "--fail-on-drift"]) == 1
+    printed = capsys.readouterr()
+    assert "No first-party browser driver was found" in printed.err
+    assert "every tool list matches" not in printed.out
+
+
 def test_a_refused_draft_still_names_the_new_tools(tmp_path):
     repository = _repository(tmp_path, ["navigate"])
 
@@ -197,7 +246,7 @@ def test_a_refused_draft_still_names_the_new_tools(tmp_path):
     assert drift.patch == ""
     body = issue_body([drift]) or ""
     assert "`hover`" in body
-    assert "Draft unavailable: the Extension Builder refused the new tools." in body
+    assert "Not complete: draft unavailable: the Extension Builder refused the new tools." in body
 
 
 def test_tools_are_read_from_the_tools_list_answer():
@@ -309,7 +358,7 @@ def test_a_rendered_report_keeps_upstream_text_inside_code_blocks(tmp_path):
     assert "phish" not in before
     assert after.index("phish") < after.index("\n`````\n")
     assert "see `x`" not in body
-    assert "Draft unavailable: unreadable error." in body
+    assert "Not complete: unreadable error." in body
 
 
 @pytest.mark.parametrize(
@@ -322,6 +371,8 @@ def test_a_rendered_report_keeps_upstream_text_inside_code_blocks(tmp_path):
         _report([_entry(new_tools=["Bad Name!"])]),
         _report([_entry(), _entry()]),
         _report([_entry(renamed_tools=[["read_title"]])]),
+        _report([_entry(skipped_tools="1")]),
+        _report([_entry(skipped_tools=-1)]),
         _report([_entry(renamed_tools=[["read_title", "See [this](x)"]])]),
     ],
 )

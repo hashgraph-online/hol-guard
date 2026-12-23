@@ -428,6 +428,14 @@ pub fn resolve_argv_from_tokens(tokens: &[String], cwd: &Path) -> Option<Vec<Str
         resolved = which(Path::new(first).file_name()?.to_str()?, &search_path)?;
     } else if Path::new(first).is_absolute() {
         resolved = first.clone();
+    } else if first.contains('/') || (cfg!(windows) && first.contains('\\')) {
+        // A path is read from `cwd`, never searched for. It is made absolute because the probe
+        // starts the server in a folder of its own.
+        let candidate = cwd.join(first);
+        if !candidate.is_file() {
+            return None;
+        }
+        resolved = candidate.display().to_string();
     } else {
         match which(first, &search_path) {
             Some(found) => resolved = found,

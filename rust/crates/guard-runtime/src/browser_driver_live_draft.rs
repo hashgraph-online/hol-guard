@@ -10,7 +10,10 @@
 use std::fs::OpenOptions;
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{atomic::AtomicBool, Arc};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
 
 use serde_json::{json, Map, Value};
 
@@ -144,8 +147,11 @@ fn live_tools(command: &str) -> Result<Vec<Value>, Failure> {
             "Give --from-tools one plain start command, such as \"npx -y some-browser-mcp\", with no pipes or redirects.",
         )
     })?;
-    let running = Arc::new(AtomicBool::new(false));
-    let catalog = run_mcp_stdio_probe(&argv, LIST_SECONDS, None, None, None, &running);
+    let stop = Arc::new(AtomicBool::new(false));
+    let listing = Arc::new(AtomicBool::new(true));
+    stop_on_signal(&stop, &listing);
+    let catalog = run_mcp_stdio_probe(&argv, LIST_SECONDS, None, None, None, &stop);
+    listing.store(false, Ordering::Release);
     if !catalog.complete {
         // A partial list would draft a profile that silently misses tools.
         let reason = catalog.reason.unwrap_or_else(|| "incomplete".to_owned());
@@ -156,6 +162,36 @@ fn live_tools(command: &str) -> Result<Vec<Value>, Failure> {
     }
     Ok(catalog.tools)
 }
+
+/// The server runs in a process group of its own, so Ctrl-C reaches this process but not the server.
+/// While the server is listing, a stop signal cancels the probe, which then stops the server and
+/// everything it started. Afterwards the signal ends this process as usual.
+#[cfg(unix)]
+fn stop_on_signal(stop: &Arc<AtomicBool>, listing: &Arc<AtomicBool>) {
+    use nix::sys::signal::{SigSet, Signal};
+
+    let mut signals = SigSet::empty();
+    for signal in [Signal::SIGINT, Signal::SIGTERM, Signal::SIGHUP] {
+        signals.add(signal);
+    }
+    // Threads started from here inherit the mask, so only the waiting thread sees these signals.
+    if signals.thread_block().is_err() {
+        return;
+    }
+    let (stop, listing) = (Arc::clone(stop), Arc::clone(listing));
+    std::thread::spawn(move || {
+        while let Ok(signal) = signals.wait() {
+            if !listing.load(Ordering::Acquire) {
+                std::process::exit(128 + signal as i32);
+            }
+            stop.store(true, Ordering::Release);
+        }
+    });
+}
+
+/// On Windows the server is in a job object that closes with this process.
+#[cfg(not(unix))]
+fn stop_on_signal(_stop: &Arc<AtomicBool>, _listing: &Arc<AtomicBool>) {}
 
 fn draft(
     options: &Options,

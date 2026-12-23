@@ -251,6 +251,21 @@ fn skills_declared_requires_version_and_extension() {
     ));
 }
 
+#[cfg(unix)]
+#[test]
+fn a_relative_executable_is_resolved_from_the_given_folder() {
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::write(folder.path().join("server"), "#!/bin/sh\n").unwrap();
+    let argv = resolve_launch_argv("./server --stdio", folder.path()).unwrap();
+    assert!(Path::new(&argv[0]).is_absolute());
+    assert_eq!(
+        std::fs::canonicalize(&argv[0]).unwrap(),
+        std::fs::canonicalize(folder.path().join("server")).unwrap()
+    );
+    assert_eq!(argv[1], "--stdio");
+    assert!(resolve_launch_argv("./missing", folder.path()).is_none());
+}
+
 #[test]
 fn launch_argv_rejects_compound() {
     // A shell pipeline is not a single safe invocation.

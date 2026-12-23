@@ -44,7 +44,7 @@ _TOOL_LIMIT = 256
 _PATCH_LIMIT = 65536
 # Name likeness from which an old and a new tool with different arguments are called one renamed tool.
 _RENAME_LIKENESS = 0.8
-_ERROR_TEXT = re.compile(r"^[A-Za-z0-9 .,:;()_/'+=-]{0,200}$")
+_ERROR_TEXT = re.compile(r"^[A-Za-z0-9 .,:;()_/'+=-]{0,500}$")
 
 ListTools = Callable[[str, str], list[dict[str, Any]]]
 Generate = Callable[[str, str, str, list[dict[str, Any]]], dict[str, Any]]
@@ -71,7 +71,7 @@ class DriverDrift:
     @property
     def has_drift(self) -> bool:
         """The profile misses a tool of the reviewed release, or upstream added, renamed or dropped one."""
-        return bool(self.new_tools or self.removed_tools or self.unmapped_pinned_tools)
+        return bool(self.new_tools or self.removed_tools or self.unmapped_pinned_tools or self.skipped_tools)
 
 
 def _requests() -> str:
@@ -178,6 +178,11 @@ def _named(tools: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     }
 
 
+def _unusable(tools: list[dict[str, Any]]) -> set[str]:
+    """The listed names that no profile can hold, such as one with a capital letter."""
+    return {repr(tool.get("name")) for tool in tools} - {repr(name) for name in _named(tools)}
+
+
 def _arguments(tool: dict[str, Any]) -> Any:
     schema = tool.get("inputSchema")
     return schema.get("properties") or None if isinstance(schema, dict) else None
@@ -208,23 +213,35 @@ def drift_for(repository: Path, source: str, package: str, list_tools: ListTools
     """Compare a profile with the release it was reviewed against and with the newest one."""
     profile = json.loads((repository / source).read_text(encoding="utf-8"))
     drift = DriverDrift(profile["id"], package, source)
-    try:
-        pinned = _named(list_tools(package, str(profile["referenceVersion"])))
-        upstream = list_tools(package, "latest")
-    except DriftError as error:
-        drift.error = str(error)
+    # One release that does not start must not hide what the other one lists.
+    releases: dict[str, list[dict[str, Any]]] = {}
+    errors: dict[str, str] = {}
+    for release, version in (("reviewed", str(profile["referenceVersion"])), ("newest", "latest")):
+        try:
+            releases[release] = list_tools(package, version)
+        except DriftError as error:
+            errors[release] = str(error)
+    if not releases:
+        drift.error = errors["reviewed"]
         return drift
+    drift.error = "; ".join(f"the {release} release was not checked: {error}" for release, error in errors.items())
     listed = {tool.get("name") for tool in profile.get("tools", [])}
-    names = [tool.get("name") for tool in upstream]
+    pinned = _named(releases.get("reviewed", []))
+    drift.unmapped_pinned_tools = sorted(pinned.keys() - listed)
+    if "newest" not in releases:
+        return drift
+    upstream = releases["newest"]
     newest = _named(upstream)
     valid = set(newest)
-    drift.skipped_tools = len(names) - len(valid)
+    # A name a profile cannot hold is still a new tool. Only its count is reported, because the
+    # name is upstream text.
+    drift.skipped_tools = len(_unusable(upstream) - _unusable(releases.get("reviewed", [])))
     drift.new_tools = sorted(valid - listed)
-    # A profile also types tools a server lists only behind an option, so "removed" is what the
-    # reviewed release listed and the newest one does not.
-    drift.removed_tools = sorted(pinned.keys() - valid)
-    drift.renamed_tools = renames(pinned, newest)
-    drift.unmapped_pinned_tools = sorted(pinned.keys() - listed)
+    if "reviewed" in releases:
+        # A profile also types tools a server lists only behind an option, so "removed" is what the
+        # reviewed release listed and the newest one does not.
+        drift.removed_tools = sorted(pinned.keys() - valid)
+        drift.renamed_tools = renames(pinned, newest)
     if not drift.new_tools:
         return drift
     slug = profile["id"].removeprefix("browser.")
@@ -235,7 +252,7 @@ def drift_for(repository: Path, source: str, package: str, list_tools: ListTools
     try:
         draft = generate(draft_slug, server, str(profile.get("name", slug)), fresh)
     except DriftError as error:
-        drift.error = str(error)
+        drift.error = "; ".join(filter(None, [drift.error, f"draft unavailable: {error}"]))
         return drift
     added = [tool for tool in draft["tools"] if tool.get("name") in drift.new_tools]
     patched = {**profile, "tools": [*profile.get("tools", []), *added]}
@@ -298,8 +315,10 @@ def issue_body(drifts: list[DriverDrift]) -> str | None:
             lines.append(f"Missing from the profile since its reviewed release: {names}")
         if drift.removed_tools:
             lines.append("No longer listed: " + ", ".join(f"`{name}`" for name in drift.removed_tools))
+        if drift.skipped_tools:
+            lines.append(f"New tools whose names a profile cannot hold: {drift.skipped_tools}")
         if drift.error:
-            lines.append(f"Draft unavailable: {drift.error}.")
+            lines.append(f"Not complete: {drift.error}.")
         if drift.patch:
             lines += ["", "<details><summary>Profile patch</summary>", ""]
             lines += [*_fenced("diff", drift.patch.rstrip()), "", "</details>"]
@@ -366,6 +385,10 @@ def report_drifts(repository: Path, report: Any) -> list[DriverDrift]:
         drift.removed_tools = _tool_names(entry.get("removed_tools", []))
         drift.unmapped_pinned_tools = _tool_names(entry.get("unmapped_pinned_tools", []))
         drift.renamed_tools = _renamed_pairs(entry.get("renamed_tools", []))
+        skipped = entry.get("skipped_tools", 0)
+        if type(skipped) is not int or not 0 <= skipped <= _TOOL_LIMIT:
+            raise DriftError("the drift report counts skipped tools in an unknown shape")
+        drift.skipped_tools = skipped
         error = entry.get("error") or ""
         drift.error = error if isinstance(error, str) and _ERROR_TEXT.fullmatch(error) else "unreadable error"
         patch = entry.get("patch") or ""
@@ -413,6 +436,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.json:
         report = {"schema": SCHEMA, "drivers": [drift.__dict__ for drift in drifts]}
         args.json.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    if not drifts:
+        print("::error::No first-party browser driver was found to check.", file=sys.stderr)
+        return 1 if args.fail_on_drift else 0
     body = issue_body(drifts)
     if body is None:
         print("Every first-party browser driver was checked and every tool list matches.")
