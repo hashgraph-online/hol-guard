@@ -30,8 +30,9 @@ def test_runtime_cache_preserves_the_optimized_profile_and_cold_build_allowance(
     assert "CARGO_PROFILE_RELEASE_OPT_LEVEL" not in workflow["env"]
     # Cold crate-graph builds on this stack measure ~19 min on macOS (PRs read
     # the compiler cache read-only until main seeds new crates), so the macOS
-    # allowance is 25. A cold optimized Windows build measures about 30.
-    allowances = {"macos-native-runtime": 25, "windows-native-runtime": 45}
+    # allowance is 25. Windows needs room for integration tests after cold
+    # runtime and unit test builds measured at 23 and 20 minutes.
+    allowances = {"macos-native-runtime": 25, "windows-native-runtime": 65}
     for name, allowance in allowances.items():
         job = workflow["jobs"][name]
         assert job["timeout-minutes"] == allowance
@@ -77,8 +78,7 @@ def test_macos_runtime_cache_requires_all_inputs_and_trusted_main_can_save() -> 
         "Route the runtime build through the compiler cache",
         "Build the macOS native runtime",
     ):
-        step = next(step for step in steps if step.get("name") == name)
-        assert step["if"] == f"{miss} && env.HOL_GUARD_CI_FAST_NATIVE != 'true'"
+        assert next(step for step in steps if step.get("name") == name)["if"] == miss
     build = next(step for step in steps if step.get("name") == "Build the macOS native runtime")
     assert "--config" not in build["run"]
     save = next(step for step in steps if step.get("name") == "Save the macOS native runtime cache")

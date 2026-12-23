@@ -25,12 +25,12 @@ runs:
     - uses: ./.github/actions/setup-rust
       if: steps.runtime-cache.outputs.cache-hit != 'true'
     - name: Install content-addressed compiler cache
-      if: steps.runtime-cache.outputs.cache-hit != 'true' && env.HOL_GUARD_CI_FAST_NATIVE != 'true'
+      if: steps.runtime-cache.outputs.cache-hit != 'true'
       uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba
       with:
         version: v0.18.0
     - name: Route the runtime build through the compiler cache
-      if: steps.runtime-cache.outputs.cache-hit != 'true' && env.HOL_GUARD_CI_FAST_NATIVE != 'true'
+      if: steps.runtime-cache.outputs.cache-hit != 'true'
       # The rust-cache key includes the runner image's toolchains, so it misses
       # on every PR between an image rollout and the next completed main push,
       # and the macOS build then recompiles every crate (about 4 min). sccache
@@ -54,15 +54,9 @@ runs:
           echo "SCCACHE_IDLE_TIMEOUT=0"
         } >> "$GITHUB_ENV"
     - name: Build the macOS native runtime
-      if: steps.runtime-cache.outputs.cache-hit != 'true' && env.HOL_GUARD_CI_FAST_NATIVE != 'true'
+      if: steps.runtime-cache.outputs.cache-hit != 'true'
       shell: bash
       run: cargo build --manifest-path rust/Cargo.toml --locked --release -p hol-guard-runtime --bin hol-guard-runtime --timings
-    - name: Build the macOS native runtime without workspace optimization
-      if: steps.runtime-cache.outputs.cache-hit != 'true' && env.HOL_GUARD_CI_FAST_NATIVE == 'true'
-      shell: bash
-      run: |
-        python scripts/release/workspace_opt_profile.py --opt-level 0 --output "$RUNNER_TEMP/workspace-opt.toml"
-        cargo build --config "$RUNNER_TEMP/workspace-opt.toml" --manifest-path rust/Cargo.toml --locked --release -p hol-guard-runtime --bin hol-guard-runtime --timings
     - name: Save the macOS native runtime cache
       if: steps.runtime-cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
       uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830

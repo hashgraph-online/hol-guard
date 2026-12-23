@@ -30,7 +30,7 @@ runs:
       with:
         cache-key: pytest-native-command
     - name: Install content-addressed compiler cache
-      if: steps.evaluator-cache.outputs.cache-hit != 'true' && env.HOL_GUARD_CI_FAST_NATIVE != 'true'
+      if: steps.evaluator-cache.outputs.cache-hit != 'true'
       uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba
       with:
         version: v0.18.0
@@ -42,7 +42,7 @@ runs:
         echo "version=$(python3 scripts/sync_repo_version.py --check)" >> "$GITHUB_OUTPUT"
         echo "source_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
     - name: Build native command evaluators once for pytest shards
-      if: steps.evaluator-cache.outputs.cache-hit != 'true' && env.HOL_GUARD_CI_FAST_NATIVE != 'true'
+      if: steps.evaluator-cache.outputs.cache-hit != 'true'
       shell: bash
       env:
         HOL_GUARD_PACKAGE_VERSION: ${{ steps.identity.outputs.version }}
@@ -55,15 +55,6 @@ runs:
       run: |
         cargo build --manifest-path rust/Cargo.toml --locked --release -p guard-command -p hol-guard-runtime --bin guard-command-source --bin hol-guard-runtime --timings
         "$SCCACHE_PATH" --show-stats
-    - name: Build native command evaluators without workspace optimization
-      if: steps.evaluator-cache.outputs.cache-hit != 'true' && env.HOL_GUARD_CI_FAST_NATIVE == 'true'
-      shell: bash
-      env:
-        HOL_GUARD_PACKAGE_VERSION: ${{ steps.identity.outputs.version }}
-        HOL_GUARD_BUILD_SHA: ${{ steps.identity.outputs.source_sha }}
-      run: |
-        python3 scripts/release/workspace_opt_profile.py --opt-level 0 --output "$RUNNER_TEMP/workspace-opt.toml"
-        cargo build --config "$RUNNER_TEMP/workspace-opt.toml" --manifest-path rust/Cargo.toml --locked --release -p guard-command -p hol-guard-runtime --bin guard-command-source --bin hol-guard-runtime --timings
     - name: Require both executable native evaluators
       shell: bash
       run: |

@@ -144,19 +144,19 @@ def test_only_trusted_main_runs_save_executables_and_they_are_optimized() -> Non
         "&& github.ref == 'refs/heads/main'"
     )
     assert save["with"]["key"] == "${{ steps.executables.outputs.cache-primary-key }}"
-    # A pull request build is unoptimized, and never reaches the cache.
     build = _step("Build the Windows native tests")
-    assert "if ($env:HOL_GUARD_CI_FAST_NATIVE -eq 'true')" in build["run"]
+    assert "--config" not in build["run"]
+    assert build["env"]["RUSTC_WRAPPER"] == "sccache"
     assert "'READ_WRITE' || 'READ_ONLY'" in build["env"]["SCCACHE_GHA_RW_MODE"]
 
 
 def test_build_uses_the_locked_release_profile() -> None:
     for targets in native.SUITES.values():
         for target in targets:
-            command = native.cargo_command(target, ["opt.toml"])
-            assert command[:4] == ["cargo", "test", "--config", "opt.toml"]
+            command = native.cargo_command(target)
+            assert command[:2] == ["cargo", "test"]
             assert {"--locked", "--release", "--no-run", *target.build} <= set(command)
-            assert "--config" not in native.cargo_command(target, [])
+            assert "--config" not in command
 
 
 def test_built_executable_needs_exactly_one_test_binary(tmp_path: Path) -> None:

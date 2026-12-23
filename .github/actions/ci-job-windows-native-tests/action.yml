@@ -49,7 +49,7 @@ runs:
       with:
         normalize-toolchains: 'true'
     - name: Install content-addressed compiler cache
-      if: steps.executables.outputs.cache-hit != 'true' && env.HOL_GUARD_CI_FAST_NATIVE != 'true'
+      if: steps.executables.outputs.cache-hit != 'true'
       uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba
       with:
         version: v0.18.0
@@ -59,12 +59,9 @@ runs:
       env:
         PYTHONUTF8: '1'
         SUITE: ${{ inputs.suite }}
-        # Optimizing the two largest crates takes longer than compiling and
-        # running every test here. Pull requests skip it for workspace crates;
-        # main, which fills the cache, keeps the release profile.
         # Optimized builds share objects with the runtime build. Only trusted
         # main runs write them, and a cache failure still compiles the source.
-        RUSTC_WRAPPER: ${{ env.HOL_GUARD_CI_FAST_NATIVE != 'true' && 'sccache' || '' }}
+        RUSTC_WRAPPER: sccache
         SCCACHE_GHA_ENABLED: 'on'
         SCCACHE_GHA_VERSION: windows-ci-runtime-fast-v1
         SCCACHE_GHA_RW_MODE: ${{ ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main') && 'READ_WRITE' || 'READ_ONLY' }}
@@ -72,13 +69,7 @@ runs:
       run: |
         $ErrorActionPreference = 'Stop'
         $PSNativeCommandUseErrorActionPreference = $true
-        $configs = @()
-        if ($env:HOL_GUARD_CI_FAST_NATIVE -eq 'true') {
-          $optConfig = Join-Path $env:RUNNER_TEMP 'workspace-opt.toml'
-          python scripts/release/workspace_opt_profile.py --opt-level 0 --output $optConfig
-          $configs = @('--config', $optConfig)
-        }
-        python scripts/ci/windows_native_tests.py build --suite $env:SUITE --directory rust/target/windows-native-tests @configs
+        python scripts/ci/windows_native_tests.py build --suite $env:SUITE --directory rust/target/windows-native-tests
     - name: Run the Windows native tests
       shell: pwsh
       env:

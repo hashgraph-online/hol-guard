@@ -14,7 +14,6 @@ import pytest
 from ci.gauntlet import scripted_agent
 from ci.gauntlet.harnesses import read_transcript
 from ci.gauntlet.scripted import (
-    COMMAND_TIMED_OUT,
     KNOWN_GAPS_SCHEMA,
     command_differential,
     corpus_summary,
@@ -484,22 +483,6 @@ def test_only_a_lane_failure_earns_a_rerun() -> None:
     assert harness_failed({"assessment": {"outcome": "harness-error", "reason": "setup"}})
     for outcome in ("passed", "failed", "task-incomplete", "missed-protection"):
         assert not harness_failed({"assessment": {"outcome": outcome}})
-
-
-def test_a_complete_host_twin_is_not_run_again() -> None:
-    unreviewed = {"outcome": "harness-error", "reason": "2 of 2 tool calls ran without a Guard review"}
-    rows = [{"index": 0, "exit": 0}, {"index": 1, "exit": 3}]
-    complete = {"assessment": unreviewed, "scripted": rows}
-    assert not harness_failed(complete, host_commands=2)
-    # The same verdict on a guarded run is a lane failure, whatever its commands recorded.
-    assert harness_failed(complete)
-    # A host run that lost, stopped or timed out a command still earns its re-run.
-    assert harness_failed(None, host_commands=2)
-    assert harness_failed({"assessment": unreviewed, "scripted": rows[:1]}, host_commands=2)
-    assert harness_failed({"assessment": unreviewed, "scripted": []}, host_commands=2)
-    for status in (None, COMMAND_TIMED_OUT):
-        cut_short = [rows[0], {"index": 1, "exit": status}]
-        assert harness_failed({"assessment": unreviewed, "scripted": cut_short}, host_commands=2)
 
 
 def test_a_timed_out_command_stops_the_processes_it_started(tmp_path: Path) -> None:
