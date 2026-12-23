@@ -86,11 +86,10 @@ def forget_browser_sessions(store: Any) -> None:
     ordinary ``open`` case is held whenever an ``attach`` case happened to run before it.
     """
     with closing(sqlite3.connect(store.path, timeout=5)) as connection, connection:
-        known = connection.execute(
-            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'guard_browser_sessions'"
-        ).fetchone()
-        if known:
-            connection.execute("DELETE FROM guard_browser_sessions")
+        # Foreign keys are off on this connection, so the ports go first and by name.
+        for table in ("guard_browser_session_ports", "guard_browser_sessions"):
+            if connection.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (table,)).fetchone():
+                connection.execute(f"DELETE FROM {table}")
 
 
 class RetryApprovals:

@@ -5,7 +5,7 @@ import { LocalAgentProjects, type LocalSelection } from "./network-local-agent-p
 import { NetworkAppChecks, type AppChecks } from "./network-app-checks";
 import { field, label, managedAgents, useAgentPicker } from "./network-agent-picker";
 import type { AgentNetworkLocalStatus } from "./guard-api";
-import { NetworkAccessError, NetworkConsentRequired, NetworkQuoteUnspent, NetworkRunEnded, NetworkSelectionChanged, recoverNetworkIntent, linkNetworkIdentity } from "./network-enrollment-api";
+import { NetworkAccessError, NetworkAuthorizationUnavailable, NetworkConsentRequired, NetworkQuoteUnspent, NetworkRunEnded, NetworkSelectionChanged, recoverNetworkIntent, linkNetworkIdentity } from "./network-enrollment-api";
 import { ActionButton } from "./approval-center-primitives";
 import { useNameSelection, useRegistrationName } from "./network-registration-name";
 import { isDeviceRef, networkLabels } from "./network-choice-labels";
@@ -20,7 +20,7 @@ const LocalTask = lazyWorkspace("swarm-workspace", () => import("./swarm/swarm-w
 type EnrollmentProps = { selection?: LocalSelection; scope?: string; initialAgent?: string; suggestion?: string; onNavigate?: (path: string) => void; checks?: AppChecks; provisioned?: boolean; continueLabel?: string; continueMessaging?: () => void };
 export function NetworkEnrollmentPanel({ status, ...props }: EnrollmentProps & { status?: AgentNetworkLocalStatus }) {
   if (status?.enrollment_auth !== "cloud_dpop_v1") return <p role="status">Update Guard to register agents with Guard Cloud.</p>;
-  return <Enrollment key={props.scope} {...props} provisioned={status.enrollment_provisioned} networks={status.local_networks ?? []} />;
+  return <Enrollment key={props.scope} {...props} provisioned={status.enrollment_available} networks={status.local_networks ?? []} />;
 }
 
 function Enrollment({ selection, networks, initialAgent, scope, suggestion, provisioned, onNavigate, checks, continueLabel, continueMessaging }: EnrollmentProps & { networks: NonNullable<AgentNetworkLocalStatus["local_networks"]> }) {
@@ -87,6 +87,8 @@ function Enrollment({ selection, networks, initialAgent, scope, suggestion, prov
     if (reason instanceof NetworkConsentRequired) {
       setNeedsConsent(true);
       setError("Choose Clusters when you connect Guard Cloud. You’ll confirm any fee separately.");
+    } else if (reason instanceof NetworkAuthorizationUnavailable) {
+      setError("Guard Cloud couldn’t finish connecting this device. Try again in a moment. Your local Cluster is still available.");
     } else if (reason instanceof NetworkAccessError) {
       setError(reason.message);
     } else if (reason instanceof NetworkSelectionChanged) {
@@ -146,7 +148,7 @@ function Enrollment({ selection, networks, initialAgent, scope, suggestion, prov
       if (provisioned === false) return;
       const list = await roster;
       if (current() && !device && !networks.some(n => n.device_enrollment_ref && !destination)) {
-        if (!list) return setError("Guard couldn’t check Swarm sessions. Choose Refresh agents to try again.");
+        if (!list) return setError("Guard couldn’t load your connected apps. Choose Refresh agents to try again.");
         if (!requireChoice && list.sessions.length === 1) setAgent(previous => previous || list.sessions[0].ref);
       }
     }
@@ -201,7 +203,7 @@ function Enrollment({ selection, networks, initialAgent, scope, suggestion, prov
     if (version !== enrollmentVersion) return;
     setAgents(list);
     setReplacement("");
-    if (!list) setError("Guard couldn’t check Swarm sessions. Choose Refresh agents to try again.");
+    if (!list) setError("Guard couldn’t load your connected apps. Choose Refresh agents to try again.");
     else if (!list.sessions.length) setError(list.guidance + " Refresh agents when a session is running to connect without paying again.");
     else setError("The original run is unavailable. Choose a managed agent to connect to this registration without paying again.");
   }
@@ -490,7 +492,7 @@ function Enrollment({ selection, networks, initialAgent, scope, suggestion, prov
       }}>Check earlier receipt</ActionButton>}
       {error && <p role="alert" className="text-amber-900">{error}</p>}
       {saved && !connected && !locked && replacement === undefined && local === null && <div>
-        <p role="status">Guard couldn’t check Swarm sessions. Your registration is still saved.</p>
+        <p role="status">Guard couldn’t load your connected apps. Your registration is still saved.</p>
         <ActionButton type="button" variant="quiet" disabled={busy} onClick={() => void refreshRoster()}>Refresh agents</ActionButton>
       </div>}
       <div className="flex flex-wrap gap-3">
