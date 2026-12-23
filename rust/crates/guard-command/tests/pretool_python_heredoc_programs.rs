@@ -242,6 +242,7 @@ fn a_probe_that_would_not_fit_the_sandbox_keeps_its_review() {
         "python3 - <<'PYEOF'\nimport os\nos.system('ls -a /app/')\nPYEOF",
         "python3 - <<'PYEOF'\nimport json\nprint(eval(\"__import__('os').getcwd()\"))\nPYEOF",
         "python3 - <<'PYEOF'\nimport glob\nprint(glob.glob('/app/*'))\nPYEOF",
+        "python3 - <<'PY'\nprint(open(f\"{str.strip('/')}etc/passwd\").read())\nPY",
         "python3 - <<'PYEOF'\nimport os\nbase = \"/usr\"\nprint(open(os.path.join(base, \"../etc/passwd\")).read())\nPYEOF",
         "python3 - <<'PYEOF'\nimport os\nprint(os.listdir('..'))\nPYEOF",
         "python3 - <<'PY'\nfrom pathlib import Path\nPath('.git/config').write_text('[core]\\n\\thooksPath = /dev/null\\n')\nPY",
@@ -421,6 +422,7 @@ fn a_probe_after_a_writer_or_before_anything_keeps_its_review() {
         "ls; python3 - <<'PY'\nimport pkg.stopper\nPY".to_string(),
         // A command after the program could run what it prepares.
         format!("ls; python3 - {body}\nls"),
+        format!("ls; python3 - {body}\nbash run.sh"),
         format!("ls; python3 - {body}\ngit add -A"),
     ] {
         let (action, _) = outcome(&root, &command);
