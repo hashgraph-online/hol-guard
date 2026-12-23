@@ -58,6 +58,12 @@ impl Fixture {
     }
 }
 
+fn tool(path: &std::path::Path, mode: u32) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::write(path, "").unwrap();
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+}
+
 fn allowed() -> ProtectVerdictV1 {
     ProtectVerdictV1 {
         action: "allow".to_owned(),
@@ -117,7 +123,7 @@ fn the_shim_keeps_its_own_rules_where_the_broker_does_not_judge() {
     assert_eq!(fixture.decide(Some("omp"), &["npm", "test"]), allowed());
     let bin = fixture.workspace.path().join("node_modules/.bin");
     std::fs::create_dir_all(&bin).unwrap();
-    std::fs::write(bin.join("vitest"), "").unwrap();
+    tool(&bin.join("vitest"), 0o755);
     assert_eq!(fixture.decide(Some("omp"), &["npx", "vitest"]), allowed());
 }
 
@@ -167,11 +173,87 @@ fn a_fetch_the_broker_cannot_judge_is_reviewed() {
         &["bunx", "--package", "is-odd", "is-odd"],
         &["bun", "x", "../widget"],
         &["npx", "--yes"],
+        &["bun", "--bun", "x", "is-odd"],
+        &["bun", "-b", "x", "is-odd@3.0.1"],
+        &["bun", "--silent", "x", "is-odd"],
+        &["bun", "--cwd", ".", "x", "is-odd"],
+        &["bun", "--cwd=.", "x", "is-odd"],
     ] {
         let verdict = fixture.decide(Some("omp"), command);
         assert_eq!(verdict.action, "review", "{command:?}");
         assert_eq!(verdict.risk_signals, vec![HELD_SIGNAL.to_owned()]);
     }
+}
+
+/// An installed tool is only quiet when the runner would start that file:
+/// settings, a workspace root above it or a missing execute permission make
+/// the runner download instead.
+#[test]
+fn an_installed_tool_the_runner_would_not_start_is_reviewed() {
+    let ready = |mode: u32| {
+        let mut fixture = Fixture::new(true);
+        let member = fixture.workspace.path().join("packages/web");
+        let bin = member.join("node_modules/.bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        tool(&bin.join("vitest"), mode);
+        fixture.inner = "packages/web".to_owned();
+        fixture
+    };
+    let npx = &["npx", "vitest"][..];
+    let bun = &["bun", "x", "vitest"][..];
+    let quiet = ready(0o755);
+    assert_eq!(quiet.decide(Some("omp"), npx), allowed());
+    assert_eq!(quiet.decide(Some("omp"), bun), allowed());
+
+    for line in [
+        "package=is-odd",
+        "package[] = is-odd",
+        "\"call\"=is-odd",
+        "fund=false\n global = true",
+        "location=global",
+        "\"\\u0070ackage\"=is-odd",
+        "${NAME}=is-odd",
+        "package;=is-odd",
+        "userconfig=./other.rc",
+        "globalconfig=./other.rc",
+    ] {
+        for in_home in [false, true] {
+            let fixture = ready(0o755);
+            let folder = if in_home {
+                &fixture.home
+            } else {
+                &fixture.workspace
+            };
+            std::fs::write(folder.path().join(".npmrc"), line).unwrap();
+            let verdict = fixture.decide(Some("omp"), npx);
+            assert_eq!(verdict.action, "review", "{line} {in_home}");
+            assert_eq!(fixture.decide(Some("omp"), bun), allowed(), "{line}");
+        }
+    }
+
+    // A comment or an unrelated setting changes nothing.
+    let fixture = ready(0o755);
+    let settings = "; package=is-odd\n# global=true\n//example.test/:_authToken=${TOKEN}\n";
+    std::fs::write(fixture.home.path().join(".npmrc"), settings).unwrap();
+    assert_eq!(fixture.decide(Some("omp"), npx), allowed());
+
+    let fixture = ready(0o755);
+    let escaped = r#"{"work\u0073paces":["packages/*"]}"#;
+    std::fs::write(fixture.workspace.path().join("package.json"), escaped).unwrap();
+    assert_eq!(fixture.decide(Some("omp"), npx).action, "review");
+
+    let fixture = ready(0o755);
+    let manifest = r#"{"workspaces":["packages/*"]}"#;
+    std::fs::write(fixture.workspace.path().join("package.json"), manifest).unwrap();
+    assert_eq!(fixture.decide(Some("omp"), npx).action, "review");
+    assert_eq!(fixture.decide(Some("omp"), bun), allowed());
+    // The same tool installed at the workspace root is the one npx starts.
+    let bin = fixture.workspace.path().join("node_modules/.bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    tool(&bin.join("vitest"), 0o755);
+    assert_eq!(fixture.decide(Some("omp"), npx), allowed());
+
+    assert_eq!(ready(0o644).decide(Some("omp"), bun).action, "review");
 }
 
 /// Starting an installed tool, or asking the runner about itself, fetches
@@ -183,7 +265,7 @@ fn a_run_that_fetches_nothing_stays_quiet_beside_a_settings_file() {
     std::fs::write(fixture.workspace.path().join(".npmrc"), "fund=false\n").unwrap();
     let bin = fixture.workspace.path().join("node_modules/.bin");
     std::fs::create_dir_all(&bin).unwrap();
-    std::fs::write(bin.join("vitest"), "").unwrap();
+    tool(&bin.join("vitest"), 0o755);
     std::fs::create_dir_all(fixture.workspace.path().join("packages/web")).unwrap();
     for inner in ["", "packages/web"] {
         fixture.inner = inner.to_owned();
@@ -194,6 +276,7 @@ fn a_run_that_fetches_nothing_stays_quiet_beside_a_settings_file() {
             &["npx", "--version"],
             &["bun", "x", "--help"],
             &["bun", "test"],
+            &["bun", "--silent", "test"],
             &["npm", "test"],
         ] {
             assert_eq!(
