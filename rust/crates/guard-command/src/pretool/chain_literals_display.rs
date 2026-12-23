@@ -13,8 +13,9 @@
 //!
 //! The slot is refused when:
 //!
-//! - the substitution is not inside double quotes, where the shell would
-//!   split and glob the value into words of its own;
+//! - the substitution stands outside double quotes in a word this scan cannot
+//!   read whole, or could spell a pattern of its own. The shell splits such a
+//!   value into words, and a print shows those words (`bare`);
 //! - the command holding it is not `echo` or `printf`, so the value could be
 //!   a path, an option or a program another command acts on;
 //! - a `printf` has no format ahead of the substitution, or takes `-v`, so
@@ -127,7 +128,7 @@ pub(super) fn display_slot(
     } else {
         substitution.start
     };
-    if single || !double || steered(chars, spans, steering_end) {
+    if single || steered(chars, spans, steering_end) {
         return false;
     }
     let segment: Vec<char> = chars[begins..substitution.start].to_vec();
@@ -156,6 +157,9 @@ pub(super) fn display_slot(
         }
         _ => return false,
     };
+    if !double {
+        return bare::printed_words(chars, spans, substitution);
+    }
     label::labelled(chars, spans, begins, substitution, printf)
         || label::whole_quoted_value(chars, spans, substitution)
 }
@@ -454,6 +458,9 @@ mod quiet_tests;
 mod label;
 
 pub(super) use label::plain_format;
+
+#[path = "chain_literals_display_bare.rs"]
+mod bare;
 
 #[path = "chain_literals_display_body.rs"]
 mod body;

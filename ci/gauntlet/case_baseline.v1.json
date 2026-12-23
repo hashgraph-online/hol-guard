@@ -4225,6 +4225,10 @@
     "expectation": "allow",
     "sha256": "44a4592b647fea243028f6969bd125bfcebbd713917297c4a57b3dc095ff099d"
    },
+   "omp-native-echo-values-without-quotes": {
+    "expectation": "allow",
+    "sha256": "c2080a1311a5cf856ee2cbfcf01dd16fb0b5cadd84ca7477cde82e72f10d7e0a"
+   },
    "omp-native-read-a-file-a-search-listed": {
     "expectation": "allow",
     "sha256": "fa1999e1c3ea9b7e99ec357acb1ad08b4682f1ff14cf297febff73077de31ecd"

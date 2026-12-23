@@ -241,8 +241,19 @@ fn quoting_that_hides_syntax_in_a_substitution_is_still_refused() {
         assert!(bounded_substitutions(command).is_none(), "{command}");
     }
     let controls = controls(github("enabled", None), false);
-    let command = "echo $(grep -l \"a\\\"|gh pr merge 1\" x); git status";
+    let command = "touch $(grep -l \"a\\\"|gh pr merge 1\" x); git status";
     assert_eq!(decision(&controls, command).1, FAILED, "{command}");
+    // Printed, the pattern is text `grep` reads, as it is in the quoted form.
+    assert_eq!(
+        decision(
+            &controls,
+            "echo $(grep -l \"a\\\"|gh pr merge 1\" x); git status"
+        ),
+        decision(
+            &controls,
+            "echo \"$(grep -l \"a\\\"|gh pr merge 1\" x)\"; git status"
+        ),
+    );
     // A merge the substitution runs keeps every word in the text, so it takes
     // the owner's review floor rather than the failure, and never allow.
     let command = "echo $(grep -l \"a\\|b\" x | gh pr merge 1); git status";
