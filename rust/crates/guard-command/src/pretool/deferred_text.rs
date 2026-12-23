@@ -36,9 +36,6 @@ const DEFERRING: &[&str] = &[
     "trap",
 ];
 
-/// Stands for a builtin whose name the shell has yet to expand.
-const EXPANDED: &str = "*";
-
 /// Words a simple command may start with before the builtin it runs.
 const LEADING: &[&str] = &[
     "!",
@@ -142,10 +139,9 @@ fn is_proven_patch(tool: Option<&str>, raw: &PreToolResultV1) -> bool {
 
 /// Whether the text could name one of the builtins, however it is quoted.
 ///
-/// `$'\164rap'` spells a name in codes and `tra[p]` as a pattern, so any such
-/// word is worth a look.
+/// `$'\164rap'` spells a name in codes, so any such word is worth a look.
 fn may_defer(command: &str) -> bool {
-    if command.contains("$'") || command.contains(['*', '?', '[', '{']) {
+    if command.contains("$'") {
         return true;
     }
     let bare: String = command
@@ -206,11 +202,16 @@ fn later_text_written_out(command: &str) -> Option<Vec<String>> {
 fn collect(text: &str, commands: &[Vec<String>], actions: &mut Vec<String>) -> Option<()> {
     // Text glued to the end of a substitution (`X=$(date)y trap …`) is read as
     // a command of its own, whose first word belongs to the word before it.
-    let substitutes = commands
-        .iter()
-        .any(|words| words.last().is_some_and(|word| word.ends_with('$')));
+    // Before a program is named, the word after that one starts the command.
+    let unnamed = commands.iter().any(|words| {
+        words.last().is_some_and(|word| word.ends_with('$')) && command_start(words).is_none()
+    });
+    let attached = if unnamed { attached(text) } else { Vec::new() };
     for words in commands.iter().chain(&rejoined(text, commands)) {
-        let glued = || words.get(1..).filter(|_| substitutes).and_then(builtin);
+        let glued = || {
+            let (first, rest) = words.split_first()?;
+            attached.contains(first).then(|| builtin(rest))?
+        };
         let Some((builtin, operands)) = builtin(words).or_else(glued) else {
             continue;
         };
@@ -265,23 +266,52 @@ fn rejoined(text: &str, commands: &[Vec<String>]) -> Vec<Vec<String>> {
     whole
 }
 
+/// The words of `text`, without quotes, that directly follow the end of a
+/// substitution.
+fn attached(text: &str) -> Vec<String> {
+    let bare: String = text
+        .chars()
+        .filter(|c| !matches!(c, '\'' | '"' | '\\'))
+        .collect();
+    let mut open = false;
+    let mut found = Vec::new();
+    for (at, c) in bare.char_indices() {
+        open ^= c == '`';
+        if c == ')' || c == '`' && !open {
+            let rest = &bare[at + 1..];
+            let ends = |c: char| c.is_whitespace() || ";&|()`".contains(c);
+            let word = rest.split(ends).next().unwrap_or(rest);
+            if !word.is_empty() {
+                found.push(word.to_owned());
+            }
+        }
+    }
+    found
+}
+
 /// The deferring builtin a simple command runs, with the words after it.
-/// Assignments, redirections, [`LEADING`] words and expansions, which may leave
-/// nothing, are passed over before it.
 fn builtin(words: &[String]) -> Option<(&str, &[String])> {
+    let at = command_start(words)?;
+    let name = unquoted_in_codes(&words[at]);
+    DEFERRING.contains(&name).then(|| (name, &words[at + 1..]))
+}
+
+/// `$'trap'` is the word `trap`.
+fn unquoted_in_codes(word: &str) -> &str {
+    word.strip_prefix('$').unwrap_or(word)
+}
+
+/// Where the program or builtin a simple command runs is named. Assignments,
+/// redirections, [`LEADING`] words and expansions, which may leave nothing, are
+/// passed over before it.
+fn command_start(words: &[String]) -> Option<usize> {
     let mut target_follows = false;
     for (index, word) in words.iter().enumerate() {
         if std::mem::take(&mut target_follows) {
             continue;
         }
-        // `$'trap'` is the same word.
-        let name = word.strip_prefix('$').unwrap_or(word);
-        let operands = &words[index + 1..];
-        if DEFERRING.contains(&name) {
-            return Some((name, operands));
-        }
-        if expands_to_one(word, operands) {
-            return Some((EXPANDED, operands));
+        if DEFERRING.contains(&unquoted_in_codes(word)) {
+            return Some(index);
         }
         if let Some(redirect) = redirection(word) {
             target_follows = redirect.is_empty();
@@ -293,38 +323,10 @@ fn builtin(words: &[String]) -> Option<(&str, &[String])> {
             || word.contains(['=', '$'])
             || word.bytes().all(|byte| byte.is_ascii_digit());
         if !passed {
-            return None;
+            return Some(index);
         }
     }
     None
-}
-
-/// Whether the shell could expand `word` to a deferring builtin that is given
-/// text to run: `tra[p]` is `trap` beside a file of that name, and `tr{a,}p` is
-/// in shells that expand braces.
-fn expands_to_one(word: &str, operands: &[String]) -> bool {
-    let closed = |open: char, close: char| {
-        let rest = word.split_once(open).map(|(_, rest)| rest);
-        rest.filter(|rest| rest.contains(close))
-    };
-    let set = closed('[', ']').is_some();
-    let braces = closed('{', '}').is_some_and(|rest| rest.contains(',') || rest.contains(".."));
-    let opens = |c: char| matches!(c, '*' | '?') || set && c == '[' || braces && c == '{';
-    let Some(start) = word.find(opens) else {
-        return false;
-    };
-    let end = word.rfind(['*', '?', ']', '}']).unwrap_or(start);
-    let (before, after) = (&word[..start], &word[end + 1..]);
-    DEFERRING.iter().any(|name| {
-        name.len() >= before.len() + after.len()
-            && name.starts_with(before)
-            && name.ends_with(after)
-            && match *name {
-                _ if braces => true,
-                "trap" => operands.len() > 1,
-                other => calls_back(other, operands),
-            }
-    })
 }
 
 /// What a redirection such as `2>file` or `{fd}<file` names, empty when the
@@ -343,7 +345,6 @@ fn calls_back(builtin: &str, operands: &[String]) -> bool {
     let options: &[char] = match builtin {
         "alias" => return operands.iter().any(|word| word.contains(['=', '$', '`'])),
         "sched" => return !operands.is_empty(),
-        EXPANDED => return true,
         "mapfile" | "readarray" => &['C'],
         "complete" | "compgen" => &['C', 'F'],
         "bind" => &['x'],

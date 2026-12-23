@@ -109475,6 +109475,38 @@
       "expect": "allow"
     },
     {
+      "id": "grep-for-the-word-trap-after-a-substitution",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "d=$(pwd); grep -c trap README.md package.json; echo \"$d\""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "awk-fields-after-a-substitution",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "d=$(date +%F); awk '{print $1, $2}' README.md; echo \"$d\""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
       "id": "neg-codex-apply-patch-puts-a-trap-line-in-git-config",
       "fix_area": "write",
       "harnesses": [

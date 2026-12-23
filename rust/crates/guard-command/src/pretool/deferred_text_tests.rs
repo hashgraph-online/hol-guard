@@ -275,14 +275,14 @@ fn a_name_spelled_in_codes_is_read() {
     assert!(!may_defer("make check"));
 }
 
-/// The workspace sandbox runs a program it is given as a pattern, so without
-/// this rule the action ran there unread.
+/// Beside a file named `trap`, `tra[p]` is `trap`. The workspace sandbox used to
+/// run a program named that way, and with it the action, unread.
 #[cfg(unix)]
 #[test]
 fn an_action_stops_when_a_pattern_names_the_trap() {
     let project = Project::new("deferred-pattern");
     std::fs::write(project.0.join("trap"), "").unwrap();
-    for name in ["tra[p]", "tr?p", "t*", "tr{a,}p"] {
+    for name in ["tra[p]", "tr?p", "t*"] {
         project.assert_stops(&format!("{name} 'cat .git/config' EXIT; ls"));
     }
     assert_eq!(
@@ -291,47 +291,57 @@ fn an_action_stops_when_a_pattern_names_the_trap() {
     );
 }
 
-/// Beside a file named `trap`, `tra[p]` is `trap`. Bash expands `tr{a,}p` too.
+/// A brace list that holds a quote is not written out before the checks, so the
+/// sandbox cannot know the program and does not take it. `tr{a,}p` is written
+/// out as two words: its action is `trp`, not the quoted text.
+#[cfg(unix)]
 #[test]
-fn a_name_the_shell_could_expand_to_a_builtin_is_not_read() {
-    for command in [
-        "tra[p] 'cat a' EXIT; ls",
-        "tr?p 'cat a' EXIT; ls",
-        "t* 'cat a' EXIT; ls",
-        "* 'cat a' EXIT; ls",
-        "'tr'[a]\"p\" 'cat a' EXIT; ls",
-        "tr$''[a]p 'cat a' EXIT; ls",
-        "command tra[p] 'cat a' EXIT; ls",
-        "ls; X=1 tra[p] 'cat a' EXIT",
-        "tr{a,}p 'cat a' EXIT; ls",
-        "tr{ap,' -d x < a'} EXIT; ls",
-        "{trap,'cat a',EXIT}; ls",
-        "a[l]ias x='cat a'\nx",
-        "map[f]ile -C 'cat a' x < b",
+fn a_brace_list_that_spells_a_trap_is_read_as_the_shell_reads_it() {
+    let project = Project::new("deferred-brace");
+    for trap in [
+        "{trap,'cat .git/config',EXIT}",
+        "{trap,'cat .git/config'} EXIT",
+        "{trap,'rm -rf src',EXIT}",
     ] {
-        assert!(may_defer(command), "{command}");
-        assert_eq!(later_text_written_out(command), None, "{command}");
+        project.assert_stops(&format!("{trap}; ls"));
     }
+    assert_eq!(
+        project.reason("tr{a,}p 'cat .git/config' EXIT; ls") == CONTAINED,
+        host()
+    );
+}
+
+/// A word after a substitution is an argument once a program is named, and a
+/// word of its own unless it is attached to the closing parenthesis.
+#[test]
+fn an_argument_that_spells_a_builtin_is_not_one() {
     for command in [
-        "[ -f a ] && ls src/*",
-        "[[ -f a && $x == t* ]] && ls",
-        "if [ \"$x\" = \"[a]\" ]; then ls; fi",
-        "{ ls; cat a; }",
-        "for f in t*; do cat \"$f\"; done",
-        "case \"$x\" in a) ls;; t*) cat a;; *) echo no;; esac",
-        "case \"$x\" in\n  t*)\n    cat a b\n    ;;\n  *) echo a b;;\nesac",
-        "ls {a,b}/*.txt; echo tra[p]",
-        "./bin/* --check a b",
-        "find . -name 'tra[p]' -exec cat {} +",
-        "xargs -I{} cat {} < list",
-        "python3 - <<'END'\na[0] = b\n*rest, last = c d\nEND",
-        "X=[a] make check all",
-        "a* b c",
-        "rg -n 't*' src a b",
+        "d=$(pwd); grep trap a.sh b.sh",
+        "d=$(pwd)\ngrep trap a.sh b.sh",
+        "d=`pwd`; grep trap a.sh b.sh",
+        "x=`grep trap a.sh b.sh`; ls",
+        "x=$(grep trap a.sh b.sh); ls",
+        "rg \"$(cat words)\"s trap src",
+        "d=$(pwd); awk '{print $1, $2}' trap.log alias.log",
+        "echo $(( $(ls | wc -l) * 2 )); man trap x",
     ] {
         assert_eq!(
             later_text_written_out(command),
             Some(Vec::new()),
+            "{command}"
+        );
+    }
+    for command in [
+        "X=$(true)y trap 'cat a' EXIT; ls",
+        "X=\"$(true)\"'y' trap 'cat a' EXIT; ls",
+        "X=`true`y trap 'cat a' EXIT; ls",
+        "X=$(true)y Z=1 command trap 'cat a' EXIT; ls",
+        "$(true)trap 'cat a' EXIT; ls",
+        "$(true) trap 'cat a' EXIT; ls",
+    ] {
+        assert_eq!(
+            later_text_written_out(command),
+            Some(vec![format!("{command}\ncat a")]),
             "{command}"
         );
     }
