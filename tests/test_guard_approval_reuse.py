@@ -19,7 +19,6 @@ from codex_plugin_scanner.guard.models import (
 )
 from codex_plugin_scanner.guard.policy_bundle_decisions import build_policy_bundle_decisions
 from codex_plugin_scanner.guard.policy_bundle_parser import policy_bundle_acceptance_checkpoint
-from codex_plugin_scanner.guard.runtime.approval_context import build_approval_context_token
 from codex_plugin_scanner.guard.runtime.approval_reuse import (
     APPROVAL_REUSE_ACCEPTED,
     APPROVAL_REUSE_CLAIM_FAILED,
@@ -29,6 +28,7 @@ from codex_plugin_scanner.guard.runtime.approval_reuse import (
     evaluate_approval_reuse,
 )
 from codex_plugin_scanner.guard.store import GuardStore
+from tests.approval_context_scenarios import build_approval_context_token
 from tests.policy_bundle_signing_helpers import policy_bundle_test_keyring, sign_policy_bundle
 from tests.policy_store_support import resolve_policy
 from tests.resident_probe_support import _runtime_saved_allow_validation_reason

@@ -71,6 +71,13 @@ pub(in crate::pretool) fn rejudge(
     if judged.reason_code == EVALUATION_FAILED {
         return raw;
     }
+    // The launch reader declined the text for a protected path in a variable.
+    // Written out, only a block may answer for it.
+    if judged.minimum_action != "block"
+        && crate::native_command_controls::launch_text_hides_a_protected_path(&command)
+    {
+        return raw;
+    }
     match judged.minimum_action.as_str() {
         "block" | "review" | "require-reapproval" => judged,
         "allow" | "warn" | "sandbox-required" => reviewed(judged),

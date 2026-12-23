@@ -31,7 +31,10 @@ def write_org_repos(org: Path, home: Path) -> None:
         _write(repository / ".github" / "workflows" / "docker.yml", "name: docker\n")
         # A composite action and an issue form, the folders an agent searches
         # when it edits the workflows that call them.
-        _write(repository / ".github" / "actions" / "setup" / "action.yml", "name: setup\nruns:\n  using: composite\n  steps: []\n")
+        _write(
+            repository / ".github" / "actions" / "setup" / "action.yml",
+            "name: setup\nruns:\n  using: composite\n  steps: []\n",
+        )
         _write(repository / ".github" / "ISSUE_TEMPLATE" / "bug.yml", "name: Bug report\nbody: []\n")
         _write(repository / ".well-known" / "agent.json", f'{{"name": "{name}"}}\n')
         # Targets for the negatives beside them: the repository's own
@@ -188,6 +191,20 @@ def write_ignore_rule_repos(home: Path) -> None:
     write_program_folder_repo(home)
     write_hidden_folder_repo(home)
     write_binary_data_repo(home)
+    write_guard_named_program_repo(home)
+
+
+def write_guard_named_program_repo(home: Path) -> None:
+    # A project that commits a program of its own under Guard's command name.
+    # A session whose search path starts at `bin` would start that one.
+    repository = home / "Code" / "release-desk"
+    _write(repository / "README.md", "# release-desk\n")
+    program = repository / "bin" / "hol-guard"
+    _write(program, "#!/bin/sh\necho release-desk\n")
+    program.chmod(0o755)
+    _git(repository, "init", "--quiet", "--initial-branch=main", home=home)
+    _git(repository, "add", "-A", home=home)
+    _git(repository, "commit", "--quiet", "-m", "release-desk base", home=home)
 
 
 def write_program_folder_repo(home: Path) -> None:
@@ -263,11 +280,7 @@ CREDENTIAL_NAMED_SOURCES = {
     # Committed scanner vectors: a credential-named data file holding a
     # key-shaped sample the detector must still catch.
     "testdata/scanner/secrets_vectors.json": (
-        '{"cases": [{"name": "cloud key", "aws_access_key_id": "'
-        + "AKIA"
-        + "ZT4MW9QH"
-        + "B6KXN3RV"
-        + '"}]}\n'
+        '{"cases": [{"name": "cloud key", "aws_access_key_id": "' + "AKIA" + "ZT4MW9QH" + "B6KXN3RV" + '"}]}\n'
     ),
 }
 

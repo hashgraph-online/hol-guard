@@ -157,8 +157,9 @@ pub(super) fn sync(
     // Every job reads the hooks as they stood before any group was written.
     let mut results = Vec::with_capacity(contract.runtime_groups.len());
     for group in &contract.runtime_groups {
+        let argv = crate::claude_hook_fail_closed::guarded(&group.event, daemon_argv);
         let guard = handler(
-            daemon_argv,
+            &argv,
             group.timeout_seconds,
             group.status_message.as_deref(),
         )?;

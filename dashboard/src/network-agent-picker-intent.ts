@@ -1,4 +1,5 @@
-import { useLayoutEffect, useState, type RefObject } from "react";
+import { useCallback, useLayoutEffect, useState, type RefObject } from "react";
+import { focusAfterRender } from "./network-start";
 
 const PICKER_INTENT = "add-local-agent";
 
@@ -33,11 +34,10 @@ export function useClusterAgentPicker(
       .find(node => node.dataset.localApp === focus.app);
     const heading = target || workspace.current?.querySelector<HTMLElement>("[data-local-agent-title], [data-enrollment-title]");
     if (!heading) return;
-    heading.focus();
-    setFocus(null);
+    return focusAfterRender(heading, document.activeElement, () => setFocus(null));
   }, [canFocus, focus, route, workspace]);
 
-  return (target, app) => {
+  return useCallback((target: string, app?: string) => {
     if (target !== route) {
       // Navigation may load a newer dashboard document. Carry only UI intent
       // to the selected Cluster, never a registration action or its data.
@@ -46,5 +46,5 @@ export function useClusterAgentPicker(
     }
     showAgents(route);
     setFocus({ route, app });
-  };
+  }, [navigate, route, showAgents]);
 }

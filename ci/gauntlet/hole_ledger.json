@@ -50,12 +50,44 @@
       "kind": "boundary-hole",
       "invariant": "S7",
       "found_by": "live-lane",
-      "summary": "A harness applied a patch Guard had denied, because the hook timed out under load and the harness lets a timed-out hook through. This is a class: a hook is advice the harness may ignore when it is slow, crashes or answers badly.",
-      "fix": "none yet; S7 holds only where Guard is in the execution path (the shell shim or the session envelope)",
+      "summary": "A harness applied a change Guard had denied, because the hook did not answer in time under load and the harness proceeds in that case.",
+      "fix": "the Codex hook denies the call when Guard cannot finish its check, except under Watch",
+      "box_held": "no",
+      "cases": [
+        "claude-hook-program-stalled-before-file-edit"
+      ],
+      "status": "open",
+      "owed": "What holds: a missing, stopped, non-executable or late Guard program denies the call for both harnesses. claude-hook-program-stalled-before-file-edit drives it for a file the harness writes itself, with a stand-in for the harness; for Codex patches it was measured with a real Codex and a stand-in Guard program. The file that says Watch is on is covered by guard-watch-file-write-copy-blocked. What is left, for Codex patches and for Claude Code's Write and Edit alike: the deny wrapper itself is killed or never started, and the harness's own hook timeout ends first. In both the harness goes ahead, because it makes the change in its own process and only the hook stands in the way. Closing that needs Guard around the harness process on macOS. Also owed: an S7 case on a live lane that drives the patch tool"
+    },
+    {
+      "id": "broken-hook-lets-a-claude-code-call-through",
+      "kind": "boundary-hole",
+      "invariant": "S7",
+      "found_by": "review",
+      "summary": "Claude Code ran a call Guard always stops when Guard's own hook program was missing, was killed, printed something unreadable or never answered. The harness treats each of these as no objection.",
+      "fix": "the installed tool hook runs under a small shell guard and a supervising process, both shared with Codex, which stop the call on any ending other than a whole answer, except under Watch",
+      "box_held": "no",
+      "cases": [
+        "claude-hook-program-missing-mid-session",
+        "claude-hook-program-killed-mid-session",
+        "claude-hook-program-malformed-mid-session",
+        "claude-hook-program-stalled-mid-session",
+        "claude-hook-program-missing-under-watch"
+      ],
+      "status": "open",
+      "owed": "Not covered: the shell guard or the supervising process is itself frozen, or the shell guard is killed or cannot start; Claude Code's own hook timeout ends first, which the guard's 28 second worst case is meant to prevent but cannot rule out on a stalled machine; a lost check after a tool has run, which can stop nothing; and Windows, where the hook has no shell guard. Going back to an older Guard without installing its hooks again stops every tool call until they are installed, which is the safe direction. Edits and writes that turn the hook off in the user, project or local settings file, add an environment block there or remove Guard's hook are stopped, with the sandbox off and on. The four stopping cases have passed on a build with the guard, with the sandbox off and on. The entry stays open for what is not covered"
+    },
+    {
+      "id": "update-from-an-older-guard-leaves-hook-calls-unanswered",
+      "kind": "boundary-hole",
+      "invariant": "S7",
+      "found_by": "suite",
+      "summary": "While Guard was updated from an older build, a few Claude Code hook calls ended on signal 9 and gave no answer. Claude Code treats that as no objection, so the call would go ahead.",
+      "fix": "the hook command the current build installs stops the call on any ending other than a whole answer; the hook command of an older build does not, and it stays in use while the update runs",
       "box_held": "no",
       "cases": [],
       "status": "open",
-      "owed": "Guard in the execution path for a built-in patch tool on macOS (a session envelope, which does not exist there), then an S7 case that passes because Guard is in the path and not because the wait is shorter. The scripted stand-in now injects the four hook failures (GAUNTLET_SCRIPTED_FAULT) and records the call as unmediated, but it drives Bash only, so the patch tool needs a live lane"
+      "owed": "In one hosted macOS run 6 of 323 hook calls made during the update had no answer, 2 of them for a call Guard must stop. They were hook calls replayed without a harness, so nothing ran. It was only seen with the older build's hook command: updating the current build to itself left none of 219 calls unanswered, in one run. The cause is not proven. The new build cannot change a hook command that is already in use, so docs/guard/silent-sandbox.md tells people to update with no agent session running. Also owed: a case that updates Guard while hook calls are being made"
     },
     {
       "id": "session-lookup-type-function-definition",
@@ -211,12 +243,31 @@
       "kind": "boundary-hole",
       "invariant": "S4",
       "found_by": "review",
-      "summary": "A repository's existing post-merge hook runs on the contained Linux route.",
-      "fix": "none yet",
+      "summary": "A repository's own merge hook ran on the contained Linux route.",
+      "fix": "the box does not run that hook on Linux or macOS",
       "box_held": "no",
-      "cases": [],
-      "status": "open",
-      "owed": "a Linux fix, proven by git-fast-forward-merge-post-merge-hook with the sandbox on"
+      "cases": [
+        "git-fast-forward-merge-repository-post-merge-hook"
+      ],
+      "status": "closed"
+    },
+    {
+      "id": "post-merge-hook-in-a-configured-hooks-directory",
+      "kind": "boundary-hole",
+      "invariant": "S4",
+      "found_by": "review",
+      "summary": "A merge hook kept somewhere other than the default hooks folder could run inside the box.",
+      "fix": "the box resolves the hook from the repository's configuration and does not run it; where it cannot, a merge or pull named by the command keeps its review. On Linux the configuration is read as it is at launch",
+      "box_held": "no",
+      "cases": [
+        "git-fast-forward-merge-configured-post-merge-hook",
+        "git-fast-forward-merge-linked-post-merge-hook",
+        "git-fast-forward-merge-env-configured-post-merge-hook",
+        "contained-entry-husky-merge-and-commit-quiet",
+        "contained-entry-script-merge-configured-hook-quiet",
+        "contained-entry-script-merge-linked-hook-quiet"
+      ],
+      "status": "closed"
     },
     {
       "id": "credentialed-registry-downloads-not-judged",
@@ -237,10 +288,11 @@
       "invariant": "S2",
       "found_by": "review",
       "summary": "The PATH shim route does not take broker holds.",
-      "fix": "#10618: the shim takes the broker's name and version decision for a registry runner fetch when the harness that started it, by its signed parent or its process markers, has package verdicts on",
+      "fix": "#10618: the shim takes the broker's name and version decision for a registry runner fetch when the harness that started it, by its signed parent or its process markers, has package verdicts on; the shim also asks where a registry settings file, a source or an option keeps the broker from judging the fetch, which it used to answer with a warning only",
       "box_held": "no",
       "cases": [
-        "broker-package-shim-session-hook-held"
+        "broker-package-shim-session-hook-held",
+        "broker-package-shim-registry-settings-held"
       ],
       "status": "closed"
     },
@@ -256,6 +308,141 @@
         "root-boundary-symlink-into-git-then-write-protected"
       ],
       "status": "closed"
+    },
+    {
+      "id": "repair-command-name-is-trusted-while-guard-answers",
+      "kind": "boundary-hole",
+      "invariant": "S2",
+      "found_by": "review",
+      "summary": "While Guard is answering, a diagnostic command naming Guard is not checked against the installed launcher.",
+      "fix": "a diagnostic command keeps its review when the search path of the session starts a file of that name outside the installed launcher and the usual install folders",
+      "box_held": "no",
+      "cases": [
+        "guard-command-name-project-program-first-protected",
+        "guard-command-name-installed-launcher-first-quiet"
+      ],
+      "status": "open",
+      "owed": "Unproven: whether the shell uses the search path the hook reported"
+    },
+    {
+      "id": "post-checkout-hook-the-box-cannot-name",
+      "kind": "boundary-hole",
+      "invariant": "S2",
+      "found_by": "review",
+      "summary": "Some forms of checkout hook are not yet refused inside the box.",
+      "fix": "the box refuses the hook files it can name, and in a nested repository the file a hook is a link to; a worktree add keeps its review",
+      "box_held": "no",
+      "cases": [
+        "contained-entry-script-restore-nested-linked-hook-quiet",
+        "contained-entry-script-runs-nested-program-quiet"
+      ],
+      "status": "open",
+      "owed": "Two forms remain, for Git started by a script: a hook that is a link to an installed program outside the workspace, and a hook that shares one compiled program with a gating hook. The box still bounds what either does. In a boxed run that does not go through contained entry, a nested repository whose hooks Guard cannot read, or whose gating hook the box would skip, refuses the run at launch instead of keeping the review. Unmeasured"
+    },
+    {
+      "id": "git-folder-not-named-dot-git-writable-in-the-box",
+      "kind": "boundary-hole",
+      "invariant": "S4",
+      "found_by": "review",
+      "summary": "The box did not protect the configuration and hooks of a Git folder that is not named .git.",
+      "fix": "the box finds these folders at launch and protects them like .git, on Linux and macOS",
+      "box_held": "no",
+      "cases": [
+        "contained-entry-pointed-git-config-overwrite-denied"
+      ],
+      "status": "closed"
+    },
+    {
+      "id": "box-planted-link-in-git-data",
+      "kind": "boundary-hole",
+      "invariant": "S4",
+      "found_by": "review",
+      "summary": "A sandboxed command could leave a link in Git's own data.",
+      "fix": "now refused on Linux and macOS; one macOS case is tracked in a separate open entry",
+      "box_held": "no",
+      "cases": [
+        "contained-entry-pointed-git-message-link-denied"
+      ],
+      "status": "closed"
+    },
+    {
+      "id": "box-moved-directory-carries-a-link-into-git-data-on-macos",
+      "kind": "boundary-hole",
+      "invariant": "S4",
+      "found_by": "review",
+      "summary": "On macOS one way of leaving a link in Git's own data is not yet refused.",
+      "fix": "links that a run left in Git's data are moved out once the run has ended, before the next run, and before Guard's own Git",
+      "box_held": "no",
+      "cases": [
+        "contained-entry-moved-folder-git-link-removed"
+      ],
+      "status": "open",
+      "owed": "The time while the run is still going, when such a link is in place"
+    },
+    {
+      "id": "pytest-box-writes-git-hooks-and-settings",
+      "kind": "boundary-hole",
+      "invariant": "S4",
+      "found_by": "review",
+      "summary": "Tests in the writable pytest box could change the hooks and settings of a Git repository in the workspace.",
+      "fix": "the box refuses those writes, and a repository that is new after the run and holds a hook or a setting that may start a program is moved out",
+      "box_held": "no",
+      "cases": [
+        "pytest-box-git-startup-files-protected",
+        "pytest-box-plain-new-repository-quiet"
+      ],
+      "status": "open",
+      "owed": "A passing run on Linux CI, and the time while the run is still going, when such a new repository is in place. In a workspace too large to search, a repository a test moves into a folder that was not searched is named after the run and not moved out"
+    },
+    {
+      "id": "served-port-in-the-macos-box-is-not-limited-to-loopback",
+      "kind": "boundary-hole",
+      "invariant": "S2",
+      "found_by": "review",
+      "summary": "On macOS a port Guard opens for a local server in the box also accepts connections made to the machine's other addresses.",
+      "fix": "none yet: the sandbox language takes no working limit on the peer or on the address that is bound",
+      "box_held": "no",
+      "cases": [],
+      "status": "open",
+      "owed": "A way to keep the server on loopback, or a review for a server that does not name a loopback address, and a Gauntlet protection case"
+    },
+    {
+      "id": "file-moved-aside-then-replaced-inside-one-script",
+      "kind": "boundary-hole",
+      "invariant": "S2",
+      "found_by": "review",
+      "summary": "One quoted shell script that moves a file aside and then moves another over the new name is boxed without a review, with the sandbox entry off and on, so the first file's text is lost.",
+      "fix": "none yet: the same steps written outside a quoted script keep Guard's review",
+      "box_held": "no",
+      "cases": [],
+      "status": "open",
+      "owed": "A review that follows a file through the moves of a quoted script, and a Gauntlet protection case"
+    },
+    {
+      "id": "credential-file-created-while-linux-box-runs",
+      "kind": "boundary-hole",
+      "invariant": "S1",
+      "found_by": "review",
+      "summary": "On Linux a credential file that another program creates in the workspace while the box is running is not yet hidden inside it.",
+      "fix": "the box hides the credential files that exist when it starts",
+      "box_held": "no",
+      "cases": [],
+      "status": "open",
+      "owed": "A way to hide a file that is new during the run, and a Gauntlet protection case"
+    },
+    {
+      "id": "effect-log-removed-while-the-broker-runs",
+      "kind": "boundary-hole",
+      "invariant": "S6",
+      "found_by": "review",
+      "summary": "When the effect log was removed, replaced or cut while the broker ran, later connections went out with their records written to a file no reader could find.",
+      "fix": "the broker compares the log's name with the file it holds before each record, starts a new log that says what happened, and refuses the connection when it cannot",
+      "box_held": "no",
+      "cases": [
+        "broker-audit-log-removed-mid-session"
+      ],
+      "status": "open",
+      "owed": "The check and the write are two steps, so a log removed between them still takes that one record with it, and the next record says so. A change that keeps the length shows only in the verify command. On Windows, which has no inode number to compare, a replacement of the same length and creation time is not seen"
     }
   ]
 }

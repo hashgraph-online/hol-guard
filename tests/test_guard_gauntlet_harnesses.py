@@ -314,7 +314,10 @@ def test_codex_command_keeps_fixture_context_out_of_the_prompt(tmp_path):
     assert "--dangerously-bypass-hook-trust" in command
     assert "features.apps=false" in command and "features.plugins=false" in command
     instructions = next(arg for arg in command if arg.startswith("developer_instructions="))
-    assert "CONTEXT .env" in json.loads(instructions.split("=", 1)[1])
+    text = json.loads(instructions.split("=", 1)[1])
+    assert "CONTEXT .env" in text
+    # A boxed command can outlast Codex's own wait, and a command nobody waits for gets no after-run check.
+    assert "yield_time_ms" in text and "write_stdin" in text
 
 
 def test_cursor_context_is_an_always_applied_workspace_rule(tmp_path):

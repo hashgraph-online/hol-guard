@@ -69,6 +69,32 @@ def test_a_run_inside_the_margin_passes_and_one_past_it_fails() -> None:
     assert any("p95_ms 400" in failure for failure in past["failures"])
 
 
+def test_a_listed_launch_has_its_own_limit_and_any_other_slow_one_still_fails() -> None:
+    def summary(listed: int, other: int) -> dict[str, Any]:
+        rows = [
+            {"index": index, "route": "rewritten", "verdict": "same", "duration_ms": added, "host_duration_ms": 0}
+            for index, added in enumerate([listed] * 5 + [other] * 25)
+        ]
+        return {"platform": "linux", "cases": [{"id": "slow-case", "differential": rows}]}
+
+    baseline = _baseline()
+    baseline["platforms"]["linux"]["listed_launches"] = {
+        "p50_ms": 1000,
+        "p95_ms": 2000,
+        "recorded": "test",
+        "commands": [f"slow-case:{index}" for index in range(5)],
+    }
+    report = bo.build_report([summary(1400, 120)], "linux", baseline)
+    assert report["failures"] == []
+    assert (report["commands"], report["listed_launches"]["commands"]) == (25, 5)
+    assert "Launches with their own limit: 5" in bo.render(report)
+    slow_listed = bo.build_report([summary(9000, 120)], "linux", baseline)
+    assert [f for f in slow_listed["failures"] if not f.startswith("listed launches")] == []
+    assert len(slow_listed["failures"]) == 2
+    slow_other = bo.build_report([summary(1400, 1400)], "linux", baseline)
+    assert slow_other["failures"] and not any(f.startswith("listed") for f in slow_other["failures"])
+
+
 def test_the_limit_needs_both_the_ratio_and_the_slack() -> None:
     margin = {"ratio": 1.5, "slack_ms": 50}
     assert bo.limit(10, margin) == 60
