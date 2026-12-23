@@ -207,6 +207,10 @@ def test_reading_a_script_keeps_its_length_and_lines() -> None:
     (
         '"""eval(input())"""\nexec(__doc__)\n',
         'import inspect, sys\n\ndef f():\n    """eval(input())"""\n\nexec(inspect.getdoc(f))\n',
+        '"""eval(input())"""\nimport ast\nexec(ast.get_docstring(ast.parse(open(__file__).read())))\n',
+        '"""eval(input())"""\nimport ast\nexec(ast.get_docstring(ast.parse(SOURCE)))\n',
+        '"""eval(input())"""\nfrom pathlib import Path\nexec(Path(__file__).read_text().split(chr(34) * 3)[1])\n',
+        '"""eval(input())"""\nexec(__loader__.get_source(__name__).split(chr(34) * 3)[1])\n',
         'import os, sys\nos.execl(sys.executable, sys.executable, "-c", "eval(input())")\n',
         'import os, sys\nos.posix_spawn(sys.executable, [sys.executable, "-c", "eval(input())"], {})\n',
         'import asyncio\nasyncio.create_subprocess_exec("python3", "-c", "eval(input())")\n',

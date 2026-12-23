@@ -19,7 +19,9 @@ _PYTHON_TEXT_SINK_RE = re.compile(
     r"|\b(?:file|stdout|stderr)\s*="
 )
 # A file that reads its own documentation or source can run what it says.
-_READS_OWN_TEXT_RE = re.compile(r"__doc__|getdoc|getsource|doctest")
+_READS_OWN_TEXT_RE = re.compile(
+    r"__doc__|getdoc|get_docstring|getsource|get_source|doctest|open\(\s*__file__|__file__\)\s*\.read"
+)
 # Markup and legacy HTML comments follow other rules than script text.
 _MARKUP_RE = re.compile(r"</|/>|<!--|--!?>")
 _REGEX_AFTER_WORDS = frozenset(
