@@ -361,6 +361,7 @@ pub(crate) fn dispatch(
         "mark_inventory_removed" => inventory::mark_removed(connection, args),
         "list_artifact_inventory" => inventory::list_inventory(connection, args),
         "find_artifact_inventory_item" => inventory::find_inventory_item(connection, args),
+        "consumer_artifact_history" => crate::guard_store_consumer_history::history(connection, args),
         "save_artifact_capability" => inventory::save_capability(connection, args),
         "get_artifact_capability" => inventory::get_capability(connection, args),
         "upsert_provenance_cache" => inventory::upsert_provenance(connection, args),
