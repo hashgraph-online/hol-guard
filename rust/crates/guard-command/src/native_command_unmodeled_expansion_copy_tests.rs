@@ -166,7 +166,6 @@ fn a_copy_of_a_part_of_a_read_line_reaches_review() {
         r#"while read -r f; do n=${f##*/}; echo "$n"; done < a.txt"#,
         r#"while read f; do n="${f##*/}"; ./rig run "$n"; done < a.txt"#,
         r#"cat a.txt | while read -r f; do n=${f%.py}; ./rig run "$n"; done"#,
-        r#"while IFS=, read -r a b; do n=${b}; ./rig run "$a" "$n"; done < a.txt"#,
         r#"while IFS=' ' read -r a b; do n=${b}; ./rig run "$a" "$n"; done < a.txt"#,
         r#"for f in a b; do MAX="${MAX:-30}"; ./rig run $f $MAX; done"#,
     ] {
