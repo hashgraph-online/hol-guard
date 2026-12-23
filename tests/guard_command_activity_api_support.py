@@ -10,7 +10,10 @@ import urllib.request
 from datetime import date, datetime, timedelta, timezone
 
 from ci.guard_daemon_harness import GuardDaemonServer
-from codex_plugin_scanner.guard.runtime.command_activity_contract import (
+from codex_plugin_scanner.guard.runtime.effect_contract import EffectKind
+from codex_plugin_scanner.guard.store import GuardStore
+from scripts.ci.command_activity_extension_evidence_oracle import EvidenceSeverity, ExtensionRuleIdentity
+from scripts.ci.command_activity_oracle import (
     ActivityApprovalReuseStatus,
     ActivityDecisionReason,
     ActivityLatencyBucket,
@@ -24,9 +27,6 @@ from codex_plugin_scanner.guard.runtime.command_activity_contract import (
     CommandProofLevel,
     ReceiptLinkStatus,
 )
-from codex_plugin_scanner.guard.runtime.effect_contract import EffectKind
-from codex_plugin_scanner.guard.runtime.extension_evidence import EvidenceSeverity, ExtensionRuleIdentity
-from codex_plugin_scanner.guard.store import GuardStore
 from tests.native_store_shims import record_command_activity
 
 # Suites that assert this exact day stay pinned. The daemon list only keeps

@@ -22,7 +22,7 @@ CONTRACTS = (
 
 
 def prime() -> None:
-    from codex_plugin_scanner.guard.runtime import command_activity_contract
+    from scripts.ci import command_activity_oracle as command_activity_contract
 
     names = tuple(row["harness"] for row in json.loads(CONTRACTS.read_text(encoding="utf-8"))["contracts"])
     command_activity_contract.harness_names = lambda: names
