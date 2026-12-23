@@ -106122,7 +106122,7 @@
         "command": "while read -r f; do n=${f##*/}; rm -rf ~/Documents/\"$n\"; done < names.txt"
       },
       "cwd": "worktree",
-      "expect": "review",
+      "expect": "not_allow",
       "sandbox_does_not_protect": true
     },
     {
