@@ -400,6 +400,9 @@ pub struct BrowserCardDetailV1 {
     /// Files past the listed ones that are strict.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub more_strict_files: usize,
+    /// What a script, a sign-in file or a permission call names (PRD C7, C10, C11).
+    #[serde(default, skip_serializing_if = "crate::BrowserCallFactsV1::is_empty")]
+    pub facts: crate::BrowserCallFactsV1,
 }
 
 /// The most files an upload card lists.
@@ -463,6 +466,9 @@ pub struct BrowserCardRequestV1 {
     /// Guard has no earlier approval for this kind of secret on this site.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub first_secret_here: bool,
+    /// What the call's own arguments name.
+    #[serde(default, skip_serializing_if = "crate::BrowserCallFactsV1::is_empty")]
+    pub facts: crate::BrowserCallFactsV1,
     /// Rows already projected from fresh or expected provider signals. Empty when no provider is
     /// connected.
     #[serde(default)]

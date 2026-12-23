@@ -194,6 +194,8 @@ mod browser_mcp_intent;
 pub use browser_mcp_intent::*;
 mod browser_action;
 pub use browser_action::*;
+mod browser_call_facts;
+pub use browser_call_facts::*;
 mod browser_action_steps;
 pub use browser_action_steps::*;
 mod browser_secret_input;

@@ -44,9 +44,9 @@ impl RelayAuthority for ResidentRelayAuthority {
         });
         let started = self.page.started_package();
         let page = self.page.for_decide();
-        // A call allowed on the page the probe just confirmed was allowed by
-        // a site grant: the probe is only asked for then.
-        let granted_page = page
+        // The site to remember as allowed, when the answer says a site grant
+        // allowed the call: a mock or a saved secret is probed for as well.
+        let confirmed_page = page
             .filter(|page| page.confirmed)
             .map(|page| page.url.to_owned());
         let Some((message, mut request, expected)) =
@@ -95,12 +95,16 @@ impl RelayAuthority for ResidentRelayAuthority {
             };
             output = self.exchange(&guard_home, &payload);
         }
+        let mut granted_page = None;
         let verdict = match output.as_deref().and_then(reply) {
-            Some(Reply::Forward { ticket }) => ToolCallVerdict::Forward(ForwardTicket {
-                message,
-                expected,
-                evidence: Some(ticket),
-            }),
+            Some(Reply::Forward { ticket, site_grant }) => {
+                granted_page = confirmed_page.filter(|_| site_grant);
+                ToolCallVerdict::Forward(ForwardTicket {
+                    message,
+                    expected,
+                    evidence: Some(ticket),
+                })
+            }
             Some(Reply::Claim { ticket }) => ToolCallVerdict::Claim(ClaimTicket {
                 message,
                 expected,
@@ -164,7 +168,9 @@ impl RelayAuthority for ResidentRelayAuthority {
             answered = self.send_claim(&payload);
         }
         match answered.as_deref().and_then(reply) {
-            Some(Reply::Forward { ticket: evidence }) => {
+            Some(Reply::Forward {
+                ticket: evidence, ..
+            }) => {
                 let verdict = self.with_secrets(ToolCallVerdict::Forward(ForwardTicket {
                     message: ticket.message,
                     expected: ticket.expected,
@@ -382,6 +388,8 @@ pub(super) fn committed(output: &[u8]) -> Sent {
 pub(super) enum Reply {
     Forward {
         ticket: String,
+        /// A site grant allowed the call on the page Guard confirmed.
+        site_grant: bool,
     },
     Claim {
         ticket: String,
@@ -436,7 +444,10 @@ pub(super) fn reply(output: &[u8]) -> Option<Reply> {
             .map(str::to_owned)
     };
     match result.get("outcome")?.as_str()? {
-        "forward" => Some(Reply::Forward { ticket: ticket()? }),
+        "forward" => Some(Reply::Forward {
+            ticket: ticket()?,
+            site_grant: result.get("site_grant").and_then(Value::as_bool) == Some(true),
+        }),
         "claim" => Some(Reply::Claim { ticket: ticket()? }),
         "evaluate" => Some(Reply::Evaluate { ticket: ticket() }),
         "elicit" => Some(Reply::Elicit {
