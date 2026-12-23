@@ -11,26 +11,31 @@ use super::{lowercase, normalize_option_token, python_trim};
 /// The arguments a program receives, without the shell's own words.
 ///
 /// The parser keeps a stream join such as `2>&1` and an escaped line break among
-/// the arguments, where each would count as an operand. A quote or an escape
-/// turns the text of a join into a real argument, so one such word keeps every
-/// join. A blank line in front of a word names no option or operand, whoever
-/// wrote it.
+/// the arguments, where each would count as an operand. Only a join written with
+/// a quote or an escape is a real argument. A blank line in front of a word names
+/// no option or operand, whoever wrote it.
 pub(crate) fn received_arguments(segment: &CommandSegmentV1) -> Cow<'_, [String]> {
-    let breaks = segment.arguments.iter().any(|word| word.starts_with('\n'));
-    let joins = segment
-        .arguments
-        .iter()
-        .any(|word| joins_streams(unbroken(word)))
-        && !writes_a_join_as_text(&segment.text);
-    if !breaks && !joins {
+    let words = || segment.arguments.iter().map(|word| unbroken(word));
+    let joins = words().filter(|word| joins_streams(word)).count();
+    if joins == 0 && !segment.arguments.iter().any(|word| word.starts_with('\n')) {
         return Cow::Borrowed(&segment.arguments);
     }
-    segment
-        .arguments
-        .iter()
-        .filter(|word| word.is_empty() || !unbroken(word).is_empty())
-        .map(|word| unbroken(word).to_owned())
-        .filter(|word| !joins || !joins_streams(word))
+    // A text whose words do not line up with the arguments proves no join real.
+    let mut written = joins_written_as_text(&segment.text);
+    if written.len() != joins {
+        written.clear();
+    }
+    let mut written = written.into_iter();
+    words()
+        .zip(&segment.arguments)
+        .filter(|(word, original)| {
+            if joins_streams(word) {
+                written.next().unwrap_or(false)
+            } else {
+                !word.is_empty() || original.is_empty()
+            }
+        })
+        .map(|(word, _)| word.to_owned())
         .collect::<Vec<_>>()
         .into()
 }
@@ -47,11 +52,16 @@ fn joins_streams(word: &str) -> bool {
         })
 }
 
-/// Whether a quoted or escaped word reads as a stream join. Substitutions and
-/// `$'...'` strings are not followed, so either one counts as such a word.
-fn writes_a_join_as_text(source: &str) -> bool {
-    if source.contains(['`', '(']) || source.contains("$'") || source.contains("$\"") {
-        return true;
+/// Each word that reads as a stream join, in order, and whether a quote or an
+/// escape makes it text. Substitutions and `$'...'` strings are not followed, so
+/// a source with one reports no word.
+fn joins_written_as_text(source: &str) -> Vec<bool> {
+    let mut found = Vec::new();
+    if ["`", "$(", "$'"]
+        .iter()
+        .any(|marker| source.contains(marker))
+    {
+        return found;
     }
     let (mut word, mut literal, mut quote) = (String::new(), false, None);
     let mut characters = source.chars();
@@ -68,8 +78,8 @@ fn writes_a_join_as_text(source: &str) -> bool {
                 }
             },
             (None, space) if space.is_whitespace() => {
-                if literal && joins_streams(&word) {
-                    return true;
+                if joins_streams(&word) {
+                    found.push(literal);
                 }
                 word.clear();
                 literal = false;
@@ -77,7 +87,10 @@ fn writes_a_join_as_text(source: &str) -> bool {
             (_, other) => word.push(other),
         }
     }
-    literal && joins_streams(&word)
+    if joins_streams(&word) {
+        found.push(literal);
+    }
+    found
 }
 
 pub(crate) fn leading_flags_and_operands<'a>(

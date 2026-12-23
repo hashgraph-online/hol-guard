@@ -469,6 +469,7 @@ fn a_stream_duplication_is_not_an_operand() {
         ("deploy --list 2>&1 | head -5", vec![0]),
         ("deploy '--list' 2>&1", vec![0]),
         ("MODE='a b' deploy --list 2>&1", vec![0]),
+        ("MODE='(a)' deploy --list 2>&1", vec![0]),
         ("deploy --list \\\n  2>&1", vec![0]),
         ("deploy \\\n--list", vec![0]),
         ("deploy --list \\\n  app", vec![]),

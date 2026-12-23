@@ -27,6 +27,8 @@ fn a_login_with_its_own_settings_names_its_rule() {
         "ssh -F ssh.conf -O check web-1",
         "ssh -F ssh.conf web-1 2>/dev/null",
         "ssh -F ssh.conf web-1 2>&1",
+        "ssh -F 'config(a).conf' web-1 2>&1",
+        "ssh -E '2>&1' -F ssh.conf web-1 2>&1",
         "ssh -F ssh.conf \\\n  web-1",
         "ssh -F \\\n  ssh.conf \\\n  web-1 \\\n  2>&1",
         "ssh -F 'ssh.conf' web-1 2>&1 | head -5",
