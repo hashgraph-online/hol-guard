@@ -116,6 +116,12 @@ pub fn as_mcp_payload(payload: &Value) -> Option<Value> {
 
 /// The browser call one command line makes.
 pub fn read_command(command: &str) -> Option<CliBrowserCall> {
+    read_command_on(command, cfg!(windows))
+}
+
+/// The caller cannot currently prove a POSIX shell on Windows. Do not convert
+/// syntax whose words or command boundaries can differ in CMD into browser calls.
+fn read_command_on(command: &str, cmd_may_run: bool) -> Option<CliBrowserCall> {
     // The name check is cheap and turns away every other command before any parsing.
     if !["playwright", "agent-browser"]
         .iter()
@@ -123,6 +129,8 @@ pub fn read_command(command: &str) -> Option<CliBrowserCall> {
         || !crate::command_pattern_allow::is_simple_command(command)
         || shell_would_expand(command)
         || cmd_would_expand(command)
+        || cmd_may_run
+            && command.contains(['%', '!', '^', '&', '|', '<', '>', '(', ')', '\'', '\\'])
     {
         return None;
     }
@@ -268,6 +276,15 @@ impl Words {
             .all(|(name, _)| switches.contains(&name.as_str()) || valued.contains(&name.as_str()))
     }
 
+    /// Whether multiple spellings of the same option were provided.
+    fn repeated(&self, names: &[&str]) -> bool {
+        self.options
+            .iter()
+            .filter(|(name, _)| names.contains(&name.as_str()))
+            .count()
+            > 1
+    }
+
     /// Takes the last value of an option out, with every other use of it.
     fn take(&mut self, names: &[&str]) -> Option<String> {
         let mut taken = None;
@@ -328,6 +345,11 @@ fn plain_output(path: &str) -> bool {
         && path.split('/').enumerate().all(|(index, part)| {
             (index == 0 && part == ".") || (!part.is_empty() && !part.starts_with(['.', '~']))
         })
+}
+
+/// A sign-in export must name a single plain file, not a directory path.
+fn plain_sign_in_output(path: &str) -> bool {
+    !path.contains('/') && plain_output(path)
 }
 
 #[cfg(test)]

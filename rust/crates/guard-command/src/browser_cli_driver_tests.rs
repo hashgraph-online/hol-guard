@@ -1,9 +1,11 @@
-use super::{as_mcp_payload, cli_browser_call, read_command, CliDriver, CliLaunch};
+use super::{
+    as_mcp_payload, cli_browser_call, read_command, read_command_on, CliDriver, CliLaunch,
+};
 use serde_json::{json, Value};
 
 /// The tool a command reads as, without its `browser_` prefix, and its arguments.
 fn read(command: &str) -> Option<(&'static str, Value)> {
-    read_command(command).map(|call| {
+    read_command_on(command, false).map(|call| {
         (
             &call.tool["browser_".len()..],
             Value::Object(call.arguments),
@@ -180,6 +182,29 @@ fn a_percent_encoded_address_is_still_read() {
 }
 
 #[test]
+fn cmd_ambiguous_commands_keep_their_shell_review() {
+    for command in [
+        "playwright-cli open 'https://example.test/a&b'",
+        "playwright-cli open \"https://example.test/a&b\"",
+        "playwright-cli open https://example.test/a%20b",
+        "playwright-cli open 'https://example.test/a'",
+        "npx playwright@^1.50 cli click e3",
+    ] {
+        assert!(read_command_on(command, false).is_some(), "{command}");
+        assert!(read_command_on(command, true).is_none(), "{command}");
+        if cfg!(windows) {
+            assert!(read_command(command).is_none(), "{command}");
+        }
+    }
+    for command in [
+        "playwright-cli click e3",
+        "agent-browser open https://example.test",
+    ] {
+        assert!(read_command_on(command, true).is_some(), "{command}");
+    }
+}
+
+#[test]
 fn a_package_runner_starts_the_same_driver() {
     for start in [
         "playwright-cli",
@@ -189,13 +214,69 @@ fn a_package_runner_starts_the_same_driver() {
         "npx @playwright/cli@0.1.2-beta.1",
         "npx playwright@^1.50 cli",
     ] {
-        let call = read_command(&format!("{start} -s=shop click e3")).expect(start);
+        let call = read_command_on(&format!("{start} -s=shop click e3"), false).expect(start);
         assert_eq!(call.driver, CliDriver::PlaywrightCli, "{start}");
         assert_eq!(call.session.as_deref(), Some("shop"), "{start}");
     }
     let call = read_command("npx agent-browser --session shop click @e3").unwrap();
     assert_eq!(call.driver, CliDriver::AgentBrowser);
     assert_eq!(call.session.as_deref(), Some("shop"));
+}
+
+#[test]
+fn repeated_session_selectors_keep_their_shell_review() {
+    for command in [
+        "playwright-cli -s alpha click e3 --session beta",
+        "playwright-cli --session beta -s alpha click e3",
+        "playwright-cli -s alpha -s alpha click e3",
+        "playwright-cli --session=alpha click e3 --session=beta",
+        "agent-browser --session alpha click @e1 --session beta",
+        "agent-browser --namespace alpha --namespace beta click @e1",
+    ] {
+        assert!(read_command_on(command, false).is_none(), "{command}");
+    }
+    for (command, session) in [
+        ("playwright-cli -s alpha click e3", "alpha"),
+        ("playwright-cli --session=beta click e3", "beta"),
+        ("agent-browser --session alpha click @e1", "alpha"),
+        (
+            "agent-browser --namespace tenant --session alpha click @e1",
+            "tenant/alpha",
+        ),
+    ] {
+        assert_eq!(
+            read_command_on(command, false)
+                .expect(command)
+                .session
+                .as_deref(),
+            Some(session),
+            "{command}"
+        );
+    }
+}
+
+#[test]
+fn sign_in_saves_need_one_plain_filename_but_loads_keep_their_paths() {
+    for command in [
+        "playwright-cli state-save auth/state.json",
+        "playwright-cli state-save ./auth.json",
+        "playwright-cli state-save",
+        "agent-browser state save auth/state.json",
+        "agent-browser state save ./auth.json",
+        "agent-browser state save",
+    ] {
+        assert!(read_command_on(command, false).is_none(), "{command}");
+    }
+    for command in [
+        "playwright-cli state-save auth.json",
+        "agent-browser state save auth.json",
+        "playwright-cli state-load auth/state.json",
+        "agent-browser state load auth/state.json",
+        "agent-browser screenshot captures/page.png",
+        "agent-browser pdf captures/report.pdf",
+    ] {
+        assert!(read_command_on(command, false).is_some(), "{command}");
+    }
 }
 
 #[test]
