@@ -10,7 +10,6 @@ import pytest
 
 from tests.support.ci_workflow import composite_action_steps, load_ci_workflow
 
-OPTIMIZED = "env.HOL_GUARD_CI_FAST_NATIVE != 'true'"
 MISS = "steps.evaluator-cache.outputs.cache-hit != 'true'"
 TRUSTED_MAIN = (
     "(github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'"
@@ -62,13 +61,11 @@ def test_linux_cache_skips_only_compilation_and_always_verifies_current_sources(
     assert save["if"] == WRITE
     assert save["with"]["key"] == "${{ steps.evaluator-cache.outputs.cache-primary-key }}"
     for step in steps:
-        if step.get("uses") == "./.github/actions/setup-rust":
-            assert step["if"] == MISS
-        if step.get("name") in {
+        if step.get("uses") == "./.github/actions/setup-rust" or step.get("name") in {
             "Install content-addressed compiler cache",
             "Build native command evaluators once for pytest shards",
         }:
-            assert step["if"] == f"{MISS} && {OPTIMIZED}"
+            assert step["if"] == MISS
     stage = next(step for step in steps if step.get("name") == "Stage native build trust bindings")
     binaries = next(step for step in steps if step.get("name") == "Require both executable native evaluators")
     verify = next(
@@ -140,7 +137,7 @@ def test_platform_cache_tracks_compiler_inputs_not_unrelated_workflow_edits(plat
         "-p hol-guard-runtime --bin hol-guard-runtime --timings"
     )
     assert build["run"].splitlines()[-1] == command
-    assert build["if"] == f"{miss} && {OPTIMIZED}"
+    assert build["if"] == miss
     assert "if" not in upload  # Runtime delivery remains mandatory even on exact cache hits.
     assert upload["with"]["if-no-files-found"] == "error"
     assert not any(step.get("continue-on-error", False) for step in (build, upload, timings))

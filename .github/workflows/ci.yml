@@ -21,11 +21,6 @@ env:
   # stay on the critical path budget; this does not change program behavior.
   CARGO_PROFILE_RELEASE_LTO: "false"
   CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
-  # Optimizing the two largest crates is most of a pull request's wait. When no
-  # exact optimized build is cached, pull requests compile workspace crates
-  # unoptimized and never save the result. Main and the Release Please pull
-  # request keep the optimized build, so one still has to pass before a release.
-  HOL_GUARD_CI_FAST_NATIVE: ${{ github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release-please--') }}
   # Balance the complete suite across parallel runners. Keep this independent
   # of a fixed organization-wide runner count; scheduling capacity can change.
   CI_PYTEST_COVERAGE_SHARDS: "128"
@@ -210,6 +205,13 @@ jobs:
     # A cold, single-job build can spend 15 minutes on dependencies alone.
     # Keep the runtime library and test binary serialized to bound peak memory.
     timeout-minutes: 40
+    env:
+      # Optimizing the two largest crates is most of this build. When no exact
+      # archive is cached, ordinary pull requests skip that and never save the
+      # result. Main and the Release Please pull request keep the optimized
+      # tests, so those still have to pass before a release. The runtime that
+      # other jobs install and time is always optimized.
+      HOL_GUARD_CI_FAST_NATIVE: ${{ github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release-please--') }}
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
@@ -1106,13 +1108,7 @@ jobs:
           HOL_GUARD_BUNDLE_ASSET_OUTPUT="$PWD/dashboard-integration-wheel/release-assets" \
             HOL_GUARD_BUNDLE_SOURCE_SHA="$SOURCE_SHA" uv build --wheel --out-dir "$work/pure"
           test -n "$(find dashboard-integration-wheel/release-assets -type f -print -quit)"
-          # Only an unoptimized pull-request runtime may exceed the published size.
-          size_limit=()
-          if [[ "$HOL_GUARD_CI_FAST_NATIVE" == "true" ]]; then
-            size_limit=(--max-runtime-bytes $((512 * 1024 * 1024)))
-          fi
           uv run --no-sync python scripts/build_native_hol_guard_wheel.py \
-            "${size_limit[@]}" \
             --wheel "$work/pure/hol_guard-${VERSION}-py3-none-any.whl" \
             --runtime "$runtime" \
             --output-dir dashboard-integration-wheel \
@@ -2032,6 +2028,8 @@ jobs:
     # Main compiles these tests optimized; pull requests reuse that build or
     # compile without workspace optimization.
     timeout-minutes: 65
+    env:
+      HOL_GUARD_CI_FAST_NATIVE: ${{ github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release-please--') }}
     strategy:
       fail-fast: false
       matrix:

@@ -24,7 +24,7 @@ def test_windows_runtime_cache_miss_still_builds_the_exact_release_binary() -> N
     # Installer integrity errors fail closed; only post-install readiness can fall back.
     assert not cache.get("continue-on-error", False)
     assert rust["with"] == {"normalize-toolchains": "true"}
-    assert build["if"] == f"{miss} && env.HOL_GUARD_CI_FAST_NATIVE != 'true'"
+    assert build["if"] == miss
     assert cache["uses"] == "mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba"
     assert cache["with"]["version"] == "v0.18.0"
     assert not any(step.get("continue-on-error", False) for step in (cache, build, upload))
