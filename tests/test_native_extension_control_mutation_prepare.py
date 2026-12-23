@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -30,10 +31,14 @@ HASH = "3" * 64
 
 
 def _status(current=True, available=True):
+    path = Path(__file__).resolve()
+    metadata = path.stat()
+    identity = SimpleNamespace(path=path, size=metadata.st_size, mtime_ns=metadata.st_mtime_ns)
     return SimpleNamespace(
         available=available,
         compatible=available,
-        identity=object() if available else None,
+        identity=identity if available else None,
+        manifest=None,
         capabilities=SimpleNamespace(
             features=(old.EXTENSION_CONTROL_FEATURE, bridge.MUTATION_PREPARE_FEATURE)
             if current
@@ -157,7 +162,7 @@ def test_unavailable_runtime_never_uses_old_operations(monkeypatch):
     requests = resident_answers(monkeypatch, lambda request: None)
     with pytest.raises(old.NativeExtensionControlError):
         _ask()
-    assert [r["query"]["kind"] for r in requests] == ["mutation_prepare"]
+    assert requests == []
 
 
 def test_out_of_range_revision_keeps_original_pre_digest_refusal_order(monkeypatch):
@@ -280,3 +285,87 @@ def exercise_real_prepare_and_proof(tmp_path, monkeypatch, *, expected_current):
 
 def test_real_current_prepare_and_proof(native_hook_force, tmp_path, monkeypatch):
     exercise_real_prepare_and_proof(tmp_path, monkeypatch, expected_current=True)
+
+
+def test_combined_transport_keeps_capability_probe_identity_when_ambient_selection_changes(monkeypatch):
+    from codex_plugin_scanner.guard import native_daemon_route as route
+    from codex_plugin_scanner.guard import native_resident_decision as shared
+
+    selected = _status()
+    replacement = _status(current=False)
+    monkeypatch.setattr(bridge, "native_runtime_status", lambda: selected)
+    requests = resident_answers(
+        monkeypatch,
+        lambda request: bound_reply(
+            request,
+            {
+                "kind": "mutation_prepare",
+                "refusal": None,
+                "layers": [old._layer_wire(CANONICAL[0])],
+                "digest": HASH,
+            },
+        ),
+    )
+    original = route._resident_request
+    observed = []
+
+    def observe(**kwargs):
+        observed.append((kwargs["status"], kwargs["required_feature"]))
+        return original(**kwargs)
+
+    # Ambient lookup would now select a different old peer. This lookup
+    # must never be used for a request pinned by the feature check.
+    monkeypatch.setattr(shared, "native_runtime_status", lambda: replacement)
+    monkeypatch.setattr(route, "_resident_request", observe)
+    assert _ask().canonical_digest == HASH
+    assert len(requests) == 1 and len(observed) == 1
+    assert observed[0][0] is selected
+    assert observed[0][1] == bridge.MUTATION_PREPARE_FEATURE
+
+
+@pytest.mark.parametrize("check", ["_status_binary_unchanged", "_scoped_manifest_still_valid"])
+def test_changed_selected_identity_refuses_without_reselecting_or_retrying(monkeypatch, check):
+    from codex_plugin_scanner.guard import native_daemon_route as route
+    from codex_plugin_scanner.guard import native_resident_decision as shared
+
+    selected = _status()
+    monkeypatch.setattr(bridge, "native_runtime_status", lambda: selected)
+    requests = resident_answers(monkeypatch, lambda request: pytest.fail("stale runtime dispatched"))
+    monkeypatch.setattr(shared, "native_runtime_status", lambda: pytest.fail("selected runtime must not be replaced"))
+    monkeypatch.setattr(route, check, lambda status: False)
+    with pytest.raises(old.NativeExtensionControlError, match="native_extension_control_unavailable"):
+        _ask()
+    assert requests == []
+
+
+def test_verified_old_path_does_not_pin_existing_two_call_transport(monkeypatch):
+    from codex_plugin_scanner.guard import native_daemon_route as route
+    from codex_plugin_scanner.guard import native_resident_decision as shared
+
+    selected = _status(current=False)
+    replacement = _status()
+    monkeypatch.setattr(bridge, "native_runtime_status", lambda: selected)
+
+    def answer(request):
+        if request["query"]["kind"] == "mutation_validate":
+            return bound_reply(
+                request, {"kind": "mutation_validate", "refusal": None, "layers": [old._layer_wire(CANONICAL[0])]}
+            )
+        return bound_reply(request, {"kind": "mutation_digest", "digest": HASH})
+
+    requests = resident_answers(monkeypatch, answer)
+    original = route._resident_request
+    observed = []
+
+    def observe(**kwargs):
+        observed.append(kwargs["status"])
+        return original(**kwargs)
+
+    monkeypatch.setattr(shared, "native_runtime_status", lambda: replacement)
+    monkeypatch.setattr(route, "_resident_request", observe)
+    monkeypatch.setattr(
+        route, "_status_binary_unchanged", lambda status: pytest.fail("legacy call changed its ambient semantics")
+    )
+    assert _ask().canonical_digest == HASH
+    assert [r["query"]["kind"] for r in requests] == ["mutation_validate", "mutation_digest"]
+    assert len(observed) == 2 and all(status is replacement for status in observed)

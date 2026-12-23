@@ -127,6 +127,7 @@ def prepare_mutation(
             payload, layers, (previous_revision, requested_catalog_digest, actor_id, idempotency_key, nonce)
         ),
         operation=_MUTATION_PREPARE_OPERATION,
+        selected_status=status,
     )
 
 

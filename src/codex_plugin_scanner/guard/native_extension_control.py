@@ -37,6 +37,7 @@ from .runtime.extension_control_limits import MAX_CONTROL_LAYERS
 from .runtime.extension_trust import trust_class_for
 
 if TYPE_CHECKING:
+    from .native_runtime import NativeRuntimeStatus
     from .runtime.command_extensions import CommandSafetyExtensionRegistry
 
 EXTENSION_CONTROL_FEATURE: Final = "extension-control-v1"
@@ -394,6 +395,7 @@ def _ask(
     parse: Callable[[dict[str, Any]], Any],
     *,
     operation: ResidentOperation = _OPERATION,
+    selected_status: NativeRuntimeStatus | None = None,
 ) -> Any:
     """Ask the resident; ``parse`` runs inside payload validation so a bad payload counts against its health."""
 
@@ -410,6 +412,7 @@ def _ask(
         operation=operation,
         max_request_bytes=_MAX_REQUEST_BYTES,
         slots=_SLOTS,
+        **({"selected_status": selected_status} if selected_status is not None else {}),
     )
     return parsed[0]
 
