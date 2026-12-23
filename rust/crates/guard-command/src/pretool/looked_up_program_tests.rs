@@ -1,4 +1,7 @@
-use super::{strictness_of, with_lookups, Read};
+use super::{rejudge, strictness_of, with_lookups, Read, EVALUATION_FAILED};
+use crate::pretool::PathContext;
+use guard_contracts::PreToolResultV1;
+use serde_json::{json, Value};
 
 #[test]
 fn a_lookup_reads_as_the_name_it_looks_up() {
@@ -83,6 +86,100 @@ fn the_stricter_of_two_programs_is_the_answer() {
         assert!(
             strictness_of(weaker.0, weaker.1) < strictness_of(stricter.0, stricter.1),
             "{weaker:?} {stricter:?}"
+        );
+    }
+}
+
+const GENERAL: &str = "native_command_review_required";
+const SENSITIVE: &str = "native_sensitive_file_access";
+const CONTAINED: &str = "native_workspace_containment_required";
+
+fn payload(command: &str) -> Value {
+    json!({"tool_name": "Bash", "tool_input": {"command": command}})
+}
+
+/// Any verdict at all, given the action and the reason a test needs.
+fn verdict(action: &str, reason: &str) -> PreToolResultV1 {
+    let mut result = crate::pretool::evaluate_pre_tool_envelope_with_context(
+        "claude-code",
+        "PreToolUse",
+        &payload("true"),
+        None,
+        None,
+        None,
+        None,
+    );
+    result.minimum_action = action.into();
+    result.policy_action = action.into();
+    result.reason_code = reason.into();
+    result
+}
+
+/// The answer for a lookup that may find `python3` or `python`, when the raw
+/// text and each named program have the given verdicts.
+fn settled(raw: (&str, &str), first: (&str, &str), fallback: (&str, &str)) -> (String, String) {
+    let command = "P=$(which python3 || which python); $P tools/a.py";
+    let judged = rejudge(
+        verdict(raw.0, raw.1),
+        &payload(command),
+        PathContext::default(),
+        |payload| {
+            let text = payload["tool_input"]["command"].as_str().unwrap();
+            let (action, reason) = match text {
+                "P=python3; $P tools/a.py" => first,
+                "P=python; $P tools/a.py" => fallback,
+                _ => ("block", EVALUATION_FAILED),
+            };
+            verdict(action, reason)
+        },
+    );
+    (judged.minimum_action, judged.reason_code)
+}
+
+#[test]
+fn a_sandboxed_program_beside_one_that_asks_keeps_the_refusal() {
+    let refused = ("block", EVALUATION_FAILED);
+    let contained = ("sandbox-required", CONTAINED);
+    for asks in [
+        ("review", GENERAL),
+        ("review", SENSITIVE),
+        ("require-reapproval", GENERAL),
+    ] {
+        for (first, fallback) in [(asks, contained), (contained, asks)] {
+            assert_eq!(
+                settled(refused, first, fallback),
+                (refused.0.into(), refused.1.into()),
+                "{first:?} {fallback:?}"
+            );
+        }
+        assert_eq!(
+            settled(refused, asks, asks),
+            (asks.0.into(), asks.1.into()),
+            "{asks:?}"
+        );
+    }
+}
+
+#[test]
+fn a_review_takes_the_stricter_answer_of_a_named_program() {
+    let general = ("review", GENERAL);
+    let sensitive = ("review", SENSITIVE);
+    let fresh = ("require-reapproval", GENERAL);
+    for (raw, first, fallback, wanted) in [
+        (general, fresh, general, fresh),
+        (general, general, fresh, fresh),
+        (general, sensitive, general, sensitive),
+        (general, fresh, ("block", EVALUATION_FAILED), fresh),
+        // Nothing the named programs say makes a review weaker.
+        (general, ("allow", GENERAL), ("allow", GENERAL), general),
+        (general, ("sandbox-required", CONTAINED), general, general),
+        (sensitive, general, general, sensitive),
+        (fresh, sensitive, general, fresh),
+    ] {
+        assert_eq!(
+            settled(raw, first, fallback),
+            (wanted.0.into(), wanted.1.into()),
+            "{raw:?} {first:?} {fallback:?}"
         );
     }
 }

@@ -70,18 +70,32 @@ pub(super) fn rejudge(
     if let Some(absent) = read(Read::Absent).filter(stopped) {
         return if failed { raw } else { absent };
     }
-    if !failed
-        || [Some(&first), fallback.as_ref()]
-            .into_iter()
-            .flatten()
-            .any(|judged| judged.reason_code == EVALUATION_FAILED)
+    let readings: Vec<PreToolResultV1> = [Some(first), fallback].into_iter().flatten().collect();
+    let question = readings
+        .iter()
+        .filter(|judged| asks(judged))
+        .max_by_key(|judged| strictness(judged))
+        .cloned();
+    // The raw text had a review of its own. A saved answer to that review must
+    // not cover a named command that asks for more.
+    if !failed {
+        return question
+            .filter(|judged| strictness(judged) > strictness(&raw))
+            .unwrap_or(raw);
+    }
+    let contained = |judged: &PreToolResultV1| judged.minimum_action == "sandbox-required";
+    // Either program may be the one that runs. When one needs the sandbox and
+    // the other needs an answer from the user, a sandboxed run would skip the
+    // question and an approved run would skip the sandbox, so the refusal holds.
+    if readings
+        .iter()
+        .any(|judged| judged.reason_code == EVALUATION_FAILED)
+        || (question.is_some() && readings.iter().any(contained))
     {
         return raw;
     }
-    // Either program may be the one that runs, so the stricter answer holds.
-    let judged = match fallback {
-        Some(fallback) if strictness(&fallback) > strictness(&first) => fallback,
-        _ => first,
+    let Some(judged) = readings.into_iter().max_by_key(strictness) else {
+        return raw;
     };
     match judged.minimum_action.as_str() {
         "review" | "require-reapproval" => judged,
@@ -102,6 +116,13 @@ pub(super) fn rejudge(
 
 fn stopped(judged: &PreToolResultV1) -> bool {
     judged.minimum_action == "block" && judged.reason_code != EVALUATION_FAILED
+}
+
+fn asks(judged: &PreToolResultV1) -> bool {
+    matches!(
+        judged.minimum_action.as_str(),
+        "review" | "require-reapproval"
+    )
 }
 
 fn strictness(judged: &PreToolResultV1) -> (usize, bool) {
