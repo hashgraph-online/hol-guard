@@ -29,9 +29,9 @@ mod chores;
 mod compact;
 #[path = "context_assistance_prompt_excerpts.rs"]
 mod excerpts;
+use excerpts::render;
 #[cfg(test)]
 use excerpts::{fence_for, language};
-use excerpts::{fitting, render};
 #[path = "context_assistance_prompt_ending.rs"]
 mod ending;
 use ending::{end_note, fit_note, prompt_session};
@@ -618,14 +618,14 @@ fn attach(
     add_context(response, &context.text);
 }
 
-/// What a prompt gets: CIGAR's answer, or Guard's own read when CIGAR is starting, busy, late or beside the point.
+/// What a prompt gets: CIGAR's answer, or Guard's own read when CIGAR is starting, busy or late.
 fn answered(
     lookup: Result<Option<Rendered>, Miss>,
     own_read: impl FnOnce() -> Option<Rendered>,
 ) -> Option<Rendered> {
     match lookup {
         Ok(context) => context,
-        Err(Miss::Starting | Miss::Pending | Miss::Elsewhere) => own_read(),
+        Err(Miss::Starting | Miss::Pending) => own_read(),
     }
 }
 

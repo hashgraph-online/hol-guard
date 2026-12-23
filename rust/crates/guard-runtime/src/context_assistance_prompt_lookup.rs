@@ -2,7 +2,7 @@
 //! its own thread, so a hook never waits past its budget. A prompt that finds
 //! CIGAR still starting leaves a warm-up behind: it waits for the worker and
 //! loads the project, so the next prompt gets code instead of a file list.
-use super::{fitting, render, Rendered, Span};
+use super::{render, Rendered, Span};
 use crate::context_assistance_engine::PickedExcerpt;
 use crate::context_assistance_prompt_files::covers;
 use crate::context_assistance_service::{LaneMiss, LaneWatch, PromptLane, Service};
@@ -77,8 +77,6 @@ pub(super) enum Miss {
     Starting,
     /// CIGAR is busy with another prompt for this project, or was late.
     Pending,
-    /// CIGAR's excerpts hold none of the project code the prompt names.
-    Elsewhere,
 }
 
 pub(super) struct Request {
@@ -146,8 +144,9 @@ pub(super) fn lookup(
         render(&found.0, &found.1, &words, &earlier, &names)
     };
     let rendered = |flight: &Flight| {
-        let picked = answer(service, flight, cutoff).ok_or(Miss::Pending)?;
-        fitting(picked.map(shown), &names)
+        answer(service, flight, cutoff)
+            .map(|picked| picked.and_then(shown))
+            .ok_or(Miss::Pending)
     };
     let flight = {
         let Ok(running) = flights().lock() else {
