@@ -65,10 +65,26 @@ use word::own_word;
 /// Parts of a name a program reads from its environment to choose another
 /// program, a file, a directory, a library or the options it runs with:
 /// `LESS`, `MANPAGER`, `PERL5OPT`, `FZF_DEFAULT_COMMAND`, `SSL_CERT_FILE`,
-/// `MALLOC_CONF`, Windows' `USERPROFILE` and `COMSPEC`.
+/// `MALLOC_CONF`, Windows' `USERPROFILE` and `COMSPEC`. Also the names the C
+/// library, Kerberos and `curl` read to choose which host answers or whose
+/// login is sent: `HOSTALIASES`, `LOCALDOMAIN`, `KRB5CCNAME`, `NETRC`,
+/// `IPFS_GATEWAY`.
 const STEERING_MARKERS: &str =
-    "APPDATA ASKPASS COMMAND COMSPEC CONFIG CURL DIR EDITOR EXEC FILE GCM GPG HOME HOOK INIT LESS \
-    LIB LV MALLOC MORE OPT PAGER PATH PRELOAD PROFILE PROG SHELL SOCK SSL STARTUP SYSTEMROOT";
+    "APPDATA ASKPASS COMMAND COMSPEC CONFIG CURL DIR EDITOR EXEC FILE GCM GLIBC GPG HOME HOOK \
+    HOSTALIASES INIT IPFS KRB5 LESS LIB LOCALDOMAIN LV MALLOC MORE NETRC OPT PAGER PATH PRELOAD \
+    PROFILE PROG RESOLV_ SHELL SOCK SSL STARTUP SYSTEMROOT";
+
+/// Whole names that steer a program the same way and are too short, or too
+/// close to ordinary words, to match as a part: the time zone file, the
+/// message catalog, the login `curl` sends, the editor of `fc`, the settings
+/// zsh hands to `stty`, and where `gh` believes it runs and what it logs.
+const STEERING_NAMES: &str = "CODESPACES DEBUG DISPLAY FCEDIT LANGUAGE NTLMUSER STTY TEXTDOMAIN \
+    TZ WAYLAND_DISPLAY ZONEINFO";
+
+/// Families of names that steer a system library: the login store and its
+/// message bus, directory lookups, frameworks, tracing output and styles.
+const STEERING_PREFIXES: &str = "APPLE_ CFNETWORK_ DBUS_ FAKECHROOT_ GLAMOUR_ GMON_ ICU_ LDAP \
+    LSOF MEMUSAGE NIS_ NSS_ P11_";
 
 /// A name a chain may set for its own later words. A lowercase name is one
 /// no program reads from its environment, so [`super::super::ordinary_name`]
@@ -79,9 +95,13 @@ pub(crate) fn plain_name(name: &str) -> bool {
     let upper = name.to_ascii_uppercase();
     super::super::shell_variable::ordinary_shell_variable(name)
         && (!name.bytes().any(|byte| byte.is_ascii_uppercase())
-            || !STEERING_MARKERS
-                .split_ascii_whitespace()
-                .any(|marker| upper.contains(marker)))
+            || !(listed(STEERING_NAMES, &upper)
+                || STEERING_PREFIXES
+                    .split_ascii_whitespace()
+                    .any(|prefix| upper.starts_with(prefix))
+                || STEERING_MARKERS
+                    .split_ascii_whitespace()
+                    .any(|marker| upper.contains(marker))))
 }
 
 /// The longest substitution read as an assigned value. The body is still

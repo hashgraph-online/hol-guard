@@ -237,13 +237,20 @@ enum GroupWrite {
     NeedsPrivateGroup { owner_uid: u32 },
 }
 
+/// gid 0 everywhere, and on macOS also `admin` (80), whose members can
+/// already become root.
+fn root_group_trusted(gid: u32, macos: bool) -> bool {
+    gid == 0 || (macos && gid == 80)
+}
+
 fn group_write(ask: &IdentityAsk<'_>, role: &str, facts: &FileFacts) -> GroupWrite {
-    // Members of gid 0 already have the privilege needed to replace a
-    // root-owned interpreter regardless of its group-write bit. The
-    // GitHub-hosted Python toolcache uses this conventional 0775, root:root
-    // layout.
+    // A group that can already replace a root-owned interpreter gains nothing
+    // from its group-write bit. The GitHub-hosted Python toolcache uses 0775
+    // root:root, and the python.org installer for macOS root:admin.
+    let macos = cfg!(target_os = "macos");
     if role == "interpreter"
-        && (ask.current_uid == Some(facts.uid) || (facts.uid == 0 && facts.gid == 0))
+        && (ask.current_uid == Some(facts.uid)
+            || (facts.uid == 0 && root_group_trusted(facts.gid, macos)))
     {
         return GroupWrite::Trusted;
     }

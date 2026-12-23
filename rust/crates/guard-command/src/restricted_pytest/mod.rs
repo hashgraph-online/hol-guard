@@ -200,6 +200,8 @@ fn executable_file(candidate: &Path) -> bool {
     }
 }
 
+#[cfg(all(test, target_os = "macos"))]
+mod app_bundle_rg_tests;
 mod authority;
 mod borrowed_modules;
 mod contained;
@@ -214,7 +216,11 @@ mod developer_shim;
 mod environment;
 mod executables;
 mod framework_grants;
+mod git_folders;
+pub use git_folders::is_git_folder_head;
 mod git_plan;
+#[cfg(target_os = "linux")]
+mod image_owner;
 mod inline_git;
 #[cfg(test)]
 mod inline_git_tests;
@@ -229,8 +235,12 @@ mod mapping_snapshot;
 mod mapping_tests;
 mod node_tool_plan;
 mod paths;
+#[cfg(test)]
+mod producer_resolved_tests;
 mod profiles;
 mod startup_modules;
+#[cfg(target_os = "linux")]
+mod system_python_modules;
 mod system_tools;
 #[cfg(all(test, unix))]
 mod system_tools_tests;
@@ -238,7 +248,9 @@ mod toolchains;
 mod user_site;
 mod validation;
 mod venv;
+pub mod venv_record;
 mod workspace;
+mod workspace_fit;
 mod workspace_grant;
 mod workspace_grant_launch;
 mod workspace_linked;
@@ -253,21 +265,35 @@ pub fn evaluate_with_deadline(
     input: &serde_json::Value,
     deadline: std::time::Instant,
 ) -> serde_json::Value {
-    mapping::evaluate(operation, input, deadline).unwrap_or_else(|| evaluate(operation, input))
+    mapping::evaluate(operation, input, deadline).unwrap_or_else(|| {
+        #[allow(unused_mut)]
+        let mut reply = evaluate(operation, input);
+        #[cfg(target_os = "linux")]
+        if operation == "runtime_roots" {
+            system_python_modules::add(&mut reply, input, deadline);
+        }
+        reply
+    })
 }
 pub use authority::evaluate;
 /// A sink asks the resident about a plan's argv as the caller spelled it.
 pub use contained::planned_route_argv;
+#[cfg(unix)]
+pub(crate) use contained::{contained_runtime_refused, ContainedRuntime};
 pub use denial_tag::{is_denial_tag, DENIAL_TAG_PREFIX};
+pub(crate) use derived_roots::declared as declared_roots;
 pub(crate) use environment::box_caches;
 /// The runtime proves the Git executable, so it hands its own trust check in.
 pub use git_plan::{prepare_git, GitBinaryTrust};
-pub(crate) use launch_roots::launches_outside_exec_roots;
+pub(crate) use launch_roots::{launches_outside_exec_roots, linked_checkout};
 pub use mapping::evidence as mapping_evidence;
 /// The Windows planner in `guard-runtime` decides the same question about the
 /// same argv, so it reads it here rather than keeping a second copy.
 pub use validation::python_args_target_pytest;
-pub use workspace::workspace_script_reads;
+pub use workspace::{workspace_scratch_root, workspace_script_reads};
+#[cfg(test)]
+pub(crate) use workspace_fit::test_bounds;
+pub(crate) use workspace_fit::{fit_bounds, workspace_fits};
 pub(crate) use workspace_linux::available as linux_workspace_sandbox_available;
 
 /// Whether the contained planner takes `workspace` as a project root, so the
@@ -281,6 +307,7 @@ pub(crate) fn contained_workspace_accepted(workspace: &Path, home: Option<&Path>
 pub use workspace_linux::remove_overlay_root as remove_workspace_overlay_root;
 /// The runtime runs the Linux box's relay to the egress broker under this
 /// mode, at the path the box sees it.
+pub use workspace_linux::PIN_CHECK_VERB;
 pub use workspace_linux::{
     EGRESS_FORWARDER_IN_BOX, EGRESS_FORWARD_VERB, ENVELOPE_BROKER_SOCKET, ENVELOPE_HOOK_SOCKET,
     ENVELOPE_PROBE, ENVELOPE_TRUST_DIR, STRICT_VM_MARKER,

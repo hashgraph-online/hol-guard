@@ -59,6 +59,8 @@ def _build(tmp_path: Path) -> shell.NativeRequestContext | client.NativeRequestC
         ("native_request_context_owner_mismatch", "native_request_context_owner_mismatch"),
         ("native_request_context_budget_exceeded", "native_request_context_budget_exceeded"),
         ("native_sensitive_request_canonical_unbound", "native_sensitive_request_canonical_unbound"),
+        ("native_budget_spent_after_workspace_index", "native_budget_spent_after_workspace_index"),
+        ("native_budget_spent_/a/folder", "native_request_context_unavailable"),
         ("free text", "native_request_context_unavailable"),
         (None, "native_request_context_unavailable"),
     ],

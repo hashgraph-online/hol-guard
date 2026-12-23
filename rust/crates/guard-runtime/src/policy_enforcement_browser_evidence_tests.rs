@@ -144,3 +144,28 @@ fn a_permission_record_on_another_harness_keeps_the_review() {
         "native_browser_routine"
     );
 }
+
+#[test]
+fn only_a_warn_floor_keeps_the_browser_decision_s_reason() {
+    for (mode, floor, reason, kept) in [
+        ("enforce", "warn", "native_browser_routine", true),
+        ("observe", "warn", "native_browser_routine", true),
+        ("enforce", "warn", "native_test", false),
+        ("observe", "warn", "native_test", false),
+        ("enforce", "review", "native_browser_routine", false),
+        ("observe", "review", "native_browser_routine", false),
+        ("enforce", "block", "native_browser_routine", false),
+    ] {
+        let mut result = generic_result("allow");
+        result.reason_code = reason.into();
+        let mut installed = snapshot(policy(floor));
+        installed.mode = mode.into();
+        let output = apply_pre_tool_policy(&installed, &json!({}), result).unwrap();
+        assert_ne!(output.minimum_action, "allow", "{mode} {floor} {reason}");
+        assert_eq!(
+            output.reason_code == reason,
+            kept,
+            "{mode} {floor} {reason}"
+        );
+    }
+}

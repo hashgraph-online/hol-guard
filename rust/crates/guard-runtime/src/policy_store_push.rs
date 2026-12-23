@@ -156,6 +156,7 @@ impl PolicySnapshotStore {
         // it across the atomic replacement and expected-fingerprint publication
         // so a legitimate push never presents a new file with an old expected
         // identity to the watcher.
+        crate::codex_hook_fail_closed::retire_watch(&self.state_base)?;
         persist_authority_with_control_floor(
             &self.authority_path,
             admitted.generation,
@@ -165,6 +166,8 @@ impl PolicySnapshotStore {
             control_floor.as_ref(),
             business_floor.as_deref(),
         )?;
+        // A posture commit for the replaced snapshot may have put it back.
+        let watch_retired = crate::codex_hook_fail_closed::retire_watch(&self.state_base);
         state.generation_floor = admitted.generation;
         state.policy_digest = Some(admitted.policy_digest.clone());
         state.snapshot = Some(Arc::clone(&admitted));
@@ -180,6 +183,7 @@ impl PolicySnapshotStore {
             !policy_store_authority::authorities_unchanged(self),
             Ordering::SeqCst,
         );
+        watch_retired?;
         encode_ack(
             admitted.snapshot(),
             false,

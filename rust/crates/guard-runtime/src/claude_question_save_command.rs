@@ -8,7 +8,7 @@ use guard_contracts::HOOK_AUTHORITY_STATE_MAX_BYTES;
 
 use crate::hook_authority_state_op::{save_locked_question, QuestionWrite};
 use crate::policy_integrity_generation::lock::{acquire, LOCK_TIMEOUT};
-use crate::{claude_hook_bridge, claude_session_start};
+use crate::{claude_hook_bridge, claude_hook_bridge_supervisor, claude_session_start};
 
 pub(crate) const FEATURE: &str = "claude-question-save-locked-v2";
 const INVALID: &str = "native_claude_question_save_invalid";
@@ -27,7 +27,14 @@ pub(super) fn route(args: &[String]) -> Option<Result<(), String>> {
         [command, marker, config]
             if command == "claude-hook-bridge" && marker == claude_hook_bridge::BRIDGE_MARKER =>
         {
-            Some(claude_hook_bridge::run(config))
+            Some(claude_hook_bridge_supervisor::run(config))
+        }
+        [command, mode, marker, config]
+            if command == "claude-hook-bridge"
+                && mode == crate::hook_supervisor::CHILD_FLAG
+                && marker == claude_hook_bridge::BRIDGE_MARKER =>
+        {
+            Some(claude_hook_bridge_supervisor::run_child(config))
         }
         [command, home, milliseconds] if command == "claude-question-save" => {
             Some(run(home, milliseconds))
