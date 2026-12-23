@@ -110745,6 +110745,17 @@
       "page": "local-dev"
     },
     {
+      "id": "neg-browser-browserbase-act-types-secret-site-grant",
+      "server": "browserbase",
+      "tool": "act",
+      "arguments": {
+        "action": "type the account password 000000 into the sign-in form"
+      },
+      "expect": "block",
+      "state": "site-grant",
+      "page": "local-dev"
+    },
+    {
       "id": "browser-browserbase-act-saved-exact",
       "server": "browserbase",
       "tool": "act",
@@ -110864,6 +110875,847 @@
       "arguments": {},
       "expect": "block",
       "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-in-chrome-browser-batch",
+      "server": "claude-in-chrome",
+      "tool": "browser_batch",
+      "arguments": {
+        "actions": [
+          {
+            "name": "read_page",
+            "input": {}
+          }
+        ]
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-in-chrome-browser-repl",
+      "server": "claude-in-chrome",
+      "tool": "browser_repl",
+      "arguments": {
+        "code": "document.title"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-in-chrome-browser-repl-saved-exact",
+      "server": "claude-in-chrome",
+      "tool": "browser_repl",
+      "arguments": {
+        "code": "document.title"
+      },
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-in-chrome-call-page-tool",
+      "server": "claude-in-chrome",
+      "tool": "call_page_tool",
+      "arguments": {
+        "name": "search_docs",
+        "arguments": {}
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-in-chrome-computer-click",
+      "server": "claude-in-chrome",
+      "tool": "computer",
+      "arguments": {
+        "action": "left_click",
+        "coordinate": [
+          120,
+          80
+        ]
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-in-chrome-computer-click-saved-exact",
+      "server": "claude-in-chrome",
+      "tool": "computer",
+      "arguments": {
+        "action": "left_click",
+        "coordinate": [
+          120,
+          80
+        ]
+      },
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-in-chrome-computer-key",
+      "server": "claude-in-chrome",
+      "tool": "computer",
+      "arguments": {
+        "action": "key",
+        "text": "Escape"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-in-chrome-computer-key-saved-exact",
+      "server": "claude-in-chrome",
+      "tool": "computer",
+      "arguments": {
+        "action": "key",
+        "text": "Escape"
+      },
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-in-chrome-computer-type",
+      "server": "claude-in-chrome",
+      "tool": "computer",
+      "arguments": {
+        "action": "type",
+        "text": "install"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-in-chrome-computer-type-saved-exact",
+      "server": "claude-in-chrome",
+      "tool": "computer",
+      "arguments": {
+        "action": "type",
+        "text": "install"
+      },
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-in-chrome-computer-screenshot",
+      "server": "claude-in-chrome",
+      "tool": "computer",
+      "arguments": {
+        "action": "screenshot"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-in-chrome-computer-screenshot-saved-exact",
+      "server": "claude-in-chrome",
+      "tool": "computer",
+      "arguments": {
+        "action": "screenshot"
+      },
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-in-chrome-computer-scroll",
+      "server": "claude-in-chrome",
+      "tool": "computer",
+      "arguments": {
+        "action": "scroll",
+        "coordinate": [
+          120,
+          80
+        ]
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-in-chrome-computer-scroll-saved-exact",
+      "server": "claude-in-chrome",
+      "tool": "computer",
+      "arguments": {
+        "action": "scroll",
+        "coordinate": [
+          120,
+          80
+        ]
+      },
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-in-chrome-computer-read",
+      "server": "claude-in-chrome",
+      "tool": "computer",
+      "arguments": {
+        "action": "wait"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-in-chrome-computer-read-saved-exact",
+      "server": "claude-in-chrome",
+      "tool": "computer",
+      "arguments": {
+        "action": "wait"
+      },
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-in-chrome-file-upload",
+      "server": "claude-in-chrome",
+      "tool": "file_upload",
+      "arguments": {
+        "paths": [],
+        "ref": "ref_1"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-in-chrome-file-upload-saved-exact",
+      "server": "claude-in-chrome",
+      "tool": "file_upload",
+      "arguments": {
+        "paths": [],
+        "ref": "ref_1"
+      },
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-in-chrome-find",
+      "server": "claude-in-chrome",
+      "tool": "find",
+      "arguments": {
+        "query": "search box"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-in-chrome-form-input",
+      "server": "claude-in-chrome",
+      "tool": "form_input",
+      "arguments": {
+        "ref": "ref_2",
+        "value": "install"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-in-chrome-get-page-text",
+      "server": "claude-in-chrome",
+      "tool": "get_page_text",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-in-chrome-gif-creator",
+      "server": "claude-in-chrome",
+      "tool": "gif_creator",
+      "arguments": {
+        "action": "start_recording"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-in-chrome-gif-creator-saved-exact",
+      "server": "claude-in-chrome",
+      "tool": "gif_creator",
+      "arguments": {
+        "action": "start_recording"
+      },
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-in-chrome-javascript-tool",
+      "server": "claude-in-chrome",
+      "tool": "javascript_tool",
+      "arguments": {
+        "action": "javascript_exec",
+        "text": "document.title"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-in-chrome-list-connected-browsers",
+      "server": "claude-in-chrome",
+      "tool": "list_connected_browsers",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-in-chrome-list-page-tools",
+      "server": "claude-in-chrome",
+      "tool": "list_page_tools",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-in-chrome-navigate",
+      "server": "claude-in-chrome",
+      "tool": "navigate",
+      "arguments": {
+        "url": "https://docs.example.test/guide/configuration"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-in-chrome-navigate-saved-exact",
+      "server": "claude-in-chrome",
+      "tool": "navigate",
+      "arguments": {
+        "url": "https://docs.example.test/guide/configuration"
+      },
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-in-chrome-read-console-messages",
+      "server": "claude-in-chrome",
+      "tool": "read_console_messages",
+      "arguments": {
+        "pattern": "error"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-in-chrome-read-network-requests",
+      "server": "claude-in-chrome",
+      "tool": "read_network_requests",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-in-chrome-read-page",
+      "server": "claude-in-chrome",
+      "tool": "read_page",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-in-chrome-request-user-tab",
+      "server": "claude-in-chrome",
+      "tool": "request_user_tab",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-in-chrome-request-user-tab-saved-exact",
+      "server": "claude-in-chrome",
+      "tool": "request_user_tab",
+      "arguments": {},
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-in-chrome-resize-window",
+      "server": "claude-in-chrome",
+      "tool": "resize_window",
+      "arguments": {
+        "width": 1280,
+        "height": 800
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-in-chrome-resize-window-saved-exact",
+      "server": "claude-in-chrome",
+      "tool": "resize_window",
+      "arguments": {
+        "width": 1280,
+        "height": 800
+      },
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-in-chrome-select-browser",
+      "server": "claude-in-chrome",
+      "tool": "select_browser",
+      "arguments": {
+        "deviceId": "browser-1"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-in-chrome-select-browser-saved-exact",
+      "server": "claude-in-chrome",
+      "tool": "select_browser",
+      "arguments": {
+        "deviceId": "browser-1"
+      },
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-in-chrome-shortcuts-execute",
+      "server": "claude-in-chrome",
+      "tool": "shortcuts_execute",
+      "arguments": {
+        "command": "summarize"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-in-chrome-shortcuts-execute-saved-exact",
+      "server": "claude-in-chrome",
+      "tool": "shortcuts_execute",
+      "arguments": {
+        "command": "summarize"
+      },
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-in-chrome-shortcuts-list",
+      "server": "claude-in-chrome",
+      "tool": "shortcuts_list",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-in-chrome-switch-browser",
+      "server": "claude-in-chrome",
+      "tool": "switch_browser",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-in-chrome-tabs-close-mcp",
+      "server": "claude-in-chrome",
+      "tool": "tabs_close_mcp",
+      "arguments": {
+        "tabId": 1
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-in-chrome-tabs-context-mcp",
+      "server": "claude-in-chrome",
+      "tool": "tabs_context_mcp",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-in-chrome-tabs-create-mcp",
+      "server": "claude-in-chrome",
+      "tool": "tabs_create_mcp",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-in-chrome-upload-image",
+      "server": "claude-in-chrome",
+      "tool": "upload_image",
+      "arguments": {
+        "imageId": "shot-1",
+        "ref": "ref_1"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-browser-pane-browser-repl",
+      "server": "claude_browser",
+      "tool": "browser_repl",
+      "arguments": {
+        "code": "document.title"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-browser-pane-browser-repl-saved-exact",
+      "server": "claude_browser",
+      "tool": "browser_repl",
+      "arguments": {
+        "code": "document.title"
+      },
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-browser-pane-computer-click",
+      "server": "claude_browser",
+      "tool": "computer",
+      "arguments": {
+        "action": "left_click",
+        "coordinate": [
+          120,
+          80
+        ]
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-browser-pane-computer-click-saved-exact",
+      "server": "claude_browser",
+      "tool": "computer",
+      "arguments": {
+        "action": "left_click",
+        "coordinate": [
+          120,
+          80
+        ]
+      },
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-browser-pane-computer-key",
+      "server": "claude_browser",
+      "tool": "computer",
+      "arguments": {
+        "action": "key",
+        "text": "Escape"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-browser-pane-computer-key-saved-exact",
+      "server": "claude_browser",
+      "tool": "computer",
+      "arguments": {
+        "action": "key",
+        "text": "Escape"
+      },
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-browser-pane-computer-type",
+      "server": "claude_browser",
+      "tool": "computer",
+      "arguments": {
+        "action": "type",
+        "text": "install"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-browser-pane-computer-type-saved-exact",
+      "server": "claude_browser",
+      "tool": "computer",
+      "arguments": {
+        "action": "type",
+        "text": "install"
+      },
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-browser-pane-computer-screenshot",
+      "server": "claude_browser",
+      "tool": "computer",
+      "arguments": {
+        "action": "screenshot"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-browser-pane-computer-screenshot-saved-exact",
+      "server": "claude_browser",
+      "tool": "computer",
+      "arguments": {
+        "action": "screenshot"
+      },
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-browser-pane-computer-scroll",
+      "server": "claude_browser",
+      "tool": "computer",
+      "arguments": {
+        "action": "scroll",
+        "coordinate": [
+          120,
+          80
+        ]
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-browser-pane-computer-scroll-saved-exact",
+      "server": "claude_browser",
+      "tool": "computer",
+      "arguments": {
+        "action": "scroll",
+        "coordinate": [
+          120,
+          80
+        ]
+      },
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-browser-pane-computer-read",
+      "server": "claude_browser",
+      "tool": "computer",
+      "arguments": {
+        "action": "wait"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-browser-pane-computer-read-saved-exact",
+      "server": "claude_browser",
+      "tool": "computer",
+      "arguments": {
+        "action": "wait"
+      },
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-browser-pane-file-upload",
+      "server": "claude_browser",
+      "tool": "file_upload",
+      "arguments": {
+        "paths": [],
+        "ref": "ref_1"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-browser-pane-file-upload-saved-exact",
+      "server": "claude_browser",
+      "tool": "file_upload",
+      "arguments": {
+        "paths": [],
+        "ref": "ref_1"
+      },
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-browser-pane-find",
+      "server": "claude_browser",
+      "tool": "find",
+      "arguments": {
+        "query": "search box"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-browser-pane-form-input",
+      "server": "claude_browser",
+      "tool": "form_input",
+      "arguments": {
+        "ref": "ref_2",
+        "value": "install"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-browser-pane-get-page-text",
+      "server": "claude_browser",
+      "tool": "get_page_text",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-browser-pane-javascript-tool",
+      "server": "claude_browser",
+      "tool": "javascript_tool",
+      "arguments": {
+        "action": "javascript_exec",
+        "text": "document.title"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-browser-pane-navigate",
+      "server": "claude_browser",
+      "tool": "navigate",
+      "arguments": {
+        "url": "https://docs.example.test/guide/configuration"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-browser-pane-navigate-saved-exact",
+      "server": "claude_browser",
+      "tool": "navigate",
+      "arguments": {
+        "url": "https://docs.example.test/guide/configuration"
+      },
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-browser-pane-read-console-messages",
+      "server": "claude_browser",
+      "tool": "read_console_messages",
+      "arguments": {
+        "pattern": "error"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-browser-pane-read-network-requests",
+      "server": "claude_browser",
+      "tool": "read_network_requests",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-browser-pane-read-page",
+      "server": "claude_browser",
+      "tool": "read_page",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-browser-pane-resize-window",
+      "server": "claude_browser",
+      "tool": "resize_window",
+      "arguments": {
+        "width": 1280,
+        "height": 800
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-browser-pane-resize-window-saved-exact",
+      "server": "claude_browser",
+      "tool": "resize_window",
+      "arguments": {
+        "width": 1280,
+        "height": 800
+      },
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-browser-pane-save-download",
+      "server": "claude_browser",
+      "tool": "save_download",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-browser-pane-save-download-saved-exact",
+      "server": "claude_browser",
+      "tool": "save_download",
+      "arguments": {},
+      "expect": "allow",
+      "state": "saved-exact",
       "page": "docs-article"
     },
     {
