@@ -229,6 +229,7 @@ pub(in crate::pretool) fn listed(
     walk.fed.enter(&flow, &text);
     let mut printed = Input::Unseen;
     for (index, part) in parts.iter().enumerate() {
+        walk.reach.twice |= flow.twice(index);
         let input = flow.input(index, &from, &Input::Unseen, printed);
         let words = program(&part.words);
         let runs_text = words.first().is_some_and(|word| {
@@ -251,6 +252,15 @@ pub(in crate::pretool) fn listed(
         walk.fed.changed |= flow.changes(index);
     }
     Some(walk.reach)
+}
+
+/// Whether a part of `model` itself has a pipe and a redirection to read from.
+pub(in crate::pretool) fn fed_twice(model: &CanonicalCommandV1) -> bool {
+    let text = unbraced(&readable(&model.normalized_text));
+    parts(model).or_else(|| split(&text)).is_none_or(|parts| {
+        let flow = Flow::read(&text, &parts, Groups::read(&text).defines_function);
+        (0..parts.len()).any(|index| flow.twice(index))
+    })
 }
 
 /// How `xargs` splits its input into names.

@@ -50,6 +50,7 @@ from .scripted_lane import (
     SCRIPTED_DRIVER,
     SCRIPTED_FAILURE_DIAGNOSTICS,
     SCRIPTED_HARNESS,
+    first_attempts,
     host_finished,
 )
 from .scripted_progress import Progress, TimedWorker
@@ -421,6 +422,7 @@ def run_scripted_suite(
         for index, result in enumerate(results):
             retain_diagnostics(index, result, 1)
         again = [index for index, result in enumerate(results) if harness_failed(result, *ordered[index])]
+        first = first_attempts([(ordered[i][0].id, ordered[i][1], results[i]) for i in again])
         if again:
             for driver in (SCRIPTED_DRIVER, HOST_DRIVER, FLOOR_PASS):
                 (root / "retry" / driver).mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -488,6 +490,7 @@ def run_scripted_suite(
         "timed_out": progress.timed_out,
         "sandbox_floor": floor,
         "retried": retried,
+        "first_attempts": first,
         "corpus": corpus_summary(cases),
         "cases": cases,
     }

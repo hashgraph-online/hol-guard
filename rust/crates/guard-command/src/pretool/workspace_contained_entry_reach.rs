@@ -25,7 +25,7 @@ mod launch;
 pub(in crate::pretool) use launch::{launches, quoted, without_xargs};
 #[path = "workspace_contained_entry_reach_listed.rs"]
 mod listed;
-pub(in crate::pretool) use listed::listed;
+pub(in crate::pretool) use listed::{fed_twice, listed};
 
 /// A command naming more folders than this is not followed.
 const MAX_FOLDERS: usize = 16;
@@ -57,6 +57,8 @@ pub(in crate::pretool) struct Reach {
     pub(in crate::pretool) handed: Vec<Launched>,
     /// An `xargs` is handed names that cannot be read or may not be handed on.
     pub(in crate::pretool) unlisted: bool,
+    /// Some part has a pipe and a redirection to read from.
+    pub(in crate::pretool) twice: bool,
 }
 
 struct Walk<'a> {
@@ -188,6 +190,7 @@ impl<'a> Walk<'a> {
                     (all, Vec::new())
                 }
             };
+            self.reach.twice |= flow.twice(index);
             let input = flow.input(index, &from, &outer.input, printed);
             self.fed.input = input.clone();
             let mut moved = self.segment(&part.words, &from, depth)?;

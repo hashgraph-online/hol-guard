@@ -97,6 +97,9 @@ def test_a_run_past_its_limit_fails_the_gate_even_when_the_rerun_passes(tmp_path
     )
 
     assert len(started) == 2 and report["retried"] == [case.id]
+    first = report["first_attempts"]
+    assert [(row["id"], row["pass"], row["outcome"]) for row in first] == [(case.id, "scripted", "harness-error")]
+    assert first[0]["reason"] and "fault_hits" not in first[0]
     assert report["outcomes"] == {"pass": 1}
     assert report["timed_out"] == [{"id": case.id, "pass": "scripted", "attempt": 1}]
     assert [line for line in report["gate_failures"] if case.id in line and "time limit" in line]

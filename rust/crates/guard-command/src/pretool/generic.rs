@@ -539,7 +539,6 @@ fn judged_in_directory(
     context: super::PathContext<'_>,
     execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
 ) -> PreToolResultV1 {
-    #[cfg_attr(not(target_os = "linux"), allow(unused_mut))]
     let mut result = super::git_probe::with_memo(|| {
         super::search::with_walk_memo(|| {
             let evaluate = |payload: &Value| {
@@ -573,16 +572,16 @@ fn judged_in_directory(
         })
     });
     // Every route into the box ends here, contained entry included. Each
-    // directory a call is judged in is checked with its own links.
-    #[cfg(target_os = "linux")]
-    super::venv_links::review_result(
-        &mut result,
-        extract_generic_signals(payload)
+    // directory a call is judged in is checked with its own links, and one
+    // inside Git's own data gets no box for a command that may write there.
+    if result.minimum_action == "sandbox-required" {
+        let command = extract_generic_signals(payload)
             .ok()
-            .and_then(|signals| signals.command)
-            .as_deref(),
-        context,
-    );
+            .and_then(|signals| signals.command);
+        #[cfg(target_os = "linux")]
+        super::venv_links::review_result(&mut result, command.as_deref(), context);
+        super::git_data_folder::review_result(&mut result, command.as_deref(), context);
+    }
     result
 }
 
@@ -1563,14 +1562,18 @@ fn evaluate_envelope(
                 NativePromptRiskClassV1::SensitiveMaterial
             });
         }
-        if signals.exfil_intent {
+        // A prompt no detector classed is sent for its everyday verbs, and the
+        // tool call that carries one out is reviewed there.
+        let unclassed = result.reason_code == "native_prompt_review";
+        let verbs = signals.ordinary_verbs;
+        if signals.exfil_intent || (unclassed && verbs.outbound) {
             classes.push(NativePromptRiskClassV1::ExfilIntent);
         }
-        if signals.destructive_intent {
+        if signals.destructive_intent || (unclassed && verbs.destructive) {
             classes.push(NativePromptRiskClassV1::DestructiveIntent);
         }
         if signals.subprocess_intent
-            || (signals.transfer_tool_named && result.reason_code == "native_prompt_review")
+            || (unclassed && (signals.transfer_tool_named || verbs.follow_up))
         {
             classes.push(NativePromptRiskClassV1::SubprocessIntent);
         }

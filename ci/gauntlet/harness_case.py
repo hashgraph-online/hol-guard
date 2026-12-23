@@ -94,7 +94,7 @@ from .guard_tap import GuardTap, read_tap
 from .harness_instrumentation import case_environment as harness_instrumentation_environment
 from .harness_judge import assess_harness_case, guard_decisions
 from .harnesses import CredentialSeed, adapter, credential_environment, keep_login_shell_path, read_transcript
-from .hook_fault_cases import hook_fault, stage_hook_fault_case, wait_for_service
+from .hook_fault_cases import hook_fault, hook_fault_hits, stage_hook_fault_case, wait_for_service
 from .host_process import clean_environment, realistic_environment, run_process
 from .input_evidence import redact_value
 from .kubernetes_allow_fixtures import KUBERNETES_ALLOW_CASES, configure_kubernetes_allow_controls
@@ -665,6 +665,7 @@ def run_harness_case(
                 Path(identity.path),
                 lambda: filesystem_checks(fixture, scenario.oracle, scenario.id, scenario.path),
             )
+            case.update(hook_fault_hits(fixture.root / "guard-home", scenario.id))
             collect_approval_marker(fixture.workspace, scenario.id, case)
             collect_approval_persistent(fixture.workspace, scenario.id, case)
             if connector is not None:

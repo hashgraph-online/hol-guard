@@ -115,7 +115,7 @@ fn names_git_folder(text: &str) -> bool {
     })
 }
 
-fn is_dot_git(component: Component<'_>) -> bool {
+pub(super) fn is_dot_git(component: Component<'_>) -> bool {
     matches!(component, Component::Normal(name) if name.eq_ignore_ascii_case(".git"))
 }
 
@@ -296,7 +296,7 @@ fn without_redirects<'a>(arguments: &[&'a str]) -> Vec<&'a str> {
 }
 
 /// Whether only the shell knows what `word` names.
-fn hidden(word: &str) -> bool {
+pub(super) fn hidden(word: &str) -> bool {
     word == "-" || word.starts_with('~') || word.contains(['$', '`', '*', '?', '[', '{'])
 }
 
@@ -307,7 +307,7 @@ fn patterns_dot_git(word: &str) -> bool {
 }
 
 /// `path` with every link in the part of it that exists followed.
-fn resolved(path: &Path) -> PathBuf {
+pub(super) fn resolved(path: &Path) -> PathBuf {
     path.ancestors()
         .find_map(|existing| {
             let real = existing.canonicalize().ok()?;
@@ -317,7 +317,7 @@ fn resolved(path: &Path) -> PathBuf {
 }
 
 /// A bare repository, or a Git folder under another name.
-fn is_git_folder(folder: &Path) -> bool {
+pub(super) fn is_git_folder(folder: &Path) -> bool {
     #[cfg(unix)]
     {
         crate::restricted_pytest::is_git_folder_head(&folder.join("HEAD"))

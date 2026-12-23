@@ -279,6 +279,8 @@ def main() -> int:
                 **({"broker_diagnostics": broker_diagnostics} if broker_diagnostics else {}),
                 # Redacted when recorded; names the refusal a bare class name hides.
                 **({"execution_error_chain": case["execution_error_chain"]} if "execution_error_chain" in case else {}),
+                # How many hook calls a hook fault hit, so a run put down to the lane can be explained.
+                **({"fault_hits": case["fault_hits"]} if "fault_hits" in case else {}),
                 **({"fixture_links": case["fixture_links"]} if "fixture_links" in case else {}),
                 # Per-run stage timers of the contained runs, for the box overhead ranking.
                 **({"box_stages": case["box_stages"]} if case.get("box_stages") else {}),

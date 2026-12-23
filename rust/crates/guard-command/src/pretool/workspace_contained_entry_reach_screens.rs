@@ -73,6 +73,35 @@ fn written_text_keeps_review(
     reach_keeps_review(&reach, model, text, workspace, home)
 }
 
+/// Whether `xargs` is handed names that keep the review by a command that also
+/// redirects its input. `zsh` reads the pipe as well as the file, so names the
+/// redirection seems to replace are read all the same. Every route into the
+/// box asks, since the redirection alone can lead there.
+pub(in crate::pretool) fn piped_and_redirected_names_keep_review(
+    text: &str,
+    workspace: &Path,
+    home: Option<&Path>,
+) -> bool {
+    if !["xargs", "|", "<"].iter().all(|sign| text.contains(sign)) {
+        return false;
+    }
+    let Some(model) = parsed(text) else {
+        return true;
+    };
+    let reach =
+        reach::follow(&model, workspace, home).or_else(|| reach::listed(&model, workspace, home));
+    let Some(reach) = reach else {
+        // A script another shell runs is not split here.
+        return reach::fed_twice(&model) || text.contains(" -c") && !text.contains("<<");
+    };
+    let handed = reach::Reach {
+        handed: reach.handed,
+        unlisted: reach.unlisted,
+        ..reach::Reach::default()
+    };
+    reach.twice && reach_keeps_review(&handed, &model, text, workspace, home)
+}
+
 fn reach_keeps_review(
     reach: &reach::Reach,
     model: &CanonicalCommandV1,

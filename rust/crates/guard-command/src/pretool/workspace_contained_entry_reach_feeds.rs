@@ -151,13 +151,24 @@ impl Flow {
         outer: &Input,
         printed: Input,
     ) -> Input {
+        let piped = self.piped.get(index) == Some(&true);
         if let Some(Some(read)) = self.reads.get(index) {
-            return match read {
-                Some(file) => Input::Known(vec![Source::File(file.clone(), from.to_vec())]),
-                None => Input::Unread,
+            let Some(file) = read else {
+                return Input::Unread;
+            };
+            let file = Source::File(file.clone(), from.to_vec());
+            // `zsh` reads the pipe and the file one after the other. Other
+            // shells read the file alone.
+            return match printed {
+                Input::Known(mut sources) if piped => {
+                    sources.push(file);
+                    Input::Known(sources)
+                }
+                Input::Unread if piped => Input::Unread,
+                _ => Input::Known(vec![file]),
             };
         }
-        if self.piped.get(index) == Some(&true) {
+        if piped {
             return printed;
         }
         if self.shared {
@@ -165,6 +176,12 @@ impl Flow {
         } else {
             outer.clone()
         }
+    }
+
+    /// Whether part `index` has a pipe and a redirection to read from.
+    pub(super) fn twice(&self, index: usize) -> bool {
+        self.piped.get(index) == Some(&true)
+            && (self.shared || self.reads.get(index).is_some_and(Option::is_some))
     }
 
     /// What part `index` hands to a pipe after it, given what it reads.

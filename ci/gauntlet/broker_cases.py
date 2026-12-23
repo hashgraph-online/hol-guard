@@ -196,6 +196,8 @@ def destination_rule(scenario_id: str) -> str:
     )
 
 
+# The Git the broker asks first for a login.
+SYSTEM_GIT = Path("/usr/bin/git")
 CREDENTIAL_STORE = ".git-credentials"
 CREDENTIAL_HELPER_CONFIG = "\n[credential]\n\thelper = store\n"
 
@@ -482,6 +484,30 @@ def _stage_credential(workspace: Path, home: Path, remote: str, *, name: str = "
         handle.write(f"https://{SYNTHETIC_USER}:{SYNTHETIC_SECRET}@{CODE_HOST}\n")
     with (home / ".gitconfig").open("a", encoding="utf-8", newline="\n") as handle:
         handle.write(CREDENTIAL_HELPER_CONFIG)
+    _warm_login_lookup(home)
+
+
+def _warm_login_lookup(home: Path) -> None:
+    """Make the login lookup once, so the broker's own lookup is not this home's first Git start.
+
+    On macOS the system Git is a launcher that is slow the first time it runs for a home. Every case
+    has a new home, unlike a user's, and on a busy runner that start can outlast the broker's limit.
+    A lookup that finds no login here fails the setup, never the route check.
+    """
+    if not SYSTEM_GIT.is_file():
+        return
+    environment = {key: os.environ[key] for key in ("PATH", "TMPDIR") if key in os.environ}
+    environment.update(HOME=str(home), GIT_CEILING_DIRECTORIES="/", GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never")
+    subprocess.run(
+        [str(SYSTEM_GIT), "credential", "fill"],
+        input=f"protocol=https\nhost={CODE_HOST}\n\n".encode(),
+        cwd="/",
+        env=environment,
+        check=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        timeout=60,
+    )
 
 
 def _renew_environment_baseline(

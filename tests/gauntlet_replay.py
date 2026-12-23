@@ -82,6 +82,8 @@ FIXED = {
     "task_get": "TaskGet",
     "monitor": "Monitor",
     "edit": "edit",
+    # Claude Code's own edit, named as the benign gate's `_FIXED_TOOLS` names it.
+    "claude_edit": "Edit",
     "goal": "goal",
     # Claude desktop app tools; the case carries the app's `mcp_server` record.
     "claude_send_message": "mcp__ccd_session_mgmt__send_message",

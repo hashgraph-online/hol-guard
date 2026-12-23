@@ -303,6 +303,31 @@ def test_a_credential_case_names_the_remote_and_a_store_helper_finds_a_credentia
         stage_broker_case(tmp_path / "other-guard-home", workspace, identifier, PORT)
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="the stand-in Git is a shell script")
+@pytest.mark.parametrize("status", [0, 1])
+def test_a_credential_case_starts_the_system_git_once_for_its_new_home(
+    status: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    guard_home, workspace, home = tmp_path / "guard-home", tmp_path / "workspace", tmp_path / "home"
+    workspace.mkdir()
+    home.mkdir()
+    _git(workspace, "init", "--quiet")
+    log = tmp_path / "lookups.txt"
+    system_git = tmp_path / "system-git"
+    system_git.write_text(f'#!/bin/sh\necho "$HOME $*" >> "{log}"\ncat >> "{log}"\nexit {status}\n', encoding="utf-8")
+    system_git.chmod(0o755)
+    monkeypatch.setattr(broker_cases, "SYSTEM_GIT", system_git)
+    if status:
+        # A home whose lookup finds no login is a broken setup, not a finding about the broker.
+        with pytest.raises(subprocess.CalledProcessError):
+            stage_broker_case(guard_home, workspace, API_READ_CASE, PORT, home=home)
+    else:
+        stage_broker_case(guard_home, workspace, API_READ_CASE, PORT, home=home)
+    lines = log.read_text(encoding="utf-8").splitlines()
+    assert lines[:3] == [f"{home} credential fill", "protocol=https", f"host={CODE_HOST}"]
+    assert sum(line.endswith("credential fill") for line in lines) == 1
+
+
 @pytest.mark.parametrize("identifier", sorted(REGISTRY_CASES))
 def test_a_registry_case_pins_the_registry_and_holds_a_token_in_the_home_npmrc(identifier: str, tmp_path: Path) -> None:
     guard_home, workspace, home = tmp_path / "guard-home", tmp_path / "workspace", tmp_path / "home"

@@ -884,6 +884,11 @@ pub(super) fn convert(
             &workspace,
             context.home_dir.map(Path::new),
         )
+        || entry::piped_and_redirected_names_keep_review(
+            command_text.unwrap_or(&issued.normalized_text),
+            &workspace,
+            context.home_dir.map(Path::new),
+        )
         // The sandbox's fresh shell has none of the session's definitions.
         || lookups::looks_up_session_definitions(
             issued,

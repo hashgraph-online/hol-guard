@@ -351,6 +351,14 @@ fn contained_here(
         )
     };
     let workspace = admitted?;
+    // The projected text no longer shows a second input.
+    if crate::pretool::workspace_contained::entry::piped_and_redirected_names_keep_review(
+        command,
+        &workspace,
+        context.home_dir.map(Path::new),
+    ) {
+        return None;
+    }
     // A redirect aimed outside the workspace is not workspace work: the
     // sandbox would only refuse the write, so it keeps its review.
     // A file fed to an outside script is read-granted by its shape, and a

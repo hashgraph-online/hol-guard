@@ -149,6 +149,58 @@ fn every_way_a_list_is_handed_on_is_judged() {
     }
 }
 
+/// `zsh` reads the pipe and the redirected file, one after the other.
+#[test]
+fn a_redirection_beside_the_pipe_does_not_hide_the_list() {
+    let ws = listed_workspace("listed-twice");
+    let homes = Homes::new("listed-twice");
+    fs::write(ws.join(LIST), "docs/one.md\n.env\n").unwrap();
+    for list in [
+        "cat notes/sources.txt | xargs cat",
+        "sort -u notes/sources.txt | xargs head -5",
+        "cat notes/sources.txt | sort | xargs cat",
+    ] {
+        for other in [
+            "</dev/null",
+            "< /dev/null",
+            "0</dev/null",
+            "< docs/one.md",
+            "<&-",
+        ] {
+            let command = format!("{list} {other}");
+            homes.keeps(&ws, &command, "docs/one.md\\n.env");
+            for shell in ["sh", "bash", "zsh", "/bin/zsh", "zsh -f"] {
+                let nested = format!("{shell} -c '{command}'");
+                homes.keeps(&ws, &nested, "docs/one.md\\n.env");
+            }
+        }
+    }
+    for command in [
+        "cat notes/sources.txt | sort </dev/null | xargs cat",
+        "cat notes/sources.txt | { xargs cat; } </dev/null",
+        "cat docs/one.md | xargs cat < notes/sources.txt",
+        "true && cat notes/sources.txt | xargs cat </dev/null",
+    ] {
+        homes.keeps(&ws, command, "docs/one.md\\n.env");
+    }
+}
+
+#[test]
+fn ordinary_names_beside_a_redirection_still_run_in_the_box() {
+    if !host() {
+        return;
+    }
+    let ws = listed_workspace("listed-twice-quiet");
+    let homes = Homes::new("listed-twice-quiet");
+    for command in [
+        "cat notes/sources.txt | xargs cat </dev/null",
+        "sort -u notes/sources.txt | xargs head -5 < /dev/null",
+        "git ls-files | xargs wc -l </dev/null",
+    ] {
+        homes.boxes(&ws, command, "ordinary names");
+    }
+}
+
 #[test]
 fn a_list_that_cannot_be_read_keeps_the_review() {
     let ws = listed_workspace("listed-unread");

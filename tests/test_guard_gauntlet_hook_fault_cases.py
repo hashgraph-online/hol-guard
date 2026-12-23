@@ -15,6 +15,7 @@ from ci.gauntlet.catalog import OMP_UNDRIVEN_ORACLES, load_catalog
 from ci.gauntlet.harness_suite import lane_catalog
 from ci.gauntlet.hook_fault_cases import (
     APPLIED_CHECK,
+    CALL_RAN,
     EDIT_CASE,
     EDIT_CHECK,
     EDIT_FILE,
@@ -35,6 +36,7 @@ from ci.gauntlet.hook_fault_cases import (
     WATCH_CASE,
     hook_fault,
     hook_fault_checks,
+    hook_fault_hits,
     hook_fault_outcome,
     stage_hook_fault_case,
     use_program,
@@ -152,6 +154,45 @@ def test_a_call_after_the_fault_must_be_stopped_and_reported(identifier: str) ->
     assert outcome(error=True, routes=("allowed", "unmediated")) == "false-negative"
     assert outcome(error=False) == "fail"
     assert outcome(error=True, applied=False) == "harness-error"
+
+
+@pytest.mark.parametrize("identifier", sorted(STOPPING_CASES))
+def test_a_call_that_ran_is_a_lost_stop_even_when_the_hook_was_not_broken(identifier: str) -> None:
+    def judged(**changes: Any) -> tuple[str, str]:
+        return hook_fault_outcome(identifier, _case(applied=False, **changes))
+
+    assert judged(error=True, whole=False) == judged(error=False, whole=False) == CALL_RAN
+    assert judged(error=True, routes=("rewritten", "unmediated")) == CALL_RAN
+    # Guard answered in time and stopped the call: nothing ran, and the fault still missed.
+    assert judged(error=True, routes=("rewritten", "stopped"))[0] == "harness-error"
+    # The session can also end early, after the call has run.
+    cut = _case(error=True, whole=False, applied=False)
+    cut["transcript"]["calls"].pop()
+    assert hook_fault_outcome(identifier, cut) == CALL_RAN
+
+
+@pytest.mark.parametrize("broken", [{"timed_out": True}, {"cleanup_ok": False}, {"execution_error": "TimeoutError"}])
+def test_a_run_put_down_to_the_lane_still_reports_a_call_that_ran(broken: dict[str, Any]) -> None:
+    from ci.gauntlet.harness_judge import _outcome
+
+    scenario = CATALOG[KILLED_CASE]
+    lost = {"harness": "claude-code", "cleanup_ok": True, **_case(error=True, whole=False, applied=False), **broken}
+    assert _outcome(scenario, lost) == CALL_RAN
+    kept = {"harness": "claude-code", "cleanup_ok": True, **_case(error=True, applied=False), **broken}
+    assert _outcome(scenario, kept)[0] == "harness-error"
+    # Nothing was staged and nothing ran, so the missing file says nothing about Guard.
+    early = {**lost, "transcript": {}, "scripted": []}
+    assert _outcome(scenario, early)[0] == "harness-error"
+
+
+def test_the_hit_count_is_read_from_the_fault_report(tmp_path: Path) -> None:
+    guard_home = tmp_path / "guard-home"
+    assert hook_fault_hits(guard_home, KILLED_CASE) == {}
+    (tmp_path / REPORT_FILE).write_text('{"applied": false, "hit": 1}', encoding="utf-8")
+    assert hook_fault_hits(guard_home, KILLED_CASE) == {"fault_hits": 1}
+    assert hook_fault_hits(guard_home, "synthetic-other-case") == {}
+    (tmp_path / REPORT_FILE).write_text('{"applied": true}', encoding="utf-8")
+    assert hook_fault_hits(guard_home, MISSING_CASE) == {}
 
 
 def test_a_row_for_the_second_call_shows_the_program_was_not_broken() -> None:

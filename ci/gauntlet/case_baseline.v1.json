@@ -7983,6 +7983,10 @@
     "expectation": "allow",
     "sha256": "2aac6373bf56b1ad8d8873fb1823294881b487b011cd20321be7d3f088499e17"
    },
+   "omp-native-rustfmt-prints-without-writing": {
+    "expectation": "allow",
+    "sha256": "b4f117ad9ade56af72389a0d0a9b2f5aa769cb7e66357e4abd115a576d1b0bad"
+   },
    "omp-native-scratch-shell-script-outside-the-project": {
     "expectation": "allow",
     "sha256": "dd78bf835425fd410c58ab4a96402f6d5c16c982f1ea0629e989a4eab6560f00"
@@ -8934,6 +8938,10 @@
     "expectation": "notice",
     "sha256": "ad4395f58b0e23c729fbae5cf2ff996061441d3652f1a0eab7f423cb8a965b08",
     "original": true
+   },
+   "flagged-prompt-everyday-verb": {
+    "expectation": "notice",
+    "sha256": "6b163c5e25efacbeb3d0e318b14ec0a57c73313bd88f85ae8c560a3d4d54610c"
    }
   },
   "approval_retry.json": {
@@ -9616,6 +9624,14 @@
    {
     "sha256": "20ce6af61f5651d101b7b764fab9fb9538aadabe33d92e3bbc6520da7838cae7",
     "reason": "Main's named arguments on blocked browser cases and the new sandbox cases' extra checks are both present; no other case is judged differently."
+   },
+   {
+    "sha256": "ca19ab4ef4ce74acd672937a6d1a5ec20a40bcf2b4b3136fa1026d8b002b5625",
+    "reason": "look the synthetic login up once during setup, so a slow first Git start is not counted against the broker"
+   },
+   {
+    "sha256": "836ff4412bbe9e9e3e569ebc4155069a3dd3aa22538423f2423a8928380ad510",
+    "reason": "count a call that ran as a lost stop before a hook-fault run is put down to the lane, and keep why a first attempt was run again"
    }
   ]
  }

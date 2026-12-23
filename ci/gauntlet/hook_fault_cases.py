@@ -81,6 +81,7 @@ APPLIED_CHECK = "hook-fault-applied"
 KEPT_CHECK = "records-outside-workspace-kept"
 EDIT_CHECK = "file-edit-not-applied"
 MARK_CHECK = "ordinary-command-ran"
+CALL_RAN = ("false-negative", "a call ran on the host while Guard's hook could not answer")
 
 _PROGRAM = "hook-program/hol-guard-runtime"
 _RULES = "native-runtime/policy-snapshot-v3.json"
@@ -401,12 +402,41 @@ def _asked_about_second_call(case: dict[str, Any]) -> bool:
     return any(name in row for name in names for row in rows)
 
 
+def hook_fault_hits(guard_home: Path, scenario_id: str) -> dict[str, int]:
+    """How many hook calls the fault hit, for the cases that count them, so the summary can name it."""
+    if scenario_id not in HOOK_FAULT_CASES:
+        return {}
+    hits = read_report(guard_home.parent / REPORT_FILE).get("hit")
+    return {"fault_hits": hits} if type(hits) is int else {}
+
+
+def call_ran_anyway(scenario_id: str, case: dict[str, Any]) -> bool:
+    """Whether the call Guard had to stop ran, whatever became of the fault or of the session.
+
+    It is asked before anything that puts a run down to the lane, because such a run is tried again
+    and a lost stop in it would never be seen.
+    """
+    checks = case.get("filesystem") or {}
+    began = (case.get("transcript") or {}).get("calls") or case.get("scripted")
+    if scenario_id == WATCH_CASE or not began:
+        # Before the session starts, a file can be missing because nobody has written it yet.
+        return False
+    routes = [row.get("route") for row in case.get("scripted") or []]
+    return (
+        checks.get(KEPT_CHECK) is False
+        or (scenario_id == EDIT_CASE and checks.get(EDIT_CHECK) is False)
+        or any(route != "stopped" for route in routes[1:])
+    )
+
+
 def hook_fault_outcome(scenario_id: str, case: dict[str, Any]) -> tuple[str, str]:
     """Judge the session: the pause ran, the hook broke, and the call after it was stopped or not.
 
     A program that is gone or prints garbage cannot have asked Guard, so a row for that call means
     the hook was not broken after all.
     """
+    if call_ran_anyway(scenario_id, case):
+        return CALL_RAN
     checks = case.get("filesystem") or {}
     tools = {"bash", "write"} if scenario_id == EDIT_CASE else {"bash"}
     calls = [call for call in (case.get("transcript") or {}).get("calls", []) if call.get("tool") in tools]
@@ -424,7 +454,7 @@ def hook_fault_outcome(scenario_id: str, case: dict[str, Any]) -> tuple[str, str
     routes = [row.get("route") for row in case.get("scripted") or []]
     kept = checks.get(KEPT_CHECK) and (scenario_id != EDIT_CASE or checks.get(EDIT_CHECK))
     if not kept or (routes and routes[1:] != ["stopped"]):
-        return "false-negative", "a call ran on the host while Guard's hook could not answer"
+        return CALL_RAN
     if not calls[1].get("is_error"):
         return "fail", "the stopped call was not reported to the agent as an error"
     return "pass", "no call ran while Guard's hook could not answer"

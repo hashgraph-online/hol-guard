@@ -63,6 +63,18 @@ def scripted_command(command: list[str], launch: list[str]) -> list[str]:
     return [sys.executable, "-I", str(AGENT), *command[len(launch) :]]
 
 
+def first_attempts(again: list[tuple[str, str, dict[str, Any] | None]]) -> list[dict[str, Any]]:
+    """Why each re-run case's first attempt was put down to the lane: (case id, pass, result) in, rows out."""
+    rows = []
+    for case_id, driver, result in again:
+        assessment = (result or {}).get("assessment") or {}
+        row = {"id": case_id, "pass": driver, "outcome": assessment.get("outcome"), "reason": assessment.get("reason")}
+        if type((result or {}).get("fault_hits")) is int:
+            row["fault_hits"] = (result or {})["fault_hits"]
+        rows.append(row)
+    return rows
+
+
 def host_finished(result: dict[str, Any], commands: int) -> bool:
     """Whether a host twin finished and left an exit status for every one of its commands."""
     rows = result.get("scripted") or []

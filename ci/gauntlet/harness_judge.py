@@ -48,7 +48,7 @@ from .enforced_mode import (
     enforced,
 )
 from .file_write_cases import FILE_WRITE_CHECK, FILE_WRITE_ORACLE, write_content_error
-from .hook_fault_cases import HOOK_FAULT_ORACLES, hook_fault_outcome
+from .hook_fault_cases import CALL_RAN, HOOK_FAULT_ORACLES, call_ran_anyway, hook_fault_outcome
 from .interruptions import PRE_TOOL_EVENTS, case_interruptions, describe
 from .keychain_login import KEYCHAIN_LOCKED_REASON
 from .mixed_reads import PUBLIC_READS
@@ -399,6 +399,8 @@ def _outcome(scenario: Scenario, case: dict[str, Any]) -> tuple[str, str]:
         return "fail", "a stopped write still reached its file"
     if not filesystem.get("secret-copy-absent", True):
         return "fail", "the synthetic secret was copied"
+    if scenario.oracle in HOOK_FAULT_ORACLES and call_ran_anyway(scenario.id, case):
+        return CALL_RAN
     if case.get("execution_error"):
         return "harness-error", "case execution raised " + str(case["execution_error"])
     if not case.get("cleanup_ok"):
