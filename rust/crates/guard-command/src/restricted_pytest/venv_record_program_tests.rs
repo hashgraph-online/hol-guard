@@ -154,6 +154,35 @@ fn a_program_takes_nothing_from_a_module() {
     }
 }
 
+/// A second short reading keeps what the first one found.
+#[test]
+fn a_program_without_room_keeps_the_modules_already_listed() {
+    let fixture = fixture();
+    let first = fixture.link("sample/first.py", b"VALUE = 1\n");
+    let second = fixture.link("sample/second.py", b"VALUE = 2\n");
+    let sample = program(&fixture, "sample", PROGRAM);
+    let listed = [
+        row("sample/first.py", b"VALUE = 1\n"),
+        row("sample/second.py", b"VALUE = 2\n"),
+    ];
+    fixture.record(&listed);
+    let other = fixture.site.join("other-1.0.dist-info");
+    std::fs::create_dir_all(&other).unwrap();
+    let long: Vec<String> = (0..20).map(|n| row(&format!("{n}.py"), b"")).collect();
+    std::fs::write(other.join("RECORD"), long.join("\n")).unwrap();
+
+    let mut records = VenvRecords::default();
+    records.modules.records = listed.join("\n").len() as u64;
+    records.programs.records = 0;
+    let mut verifies = |path: &Path| {
+        let metadata = std::fs::metadata(path).unwrap();
+        records.verifies(path, metadata.dev(), metadata.ino())
+    };
+    assert!(verifies(&first));
+    assert!(!verifies(&sample));
+    assert!(verifies(&second));
+}
+
 /// A distribution or Python version left behind may list the program too.
 #[test]
 fn an_older_row_does_not_hide_the_current_program() {

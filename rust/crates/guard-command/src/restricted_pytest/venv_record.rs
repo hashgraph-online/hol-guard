@@ -167,11 +167,16 @@ impl VenvRecords {
                 &mut self.modules
             };
             let (listed, whole) = read_records(site, &mut left.records);
-            let mut cut = cut.unwrap_or_default();
-            // A whole reading serves both.
-            cut[kind] = !whole;
-            cut[1 - kind] &= !whole;
-            self.sites.insert(site.to_path_buf(), (listed, cut));
+            let (known, seen) = self.sites.entry(site.to_path_buf()).or_default();
+            // A whole reading serves both. What two short ones found adds up.
+            if whole {
+                *known = Listed::new();
+                *seen = [false; 2];
+            }
+            seen[kind] = !whole;
+            for (path, rows) in listed {
+                known.entry(path).or_default().extend(rows);
+            }
         }
         &self.sites[site].0
     }
