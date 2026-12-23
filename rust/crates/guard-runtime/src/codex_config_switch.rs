@@ -17,11 +17,14 @@ use serde_json::{json, Map, Value};
 
 #[path = "codex_config_switch_op.rs"]
 mod op;
+#[path = "codex_lean_pick.rs"]
+mod pick;
 #[cfg(test)]
 #[path = "codex_config_switch_tests.rs"]
 mod tests;
 
 pub(crate) use op::dispatch;
+use pick::TESTED_LIMIT;
 
 /// Another change holds the Codex config lock.
 pub(crate) const BUSY: &str = "codex_config_busy";
@@ -125,9 +128,14 @@ fn publication(
     Ok(value)
 }
 
-/// The switch as the config has it now.
+/// The switch as the config has it now, for lean sessions with the size
+/// `hol-guard context lean on` would pick.
 pub(crate) fn status(switch: Switch, homes: &Homes) -> Result<Value, String> {
-    publication(switch, homes, "status", None, None)
+    let mut state = publication(switch, homes, "status", None, None)?;
+    if switch == Switch::Lean {
+        pick::suggest(&mut state, homes);
+    }
+    Ok(state)
 }
 
 /// The runtime's check of a size. Only `hol-guard context lean on` has a
@@ -249,9 +257,6 @@ fn failure(answer: &Map<String, Value>) -> &'static str {
     }
 }
 
-/// The size `lean on` picks: about 30,000 tokens above what a real Codex chat
-/// holds right after a summary, and the size Guard's long chats were run at.
-pub(crate) const TESTED_LIMIT: u64 = 60_000;
 /// Below this a chat fills up again soon after each summary. The smallest
 /// size that still paid off in Guard's long chats was 45,000.
 const SMALL_LIMIT: u64 = 45_000;
@@ -261,10 +266,15 @@ this way. After a summary Codex knows older turns only from that summary.";
 const SMALL_NOTE: &str = "This size is small: Codex sums up often and reads files again each \
 time, so the bill may not drop. Guard tested 60,000.";
 
-/// What `hol-guard context lean` prints for a lean sessions state.
-pub(crate) fn render_lean(state: &Value) -> String {
+/// What `hol-guard context lean` prints for a lean sessions state, and why
+/// Guard picked the size when it did.
+pub(crate) fn render_lean(state: &Value, reason: Option<String>) -> String {
     let limit = state.get("limit").and_then(Value::as_u64).unwrap_or(0);
-    let lines = match state.get("state").and_then(Value::as_str) {
+    let suggested = state
+        .get("suggested_limit")
+        .and_then(Value::as_u64)
+        .unwrap_or(TESTED_LIMIT);
+    let mut lines = match state.get("state").and_then(Value::as_str) {
         Some("on") => vec![
             format!(
                 "Guard set Codex to sum up older turns once a session passes {} tokens.",
@@ -284,9 +294,15 @@ pub(crate) fn render_lean(state: &Value) -> String {
         _ => vec![
             "Off. Codex sums up long sessions on its own schedule.".to_owned(),
             BILL_NOTE.to_owned(),
-            "To sum up at 60,000 tokens: hol-guard context lean on".to_owned(),
+            format!(
+                "To sum up at {} tokens: hol-guard context lean on",
+                crate::context_usage_meter::grouped(suggested)
+            ),
         ],
     };
+    if let Some(reason) = reason {
+        lines.insert(1, reason);
+    }
     let mut out = lines.join("\n");
     out.push('\n');
     out
