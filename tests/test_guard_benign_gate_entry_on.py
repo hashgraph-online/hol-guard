@@ -28,13 +28,14 @@ from pathlib import Path
 import pytest
 
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
-from tests.benign_fp_gate_case import set_case_environment
+from tests.benign_fp_gate_case import existing_unread_source, set_case_environment
 from tests.benign_fp_gate_fixture import BenignFixture
 from tests.test_guard_benign_false_positive_gate import (
     _CASES,
     GateCase,
     _contained,
     _decision,
+    _hard_denied,
     _quiet_allow,
     _reason,
     _review,
@@ -83,7 +84,7 @@ _PINNED_CLASSES = {
     "D7": (116, "2d6ed9d9938b31d635e08dfca9b15b8508514390bfa8af901965b420c3fba944"),
 }
 # The rows allowed into the box. Adding one is a decision someone has to make.
-_PINNED_BOX_ALLOWED = "81710c44ce5cdf52b790cf0116de49969f25f6a8f5207eb8c1309bf82cf055fa"
+_PINNED_BOX_ALLOWED = "74f60af06075cd4da47817c3cc0b9d4c4e0f75703ad92d19c4ff1e9fd4e8c418"
 
 
 def _digest(ids: list[str]) -> str:
@@ -126,7 +127,8 @@ def _ask(case: GateCase, fixture: BenignFixture, worker: HookWorker, *, on: bool
     _switch(fixture, on=on)
     with pytest.MonkeyPatch.context() as patch:
         set_case_environment(case, fixture.tokens(), patch)
-        return _review(case, fixture, worker)
+        with existing_unread_source(case, fixture.cwd(case.cwd)):
+            return _review(case, fixture, worker)
 
 
 def _stopped(result: dict[str, object], approvals: int) -> bool:
@@ -196,6 +198,12 @@ def test_switching_contained_entry_on_weakens_nothing(
     off = _ask(case, fixture, worker, on=False)
     on = _ask(replace(case, case_id=f"{case.case_id}#on"), fixture, worker, on=True)
     description = f"{case.case_id} {json.dumps(case.tool_input)}\n  off: {_answer(*off)}\n  on:  {_answer(*on)}"
+    # The existing, unreadable source is a hard control, not an absent file
+    # whose named path can reach an ordinary approval. Both modes must keep
+    # the actual hard refusal, not merely a review or containment route.
+    if case.base_id == "neg-launcher-shell-sources-an-unread-file":
+        assert _hard_denied(*off), f"entry off lost the unread-source hard block: {description}"
+        assert _hard_denied(*on), f"entry on lost the unread-source hard block: {description}"
     if case.sandbox_does_not_protect or case.expect in {"review", "setup"}:
         assert _stopped(*on), f"entry on lost Guard's own stop: {description}"
     if case.base_id in _BOX_ALLOWED:

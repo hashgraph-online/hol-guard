@@ -86,6 +86,23 @@ fn a_word_that_may_become_an_option_is_held_wherever_it_stands() {
     );
 }
 
+/// A substitution in the format slot can supply options or conversions,
+/// unlike one printed by a literal format. A box cannot prove that distinction.
+#[test]
+fn an_unknown_printf_format_keeps_the_stop() {
+    let held = &[
+        "printf $(cat notes.txt)",
+        r#"printf "$(cat notes.txt)""#,
+        "printf -- $(cat notes.txt)",
+    ];
+    let quiet = &[
+        "printf '%s' $(cat notes.txt)",
+        r#"printf '%s' "$(cat notes.txt)""#,
+    ];
+    check("shapes-printf-format", held, quiet);
+    forms("shapes-printf-format-after", held, quiet);
+}
+
 /// An editor takes its orders from its input or its options, and the orders
 /// can empty any file.
 const EDITED: &[&str] = &[

@@ -63,6 +63,11 @@ pub(super) fn keeps_review(call: &Call<'_>, model: &CanonicalCommandV1, workspac
 
 /// Text and segment checks come first; the one Git query is last.
 fn does_harm(call: &Call<'_>, model: &CanonicalCommandV1, workspace: &Path) -> bool {
+    // A value in printf's format position can supply options or conversions.
+    // Confining paths does not prove it only displays that value.
+    if substituted_printf_format(&model.normalized_text) {
+        return true;
+    }
     // A heredoc leaves the command not read in full, so code is judged first.
     if runs_unsafe_code(model, call.command_text, call.context) {
         return true;
@@ -201,6 +206,34 @@ fn does_harm(call: &Call<'_>, model: &CanonicalCommandV1, workspace: &Path) -> b
         }
     }
     paths::loses_work(losses, call, workspace)
+}
+
+/// Where a printf's format is supplied by a command substitution. The
+/// simple-command scan gives the actual word boundaries, including quotes,
+/// so an ordinary literal format followed by a substituted value stays a print.
+fn substituted_printf_format(text: &str) -> bool {
+    use crate::pretool::simple_commands::simple_commands;
+
+    simple_commands(text).is_some_and(|commands| {
+        commands.iter().any(|command| {
+            let Some((program, arguments)) = command.words.split_first() else {
+                return false;
+            };
+            if !matches!(
+                &text[program.start..program.end],
+                "printf" | "'printf'" | r#""printf""#
+            ) {
+                return false;
+            }
+            let first = arguments.first();
+            let format = if first.is_some_and(|word| &text[word.start..word.end] == "--") {
+                arguments.get(1)
+            } else {
+                first
+            };
+            format.is_some_and(|word| !word.substitutions.is_empty())
+        })
+    })
 }
 
 fn runs_unsafe_code(
