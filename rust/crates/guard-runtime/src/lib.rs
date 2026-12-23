@@ -720,6 +720,7 @@ mod guard_store_connect_effective;
 #[cfg(test)]
 mod guard_store_connect_vectors_tests;
 mod guard_store_connector_context;
+mod guard_store_consumer_history;
 #[cfg(unix)]
 mod guard_store_contained_root;
 mod guard_store_continuity_write;

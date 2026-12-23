@@ -54,6 +54,20 @@ pub(super) fn inert_assignment(name: &str, value: &str) -> bool {
     false
 }
 
+/// Whether `value` leaves `name`, a setting spelled like one that loads code,
+/// nothing to load: the values [`inert_assignment`] knows, any `*PAGER` that is
+/// empty or `cat`, and an editor that is `true` or `:`, which accepts the text
+/// it is handed (`GIT_EDITOR=true git rebase --continue`). It only tells a
+/// command that can be reviewed from one that cannot.
+pub(crate) fn quiet_setting(name: &str, value: &str) -> bool {
+    inert_assignment(name, value)
+        || (name.ends_with("PAGER") && matches!(value, "" | "cat"))
+        || (matches!(
+            name,
+            "EDITOR" | "VISUAL" | "GIT_EDITOR" | "GIT_SEQUENCE_EDITOR"
+        ) && matches!(value, "true" | ":"))
+}
+
 /// An ordinary project setting carries a value the command reads for itself.
 /// The shared screen keeps every family that can redirect what runs — lookup,
 /// loading, configuration, a home, a credential, the trust anchor and the
