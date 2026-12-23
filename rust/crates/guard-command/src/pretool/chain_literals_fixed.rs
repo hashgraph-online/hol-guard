@@ -73,10 +73,7 @@ pub(in crate::pretool) fn rejudge(
     }
     match judged.minimum_action.as_str() {
         "block" | "review" | "require-reapproval" => judged,
-        "allow" | "warn" => reviewed(judged),
-        // The raw launch shape has not been proved by writing out a setting.
-        // A required sandbox cannot become an ordinary approval.
-        "sandbox-required" => raw,
+        "allow" | "warn" | "sandbox-required" => reviewed(judged),
         _ => raw,
     }
 }
