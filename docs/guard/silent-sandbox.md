@@ -84,6 +84,7 @@ These remain even where a pair is enforced. Each row names what narrows it.
 | Advisory pairs | Everything above is a goal there, not a guarantee | Honest labeling; the review model stays on |
 | Model-dependent live tests | A live test proves a boundary only when the model really attempts the harmful act | The scripted driver runs the escape cases with no model |
 | Windows | No workspace-write box yet. Windows pairs stay advisory | GSB-T200 to GSB-T203 |
+| Ordinary files outside the project | A command that names a file outside the project can read it without a question, as it can with the sandbox off | Guard still stops reads of credential and key locations |
 | Updating from an older Guard | A tool call made while the update runs can go ahead without an answer from Guard, because the older hook is still in use | Update with no agent session running |
 | Malware already outside the box | A process you run on the host yourself is out of scope | Your host's own protections |
 

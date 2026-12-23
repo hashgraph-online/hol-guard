@@ -355,11 +355,18 @@ pub(super) fn unquoted(word: &str) -> &str {
 }
 
 /// Whether the existing files a command would replace hold work. A file in a
-/// private temporary folder outside the workspace holds none. One ignore
+/// private temporary folder outside the workspace holds none, unless it has a
+/// second name. One ignore
 /// query is made at most: more than one file, or a query that fails, keeps
 /// the review.
 pub(super) fn loses_work(losses: Losses, call: &Call<'_>, workspace: &Path) -> bool {
     let mut at_risk = losses.at_risk(workspace);
+    if at_risk
+        .iter()
+        .any(|(folder, operand)| super::losses::has_another_name(&folder.join(operand)))
+    {
+        return true;
+    }
     at_risk.retain(|(folder, operand)| !private_scratch(&folder.join(operand), call, workspace));
     at_risk.sort();
     at_risk.dedup();

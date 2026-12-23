@@ -46,6 +46,20 @@ impl Losses {
     }
 }
 
+/// Whether an existing file has a second name. What replaces its content
+/// replaces it under the other name too, and that one may be anywhere.
+#[cfg(unix)]
+pub(super) fn has_another_name(path: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    std::fs::metadata(path).is_ok_and(|found| found.is_file() && found.nlink() != 1)
+}
+
+#[cfg(not(unix))]
+pub(super) fn has_another_name(_path: &Path) -> bool {
+    // It cannot be told here, so the review stays.
+    true
+}
+
 /// Whether moving `source` would move the hooks Git runs for the workspace.
 fn holds_hooks(source: &Path, workspace: &Path) -> bool {
     let Ok(source) = source.canonicalize() else {

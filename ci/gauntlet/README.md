@@ -270,6 +270,9 @@ The live matrix covers omp, with Pi and Claude Code behind `--harness`. Still mi
 claude-code and codex payload-shape lanes that are merge-qualifying, and the `rendered_fields` proof for
 every non-omp lane.
 
+Only the omp lane lets the native runtime answer hooks itself, as it does under an installed daemon. The
+claude-code and codex judges read what the hook worker saw, so those lanes keep every hook on the worker.
+
 ## Install the test inputs
 
 Use a dedicated disposable machine or isolated development environment. The runner is currently POSIX-only. Linux results do not qualify macOS-specific containment or Windows behavior.

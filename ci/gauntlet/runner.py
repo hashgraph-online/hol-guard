@@ -321,6 +321,7 @@ def run_case(
                 workspace=fixture.workspace,
                 identity=identity,
                 register_workspace_policy=not first_contact,
+                fast_path=True,
             )
             if scenario.oracle == RELAY_ORACLE:
                 record_daemon_origin(daemon)

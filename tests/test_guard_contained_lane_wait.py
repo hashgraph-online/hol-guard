@@ -74,12 +74,6 @@ def test_a_lane_that_reopens_answers_without_a_worker(monkeypatch: pytest.Monkey
     assert lane.worker_budgets == []
 
 
-def test_a_lane_whose_binding_was_withdrawn_is_asked_again(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    lane = _Lane(monkeypatch, _defer("direct_hook_binding_incomplete"), ANSWER)
-    assert lane.ask(tmp_path, 6.0) == ANSWER["harness_response"]
-    assert lane.worker_budgets == []
-
-
 def test_a_lane_that_stays_shut_leaves_the_worker_its_whole_budget(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -89,7 +83,11 @@ def test_a_lane_that_stays_shut_leaves_the_worker_its_whole_budget(
     assert lane.worker_budgets == [pytest.approx(7.95)]
 
 
-@pytest.mark.parametrize("reason", ["direct_approval_required", "direct_lane_workspace_unknown", None])
+@pytest.mark.parametrize(
+    "reason",
+    # A lane bound without a home stays shut, so waiting for it would only delay the command.
+    ["direct_approval_required", "direct_hook_binding_incomplete", "direct_lane_workspace_unknown", None],
+)
 def test_any_other_deferral_goes_to_the_worker_at_once(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, reason: str | None
 ) -> None:

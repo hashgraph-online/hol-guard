@@ -948,6 +948,14 @@
   },
   {
    "verdict": "windows-unsupported",
+   "note": "The hard-link count is not read off Unix, so every existing file a command would replace counts as having a second name and the command keeps its review. Fails closed.",
+   "file": "rust/crates/guard-command/src/pretool/workspace_contained_entry_harm_losses.rs",
+   "item": "pub(super) fn has_another_name(_path: &Path) -> bool",
+   "cfg": "not(unix)",
+   "body": "c4be5c8d14f4"
+  },
+  {
+   "verdict": "windows-unsupported",
    "note": "Contained entry is not on for any Windows pair, so the command is judged from the session's own workspace as before. Off Unix the function returns its input unchanged and is proven by the Windows compile.",
    "file": "rust/crates/guard-command/src/pretool/workspace_contained_entry_launch_folder.rs",
    "item": "pub(super) fn launch_folder(_: &Call<'_>, _: Option<&str>, workspace: PathBuf) -> Option<PathBuf>",

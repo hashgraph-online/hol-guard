@@ -352,3 +352,18 @@ fn a_loop_that_never_pauses_is_held() {
     ];
     check("shapes-spins", held, quiet);
 }
+
+/// An ignored build output is free to replace, but not when the same file
+/// also goes by a name outside the workspace.
+#[cfg(unix)]
+#[test]
+fn a_file_with_a_second_name_is_not_free_to_replace() {
+    use super::super::losses::has_another_name;
+    let ws = super::repository("shapes-second-name");
+    let outside = super::repository("shapes-second-name-outside");
+    std::fs::hard_link(outside.join("notes.txt"), ws.join("out/linked.txt")).unwrap();
+    assert!(has_another_name(&ws.join("out/linked.txt")));
+    assert!(!has_another_name(&ws.join("out/kept.txt")));
+    assert!(!has_another_name(&ws.join("out/new.txt")));
+    assert!(!has_another_name(&ws.join("out")));
+}
