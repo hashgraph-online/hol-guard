@@ -107,6 +107,8 @@ def test_runtime_cache_key_and_build_gating_bind_profile_and_trusted_writes() ->
     # the pinned compiler and dependency cache on every run.
     assert "if" not in setup_rust
     assert setup_rust["with"] == {"normalize-toolchains": "true"}
+    # Partial dependency-cache restoration can delete the top-level executable.
+    assert steps.index(setup_rust) < steps.index(_restore_step())
 
 
 def test_packaged_daemon_matrix_tracks_the_frozen_bootstrap_parametrization() -> None:

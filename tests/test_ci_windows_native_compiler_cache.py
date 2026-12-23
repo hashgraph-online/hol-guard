@@ -18,7 +18,7 @@ def test_windows_runtime_cache_miss_still_builds_the_exact_release_binary() -> N
     build = next(step for step in steps if step.get("name") == "Build the Windows native runtime")
     upload = next(step for step in steps if step.get("name") == "Upload the Windows native runtime")
 
-    assert steps.index(restore) < steps.index(rust) < steps.index(cache) < steps.index(build) < steps.index(upload)
+    assert steps.index(rust) < steps.index(restore) < steps.index(cache) < steps.index(build) < steps.index(upload)
     assert "if" not in rust and "if" not in cache
     assert rust["with"] == {"normalize-toolchains": "true"}
     assert build["if"] == miss
