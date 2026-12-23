@@ -24,10 +24,12 @@ done
 if [ "${HOL_GUARD_CI_FAST_NATIVE:-false}" = true ]; then
     # Pull requests also skip optimizing the two crates that dominate this
     # build. Smaller crates keep the flags main's cached objects were built
-    # with, and debug assertions and overflow checks stay on.
+    # with, and debug assertions and overflow checks stay on. main never caches
+    # these unoptimized objects, so sccache could only miss, and it would hold
+    # each crate's metadata back until the whole crate is compiled.
     case "$crate_name:$crate_type" in
-        hol_guard_runtime:bin) exec "${compiler[@]}" -C opt-level=0 -C strip=symbols ;;
-        hol_guard_runtime:*|guard_command:*) exec "${compiler[@]}" -C opt-level=0 ;;
+        hol_guard_runtime:bin) exec "$@" -C opt-level=0 -C strip=symbols ;;
+        hol_guard_runtime:*|guard_command:*) exec "$@" -C opt-level=0 ;;
     esac
 fi
 if [ "$crate_name" = hol_guard_runtime ] && [ "$crate_type" = bin ]; then
