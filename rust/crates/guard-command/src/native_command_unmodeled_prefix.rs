@@ -95,6 +95,15 @@ const GRAMMARS: &[Grammar] = &[
         duration_operand: false,
     },
     Grammar {
+        prefix: "caffeinate",
+        short_flags: "dimsu",
+        short_values: "tw",
+        long_flags: &[],
+        long_values: &[],
+        numeric_flag: false,
+        duration_operand: false,
+    },
+    Grammar {
         prefix: "nohup",
         short_flags: "",
         short_values: "",
