@@ -1406,7 +1406,7 @@ function NetworkEnrollmentPanel({ status, ...props }) {
   if (status?.enrollment_auth !== "cloud_dpop_v1") return /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Update Guard to register agents with Guard Cloud." });
   return /* @__PURE__ */ jsxRuntimeExports.jsx(Enrollment, { ...props, provisioned: status.enrollment_available, networks: status.local_networks ?? [] }, props.scope);
 }
-function Enrollment({ selection, networks, initialAgent, scope, suggestion, provisioned, onNavigate, checks, continueLabel, continueMessaging }) {
+function Enrollment({ selection, networks, initialAgent, scope, suggestion, provisioned, onNavigate, checks, continueLabel, continueMessaging, signInFirst }) {
   const id = reactExports.useId();
   const [cloudOpen, setCloudOpen] = reactExports.useState(false);
   reactExports.useEffect(() => {
@@ -1445,11 +1445,13 @@ function Enrollment({ selection, networks, initialAgent, scope, suggestion, prov
   const needsPairCheck = () => pairing.current === "recheck";
   const [checking, setChecking] = reactExports.useState(true);
   const [needsConsent, setNeedsConsent] = reactExports.useState(false);
+  const [signInPending, setSignInPending] = reactExports.useState(signInFirst);
   const [refresh, setRefresh] = reactExports.useState(0);
   const [error, setError] = reactExports.useState("");
   const [locked, setLocked] = reactExports.useState(false);
   const [replacement, setReplacement] = reactExports.useState();
   const [parked, setParked] = reactExports.useState(false);
+  const showSignIn = signInPending && !saved && !parked && !locked && !connected;
   const fee = quote?.registration_fee_credits;
   const invalidName = !!name.trim() && !validEnrollmentName(name.trim());
   const destination = networks.find((n) => n.network_id === network);
@@ -1459,7 +1461,7 @@ function Enrollment({ selection, networks, initialAgent, scope, suggestion, prov
   const selected = agents.find((a) => a.ref === (agent || device?.ref));
   const networkLabel = networkLabels(networks);
   const { picker, owned, setOwned, choice } = useAgentPicker(
-    !!agents.length && !checking && !saved && !locked && !connected && !needsConsent,
+    !!agents.length && !checking && !saved && !locked && !connected && !needsConsent && !showSignIn,
     refresh,
     setName,
     setError,
@@ -1820,7 +1822,14 @@ function Enrollment({ selection, networks, initialAgent, scope, suggestion, prov
     !showCloud && provisioned !== false && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: () => setCloudOpen(true), children: "Register or link a cloud identity" }),
     showCloud && /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "rounded-2xl border border-slate-200 bg-white p-5", "aria-labelledby": id, children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { "data-enrollment-title": true, tabIndex: -1, id, className: "font-semibold text-brand-dark", children: continueMessaging ? "Connect this device for messaging" : localPicker ? "Cloud registration" : provisioned === false ? "Guard Cloud" : "Add an agent to a Cluster" }),
-      checking ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Checking this device…" }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(
+      checking ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Checking this device…" }) : showSignIn ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-3 space-y-3 text-sm", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Sign in with Guard Cloud to connect this device. You’ll review any registration fee before you pay." }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(ConnectGuardCloudButton, { networkEnrollment: true, label: "Continue with Guard Cloud", onConnected: () => {
+          setSignInPending(void 0);
+          reload();
+        } }),
+        signInPending === "offer" && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { children: /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: () => setSignInPending(void 0), children: "I’m already signed in" }) })
+      ] }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(
         "form",
         {
           className: "mt-3 space-y-3 text-sm",
@@ -2235,6 +2244,7 @@ function NetworkMessaging({ network, recipients, refresh, cloudProfile, status }
           scope: network,
           status,
           suggestion: cloudProfile?.display_name ?? void 0,
+          signInFirst: cloudProfile === null ? "required" : cloudProfile === void 0 ? "offer" : void 0,
           continueMessaging: () => {
             if (!busy) void run("start");
           }

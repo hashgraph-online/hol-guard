@@ -80,6 +80,7 @@ export function NetworkMessaging({ network, recipients, refresh, cloudProfile, s
     {!local && <>
       {!profile && <ActionButton variant="outline" disabled={busy} onClick={() => void run("start")}>Set up messaging</ActionButton>}
       {enroll && <NetworkEnrollmentPanel scope={network} status={status} suggestion={cloudProfile?.display_name ?? undefined}
+        signInFirst={cloudProfile === null ? "required" : cloudProfile === undefined ? "offer" : undefined}
         continueMessaging={() => { if (!busy) void run("start"); }} />}
       {profile && !enroll && <div role="status">
           <p>You’re still a member. {checked && !busy
