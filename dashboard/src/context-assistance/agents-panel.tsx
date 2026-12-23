@@ -464,6 +464,11 @@ export function ContextAgentsPanel({ ready, enabled, dirty, generation, scopes, 
           {target && session.phase !== "pending" && <div className="text-sm">
             <strong>Return to the same conversation in {target}.</strong>
             <CopyStep action="Copy follow-up" text="Call get_context_status again in this session. Tell me whether access is authorized, which app is paired and whether get_guard_context is available. Do not read any files or notes." />
+            {connected?.app === "codex" && <details>
+              <summary className="cursor-pointer py-3 font-semibold">Project tools missing in Codex CLI?</summary>
+              <p>Open Terminal in this project folder. Start Codex with tool-list refresh enabled, then connect the new conversation in Guard.</p>
+              <CopyStep action="Copy Codex launch command" text="codex --enable mcp_tool_list_changed" />
+            </details>}
             {connected?.sharing?.notes.propose && connected.sharing.notes.read && <details>
               <summary className="cursor-pointer py-3 font-semibold">Try a note from {target}</summary>
               <p>This lets {target} read matching project context and suggest a note. Choose “Review suggestions” below to see it. Guard won’t forward it to the Cluster.</p>

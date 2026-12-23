@@ -702,6 +702,11 @@ function ContextAgentsPanel({
                   "."
                 ] }),
                 /* @__PURE__ */ jsxRuntimeExports.jsx(CopyStep, { action: "Copy follow-up", text: "Call get_context_status again in this session. Tell me whether access is authorized, which app is paired and whether get_guard_context is available. Do not read any files or notes." }),
+                connected?.app === "codex" && /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { className: "cursor-pointer py-3 font-semibold", children: "Project tools missing in Codex CLI?" }),
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Open Terminal in this project folder. Start Codex with tool-list refresh enabled, then connect the new conversation in Guard." }),
+                  /* @__PURE__ */ jsxRuntimeExports.jsx(CopyStep, { action: "Copy Codex launch command", text: "codex --enable mcp_tool_list_changed" })
+                ] }),
                 connected?.sharing?.notes.propose && connected.sharing.notes.read && /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { children: [
                   /* @__PURE__ */ jsxRuntimeExports.jsxs("summary", { className: "cursor-pointer py-3 font-semibold", children: [
                     "Try a note from ",
