@@ -1,6 +1,6 @@
 //! A here-string of a kept value, read as the pipe it stands for.
 //!
-//! `grep -q ok <<< "$out"` hands `grep` the text `echo "$out" | grep -q ok`
+//! `grep -q ok <<< "$out"` hands `grep` the text `printf '%s\n' "$out" | grep -q ok`
 //! hands it. The shell runs the same program with the same words either way.
 //! Guard read only the second, so a script that kept a command's output and
 //! then searched it was refused with no approval to give, unless its author
@@ -55,7 +55,7 @@ pub(super) fn rejudge(
 }
 
 /// `text` with each here-string that feeds a value to one of [`READERS`]
-/// written as a pipe from `echo`; `None` when there is none.
+/// written as a pipe from `printf`; `None` when there is none.
 pub(crate) fn here_strings_piped(text: &str) -> Option<String> {
     if !text.contains("<<<") {
         return None;
@@ -84,8 +84,7 @@ fn pipe_one(text: &str, simple: &Simple) -> Option<String> {
         return None;
     }
     let written = &text[value.start..value.end];
-    // `${name:=text}` sets the name in this shell, which a pipe would not.
-    if !written.contains('$') || written.contains("${") && written.contains('=') {
+    if !written.contains('$') || !plain_expansions(written) {
         return None;
     }
     let whole = written.len() > 1 && written.starts_with('"') && written.ends_with('"');
@@ -98,11 +97,22 @@ fn pipe_one(text: &str, simple: &Simple) -> Option<String> {
         _ => return None,
     };
     Some(format!(
-        "{}echo {value_text} | {}{}",
+        "{}printf '%s\\n' {value_text} | {}{}",
         &text[..program.start],
         text[program.start..*operator].trim_end_matches([' ', '\t']),
         &text[value.end..],
     ))
+}
+
+/// Whether each `${…}` in `written` only names a variable. `${x@P}` runs the
+/// commands its value holds, `${x:=text}` sets the name in this shell, and a
+/// slice or a subscript evaluates arithmetic.
+fn plain_expansions(written: &str) -> bool {
+    written.split("${").skip(1).all(|rest| {
+        rest.split_once('}').is_some_and(|(name, _)| {
+            !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        })
+    })
 }
 
 /// Whether the quote that opens `written` is closed only by its last

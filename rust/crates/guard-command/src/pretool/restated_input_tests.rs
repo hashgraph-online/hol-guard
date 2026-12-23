@@ -5,20 +5,21 @@ fn a_kept_value_fed_to_a_filter_reads_as_a_pipe() {
     for (text, piped) in [
         (
             r#"o=$(cat a); grep -q ok <<<"$o" && echo yes"#,
-            r#"o=$(cat a); echo "$o" | grep -q ok && echo yes"#,
+            r#"o=$(cat a); printf '%s\n' "$o" | grep -q ok && echo yes"#,
         ),
-        ("grep -c ok <<< $o", r#"echo "$o" | grep -c ok"#),
+        (r#"sort <<< "${o}""#, r#"printf '%s\n' "${o}" | sort"#),
+        ("grep -c ok <<< $o", r#"printf '%s\n' "$o" | grep -c ok"#),
         (
             r#"if ! grep -q ok <<< "$o" 2>/dev/null; then echo no; fi"#,
-            r#"if ! echo "$o" | grep -q ok 2>/dev/null; then echo no; fi"#,
+            r#"if ! printf '%s\n' "$o" | grep -q ok 2>/dev/null; then echo no; fi"#,
         ),
         (
             r#"n=$(wc -l <<<"$o"); head -1 <<<"$p""#,
-            r#"n=$(echo "$o" | wc -l); echo "$p" | head -1"#,
+            r#"n=$(printf '%s\n' "$o" | wc -l); printf '%s\n' "$p" | head -1"#,
         ),
         (
             r#"grep -c src <<<"$(git log "$b" | tail -3)""#,
-            r#"echo "$(git log "$b" | tail -3)" | grep -c src"#,
+            r#"printf '%s\n' "$(git log "$b" | tail -3)" | grep -c src"#,
         ),
     ] {
         assert_eq!(here_strings_piped(text).as_deref(), Some(piped), "{text}");
@@ -47,6 +48,13 @@ fn other_here_strings_stay_as_written() {
         // Words quoted in more than one piece, or that set a name.
         r#"grep x <<<"$o"' '"$p""#,
         r#"grep x <<<"${o:=a}""#,
+        // Expansions that run, evaluate or change something.
+        r#"sort <<<"${o@P}""#,
+        r#"sort <<<${o@P}"#,
+        r#"sort <<<"${o:1:n}""#,
+        r#"sort <<<"${o[n]}""#,
+        r#"sort <<<"${!o}""#,
+        r#"sort <<<"$(echo "${o@P}")""#,
         "grep x <<<plain",
         r#"echo 'grep x <<<"$o"'"#,
         r#"<<<"$o" grep x"#,
