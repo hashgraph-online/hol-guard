@@ -31,7 +31,10 @@ fn optional_hook_observations_match_previous_projection_and_keep_ack() {
 
     // The previous helper expects the already projected binding. Without
     // the new opt-in it must not silently sanitize a malformed binding.
-    options.as_object_mut().unwrap().remove("normalize_direct_hook_state");
+    options
+        .as_object_mut()
+        .unwrap()
+        .remove("normalize_direct_hook_state");
     let (_, pushes) = run_with(&options, &request(&root), |envelope| {
         ack(envelope, "accepted", None)
     });
@@ -73,5 +76,8 @@ fn current_hook_observation_projection_cannot_change_readiness_or_consumer_recei
         reply
     });
     assert_eq!(pushes.len(), 1);
-    assert_eq!(answer["published"]["workspace_readiness_publication"], publication);
+    assert_eq!(
+        answer["published"]["workspace_readiness_publication"],
+        publication
+    );
 }

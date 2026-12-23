@@ -24,9 +24,9 @@ use crate::policy_store::policy_snapshot_materialize::{
 };
 use guard_contracts::NativeCommandControlBindingV1;
 use guard_policy_snapshot::{
-    canonical_json_bytes, direct_lane_path_valid, normalize_direct_lane_hook_observations, DirectLaneBindingV1, WorkspaceReadinessLease,
-    POLICY_SNAPSHOT_ACK_REQUIRES_NEW_GENERATION, POLICY_SNAPSHOT_MAX_BYTES,
-    POLICY_SNAPSHOT_PUSH_SCHEMA,
+    canonical_json_bytes, direct_lane_path_valid, normalize_direct_lane_hook_observations,
+    DirectLaneBindingV1, WorkspaceReadinessLease, POLICY_SNAPSHOT_ACK_REQUIRES_NEW_GENERATION,
+    POLICY_SNAPSHOT_MAX_BYTES, POLICY_SNAPSHOT_PUSH_SCHEMA,
 };
 use serde::Deserialize;
 use serde_json::{json, Map, Value};

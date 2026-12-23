@@ -1,11 +1,12 @@
 //! Normalize the optional host hook facts before the full resident binding
 //! check. This is the former Python projection, not a new admission rule.
 
-use std::collections::BTreeMap;
 use serde_json::Value;
+use std::collections::BTreeMap;
 
 use crate::direct_lane::{
-    harness_postures_valid, integrity_fields_valid, sink_arguments_valid, DIRECT_LANE_MAX_PATH_BYTES,
+    harness_postures_valid, integrity_fields_valid, sink_arguments_valid,
+    DIRECT_LANE_MAX_PATH_BYTES,
 };
 
 /// Python's prior lexical path observation, before Rust's independent
@@ -35,10 +36,16 @@ fn host_path_valid(path: &str, windows: bool, single_root_absolute: bool) -> boo
 /// The complete direct-lane binding must still pass its existing validation,
 /// including strict Rust absolute paths, readiness leases, and evidence
 /// consumer ownership. This function never changes those other facts.
-pub fn normalize_direct_lane_hook_observations(lane: &mut Value, single_root_absolute: bool) -> Option<()> {
+pub fn normalize_direct_lane_hook_observations(
+    lane: &mut Value,
+    single_root_absolute: bool,
+) -> Option<()> {
     let fields = lane.as_object_mut()?;
     let path_valid = |path: &str| host_path_valid(path, cfg!(windows), single_root_absolute);
-    if fields.get("home_dir").is_some_and(|value| !value.as_str().is_some_and(path_valid)) {
+    if fields
+        .get("home_dir")
+        .is_some_and(|value| !value.as_str().is_some_and(path_valid))
+    {
         fields.remove("home_dir");
     }
     if fields.get("harness_postures").is_some_and(|value| {
@@ -89,7 +96,13 @@ mod tests {
             assert_eq!(host_path_valid(path, true, true), legacy, "{path}");
             assert_eq!(host_path_valid(path, true, false), modern, "{path}");
         }
-        for (path, valid) in [("/tmp", true), ("//tmp", true), ("C:/guard", false), ("relative", false), ("/bad\0", false)] {
+        for (path, valid) in [
+            ("/tmp", true),
+            ("//tmp", true),
+            ("C:/guard", false),
+            ("relative", false),
+            ("/bad\0", false),
+        ] {
             assert_eq!(host_path_valid(path, false, false), valid);
         }
     }

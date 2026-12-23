@@ -310,7 +310,11 @@ impl DirectLaneBindingV1 {
         {
             return false;
         }
-        if self.harness_postures.as_ref().is_some_and(|postures| !harness_postures_valid(postures)) {
+        if self
+            .harness_postures
+            .as_ref()
+            .is_some_and(|postures| !harness_postures_valid(postures))
+        {
             return false;
         }
         if self.contained_sink_command.as_ref().is_some_and(|command| {
