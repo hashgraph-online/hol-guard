@@ -15,6 +15,10 @@ const LEADING_WORDS: [&str; 8] = ["if", "elif", "while", "until", "then", "else"
 /// parentheses and braces are not read as a group.
 pub(super) struct Places<'a> {
     pub(super) flat: Vec<char>,
+    /// The chain as typed, and with its literals and heredocs masked. `flat`
+    /// hides the names inside `${NAME}` and computations.
+    chars: &'a [char],
+    masked: &'a [char],
     begins: Vec<usize>,
     computations: Vec<Range>,
     /// The lookup prints at most one number, so an unquoted use is one word.
@@ -24,7 +28,8 @@ pub(super) struct Places<'a> {
 
 impl<'a> Places<'a> {
     pub(super) fn new(
-        masked: &[char],
+        chars: &'a [char],
+        masked: &'a [char],
         spans: &'a [ShellCommandSubstitution],
         computations: &[Range],
         single: bool,
@@ -48,6 +53,8 @@ impl<'a> Places<'a> {
         let begins = command_begins(&flat, spans);
         Self {
             flat,
+            chars,
+            masked,
             begins,
             computations: computations.to_vec(),
             single,
@@ -179,18 +186,25 @@ impl<'a> Places<'a> {
         {
             return false;
         }
-        occurrences(&self.flat, name)
-            .into_iter()
-            .filter(|&at| at != word.0)
-            .all(|at| {
-                at > word.1
-                    && !self
-                        .spans
-                        .iter()
-                        .any(|span| span.start <= at && at < span.end)
-                    && expansion(&self.flat, at, name.len())
-                        .is_some_and(|slot| self.takes_number(slot, false))
-            })
+        let uses = occurrences(self.masked, name);
+        // A use the masked text does not show is in a heredoc or a literal.
+        if uses.len() != occurrences(self.chars, name).len() {
+            return false;
+        }
+        uses.into_iter().filter(|&at| at != word.0).all(|at| {
+            at > word.1
+                && !self
+                    .spans
+                    .iter()
+                    .any(|span| span.start <= at && at < span.end)
+                && self
+                    .computations
+                    .iter()
+                    .copied()
+                    .find(|&(start, end)| start <= at && at < end)
+                    .or_else(|| expansion(self.masked, at, name.len()))
+                    .is_some_and(|slot| self.takes_number(slot, false))
+        })
     }
 
     /// The shell word holding `slot`.

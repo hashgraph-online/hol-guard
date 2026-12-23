@@ -25,6 +25,10 @@ fn a_counted_value_is_a_number_wherever_one_is_taken() {
             "wc -l < a.txt; sed -n \"12,12p\" a.txt",
         ),
         (
+            "n=$(wc -l < a.txt); m=$((n+1)); echo \"${m} $((m+1))\"",
+            "wc -l < a.txt; m=12; echo \"${m} $((m+1))\"",
+        ),
+        (
             "n=$(grep -c x a.txt); [ $n -gt 3 ] && echo $((n+1))",
             "grep -c x a.txt; [ 12 -gt 3 ] && echo 12",
         ),
@@ -72,6 +76,10 @@ fn a_number_that_picks_a_target_is_not_read() {
     for command in [
         "n=$(wc -l < a.txt); kill $((n+1))",
         "n=$(wc -l < a.txt); m=$((n+1)); kill $m",
+        "n=$(wc -l < a.txt); m=$((n+1)); kill ${m}",
+        "n=$(wc -l < a.txt); m=$n; cat \"${m}\"",
+        "n=$(wc -l < a.txt); m=$((n+1)); kill $((m+1))",
+        "n=$(wc -l < a.txt); m=$((n+1)); cat ${m}.txt",
         "n=$(wc -l < a.txt); rm -rf notes$((n+1))",
         "n=$(wc -l < a.txt); echo $((n+1)) | xargs kill",
         "n=$(wc -l < a.txt); echo $((n++))",
@@ -101,6 +109,9 @@ fn several_numbers_do_not_become_files() {
     for command in [
         "k=$(grep -n x a.txt | head -2 | cut -d: -f1); head -n $k a.txt",
         "k=$(git rev-list --count --left-right main...HEAD); head -n $k a.txt",
+        "k=$(git rev-list --count --le'ft'-right main...HEAD); head -n $k a.txt",
+        "k=$(git rev-list --count --cherry-mark main...HEAD); head -n $k a.txt",
+        "k=$(awk '{print int($1)}' a.txt | tr -d ' '); head -n $k a.txt",
         "k=$(awk '{print int($1)}' a.txt); head -n $k a.txt",
         "k=$(awk '{ print int( $1 ) }' a.txt); head -n $k a.txt",
     ] {
