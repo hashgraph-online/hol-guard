@@ -38,7 +38,8 @@
 //! - the name appears anywhere except as `$NAME` or `${NAME}` after the
 //!   assignment and while it holds: assigned again (other than by a later
 //!   standalone assignment of a substitution, which ends it), modified,
-//!   sliced, escaped, inside another substitution or a heredoc body;
+//!   sliced, escaped, inside a heredoc body, or inside another substitution
+//!   other than as output handed to a filter (see the `filtered` module);
 //! - after `&&` ran it, the name is read past the end of that list by
 //!   anything but `echo`, as `cd src && P=$(ls); cat $P`;
 //! - the text has a comment or `$'...'` quoting, whose quotes this scan does
@@ -48,6 +49,8 @@ use super::{display, ShellCommandSubstitution};
 
 #[path = "chain_literals_assigned_exported.rs"]
 mod exported;
+#[path = "chain_literals_assigned_filtered.rs"]
+mod filtered;
 #[path = "chain_literals_assigned_number.rs"]
 pub(super) mod number;
 #[path = "chain_literals_assigned_scan.rs"]
@@ -181,10 +184,25 @@ fn inline_span(
         {
             continue;
         }
-        if at <= assignment.value_end
-            || spans.iter().any(|span| span.start <= at && at < span.end)
-            || literal[at]
+        // `n=$(echo "$o" | grep -c ok)` filters the kept output, so there the
+        // command it came from is written ahead of the filter.
+        if let Some(source) = spans
+            .iter()
+            .find(|span| span.start <= at && at < span.end && span.start > assignment.value_end)
         {
+            let (start, end) = filtered::printed_source(chars, source, &assignment.name)?;
+            if source.end > scope_end {
+                return None;
+            }
+            // The printer's own text can spell the name again, as the `s` of
+            // `printf '%s' "$s"`; the printer is still replaced once.
+            if (start..end).contains(&at) && edits.last().is_none_or(|edit| edit.0 != start) {
+                edits.push((start, end, format!("{} ", assignment.body)));
+                last_inlined = last_inlined.max(source.end);
+            }
+            continue;
+        }
+        if at <= assignment.value_end || literal[at] {
             return None;
         }
         let (start, end) = expansion(chars, at, assignment.name.len())?;

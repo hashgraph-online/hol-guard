@@ -373,6 +373,9 @@ pub(crate) fn dispatch(
             crate::guard_store_fleet_prepared_v3::prepare(connection, guard_home, args)
         }
         "find_artifact_inventory_item" => inventory::find_inventory_item(connection, args),
+        "consumer_artifact_history" => {
+            crate::guard_store_consumer_history::history(connection, args)
+        }
         "save_artifact_capability" => inventory::save_capability(connection, args),
         "get_artifact_capability" => inventory::get_capability(connection, args),
         "upsert_provenance_cache" => inventory::upsert_provenance(connection, args),
