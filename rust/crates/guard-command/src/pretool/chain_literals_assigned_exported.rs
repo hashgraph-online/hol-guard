@@ -9,12 +9,11 @@ use super::ShellCommandSubstitution;
 
 /// Programs that read or print, and take nothing from their environment that
 /// chooses what they run but settings [`plain_name`](super::plain_name)
-/// refuses. The few forms that start a program, as `rg --pre` and `system()`
-/// in `awk`, are refused where those programs are judged, and by
-/// [`starts_program`] here.
-const ENVIRONMENT_BLIND: &str = ": [ [[ awk basename cat cksum cmp column comm curl cut date df \
-    diff dirname du echo egrep false fgrep fold grep head id jq ls lsof md5 md5sum nl paste pgrep \
-    printf ps pwd readlink realpath rev rg sed seq sha256sum shasum sleep sort stat tac tail test \
+/// refuses. The few forms that start a program, as `rg --pre`, are refused
+/// where those programs are judged, and by [`starts_program`] here.
+const ENVIRONMENT_BLIND: &str = ": [ [[ basename cat cksum cmp column comm curl cut date df \
+    diff dirname du echo egrep false fgrep fold grep head id ls lsof md5 md5sum nl paste pgrep \
+    printf ps pwd readlink realpath rev rg seq sha256sum shasum sleep sort stat tac tail test \
     tr true uname uniq wc whoami";
 
 /// Words that stand ahead of a command, or close a loop or a branch.
@@ -33,9 +32,6 @@ const GH_READS: &str = "checks list view";
 /// the environment.
 fn starts_program(program: &str, arguments: &[String]) -> bool {
     let marks: &[&str] = match program {
-        "awk" => &["system", "|", "ENVIRON", "-f"],
-        "jq" if arguments.iter().any(|word| jq_reads_environment(word)) => return true,
-        "jq" => &["--from-file", "import", "include"],
         "rg" => &["--pre", "--hostname-bin"],
         "sort" => &["--compress-program"],
         _ => return false,
@@ -45,17 +41,125 @@ fn starts_program(program: &str, arguments: &[String]) -> bool {
         .any(|word| marks.iter().any(|mark| word.contains(mark)))
 }
 
-/// Whether a word of `jq` reads the environment: `env` or `$ENV` as a name of
-/// its own, or `-f`, whose file may. `.env` and `.environment` are fields.
-fn jq_reads_environment(word: &str) -> bool {
-    let file = word.starts_with('-') && !word.starts_with("--") && word.contains('f');
-    file || ["env", "ENV"].iter().any(|name| {
-        word.match_indices(name).any(|(at, _)| {
-            !word[..at].ends_with(|c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '.'))
-                && !word[at + name.len()..]
+/// Programs whose first operand is a script of their own.
+const SCRIPTED: &str = "awk jq sed";
+
+/// Whether the script handed to one of [`SCRIPTED`] is spelled in the text and
+/// neither reads the environment nor starts a program. `raw` holds the words
+/// as typed. An option this does not know, as one that loads a script from a
+/// file, or a script the shell computes, leaves the program unread.
+fn script_unread(program: &str, raw: &[String]) -> bool {
+    let words: Vec<(String, bool)> = raw.iter().map(|word| unquoted(word)).collect();
+    let mut rest = words.iter();
+    let script = loop {
+        let Some((word, computed)) = rest.next() else {
+            return false;
+        };
+        if !word.starts_with('-') {
+            break (word, computed);
+        }
+        let known = match (program, word.as_str()) {
+            ("awk", "-F" | "-v") => rest.next().is_some(),
+            ("sed", _) => word[1..].chars().all(|flag| "nErsu".contains(flag)),
+            ("awk", _) => word.starts_with("-F") || word.starts_with("-v"),
+            (_, "--raw-output" | "--null-input" | "--compact-output") => true,
+            (_, "--exit-status" | "--slurp" | "--sort-keys") => true,
+            _ => word[1..].chars().all(|flag| "acejnrsCMS".contains(flag)),
+        };
+        if !known {
+            return false;
+        }
+    };
+    // `jq` and GNU `sed` read options behind the script too.
+    if program != "awk" && rest.any(|(word, _)| word.starts_with('-')) {
+        return false;
+    }
+    let (text, computed) = script;
+    if *computed {
+        return false;
+    }
+    match program {
+        "sed" => prints_or_replaces(text),
+        "awk" => !["system", "|", "ENVIRON", "@include", "@load"]
+            .iter()
+            .any(|mark| text.contains(mark)),
+        _ => !jq_reads_environment(text),
+    }
+}
+
+/// Whether a `sed` script is one command that prints, deletes or replaces
+/// lines, as `1,5p`, `/a/,/b/d` and `s/a/b/g` do. GNU `sed` runs a program
+/// for the command `e` and for that flag of `s`.
+fn prints_or_replaces(script: &str) -> bool {
+    let mut rest = script;
+    loop {
+        rest =
+            rest.trim_start_matches(|c: char| c.is_ascii_digit() || matches!(c, '$' | ',' | ' '));
+        let Some(pattern) = rest.strip_prefix('/') else {
+            break;
+        };
+        let Some((matched, after)) = pattern.split_once('/') else {
+            return false;
+        };
+        if matched.contains(['\\', '\n']) {
+            return false;
+        }
+        rest = after;
+    }
+    if matches!(rest, "p" | "d" | "q" | "=") {
+        return true;
+    }
+    let mut parts = rest.split('/');
+    parts.next() == Some("s")
+        && !rest.contains(['\\', '\n'])
+        && parts.clone().count() == 3
+        && parts.nth(2).is_some_and(|flags| {
+            flags
+                .chars()
+                .all(|flag| matches!(flag, 'g' | 'p' | 'I' | '0'..='9'))
+        })
+}
+
+/// Whether a `jq` filter reads the environment or a module: `env` or `$ENV` as
+/// a name of its own, `import` or `include`. `.env` and `.environment` are
+/// fields.
+fn jq_reads_environment(filter: &str) -> bool {
+    ["env", "ENV", "import", "include"].iter().any(|name| {
+        filter.match_indices(name).any(|(at, _)| {
+            !filter[..at].ends_with(|c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '.'))
+                && !filter[at + name.len()..]
                     .starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_')
         })
     })
+}
+
+/// The word without its quotes, each variable the shell expands written as
+/// `1`, and whether it holds one.
+fn unquoted(raw: &str) -> (String, bool) {
+    let (mut single, mut double, mut computed) = (false, false, false);
+    let mut word = String::new();
+    let mut rest = raw.chars().peekable();
+    while let Some(character) = rest.next() {
+        match character {
+            '\'' if !double => single = !single,
+            '"' if !single => double = !double,
+            '\\' if !single => word.extend(rest.next()),
+            '$' | '`' if !single => {
+                computed = true;
+                word.push('1');
+                if rest.next_if_eq(&'{').is_some() {
+                    while rest.next().is_some_and(|inner| inner != '}') {}
+                } else {
+                    while rest
+                        .next_if(|c| c.is_ascii_alphanumeric() || *c == '_')
+                        .is_some()
+                    {}
+                }
+            }
+            _ => word.push(character),
+        }
+    }
+    (word, computed)
 }
 
 /// Whether every command from `start` to the end of the text ignores an
@@ -109,16 +213,27 @@ fn body_unread(
         let Some(words) = words(masked, spans, begin.max(start), end) else {
             return false;
         };
-        let words: Vec<String> = words
-            .iter()
-            .map(|word| word.replace(['"', '\'', '\\'], ""))
-            .skip_while(|word| listed(LEADING_WORDS, word))
+        let plain = |word: &String| word.replace(['"', '\'', '\\'], "");
+        let raw: Vec<String> = words
+            .into_iter()
+            .skip_while(|word| listed(LEADING_WORDS, &plain(word)))
             .skip_while(|word| {
-                word.split_once('=')
+                plain(word)
+                    .split_once('=')
                     .is_some_and(|(name, _)| assignment_name(name))
             })
             .collect();
-        command_unread(&words)
+        let words: Vec<String> = raw.iter().map(plain).collect();
+        match words.first() {
+            Some(program) if listed(SCRIPTED, program) => {
+                // The words of a substitution are not in the text.
+                !spans
+                    .iter()
+                    .any(|span| begin <= span.start && span.start < end)
+                    && script_unread(program, &raw[1..])
+            }
+            _ => command_unread(&words),
+        }
     })
 }
 
