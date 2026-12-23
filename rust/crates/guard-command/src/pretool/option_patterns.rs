@@ -165,14 +165,24 @@ fn set_to_an_option(command: &str, name: &str) -> bool {
 
 /// Whether every place `command` names the variable gives it a value the text
 /// shows and that does not start with a dash, as `p='{print $1}'` does. `read
-/// p`, `for p in` and `p+=` leave the value unknown.
+/// p`, `printf -vp`, `for p in` and `p+=` leave the value unknown. Text joined
+/// to a dot or a slash, as in `p.txt` or `src/p`, is part of a file name, which
+/// sets no variable, and so is the option `-p`.
 fn shows_its_value(command: &str, name: &str) -> bool {
     let mut shown = false;
     for (at, _) in command.match_indices(name) {
-        let after = &command[at + name.len()..];
-        if command[..at].ends_with(|c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '$'))
-            || command[..at].ends_with("${")
-            || after.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_')
+        let (before, after) = (&command[..at], &command[at + name.len()..]);
+        if after.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_') {
+            continue;
+        }
+        let word = before.trim_end_matches(|c: char| c.is_ascii_alphanumeric() || c == '_');
+        if word.len() < before.len() && word.ends_with('-') {
+            return false;
+        }
+        if word.len() < before.len()
+            || before.ends_with(['$', '.', '/', '-'])
+            || before.ends_with("${")
+            || after.starts_with(['.', '/'])
         {
             continue;
         }
