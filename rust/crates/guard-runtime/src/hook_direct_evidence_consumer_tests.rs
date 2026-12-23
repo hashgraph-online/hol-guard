@@ -89,6 +89,9 @@ fn lane(fixture: &Fixture, publication: &str, lease: &File) -> Value {
     lane
 }
 
+#[path = "hook_direct_evidence_consumer_legacy_tests.rs"]
+mod legacy_handoff;
+
 #[test]
 fn managed_worker_consumes_without_a_poll_and_stops_with_its_lifetime() {
     let fixture = fixture("native-evidence-worker");

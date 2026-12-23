@@ -18,10 +18,9 @@ from pathlib import Path
 from typing import Any
 
 from .codex_hook_file_integrity import CodexHookIntegrityError, check_hook_validation_deadline
-from .local_authority_integrity import LOCAL_AUTHORITY_INTEGRITY_MAC_ALGORITHM
 
 HOOK_MANIFEST_SCHEMA_VERSION = 2
-HOOK_MANIFEST_MAC_ALGORITHM = LOCAL_AUTHORITY_INTEGRITY_MAC_ALGORITHM
+HOOK_MANIFEST_MAC_ALGORITHM = "hmac-sha256"
 
 
 _KEY_MISSING_MESSAGE = (

@@ -27,7 +27,8 @@
       "mechanism": "config-key",
       "name": "sandbox.mode",
       "value": "off"
-    }
+    },
+    "coexistence": "switch-documented"
   },
   "builtInTools": [
     {
@@ -49,6 +50,12 @@
       }
     }
   ],
+  "hookFailure": {
+    "timeout": "fail-open",
+    "crash": "fail-open",
+    "malformed": "unknown",
+    "missing": "fail-open"
+  },
   "hostUiTools": [
     {
       "server": "example_ui",

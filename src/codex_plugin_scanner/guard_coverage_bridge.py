@@ -10,9 +10,10 @@ from __future__ import annotations
 
 import json
 import time
+from enum import Enum
 from functools import lru_cache
 from importlib.resources import files
-from typing import Any, cast
+from typing import Any, NamedTuple, cast
 
 from .models import PackageSummary, ScanResult
 
@@ -275,7 +276,21 @@ def _project_coverage(selections: list[_Selection]) -> list[_Coverage] | None:
     return validated
 
 
-def build_guard_coverage_bridge(result: ScanResult) -> dict[str, object] | None:
+def _coverage_boundary(hostless: bool) -> str:
+    boundary = (
+        "This is a static mapping from scanned package surfaces to Guard's declared coverage. "
+        "It does not prove that Guard is installed, that the host version is supported, or that a live "
+        "action was blocked."
+    )
+    if hostless:
+        boundary += (
+            " For a standalone MCP server, Agent Skill, or portable plugin, "
+            "check the coverage matrix for the host that loads it."
+        )
+    return boundary
+
+
+def _build_guard_coverage_bridge_compat(result: ScanResult) -> dict[str, object] | None:
     """Build static coverage context without treating unavailable projection as a claim."""
 
     surfaces_by_ecosystem = _detected_surfaces_by_ecosystem(result.packages)
@@ -306,16 +321,7 @@ def build_guard_coverage_bridge(result: ScanResult) -> dict[str, object] | None:
     if not harnesses and not has_host_agnostic_surfaces:
         return None
     detected_surfaces = sorted({surface for values in surfaces_by_ecosystem.values() for surface in values})
-    boundary = (
-        "This is a static mapping from scanned package surfaces to Guard's declared coverage. "
-        "It does not prove that Guard is installed, that the host version is supported, or that a live "
-        "action was blocked."
-    )
-    if has_host_agnostic_surfaces:
-        boundary += (
-            " For a standalone MCP server, Agent Skill, or portable plugin, "
-            "check the coverage matrix for the host that loads it."
-        )
+    boundary = _coverage_boundary(has_host_agnostic_surfaces)
     return {
         "schemaVersion": GUARD_COVERAGE_BRIDGE_SCHEMA,
         "detectedSurfaces": detected_surfaces,
@@ -386,11 +392,48 @@ def guard_coverage_text_lines(bridge: dict[str, object]) -> list[str]:
     return lines
 
 
+class CoveragePresentation(NamedTuple):
+    bridge: dict[str, object]
+    markdown: list[str]
+    text: list[str]
+
+
+_REPORT_SCHEMA = "guard.scanner-guard-coverage-report.v2"
+_REPORT_FEATURE = "native-scanner-guard-coverage-report-v2"
+
+
+class _CoverageUnset(Enum):
+    VALUE = "unset"
+
+
+COVERAGE_UNSET = _CoverageUnset.VALUE
+CoverageInput = CoveragePresentation | None | _CoverageUnset
+
+
+def build_guard_coverage_presentation(result: ScanResult) -> CoveragePresentation | None:
+    """Produce all three public forms from one projection."""
+    from .guard_coverage_report import build_presentation
+
+    return build_presentation(result)
+
+
+def resolve_coverage_presentation(result: ScanResult, value: CoverageInput) -> CoveragePresentation | None:
+    """Distinguish a deferred projection from an explicit unavailable result."""
+    return build_guard_coverage_presentation(result) if isinstance(value, _CoverageUnset) else value
+
+
+def build_guard_coverage_bridge(result: ScanResult) -> dict[str, object] | None:
+    presentation = build_guard_coverage_presentation(result)
+    return presentation.bridge if presentation is not None else None
+
+
 __all__ = [
     "GUARD_CLAIMS_URL",
     "GUARD_COVERAGE_BRIDGE_SCHEMA",
     "GUARD_INSTALL_URL",
+    "CoveragePresentation",
     "build_guard_coverage_bridge",
+    "build_guard_coverage_presentation",
     "guard_coverage_markdown_lines",
     "guard_coverage_text_lines",
 ]

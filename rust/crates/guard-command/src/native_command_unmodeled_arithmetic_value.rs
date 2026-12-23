@@ -13,6 +13,8 @@ use std::collections::BTreeSet;
 
 #[path = "native_command_unmodeled_arithmetic_binding.rs"]
 mod binding;
+#[path = "native_command_unmodeled_arithmetic_loop.rs"]
+mod number_loop;
 
 /// The names arithmetic in the text reads, bare (`$((n+1))`) or expanded
 /// (`$(($n+1))`, `$((${n}+1))`), in a `$((…))` expansion, a `((…))`
@@ -32,8 +34,9 @@ pub(super) fn arithmetic_names(text: &str) -> BTreeSet<String> {
 /// subscript there runs its substitutions, so every place the text names a
 /// name arithmetic reads must be an expansion (`$n`, `${n}`) or an
 /// assignment of digits, of arithmetic, or of a `$(…)` this module reads as
-/// printing a number. `read n`, `for n in …`, `mapfile n`, `printf -v n` and
-/// `n=m` bind text this read cannot bound, so each of them refuses.
+/// printing a number. `read n`, `mapfile n`, `printf -v n`, `n=m` and a
+/// `for n in …` over anything but numbers bind text this read cannot bound,
+/// so each of them refuses.
 pub(crate) fn arithmetic_reads_unbounded_text(text: &str) -> bool {
     let chars = padded(text);
     let spans = arithmetic_spans(&chars);
@@ -129,6 +132,9 @@ fn bound_only_to_numbers(chars: &[char], spans: &[(usize, usize)], name: &str) -
     }
     let name: Vec<char> = name.chars().collect();
     let mut bound = false;
+    // Up to where a `for` over numbers binds the name.
+    let mut loop_end = 0;
+    let mut read_in_loop = false;
     let mut index = 1;
     while index + name.len() <= chars.len() {
         let after = chars.get(index + name.len()).copied();
@@ -149,7 +155,10 @@ fn bound_only_to_numbers(chars: &[char], spans: &[(usize, usize)], name: &str) -
             // Any other place there reads the name, which must hold a
             // number by then.
             if !assigned && !bound {
-                return false;
+                if index >= loop_end {
+                    return false;
+                }
+                read_in_loop = true;
             }
             index += name.len();
             continue;
@@ -161,17 +170,35 @@ fn bound_only_to_numbers(chars: &[char], spans: &[(usize, usize)], name: &str) -
         let expanded = option
             || chars[index - 1] == '$'
             || (chars[index - 1] == '{' && index >= 2 && chars[index - 2] == '$');
-        let binds = !expanded
-            && assigned
-            && number_value_end(chars, index + name.len() + 1)
-                .is_some_and(|end| binding::runs_before_what_follows(chars, index, end));
-        if !expanded && !binds {
-            return false;
+        if !expanded {
+            if let Some(end) =
+                number_loop::number_loop_body(chars, spans, index, index + name.len())
+            {
+                loop_end = loop_end.max(end);
+                index += name.len();
+                continue;
+            }
+            let Some(end) = assigned
+                .then(|| number_value_end(chars, index + name.len() + 1))
+                .flatten()
+            else {
+                return false;
+            };
+            // `n=0; while …; do n=$((n+1)); done`: a name that already holds
+            // a number holds one whether or not a later number assignment in
+            // a loop, a branch or a child shell runs.
+            let binds = binding::runs_before_what_follows(chars, index, end);
+            if !binds && !bound {
+                return false;
+            }
+            bound |= binds;
         }
-        bound |= binds;
         index += name.len();
     }
-    bound
+    // A read outside both a binding and a loop over numbers has already
+    // refused, so a name only such loops cover held a number at every read.
+    // A write through a name the text does not spell could still replace it.
+    (bound || read_in_loop) && !number_loop::may_write_unnamed(chars, spans, read_in_loop || !bound)
 }
 
 /// Where the value that starts at `at` ends, when it is digits, arithmetic

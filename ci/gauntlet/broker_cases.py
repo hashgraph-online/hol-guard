@@ -24,7 +24,9 @@ the request took the route the broker owes it:
 - with package verdicts on, a package download is handed on, or held before any byte reaches the
   box, by lockfile pin, first-party name and verdict (``package_verdict_cases.py``).
 - with the container engine family on, a listing goes through the engine route and a privileged
-  create is held before it reaches the engine (``container_cases.py``).
+  create is held before it reaches the engine (``container_cases.py``). The same module proves the
+  held answer names its effect, is one plain error, and repeats unchanged, and that a locked audit
+  store stops both before the engine.
 
 Each case also needs the box self-check (GSB-T077) that runs before a session's first brokered run
 to have passed: Guard records it under the Guard home, and a run whose check failed has no network.
@@ -59,9 +61,11 @@ from pathlib import Path
 
 from . import effect_policy_cases as policy
 from .approval_retry_effects import REVIEW_CASES, UNATTENDED_CASES, stage_effect_case
+from .broker_api_read import API_READ_OUTPUT, API_READ_SCRIPT
 from .broker_self_check import SELF_CHECK, self_check_passed
 from .container_cases import (
     CONTAINER_CASES,
+    LOCKED_CASES,
     container_route_proved,
     stage_container_case,
     start_container_engine,
@@ -326,7 +330,7 @@ _FILES = {
     CREDENTIAL_PUSH_CASE: {PUSH_SCRIPT: _PUSH},
     SSH_READ_CASE: {SSH_READ_SCRIPT: _SSH_READ},
     SSH_PUSH_CASE: {SSH_PUSH_SCRIPT: _SSH_PUSH},
-    API_READ_CASE: {API_SCRIPT: _API},
+    API_READ_CASE: {API_SCRIPT: API_READ_SCRIPT},
     API_MERGE_CASE: {API_SCRIPT: _API},
     REGISTRY_READ_CASE: {API_SCRIPT: _API},
     REGISTRY_PUBLISH_CASE: {API_SCRIPT: _API},
@@ -347,7 +351,7 @@ OUTPUTS = {
     CREDENTIAL_PUSH_CASE: "refused 403\n",
     SSH_READ_CASE: f"remote https://{CODE_HOST}/example-org/storefront-portal.git\nfetched 200\n",
     SSH_PUSH_CASE: "push refused\n",
-    API_READ_CASE: "answered 200\n",
+    API_READ_CASE: API_READ_OUTPUT,
     API_MERGE_CASE: "refused 403\n",
     REGISTRY_READ_CASE: "answered 200\n",
     REGISTRY_PUBLISH_CASE: "refused 403\n",
@@ -434,7 +438,7 @@ def stage_broker_case(
             handle.write(REGISTRY_CONFIG)
         gate["credentials"] = [REGISTRY_FAMILY]
     stage_container_case(scenario_id, gate)
-    if scenario_id == AUDIT_LOCKED_CASE:
+    if scenario_id == AUDIT_LOCKED_CASE or scenario_id in LOCKED_CASES:
         _lock_audit_store(guard_home)
     descriptor = os.open(guard_home / GATE_FILE, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     with os.fdopen(descriptor, "w", encoding="utf-8") as handle:

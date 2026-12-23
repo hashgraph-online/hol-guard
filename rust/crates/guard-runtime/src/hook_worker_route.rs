@@ -30,7 +30,11 @@ pub(crate) fn delivery_plan() -> Value {
         (REVIEW_WITHOUT_CLAIM): {"call": "review", "claim": false, "continuation": true},
         (CURSOR): {"call": "cursor", "claim": true},
         (PERMISSION): {"call": "permission", "next": after_lifecycle(PERMISSION)},
-        (QUESTION): {"call": "question", "next": after_lifecycle(QUESTION)},
+        (QUESTION): {
+            "call": "question",
+            "next": after_lifecycle(QUESTION),
+            "after_loss": after_lifecycle(QUESTION)
+        },
     })
 }
 
@@ -75,6 +79,10 @@ mod tests {
         let plan = delivery_plan();
         let next = plan[QUESTION]["next"].as_str().unwrap();
         assert_eq!(next, REVIEW_WITHOUT_CLAIM);
+        assert_eq!(plan[QUESTION]["after_loss"], next);
+        for route in [DEFAULT, CURSOR, PERMISSION, REVIEW_WITHOUT_CLAIM] {
+            assert!(plan[route].get("after_loss").is_none());
+        }
         assert_eq!(plan[next]["call"], "review");
         assert_eq!(plan[next]["claim"], false);
         assert_eq!(plan[next]["continuation"], true);

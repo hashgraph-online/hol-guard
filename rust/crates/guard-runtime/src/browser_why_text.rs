@@ -16,7 +16,7 @@ const ROUTINE_QUIETER: &str = "Nothing to change for this part: under the defaul
      not ask on its own. When the call asked, another reason listed here caused it, or a browser \
      tool policy you set to review did.";
 
-const TEXTS: [(&str, WhyText); 12] = [
+const TEXTS: [(&str, WhyText); 18] = [
     (
         "browser_navigation",
         WhyText {
@@ -101,6 +101,61 @@ const TEXTS: [(&str, WhyText); 12] = [
         },
     ),
     (
+        "browser_sign_in_state",
+        WhyText {
+            why: "The step saves the browser's sign-ins to a file, or loads them from one. A \
+                 saved file signs in whoever holds it. A loaded file signs the browser in as \
+                 whoever saved it.",
+            quieter: "None. No grant covers a sign-in file. Choose Always allow on the card to \
+                 keep this exact step.",
+        },
+    ),
+    (
+        "browser_device_permission",
+        WhyText {
+            why: "The step gives pages the camera, the microphone, screen capture, a USB, serial, \
+                 input or Bluetooth device, or a permission Guard cannot name.",
+            quieter: "None. No grant covers these permissions. Choose Always allow on the card to \
+                 keep this exact step.",
+        },
+    ),
+    (
+        "browser_change",
+        WhyText {
+            why: "The step changes the browser itself, not one page: an extension, the profile, \
+                 a passkey authenticator, certificate errors, the proxy, the download folder, \
+                 a page's security rules or headers sent with every request.",
+            quieter: "None. No grant covers a change to the browser. Choose Always allow on the \
+                 card to keep this exact change.",
+        },
+    ),
+    (
+        "browser_local_after_public",
+        WhyText {
+            why: "The step opens an address on this computer or its local network after the \
+                 session opened a page on the open web, which could have steered it there.",
+            quieter: "None. No grant covers it. A session that only opens local pages is not \
+                 asked.",
+        },
+    ),
+    (
+        "browser_typed_secret",
+        WhyText {
+            why: "The step types a password, a one-time code or payment details. A site grant \
+                 covers routine typing only.",
+            quieter: "Choose Always allow on the card, which covers this kind of secret on this \
+                 site only, or save the password with `hol-guard browser secret add`.",
+        },
+    ),
+    (
+        "browser_cloud_metadata",
+        WhyText {
+            why: "The address is a cloud metadata service, which hands out this machine's cloud \
+                 credentials.",
+            quieter: "None. Guard asks every time. Check it yourself and answer the card.",
+        },
+    ),
+    (
         "browser_special_address",
         WhyText {
             why: "The address is not an ordinary web page: a private file on this computer, a \
@@ -136,8 +191,14 @@ mod tests {
         // The bitset is full, so later categories are added by name (`mcp_tool_risk.rs`).
         let by_name = [
             guard_command::browser_step_kind::HIGH_STAKES_STEP_CATEGORY,
+            guard_command::browser_secret_kind::TYPED_SECRET_CATEGORY,
             guard_command::browser_lookalike::LOOKALIKE_CATEGORY,
             guard_command::browser_address::SPECIAL_ADDRESS_CATEGORY,
+            guard_command::browser_change::BROWSER_CHANGE_CATEGORY,
+            guard_command::browser_sign_in_state::SIGN_IN_STATE_CATEGORY,
+            guard_command::browser_permission::DEVICE_PERMISSION_CATEGORY,
+            guard_command::browser_local_reach::LOCAL_AFTER_PUBLIC_CATEGORY,
+            guard_command::browser_local_reach::CLOUD_METADATA_CATEGORY,
         ];
         let browser = guard_command::mcp_tool_risk::risk_category_names()
             .iter()

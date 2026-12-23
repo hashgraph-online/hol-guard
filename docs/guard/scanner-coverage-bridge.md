@@ -58,5 +58,13 @@ surface is present. Its schema is `guard-coverage-bridge.v1` and includes
 The object contains no source content, findings text, secrets, environment
 values, or local paths.
 
+If the selected report helper cannot return a valid answer for detected hosts,
+the section still lists the scanner's detected surfaces and setup links, but
+its boundary explicitly says coverage is unavailable and its `harnesses`
+list is empty. No host claim or live protection is established by that
+section. This is distinct from a completed report with no matching host
+claims and does not change the static scanner's findings or score. Purely
+host-independent setup guidance remains available without a host claim.
+
 For a release workflow that attests scanner and Plugin Kit results, see
 [Scanner to release evidence starter](scanner-to-release-starter.md).

@@ -8,14 +8,15 @@ import type { AgentNetworkLocalStatus } from "./guard-api";
 import { NetworkAccessError, NetworkConsentRequired, NetworkQuoteUnspent, NetworkRunEnded, NetworkSelectionChanged, recoverNetworkIntent, linkNetworkIdentity } from "./network-enrollment-api";
 import { ActionButton } from "./approval-center-primitives";
 import { useNameSelection, useRegistrationName } from "./network-registration-name";
-import { networkLabels } from "./network-choice-labels";
+import { isDeviceRef, networkLabels } from "./network-choice-labels";
 import { AgentNetworkEnrollmentConflictError, checkAgentNetworkEnrollment, confirmAgentNetworkEnrollment, connectAgentNetworkEnrollment, quoteAgentNetworkEnrollment, type AgentNetworkEnrollment, type AgentNetworkEnrollmentQuote } from "./network-enrollment-api";
 import { EarlierReceipt, loadConfirmation, receiptSlot, runtimeIdPattern, saveConfirmation, switchReceipt, validEnrollmentName, type SavedConfirmation } from "./network-enrollment-receipts";
 
 // The panel can unmount while an enrollment request is still in flight.
 let enrollmentVersion = 0;
 
-const LocalTask = lazyWorkspace("swarm-workspace", () => import("./swarm/swarm-workspace").then(m => ({ default: m.LocalTask })));
+const LocalTask = lazyWorkspace("swarm-workspace", () => import("./swarm/swarm-workspace").then(m => ({ default: m.LocalTask })),
+  () => <p role="alert">The task form couldn’t load. Finish your edits before reloading Guard. <ActionButton onClick={() => window.location.reload()}>Reload Guard</ActionButton></p>);
 type EnrollmentProps = { selection?: LocalSelection; scope?: string; initialAgent?: string; suggestion?: string; onNavigate?: (path: string) => void; checks?: AppChecks; provisioned?: boolean };
 export function NetworkEnrollmentPanel({ status, ...props }: EnrollmentProps & { status?: AgentNetworkLocalStatus }) {
   if (status?.enrollment_auth !== "cloud_dpop_v1") return <p role="status">Update Guard to register agents with Guard Cloud.</p>;
@@ -69,7 +70,7 @@ function Enrollment({ selection, networks, initialAgent, scope, suggestion, prov
   const invalidName = !!name.trim() && !validEnrollmentName(name.trim());
   const destination = networks.find(n => n.network_id === network);
   const ref = destination?.device_enrollment_ref;
-  const device = ref && /^device:[a-f0-9]{64}$/.test(ref) && !saved && !requireChoice
+  const device = isDeviceRef(ref) && !saved && !requireChoice
     ? { ref, provider: "other", label: "This device" } : undefined;
   const agents = device ? [device, ...sessions ?? []] : sessions ?? [];
   const selected = agents.find(a => a.ref === (agent || device?.ref));
@@ -411,7 +412,7 @@ function Enrollment({ selection, networks, initialAgent, scope, suggestion, prov
         document.getElementById(id)?.focus();
       }} />
     </Suspense>}
-    {selection && ref && /^device:[a-f0-9]{64}$/.test(ref) && <LocalAgentProjects {...selection} key={ref} network={network} device={ref} detected={local?.localApps} />}
+    {selection && isDeviceRef(ref) && <LocalAgentProjects {...selection} key={network + ":" + ref} network={network} device={ref} detected={local?.localApps} />}
     <section className="rounded-2xl border border-slate-200 bg-white p-5" aria-labelledby={id}>
     <h3 data-enrollment-title tabIndex={-1} id={id} className="font-semibold text-brand-dark">{provisioned === false ? "Guard Cloud" : "Add an agent to a Cluster"}</h3>
     <EarlierReceipt />

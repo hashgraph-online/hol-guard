@@ -19,7 +19,8 @@ use crate::codex_hook_bridge_direct::STATE_DIRECTORY;
 pub(super) use crate::hook_evidence_writer_op::contained_failure::Diagnosis;
 use crate::hook_evidence_writer_op::{
     contained_failure::{
-        new_failure_id, recording_note, run, saved_note, spool, RECORD_BUDGET_MS, UNAUTHORIZED_KIND,
+        message_digest, new_failure_id, recording_note, run, saved_note, spool, RECORD_BUDGET_MS,
+        UNAUTHORIZED_KIND,
     },
     HOOK_EVIDENCE_WRITER_REQUEST_SCHEMA,
 };
@@ -64,13 +65,28 @@ pub(crate) fn run(args: &[String]) -> i32 {
         crate::codex_hook_bridge_direct_resident::send_to_live_resident(
             state_base, request, deadline,
         )
-        .is_some_and(|reply| queued(&reply))
+        .map_or(Delivery::Unconfirmed, |reply| delivery(&reply))
     })
 }
 
-/// [`run`], recording a failure through `send`, which reports whether the
-/// resident took the record.
-pub(super) fn run_with(args: &[String], send: impl FnOnce(&Path, &[u8], Instant) -> bool) -> i32 {
+/// What became of a record sent to the live resident.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Delivery {
+    /// The resident queued the event.
+    Queued,
+    /// The resident answered and refused the request.
+    Refused,
+    /// No answer, or one that does not say either way: the resident may
+    /// still have queued it.
+    Unconfirmed,
+}
+
+/// [`run`], recording a failure through `send`, which reports what the
+/// resident did with the record.
+pub(super) fn run_with(
+    args: &[String],
+    mut send: impl FnMut(&Path, &[u8], Instant) -> Delivery,
+) -> i32 {
     stage_clock::reset();
     let signals = super::process::Signals::install();
     let Some(arguments) = Arguments::parse(args) else {
@@ -112,10 +128,26 @@ pub(super) fn run_with(args: &[String], send: impl FnOnce(&Path, &[u8], Instant)
         }
     }
     let occurred_at = Timestamp::now_utc().isoformat();
+    name_the_site(&mut seen.diagnosis, &failure);
     seen.failure_id = new_failure_id();
+    seen.diagnosis.message_digest = Some(message_digest(failure.digest_text()));
     let state_base = arguments.guard_home.join(STATE_DIRECTORY);
-    let recorded = request(&arguments, &seen, &failure)
-        .is_some_and(|body| send(&state_base, &body, Instant::now() + RECORD_BUDGET));
+    let deadline = Instant::now() + RECORD_BUDGET;
+    let send_body = |seen: &Seen, send: &mut dyn FnMut(&Path, &[u8], Instant) -> Delivery| {
+        request(&arguments, seen, &failure).map_or(Delivery::Unconfirmed, |body| {
+            send(&state_base, &body, deadline)
+        })
+    };
+    let mut delivery = send_body(&seen, &mut send);
+    if delivery == Delivery::Refused {
+        // An older resident refuses a diagnosis field it does not know, so a
+        // refused record is offered once more without the digest, inside the
+        // same budget. An unconfirmed send is not retried: the resident may
+        // have queued it, and a second copy would be a second event.
+        seen.diagnosis.message_digest = None;
+        delivery = send_body(&seen, &mut send);
+    }
+    let recorded = delivery == Delivery::Queued;
     let note = if recorded {
         recording_note(true)
     } else {
@@ -165,10 +197,27 @@ fn save(arguments: &Arguments, seen: &Seen, failure: &Failure, occurred_at: Stri
             kind: seen.kind.as_deref().unwrap_or(UNAUTHORIZED_KIND).to_owned(),
             reason_code: failure.reason.clone(),
             exit_code: failure.exit_code,
-            diagnosis: seen.diagnosis.clone(),
+            // An older resident sharing this home reads saved records with
+            // unknown fields refused and deletes them, so the saved copy
+            // leaves out the message digest only the live request carries.
+            diagnosis: Diagnosis {
+                message_digest: None,
+                ..seen.diagnosis.clone()
+            },
             failure_id: seen.failure_id.clone(),
         },
     )
+}
+
+/// Put the refusal site on the diagnosis's cause, ahead of the authority ask's own code when it
+/// has one, so the recorded event says which of the shared-code refusals fired.
+pub(super) fn name_the_site(diagnosis: &mut Diagnosis, failure: &Failure) {
+    if let Some(site) = failure.site {
+        diagnosis.cause = Some(match diagnosis.cause.take() {
+            Some(cause) => format!("{site}:{cause}"),
+            None => site.to_owned(),
+        });
+    }
 }
 
 /// Print `failure` and the note on its record; `None` when there was
@@ -176,6 +225,12 @@ fn save(arguments: &Arguments, seen: &Seen, failure: &Failure, occurred_at: Stri
 pub(super) fn print(failure: &Failure, note: Option<&str>) -> i32 {
     let mut stderr = std::io::stderr().lock();
     let _ = writeln!(stderr, "{}: {}", failure.reason, failure.message);
+    if let Some(site) = failure.site {
+        let _ = writeln!(stderr, "Cause: {site}");
+        if let Some(sentence) = super::causes::sentence(site) {
+            let _ = writeln!(stderr, "{sentence}");
+        }
+    }
     if let Some(note) = note {
         let _ = writeln!(stderr, "{note}");
     }
@@ -217,12 +272,34 @@ pub(super) fn request(arguments: &Arguments, seen: &Seen, failure: &Failure) -> 
     .ok()
 }
 
-/// Whether the resident's reply says it queued the event.
-fn queued(reply: &[u8]) -> bool {
-    serde_json::from_slice::<Value>(reply).is_ok_and(|reply| {
-        reply.get("status").and_then(Value::as_str) == Some("ok")
-            && reply.pointer("/payload/queued") == Some(&Value::Bool(true))
-    })
+impl Failure {
+    /// A failure whose message is `fixed: detail`, where only `fixed` never
+    /// changes.
+    pub(super) fn at_site(reason: &str, fixed: String, detail: impl std::fmt::Display) -> Self {
+        let mut failure = Self::new(reason, format!("{fixed}: {detail}"));
+        failure.fixed_part = Some(fixed);
+        failure
+    }
+
+    /// The text a diagnosis digests: the fixed part when there is one.
+    fn digest_text(&self) -> &str {
+        self.fixed_part.as_deref().unwrap_or(&self.message)
+    }
+}
+
+/// What the resident's reply says it did with the record: queued only when
+/// it says so, refused only when it answered with a status other than `ok`.
+fn delivery(reply: &[u8]) -> Delivery {
+    let Ok(reply) = serde_json::from_slice::<Value>(reply) else {
+        return Delivery::Unconfirmed;
+    };
+    match reply.get("status").and_then(Value::as_str) {
+        Some("ok") if reply.pointer("/payload/queued") == Some(&Value::Bool(true)) => {
+            Delivery::Queued
+        }
+        Some(status) if status != "ok" => Delivery::Refused,
+        _ => Delivery::Unconfirmed,
+    }
 }
 
 #[cfg(test)]

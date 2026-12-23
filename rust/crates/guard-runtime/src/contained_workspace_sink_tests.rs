@@ -198,7 +198,7 @@ fn validate_granted(
     command: &str,
     grant: Option<&crate::contained_workspace_grant_plan::ExpectedGrant>,
 ) -> Result<(), String> {
-    validated_plan(Value::Object(plan), command, "/w", false, grant)
+    validated_plan(Value::Object(plan), command, "/w", false, grant, None)
         .map(|_| ())
         .map_err(|failure| failure.message)
 }
@@ -275,6 +275,7 @@ fn a_bootstrapped_plan_runs_the_rest_after_git_init() {
         "/w",
         false,
         None,
+        None,
     )
     .unwrap();
     assert_eq!(accepted.profile_version, WORKSPACE_PROFILE);
@@ -297,7 +298,7 @@ fn a_bootstrapped_plan_runs_the_rest_after_git_init() {
 fn a_publish_plan_runs_only_the_checks_before_its_git_steps() {
     let command = "  pytest -q &&  git push origin main ";
     let publish = |plan: &Map<String, Value>| {
-        validated_plan(Value::Object(plan.clone()), command, "/w", true, None)
+        validated_plan(Value::Object(plan.clone()), command, "/w", true, None, None)
             .map(|plan| plan.suffix)
             .map_err(|failure| failure.message)
     };

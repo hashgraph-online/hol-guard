@@ -327,6 +327,14 @@ fn serve_relay(
         .into_owned();
     let relay_args = relay_args(options, command);
     let relay_launch = prepare(&relay_args, inherited, cwd)?;
+    let relay = relay.stopped_when(crate::browser_live::relay::stop_check(
+        options.guard_home.clone(),
+    ));
+    // Only a browser Guard started types saved secrets: another one's owner could read them.
+    let relay = match coverage {
+        Coverage::Started(_) => relay.filling(crate::browser_fill_relay::shared().clone()),
+        Coverage::None | Coverage::Named => relay,
+    };
     let endpoint = relay.endpoint();
     let factory: Arc<DeciderFactory> =
         Arc::new(move || connection_decider(&relay_args, &relay_launch, coverage, driver.clone()));

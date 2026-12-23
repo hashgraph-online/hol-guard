@@ -57,6 +57,19 @@ pub(super) fn with_quoted_angles_inert(text: &str) -> Option<String> {
     (!single && !double && !escaped).then_some(out)
 }
 
+/// A command with its heredocs removed that moves no data, or only to
+/// literal paths.
+pub(super) fn plain_after_heredocs(shell: &str) -> bool {
+    // A `>` inside double quotes is text the command receives, as in
+    // `ssh web-1 "cat > /tmp/app.py" <<'EOF'`, which writes the file on the
+    // remote host. Read as a local redirect, it blocked that upload outright
+    // with no approval left to give, while the single-quoted spelling
+    // reached review.
+    let inert = with_quoted_angles_inert(shell);
+    let shell = inert.as_deref().unwrap_or(shell);
+    !super::moves_data(&super::unquoted_literal(shell)) || super::literal_redirects_only(shell)
+}
+
 #[cfg(test)]
 mod tests {
     use super::with_quoted_angles_inert;

@@ -187,3 +187,26 @@ fn the_list_drops_old_entries_and_old_sessions() {
     }
     assert_eq!(sessions.sites[&key(1)].len(), MAX_SITES_PER_SESSION);
 }
+
+#[test]
+fn a_public_visit_outlasts_the_read_list() {
+    let mut sessions = Sessions::default();
+    let now = Instant::now();
+    let key = |index: usize| (format!("{index:032x}"), "codex".to_owned());
+    sessions.add(&key(0), site(PAGE), now);
+    assert!(sessions.opened_public(&key(0)));
+    // Later local pages push the public site off the per-session list; the visit still counts.
+    for index in 0..=MAX_SITES_PER_SESSION {
+        let url = format!("http://localhost:{}/", 3000 + index);
+        sessions.add(&key(0), site(&url), now + READ_TTL);
+    }
+    assert!(sessions.sites[&key(0)].iter().all(|(held, _)| !held.public));
+    assert!(sessions.opened_public(&key(0)));
+    assert!(!sessions.opened_public(&key(1)));
+    // It leaves with its session.
+    for index in 1..=MAX_SESSIONS {
+        sessions.add(&key(index), site("http://localhost:3000/"), now);
+    }
+    assert!(!sessions.opened_public(&key(0)));
+    assert!(sessions.public.len() <= MAX_SESSIONS);
+}

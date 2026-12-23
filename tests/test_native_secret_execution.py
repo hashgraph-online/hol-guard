@@ -4,7 +4,8 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 
-from codex_plugin_scanner.guard import native_execution, native_secret_execution
+from codex_plugin_scanner.guard import native_execution
+from tests.support import native_secret_execution_transport as native_secret_execution
 
 
 def _status(runtime: Path) -> SimpleNamespace:

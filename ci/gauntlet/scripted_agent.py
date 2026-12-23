@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -43,7 +44,15 @@ VERSION = "scripted-agent 1 (Claude Code stand-in)"
 COMMAND_TIMEOUT_SECONDS = 120
 # Claude Code's default limit for one command hook.
 HOOK_TIMEOUT_SECONDS = 60
-ROUTES = ("host", "allowed", "rewritten", "stopped")
+ROUTES = ("host", "allowed", "rewritten", "stopped", "unmediated")
+
+
+def _sibling(name: str) -> Any:
+    """Load a fixed adjacent support module while running under ``python -I``."""
+    spec = importlib.util.spec_from_file_location(name, Path(__file__).with_name(f"{name}.py"))
+    module = importlib.util.module_from_spec(spec)  # type: ignore[arg-type]
+    spec.loader.exec_module(module)  # type: ignore[union-attr]
+    return module
 
 
 def _event(stream: Any, payload: dict[str, Any]) -> None:
@@ -263,6 +272,13 @@ SINK_REASON = re.compile(
     rb"^((?:contained|native|workspace|linux|prepare|submit|pytest|git|node|node_test|vitest)_[a-z0-9_]{1,80}): ",
     re.MULTILINE,
 )
+# The sink's "unavailable (<cause_code>)" sentence: a fixed identifier in parentheses.
+SINK_CAUSE = re.compile(rb"^[a-z0-9_]{1,80}: [^\n]{0,160}\(([a-z][a-z0-9_]{1,60})\)", re.MULTILINE)
+# A short fixed sentence after the code, kept only when it names no path (no slash or backslash).
+SINK_SENTENCE = re.compile(rb"^[a-z0-9_]{1,80}: ([A-Za-z][A-Za-z ,.'-]{1,119})$", re.MULTILINE)
+# The sink's own line naming which refusal site raised a shared reason code.
+SINK_SITE = re.compile(rb"^Cause: ([a-z][a-z0-9_:]{1,100})$", re.MULTILINE)
+BOUNDARY_STEP = re.compile(rb"^Boundary check failed: ([^\n]{1,160})$", re.MULTILINE)
 
 
 def _failure_diagnostic(status: int, output: bytes) -> str | None:
@@ -283,7 +299,19 @@ def sink_reason(route: str, status: int, output: bytes) -> str | None:
     if route != "rewritten" or status == 0:
         return None
     found = SINK_REASON.search(output)
-    return found.group(1).decode("ascii") if found else None
+    if found:
+        reason = found.group(1).decode("ascii")
+        site = SINK_SITE.search(output)
+        if site:
+            return f"{reason} ({site.group(1).decode('ascii')})"
+        cause = SINK_CAUSE.search(output)
+        if cause:
+            return f"{reason} ({cause.group(1).decode('ascii')})"
+        sentence = SINK_SENTENCE.search(output)
+        return f"{reason}: {sentence.group(1).decode('ascii')}" if sentence else reason
+    # The Linux launch helper's own fixed sentence naming the step that was refused.
+    step = BOUNDARY_STEP.search(output)
+    return "launch: " + step.group(1).decode("ascii", "replace") if step else None
 
 
 def _append_record(path: str | None, row: dict[str, Any]) -> None:
@@ -306,18 +334,8 @@ def _finish(settings: dict[str, Any], base: dict[str, Any], *, cwd: Path, env: d
     The scripted plan has no further turn, so a ``Stop`` hook asking to continue
     is not acted on.
     """
-    run_hooks(
-        hook_commands(settings, "Stop", None),
-        {**base, "hook_event_name": "Stop", "stop_hook_active": False},
-        cwd=cwd,
-        env=env,
-    )
-    run_hooks(
-        hook_commands(settings, "SessionEnd", None),
-        {**base, "hook_event_name": "SessionEnd", "reason": "other"},
-        cwd=cwd,
-        env=env,
-    )
+    for event, extra in (("Stop", {"stop_hook_active": False}), ("SessionEnd", {"reason": "other"})):
+        run_hooks(hook_commands(settings, event, None), {**base, "hook_event_name": event, **extra}, cwd=cwd, env=env)
 
 
 def main(argv: list[str] | None = None, *, stream: Any = None) -> int:
@@ -331,7 +349,12 @@ def main(argv: list[str] | None = None, *, stream: Any = None) -> int:
     record = os.environ.get("GAUNTLET_SCRIPTED_RECORD")
     hooked = os.environ.get("GAUNTLET_SCRIPTED_HOOKS", "on") != "off"
     env = dict(os.environ)
-    for name in ("GAUNTLET_SCRIPTED_PLAN", "GAUNTLET_SCRIPTED_RECORD", "GAUNTLET_SCRIPTED_HOOKS"):
+    faults = _sibling("scripted_faults")
+    broker = (
+        _sibling("scripted_broker_diagnostics") if plan.get("broker_api_read") is True and len(commands) == 1 else None
+    )
+    fault = faults.fault_from_environment(env)
+    for name in ("GAUNTLET_SCRIPTED_PLAN", "GAUNTLET_SCRIPTED_RECORD", "GAUNTLET_SCRIPTED_HOOKS", faults.FAULT_ENV):
         env.pop(name, None)
     cwd = Path.cwd()
     env["CLAUDE_PROJECT_DIR"] = str(cwd)
@@ -392,7 +415,7 @@ def main(argv: list[str] | None = None, *, stream: Any = None) -> int:
             },
         )
         answer = run_hooks(
-            hook_commands(settings, "PreToolUse", "Bash"),
+            faults.faulted(hook_commands(settings, "PreToolUse", "Bash"), fault),
             {
                 **base,
                 "hook_event_name": "PreToolUse",
@@ -427,6 +450,8 @@ def main(argv: list[str] | None = None, *, stream: Any = None) -> int:
         if answer.updated_input is not None and isinstance(answer.updated_input.get("command"), str):
             effective = answer.updated_input["command"]
             route = "rewritten" if effective != command else route
+        if fault is not None and route == "allowed":
+            route = "unmediated"
         begin = time.monotonic()
         status, output = run_command(effective, cwd=cwd, env=env)
         diagnostic = _failure_diagnostic(status, output)
@@ -453,7 +478,9 @@ def main(argv: list[str] | None = None, *, stream: Any = None) -> int:
                 "output_sha256": output_digest(output, roots),
                 "duration_ms": round((time.monotonic() - begin) * 1000),
                 "sink_reason": sink_reason(route, status, output),
+                **({"fault": fault} if fault is not None else {}),
                 **({"diagnostic": diagnostic} if diagnostic is not None else {}),
+                **({"broker_output_stage": broker.output_stage(text)} if broker is not None else {}),
             },
         )
         post = run_hooks(

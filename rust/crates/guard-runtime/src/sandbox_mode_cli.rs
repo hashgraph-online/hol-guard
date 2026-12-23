@@ -132,12 +132,14 @@ fn execute(
                     box_available,
                     self_check,
                     harness_sandbox_verified: false,
+                    envelope_in_force: false,
                 },
             );
             json!({
                 "harness": label.harness,
                 "mode": enforcement_mode::mode_text(label.mode),
                 "reasons": label.reasons,
+                "rung_cap": enforcement_mode::rung_cap_line(&label),
                 "self_check": self_check,
             })
         })
@@ -173,6 +175,9 @@ fn write_text(out: &mut dyn Write, rows: &[Value]) -> std::io::Result<()> {
         } else {
             writeln!(out, "{harness:<12} {mode:<18} {}", reasons.join(", "))?;
         }
+        if let Some(cap) = row["rung_cap"].as_str() {
+            writeln!(out, "  {cap}")?;
+        }
     }
     Ok(())
 }
@@ -189,6 +194,7 @@ pub(crate) fn label(guard_home: Option<&Path>, harness: &str) -> Option<ModeLabe
             box_available: guard_command::pretool::workspace_sandbox_available(),
             self_check,
             harness_sandbox_verified: false,
+            envelope_in_force: false,
         },
     ))
 }

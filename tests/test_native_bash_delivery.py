@@ -36,6 +36,8 @@ pytestmark = pytest.mark.skipif(sys.platform != "darwin", reason="native Bash ow
         "unbound-helper",
         "delete-mode",
         "ordinary",
+        "loader-path",
+        "loader-injection",
     ],
 )
 def test_native_hook_routes_only_supported_bound_owners(native_context_digest, tmp_path, monkeypatch, harness, case):
@@ -91,6 +93,13 @@ def test_native_hook_routes_only_supported_bound_owners(native_context_digest, t
             payload["tool_input"]["command"] = f"/bin/bash '{project / 'maintenance.sh'}' delete"
         elif case == "ordinary":
             payload["tool_input"]["command"] = "printf harmless"
+        elif case in {"loader-path", "loader-injection"}:
+            # Developer shells set a loader search path. The sandbox starts the
+            # script without it; a variable that loads code is still refused.
+            name = "DYLD_LIBRARY_PATH" if case == "loader-path" else "DYLD_INSERT_LIBRARIES"
+            with monkeypatch.context() as shell:
+                shell.setenv(name, str(home / ".local" / "lib"))
+                payload[HOOK_EXECUTION_ENVIRONMENT_KEY] = collect_hook_execution_environment()
         response = worker.review_http_payload(
             payload=payload,
             params={},
@@ -111,10 +120,20 @@ def test_native_hook_routes_only_supported_bound_owners(native_context_digest, t
             assert response.get("required_execution_profile") != "native-bash-owner-v1"
             if case == "hard-deny":
                 assert response["policy_action"] == "block"
-            elif case in {"old-owner", "old-result-owner", "wrong-host", "unbound-helper", "delete-mode"}:
+            elif case in {
+                "old-owner",
+                "old-result-owner",
+                "wrong-host",
+                "unbound-helper",
+                "delete-mode",
+                "loader-injection",
+            }:
                 assert response["policy_action"] == "block"
                 assert response["reason_code"] == "native_bash_owner_unavailable"
                 assert "required_execution_profile" not in response
+            elif case == "loader-path":
+                assert response["policy_action"] == "sandbox-required"
+                assert response["reason_code"] == "native_workspace_containment_required"
         assert not (home / "maintenance-report.tsv").exists()
         with store._connect() as connection:
             assert connection.execute("select count(*) from guard_bash_operations").fetchone()[0] == 0

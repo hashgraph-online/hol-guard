@@ -318,7 +318,7 @@ fn evaluate_validated_envelope<Lease>(
     let (mut result, mut receipt) = match event_name.as_str() {
         "PreToolUse" | "UserPromptSubmit" => {
             let evaluated =
-                evaluate_pre_tool_chain(&envelope, &harness, &event_name, policy_snapshot)?;
+                evaluate_pre_tool_chain(&mut envelope, &harness, &event_name, policy_snapshot)?;
             let call = (event_name.as_str(), harness.as_str());
             let evaluated =
                 crate::edge_session_cascade::apply(&envelope, policy_snapshot, call, evaluated);
@@ -492,9 +492,8 @@ fn evaluate_validated_envelope<Lease>(
 }
 
 #[cfg(test)]
-#[path = "edge_tests.rs"]
-pub(crate) mod tests;
-
-#[cfg(test)]
 #[path = "edge_request_binding_tests.rs"]
 mod request_binding_tests;
+#[cfg(test)]
+#[path = "edge_tests.rs"]
+pub(crate) mod tests;

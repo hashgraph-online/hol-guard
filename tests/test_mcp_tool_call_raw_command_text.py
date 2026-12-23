@@ -9,12 +9,12 @@ from __future__ import annotations
 import dataclasses
 from pathlib import Path
 
-from codex_plugin_scanner.guard.mcp_tool_calls import (
+from codex_plugin_scanner.guard.models import GuardArtifact, GuardReceipt
+from codex_plugin_scanner.guard.store import GuardStore
+from tests.legacy_mcp_driver.legacy_tool_calls import (
     allow_tool_call,
     block_tool_call,
 )
-from codex_plugin_scanner.guard.models import GuardArtifact, GuardReceipt
-from codex_plugin_scanner.guard.store import GuardStore
 
 
 def _make_store(tmp_path: Path) -> GuardStore:
@@ -175,7 +175,7 @@ class TestReceiptToDictIncludesRawCommandText:
 
 
 def _failing_native(monkeypatch, error: Exception) -> None:
-    from codex_plugin_scanner.guard import mcp_tool_call_evidence
+    from tests.legacy_mcp_driver import legacy_evidence as mcp_tool_call_evidence
 
     def fail(**_kwargs: object) -> object:
         raise error
@@ -230,9 +230,9 @@ def test_allow_keeps_receipt_event_and_local_evidence_when_native_evidence_fails
 
 
 def test_receipt_survives_native_firewall_enrichment_failure(tmp_path: Path, monkeypatch) -> None:
-    from codex_plugin_scanner.guard import mcp_tool_call_evidence
     from codex_plugin_scanner.guard.native_mcp_runtime_evidence import NativeMcpRuntimeEvidenceError
     from codex_plugin_scanner.guard.native_mcp_tool_evidence import NativeMcpToolEvidenceError
+    from tests.legacy_mcp_driver import legacy_evidence as mcp_tool_call_evidence
 
     def fail(_artifact: object) -> object:
         raise NativeMcpToolEvidenceError("native_mcp_tool_evidence_resident_unavailable")
@@ -258,7 +258,7 @@ def test_receipt_survives_native_firewall_enrichment_failure(tmp_path: Path, mon
 
 
 def test_receipt_reuses_firewall_already_on_the_artifact(tmp_path: Path, monkeypatch) -> None:
-    from codex_plugin_scanner.guard import mcp_tool_call_evidence
+    from tests.legacy_mcp_driver import legacy_evidence as mcp_tool_call_evidence
 
     def forbidden(_artifact: object) -> object:
         raise AssertionError("must not request firewall evidence a second time")
@@ -281,7 +281,7 @@ def test_receipt_reuses_firewall_already_on_the_artifact(tmp_path: Path, monkeyp
 
 
 def test_native_evidence_uses_the_store_guard_home(tmp_path: Path, monkeypatch) -> None:
-    from codex_plugin_scanner.guard import mcp_tool_call_evidence
+    from tests.legacy_mcp_driver import legacy_evidence as mcp_tool_call_evidence
 
     seen: list[object] = []
 

@@ -6,12 +6,12 @@ from hashlib import sha256
 
 import pytest
 
-from codex_plugin_scanner.guard.mcp_tool_calls import build_tool_call_artifact
 from codex_plugin_scanner.guard.models import GuardArtifact
 from codex_plugin_scanner.guard.native_mcp_tool_evidence import NativeMcpToolEvidenceError
 from codex_plugin_scanner.guard.runtime import mcp_skill_firewall
 from codex_plugin_scanner.guard.runtime.mcp_protection import build_mcp_server_identity
 from codex_plugin_scanner.guard.runtime.mcp_skill_firewall import enrich_artifact_with_mcp_skill_firewall
+from tests.legacy_mcp_driver.legacy_tool_calls import build_tool_call_artifact
 
 pytestmark = pytest.mark.usefixtures("native_context_digest")
 

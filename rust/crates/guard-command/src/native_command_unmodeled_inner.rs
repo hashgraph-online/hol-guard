@@ -90,10 +90,21 @@ pub(super) fn inner_program(command: &CanonicalCommandV1) -> Option<CanonicalCom
             None => (None, false),
         },
     };
-    let stripped = without.as_deref().map(without_leading_comments);
-    let text = stripped.unwrap_or_else(|| without_leading_comments(source));
+    let stripped = without
+        .as_deref()
+        .map(|text| without_trailing_background(without_leading_comments(text)));
+    // The heredoc is read first: its closing line may itself end in `&`.
+    let written = source;
+    let source = without_trailing_background(written);
+    let text = stripped.unwrap_or(source);
     let Some(text) = program_text(text).or(stripped) else {
-        return without_output(command, source).or_else(|| substituted(command, source));
+        return without_output(command, source)
+            .or_else(|| substituted(command, source))
+            .or_else(|| {
+                (source.len() < written.len())
+                    .then(|| exact_model(command, source))
+                    .flatten()
+            });
     };
     // An output redirect left beside the removed heredoc or prefix, as
     // `> out.txt` in `ssh web-1 'bash -s' <<'E' > out.txt`, only says where
@@ -111,8 +122,13 @@ pub(super) fn inner_program(command: &CanonicalCommandV1) -> Option<CanonicalCom
         .chain(inert.as_deref().map(|inert| (inert, true)))
     {
         if feeds_input || (substitutes && fed_from_a_file(text)) {
-            if let Some(piped) = fed_from_cat(command, text) {
-                return Some(piped);
+            let piped = if feeds_input && feeds_the_first_command(written) {
+                piped_from_cat(command, text)
+            } else {
+                fed_from_cat(command, text)
+            };
+            if piped.is_some() {
+                return piped;
             }
         }
         if let Some(model) =
@@ -132,6 +148,13 @@ pub(super) fn inner_program(command: &CanonicalCommandV1) -> Option<CanonicalCom
 /// `text` is parsed at all, so one the parser does not model exactly cannot
 /// stop the pipe from being read.
 fn fed_from_cat(command: &CanonicalCommandV1, text: &str) -> Option<CanonicalCommandV1> {
+    piped_from_cat(command, text).filter(|model| model.segments.len() == 2)
+}
+
+/// `fed_from_cat` for a `text` that may go on past its first command, as
+/// `ssh web-1 'bash -s' <<'E' | tail -5` does. `cat |` feeds the first command
+/// alone, so the caller proves the input was written there.
+fn piped_from_cat(command: &CanonicalCommandV1, text: &str) -> Option<CanonicalCommandV1> {
     let mut text = text.to_owned();
     for (start, end) in super::heredoc::standard_input_redirects(&text)?
         .into_iter()
@@ -139,11 +162,46 @@ fn fed_from_cat(command: &CanonicalCommandV1, text: &str) -> Option<CanonicalCom
     {
         text.replace_range(start..end, "");
     }
-    let text = text.trim_end();
-    if exact_model(command, text)?.segments.len() != 1 {
-        return None;
+    exact_model(command, &format!("cat | {}", text.trim()))
+}
+
+/// Whether the first heredoc or here-string of `source` is written on its
+/// first command: no pipe, separator or line break comes before the `<<`.
+fn feeds_the_first_command(source: &str) -> bool {
+    source.split_once("<<").is_some_and(|(before, _)| {
+        // The splitters drop an empty last piece, so `ssh web-1 | <<EOF sort`
+        // needs its own check.
+        let before = before.trim_end_matches([' ', '\t']);
+        let separated = before
+            .strip_suffix(['|', '&', ';', '\n'])
+            .is_some_and(|rest| !rest.ends_with('\\'));
+        !separated
+            && crate::data_flow::split_top_level_commands(before).len() == 1
+            && crate::data_flow::split_top_level_pipes(before).len() == 1
+    })
+}
+
+/// `text` without the `&` that ends it. Running a job in the background
+/// changes only whether the shell waits for it, yet the parser leaves the job
+/// unmodelled, so the review of `ssh web-1 uptime > out.log 2>&1 &` named no
+/// rule. An `&` that is escaped or part of `&&`, `|&` or `>&` is kept, and a
+/// comment after the `&` goes with it.
+fn without_trailing_background(text: &str) -> &str {
+    let code = match super::pieces::logical_line(text) {
+        Some(line)
+            if text[line.end..].lines().all(|rest| {
+                let rest = rest.trim_start();
+                rest.is_empty() || rest.starts_with('#')
+            }) =>
+        {
+            &text[..line.code_end]
+        }
+        _ => text,
+    };
+    match code.trim_end().strip_suffix('&') {
+        Some(job) if !job.ends_with(['&', '|', '>', '<', '\\']) => job.trim_end(),
+        _ => text,
     }
-    exact_model(command, &format!("cat | {text}"))
 }
 
 /// `text` from its first line that is not blank or a comment. Those lines
@@ -161,8 +219,8 @@ pub(super) fn without_leading_comments(text: &str) -> &str {
     text
 }
 
-/// The exact model of `source` without its output redirects, when it has
-/// any. They only say where output goes, so the command they leave is what
+/// The exact model of `source` without its redirects, when it has any. Those
+/// of output only say where output goes, so the command they leave is what
 /// the shell runs: `ssh web-1 'bash -s' < run.sh > out.txt` left unmodelled
 /// matched no rule, while `ssh web-1 'bash -s' < run.sh` matched the rule for
 /// a remote shell fed from standard input. Only a single command is read
@@ -171,18 +229,36 @@ pub(super) fn without_leading_comments(text: &str) -> &str {
 fn without_output(command: &CanonicalCommandV1, source: &str) -> Option<CanonicalCommandV1> {
     let kept = super::redirections::without_output_redirections(source);
     let kept = kept.trim();
-    if kept == source.trim() {
+    // An input redirect alone counts too: `ssh web-1 'bash -s' < run.sh`
+    // after a line that wrote `run.sh` named no rule.
+    if kept == source.trim() && !kept.contains('<') {
         return None;
     }
     // A file fed to the command, as `< run.sh`, reaches it the way `cat`
     // piped into it would.
-    let fed = fed_from_a_file(kept);
-    if fed {
+    if fed_from_a_file(kept) {
         if let Some(piped) = fed_from_cat(command, kept) {
             return Some(piped);
         }
     }
-    exact_model(command, kept).filter(|model| model.segments.len() == 1)
+    exact_model(command, kept)
+        .or_else(|| exact_model(command, &without_empty_input(kept)?))
+        .filter(|model| model.segments.len() == 1)
+}
+
+/// `text` without the redirects of standard input that feed it nothing, as
+/// `</dev/null` in `ssh web-1 uptime </dev/null > out.log`, or `None` when it
+/// has none or its last one reads a file.
+fn without_empty_input(text: &str) -> Option<String> {
+    if fed_from_a_file(text) {
+        return None;
+    }
+    let spans = super::heredoc::standard_input_redirects(text)?;
+    let mut kept = text.to_owned();
+    for (start, end) in spans.iter().rev() {
+        kept.replace_range(*start..*end, "");
+    }
+    (!spans.is_empty()).then(|| kept.trim().to_owned())
 }
 
 /// The exact model of `source` with each command substitution read as one
@@ -274,14 +350,19 @@ fn fed_from_a_file(text: &str) -> bool {
     target != "/dev/null"
 }
 
-fn exact_model(command: &CanonicalCommandV1, text: &str) -> Option<CanonicalCommandV1> {
-    let program = parse_command(&CommandModelRequestV1 {
+/// The model of `text`, read the way `command` was.
+pub(super) fn model_of(command: &CanonicalCommandV1, text: &str) -> Option<CanonicalCommandV1> {
+    parse_command(&CommandModelRequestV1 {
         command: text.to_owned(),
         dialect: command.dialect.clone(),
         transport: command.transport.clone(),
         extraction_provenance: command.extraction_provenance.clone(),
     })
-    .ok()?;
+    .ok()
+}
+
+fn exact_model(command: &CanonicalCommandV1, text: &str) -> Option<CanonicalCommandV1> {
+    let program = model_of(command, text)?;
     (program.confidence == "exact" && !program.segments.is_empty()).then_some(program)
 }
 
@@ -387,6 +468,10 @@ fn strip_word(text: &str, accept: impl Fn(&str) -> bool) -> Option<&str> {
 #[cfg(test)]
 #[path = "native_command_unmodeled_inner_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "native_command_unmodeled_background_tests.rs"]
+mod background_tests;
 
 #[cfg(test)]
 #[path = "native_command_unmodeled_comment_tests.rs"]

@@ -25,6 +25,8 @@ mod git_entered;
 mod github;
 #[path = "command_compatibility/kubernetes_payloads.rs"]
 mod kubernetes_payloads;
+#[path = "command_compatibility/parameter_operator.rs"]
+mod parameter_operator;
 #[path = "command_compatibility/settles.rs"]
 mod settles;
 
@@ -407,9 +409,16 @@ fn plain_parameter_expansions(text: &str) -> bool {
                     }
                     _ => return false,
                 };
-                if braced && inner.get(length) != Some(&'}') {
-                    return false;
-                }
+                // A string operator such as `${PWD//\//_}` only reshapes the
+                // text the variable holds (see `parameter_operator`).
+                let length = if braced && inner.get(length) != Some(&'}') {
+                    let Some(operator) = parameter_operator::length(&inner[length..]) else {
+                        return false;
+                    };
+                    length + operator
+                } else {
+                    length
+                };
                 index += 1 + length + 2 * usize::from(braced);
             }
             _ => index += 1,
@@ -534,7 +543,11 @@ pub(crate) fn compatibility_observations_in(
         // uncertainty. It takes the owners' floor and
         // no permission can allow it, without turning the evaluation into a
         // failure that would hide a disabled permission.
-        if assignment_prefix_is_unsupported(segment) {
+        // A list item that only sets ordinary shell variables was judged above
+        // by names a program reads, not by the fragment in `SSH_OPTS`.
+        if assignment_prefix_is_unsupported(segment)
+            && !(segment.executable.is_none() && sets_ordinary_variables(segment))
+        {
             return Err("native_command_compatibility_context_unsupported");
         }
         // The commit identity only names who Git records; it steers no other
@@ -639,5 +652,10 @@ mod parameter_expansion_regression_tests {
         assert!(expands_nothing("x=$'a'"));
         assert!(plain_parameter_expansions("x=$?"));
         assert!(!plain_parameter_expansions(r#"x="$'$GIT_DIR'""#));
+        assert!(plain_parameter_expansions(r#"slug="${PWD//\//_}""#));
+        assert!(plain_parameter_expansions(r#"base="${name%.md}""#));
+        assert!(!plain_parameter_expansions(r#"part="${name:1:2}""#));
+        assert!(!plain_parameter_expansions(r#"slug="${PWD//x/$(id)}""#));
+        assert!(!plain_parameter_expansions(r#"slug="${GIT_DIR//x/_}""#));
     }
 }

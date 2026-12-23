@@ -377,6 +377,7 @@ fn only_a_hook_record_that_leaves_the_daemon_nothing_is_settled() {
             seq: 1,
             record: record.clone(),
             activity: true,
+            activity_progress: Default::default(),
         };
         super::record::settled(&paged, capturing)
     };
@@ -439,6 +440,7 @@ fn only_a_hook_record_that_leaves_the_daemon_nothing_is_settled() {
         seq: 1,
         record: receiptless,
         activity: true,
+        activity_progress: Default::default(),
     };
     assert!(!super::record::settled(&receiptless_page, false));
     let emergency = Paged {
@@ -449,6 +451,7 @@ fn only_a_hook_record_that_leaves_the_daemon_nothing_is_settled() {
             "receipt": null,
         }),
         activity: false,
+        activity_progress: Default::default(),
     };
     assert!(super::record::settled(&emergency, false));
     let codex = edited(&|record| {

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from codex_plugin_scanner.guard.native_mcp_tool_policy import (
+from tests.legacy_mcp_driver.legacy_policy import (
     NativeMcpToolPolicyError,
     _validated_decision,  # pyright: ignore[reportPrivateUsage]
 )

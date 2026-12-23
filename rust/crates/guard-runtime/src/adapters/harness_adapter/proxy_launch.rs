@@ -3,7 +3,7 @@
 //! `merge_guard_launcher_env` and `proxy_launcher_entry` before they moved.
 //!
 //! The native runtime replaces the Python MCP proxy through its `mcp-relay`
-//! subcommand when the validated runtime advertises `mcp-stdio-relay-v1`. It
+//! subcommand when the validated runtime advertises `mcp-stdio-relay-no-python-handoff-v1`. It
 //! receives the exact Python proxy argv after the subcommand, so one argv
 //! serves both launchers and upstream recovery reads it unchanged. A frozen
 //! Guard launches the verified copy under the proxy's `--guard-home`, as its
@@ -24,7 +24,7 @@ use super::{caller, path_text, Ctx, Failure, Step};
 use crate::pyjson::PyVal;
 
 /// The feature a runtime advertises when it can relay an MCP proxy.
-pub(super) const RELAY_FEATURE: &str = "mcp-stdio-relay-v1";
+pub(super) const RELAY_FEATURE: &str = crate::mcp_relay::NO_PYTHON_HANDOFF_FEATURE;
 const RELAY_COMMAND: &str = "mcp-relay";
 /// The proxy argv every module-form Guard MCP proxy launch starts with.
 const MODULE_PREFIX: [&str; 3] = ["-m", "codex_plugin_scanner.cli", "guard"];

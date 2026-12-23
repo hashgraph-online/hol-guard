@@ -362,21 +362,28 @@ fn evidence_drain_records_one_capture_after_opt_in() {
     let (receipts, inventory) = store_vectors();
     build_database(&home.join("guard.db"), &receipts, &inventory);
     let vectors = vectors();
-    let case = vectors["scenarios"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|case| case["name"] == "native_basic")
-        .unwrap();
-    let operation = &case["ops"][0];
+    let operation = |name: &str| {
+        &vectors["scenarios"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|case| case["name"] == name)
+            .unwrap()["ops"][0]
+    };
+    let old = operation("native_post");
+    let new = operation("native_basic");
+    assert_ne!(old["receipt"]["decision_id"], new["receipt"]["decision_id"]);
     let queue = DirectEvidenceQueue::default();
-    assert!(queue.offer(serde_json::json!({
-        "harness": operation["harness"],
-        "event": operation["event"],
-        "payload": operation["payload"],
-        "receipt": operation["receipt"],
-        "receipt_recorded": true,
-    })));
+    let offer = |operation: &Value| {
+        assert!(queue.offer(serde_json::json!({
+            "harness": operation["harness"],
+            "event": operation["event"],
+            "payload": operation["payload"],
+            "receipt": operation["receipt"],
+            "receipt_recorded": true,
+        })));
+    };
+    offer(old);
     let request = HookDirectEvidenceDrainRequestV1 {
         guard_home: home.to_str().unwrap().to_owned(),
         max_records: None,
@@ -384,8 +391,15 @@ fn evidence_drain_records_one_capture_after_opt_in() {
         ack_epoch: None,
     };
     let output = home.join("diagnostics/codex-binding-capture.drain-test.jsonl");
-    drain(&request, &queue, Some("oauth")).unwrap();
+    let issued: Value =
+        serde_json::from_slice(&drain(&request, &queue, Some("oauth")).unwrap()).unwrap();
     assert!(!output.exists());
+    assert_eq!(
+        issued["records"][0]["receipt"]["decision_id"],
+        old["receipt"]["decision_id"]
+    );
+    assert_eq!(issued["through"], 1);
+    assert_eq!(queue.pending_len(), 1);
 
     let now = crate::binding_capture_op::now_seconds();
     let session = crate::binding_capture_fs::initialize_marker(
@@ -397,6 +411,32 @@ fn evidence_drain_records_one_capture_after_opt_in() {
         now,
     )
     .unwrap();
+
+    // Opting in must not give the native consumer ownership of a page an
+    // older client already received. Replay the actual issued page unchanged,
+    // without a resident capture, then acknowledge its real cursor.
+    let replay: Value =
+        serde_json::from_slice(&drain(&request, &queue, Some("oauth")).unwrap()).unwrap();
+    assert_eq!(replay["records"], issued["records"]);
+    assert_eq!(replay["sequences"], issued["sequences"]);
+    assert_eq!(replay["through"], issued["through"]);
+    assert_eq!(queue.pending_len(), 1);
+    assert!(!output.exists());
+    let ack = HookDirectEvidenceDrainRequestV1 {
+        guard_home: request.guard_home.clone(),
+        max_records: None,
+        ack_through: issued["through"].as_u64(),
+        ack_epoch: issued["epoch"].as_str().map(str::to_owned),
+    };
+    let retired: Value =
+        serde_json::from_slice(&drain(&ack, &queue, Some("oauth")).unwrap()).unwrap();
+    assert_eq!(retired["remaining"], 0);
+    assert_eq!(queue.pending_len(), 0);
+    assert!(!output.exists());
+
+    // A fresh, distinct native record after opt-in has not crossed the legacy
+    // ownership boundary. The resident must still capture its checked receipt.
+    offer(new);
     let deadline = Instant::now() + Duration::from_secs(5);
     let capture = loop {
         drain(&request, &queue, Some("oauth")).unwrap();
@@ -409,6 +449,13 @@ fn evidence_drain_records_one_capture_after_opt_in() {
     assert_eq!(
         valid_existing_records(&capture, "drain-test", Some(&session), now),
         Some(1)
+    );
+    let captured = normalize(std::str::from_utf8(&capture).unwrap(), &session, now);
+    assert_eq!(captured["line_count"], 1);
+    assert_eq!(captured["rows"][0]["event_name"], new["event"]);
+    assert_eq!(
+        captured["rows"][0]["sealed_receipt"]["opened"]["decision_id"],
+        new["receipt"]["decision_id"]
     );
     drain(&request, &queue, Some("oauth")).unwrap();
     assert_eq!(fs::read(output).unwrap(), capture);

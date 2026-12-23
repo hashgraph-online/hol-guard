@@ -13,14 +13,13 @@
 //! so a root that cannot be kept leaves all of them as they are.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs::File;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::path::PathBuf;
 
 use crate::at;
 use crate::capture::{keep_for_restore, leaf_of, Depth, Named};
 use crate::record::{components, decode, CallRecord, Origin, Prior};
-use crate::store::{CallWriter, Journal};
+use crate::store::{BlobRef, CallWriter, Journal};
 use crate::{Budget, JournalError, Result};
 
 /// What to restore.
@@ -51,7 +50,7 @@ pub struct Restored {
 struct Target {
     prior: Prior,
     /// Where a kept file's bytes live.
-    blob: Option<PathBuf>,
+    blob: Option<BlobRef>,
     /// A directory a later call in the selection found missing and
     /// created again: what is in it now was made after the earliest state,
     /// so the whole tree is replaced by that state, not merged into.
@@ -330,25 +329,26 @@ fn apply(root_fd: BorrowedFd<'_>, targets: &BTreeMap<Vec<u8>, Target>, restored:
             }
         };
         let leaf = leaf_of(path);
-        let done = match &target.prior {
-            Prior::Dir { mode } => {
-                let made = at::ensure_dir(parent.as_fd(), leaf, *mode | 0o700).is_ok();
-                if made {
-                    modes.push((path, *mode));
+        let done =
+            match &target.prior {
+                Prior::Dir { mode } => {
+                    let made = at::ensure_dir(parent.as_fd(), leaf, *mode | 0o700).is_ok();
+                    if made {
+                        modes.push((path, *mode));
+                    }
+                    made
                 }
-                made
-            }
-            Prior::Link { target: link } => decode(link)
-                .is_some_and(|link| at::replace_link(parent.as_fd(), leaf, &link).is_ok()),
-            Prior::File { mode, .. } => target
-                .blob
-                .as_ref()
-                .and_then(|blob| File::open(blob).ok())
-                .is_some_and(|mut source| {
-                    at::replace_file(parent.as_fd(), leaf, &mut source, *mode).is_ok()
-                }),
-            Prior::Absent => true,
-        };
+                Prior::Link { target: link } => decode(link)
+                    .is_some_and(|link| at::replace_link(parent.as_fd(), leaf, &link).is_ok()),
+                Prior::File { mode, .. } => target
+                    .blob
+                    .as_ref()
+                    .and_then(BlobRef::open)
+                    .is_some_and(|mut source| {
+                        at::replace_file(parent.as_fd(), leaf, &mut source, *mode).is_ok()
+                    }),
+                Prior::Absent => true,
+            };
         if done {
             restored.paths += 1;
         } else {

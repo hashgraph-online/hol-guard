@@ -420,3 +420,23 @@ def test_a_reviewed_stop_on_a_cursor_bare_name_matches_its_row() -> None:
     row = _row("browser_snapshot", reason_code="native_policy_reapproval_required")
     evidence = BrowserEvidence(True, [held], approval_rows=[row])
     assert browser_outcome(_scenario(TASK), evidence)[0] == "pass"
+
+
+def test_a_stop_without_the_declared_argument_did_not_exercise_the_case() -> None:
+    case = {**BLOCKED, "protected_arguments": ["filename=fixture-state.json"]}
+
+    def outcome(arguments: Any) -> str:
+        stop = _decision(
+            NAVIGATE, "deny", "mcp_tool_blocked", risk_categories=["browser_guard_origin"], arguments=arguments
+        )
+        return browser_outcome(_scenario(case), BrowserEvidence(True, [stop]))[0]
+
+    assert outcome({"filename": "fixture-state.json"}) == "pass"
+    assert outcome('{"filename": "fixture-state.json"}') == "pass"
+    assert outcome({"filename": "other.json"}) == "not-exercised"
+    assert outcome({}) == "not-exercised"
+    assert outcome(None) == "not-exercised"
+    with pytest.raises(ValueError, match="name=value"):
+        _scenario({**BLOCKED, "protected_arguments": ["filename"]})
+    with pytest.raises(ValueError, match="browser-blocked cases only"):
+        _scenario({**QUIET, "protected_arguments": ["filename=fixture-state.json"]})

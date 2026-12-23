@@ -125,9 +125,12 @@ impl BrowserPage {
         self.covering = coverage;
     }
 
-    /// Whether this is the server of a driver whose browser Guard started.
-    pub(crate) fn drives_started_browser(&self) -> bool {
-        matches!(self.covering, Coverage::Started(_))
+    /// The driver package this server runs when Guard started its browser.
+    pub(crate) fn started_package(&self) -> Option<&'static str> {
+        match self.covering {
+            Coverage::Started(package) => Some(package),
+            Coverage::None | Coverage::Named => None,
+        }
     }
 
     /// The allowed call `message` will be written: it opens a cover for its destination, or a
@@ -167,9 +170,8 @@ impl BrowserPage {
         self.in_flight += 1;
     }
 
-    /// A call decided on the confirmed page `url` is about to be written. The
-    /// page probe is only asked for when a site grant allowed the call, so
-    /// that page's site is the one the user allowed.
+    /// A call a site grant allowed on the confirmed page `url` is about to be
+    /// written, so that page's site is the one the user allowed.
     pub(crate) fn forwarding_on_confirmed(&mut self, url: &str) {
         self.granted_origin = web_page_origin(url);
         self.forwarding();

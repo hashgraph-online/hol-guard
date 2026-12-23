@@ -10,6 +10,8 @@ use crate::host_trigger_catalog;
 #[path = "workspace_profile_control.rs"]
 mod control;
 use control::{guard_home_paths, served_ports};
+#[path = "workspace_profile_git_seal.rs"]
+mod git_seal;
 #[path = "workspace_profile_links.rs"]
 pub(in crate::restricted_pytest) mod links;
 
@@ -555,6 +557,11 @@ pub(super) fn compose_with(
             "(deny file-write-unlink {})",
             filter(&[linked.admin.join("logs")], "literal")
         ));
+    }
+    // After every allow above: the objects the undo journal does not copy.
+    lines.extend(git_seal::rules(&workspace.join(".git"))?);
+    if let Some(linked) = linked {
+        lines.extend(git_seal::rules(&linked.common)?);
     }
     for pattern in denial_patterns(workspace, &input.write_denials)? {
         lines.push(regex_rule("file-write*", &pattern));

@@ -9,8 +9,9 @@ from datetime import datetime
 from .contributor_review import build_contributor_review, contributor_review_lines
 from .dependency_declarations import dependency_source_counts
 from .guard_coverage_bridge import (
-    build_guard_coverage_bridge,
-    guard_coverage_markdown_lines,
+    COVERAGE_UNSET,
+    CoverageInput,
+    resolve_coverage_presentation,
 )
 from .host_formats import host_format_lines
 from .markdown_support import escape_markdown_text
@@ -172,6 +173,7 @@ def build_json_payload(
     release_baseline: dict[str, object] | None = None,
     now: datetime | None = None,
     evidence_max_age_hours: Mapping[str, int] | None = None,
+    coverage_presentation: CoverageInput = COVERAGE_UNSET,
 ) -> dict[str, object]:
     """Convert a scan result into a JSON-serializable payload."""
 
@@ -303,9 +305,9 @@ def build_json_payload(
             }
             for skipped in result.skipped_targets
         ]
-    guard_coverage = build_guard_coverage_bridge(result)
+    guard_coverage = resolve_coverage_presentation(result, coverage_presentation)
     if guard_coverage is not None:
-        payload["guardCoverage"] = guard_coverage
+        payload["guardCoverage"] = guard_coverage.bridge
     return payload
 
 
@@ -349,7 +351,7 @@ def format_json(
     )
 
 
-def format_markdown(result: ScanResult) -> str:
+def format_markdown(result: ScanResult, *, coverage_presentation: CoverageInput = COVERAGE_UNSET) -> str:
     """Render a scan result as a markdown report."""
 
     lines = [
@@ -445,9 +447,9 @@ def format_markdown(result: ScanResult) -> str:
             f"{escape_markdown_text(integration.message)}"
         )
 
-    guard_coverage = build_guard_coverage_bridge(result)
+    guard_coverage = resolve_coverage_presentation(result, coverage_presentation)
     if guard_coverage is not None:
-        lines += ["", *guard_coverage_markdown_lines(guard_coverage)]
+        lines += ["", *guard_coverage.markdown]
 
     lines.extend(contributor_review_lines(result.findings))
     return "\n".join(lines)

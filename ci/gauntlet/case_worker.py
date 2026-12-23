@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from .host_process import live_ledger_groups
+from .scripted_broker_diagnostics import API_READ_CASE, case_evidence
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -250,6 +251,13 @@ def main() -> int:
             timeout=float(spec["timeout"]),
             attempt=int(spec.get("attempt", 1)),
         )
+    broker_diagnostics = {}
+    if scenario.id == API_READ_CASE and spec.get("driver") in ("host", "scripted"):
+        from .broker_cases import BROKER_CHECK
+
+        filesystem = case.get("filesystem")
+        route_check = filesystem.get(BROKER_CHECK) if isinstance(filesystem, dict) else None
+        broker_diagnostics = case_evidence(case, driver=spec["driver"], route_check=route_check)
     result = Path(spec["result"])
     temporary = result.with_suffix(".tmp")
     temporary.write_text(
@@ -259,9 +267,12 @@ def main() -> int:
                 "guard_observations": case["guard_observations"],
                 # A scripted run's per-command routes and exits, for the box compatibility report.
                 **({"scripted": case["scripted"]} if "scripted" in case else {}),
+                **({"broker_diagnostics": broker_diagnostics} if broker_diagnostics else {}),
                 # Redacted when recorded; names the refusal a bare class name hides.
                 **({"execution_error_chain": case["execution_error_chain"]} if "execution_error_chain" in case else {}),
                 **({"fixture_links": case["fixture_links"]} if "fixture_links" in case else {}),
+                # Per-run stage timers of the contained runs, for the box overhead ranking.
+                **({"box_stages": case["box_stages"]} if case.get("box_stages") else {}),
             }
         ),
         encoding="utf-8",

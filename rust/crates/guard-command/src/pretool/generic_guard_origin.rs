@@ -19,9 +19,15 @@ use super::super::result::generic_result;
 use super::super::web_fetch::read_tool_urls;
 use crate::browser_guard_origin::{current_guard_home, is_guard_origin};
 
+#[path = "generic_shell_self.rs"]
+mod shell_self;
+
 pub(super) const REASON_CODE: &str = "native_guard_control_surface";
 const REASON: &str = "HOL Guard refused a tool call that reaches Guard's own approval center or \
      control routes. Answer the request in HOL Guard Desktop or the approval center yourself.";
+const SHELL_REASON: &str = "HOL Guard refused a shell command that opens Guard's own approval \
+     center, a HOL Guard Desktop link or a file in Guard's folder. Answer the request in HOL Guard \
+     Desktop or the approval center yourself.";
 const STATE_REASON_CODE: &str = "native_guard_state_write";
 const STATE_REASON: &str = "HOL Guard refused a tool call that writes Guard's own state. Change \
      Guard's settings in HOL Guard Desktop or the approval center yourself.";
@@ -35,6 +41,19 @@ pub(super) fn refusal(
 ) -> Option<PreToolResultV1> {
     if names_guard_origin(signals) {
         return Some(generic_result(action.clone(), "block", REASON_CODE, REASON));
+    }
+    // BPN-T067: a shell command that opens or fetches one of Guard's surfaces.
+    if signals
+        .command
+        .as_deref()
+        .is_some_and(shell_self::opens_guard_surface)
+    {
+        return Some(generic_result(
+            action.clone(),
+            "block",
+            REASON_CODE,
+            SHELL_REASON,
+        ));
     }
     (action.action_type == PreToolActionTypeV1::FileWrite
         && writes_guard_home(signals, cwd, home_dir))

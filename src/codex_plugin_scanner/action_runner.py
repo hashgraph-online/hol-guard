@@ -34,7 +34,7 @@ from .github_reporting import (
     should_manage_pr_comment,
     upsert_pr_comment,
 )
-from .guard_coverage_bridge import build_guard_coverage_bridge, guard_coverage_markdown_lines
+from .guard_coverage_bridge import build_guard_coverage_presentation, guard_coverage_markdown_lines
 from .hol_ci_report import publish_ci_report, report_folder
 from .models import GRADE_LABELS, SEVERITY_ORDER, Finding, max_severity
 from .pr_comment_projection import NativePrCommentProjectionError
@@ -328,6 +328,7 @@ def _build_step_summary_lines(
     publish_hint_repository: str = "",
     publish_hint_plugin_dir: str = "",
     guard_coverage: dict[str, object] | None = None,
+    guard_coverage_markdown: list[str] | None = None,
     quality_signals: ScanQualitySignals | None = None,
     release_line: str | None = None,
     scan_failure: str | None = None,
@@ -375,7 +376,9 @@ def _build_step_summary_lines(
         else:
             lines.extend(_build_findings_summary_lines(findings))
             lines.extend(contributor_review_lines(findings))
-    if guard_coverage is not None:
+    if guard_coverage_markdown is not None:
+        lines.extend(["", *guard_coverage_markdown])
+    elif guard_coverage is not None:
         lines.extend(["", *guard_coverage_markdown_lines(guard_coverage)])
     if publish_hint_repository and mode != "submit" and scan_failure is None:
         lines.extend(
@@ -487,7 +490,7 @@ def main() -> int:
     skipped_target_count: int | None = None
     pr_comment_body = ""
     summary_findings: tuple[Finding, ...] | None = None
-    summary_guard_coverage: dict[str, object] | None = None
+    summary_guard_coverage: list[str] | None = None
     summary_quality_signals = None
     release_line: str | None = None
     scan_failure: str | None = None
@@ -562,7 +565,7 @@ def main() -> int:
                     findings=summary_findings,
                     publish_hint_repository=pr_comment_listing_repository,
                     publish_hint_plugin_dir=plugin_dir,
-                    guard_coverage=summary_guard_coverage,
+                    guard_coverage_markdown=summary_guard_coverage,
                     quality_signals=summary_quality_signals,
                     release_line=release_line,
                     scan_failure=scan_failure,
@@ -612,7 +615,8 @@ def main() -> int:
             except NativeActionReportError as error:
                 print(str(error), file=sys.stderr)
                 return finish(2)
-        summary_guard_coverage = build_guard_coverage_bridge(result)
+        coverage = build_guard_coverage_presentation(result)
+        summary_guard_coverage = coverage.markdown if coverage is not None else None
         scan_now = datetime.now(timezone.utc)
         try:
             summary_quality_signals = build_scan_quality_signals(
@@ -668,6 +672,7 @@ def main() -> int:
                     universal_output=universal_output,
                     stage_sidecar=stage_sidecar,
                     stage_release_line=stage_release_line,
+                    coverage_presentation=coverage,
                 )
             except (NativeActionReportError, NativeContributorReviewUnavailableError) as error:
                 print(str(error), file=sys.stderr)

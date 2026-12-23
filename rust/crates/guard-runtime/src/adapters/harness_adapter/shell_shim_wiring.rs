@@ -6,6 +6,13 @@
 //! harness. Otherwise, and on uninstall, they remove a value Guard set and
 //! the links, so the harness keeps its hook rewrite. A value the person set
 //! is never replaced or removed; with one in place the shim is not wired.
+//!
+//! A harness that reads its shell from the environment it starts in
+//! (`ShellSwitch::Environment`, Grok) has no settings file to write. For it
+//! `launch_environment` keeps the links in line with the profile: a harness
+//! that is not selected loses a shim left from before, and one that is
+//! selected is refused until a launch-environment writer exists, so the
+//! checks list cannot turn on a route Guard cannot finish wiring.
 
 use std::path::Path;
 
@@ -78,6 +85,55 @@ pub(super) fn settings_env(
             Ok(true)
         }
     }
+}
+
+/// Refuses a launch-environment harness that `selection` names, with no side
+/// effect, so a caller can refuse before it reads anything or changes a file.
+pub(super) fn launch_environment_check(
+    ctx: &Ctx,
+    harness: &str,
+    selection: Option<ShellSelection>,
+) -> Step<()> {
+    let Some(ShellSelection {
+        switch: ShellSwitch::Environment(name),
+        ..
+    }) = known_shell_selection(harness)
+    else {
+        return Ok(());
+    };
+    if selection.is_some_and(|chosen| chosen.harness == harness) && !ctx.windows {
+        return Err(Failure::Refusal(format!(
+            "Guard has no writer for `{name}` in {harness}'s launch environment yet; \
+             its shell shim checks cannot pass before one exists."
+        )));
+    }
+    Ok(())
+}
+
+/// Brings the shim links for a launch-environment harness in line with
+/// `selection`. Answers whether a link was removed. Callers run it last, once
+/// every other check has passed, so a refused operation leaves the links alone.
+pub(super) fn launch_environment(
+    ctx: &Ctx,
+    harness: &str,
+    selection: Option<ShellSelection>,
+) -> Step<bool> {
+    launch_environment_check(ctx, harness, selection)?;
+    if !matches!(
+        known_shell_selection(harness),
+        Some(ShellSelection {
+            switch: ShellSwitch::Environment(_),
+            ..
+        })
+    ) {
+        return Ok(false);
+    }
+    let Some(folder) = shim_folder(ctx, harness) else {
+        return Ok(false);
+    };
+    let present = ctx.absolute(&folder).exists();
+    unlink(ctx, harness)?;
+    Ok(present)
 }
 
 fn shim_folder(ctx: &Ctx, harness: &str) -> Option<std::path::PathBuf> {

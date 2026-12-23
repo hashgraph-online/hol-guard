@@ -292,7 +292,11 @@ def _python_mcp_proxy_launcher(request: pytest.FixtureRequest, monkeypatch: pyte
         runtime = advertised()
         if runtime is None:
             return None
-        features = [feature for feature in runtime["features"] if feature != "mcp-stdio-relay-v1"]  # type: ignore[union-attr]
+        features = [
+            feature
+            for feature in runtime["features"]  # type: ignore[union-attr]
+            if feature not in {"mcp-stdio-relay-v1", "mcp-stdio-relay-no-python-handoff-v1"}
+        ]
         return {**runtime, "features": features}
 
     monkeypatch.setattr(native_caller, "_native_runtime", without_relay)

@@ -81,7 +81,12 @@ fn on_an_unattended_host_an_unanswered_effect_is_refused_and_not_recorded() {
 
 #[test]
 fn on_an_unattended_host_a_saved_answer_or_a_grant_still_releases() {
-    for answer in [Release::Once, Release::Always, Release::Grant] {
+    for answer in [
+        Release::Once,
+        Release::Always,
+        Release::Grant,
+        Release::Rule,
+    ] {
         let releaser = Fixed {
             answer: Some(answer),
             unattended: true,

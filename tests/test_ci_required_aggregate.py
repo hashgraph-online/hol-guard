@@ -35,7 +35,9 @@ LANE_GATED = {
     "dashboard-integration",
     "linux-installed-discovery",
     "linux-installed-doctor-reliability",
+    "mcp-installed-retirement",
     "gauntlet-scripted",
+    "gauntlet-box-overhead",
     "cisco-full",
     "pi-exact-continuation",
     "cross-platform",
@@ -210,7 +212,9 @@ def test_python_plan_allows_platform_and_contract_provider_skips(gate: dict) -> 
         "dashboard-integration",
         "linux-installed-discovery",
         "linux-installed-doctor-reliability",
+        "mcp-installed-retirement",
         "gauntlet-scripted",
+        "gauntlet-box-overhead",
         "ci-contract-tests",
     ):
         needs[provider]["result"] = "skipped"
@@ -224,7 +228,13 @@ def test_python_plan_allows_platform_and_contract_provider_skips(gate: dict) -> 
 
 
 @pytest.mark.parametrize(
-    "provider", ["linux-installed-discovery", "linux-installed-doctor-reliability", "windows-installed-discovery"]
+    "provider",
+    [
+        "linux-installed-discovery",
+        "linux-installed-doctor-reliability",
+        "windows-installed-discovery",
+        "mcp-installed-retirement",
+    ],
 )
 @pytest.mark.parametrize("result", ["skipped", "failure", "cancelled", None])
 def test_full_plan_requires_installed_smokes(gate: dict, provider: str, result: str | None) -> None:
@@ -237,7 +247,13 @@ def test_full_plan_requires_installed_smokes(gate: dict, provider: str, result: 
 
 
 @pytest.mark.parametrize(
-    "provider", ["linux-installed-discovery", "linux-installed-doctor-reliability", "windows-installed-discovery"]
+    "provider",
+    [
+        "linux-installed-discovery",
+        "linux-installed-doctor-reliability",
+        "windows-installed-discovery",
+        "mcp-installed-retirement",
+    ],
 )
 def test_python_plan_can_skip_installed_smokes(gate: dict, provider: str) -> None:
     needs = _results(False)
@@ -273,7 +289,9 @@ def test_ci_contract_plan_allows_optional_native_and_behavioral_jobs_to_skip(gat
         "dashboard-integration",
         "linux-installed-discovery",
         "linux-installed-doctor-reliability",
+        "mcp-installed-retirement",
         "gauntlet-scripted",
+        "gauntlet-box-overhead",
         "cisco-full",
         "pi-exact-continuation",
     ):

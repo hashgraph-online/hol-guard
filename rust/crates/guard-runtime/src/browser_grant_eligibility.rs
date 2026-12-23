@@ -6,7 +6,8 @@
 //!   before; the site targets also need a clean surface (below).
 //! - `SharedSession`: the same, except the call also runs in a shared or
 //!   remote-debugging profile (`browser_shared_profile`). Only `session-site`
-//!   may be offered, and only with a clean surface.
+//!   and, once the gate on the user's own browser is open, `site-verb` may be
+//!   offered, and only with a clean surface.
 //!
 //! A clean surface means the filed intent names no sensitive surface flag, no
 //! password or payment element and no input that looks like a secret or a
@@ -30,6 +31,10 @@ const UNSAFE_PREVIEW_CLASSES: [&str; 2] = ["looks_like_secret", "looks_like_paym
 /// never see a surface check.
 const LEGACY_TARGETS: [&str; 3] = ["exact", "category", "server"];
 
+/// The targets a call in a shared or remote-debugging profile may be granted under. The durable
+/// one counts only behind the gate (`browser_own_gate.rs`).
+const SHARED_TARGETS: [&str; 2] = ["session-site", "site-verb"];
+
 /// How far a filed intent may be granted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum GrantTier {
@@ -43,7 +48,7 @@ impl GrantTier {
     pub(crate) fn allows(self, target: &str, surface_clean: bool) -> bool {
         match self {
             Self::Routine => LEGACY_TARGETS.contains(&target) || surface_clean,
-            Self::SharedSession => target == "session-site" && surface_clean,
+            Self::SharedSession => SHARED_TARGETS.contains(&target) && surface_clean,
         }
     }
 }
@@ -66,7 +71,7 @@ pub(crate) fn grant_tier<S: AsRef<str>>(category: &str, risks: &[S]) -> Option<G
 }
 
 /// Whether the filed intent names no sensitive surface, no password or
-/// payment element and no secret- or payment-looking input.
+/// payment element, no secret- or payment-looking input and no secret it moves.
 pub(crate) fn surface_clean(intent: &Map<String, Value>) -> bool {
     let flags_clean = match intent.get("sensitive_surface_flags") {
         None | Some(Value::Null) => true,
@@ -89,7 +94,9 @@ pub(crate) fn surface_clean(intent: &Map<String, Value>) -> bool {
         },
         Some(_) => false,
     };
-    flags_clean && element_clean && input_clean
+    // Typing a secret always has its own card (PRD B4).
+    let moves_no_secret = matches!(intent.get("secret_kind"), None | Some(Value::Null));
+    flags_clean && element_clean && input_clean && moves_no_secret
 }
 
 #[cfg(test)]

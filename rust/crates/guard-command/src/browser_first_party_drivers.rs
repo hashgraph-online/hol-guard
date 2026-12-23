@@ -118,6 +118,16 @@ pub fn first_party_operation_intent(driver_id: &str, operation: &str) -> Option<
     }
 }
 
+/// The compiled tool `operation` of the first-party profile that claims the server registered as
+/// `server`, when that profile lists it.
+pub(crate) fn first_party_server_tool(
+    server: &str,
+    operation: &str,
+) -> Option<&'static CompiledBrowserToolV1> {
+    let driver = first_party_server_driver(&server.to_lowercase()).and_then(driver)?;
+    driver.tools.get(&operation.to_lowercase())
+}
+
 impl CompiledBrowserDriverV1 {
     /// The profile this driver's browser runs in, given what its launch arguments read as.
     ///
@@ -134,6 +144,20 @@ impl CompiledBrowserDriverV1 {
             Isolated | Dedicated if always_attached => self.profile_mode_default,
             launched => launched,
         }
+    }
+}
+
+/// The profile the browser behind `server` runs in when its launch arguments read as `launched`.
+/// A driver that always attaches to another browser is never isolated, whatever flag it was given.
+pub(crate) fn first_party_isolation(
+    server: &str,
+    launched: BrowserProfileModeV1,
+) -> BrowserProfileModeV1 {
+    match first_party_server_driver(&server.to_lowercase()).and_then(driver) {
+        Some(driver) if launched == BrowserProfileModeV1::Isolated => {
+            driver.launched_profile(launched)
+        }
+        _ => launched,
     }
 }
 

@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, cast
 from .native_execution import _resident_request
 from .native_hook_edge import _decode_edge
 from .native_post_tool_evidence import POST_TOOL_EVIDENCE_ACK_FEATURE, PRE_SEND_REFUSALS, PostToolEvidenceAttempt
-from .native_resident_client import native_resident_client_failure_code
+from .native_resident_client import native_resident_client_failure_code, record_native_resident_client_failure_code
 from .native_runtime import native_runtime_status
 from .native_runtime_resilience import native_record_resident_failure, native_record_resident_success
 
@@ -41,6 +41,7 @@ def native_hook_direct(
     lifecycle_only: bool = False,
     via_daemon: bool = False,
     post_tool_evidence: PostToolEvidenceAttempt | None = None,
+    on_uncertain: Callable[[], None] | None = None,
 ) -> dict[str, object] | None:
     """Ask Rust to answer or defer one direct hook request."""
 
@@ -76,9 +77,18 @@ def native_hook_direct(
 
     def mark_sent() -> None:
         nonlocal attempted
+        record_native_resident_client_failure_code(None)
         attempted = True
 
-    record_attempt = post_tool_evidence is not None and POST_TOOL_EVIDENCE_ACK_FEATURE in features
+    def lost_reply() -> None:
+        if on_uncertain is not None:
+            on_uncertain()
+        if post_tool_evidence is not None and POST_TOOL_EVIDENCE_ACK_FEATURE in features:
+            post_tool_evidence.mark_uncertain()
+
+    record_attempt = on_uncertain is not None or (
+        post_tool_evidence is not None and POST_TOOL_EVIDENCE_ACK_FEATURE in features
+    )
     send_options: _ResidentSendOptions = {"on_send": mark_sent} if record_attempt else {}
     try:
         response = _resident_request(
@@ -94,12 +104,8 @@ def native_hook_direct(
     except (OSError, RuntimeError, TypeError, ValueError):
         response = None
     if not isinstance(response, Mapping):
-        if (
-            attempted
-            and post_tool_evidence is not None
-            and native_resident_client_failure_code() not in PRE_SEND_REFUSALS
-        ):
-            post_tool_evidence.mark_uncertain()
+        if attempted and native_resident_client_failure_code() not in PRE_SEND_REFUSALS:
+            lost_reply()
         return None
     outcome = response.get("outcome")
     if outcome == "defer":
@@ -107,6 +113,14 @@ def native_hook_direct(
         deferred: dict[str, object] = {"outcome": "defer", "reason": response.get("reason")}
         if isinstance(worker_route := response.get("worker_route"), str):
             deferred["worker_route"] = worker_route
+        if (
+            attempted
+            and on_uncertain is not None
+            and (not request.get("include_worker_continuation") or "worker_route" not in deferred)
+        ):
+            # Older residents cannot distinguish early deferral from a
+            # transaction that reached the store.
+            on_uncertain()
         return deferred
     if outcome == "answer":
         edge = response.get("edge")
@@ -125,8 +139,8 @@ def native_hook_direct(
             native_record_resident_success(status.identity.sha256, guard_home)
             return decoded
     native_record_resident_failure(status.identity.sha256, guard_home, reason="native_hook_direct_schema")
-    if attempted and post_tool_evidence is not None:
-        post_tool_evidence.mark_uncertain()
+    if attempted:
+        lost_reply()
     return None
 
 

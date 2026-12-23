@@ -136,6 +136,8 @@ def _decode_runtime_manifest(payload: object) -> NativeRuntimeManifest | None:
 
 def _manifest_for_bundled_identity(
     identity: NativeRuntimeIdentity,
+    *,
+    expected_package_version: str | None = None,
 ) -> tuple[NativeRuntimeManifest | None, str | None]:
     manifest_path = identity.path.with_name(_NATIVE_MANIFEST_NAME)
     try:
@@ -156,7 +158,7 @@ def _manifest_for_bundled_identity(
         return None, "native_manifest_invalid"
     if manifest.runtime_size != identity.size or manifest.runtime_sha256 != identity.sha256:
         return None, "native_manifest_runtime_mismatch"
-    expected_version = _python_package_version()
+    expected_version = expected_package_version if expected_package_version is not None else _python_package_version()
     if expected_version is not None and manifest.package_version != expected_version:
         return None, "native_manifest_version_mismatch"
     return manifest, None
@@ -209,6 +211,7 @@ class _BoundedInputOptions(TypedDict, total=False):
 
 class _BoundedDeadlineOptions(TypedDict, total=False):
     bounded_input_deadline: float
+    isolated_environment_snapshot: dict[str, str]
 
 
 def _run_native_process_result(
@@ -223,6 +226,7 @@ def _run_native_process_result(
     windows_kill_on_job_close: bool = True,
     environment_keys: tuple[str, ...] = (),
     bounded_input_deadline: float | None = None,
+    isolated_environment_snapshot: dict[str, str] | None = None,
 ) -> BoundedHookProcessResult:
     """Run one bounded native invocation and keep its whole result.
 
@@ -240,7 +244,11 @@ def _run_native_process_result(
         (str(path), *args),
         input_text=input_text,
         cwd=path.parent,
-        environment=_isolated_environment_with(environment_keys),
+        environment=(
+            _isolated_environment_with(environment_keys)
+            if isolated_environment_snapshot is None
+            else isolated_environment_snapshot
+        ),
         timeout_seconds=timeout_seconds,
         output_limit=output_limit,
         stop_event=stop_event,
@@ -265,10 +273,13 @@ def _run_native_process(
     windows_kill_on_job_close: bool = True,
     environment_keys: tuple[str, ...] = (),
     bounded_input_deadline: float | None = None,
+    isolated_environment_snapshot: dict[str, str] | None = None,
 ) -> str | None:
     bounded_options: _BoundedDeadlineOptions = (
         {} if bounded_input_deadline is None else {"bounded_input_deadline": bounded_input_deadline}
     )
+    if isolated_environment_snapshot is not None:
+        bounded_options["isolated_environment_snapshot"] = isolated_environment_snapshot
     result = _run_native_process_result(
         path,
         args,

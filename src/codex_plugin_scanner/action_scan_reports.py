@@ -11,6 +11,7 @@ from urllib.parse import quote
 
 from .action_report_native import NativeActionReportError, native_locations
 from .cli_ui import build_plain_text
+from .guard_coverage_bridge import COVERAGE_UNSET, CoverageInput, resolve_coverage_presentation
 from .models import Finding, ScanResult
 from .release_diff import build_release_diff
 from .reporting import build_json_payload, format_markdown, format_sarif
@@ -121,8 +122,15 @@ def build_action_scan_payload(
     policy_pass: bool,
     raw_score: int,
     release_baseline: dict[str, object] | None = None,
+    coverage_presentation: CoverageInput = COVERAGE_UNSET,
 ) -> dict[str, object]:
-    payload = build_json_payload(result, profile=profile, policy_pass=policy_pass, raw_score=raw_score)
+    payload = build_json_payload(
+        result,
+        profile=profile,
+        policy_pass=policy_pass,
+        raw_score=raw_score,
+        coverage_presentation=coverage_presentation,
+    )
     root = Path(result.plugin_dir)
     lookup = _report_lookup(payload, root, with_diff=release_baseline is not None)
     portable = _portable_fields(payload, lookup)
@@ -227,6 +235,7 @@ def render_action_scan_output(
     release_baseline: dict[str, object] | None = None,
     workspace: str = "",
     sarif_findings: tuple[Finding, ...] | None = None,
+    coverage_presentation: CoverageInput = COVERAGE_UNSET,
 ) -> str:
     if output_format == "json":
         return json.dumps(
@@ -236,6 +245,7 @@ def render_action_scan_output(
                 policy_pass=policy_pass,
                 raw_score=raw_score,
                 release_baseline=release_baseline,
+                coverage_presentation=coverage_presentation,
             ),
             indent=2,
         )
@@ -254,8 +264,8 @@ def render_action_scan_output(
     else:
         portable = _portable_scan_result(result, lambda path: locations[path].relative)
     if output_format == "markdown":
-        return format_markdown(portable)
-    return build_plain_text(portable)
+        return format_markdown(portable, coverage_presentation=coverage_presentation)
+    return build_plain_text(portable, coverage_presentation=coverage_presentation)
 
 
 def prepare_action_scan_reports(
@@ -271,6 +281,7 @@ def prepare_action_scan_reports(
     universal_output: str,
     stage_sidecar: Callable[[str], None] | None = None,
     stage_release_line: Callable[[str], None] | None = None,
+    coverage_presentation: CoverageInput = COVERAGE_UNSET,
 ) -> tuple[str, tuple[Finding, ...]]:
     annotations: tuple[Finding, ...] = ()
     sarif_findings = None
@@ -278,6 +289,9 @@ def prepare_action_scan_reports(
         annotations, sarif_findings = _project_findings(result, workspace, annotations=include_annotations, sarif=True)
     elif include_annotations:
         annotations = action_report_findings(result, workspace)
+    # Compute once for every report form, including an explicit unavailable result.
+    if output_format != "sarif" or universal_output or release_baseline is not None:
+        coverage_presentation = resolve_coverage_presentation(result, coverage_presentation)
     # Use the same comparison for the report, summary and review comment.
     release_line = None
     sidecar = ""
@@ -288,6 +302,7 @@ def prepare_action_scan_reports(
             policy_pass=policy_pass,
             raw_score=raw_score,
             release_baseline=release_baseline,
+            coverage_presentation=coverage_presentation,
         )
         if release_baseline is not None:
             diff = payload.get("releaseDiff")
@@ -310,6 +325,7 @@ def prepare_action_scan_reports(
             raw_score=raw_score,
             workspace=workspace,
             sarif_findings=sarif_findings,
+            coverage_presentation=coverage_presentation,
         )
         if output_format == "markdown" and release_line:
             rendered += f"\n\n{release_line}\n"

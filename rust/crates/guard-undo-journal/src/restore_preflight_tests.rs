@@ -55,6 +55,14 @@ fn an_unknown_record_schema_cannot_make_restore_silently_partial() {
 
 #[test]
 fn an_unknown_blob_format_refuses_restore_before_removing_other_paths() {
+    // The t<n>:<hex path> format is now supported. A future prefix, malformed
+    // hex, or invalid tree-relative path must still refuse the entire plan.
+    for blob in ["future0:616263", "t0:xyz", "t0:2e2e2f616263"] {
+        assert_unsupported_blob_refuses_restore(blob);
+    }
+}
+
+fn assert_unsupported_blob_refuses_restore(blob: &str) {
     let home = tempfile::tempdir().unwrap();
     let root = tempfile::tempdir().unwrap();
     let journal = Journal::open(home.path()).unwrap();
@@ -65,7 +73,7 @@ fn an_unknown_blob_format_refuses_restore_before_removing_other_paths() {
         Prior::File {
             mode: 0o644,
             len: 3,
-            blob: "t0:616263".to_owned(),
+            blob: blob.to_owned(),
         },
     );
     let call = writer.commit().unwrap().unwrap();
@@ -89,6 +97,80 @@ fn an_unknown_blob_format_refuses_restore_before_removing_other_paths() {
             "current bytes"
         );
     }
+}
+
+#[test]
+fn known_blob_names_with_missing_copies_report_skipped_paths() {
+    // Restore's existing known-format missing-copy contract is a skipped
+    // path, not an unsupported-format error or an all-path atomic restore.
+    for blob in ["0", "t0:616263"] {
+        let home = tempfile::tempdir().unwrap();
+        let root = tempfile::tempdir().unwrap();
+        let journal = Journal::open(home.path()).unwrap();
+        let mut writer = journal.begin("s", root.path(), Origin::Run).unwrap();
+        writer.keep(
+            b"notes.txt",
+            Prior::File {
+                mode: 0o644,
+                len: 3,
+                blob: blob.to_owned(),
+            },
+        );
+        let call = writer.commit().unwrap().unwrap();
+        fs::write(root.path().join("notes.txt"), "current bytes").unwrap();
+
+        let result = restore(&journal, &Selection::Call(call), Budget::default()).unwrap();
+        assert_eq!(result.paths, 0);
+        assert_eq!(result.skipped, 1);
+        assert_eq!(
+            fs::read_to_string(root.path().join("notes.txt")).unwrap(),
+            "current bytes"
+        );
+    }
+}
+
+#[test]
+fn a_supported_tree_blob_restores_its_bytes_and_can_be_undone() {
+    let home = tempfile::tempdir().unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let journal = Journal::open(home.path()).unwrap();
+    let mut writer = journal.begin("s", root.path(), Origin::Run).unwrap();
+    let (tree, tree_path) = writer.new_tree();
+    fs::create_dir(&tree_path).unwrap();
+    fs::write(tree_path.join("abc"), "old").unwrap();
+    writer.keep(b"marker.txt", Prior::Absent);
+    writer.keep(
+        b"notes.txt",
+        Prior::File {
+            mode: 0o644,
+            len: 3,
+            blob: crate::trees::file_in_tree(&tree, b"abc"),
+        },
+    );
+    let call = writer.commit().unwrap().unwrap();
+    fs::write(root.path().join("marker.txt"), "keep me").unwrap();
+    fs::write(root.path().join("notes.txt"), "current bytes").unwrap();
+
+    let result = restore(&journal, &Selection::Call(call), Budget::default()).unwrap();
+    assert_eq!(result.paths, 2);
+    assert_eq!(result.skipped, 0);
+    assert!(!root.path().join("marker.txt").exists());
+    assert_eq!(
+        fs::read_to_string(root.path().join("notes.txt")).unwrap(),
+        "old"
+    );
+
+    let undo = result.undo.unwrap();
+    let result = restore(&journal, &Selection::Call(undo), Budget::default()).unwrap();
+    assert_eq!(result.skipped, 0);
+    assert_eq!(
+        fs::read_to_string(root.path().join("marker.txt")).unwrap(),
+        "keep me"
+    );
+    assert_eq!(
+        fs::read_to_string(root.path().join("notes.txt")).unwrap(),
+        "current bytes"
+    );
 }
 
 #[test]

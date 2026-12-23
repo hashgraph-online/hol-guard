@@ -371,7 +371,7 @@ pub(super) fn finish(
                     workspace: Some(input.workspace),
                     home_dir: Some(input.home_dir),
                 };
-                browser::browser_intent(input.harness, input.payload, input.guard_home, launch)
+                browser::filed_intent(input.harness, input.payload, input.guard_home, launch)
             })
             .flatten(),
         "raw_command_text": command,

@@ -25,7 +25,7 @@ use crate::guard_config_update_value::{
 };
 use crate::pyjson::PyVal;
 
-pub(crate) const EDITABLE_KEYS: [&str; 31] = [
+pub(crate) const EDITABLE_KEYS: [&str; 32] = [
     "mode",
     "presentation_mode",
     "presentation_mode_explicit",
@@ -48,6 +48,7 @@ pub(crate) const EDITABLE_KEYS: [&str; 31] = [
     "blocked_request_mode",
     "approval_browser_delay_seconds",
     "approval_browser_immediate_severity",
+    "browser_ask_cap",
     "desktop_notifications",
     "update_channel",
     "update_mode",

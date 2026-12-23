@@ -129,6 +129,7 @@ fn a_command_the_two_strips_read_differently_defers() {
     assert_eq!(gate(&request("read", inner)), Ok(false));
 }
 
+#[cfg(not(windows))]
 #[test]
 fn only_a_resolved_workspace_reaches_the_parser() {
     let call = || request("bash", mapping(json!([["command", "ls"]])));
@@ -152,6 +153,40 @@ fn only_a_resolved_workspace_reaches_the_parser() {
         let mut request = call();
         request.workspace = Some(workspace.to_owned());
         assert_eq!(gate(&request), Err(WORKSPACE_UNNORMALIZED), "{workspace:?}");
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn only_settled_windows_workspaces_reach_the_package_parser() {
+    let system = std::env::var("SystemRoot").unwrap();
+    let plain = crate::mcp_relay_ready::settled_directory(&system).unwrap();
+    assert!(!plain.starts_with(r"\\?\"), "{plain}");
+    let explicit = crate::mcp_relay_ready::settled_directory(&format!(r"\\?\{plain}")).unwrap();
+    assert!(explicit.starts_with(r"\\?\"), "{explicit}");
+
+    for workspace in [&plain, &explicit] {
+        for (command, package_expected) in [("git status", false), ("npm install left-pad", true)] {
+            let mut call = request("bash", mapping(json!([["command", command]])));
+            call.workspace = Some(workspace.to_owned());
+            assert_eq!(gate(&call), Ok(package_expected), "{workspace} {command}");
+        }
+    }
+
+    let mut call = request("bash", mapping(json!([["command", "git status"]])));
+    for workspace in [
+        format!(r"{plain}\."),
+        format!(r"{plain}\..\Windows"),
+        format!(r"{plain}\\"),
+        plain.replace('\\', "/"),
+        "C:relative".to_owned(),
+        r"\Windows".to_owned(),
+        format!(r"\\.\{plain}"),
+        format!("{plain}\0"),
+        "".to_owned(),
+    ] {
+        call.workspace = Some(workspace.clone());
+        assert_eq!(gate(&call), Err(WORKSPACE_UNNORMALIZED), "{workspace:?}");
     }
 }
 

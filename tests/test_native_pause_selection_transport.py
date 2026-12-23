@@ -173,7 +173,22 @@ def test_non_spending_selection_keeps_approval_for_the_caller(older: bool) -> No
 
 
 @pytest.mark.parametrize(
-    "peer", ["current", "older", "lost_reply", "late", "invalid_deny", "receipt", "receipt_allow", "receipt_old"]
+    "peer",
+    [
+        "current",
+        "older",
+        "lost_reply",
+        "late",
+        "invalid_deny",
+        "receipt",
+        "receipt_allow",
+        "receipt_old",
+        "receipt_specific",
+        "receipt_conflict",
+        "receipt_wrong_event",
+        "receipt_continue",
+        "receipt_reuse",
+    ],
 )
 def test_terminal_selection_keeps_the_legacy_request_read_only(peer: str) -> None:
     observed: list[str] = []
@@ -195,6 +210,17 @@ def test_terminal_selection_keeps_the_legacy_request_read_only(peer: str) -> Non
             if containment:
                 if peer == "receipt_allow":
                     receipt.update(decision="allow")
+                if peer in ("receipt_specific", "receipt_conflict", "receipt_wrong_event"):
+                    receipt["hookSpecificOutput"] = {
+                        "permissionDecision": "allow" if peer == "receipt_conflict" else "deny",
+                        "hookEventName": "PostToolUse" if peer == "receipt_wrong_event" else "PreToolUse",
+                    }
+                    if peer == "receipt_specific":
+                        del receipt["decision"]
+                if peer == "receipt_continue":
+                    receipt["continue"] = True
+                if peer == "receipt_reuse":
+                    receipt["approval_reuse_status"] = "accepted"
                 return {"reuse": None, "action": "containment", "response": None if peer == "receipt_old" else receipt}
             if peer == "older":
                 return {"reuse": "pending", "action": "reuse", "without_reuse": "queue"}
@@ -228,7 +254,15 @@ def test_terminal_selection_keeps_the_legacy_request_read_only(peer: str) -> Non
             deadline=deadline,
         )
 
-    if peer in ("lost_reply", "invalid_deny", "receipt_allow"):
+    if peer in (
+        "lost_reply",
+        "invalid_deny",
+        "receipt_allow",
+        "receipt_conflict",
+        "receipt_wrong_event",
+        "receipt_continue",
+        "receipt_reuse",
+    ):
         with pytest.raises(NativeHookReviewReuseCompletionError):
             preview()
     elif containment:

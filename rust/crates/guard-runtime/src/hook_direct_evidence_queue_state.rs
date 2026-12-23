@@ -1,6 +1,8 @@
 //! In-memory direct hook evidence bookkeeping and legacy cursor authority.
 
-use super::{QueuedRecord, MAX_QUEUED_BYTES, MAX_QUEUED_RECORDS, MAX_RECORD_BYTES};
+use super::{
+    DirectActivityProgress, QueuedRecord, MAX_QUEUED_BYTES, MAX_QUEUED_RECORDS, MAX_RECORD_BYTES,
+};
 use serde_json::Value;
 use std::collections::{BTreeSet, VecDeque};
 
@@ -10,6 +12,7 @@ pub(super) struct QueueState {
     next_seq: u64,
     acked_through: u64,
     issued: BTreeSet<u64>,
+    last_legacy_ack: Option<u64>,
     /// Worst-case records promised to a caller that already took a step only
     /// its receipt explains (see `reserve`).
     pub(super) reserved: usize,
@@ -21,7 +24,16 @@ impl QueueState {
         if !self.issued.contains(&through) {
             return Vec::new();
         }
+        self.last_legacy_ack = Some(through);
         self.acknowledge(through)
+    }
+
+    pub(super) fn oldest_issued_cursor(&self) -> Option<u64> {
+        self.issued.first().copied()
+    }
+
+    pub(super) fn is_issued_or_last_legacy_ack(&self, through: u64) -> bool {
+        self.issued.contains(&through) || self.last_legacy_ack == Some(through)
     }
 
     /// Preserve outstanding cursors until acknowledged, including reordered
@@ -110,6 +122,7 @@ impl QueueState {
             record,
             native,
             activity,
+            activity_progress: DirectActivityProgress::default(),
         });
     }
 
@@ -135,6 +148,12 @@ impl QueueState {
         queued.record = record;
         self.bytes = (self.bytes - queued.bytes).saturating_add(bytes);
         queued.bytes = bytes;
+    }
+
+    pub(super) fn mark_activity_progress(&mut self, seq: u64, progress: DirectActivityProgress) {
+        if let Some(queued) = self.records.iter_mut().find(|queued| queued.seq == seq) {
+            queued.activity_progress = progress;
+        }
     }
 
     /// Add `markers` to the queued record `seq`, if it is still queued.
@@ -163,6 +182,7 @@ impl Default for QueueState {
             next_seq: 1,
             acked_through: 0,
             issued: BTreeSet::new(),
+            last_legacy_ack: None,
             reserved: 0,
         }
     }

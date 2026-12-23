@@ -139,6 +139,17 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
             &workspace,
             call.context.home_dir,
         )
+        // A link made inside the command is unseen by the check: the box would
+        // deny the write, but only as a second wall behind Guard's review.
+        || made_links::keeps_review(
+            model,
+            call.command_text.or_else(|| {
+                call.payload
+                    .pointer("/tool_input/command")
+                    .and_then(serde_json::Value::as_str)
+            }),
+            &workspace,
+        )
         // The sandbox's fresh shell has none of the session's definitions.
         || super::lookups::looks_up_session_definitions(
             model,
@@ -391,6 +402,9 @@ pub(crate) fn raw_shape(text: &str, workspace: &Path, home: Option<&Path>) -> Op
 
 #[path = "workspace_contained_entry_brace_edit.rs"]
 mod brace_edit;
+
+#[path = "workspace_contained_entry_made_links.rs"]
+mod made_links;
 
 #[path = "workspace_contained_entry_protected.rs"]
 mod protected;

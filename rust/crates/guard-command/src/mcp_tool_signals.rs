@@ -43,6 +43,7 @@ struct BrowserSignalContext {
     target: String,
     surfaces: Vec<String>,
     step_kind: Option<guard_contracts::BrowserStepKindV1>,
+    secret_kind: Option<guard_contracts::BrowserSecretKindV1>,
 }
 
 fn browser_context(
@@ -83,6 +84,7 @@ fn browser_context(
         target,
         surfaces,
         step_kind: intent.step_kind,
+        secret_kind: intent.secret_kind,
     }))
 }
 
@@ -135,11 +137,35 @@ fn signal_for(category: &str, browser: Option<&BrowserSignalContext>) -> Option<
             "{target} is a file on this computer, a page held in the address, a browser settings \
              page, or an address that hid direction controls or sign-in details"
         ),
+        "browser_local_after_public" => format!(
+            "browser step opens {target} on this computer or its local network after a page on \
+             the open web"
+        ),
+        "browser_cloud_metadata" => {
+            format!("browser step reaches {target}, a cloud metadata address")
+        }
+        "browser_change" => format!(
+            "browser step on {target} changes the browser itself: its extensions, profile, \
+             passkeys, certificates, proxy, download folder, page security rules or request headers"
+        ),
+        "browser_sign_in_state" => {
+            "browser step saves or loads a file that holds the browser's sign-ins".to_owned()
+        }
+        "browser_device_permission" => format!(
+            "browser step on {target} gives pages the camera, microphone, screen, a connected \
+             device, or a permission Guard cannot name"
+        ),
         "browser_high_stakes_step" => format!(
             "browser step on {target} is high stakes: {}",
             browser
                 .step_kind
                 .map_or("unknown", crate::browser_step_kind::step_kind_label)
+        ),
+        "browser_typed_secret" => format!(
+            "browser step types {} on {target}",
+            browser
+                .secret_kind
+                .map_or("a secret", crate::browser_secret_kind::secret_kind_label)
         ),
         _ => return None,
     })

@@ -20,6 +20,10 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Map, Value};
 
+use native_reply::envelope;
+
+#[path = "contained_workspace_sink_causes.rs"]
+mod causes;
 #[path = "contained_workspace_sink_config_held.rs"]
 mod config_held;
 #[path = "contained_workspace_sink_daemon.rs"]
@@ -43,6 +47,8 @@ mod filters;
 mod grant;
 #[path = "contained_workspace_sink_journal.rs"]
 mod journal;
+#[path = "contained_workspace_sink_native_reply.rs"]
+mod native_reply;
 #[path = "contained_node_build_sink.rs"]
 mod node_build;
 #[path = "contained_workspace_sink_output.rs"]
@@ -74,6 +80,8 @@ mod self_check;
 mod snapshot;
 #[path = "contained_workspace_sink_split.rs"]
 mod split;
+#[path = "contained_workspace_sink_terminal.rs"]
+mod terminal;
 #[path = "contained_workspace_sink_upstream.rs"]
 mod upstream;
 #[path = "contained_vitest_sink.rs"]
@@ -94,6 +102,7 @@ pub(crate) use envelope::conformance as envelope_probe;
 pub(crate) use envelope::{run as run_envelope, VERB as ENVELOPE_VERB};
 #[cfg(all(unix, test))]
 pub(crate) use filters::matched;
+pub(crate) use filters::matched_with_limits;
 #[cfg(unix)]
 pub(crate) use filters::matched_within;
 use guard_command::contained_expectation::{same_chain, workspace_chain};
@@ -140,28 +149,6 @@ const PLAN_FIELDS: [&str; 20] = [
     "grant_identity_hash",
     "capabilities",
 ];
-/// The reasons a restricted-execution operation may fail with by name.
-const NATIVE_REASONS: [&str; 18] = [
-    "node_test_restricted_invalid_command",
-    "node_test_restricted_sandbox_unavailable",
-    "vitest_restricted_invalid_command",
-    "vitest_restricted_dependency_unavailable",
-    "inline_eval_invalid_command",
-    "linux_mapping_unavailable",
-    "pytest_restricted_external_pythonpath",
-    INVALID_COMMAND,
-    "pytest_restricted_invalid_workspace",
-    SANDBOX_UNAVAILABLE,
-    "git_restricted_invalid_command",
-    "git_restricted_invalid_metadata",
-    "git_restricted_sandbox_unavailable",
-    "node_tool_invalid_command",
-    "node_tool_dependency_unavailable",
-    "node_build_invalid_output",
-    "package_test_invalid_command",
-    "workspace_contained_write_denied",
-];
-const MAX_NATIVE_MESSAGE_CHARACTERS: usize = 4096;
 /// Preparing a run indexes the trees it may read; on a loaded host that can
 /// outlast a hook's 9 s. Matches `BOOTSTRAP_TIMEOUT`.
 const NATIVE_BUDGET_MILLISECONDS: u64 = 30_000;
@@ -193,11 +180,26 @@ const HOST_PLATFORM: &str = if cfg!(target_os = "macos") {
 };
 
 /// Why the sink stopped: printed as `reason: message`, exiting `exit_code`.
-#[derive(Debug, PartialEq)]
+#[derive(Debug)]
 pub(crate) struct Failure {
     reason: String,
     message: String,
     exit_code: i32,
+    /// Which refusal site raised it: a fixed identifier, never text from the call. Recorded on
+    /// the failure event so the sites that share one reason code can be told apart.
+    site: Option<&'static str>,
+    /// The fixed part of `message` when the rest is operating-system error
+    /// text, so one stop site keeps one digest whatever the error was.
+    fixed_part: Option<String>,
+}
+
+/// Two failures are the same when the agent is told the same thing; the site is a record only.
+impl PartialEq for Failure {
+    fn eq(&self, other: &Self) -> bool {
+        self.reason == other.reason
+            && self.message == other.message
+            && self.exit_code == other.exit_code
+    }
 }
 
 impl Failure {
@@ -210,11 +212,21 @@ impl Failure {
             reason: reason.to_owned(),
             message: message.into(),
             exit_code,
+            site: None,
+            fixed_part: None,
         }
     }
 
     fn unauthorized() -> Self {
         Self::new(AUTHORIZATION_FAILED, AUTHORIZATION_MESSAGE)
+    }
+
+    /// [`Self::unauthorized`], naming the refusal site that raised it.
+    fn unauthorized_at(site: &'static str) -> Self {
+        Self {
+            site: Some(site),
+            ..Self::unauthorized()
+        }
     }
 
     fn invalid(message: &str) -> Self {
@@ -265,7 +277,7 @@ fn sink(
     let workspace = std::fs::canonicalize(&arguments.workspace)
         .ok()
         .filter(|path| path.is_dir())
-        .ok_or_else(Failure::unauthorized)?;
+        .ok_or_else(|| Failure::unauthorized_at("workspace_not_a_folder"))?;
     let payload = read_request(
         &arguments.request_file,
         &arguments.request_sha256,
@@ -280,7 +292,7 @@ fn sink(
     seen.payload = Some(payload.clone());
     let ran = authority
         .authorize(&payload)
-        .ok_or_else(Failure::unauthorized)
+        .ok_or_else(|| Failure::unauthorized_at("first_authorize"))
         .and_then(|receipt| {
             seen.kind = failure_record::kind(&receipt);
             failure_record::started(arguments, seen);
@@ -294,7 +306,7 @@ fn sink(
 fn path_text(path: &Path) -> Outcome<String> {
     path.to_str()
         .map(str::to_owned)
-        .ok_or_else(Failure::unauthorized)
+        .ok_or_else(|| Failure::unauthorized_at("path_not_text"))
 }
 
 /// Asks the live resident for the receipt of the call as this sink sees it.
@@ -330,6 +342,7 @@ impl Authority<'_> {
                 .then(|| failure_record::NO_ANSWER.to_owned()),
             direct_defer: None,
             authority_elapsed_ms: u64::try_from(asked.elapsed().as_millis()).ok(),
+            message_digest: None,
         };
         answer
     }
@@ -435,7 +448,14 @@ fn run_workspace_contained(
     };
     let plan = clock::time(Stage::Profile, || {
         let plan = native("prepare_workspace_contained", input)?;
-        validated_plan(plan, command, &root, publish, expected.as_ref())
+        validated_plan(
+            plan,
+            command,
+            &root,
+            publish,
+            expected.as_ref(),
+            Some(&home),
+        )
     })?;
     // A second receipt taken after planning must still bind the same evidence.
     let second = authority
@@ -533,7 +553,10 @@ fn run_workspace_contained(
             return Ok(0);
         }
     }
-    let mut exit_code = launch.contained(&plan.argv)?;
+    signals.want_terminal(terminal::needed(command));
+    let ran = launch.contained(&plan.argv);
+    signals.want_terminal(false);
+    let mut exit_code = ran?;
     if let Some(held) = launch.upstream_refused.get() {
         upstream::record_refused(command, workspace, &private.path, &signals.output, held);
     }
@@ -553,7 +576,11 @@ fn run_workspace_contained(
         }
     }
     if entry && exit_code != 0 {
-        roots::propose(authority.arguments, authorized, command, &granted_roots);
+        let asked = roots::propose(authority.arguments, authorized, command, &granted_roots);
+        if let Some(sentence) = roots::sentence(&asked) {
+            use std::io::Write as _;
+            let _ = writeln!(std::io::stderr().lock(), "{sentence}");
+        }
     }
     match &plan.suffix {
         Some(suffix) if exit_code == 0 => {
@@ -575,29 +602,6 @@ fn native(operation: &str, mut input: Value) -> Outcome<Value> {
 
 fn native_budget() -> crate::request_context_op::Budget {
     crate::request_context_op::Budget::sink_milliseconds(NATIVE_BUDGET_MILLISECONDS)
-}
-
-fn envelope(reply: Value) -> Outcome<Value> {
-    let Value::Object(mut reply) = reply else {
-        return Err(unavailable("invalid_reply"));
-    };
-    if reply.len() == 1 {
-        if let Some(value) = reply.remove("value") {
-            return Ok(value);
-        }
-    }
-    if reply.len() == 2 {
-        if let (Some(Value::String(reason)), Some(Value::String(message))) =
-            (reply.get("reason_code"), reply.get("message"))
-        {
-            if NATIVE_REASONS.contains(&reason.as_str())
-                && message.chars().count() <= MAX_NATIVE_MESSAGE_CHARACTERS
-            {
-                return Err(Failure::new(reason, message.clone()));
-            }
-        }
-    }
-    Err(unavailable("invalid_reply"))
 }
 
 fn unavailable(code: &str) -> Failure {

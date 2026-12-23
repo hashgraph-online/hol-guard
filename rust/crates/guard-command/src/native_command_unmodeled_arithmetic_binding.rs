@@ -93,7 +93,7 @@ fn top_level(chars: &[char], index: usize) -> bool {
     parens == 0 && compounds == 0 && !single && !double && !escaped
 }
 
-fn word_starts(chars: &[char], at: usize) -> bool {
+pub(super) fn word_starts(chars: &[char], at: usize) -> bool {
     !separator(chars[at]) && (at == 0 || separator(chars[at - 1]))
 }
 

@@ -15,8 +15,8 @@ from codex_plugin_scanner.guard.live_process_identity import current_process_ide
 from codex_plugin_scanner.guard.models import GuardApprovalRequest
 from codex_plugin_scanner.guard.native_approval_resolution import ApprovalResolutionPlanUnavailableError
 from codex_plugin_scanner.guard.native_runner_authority import NativeRunnerAuthorityError
-from codex_plugin_scanner.guard.review_correlation import cloud_review_correlation_id
 from codex_plugin_scanner.guard.store import GuardStore
+from tests.support.native_review_correlation_reference import cloud_review_correlation_id
 
 
 def _seed_waiting_request(

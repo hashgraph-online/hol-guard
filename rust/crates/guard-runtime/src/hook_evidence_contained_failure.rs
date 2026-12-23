@@ -90,6 +90,23 @@ pub(crate) struct Diagnosis {
     /// How long the authority ask took.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) authority_elapsed_ms: Option<u64>,
+    /// The first twelve hex digits of the SHA-256 of the failure's message.
+    /// Many sites stop a run with one reason code, and most messages are
+    /// fixed text, so the digest names the site without carrying the text,
+    /// which can include a path.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) message_digest: Option<String>,
+}
+
+/// How many hex digits of the message hash a diagnosis keeps.
+const MESSAGE_DIGEST_LENGTH: usize = 12;
+
+/// The digest a diagnosis keeps for `message`.
+pub(crate) fn message_digest(message: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let mut digest = hex::encode(Sha256::digest(message.as_bytes()));
+    digest.truncate(MESSAGE_DIGEST_LENGTH);
+    digest
 }
 
 impl Diagnosis {
@@ -105,6 +122,12 @@ impl Diagnosis {
             && self
                 .authority_elapsed_ms
                 .is_none_or(|elapsed| elapsed <= MAX_ELAPSED_MS)
+            && self.message_digest.as_deref().is_none_or(|digest| {
+                digest.len() == MESSAGE_DIGEST_LENGTH
+                    && digest
+                        .bytes()
+                        .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+            })
     }
 }
 
@@ -133,6 +156,9 @@ pub(crate) fn failure_event(
     }
     if let Some(elapsed) = diagnosis.authority_elapsed_ms {
         event.insert("authority_elapsed_ms".to_owned(), json!(elapsed));
+    }
+    if let Some(digest) = &diagnosis.message_digest {
+        event.insert("message_digest".to_owned(), json!(digest));
     }
     event
 }

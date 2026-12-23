@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, OnceLock, TryLockError};
 
 use guard_command::hook_evidence_writer::{
     ComposioApi, EvidenceWriterDeps, NativeEvidenceJournal, NativeReceiptValidation,
-    ReceiptValidationApi, RuntimeHookEvidenceWriter,
+    ReceiptValidationApi, RuntimeHookEvidenceWriter, SqliteTimeoutApi,
 };
 use guard_contracts::NativeHookDecisionReceiptV1;
 use serde_json::Value;
@@ -65,6 +65,22 @@ fn build(
     source: &str,
     fatal: StoreFatalSignal,
 ) -> Result<ResidentWriter, io::Error> {
+    build_with_limits(
+        guard_home,
+        source,
+        fatal,
+        MAX_BYTES,
+        Box::new(NativeSqliteTimeout),
+    )
+}
+
+fn build_with_limits(
+    guard_home: &Path,
+    source: &str,
+    fatal: StoreFatalSignal,
+    max_bytes: usize,
+    sqlite_timeout: Box<dyn SqliteTimeoutApi + Send + Sync>,
+) -> Result<ResidentWriter, io::Error> {
     let mutations = Arc::new(AtomicU64::new(0));
     let store = NativeEvidenceStore::new(
         guard_home.to_path_buf(),
@@ -84,13 +100,13 @@ fn build(
         )),
         receipts,
         composio,
-        sqlite_timeout: Box::new(NativeSqliteTimeout),
+        sqlite_timeout,
     };
     let writer = RuntimeHookEvidenceWriter::new(
         Arc::new(store),
         deps,
         MAX_RECORDS,
-        MAX_BYTES,
+        max_bytes,
         MAX_BATCH,
         BATCH_WAIT_SECONDS,
         None,
@@ -394,6 +410,30 @@ pub(super) fn install_unwatched_test_writer(guard_home: &Path, source: &str) {
         "the fixture home must have an empty writer slot"
     );
     *held = Some(build(&home, source, StoreFatalSignal::default()).expect("fixture writer"));
+}
+
+/// Install the real writer with bounded byte admission and an explicitly
+/// controlled worker persistence seam, for deterministic queue-pressure tests.
+#[cfg(test)]
+pub(crate) fn install_bounded_test_writer(
+    guard_home: &Path,
+    max_bytes: usize,
+    sqlite_timeout: Box<dyn SqliteTimeoutApi + Send + Sync>,
+) {
+    let home = canonical_home(guard_home);
+    let slot = slot(&home);
+    let mut held = slot.writer.lock().unwrap_or_else(|e| e.into_inner());
+    assert!(held.is_none());
+    *held = Some(
+        build_with_limits(
+            &home,
+            "guard",
+            StoreFatalSignal::default(),
+            max_bytes,
+            sqlite_timeout,
+        )
+        .expect("fixture writer"),
+    );
 }
 
 #[cfg(all(test, unix))]

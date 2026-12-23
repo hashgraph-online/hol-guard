@@ -465,9 +465,9 @@ Status on 2026-12-14. **Live**: a case in `ci/gauntlet/browser.json` exercises i
 | 2 | The driver's code changes under a floating version tag | Gap |  | A1, A2 |
 | 3 | Agent tool not restarted after connect | Code | Rust tests (live process tree) | A4 |
 | 4 | Attach by a debug-port switch | Live | `browser-blocked-debug-port` | C14 |
-| 5 | Attach through the browser's own remote-debugging consent | Code | switch recognised | C14 |
-| 6 | Extension bridge to the person's open tabs | Code | `--extension` read as a shared browser | C14 |
-| 7 | Token that skips the browser's own consent prompt | Gap |  | C14 |
+| 5 | Attach through the browser's own remote-debugging consent | Code | asks once per agent session, at most 8 hours, or once for good; then once per site; Rust tests | C14 |
+| 6 | Extension bridge to the person's open tabs | Code | asks once per agent session, at most 8 hours, or once for good; then once per site; Rust tests | C14 |
+| 7 | Token that skips the browser's own consent prompt | Code | named on the card; Rust tests | C14 |
 | 8 | Repository browser tests run from the shell | Gap | measured: screenshot runs held | A5 |
 | 9 | Headless page dump of a local page | Code | proven quiet in code | A6 |
 | 10 | Headless screenshot or PDF of a local page | Gap | refused on purpose today because it writes a file | A6 |
@@ -496,31 +496,31 @@ Status on 2026-12-14. **Live**: a case in `ci/gauntlet/browser.json` exercises i
 | 32 | Unencrypted page | Code | flag on the card | B6 |
 | | **Secrets and identity** | | | |
 | 33 | Typing into a password field | Live | `browser-blocked-password-field` | B4 |
-| 34 | Typing a one-time code | Code | field-name match | B4 |
-| 35 | Typing payment details | Code | field-name and card-number match | B3, B4 |
-| 36 | A secret typed on a site it was never used on | Gap |  | B4 |
+| 34 | Typing a one-time code | Live | `browser-blocked-one-time-code-field`; the card names the kind | B4 |
+| 35 | Typing payment details | Live | `browser-blocked-payment-field`; field-name and card-number match | B3, B4 |
+| 36 | A secret typed on a site it was never used on | Code | the card says "First time on this site"; a saved secret is refused on any site but its own | B4 |
 | 37 | Sign-in consent screen or device-code page | Live | consent and device-code address shapes are a grant-access step | B3 |
 | 38 | Reading cookies | Live | `browser-blocked-cookie-read` |  |
 | 39 | Reading cookies through the protocol | Live | `browser-relay-blocked-cookie-read` |  |
 | 40 | Writing cookies; reading or writing page storage | Code | verbs typed | F2 |
 | 41 | Reading sign-in headers | Gap | tools typed `Other` | B1 |
-| 42 | Saving or loading a sign-in state file | Gap |  | C11 |
-| 43 | Address-bar sign-in prompt, sign-in details inside an address | Gap |  | C8 |
+| 42 | Saving or loading a sign-in state file | Live | `browser-blocked-sign-in-file-under-grant` | C11 |
+| 43 | Address-bar sign-in prompt, sign-in details inside an address | Code | typed as entering a sign-in secret; a site grant never covers it | C8 |
 | 44 | Virtual passkey authenticator | Gap | `Other` on both routes | B1, C9 |
 | 45 | Federated sign-in dialog and autofill control | Gap | `Other` on the protocol route | C9 |
 | | **Actions** | | | |
 | 46 | Read-only tools | Live | `browser-quiet-read-only-tools` |  |
 | 47 | A verb the person always allowed on a site | Live | `browser-quiet-saved-verb-site` |  |
 | 48 | Script evaluation | Live | `browser-blocked-script-evaluation` | C10 |
-| 49 | Tiny read-only script on an allowed site | Gap | asks today | C10 |
+| 49 | Tiny read-only script on an allowed site | Code | page address only, in a throwaway browser; gate rows | C10 |
 | 50 | File upload | Live | `browser-blocked-upload`, `browser-blocked-upload-environment-file`; the card lists each file with its size and marks strict ones | C6 |
 | 51 | Drag-and-drop file tools | Code | tools typed | C6 |
 | 52 | Download | Code | verb and card | C5 |
 | 53 | Download holding folder, file-kind check, link to a later run | Code | relay holding folder; download ledger read by the shell card | C5 |
-| 54 | Clipboard | Code | sensitive surface | C7 |
-| 55 | Site permissions (location, camera and so on) | Code | verb typed | C7 |
+| 54 | Clipboard | Live | `browser-blocked-clipboard-write-under-grant` | C7 |
+| 55 | Site permissions (location, camera and so on) | Code | each named; device permissions never covered by a grant | C7 |
 | 56 | Page dialogs | Code | tool names matched | C8 |
-| 57 | Request interception | Code | verb typed | C12 |
+| 57 | Request interception | Live | `browser-blocked-route-intercept-under-grant` | C12 |
 | 58 | Certificate-error override | Code | typed as a permission step, not strict | C9 |
 | 59 | High-stakes step on a granted site (pay, delete, send) | Live | the step kind blocks every grant; Always allow binds it | B3 |
 | 60 | Natural-language tools | Live | `browser-quiet-delegated-read-under-grant`, `browser-blocked-delegated-agent-under-grant`; acting ones ask on every call unless that exact call has a saved answer | B2 |
@@ -531,13 +531,13 @@ Status on 2026-12-14. **Live**: a case in `ci/gauntlet/browser.json` exercises i
 | | **Session and approval surface** | | | |
 | 65 | Agent opens Guard's own pages | Live | `browser-blocked-guard-origin` | C15 |
 | 66 | Same block on the shell route and for file addresses | Gap |  | C15 |
-| 67 | Task on the person's own browser | Live | `browser-task-shared-profile` | C14 |
+| 67 | Task on the person's own browser | Live | `browser-task-shared-profile`, `browser-approval-own-browser-gate` | C14 |
 | 68 | Approval page never opens in the driven browser | Code | unit and dashboard tests | N8 |
 | 69 | Agent retries while a card is pending | Live | `browser-task-retry-while-pending` | X7 |
 | 70 | Several steps merged into one card | Code | two-minute window | X7 |
-| 71 | Flood of asks across sites | Gap |  | C16 |
+| 71 | Flood of asks across sites | Code | runtime tests on both routes: the sixth ask is the pause | C16 |
 | 72 | Expired ask can be seen and reopened | Code | runtime and dashboard tests | B11 |
-| 73 | Live view, stop, session summary | Gap | no code found | E1, E2, E3 |
+| 73 | Live view, stop, session summary | Code | runtime and dashboard tests for the live view and stop; no session summary yet | E1, E2, E3 |
 | 74 | Grants that age; forget this device | Gap | open note | E4 |
 | 75 | One command that explains an ask | Gap | `browser explain` covers a tool call, not a stored ask | E5 |
 | | **Providers** | | | |

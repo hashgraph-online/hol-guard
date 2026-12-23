@@ -74,6 +74,9 @@ mod workspace_profile_credential_escape_tests;
 #[path = "workspace_profile_denial_tag_tests.rs"]
 mod workspace_profile_denial_tag_tests;
 #[cfg(test)]
+#[path = "workspace_profile_git_seal_tests.rs"]
+mod workspace_profile_git_seal_tests;
+#[cfg(test)]
 #[path = "workspace_profile_ipc_tests.rs"]
 mod workspace_profile_ipc_tests;
 #[cfg(test)]

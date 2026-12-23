@@ -415,6 +415,7 @@ impl CompiledNativeCommandControls {
                 &result,
                 &batch,
                 command,
+                deadline,
                 context,
                 environment,
                 enabled_uncertainty,
@@ -508,6 +509,7 @@ impl CompiledNativeCommandControls {
         command: &CanonicalCommandV1,
         observations: &[NativeCommandObservationV1],
         permission_observations: &[NativeCommandPermissionObservationV1],
+        deadline: Option<Instant>,
         context: crate::pretool::PathContext<'_>,
         environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
     ) -> bool {
@@ -518,6 +520,16 @@ impl CompiledNativeCommandControls {
         {
             return false;
         }
+        let Some((observations, permission_observations)) = self.own_matches(
+            command,
+            observations,
+            permission_observations,
+            deadline,
+            context,
+            environment,
+        ) else {
+            return false;
+        };
         let benign: BTreeSet<_> = crate::pretool::benign_command_segments(command, context)
             .into_iter()
             .collect();
@@ -533,7 +545,7 @@ impl CompiledNativeCommandControls {
         // Steps a permission the user enabled covers, as opposed to a proof
         // Guard made itself about the directory the command started in.
         let mut permitted = BTreeSet::new();
-        for observation in observations {
+        for observation in &observations {
             if observation.effective_segment_indexes.is_empty() {
                 continue;
             }
@@ -558,7 +570,7 @@ impl CompiledNativeCommandControls {
         }
         // GitHub permission-only owners run last so they never hide an
         // ungranted rule.
-        let granted = self.github_granted_segments(permission_observations);
+        let granted = self.github_granted_segments(&permission_observations);
         // Grants that read the starting directory (its origin, a relative
         // body file) do not carry past a `cd` later in the list, so the
         // mid-list walk below counts only rules and whole-extension Allow.
@@ -657,6 +669,7 @@ impl CompiledNativeCommandControls {
         &self,
         command: &CanonicalCommandV1,
         observations: &NativeCommandObservationsV1,
+        deadline: Option<Instant>,
         context: crate::pretool::PathContext<'_>,
         environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
     ) -> bool {
@@ -672,6 +685,7 @@ impl CompiledNativeCommandControls {
                 command,
                 &observations.observations,
                 &observations.permission_observations,
+                deadline,
                 context,
                 environment,
             )
@@ -692,6 +706,7 @@ impl CompiledNativeCommandControls {
         &self,
         command: &CanonicalCommandV1,
         observations: &NativeCommandObservationsV1,
+        deadline: Option<Instant>,
         context: crate::pretool::PathContext<'_>,
         environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
     ) -> bool {
@@ -703,7 +718,13 @@ impl CompiledNativeCommandControls {
             || command.segments.iter().all(|segment| {
                 crate::command_compatibility::segment_settles_uncertainty(segment, context)
             }))
-            && self.explicit_allow_covers_command(command, observations, context, environment)
+            && self.explicit_allow_covers_command(
+                command,
+                observations,
+                deadline,
+                context,
+                environment,
+            )
     }
 
     /// Whether an enabled extension names `executable` among the programs it

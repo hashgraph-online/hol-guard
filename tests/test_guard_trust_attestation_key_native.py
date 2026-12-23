@@ -17,8 +17,8 @@ from codex_plugin_scanner.guard.runtime.trust_attestation import (
     GuardTrustAttestationSigningConfig,
     resolve_guard_oauth_trust_attestation_signing_config,
     resolve_trust_attestation_signing_config,
-    sign_trust_attestation,
 )
+from tests.trust_attestation_payload_support import sign_trust_attestation
 from tests.trust_attestation_verify_support import build_trust_attestation_verification_key
 
 # Not empty, so the process environment is never read instead.

@@ -82,6 +82,11 @@ JUDGE_FUNCTIONS = (
     ("evidence", "declared_benign_exit"),
     ("evidence", "missing_program_answer"),
     ("evidence", "virtual_uri_error"),
+    # The only functions a judge takes from the modules in ``JUDGE_FIXTURES``.
+    ("fixtures", "digest_file"),
+    ("workspace_runner_fixtures", "runner_marker"),
+    # Taken by a judge module by way of ``realism_fixtures``, which passes it on.
+    ("realism_venv", "write_windows_launcher"),
 )
 
 
@@ -89,10 +94,34 @@ JUDGE_FUNCTIONS = (
 # either runner's judge imports from is pinned function by function, so a helper such as
 # `transport.reconcile_rounds` or `decision_coverage.case_coverage` cannot change a verdict
 # unseen. Imports are read from the source, so a new import joins the pin without a list edit.
-JUDGE_ROOTS = ("evidence", "harness_judge", "enforced_mode", "proofs", "contained_core", "decision_coverage")
+# ``command_outputs`` and ``native_tools`` are roots because each hands part of a verdict on to
+# checks in files of its own.
+JUDGE_ROOTS = (
+    "evidence",
+    "harness_judge",
+    "enforced_mode",
+    "proofs",
+    "contained_core",
+    "decision_coverage",
+    "command_outputs",
+    "native_tools",
+)
 # Imported by a judge but not part of how a verdict is reached: the catalog, the baseline itself,
 # event export, input redaction and interruption wording.
-JUDGE_EXEMPT = frozenset({"catalog", "case_baseline", "event_exports", "input_evidence", "interruptions"})
+# These fixture modules hand a judge constants, which the pin leaves out anyway, and the functions named
+# in ``JUDGE_FUNCTIONS``. The rest sets cases up, so an unrelated fixture would otherwise need a judge reason.
+JUDGE_FIXTURES = frozenset(
+    {
+        "edge_clone_fixtures",
+        "feature_directory_fixtures",
+        "fixtures",
+        "parent_fixtures",
+        "realism_fixtures",
+        "source_output_fixtures",
+        "workspace_runner_fixtures",
+    }
+)
+JUDGE_EXEMPT = JUDGE_FIXTURES | {"catalog", "case_baseline", "event_exports", "input_evidence", "interruptions"}
 
 
 def _imports(module_name: str) -> set[str]:
@@ -279,15 +308,30 @@ def _pin(row: dict[str, Any], name: str, inputs: dict[str, dict[str, list[str]]]
 
 
 def append(manifest: dict[str, Any], directory: Path = HERE) -> list[str]:
-    """Pin every case the manifest does not hold yet. Existing pins are never rewritten."""
+    """Pin every case the manifest does not hold yet. Existing pins are never rewritten.
+
+    A new pin goes right after the pin of the case listed before it, so two changes that add cases
+    at different places in a catalog do not both edit the manifest's last lines and conflict.
+    """
     added = []
     inputs = verdict_inputs(directory)
     for name, rows in catalog_rows(directory).items():
         cases = manifest["catalogs"].setdefault(name, {})
+        after: dict[str | None, list[str]] = {}
+        new = {}
+        previous = None
         for row in rows:
-            if row["id"] not in cases:
-                cases[row["id"]] = _pin(row, name, inputs)
+            if row["id"] in cases:
+                previous = row["id"]
+            elif row["id"] not in new:
+                new[row["id"]] = _pin(row, name, inputs)
+                after.setdefault(previous, []).append(row["id"])
                 added.append(f"{name}: {row['id']}")
+        placed = {case_id: new[case_id] for case_id in after.get(None, [])}
+        for case_id, pin in cases.items():
+            placed[case_id] = pin
+            placed.update((following, new[following]) for following in after.get(case_id, []))
+        manifest["catalogs"][name] = placed
     return added
 
 

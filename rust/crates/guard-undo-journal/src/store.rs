@@ -26,7 +26,7 @@ use crate::{unavailable, JournalError, Result};
 
 const RECORD: &str = "record.json";
 const BLOBS: &str = "blobs";
-const STAGING_PREFIX: &str = ".staging-";
+pub(crate) const STAGING_PREFIX: &str = ".staging-";
 const LOCK: &str = "lock";
 const RESTORE_LOCK: &str = "restore.lock";
 const RECORD_SCRATCH: &str = ".record.json.new";
@@ -147,13 +147,6 @@ impl Journal {
             .create(&writer.blobs)
             .map_err(unavailable("cannot create a call record"))?;
         Ok(writer)
-    }
-
-    /// The blob file of a kept regular file.
-    pub(crate) fn blob(&self, digest: &str, call: &str, blob: &str) -> Option<PathBuf> {
-        let plain = !blob.is_empty() && blob.bytes().all(|byte| byte.is_ascii_digit());
-        (plain && is_digest(digest) && is_call_id(call))
-            .then(|| self.sessions.join(digest).join(call).join(BLOBS).join(blob))
     }
 
     pub(crate) fn remove_call(&self, digest: &str, call: &str) -> Result<()> {
@@ -325,8 +318,14 @@ impl CallWriter {
                 ));
             }
         } else {
-            fs::remove_dir_all(&self.staging)
-                .map_err(unavailable("cannot remove a call record"))?;
+            self.discard_dir(&self.staging);
+            if self
+                .staging
+                .try_exists()
+                .map_err(unavailable("cannot remove a call record"))?
+            {
+                return Err(JournalError::Unavailable("cannot remove a call record"));
+            }
         }
         if let Some(session) = self.done.parent() {
             let _ = fs::remove_dir(session);
@@ -403,6 +402,10 @@ mod records;
 
 #[path = "store_view.rs"]
 mod view;
+
+#[path = "store_trees.rs"]
+mod kept_trees;
+pub(crate) use kept_trees::BlobRef;
 
 #[cfg(test)]
 #[path = "store_tests.rs"]

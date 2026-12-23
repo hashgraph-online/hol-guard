@@ -20,7 +20,8 @@
   "providerHosts": [],
   "ownSandbox": {
     "present": false,
-    "disableWhenGuardBoxed": null
+    "disableWhenGuardBoxed": null,
+    "coexistence": "unchecked"
   },
   "builtInTools": [
     {
@@ -32,5 +33,11 @@
         ]
       }
     }
-  ]
+  ],
+  "hookFailure": {
+    "timeout": "unknown",
+    "crash": "unknown",
+    "malformed": "unknown",
+    "missing": "fail-open"
+  }
 }

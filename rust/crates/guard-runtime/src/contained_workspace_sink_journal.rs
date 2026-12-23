@@ -86,16 +86,18 @@ impl Keeper {
         Ok(writer)
     }
 
-    /// Snapshots `root` before a run that writes in place.
+    /// Snapshots `root` before a run that writes in place. The run's profile
+    /// seals the objects of the root's `.git`, so they are not copied.
     #[cfg_attr(target_os = "linux", allow(dead_code))]
     pub(super) fn snapshot(&self, root: &Path) -> Result<Snapshot, Failure> {
         let writer = self.begin(root, NOT_RUN)?;
-        Snapshot::take(writer, Budget::default()).map_err(|error| held(&error, NOT_RUN))
+        Snapshot::take_sealed(writer, Budget::default()).map_err(|error| held(&error, NOT_RUN))
     }
 
     /// Snapshots the paths of `scope`, relative to `root`, a shared Git
     /// directory, before a run that may write them in place. Nothing in Git
-    /// metadata is a rebuildable cache, whatever its name.
+    /// metadata is a rebuildable cache, whatever its name. The run's profile
+    /// seals the shared directory's objects, so they are not copied.
     #[cfg_attr(target_os = "linux", allow(dead_code))]
     pub(super) fn snapshot_metadata(
         &self,
@@ -108,7 +110,7 @@ impl Keeper {
             .iter()
             .map(|path| path.as_os_str().as_bytes().to_vec())
             .collect();
-        Snapshot::take_metadata(writer, scope, Budget::default())
+        Snapshot::take_metadata_sealed(writer, scope, Budget::default())
             .map_err(|error| held(&error, NOT_RUN))
     }
 

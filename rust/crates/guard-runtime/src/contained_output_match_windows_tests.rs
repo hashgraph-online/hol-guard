@@ -71,7 +71,7 @@ fn grep_glob_pattern_reads_stdin_only() {
     }
     let mut command = filter_command(&binary, None, &args(&[".*"])).expect("literal pattern");
     command.current_dir(fixture.path());
-    let (stdout, stderr, status) = run(command, b"STDIN_MARKER\n", 1024).expect("ran");
+    let (stdout, stderr, status) = run(command, b"STDIN_MARKER\n", 1024, 1024).expect("ran");
     assert_eq!(status, 0);
     assert_eq!(stdout, b"STDIN_MARKER\n");
     assert!(stderr.is_empty());

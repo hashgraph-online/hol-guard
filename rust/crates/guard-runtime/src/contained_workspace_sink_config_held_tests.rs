@@ -226,7 +226,12 @@ fn records_a_review_previewed_as_the_diff() {
 
 #[test]
 fn applies_a_released_change_on_the_host() {
-    for answer in [Release::Once, Release::Always, Release::Grant] {
+    for answer in [
+        Release::Once,
+        Release::Always,
+        Release::Grant,
+        Release::Rule,
+    ] {
         let git = FakeGit::with(&[]);
         let releaser = Answers::answering(answer);
         let wanted = change("core.hookspath", "tools/hooks");
