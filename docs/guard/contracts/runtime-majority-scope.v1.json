@@ -491,6 +491,10 @@
     ],
     "reviewed_runtime": [
       {
+        "path": "src/codex_plugin_scanner/guard/sqlite_fresh_initializer.py",
+        "reason": "Count the optional fresh SQLite bootstrap client in runtime scope. The initialization lock owner lazily invokes the bounded and identity-pinned native schema builder only for an absent default store; prior-runtime or unsupported-platform pre-dispatch compatibility remains in Python."
+      },
+      {
         "path": "src/codex_plugin_scanner/guard/launcher_input_pipe.py",
         "reason": "Count bounded request delivery and cancellation polling for the existing contained runtime launch. The bridge does not select native commands or change containment rules."
       },

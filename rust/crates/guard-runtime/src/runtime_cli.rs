@@ -14,6 +14,11 @@ pub(super) fn run() -> Result<(), String> {
         return result;
     }
     match args.as_slice() {
+        #[cfg(unix)]
+        [command, flag] if command == "sqlite-store-fresh-init" && flag == "--stdin" => {
+            let bytes = read_stdin_bounded()?;
+            write_json(&sqlite_store_probe::recovery_schema::fresh_command(&bytes)?)
+        }
         [command, flag] if command == abom_export::COMMAND && flag == "--stdin" => {
             let bytes = read_stdin_bounded()?;
             write_bytes_response(&abom_export::run(&bytes)?)
