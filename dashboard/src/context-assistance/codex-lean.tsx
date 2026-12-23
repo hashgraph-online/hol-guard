@@ -18,7 +18,8 @@ function message(cause: unknown): string {
 
 const SUMMARY = "Codex knows the older turns only from that summary";
 const TRADE = `In Guard's tests at ${tokens(CODEX_LEAN_TESTED)}, long chats cost 19–54% less. ${SUMMARY}, and it passed 76% of the checks, against 81% without it.`;
-const ROOM = `Your recent chats already hold a lot at the start or right after a summary, so Guard picked more than the ${tokens(CODEX_LEAN_TESTED)} it tested. How much this size saves is not measured.`;
+const ROOM = `Your recent chats already hold a lot at the start or right after a summary, so Guard picked more than the ${tokens(CODEX_LEAN_TESTED)} it tested.`;
+const UNTESTED = `How much this size saves is not measured. ${SUMMARY}.`;
 
 function tokens(limit: number): string {
   return `${limit.toLocaleString("en-US")} tokens`;
@@ -26,8 +27,9 @@ function tokens(limit: number): string {
 
 /** What to expect from `limit`: Guard's own figures are for one size only. */
 function expectation(limit: number, suggested: number): string {
-  if (limit === suggested) return limit === CODEX_LEAN_TESTED ? TRADE : `${ROOM} ${SUMMARY}.`;
-  return `${SUMMARY}. For your recent chats Guard would pick ${tokens(suggested)}: turn it off and on again to use that.`;
+  const effect = limit === CODEX_LEAN_TESTED ? TRADE : UNTESTED;
+  if (limit === suggested) return limit === CODEX_LEAN_TESTED ? effect : `${ROOM} ${effect}`;
+  return `${effect} For your recent chats Guard would pick ${tokens(suggested)}: turn it off and on again to use that.`;
 }
 
 /** What the page says about a chat limit in the Codex config, or the lack of one. */

@@ -70,9 +70,14 @@ try {
     const caption = codexLeanCaption({ state: "on", limit, suggested: 130_000 });
     assert.match(caption, shown, "a size set in the terminal is shown as it is");
     assert.match(caption, /only from that summary/);
+    assert.match(caption, /How much this size saves is not measured/);
     assert.match(caption, /Guard would pick 130,000 tokens: turn it off and on again/);
     assert.doesNotMatch(caption, /%/, "a size Guard did not test promises no savings");
   }
+  const tested = codexLeanCaption({ state: "on", limit: 60_000, suggested: 130_000 });
+  assert.match(tested, /19–54% less/, "the size in use keeps its own figures next to a larger pick");
+  assert.match(tested, /76% of the checks, against 81%/);
+  assert.match(tested, /Guard would pick 130,000 tokens: turn it off and on again/);
   assert.match(codexLeanCaption({ state: "yours", limit: 200_000, suggested: null }), /you set, so Guard left it/);
 
   // Before the config read answers the page cannot tell whose size is there, so it shows nothing.

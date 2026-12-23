@@ -4,8 +4,8 @@ import type { ContextProof } from "./workspaces-api";
 
 /**
  * Whether a summary size Guard wrote is in the Codex config, a size the user set, or none, and
- * the size Guard would pick for this user's own chats. Guard names that one only when asked for
- * the state, not in the answer to a change.
+ * the size Guard would pick for this user's own chats. Guard names that one when asked for the
+ * state and after removing its own; the answer to turning it on leaves it out.
  */
 export type CodexLeanState = { state: "on" | "off" | "yours"; limit: number | null; suggested: number | null };
 

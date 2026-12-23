@@ -31,6 +31,8 @@ fn lean_mode_writes_the_size_under_the_install_lock_and_takes_it_back() {
     assert!(config_text(&homes).contains("model = \"x\""));
     let off = change(Switch::Lean, &homes, "disable", None).unwrap();
     assert_eq!(off["state"], "off", "{off}");
+    // The page offers this size again without asking for the state.
+    assert_eq!(off["suggested_limit"], 60_000, "{off}");
     assert!(!config_text(&homes).contains("model_auto_compact_token_limit"));
     // The lock was given back: a second change does not wait for it.
     change(Switch::Lean, &homes, "enable", Some(&json!(50_000))).unwrap();

@@ -150,7 +150,8 @@ pub(crate) fn check_limit(limit: Option<&Value>) -> Result<Value, String> {
 }
 
 /// `enable`, `disable` or (short replies) `ensure`, under the Codex install
-/// lock.
+/// lock. Turning lean sessions off names the size `on` would pick, as
+/// [`status`] does.
 pub(crate) fn change(
     switch: Switch,
     homes: &Homes,
@@ -165,7 +166,11 @@ pub(crate) fn change(
     let owner = Owner::begin(&homes.guard_home, &target)?;
     let changed = publication(switch, homes, action, limit, Some(&owner));
     owner.end(changed.is_ok());
-    changed
+    let mut state = changed?;
+    if switch == Switch::Lean && action == "disable" {
+        pick::suggest(&mut state, homes);
+    }
+    Ok(state)
 }
 
 /// This process's hold on the Codex install lock.

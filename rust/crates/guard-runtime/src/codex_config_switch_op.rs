@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
 
-use super::pick::{pick, suggest, Pick};
+use super::pick::{pick, Pick};
 use super::{change, render_lean, render_lean_failure, status, Homes, Switch};
 use crate::runner_authority_detector::args_object;
 use crate::runner_authority_op::{KindResult, ERR_INVALID};
@@ -67,11 +67,7 @@ pub(crate) fn dispatch(args: &Value, guard_home: &str) -> KindResult {
         change(switch, &homes, action, limit)
     };
     Ok(match answer {
-        Ok(mut state) => {
-            // Turning it off offers the size `on` would pick, as `status` does.
-            if switch == Switch::Lean && action == "disable" {
-                suggest(&mut state, &homes);
-            }
+        Ok(state) => {
             let text = wants_text.then(|| {
                 let on = state.get("state").and_then(Value::as_str) == Some("on");
                 let reason = picked.filter(|_| on).and_then(|picked| picked.reason());

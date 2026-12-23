@@ -1,11 +1,15 @@
 use std::fs::{create_dir_all, File};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use serde_json::json;
 
-use super::{largest_restart, sizes, Sizes, CHATS, TAIL};
+use super::{largest_before, largest_restart, sizes, Sizes, CHATS, TAIL};
+
+fn later() -> Instant {
+    Instant::now() + Duration::from_secs(60)
+}
 
 fn request(size: u64) -> String {
     json!({"type": "token_usage_record", "payload": {"usage": {
@@ -129,12 +133,42 @@ fn a_long_chat_is_read_from_near_its_end() {
         after_summary: Some(84_000),
         first: Some(24_000),
     };
-    assert_eq!(sizes(&path, TAIL), whole);
+    assert_eq!(sizes(&path, TAIL, later()), whole);
     let end = Sizes {
         after_summary: Some(31_000),
         first: None,
     };
-    assert_eq!(sizes(&path, 4_000), end);
+    assert_eq!(sizes(&path, 4_000, later()), end);
+}
+
+#[test]
+fn a_long_chat_without_a_summary_near_its_end_shows_how_it_started() {
+    let home = tempfile::tempdir().unwrap();
+    let filler = text(&"x".repeat(5_000));
+    let lines = [text("hello"), request(84_000), filler, request(120_000)];
+    let path = chat(home.path(), "one", 0, &lines);
+    let start = Sizes {
+        after_summary: None,
+        first: Some(84_000),
+    };
+    assert_eq!(sizes(&path, 4_000, later()), start);
+    // One taken up again after a summary did not start with that request.
+    let filler = text(&"x".repeat(5_000));
+    let lines = [summary(), request(31_000), filler, request(120_000)];
+    let path = chat(home.path(), "two", 0, &lines);
+    assert_eq!(sizes(&path, 4_000, later()), Sizes::default());
+}
+
+#[test]
+fn nothing_is_read_after_the_deadline() {
+    let home = tempfile::tempdir().unwrap();
+    let codex = home.path().join(".codex");
+    let path = chat(&codex, "a", 0, &[summary(), request(84_000)]);
+    let over = Instant::now();
+    assert_eq!(sizes(&path, TAIL, over), Sizes::default());
+    assert_eq!(sizes(&path, 10, over), Sizes::default());
+    assert_eq!(largest_before(home.path(), None, over), None);
+    assert_eq!(largest_before(home.path(), None, later()), Some(84_000));
 }
 
 #[test]
@@ -154,5 +188,5 @@ fn quoted_records_and_requests_without_a_size_are_not_counted() {
         after_summary: Some(32_000),
         first: Some(20_000),
     };
-    assert_eq!(sizes(&path, TAIL), expected);
+    assert_eq!(sizes(&path, TAIL, later()), expected);
 }

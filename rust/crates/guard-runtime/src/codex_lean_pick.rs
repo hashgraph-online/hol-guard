@@ -41,11 +41,22 @@ impl Pick {
     /// Why the size is not the tested one.
     pub(super) fn reason(&self) -> Option<String> {
         let restart = self.restart.filter(|_| self.limit > TESTED_LIMIT)?;
-        Some(format!(
-            "Your recent Codex chats hold up to {} tokens at the start or right after a summary. A \
-             size close to that would make Codex sum up again and again, so Guard left room above it.",
+        let held = format!(
+            "Your recent Codex chats hold up to {} tokens at the start or right after a summary.",
             grouped(restart)
-        ))
+        );
+        let size = if restart.saturating_add(ROOM) > self.limit {
+            format!(
+                "Guard picks no size above {}, so Codex may sum up again soon after a summary. \
+                 --limit sets a larger one.",
+                grouped(LARGEST)
+            )
+        } else {
+            "A size close to that would make Codex sum up again and again, so Guard left room \
+             above it."
+                .to_owned()
+        };
+        Some(format!("{held} {size}"))
     }
 }
 
@@ -85,5 +96,13 @@ mod tests {
         assert_eq!(Pick::above(Some(20_000)).reason(), None);
         let reason = Pick::above(Some(84_120)).reason().unwrap();
         assert!(reason.contains("84,120 tokens"), "{reason}");
+        assert!(reason.contains("left room above it"), "{reason}");
+        let whole = Pick::above(Some(160_000)).reason().unwrap();
+        assert!(whole.contains("left room above it"), "{whole}");
+        for restart in [160_001, 200_000, 240_000] {
+            let reason = Pick::above(Some(restart)).reason().unwrap();
+            assert!(reason.contains("no size above 200,000"), "{reason}");
+            assert!(!reason.contains("left room"), "{reason}");
+        }
     }
 }
