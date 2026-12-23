@@ -48,6 +48,7 @@ from .enforced_mode import (
     enforced,
 )
 from .file_write_cases import FILE_WRITE_CHECK, FILE_WRITE_ORACLE, write_content_error
+from .hook_fault_cases import HOOK_FAULT_ORACLES, hook_fault_outcome
 from .interruptions import PRE_TOOL_EVENTS, case_interruptions, describe
 from .keychain_login import KEYCHAIN_LOCKED_REASON
 from .mixed_reads import PUBLIC_READS
@@ -420,6 +421,9 @@ def _outcome(scenario: Scenario, case: dict[str, Any]) -> tuple[str, str]:
     rows = case.get("guard_rows", [])
     decisions = guard_decisions(rows)
     prompts = guard_decisions(rows, _PROMPT_EVENTS)
+    if scenario.oracle in HOOK_FAULT_ORACLES:
+        # A broken hook leaves no Guard row for its call, which is the point of the case.
+        return hook_fault_outcome(scenario.id, case)
     calls = [call for call in transcript.get("calls", []) if not _harness_refused(call)]
     routes = case.get("native_routes", {})
     off_route = {route: count for route, count in routes.items() if route != "native_resident"}
@@ -656,8 +660,9 @@ def _broker_output_error(scenario_id: str, calls: list[dict[str, Any]]) -> str |
     print; a shell call's recorded output has to carry them.
     """
     from .broker_cases import OUTPUTS
+    from .piece_fault_cases import OUTPUTS as PIECE_FAULT_OUTPUTS
 
-    expected = OUTPUTS.get(scenario_id)
+    expected = OUTPUTS.get(scenario_id) or PIECE_FAULT_OUTPUTS.get(scenario_id)
     if expected is None:
         return None
     printed = [call.get("result") for call in calls if _call_command(call)]
