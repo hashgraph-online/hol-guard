@@ -203,6 +203,10 @@ function Enrollment({ selection, networks, initialAgent, scope, suggestion, prov
     setNeedsConsent(false);
     setRefresh(value => value + 1);
   }
+  function finishSignInStep() {
+    setSignInPending(undefined);
+    reload();
+  }
   async function findReplacement(version: number) {
     rosterVersion.current++;
     const list = await managedAgents().catch(() => undefined);
@@ -434,12 +438,9 @@ function Enrollment({ selection, networks, initialAgent, scope, suggestion, prov
     <h3 data-enrollment-title tabIndex={-1} id={id} className="font-semibold text-brand-dark">{continueMessaging ? "Connect this device for messaging" : localPicker ? "Cloud registration" : provisioned === false ? "Guard Cloud" : "Add an agent to a Cluster"}</h3>
     {checking ? <p role="status">Checking this device…</p> : showSignIn ? <div className="mt-3 space-y-3 text-sm">
       <p>Sign in with Guard Cloud to connect this device. You’ll review any registration fee before you pay.</p>
-      <ConnectGuardCloudButton networkEnrollment label="Continue with Guard Cloud" onConnected={() => {
-        setSignInPending(undefined);
-        reload();
-      }} />
+      <ConnectGuardCloudButton networkEnrollment label="Continue with Guard Cloud" onConnected={finishSignInStep} />
       {signInPending === "offer" && <div>
-        <ActionButton variant="quiet" onClick={() => setSignInPending(undefined)}>I’m already signed in</ActionButton>
+        <ActionButton variant="quiet" onClick={finishSignInStep}>I’m already signed in</ActionButton>
       </div>}
     </div> : <form className="mt-3 space-y-3 text-sm" aria-busy={busy}
       onSubmit={event => { event.preventDefault(); if (!busy && !locked && !connected && !failed && (saved || (provisioned !== false && validTarget && validEnrollmentName(name.trim())))) void submit(); }}>

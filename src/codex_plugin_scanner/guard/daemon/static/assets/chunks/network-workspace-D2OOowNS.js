@@ -1589,6 +1589,10 @@ function Enrollment({ selection, networks, initialAgent, scope, suggestion, prov
     setNeedsConsent(false);
     setRefresh((value) => value + 1);
   }
+  function finishSignInStep() {
+    setSignInPending(void 0);
+    reload();
+  }
   async function findReplacement(version) {
     rosterVersion.current++;
     const list = await managedAgents().catch(() => void 0);
@@ -1825,11 +1829,8 @@ function Enrollment({ selection, networks, initialAgent, scope, suggestion, prov
       /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { "data-enrollment-title": true, tabIndex: -1, id, className: "font-semibold text-brand-dark", children: continueMessaging ? "Connect this device for messaging" : localPicker ? "Cloud registration" : provisioned === false ? "Guard Cloud" : "Add an agent to a Cluster" }),
       checking ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Checking this device…" }) : showSignIn ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-3 space-y-3 text-sm", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Sign in with Guard Cloud to connect this device. You’ll review any registration fee before you pay." }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx(ConnectGuardCloudButton, { networkEnrollment: true, label: "Continue with Guard Cloud", onConnected: () => {
-          setSignInPending(void 0);
-          reload();
-        } }),
-        signInPending === "offer" && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { children: /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: () => setSignInPending(void 0), children: "I’m already signed in" }) })
+        /* @__PURE__ */ jsxRuntimeExports.jsx(ConnectGuardCloudButton, { networkEnrollment: true, label: "Continue with Guard Cloud", onConnected: finishSignInStep }),
+        signInPending === "offer" && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { children: /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: finishSignInStep, children: "I’m already signed in" }) })
       ] }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(
         "form",
         {
