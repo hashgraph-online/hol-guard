@@ -193,9 +193,16 @@ def test_ci_workflow_cancels_stale_runs_and_uses_precomputed_affinity_shards() -
     sonar_setup = (ROOT / "scripts/ci/prepare_sonar_analysis.sh").read_text(encoding="utf-8")
     assert 'test "${#reports[@]}" -eq "${CI_PYTEST_COVERAGE_SHARDS:-128}"' in sonar_setup
     assert "vars.SONAR_CI_ENABLED == 'true'" in jobs["sonar-context"]["if"]
-    assert set(jobs["sonar"]["needs"]) == {"sonar-context", "sonar-rust-coverage", "native-workspace", "coverage"}
+    assert set(jobs["sonar"]["needs"]) == {
+        "sonar-context",
+        "sonar-rust-coverage",
+        "native-workspace",
+        "native-workspace-runtime",
+        "coverage",
+    }
     assert "needs.sonar-rust-coverage.result == 'success'" in jobs["sonar"]["if"]
     assert "needs.native-workspace.result == 'success'" in jobs["sonar"]["if"]
+    assert "needs.native-workspace-runtime.result == 'success'" in jobs["sonar"]["if"]
     assert "needs.coverage.result == 'success'" in jobs["sonar"]["if"]
     gate = jobs["required"]
     assert gate["name"] == "hol-guard / required"
@@ -208,12 +215,14 @@ def test_ci_workflow_cancels_stale_runs_and_uses_precomputed_affinity_shards() -
         "compatibility",
         "scheduling-sensitive",
         "native-workspace",
+        "native-workspace-runtime",
         "plan",
     } <= set(gate["needs"])
 
     cache_consumers = (
         ("compatibility", "pi-exact-continuation", 1),
-        ("cross-platform", "windows-native-runtime", 2),
+        ("cross-platform", "windows-installed-wheel", 2),
+        ("windows-installed-wheel", "windows-installed-discovery", 2),
         ("windows-packaged-daemon", "macos-native-runtime", 2),
         ("macos-skill-identity", "macos-gates", 2),
         ("macos-gates", "required", 2),

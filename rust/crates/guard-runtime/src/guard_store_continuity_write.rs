@@ -430,7 +430,7 @@ impl Writer<'_> {
         Ok(next_revision)
     }
 
-    /// `store_local_cli._write_command_states`.
+    /// Write the command states formerly saved by the Python store.
     fn write_command_states(&self, cli_id: &str, states: &Map<String, Value>) -> StoreResult<()> {
         let mut values = Vec::with_capacity(states.len());
         for (command_id, state) in states {
