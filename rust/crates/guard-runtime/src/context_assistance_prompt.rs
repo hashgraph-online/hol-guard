@@ -293,7 +293,7 @@ fn harness_response_inner(
         }
         let staged = handoff.then(pretool::staging_response);
         let slot = !handoff && envelope.recording_only && open_slot(&mut response);
-        let lost = recap::lost(&response, envelope, harness, store);
+        let lost = recap::lost(&response, envelope, harness, store, started);
         let before = context_len(staged.as_ref().unwrap_or(&response));
         let session = prompt_session(envelope, harness, store);
         let seen_before = session.as_ref().map(seen::earlier).unwrap_or_default();
@@ -330,7 +330,7 @@ fn harness_response_inner(
             return Some(response);
         }
         run_pipeline(&mut response, &mut shown);
-        recap::hand_back(&mut response, &lost);
+        recap::hand_back(&mut response, lost.as_ref(), harness, store);
         let added = context_len(&response).saturating_sub(before);
         savings::noted(
             store.guard_home(),
