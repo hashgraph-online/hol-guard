@@ -6,9 +6,10 @@
 //! readers of these programs see the word before the shell changes it and
 //! take it for the program text or the search pattern.
 //!
-//! Only a word whose first character is itself unquoted and expanded can gain
-//! a leading dash, so `'?f'`, `NR==?`, `src/*.ts` and `"$pattern"` are left
-//! alone. A file operand such as `*.ts` after the search pattern is left to
+//! Only a word whose first character is itself expanded can gain a leading
+//! dash, so `'?f'`, `NR==?`, `src/*.ts` and `'$1'` are left alone. Double
+//! quotes stop a pattern but not a variable: `x=-f; awk "$x" payload.awk`
+//! runs the file too. A file operand such as `*.ts` after the search pattern is left to
 //! the readers, which check each name it matches.
 
 /// Options of `rg` whose value is a file pattern, often left unquoted.
@@ -19,6 +20,8 @@ struct Typed {
     text: String,
     first: usize,
     bare: bool,
+    /// The first character stands in single quotes, where nothing expands.
+    literal: bool,
 }
 
 impl Typed {
@@ -37,12 +40,12 @@ impl Typed {
     /// The name of the variable the word starts with. `$'\t'` and `$"text"`
     /// are quoted text.
     fn starting_variable(&self) -> Option<&str> {
-        let rest = self.rest().strip_prefix('$').filter(|_| self.bare)?;
+        let rest = self.rest().strip_prefix('$').filter(|_| !self.literal)?;
         let name = rest.strip_prefix('{').unwrap_or(rest);
         let end = name
             .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
             .unwrap_or(name.len());
-        (!rest.starts_with(['\'', '"'])).then_some(&name[..end])
+        (!self.bare || !rest.starts_with(['\'', '"'])).then_some(&name[..end])
     }
 }
 
@@ -63,7 +66,7 @@ pub(super) fn may_become_an_option(
         .map_or(0, |index| index + 1);
     let words = &words[start..];
     if basename == "awk" {
-        awk_program_may_be_an_option(words)
+        awk_program_may_be_an_option(words, command)
     } else {
         search_word_may_be_an_option(words, basename == "fd", command)
     }
@@ -71,10 +74,14 @@ pub(super) fn may_become_an_option(
 
 /// awk stops reading options at its program, so only the words up to it
 /// matter.
-fn awk_program_may_be_an_option(words: &[Typed]) -> bool {
+fn awk_program_may_be_an_option(words: &[Typed], command: &str) -> bool {
     let mut words = words.iter();
     while let Some(word) = words.next() {
-        if word.starts_with_pattern() || word.starting_variable().is_some() {
+        if word.starts_with_pattern()
+            || word
+                .starting_variable()
+                .is_some_and(|name| word.bare || !shows_its_value(command, name))
+        {
             return true;
         }
         match word.rest() {
@@ -156,6 +163,31 @@ fn set_to_an_option(command: &str, name: &str) -> bool {
     })
 }
 
+/// Whether every place `command` names the variable gives it a value the text
+/// shows and that does not start with a dash, as `p='{print $1}'` does. `read
+/// p`, `for p in` and `p+=` leave the value unknown.
+fn shows_its_value(command: &str, name: &str) -> bool {
+    let mut shown = false;
+    for (at, _) in command.match_indices(name) {
+        let after = &command[at + name.len()..];
+        if command[..at].ends_with(|c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '$'))
+            || command[..at].ends_with("${")
+            || after.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_')
+        {
+            continue;
+        }
+        let Some(value) = after.strip_prefix('=') else {
+            return false;
+        };
+        let value = value.trim_start_matches(['\'', '"']);
+        if value.is_empty() || value.starts_with(['-', '$', '`', '\\', ' ', ';', '\n']) {
+            return false;
+        }
+        shown = true;
+    }
+    shown
+}
+
 /// The words of `text` as typed, quotes included.
 fn typed_words(text: &str) -> Vec<Typed> {
     let mut words: Vec<Typed> = Vec::new();
@@ -175,6 +207,7 @@ fn typed_words(text: &str) -> Vec<Typed> {
                 text: String::new(),
                 first: 0,
                 bare: false,
+                literal: false,
             });
         }
         let Some(word) = words.last_mut() else {
@@ -194,6 +227,7 @@ fn typed_words(text: &str) -> Vec<Typed> {
             found = true;
             word.first = word.text.len();
             word.bare = quote.is_none();
+            word.literal = quote == Some('\'');
         }
         word.text.push(character);
         if character == '\\' && quote != Some('\'') {

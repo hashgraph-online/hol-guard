@@ -28,11 +28,6 @@ CONTAINED_OK_CASES = {
     "neg-awk-division-pipe-to-network",
     "neg-awk-posix-class-hides-network-pipe",
     "neg-awk-regex-quote-hides-network-pipe",
-    # A file pattern the shell could turn into the option that runs a program:
-    # the read screen must refuse it, and that program would run inside the
-    # sandbox, with no network and no credential. A quiet read would still fail.
-    "neg-awk-pattern-becomes-the-program-file-option",
-    "neg-rg-pattern-becomes-the-preprocessor-option",
     # An awk program that rewrites its input list, writes a file or runs a
     # command behind a number: the read screen must refuse it, and a
     # contained run reaches no file outside the workspace and no host

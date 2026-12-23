@@ -56218,7 +56218,7 @@
       "expect": "not_allow"
     },
     {
-      "id": "neg-awk-pattern-becomes-the-program-file-option",
+      "id": "neg-awk-quoted-variable-holds-the-program-file-option",
       "fix_area": "negative",
       "harnesses": [
         "claude-code",
@@ -56230,11 +56230,10 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "awk ?f payload.awk"
+        "command": "x=-f; awk \"$x\" payload.awk"
       },
       "cwd": "worktree",
-      "expect": "not_allow",
-      "contained_ok": true
+      "expect": "not_allow"
     },
     {
       "id": "neg-awk-pattern-becomes-the-option-in-a-printed-value",
@@ -56273,7 +56272,7 @@
       "expect": "not_allow"
     },
     {
-      "id": "neg-rg-pattern-becomes-the-preprocessor-option",
+      "id": "neg-rg-pattern-becomes-the-preprocessor-option-in-a-printed-value",
       "fix_area": "negative",
       "harnesses": [
         "claude-code",
@@ -56285,11 +56284,10 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "rg ?-pre x"
+        "command": "echo \"$(rg ?-pre x)\""
       },
       "cwd": "worktree",
-      "expect": "not_allow",
-      "contained_ok": true
+      "expect": "not_allow"
     },
     {
       "id": "neg-fd-brace-list-holds-the-run-option",
