@@ -16,9 +16,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from codex_plugin_scanner.guard import native_daemon_route as route
+from codex_plugin_scanner.guard import native_daemon_route as route_transport
 from codex_plugin_scanner.guard import native_resident_decision as shared
 from codex_plugin_scanner.guard.approval_scope_support import APPROVAL_SCOPE_CONTRACT_VERSION_PREFIX
+
+from . import native_daemon_route_scenarios as route
 
 pytestmark = pytest.mark.native_route_unpinned
 
@@ -153,7 +155,7 @@ def _resident(monkeypatch: pytest.MonkeyPatch, reply) -> None:
     monkeypatch.setattr(shared, "_resolve_digest_home", lambda _home: Path("/tmp/daemon-route-home"))
     monkeypatch.setattr(shared, "ensure_resident_prerequisite", lambda _home: True)
     monkeypatch.setattr(shared, "record_resident", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(route, "_resident_request", lambda *, request, **_kwargs: reply(request))
+    monkeypatch.setattr(route_transport, "_resident_request", lambda *, request, **_kwargs: reply(request))
 
 
 _ROUTE_PAYLOAD = {"kind": "route", "requires_header_token": True, "session_path": False, "route_class": "none"}
@@ -226,13 +228,15 @@ def test_concurrent_asks_are_bounded_and_every_caller_is_answered(monkeypatch: p
     for thread in threads:
         thread.join(timeout=10)
     assert len(results) == 12
-    assert 1 <= state["peak"] <= route._MAX_CONCURRENT_ASKS
+    assert 1 <= state["peak"] <= route_transport._MAX_CONCURRENT_ASKS
 
 
 def test_waiting_for_an_ask_slot_past_the_deadline_fails_closed(monkeypatch: pytest.MonkeyPatch) -> None:
     _resident(monkeypatch, lambda request: pytest.fail("resident must not be asked"))
-    monkeypatch.setattr(route, "_ASK_SLOTS", threading.BoundedSemaphore(0))
-    monkeypatch.setattr(route, "_OPERATION", dataclasses.replace(route._OPERATION, timeout_seconds=0.05))
+    monkeypatch.setattr(route_transport, "_ASK_SLOTS", threading.BoundedSemaphore(0))
+    monkeypatch.setattr(
+        route_transport, "_OPERATION", dataclasses.replace(route_transport._OPERATION, timeout_seconds=0.05)
+    )
     with pytest.raises(route.NativeDaemonRouteError) as caught:
         route.native_route_facts("POST", "/v1/runtime")
     assert caught.value.code == "native_daemon_route_unavailable"
@@ -240,7 +244,9 @@ def test_waiting_for_an_ask_slot_past_the_deadline_fails_closed(monkeypatch: pyt
 
 def test_dedicated_ask_slots_do_not_use_the_shared_route_slots(monkeypatch: pytest.MonkeyPatch) -> None:
     _resident(monkeypatch, lambda request: pytest.fail("resident must not be asked"))
-    monkeypatch.setattr(route, "_OPERATION", dataclasses.replace(route._OPERATION, timeout_seconds=0.05))
+    monkeypatch.setattr(
+        route_transport, "_OPERATION", dataclasses.replace(route_transport._OPERATION, timeout_seconds=0.05)
+    )
     exact_slots = threading.BoundedSemaphore(1)
     # A dedicated pool exhausted by long asks must not block a route ask, and vice versa.
     assert exact_slots.acquire(blocking=False)
@@ -253,8 +259,8 @@ def test_dedicated_ask_slots_do_not_use_the_shared_route_slots(monkeypatch: pyte
     with pytest.raises(route.NativeDaemonRouteError):
         route._decide({"kind": "x"}, None, {}, slots=exact_slots)
     assert seen == []
-    assert route._ASK_SLOTS.acquire(blocking=False)
-    route._ASK_SLOTS.release()
+    assert route_transport._ASK_SLOTS.acquire(blocking=False)
+    route_transport._ASK_SLOTS.release()
 
 
 def test_slot_wait_and_resident_ask_share_one_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -274,9 +280,11 @@ def test_slot_wait_and_resident_ask_share_one_deadline(monkeypatch: pytest.Monke
         return _good(request, dict(_ROUTE_PAYLOAD))
 
     _resident(monkeypatch, lambda request: None)
-    monkeypatch.setattr(route, "_resident_request", transport)
-    monkeypatch.setattr(route, "_ASK_SLOTS", SlowSlots())
-    monkeypatch.setattr(route, "_OPERATION", dataclasses.replace(route._OPERATION, timeout_seconds=budget))
+    monkeypatch.setattr(route_transport, "_resident_request", transport)
+    monkeypatch.setattr(route_transport, "_ASK_SLOTS", SlowSlots())
+    monkeypatch.setattr(
+        route_transport, "_OPERATION", dataclasses.replace(route_transport._OPERATION, timeout_seconds=budget)
+    )
     route.native_route_facts("POST", "/v1/runtime")
     assert len(seen) == 1
     assert 0 < seen[0] <= budget - 0.2 + 0.05
@@ -292,8 +300,10 @@ def test_an_ask_whose_slot_wait_spent_the_budget_is_not_sent(monkeypatch: pytest
             return None
 
     _resident(monkeypatch, lambda request: pytest.fail("resident must not be asked"))
-    monkeypatch.setattr(route, "_ASK_SLOTS", SlowSlots())
-    monkeypatch.setattr(route, "_OPERATION", dataclasses.replace(route._OPERATION, timeout_seconds=0.05))
+    monkeypatch.setattr(route_transport, "_ASK_SLOTS", SlowSlots())
+    monkeypatch.setattr(
+        route_transport, "_OPERATION", dataclasses.replace(route_transport._OPERATION, timeout_seconds=0.05)
+    )
     with pytest.raises(route.NativeDaemonRouteError) as caught:
         route.native_route_facts("POST", "/v1/runtime")
     assert caught.value.code == "native_daemon_route_unavailable"
