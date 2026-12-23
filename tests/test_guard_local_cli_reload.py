@@ -11,9 +11,11 @@ import pytest
 
 from codex_plugin_scanner.guard.local_clis import local_cli_api
 from codex_plugin_scanner.guard.local_clis.local_cli_api import LocalCliApiError, LocalCliApiService
+from codex_plugin_scanner.guard.runtime import observed_local_clis
 from codex_plugin_scanner.guard.runtime.local_cli_commands import LocalCliCommand
 from codex_plugin_scanner.guard.runtime.local_cli_identity import UnlistedCliIdentity, recognize_operator_cli
 from codex_plugin_scanner.guard.store import GuardStore
+from tests.guard_review_event_outbox_test_support import _request
 from tests.local_cli_store_support import upsert_local_cli_command_states
 
 pytestmark = pytest.mark.skipif(os.name == "nt", reason="the fixture tool is a POSIX shell script")
@@ -271,7 +273,7 @@ def test_a_tool_guard_cannot_find_is_not_called_replaced(tmp_path, tool, probes,
 
 
 def test_a_program_guards_path_misses_loads_from_the_file_an_agent_ran(tmp_path, tool, probes, monkeypatch):
-    store, service = _service(tmp_path, tool, source_path=tool.source_path)
+    _, service = _service(tmp_path, tool, source_path=tool.source_path)
     monkeypatch.setenv("PATH", str(tmp_path / "empty"))
     try:
         result = _finished(service, service.refresh_job({"cli_id": tool.cli_id, "confirm_process_start": True}))
@@ -359,17 +361,23 @@ def test_a_script_an_agent_launched_loads_from_the_file_the_hook_recorded(tmp_pa
     assert "deploy" in {command.command_id for command in store.read_local_cli_command_catalog(identity.cli_id)}
 
 
-def test_a_script_listed_from_a_paused_command_loads_from_the_file_it_named(tmp_path, script, probes, monkeypatch):
+def test_a_script_listed_from_a_paused_command_loads_from_the_file_it_named(tmp_path, script, probes):
     # Listed before the hook kept the launched file: only a path class is stored,
     # but the command Guard paused still names the script.
     identity, program = script
     store, service = _service(tmp_path, identity)
     home = Path(os.environ["HOME"])
-    paused = [
-        {"raw_command_text": "git status", "workspace": str(home)},
-        {"raw_command_text": f"{program} status", "workspace": str(home)},
-    ]
-    monkeypatch.setattr(store, "list_approval_requests", lambda *, status, limit: paused[:limit])
+    # Persist the same two paused commands. A fake list_approval_requests
+    # bypasses the real history snapshot on a runtime that owns replay.
+    for request_id, command in (
+        ("paused-z-git", "git status"),
+        ("paused-a-script", f"{program} status"),
+    ):
+        request = replace(_request(request_id), raw_command_text=command, workspace=str(home), last_seen_at=SEEN_AT)
+        assert store.add_approval_request(request, SEEN_AT) == request_id
+    expected = (("git status", home, None), (f"{program} status", home, None))
+    assert observed_local_clis._legacy_replay_commands(store, include_times=False) == expected
+    assert observed_local_clis._replay_commands(store, include_times=False) == expected
     try:
         job = service.refresh_job({"cli_id": identity.cli_id, "confirm_process_start": True})
         assert _finished(service, job)["state"] == "complete"

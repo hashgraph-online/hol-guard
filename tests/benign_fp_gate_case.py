@@ -53,6 +53,9 @@ class GateCase:
     input_copies: dict[str, object] | None = None
     # Run the case with contained entry on for its harness, as a user who turned it on has it.
     contained_entry: bool = False
+    # Some negative controls must refuse without creating an approval row.
+    # Pin their native reason so a fail-safe outage cannot satisfy the proof.
+    expected_hard_block_reason: str | None = None
 
 
 def set_case_environment(case: GateCase, tokens: dict[str, str], patch: pytest.MonkeyPatch) -> None:

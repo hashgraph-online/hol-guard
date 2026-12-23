@@ -117,6 +117,8 @@ mod substitution;
 mod substitution_operands;
 #[path = "native_command_unmodeled_version_query.rs"]
 mod version_query;
+#[path = "native_command_unmodeled_wrapped.rs"]
+mod wrapped;
 #[path = "native_command_unmodeled_written.rs"]
 mod written;
 #[path = "native_command_unmodeled_xargs.rs"]

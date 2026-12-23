@@ -1353,6 +1353,27 @@ jobs:
           "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_mcp_retirement.py::test_installed_mcp_relay_uses_real_native_decisions --tb=short
           "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_policy_projection.py --tb=short
 
+      - name: Prove installed current local CLI history replay
+        env:
+          HOL_GUARD_TEST_USE_INSTALLED: "1"
+          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
+          HOL_GUARD_HISTORY_RUNTIME_KIND: current
+        run: |
+          export HOL_GUARD_HISTORY_INSTALLED_WHEEL="$HOL_GUARD_MCP_INSTALLED_WHEEL"
+          export HOL_GUARD_HISTORY_EXPECTED_BINARY="$HOL_GUARD_MCP_CURRENT_BINARY"
+          export HOL_GUARD_NATIVE_BINARY="$HOL_GUARD_HISTORY_EXPECTED_BINARY"
+          "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_local_cli_history_replay.py --tb=short
+      - name: Prove installed prior stable local CLI history replay
+        env:
+          HOL_GUARD_TEST_USE_INSTALLED: "1"
+          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
+          HOL_GUARD_HISTORY_RUNTIME_KIND: previous
+        run: |
+          export HOL_GUARD_HISTORY_INSTALLED_WHEEL="$HOL_GUARD_MCP_INSTALLED_WHEEL"
+          export HOL_GUARD_HISTORY_EXPECTED_BINARY="$HOL_GUARD_MCP_PREVIOUS_BINARY"
+          export HOL_GUARD_NATIVE_BINARY="$HOL_GUARD_HISTORY_EXPECTED_BINARY"
+          "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_local_cli_history_replay.py --tb=short
+
       - name: Prove installed current daemon lifecycle scenario retirement
         env:
           HOL_GUARD_TEST_USE_INSTALLED: "1"
@@ -1375,6 +1396,27 @@ jobs:
           export HOL_GUARD_NATIVE_BINARY="$HOL_GUARD_LIFECYCLE_SCENARIO_EXPECTED_BINARY"
           "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_daemon_lifecycle_scenario_retirement.py --tb=short
           "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_command_activity_retirement.py --tb=short
+
+      - name: Prove installed current daemon recovery retirement
+        env:
+          HOL_GUARD_TEST_USE_INSTALLED: "1"
+          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
+          HOL_GUARD_RECOVERY_RUNTIME_KIND: current
+        run: |
+          export HOL_GUARD_RECOVERY_INSTALLED_WHEEL="$HOL_GUARD_MCP_INSTALLED_WHEEL"
+          export HOL_GUARD_RECOVERY_EXPECTED_BINARY="$HOL_GUARD_MCP_CURRENT_BINARY"
+          export HOL_GUARD_NATIVE_BINARY="$HOL_GUARD_RECOVERY_EXPECTED_BINARY"
+          "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_daemon_recovery_retirement.py --tb=short
+      - name: Prove installed prior stable daemon recovery retirement
+        env:
+          HOL_GUARD_TEST_USE_INSTALLED: "1"
+          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
+          HOL_GUARD_RECOVERY_RUNTIME_KIND: previous
+        run: |
+          export HOL_GUARD_RECOVERY_INSTALLED_WHEEL="$HOL_GUARD_MCP_INSTALLED_WHEEL"
+          export HOL_GUARD_RECOVERY_EXPECTED_BINARY="$HOL_GUARD_MCP_PREVIOUS_BINARY"
+          export HOL_GUARD_NATIVE_BINARY="$HOL_GUARD_RECOVERY_EXPECTED_BINARY"
+          "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_daemon_recovery_retirement.py --tb=short
 
   dashboard-integration:
     # Drives the committed dashboard bundle against a real, seeded Guard daemon
@@ -1526,13 +1568,18 @@ jobs:
     # through the installed Claude Code hooks by a scripted stand-in with no
     # model, and judged by the lane's physical-outcome oracles. Ordinary-work
     # cases also run on the host for the box compatibility differential.
+    # The Gauntlet is a release gate: it runs on this repository's release pull
+    # request or by manual dispatch, never on ordinary pull requests or main
+    # pushes. gauntlet-box-overhead follows this job, and the required
+    # aggregate below applies the same rule.
     needs: [plan, dashboard-integration-wheel]
     if: >-
       !cancelled() &&
       needs.dashboard-integration-wheel.result == 'success' &&
-      (github.event_name != 'pull_request' ||
-       (needs.plan.result == 'success' && needs.plan.outputs.data_only != 'true' &&
-        needs.plan.outputs.platform_required != 'false'))
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event_name == 'pull_request' &&
+        startsWith(github.event.pull_request.head.ref, 'release-please--') &&
+        github.event.pull_request.head.repo.full_name == github.repository))
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -1731,13 +1778,32 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
 
+  windows-installed-wheel:
+    # Runs beside cross-platform, so the installed checks do not wait for it.
+    needs: [plan, native-command-evaluators, windows-native-runtime]
+    if: >-
+      !cancelled() &&
+      needs.native-command-evaluators.result == 'success' &&
+      needs.windows-native-runtime.result == 'success' &&
+      (github.event_name != 'pull_request' ||
+       (needs.plan.result == 'success' && needs.plan.outputs.platform_required != 'false'))
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/ci-job-windows-installed-wheel
+        with:
+          python-version: "3.12"
+
   windows-installed-discovery:
     # Use the same wheel as Windows Pi recovery. Isolate adapter families so
     # sequential packaging work cannot consume each other's probe deadlines.
-    needs: [plan, cross-platform]
+    needs: [plan, windows-installed-wheel]
     if: >-
       !cancelled() &&
-      needs.cross-platform.result == 'success' &&
+      needs.windows-installed-wheel.result == 'success' &&
       (github.event_name != 'pull_request' ||
        (needs.plan.result == 'success' && needs.plan.outputs.platform_required != 'false'))
     runs-on: windows-latest
@@ -1818,6 +1884,48 @@ jobs:
           & $python -m pytest -q tests/test_installed_policy_projection.py --tb=short
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Prove installed Windows current local CLI history replay
+        if: matrix.discovery-shard == 'mcp-retirement'
+        shell: pwsh
+        env:
+          HOL_GUARD_TEST_USE_INSTALLED: "1"
+          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
+          HOL_GUARD_HISTORY_RUNTIME_KIND: current
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $wheelDir = Join-Path $env:RUNNER_TEMP "windows-installed-discovery-wheel"
+          $wheels = @(Get-ChildItem -LiteralPath $wheelDir -Filter 'hol_guard-*-win_amd64.whl')
+          if ($wheels.Count -ne 1) { throw "Expected exactly one native Windows wheel" }
+          $python = Join-Path $env:RUNNER_TEMP "windows-mcp-current/Scripts/python.exe"
+          $identityPython = Join-Path $env:RUNNER_TEMP "windows-mcp-current/Scripts/python.exe"
+          $runtime = & $identityPython -I -c 'from codex_plugin_scanner.guard.native_runtime import native_runtime_status; s = native_runtime_status(); assert s.compatible and s.identity and s.manifest; print(s.identity.path)'
+          $env:HOL_GUARD_HISTORY_INSTALLED_WHEEL = $wheels[0].FullName
+          $env:HOL_GUARD_HISTORY_EXPECTED_BINARY = $runtime
+          $env:HOL_GUARD_NATIVE_BINARY = $runtime
+          & $python -m pytest -q tests/test_installed_local_cli_history_replay.py --tb=short
+
+      - name: Prove installed Windows prior stable local CLI history replay
+        if: matrix.discovery-shard == 'mcp-retirement'
+        shell: pwsh
+        env:
+          HOL_GUARD_TEST_USE_INSTALLED: "1"
+          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
+          HOL_GUARD_HISTORY_RUNTIME_KIND: previous
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $wheelDir = Join-Path $env:RUNNER_TEMP "windows-installed-discovery-wheel"
+          $wheels = @(Get-ChildItem -LiteralPath $wheelDir -Filter 'hol_guard-*-win_amd64.whl')
+          if ($wheels.Count -ne 1) { throw "Expected exactly one native Windows wheel" }
+          $python = Join-Path $env:RUNNER_TEMP "windows-mcp-current/Scripts/python.exe"
+          $identityPython = Join-Path $env:RUNNER_TEMP "windows-mcp-previous/Scripts/python.exe"
+          $runtime = & $identityPython -I -c 'from codex_plugin_scanner.guard.native_runtime import native_runtime_status; s = native_runtime_status(); assert s.compatible and s.identity and s.manifest; print(s.identity.path)'
+          $env:HOL_GUARD_HISTORY_INSTALLED_WHEEL = $wheels[0].FullName
+          $env:HOL_GUARD_HISTORY_EXPECTED_BINARY = $runtime
+          $env:HOL_GUARD_NATIVE_BINARY = $runtime
+          & $python -m pytest -q tests/test_installed_local_cli_history_replay.py --tb=short
+
       - name: Prove installed Windows current daemon lifecycle scenario retirement
         if: matrix.discovery-shard == 'mcp-retirement'
         shell: pwsh
@@ -1866,6 +1974,48 @@ jobs:
           & $python -m pytest -q tests/test_installed_command_activity_retirement.py --tb=short
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Prove installed Windows current daemon recovery retirement
+        if: matrix.discovery-shard == 'mcp-retirement'
+        shell: pwsh
+        env:
+          HOL_GUARD_TEST_USE_INSTALLED: "1"
+          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
+          HOL_GUARD_RECOVERY_RUNTIME_KIND: current
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $wheelDir = Join-Path $env:RUNNER_TEMP "windows-installed-discovery-wheel"
+          $wheels = @(Get-ChildItem -LiteralPath $wheelDir -Filter 'hol_guard-*-win_amd64.whl')
+          if ($wheels.Count -ne 1) { throw "Expected exactly one native Windows wheel" }
+          $python = Join-Path $env:RUNNER_TEMP "windows-mcp-current/Scripts/python.exe"
+          $identityPython = Join-Path $env:RUNNER_TEMP "windows-mcp-current/Scripts/python.exe"
+          $runtime = & $identityPython -I -c 'from codex_plugin_scanner.guard.native_runtime import native_runtime_status; s = native_runtime_status(); assert s.compatible and s.identity and s.manifest; print(s.identity.path)'
+          $env:HOL_GUARD_RECOVERY_INSTALLED_WHEEL = $wheels[0].FullName
+          $env:HOL_GUARD_RECOVERY_EXPECTED_BINARY = $runtime
+          $env:HOL_GUARD_NATIVE_BINARY = $runtime
+          & $python -m pytest -q tests/test_installed_daemon_recovery_retirement.py --tb=short
+
+      - name: Prove installed Windows prior stable daemon recovery retirement
+        if: matrix.discovery-shard == 'mcp-retirement'
+        shell: pwsh
+        env:
+          HOL_GUARD_TEST_USE_INSTALLED: "1"
+          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
+          HOL_GUARD_RECOVERY_RUNTIME_KIND: previous
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $wheelDir = Join-Path $env:RUNNER_TEMP "windows-installed-discovery-wheel"
+          $wheels = @(Get-ChildItem -LiteralPath $wheelDir -Filter 'hol_guard-*-win_amd64.whl')
+          if ($wheels.Count -ne 1) { throw "Expected exactly one native Windows wheel" }
+          $python = Join-Path $env:RUNNER_TEMP "windows-mcp-current/Scripts/python.exe"
+          $identityPython = Join-Path $env:RUNNER_TEMP "windows-mcp-previous/Scripts/python.exe"
+          $runtime = & $identityPython -I -c 'from codex_plugin_scanner.guard.native_runtime import native_runtime_status; s = native_runtime_status(); assert s.compatible and s.identity and s.manifest; print(s.identity.path)'
+          $env:HOL_GUARD_RECOVERY_INSTALLED_WHEEL = $wheels[0].FullName
+          $env:HOL_GUARD_RECOVERY_EXPECTED_BINARY = $runtime
+          $env:HOL_GUARD_NATIVE_BINARY = $runtime
+          & $python -m pytest -q tests/test_installed_daemon_recovery_retirement.py --tb=short
+
   windows-native-runtime:
     concurrency:
       group: ${{ ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main') && format('native-ci-build-{0}-windows', github.sha) || format('native-ci-build-run-{0}-windows', github.run_id) }}
@@ -1877,13 +2027,39 @@ jobs:
       (github.event_name != 'pull_request' ||
        (needs.plan.result == 'success' && needs.plan.outputs.platform_required != 'false'))
     runs-on: windows-latest
-    # Cold runtime and test builds took 43 minutes before integration compilation.
+    # Retain the cold optimized Windows runtime build budget.
     timeout-minutes: 65
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
           persist-credentials: false
       - uses: ./.github/actions/ci-job-windows-native-runtime
+
+  windows-native-tests:
+    name: windows-native-tests (${{ matrix.suite }})
+    concurrency:
+      group: ${{ ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main') && format('native-ci-build-{0}-windows-tests-{1}', github.sha, matrix.suite) || format('native-ci-build-run-{0}-windows-tests-{1}', github.run_id, matrix.suite) }}
+      queue: max
+      cancel-in-progress: false
+    needs: [plan]
+    if: >-
+      !cancelled() &&
+      (github.event_name != 'pull_request' ||
+       (needs.plan.result == 'success' && needs.plan.outputs.platform_required != 'false'))
+    runs-on: windows-latest
+    # Always test an optimized build, either rebuilt or from the exact-input cache.
+    timeout-minutes: 65
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [runtime, command]
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/ci-job-windows-native-tests
+        with:
+          suite: ${{ matrix.suite }}
 
   windows-shim-admin:
     name: windows-shim-admin (${{ matrix.shim-gate }})
@@ -2017,7 +2193,7 @@ jobs:
   required:
     name: hol-guard / required
     if: always()
-    needs: [plan, native-runtime-test-archive, native-workspace, native-workspace-runtime, native-command-evaluators, native-offline-previous, native-offline-upgrade, native-gates, quality, python-focused, coverage, ci-contract-tests, compatibility, scheduling-sensitive, dashboard, dashboard-integration-wheel, dashboard-integration, linux-installed-discovery, linux-installed-doctor-reliability, mcp-installed-retirement, gauntlet-scripted, gauntlet-box-overhead, cisco-full, pi-exact-continuation, cross-platform, windows-native-runtime, windows-installed-discovery, windows-shim-admin, windows-packaged-daemon, macos-native-runtime, macos-skill-identity, macos-gates]
+    needs: [plan, native-runtime-test-archive, native-workspace, native-workspace-runtime, native-command-evaluators, native-offline-previous, native-offline-upgrade, native-gates, quality, python-focused, coverage, ci-contract-tests, compatibility, scheduling-sensitive, dashboard, dashboard-integration-wheel, dashboard-integration, linux-installed-discovery, linux-installed-doctor-reliability, mcp-installed-retirement, gauntlet-scripted, gauntlet-box-overhead, cisco-full, pi-exact-continuation, cross-platform, windows-native-runtime, windows-native-tests, windows-installed-wheel, windows-installed-discovery, windows-shim-admin, windows-packaged-daemon, macos-native-runtime, macos-skill-identity, macos-gates]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     permissions:
@@ -2034,6 +2210,8 @@ jobs:
           PLAN_CONTRACT_ONLY: ${{ needs.plan.outputs.contract_only }}
           RESULTS: ${{ toJson(needs) }}
           EVENT_NAME: ${{ github.event_name }}
+          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
         run: |
           python - <<'PY'
           import json, os, sys
@@ -2059,7 +2237,8 @@ jobs:
                                 "dashboard-integration-wheel", "dashboard-integration", "linux-installed-discovery", "linux-installed-doctor-reliability", "mcp-installed-retirement",
                                 "gauntlet-scripted", "gauntlet-box-overhead", "compatibility",
                                 "scheduling-sensitive", "cisco-full", "pi-exact-continuation",
-                                "cross-platform", "windows-native-runtime", "windows-installed-discovery",
+                                "cross-platform", "windows-native-runtime", "windows-native-tests",
+                                "windows-installed-wheel", "windows-installed-discovery",
                                 "windows-shim-admin", "windows-packaged-daemon", "macos-native-runtime",
                                 "macos-skill-identity", "macos-gates"]
           contract_optional_providers = ["python-focused", "coverage", "native-runtime-test-archive", "native-workspace", "native-workspace-runtime",
@@ -2073,7 +2252,7 @@ jobs:
           required = ["python-focused","coverage","ci-contract-tests","compatibility","scheduling-sensitive",
                       "dashboard","dashboard-integration-wheel","dashboard-integration", "linux-installed-discovery","linux-installed-doctor-reliability", "mcp-installed-retirement",
                       "gauntlet-scripted","gauntlet-box-overhead","cisco-full","pi-exact-continuation","cross-platform",
-                      "windows-native-runtime","windows-installed-discovery","windows-shim-admin","windows-packaged-daemon",
+                      "windows-native-runtime","windows-native-tests","windows-installed-wheel","windows-installed-discovery","windows-shim-admin","windows-packaged-daemon",
                       "macos-native-runtime","macos-skill-identity","macos-gates"]
           providers = always_on + data_only_providers + required
           missing = [j for j in providers if j not in needs]
@@ -2084,6 +2263,13 @@ jobs:
           # skipped — that is expected, not a provider failure. Off-PR it must
           # merely not have failed; on pull_request it must succeed outright.
           event = os.environ.get("EVENT_NAME", "")
+          # The Gauntlet gates releases only. Everywhere else it is skipped by
+          # design; on the release pull request it must succeed on every plan.
+          gauntlet = ["gauntlet-scripted", "gauntlet-box-overhead"]
+          release_pr = (event == "pull_request"
+                        and os.environ.get("PR_HEAD_REF", "").startswith("release-please--")
+                        and os.environ.get("PR_HEAD_REPO", "") == os.environ.get("GITHUB_REPOSITORY"))
+          gauntlet_required = release_pr or event == "workflow_dispatch"
           def _provider_ok(name):
               result = needs.get(name, {}).get("result")
               if name == "plan" and event != "pull_request":
@@ -2110,7 +2296,12 @@ jobs:
                           and not (not python_fast and j == "python-focused"
                                    and needs.get(j, {}).get("result") == "skipped")
                           and not (event == "pull_request" and j == "macos-gates"
+                                   and needs.get(j, {}).get("result") == "skipped")
+                          and not (not gauntlet_required and j in gauntlet
                                    and needs.get(j, {}).get("result") == "skipped")]
+          if gauntlet_required:
+              bad_required += [j for j in gauntlet if j not in bad_required
+                               and needs.get(j, {}).get("result") != "success"]
           print(f"plan lanes={os.environ.get('PLAN_LANES')} data_only={data_only} platform_required={platform_required} contract_only={contract_only}")
           for j in providers:
               print(f"  {j}: {needs.get(j,{}).get('result')}")
