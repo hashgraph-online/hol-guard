@@ -170,6 +170,16 @@ fn every_agent_browser_verb_reads_as_the_matching_browser_tool() {
 }
 
 #[test]
+fn a_percent_encoded_address_is_still_read() {
+    for command in [
+        "agent-browser open http://127.0.0.1:3000/caf%C3%A9%20menu",
+        "playwright-cli open http://127.0.0.1:3000/a%20b%20c",
+    ] {
+        assert!(read(command).is_some(), "{command}");
+    }
+}
+
+#[test]
 fn a_package_runner_starts_the_same_driver() {
     for start in [
         "playwright-cli",
@@ -224,6 +234,13 @@ fn a_command_guard_cannot_read_whole_keeps_its_shell_review() {
         "playwright-cli snapshot --filename=/etc/page.yml",
         "agent-browser pdf .git/hooks/pre-commit",
         "agent-browser pdf '~/page.pdf'",
+        "playwright-cli state-save ../../.bashrc",
+        "agent-browser state save /etc/auth.json",
+        "agent-browser state save .ssh/authorized_keys",
+        // A variable the Windows command prompt fills in, quoted or not.
+        "agent-browser screenshot %USERPROFILE%/shot.png",
+        "agent-browser screenshot \"%USERPROFILE%/shot.png\"",
+        "agent-browser open http://127.0.0.1:3000/%API_KEY:~0,8%",
     ] {
         assert_eq!(read(command), None, "{command}");
     }
