@@ -439,7 +439,7 @@ function Enrollment({ selection, networks, initialAgent, scope, suggestion, prov
     {checking ? <p role="status">Checking this device…</p> : showSignIn ? <div className="mt-3 space-y-3 text-sm">
       <p>Sign in with Guard Cloud to connect this device. You’ll review any registration fee before you pay.</p>
       <ConnectGuardCloudButton networkEnrollment label="Continue with Guard Cloud" onConnected={finishSignInStep} />
-      {signInPending === "offer" && <div>
+      {signInFirst === "offer" && <div>
         <ActionButton variant="quiet" onClick={finishSignInStep}>I’m already signed in</ActionButton>
       </div>}
     </div> : <form className="mt-3 space-y-3 text-sm" aria-busy={busy}
