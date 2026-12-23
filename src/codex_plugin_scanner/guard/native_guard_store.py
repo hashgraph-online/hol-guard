@@ -29,6 +29,7 @@ from .native_runtime import native_runtime_status
 from .native_runtime_resilience import native_record_resident_failure, native_record_resident_success
 
 GUARD_STORE_FEATURE = "guard-store-v1"
+CONSUMER_HISTORY_FEATURE = "guard-store-consumer-history-v1"
 POLICY_PROJECTION_FEATURE = "guard-store-policy-decision-projection-v1"
 _POLICY_PROJECTION_METHODS = frozenset({"policy_decision_projection_plan", "policy_decision_projection"})
 GUARD_STORE_MAX_REQUEST_BYTES = 4 * 1024 * 1024
@@ -198,12 +199,18 @@ def native_guard_store_call(
         runtime_status.capabilities is None or GUARD_STORE_FEATURE not in runtime_status.capabilities.features
     ):
         raise _unavailable("native_guard_store_policy_projection_unavailable")
+    required_feature = POLICY_PROJECTION_FEATURE if projection else GUARD_STORE_FEATURE
+    if method == "consumer_artifact_history":
+        required_feature = CONSUMER_HISTORY_FEATURE
+        capabilities = runtime_status.capabilities
+        if capabilities is None or GUARD_STORE_FEATURE not in capabilities.features:
+            raise _unavailable("native_guard_store_unavailable")
     response = _resident_request(
         operation="guard_store",
         request=request,
         guard_home=guard_home,
         timeout_seconds=remaining_seconds,
-        required_feature=POLICY_PROJECTION_FEATURE if projection else GUARD_STORE_FEATURE,
+        required_feature=required_feature,
         response_schema=_RESULT_SCHEMA,
         max_request_bytes=GUARD_STORE_MAX_REQUEST_BYTES + _ENVELOPE_SLACK_BYTES,
         record_success=False,

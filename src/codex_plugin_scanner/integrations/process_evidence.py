@@ -23,6 +23,8 @@ LIMIT = 128 * 1024
 class ProcessEvidence:
     lines: set[int] = field(default_factory=set)
     masked: str = ""
+    export_line: int | None = None
+    unverified_callers: set[int] = field(default_factory=set)
 
 
 def _git_arguments(args: ast.expr) -> bool:
@@ -285,10 +287,6 @@ def _python(content: str, root: Path | None, path: Path | None) -> ProcessEviden
     ]
     if not calls or len(calls) > 32 or not all(_git_process(n, nodes) for n in calls):
         return ProcessEvidence()
-    if any(isinstance(c.args[0], ast.BinOp) for c in calls) and (
-        root is None or path is None or not standalone_script(root, path, content)
-    ):
-        return ProcessEvidence()
     checked = {n.value for n in nodes if isinstance(n, ast.Attribute) and n.attr in {"PIPE", "DEVNULL"}}
     checked.update(c.func.value for c in calls if isinstance(c.func, ast.Attribute))
     if any(isinstance(n, ast.Name) and n.id == "subprocess" and n not in checked for n in nodes):
@@ -299,6 +297,9 @@ def _python(content: str, root: Path | None, path: Path | None) -> ProcessEviden
     lines = {c.lineno for c in calls}
     if any(isinstance(n, ast.Call) and n not in calls and n.lineno in lines for n in nodes):
         return ProcessEvidence()
+    forwarded = {c.lineno for c in calls if isinstance(c.args[0], ast.BinOp)}
+    if forwarded and (root is None or path is None or not standalone_script(root, path, content)):
+        return ProcessEvidence(unverified_callers=forwarded)
     edits: dict[ast.expr, str] = {c.func: "subprocess.call" for c in calls}
     allowed = {"PATH", "HOME", "XDG_CONFIG_HOME", "GIT_DIR", "GIT_WORK_TREE", "GIT_CEILING_DIRECTORIES"}
     filters: set[ast.DictComp] = set()
@@ -435,6 +436,7 @@ def _dictionary_lookups(content: str) -> set[int]:
 
 def review_processes(root: Path, findings: list[Finding]) -> list[Finding]:
     cache: dict[tuple[str, str], set[int]] = {}
+    unverified: dict[tuple[str, str], set[int]] = {}
     output = []
     for item in findings:
         path = item.file_path
@@ -451,14 +453,23 @@ def review_processes(root: Path, findings: list[Finding]) -> list[Finding]:
             if key not in cache and len(cache) < 32:
                 try:
                     content = read_text_file_within_root(root, root / path, max_bytes=LIMIT)
-                    cache[key] = (
-                        _dictionary_lookups(content)
-                        if lookup
-                        else process_evidence(content, Path(path).suffix, root=root, path=root / path).lines
-                    )
+                    if lookup:
+                        cache[key] = _dictionary_lookups(content)
+                    else:
+                        evidence = process_evidence(content, Path(path).suffix, root=root, path=root / path)
+                        cache[key] = evidence.lines
+                        unverified[key] = evidence.unverified_callers
                 except (OSError, ValueError):
                     cache[key] = set()
-            if item.line_number in cache.get(key, set()) and lookup:
+            if item.line_number in unverified.get(key, set()):
+                item = replace(
+                    item,
+                    title="Check who supplies Git arguments",
+                    description="This line passes a list to Git without requesting a shell. The scanner could not "
+                    "verify every caller that can supply additional arguments. This does not prove injection.",
+                    remediation="Trace callers of the helper. Limit Git subcommands and options before running it.",
+                )
+            elif item.line_number in cache.get(key, set()) and lookup:
                 item = replace(
                     item,
                     severity=Severity.INFO,

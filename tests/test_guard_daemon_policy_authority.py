@@ -14,12 +14,12 @@ from codex_plugin_scanner.guard import native_daemon_client as daemon_client_mod
 from codex_plugin_scanner.guard.local_supply_chain import _resolve_stored_package_policy_override
 from codex_plugin_scanner.guard.models import GuardArtifact, PolicyDecision
 from codex_plugin_scanner.guard.native_daemon_client import load_running_guard_surface_daemon_client
-from codex_plugin_scanner.guard.runtime.approval_context import build_approval_context_token
 from codex_plugin_scanner.guard.runtime.package_request_evaluation import (
     PackageRequestEvaluation,
     SupplyChainUserCopy,
 )
 from codex_plugin_scanner.guard.store import GuardStore
+from tests.approval_context_scenarios import build_approval_context_token
 
 
 class _MemorySecretStore:

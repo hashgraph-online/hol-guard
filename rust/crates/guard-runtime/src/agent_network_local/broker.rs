@@ -15,7 +15,7 @@ pub(crate) use intent::broker_intent;
 use intent::Intent;
 use owner_access::{Action, Owner};
 mod owner_access;
-pub(crate) use owner_access::clear_owner_access;
+pub(crate) use owner_access::{clear_owner_access, network_epoch};
 mod membership;
 pub(crate) use membership::{broker_membership_poll, preview_invite};
 pub(super) mod membership_outbox;

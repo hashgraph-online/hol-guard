@@ -256,6 +256,56 @@ def test_bind_is_allowed_and_nothing_else():
 
 @pytest.mark.usefixtures("native_context_digest")
 @pytest.mark.skipif(sys.platform != "darwin", reason="requires the macOS Seatbelt backend")
+def test_real_writable_runner_starts_with_the_rerun_plugin_and_reaches_no_service() -> None:
+    # With pytest-xdist installed the plugin binds 127.0.0.1:0 while pytest
+    # configures, and pytest stops before any test when that is refused.
+    workspace = Path.cwd().resolve()
+    with (
+        tempfile.TemporaryDirectory(prefix=".guard-loopback-", dir=workspace) as project_text,
+        socket.create_server(("127.0.0.1", 0)) as host_listener,
+    ):
+        project = Path(project_text)
+        configuration = project / "pytest.ini"
+        configuration.write_text("[pytest]\n", encoding="utf-8")
+        source = project / "test_plugin.py"
+        source.write_text(
+            f"""
+import socket
+
+import pytest
+
+
+def test_the_plugins_are_the_real_ones(pytestconfig):
+    assert pytestconfig.pluginmanager.hasplugin("xdist")
+    assert pytestconfig.pluginmanager.hasplugin("rerunfailures")
+    assert hasattr(pytestconfig, "failures_db")
+
+
+@pytest.mark.parametrize("address", ["127.0.0.1", "0.0.0.0"])
+def test_a_bound_socket_cannot_listen(address):
+    with socket.socket() as sock:
+        sock.bind((address, 0))
+        with pytest.raises(PermissionError):
+            sock.listen()
+
+
+def test_a_host_service_is_not_reached():
+    with pytest.raises(PermissionError):
+        socket.create_connection(("127.0.0.1", {host_listener.getsockname()[1]}), timeout=2)
+""".lstrip(),
+            encoding="utf-8",
+        )
+        result = run_restricted_pytest(
+            [sys.executable, "-m", "pytest", "--confcutdir", str(project), "-c", str(configuration), str(source), "-q"],
+            workspace=workspace,
+            cwd=project,
+            timeout_seconds=60,
+        )
+        assert result == 0
+
+
+@pytest.mark.usefixtures("native_context_digest")
+@pytest.mark.skipif(sys.platform != "darwin", reason="requires the macOS Seatbelt backend")
 def test_collection_walks_past_a_nested_link_to_a_borrowed_directory() -> None:
     # A worktree often borrows `node_modules` from the main checkout through a
     # link. Collection stats every entry it walks, following the link.

@@ -129,6 +129,14 @@ impl ContainedRun {
         }
     }
 
+    /// This run, authorized to start at `now_ms`. The sink's own start-up and
+    /// its first ask come before that, and no sandboxed command runs in them,
+    /// so the denials to capture begin here.
+    pub(crate) fn authorize(&mut self, now_ms: u64) {
+        self.started_ms = self.started_ms.max(now_ms);
+        self.saved_ms = self.saved_ms.max(self.started_ms);
+    }
+
     /// This run with the stage timers its sink read when the command ended.
     pub(crate) fn with_stages(mut self, stages: StageTimes) -> Self {
         self.stages = stages;
