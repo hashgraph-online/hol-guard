@@ -32,11 +32,14 @@ const CONTEXT_COLUMNS: [(&str, &str); 3] = [
 ];
 const INVALID: StoreError = StoreError::Invalid("native_guard_store_policy_projection_invalid");
 const STALE: StoreError = StoreError::Invalid("native_guard_store_policy_projection_stale");
-const BASE_COLUMNS: &str = "decision_id, harness, scope, artifact_id, artifact_hash, workspace, publisher,
+const BASE_COLUMNS: &str =
+    "decision_id, harness, scope, artifact_id, artifact_hash, workspace, publisher,
     action, reason, owner, source, expires_at, updated_at";
-const DOCUMENT_COLUMNS: &str = "policy_document_schema_version, policy_document_id, policy_document_digest,
+const DOCUMENT_COLUMNS: &str =
+    "policy_document_schema_version, policy_document_id, policy_document_digest,
     policy_rule_id, policy_provenance_json";
-const INTEGRITY_COLUMNS: &str = "integrity_version, integrity_generation, payload_hash, payload_mac,
+const INTEGRITY_COLUMNS: &str =
+    "integrity_version, integrity_generation, payload_hash, payload_mac,
     integrity_key_id, signed_at";
 const DOCUMENT_FIELDS: [&str; 5] = [
     "policy_document_schema_version",
@@ -159,7 +162,10 @@ fn contexts_fit(
     let mut max_context = widest;
     let mut total = 0_i64;
     for (table, columns) in CONTEXT_COLUMNS {
-        let query = format!("select {columns} from {table} limit {}", MAX_CONTEXT_ROWS + 1);
+        let query = format!(
+            "select {columns} from {table} limit {}",
+            MAX_CONTEXT_ROWS + 1
+        );
         let (n, width, row_max) = match aggregate(connection, columns, &query, &[]) {
             Ok(result) => result,
             // Preserve the existing optional-context behavior if schema or
@@ -203,7 +209,9 @@ fn snapshot(connection: &Connection, selection: Selection<'_>) -> StoreResult<Sn
             let width = marker.get("width").and_then(Value::as_i64).ok_or(INVALID)?;
             // Mode and enforcement can be repeated on every projected row.
             primary = primary.saturating_add(
-                width.saturating_mul(ESCAPE).saturating_mul(rows.len() as i64 + 1),
+                width
+                    .saturating_mul(ESCAPE)
+                    .saturating_mul(rows.len() as i64 + 1),
             );
             if primary >= FRAME_BUDGET {
                 return Err(INVALID);
@@ -377,7 +385,8 @@ fn attach_contexts(connection: &Connection, rows: &mut [Value]) -> bool {
         "artifact_hash": row["artifact_hash"], "workspace": row["workspace"],
         "reason": row["reason"], "action": row["action"], "updated_at": row["updated_at"],
     })).collect::<Vec<_>>()});
-    let Ok(contexts) = policy_source_contexts(connection, &Args(request.as_object().expect("object")))
+    let Ok(contexts) =
+        policy_source_contexts(connection, &Args(request.as_object().expect("object")))
     else {
         return false;
     };
@@ -399,7 +408,9 @@ fn attach_contexts(connection: &Connection, rows: &mut [Value]) -> bool {
     }
     for (row, context) in rows.iter_mut().zip(contexts) {
         if let Some(fields) = context.as_object() {
-            row.as_object_mut().expect("projected object").extend(fields.clone());
+            row.as_object_mut()
+                .expect("projected object")
+                .extend(fields.clone());
         }
     }
     true

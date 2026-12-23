@@ -213,7 +213,7 @@ class ProjectionHostTests(unittest.TestCase):
         for error in (OSError, TimeoutError):
             for initial in (None, '{"mode":"protected","generation":3}'):
                 for is_get in (False, True):
-                    with self.subTest(error=error, initial=initial, is_get=is_get):
+                    with self.subTest(error=error.__name__, initial=initial, is_get=is_get):
                         host = PendingGenerationHost(error)
                         try:
                             if initial is not None:

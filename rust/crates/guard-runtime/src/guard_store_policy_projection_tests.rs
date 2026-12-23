@@ -21,7 +21,9 @@ fn save_state(connection: &Connection, state: &Value) {
 fn seed(connection: &Connection) {
     connection.execute_batch(SCHEMA).unwrap();
     connection
-        .execute_batch("create table sync_state (state_key text primary key, payload_json text not null)")
+        .execute_batch(
+            "create table sync_state (state_key text primary key, payload_json text not null)",
+        )
         .unwrap();
     let mut rows = signed_rows(); // exact Python-recorded generation-3 rows
     rows[1]["reason"] = json!("tampered");
@@ -68,7 +70,10 @@ fn row(rows: &Value, id: i64) -> &Value {
 }
 
 fn stale(error: StoreError) {
-    assert_eq!(error.message(), "native_guard_store_policy_projection_stale");
+    assert_eq!(
+        error.message(),
+        "native_guard_store_policy_projection_stale"
+    );
 }
 
 #[test]
@@ -126,18 +131,28 @@ fn exact_list_get_projection_and_generation_diagnostics() {
             plan(&tx, &Args(selection.as_object().unwrap())).unwrap()["needs_integrity"],
             true
         );
-        let reply = run(&tx, &evidence_args(plan_args(&tx, &selection), &current, true)).unwrap();
+        let reply = run(
+            &tx,
+            &evidence_args(plan_args(&tx, &selection), &current, true),
+        )
+        .unwrap();
         assert_eq!(reply["rows"], json!([]));
     }
     let remote = json!({"selection": "list", "harness": "claude-code"});
-    assert_eq!(plan(&tx, &Args(remote.as_object().unwrap())).unwrap()["needs_integrity"], false);
+    assert_eq!(
+        plan(&tx, &Args(remote.as_object().unwrap())).unwrap()["needs_integrity"],
+        false
+    );
     let reply = run(&tx, &plan_args(&tx, &remote)).unwrap();
     assert_eq!(reply["rows"].as_array().unwrap().len(), 1);
     assert_ne!(reply["rows"][0]["integrity_status"], "valid");
     assert!(run(&tx, &evidence_args(plan_args(&tx, &remote), &current, true)).is_err());
     let get = json!({"selection": "get", "decision_id": 1});
     let args = evidence_args(plan_args(&tx, &get), &current, false);
-    assert_eq!(run(&tx, &args).unwrap()["rows"][0]["integrity_status"], "unknown_key");
+    assert_eq!(
+        run(&tx, &args).unwrap()["rows"][0]["integrity_status"],
+        "unknown_key"
+    );
     for (mode, generation, status) in [
         ("protected", json!(4), "rollback_detected"),
         ("protected", Value::Null, "valid"),
@@ -146,7 +161,10 @@ fn exact_list_get_projection_and_generation_diagnostics() {
         let current = state(mode, generation);
         save_state(&tx, &current);
         let args = evidence_args(plan_args(&tx, &get), &current, true);
-        assert_eq!(run(&tx, &args).unwrap()["rows"][0]["integrity_status"], status);
+        assert_eq!(
+            run(&tx, &args).unwrap()["rows"][0]["integrity_status"],
+            status
+        );
     }
 }
 
@@ -158,7 +176,10 @@ fn stale_rows_or_state_and_malformed_evidence_do_not_project() {
     let selection = json!({"selection": "get", "decision_id": 1});
     let args = evidence_args(plan_args(&connection, &selection), &current, true);
     connection
-        .execute("update policy_decisions set reason='changed' where decision_id=1", [])
+        .execute(
+            "update policy_decisions set reason='changed' where decision_id=1",
+            [],
+        )
         .unwrap();
     stale(run(&connection, &args).unwrap_err());
     let args = evidence_args(plan_args(&connection, &selection), &current, true);
@@ -201,7 +222,9 @@ fn successful_context_uses_existing_native_source_owner() {
     ))
     .unwrap();
     for statement in vectors["schema_sql"].as_array().unwrap() {
-        connection.execute_batch(statement.as_str().unwrap()).unwrap();
+        connection
+            .execute_batch(statement.as_str().unwrap())
+            .unwrap();
     }
     let scenario = &vectors["scenarios"][0];
     for (table, rows) in scenario["seed"].as_object().unwrap() {
@@ -248,7 +271,10 @@ fn wal_writer_after_read_cannot_mix_generations() {
         let current = state("protected", json!(3));
         let args = evidence_args(plan_args(&tx, &selection), &current, true);
         writer
-            .execute("update policy_decisions set reason='changed' where decision_id=1", [])
+            .execute(
+                "update policy_decisions set reason='changed' where decision_id=1",
+                [],
+            )
             .unwrap();
         let before = run(&tx, &args).unwrap();
         assert_eq!(before["rows"][0]["reason"], "approved");
@@ -290,7 +316,9 @@ fn context_growth_after_plan_is_rejected_without_a_partial_reply() {
     ))
     .unwrap();
     for statement in vectors["schema_sql"].as_array().unwrap() {
-        connection.execute_batch(statement.as_str().unwrap()).unwrap();
+        connection
+            .execute_batch(statement.as_str().unwrap())
+            .unwrap();
     }
     let selection = json!({"selection": "get", "decision_id": 1});
     let current = state("protected", json!(3));

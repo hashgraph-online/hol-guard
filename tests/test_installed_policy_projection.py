@@ -62,6 +62,9 @@ def _installed_kind() -> str:
         manifest = json.loads(archive.read("codex_plugin_scanner/_native/runtime-manifest.json"))
     status = native_runtime_status()
     assert status.available and status.compatible and status.identity and status.capabilities
+    # The forced runtime must be the explicit CI binary, not an available
+    # bundled replacement selected after a failed or stale prior probe.
+    assert status.identity.path == Path(os.environ["HOL_GUARD_NATIVE_BINARY"]).resolve(strict=True)
     kind = os.environ["HOL_GUARD_MCP_RUNTIME_KIND"]
     if kind == "current":
         assert status.identity.sha256 == manifest["runtime_sha256"]
