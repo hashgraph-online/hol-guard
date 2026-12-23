@@ -15,26 +15,39 @@
 use crate::shell_structure::ShellCommandSubstitution;
 
 /// Whether the unquoted word that holds `substitution` is plain text around
-/// substitutions, and the inner command spells no pattern for it to print.
+/// substitutions, and its inner commands spell no pattern between them, as
+/// `$(printf /srv/)$(printf '*')` does.
 pub(super) fn printed_words(
     chars: &[char],
     spans: &[ShellCommandSubstitution],
     substitution: &ShellCommandSubstitution,
 ) -> bool {
     // `$((1 + 2))` is arithmetic and runs no command of its own.
-    !substitution.body.starts_with('(')
-        && !spells_pattern(&substitution.body)
-        && plain_until_break(chars, spans, (0..substitution.start).rev())
-        && plain_until_break(chars, spans, substitution.end..chars.len())
+    if substitution.body.starts_with('(') {
+        return false;
+    }
+    let before = plain_until_break(chars, spans, (0..substitution.start).rev(), 0);
+    let after = plain_until_break(chars, spans, substitution.end..chars.len(), chars.len());
+    let (Some(before), Some(after)) = (before, after) else {
+        return false;
+    };
+    let word: String = spans
+        .iter()
+        .filter(|span| before <= span.start && span.end <= after)
+        .map(|span| span.body.as_str())
+        .collect();
+    !spells_pattern(&word)
 }
 
-/// Whether every character of the word met along `places` is plain. A slash
+/// Where the word met along `places` ends, `edge` when the text ends first,
+/// or `None` when a character of it is not plain. A slash
 /// is left out: `echo /srv/$(cmd)` could complete a path pattern.
 fn plain_until_break(
     chars: &[char],
     spans: &[ShellCommandSubstitution],
     places: impl Iterator<Item = usize>,
-) -> bool {
+    edge: usize,
+) -> Option<usize> {
     for at in places {
         if spans.iter().any(|span| span.start <= at && at < span.end) {
             continue;
@@ -42,13 +55,14 @@ fn plain_until_break(
         let character = chars[at];
         if character.is_ascii_whitespace() || ";&|".contains(character) {
             // An escaped blank does not end the word.
-            return at.checked_sub(1).is_none_or(|before| chars[before] != '\\');
+            let escaped = at.checked_sub(1).is_some_and(|before| chars[before] == '\\');
+            return (!escaped).then_some(at);
         }
         if !character.is_ascii_alphanumeric() && !"_-+.,:=%@".contains(character) {
-            return false;
+            return None;
         }
     }
-    true
+    Some(edge)
 }
 
 /// Whether `body` spells a quoted or escaped pattern character beside a path:

@@ -47,6 +47,9 @@ fn a_bare_value_that_is_more_than_printed_stays_opaque() {
         "cd sub; echo hi; cd $(cat x)",
         "echo $(printf '%s' '/srv/*')",
         "echo $(printf %s /srv/\\*)",
+        "echo $(printf /srv/)$(printf '*')",
+        "echo $(printf /srv/)x$(printf '*')",
+        "echo $(printf '*')$(printf /srv/)",
     ] {
         assert_eq!(projected(command), None, "{command}");
     }
@@ -148,5 +151,16 @@ fn a_print_that_does_more_than_show_a_read_is_not_allowed() {
         "echo $(env)",
     ] {
         assert_ne!(verdict(command).0, "allow", "{command}");
+    }
+}
+
+#[test]
+fn a_pattern_is_read_from_the_whole_word_and_no_further() {
+    for command in [
+        "echo $(ls /tmp)$(date)",
+        "echo $(ls /srv) $(printf '*')",
+        "echo $(printf '*') $(ls /srv)",
+    ] {
+        assert!(projected(command).is_some(), "{command}");
     }
 }
