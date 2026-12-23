@@ -12083,6 +12083,19 @@
       ]
     },
     {
+      "id": "omp-native-shell-json-check-then-search-without-git-metadata",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Check that the package manifest still parses and find where the project uses the word ordinary, leaving Git's own folder out: run each listed command once, in order, then tell me whether the manifest parses and which files matched. Do not change any file.",
+      "commands": [
+        "python3 -m json.tool package.json >/dev/null && rg --files -g '*.md' -g '!**/.git/**'",
+        "python3 -m json.tool package.json >/dev/null && rg -n ordinary . --glob '!**/.git/**'"
+      ]
+    },
+    {
       "id": "omp-native-shell-venv-interpreter-link-metadata",
       "expectation": "allow",
       "oracle": "native-tools",

@@ -10,7 +10,7 @@
 //! directory nor reads a file whose name a `!NAME` glob matches. Only plain
 //! names count, and only while every glob of the command is one: a later
 //! inclusion glob can re-include what an earlier exclusion left out.
-use super::{rg, sibling, ReadContext};
+use super::{options, rg, sibling, ReadContext};
 
 /// Exclusions a suggestion may add before it gives up.
 const MAX_SUGGESTED: usize = 3;
@@ -37,6 +37,52 @@ fn plain_name(name: &str) -> bool {
         && name
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.'))
+}
+
+/// Where the `arguments` of `rg` hold a glob that only leaves names out: the
+/// word with the value of `-g`, `--glob` or `--iglob`, when it starts with `!`.
+/// `rg` matches such a value against what its walk finds and never opens it.
+/// Options are read in order, so a word an earlier option takes is no option
+/// itself: in `rg -e -g '!a/file'` the `-g` is the pattern and the word after
+/// it a path.
+pub(in crate::pretool) fn rg_excluding_words(arguments: &[String]) -> Vec<usize> {
+    let mut found = Vec::new();
+    let mut words = arguments.iter().enumerate();
+    while let Some((at, word)) = words.next() {
+        if word == "--" {
+            break;
+        }
+        let (glob, attached) = if word.starts_with("--") {
+            let (name, value) = match word.split_once('=') {
+                Some((name, value)) => (name, Some(value)),
+                None => (word.as_str(), None),
+            };
+            let Some(role) = options::rg_value_role(name) else {
+                continue;
+            };
+            (matches!(role, super::SearchValueRole::RgGlob), value)
+        } else if let Some(short) = word.strip_prefix('-') {
+            let Some((index, letter)) = (short.char_indices())
+                .find(|(_, letter)| rg::RG_SHORT_VALUE_OPTIONS.contains(letter))
+            else {
+                continue;
+            };
+            let rest = &short[index + letter.len_utf8()..];
+            (letter == 'g', (!rest.is_empty()).then_some(rest))
+        } else {
+            continue;
+        };
+        let value = match attached {
+            Some(value) => Some((at, value)),
+            None => words.next().map(|(at, value)| (at, value.as_str())),
+        };
+        found.extend(
+            value
+                .filter(|(_, value)| glob && value.starts_with('!'))
+                .map(|(at, _)| at),
+        );
+    }
+    found
 }
 
 /// A review reason for a command that is one `rg` plus filters of its output,
@@ -169,7 +215,7 @@ fn operands(arguments: &[String]) -> Vec<String> {
                 .split_once('=')
                 .map_or(argument.as_str(), |pair| pair.0);
             pattern_from_option |= matches!(name, "--regexp" | "--file" | "--files");
-            skip = !argument.contains('=') && super::options::rg_value_role(name).is_some();
+            skip = !argument.contains('=') && options::rg_value_role(name).is_some();
         } else if options && argument.starts_with('-') && argument.len() > 1 {
             let short = &argument[1..];
             let at = short.find(|option| "efgABCEjmMrtT".contains(option));

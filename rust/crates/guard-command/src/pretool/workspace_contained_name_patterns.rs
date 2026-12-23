@@ -4,6 +4,7 @@
 //! metadata belongs to `git` alone. `find . -not -path './.git/*'` and
 //! `grep -r --exclude-dir=.git x .` name that directory only to leave it out of
 //! the walk, so the value of a name test is skipped rather than read as a path.
+//! `rg -g '!**/.git/**'` is the same: a glob starting with `!` only leaves out.
 
 /// `find` tests whose next argument is a pattern matched against each name or
 /// path the walk visits. None of them opens what the pattern names. A test
@@ -39,13 +40,22 @@ pub(super) fn opened<'a>(
     name: &'a str,
     arguments: &'a [String],
 ) -> impl Iterator<Item = &'a str> + 'a {
+    let left_out = if name == "rg" {
+        crate::pretool::search::rg_excluding_words(arguments)
+    } else {
+        Vec::new()
+    };
     let mut pattern_next = false;
     let mut exec = false;
     let mut previous = "";
     arguments
         .iter()
         .map(String::as_str)
-        .filter(move |&argument| {
+        .enumerate()
+        .filter(move |&(at, argument)| {
+            if left_out.contains(&at) {
+                return false;
+            }
             if exec {
                 exec = !(matches!(argument, ";" | "\\;") || (argument == "+" && previous == "{}"));
                 previous = argument;
@@ -67,6 +77,7 @@ pub(super) fn opened<'a>(
                 matches!(name, "grep" | "egrep" | "fgrep") && GREP_NAME_GLOBS.contains(&option)
             })
         })
+        .map(|(_, argument)| argument)
 }
 
 #[cfg(test)]
@@ -82,6 +93,41 @@ mod tests {
         assert_eq!(kept, [".", "-not", "-type", "f"]);
         let kept = opened("grep", &["-rn", "--exclude-dir=.git", "x", "."]);
         assert_eq!(kept, ["-rn", "x", "."]);
+    }
+
+    /// `rg` opens nothing an excluding glob names. A glob that brings names in,
+    /// a path, and a word another option already took are all still read.
+    #[test]
+    fn only_a_glob_that_leaves_names_out_is_skipped_for_ripgrep() {
+        let git = "!**/.git/**";
+        for arguments in [
+            vec!["-n", "x", ".", "--glob", git],
+            vec!["-n", "x", "-g", git, "."],
+            vec!["--hidden", "-ng", git, "x"],
+            vec!["--iglob=!**/.git/**", "x"],
+            vec!["-g!**/.git/**", "x"],
+            vec!["--files", "-g", "*.md", "-g", git],
+            vec!["-e", "x", "-C", "2", "-g", git],
+        ] {
+            let kept = opened("rg", &arguments);
+            assert!(!kept.iter().any(|word| word.contains(".git")), "{kept:?}");
+        }
+        for arguments in [
+            vec!["-n", "x", "-g", "**/.git/**"],
+            vec!["--glob=.git/config", "x"],
+            vec!["x", ".git"],
+            vec!["-e", "-g", "!a/.git/config"],
+            vec!["-ne", "--glob", "!a/.git/config"],
+            vec!["--regexp", "-g", "!a/.git/config"],
+            vec!["x", "--", "-g", "!a/.git/config"],
+            vec!["-r", "!a", "x", ".git/config"],
+        ] {
+            let kept = opened("rg", &arguments);
+            assert!(kept.iter().any(|word| word.contains(".git")), "{kept:?}");
+        }
+        // Another program's `-g` is its own.
+        let kept = opened("cat", &["-g", "!a/.git/config"]);
+        assert_eq!(kept.len(), 2);
     }
 
     #[test]
