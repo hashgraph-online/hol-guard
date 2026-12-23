@@ -6,6 +6,11 @@
 //! SHA-256 of the bytes it holds and its name marks no protected or
 //! credential file. `uv` writes each `RECORD` itself, with one name.
 //!
+//! The same row admits a program the package put in the environment's `bin`,
+//! such as a linter shipped as one executable. Programs have bounds of their
+//! own, so a large one never hides a module, and one that is hidden asks no
+//! review: only the command that starts it notices.
+//!
 //! What this leaves: a `RECORD` row naming a protected file's hash would
 //! admit a second name of it. That takes a link placed on purpose, and the
 //! hash cannot be had quietly: Guard reviews hashing a protected file as it
@@ -31,10 +36,17 @@ use sha2::{Digest, Sha256};
 const MAX_FILES: usize = 8_000;
 /// The most bytes of linked package files one launch reads.
 const MAX_BYTES: u64 = 128 * 1024 * 1024;
+/// The most linked programs in `bin` folders one launch reads.
+const MAX_PROGRAMS: usize = 512;
+/// Where a `RECORD` row names a program of its environment, from site-packages.
+const PROGRAMS: &str = "../../../bin";
 /// The largest `RECORD` read.
 const MAX_RECORD: u64 = 4 * 1024 * 1024;
 /// The most `RECORD` bytes one check reads.
 const MAX_RECORDS: u64 = 16 * 1024 * 1024;
+/// The most entries of an environment's `lib` folder searched for the
+/// site-packages that list its programs.
+const MAX_VERSIONS: usize = 64;
 /// The most entries the search of a workspace's environments reads.
 const MAX_ENTRIES: usize = 200_000;
 const PLACEHOLDER_ROOT: &str = "/w";
@@ -43,14 +55,20 @@ const PLACEHOLDER_ROOT: &str = "/w";
 type Row = (Vec<u8>, Option<u64>);
 
 /// The row of each file a site-packages folder's `RECORD` files list, by path
-/// there.
+/// there, and of each program, by its path below [`PROGRAMS`].
 type Listed = HashMap<PathBuf, Row>;
+
+/// What one launch may still hash of one kind of file.
+struct Budget {
+    files: usize,
+    bytes: u64,
+}
 
 /// One launch's bounds, the `RECORD` files it has read and the files it has
 /// verified.
 pub struct VenvRecords {
-    files: usize,
-    bytes: u64,
+    modules: Budget,
+    programs: Budget,
     records: u64,
     protected: Option<RegexSet>,
     sites: BTreeMap<PathBuf, Listed>,
@@ -67,8 +85,14 @@ impl Default for VenvRecords {
                     RegexSet::new(&patterns).ok()
                 });
         Self {
-            files: MAX_FILES,
-            bytes: MAX_BYTES,
+            modules: Budget {
+                files: MAX_FILES,
+                bytes: MAX_BYTES,
+            },
+            programs: Budget {
+                files: MAX_PROGRAMS,
+                bytes: MAX_BYTES,
+            },
             records: MAX_RECORDS,
             protected,
             sites: BTreeMap::new(),
@@ -99,28 +123,42 @@ impl VenvRecords {
     /// The row of a real environment's `RECORD` for `path`, without reading
     /// the file, and whether the name screens refuse to read it.
     fn row(&mut self, path: &Path) -> Option<(&Row, bool)> {
-        let site = site_packages(path)?;
+        let name = path.file_name()?.to_str()?;
+        let (sites, relative, shown) = match site_packages(path) {
+            Some(site) => {
+                let relative = path.strip_prefix(site).ok()?;
+                (vec![site.to_path_buf()], relative.into(), relative.into())
+            }
+            None => (
+                program_sites(path)?,
+                Path::new(PROGRAMS).join(name),
+                Path::new("bin").join(name),
+            ),
+        };
         // Only a folder of a real environment counts.
-        let environment = site.ancestors().nth(3)?;
+        let environment = sites.first()?.ancestors().nth(3)?;
         if !std::fs::symlink_metadata(environment.join("pyvenv.cfg")).is_ok_and(|m| m.is_file()) {
             return None;
         }
-        let relative = path.strip_prefix(site).ok()?;
-        let name = relative.file_name()?.to_str()?;
-        let text = format!("{PLACEHOLDER_ROOT}/{}", relative.to_str()?);
+        let text = format!("{PLACEHOLDER_ROOT}/{}", shown.to_str()?);
         let refused = self.protected.as_ref()?.is_match(&text)
             || guard_secure_fs::credential_named_path(Path::new(name));
+        let site = sites
+            .into_iter()
+            .find(|site| self.listed(site).contains_key(&relative))?;
+        Some((self.sites.get(&site)?.get(&relative)?, refused))
+    }
+
+    fn listed(&mut self, site: &Path) -> &Listed {
         if !self.sites.contains_key(site) {
             let listed = read_records(site, &mut self.records);
             self.sites.insert(site.to_path_buf(), listed);
         }
-        Some((self.sites.get(site)?.get(relative)?, refused))
+        &self.sites[site]
     }
 
     fn check(&mut self, path: &Path, device: u64, inode: u64) -> Option<()> {
-        if self.files == 0 {
-            return None;
-        }
+        let program = site_packages(path).is_none();
         let (expected, refused) = self.row(path)?;
         if refused {
             return None;
@@ -128,27 +166,49 @@ impl VenvRecords {
         let expected = expected.0.clone();
         // The very file that was found, not whatever holds its name by now.
         let (file, metadata) = open_regular(path)?;
-        if metadata.dev() != device || metadata.ino() != inode || metadata.len() > self.bytes {
+        let left = if program {
+            &mut self.programs
+        } else {
+            &mut self.modules
+        };
+        if metadata.dev() != device || metadata.ino() != inode || metadata.len() > left.bytes {
             return None;
         }
-        self.files -= 1;
+        left.files = left.files.checked_sub(1)?;
         let mut digest = Sha256::new();
-        let mut reader = file.take(self.bytes + 1);
+        let mut reader = file.take(left.bytes + 1);
         let mut buffer = [0u8; 64 * 1024];
         loop {
             let read = reader.read(&mut buffer).ok()?;
             if read == 0 {
                 break;
             }
-            let Some(left) = self.bytes.checked_sub(read as u64) else {
-                self.bytes = 0;
+            let Some(rest) = left.bytes.checked_sub(read as u64) else {
+                left.bytes = 0;
                 return None;
             };
-            self.bytes = left;
+            left.bytes = rest;
             digest.update(&buffer[..read]);
         }
         (digest.finalize().as_slice() == expected.as_slice()).then_some(())
     }
+}
+
+/// The site-packages folders of the environment whose `bin` holds `path`.
+fn program_sites(path: &Path) -> Option<Vec<PathBuf>> {
+    let bin = path.parent()?;
+    if bin.file_name()? != "bin" {
+        return None;
+    }
+    let versions = std::fs::read_dir(bin.parent()?.join("lib")).ok()?;
+    let sites = versions
+        .take(MAX_VERSIONS)
+        .flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+        .map(|entry| entry.path().join("site-packages"))
+        .filter(|site| site_packages(&site.join("any")) == Some(site))
+        .collect();
+    Some(sites)
 }
 
 /// `withheld` with each name in a real environment's site-packages replaced
@@ -224,9 +284,9 @@ fn read_records(site: &Path, budget: &mut u64) -> Listed {
     listed
 }
 
-/// The rows that name a file in site-packages, or `None` when one row names a
-/// path outside the environment. Console scripts are listed as `../../../bin`,
-/// so a row may climb as far as the environment; it admits nothing there.
+/// The rows that name a file in site-packages or a program directly in the
+/// environment's `bin`, or `None` when one row names a path outside the
+/// environment. Any other row that climbs admits nothing.
 fn rows(text: &str) -> Option<Vec<(PathBuf, Row)>> {
     let mut found = Vec::new();
     for line in text.lines().filter(|line| !line.is_empty()) {
@@ -252,12 +312,14 @@ fn rows(text: &str) -> Option<Vec<(PathBuf, Row)>> {
                 return None;
             }
         }
+        // Directly in `bin`: three folders up and two down.
+        let program = path.parent() == Some(Path::new(PROGRAMS)) && depth == -1;
         let digest = hash.strip_prefix("sha256=").and_then(|hash| {
             base64::engine::general_purpose::URL_SAFE_NO_PAD
                 .decode(hash)
                 .ok()
         });
-        if let (true, Some(digest)) = (inside, digest) {
+        if let (true, Some(digest)) = (inside || program, digest) {
             found.push((path.to_path_buf(), (digest, size.parse().ok())));
         }
     }
