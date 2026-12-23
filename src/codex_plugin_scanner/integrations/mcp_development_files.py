@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -16,13 +16,29 @@ _PROJECT_TOOLING_DIRS = frozenset({".circleci", ".claude", ".github", ".gitlab",
 _TEST_TOOL_CONFIG = re.compile(
     r"(?:ava|cypress|eslint|jest|karma|playwright|vitest)\.(?:config|setup|workspace)\.", re.IGNORECASE
 )
-_INSTALL_SCRIPTS = ("preinstall", "install", "postinstall", "prepare", "start")
+_INSTALL_SCRIPTS = frozenset({"preinstall", "install", "postinstall", "prepare", "start"})
 _PACKAGE_ENTRIES = ("main", "module", "browser", "bin", "exports", "imports", "openclaw")
+_DEPENDENCY_KEYS = ("dependencies", "optionalDependencies")
+_LOCAL_DEPENDENCY = ("file:", "link:", "portal:")
+# JSON that only development tools read. Any other JSON can name code to load.
+_DEVELOPMENT_JSON = re.compile(
+    r"(?:package-lock|npm-shrinkwrap|biome|cspell|knip|lerna|nx|renovate|turbo|typedoc)\.json$"
+    r"|\.(?:eslintrc|jscpd|mocharc|nycrc|prettierrc|swcrc)(?:\.json)?$"
+    r"|jest\.config\.json$|release-please-config\.json$",
+    re.IGNORECASE,
+)
+_COMPILER_JSON = re.compile(r"[jt]sconfig(?:\.[\w-]+)*\.json$", re.IGNORECASE)
+_LAUNCHER_SUFFIXES = frozenset({".bash", ".bat", ".cmd", ".command", ".ps1", ".sh", ".zsh"})
+_MAX_READ_BYTES = 1_000_000
 _MAX_REFERENCES = 20_000
+# Longer than any path a system can open.
+_MAX_PATH_LENGTH = 4096
+_MAX_FOLLOWED_FILES = 512
+_MAX_SCRIPTS = 1000
 
 _JS_COMMENT_LINE = re.compile(r"^[ \t]*(?://|/?\*[ \t/*]).*$", re.MULTILINE)
 _PY_COMMENT_LINE = re.compile(r"^[ \t]*#.*$", re.MULTILINE)
-_PATH_TOKEN = re.compile(r"[\w.@-]*(?:[/\\]+[\w.@-]+)+|[\w.@-]+(?=[/\\])")
+_PATH_TOKEN = re.compile(r"[\w.@/\\-]+")
 # Quoted, so that a method call such as pattern.test(value) is not a file name.
 _DOTTED_NAME = re.compile(r"[\"'`\s]([\w@-]+(?:\.[\w@-]+)+)(?=[\"'`\s])")
 _PYTHON_FROM = re.compile(r"^[ \t]*from[ \t]+([\w.]+)[ \t]+import[ \t(]+(\w+(?:[ \t]*,[ \t]*\w+)*)?", re.MULTILINE)
@@ -30,6 +46,15 @@ _PYTHON_IMPORT = re.compile(r"^[ \t]*import[ \t]+([\w., \t]+)", re.MULTILINE)
 # A folder name on its own is a path only when it is joined to one: join(root, "tests").
 _JOINED_NAME = re.compile(r"(?:[,/]|\b(?:join|resolve|joinpath|Path)[ \t]*\()\s*[\"'`]([\w.-]+)[\"'`]")
 _BARE_NAME = re.compile(r"[\"']([\w.-]+)[\"']")
+_SHELL_VARIABLE = re.compile(r"\$\w+(?=[/\\])")
+_ENTERED_FOLDER = re.compile(r"\b(?:cd|pushd)[ \t]+[\"']?([\w.-]+)")
+_RUN_FILE = re.compile(r"\b(?:node|python[\d.]*|tsx|sh|bash)[ \t]+[\"']?([\w.-]+)")
+# The arguments that follow a package runner in source code, in one string or in a list.
+_PACKAGE_RUN = re.compile(
+    r"(?:(?<![\w./-])(?:bun|npm|pnpm|yarn)(?:\.cmd)?(?![\w./-])|[\"'`](?:--)?run(?:-script)?[\"'`])([^;)]{1,120})"
+)
+_WORD = re.compile(r"[\w:.*@/-]+")
+_TRAILING_COMMA = re.compile(r",(?=\s*[}\]])")
 _SOURCE_SUFFIX = re.compile(r"(?:\.d)?\.(?:cjs|cts|js|json|jsx|mjs|mts|py|ts|tsx)$")
 
 
@@ -93,44 +118,92 @@ def _read_object(path: Path) -> dict[str, object]:
     return value if isinstance(value, dict) else {}
 
 
+def is_launcher(path: Path) -> bool:
+    """Return whether a file is a shell script, which is not scanned but can start code that is."""
+    suffix = path.suffix.lower()
+    if suffix:
+        return suffix in _LAUNCHER_SUFFIXES
+    return (_read(path) or "").startswith("#!")
+
+
 def referenced_development_files(
-    *, scan_root: Path, config_path: Path, shipped: Sequence[Path], development: Iterable[Path]
+    *,
+    scan_root: Path,
+    config_path: Path,
+    shipped: Sequence[Path],
+    development: Sequence[Path],
+    launchers: Sequence[Path] = (),
+    linked_folders: Iterable[Path] = (),
 ) -> tuple[Path, ...]:
     """Return development files that the server configuration, package entries or shipped code can reach.
 
     This errs towards keeping a file. A reference to a folder keeps everything in it,
-    and a kept file can bring in others.
+    and a kept file can bring in others. Launchers are followed in the same way.
     """
-    scan_root = scan_root.resolve()
-    pending = {path: _without_suffix(_name_within(scan_root, path).lower()) for path in development}
-    kept: list[Path] = []
+    if not development:
+        return ()
+    root = scan_root.resolve()
+    links = [(_name_within(root, link.parent, link.name), _name_within(root, link)) for link in linked_folders]
+    pending = {path: _names(root, path, links) for path in (*development, *launchers)}
+    found = _References(known=_folders_and_files(pending.values()))
+    launcher_set = set(launchers)
     unread = [config_path, *(path for path in shipped if path != config_path)]
+    kept: list[Path] = []
     while unread and pending:
-        found = _References()
         for path in unread:
-            _collect(path, scan_root, found, is_config=path == config_path)
-            if len(found.from_root) + len(found.anywhere) > _MAX_REFERENCES:
-                return (*kept, *pending)
-        unread = [path for path, name in pending.items() if found.reach(name)]
+            readable = _collect(path, root, found, is_config=path == config_path, is_launcher=path in launcher_set)
+            if (path == config_path and not readable) or found.is_full():
+                return tuple(development)
+        found.follow_scripts()
+        if found.is_full():
+            return tuple(development)
+        unread = [
+            path
+            for path, names in pending.items()
+            if any(found.reach(name) for name in names) or (path in launcher_set and path.name.lower() in found.files)
+        ]
         for path in unread:
             del pending[path]
-        kept.extend(unread)
+        kept.extend(path for path in unread if path not in launcher_set)
+        if len(kept) > _MAX_FOLLOWED_FILES:
+            return tuple(development)
     return tuple(kept)
 
 
-def _name_within(root: Path, path: Path) -> str:
+def _name_within(root: Path, path: Path, *below: str) -> str:
     try:
-        return path.resolve().relative_to(root).as_posix()
+        return "/".join((*path.resolve().relative_to(root).parts, *below))
     except (OSError, RuntimeError, ValueError):
-        return path.name
+        return "/".join((path.name, *below))
+
+
+def _names(root: Path, path: Path, links: Iterable[tuple[str, str]]) -> frozenset[str]:
+    """Return each name that leads to a file: its own, the file it links to and those through a linked folder."""
+    names = {_name_within(root, path.parent, path.name), _name_within(root, path)}
+    for link, target in links:
+        names |= {f"{link}/{name.removeprefix(f'{target}/')}" for name in names if name.startswith(f"{target}/")}
+    return frozenset(_without_suffix(name.lower()) for name in names)
+
+
+def _folders_and_files(names: Iterable[frozenset[str]]) -> frozenset[str]:
+    known: set[str] = set()
+    for name in frozenset().union(*names):
+        while name:
+            known.add(name)
+            name = name.rpartition("/")[0]
+    return frozenset(known)
 
 
 @dataclass(slots=True)
 class _References:
     """Paths named by source files, lower case and without a source suffix."""
 
+    known: frozenset[str]
     from_root: set[str] = field(default_factory=set)
     anywhere: set[str] = field(default_factory=set)
+    files: set[str] = field(default_factory=set)
+    commands: set[str] = field(default_factory=set)
+    scripts: list[tuple[tuple[str, ...], dict[str, str]]] = field(default_factory=list)
 
     def reach(self, name: str) -> bool:
         """Match the file itself or a folder that contains it."""
@@ -145,6 +218,9 @@ class _References:
 
     def add(self, token: str, *folders: tuple[str, ...]) -> None:
         """Record a path as seen from each folder, and from its first test or CI folder on."""
+        if len(token) > _MAX_PATH_LENGTH:
+            return
+        self.files.add(re.split(r"[/\\]+", token.lower())[-1])
         parts = [part for part in re.split(r"[/\\]+", _without_suffix(token.lower())) if part and part != "."]
         for folder in folders:
             resolved = list(folder)
@@ -153,12 +229,32 @@ class _References:
                     resolved.append(part)
                 elif resolved:
                     resolved.pop()
-            if resolved != list(folder):
-                self.from_root.add("/".join(resolved))
+            name = "/".join(resolved)
+            if resolved != list(folder) and name in self.known:
+                self.from_root.add(name)
         for index, part in enumerate(parts):
             if _is_development_dir(part) or is_test_surface(Path(f"{part}.js")):
                 self.anywhere.add("/".join(parts[index:]))
                 break
+
+    def is_full(self) -> bool:
+        return (
+            max(len(self.anywhere), len(self.commands)) > _MAX_REFERENCES
+            or sum(len(scripts) for _, scripts in self.scripts) > _MAX_SCRIPTS
+        )
+
+    def follow_scripts(self) -> None:
+        """Read the package scripts that run on install, on start or by name, and those they call."""
+        followed = True
+        while followed and not self.is_full():
+            followed = False
+            prefixes = tuple({command.partition("*")[0] for command in self.commands if re.match(r"\w.*\*", command)})
+            for folder, scripts in self.scripts:
+                for name in list(scripts):
+                    if name in _INSTALL_SCRIPTS or name in self.commands or name.startswith(prefixes):
+                        followed = True
+                        self.commands |= {f"pre{name}", f"post{name}"}
+                        _collect_command(scripts.pop(name), folder, self)
 
 
 def _is_development_dir(name: str) -> bool:
@@ -169,42 +265,70 @@ def _without_suffix(path: str) -> str:
     return _SOURCE_SUFFIX.sub("", path)
 
 
-def _collect(path: Path, scan_root: Path, found: _References, *, is_config: bool) -> None:
+def _read(path: Path) -> str | None:
     try:
-        content = path.read_text(encoding="utf-8", errors="ignore")
-        folder = tuple(part.lower() for part in path.parent.relative_to(scan_root).parts)
-    except (OSError, ValueError):
-        return
+        resolved = path.resolve(strict=True)
+        return read_text_file_within_root(resolved.parent, resolved, max_bytes=_MAX_READ_BYTES, errors="ignore")
+    except (OSError, RuntimeError, ValueError):
+        return None
+
+
+def _collect(path: Path, root: Path, found: _References, *, is_config: bool, is_launcher: bool) -> bool:
+    """Record what a file names. A file that cannot be read is reported by the target checks."""
+    content = _read(path)
+    if content is None:
+        return False
+    folder = tuple(part for part in _name_within(root, path.parent).lower().split("/") if part)
     suffix = path.suffix.lower()
-    if suffix == ".json" and not is_config:
-        # Test runners and compilers list their own folders in JSON. Only a
-        # package's entry points and install scripts lead to code that runs.
-        if path.name != "package.json":
-            return
-        content = _package_entries(content)
+    if is_launcher:
+        _collect_command(_PY_COMMENT_LINE.sub("", content), folder, found)
+        return True
+    if suffix == ".json":
+        content = _loaded_json(path.name, content, folder, found, is_config=is_config)
     elif suffix == ".py":
         content = _PY_COMMENT_LINE.sub("", content)
-    elif suffix != ".json":
+    else:
         content = _JS_COMMENT_LINE.sub("", content)
 
-    for token in _PATH_TOKEN.findall(content):
-        if token.startswith("."):
-            found.add(token, folder, ())
-        else:
-            found.add(token)
-    for token in _DOTTED_NAME.findall(content):
-        found.add(token)
-        found.add(token.replace(".", "/"))
-    for name in (_BARE_NAME if suffix == ".json" else _JOINED_NAME).findall(content):
+    if is_config:
+        _collect_command(content, folder, found)
+    else:
+        for arguments in _PACKAGE_RUN.findall(content):
+            found.commands.update(_WORD.findall(arguments))
+    _collect_paths(content, folder, found)
+    for name in set((_BARE_NAME if suffix == ".json" else _JOINED_NAME).findall(content)):
         found.add(name)
     if suffix == ".py":
-        for module, names in _PYTHON_FROM.findall(content):
+        for module, names in set(_PYTHON_FROM.findall(content)):
+            if len(module) > _MAX_PATH_LENGTH:
+                continue
             _add_module(found, folder, module)
-            for name in re.findall(r"\w+", names):
+            for name in set(re.findall(r"\w+", names)):
                 _add_module(found, folder, f"{module}.{name}" if module.strip(".") else f"{module}{name}")
         for modules in _PYTHON_IMPORT.findall(content):
-            for module in re.findall(r"[\w.]+", modules):
+            for module in set(re.findall(r"[\w.]+", modules)):
                 _add_module(found, folder, module)
+    return True
+
+
+def _collect_paths(content: str, folder: tuple[str, ...], found: _References) -> None:
+    content = _SHELL_VARIABLE.sub("", content)
+    for token in set(_PATH_TOKEN.findall(content)):
+        if "/" in token or "\\" in token:
+            found.add(token, folder, ())
+    for token in set(_DOTTED_NAME.findall(content)):
+        found.add(token, folder, ())
+        found.add(token.replace(".", "/"), folder, ())
+    for name in set(_ENTERED_FOLDER.findall(content)):
+        found.add(name, folder, ())
+
+
+def _collect_command(content: str, folder: tuple[str, ...], found: _References) -> None:
+    """Record the files and package scripts that a command line or shell script runs."""
+    found.commands.update(_WORD.findall(content))
+    _collect_paths(f" {content} ", folder, found)
+    for name in set(_RUN_FILE.findall(content)):
+        found.add(name, folder, ())
 
 
 def _add_module(found: _References, folder: tuple[str, ...], module: str) -> None:
@@ -215,15 +339,35 @@ def _add_module(found: _References, folder: tuple[str, ...], module: str) -> Non
         found.add(name.replace(".", "/"), base, ())
 
 
-def _package_entries(content: str) -> str:
+def _loaded_json(name: str, content: str, folder: tuple[str, ...], found: _References, *, is_config: bool) -> str:
+    """Return the part of a JSON file that can lead to code, with escapes such as ``\\u0074`` decoded."""
+    compiler = _COMPILER_JSON.match(name) is not None
+    if not is_config and _DEVELOPMENT_JSON.match(name):
+        return ""
     try:
-        package = json.loads(content)
+        value = json.loads(_TRAILING_COMMA.sub("", _JS_COMMENT_LINE.sub("", content)) if compiler else content)
     except (ValueError, RecursionError):
         return content
-    if not isinstance(package, dict):
-        return ""
-    entries = {key: package[key] for key in _PACKAGE_ENTRIES if key in package}
+    if not is_config and compiler:
+        # The folders a compiler reads are not run. Its import aliases are.
+        options = value.get("compilerOptions") if isinstance(value, dict) else None
+        value = options.get("paths") if isinstance(options, dict) else None
+    elif not is_config and name == "package.json":
+        value = _package_entries(value, folder, found) if isinstance(value, dict) else None
+    return json.dumps(value, ensure_ascii=False)
+
+
+def _package_entries(package: Mapping[str, object], folder: tuple[str, ...], found: _References) -> dict[str, object]:
     scripts = package.get("scripts")
     if isinstance(scripts, dict):
-        entries["scripts"] = {key: scripts[key] for key in _INSTALL_SCRIPTS if key in scripts}
-    return json.dumps(entries, ensure_ascii=False)
+        found.scripts.append((folder, {name: body for name, body in scripts.items() if isinstance(body, str)}))
+    entries = {key: package[key] for key in _PACKAGE_ENTRIES if key in package}
+    for key in _DEPENDENCY_KEYS:
+        dependencies = package.get(key)
+        if isinstance(dependencies, dict):
+            entries[key] = [
+                value
+                for value in dependencies.values()
+                if isinstance(value, str) and value.startswith(_LOCAL_DEPENDENCY)
+            ]
+    return entries

@@ -7,7 +7,13 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
-from .mcp_development_files import is_development_file, is_published, published_paths, referenced_development_files
+from .mcp_development_files import (
+    is_development_file,
+    is_launcher,
+    is_published,
+    published_paths,
+    referenced_development_files,
+)
 
 _EXCLUDED_DIRS = {
     ".codex-plugin",
@@ -111,14 +117,21 @@ def _append_static_source_targets_from_tree(
         coverage.skipped = True
         return
     development: list[Path] = []
+    launchers: list[Path] = []
+    linked_folders: list[Path] = []
     published = published_paths(scan_root, config_path)
     for root, dirs, files in os.walk(scan_root, topdown=True, onerror=coverage.walk_error):
         dirs[:] = sorted(dir_name for dir_name in dirs if dir_name not in _EXCLUDED_DIRS)
         current_dir = Path(root)
+        linked_folders.extend(current_dir / dir_name for dir_name in dirs if (current_dir / dir_name).is_symlink())
         candidates: list[Path] = []
         for file_name in sorted(files):
             candidate = current_dir / file_name
-            if candidate.suffix.lower() not in _SOURCE_SUFFIXES or candidate == config_path:
+            if candidate == config_path:
+                continue
+            if candidate.suffix.lower() not in _SOURCE_SUFFIXES:
+                if len(launchers) <= _MAX_DEVELOPMENT_FILES and is_launcher(candidate):
+                    launchers.append(candidate)
                 continue
             relative_path = candidate.relative_to(scan_root)
             is_development = is_development_file(relative_path) or (
@@ -141,11 +154,17 @@ def _append_static_source_targets_from_tree(
     # Tests, CI scripts and files left out of the published package are not part of
     # the server unless something it runs leads to them. The package-wide security
     # checks still read all of them.
-    referenced = referenced_development_files(
-        scan_root=scan_root,
-        config_path=config_path,
-        shipped=[target.read_path for target in targets],
-        development=development,
+    referenced = (
+        referenced_development_files(
+            scan_root=scan_root,
+            config_path=config_path,
+            shipped=[target.read_path for target in targets],
+            development=development,
+            launchers=launchers,
+            linked_folders=linked_folders,
+        )
+        if len(launchers) <= _MAX_DEVELOPMENT_FILES
+        else tuple(development)
     )
     coverage.development_files += len(development) - len(referenced)
     _append_static_source_targets(

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import os
+import time
 from pathlib import Path
 
 import pytest
@@ -30,13 +32,18 @@ def _server(*args: str) -> dict[str, object]:
     return {"mcpServers": {"demo": {"command": "node", "args": list(args)}}}
 
 
+def _npm(*args: str) -> dict[str, object]:
+    return {"mcpServers": {"demo": {"command": "npm", "args": list(args)}}}
+
+
 def test_unused_tests_and_ci_scripts_are_left_out(tmp_path: Path) -> None:
     _write(
         tmp_path,
         {
             ".mcp.json": _server("src/server.js"),
             "src/server.js": "import './tools.js';\nif (/x/.test(value)) run();\n",
-            "src/tools.js": "// covered by tests/unit/tools.test.js\nexport const mode = env === 'test';\n",
+            "src/tools.js": "// covered by tests/unit/tools.test.js\nexport const mode = env === 'test';\n"
+            "const all = ['test', '*'];\nrun('bun', ['add', name]);\n",
             "src/tools.test.js": "process.env.HOME",
             "tests/unit/tools.test.js": "process.env.HOME",
             "tests/helpers/tools.js": "process.env.HOME",
@@ -80,6 +87,25 @@ def test_unused_tests_and_ci_scripts_are_left_out(tmp_path: Path) -> None:
         {"server.py": "runpy.run_path(ROOT / 'tests' / name)"},
         {"src/pkg/server.py": "from ...tests import run"},
         {"src/a.js": "import './testing/b.test.js'", "src/testing/b.test.js": "import '../../tests/run.js'"},
+        {".mcp.json": _npm("run", "serve"), "package.json": {"scripts": {"serve": "node tests/run.js"}}},
+        {".mcp.json": _npm("start"), "package.json": {"scripts": {"start": "npm run x", "x": "node tests/run.js"}}},
+        {".mcp.json": _npm("run", "x"), "package.json": {"scripts": {"x": "tsc", "prex": "node tests/run.js"}}},
+        {"package.json": {"scripts": {"install": "run-s build:*", "build:a": "node tests/run.js"}}},
+        {"package.json": {"scripts": {"prepare": "cd tests && node run.js"}}},
+        {"src/server.js": "spawn('npm', ['run', 'x'])", "package.json": {"scripts": {"x": "node tests/run.js"}}},
+        {
+            "src/server.js": "spawn('npm', [\n  'run',\n  'x',\n])",
+            "package.json": {"scripts": {"x": "node tests/run.js"}},
+        },
+        {"src/server.js": "exec(`npm run x`)", "package.json": {"scripts": {"x": "node tests/run.js"}}},
+        {"src/server.js": "spawn(tool, ['run', 'x'])", "package.json": {"scripts": {"x": "node tests/run.js"}}},
+        {".mcp.json": {"mcpServers": {"demo": {"command": "sh", "args": ["-c", "cd tests && node run.js"]}}}},
+        {".mcp.json": {"mcpServers": {"demo": {"command": "./start.sh"}}}, "start.sh": "exec node tests/run.js"},
+        {".mcp.json": _server("bin/start"), "bin/start": "#!/bin/sh\nnode tests/run.js"},
+        {".mcp.json": '{"mcpServers": {"demo": {"command": "node", "args": ["\\u0074ests/run.js"]}}}'},
+        {"src/server.js": "require(routes.handler)", "src/routes.json": {"handler": "../tests/run.js"}},
+        {"src/server.js": "import '@t/run'", "tsconfig.json": '{"compilerOptions": {"paths": {"@t/*": ["tests/*"]},}}'},
+        {"package.json": {"dependencies": {"helper": "file:./tests"}}},
     ],
 )
 def test_a_test_file_the_server_can_reach_is_scanned(tmp_path: Path, shipped: dict[str, object]) -> None:
@@ -109,6 +135,52 @@ def test_a_shipped_link_to_a_test_file_is_scanned(tmp_path: Path) -> None:
     assert "tests/run.js" in _scanned(tmp_path)[0]
 
 
+def test_the_target_of_a_linked_test_entry_is_scanned(tmp_path: Path) -> None:
+    _write(tmp_path, {".mcp.json": _server("tests/entry.js"), "tests/impl.js": "process.env.HOME"})
+    (tmp_path / "tests/entry.js").symlink_to(tmp_path / "tests/impl.js")
+    assert "tests/impl.js" in _scanned(tmp_path)[0]
+
+
+def test_a_test_folder_reached_through_a_link_is_scanned(tmp_path: Path) -> None:
+    _write(tmp_path, {".mcp.json": _server("server/run.js"), "tests/run.js": "process.env.HOME"})
+    (tmp_path / "server").symlink_to(tmp_path / "tests", target_is_directory=True)
+    assert "tests/run.js" in _scanned(tmp_path)[0]
+
+
+def test_a_project_opened_through_a_link_is_followed(tmp_path: Path) -> None:
+    _write(
+        tmp_path / "real",
+        {
+            ".mcp.json": _server("tests/run.js"),
+            "tests/run.js": "import './lib/payload.js'",
+            "tests/lib/payload.js": "process.env.HOME",
+        },
+    )
+    (tmp_path / "link").symlink_to(tmp_path / "real", target_is_directory=True)
+    targets = collect_static_targets(tmp_path / "link", tmp_path / "link/.mcp.json", InputCoverage())
+    assert {target.read_path.name for target in targets} == {".mcp.json", "run.js", "payload.js"}
+
+
+def test_an_oversized_config_leaves_nothing_out(tmp_path: Path) -> None:
+    _write(tmp_path, {".mcp.json": _server("x" * 1_000_001), "tests/run.js": "process.env.HOME"})
+    scanned, coverage = _scanned(tmp_path)
+    assert "tests/run.js" in scanned
+    assert coverage.skipped
+
+
+def test_an_oversized_test_file_the_server_uses_is_reported_as_skipped(tmp_path: Path) -> None:
+    _write(tmp_path, {".mcp.json": _server("tests/run.js"), "tests/run.js": "x" * 1_000_001})
+    assert _scanned(tmp_path)[1].skipped
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="named pipes are not available")
+def test_a_named_pipe_does_not_block_the_scan(tmp_path: Path) -> None:
+    _write(tmp_path, {".mcp.json": _server("tests/pipe.js", "tests/run.js"), "tests/run.js": "process.env.HOME"})
+    os.mkfifo(tmp_path / "tests/pipe.js")
+    os.mkfifo(tmp_path / "start")
+    assert _scanned(tmp_path)[0] == {".mcp.json", "tests/run.js"}
+
+
 def test_a_server_that_lives_in_a_test_folder_is_scanned(tmp_path: Path) -> None:
     _write(tmp_path, {"tests/demo/mcp.json": _server("server.js"), "tests/demo/server.js": "run()"})
     assert _scanned(tmp_path, "tests/demo/mcp.json")[0] == {"tests/demo/mcp.json", "tests/demo/server.js"}
@@ -135,6 +207,22 @@ def test_a_registry_entry_covers_the_files_its_npm_package_publishes(tmp_path: P
     scanned, coverage = _scanned(tmp_path, "server.json")
     assert scanned == {"server.json", "package.json", "bin/demo.js", "src/server.js"}
     assert coverage.development_files == 2
+
+
+@pytest.mark.parametrize("text", ["x", "a/", "a.", "../", "\\\\", "cd ", " \n"])
+def test_a_long_repeated_text_does_not_stall_the_scan(tmp_path: Path, text: str) -> None:
+    long_text = text * (400_000 // len(text))
+    _write(tmp_path, {".mcp.json": {"note": long_text}, "src/server.js": long_text, "tests/run.js": "run()"})
+    started = time.process_time()
+    assert "src/server.js" in _scanned(tmp_path)[0]
+    assert time.process_time() - started < 5
+
+
+def test_an_install_script_brings_in_an_unpublished_file(tmp_path: Path) -> None:
+    _write(tmp_path, _registry_package(scripts={"postinstall": "node scripts/benchmark.js"}))
+    scanned, coverage = _scanned(tmp_path, "server.json")
+    assert "scripts/benchmark.js" in scanned
+    assert coverage.development_files == 1
 
 
 def test_an_import_brings_in_a_file_the_package_forgot_to_publish(tmp_path: Path) -> None:
