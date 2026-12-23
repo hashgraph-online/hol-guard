@@ -7,12 +7,12 @@ from __future__ import annotations
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Final, cast
 
-from codex_plugin_scanner.guard.runtime.command_activity_api_contract import (
+from codex_plugin_scanner.guard.store import GuardStore
+from scripts.ci.command_activity_api_oracle import (
     COMMAND_ACTIVITY_API_SCHEMA_VERSION,
     CommandActivityAnalyticsQuery,
     CommandActivityListQuery,
 )
-from codex_plugin_scanner.guard.store import GuardStore
 
 _MAX_TIMESTAMP: Final = "9999-12-31T23:59:59.999999+00:00"
 

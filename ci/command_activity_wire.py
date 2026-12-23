@@ -7,7 +7,7 @@ from __future__ import annotations
 from enum import Enum
 from typing import TYPE_CHECKING
 
-from codex_plugin_scanner.guard.runtime.command_activity_contract import (
+from scripts.ci.command_activity_oracle import (
     CommandActivity,
     CommandActivityEvidence,
     CorrelationHandle,
