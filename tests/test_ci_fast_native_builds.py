@@ -34,10 +34,11 @@ def test_the_shared_runtime_is_always_optimized() -> None:
 
 def test_an_unoptimized_build_never_reaches_a_cache() -> None:
     archive = load_ci_workflow()["jobs"]["native-runtime-test-archive"]["steps"]
-    for steps in (archive, composite_action_steps("ci-job-windows-native-tests")):
+    windows = composite_action_steps("ci-job-windows-native-tests")
+    for steps, cache in ((archive, "runtime-archive"), (windows, "executables")):
         saves = [step for step in steps if step.get("uses", "").startswith("actions/cache/save@")]
         assert len(saves) == 1
-        assert saves[0]["if"].endswith(TRUSTED_MAIN)
+        assert saves[0]["if"] == f"steps.{cache}.outputs.cache-hit != 'true' && {TRUSTED_MAIN}"
 
 
 def test_runtime_archive_optimizes_one_crate_at_a_time() -> None:
