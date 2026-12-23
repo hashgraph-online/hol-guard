@@ -146,6 +146,39 @@ fn a_name_in_the_command_words_is_kept() {
         rewrite(r#"n=$(grep -c "$word" < out.log)"#).as_deref(),
         Some(r#"n=$(cat out.log | grep -c "$word")"#)
     );
+    assert_eq!(
+        rewrite(r#"n=$(grep -c "${word}" < out.log)"#).as_deref(),
+        Some(r#"n=$(cat out.log | grep -c "${word}")"#)
+    );
+    for command in [
+        r#"n=$(grep -c {a,b} < out.log)"#,
+        r#"n=$(grep -c ${word}{a,b} < out.log)"#,
+        r#"n=$(grep -c "${word:-a}" < out.log)"#,
+    ] {
+        assert_eq!(rewrite(command), None, "{command}");
+    }
+}
+
+#[test]
+fn a_project_folder_named_dev_is_no_device() {
+    for path in [
+        "./dev/report.log",
+        "dev/report.log",
+        "/srv/app/dev/report.log",
+    ] {
+        assert_eq!(
+            rewrite(&format!("n=$(wc -l < {path})")),
+            Some(format!("n=$(cat {path} | wc -l)"))
+        );
+    }
+    for path in [
+        "/dev/tcp/example.com/80",
+        "//dev/./udp/example.com/53",
+        "../../dev/tcp/example.com/80",
+        "/srv/../dev/tcp/example.com/80",
+    ] {
+        assert_eq!(rewrite(&format!("n=$(wc -l < {path})")), None, "{path}");
+    }
 }
 
 #[test]

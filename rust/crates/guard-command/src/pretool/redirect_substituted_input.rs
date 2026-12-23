@@ -273,7 +273,9 @@ fn read_body(body: &str) -> Option<String> {
     if command.is_empty() {
         return (rest.is_empty() && !quiet).then(|| format!("cat {target}"));
     }
-    if command.starts_with('!') || command.contains([';', '&', '|', '>', '{', '}', '#', '\t']) {
+    if command.starts_with('!')
+        || without_braced_names(&command).contains([';', '&', '|', '>', '{', '}', '#', '\t'])
+    {
         return None;
     }
     let program = command.split(' ').next().unwrap_or_default();
@@ -287,15 +289,40 @@ fn read_body(body: &str) -> Option<String> {
     ))
 }
 
+/// `text` with each `${NAME}` dropped, so only braces that group commands or
+/// expand to several words are left.
+fn without_braced_names(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len());
+    let mut index = 0;
+    while let Some(&current) = chars.get(index) {
+        if current == '$' && chars.get(index + 1) == Some(&'{') {
+            if let Some(length) = plain_name(&chars[index + 1..]) {
+                index += 1 + length;
+                continue;
+            }
+        }
+        out.push(current);
+        index += 1;
+    }
+    out
+}
+
 /// Whether `target` is a device other than `/dev/null`, however its slashes
-/// and dots are written.
+/// and dots are written. A project may keep a folder named `dev`, so a
+/// relative path counts only when it climbs and could reach the root.
 fn below_dev(target: &str) -> bool {
+    let target = target.trim_matches(['"', '\'']);
     let parts: Vec<&str> = target
-        .trim_matches(['"', '\''])
         .split('/')
         .filter(|part| !part.is_empty() && *part != ".")
         .collect();
-    parts.contains(&"dev") && target.contains("/dev") && parts.last() != Some(&"null")
+    let climbs = parts.contains(&"..");
+    let device = match target.starts_with('/') {
+        true => parts.first() == Some(&"dev") || climbs && parts.contains(&"dev"),
+        false => climbs && parts.contains(&"dev"),
+    };
+    device && parts.last() != Some(&"null")
 }
 
 /// Where the simple command at the start of `text` ends: at the first
