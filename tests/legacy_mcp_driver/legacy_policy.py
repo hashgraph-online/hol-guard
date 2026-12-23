@@ -30,13 +30,13 @@ from codex_plugin_scanner.guard.native_context import (
     reset_context_digest_home,
 )
 from codex_plugin_scanner.guard.native_execution import _resident_request
-from codex_plugin_scanner.guard.native_mcp_tool_evidence import _arguments_dto
 from codex_plugin_scanner.guard.native_runtime import native_runtime_status
 from codex_plugin_scanner.guard.native_runtime_resilience import (
     native_record_resident_failure,
     native_record_resident_success,
 )
 from codex_plugin_scanner.guard.runtime.json_safe_copy import json_safe_copy
+from tests.legacy_mcp_driver.native_mcp_tool_evidence import _arguments_dto
 
 if TYPE_CHECKING:
     from codex_plugin_scanner.guard.config import GuardConfig

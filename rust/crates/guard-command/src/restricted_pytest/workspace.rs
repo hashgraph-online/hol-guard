@@ -298,8 +298,22 @@ fn runs_toolchain(text: &str, program: &str) -> bool {
 
 /// Words that stand where the program stands without being the program.
 const PROGRAM_PREFIXES: &[&str] = &[
-    "do", "then", "else", "elif", "!", "time", "command", "builtin", "nohup", "sudo", "env",
-    "exec", "nice", "ionice", "stdbuf",
+    "do",
+    "then",
+    "else",
+    "elif",
+    "!",
+    "time",
+    "command",
+    "builtin",
+    "nohup",
+    "sudo",
+    "env",
+    "exec",
+    "nice",
+    "ionice",
+    "stdbuf",
+    "caffeinate",
 ];
 
 /// `workspace_script_reads` for the Python sink, which compares a plan's read

@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from typing import Literal, cast
 
-from ..native_composio_role import composio_role_native
+from .native_composio_role import composio_role_native
 
 ComposioToolRole = Literal["discovery", "batch", "workbench", "connections", "unknown"]
 

@@ -410,22 +410,42 @@ def test_plain_remote_logins_match_only_the_login_rule(tmp_path: Path) -> None:
         assert {owned.match.rule.rule_id for owned in evaluation.matches} == {login}, command
 
 
-REMOTE_SAFE_COMMANDS: tuple[str, ...] = (
+# Commands that only report on the client. No rule named them, so they were sent to a
+# sandbox without a network or an agent, or held for review.
+CLIENT_STATUS_COMMANDS: tuple[str, ...] = (
     "ssh -G host.example uptime",
     "ssh -vG host.example uptime",
+    "ssh -Q cipher host.example uptime",
+    "ssh -O check host.example uptime",
+    "ssh -O check host.example",
+    "ssh-keygen -F host.example",
+    "ssh-keygen -lf ./key.pub",
+    "ssh-keyscan -T 5 host.example",
+    "ssh-add -l",
+    "ssh-add -L",
+)
+
+
+def test_client_status_commands_name_the_status_rule(tmp_path: Path) -> None:
+    status = "command.remote.ssh.client-status"
+    assert_reviewed_command_cases(
+        tuple((command, "SSH client status command", status) for command in CLIENT_STATUS_COMMANDS),
+        tmp_path,
+    )
+    for command in CLIENT_STATUS_COMMANDS:
+        evaluation = real_native_command_evaluation(command, cwd=tmp_path).evaluation
+        assert {owned.match.rule.rule_id for owned in evaluation.matches} == {status}, command
+
+
+REMOTE_SAFE_COMMANDS: tuple[str, ...] = (
     "ssh -vGoProxyCommand='sh -c id' host.example",
     "ssh -V",
     "ssh -V host.example uptime",
-    "ssh -Q cipher host.example uptime",
     "ssh -N host.example uptime",
-    "ssh -O check host.example uptime",
     "ssh -G -oProxyCommand='sh -c id' host.example",
-    "ssh -O check host.example",
     "ssh -oLocalCommand='sh -c id' host.example",
     "ssh -oPermitLocalCommand=no -oLocalCommand='sh -c id' host.example",
     "ssh-copy-id -n deploy@host.example",
-    "ssh-keygen -F host.example",
-    "ssh-add -l",
     "sshpass -V",
     "scp -h",
     "scp -vo StrictHostKeyChecking=no source",

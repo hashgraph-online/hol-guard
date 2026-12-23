@@ -1,4 +1,4 @@
-"""Typed client for the native MCP runtime-evidence owner; no Python evaluator.
+"""Test-only legacy client for the native MCP runtime-evidence owner; no Python evaluator.
 
 Rust owns the ``runtimeAction`` receipt record and the displayed command text
 of an MCP tool call. Python ships artifact/argument DTOs, binds the answer to
@@ -16,11 +16,11 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from .native_context import (
+from codex_plugin_scanner.guard.native_context import (
     _native_runtime_status_memo,
     _resolve_digest_home,
 )
-from .native_resident_decision import BoundCall, bound_resident_call
+from codex_plugin_scanner.guard.native_resident_decision import BoundCall, bound_resident_call
 
 _FEATURE = "mcp-runtime-evidence-v1"
 _REQUEST_SCHEMA = "guard-mcp-runtime-evidence-request.v1"
