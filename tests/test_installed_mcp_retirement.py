@@ -24,6 +24,7 @@ except ImportError:
 
 import codex_plugin_scanner
 from codex_plugin_scanner.cli import main
+from codex_plugin_scanner.guard import native_execution
 from codex_plugin_scanner.guard.cli import commands_mcp_relay_launch as launch
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 from codex_plugin_scanner.guard.mcp_discovery_client import DiscoveredHarnessMcpServer, discover_harness_mcp_servers
@@ -53,6 +54,12 @@ _RETIRED = (
     "native_mcp_extension_input",
     "native_mcp_tool_call_identity",
 )
+_RETIRED_RESIDENT_SESSION_CLIENT = (
+    "mcp_stdio_session_open_native",
+    "mcp_stdio_session_send_native",
+    "mcp_stdio_session_recv_native",
+    "mcp_stdio_session_close_native",
+)
 _PREVIOUS_SOURCE = "6da3cd22aa1d7bc0b2e8f20adedcea2c3c3355ce"
 _PRE_RELAY_SOURCE = "dce81d85485dbc0bb1d88847ffeb0f66db1436b2"
 
@@ -68,12 +75,14 @@ def _assert_installed_wheel() -> dict:
         for name in (
             "guard/cli/commands_mcp_relay_launch.py",
             "guard/cli/_commands_shared.py",
+            "guard/native_execution.py",
             "guard/contracts/data/extensions/native-command-program.v1.json",
         ):
             assert (package / name).read_bytes() == archive.read("codex_plugin_scanner/" + name)
         manifest = json.loads(archive.read("codex_plugin_scanner/_native/runtime-manifest.json"))
     for name in _RETIRED:
         assert importlib.util.find_spec(f"codex_plugin_scanner.guard.{name}") is None
+    assert not any(hasattr(native_execution, name) for name in _RETIRED_RESIDENT_SESSION_CLIENT)
     return manifest
 
 

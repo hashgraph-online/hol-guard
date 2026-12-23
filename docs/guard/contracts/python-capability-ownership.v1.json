@@ -2909,6 +2909,26 @@
     "rust/crates/guard-contracts/src/decision_lattice.rs",
     "rust/crates/guard-policy-snapshot/src/lib.rs"
    ]
+  },
+  {
+   "path": "src/codex_plugin_scanner/guard/native_execution.py",
+   "source_sha256": "7190d0bca51e74c2956acfa8d677430434c1a1ff1296dc45b0aa285a14430dab",
+   "forbidden_symbols": [
+    "_MCP_SESSION_ACCEPTED_STATUS",
+    "_MCP_STDIO_SESSION_FEATURE",
+    "_MCP_STDIO_SESSION_IO_SCHEMA",
+    "_MCP_STDIO_SESSION_OPEN_SCHEMA",
+    "_MCP_STDIO_SESSION_RESULT_SCHEMA",
+    "mcp_stdio_session_open_native",
+    "mcp_stdio_session_send_native",
+    "mcp_stdio_session_recv_native",
+    "mcp_stdio_session_close_native"
+   ],
+   "native_replacements": [
+    "rust/crates/guard-contracts/src/mcp_stdio_session.rs",
+    "rust/crates/guard-runtime/src/mcp_stdio_session_op.rs",
+    "rust/crates/guard-runtime/src/mcp_relay.rs"
+   ]
   }
  ]
 }
