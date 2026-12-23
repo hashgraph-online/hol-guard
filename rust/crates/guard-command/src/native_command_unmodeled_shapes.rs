@@ -52,7 +52,7 @@ const PYTHON_UNBOUNDED: &[&str] = &[
 /// Python skips one at the start of the source, so it could hide the
 /// declaration or a statement from the checks here, and it is never printed
 /// text.
-fn python_reads_as_spelled(body: &[&str]) -> bool {
+pub(super) fn python_reads_as_spelled(body: &[&str]) -> bool {
     let cookie = body
         .iter()
         .flat_map(|row| row.split('\r'))
