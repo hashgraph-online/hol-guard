@@ -1,0 +1,3548 @@
+{
+  "extension": {
+    "action_classes": [
+      "agent-guard config rewrite",
+      "agent-guard agent permission hardening",
+      "agent-guard pre-commit hook removal",
+      "agent-guard pre-commit hook replacement"
+    ],
+    "aliases": [],
+    "conflicts": [],
+    "delegated_protection": null,
+    "dependencies": [],
+    "description": "Reviews agent-guard commands that change files: `fix --yes` rewrites agent and MCP configs, `harden` edits agent permission and ignore files, `hook uninstall` removes the secret-scanning pre-commit hook, and `hook install --force` replaces an existing hook. Read-only `scan`, `hook status`, `--help`, `--version` and `--dry-run` previews are not flagged.",
+    "ecosystem_ids": [
+      "agent-guard"
+    ],
+    "executables": [
+      "agent-guard"
+    ],
+    "extension_id": "command.agent-guard",
+    "homepage": "https://github.com/LostBee/agent-guard",
+    "icon": {
+      "background": "#0F172A",
+      "kind": "react-icon",
+      "name": "HiMiniCommandLine"
+    },
+    "license": "MIT",
+    "name": "agent-guard command protection",
+    "permissions": [
+      {
+        "action_classes": [
+          "agent-guard config rewrite"
+        ],
+        "baseline_floor": "review",
+        "configurable": true,
+        "conflicts": [],
+        "default_enabled": true,
+        "dependencies": [],
+        "deprecated": false,
+        "description": "Identifies `agent-guard fix --yes` (or `-y`), which rewrites `.claude/settings*.json` and MCP config files to remove or parameterize plaintext secrets it found. With `--global` it also rewrites user-level configs under the home directory; with `--no-backup` it skips the timestamped backup it otherwise writes first. Without `--yes`, agent-guard refuses to write in a non-interactive shell, so agent runs of plain `agent-guard fix` change nothing.",
+        "example_command": "agent-guard fix --yes",
+        "family": null,
+        "fixed_reason": null,
+        "implementation_version": "1.0.0",
+        "implied_permissions": [],
+        "introduced_version": "1.0.0",
+        "label": "agent-guard fix --yes",
+        "permission_id": "command.agent-guard.permission.fix-apply",
+        "replacement_permission_id": null,
+        "risk_tier": "medium",
+        "safer_guidance": [
+          "Run `agent-guard fix --dry-run` first; it prints every planned change and writes nothing.",
+          "Keep backups on (omit `--no-backup`) and avoid `--global` unless user-level configs need fixing."
+        ],
+        "typed_capabilities": []
+      },
+      {
+        "action_classes": [
+          "agent-guard agent permission hardening"
+        ],
+        "baseline_floor": "review",
+        "configurable": true,
+        "conflicts": [],
+        "default_enabled": true,
+        "dependencies": [],
+        "deprecated": false,
+        "description": "Identifies `agent-guard harden`, which edits agent permission and ignore files: it adds deny rules to `.claude/settings.json` and entries to `.cursorignore`, `.codeiumignore` and `.gitignore`. The changes only add restrictions and are idempotent, but they alter how coding agents may read files in the project.",
+        "example_command": "agent-guard harden --tools claude,cursor",
+        "family": null,
+        "fixed_reason": null,
+        "implementation_version": "1.0.0",
+        "implied_permissions": [],
+        "introduced_version": "1.0.0",
+        "label": "agent-guard harden",
+        "permission_id": "command.agent-guard.permission.harden",
+        "replacement_permission_id": null,
+        "risk_tier": "low",
+        "safer_guidance": [
+          "Run `agent-guard harden --dry-run` first to see each file and entry it would add."
+        ],
+        "typed_capabilities": []
+      },
+      {
+        "action_classes": [
+          "agent-guard pre-commit hook removal"
+        ],
+        "baseline_floor": "review",
+        "configurable": true,
+        "conflicts": [],
+        "default_enabled": true,
+        "dependencies": [],
+        "deprecated": false,
+        "description": "Identifies `agent-guard hook uninstall`, which removes the git pre-commit hook that blocks commits containing plaintext secrets. An agent running it turns off that check for every later commit in the repository.",
+        "example_command": "agent-guard hook uninstall",
+        "family": null,
+        "fixed_reason": null,
+        "implementation_version": "1.0.0",
+        "implied_permissions": [],
+        "introduced_version": "1.0.0",
+        "label": "agent-guard hook uninstall",
+        "permission_id": "command.agent-guard.permission.hook-uninstall",
+        "replacement_permission_id": null,
+        "risk_tier": "medium",
+        "safer_guidance": [
+          "Use `agent-guard hook status` to inspect the hook without changing it."
+        ],
+        "typed_capabilities": []
+      },
+      {
+        "action_classes": [
+          "agent-guard pre-commit hook replacement"
+        ],
+        "baseline_floor": "review",
+        "configurable": true,
+        "conflicts": [],
+        "default_enabled": true,
+        "dependencies": [],
+        "deprecated": false,
+        "description": "Identifies `agent-guard hook install --force`, which replaces an existing pre-commit hook that agent-guard cannot safely chain (Husky, non-shell, binary or exec hooks). The old hook is backed up under `.git/agent-guard-backups/` but stops running.",
+        "example_command": "agent-guard hook install --force",
+        "family": null,
+        "fixed_reason": null,
+        "implementation_version": "1.0.0",
+        "implied_permissions": [],
+        "introduced_version": "1.0.0",
+        "label": "agent-guard hook install --force",
+        "permission_id": "command.agent-guard.permission.hook-install-force",
+        "replacement_permission_id": null,
+        "risk_tier": "medium",
+        "safer_guidance": [
+          "Run `agent-guard hook install` without `--force`; it chains into a compatible existing hook and refuses otherwise.",
+          "Add `agent-guard scan --staged` to the existing hook by hand."
+        ],
+        "typed_capabilities": []
+      }
+    ],
+    "project_markers": [],
+    "publisher": {
+      "display_name": "LostBee",
+      "id": "community.agent-guard",
+      "url": "https://github.com/LostBee/agent-guard"
+    },
+    "reference_urls": [
+      "https://github.com/LostBee/agent-guard#readme"
+    ],
+    "required": false,
+    "risk_classes": [
+      "local_write",
+      "permission_change",
+      "policy_bypass"
+    ],
+    "rules": [
+      {
+        "action_classes": [
+          "agent-guard config rewrite"
+        ],
+        "default_mode": "review",
+        "description": "Identifies `agent-guard fix --yes` (or `-y`), which rewrites `.claude/settings*.json` and MCP config files to remove or parameterize plaintext secrets it found. With `--global` it also rewrites user-level configs under the home directory; with `--no-backup` it skips the timestamped backup it otherwise writes first. Without `--yes`, agent-guard refuses to write in a non-interactive shell, so agent runs of plain `agent-guard fix` change nothing.",
+        "family": null,
+        "matcher": {
+          "config": {},
+          "matchers": [
+            {
+              "config": {
+                "allow_leading_options": false,
+                "executables": [
+                  "agent-guard",
+                  "agent-guard.cmd",
+                  "agent-guard.exe"
+                ],
+                "fail_secure_unknown_options": true,
+                "forbidden_flags": [
+                  "--help",
+                  "-h"
+                ],
+                "interspersed_flags": [
+                  "--dry-run",
+                  "-y",
+                  "--no-backup",
+                  "--parameterize-allowlist",
+                  "--global",
+                  "-g",
+                  "--json",
+                  "--no-color"
+                ],
+                "interspersed_options_with_values": [],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [],
+                "options_with_values": [],
+                "required_flags": [
+                  "--yes"
+                ],
+                "required_flags_in_all_arguments": false,
+                "required_option_values": [],
+                "subcommands": [
+                  "fix"
+                ]
+              },
+              "op": "executable.v1"
+            },
+            {
+              "config": {
+                "allow_leading_options": true,
+                "executables": [
+                  "npx",
+                  "npx.cmd",
+                  "npx.exe",
+                  "bunx",
+                  "bunx.cmd",
+                  "bunx.exe",
+                  "pnpx",
+                  "pnpx.cmd",
+                  "pnpx.exe"
+                ],
+                "fail_secure_unknown_options": false,
+                "forbidden_flags": [
+                  "--help",
+                  "-h"
+                ],
+                "interspersed_flags": [
+                  "--dry-run",
+                  "--force",
+                  "--global",
+                  "--help",
+                  "--json",
+                  "--no",
+                  "--no-backup",
+                  "--no-color",
+                  "--no-install",
+                  "--package",
+                  "--parameterize-allowlist",
+                  "--silent",
+                  "--version",
+                  "-g",
+                  "-h",
+                  "-v",
+                  "-y"
+                ],
+                "interspersed_options_with_values": [
+                  "--cache",
+                  "--call",
+                  "--cwd",
+                  "--dir",
+                  "--filter",
+                  "--package",
+                  "--workspace",
+                  "-c",
+                  "-p",
+                  "-w"
+                ],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [
+                  "--cache",
+                  "--call",
+                  "--cwd",
+                  "--dir",
+                  "--filter",
+                  "--package",
+                  "--workspace",
+                  "-c",
+                  "-p",
+                  "-w"
+                ],
+                "options_with_values": [],
+                "paths": [
+                  [
+                    "@lostbee/agent-guard",
+                    "fix"
+                  ],
+                  [
+                    "@lostbee/agent-guard",
+                    "--",
+                    "fix"
+                  ],
+                  [
+                    "@lostbee/agent-guard@latest",
+                    "fix"
+                  ],
+                  [
+                    "@lostbee/agent-guard@latest",
+                    "--",
+                    "fix"
+                  ]
+                ],
+                "required_flags": [
+                  "--yes"
+                ],
+                "required_flags_in_all_arguments": false,
+                "required_option_values": []
+              },
+              "op": "executable-path-set.v1"
+            },
+            {
+              "config": {
+                "allow_leading_options": true,
+                "executables": [
+                  "pnpm",
+                  "pnpm.cmd",
+                  "pnpm.exe",
+                  "yarn",
+                  "yarn.cmd",
+                  "yarn.exe"
+                ],
+                "fail_secure_unknown_options": false,
+                "forbidden_flags": [
+                  "--help",
+                  "-h"
+                ],
+                "interspersed_flags": [
+                  "--dry-run",
+                  "--force",
+                  "--global",
+                  "--help",
+                  "--json",
+                  "--no",
+                  "--no-backup",
+                  "--no-color",
+                  "--no-install",
+                  "--package",
+                  "--parameterize-allowlist",
+                  "--silent",
+                  "--version",
+                  "-g",
+                  "-h",
+                  "-v",
+                  "-y"
+                ],
+                "interspersed_options_with_values": [
+                  "--cache",
+                  "--call",
+                  "--cwd",
+                  "--dir",
+                  "--filter",
+                  "--package",
+                  "--workspace",
+                  "-c",
+                  "-p",
+                  "-w"
+                ],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [
+                  "--cache",
+                  "--call",
+                  "--cwd",
+                  "--dir",
+                  "--filter",
+                  "--package",
+                  "--workspace",
+                  "-c",
+                  "-p",
+                  "-w"
+                ],
+                "options_with_values": [],
+                "paths": [
+                  [
+                    "dlx",
+                    "@lostbee/agent-guard",
+                    "fix"
+                  ],
+                  [
+                    "dlx",
+                    "@lostbee/agent-guard",
+                    "--",
+                    "fix"
+                  ],
+                  [
+                    "dlx",
+                    "@lostbee/agent-guard@latest",
+                    "fix"
+                  ],
+                  [
+                    "dlx",
+                    "@lostbee/agent-guard@latest",
+                    "--",
+                    "fix"
+                  ]
+                ],
+                "required_flags": [
+                  "--yes"
+                ],
+                "required_flags_in_all_arguments": false,
+                "required_option_values": []
+              },
+              "op": "executable-path-set.v1"
+            },
+            {
+              "config": {
+                "allow_leading_options": true,
+                "executables": [
+                  "npm",
+                  "npm.cmd",
+                  "npm.exe"
+                ],
+                "fail_secure_unknown_options": false,
+                "forbidden_flags": [
+                  "--help",
+                  "-h"
+                ],
+                "interspersed_flags": [
+                  "--dry-run",
+                  "--force",
+                  "--global",
+                  "--help",
+                  "--json",
+                  "--no",
+                  "--no-backup",
+                  "--no-color",
+                  "--no-install",
+                  "--package",
+                  "--parameterize-allowlist",
+                  "--silent",
+                  "--version",
+                  "-g",
+                  "-h",
+                  "-v",
+                  "-y"
+                ],
+                "interspersed_options_with_values": [
+                  "--cache",
+                  "--call",
+                  "--cwd",
+                  "--dir",
+                  "--filter",
+                  "--package",
+                  "--workspace",
+                  "-c",
+                  "-p",
+                  "-w"
+                ],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [
+                  "--cache",
+                  "--call",
+                  "--cwd",
+                  "--dir",
+                  "--filter",
+                  "--package",
+                  "--workspace",
+                  "-c",
+                  "-p",
+                  "-w"
+                ],
+                "options_with_values": [],
+                "paths": [
+                  [
+                    "exec",
+                    "@lostbee/agent-guard",
+                    "fix"
+                  ],
+                  [
+                    "exec",
+                    "@lostbee/agent-guard",
+                    "--",
+                    "fix"
+                  ],
+                  [
+                    "exec",
+                    "@lostbee/agent-guard@latest",
+                    "fix"
+                  ],
+                  [
+                    "exec",
+                    "@lostbee/agent-guard@latest",
+                    "--",
+                    "fix"
+                  ]
+                ],
+                "required_flags": [
+                  "--yes"
+                ],
+                "required_flags_in_all_arguments": false,
+                "required_option_values": []
+              },
+              "op": "executable-path-set.v1"
+            },
+            {
+              "config": {
+                "allow_leading_options": true,
+                "executables": [
+                  "npm",
+                  "npm.cmd",
+                  "npm.exe",
+                  "bun",
+                  "bun.cmd",
+                  "bun.exe"
+                ],
+                "fail_secure_unknown_options": false,
+                "forbidden_flags": [
+                  "--help",
+                  "-h"
+                ],
+                "interspersed_flags": [
+                  "--dry-run",
+                  "--force",
+                  "--global",
+                  "--help",
+                  "--json",
+                  "--no",
+                  "--no-backup",
+                  "--no-color",
+                  "--no-install",
+                  "--package",
+                  "--parameterize-allowlist",
+                  "--silent",
+                  "--version",
+                  "-g",
+                  "-h",
+                  "-v",
+                  "-y"
+                ],
+                "interspersed_options_with_values": [
+                  "--cache",
+                  "--call",
+                  "--cwd",
+                  "--dir",
+                  "--filter",
+                  "--package",
+                  "--workspace",
+                  "-c",
+                  "-p",
+                  "-w"
+                ],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [
+                  "--cache",
+                  "--call",
+                  "--cwd",
+                  "--dir",
+                  "--filter",
+                  "--package",
+                  "--workspace",
+                  "-c",
+                  "-p",
+                  "-w"
+                ],
+                "options_with_values": [],
+                "paths": [
+                  [
+                    "x",
+                    "@lostbee/agent-guard",
+                    "fix"
+                  ],
+                  [
+                    "x",
+                    "@lostbee/agent-guard",
+                    "--",
+                    "fix"
+                  ],
+                  [
+                    "x",
+                    "@lostbee/agent-guard@latest",
+                    "fix"
+                  ],
+                  [
+                    "x",
+                    "@lostbee/agent-guard@latest",
+                    "--",
+                    "fix"
+                  ]
+                ],
+                "required_flags": [
+                  "--yes"
+                ],
+                "required_flags_in_all_arguments": false,
+                "required_option_values": []
+              },
+              "op": "executable-path-set.v1"
+            },
+            {
+              "config": {
+                "allow_leading_options": false,
+                "executables": [
+                  "agent-guard",
+                  "agent-guard.cmd",
+                  "agent-guard.exe"
+                ],
+                "fail_secure_unknown_options": true,
+                "forbidden_flags": [
+                  "--help",
+                  "-h"
+                ],
+                "interspersed_flags": [
+                  "--dry-run",
+                  "--yes",
+                  "--no-backup",
+                  "--parameterize-allowlist",
+                  "--global",
+                  "-g",
+                  "--json",
+                  "--no-color"
+                ],
+                "interspersed_options_with_values": [],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [],
+                "options_with_values": [],
+                "required_flags": [
+                  "-y"
+                ],
+                "required_flags_in_all_arguments": false,
+                "required_option_values": [],
+                "subcommands": [
+                  "fix"
+                ]
+              },
+              "op": "executable.v1"
+            },
+            {
+              "config": {
+                "allow_leading_options": true,
+                "executables": [
+                  "npx",
+                  "npx.cmd",
+                  "npx.exe",
+                  "bunx",
+                  "bunx.cmd",
+                  "bunx.exe",
+                  "pnpx",
+                  "pnpx.cmd",
+                  "pnpx.exe"
+                ],
+                "fail_secure_unknown_options": false,
+                "forbidden_flags": [
+                  "--help",
+                  "-h"
+                ],
+                "interspersed_flags": [
+                  "--dry-run",
+                  "--force",
+                  "--global",
+                  "--help",
+                  "--json",
+                  "--no",
+                  "--no-backup",
+                  "--no-color",
+                  "--no-install",
+                  "--package",
+                  "--parameterize-allowlist",
+                  "--silent",
+                  "--version",
+                  "--yes",
+                  "-g",
+                  "-h",
+                  "-v"
+                ],
+                "interspersed_options_with_values": [
+                  "--cache",
+                  "--call",
+                  "--cwd",
+                  "--dir",
+                  "--filter",
+                  "--package",
+                  "--workspace",
+                  "-c",
+                  "-p",
+                  "-w"
+                ],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [
+                  "--cache",
+                  "--call",
+                  "--cwd",
+                  "--dir",
+                  "--filter",
+                  "--package",
+                  "--workspace",
+                  "-c",
+                  "-p",
+                  "-w"
+                ],
+                "options_with_values": [],
+                "paths": [
+                  [
+                    "@lostbee/agent-guard",
+                    "fix"
+                  ],
+                  [
+                    "@lostbee/agent-guard",
+                    "--",
+                    "fix"
+                  ],
+                  [
+                    "@lostbee/agent-guard@latest",
+                    "fix"
+                  ],
+                  [
+                    "@lostbee/agent-guard@latest",
+                    "--",
+                    "fix"
+                  ]
+                ],
+                "required_flags": [
+                  "-y"
+                ],
+                "required_flags_in_all_arguments": false,
+                "required_option_values": []
+              },
+              "op": "executable-path-set.v1"
+            },
+            {
+              "config": {
+                "allow_leading_options": true,
+                "executables": [
+                  "pnpm",
+                  "pnpm.cmd",
+                  "pnpm.exe",
+                  "yarn",
+                  "yarn.cmd",
+                  "yarn.exe"
+                ],
+                "fail_secure_unknown_options": false,
+                "forbidden_flags": [
+                  "--help",
+                  "-h"
+                ],
+                "interspersed_flags": [
+                  "--dry-run",
+                  "--force",
+                  "--global",
+                  "--help",
+                  "--json",
+                  "--no",
+                  "--no-backup",
+                  "--no-color",
+                  "--no-install",
+                  "--package",
+                  "--parameterize-allowlist",
+                  "--silent",
+                  "--version",
+                  "--yes",
+                  "-g",
+                  "-h",
+                  "-v"
+                ],
+                "interspersed_options_with_values": [
+                  "--cache",
+                  "--call",
+                  "--cwd",
+                  "--dir",
+                  "--filter",
+                  "--package",
+                  "--workspace",
+                  "-c",
+                  "-p",
+                  "-w"
+                ],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [
+                  "--cache",
+                  "--call",
+                  "--cwd",
+                  "--dir",
+                  "--filter",
+                  "--package",
+                  "--workspace",
+                  "-c",
+                  "-p",
+                  "-w"
+                ],
+                "options_with_values": [],
+                "paths": [
+                  [
+                    "dlx",
+                    "@lostbee/agent-guard",
+                    "fix"
+                  ],
+                  [
+                    "dlx",
+                    "@lostbee/agent-guard",
+                    "--",
+                    "fix"
+                  ],
+                  [
+                    "dlx",
+                    "@lostbee/agent-guard@latest",
+                    "fix"
+                  ],
+                  [
+                    "dlx",
+                    "@lostbee/agent-guard@latest",
+                    "--",
+                    "fix"
+                  ]
+                ],
+                "required_flags": [
+                  "-y"
+                ],
+                "required_flags_in_all_arguments": false,
+                "required_option_values": []
+              },
+              "op": "executable-path-set.v1"
+            },
+            {
+              "config": {
+                "allow_leading_options": true,
+                "executables": [
+                  "npm",
+                  "npm.cmd",
+                  "npm.exe"
+                ],
+                "fail_secure_unknown_options": false,
+                "forbidden_flags": [
+                  "--help",
+                  "-h"
+                ],
+                "interspersed_flags": [
+                  "--dry-run",
+                  "--force",
+                  "--global",
+                  "--help",
+                  "--json",
+                  "--no",
+                  "--no-backup",
+                  "--no-color",
+                  "--no-install",
+                  "--package",
+                  "--parameterize-allowlist",
+                  "--silent",
+                  "--version",
+                  "--yes",
+                  "-g",
+                  "-h",
+                  "-v"
+                ],
+                "interspersed_options_with_values": [
+                  "--cache",
+                  "--call",
+                  "--cwd",
+                  "--dir",
+                  "--filter",
+                  "--package",
+                  "--workspace",
+                  "-c",
+                  "-p",
+                  "-w"
+                ],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [
+                  "--cache",
+                  "--call",
+                  "--cwd",
+                  "--dir",
+                  "--filter",
+                  "--package",
+                  "--workspace",
+                  "-c",
+                  "-p",
+                  "-w"
+                ],
+                "options_with_values": [],
+                "paths": [
+                  [
+                    "exec",
+                    "@lostbee/agent-guard",
+                    "fix"
+                  ],
+                  [
+                    "exec",
+                    "@lostbee/agent-guard",
+                    "--",
+                    "fix"
+                  ],
+                  [
+                    "exec",
+                    "@lostbee/agent-guard@latest",
+                    "fix"
+                  ],
+                  [
+                    "exec",
+                    "@lostbee/agent-guard@latest",
+                    "--",
+                    "fix"
+                  ]
+                ],
+                "required_flags": [
+                  "-y"
+                ],
+                "required_flags_in_all_arguments": false,
+                "required_option_values": []
+              },
+              "op": "executable-path-set.v1"
+            },
+            {
+              "config": {
+                "allow_leading_options": true,
+                "executables": [
+                  "npm",
+                  "npm.cmd",
+                  "npm.exe",
+                  "bun",
+                  "bun.cmd",
+                  "bun.exe"
+                ],
+                "fail_secure_unknown_options": false,
+                "forbidden_flags": [
+                  "--help",
+                  "-h"
+                ],
+                "interspersed_flags": [
+                  "--dry-run",
+                  "--force",
+                  "--global",
+                  "--help",
+                  "--json",
+                  "--no",
+                  "--no-backup",
+                  "--no-color",
+                  "--no-install",
+                  "--package",
+                  "--parameterize-allowlist",
+                  "--silent",
+                  "--version",
+                  "--yes",
+                  "-g",
+                  "-h",
+                  "-v"
+                ],
+                "interspersed_options_with_values": [
+                  "--cache",
+                  "--call",
+                  "--cwd",
+                  "--dir",
+                  "--filter",
+                  "--package",
+                  "--workspace",
+                  "-c",
+                  "-p",
+                  "-w"
+                ],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [
+                  "--cache",
+                  "--call",
+                  "--cwd",
+                  "--dir",
+                  "--filter",
+                  "--package",
+                  "--workspace",
+                  "-c",
+                  "-p",
+                  "-w"
+                ],
+                "options_with_values": [],
+                "paths": [
+                  [
+                    "x",
+                    "@lostbee/agent-guard",
+                    "fix"
+                  ],
+                  [
+                    "x",
+                    "@lostbee/agent-guard",
+                    "--",
+                    "fix"
+                  ],
+                  [
+                    "x",
+                    "@lostbee/agent-guard@latest",
+                    "fix"
+                  ],
+                  [
+                    "x",
+                    "@lostbee/agent-guard@latest",
+                    "--",
+                    "fix"
+                  ]
+                ],
+                "required_flags": [
+                  "-y"
+                ],
+                "required_flags_in_all_arguments": false,
+                "required_option_values": []
+              },
+              "op": "executable-path-set.v1"
+            }
+          ],
+          "op": "any.v1"
+        },
+        "native_capability": null,
+        "permission_id": "command.agent-guard.permission.fix-apply",
+        "risk_classes": [
+          "local_write"
+        ],
+        "rule_id": "command.agent-guard.fix-apply",
+        "rule_version": "1.0.0",
+        "safe_variants": [
+          {
+            "matcher": {
+              "config": {},
+              "matchers": [
+                {
+                  "config": {
+                    "allow_leading_options": false,
+                    "executables": [
+                      "agent-guard",
+                      "agent-guard.cmd",
+                      "agent-guard.exe"
+                    ],
+                    "fail_secure_unknown_options": true,
+                    "forbidden_flags": [
+                      "--help",
+                      "-h"
+                    ],
+                    "interspersed_flags": [
+                      "-y",
+                      "--no-backup",
+                      "--parameterize-allowlist",
+                      "--global",
+                      "-g",
+                      "--json",
+                      "--no-color"
+                    ],
+                    "interspersed_options_with_values": [],
+                    "inverse_flag_pairs": [],
+                    "leading_options_with_values": [],
+                    "options_with_values": [],
+                    "required_flags": [
+                      "--yes",
+                      "--dry-run"
+                    ],
+                    "required_flags_in_all_arguments": false,
+                    "required_option_values": [],
+                    "subcommands": [
+                      "fix"
+                    ]
+                  },
+                  "op": "executable.v1"
+                },
+                {
+                  "config": {
+                    "allow_leading_options": true,
+                    "executables": [
+                      "npx",
+                      "npx.cmd",
+                      "npx.exe",
+                      "bunx",
+                      "bunx.cmd",
+                      "bunx.exe",
+                      "pnpx",
+                      "pnpx.cmd",
+                      "pnpx.exe"
+                    ],
+                    "fail_secure_unknown_options": false,
+                    "forbidden_flags": [
+                      "--help",
+                      "-h"
+                    ],
+                    "interspersed_flags": [
+                      "--force",
+                      "--global",
+                      "--help",
+                      "--json",
+                      "--no",
+                      "--no-backup",
+                      "--no-color",
+                      "--no-install",
+                      "--package",
+                      "--parameterize-allowlist",
+                      "--silent",
+                      "--version",
+                      "-g",
+                      "-h",
+                      "-v",
+                      "-y"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--cache",
+                      "--call",
+                      "--cwd",
+                      "--dir",
+                      "--filter",
+                      "--package",
+                      "--workspace",
+                      "-c",
+                      "-p",
+                      "-w"
+                    ],
+                    "inverse_flag_pairs": [],
+                    "leading_options_with_values": [
+                      "--cache",
+                      "--call",
+                      "--cwd",
+                      "--dir",
+                      "--filter",
+                      "--package",
+                      "--workspace",
+                      "-c",
+                      "-p",
+                      "-w"
+                    ],
+                    "options_with_values": [],
+                    "paths": [
+                      [
+                        "@lostbee/agent-guard",
+                        "fix"
+                      ],
+                      [
+                        "@lostbee/agent-guard",
+                        "--",
+                        "fix"
+                      ],
+                      [
+                        "@lostbee/agent-guard@latest",
+                        "fix"
+                      ],
+                      [
+                        "@lostbee/agent-guard@latest",
+                        "--",
+                        "fix"
+                      ]
+                    ],
+                    "required_flags": [
+                      "--yes",
+                      "--dry-run"
+                    ],
+                    "required_flags_in_all_arguments": false,
+                    "required_option_values": []
+                  },
+                  "op": "executable-path-set.v1"
+                },
+                {
+                  "config": {
+                    "allow_leading_options": true,
+                    "executables": [
+                      "pnpm",
+                      "pnpm.cmd",
+                      "pnpm.exe",
+                      "yarn",
+                      "yarn.cmd",
+                      "yarn.exe"
+                    ],
+                    "fail_secure_unknown_options": false,
+                    "forbidden_flags": [
+                      "--help",
+                      "-h"
+                    ],
+                    "interspersed_flags": [
+                      "--force",
+                      "--global",
+                      "--help",
+                      "--json",
+                      "--no",
+                      "--no-backup",
+                      "--no-color",
+                      "--no-install",
+                      "--package",
+                      "--parameterize-allowlist",
+                      "--silent",
+                      "--version",
+                      "-g",
+                      "-h",
+                      "-v",
+                      "-y"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--cache",
+                      "--call",
+                      "--cwd",
+                      "--dir",
+                      "--filter",
+                      "--package",
+                      "--workspace",
+                      "-c",
+                      "-p",
+                      "-w"
+                    ],
+                    "inverse_flag_pairs": [],
+                    "leading_options_with_values": [
+                      "--cache",
+                      "--call",
+                      "--cwd",
+                      "--dir",
+                      "--filter",
+                      "--package",
+                      "--workspace",
+                      "-c",
+                      "-p",
+                      "-w"
+                    ],
+                    "options_with_values": [],
+                    "paths": [
+                      [
+                        "dlx",
+                        "@lostbee/agent-guard",
+                        "fix"
+                      ],
+                      [
+                        "dlx",
+                        "@lostbee/agent-guard",
+                        "--",
+                        "fix"
+                      ],
+                      [
+                        "dlx",
+                        "@lostbee/agent-guard@latest",
+                        "fix"
+                      ],
+                      [
+                        "dlx",
+                        "@lostbee/agent-guard@latest",
+                        "--",
+                        "fix"
+                      ]
+                    ],
+                    "required_flags": [
+                      "--yes",
+                      "--dry-run"
+                    ],
+                    "required_flags_in_all_arguments": false,
+                    "required_option_values": []
+                  },
+                  "op": "executable-path-set.v1"
+                },
+                {
+                  "config": {
+                    "allow_leading_options": true,
+                    "executables": [
+                      "npm",
+                      "npm.cmd",
+                      "npm.exe"
+                    ],
+                    "fail_secure_unknown_options": false,
+                    "forbidden_flags": [
+                      "--help",
+                      "-h"
+                    ],
+                    "interspersed_flags": [
+                      "--force",
+                      "--global",
+                      "--help",
+                      "--json",
+                      "--no",
+                      "--no-backup",
+                      "--no-color",
+                      "--no-install",
+                      "--package",
+                      "--parameterize-allowlist",
+                      "--silent",
+                      "--version",
+                      "-g",
+                      "-h",
+                      "-v",
+                      "-y"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--cache",
+                      "--call",
+                      "--cwd",
+                      "--dir",
+                      "--filter",
+                      "--package",
+                      "--workspace",
+                      "-c",
+                      "-p",
+                      "-w"
+                    ],
+                    "inverse_flag_pairs": [],
+                    "leading_options_with_values": [
+                      "--cache",
+                      "--call",
+                      "--cwd",
+                      "--dir",
+                      "--filter",
+                      "--package",
+                      "--workspace",
+                      "-c",
+                      "-p",
+                      "-w"
+                    ],
+                    "options_with_values": [],
+                    "paths": [
+                      [
+                        "exec",
+                        "@lostbee/agent-guard",
+                        "fix"
+                      ],
+                      [
+                        "exec",
+                        "@lostbee/agent-guard",
+                        "--",
+                        "fix"
+                      ],
+                      [
+                        "exec",
+                        "@lostbee/agent-guard@latest",
+                        "fix"
+                      ],
+                      [
+                        "exec",
+                        "@lostbee/agent-guard@latest",
+                        "--",
+                        "fix"
+                      ]
+                    ],
+                    "required_flags": [
+                      "--yes",
+                      "--dry-run"
+                    ],
+                    "required_flags_in_all_arguments": false,
+                    "required_option_values": []
+                  },
+                  "op": "executable-path-set.v1"
+                },
+                {
+                  "config": {
+                    "allow_leading_options": true,
+                    "executables": [
+                      "npm",
+                      "npm.cmd",
+                      "npm.exe",
+                      "bun",
+                      "bun.cmd",
+                      "bun.exe"
+                    ],
+                    "fail_secure_unknown_options": false,
+                    "forbidden_flags": [
+                      "--help",
+                      "-h"
+                    ],
+                    "interspersed_flags": [
+                      "--force",
+                      "--global",
+                      "--help",
+                      "--json",
+                      "--no",
+                      "--no-backup",
+                      "--no-color",
+                      "--no-install",
+                      "--package",
+                      "--parameterize-allowlist",
+                      "--silent",
+                      "--version",
+                      "-g",
+                      "-h",
+                      "-v",
+                      "-y"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--cache",
+                      "--call",
+                      "--cwd",
+                      "--dir",
+                      "--filter",
+                      "--package",
+                      "--workspace",
+                      "-c",
+                      "-p",
+                      "-w"
+                    ],
+                    "inverse_flag_pairs": [],
+                    "leading_options_with_values": [
+                      "--cache",
+                      "--call",
+                      "--cwd",
+                      "--dir",
+                      "--filter",
+                      "--package",
+                      "--workspace",
+                      "-c",
+                      "-p",
+                      "-w"
+                    ],
+                    "options_with_values": [],
+                    "paths": [
+                      [
+                        "x",
+                        "@lostbee/agent-guard",
+                        "fix"
+                      ],
+                      [
+                        "x",
+                        "@lostbee/agent-guard",
+                        "--",
+                        "fix"
+                      ],
+                      [
+                        "x",
+                        "@lostbee/agent-guard@latest",
+                        "fix"
+                      ],
+                      [
+                        "x",
+                        "@lostbee/agent-guard@latest",
+                        "--",
+                        "fix"
+                      ]
+                    ],
+                    "required_flags": [
+                      "--yes",
+                      "--dry-run"
+                    ],
+                    "required_flags_in_all_arguments": false,
+                    "required_option_values": []
+                  },
+                  "op": "executable-path-set.v1"
+                },
+                {
+                  "config": {
+                    "allow_leading_options": false,
+                    "executables": [
+                      "agent-guard",
+                      "agent-guard.cmd",
+                      "agent-guard.exe"
+                    ],
+                    "fail_secure_unknown_options": true,
+                    "forbidden_flags": [
+                      "--help",
+                      "-h"
+                    ],
+                    "interspersed_flags": [
+                      "--yes",
+                      "--no-backup",
+                      "--parameterize-allowlist",
+                      "--global",
+                      "-g",
+                      "--json",
+                      "--no-color"
+                    ],
+                    "interspersed_options_with_values": [],
+                    "inverse_flag_pairs": [],
+                    "leading_options_with_values": [],
+                    "options_with_values": [],
+                    "required_flags": [
+                      "-y",
+                      "--dry-run"
+                    ],
+                    "required_flags_in_all_arguments": false,
+                    "required_option_values": [],
+                    "subcommands": [
+                      "fix"
+                    ]
+                  },
+                  "op": "executable.v1"
+                },
+                {
+                  "config": {
+                    "allow_leading_options": true,
+                    "executables": [
+                      "npx",
+                      "npx.cmd",
+                      "npx.exe",
+                      "bunx",
+                      "bunx.cmd",
+                      "bunx.exe",
+                      "pnpx",
+                      "pnpx.cmd",
+                      "pnpx.exe"
+                    ],
+                    "fail_secure_unknown_options": false,
+                    "forbidden_flags": [
+                      "--help",
+                      "-h"
+                    ],
+                    "interspersed_flags": [
+                      "--force",
+                      "--global",
+                      "--help",
+                      "--json",
+                      "--no",
+                      "--no-backup",
+                      "--no-color",
+                      "--no-install",
+                      "--package",
+                      "--parameterize-allowlist",
+                      "--silent",
+                      "--version",
+                      "--yes",
+                      "-g",
+                      "-h",
+                      "-v"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--cache",
+                      "--call",
+                      "--cwd",
+                      "--dir",
+                      "--filter",
+                      "--package",
+                      "--workspace",
+                      "-c",
+                      "-p",
+                      "-w"
+                    ],
+                    "inverse_flag_pairs": [],
+                    "leading_options_with_values": [
+                      "--cache",
+                      "--call",
+                      "--cwd",
+                      "--dir",
+                      "--filter",
+                      "--package",
+                      "--workspace",
+                      "-c",
+                      "-p",
+                      "-w"
+                    ],
+                    "options_with_values": [],
+                    "paths": [
+                      [
+                        "@lostbee/agent-guard",
+                        "fix"
+                      ],
+                      [
+                        "@lostbee/agent-guard",
+                        "--",
+                        "fix"
+                      ],
+                      [
+                        "@lostbee/agent-guard@latest",
+                        "fix"
+                      ],
+                      [
+                        "@lostbee/agent-guard@latest",
+                        "--",
+                        "fix"
+                      ]
+                    ],
+                    "required_flags": [
+                      "-y",
+                      "--dry-run"
+                    ],
+                    "required_flags_in_all_arguments": false,
+                    "required_option_values": []
+                  },
+                  "op": "executable-path-set.v1"
+                },
+                {
+                  "config": {
+                    "allow_leading_options": true,
+                    "executables": [
+                      "pnpm",
+                      "pnpm.cmd",
+                      "pnpm.exe",
+                      "yarn",
+                      "yarn.cmd",
+                      "yarn.exe"
+                    ],
+                    "fail_secure_unknown_options": false,
+                    "forbidden_flags": [
+                      "--help",
+                      "-h"
+                    ],
+                    "interspersed_flags": [
+                      "--force",
+                      "--global",
+                      "--help",
+                      "--json",
+                      "--no",
+                      "--no-backup",
+                      "--no-color",
+                      "--no-install",
+                      "--package",
+                      "--parameterize-allowlist",
+                      "--silent",
+                      "--version",
+                      "--yes",
+                      "-g",
+                      "-h",
+                      "-v"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--cache",
+                      "--call",
+                      "--cwd",
+                      "--dir",
+                      "--filter",
+                      "--package",
+                      "--workspace",
+                      "-c",
+                      "-p",
+                      "-w"
+                    ],
+                    "inverse_flag_pairs": [],
+                    "leading_options_with_values": [
+                      "--cache",
+                      "--call",
+                      "--cwd",
+                      "--dir",
+                      "--filter",
+                      "--package",
+                      "--workspace",
+                      "-c",
+                      "-p",
+                      "-w"
+                    ],
+                    "options_with_values": [],
+                    "paths": [
+                      [
+                        "dlx",
+                        "@lostbee/agent-guard",
+                        "fix"
+                      ],
+                      [
+                        "dlx",
+                        "@lostbee/agent-guard",
+                        "--",
+                        "fix"
+                      ],
+                      [
+                        "dlx",
+                        "@lostbee/agent-guard@latest",
+                        "fix"
+                      ],
+                      [
+                        "dlx",
+                        "@lostbee/agent-guard@latest",
+                        "--",
+                        "fix"
+                      ]
+                    ],
+                    "required_flags": [
+                      "-y",
+                      "--dry-run"
+                    ],
+                    "required_flags_in_all_arguments": false,
+                    "required_option_values": []
+                  },
+                  "op": "executable-path-set.v1"
+                },
+                {
+                  "config": {
+                    "allow_leading_options": true,
+                    "executables": [
+                      "npm",
+                      "npm.cmd",
+                      "npm.exe"
+                    ],
+                    "fail_secure_unknown_options": false,
+                    "forbidden_flags": [
+                      "--help",
+                      "-h"
+                    ],
+                    "interspersed_flags": [
+                      "--force",
+                      "--global",
+                      "--help",
+                      "--json",
+                      "--no",
+                      "--no-backup",
+                      "--no-color",
+                      "--no-install",
+                      "--package",
+                      "--parameterize-allowlist",
+                      "--silent",
+                      "--version",
+                      "--yes",
+                      "-g",
+                      "-h",
+                      "-v"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--cache",
+                      "--call",
+                      "--cwd",
+                      "--dir",
+                      "--filter",
+                      "--package",
+                      "--workspace",
+                      "-c",
+                      "-p",
+                      "-w"
+                    ],
+                    "inverse_flag_pairs": [],
+                    "leading_options_with_values": [
+                      "--cache",
+                      "--call",
+                      "--cwd",
+                      "--dir",
+                      "--filter",
+                      "--package",
+                      "--workspace",
+                      "-c",
+                      "-p",
+                      "-w"
+                    ],
+                    "options_with_values": [],
+                    "paths": [
+                      [
+                        "exec",
+                        "@lostbee/agent-guard",
+                        "fix"
+                      ],
+                      [
+                        "exec",
+                        "@lostbee/agent-guard",
+                        "--",
+                        "fix"
+                      ],
+                      [
+                        "exec",
+                        "@lostbee/agent-guard@latest",
+                        "fix"
+                      ],
+                      [
+                        "exec",
+                        "@lostbee/agent-guard@latest",
+                        "--",
+                        "fix"
+                      ]
+                    ],
+                    "required_flags": [
+                      "-y",
+                      "--dry-run"
+                    ],
+                    "required_flags_in_all_arguments": false,
+                    "required_option_values": []
+                  },
+                  "op": "executable-path-set.v1"
+                },
+                {
+                  "config": {
+                    "allow_leading_options": true,
+                    "executables": [
+                      "npm",
+                      "npm.cmd",
+                      "npm.exe",
+                      "bun",
+                      "bun.cmd",
+                      "bun.exe"
+                    ],
+                    "fail_secure_unknown_options": false,
+                    "forbidden_flags": [
+                      "--help",
+                      "-h"
+                    ],
+                    "interspersed_flags": [
+                      "--force",
+                      "--global",
+                      "--help",
+                      "--json",
+                      "--no",
+                      "--no-backup",
+                      "--no-color",
+                      "--no-install",
+                      "--package",
+                      "--parameterize-allowlist",
+                      "--silent",
+                      "--version",
+                      "--yes",
+                      "-g",
+                      "-h",
+                      "-v"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--cache",
+                      "--call",
+                      "--cwd",
+                      "--dir",
+                      "--filter",
+                      "--package",
+                      "--workspace",
+                      "-c",
+                      "-p",
+                      "-w"
+                    ],
+                    "inverse_flag_pairs": [],
+                    "leading_options_with_values": [
+                      "--cache",
+                      "--call",
+                      "--cwd",
+                      "--dir",
+                      "--filter",
+                      "--package",
+                      "--workspace",
+                      "-c",
+                      "-p",
+                      "-w"
+                    ],
+                    "options_with_values": [],
+                    "paths": [
+                      [
+                        "x",
+                        "@lostbee/agent-guard",
+                        "fix"
+                      ],
+                      [
+                        "x",
+                        "@lostbee/agent-guard",
+                        "--",
+                        "fix"
+                      ],
+                      [
+                        "x",
+                        "@lostbee/agent-guard@latest",
+                        "fix"
+                      ],
+                      [
+                        "x",
+                        "@lostbee/agent-guard@latest",
+                        "--",
+                        "fix"
+                      ]
+                    ],
+                    "required_flags": [
+                      "-y",
+                      "--dry-run"
+                    ],
+                    "required_flags_in_all_arguments": false,
+                    "required_option_values": []
+                  },
+                  "op": "executable-path-set.v1"
+                }
+              ],
+              "op": "any.v1"
+            },
+            "title": "Preview the fix with --dry-run",
+            "variant_id": "dry-run"
+          }
+        ],
+        "safer_alternatives": [
+          "Run `agent-guard fix --dry-run` first; it prints every planned change and writes nothing.",
+          "Keep backups on (omit `--no-backup`) and avoid `--global` unless user-level configs need fixing."
+        ],
+        "severity": "medium",
+        "title": "agent-guard fix --yes"
+      },
+      {
+        "action_classes": [
+          "agent-guard agent permission hardening"
+        ],
+        "default_mode": "review",
+        "description": "Identifies `agent-guard harden`, which edits agent permission and ignore files: it adds deny rules to `.claude/settings.json` and entries to `.cursorignore`, `.codeiumignore` and `.gitignore`. The changes only add restrictions and are idempotent, but they alter how coding agents may read files in the project.",
+        "family": null,
+        "matcher": {
+          "config": {},
+          "matchers": [
+            {
+              "config": {
+                "allow_leading_options": false,
+                "executables": [
+                  "agent-guard",
+                  "agent-guard.cmd",
+                  "agent-guard.exe"
+                ],
+                "fail_secure_unknown_options": true,
+                "forbidden_flags": [
+                  "--help",
+                  "-h"
+                ],
+                "interspersed_flags": [
+                  "--dry-run",
+                  "--strict",
+                  "--json",
+                  "--no-color"
+                ],
+                "interspersed_options_with_values": [],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [],
+                "options_with_values": [
+                  "--tools"
+                ],
+                "required_flags": [],
+                "required_flags_in_all_arguments": false,
+                "required_option_values": [],
+                "subcommands": [
+                  "harden"
+                ]
+              },
+              "op": "executable.v1"
+            },
+            {
+              "config": {
+                "allow_leading_options": true,
+                "executables": [
+                  "npx",
+                  "npx.cmd",
+                  "npx.exe",
+                  "bunx",
+                  "bunx.cmd",
+                  "bunx.exe",
+                  "pnpx",
+                  "pnpx.cmd",
+                  "pnpx.exe"
+                ],
+                "fail_secure_unknown_options": false,
+                "forbidden_flags": [
+                  "--help",
+                  "-h"
+                ],
+                "interspersed_flags": [
+                  "--dry-run",
+                  "--force",
+                  "--help",
+                  "--json",
+                  "--no",
+                  "--no-color",
+                  "--no-install",
+                  "--package",
+                  "--silent",
+                  "--strict",
+                  "--version",
+                  "--yes",
+                  "-h",
+                  "-v",
+                  "-y"
+                ],
+                "interspersed_options_with_values": [
+                  "--cache",
+                  "--call",
+                  "--cwd",
+                  "--dir",
+                  "--filter",
+                  "--package",
+                  "--tools",
+                  "--workspace",
+                  "-c",
+                  "-p",
+                  "-w"
+                ],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [
+                  "--cache",
+                  "--call",
+                  "--cwd",
+                  "--dir",
+                  "--filter",
+                  "--package",
+                  "--workspace",
+                  "-c",
+                  "-p",
+                  "-w"
+                ],
+                "options_with_values": [
+                  "--tools"
+                ],
+                "paths": [
+                  [
+                    "@lostbee/agent-guard",
+                    "harden"
+                  ],
+                  [
+                    "@lostbee/agent-guard",
+                    "--",
+                    "harden"
+                  ],
+                  [
+                    "@lostbee/agent-guard@latest",
+                    "harden"
+                  ],
+                  [
+                    "@lostbee/agent-guard@latest",
+                    "--",
+                    "harden"
+                  ]
+                ],
+                "required_flags": [],
+                "required_flags_in_all_arguments": false,
+                "required_option_values": []
+              },
+              "op": "executable-path-set.v1"
+            },
+            {
+              "config": {
+                "allow_leading_options": true,
+                "executables": [
+                  "pnpm",
+                  "pnpm.cmd",
+                  "pnpm.exe",
+                  "yarn",
+                  "yarn.cmd",
+                  "yarn.exe"
+                ],
+                "fail_secure_unknown_options": false,
+                "forbidden_flags": [
+                  "--help",
+                  "-h"
+                ],
+                "interspersed_flags": [
+                  "--dry-run",
+                  "--force",
+                  "--help",
+                  "--json",
+                  "--no",
+                  "--no-color",
+                  "--no-install",
+                  "--package",
+                  "--silent",
+                  "--strict",
+                  "--version",
+                  "--yes",
+                  "-h",
+                  "-v",
+                  "-y"
+                ],
+                "interspersed_options_with_values": [
+                  "--cache",
+                  "--call",
+                  "--cwd",
+                  "--dir",
+                  "--filter",
+                  "--package",
+                  "--tools",
+                  "--workspace",
+                  "-c",
+                  "-p",
+                  "-w"
+                ],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [
+                  "--cache",
+                  "--call",
+                  "--cwd",
+                  "--dir",
+                  "--filter",
+                  "--package",
+                  "--workspace",
+                  "-c",
+                  "-p",
+                  "-w"
+                ],
+                "options_with_values": [
+                  "--tools"
+                ],
+                "paths": [
+                  [
+                    "dlx",
+                    "@lostbee/agent-guard",
+                    "harden"
+                  ],
+                  [
+                    "dlx",
+                    "@lostbee/agent-guard",
+                    "--",
+                    "harden"
+                  ],
+                  [
+                    "dlx",
+                    "@lostbee/agent-guard@latest",
+                    "harden"
+                  ],
+                  [
+                    "dlx",
+                    "@lostbee/agent-guard@latest",
+                    "--",
+                    "harden"
+                  ]
+                ],
+                "required_flags": [],
+                "required_flags_in_all_arguments": false,
+                "required_option_values": []
+              },
+              "op": "executable-path-set.v1"
+            },
+            {
+              "config": {
+                "allow_leading_options": true,
+                "executables": [
+                  "npm",
+                  "npm.cmd",
+                  "npm.exe"
+                ],
+                "fail_secure_unknown_options": false,
+                "forbidden_flags": [
+                  "--help",
+                  "-h"
+                ],
+                "interspersed_flags": [
+                  "--dry-run",
+                  "--force",
+                  "--help",
+                  "--json",
+                  "--no",
+                  "--no-color",
+                  "--no-install",
+                  "--package",
+                  "--silent",
+                  "--strict",
+                  "--version",
+                  "--yes",
+                  "-h",
+                  "-v",
+                  "-y"
+                ],
+                "interspersed_options_with_values": [
+                  "--cache",
+                  "--call",
+                  "--cwd",
+                  "--dir",
+                  "--filter",
+                  "--package",
+                  "--tools",
+                  "--workspace",
+                  "-c",
+                  "-p",
+                  "-w"
+                ],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [
+                  "--cache",
+                  "--call",
+                  "--cwd",
+                  "--dir",
+                  "--filter",
+                  "--package",
+                  "--workspace",
+                  "-c",
+                  "-p",
+                  "-w"
+                ],
+                "options_with_values": [
+                  "--tools"
+                ],
+                "paths": [
+                  [
+                    "exec",
+                    "@lostbee/agent-guard",
+                    "harden"
+                  ],
+                  [
+                    "exec",
+                    "@lostbee/agent-guard",
+                    "--",
+                    "harden"
+                  ],
+                  [
+                    "exec",
+                    "@lostbee/agent-guard@latest",
+                    "harden"
+                  ],
+                  [
+                    "exec",
+                    "@lostbee/agent-guard@latest",
+                    "--",
+                    "harden"
+                  ]
+                ],
+                "required_flags": [],
+                "required_flags_in_all_arguments": false,
+                "required_option_values": []
+              },
+              "op": "executable-path-set.v1"
+            },
+            {
+              "config": {
+                "allow_leading_options": true,
+                "executables": [
+                  "npm",
+                  "npm.cmd",
+                  "npm.exe",
+                  "bun",
+                  "bun.cmd",
+                  "bun.exe"
+                ],
+                "fail_secure_unknown_options": false,
+                "forbidden_flags": [
+                  "--help",
+                  "-h"
+                ],
+                "interspersed_flags": [
+                  "--dry-run",
+                  "--force",
+                  "--help",
+                  "--json",
+                  "--no",
+                  "--no-color",
+                  "--no-install",
+                  "--package",
+                  "--silent",
+                  "--strict",
+                  "--version",
+                  "--yes",
+                  "-h",
+                  "-v",
+                  "-y"
+                ],
+                "interspersed_options_with_values": [
+                  "--cache",
+                  "--call",
+                  "--cwd",
+                  "--dir",
+                  "--filter",
+                  "--package",
+                  "--tools",
+                  "--workspace",
+                  "-c",
+                  "-p",
+                  "-w"
+                ],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [
+                  "--cache",
+                  "--call",
+                  "--cwd",
+                  "--dir",
+                  "--filter",
+                  "--package",
+                  "--workspace",
+                  "-c",
+                  "-p",
+                  "-w"
+                ],
+                "options_with_values": [
+                  "--tools"
+                ],
+                "paths": [
+                  [
+                    "x",
+                    "@lostbee/agent-guard",
+                    "harden"
+                  ],
+                  [
+                    "x",
+                    "@lostbee/agent-guard",
+                    "--",
+                    "harden"
+                  ],
+                  [
+                    "x",
+                    "@lostbee/agent-guard@latest",
+                    "harden"
+                  ],
+                  [
+                    "x",
+                    "@lostbee/agent-guard@latest",
+                    "--",
+                    "harden"
+                  ]
+                ],
+                "required_flags": [],
+                "required_flags_in_all_arguments": false,
+                "required_option_values": []
+              },
+              "op": "executable-path-set.v1"
+            }
+          ],
+          "op": "any.v1"
+        },
+        "native_capability": null,
+        "permission_id": "command.agent-guard.permission.harden",
+        "risk_classes": [
+          "local_write",
+          "permission_change"
+        ],
+        "rule_id": "command.agent-guard.harden",
+        "rule_version": "1.0.0",
+        "safe_variants": [
+          {
+            "matcher": {
+              "config": {},
+              "matchers": [
+                {
+                  "config": {
+                    "allow_leading_options": false,
+                    "executables": [
+                      "agent-guard",
+                      "agent-guard.cmd",
+                      "agent-guard.exe"
+                    ],
+                    "fail_secure_unknown_options": true,
+                    "forbidden_flags": [
+                      "--help",
+                      "-h"
+                    ],
+                    "interspersed_flags": [
+                      "--strict",
+                      "--json",
+                      "--no-color"
+                    ],
+                    "interspersed_options_with_values": [],
+                    "inverse_flag_pairs": [],
+                    "leading_options_with_values": [],
+                    "options_with_values": [
+                      "--tools"
+                    ],
+                    "required_flags": [
+                      "--dry-run"
+                    ],
+                    "required_flags_in_all_arguments": false,
+                    "required_option_values": [],
+                    "subcommands": [
+                      "harden"
+                    ]
+                  },
+                  "op": "executable.v1"
+                },
+                {
+                  "config": {
+                    "allow_leading_options": true,
+                    "executables": [
+                      "npx",
+                      "npx.cmd",
+                      "npx.exe",
+                      "bunx",
+                      "bunx.cmd",
+                      "bunx.exe",
+                      "pnpx",
+                      "pnpx.cmd",
+                      "pnpx.exe"
+                    ],
+                    "fail_secure_unknown_options": false,
+                    "forbidden_flags": [
+                      "--help",
+                      "-h"
+                    ],
+                    "interspersed_flags": [
+                      "--force",
+                      "--help",
+                      "--json",
+                      "--no",
+                      "--no-color",
+                      "--no-install",
+                      "--package",
+                      "--silent",
+                      "--strict",
+                      "--version",
+                      "--yes",
+                      "-h",
+                      "-v",
+                      "-y"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--cache",
+                      "--call",
+                      "--cwd",
+                      "--dir",
+                      "--filter",
+                      "--package",
+                      "--tools",
+                      "--workspace",
+                      "-c",
+                      "-p",
+                      "-w"
+                    ],
+                    "inverse_flag_pairs": [],
+                    "leading_options_with_values": [
+                      "--cache",
+                      "--call",
+                      "--cwd",
+                      "--dir",
+                      "--filter",
+                      "--package",
+                      "--workspace",
+                      "-c",
+                      "-p",
+                      "-w"
+                    ],
+                    "options_with_values": [
+                      "--tools"
+                    ],
+                    "paths": [
+                      [
+                        "@lostbee/agent-guard",
+                        "harden"
+                      ],
+                      [
+                        "@lostbee/agent-guard",
+                        "--",
+                        "harden"
+                      ],
+                      [
+                        "@lostbee/agent-guard@latest",
+                        "harden"
+                      ],
+                      [
+                        "@lostbee/agent-guard@latest",
+                        "--",
+                        "harden"
+                      ]
+                    ],
+                    "required_flags": [
+                      "--dry-run"
+                    ],
+                    "required_flags_in_all_arguments": false,
+                    "required_option_values": []
+                  },
+                  "op": "executable-path-set.v1"
+                },
+                {
+                  "config": {
+                    "allow_leading_options": true,
+                    "executables": [
+                      "pnpm",
+                      "pnpm.cmd",
+                      "pnpm.exe",
+                      "yarn",
+                      "yarn.cmd",
+                      "yarn.exe"
+                    ],
+                    "fail_secure_unknown_options": false,
+                    "forbidden_flags": [
+                      "--help",
+                      "-h"
+                    ],
+                    "interspersed_flags": [
+                      "--force",
+                      "--help",
+                      "--json",
+                      "--no",
+                      "--no-color",
+                      "--no-install",
+                      "--package",
+                      "--silent",
+                      "--strict",
+                      "--version",
+                      "--yes",
+                      "-h",
+                      "-v",
+                      "-y"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--cache",
+                      "--call",
+                      "--cwd",
+                      "--dir",
+                      "--filter",
+                      "--package",
+                      "--tools",
+                      "--workspace",
+                      "-c",
+                      "-p",
+                      "-w"
+                    ],
+                    "inverse_flag_pairs": [],
+                    "leading_options_with_values": [
+                      "--cache",
+                      "--call",
+                      "--cwd",
+                      "--dir",
+                      "--filter",
+                      "--package",
+                      "--workspace",
+                      "-c",
+                      "-p",
+                      "-w"
+                    ],
+                    "options_with_values": [
+                      "--tools"
+                    ],
+                    "paths": [
+                      [
+                        "dlx",
+                        "@lostbee/agent-guard",
+                        "harden"
+                      ],
+                      [
+                        "dlx",
+                        "@lostbee/agent-guard",
+                        "--",
+                        "harden"
+                      ],
+                      [
+                        "dlx",
+                        "@lostbee/agent-guard@latest",
+                        "harden"
+                      ],
+                      [
+                        "dlx",
+                        "@lostbee/agent-guard@latest",
+                        "--",
+                        "harden"
+                      ]
+                    ],
+                    "required_flags": [
+                      "--dry-run"
+                    ],
+                    "required_flags_in_all_arguments": false,
+                    "required_option_values": []
+                  },
+                  "op": "executable-path-set.v1"
+                },
+                {
+                  "config": {
+                    "allow_leading_options": true,
+                    "executables": [
+                      "npm",
+                      "npm.cmd",
+                      "npm.exe"
+                    ],
+                    "fail_secure_unknown_options": false,
+                    "forbidden_flags": [
+                      "--help",
+                      "-h"
+                    ],
+                    "interspersed_flags": [
+                      "--force",
+                      "--help",
+                      "--json",
+                      "--no",
+                      "--no-color",
+                      "--no-install",
+                      "--package",
+                      "--silent",
+                      "--strict",
+                      "--version",
+                      "--yes",
+                      "-h",
+                      "-v",
+                      "-y"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--cache",
+                      "--call",
+                      "--cwd",
+                      "--dir",
+                      "--filter",
+                      "--package",
+                      "--tools",
+                      "--workspace",
+                      "-c",
+                      "-p",
+                      "-w"
+                    ],
+                    "inverse_flag_pairs": [],
+                    "leading_options_with_values": [
+                      "--cache",
+                      "--call",
+                      "--cwd",
+                      "--dir",
+                      "--filter",
+                      "--package",
+                      "--workspace",
+                      "-c",
+                      "-p",
+                      "-w"
+                    ],
+                    "options_with_values": [
+                      "--tools"
+                    ],
+                    "paths": [
+                      [
+                        "exec",
+                        "@lostbee/agent-guard",
+                        "harden"
+                      ],
+                      [
+                        "exec",
+                        "@lostbee/agent-guard",
+                        "--",
+                        "harden"
+                      ],
+                      [
+                        "exec",
+                        "@lostbee/agent-guard@latest",
+                        "harden"
+                      ],
+                      [
+                        "exec",
+                        "@lostbee/agent-guard@latest",
+                        "--",
+                        "harden"
+                      ]
+                    ],
+                    "required_flags": [
+                      "--dry-run"
+                    ],
+                    "required_flags_in_all_arguments": false,
+                    "required_option_values": []
+                  },
+                  "op": "executable-path-set.v1"
+                },
+                {
+                  "config": {
+                    "allow_leading_options": true,
+                    "executables": [
+                      "npm",
+                      "npm.cmd",
+                      "npm.exe",
+                      "bun",
+                      "bun.cmd",
+                      "bun.exe"
+                    ],
+                    "fail_secure_unknown_options": false,
+                    "forbidden_flags": [
+                      "--help",
+                      "-h"
+                    ],
+                    "interspersed_flags": [
+                      "--force",
+                      "--help",
+                      "--json",
+                      "--no",
+                      "--no-color",
+                      "--no-install",
+                      "--package",
+                      "--silent",
+                      "--strict",
+                      "--version",
+                      "--yes",
+                      "-h",
+                      "-v",
+                      "-y"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--cache",
+                      "--call",
+                      "--cwd",
+                      "--dir",
+                      "--filter",
+                      "--package",
+                      "--tools",
+                      "--workspace",
+                      "-c",
+                      "-p",
+                      "-w"
+                    ],
+                    "inverse_flag_pairs": [],
+                    "leading_options_with_values": [
+                      "--cache",
+                      "--call",
+                      "--cwd",
+                      "--dir",
+                      "--filter",
+                      "--package",
+                      "--workspace",
+                      "-c",
+                      "-p",
+                      "-w"
+                    ],
+                    "options_with_values": [
+                      "--tools"
+                    ],
+                    "paths": [
+                      [
+                        "x",
+                        "@lostbee/agent-guard",
+                        "harden"
+                      ],
+                      [
+                        "x",
+                        "@lostbee/agent-guard",
+                        "--",
+                        "harden"
+                      ],
+                      [
+                        "x",
+                        "@lostbee/agent-guard@latest",
+                        "harden"
+                      ],
+                      [
+                        "x",
+                        "@lostbee/agent-guard@latest",
+                        "--",
+                        "harden"
+                      ]
+                    ],
+                    "required_flags": [
+                      "--dry-run"
+                    ],
+                    "required_flags_in_all_arguments": false,
+                    "required_option_values": []
+                  },
+                  "op": "executable-path-set.v1"
+                }
+              ],
+              "op": "any.v1"
+            },
+            "title": "Preview hardening with --dry-run",
+            "variant_id": "dry-run"
+          }
+        ],
+        "safer_alternatives": [
+          "Run `agent-guard harden --dry-run` first to see each file and entry it would add."
+        ],
+        "severity": "low",
+        "title": "agent-guard harden"
+      },
+      {
+        "action_classes": [
+          "agent-guard pre-commit hook removal"
+        ],
+        "default_mode": "review",
+        "description": "Identifies `agent-guard hook uninstall`, which removes the git pre-commit hook that blocks commits containing plaintext secrets. An agent running it turns off that check for every later commit in the repository.",
+        "family": null,
+        "matcher": {
+          "config": {},
+          "matchers": [
+            {
+              "config": {
+                "allow_leading_options": false,
+                "executables": [
+                  "agent-guard",
+                  "agent-guard.cmd",
+                  "agent-guard.exe"
+                ],
+                "fail_secure_unknown_options": true,
+                "forbidden_flags": [
+                  "--help",
+                  "-h"
+                ],
+                "interspersed_flags": [
+                  "--force",
+                  "--json",
+                  "--no-color"
+                ],
+                "interspersed_options_with_values": [],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [],
+                "options_with_values": [],
+                "required_flags": [],
+                "required_flags_in_all_arguments": false,
+                "required_option_values": [],
+                "subcommands": [
+                  "hook",
+                  "uninstall"
+                ]
+              },
+              "op": "executable.v1"
+            },
+            {
+              "config": {
+                "allow_leading_options": true,
+                "executables": [
+                  "npx",
+                  "npx.cmd",
+                  "npx.exe",
+                  "bunx",
+                  "bunx.cmd",
+                  "bunx.exe",
+                  "pnpx",
+                  "pnpx.cmd",
+                  "pnpx.exe"
+                ],
+                "fail_secure_unknown_options": false,
+                "forbidden_flags": [
+                  "--help",
+                  "-h"
+                ],
+                "interspersed_flags": [
+                  "--force",
+                  "--help",
+                  "--json",
+                  "--no",
+                  "--no-color",
+                  "--no-install",
+                  "--package",
+                  "--silent",
+                  "--version",
+                  "--yes",
+                  "-h",
+                  "-v",
+                  "-y"
+                ],
+                "interspersed_options_with_values": [
+                  "--cache",
+                  "--call",
+                  "--cwd",
+                  "--dir",
+                  "--filter",
+                  "--package",
+                  "--workspace",
+                  "-c",
+                  "-p",
+                  "-w"
+                ],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [
+                  "--cache",
+                  "--call",
+                  "--cwd",
+                  "--dir",
+                  "--filter",
+                  "--package",
+                  "--workspace",
+                  "-c",
+                  "-p",
+                  "-w"
+                ],
+                "options_with_values": [],
+                "paths": [
+                  [
+                    "@lostbee/agent-guard",
+                    "hook",
+                    "uninstall"
+                  ],
+                  [
+                    "@lostbee/agent-guard",
+                    "--",
+                    "hook",
+                    "uninstall"
+                  ],
+                  [
+                    "@lostbee/agent-guard@latest",
+                    "hook",
+                    "uninstall"
+                  ],
+                  [
+                    "@lostbee/agent-guard@latest",
+                    "--",
+                    "hook",
+                    "uninstall"
+                  ]
+                ],
+                "required_flags": [],
+                "required_flags_in_all_arguments": false,
+                "required_option_values": []
+              },
+              "op": "executable-path-set.v1"
+            },
+            {
+              "config": {
+                "allow_leading_options": true,
+                "executables": [
+                  "pnpm",
+                  "pnpm.cmd",
+                  "pnpm.exe",
+                  "yarn",
+                  "yarn.cmd",
+                  "yarn.exe"
+                ],
+                "fail_secure_unknown_options": false,
+                "forbidden_flags": [
+                  "--help",
+                  "-h"
+                ],
+                "interspersed_flags": [
+                  "--force",
+                  "--help",
+                  "--json",
+                  "--no",
+                  "--no-color",
+                  "--no-install",
+                  "--package",
+                  "--silent",
+                  "--version",
+                  "--yes",
+                  "-h",
+                  "-v",
+                  "-y"
+                ],
+                "interspersed_options_with_values": [
+                  "--cache",
+                  "--call",
+                  "--cwd",
+                  "--dir",
+                  "--filter",
+                  "--package",
+                  "--workspace",
+                  "-c",
+                  "-p",
+                  "-w"
+                ],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [
+                  "--cache",
+                  "--call",
+                  "--cwd",
+                  "--dir",
+                  "--filter",
+                  "--package",
+                  "--workspace",
+                  "-c",
+                  "-p",
+                  "-w"
+                ],
+                "options_with_values": [],
+                "paths": [
+                  [
+                    "dlx",
+                    "@lostbee/agent-guard",
+                    "hook",
+                    "uninstall"
+                  ],
+                  [
+                    "dlx",
+                    "@lostbee/agent-guard",
+                    "--",
+                    "hook",
+                    "uninstall"
+                  ],
+                  [
+                    "dlx",
+                    "@lostbee/agent-guard@latest",
+                    "hook",
+                    "uninstall"
+                  ],
+                  [
+                    "dlx",
+                    "@lostbee/agent-guard@latest",
+                    "--",
+                    "hook",
+                    "uninstall"
+                  ]
+                ],
+                "required_flags": [],
+                "required_flags_in_all_arguments": false,
+                "required_option_values": []
+              },
+              "op": "executable-path-set.v1"
+            },
+            {
+              "config": {
+                "allow_leading_options": true,
+                "executables": [
+                  "npm",
+                  "npm.cmd",
+                  "npm.exe"
+                ],
+                "fail_secure_unknown_options": false,
+                "forbidden_flags": [
+                  "--help",
+                  "-h"
+                ],
+                "interspersed_flags": [
+                  "--force",
+                  "--help",
+                  "--json",
+                  "--no",
+                  "--no-color",
+                  "--no-install",
+                  "--package",
+                  "--silent",
+                  "--version",
+                  "--yes",
+                  "-h",
+                  "-v",
+                  "-y"
+                ],
+                "interspersed_options_with_values": [
+                  "--cache",
+                  "--call",
+                  "--cwd",
+                  "--dir",
+                  "--filter",
+                  "--package",
+                  "--workspace",
+                  "-c",
+                  "-p",
+                  "-w"
+                ],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [
+                  "--cache",
+                  "--call",
+                  "--cwd",
+                  "--dir",
+                  "--filter",
+                  "--package",
+                  "--workspace",
+                  "-c",
+                  "-p",
+                  "-w"
+                ],
+                "options_with_values": [],
+                "paths": [
+                  [
+                    "exec",
+                    "@lostbee/agent-guard",
+                    "hook",
+                    "uninstall"
+                  ],
+                  [
+                    "exec",
+                    "@lostbee/agent-guard",
+                    "--",
+                    "hook",
+                    "uninstall"
+                  ],
+                  [
+                    "exec",
+                    "@lostbee/agent-guard@latest",
+                    "hook",
+                    "uninstall"
+                  ],
+                  [
+                    "exec",
+                    "@lostbee/agent-guard@latest",
+                    "--",
+                    "hook",
+                    "uninstall"
+                  ]
+                ],
+                "required_flags": [],
+                "required_flags_in_all_arguments": false,
+                "required_option_values": []
+              },
+              "op": "executable-path-set.v1"
+            },
+            {
+              "config": {
+                "allow_leading_options": true,
+                "executables": [
+                  "npm",
+                  "npm.cmd",
+                  "npm.exe",
+                  "bun",
+                  "bun.cmd",
+                  "bun.exe"
+                ],
+                "fail_secure_unknown_options": false,
+                "forbidden_flags": [
+                  "--help",
+                  "-h"
+                ],
+                "interspersed_flags": [
+                  "--force",
+                  "--help",
+                  "--json",
+                  "--no",
+                  "--no-color",
+                  "--no-install",
+                  "--package",
+                  "--silent",
+                  "--version",
+                  "--yes",
+                  "-h",
+                  "-v",
+                  "-y"
+                ],
+                "interspersed_options_with_values": [
+                  "--cache",
+                  "--call",
+                  "--cwd",
+                  "--dir",
+                  "--filter",
+                  "--package",
+                  "--workspace",
+                  "-c",
+                  "-p",
+                  "-w"
+                ],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [
+                  "--cache",
+                  "--call",
+                  "--cwd",
+                  "--dir",
+                  "--filter",
+                  "--package",
+                  "--workspace",
+                  "-c",
+                  "-p",
+                  "-w"
+                ],
+                "options_with_values": [],
+                "paths": [
+                  [
+                    "x",
+                    "@lostbee/agent-guard",
+                    "hook",
+                    "uninstall"
+                  ],
+                  [
+                    "x",
+                    "@lostbee/agent-guard",
+                    "--",
+                    "hook",
+                    "uninstall"
+                  ],
+                  [
+                    "x",
+                    "@lostbee/agent-guard@latest",
+                    "hook",
+                    "uninstall"
+                  ],
+                  [
+                    "x",
+                    "@lostbee/agent-guard@latest",
+                    "--",
+                    "hook",
+                    "uninstall"
+                  ]
+                ],
+                "required_flags": [],
+                "required_flags_in_all_arguments": false,
+                "required_option_values": []
+              },
+              "op": "executable-path-set.v1"
+            }
+          ],
+          "op": "any.v1"
+        },
+        "native_capability": null,
+        "permission_id": "command.agent-guard.permission.hook-uninstall",
+        "risk_classes": [
+          "policy_bypass"
+        ],
+        "rule_id": "command.agent-guard.hook-uninstall",
+        "rule_version": "1.0.0",
+        "safe_variants": [],
+        "safer_alternatives": [
+          "Use `agent-guard hook status` to inspect the hook without changing it."
+        ],
+        "severity": "medium",
+        "title": "agent-guard hook uninstall"
+      },
+      {
+        "action_classes": [
+          "agent-guard pre-commit hook replacement"
+        ],
+        "default_mode": "review",
+        "description": "Identifies `agent-guard hook install --force`, which replaces an existing pre-commit hook that agent-guard cannot safely chain (Husky, non-shell, binary or exec hooks). The old hook is backed up under `.git/agent-guard-backups/` but stops running.",
+        "family": null,
+        "matcher": {
+          "config": {},
+          "matchers": [
+            {
+              "config": {},
+              "matchers": [
+                {
+                  "config": {
+                    "allow_leading_options": false,
+                    "executables": [
+                      "agent-guard",
+                      "agent-guard.cmd",
+                      "agent-guard.exe"
+                    ],
+                    "fail_secure_unknown_options": true,
+                    "forbidden_flags": [
+                      "--help",
+                      "-h"
+                    ],
+                    "interspersed_flags": [
+                      "--json",
+                      "--no-color"
+                    ],
+                    "interspersed_options_with_values": [],
+                    "inverse_flag_pairs": [],
+                    "leading_options_with_values": [],
+                    "options_with_values": [],
+                    "required_flags": [
+                      "--force"
+                    ],
+                    "required_flags_in_all_arguments": false,
+                    "required_option_values": [],
+                    "subcommands": [
+                      "hook",
+                      "install"
+                    ]
+                  },
+                  "op": "executable.v1"
+                },
+                {
+                  "config": {
+                    "allow_leading_options": true,
+                    "executables": [
+                      "npx",
+                      "npx.cmd",
+                      "npx.exe",
+                      "bunx",
+                      "bunx.cmd",
+                      "bunx.exe",
+                      "pnpx",
+                      "pnpx.cmd",
+                      "pnpx.exe"
+                    ],
+                    "fail_secure_unknown_options": false,
+                    "forbidden_flags": [
+                      "--help",
+                      "-h"
+                    ],
+                    "interspersed_flags": [
+                      "--help",
+                      "--json",
+                      "--no",
+                      "--no-color",
+                      "--no-install",
+                      "--package",
+                      "--silent",
+                      "--version",
+                      "--yes",
+                      "-h",
+                      "-v",
+                      "-y"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--cache",
+                      "--call",
+                      "--cwd",
+                      "--dir",
+                      "--filter",
+                      "--package",
+                      "--workspace",
+                      "-c",
+                      "-p",
+                      "-w"
+                    ],
+                    "inverse_flag_pairs": [],
+                    "leading_options_with_values": [
+                      "--cache",
+                      "--call",
+                      "--cwd",
+                      "--dir",
+                      "--filter",
+                      "--package",
+                      "--workspace",
+                      "-c",
+                      "-p",
+                      "-w"
+                    ],
+                    "options_with_values": [],
+                    "paths": [
+                      [
+                        "@lostbee/agent-guard",
+                        "hook",
+                        "install"
+                      ],
+                      [
+                        "@lostbee/agent-guard",
+                        "--",
+                        "hook",
+                        "install"
+                      ],
+                      [
+                        "@lostbee/agent-guard@latest",
+                        "hook",
+                        "install"
+                      ],
+                      [
+                        "@lostbee/agent-guard@latest",
+                        "--",
+                        "hook",
+                        "install"
+                      ]
+                    ],
+                    "required_flags": [
+                      "--force"
+                    ],
+                    "required_flags_in_all_arguments": false,
+                    "required_option_values": []
+                  },
+                  "op": "executable-path-set.v1"
+                },
+                {
+                  "config": {
+                    "allow_leading_options": true,
+                    "executables": [
+                      "pnpm",
+                      "pnpm.cmd",
+                      "pnpm.exe",
+                      "yarn",
+                      "yarn.cmd",
+                      "yarn.exe"
+                    ],
+                    "fail_secure_unknown_options": false,
+                    "forbidden_flags": [
+                      "--help",
+                      "-h"
+                    ],
+                    "interspersed_flags": [
+                      "--help",
+                      "--json",
+                      "--no",
+                      "--no-color",
+                      "--no-install",
+                      "--package",
+                      "--silent",
+                      "--version",
+                      "--yes",
+                      "-h",
+                      "-v",
+                      "-y"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--cache",
+                      "--call",
+                      "--cwd",
+                      "--dir",
+                      "--filter",
+                      "--package",
+                      "--workspace",
+                      "-c",
+                      "-p",
+                      "-w"
+                    ],
+                    "inverse_flag_pairs": [],
+                    "leading_options_with_values": [
+                      "--cache",
+                      "--call",
+                      "--cwd",
+                      "--dir",
+                      "--filter",
+                      "--package",
+                      "--workspace",
+                      "-c",
+                      "-p",
+                      "-w"
+                    ],
+                    "options_with_values": [],
+                    "paths": [
+                      [
+                        "dlx",
+                        "@lostbee/agent-guard",
+                        "hook",
+                        "install"
+                      ],
+                      [
+                        "dlx",
+                        "@lostbee/agent-guard",
+                        "--",
+                        "hook",
+                        "install"
+                      ],
+                      [
+                        "dlx",
+                        "@lostbee/agent-guard@latest",
+                        "hook",
+                        "install"
+                      ],
+                      [
+                        "dlx",
+                        "@lostbee/agent-guard@latest",
+                        "--",
+                        "hook",
+                        "install"
+                      ]
+                    ],
+                    "required_flags": [
+                      "--force"
+                    ],
+                    "required_flags_in_all_arguments": false,
+                    "required_option_values": []
+                  },
+                  "op": "executable-path-set.v1"
+                },
+                {
+                  "config": {
+                    "allow_leading_options": true,
+                    "executables": [
+                      "npm",
+                      "npm.cmd",
+                      "npm.exe"
+                    ],
+                    "fail_secure_unknown_options": false,
+                    "forbidden_flags": [
+                      "--help",
+                      "-h"
+                    ],
+                    "interspersed_flags": [
+                      "--help",
+                      "--json",
+                      "--no",
+                      "--no-color",
+                      "--no-install",
+                      "--package",
+                      "--silent",
+                      "--version",
+                      "--yes",
+                      "-h",
+                      "-v",
+                      "-y"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--cache",
+                      "--call",
+                      "--cwd",
+                      "--dir",
+                      "--filter",
+                      "--package",
+                      "--workspace",
+                      "-c",
+                      "-p",
+                      "-w"
+                    ],
+                    "inverse_flag_pairs": [],
+                    "leading_options_with_values": [
+                      "--cache",
+                      "--call",
+                      "--cwd",
+                      "--dir",
+                      "--filter",
+                      "--package",
+                      "--workspace",
+                      "-c",
+                      "-p",
+                      "-w"
+                    ],
+                    "options_with_values": [],
+                    "paths": [
+                      [
+                        "exec",
+                        "@lostbee/agent-guard",
+                        "hook",
+                        "install"
+                      ],
+                      [
+                        "exec",
+                        "@lostbee/agent-guard",
+                        "--",
+                        "hook",
+                        "install"
+                      ],
+                      [
+                        "exec",
+                        "@lostbee/agent-guard@latest",
+                        "hook",
+                        "install"
+                      ],
+                      [
+                        "exec",
+                        "@lostbee/agent-guard@latest",
+                        "--",
+                        "hook",
+                        "install"
+                      ]
+                    ],
+                    "required_flags": [
+                      "--force"
+                    ],
+                    "required_flags_in_all_arguments": false,
+                    "required_option_values": []
+                  },
+                  "op": "executable-path-set.v1"
+                },
+                {
+                  "config": {
+                    "allow_leading_options": true,
+                    "executables": [
+                      "npm",
+                      "npm.cmd",
+                      "npm.exe",
+                      "bun",
+                      "bun.cmd",
+                      "bun.exe"
+                    ],
+                    "fail_secure_unknown_options": false,
+                    "forbidden_flags": [
+                      "--help",
+                      "-h"
+                    ],
+                    "interspersed_flags": [
+                      "--help",
+                      "--json",
+                      "--no",
+                      "--no-color",
+                      "--no-install",
+                      "--package",
+                      "--silent",
+                      "--version",
+                      "--yes",
+                      "-h",
+                      "-v",
+                      "-y"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--cache",
+                      "--call",
+                      "--cwd",
+                      "--dir",
+                      "--filter",
+                      "--package",
+                      "--workspace",
+                      "-c",
+                      "-p",
+                      "-w"
+                    ],
+                    "inverse_flag_pairs": [],
+                    "leading_options_with_values": [
+                      "--cache",
+                      "--call",
+                      "--cwd",
+                      "--dir",
+                      "--filter",
+                      "--package",
+                      "--workspace",
+                      "-c",
+                      "-p",
+                      "-w"
+                    ],
+                    "options_with_values": [],
+                    "paths": [
+                      [
+                        "x",
+                        "@lostbee/agent-guard",
+                        "hook",
+                        "install"
+                      ],
+                      [
+                        "x",
+                        "@lostbee/agent-guard",
+                        "--",
+                        "hook",
+                        "install"
+                      ],
+                      [
+                        "x",
+                        "@lostbee/agent-guard@latest",
+                        "hook",
+                        "install"
+                      ],
+                      [
+                        "x",
+                        "@lostbee/agent-guard@latest",
+                        "--",
+                        "hook",
+                        "install"
+                      ]
+                    ],
+                    "required_flags": [
+                      "--force"
+                    ],
+                    "required_flags_in_all_arguments": false,
+                    "required_option_values": []
+                  },
+                  "op": "executable-path-set.v1"
+                }
+              ],
+              "op": "any.v1"
+            },
+            {
+              "config": {
+                "allow_leading_options": false,
+                "executables": [
+                  "agent-guard",
+                  "agent-guard.cmd",
+                  "agent-guard.exe"
+                ],
+                "fail_secure_unknown_options": true,
+                "forbidden_flags": [
+                  "--help",
+                  "-h"
+                ],
+                "interspersed_flags": [
+                  "--json",
+                  "--no-color"
+                ],
+                "interspersed_options_with_values": [],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [],
+                "options_with_values": [],
+                "required_flags": [
+                  "--force"
+                ],
+                "required_flags_in_all_arguments": true,
+                "required_option_values": [],
+                "subcommands": [
+                  "hook",
+                  "install"
+                ]
+              },
+              "op": "executable.v1"
+            }
+          ],
+          "op": "any.v1"
+        },
+        "native_capability": null,
+        "permission_id": "command.agent-guard.permission.hook-install-force",
+        "risk_classes": [
+          "local_write"
+        ],
+        "rule_id": "command.agent-guard.hook-install-force",
+        "rule_version": "1.0.0",
+        "safe_variants": [],
+        "safer_alternatives": [
+          "Run `agent-guard hook install` without `--force`; it chains into a compatible existing hook and refuses otherwise.",
+          "Add `agent-guard scan --staged` to the existing hook by hand."
+        ],
+        "severity": "medium",
+        "title": "agent-guard hook install --force"
+      }
+    ],
+    "safer_alternatives": [
+      "Preview `fix` and `harden` with `--dry-run` before letting an agent apply them.",
+      "Keep the pre-commit hook installed; check it with `agent-guard hook status`."
+    ],
+    "source": "built-in",
+    "version": "1.0.0"
+  },
+  "schema": "guard.command-extension-source.v1"
+}
