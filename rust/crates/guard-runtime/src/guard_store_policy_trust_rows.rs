@@ -54,7 +54,9 @@ mod bundle_pages;
 pub(crate) fn handles(method: &str) -> bool {
     matches!(
         method,
-        "policy_bundle_trust_rows" | "policy_bundle_trust_page" | "record_review_verification_keyring"
+        "policy_bundle_trust_rows"
+            | "policy_bundle_trust_page"
+            | "record_review_verification_keyring"
     )
 }
 
@@ -146,8 +148,7 @@ fn unreadable_rows(connection: &Connection) -> StoreResult<Value> {
 /// The bundle, whether it was left out for size, and the stamp of its row
 /// (write time, stored byte length and full content digest) when it was.
 fn bundle_row(connection: &Connection, key: &str) -> StoreResult<(Value, bool, Value)> {
-    let Some(row) = bundle_pages::bounded_bundle_row(connection, key)?
-    else {
+    let Some(row) = bundle_pages::bounded_bundle_row(connection, key)? else {
         return Ok((Value::Null, false, Value::Null));
     };
     let encoded = text(&row, "payload_json");
