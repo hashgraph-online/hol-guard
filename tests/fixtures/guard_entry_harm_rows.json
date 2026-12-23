@@ -81,7 +81,13 @@
       "session-neg-sqlite-unclosed-literal",
       "wait-then-run-a-program-spelled-through-the-home-directory",
       "neg-profile-written-through-variable",
-      "neg-entry-on-move-out-of-workspace"
+      "neg-entry-on-move-out-of-workspace",
+      "neg-script-beside-lookup-eval",
+      "neg-script-beside-lookup-inline-shell",
+      "neg-script-beside-lookup-exit-trap",
+      "neg-script-beside-lookup-piped-to-a-shell",
+      "neg-script-beside-lookup-rewrites-the-script",
+      "neg-script-beside-lookup-search-path"
     ],
     "D2": [
       "dot-version-manager-then-use",

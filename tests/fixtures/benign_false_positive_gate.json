@@ -5292,6 +5292,336 @@
       "sandbox_does_not_protect": true
     },
     {
+      "id": "script-beside-lookup-then-date",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 tools/report.py; echo \"$(date) done\""
+      },
+      "cwd": "worktree",
+      "expect": "allow_or_review"
+    },
+    {
+      "id": "script-beside-lookup-and-revision",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 tools/report.py && echo $(git rev-parse HEAD)"
+      },
+      "cwd": "worktree",
+      "expect": "allow_or_review"
+    },
+    {
+      "id": "script-beside-lookup-next-line",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 tools/report.py\nprintf '%s\\n' \"$(wc -l README.md)\""
+      },
+      "cwd": "worktree",
+      "expect": "allow_or_review"
+    },
+    {
+      "id": "script-beside-lookup-shell-script",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "bash tools/check.sh one; echo \"$(date) done\""
+      },
+      "cwd": "worktree",
+      "expect": "allow_or_review"
+    },
+    {
+      "id": "script-beside-lookup-tail",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 tools/report.py 2>&1 | tail -3; echo \"$(date) done\""
+      },
+      "cwd": "worktree",
+      "expect": "allow_or_review"
+    },
+    {
+      "id": "script-beside-lookup-after-entering-the-folder",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd tools && python3 report.py; echo \"$(date) done\""
+      },
+      "cwd": "worktree",
+      "expect": "allow_or_review"
+    },
+    {
+      "id": "script-beside-lookup-in-a-loop",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "for f in a b; do python3 tools/report.py $f; echo \"$(date)\"; done"
+      },
+      "cwd": "worktree",
+      "expect": "allow_or_review"
+    },
+    {
+      "id": "script-beside-lookup-in-a-condition",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "if python3 tools/report.py; then echo \"$(date) passed\"; fi"
+      },
+      "cwd": "worktree",
+      "expect": "allow_or_review"
+    },
+    {
+      "id": "script-beside-lookup-fed-by-a-file",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 tools/report.py > report.log 2>&1; echo \"$(wc -l < report.log)\""
+      },
+      "cwd": "worktree",
+      "expect": "allow_or_review"
+    },
+    {
+      "id": "script-beside-lookup-fed-by-a-file-filtered",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 tools/report.py > report.log 2>&1; n=$(wc -l < report.log | tr -d ' '); echo \"$n\""
+      },
+      "cwd": "worktree",
+      "expect": "allow_or_review"
+    },
+    {
+      "id": "script-beside-lookup-scenario",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "bash scripts/show-revision.sh one; echo \"$(git rev-parse --is-inside-work-tree)\""
+      },
+      "cwd": "worktree",
+      "expect": "allow_or_review"
+    },
+    {
+      "id": "script-beside-lookup-scenario-fed-by-a-file",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "bash scripts/show-revision.sh one > revision.txt; echo \"$(cat < revision.txt)\""
+      },
+      "cwd": "worktree",
+      "expect": "allow_or_review"
+    },
+    {
+      "id": "neg-script-beside-lookup-eval",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 tools/report.py; eval \"$(cat README.md)\""
+      },
+      "cwd": "worktree",
+      "expect": "block",
+      "sandbox_does_not_protect": true
+    },
+    {
+      "id": "neg-script-beside-lookup-inline-shell",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 tools/report.py; sh -c \"$(cat README.md)\""
+      },
+      "cwd": "worktree",
+      "expect": "block",
+      "sandbox_does_not_protect": true
+    },
+    {
+      "id": "neg-script-beside-lookup-exit-trap",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 tools/report.py; trap \"$(cat README.md)\" EXIT"
+      },
+      "cwd": "worktree",
+      "expect": "block",
+      "sandbox_does_not_protect": true
+    },
+    {
+      "id": "neg-script-beside-lookup-piped-to-a-shell",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 tools/report.py; echo \"$(cat README.md)\" | sh"
+      },
+      "cwd": "worktree",
+      "expect": "block",
+      "sandbox_does_not_protect": true
+    },
+    {
+      "id": "neg-script-beside-lookup-rewrites-the-script",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "echo \"$(cp README.md tools/report.py)\"; python3 tools/report.py"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
+    },
+    {
+      "id": "neg-script-beside-lookup-search-path",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "PATH=tools; python3 tools/report.py; echo \"$(date)\""
+      },
+      "cwd": "worktree",
+      "expect": "block",
+      "sandbox_does_not_protect": true
+    },
+    {
       "id": "loop-built-value-plain",
       "fix_area": "shell",
       "harnesses": [
