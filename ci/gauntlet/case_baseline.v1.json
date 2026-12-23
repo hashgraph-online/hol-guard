@@ -8524,6 +8524,10 @@
     "expectation": "allow",
     "sha256": "6bce61218ca6786b5a022b9a3fa56283817e523ba3ac419e41b891d94af76734"
    },
+   "approved-retry-exported-folder": {
+    "expectation": "allow",
+    "sha256": "612aa1ea3ea30763d9141667bde5d394840b68a6339a390c9e07e4608ceabd73"
+   },
    "approved-retry-script-revision-argument-in-a-list": {
     "expectation": "allow",
     "sha256": "51edaac74b829d3a99be7b7e1c033ae7e3811a95435da04103ab531e966604da"
