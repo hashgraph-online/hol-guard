@@ -239,6 +239,7 @@ pub(crate) fn walk_in(
                 continue;
             };
             if name.starts_with('.') {
+                reading.hidden(&name);
                 continue;
             }
             let relative = if prefix.is_empty() {
@@ -249,7 +250,7 @@ pub(crate) fn walk_in(
             if ignored(&rules, &relative, kind.is_dir()) {
                 continue;
             }
-            reading.passed(&relative, kind.is_dir());
+            reading.passed(&entry.path(), &relative, kind.is_dir());
             if kind.is_dir() {
                 reading.complete &= depth < MAX_DEPTH;
                 if depth < MAX_DEPTH

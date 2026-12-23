@@ -80,3 +80,27 @@ fn a_kind_of_file_guard_does_not_read_may_be_a_test() {
         assert!(untested(&[SCHEMA, (path, "members\n")]), "{path}");
     }
 }
+
+/// The walk opens no hidden folder and searches no settings file, so what
+/// either says about tests is looked at on its own.
+#[test]
+fn hidden_and_settings_files_can_speak_of_tests() {
+    for path in [
+        ".tests/check.py",
+        "src/.spec/plan.py",
+        ".github/workflows/ci.yml",
+        ".gitlab-ci.yml",
+    ] {
+        assert!(!untested(&[SCHEMA, (path, "members\n")]), "{path}");
+    }
+    for path in [".gitignore", ".editorconfig", ".vscode/settings.json"] {
+        assert!(untested(&[SCHEMA, (path, "members\n")]), "{path}");
+    }
+    let runs = "[testenv]\ncommands = pytest check.py\n";
+    let big = "x".repeat(MAX_FILE_BYTES as usize);
+    for path in ["tox.ini", "sub/setup.cfg", "Dockerfile"] {
+        assert!(!untested(&[SCHEMA, (path, runs)]), "{path}");
+        assert!(!untested(&[SCHEMA, (path, &big)]), "{path}");
+        assert!(untested(&[SCHEMA, (path, "port = 8080\n")]), "{path}");
+    }
+}
