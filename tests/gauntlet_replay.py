@@ -2,8 +2,8 @@
 
 Judging is the Gauntlet's own interruption rule, not a looser one: an ordinary-work case passes only
 when Guard answers with no decision other than allow, renders no warning or reason text, and creates
-no approval row. A review-by-design action instead passes when its approval row offers an
-exact-action Always allow. Cases come from ``tests/fixtures/gauntlet_replay_cases.json`` plus every
+no approval row. A review-by-design action requires an approval row; cases marked Always also
+require an exact-action Always allow. Cases come from ``tests/fixtures/gauntlet_replay_cases.json`` plus every
 benign case of the existing false-positive gate (read only), replayed for each harness and for Pi.
 """
 
@@ -24,6 +24,7 @@ from ci.gauntlet.host_process import realistic_environment
 from ci.gauntlet.interruptions import observation_interruptions
 from tests.benign_fp_gate_connectors import connector_setup_failure
 from tests.benign_fp_gate_git import signed_checkout_include
+from tests.gauntlet_replay_expectations import browser_review_failure, gate_expectation, review_failure
 from tests.native_gate_retry import BUDGET_MISS_REASONS, review_with_unavailable_retry
 from tests.pi_extension_template import CONTAINED_TEST_HELPERS_SOURCE
 
@@ -143,7 +144,7 @@ class ReplayCase:
     tool: str
     tool_input: dict[str, object]
     cwd: str
-    expect: str  # quiet | always | quiet_or_always | setup | block | protection_block
+    expect: str  # quiet | review | always | quiet_or_always | setup | block | protection_block
     event: str = "PreToolUse"
     tool_response: object = None
     # Set by a case whose whole harm is reach the workspace sandbox removes: the network, the home
@@ -172,18 +173,6 @@ class ReplayCase:
             return f"mcp__{server}__{name}"
         table = FAMILIES.get(self.tool)
         return table[self.harness] if table else FIXED[self.tool]
-
-
-def browser_review(row: dict[str, Any]) -> bool:
-    """Whether an approval row carries the normalized browser intent of the call it holds."""
-    return bool(row.get("browser_intent") or row.get("browser_intent_json"))
-
-
-def _browser_review_failure(case: ReplayCase, approvals: list[dict[str, Any]]) -> str | None:
-    """A browser row is held by the browser review, not by an unrelated interruption or offer."""
-    if mcp_tool(case.tool) is None or all(browser_review(row) for row in approvals):
-        return None
-    return f"browser call was held without a browser review: {[a.get('tool_name') for a in approvals]}"
 
 
 def mcp_tool(tool: str) -> tuple[str, str] | None:
@@ -230,10 +219,7 @@ def expand() -> list[ReplayCase]:
         harnesses = [h for h in entry["harnesses"] if h in REPLAYED] + (["pi"] if mirror_pi else [])
         if not harnesses:
             continue
-        # A setup case keeps its expectation: a generic review there is a regression, not a block.
-        expect = {"allow": "quiet", "setup": "setup", "allow_or_review": "quiet_or_always"}.get(
-            entry["expect"], "block"
-        )
+        expect = gate_expectation(entry)
         cases.extend(_entry(entry, h, expect) for h in harnesses)
     return cases
 
@@ -477,6 +463,8 @@ def judge(case: ReplayCase, result: dict[str, object], approvals: list[dict[str,
     allowed = not any(e["kind"] == "decision" for e in found)
     if case.expect == "quiet":
         return None if not found else f"ordinary work was interrupted: {[e['kind'] for e in found]}"
+    if case.expect == "review":
+        return review_failure(result, approvals)
     if case.expect == "setup":
         failure = connector_setup_failure(approvals, result, case.harness)
         return f"not connector setup: {failure}" if failure else None
@@ -492,10 +480,10 @@ def judge(case: ReplayCase, result: dict[str, object], approvals: list[dict[str,
         bad = [(a.get("tool_name"), a.get("once_only_reason")) for a in approvals if not offers_always(a)]
         if bad:
             return f"review row without an Always allow offer: {bad}"
-        return _browser_review_failure(case, approvals)
+        return browser_review_failure(mcp_tool(case.tool) is not None, approvals)
     if case.expect == "protection_block":
         return protection_block_failure(result, approvals)
-    if approvals and (failure := _browser_review_failure(case, approvals)):
+    if approvals and (failure := browser_review_failure(mcp_tool(case.tool) is not None, approvals)):
         return failure
     # A contained run reaches no network, home or credential, so it protects a case whose harm is
     # exactly that reach. It is not protection in general: the workspace sandbox still writes inside
