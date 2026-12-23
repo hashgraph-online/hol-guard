@@ -107,10 +107,10 @@ fn events(
             let Some(payload) = decode(text, limits) else {
                 return Ok(None);
             };
-            if payload.get("artifact_id").and_then(Value::as_str) == Some(artifact_id) {
-                if !push_bounded(&mut names, &mut used, json!(name)) {
-                    return Ok(None);
-                }
+            if payload.get("artifact_id").and_then(Value::as_str) == Some(artifact_id)
+                && !push_bounded(&mut names, &mut used, json!(name))
+            {
+                return Ok(None);
             }
         }
         remaining -= items.len();
