@@ -97,6 +97,7 @@ runs:
         tests/test_unpublished_alpha_reservation.py \
         src/ \
         scripts/build_native_command_program.py \
+        scripts/ci/projection_receipt.py \
         scripts/ci/run_projection_shard.py \
         scripts/ci/build_pytest_shard_plan.py \
         scripts/ci/pytest_shard_resources.py \
@@ -106,6 +107,7 @@ runs:
         scripts/native_directory_inventory.py \
         scripts/native_projection_inventory.py \
         scripts/prepare_extension_directory.py \
+        tests/test_ci_projection_receipt.py \
         tests/test_ci_projection_shard.py \
         tests/test_native_projection_inventory.py \
         tests/test_native_projection_descriptor_destinations.py \
@@ -182,6 +184,7 @@ runs:
         tests/test_unpublished_alpha_reservation.py \
         src/ \
         scripts/build_native_command_program.py \
+        scripts/ci/projection_receipt.py \
         scripts/ci/run_projection_shard.py \
         scripts/ci/build_pytest_shard_plan.py \
         scripts/ci/pytest_shard_resources.py \
@@ -191,6 +194,7 @@ runs:
         scripts/native_directory_inventory.py \
         scripts/native_projection_inventory.py \
         scripts/prepare_extension_directory.py \
+        tests/test_ci_projection_receipt.py \
         tests/test_ci_projection_shard.py \
         tests/test_native_projection_inventory.py \
         tests/test_native_projection_descriptor_destinations.py \

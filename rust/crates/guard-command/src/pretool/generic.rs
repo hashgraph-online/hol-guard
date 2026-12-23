@@ -103,6 +103,8 @@ pub fn omp_bash_execution_directory(
 }
 #[path = "git_output_redirect.rs"]
 mod git_output_redirect;
+#[path = "looked_up_program.rs"]
+mod looked_up_program;
 #[cfg(all(test, unix))]
 #[path = "generic_omp_bash_cwd_tests.rs"]
 mod omp_bash_cwd_tests;
@@ -580,8 +582,11 @@ fn judged_in_directory(
             let restated = |payload: &Value| {
                 restated_input::rejudge(closed(payload), payload, context, closed)
             };
+            let named = |payload: &Value| {
+                looked_up_program::rejudge(restated(payload), payload, context, restated)
+            };
             // Last, so that no other reading relaxes what it holds.
-            deferred_text::rejudge(restated(payload), payload, context, restated)
+            deferred_text::rejudge(named(payload), payload, context, named)
         })
     });
     // Every route into the box ends here, contained entry included. Each

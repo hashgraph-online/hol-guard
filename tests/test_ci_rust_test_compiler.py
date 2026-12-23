@@ -13,6 +13,12 @@ import pytest
 from tests.support.ci_workflow import load_ci_workflow
 
 ROOT = Path(__file__).resolve().parents[1]
+PARALLEL = ["-Z", "threads=4"]
+
+
+@pytest.fixture(autouse=True)
+def _optimized_build(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("HOL_GUARD_CI_FAST_NATIVE", raising=False)
 
 
 @pytest.mark.skipif(os.name == "nt", reason="The compiler wrapper runs in Linux CI")
@@ -55,6 +61,83 @@ def test_compiler_wrapper_preserves_arguments(tmp_path: Path, arguments: list[st
         timeout=5,
     )
     assert json.loads(completed.stdout) == [*arguments, *extra]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="The compiler wrapper runs in Linux CI")
+@pytest.mark.parametrize(
+    ("crate", "kind", "extra"),
+    [
+        ("hol_guard_runtime", "bin", ["-C", "opt-level=0", "-C", "strip=symbols"]),
+        ("hol_guard_runtime", "lib", ["-C", "opt-level=0"]),
+        ("guard_command", "lib", ["-C", "opt-level=0"]),
+        ("guard_contracts", "lib", []),
+    ],
+)
+def test_pull_requests_leave_only_the_two_large_crates_unoptimized(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, crate: str, kind: str, extra: list[str]
+) -> None:
+    monkeypatch.setenv("HOL_GUARD_CI_FAST_NATIVE", "true")
+    arguments = ["--crate-name", crate, "--crate-type", kind, "src/lib.rs", "-C", "opt-level=1"]
+    launcher, received = _launcher(tmp_path, "rust_test_compiler.sh", arguments)
+    # main never caches the unoptimized crates, so they skip the compiler cache.
+    assert launcher == ("rustc" if extra else "sccache")
+    # Two runtime crates compile together, so extra threads there exhaust memory.
+    assert received == [*arguments, *extra, *(PARALLEL if crate == "guard_command" else [])]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="The compiler wrapper runs in Linux CI")
+@pytest.mark.parametrize("crate", ["hol_guard_runtime", "guard_command", "guard_contracts"])
+def test_pull_request_test_harnesses_use_parallel_type_checking_only_for_the_command_crate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, crate: str
+) -> None:
+    monkeypatch.setenv("HOL_GUARD_CI_FAST_NATIVE", "true")
+    arguments = ["--crate-name", crate, "src/lib.rs", "--test"]
+    harness = [*arguments, "-C", "opt-level=0", "-C", "link-arg=-fuse-ld=lld"]
+    assert _launcher(tmp_path, "rust_test_compiler.sh", arguments) == (
+        ("rustc", [*harness, *PARALLEL]) if crate == "guard_command" else ("sccache", harness)
+    )
+
+
+@pytest.mark.skipif(os.name == "nt", reason="The compiler wrapper runs in Linux CI")
+@pytest.mark.parametrize("fast", ["true", "false", ""])
+@pytest.mark.parametrize("crate", ["guard_command", "hol_guard_runtime", "guard_contracts", "guard_command_source"])
+def test_evaluator_build_bypasses_the_cache_only_for_the_large_pull_request_crates(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, crate: str, fast: str
+) -> None:
+    monkeypatch.setenv("HOL_GUARD_CI_FAST_NATIVE", fast)
+    arguments = ["--crate-name", crate, "--crate-type", "lib", "a file.rs", "-C", "opt-level=s"]
+    direct = fast == "true" and crate in {"guard_command", "hol_guard_runtime"}
+    assert _launcher(tmp_path, "native_evaluator_compiler.sh", arguments) == (
+        ("rustc", [*arguments, *PARALLEL]) if direct else ("sccache", arguments)
+    )
+
+
+@pytest.mark.skipif(os.name == "nt", reason="The compiler wrapper runs in Linux CI")
+def test_evaluator_wrapper_passes_compiler_queries_through(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("HOL_GUARD_CI_FAST_NATIVE", "true")
+    assert _launcher(tmp_path, "native_evaluator_compiler.sh", ["-vV"]) == ("sccache", ["-vV"])
+
+
+def _launcher(tmp_path: Path, script: str, arguments: list[str]) -> tuple[str, list[str]]:
+    """Run a wrapper and report which program compiled, and with what arguments."""
+    for name in ("rustc", "sccache"):
+        program = tmp_path / name
+        program.write_text(
+            f"#!{sys.executable}\nimport json, os, sys\n"
+            "print(json.dumps([os.path.basename(sys.argv[0]), sys.argv[1:]]))\n",
+            encoding="utf-8",
+        )
+        program.chmod(0o755)
+    completed = subprocess.run(
+        ["bash", str(ROOT / "scripts/ci" / script), str(tmp_path / "rustc"), *arguments],
+        env={**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}"},
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=5,
+    )
+    launcher, received = json.loads(completed.stdout)
+    return launcher, received[1:] if launcher == "sccache" else received
 
 
 @pytest.mark.skipif(os.name == "nt", reason="The compiler wrapper runs in Linux CI")
