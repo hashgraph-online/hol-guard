@@ -68,3 +68,15 @@ fn a_project_not_read_to_the_end_is_not_called_untested() {
     assert!(!walk(&root, &terms, &[], &[], Duration::ZERO).untested);
     assert!(!walk(&root, &[], &[], &[], Duration::from_secs(5)).untested);
 }
+
+/// The walk reads no Perl test and no script without an extension, so a
+/// project that has one is not known to be without tests.
+#[test]
+fn a_kind_of_file_guard_does_not_read_may_be_a_test() {
+    for path in ["t/basic.t", "check/members.bats", "bin/check", "members.pl"] {
+        assert!(!untested(&[SCHEMA, (path, "members\n")]), "{path}");
+    }
+    for path in ["go.mod", "prune.cron", "LICENSE", "assets/logo.png"] {
+        assert!(untested(&[SCHEMA, (path, "members\n")]), "{path}");
+    }
+}

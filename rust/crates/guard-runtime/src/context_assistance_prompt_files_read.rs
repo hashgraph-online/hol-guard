@@ -4,7 +4,9 @@
 //! named constant or test deep in it was never read.
 use super::finish::{finish, holds_word};
 use super::folder::covers;
-use super::{named_as, wanted_file, Seen, Walk, MAX_DEPTH, MAX_FILE_BYTES, SKIPPED_DIRS};
+use super::{
+    named_as, wanted_file, Seen, Walk, MAX_DEPTH, MAX_FILE_BYTES, SKIPPED_DIRS, TEXT_EXTENSIONS,
+};
 use crate::context_assistance_engine::prose;
 use crate::context_assistance_prompt_ignore::{extend, ignored, Chain};
 use crate::context_assistance_prompt_words::quoted;
@@ -27,6 +29,54 @@ const TASK_FILES: [&str; 4] = ["makefile", "gnumakefile", "justfile", "rakefile"
 /// Words that say a project has tests, wherever its code or settings hold one.
 const TEST_MENTIONS: [&str; 7] = [
     "test", "tests", "testing", "pytest", "unittest", "doctest", "spec",
+];
+
+/// Kinds of file the walk does not read and that hold no tests. Any other kind
+/// it does not know (`t/basic.t`, a script without an extension) could.
+const TESTLESS_KINDS: [&str; 32] = [
+    "avif",
+    "cfg",
+    "conf",
+    "cron",
+    "db",
+    "docx",
+    "example",
+    "gif",
+    "gz",
+    "ico",
+    "ini",
+    "jpeg",
+    "jpg",
+    "lock",
+    "log",
+    "map",
+    "mod",
+    "mp3",
+    "mp4",
+    "otf",
+    "pdf",
+    "png",
+    "properties",
+    "service",
+    "sqlite",
+    "sum",
+    "ttf",
+    "webp",
+    "woff",
+    "woff2",
+    "xlsx",
+    "zip",
+];
+const TESTLESS_FILES: [&str; 9] = [
+    "authors",
+    "codeowners",
+    "copying",
+    "dockerfile",
+    "licence",
+    "license",
+    "notice",
+    "procfile",
+    "version",
 ];
 
 /// What the walk has read so far.
@@ -111,11 +161,12 @@ impl<'a> Reading<'a> {
     }
 
     /// Notes a file or folder the walk came to, whether or not it reads it.
-    pub(super) fn passed(&mut self, relative: &str) {
+    pub(super) fn passed(&mut self, relative: &str, folder: bool) {
         let path = relative.to_lowercase();
         let name = path.rsplit('/').next().unwrap_or(&path);
-        self.tested |=
-            ["test", "spec"].iter().any(|word| path.contains(word)) || TASK_FILES.contains(&name);
+        self.tested |= ["test", "spec"].iter().any(|word| path.contains(word))
+            || TASK_FILES.contains(&name)
+            || !folder && !known_kind(name);
     }
 
     /// Reads the plain file at `path`, already checked to be one the walk may
@@ -257,6 +308,14 @@ fn admitted(root: &Path, rules: &Chain, relative: &str) -> Option<fs::Metadata> 
         && !credential_named_path(Path::new(relative))
         && !ignored(&rules, relative, false))
     .then_some(metadata)
+}
+
+/// Whether the walk reads files of this kind, or knows that they hold no tests.
+fn known_kind(name: &str) -> bool {
+    match Path::new(name).extension().and_then(|kind| kind.to_str()) {
+        Some(kind) => TEXT_EXTENSIONS.contains(&kind) || TESTLESS_KINDS.contains(&kind),
+        None => TESTLESS_FILES.contains(&name),
+    }
 }
 
 #[cfg(test)]

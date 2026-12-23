@@ -249,7 +249,7 @@ pub(crate) fn walk_in(
             if ignored(&rules, &relative, kind.is_dir()) {
                 continue;
             }
-            reading.passed(&relative);
+            reading.passed(&relative, kind.is_dir());
             if kind.is_dir() {
                 reading.complete &= depth < MAX_DEPTH;
                 if depth < MAX_DEPTH
