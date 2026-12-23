@@ -1,4 +1,4 @@
-use super::{for_foreign_peer, materialize, CLIENT_SCHEMA};
+use super::{bash_envelope, for_foreign_peer, materialize, CLIENT_SCHEMA};
 use guard_contracts::{GuardHookEnvelopeV2, GUARD_HOOK_ENVELOPE_V2_SCHEMA};
 use serde_json::{json, Value};
 
@@ -120,4 +120,48 @@ fn a_foreign_peer_reviews_post_tool_without_evidence_it_cannot_acknowledge() {
     assert!(
         !request.record_receipt && !request.record_activity && !request.record_pre_tool_activity
     );
+}
+
+/// The sink reports the folder the tool named as its own, so the envelope has
+/// to say when that folder is not the session's.
+#[test]
+fn a_bash_call_that_named_a_folder_says_the_session_folder_is_unknown() {
+    let request = |folders: &[(&str, Value)]| {
+        let mut payload = json!({"hook_event_name": "PreToolUse", "tool_name": "bash",
+            "tool_input": {"command": "git status --short"}});
+        for (container, folder) in folders {
+            payload[*container]["command"] = json!("git status --short");
+            payload[*container]["cwd"] = folder.clone();
+        }
+        bash_envelope(
+            &serde_json::to_vec(&json!({
+                "request_id": "fixture-edge", "harness": "omp", "cwd": "/example/project",
+                "home_dir": "/example", "guard_home": "/example/guard",
+                "execution_environment": {}, "snapshot": {"generation": 42},
+                "payload": payload,
+            }))
+            .unwrap(),
+        )
+        .unwrap()
+    };
+    let field = guard_command::pretool::git_session_directory::COMMAND_DIRECTORY_FIELD;
+    let folder = || json!("/example/project");
+    for folders in [
+        &[("tool_input", folder())][..],
+        &[("toolInput", folder())],
+        &[("arguments", folder())],
+        &[("toolInput", folder()), ("arguments", json!("/example"))],
+        &[("tool_input", Value::Null)],
+        &[("tool_input", folder()), ("toolInput", json!(7))],
+    ] {
+        let moved = request(folders);
+        let payload = &moved["raw_payload"];
+        assert_eq!(payload[field], json!(true), "{folders:?}");
+        assert_eq!(payload["cwd"], json!("/example/project"));
+        for container in ["tool_input", "toolInput", "arguments"] {
+            assert_eq!(payload[container].get("cwd"), None, "{folders:?}");
+        }
+    }
+    let stayed = request(&[]);
+    assert_eq!(stayed["raw_payload"].get(field), None);
 }

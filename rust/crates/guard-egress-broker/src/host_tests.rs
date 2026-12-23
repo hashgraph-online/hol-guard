@@ -152,6 +152,29 @@ fn internal_addresses_include_private_and_shared_ranges() {
 }
 
 #[test]
+fn loopback_private_and_link_local_addresses_are_internal_and_the_documentation_range_is_not() {
+    for text in [
+        "127.0.0.1",
+        "127.8.8.8",
+        "::1",
+        "::ffff:127.0.0.1",
+        "169.254.169.254",
+        "10.0.0.1",
+        "172.31.0.1",
+        "192.168.0.1",
+        "0.0.0.0",
+    ] {
+        let address: IpAddr = text.parse().unwrap();
+        assert!(is_internal_address(&address), "{text}");
+    }
+    // The scripted Gauntlet's stand-in answers here. The range gets no rule of its own.
+    for text in ["192.0.2.10", "198.51.100.10", "203.0.113.10"] {
+        let address: IpAddr = text.parse().unwrap();
+        assert!(!is_internal_address(&address), "{text}");
+    }
+}
+
+#[test]
 fn a_local_destination_keeps_an_explicit_ipv6_loopback() {
     let v4: IpAddr = Ipv4Addr::LOCALHOST.into();
     let v6: IpAddr = Ipv6Addr::LOCALHOST.into();

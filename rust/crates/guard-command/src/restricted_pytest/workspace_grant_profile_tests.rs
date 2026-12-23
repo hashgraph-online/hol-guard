@@ -1,4 +1,4 @@
-use super::super::workspace_grant::{loopback_any_port, GrantRules, GRANT_PROFILE};
+use super::super::workspace_grant::{loopback_any_port, GrantRules, GRANT_PROFILE, TCP_BIND_ONLY};
 use super::*;
 
 fn input(profile: &str, capabilities: &[&str]) -> Input {
@@ -27,6 +27,8 @@ fn loopback_network_reaches_only_localhost() {
         .lines()
         .filter(|line| line.contains("network"))
         .collect();
+    assert_eq!(network[0], TCP_BIND_ONLY);
+    let network = &network[1..];
     assert_eq!(network, loopback_any_port());
     assert!(network
         .iter()
@@ -44,10 +46,11 @@ fn loopback_network_reaches_only_localhost() {
 #[test]
 fn a_grant_without_loopback_keeps_the_network_closed() {
     let profile = macos_profile(&input(GRANT_PROFILE, &[])).unwrap();
-    assert!(
-        !profile.lines().any(|line| line.contains("network")),
-        "{profile}"
-    );
+    let network: Vec<&str> = profile
+        .lines()
+        .filter(|line| line.contains("network"))
+        .collect();
+    assert_eq!(network, [TCP_BIND_ONLY]);
     let base = macos_profile(&input(WORKSPACE_CONTAINED_PROFILE, &[])).unwrap();
     assert_eq!(profile, base, "an empty grant composes the base profile");
 }

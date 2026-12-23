@@ -83,6 +83,8 @@ FIXED = {
     "task_get": "TaskGet",
     "monitor": "Monitor",
     "edit": "edit",
+    # Claude Code's own edit, named as the benign gate's `_FIXED_TOOLS` names it.
+    "claude_edit": "Edit",
     "goal": "goal",
     # Claude desktop app tools; the case carries the app's `mcp_server` record.
     "claude_send_message": "mcp__ccd_session_mgmt__send_message",
@@ -157,6 +159,8 @@ class ReplayCase:
     source_ref: bool = False
     # The server record a Claude desktop app tool call carries.
     mcp_server: dict[str, object] | None = None
+    # Judged with contained entry on, as the benign gate judges the same row.
+    contained_entry: bool = False
 
     @property
     def tool_name(self) -> str:
@@ -196,6 +200,7 @@ def _entry(entry: dict[str, Any], harness: str, expect: str) -> ReplayCase:
         bool(entry.get("contained_ok", False)),
         bool(entry.get("source_ref", False)),
         entry.get("mcp_server"),
+        bool(entry.get("contained_entry", False)),
     )
 
 
@@ -213,6 +218,9 @@ def expand() -> list[ReplayCase]:
         # host offers it. A case it is the only allow route for would measure
         # the host rather than Guard where there is none.
         if entry.get("requires_sandbox") and sys.platform != "darwin":
+            continue
+        # A row about how Linux boxes read a workspace measures nothing elsewhere.
+        if entry.get("linux_only") and sys.platform != "linux":
             continue
         # Pi's read tool takes files; an entry that reads a folder says so and is not mirrored.
         mirror_pi = "omp" in entry["harnesses"] and entry["tool"] in PI_TOOLS and entry.get("mirror_pi", True)
