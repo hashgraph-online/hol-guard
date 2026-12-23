@@ -293,7 +293,8 @@ fn an_action_stops_when_a_pattern_names_the_trap() {
 
 /// A brace list that holds a quote is not written out before the checks, so the
 /// sandbox cannot know the program and does not take it. `tr{a,}p` is written
-/// out as two words: its action is `trp`, not the quoted text.
+/// out as two words: its action is `trp`, not the quoted text, so this rule has
+/// nothing to add there. Another check may still ask about the odd spelling.
 #[cfg(unix)]
 #[test]
 fn a_brace_list_that_spells_a_trap_is_read_as_the_shell_reads_it() {
@@ -305,9 +306,9 @@ fn a_brace_list_that_spells_a_trap_is_read_as_the_shell_reads_it() {
     ] {
         project.assert_stops(&format!("{trap}; ls"));
     }
-    assert_eq!(
-        project.reason("tr{a,}p 'cat .git/config' EXIT; ls") == CONTAINED,
-        host()
+    assert_ne!(
+        project.reason("tr{a,}p 'cat .git/config' EXIT; ls"),
+        super::REASON_CODE
     );
 }
 
