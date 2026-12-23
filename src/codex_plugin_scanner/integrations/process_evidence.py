@@ -23,6 +23,7 @@ LIMIT = 128 * 1024
 class ProcessEvidence:
     lines: set[int] = field(default_factory=set)
     masked: str = ""
+    export_line: int | None = None
 
 
 def _git_arguments(args: ast.expr) -> bool:
