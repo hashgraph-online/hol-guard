@@ -54,7 +54,7 @@ pub struct BrowserSignInFileV1 {
     /// Absent when the call leaves the file name to the driver.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<BrowserCardFileV1>,
-    /// Sites the file holds sign-in for, when Guard could read it before a load.
+    /// Optional historical site count. Preapproval cards never read the sign-in file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sites: Option<usize>,
 }

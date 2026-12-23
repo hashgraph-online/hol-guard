@@ -17,18 +17,38 @@ on:
       - 'rust/crates/guard-runtime/src/mcp_relay*.rs'
       - 'src/codex_plugin_scanner/guard/cli/commands_mcp_relay_launch.py'
       - 'tests/test_installed_mcp_retirement.py'
-      - 'src/codex_plugin_scanner/guard/native_guard_store.py'
       - 'src/codex_plugin_scanner/guard/store_policy.py'
       - 'rust/crates/guard-runtime/src/claim_reuse_binding_tests.rs'
       - 'rust/crates/guard-runtime/src/guard_store_policy_presence.rs'
-      - 'rust/crates/guard-runtime/src/guard_store_op_kind.rs'
-      - 'rust/crates/guard-runtime/src/resident_op_features.rs'
       - 'tests/test_guard_claim_evidence_binding.py'
       - 'tests/test_native_policy_claim_binding.py'
       - 'tests/test_installed_policy_claim_binding.py'
       - 'src/codex_plugin_scanner/guard/native_store_policy.py'
       - 'rust/crates/guard-runtime/src/claim_reuse_binding.rs'
+      - 'tests/test_store_policy_projection.py'
+      - 'tests/store_policy_projection_support.py'
+      - 'src/codex_plugin_scanner/guard/native_guard_store.py'
+      - 'src/codex_plugin_scanner/guard/store_policy_integrity_runtime.py'
+      - 'rust/crates/guard-runtime/src/guard_store_op_dispatch.rs'
+      - 'rust/crates/guard-runtime/src/guard_store_op_kind.rs'
+      - 'rust/crates/guard-runtime/src/resident_op_features.rs'
+      - 'tests/test_installed_policy_projection.py'
+      - 'src/codex_plugin_scanner/guard/store_policy_projection*.py'
+      - 'rust/crates/guard-runtime/src/guard_store_policy_projection*.rs'
       - 'tests/test_installed_daemon_lifecycle_scenario_retirement.py'
+      - 'tests/test_installed_command_activity_retirement.py'
+      - 'scripts/ci/command_activity*oracle.py'
+      - 'src/codex_plugin_scanner/guard/runtime/command_activity*contract.py'
+      - 'src/codex_plugin_scanner/guard/runtime/extension_evidence.py'
+      - 'tests/test_guard_command_activity_api_access.py'
+      - 'tests/test_guard_command_activity_privacy_access.py'
+      - 'tests/guard_command_activity_api_support.py'
+      - 'ci/command_activity_wire.py'
+      - 'rust/crates/guard-runtime/src/daemon_edge_dispatch.rs'
+      - 'rust/crates/guard-runtime/src/daemon_edge_reads_routes.rs'
+      - 'rust/crates/guard-runtime/src/daemon_edge_writes.rs'
+      - 'rust/crates/guard-runtime/src/daemon_edge_activity.rs'
+      - 'rust/crates/guard-runtime/src/guard_store_cmd_*.rs'
       - 'tests/daemon_lifecycle_scenario_client.py'
       - 'tests/test_native_daemon_lifecycle_transport.py'
       - 'tests/test_guard_daemon_slow_start.py'
@@ -162,8 +182,10 @@ jobs:
           previous_runtime=$("$prior" -I -c 'from codex_plugin_scanner.guard.native_runtime import native_runtime_status; s = native_runtime_status(); assert s.compatible and s.identity and s.manifest and s.manifest.source_sha == "6da3cd22aa1d7bc0b2e8f20adedcea2c3c3355ce"; print(s.identity.path)')
           export HOL_GUARD_MCP_INSTALLED_WHEEL="${wheels[0]}"
           HOL_GUARD_MCP_RUNTIME_KIND=current HOL_GUARD_NATIVE_BINARY="$current_runtime" "$installed" -m pytest -q tests/test_installed_mcp_retirement.py::test_installed_mcp_relay_uses_real_native_decisions --tb=short
+          HOL_GUARD_MCP_RUNTIME_KIND=current HOL_GUARD_NATIVE_BINARY="$current_runtime" "$installed" -m pytest -q tests/test_installed_policy_projection.py --tb=short
           HOL_GUARD_MCP_RUNTIME_KIND=current HOL_GUARD_NATIVE_BINARY="$current_runtime" "$installed" -m pytest -q tests/test_installed_policy_claim_binding.py --tb=short
           HOL_GUARD_MCP_RUNTIME_KIND=previous HOL_GUARD_NATIVE_BINARY="$previous_runtime" "$installed" -m pytest -q tests/test_installed_mcp_retirement.py::test_installed_mcp_relay_uses_real_native_decisions --tb=short
+          HOL_GUARD_MCP_RUNTIME_KIND=previous HOL_GUARD_NATIVE_BINARY="$previous_runtime" "$installed" -m pytest -q tests/test_installed_policy_projection.py --tb=short
           HOL_GUARD_MCP_RUNTIME_KIND=previous HOL_GUARD_NATIVE_BINARY="$previous_runtime" "$installed" -m pytest -q tests/test_installed_policy_claim_binding.py --tb=short
       - name: Prove installed macOS current daemon lifecycle scenario retirement
         shell: bash
@@ -185,6 +207,7 @@ jobs:
           export HOL_GUARD_LIFECYCLE_SCENARIO_EXPECTED_BINARY="$runtime"
           export HOL_GUARD_NATIVE_BINARY="$runtime"
           "$installed" -m pytest -q tests/test_installed_daemon_lifecycle_scenario_retirement.py --tb=short
+          "$installed" -m pytest -q tests/test_installed_command_activity_retirement.py --tb=short
       - name: Prove installed macOS prior stable daemon lifecycle scenario retirement
         shell: bash
         env:
@@ -205,3 +228,4 @@ jobs:
           export HOL_GUARD_LIFECYCLE_SCENARIO_EXPECTED_BINARY="$runtime"
           export HOL_GUARD_NATIVE_BINARY="$runtime"
           "$installed" -m pytest -q tests/test_installed_daemon_lifecycle_scenario_retirement.py --tb=short
+          "$installed" -m pytest -q tests/test_installed_command_activity_retirement.py --tb=short
