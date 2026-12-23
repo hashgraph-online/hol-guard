@@ -350,10 +350,11 @@ fn an_enabled_key_permission_hides_nothing_beside_it() {
     }
 }
 
-/// The shell still evaluates what the agent prints, so the start is held for
-/// approval even with the permission on. It used to be refused outright.
+/// An evaluated agent response is still arbitrary shell text. A lexical
+/// first command does not prove the identity of a previously configured
+/// executable, alias or function, or bind the bytes this shell will evaluate.
 #[test]
-fn an_evaluated_agent_start_is_held_for_approval() {
+fn an_evaluated_agent_start_keeps_the_raw_hard_refusal() {
     let unset = controls(json!([]));
     let enabled = controls(json!([permission("agent-session", "enabled")]));
     let disabled = controls(json!([permission("agent-session", "disabled")]));
@@ -361,11 +362,12 @@ fn an_evaluated_agent_start_is_held_for_approval() {
         "eval \"$(ssh-agent -s)\"",
         "eval $(ssh-agent)",
         "eval `ssh-agent`",
+        "eval \"$(ssh-agent -c)\"",
+        "eval \"$(ssh-agent -k)\"",
+        "# agent session\neval \"$(ssh-agent -s)\"",
     ] {
-        let (action, rules) = decide(&unset, command);
-        assert_eq!(action, "review", "{command}");
-        assert_eq!(rules, ["command.remote.ssh.agent-session"], "{command}");
-        assert_eq!(decide(&enabled, command).0, "review", "{command}");
+        assert_eq!(decide(&unset, command).0, "block", "{command}");
+        assert_eq!(decide(&enabled, command).0, "block", "{command}");
         assert_eq!(decide(&disabled, command).0, "block", "{command}");
     }
 }

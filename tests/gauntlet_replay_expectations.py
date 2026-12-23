@@ -23,7 +23,6 @@ SCOPED_REVIEW_CASES = frozenset(
         "shell-creates-a-login-key",
         "shell-prints-a-public-key",
         "shell-loads-a-login-key",
-        "shell-evaluates-a-key-agent-start",
         "shell-mounts-a-remote-folder",
         "shell-runs-on-many-hosts",
         "shell-login-in-its-own-session",

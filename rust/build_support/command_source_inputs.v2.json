@@ -332,7 +332,6 @@
       "src/native_command_source_validation.rs",
       "src/native_command_substituted_producers.rs",
       "src/native_command_unmodeled.rs",
-      "src/native_command_unmodeled_agent_start.rs",
       "src/native_command_unmodeled_ansi_c_tests.rs",
       "src/native_command_unmodeled_arithmetic_binding.rs",
       "src/native_command_unmodeled_arithmetic_loop.rs",
