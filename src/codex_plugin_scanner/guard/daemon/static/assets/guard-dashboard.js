@@ -15064,6 +15064,62 @@ function buildTemporaryMcpResolutionFields(options, target2, duration, persistEx
   }
   return { mcp_grant_target: target2, mcp_grant_duration: duration };
 }
+const SCRIPT_TOUCHES = {
+  cookies: "Cookies",
+  storage: "Saved site data",
+  request: "Sends requests",
+  form_submit: "Sends a form",
+  file_input: "File picker",
+  clipboard: "Clipboard"
+};
+const PERMISSIONS = {
+  camera: { label: "Camera", strict: true },
+  microphone: { label: "Microphone", strict: true },
+  screen_capture: { label: "Screen recording", strict: true },
+  usb: { label: "USB devices", strict: true },
+  serial: { label: "Serial devices", strict: true },
+  hid: { label: "Input devices", strict: true },
+  bluetooth: { label: "Bluetooth devices", strict: true },
+  location: { label: "Location", strict: false },
+  notifications: { label: "Notifications", strict: false },
+  clipboard_read: { label: "Read the clipboard", strict: false },
+  clipboard_write: { label: "Write the clipboard", strict: false },
+  other: { label: "A permission Guard can't name", strict: true }
+};
+function known$1(value, names) {
+  if (!Array.isArray(value)) return [];
+  return value.filter((entry) => typeof entry === "string" && Object.hasOwn(names, entry));
+}
+function parseCallFacts(detail) {
+  const facts = recordOf(detail.facts);
+  if (facts === null) return {};
+  const parsed = {};
+  if (Array.isArray(facts.script_touches)) {
+    parsed.script_touches = known$1(facts.script_touches, SCRIPT_TOUCHES);
+    if (parsed.script_touches.length < facts.script_touches.length) parsed.script_unlisted = true;
+    if (facts.script_partial === true) parsed.script_partial = true;
+  }
+  if (Array.isArray(facts.permissions) && facts.permissions.length > 0) {
+    const permissions = known$1(facts.permissions, PERMISSIONS);
+    parsed.permissions = permissions.length < facts.permissions.length && !permissions.includes("other") ? [...permissions, "other"] : permissions;
+  }
+  const file = recordOf(facts.sign_in_file);
+  if (file !== null && (file.use === "save" || file.use === "load")) {
+    const named = recordOf(file.file);
+    const sites = file.sites;
+    parsed.sign_in_file = {
+      use: file.use,
+      ...named !== null && typeof named.name === "string" && named.name !== "" ? {
+        file: {
+          name: named.name,
+          ...named.strict === "secret_shaped" || named.strict === "outside_workspace" ? { strict: named.strict } : {}
+        }
+      } : {},
+      ...typeof sites === "number" && Number.isSafeInteger(sites) && sites >= 0 ? { sites } : {}
+    };
+  }
+  return Object.keys(parsed).length === 0 ? {} : { facts: parsed };
+}
 const FILE_KEYS = ["paths", "filePath", "filePaths", "filename", "files", "path"];
 const SHOWN$1 = 5;
 const MAX_SHOWN_PART = 240;
@@ -15702,7 +15758,8 @@ function parseBrowserCard(value) {
       input_kind: typeof inputKind === "string" && inputKind in INPUT_NOUNS ? inputKind : null,
       input_length: lengthOrNull(detail.input_length),
       input_masked: detail.input_masked === true,
-      ...parseCardFiles(detail)
+      ...parseCardFiles(detail),
+      ...parseCallFacts(detail)
     },
     risk_chips: [...new Set(chips)],
     provider_findings: parseProviderFindings(value.provider_findings),
@@ -38475,6 +38532,41 @@ function BrowserRiskChips({ chips }) {
     )) })
   ] });
 }
+function ScriptRow({ facts }) {
+  const touches = facts.script_touches;
+  if (touches === void 0) return null;
+  return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { "data-browser-script-touches": true, children: /* @__PURE__ */ jsxRuntimeExports.jsxs(CardRow, { icon: HiMiniCodeBracket, label: "This script touches", children: [
+    touches.length === 0 && facts.script_unlisted !== true ? facts.script_partial !== true && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-brand-dark/80", children: "Guard found no cookies, saved data, requests, forms, files or clipboard. A script can hide them, so read it first." }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "flex flex-wrap gap-1.5", children: [
+      touches.map((touch) => /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "attention", children: SCRIPT_TOUCHES[touch] }, touch)),
+      facts.script_unlisted === true && /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "attention", children: "Something this page can't name" })
+    ] }),
+    facts.script_partial === true && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1 text-brand-dark/80", children: "Guard read only part of this script. The rest may do more, so read it first." })
+  ] }) });
+}
+function PermissionRow({ facts }) {
+  const permissions = facts.permissions ?? [];
+  if (permissions.length === 0) return null;
+  return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { "data-browser-permissions": true, children: /* @__PURE__ */ jsxRuntimeExports.jsx(CardRow, { icon: HiMiniShieldExclamation, label: "Gives pages", children: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "flex flex-wrap gap-1.5", children: permissions.map((permission2) => /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: PERMISSIONS[permission2].strict ? "danger" : "attention", children: PERMISSIONS[permission2].label }, permission2)) }) }) });
+}
+function SignInFileRow({ facts }) {
+  const saved = facts.sign_in_file;
+  if (saved === void 0) return null;
+  const sites = saved.sites;
+  return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { "data-browser-sign-in-file": saved.use, children: /* @__PURE__ */ jsxRuntimeExports.jsxs(CardRow, { icon: HiMiniKey, label: "Sign-in file", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "break-all text-brand-dark", children: saved.file === void 0 ? "The browser tool picks the file name" : escapeBidi(saved.file.name) }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1 text-brand-dark/80", children: saved.use === "save" ? "Anyone with this file is signed in as this browser." : "The browser is signed in as whoever saved this file." }),
+    sites !== void 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1 text-brand-dark/80", children: sites === 1 ? "Holds data for 1 site" : `Holds data for ${sites} sites` }),
+    saved.file?.strict === "outside_workspace" && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1.5", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "attention", children: "Outside the workspace" }) })
+  ] }) });
+}
+function BrowserCallFactsRows({ facts }) {
+  if (facts === void 0) return null;
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx(SignInFileRow, { facts }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(PermissionRow, { facts }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(ScriptRow, { facts })
+  ] });
+}
 function BrowserSecretRow({ secret }) {
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(CardRow, { icon: HiMiniKey, label: "Secret", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-browser-secret": secret.kind, className: "break-words text-brand-dark", children: browserSecretSummary(secret) }),
@@ -38649,6 +38741,7 @@ function BrowserCallCard(props) {
           /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserCookieRows, { facts: explanation.facts }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserProfileLine, { profile: card.profile_line, skipsPrompt: card.skips_browser_prompt === true }),
           card.secret && /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserSecretRow, { secret: card.secret }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserCallFactsRows, { facts: card.detail.facts }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(
             BrowserInputPreview,
             {

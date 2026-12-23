@@ -16,6 +16,7 @@ from ..models import CheckResult, Finding, Severity
 from ..path_support import DEFAULT_SAFE_READ_LIMIT_BYTES, path_entry_exists, read_text_file_within_root
 from .npm_dependency_scripts import NPM_LOCKFILES, check_npm_dependency_scripts
 from .sbom_inventory import check_sbom_inventory
+from .workflow_head_refs import checkout_relevant_text
 
 USES_RE = re.compile(r"^\s*(?:-\s*)?(?P<key>uses):\s*(?P<reference>[^\s#]+)", re.MULTILINE)
 WRITE_ALL_RE = re.compile(r"^\s*(?P<permissions>permissions):\s*write-all\b", re.MULTILINE)
@@ -259,7 +260,7 @@ def check_no_privileged_untrusted_checkout(plugin_dir: Path) -> CheckResult:
             continue
         if "actions/checkout" not in content and "git checkout" not in content:
             continue
-        if UNTRUSTED_REF_RE.search(content):
+        if UNTRUSTED_REF_RE.search(content) and UNTRUSTED_REF_RE.search(checkout_relevant_text(content)):
             issues.append(str(workflow.relative_to(plugin_dir)))
 
     if not issues:
