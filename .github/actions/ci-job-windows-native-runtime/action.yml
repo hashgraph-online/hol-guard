@@ -30,6 +30,12 @@ runs:
         if ($LASTEXITCODE -ne 0) {
           throw "Windows compiler environment fingerprint failed"
         }
+    # Restore dependencies first: a partial rust-cache hit can clean top-level
+    # release files. The exact executable must be restored after that cleanup.
+    # Tests still compile on a release-binary cache hit.
+    - uses: ./.github/actions/setup-rust
+      with:
+        normalize-toolchains: 'true'
     - name: Restore the cached Windows native runtime
       id: runtime-cache
       uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
@@ -38,31 +44,42 @@ runs:
         # The hash must cover every build input outside rust/: guard-command's
         # build.rs reads contributions/ and contracts/extensions/trust, and
         # guard-policy-snapshot include_str!s spec/. A test asserts this key
-        # stays complete.
-        key: windows-hol-guard-runtime-v3-${{ runner.arch }}-${{ steps.runtime-platform.outputs.image }}-${{ steps.runtime-platform.outputs.compiler-env }}-${{ steps.runtime-platform.outputs.package-version }}-lto-${{ env.CARGO_PROFILE_RELEASE_LTO }}-cgu-${{ env.CARGO_PROFILE_RELEASE_CODEGEN_UNITS }}-${{ hashFiles('rust/**', 'integrations/cigar/**', 'contributions/**', 'contracts/**', 'spec/**', 'src/codex_plugin_scanner/guard/contracts/**', 'src/codex_plugin_scanner/guard/schemas/**', '.cargo/**', '.github/actions/setup-rust/action.yml', '.github/actions/ci-job-windows-native-runtime/action.yml', 'scripts/ci/native_cache_environment.py', 'scripts/refresh_extension_artifacts.py') }}
-    - uses: ./.github/actions/setup-rust
-      if: steps.runtime-cache.outputs.cache-hit != 'true'
-      with:
-        normalize-toolchains: 'true'
+        # stays complete. Restored target outputs are not source inputs.
+        key: windows-hol-guard-runtime-v3-${{ runner.arch }}-${{ steps.runtime-platform.outputs.image }}-${{ steps.runtime-platform.outputs.compiler-env }}-${{ steps.runtime-platform.outputs.package-version }}-lto-${{ env.CARGO_PROFILE_RELEASE_LTO }}-cgu-${{ env.CARGO_PROFILE_RELEASE_CODEGEN_UNITS }}-${{ hashFiles('rust/**', 'integrations/cigar/**', 'contributions/**', 'contracts/**', 'spec/**', 'src/codex_plugin_scanner/guard/contracts/**', 'src/codex_plugin_scanner/guard/schemas/**', '.cargo/**', '.github/actions/setup-rust/action.yml', '.github/actions/ci-job-windows-native-runtime/action.yml', 'scripts/ci/native_cache_environment.py', 'scripts/refresh_extension_artifacts.py', '!rust/target/**') }}
+    # A failed pinned-tool installation is not a cache I/O failure. Stop the
+    # job rather than run a partial or unverified tool (including its post step).
+    # Direct compilation fallback is only for readiness after a successful install.
     - name: Install content-addressed compiler cache
-      if: steps.runtime-cache.outputs.cache-hit != 'true'
       uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba
       with:
         version: v0.18.0
+    - name: Route Windows native builds and tests through the compiler cache
+      shell: pwsh
+      env:
+        SCCACHE_MODE: ${{ ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main') && 'READ_WRITE' || 'READ_ONLY' }}
+      run: |
+        # The runtime and test crates can take longer than sccache's idle
+        # timeout. Keep one server and one trust mode for every Cargo step.
+        "RUSTC_WRAPPER=sccache" >> $env:GITHUB_ENV
+        "SCCACHE_GHA_ENABLED=on" >> $env:GITHUB_ENV
+        "SCCACHE_GHA_VERSION=windows-ci-runtime-fast-v1" >> $env:GITHUB_ENV
+        "SCCACHE_GHA_RW_MODE=$($env:SCCACHE_MODE)" >> $env:GITHUB_ENV
+        "SCCACHE_IGNORE_SERVER_IO_ERROR=1" >> $env:GITHUB_ENV
+        "SCCACHE_IDLE_TIMEOUT=0" >> $env:GITHUB_ENV
+    - name: Check Windows native compiler cache readiness
+      shell: bash
+      run: |
+        # Never print cache diagnostics containing signed URLs. If the cache
+        # cannot initialize, compile the same locked source and run every test.
+        if ! sccache --zero-stats > "$RUNNER_TEMP/sccache-readiness.log" 2>&1; then
+          echo "::warning::Compiler cache unavailable; compiling directly."
+          echo "RUSTC_WRAPPER=" >> "$GITHUB_ENV"
+        fi
     - name: Build the Windows native runtime
       if: steps.runtime-cache.outputs.cache-hit != 'true'
       env:
         HOL_GUARD_PACKAGE_VERSION: ${{ steps.runtime-platform.outputs.package-version }}
         HOL_GUARD_BUILD_SHA: ${{ github.sha }}
-        # PRs can read trusted compiler objects but cannot poison shared
-        # entries. Source/flags/toolchain remain part of sccache's key.
-        RUSTC_WRAPPER: sccache
-        SCCACHE_GHA_ENABLED: 'on'
-        SCCACHE_GHA_VERSION: windows-ci-runtime-fast-v1
-        SCCACHE_GHA_RW_MODE: ${{ ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main') && 'READ_WRITE' || 'READ_ONLY' }}
-        # Cache I/O failure still compiles via rustc and cannot pass without
-        # a successful build of the current source.
-        SCCACHE_IGNORE_SERVER_IO_ERROR: '1'
       shell: pwsh
       run: |
         $ErrorActionPreference = 'Stop'
