@@ -1,10 +1,10 @@
-import { r as reactExports, bs as fetchResolvedApprovalGate, j as jsxRuntimeExports, A as ActionButton, bt as ApprovalProofModal, T as Tag, bu as PROTECTION_POSTURE_COPY, bv as POSTURE_OUTCOME_COLUMNS, bw as harnessPostureRows, bx as overrideRows, bj as harnessRowTone, by as harnessPostureSummary, bz as joinNames, bA as sortHarnessRows, bB as globalPosture, bC as selectHarnessPosture, bD as restartHarnessWatch, g as HiMiniMagnifyingGlass, bE as harnessWatchPrompt, bF as harnessPostureOptions, bG as canRestartHarnessWatch, bm as HiMiniEye, aL as HiMiniShieldCheck, bl as harnessRowStatus, bH as PULSE_FACE_SCAN_OPTIONS, bI as authorizeApprovalGatePulseSetup, bJ as confirmApprovalGatePulseEnrollment, bK as waitForPulseApproval, v as fetchWithGuardAuth, bL as beginApprovalGatePulseEnrollment, bM as GuardModalLayer, $ as SectionLabel, aS as HiMiniXMark, bN as SelectMenu, bO as disableApprovalGatePulse, bP as setApprovalGatePulseShowCommand, bQ as recoverApprovalGatePulse, Z as HiMiniBeaker, d as HiMiniSquares2X2, aj as HiMiniLockClosed, bR as HiMiniBellAlert, bS as HiMiniAdjustmentsHorizontal, bT as HiMiniGlobeAlt, c as HiMiniCircleStack, aV as HiMiniCloud, bU as TabBar, a5 as HiMiniChevronRight, aX as useFocusTrap, bV as fetchCloudReviewSettings, i as HiMiniArrowPath, bW as ApprovalProofFieldInputs, bX as isApprovalProofSubmitDisabled, bY as buildApprovalProofCredentials, bZ as changeCloudReviewSettings, a as HiMiniCommandLine, b_ as isRecord$1, b$ as HiMiniArrowTopRightOnSquare, a4 as contextStatusCopy, c0 as engineLabel, ah as HiMiniCheckCircle, aY as HiMiniExclamationTriangle, c1 as HiMiniPauseCircle, S as SettingsSaveProofModal, c2 as commitDashboardLocation, aa as HiMiniCheck, b as HiMiniFolder, ag as HiMiniDocumentText, c3 as HiMiniCodeBracketSquare, c4 as HiMiniFolderPlus, c5 as HiMiniClock, l as listContextWorkspaces, c6 as HiMiniFolderOpen, n as harnessDisplayName, C as ContextAssistanceApiError, c7 as refusal, c8 as grantContextWorkspace, c9 as manageContextWorkspace, ca as compileWorkspaceContext, ai as HiMiniArrowRight, cb as HiMiniChatBubbleLeftEllipsis, cc as HiMiniDocumentMagnifyingGlass, cd as HiMiniPower, ce as HiMiniEyeSlash, cf as HiMiniCpuChip, cg as HiMiniAcademicCap, aW as HiMiniQuestionMarkCircle, ch as isGuardDemoMode, ay as HiMiniClipboardDocument, ci as HiMiniArrowLeft, aR as HiMiniSparkles, cj as subscribeDashboardLocation, ck as HiMiniChatBubbleLeftRight, cl as turnOnJob, cm as shouldResumeTurnOn, cn as turnOnRequestedAt, co as forgetTurnOn, cp as rememberTurnOn, cq as forgetTurnOnClick, cr as rememberTurnOnJob, f as fetchContextAssistance, a3 as controlContextAssistance, cs as fetchContextInstallations, ct as HiMiniArrowDownTray, cu as downloadBlob, cv as savedEvidenceCopy, cw as guardAwareHref, cx as ConfirmDialog, cy as fetchContextData, cz as forgetContextHistory, cA as forgetSavedEvidence, cB as resolveProtectionLevelCopy, cC as useConfirmDialog, E as fetchSettings, cD as fetchRuntimeSnapshot, cE as clearHarnessWatchOverrides, cF as withHarnessPosturePatch, cG as updateSettings, cH as clearPolicy, cI as clearReviewQueue, cJ as revokeApprovalGateCooldown, cK as disableApprovalGateTotp, cL as importSettings, cM as resetSettings, cN as resolveSettingsSaveProofKind, cO as requiresSettingsSaveProof, cP as enrollApprovalGateTotp, cQ as verifyApprovalGateTotp, cR as clearEvidence, cS as exportDiagnostics, cT as repairApprovalCenter, cU as exportSettings, cV as setupDesktopNotifications, aT as EmptyState, cW as settingsWatchBannerModel, Y as WorkspacePageHeader, aI as WatchProtectionBanner, cX as navigateFromAnchor, a9 as HiMiniChevronDown, B as Badge, cY as resolveSettingsSaveProofModalCopy, cZ as humanizeList, c_ as isProtectionPosture, c$ as deriveProtectionPosture, d0 as normalizeHarnessPostures, d1 as approvalGateCooldownLabel } from "../guard-dashboard.js";
+import { r as reactExports, bs as fetchResolvedApprovalGate, j as jsxRuntimeExports, A as ActionButton, bt as ApprovalProofModal, T as Tag, bu as PROTECTION_POSTURE_COPY, bv as POSTURE_OUTCOME_COLUMNS, bw as harnessPostureRows, bx as overrideRows, bj as harnessRowTone, by as harnessPostureSummary, bz as joinNames, bA as sortHarnessRows, bB as globalPosture, bC as selectHarnessPosture, bD as restartHarnessWatch, g as HiMiniMagnifyingGlass, bE as harnessWatchPrompt, bF as harnessPostureOptions, bG as canRestartHarnessWatch, bm as HiMiniEye, aL as HiMiniShieldCheck, bl as harnessRowStatus, bH as PULSE_FACE_SCAN_OPTIONS, bI as authorizeApprovalGatePulseSetup, bJ as confirmApprovalGatePulseEnrollment, bK as waitForPulseApproval, v as fetchWithGuardAuth, bL as beginApprovalGatePulseEnrollment, bM as GuardModalLayer, $ as SectionLabel, aS as HiMiniXMark, bN as SelectMenu, bO as disableApprovalGatePulse, bP as setApprovalGatePulseShowCommand, bQ as recoverApprovalGatePulse, Z as HiMiniBeaker, d as HiMiniSquares2X2, aj as HiMiniLockClosed, bR as HiMiniBellAlert, bS as HiMiniAdjustmentsHorizontal, bT as HiMiniGlobeAlt, c as HiMiniCircleStack, aV as HiMiniCloud, bU as TabBar, a5 as HiMiniChevronRight, aX as useFocusTrap, bV as fetchCloudReviewSettings, i as HiMiniArrowPath, bW as ApprovalProofFieldInputs, bX as isApprovalProofSubmitDisabled, bY as buildApprovalProofCredentials, bZ as changeCloudReviewSettings, a as HiMiniCommandLine, b_ as isRecord$1, b$ as HiMiniArrowTopRightOnSquare, a4 as contextStatusCopy, c0 as engineLabel, ah as HiMiniCheckCircle, aY as HiMiniExclamationTriangle, c1 as HiMiniPauseCircle, S as SettingsSaveProofModal, c2 as commitDashboardLocation, c3 as HiMiniCodeBracketSquare, c4 as HiMiniFolderPlus, c5 as HiMiniClock, l as listContextWorkspaces, c6 as HiMiniFolderOpen, b as HiMiniFolder, n as harnessDisplayName, ag as HiMiniDocumentText, C as ContextAssistanceApiError, c7 as refusal, c8 as grantContextWorkspace, c9 as manageContextWorkspace, ca as compileWorkspaceContext, ai as HiMiniArrowRight, cb as HiMiniChatBubbleLeftEllipsis, cc as HiMiniDocumentMagnifyingGlass, aa as HiMiniCheck, cd as HiMiniPower, ce as HiMiniEyeSlash, cf as HiMiniCpuChip, cg as HiMiniAcademicCap, aW as HiMiniQuestionMarkCircle, ch as isGuardDemoMode, ay as HiMiniClipboardDocument, ci as HiMiniArrowLeft, aR as HiMiniSparkles, cj as subscribeDashboardLocation, ck as HiMiniChatBubbleLeftRight, cl as turnOnJob, cm as shouldResumeTurnOn, cn as turnOnRequestedAt, co as forgetTurnOn, cp as rememberTurnOn, cq as forgetTurnOnClick, cr as rememberTurnOnJob, f as fetchContextAssistance, a3 as controlContextAssistance, cs as fetchContextInstallations, ct as HiMiniArrowDownTray, cu as downloadBlob, cv as savedEvidenceCopy, cw as guardAwareHref, cx as ConfirmDialog, cy as fetchContextData, cz as forgetContextHistory, cA as forgetSavedEvidence, cB as resolveProtectionLevelCopy, cC as useConfirmDialog, E as fetchSettings, cD as fetchRuntimeSnapshot, cE as clearHarnessWatchOverrides, cF as withHarnessPosturePatch, cG as updateSettings, cH as clearPolicy, cI as clearReviewQueue, cJ as revokeApprovalGateCooldown, cK as disableApprovalGateTotp, cL as importSettings, cM as resetSettings, cN as resolveSettingsSaveProofKind, cO as requiresSettingsSaveProof, cP as enrollApprovalGateTotp, cQ as verifyApprovalGateTotp, cR as clearEvidence, cS as exportDiagnostics, cT as repairApprovalCenter, cU as exportSettings, cV as setupDesktopNotifications, aT as EmptyState, cW as settingsWatchBannerModel, Y as WorkspacePageHeader, aI as WatchProtectionBanner, cX as navigateFromAnchor, a9 as HiMiniChevronDown, B as Badge, cY as resolveSettingsSaveProofModalCopy, cZ as humanizeList, c_ as isProtectionPosture, c$ as deriveProtectionPosture, d0 as normalizeHarnessPostures, d1 as approvalGateCooldownLabel } from "../guard-dashboard.js";
 import { p as planGuardHookRemoval, r as removeAllGuardHooks, a as GuardRepairRequestError, G as GuardRepairControl } from "./guard-repair-control-DQXhOFCy.js";
 import { f as filterSettingsBySearch, R as RISK_CONTROL_CONSEQUENCES } from "./app-catalog-QY0PYv0B.js";
 import { Q as QRCode, c as clusterNoteSource } from "./index-xAI-s_eY.js";
 import { F as Field, P as PULSE_INPUT_CLASS, p as pulseCooldownLabel, E as ErrorNote, a as PULSE_SITE_URL, b as PULSE_LABEL_CLASS, c as ProviderListPanel, B as BROWSER_AREA_HREF, I as IconTile, f as followExtensionsLink, d as fetchBrowserDrivers, e as BrowserProtectionApiError, g as browserErrorMessage, A as ACTION } from "./integrations-workspace-DvaKwPgR.js";
 import { C as ConnectGuardCloudButton } from "./connect-guard-cloud-button-iJZAdBKi.js";
-import { i as installationLabel, v as versionQuiet, a as versionButton, r as runtimeHostLabel, p as platformLabel, b as versionPrimary, c as versionField, s as saveCigarPreference, d as versionHeading, e as versionLead, f as formatFileSize, l as listProjectFiles, g as presetFolders, k as keptFiles, w as withoutVanished, h as readRecentProjects, j as forgetProject, F as FolderPickerDialog, m as rememberProject, C as ContextNotesPanel, n as ContextAgentsPanel, o as clearRecentProjects, q as CIGAR_SETUP_STAGE_LABELS, t as cigarJobPending, u as canCommitCigarJob, x as loadCigarVersionsData, y as requestCigarVersions, z as cigarJobActive, A as planCigarSetup, B as planCigarHeldJob, D as planCigarStart, E as CigarSetupStopped, G as runCigarSetup, H as CigarSetupError, I as cigarSetupReason, J as parseCigarVersionJob, K as sameCigarPreferences, L as versionList, M as withCigarSelection } from "./selection-settings-BxEzkqQU.js";
+import { i as installationLabel, v as versionQuiet, a as versionButton, r as runtimeHostLabel, p as platformLabel, b as versionPrimary, c as versionField, s as saveCigarPreference, d as versionHeading, e as versionLead, f as readRecentProjects, g as forgetProject, P as ProjectFilesPicker, M as MAX_PROJECT_FILES, F as FolderPickerDialog, h as rememberProject, C as ContextNotesPanel, j as ContextAgentsPanel, k as clearRecentProjects, l as CIGAR_SETUP_STAGE_LABELS, m as cigarJobPending, n as canCommitCigarJob, o as loadCigarVersionsData, q as requestCigarVersions, t as cigarJobActive, u as planCigarSetup, w as planCigarHeldJob, x as planCigarStart, y as CigarSetupStopped, z as runCigarSetup, A as CigarSetupError, B as cigarSetupReason, D as parseCigarVersionJob, E as sameCigarPreferences, G as versionList, H as withCigarSelection } from "./selection-settings-Gdq02_mn.js";
 import { u as usesPromptContext, s as setSwarmContextTarget, a as useSwarmContextTarget } from "./swarm-handoff-BIqKreGh.js";
 import { C as CIGAR_TABS, a as cigarWaking, c as cigarHomeCopy, b as cigarTabFromSearch } from "./workspace-model-BB4u2Iu2.js";
 function describeAffectedHarness(item) {
@@ -234,10 +234,10 @@ function HarnessPostureManager(props) {
   const sortedRows = reactExports.useMemo(() => sortHarnessRows(rows), [rows]);
   const query = search.trim().toLowerCase();
   const visibleRows = query.length === 0 ? sortedRows : sortedRows.filter(
-    (row2) => row2.displayName.toLowerCase().includes(query) || row2.harness.toLowerCase().includes(query)
+    (row) => row.displayName.toLowerCase().includes(query) || row.harness.toLowerCase().includes(query)
   );
   const machineLabel = PROTECTION_POSTURE_COPY[globalPosture(settings)].label;
-  const pendingRow = pendingWatch !== null ? visibleRows.find((row2) => row2.harness === pendingWatch) : void 0;
+  const pendingRow = pendingWatch !== null ? visibleRows.find((row) => row.harness === pendingWatch) : void 0;
   const handleChoice = reactExports.useCallback((harness, choice) => {
     if (choice === "watch") {
       setPendingWatch(harness);
@@ -256,7 +256,7 @@ function HarnessPostureManager(props) {
     onSettingsChange(restartHarnessWatch(settings, harness));
   }, [onSettingsChange, settings]);
   if (rows.length === 0) return null;
-  const watchingCount = rows.filter((row2) => harnessRowTone(row2) === "watch").length;
+  const watchingCount = rows.filter((row) => harnessRowTone(row) === "watch").length;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-3", "data-testid": props.testId ?? "harness-posture-section", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs(
       "div",
@@ -300,19 +300,19 @@ function HarnessPostureManager(props) {
         }
       )
     ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white", children: visibleRows.map((row2) => /* @__PURE__ */ jsxRuntimeExports.jsxs(reactExports.Fragment, { children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white", children: visibleRows.map((row) => /* @__PURE__ */ jsxRuntimeExports.jsxs(reactExports.Fragment, { children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx(
         HarnessPostureRowCard,
         {
-          row: row2,
+          row,
           settings,
           locked,
-          capability: props.capabilities.find((item) => item.harness === row2.harness) ?? null,
+          capability: props.capabilities.find((item) => item.harness === row.harness) ?? null,
           onChoose: handleChoice,
           onRestartWatch: handleRestartWatch
         }
       ),
-      pendingRow?.harness === row2.harness ? /* @__PURE__ */ jsxRuntimeExports.jsx(
+      pendingRow?.harness === row.harness ? /* @__PURE__ */ jsxRuntimeExports.jsx(
         "li",
         {
           className: "bg-brand-attention/[0.06]",
@@ -343,23 +343,23 @@ function HarnessPostureManager(props) {
           ] })
         }
       ) : null
-    ] }, row2.harness)) }),
+    ] }, row.harness)) }),
     visibleRows.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm text-slate-500", children: "No apps match your search." }) : null
   ] });
 }
 function HarnessPostureRowCard(props) {
-  const { row: row2 } = props;
-  const tone = harnessRowTone(row2);
-  const options = harnessPostureOptions(props.settings, row2.harness);
-  const restartPending = props.settings.harness_watch_restart?.includes(row2.harness) === true;
-  const canRestart = !props.locked && canRestartHarnessWatch(props.settings, row2.harness);
-  return /* @__PURE__ */ jsxRuntimeExports.jsx("li", { className: tone === "watch" ? "bg-brand-attention/[0.04]" : void 0, "data-harness": row2.harness, children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between", children: [
+  const { row } = props;
+  const tone = harnessRowTone(row);
+  const options = harnessPostureOptions(props.settings, row.harness);
+  const restartPending = props.settings.harness_watch_restart?.includes(row.harness) === true;
+  const canRestart = !props.locked && canRestartHarnessWatch(props.settings, row.harness);
+  return /* @__PURE__ */ jsxRuntimeExports.jsx("li", { className: tone === "watch" ? "bg-brand-attention/[0.04]" : void 0, "data-harness": row.harness, children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "flex items-center gap-2 text-sm font-semibold text-brand-dark", children: [
         tone === "watch" ? /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniEye, { className: "h-4 w-4 shrink-0 text-brand-attention", "aria-hidden": "true" }) : /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniShieldCheck, { className: "h-4 w-4 shrink-0 text-brand-blue", "aria-hidden": "true" }),
-        row2.displayName
+        row.displayName
       ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-0.5 text-xs text-slate-500", children: harnessRowStatus(row2) }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-0.5 text-xs text-slate-500", children: harnessRowStatus(row) }),
       props.capability?.limited ? /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-0.5 text-xs text-slate-400", title: props.capability.honesty_sentence, children: [
         "Limited: ",
         props.capability.honesty_sentence
@@ -369,23 +369,23 @@ function HarnessPostureRowCard(props) {
         "button",
         {
           type: "button",
-          onClick: () => props.onRestartWatch(row2.harness),
+          onClick: () => props.onRestartWatch(row.harness),
           className: "mt-1 min-h-11 text-xs font-semibold text-brand-blue underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue sm:min-h-0",
           children: "Restart Watch timer"
         }
       ) : null
     ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("fieldset", { className: "border-0 p-0", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("legend", { className: "sr-only", children: `Protection for ${row2.displayName}` }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("legend", { className: "sr-only", children: `Protection for ${row.displayName}` }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "inline-flex gap-1 rounded-xl bg-slate-100 p-1", children: options.map((option) => /* @__PURE__ */ jsxRuntimeExports.jsx(
         HarnessPostureChoiceLabel,
         {
-          groupName: `harness-posture-${row2.harness}`,
+          groupName: `harness-posture-${row.harness}`,
           choice: option.choice,
           label: option.label,
-          selected: row2.selected === option.choice,
+          selected: row.selected === option.choice,
           disabled: props.locked,
-          harness: row2.harness,
+          harness: row.harness,
           onChoose: props.onChoose
         },
         option.choice
@@ -453,10 +453,10 @@ function HarnessPostureSummaryCard(props) {
       children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "flex items-center gap-2 text-sm font-medium text-brand-dark", children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx(StatusDot, { tone: rows.some((row2) => harnessRowTone(row2) === "watch") ? "watch" : "protected" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx(StatusDot, { tone: rows.some((row) => harnessRowTone(row) === "watch") ? "watch" : "protected" }),
             harnessPostureSummary(rows)
           ] }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-0.5 text-xs text-slate-500", children: overrides.length > 0 ? `Your choices: ${joinNames(overrides.map((row2) => row2.displayName))}.` : "Apps follow the machine setting unless you choose Watch for one of them." })
+          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-0.5 text-xs text-slate-500", children: overrides.length > 0 ? `Your choices: ${joinNames(overrides.map((row) => row.displayName))}.` : "Apps follow the machine setting unless you choose Watch for one of them." })
         ] }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "shrink-0", children: /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", onClick: props.onOpenApps, children: "Choose per app" }) })
       ]
@@ -2846,195 +2846,6 @@ function SwarmContextPanel({ target, ready, loaded, scope, filesAllowed, allowFi
     ] })
   ] });
 }
-const MAX_PROJECT_FILES = 32;
-const REASONS = { too_large: "Too big", not_text: "Not text", empty: "Empty" };
-const chip = "inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-full border px-3.5 text-sm transition-colors duration-150 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-blue/40 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50 motion-reduce:transition-none";
-const chipOn = " border-brand-blue/30 bg-brand-blue/[0.07] text-brand-dark";
-const chipOff = " border-brand-dark/12 bg-white text-brand-dark/70 hover:border-brand-dark/25";
-const row = "flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm";
-function ProjectFilesPicker({ workspace, selected, onChange, disabled = false, preset = null }) {
-  const id = reactExports.useId();
-  const [root, setRoot] = reactExports.useState(null);
-  const [browsing, setBrowsing] = reactExports.useState(false);
-  const [listing, setListing] = reactExports.useState(null);
-  const [loading, setLoading] = reactExports.useState(false);
-  const [error, setError] = reactExports.useState(null);
-  const request = reactExports.useRef(null);
-  const presetCheck = reactExports.useRef(null);
-  const latest = reactExports.useRef(onChange);
-  latest.current = onChange;
-  const remembered = reactExports.useRef(preset);
-  remembered.current = preset;
-  const chosen = reactExports.useRef(selected);
-  chosen.current = selected;
-  function load(path, onLoaded) {
-    request.current?.abort();
-    const controller = new AbortController();
-    request.current = controller;
-    setLoading(true);
-    setError(null);
-    void listProjectFiles(workspace, path, controller.signal).then((value) => {
-      if (!controller.signal.aborted) onLoaded(value);
-    }).catch((cause) => {
-      if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "Guard could not list this folder.");
-    }).finally(() => {
-      if (!controller.signal.aborted) setLoading(false);
-    });
-  }
-  reactExports.useEffect(() => {
-    setRoot(null);
-    setListing(null);
-    setBrowsing(false);
-    load("", (value) => {
-      setRoot(value);
-      setListing(value);
-      const preset2 = remembered.current;
-      if (!preset2) {
-        latest.current(value.suggested.map((item) => item.relative).slice(0, MAX_PROJECT_FILES));
-        return;
-      }
-      const check = new AbortController();
-      presetCheck.current?.abort();
-      presetCheck.current = check;
-      void Promise.all(presetFolders(preset2).map((folder) => listProjectFiles(workspace, folder, check.signal).then((found) => found.files, () => []))).then((nested) => {
-        if (check.signal.aborted) return;
-        const kept = keptFiles(preset2, { files: [...value.files, ...nested.flat()], suggested: value.suggested });
-        latest.current(withoutVanished(chosen.current, preset2, kept).slice(0, MAX_PROJECT_FILES));
-      });
-    });
-    return () => {
-      request.current?.abort();
-      presetCheck.current?.abort();
-    };
-  }, [workspace]);
-  const full = selected.length >= MAX_PROJECT_FILES;
-  const toggle = (relative, on) => onChange(on ? [...selected, relative] : selected.filter((item) => item !== relative));
-  const suggested = root?.suggested.map((item) => item.relative) ?? [];
-  const chips = [...suggested, ...selected.filter((item) => !suggested.includes(item))];
-  const sizes = new Map(root?.suggested.map((item) => [item.relative, item.size]) ?? []);
-  const crumbs = listing?.path ? listing.path.split("/") : [];
-  const name = workspace.split(/[\\/]/).filter(Boolean).pop() ?? workspace;
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-3", children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "max-w-[62ch] text-sm leading-6 text-brand-dark/70", children: "Pick a few notes that explain your project, like the README. CIGAR reads only what you tick. You can skip this." }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-xs font-medium tabular-nums text-brand-dark/55", "aria-live": "polite", children: [
-        selected.length,
-        " picked · up to ",
-        MAX_PROJECT_FILES
-      ] })
-    ] }),
-    !root && loading ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { "aria-hidden": "true", className: "flex gap-2", children: [7, 9, 6].map((width) => /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "h-10 rounded-full bg-brand-dark/[0.06] motion-safe:animate-pulse", style: { width: `${width}rem` } }, width)) }) : null,
-    root ? /* @__PURE__ */ jsxRuntimeExports.jsxs("fieldset", { disabled, children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("legend", { className: "sr-only", children: "Files CIGAR may read" }),
-      chips.length ? /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "flex flex-wrap gap-2", children: chips.map((relative) => {
-        const on = selected.includes(relative);
-        const size = sizes.get(relative);
-        return /* @__PURE__ */ jsxRuntimeExports.jsx("li", { children: /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: chip + (on ? chipOn : chipOff), children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "relative flex size-4 shrink-0", children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx(
-              "input",
-              {
-                type: "checkbox",
-                className: "peer size-4 cursor-pointer appearance-none rounded-full border border-brand-dark/25 bg-white transition-colors checked:border-brand-blue checked:bg-brand-blue focus-visible:outline-none disabled:cursor-not-allowed",
-                checked: on,
-                disabled: !on && full,
-                onChange: (event) => toggle(relative, event.target.checked)
-              }
-            ),
-            /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniCheck, { "aria-hidden": "true", className: "pointer-events-none absolute inset-0.5 size-3 text-white opacity-0 peer-checked:opacity-100" })
-          ] }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-medium", children: relative }),
-          size !== void 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-xs text-brand-dark/45", children: formatFileSize(size) }) : null
-        ] }) }, relative);
-      }) }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-sm text-brand-dark/60", children: [
-        "No project notes at the top of ",
-        name,
-        ". Browse to pick files, or skip this."
-      ] })
-    ] }) : null,
-    error ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", className: "text-sm text-red-700", children: error }) : null,
-    root ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsxs(
-        "button",
-        {
-          type: "button",
-          disabled,
-          "aria-expanded": browsing,
-          "aria-controls": `${id}-browser`,
-          className: "inline-flex min-h-10 items-center gap-1.5 rounded-lg text-sm font-semibold text-brand-blue hover:text-brand-blue/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue/40 disabled:opacity-50",
-          onClick: () => {
-            if (!browsing && listing?.path) load("", setListing);
-            setBrowsing((value) => !value);
-          },
-          children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniChevronRight, { "aria-hidden": "true", className: "size-4 transition-transform duration-200 motion-reduce:transition-none " + (browsing ? "rotate-90" : "") }),
-            browsing ? "Hide files" : "Browse all files"
-          ]
-        }
-      ),
-      browsing && listing ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { id: `${id}-browser`, className: "cigar-files mt-2 overflow-hidden rounded-xl border border-brand-dark/10 bg-white", "aria-busy": loading, children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("ol", { "aria-label": "Folder inside the project", className: "flex flex-wrap items-center gap-0.5 border-b border-brand-dark/[0.07] bg-surface-1/60 px-2 py-1.5 text-sm", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("li", { children: /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "rounded-md px-1.5 py-1 font-medium text-brand-dark/70 hover:bg-brand-dark/[0.05] hover:text-brand-dark", onClick: () => load("", setListing), children: name }) }),
-          crumbs.map((part, index) => /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "flex items-center", children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniChevronRight, { "aria-hidden": "true", className: "size-3.5 text-brand-dark/30" }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx(
-              "button",
-              {
-                type: "button",
-                className: "rounded-md px-1.5 py-1 text-brand-dark/70 hover:bg-brand-dark/[0.05] hover:text-brand-dark aria-[current=location]:font-semibold aria-[current=location]:text-brand-dark",
-                "aria-current": index === crumbs.length - 1 ? "location" : void 0,
-                onClick: () => load(crumbs.slice(0, index + 1).join("/"), setListing),
-                children: part
-              }
-            )
-          ] }, index))
-        ] }),
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("ul", { className: "cigar-picker-list max-h-72 overflow-y-auto p-1.5", "data-direction": "in", children: [
-          listing.entries.map((entry) => /* @__PURE__ */ jsxRuntimeExports.jsx("li", { children: /* @__PURE__ */ jsxRuntimeExports.jsxs(
-            "button",
-            {
-              type: "button",
-              disabled: disabled || loading,
-              className: row + " text-brand-dark hover:bg-brand-dark/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue/40",
-              onClick: () => load(entry.relative, setListing),
-              children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniFolder, { "aria-hidden": "true", className: "size-5 shrink-0 text-brand-dark/35" }),
-                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "min-w-0 flex-1 truncate", children: entry.name }),
-                /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniChevronRight, { "aria-hidden": "true", className: "size-4 text-brand-dark/25" })
-              ]
-            }
-          ) }, entry.relative)),
-          listing.files.map((file) => /* @__PURE__ */ jsxRuntimeExports.jsx(
-            FileRow,
-            {
-              file,
-              checked: selected.includes(file.relative),
-              disabled: disabled || !selected.includes(file.relative) && full,
-              onToggle: toggle
-            },
-            file.relative
-          )),
-          !listing.entries.length && !listing.files.length ? /* @__PURE__ */ jsxRuntimeExports.jsx("li", { className: "px-3 py-6 text-center text-sm text-brand-dark/55", children: "Nothing CIGAR can read in this folder." }) : null,
-          listing.truncated ? /* @__PURE__ */ jsxRuntimeExports.jsx("li", { className: "px-3 py-2 text-xs text-brand-dark/55", children: "Showing the first 400 items." }) : null
-        ] }, listing.path)
-      ] }) : null
-    ] }) : null
-  ] });
-}
-function FileRow({ file, checked, disabled, onToggle }) {
-  if (!file.available) {
-    return /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: row + " text-brand-dark/40", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniDocumentText, { "aria-hidden": "true", className: "size-5 shrink-0" }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "min-w-0 flex-1 truncate", children: file.name }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-xs", children: REASONS[file.reason ?? ""] ?? "Unavailable" })
-    ] });
-  }
-  return /* @__PURE__ */ jsxRuntimeExports.jsx("li", { children: /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: row + " cursor-pointer text-brand-dark hover:bg-brand-dark/[0.04] has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-blue/40 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50", children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "checkbox", className: "size-4 shrink-0 accent-brand-blue", checked, disabled, onChange: (event) => onToggle(file.relative, event.target.checked) }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "min-w-0 flex-1 truncate", children: file.name }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-xs tabular-nums text-brand-dark/45", children: formatFileSize(file.size) })
-  ] }) });
-}
 const question = "text-sm font-semibold text-brand-dark";
 const folderName = (path) => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
 const plural$1 = (count2, word) => `${count2} ${word}${count2 === 1 ? "" : "s"}`;
@@ -4948,7 +4759,7 @@ function CigarVersionsPanel(props) {
       "Refresh list"
     ] }) }),
     versions.loading && !data ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { role: "status", className: "space-y-3", "aria-label": "Loading CIGAR versions…", children: [
-      [0, 1, 2].map((row2) => /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "h-16 rounded-2xl bg-brand-dark/[0.04] motion-safe:animate-pulse" }, row2)),
+      [0, 1, 2].map((row) => /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "h-16 rounded-2xl bg-brand-dark/[0.04] motion-safe:animate-pulse" }, row)),
       /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "sr-only", children: "Loading CIGAR versions…" })
     ] }) : null,
     versions.busy ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", className: notice, children: "Starting. Keep this page open until Guard confirms the change has started." }) : null,
@@ -5016,6 +4827,7 @@ function codexConfigChange(fields, proof) {
     ...proof?.totpCode ? { approval_totp_code: proof.totpCode } : {}
   }) };
 }
+const CODEX_LEAN_TESTED = 6e4;
 const PATH$1 = "/v1/context-assistance/codex-lean";
 function parsed$1(body) {
   const state = isObject(body) ? body.state : null;
@@ -5023,18 +4835,18 @@ function parsed$1(body) {
   if (state !== "on" && state !== "off" && state !== "yours" || limit !== null && typeof limit !== "number") {
     throw new ContextAssistanceApiError("codex_lean_payload_invalid", "Guard returned a Codex setting this page does not understand.");
   }
-  return { state, limit };
+  const suggested = isObject(body) && typeof body.suggested_limit === "number" ? body.suggested_limit : null;
+  return { state, limit, suggested };
 }
 function readCodexLean(signal) {
   return callCodexConfig(PATH$1, "codex_lean_unavailable", parsed$1, { method: "GET" }, signal);
 }
-const CODEX_LEAN_LIMIT = 6e4;
-function setCodexLean(enabled, proof, signal) {
+function setCodexLean(limit, proof, signal) {
   return callCodexConfig(
     PATH$1,
     "codex_lean_unavailable",
     parsed$1,
-    codexConfigChange(enabled ? { enabled, limit: CODEX_LEAN_LIMIT } : { enabled }, proof),
+    codexConfigChange(limit === null ? { enabled: false } : { enabled: true, limit }, proof),
     signal
   );
 }
@@ -5042,13 +4854,23 @@ function message$1(cause) {
   return cause instanceof ContextAssistanceApiError ? cause.message : "Guard could not reach your Codex config. Refresh and try again.";
 }
 const SUMMARY = "Codex knows the older turns only from that summary";
-const TRADE = `In Guard's tests at ${CODEX_LEAN_LIMIT.toLocaleString("en-US")} tokens, long chats cost 19–54% less. ${SUMMARY}, and it passed 76% of the checks, against 81% without it.`;
-const UNTESTED = `${SUMMARY}. Guard's savings figures are for ${CODEX_LEAN_LIMIT.toLocaleString("en-US")} tokens, not this size: turn it off and on again to use that.`;
-function codexLeanCaption({ state, limit }) {
-  const size = `${(limit ?? CODEX_LEAN_LIMIT).toLocaleString("en-US")} tokens`;
-  if (state === "on") return `On. Codex sums up the older turns once a chat passes ${size}. ${limit === CODEX_LEAN_LIMIT ? TRADE : UNTESTED}`;
+const TRADE = `In Guard's tests at ${tokens(CODEX_LEAN_TESTED)}, long chats cost 19–54% less. ${SUMMARY}, and it passed 76% of the checks, against 81% without it.`;
+const ROOM = `Your recent chats already hold a lot at the start or right after a summary, so Guard picked more than the ${tokens(CODEX_LEAN_TESTED)} it tested.`;
+const UNTESTED = `How much this size saves is not measured. ${SUMMARY}.`;
+function tokens(limit) {
+  return `${limit.toLocaleString("en-US")} tokens`;
+}
+function expectation(limit, suggested) {
+  const effect = limit === CODEX_LEAN_TESTED ? TRADE : UNTESTED;
+  if (limit === suggested) return limit === CODEX_LEAN_TESTED ? effect : `${ROOM} ${effect}`;
+  return `${effect} For your recent chats Guard would pick ${tokens(suggested)}: turn it off and on again to use that.`;
+}
+function codexLeanCaption({ state, limit, suggested: named }) {
+  const suggested = named ?? CODEX_LEAN_TESTED;
+  const size = (state === "on" ? limit : null) ?? suggested;
+  if (state === "on") return `On. Codex sums up the older turns once a chat passes ${tokens(size)}. ${expectation(size, suggested)}`;
   if (state === "yours") return "Your Codex config has a summary size you set, so Guard left it as it is.";
-  return `Off. Turn it on to have Codex sum up the older turns once a chat passes ${size}. ${TRADE}`;
+  return `Off. Turn it on to have Codex sum up the older turns once a chat passes ${tokens(size)}. ${expectation(size, suggested)}`;
 }
 function buttonLabel$1(saving, on) {
   if (saving) return "Saving…";
@@ -5066,15 +4888,16 @@ function CodexLeanSessions({ gate, disabled }) {
     readCodexLean(controller.signal).then(setState, () => void 0);
     return () => controller.abort();
   }, [demo]);
-  async function save(enabled, credentials) {
+  async function save(limit, credentials) {
     setSaving(true);
     setError(null);
     try {
-      setState(await setCodexLean(enabled, credentials));
+      const changed = await setCodexLean(limit, credentials);
+      setState((was) => ({ ...changed, suggested: changed.suggested ?? was?.suggested ?? null }));
       setProof(null);
     } catch (cause) {
       if (cause instanceof ContextAssistanceApiError && cause.code.startsWith("approval")) {
-        setProof({ enabled, error: credentials ? "That approval did not work. Try again." : null });
+        setProof({ limit, error: credentials ? "That approval did not work. Try again." : null });
       } else {
         setProof(null);
         setError(message$1(cause));
@@ -5085,7 +4908,8 @@ function CodexLeanSessions({ gate, disabled }) {
   }
   if (demo || state === null) return null;
   const on = state.state === "on";
-  const next = !on;
+  const next = on ? null : state.suggested ?? CODEX_LEAN_TESTED;
+  const turningOn = proof !== null && proof.limit !== null;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs(SettingsFormSection, { title: "Shorter Codex chats", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center justify-between gap-3 py-3", children: [
@@ -5096,7 +4920,7 @@ function CodexLeanSessions({ gate, disabled }) {
             variant: "outline",
             disabled: disabled || saving,
             onClick: () => {
-              if (gate?.enabled) setProof({ enabled: next, error: null });
+              if (gate?.enabled) setProof({ limit: next, error: null });
               else void save(next);
             },
             children: buttonLabel$1(saving, on)
@@ -5111,14 +4935,14 @@ function CodexLeanSessions({ gate, disabled }) {
         open: proof !== null,
         mode: "verify-save",
         gate,
-        title: proof?.enabled ? "Approve shorter Codex chats" : "Approve turning off shorter Codex chats",
-        detail: proof?.enabled ? `Guard adds one line to your Codex config that makes Codex sum up a chat once it passes ${CODEX_LEAN_LIMIT.toLocaleString("en-US")} tokens.` : "Guard removes the line it added to your Codex config. A size you set yourself stays.",
-        confirmLabel: proof?.enabled ? "Turn on" : "Turn off",
+        title: turningOn ? "Approve shorter Codex chats" : "Approve turning off shorter Codex chats",
+        detail: proof?.limit ? `Guard adds one line to your Codex config that makes Codex sum up a chat once it passes ${tokens(proof.limit)}.` : "Guard removes the line it added to your Codex config. A size you set yourself stays.",
+        confirmLabel: turningOn ? "Turn on" : "Turn off",
         error: proof?.error ?? null,
         pending: saving,
         onCancel: () => setProof(null),
         onConfirm: (credentials) => {
-          void save(proof?.enabled ?? false, { currentPassword: credentials.currentPassword, totpCode: credentials.totpCode });
+          void save(proof?.limit ?? null, { currentPassword: credentials.currentPassword, totpCode: credentials.totpCode });
         }
       }
     )

@@ -70,12 +70,52 @@ def _timed(review: Review, deadline: float | None) -> tuple[dict[str, object], s
     return result, f"after {time.monotonic() - started:.2f}s, client failure {native_resident_client_failure_code()}"
 
 
+# How many of the newest rows ``approval_rows`` reads, and how many a snapshot remembers.
+_JUDGED_ROWS = 200
+_SNAPSHOT_ROWS = 500
+# Room for rows that arrive between the two reads, so they never push an added row out.
+_LATE_ROWS = 20
+
+
+def _newest_rows(store: Any, limit: int) -> list[tuple[str, int]]:
+    """The newest request ids with their dedupe counts, in the order the queue lists them.
+
+    Read straight from the table. The queue's own list works out what each row may be approved for,
+    and a gate that adds hundreds of rows spent more time on that than on the reviews it judges.
+    """
+    with closing(sqlite3.connect(store.path, timeout=5)) as connection:
+        rows = connection.execute(
+            "SELECT request_id, dedupe_count FROM approval_requests "
+            "ORDER BY last_seen_at DESC, request_id DESC LIMIT ?",
+            (limit,),
+        ).fetchall()
+    return [(str(request_id), int(count or 1)) for request_id, count in rows]
+
+
 def approval_snapshot(store: Any) -> dict[str, int]:
     """Every queued request id with the number of calls deduplicated onto it so far."""
-    return {
-        str(row.get("request_id")): int(row.get("dedupe_count") or 1)
-        for row in store.list_approval_requests(status=None, limit=500)
-    }
+    return dict(_newest_rows(store, _SNAPSHOT_ROWS))
+
+
+class _NewestRows:
+    """A store whose queue list stops at the last row a case can still be judged on."""
+
+    def __init__(self, store: Any, count: int) -> None:
+        self._store = store
+        self._count = count
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._store, name)
+
+    def list_approval_requests(self, *, status: str | None, limit: int) -> list[dict[str, Any]]:
+        return self._store.list_approval_requests(status=status, limit=min(limit, self._count))
+
+
+def _added_rows(store: Any, known: set[str]) -> list[dict[str, Any]]:
+    """``approval_rows`` without listing the known rows behind the oldest added one."""
+    newest = _newest_rows(store, _JUDGED_ROWS)
+    added = [index for index, (request_id, _) in enumerate(newest) if request_id not in known]
+    return approval_rows(_NewestRows(store, added[-1] + 1 + _LATE_ROWS), known) if added else []
 
 
 def forget_browser_sessions(store: Any) -> None:
@@ -119,13 +159,13 @@ class RetryApprovals:
 
     def rows(self) -> list[dict[str, Any]]:
         if not self._interrupted:
-            return approval_rows(self._store, self.known)
+            return _added_rows(self._store, self.known)
         current = approval_snapshot(self._store)
         stale = {
             request_id for request_id, count in self._interrupted.items() if current.get(request_id, count) == count
         }
         self.set_aside = len(stale)
-        return approval_rows(self._store, self.known | stale)
+        return _added_rows(self._store, self.known | stale)
 
 
 def review_with_unavailable_retry(

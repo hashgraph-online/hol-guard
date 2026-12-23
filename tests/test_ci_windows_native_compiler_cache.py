@@ -100,7 +100,9 @@ def test_split_windows_tests_keep_all_calls_and_the_trusted_cache_fallback() -> 
     run = next(step for step in steps if step.get("name") == "Run the Windows native tests")
     assert steps.index(cache) < steps.index(route) < steps.index(ready) < steps.index(build) < steps.index(run)
     miss = "steps.executables.outputs.cache-hit != 'true'"
-    assert cache["if"] == route["if"] == ready["if"] == build["if"] == miss
+    assert build["if"] == miss
+    optimized = f"{miss} && env.HOL_GUARD_CI_FAST_NATIVE != 'true'"
+    assert cache["if"] == route["if"] == ready["if"] == optimized
     assert not any(step.get("continue-on-error", False) for step in (cache, route, ready, build, run))
     runtime_route = next(step for step in _steps() if step.get("name") == route["name"])
     assert route["env"]["SCCACHE_MODE"] == runtime_route["env"]["SCCACHE_MODE"]
