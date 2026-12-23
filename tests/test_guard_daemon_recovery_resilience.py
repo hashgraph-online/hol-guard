@@ -67,9 +67,11 @@ def test_recovery_lock_serializes_separate_processes(tmp_path: Path) -> None:
         answer = recovery.result(timeout=10)
     # With the same file lock now released the actual native transaction advances.
     # No launch command was supplied, so it must fail without starting a daemon.
-    assert isinstance(answer.get("error"), str)
-    assert answer["error"] != LOCK_TIMEOUT
-    assert "url" not in answer
+    assert answer == {
+        "error": "Guard daemon launch configuration is invalid.",
+        "kind": "runtime",
+        "code": "daemon_launch_config_invalid",
+    }
 
 
 def test_managed_daemon_launch_disables_idle_shutdown(
