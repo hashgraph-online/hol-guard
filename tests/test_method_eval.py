@@ -156,6 +156,12 @@ def test_python_code_execution_stays_critical(tmp_path, source):
         "vars(tool).update({'eval': run})\n",
         "tool = Namespace(eval=run)\n",
         "tool = Namespace(**{'eval': run})\n",
+        "names = {'eval': run}\nvars(tool).update(names)\n",
+        "names = {'eval': run}\ntool = argparse.Namespace(**names)\n",
+        "names = {'eval': run}\ntool.__dict__.update(names)\n",
+        "make = type[int]\nTool = make('Tool', (), names)\n",
+        "def carry(value: setattr):\n    pass\n",
+        "def carry(kind: type):\n    pass\n",
         "Tool = type('Tool', (), {'eval': run})\n",
         "import typst\ntypst.load = run\n",
         "import typst\nvars(typst)['load'] = run\n",
@@ -195,6 +201,7 @@ def test_harmless_sibling_module_does_not_keep_the_finding_critical(tmp_path):
         "import re\n# Reads values through eval.\nPATTERN = re.compile('a')\n"
         "for name in vars(options):\n    print(name)\n"
         "if isinstance(kind, type) or type(kind) is type:\n    run(kind, eval=True)\n"
+        "loaders = {'train': train, 'eval': test}\n"
     )
     assert _review(tmp_path, "import typst\ntypst.Compiler().eval(text)\n") == Severity.MEDIUM
 

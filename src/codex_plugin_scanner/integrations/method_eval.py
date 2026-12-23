@@ -1,4 +1,10 @@
-"""Tell a library method named `eval` apart from Python's own `eval`. Never execute a scanned file."""
+"""Tell a library method named `eval` apart from Python's own `eval`. Never execute a scanned file.
+
+The rule under review matches the text `.eval(`. This review removes its false matches in ordinary
+source code and keeps the critical severity whenever the source is unclear. It cannot prove that
+deliberately hidden code is safe, and neither can a text rule: the same code under any other method
+name has no match at all.
+"""
 
 from __future__ import annotations
 
@@ -21,6 +27,10 @@ _BUILTIN_MODULES = frozenset({"builtins", "__builtins__", "f_builtins"})
 # Libraries whose `eval` method runs Python or Python-like expressions.
 _PYTHON_EVALUATORS = frozenset(
     ["IPython", "asteval", "cudf", "dask", "geopandas", "modin", "numexpr", "pandas", "rpyc", "simpleeval", "vaex"]
+)
+# Names that turn the keys of a dictionary into attributes.
+_ATTRIBUTE_MAKERS = frozenset(
+    {"Namespace", "SimpleNamespace", "__dict__", "globals", "locals", "make_dataclass", "new_class", "setattr", "vars"}
 )
 _LIMIT = 128 * 1024
 _MAX_FILES = 32
@@ -253,14 +263,20 @@ class _Plugin:
 
 def _installs_eval(node: ast.Call, called: str) -> bool:
     """Return whether a call can give an object an `eval` attribute, as `Namespace(eval=run)` does."""
-    mappings = [keyword.value for keyword in node.keywords if keyword.arg is None]
-    if called == "update":
-        mappings.extend(node.args)
-    return (
-        (called == "type" and len(node.args) == 3)
-        or any(k.arg == "eval" and not isinstance(k.value, ast.Constant) for k in node.keywords)
-        or any(_text(key) == "eval" for m in mappings if isinstance(m, ast.Dict) for key in m.keys if key)
+    return (called == "type" and len(node.args) == 3) or any(
+        keyword.arg == "eval" and not isinstance(keyword.value, ast.Constant) for keyword in node.keywords
     )
+
+
+def _has_eval_key(node: ast.AST) -> bool:
+    return isinstance(node, ast.Dict) and any(_text(key) == "eval" for key in node.keys if key)
+
+
+def _makes_attributes(node: ast.AST) -> bool:
+    if isinstance(node, ast.ImportFrom):
+        return any(alias.name in _ATTRIBUTE_MAKERS for alias in node.names)
+    name = node.id if isinstance(node, ast.Name) else getattr(node, "attr", "")
+    return name in _ATTRIBUTE_MAKERS
 
 
 def _plain_type_uses(node: ast.AST) -> list[ast.AST]:
@@ -268,13 +284,7 @@ def _plain_type_uses(node: ast.AST) -> list[ast.AST]:
     if isinstance(node, ast.Call):
         name = node.func.id if isinstance(node.func, ast.Name) else ""
         return [node.func, *(node.args if name in {"isinstance", "issubclass"} else [])]
-    if isinstance(node, ast.Subscript):
-        return [node.value]
-    if isinstance(node, ast.Compare):
-        return [node.left, *node.comparators]
-    if isinstance(node, (ast.arg, ast.AnnAssign)) and node.annotation:
-        return [node.annotation]
-    return []
+    return [node.left, *node.comparators] if isinstance(node, ast.Compare) else []
 
 
 def _defined_names(node: ast.AST) -> list[str]:
@@ -314,6 +324,7 @@ def _read_plugin(root: Path) -> _Plugin | None:
     `eval` method or cannot be read.
     """
     plugin = _Plugin()
+    eval_key = makes_attributes = False
     remaining = _MAX_PROJECT_SIZE
     try:
         paths = list(islice(root.rglob("*.py"), _MAX_PROJECT_FILES + 1))
@@ -331,6 +342,7 @@ def _read_plugin(root: Path) -> _Plugin | None:
                 if _reaches_python_code(node):
                     return None
                 plugin.evaluator |= _names_an_evaluator(node)
+                eval_key |= _has_eval_key(node)
                 # Looping over `vars(options)` changes nothing. A parent is visited before its children.
                 if isinstance(node, (ast.For, ast.comprehension)) and isinstance(node.iter, ast.Call):
                     iterated.add(node.iter.func)
@@ -338,11 +350,12 @@ def _read_plugin(root: Path) -> _Plugin | None:
                 if isinstance(node, ast.Name) and node.id in {"setattr", "type"} and node not in plain:
                     return None  # Under another name it could add an `eval` method unnoticed.
                 if node not in iterated:
+                    makes_attributes |= _makes_attributes(node)
                     plugin.names.update(_defined_names(node))
             plugin.evaluator |= bool(_EVALUATOR_TEXT.search(content))
     except (OSError, SyntaxError, ValueError, RecursionError, OverflowError):
         return None
-    return None if "eval" in plugin.names else plugin
+    return None if "eval" in plugin.names or (eval_key and makes_attributes) else plugin
 
 
 def _review_file(content: str) -> _FileReview:
