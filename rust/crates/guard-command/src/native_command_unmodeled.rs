@@ -128,7 +128,7 @@ pub(crate) use prefix::{
 use quoted_angles::plain_after_heredocs;
 use redirections::without_redirections;
 pub(crate) use shapes::python_is_builtin_only;
-use shapes::{data_heredocs, without_lookups, without_plain_awk};
+use shapes::{data_heredocs, without_awk_filters, without_lookups, without_plain_awk};
 pub(crate) use stdin_python::{
     literal_inherited_pythonpath, local_pythonpath, python_stdin, without_local_pythonpath,
     without_python_timeouts,
@@ -354,8 +354,8 @@ impl CompiledNativeCommandControls {
         // A redirection such as `;2>&1` is not a program. It goes before the
         // awk pass, which rejoins words with spaces: `2>&1` became `2 >& 1`,
         // and the lone fd then read as the program hiding the interpreter.
-        let bare = without_plain_awk(&without_redirections(&shell));
-        let shell = without_plain_awk(&shell);
+        let bare = without_awk_filters(&without_redirections(&shell));
+        let shell = without_awk_filters(&shell);
         let shell = shell.as_str();
         // `$(node --version)` prints one line and runs nothing else, so the
         // interpreter scans read it as the word it prints.
@@ -1357,7 +1357,7 @@ fn plain_sequence(text: &str) -> bool {
 /// evaluation failure: the value a substitution keeps may become the text it
 /// runs.
 fn interpreter_free(text: &str) -> bool {
-    let bare = without_plain_awk(&without_redirections(&shell_text(text)));
+    let bare = without_awk_filters(&without_redirections(&shell_text(text)));
     let bare = version_query::without_version_queries(&bare);
     let commanded = named_words(&joined_quotes(&text_in_command_positions(&bare)));
     // `trap` and `.` run text they are handed, as the interpreters do.
