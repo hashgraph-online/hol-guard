@@ -94,6 +94,10 @@
       "reason": "On the Linux runner the box's Python preparation can run out of its time budget (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
       "may_pass": true
     },
+    "omp-native-shell-pytest-test-shells-out-to-a-text-tool": {
+      "reason": "On the Linux runner the box's Python preparation can run out of its time budget (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
+      "may_pass": true
+    },
     "omp-native-shell-stdbuf-prefix-tests": {
       "reason": "On the Linux runner the box's Python preparation can run out of its time budget (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
       "may_pass": true
