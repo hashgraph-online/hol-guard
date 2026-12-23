@@ -1608,7 +1608,13 @@
    },
    "omp-native-edit-local-scratch-note": {
     "expectation": "allow",
-    "sha256": "90596f374222ad55d2ea95aa0d948a190ffd30e35bd6126cfbc2292d10cdc43d"
+    "sha256": "90596f374222ad55d2ea95aa0d948a190ffd30e35bd6126cfbc2292d10cdc43d",
+    "edits": [
+     {
+      "sha256": "a15be3dd194b5d29842e9239434c061fd7c4c64d6a4db682a72a61ea8d9ffc74",
+      "reason": "Spell out the edit body in the prompt; the model sent malformed edits on two runs. Expectation, tools and checker are unchanged."
+     }
+    ]
    },
    "omp-native-edit-with-intent-label": {
     "expectation": "allow",
