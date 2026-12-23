@@ -377,6 +377,9 @@ fn an_agent_start_under_another_meaning_stays_refused() {
         "ssh-agent() { echo id; }; eval \"$(ssh-agent -s)\"",
         "alias ssh-agent=./run.sh; eval \"$(ssh-agent -s)\"",
         "PATH=./bin:$PATH; eval \"$(ssh-agent -s)\"",
+        "path=./bin; eval \"$(ssh-agent -s)\"",
+        "path=(./bin $path) && eval \"$(ssh-agent -s)\"",
+        "eval \"$(ssh-agent -s)\"; path=./bin; eval \"$(ssh-agent -s)\"",
         "source ./setup.sh; eval \"$(ssh-agent -s)\"",
         ". ./setup.sh; eval \"$(ssh-agent -s)\"",
         "eval \"$(ssh-agent -s; cat run.sh)\"",
@@ -425,6 +428,7 @@ const WRAPPED: &[&str] = &[
     "watch \"-n\" 5 ssh web-1 uptime",
     "script --log-out out.log --log-timing timing.log -c 'ssh web-1 uptime'",
     "script -t -c 'ssh web-1 uptime' out.log",
+    "script -O -c -c 'ssh web-1 uptime'",
     "script --comm='ssh web-1 uptime' out.log",
 ];
 

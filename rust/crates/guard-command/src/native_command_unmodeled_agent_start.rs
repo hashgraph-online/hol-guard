@@ -6,8 +6,10 @@
 //! this one spelling runs nothing its text does not name. It is read as the
 //! agent start itself, which takes the review its own rule gives it.
 //!
-//! Anything that could make the name mean another program keeps the refusal: a
-//! second mention of it, a changed `PATH`, an alias, or a sourced file.
+//! It is read this way only as the first command of the text. A command before
+//! it could make the name mean another program, through `PATH`, the `path`
+//! array of zsh, an alias, a function or a sourced file, and no list of those
+//! is complete. A second evaluated start keeps the refusal for the same reason.
 
 const AGENT: &str = "ssh-agent";
 
@@ -19,24 +21,23 @@ const REBINDING: &[&str] = &[
     "PATH", "alias", "hash", "enable", "source", "builtin", "function", "LD_", "DYLD_", "IFS",
 ];
 
-/// `text` with each documented agent start written plainly, or `None` when it
-/// has none or something in it may change what the name runs.
+/// `text` with the documented agent start that leads it written plainly, or
+/// `None` when none leads it or something in it may change what a name runs.
 pub(super) fn without_agent_eval(text: &str) -> Option<String> {
     if !text.contains("eval") || !text.contains(AGENT) {
         return None;
     }
-    let mut written = text.to_owned();
-    for start in STARTS {
-        for (open, close) in [("$(", ")"), ("`", "`")] {
-            for quote in ["\"", ""] {
-                let spelled = format!("eval {quote}{open}{start}{close}{quote}");
-                written = replaced(&written, &spelled, start);
-            }
-        }
-    }
-    if written == text {
-        return None;
-    }
+    let led = text.trim_start();
+    let written = STARTS.iter().find_map(|start| {
+        [("$(", ")"), ("`", "`")]
+            .iter()
+            .flat_map(|(open, close)| ["\"", ""].map(|quote| (open, close, quote)))
+            .find_map(|(open, close, quote)| {
+                let after =
+                    led.strip_prefix(&format!("eval {quote}{open}{start}{close}{quote}"))?;
+                ends_the_command(after).then(|| format!("{start}{after}"))
+            })
+    })?;
     // Every other mention, such as a function of the same name or a second
     // `eval`, is read as text this scan cannot tell the meaning of.
     let mut rest = written.clone();

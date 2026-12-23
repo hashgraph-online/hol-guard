@@ -96,11 +96,6 @@ pub(super) fn wrapped_command(text: &str) -> Option<String> {
     let mut next = index + 1;
     let mut operands = wrapper.operands;
     while let Some(word) = words.get(next).copied() {
-        // A value never looks like an option here: `script -t -c 'command'`
-        // gives `-t` no value on Linux.
-        let value = words
-            .get(next + 1)
-            .is_some_and(|value| !value.starts_with('-'));
         if word == "--" {
             next += 1;
         } else if let Some(option) = word.strip_prefix("--") {
@@ -118,7 +113,7 @@ pub(super) fn wrapped_command(text: &str) -> Option<String> {
                     .long_values
                     .iter()
                     .any(|name| name.starts_with(option));
-            next += 1 + usize::from(takes_a_value && value);
+            next += 1 + usize::from(takes_a_value);
         } else if word.len() > 1 && word.starts_with('-') {
             let flag = word[1..].char_indices().find(|(_, flag)| {
                 wrapper.values.contains(*flag) || (wrapper.command_option && *flag == 'c')
@@ -132,7 +127,18 @@ pub(super) fn wrapped_command(text: &str) -> Option<String> {
                         Some(attached.to_owned())
                     };
                 }
-                (Some(_), Some("")) => next += 1 + usize::from(value),
+                // Linux gives `script -t` a value only when it is attached,
+                // macOS as the next word. Every other value is required, so
+                // `script -O -c` records to a file named `-c`.
+                (Some((_, 't')), Some(""))
+                    if name == "script"
+                        && words
+                            .get(next + 1)
+                            .is_some_and(|value| value.starts_with('-')) =>
+                {
+                    next += 1;
+                }
+                (Some(_), Some("")) => next += 2,
                 _ => next += 1,
             }
         } else if operands > 0 {
