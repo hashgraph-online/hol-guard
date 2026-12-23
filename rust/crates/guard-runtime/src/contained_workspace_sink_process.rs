@@ -597,7 +597,7 @@ fn launch_failed(detail: &str) -> i32 {
 #[path = "contained_workspace_sink_box_start.rs"]
 mod box_start;
 #[path = "contained_workspace_sink_limits.rs"]
-mod limits;
+pub(super) mod limits;
 #[path = "restricted_backend_unix.rs"]
 mod restricted_backend;
 pub(crate) use restricted_backend::supervise_backend;

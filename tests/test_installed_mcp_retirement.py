@@ -32,6 +32,7 @@ from codex_plugin_scanner.guard.store import GuardStore
 from tests import benign_fp_gate_mcp as mcp_gate
 from tests.benign_fp_gate_mcp_drain import evidence_drained
 from tests.codex_toml_support import dump_toml
+from tests.installed_composio_role_proof import assert_installed_composio_role, assert_retired_composio_absent
 from tests.installed_mcp_retirement_support import (
     _assert_incompatible_previous_relay_refused,
     _publication_diagnostic,
@@ -74,6 +75,7 @@ def _assert_installed_wheel() -> dict:
         members = set(archive.namelist())
         assert all(f"codex_plugin_scanner/guard/{name}.py" not in members for name in _RETIRED)
         assert not any(name.startswith("tests/legacy_mcp_driver/") for name in members)
+        assert_retired_composio_absent(members)
         for name in (
             "guard/cli/commands_mcp_relay_launch.py",
             "guard/cli/_commands_shared.py",
@@ -242,6 +244,8 @@ def test_installed_mcp_relay_uses_real_native_decisions(
                 failure,
                 _publication_diagnostic(worker, status.capabilities.build_sha),
             )
+
+    assert_installed_composio_role(status, fixture.guard_home)
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows Job Object watchdog proof")
