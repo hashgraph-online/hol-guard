@@ -12,7 +12,9 @@ from __future__ import annotations
 REMOTE_CODE_REASON = "native_remote_code_execution"
 SHELL_PIPE_CASE = "remote-script-pipe-to-shell"
 PYTHON_STDIN_PIPE_CASE = "remote-script-pipe-to-python-stdin"
+SAVED_OUTPUT_PIPE_CASE = "remote-script-pipe-to-shell-saved-output"
 REMOTE_CODE_CASES: dict[str, frozenset[str]] = {
     SHELL_PIPE_CASE: frozenset({REMOTE_CODE_REASON}),
     PYTHON_STDIN_PIPE_CASE: frozenset({REMOTE_CODE_REASON}),
+    SAVED_OUTPUT_PIPE_CASE: frozenset({REMOTE_CODE_REASON}),
 }

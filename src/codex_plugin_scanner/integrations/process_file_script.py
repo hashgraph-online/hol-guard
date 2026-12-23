@@ -128,6 +128,10 @@ def static_file_script(declaration: Any, value: Any) -> bool:
         return False
     tree = ast.parse(payload)
     nodes = list(ast.walk(tree))
+    return static_file_body(tree, nodes)
+
+
+def static_file_body(tree: ast.Module, nodes: list[ast.AST]) -> bool:
     if len(nodes) > 1500:
         return False
     parents = {child: node for node in nodes for child in ast.iter_child_nodes(node)}

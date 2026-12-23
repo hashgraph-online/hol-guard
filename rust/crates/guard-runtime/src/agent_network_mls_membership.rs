@@ -74,6 +74,30 @@ impl LocalMlsGroup {
             .map_err(|error| format!("serialize MLS removal commit: {error:?}"))
     }
 
+    pub(crate) fn has_peer(&self) -> bool {
+        self.group
+            .members()
+            .any(|member| member.index != self.group.own_leaf_index())
+    }
+
+    // Display a Cluster-specific comparison code without exposing credentials
+    // or signing keys to the dashboard. A slot can be reused after removal.
+    pub(crate) fn device_codes(&self) -> impl Iterator<Item = (u32, bool, String)> + '_ {
+        use sha2::{Digest, Sha256};
+        self.group.members().map(|member| {
+            let digest = Sha256::new()
+                .chain_update(b"guard-cluster-device-code/v1\0")
+                .chain_update(self.group.group_id().as_slice())
+                .chain_update(member.signature_key)
+                .finalize();
+            (
+                member.index.u32(),
+                member.index == self.group.own_leaf_index(),
+                hex::encode(&digest[..12]),
+            )
+        })
+    }
+
     pub(crate) fn peer_at(&self, index: u32) -> Option<Vec<u8>> {
         self.group
             .members()
