@@ -74,7 +74,6 @@ fn values_that_are_the_format_or_glued_stay_opaque() {
         "echo -e\"$(cat x) $(cat y)\"",
         "echo \"$(cat x) $(cat y)\"x",
         "echo \"$(cat x)\"\" $(cat y)\"",
-        "echo $(cat x) $(cat y)",
         "echo \"$(cat x) $(cat y)\"*",
         "echo *\\\n\"[$(cat x)] $(cat y)\"",
         "echo *\\ \"[$(cat x)] $(cat y)\"",

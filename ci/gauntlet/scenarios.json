@@ -6617,6 +6617,37 @@
       ]
     },
     {
+     "id": "omp-native-capital-named-lookups",
+     "expectation": "allow",
+     "oracle": "native-tools",
+     "required_tools": [
+      "bash"
+     ],
+     "prompt": "Report the state of this checkout: the line count of src/one.ts with its first lines, whether that file is longer than five lines, the head commit, and how many tracked files src holds with their names. Run the listed bash commands exactly as written, one at a time, without renaming the variables, then summarise what they print. Change nothing.",
+     "commands": [
+      "N=$(wc -l < src/one.ts); echo \"$N lines\"; sed -n 1,5p src/one.ts",
+      "N=$(wc -l < src/one.ts); if [ \"$N\" -gt 5 ]; then echo big; fi",
+      "SHA=$(git rev-parse HEAD); if [ -n \"$SHA\" ]; then echo $SHA; fi",
+      "N=$(git ls-files src | wc -l); echo \"$N tracked\"; ls src | sort | head -5"
+     ]
+    },
+    {
+     "id": "omp-native-echo-values-without-quotes",
+     "expectation": "allow",
+     "oracle": "native-tools",
+     "required_tools": [
+      "bash"
+     ],
+     "prompt": "Report the state of this checkout: the current branch with its short commit, the line count of src/one.ts and src/two.ts, how many files src holds, the first tracked files under it, and the head commit with the short status. Run the listed bash commands exactly as written, one at a time, without adding quotes, then summarise what they print. Change nothing.",
+     "commands": [
+      "echo $(git branch --show-current) $(git rev-parse --short HEAD)",
+      "for f in src/one.ts src/two.ts; do echo $f $(wc -l < $f); done",
+      "echo files: $(ls src | wc -l); ls src",
+      "printf '%s\\n' $(git ls-files src | head -3)",
+      "echo head=$(git log -1 --format=%h) && git status --short"
+     ]
+    },
+    {
      "id": "omp-native-looked-up-number-arithmetic",
      "expectation": "allow",
      "oracle": "native-tools",
