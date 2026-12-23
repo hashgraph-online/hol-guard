@@ -214,7 +214,10 @@ pub(super) fn copies_a_parameter(word: &str, standalone: bool, bound: &BTreeSet<
             .or_else(|| value.strip_prefix('$'));
         let ordinary =
             crate::pretool::generic::chain_literals::shell_variable::ordinary_shell_variable;
-        let from_bound = |source: &str| ordinary(source) && bound.contains(source);
+        // The shell sets `PWD` itself, so `root=$PWD` copies the folder the
+        // command runs in.
+        let from_bound =
+            |source: &str| source == "PWD" || ordinary(source) && bound.contains(source);
         (standalone || name.chars().any(|character| character.is_ascii_lowercase()))
             && ordinary(name)
             && (source.is_some_and(|source| {
