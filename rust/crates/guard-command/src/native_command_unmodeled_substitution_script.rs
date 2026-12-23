@@ -41,7 +41,7 @@ pub(super) fn runs_a_named_script(name: &str, operands: &[String]) -> bool {
 /// Python may carry flags that take no value first, and `python3 -m NAME`
 /// names a module the way a path names a file. `node inspect` names a
 /// subcommand, so Node's first word has to look like a file.
-pub(super) fn hands_to_a_named_program(name: &str, operands: &[String]) -> bool {
+pub(in super::super) fn hands_to_a_named_program(name: &str, operands: &[String]) -> bool {
     if name == "node" {
         return operands.first().is_some_and(|script| {
             [".js", ".mjs", ".cjs"]
@@ -97,6 +97,13 @@ const RUNS_OR_SETS: &[&str] = &[
     "integer",
     "read",
 ];
+
+/// Whether the program `name` only receives its operands: it runs none of
+/// them as code and sets nothing from them.
+pub(in super::super) fn only_receives(name: &str) -> bool {
+    let name = program_name(name);
+    !RUNS_OR_SETS.contains(&name.as_str()) && !LAUNCHERS.contains(&name.as_str())
+}
 
 /// Programs that write the files their operands name.
 const COPIERS: &[&str] = &["cp", "mv", "tee", "ln", "install", "dd", "rsync", "ditto"];
@@ -155,7 +162,7 @@ pub(in super::super) fn expansions_are_arguments(text: &str) -> bool {
             a_script_receives_one = true;
             return hands_to_a_named_program(&name, &words[1..]);
         }
-        !RUNS_OR_SETS.contains(&name.as_str()) && !LAUNCHERS.contains(&name.as_str())
+        only_receives(&name)
     });
     bounded && a_script_receives_one
 }

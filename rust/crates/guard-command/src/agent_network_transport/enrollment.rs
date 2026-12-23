@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 
 pub const RESOURCE: &str = "https://hol.org/registry/api/v1/agent-network";
 const ENDPOINT: &str = "https://hol.org/api/guard/oauth/token";
+const RELEASE_ENDPOINT: &str = "https://hol.org/api/guard/clusters/release-capability";
 const ACCESS_TOKEN: &str = "urn:ietf:params:oauth:token-type:access_token";
 
 #[derive(Clone, Copy)]
@@ -35,6 +36,45 @@ impl OwnerAuthorization<'_> {
         out.insert("Authorization".into(), format!("DPoP {}", self.token));
         out.insert("DPoP".into(), proof);
         Some(())
+    }
+}
+
+pub fn release_capability(
+    owner: OwnerAuthorization<'_>,
+    package_version: &str,
+    build_identity: &str,
+) -> BrokerResponse {
+    let mut headers = BTreeMap::from([
+        ("Content-Type".into(), "application/json".into()),
+        ("Accept".into(), "application/json".into()),
+    ]);
+    if owner
+        .headers("POST", RELEASE_ENDPOINT, &mut headers)
+        .is_none()
+    {
+        return BrokerResponse::Unavailable;
+    }
+    // Desktop embeds a native wheel. Use the verified wheel release record
+    // shared by both entry points for this exact native build.
+    let body = serde_json::json!({
+        "package_version": package_version,
+        "build_identity": build_identity,
+        "artifact_family": "native-wheel",
+        "release_target": env!("HOL_GUARD_RELEASE_TARGET"),
+    });
+    let request = GuardSyncRequest {
+        url: RELEASE_ENDPOINT.into(),
+        method: "POST".into(),
+        headers,
+        body: Some(body.to_string().into_bytes()),
+        dpop_nonce: None,
+        retry_context: None,
+    };
+    match egress_broker::exchange(EgressClass::Oauth, &request, 10.0, 0, 12 * 1024) {
+        Ok(response) if response.status == 200 => BrokerResponse::Accepted(response.body_bytes),
+        Ok(response) => BrokerResponse::Refused(response.status),
+        Err(SyncHttpError::Http { status, .. }) => BrokerResponse::Refused(status),
+        Err(_) => BrokerResponse::Unavailable,
     }
 }
 

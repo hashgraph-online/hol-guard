@@ -33,6 +33,53 @@ impl Default for Exports {
 }
 
 impl Exports {
+    /// Notes that the assignment just recorded stands in front of a program,
+    /// whose environment then holds the value, and names that program. Only
+    /// an ordinary name is read there ([`names_an_ordinary_setting`]), and
+    /// only a value that ends where the substitution, closed before `start`,
+    /// does. A program the text does not spell plainly is `None`: its owner
+    /// could not answer for it.
+    pub(super) fn prefixed(
+        &mut self,
+        chars: &[char],
+        start: usize,
+        double: bool,
+    ) -> Option<String> {
+        self.exported = true;
+        let mut index = start;
+        if double {
+            (chars.get(index) == Some(&'"')).then_some(())?;
+            index += 1;
+        }
+        loop {
+            let blank = |character: &char| matches!(character, ' ' | '\t');
+            blank(chars.get(index)?).then_some(())?;
+            while chars.get(index).is_some_and(blank) {
+                index += 1;
+            }
+            let begins = index;
+            let mut quoted = false;
+            while let Some(&character) = chars.get(index) {
+                match character {
+                    '$' if chars.get(index + 1) == Some(&'(') => {
+                        index = super::closing_parenthesis(chars, index + 2)?;
+                    }
+                    '"' => quoted = !quoted,
+                    '\'' | '\\' | '`' => return None,
+                    _ if quoted => {}
+                    ' ' | '\t' | '\n' | ';' | '&' | '|' => break,
+                    _ => {}
+                }
+                index += 1;
+            }
+            let word: String = chars[begins..index].iter().collect();
+            if super::is_assignment(&word) {
+                continue;
+            }
+            return plain_program(&word).map(str::to_owned);
+        }
+    }
+
     /// Records the word holding a substitution. `received` is whether a
     /// program of the same simple command receives the word, and `number`
     /// whether the assigned value is wholly one this read knows prints a
@@ -65,6 +112,48 @@ impl Exports {
             self.ordinary = false;
         }
     }
+}
+
+/// Whether the words before an assignment leave it a setting for the program
+/// that follows: other settings and the keyword that opens a loop or
+/// conditional body.
+pub(super) fn leads_a_program(words: &[String], quoted: &[bool]) -> bool {
+    words
+        .iter()
+        .zip(quoted)
+        .skip_while(|(word, quoted)| {
+            !**quoted && matches!(word.as_str(), "do" | "then" | "else" | "elif")
+        })
+        .all(|(word, _)| super::is_assignment(word))
+}
+
+/// The name of the program `word` spells, when it is spelled plainly.
+fn plain_program(word: &str) -> Option<&str> {
+    let plain = |letter: char| letter.is_ascii_alphanumeric() || "_./+-".contains(letter);
+    let name = word.rsplit('/').next()?;
+    (!name.is_empty() && word.chars().all(plain)).then_some(name)
+}
+
+/// Whether `word`, an ordinary `NAME=...`, is an operand of a program that
+/// only receives what it is handed, as in `make check SHA=$(...)`. A quoted
+/// keyword is a program of that name, which nothing here answers for.
+pub(super) fn hands_a_setting(words: &[String], quoted: &[bool], word: &str) -> bool {
+    let keyword = |word: &str| matches!(word, "do" | "then" | "else" | "elif");
+    names_an_ordinary_setting(word)
+        && words
+            .iter()
+            .zip(quoted)
+            .find(|(word, quoted)| !super::is_assignment(word) && (**quoted || !keyword(word)))
+            .and_then(|(program, _)| plain_program(program))
+            .is_some_and(|program| !keyword(program) && super::script::only_receives(program))
+}
+
+/// Whether `word`, a `NAME=...` whose value is looked up, names a setting
+/// [`exported_name_is_ordinary`] accepts. A name another substitution spelled
+/// is not one the text shows.
+pub(in super::super) fn names_an_ordinary_setting(word: &str) -> bool {
+    word.split_once('=')
+        .is_some_and(|(name, _)| !name.contains(super::OUTPUT) && exported_name_is_ordinary(name))
 }
 
 /// Whether the simple command is an export: `export` in command position,

@@ -16,6 +16,7 @@ import pytest
 from codex_plugin_scanner.guard import native_daemon_handler as transport
 from codex_plugin_scanner.guard.native_daemon_handler import NativeDaemonHandlerError
 from codex_plugin_scanner.guard.runtime import runner
+from tests import native_daemon_handler_scenarios as scenarios
 
 pytestmark = pytest.mark.native_route_unpinned
 
@@ -46,15 +47,15 @@ def _error(raw: dict[str, object]) -> Exception:
 def _call(vector: dict[str, object], guard_home: Path) -> object:
     kind, raw = vector["query"]["kind"], vector["raw"]
     if kind == "headless_error":
-        return transport.native_headless_action_error(raw["operation"], raw["error_code"], guard_home=guard_home)
+        return scenarios.native_headless_action_error(raw["operation"], raw["error_code"], guard_home=guard_home)
     if kind == "headless_cursor_surface":
-        return transport.native_headless_cursor_surface_error(guard_home=guard_home)
+        return scenarios.native_headless_cursor_surface_error(guard_home=guard_home)
     if kind == "headless_state":
-        return transport.native_headless_action_state(
+        return scenarios.native_headless_action_state(
             raw["harness"], raw["operation"], raw["result"], guard_home=guard_home
         )
     if kind == "detection_statuses":
-        return transport.native_detection_app_statuses(raw["values"], guard_home=guard_home)
+        return scenarios.native_detection_app_statuses(raw["values"], guard_home=guard_home)
     return transport.native_supply_chain_error(raw["operation"], _error(raw), guard_home=guard_home)
 
 
@@ -127,7 +128,7 @@ def test_bound_replies_with_unusable_shapes_raise(
 
     monkeypatch.setattr(transport, "_decide", answer)
     with pytest.raises(NativeDaemonHandlerError):
-        transport.native_headless_action_error("install", "missing_harness", guard_home=tmp_path)
+        scenarios.native_headless_action_error("install", "missing_harness", guard_home=tmp_path)
 
 
 def test_a_status_count_that_differs_from_the_request_raises(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -137,4 +138,4 @@ def test_a_status_count_that_differs_from_the_request_raises(monkeypatch: pytest
         lambda *_a, **_k: transport.HandlerDecision("proceed", 200, {}, {"app_statuses": ["protected"]}),
     )
     with pytest.raises(NativeDaemonHandlerError):
-        transport.native_detection_app_statuses(["a", "b"], guard_home=tmp_path)
+        scenarios.native_detection_app_statuses(["a", "b"], guard_home=tmp_path)
