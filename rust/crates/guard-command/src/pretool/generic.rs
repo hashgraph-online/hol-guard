@@ -113,6 +113,8 @@ mod read_note;
 mod redirect_projection;
 #[path = "redirect_tee.rs"]
 mod redirect_tee;
+#[path = "restated_input.rs"]
+mod restated_input;
 #[path = "generic_result.rs"]
 mod result;
 #[path = "redirect_substituted_input.rs"]
@@ -538,7 +540,11 @@ fn judged_in_directory(
                 |payload: &Value| chain_literals::fixed::rejudge(quoted(payload), payload, quoted);
             let closed =
                 |payload: &Value| closed_input::rejudge(fixed(payload), payload, context, fixed);
-            deferred_text::rejudge(closed(payload), payload, context, closed)
+            let restated = |payload: &Value| {
+                restated_input::rejudge(closed(payload), payload, context, closed)
+            };
+            // Last, so that no other reading relaxes what it holds.
+            deferred_text::rejudge(restated(payload), payload, context, restated)
         })
     })
 }
