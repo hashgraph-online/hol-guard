@@ -1,18 +1,27 @@
 //! The resource limits the launcher applies before it starts a sandboxed
 //! command.
 //!
-//! A Node run on Linux keeps the same 4 GiB cap on the memory it can write
-//! but not on its address space: V8 and WebAssembly reserve inaccessible
-//! cages far larger than their working heap. `RLIMIT_DATA` bounds the heap
-//! and private writable maps on the kernels Guard runs on; it is not an
-//! aggregate RSS limit, so the wider address space is never granted without
+//! On Linux the bound is on the memory a run can write, not on its address
+//! space. Node, WebAssembly and other runtimes reserve inaccessible ranges far
+//! larger than their working heap: a 4 GiB address space leaves no room for a
+//! single WebAssembly memory. `RLIMIT_DATA` counts the heap and private
+//! writable maps on the kernels Guard runs on. It is per process, not an
+//! aggregate RSS limit, and the wider address space is never granted without
 //! it.
 
 use nix::sys::resource::Resource;
 
 const CPU_SECONDS: u64 = 1200;
 const ADDRESS_SPACE_BYTES: u64 = 4 * 1024 * 1024 * 1024;
-const NODE_ADDRESS_SPACE_BYTES: u64 = 16 * 1024 * 1024 * 1024;
+/// The Linux address space of a run whose writable memory is bounded. One
+/// WebAssembly memory reserves about 10 GiB and a test run opens several in
+/// every worker.
+const RESERVED_BYTES: u64 = 1024 * 1024 * 1024 * 1024;
+/// V8 maps half a gigabyte of code range, counted as writable, for the main
+/// thread and again for each worker thread, whether or not it is used.
+const ISOLATE_BYTES: u64 = 576 * 1024 * 1024;
+/// Worker pools follow the processor count; a small machine still runs a few.
+const ISOLATES: std::ops::RangeInclusive<u64> = 8..=128;
 const FILE_SIZE_BYTES: u64 = 256 * 1024 * 1024;
 const OPEN_FILES: u64 = 256;
 
@@ -26,18 +35,32 @@ pub(super) fn resources(ceiling: u64) -> guard_contained_process::ResourceLimits
     }
 }
 
+/// The memory a Linux run may write: the usual bound, and beside it the code
+/// ranges of as many isolates as there are processors.
+fn writable_bytes(processors: u64) -> u64 {
+    ADDRESS_SPACE_BYTES + ISOLATE_BYTES * processors.clamp(*ISOLATES.start(), *ISOLATES.end())
+}
+
+/// Bound writable memory in place of the address space. `false` when this
+/// platform cannot.
+fn bound_writable_memory() -> bool {
+    if !cfg!(target_os = "linux") {
+        return false;
+    }
+    let processors = std::thread::available_parallelism().map_or(1, |count| count.get() as u64);
+    enforce(Resource::RLIMIT_DATA, writable_bytes(processors))
+        && enforce(Resource::RLIMIT_AS, RESERVED_BYTES)
+}
+
 /// Lower this process's limits for the sandboxed command, with `ceiling`
-/// processes and, when `node`, a Node run's memory bounds on Linux. `false`
-/// when the Node bounds could not be enforced.
+/// processes. `false` when a Linux Node run, which cannot start in the
+/// narrower address space, could not be given its memory bounds.
 pub(super) fn apply(ceiling: u64, node: bool) -> bool {
     lower(Resource::RLIMIT_CPU, CPU_SECONDS);
-    if node && cfg!(target_os = "linux") {
-        if !(enforce(Resource::RLIMIT_DATA, ADDRESS_SPACE_BYTES)
-            && enforce(Resource::RLIMIT_AS, NODE_ADDRESS_SPACE_BYTES))
-        {
+    if !bound_writable_memory() {
+        if node && cfg!(target_os = "linux") {
             return false;
         }
-    } else {
         lower(Resource::RLIMIT_AS, ADDRESS_SPACE_BYTES);
     }
     lower(Resource::RLIMIT_FSIZE, FILE_SIZE_BYTES);
