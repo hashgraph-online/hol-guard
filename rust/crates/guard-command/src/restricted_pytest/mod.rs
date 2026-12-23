@@ -201,6 +201,7 @@ fn executable_file(candidate: &Path) -> bool {
 }
 
 mod authority;
+mod borrowed_modules;
 mod contained;
 #[cfg(test)]
 mod contained_tests;
