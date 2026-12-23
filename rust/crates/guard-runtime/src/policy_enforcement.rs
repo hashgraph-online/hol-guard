@@ -406,17 +406,18 @@ pub(crate) fn apply_pre_tool_policy_with_inspection(
             && intrinsic_rank <= action_rank("warn").unwrap_or(1)
             && output.decision == "allow";
         if policy_only_warning {
-            // Only a warn floor over a proven allow is the silent policy
-            // warning. A stronger floor, or one over an intrinsic warning,
+            // Only a warn floor over a proven allow is silent. Any other raise
             // keeps a rendered code so the harness still sees it.
-            output.reason_code = if output.minimum_action == "allow" && effective == "warn" {
-                "native_policy_warning"
-            } else {
-                "native_policy_observed_floor"
+            if !browser::keeps_reason(&output, &effective) {
+                output.reason_code = if output.minimum_action == "allow" && effective == "warn" {
+                    "native_policy_warning"
+                } else {
+                    "native_policy_observed_floor"
+                }
+                .to_owned();
+                output.reason =
+                    "HOL Guard observed a stricter installed native policy floor.".to_owned();
             }
-            .to_owned();
-            output.reason =
-                "HOL Guard observed a stricter installed native policy floor.".to_owned();
             output.policy_action = "warn".to_owned();
             output.minimum_action = "warn".to_owned();
             output.decision = "allow".to_owned();
@@ -437,7 +438,7 @@ pub(crate) fn apply_pre_tool_policy_with_inspection(
         return Ok(output);
     }
 
-    if policy_raised {
+    if policy_raised && !browser::keeps_reason(&output, &effective) {
         let (reason_code, reason) = policy_override_reason(
             &effective,
             Some(floor_cause),

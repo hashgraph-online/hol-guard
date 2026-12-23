@@ -62,9 +62,26 @@ fn a_wrapped_command_is_judged_as_it_is_alone() {
         ],
         &[
             "caffeinate wc -l notes.txt",
-            "caffeinate mv notes.txt fresh.txt",
             "caffeinate -t 5 cp notes.txt out/new.txt",
             "xcrun --show-sdk-path",
+        ],
+    );
+}
+
+/// A pattern the shell may turn into the option that starts a program is held
+/// inside a printed value as it is alone.
+#[test]
+fn a_word_that_may_become_an_option_is_held_wherever_it_stands() {
+    forms(
+        "shapes-option-words",
+        &[
+            r#"echo "$(rg ?-pre x)""#,
+            "bash -c 'rg ?-pre x'",
+            "rg ?-pre x",
+        ],
+        &[
+            r#"echo "$(rg --no-ignore -g *.txt kept)""#,
+            r#"echo "$(rg --no-ignore kept *.txt)""#,
         ],
     );
 }

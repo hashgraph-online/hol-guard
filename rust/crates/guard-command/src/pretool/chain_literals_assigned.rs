@@ -2,10 +2,9 @@
 //!
 //! An agent names a value once and reuses it, exactly as it names a literal
 //! (see the module above). The projection read a substitution only where its
-//! value lands: an argument of a Git command, a printed label, a temporary
-//! directory. As the value of an assignment it landed nowhere it knew, so the
-//! whole chain could not be evaluated and blocked with no approval left to
-//! give, even when every program it runs is allowed on its own.
+//! value lands. As the value of an assignment it landed nowhere it knew, so
+//! the whole chain blocked with no approval left to give, even when every
+//! program it runs is allowed on its own.
 //!
 //! One standalone assignment is read at a time. Its substitution is judged as
 //! a command of its own, and written in place of the assignment, where it
@@ -49,6 +48,8 @@ use super::{display, ShellCommandSubstitution};
 
 #[path = "chain_literals_assigned_exported.rs"]
 mod exported;
+#[path = "chain_literals_assigned_number.rs"]
+pub(super) mod number;
 #[path = "chain_literals_assigned_scan.rs"]
 mod scan;
 #[path = "chain_literals_assigned_word.rs"]
@@ -129,9 +130,11 @@ pub(super) fn inline_one(command: &str) -> Option<Inlined> {
     if chars.len() != masked.len() || commented_or_dollar_quoted(&masked, &spans) {
         return None;
     }
-    spans
-        .iter()
-        .find_map(|span| inline_span(&chars, &masked, &spans, span))
+    number::inline_one(&chars, &masked, &spans).or_else(|| {
+        spans
+            .iter()
+            .find_map(|span| inline_span(&chars, &masked, &spans, span))
+    })
 }
 
 struct Assignment {
@@ -239,18 +242,7 @@ fn inline_span(
     {
         return None;
     }
-    let judged = if steers(masked, spans, 0, assignment.name_start) {
-        if spans
-            .iter()
-            .any(|other| other.start < assignment.name_start)
-        {
-            return None;
-        }
-        let prefix: String = chars[..assignment.name_start].iter().collect();
-        format!("{prefix}{}", assignment.body)
-    } else {
-        assignment.body.clone()
-    };
+    let judged = number::judged_where_it_runs(chars, masked, spans, &assignment)?;
     // The assigned command stays where it ran, so every rule that reads the
     // chain in order, Git's read floor among them, still sees it there. It is
     // written as typed: the literal projection then fills in the literals it
@@ -275,8 +267,24 @@ fn inline_span(
     })
 }
 
-/// The standalone assignment `span` is the whole value of.
+/// The standalone assignment `span` is the whole value of, when the chain has
+/// no stand-in of its own for that value: a temporary path or a date does.
 fn assignment(
+    chars: &[char],
+    masked: &[char],
+    spans: &[ShellCommandSubstitution],
+    span: &ShellCommandSubstitution,
+) -> Option<Assignment> {
+    standalone(chars, masked, spans, span).filter(|assignment| {
+        !matches!(
+            super::stand_in(&assignment.body),
+            Some(super::TEMPORARY_VALUE | super::DATE_VALUE)
+        )
+    })
+}
+
+/// The standalone assignment `span` is the whole value of.
+fn standalone(
     chars: &[char],
     masked: &[char],
     spans: &[ShellCommandSubstitution],
@@ -306,13 +314,6 @@ fn assignment(
     };
     let body = body.as_str();
     if body.len() > MAX_BODY_CHARS || !one_pipeline(body) || changes_shell(body) {
-        return None;
-    }
-    // A temporary path or a date already has a stand-in the chain reads.
-    if matches!(
-        super::stand_in(body),
-        Some(super::TEMPORARY_VALUE | super::DATE_VALUE)
-    ) {
         return None;
     }
     let quoted = span.start > 0 && masked[span.start - 1] == '"';

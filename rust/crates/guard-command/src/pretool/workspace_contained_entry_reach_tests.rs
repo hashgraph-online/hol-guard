@@ -262,3 +262,17 @@ fn a_move_in_a_command_not_read_in_full_keeps_the_decision() {
         ],
     );
 }
+
+/// An interactive shell runs the file these name before the text it is handed.
+#[test]
+fn a_shell_start_up_file_keeps_the_decision() {
+    assert_kept(
+        "reach-start-up-file",
+        &[
+            "bash -i --rcfile ./init.sh -c true",
+            "bash --init-file init.sh -i -c 'npm test'",
+            "bash -i -rcfile ./init.sh -c true",
+            "timeout 5 bash -i --rcfile sub/init.sh -c true",
+        ],
+    );
+}

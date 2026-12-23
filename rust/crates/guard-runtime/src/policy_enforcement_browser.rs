@@ -295,6 +295,15 @@ pub(super) fn lift_unless_restart(result: &mut PreToolResultV1, restart: Option<
     true
 }
 
+/// Whether raising `result` to `effective` leaves the browser decision's own reason standing. A
+/// `warn` floor stops nothing and shows nothing, so the reason the call runs is still that one.
+/// A stronger floor is the policy's decision and names itself.
+pub(super) fn keeps_reason(result: &PreToolResultV1, effective: &str) -> bool {
+    effective == "warn"
+        && result.minimum_action == "allow"
+        && result.reason_code == BROWSER_ROUTINE_REASON
+}
+
 /// Record the browser decision on `result`.
 pub(super) fn lift(result: &mut PreToolResultV1) {
     result.minimum_action = "allow".into();

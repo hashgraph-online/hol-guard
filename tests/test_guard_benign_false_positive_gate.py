@@ -62,7 +62,7 @@ from tests.outbound_network_guard import outbound_network_attempts
 pytestmark = pytest.mark.usefixtures("native_hook_force")
 
 # Mirrors SILENT_WARNING_CODES in the native hook renderer (hook_responses.rs).
-_SILENT_WARNING_CODES = frozenset({"native_policy_observed", "native_policy_warning"})
+_SILENT_WARNING_CODES = frozenset({"native_policy_observed", "native_policy_warning", "native_browser_routine"})
 _CASES_PATH = Path(__file__).parent / "fixtures" / "benign_false_positive_gate.json"
 _DOCUMENT = json.loads(_CASES_PATH.read_text(encoding="utf-8"))
 _PENDING_FIX: dict[str, str] = _DOCUMENT["pending_fix"]

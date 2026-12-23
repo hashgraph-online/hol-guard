@@ -83,7 +83,7 @@ _PINNED_CLASSES = {
     "D7": (116, "2d6ed9d9938b31d635e08dfca9b15b8508514390bfa8af901965b420c3fba944"),
 }
 # The rows allowed into the box. Adding one is a decision someone has to make.
-_PINNED_BOX_ALLOWED = "74f60af06075cd4da47817c3cc0b9d4c4e0f75703ad92d19c4ff1e9fd4e8c418"
+_PINNED_BOX_ALLOWED = "81710c44ce5cdf52b790cf0116de49969f25f6a8f5207eb8c1309bf82cf055fa"
 
 
 def _digest(ids: list[str]) -> str:

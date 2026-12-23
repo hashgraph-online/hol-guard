@@ -231,7 +231,9 @@ fn holds(
                 ..*place
             };
             let name = program_name(segment);
-            programs::held(&name, segment)
+            // `rg ?-pre x` may start a program once the shell has read it.
+            super::super::super::option_patterns::may_become_an_option(&name, &model.normalized_text, segment)
+                || programs::held(&name, segment)
                 || paths::collect_losses(&name, segment, place, losses)
                 // What a program on the list of wrappers starts is read apart.
                 || !super::reach_screens::reach::launches(&name)

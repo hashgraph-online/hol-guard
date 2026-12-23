@@ -41,6 +41,7 @@ from .restricted_pytest_sandbox import (
     _macos_profile as _build_macos_profile,
 )
 from .restricted_workspace_git_links import GitDataWatch, watched_git_data
+from .restricted_workspace_grant_lookup import contained_guard_home
 
 # Copying the workspace and the virtual environment into the snapshot happens
 # before the contained deadline starts, so the outer wait allows for it.
@@ -160,7 +161,8 @@ def _git_data_checked(
         return nullcontext({})
     from ..config import resolve_guard_home
 
-    home = resolve_guard_home()
+    # The home the active store answers from is where Guard later settles the record.
+    home = contained_guard_home() or resolve_guard_home()
     return watched_git_data(
         GitDataWatch(),
         {"linked_git": None},

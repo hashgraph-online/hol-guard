@@ -329,13 +329,17 @@ pub(super) fn env_word<'a>(words: &[&'a str], at: usize) -> Option<(Option<EnvSt
 }
 
 /// The text a shell is handed with `-c`: `Some(None)` when it takes none, and
-/// `None` when its options cannot be read.
+/// `None` when its options cannot be read or name a start-up file.
 pub(super) fn shell_text<'a>(words: &[&'a str]) -> Option<Option<&'a str>> {
     let mut reads_text = false;
     let mut words = words.iter();
     while let Some(word) = words.next() {
-        if matches!(*word, "--rcfile" | "--init-file") {
-            words.next();
+        // Bash also takes its long options with one dash.
+        if matches!(*word, "--rcfile" | "--init-file" | "-rcfile" | "-init-file") {
+            // An interactive shell runs this file first, and nothing here reads it.
+            if words.next().copied() != Some("/dev/null") {
+                return None;
+            }
         } else if let Some(long) = word.strip_prefix("--") {
             let known = [
                 "",
@@ -366,5 +370,22 @@ pub(super) fn shell_text<'a>(words: &[&'a str]) -> Option<Option<&'a str>> {
         None
     } else {
         Some(None)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::shell_text;
+
+    #[test]
+    fn a_start_up_file_leaves_the_shell_unread() {
+        for option in ["--rcfile", "--init-file", "-rcfile", "-init-file"] {
+            assert_eq!(shell_text(&["-i", option, "init.sh", "-c", "true"]), None);
+            assert_eq!(shell_text(&["-i", option]), None);
+            assert_eq!(
+                shell_text(&[option, "/dev/null", "-c", "true"]),
+                Some(Some("true"))
+            );
+        }
     }
 }

@@ -47,6 +47,21 @@ _DIAGNOSTIC_DRAIN_TIMEOUT_SECONDS = 0.25
 _DELIVERY_BUDGET_SECONDS = 1.0
 
 
+# What a direct lane that is being bound again answers. The daemon publishes the
+# acknowledgement these wait for, so the same question asked a moment later is
+# answered.
+_LANE_REOPENING = frozenset(
+    {
+        "direct_lane_ack_expired",
+        "direct_lane_ack_mismatch",
+        "direct_lane_ack_missing",
+        "direct_lane_snapshot_unavailable",
+        "direct_lane_unbound",
+    }
+)
+_LANE_PAUSE_SECONDS = 0.25
+
+
 def _delivery_deadline(deadline: float | None) -> float | None:
     """The budget the resident gets for writing an answer Guard already gave.
 
@@ -181,6 +196,10 @@ def _unavailable_cli_response(
     return response
 
 
+def _lane_reopening(direct: dict[str, object] | None) -> bool:
+    return isinstance(direct, dict) and direct.get("outcome") == "defer" and direct.get("reason") in _LANE_REOPENING
+
+
 def try_native_hook_authority(
     *,
     payload: dict[str, object],
@@ -192,11 +211,18 @@ def try_native_hook_authority(
     deadline: float | None = None,
     event_name: str | None = None,
     trace: dict[str, object] | None = None,
+    lane_wait_seconds: float = 0.0,
 ) -> dict[str, Any]:
     """Review one hook with the same fail-closed worker the daemon uses.
 
     ``trace`` receives the direct lane's defer code, for a caller that reports
     why an answer took the worker route.
+
+    ``lane_wait_seconds`` is how long a caller outside the hook's clock asks a
+    direct lane that is reopening again before it starts a worker. The worker
+    publishes a policy snapshot of its own, which withdraws the acknowledgement
+    every other command is waiting for. The wait comes on top of ``deadline``,
+    so the worker keeps its whole budget.
 
     Rust's direct lane answers settled requests without starting a short-lived
     Python worker. Deferred reviews keep the worker route because it owns the
@@ -211,15 +237,25 @@ def try_native_hook_authority(
         direct_uncertain = True
 
     try:
-        direct = native_hook_direct(
-            on_uncertain=lost_reply,
-            harness=harness,
-            guard_home=guard_home,
-            payload=payload,
-            workspace=workspace,
-            home_dir=home_dir,
-            deadline=deadline,
-        )
+        started = time.monotonic()
+        budget = None if deadline is None else deadline - started
+        while True:
+            direct = native_hook_direct(
+                on_uncertain=lost_reply,
+                harness=harness,
+                guard_home=guard_home,
+                payload=payload,
+                workspace=workspace,
+                home_dir=home_dir,
+                deadline=deadline,
+            )
+            waited = time.monotonic() - started
+            # A request that may have reached the store is never sent again here.
+            if direct_uncertain or waited >= lane_wait_seconds or not _lane_reopening(direct):
+                break
+            time.sleep(_LANE_PAUSE_SECONDS)
+            if budget is not None:
+                deadline = time.monotonic() + budget
         if isinstance(direct, dict) and direct.get("outcome") != "defer":
             rendered = direct.get("harness_response")
             if isinstance(rendered, dict):
