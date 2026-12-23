@@ -6,6 +6,9 @@ use crate::critical_floor_context::parse_floor_command;
 use crate::effect_decision::GuardAction;
 use crate::CommandSegmentV1;
 
+#[path = "critical_floor_statements.rs"]
+mod statements;
+
 /// Words after a shell that are searched for its `-c`.
 const MAX_SHELL_OPTIONS: usize = 8;
 
@@ -64,9 +67,10 @@ pub(crate) fn guard_control_block_in_command(command: &CanonicalCommand) -> bool
 /// Launcher form of [`guard_control_block_in_command`] for commands the native
 /// parser leaves unmodeled (`xargs`, `parallel`, `find -exec`, and a shell
 /// handed its script): scans the raw tokens for each launcher and checks the
-/// commands it would run.
+/// commands it would run. A control command that a statement of such text runs
+/// itself, as in the body of a loop over a variable, is found as well.
 pub(crate) fn guard_control_block_in_launcher_text(text: &str) -> bool {
-    launcher_text_blocks(text, 0)
+    statements::runs_guard_control(text) || launcher_text_blocks(text, 0)
 }
 
 /// The script a shell launch spells: the first operand after an option word
