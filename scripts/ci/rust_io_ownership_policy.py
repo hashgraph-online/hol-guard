@@ -128,8 +128,6 @@ _TRANSPORT_INTEGRITY_PATHS: Final = frozenset(
         # Same correlation-only digest for the per-harness hook adapter op.
         "src/codex_plugin_scanner/guard/native_hook_adapter.py",
         "src/codex_plugin_scanner/guard/native_hook_adapter_wire.py",
-        # Same correlation-only digest for the Composio routing op.
-        "src/codex_plugin_scanner/guard/native_composio_role.py",
         # Same correlation-only digest for the GitHub workflow prepare op.
         "src/codex_plugin_scanner/guard/native_github_workflow.py",
         "src/codex_plugin_scanner/guard/native_protect_request.py",
@@ -139,8 +137,6 @@ _TRANSPORT_INTEGRITY_PATHS: Final = frozenset(
         "src/codex_plugin_scanner/guard/native_shim_admin.py",
         # Decodes the bounded resident MCP proxy decision envelope; verdicts stay Rust.
         "src/codex_plugin_scanner/guard/native_mcp_proxy_decision.py",
-        # Decodes the bounded resident daemon-lifecycle verdict; decisions stay Rust.
-        "src/codex_plugin_scanner/guard/native_daemon_lifecycle.py",
     }
 )
 _TRANSPORT_AUTHORITY_PATHS: Final = frozenset(
@@ -221,9 +217,6 @@ _TRANSPORT_DECODE_PATHS: Final = frozenset(
         # strictly bound and validated, never reinterpreted.
         "src/codex_plugin_scanner/guard/native_hook_adapter.py",
         "src/codex_plugin_scanner/guard/native_hook_adapter_wire.py",
-        # Decodes the bounded resident Composio routing envelope; the role is
-        # reported as the runtime named it and never re-derived.
-        "src/codex_plugin_scanner/guard/native_composio_role.py",
         # Decodes the bounded resident GitHub workflow prepare envelope; the
         # record is strictly validated and never reinterpreted.
         "src/codex_plugin_scanner/guard/native_github_workflow.py",
@@ -235,8 +228,6 @@ _TRANSPORT_DECODE_PATHS: Final = frozenset(
         "src/codex_plugin_scanner/guard/native_shim_admin.py",
         # Decodes the bounded resident MCP proxy decision envelope; verdicts stay Rust.
         "src/codex_plugin_scanner/guard/native_mcp_proxy_decision.py",
-        # Decodes the bounded resident daemon-lifecycle verdict; decisions stay Rust.
-        "src/codex_plugin_scanner/guard/native_daemon_lifecycle.py",
         # Decodes the bounded resident runtime-detector-run response envelope.
         "src/codex_plugin_scanner/guard/native_runtime_detectors.py",
         # Decodes the bounded resident runner-authority response envelope and

@@ -1486,6 +1486,27 @@ jobs:
           "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_mcp_retirement.py::test_installed_mcp_relay_uses_real_native_decisions --tb=short
           HOL_GUARD_NATIVE=force "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_policy_trust_bundle_pages.py --tb=short
 
+      - name: Prove installed current daemon lifecycle scenario retirement
+        env:
+          HOL_GUARD_TEST_USE_INSTALLED: "1"
+          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
+          HOL_GUARD_LIFECYCLE_SCENARIO_RUNTIME_KIND: current
+        run: |
+          export HOL_GUARD_LIFECYCLE_SCENARIO_INSTALLED_WHEEL="$HOL_GUARD_MCP_INSTALLED_WHEEL"
+          export HOL_GUARD_LIFECYCLE_SCENARIO_EXPECTED_BINARY="$HOL_GUARD_MCP_CURRENT_BINARY"
+          export HOL_GUARD_NATIVE_BINARY="$HOL_GUARD_LIFECYCLE_SCENARIO_EXPECTED_BINARY"
+          "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_daemon_lifecycle_scenario_retirement.py --tb=short
+      - name: Prove installed prior stable daemon lifecycle scenario retirement
+        env:
+          HOL_GUARD_TEST_USE_INSTALLED: "1"
+          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
+          HOL_GUARD_LIFECYCLE_SCENARIO_RUNTIME_KIND: previous
+        run: |
+          export HOL_GUARD_LIFECYCLE_SCENARIO_INSTALLED_WHEEL="$HOL_GUARD_MCP_INSTALLED_WHEEL"
+          export HOL_GUARD_LIFECYCLE_SCENARIO_EXPECTED_BINARY="$HOL_GUARD_MCP_PREVIOUS_BINARY"
+          export HOL_GUARD_NATIVE_BINARY="$HOL_GUARD_LIFECYCLE_SCENARIO_EXPECTED_BINARY"
+          "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_daemon_lifecycle_scenario_retirement.py --tb=short
+
   dashboard-integration:
     # Drives the committed dashboard bundle against a real, seeded Guard daemon
     # in Chrome. No API mocks: every screen reads and writes through the daemon,
@@ -1916,6 +1937,7 @@ jobs:
           $env:HOL_GUARD_MCP_RUNTIME_KIND = "current"
           $env:HOL_GUARD_NATIVE_BINARY = $runtime
           & $python -m pytest -q tests/test_installed_mcp_retirement.py::test_installed_mcp_relay_uses_real_native_decisions tests/test_installed_mcp_retirement.py::test_windows_installed_mcp_session_watchdog_retires_child --tb=short
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $env:HOL_GUARD_MCP_RUNTIME_KIND = "previous"
           $env:HOL_GUARD_NATIVE_BINARY = $priorRuntime
           & $python -m pytest -q tests/test_installed_mcp_retirement.py::test_installed_mcp_relay_uses_real_native_decisions --tb=short
@@ -1929,6 +1951,48 @@ jobs:
           $env:HOL_GUARD_NATIVE_BINARY = $priorRuntime
           & $python -m pytest -q tests/test_installed_policy_trust_bundle_pages.py --tb=short
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Prove installed Windows current daemon lifecycle scenario retirement
+        if: matrix.discovery-shard == 'mcp-retirement'
+        shell: pwsh
+        env:
+          HOL_GUARD_TEST_USE_INSTALLED: "1"
+          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
+          HOL_GUARD_LIFECYCLE_SCENARIO_RUNTIME_KIND: current
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $wheelDir = Join-Path $env:RUNNER_TEMP "windows-installed-discovery-wheel"
+          $wheels = @(Get-ChildItem -LiteralPath $wheelDir -Filter 'hol_guard-*-win_amd64.whl')
+          if ($wheels.Count -ne 1) { throw "Expected exactly one native Windows wheel" }
+          $python = Join-Path $env:RUNNER_TEMP "windows-mcp-current/Scripts/python.exe"
+          $identityPython = Join-Path $env:RUNNER_TEMP "windows-mcp-current/Scripts/python.exe"
+          $runtime = & $identityPython -I -c 'from codex_plugin_scanner.guard.native_runtime import native_runtime_status; s = native_runtime_status(); assert s.compatible and s.identity and s.manifest; print(s.identity.path)'
+          $env:HOL_GUARD_LIFECYCLE_SCENARIO_INSTALLED_WHEEL = $wheels[0].FullName
+          $env:HOL_GUARD_LIFECYCLE_SCENARIO_EXPECTED_BINARY = $runtime
+          $env:HOL_GUARD_NATIVE_BINARY = $runtime
+          & $python -m pytest -q tests/test_installed_daemon_lifecycle_scenario_retirement.py --tb=short
+
+      - name: Prove installed Windows prior stable daemon lifecycle scenario retirement
+        if: matrix.discovery-shard == 'mcp-retirement'
+        shell: pwsh
+        env:
+          HOL_GUARD_TEST_USE_INSTALLED: "1"
+          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
+          HOL_GUARD_LIFECYCLE_SCENARIO_RUNTIME_KIND: previous
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $wheelDir = Join-Path $env:RUNNER_TEMP "windows-installed-discovery-wheel"
+          $wheels = @(Get-ChildItem -LiteralPath $wheelDir -Filter 'hol_guard-*-win_amd64.whl')
+          if ($wheels.Count -ne 1) { throw "Expected exactly one native Windows wheel" }
+          $python = Join-Path $env:RUNNER_TEMP "windows-mcp-current/Scripts/python.exe"
+          $identityPython = Join-Path $env:RUNNER_TEMP "windows-mcp-previous/Scripts/python.exe"
+          $runtime = & $identityPython -I -c 'from codex_plugin_scanner.guard.native_runtime import native_runtime_status; s = native_runtime_status(); assert s.compatible and s.identity and s.manifest; print(s.identity.path)'
+          $env:HOL_GUARD_LIFECYCLE_SCENARIO_INSTALLED_WHEEL = $wheels[0].FullName
+          $env:HOL_GUARD_LIFECYCLE_SCENARIO_EXPECTED_BINARY = $runtime
+          $env:HOL_GUARD_NATIVE_BINARY = $runtime
+          & $python -m pytest -q tests/test_installed_daemon_lifecycle_scenario_retirement.py --tb=short
 
   windows-native-runtime:
     concurrency:

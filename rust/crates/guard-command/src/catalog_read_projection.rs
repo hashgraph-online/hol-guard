@@ -254,6 +254,8 @@ pub(crate) const FIRST_PARTY_BROWSER_MCP_SERVERS: &[&str] = &[
     "browserbase",
     "browsermcp",
     "chrome-devtools",
+    "claude-in-chrome",
+    "claude_browser",
     "computer-use",
     "hol-guard-cdp-relay",
     "playwright",

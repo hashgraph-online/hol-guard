@@ -203,3 +203,38 @@ fn the_shipped_page_drivers_declare_their_probe() {
         assert!(driver.page_probe.is_none(), "{id} reports no page");
     }
 }
+
+fn at_provider(name: &str, mode: &str) -> Value {
+    let mut value = profile(json!({"tool": "list_tabs", "arguments": {}}));
+    value.as_object_mut().unwrap().remove("pageProbe");
+    value["profileMode"]["default"] = json!(mode);
+    value["cloudProvider"] = json!(name);
+    value
+}
+
+#[test]
+fn only_a_first_party_profile_names_a_cloud_provider() {
+    let named = at_provider("Example Cloud", "remote-debugging");
+    let driver = compile(&named, BrowserDriverOrigin::FirstParty).expect("provider");
+    assert_eq!(driver.cloud_provider.as_deref(), Some("Example Cloud"));
+    for (value, origin) in [
+        (&named, BrowserDriverOrigin::Contributed),
+        (
+            &at_provider("Example Cloud", "isolated"),
+            BrowserDriverOrigin::FirstParty,
+        ),
+        (
+            &at_provider("Example\nCloud", "remote-debugging"),
+            BrowserDriverOrigin::FirstParty,
+        ),
+        (
+            &at_provider("", "remote-debugging"),
+            BrowserDriverOrigin::FirstParty,
+        ),
+    ] {
+        assert_eq!(
+            compile(value, origin).expect_err("refused"),
+            BrowserDriverCompileError::CloudProviderInvalid
+        );
+    }
+}
