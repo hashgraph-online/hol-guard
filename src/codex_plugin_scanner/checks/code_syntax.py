@@ -84,6 +84,24 @@ def _builtin_eval(node: ast.AST | None, modules: set[str]) -> bool:
     )
 
 
+def _passed_on(node: ast.AST) -> list[ast.expr | None]:
+    """The values ``node`` hands to another name, call or caller."""
+    if isinstance(node, ast.Call):
+        return [*node.args, *(item.value for item in node.keywords)]
+    if isinstance(node, ast.arguments):
+        return [*node.defaults, *node.kw_defaults]
+    if isinstance(node, ast.Assign) and isinstance(node.value, (ast.Tuple, ast.List)):
+        unpacked = any(isinstance(target, (ast.Tuple, ast.List)) for target in node.targets)
+        return [*node.value.elts] if unpacked else []
+    if isinstance(node, ast.BoolOp):
+        return [*node.values]
+    if isinstance(node, ast.IfExp):
+        return [node.body, node.orelse]
+    if isinstance(node, (ast.Assign, ast.AnnAssign, ast.NamedExpr, ast.Return)):
+        return [node.value]
+    return []
+
+
 def _binds_eval(node: ast.Assign | ast.AnnAssign | ast.NamedExpr) -> bool:
     targets = node.targets if isinstance(node, ast.Assign) else [node.target]
     return any(isinstance(target, ast.Name) and target.id == "eval" for target in targets)
@@ -139,9 +157,8 @@ def python_dynamic_calls(content: str, eval_text: re.Pattern[str], script_text: 
         return is_eval(node) and id(node) not in own
 
     def uses_eval(node: ast.AST) -> bool:
-        if isinstance(node, ast.Call):
-            return is_eval(node.func) or any(map(hands_on, (*node.args, *(item.value for item in node.keywords))))
-        return isinstance(node, (ast.Assign, ast.AnnAssign, ast.NamedExpr, ast.Return)) and hands_on(node.value)
+        called = isinstance(node, ast.Call) and is_eval(node.func)
+        return called or any(map(hands_on, _passed_on(node)))
 
     direct = any(map(uses_eval, nodes))
     if not _PYTHON_TEXT_SINK_RE.search(content):
