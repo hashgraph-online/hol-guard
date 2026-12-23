@@ -57,7 +57,10 @@ pub(super) fn first_match_only(body: &str) -> bool {
             match words.as_slice() {
                 ["head", "-1" | "-n1"] | ["head", "-n", "1"] => true,
                 ["grep", rest @ ..] => {
-                    rest.contains(&"-m1") || rest.windows(2).any(|pair| pair == ["-m", "1"])
+                    // `grep` keeps the last limit it is given.
+                    rest.iter().filter(|word| word.starts_with("-m")).count() == 1
+                        && (rest.contains(&"-m1")
+                            || rest.windows(2).any(|pair| pair == ["-m", "1"]))
                 }
                 _ => false,
             }

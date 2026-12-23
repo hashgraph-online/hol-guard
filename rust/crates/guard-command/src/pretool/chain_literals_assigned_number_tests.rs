@@ -113,4 +113,8 @@ fn several_numbers_do_not_become_files() {
         assert!(read(&format!("{every}; {step}")).is_some(), "{step}");
     }
     assert!(read("k=$(grep -n -m 1 x a.txt | cut -d: -f1); head -n $k a.txt").is_some());
+    for limits in ["-m1 -m2", "-m 1 -m 2", "-m2 -m1", "-m2"] {
+        let command = format!("k=$(grep -n {limits} x a.txt | cut -d: -f1); head -n $k a.txt");
+        assert!(read(&command).is_none(), "{command}");
+    }
 }
