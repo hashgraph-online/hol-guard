@@ -889,7 +889,8 @@ fn receiving_program(
     let name = program_name(receiver);
     if receiver.starts_with('-')
         || name == "."
-        || (INTERPRETERS.contains(&name.as_str()) && !runs_a_named_script(&name, &words[at + 1..]))
+        || (INTERPRETERS.contains(&name.as_str())
+            && !hands_to_a_named_program(&name, &words[at + 1..]))
         || LAUNCHERS.contains(&name.as_str())
         || words
             .iter()
@@ -907,6 +908,10 @@ const SCRIPT_RUNNERS: &[&str] = &[
     "sh", "bash", "zsh", "dash", "ksh", "ash", "python", "python2", "python3", "perl", "ruby",
     "php", "lua",
 ];
+
+/// Python flags that take no value, so the word after them is still the file
+/// or the `-m` that names what runs.
+const PYTHON_FLAGS: &[&str] = &["-B", "-E", "-I", "-O", "-S", "-b", "-q", "-s", "-u"];
 
 /// Whether an interpreter receives the output as an argument of a script the
 /// text names, rather than as code, a script path or an option value.
@@ -927,6 +932,98 @@ fn runs_a_named_script(name: &str, operands: &[String]) -> bool {
                 && !script.contains(['$', '`', '(', ')', '<', '>', '=', '{', '\'', '"', '\\'])
                 && !script.contains(OUTPUT)
         })
+}
+
+/// Whether the output is an argument of a script or a module the launch names.
+///
+/// Python may carry flags that take no value first, and `python3 -m NAME`
+/// names a module the way a path names a file. `node inspect` names a
+/// subcommand, so Node's first word has to look like a file.
+fn hands_to_a_named_program(name: &str, operands: &[String]) -> bool {
+    if name == "node" {
+        return operands.first().is_some_and(|script| {
+            [".js", ".mjs", ".cjs"]
+                .iter()
+                .any(|end| script.ends_with(end))
+                && runs_a_named_script("sh", operands)
+        });
+    }
+    let mut operands = operands;
+    if name.starts_with("python") {
+        let flags = operands
+            .iter()
+            .take_while(|word| PYTHON_FLAGS.contains(&word.as_str()))
+            .count();
+        operands = &operands[flags..];
+        if let [module, rest @ ..] = operands {
+            if module == "-m" {
+                operands = rest;
+            }
+        }
+    }
+    runs_a_named_script(name, operands)
+}
+
+/// The text inside each `$(...)`. `None` when one is spelled with backticks
+/// or is left open.
+pub(super) fn substitution_bodies(text: &str) -> Option<Vec<String>> {
+    if text.contains('`') {
+        return None;
+    }
+    let chars: Vec<char> = text.chars().collect();
+    let mut bodies = Vec::new();
+    let mut index = 0;
+    while index < chars.len() {
+        if chars[index..].starts_with(&['$', '(']) {
+            let end = closing_parenthesis(&chars, index + 2)?;
+            bodies.push(chars[index + 2..end].iter().collect());
+            index = end;
+        }
+        index += 1;
+    }
+    Some(bodies)
+}
+
+/// Whether every expansion in `text`, a command whose substitutions already
+/// read as the word they print, stands as an argument of a program or of the
+/// script an interpreter names, and such a script receives one of them. `trap`
+/// runs its argument as code.
+pub(super) fn expansions_are_arguments(text: &str) -> bool {
+    let expands = |word: &str| word.contains(['$', '`']) || word.contains(OUTPUT);
+    let ends = |character| matches!(character, ';' | '&' | '|' | '\n' | '(' | ')');
+    let Some(pieces) = super::compound::split_unquoted(text, ends) else {
+        return false;
+    };
+    let mut a_script_receives_one = false;
+    let bounded = pieces.into_iter().all(|piece| {
+        let Some(words) = super::compound::split_unquoted(piece, char::is_whitespace) else {
+            return false;
+        };
+        let words: Vec<String> = words
+            .into_iter()
+            .filter(|word| !word.is_empty())
+            .skip_while(|word| {
+                matches!(
+                    *word,
+                    "do" | "then" | "else" | "elif" | "if" | "while" | "until" | "!" | "{" | "time"
+                )
+            })
+            .map(str::to_owned)
+            .collect();
+        if !words.iter().any(|word| expands(word)) {
+            return true;
+        }
+        let name = program_name(&words[0]);
+        if expands(&words[0]) || words[0].contains(['\'', '"', '\\', '=']) {
+            return false;
+        }
+        if INTERPRETERS.contains(&name.as_str()) {
+            a_script_receives_one = true;
+            return hands_to_a_named_program(&name, &words[1..]);
+        }
+        !matches!(name.as_str(), "trap" | "alias" | ".") && !LAUNCHERS.contains(&name.as_str())
+    });
+    bounded && a_script_receives_one
 }
 
 /// Builtins that keep `NAME=VALUE` in this shell the way a bare assignment

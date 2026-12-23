@@ -8492,6 +8492,10 @@
     "sha256": "ccfa53b56d99ae2a34f6c5ef93c173c9978c22c0a6a75f162ef90eb81c803d28",
     "original": true
    },
+   "approved-retry-script-revision-argument-in-a-list": {
+    "expectation": "allow",
+    "sha256": "51edaac74b829d3a99be7b7e1c033ae7e3811a95435da04103ab531e966604da"
+   },
    "approved-retry-script-run-with-shell-options": {
     "expectation": "allow",
     "sha256": "13017e91b50cb5a380d7f7579f1c0ea2c126c409e62dc3bc24a828d6bd6bf956",
