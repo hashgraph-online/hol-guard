@@ -172,7 +172,7 @@ fn writes_plainly(command: &str, arguments: &Map<String, Value>) -> bool {
 fn launch(command: &str, words: &Words) -> CliLaunch {
     match command {
         "attach" => CliLaunch::Own,
-        "open" if words.has(OWN_BROWSER) => CliLaunch::Own,
+        "open" if words.has(OWN_BROWSER, SWITCHES) => CliLaunch::Own,
         "open"
             if words
                 .options
@@ -181,7 +181,7 @@ fn launch(command: &str, words: &Words) -> CliLaunch {
         {
             CliLaunch::Unread
         }
-        "open" if words.has(&["persistent"]) => CliLaunch::Kept,
+        "open" if words.has(&["persistent"], SWITCHES) => CliLaunch::Kept,
         "open" => CliLaunch::Throwaway,
         _ => CliLaunch::Continues,
     }

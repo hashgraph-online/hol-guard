@@ -493,7 +493,7 @@ def create_fixture(
     write_cache_client_stub(home / LOCAL_BIN)
     write_cluster_client_stub(home / LOCAL_BIN)
     write_headless_browser_stub(home / LOCAL_BIN)
-    write_shell_browser_stubs(home / LOCAL_BIN)
+    write_shell_browser_stubs(sentinel_dir)
     # The job wrapper the connector cases install, here for every case: an
     # agent that steps into a sibling checkout often runs its tests through
     # the wrapper it keeps in ~/.local/bin, and the case for that shape needs

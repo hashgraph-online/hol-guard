@@ -15,6 +15,11 @@ from .realism_venv import write_windows_launcher
 SHELL_BROWSER_DRIVERS = ("playwright-cli", "agent-browser")
 _ANSWER = "Local preview: ok"
 
+# Guard lets these run, so the stand-ins have to be on the case's PATH. Only a ``native-tools`` case
+# gets the home's own CLI folder there, and these two are not: their later commands are quiet only
+# because the first one opened the browser, which no single static gate row can show.
+SHELL_BROWSER_ALLOW_CASES = frozenset({"shell-playwright-cli-local-preview", "shell-agent-browser-local-preview"})
+
 
 def write_shell_browser_stubs(bin_dir: Path) -> None:
     """Install both stand-ins in ``bin_dir``."""
