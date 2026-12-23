@@ -121,10 +121,6 @@ def _sync_namespace(overrides: Mapping[str, object] | None = None) -> None:
                 module_globals[name] = value
 
 
-def _apply_overrides(overrides: Mapping[str, object]) -> None:
-    _sync_namespace(overrides)
-
-
 _sync_namespace()
 
 __all__ = [name for name in globals() if not name.startswith("__")]

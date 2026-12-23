@@ -11,7 +11,6 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard import native_extension_control as bridge
 from codex_plugin_scanner.guard.runtime.command_extensions import BUILT_IN_COMMAND_EXTENSION_REGISTRY
 from codex_plugin_scanner.guard.runtime.extension_control_authority import (
     AuthorityHealth,
@@ -27,6 +26,7 @@ from codex_plugin_scanner.guard.runtime.extension_control_contract import (
     ExtensionControlLayer,
 )
 from codex_plugin_scanner.guard.store import GuardStore
+from tests import native_extension_control_scenarios as scenario_bridge
 from tests.guard_extension_control_authority_fixtures import MemorySecretStore, _proof, _store
 
 WORKSPACE_CLI_EXTENSIONS = ("command.google-workspace.gws", "command.google-workspace.gog")
@@ -50,8 +50,8 @@ def home(native_hook_force: Path, _native_context_home: Path) -> Path:
 def extension_is_active(home: Path, extension_id: str, layers: tuple[ExtensionControlLayer, ...]) -> bool:
     """Ask the resident whether the extension is active under ``layers``."""
 
-    scenario = bridge.ControlScenario(layers, (bridge.ControlItem(active_extension_id=extension_id),))
-    [answered] = bridge.resolve_scenarios(
+    scenario = scenario_bridge.ControlScenario(layers, (scenario_bridge.ControlItem(active_extension_id=extension_id),))
+    [answered] = scenario_bridge.resolve_scenarios(
         BUILT_IN_COMMAND_EXTENSION_REGISTRY, (scenario,), guard_home=home, trust_classes=True
     )
     active = answered.items[0].active
