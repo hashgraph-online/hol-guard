@@ -56,6 +56,14 @@ _PYTHON_FROM = re.compile(r"^[ \t]*from[ \t]+([\w.]+)[ \t]+import[ \t(]+(\w+(?:[
 _PYTHON_IMPORT = re.compile(r"^[ \t]*import[ \t]+([\w., \t]+)", re.MULTILINE)
 # A folder name on its own is a path only when it is joined to one: join(root, "tests").
 _JOINED_NAME = re.compile(r"(?:[,/]|\b(?:join|resolve|joinpath|Path)[ \t]*\()\s*[\"'`]([\w.-]+)[\"'`]")
+_ASSIGNED_NAME = re.compile(r"(?<![=!<>])=\s*[\"'`]([\w.-]+)[\"'`]")
+# A load whose path does not start with literal text can lead to any file.
+_LITERAL_PATH = r"(?!\s*[\"'`](?:\.{1,2}/)*[\w@:])"
+_COMPUTED_SCRIPT_LOAD = re.compile(rf"(?<![\w.$])(?:import|require)\s*\({_LITERAL_PATH}(?!\s*\))")
+_COMPUTED_PYTHON_LOAD = re.compile(
+    rf"\b(?:__import__|import_module|run_path|run_module)\({_LITERAL_PATH}(?!\s*[\"']\.)(?!\s*\))"
+    r"|\bspec_from_file_location\("
+)
 _BARE_NAME = re.compile(r"[\"']([\w.-]+)[\"']")
 _SHELL_VARIABLE = re.compile(r"\$\w+(?=[/\\])")
 _ENTERED_FOLDER = re.compile(r"\b(?:cd|pushd)[ \t]+[\"']?([\w.-]+)")
@@ -134,8 +142,15 @@ def is_launcher(path: Path, boundary: Path) -> bool:
     suffix = path.suffix.lower()
     if suffix:
         return suffix in _LAUNCHER_SUFFIXES
-    content = _read(path, boundary)
-    return content is None or content.startswith("#!")
+    try:
+        resolved = path.resolve(strict=True)
+        resolved.relative_to(boundary.resolve(strict=True))
+        if not resolved.is_file():
+            return True
+        with resolved.open("rb") as file:
+            return file.read(2) == b"#!"
+    except (OSError, RuntimeError, ValueError):
+        return True
 
 
 def referenced_development_files(
@@ -406,6 +421,10 @@ def _collect(path: Path, content: str, root: Path, found: _References, *, is_con
             for text in set(quoted.findall(content)):
                 if "*" in text and text.startswith(("./", "../")):
                     found.add_pattern(text, folder)
+        computed = _COMPUTED_PYTHON_LOAD if suffix == ".py" else _COMPUTED_SCRIPT_LOAD
+        found.is_unclear = found.is_unclear or computed.search(content) is not None
+        for name in set(_ASSIGNED_NAME.findall(content)):
+            found.add(name)
     for name in set((_BARE_NAME if suffix == ".json" else _JOINED_NAME).findall(content)):
         found.add(name)
     if suffix == ".py":

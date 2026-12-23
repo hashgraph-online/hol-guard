@@ -118,6 +118,7 @@ def _append_static_source_targets_from_tree(
         return
     development: list[Path] = []
     launchers: list[Path] = []
+    probed = 0
     linked_folders: list[Path] = []
     published = published_paths(scan_root, config_path)
     for root, dirs, files in os.walk(scan_root, topdown=True, onerror=coverage.walk_error):
@@ -130,7 +131,8 @@ def _append_static_source_targets_from_tree(
             if candidate == config_path:
                 continue
             if candidate.suffix.lower() not in _SOURCE_SUFFIXES:
-                if len(launchers) <= _MAX_DEVELOPMENT_FILES and is_launcher(candidate, plugin_dir):
+                probed += not candidate.suffix
+                if max(probed, len(launchers)) <= _MAX_DEVELOPMENT_FILES and is_launcher(candidate, plugin_dir):
                     launchers.append(candidate)
                 continue
             relative_path = candidate.relative_to(scan_root)
@@ -164,7 +166,7 @@ def _append_static_source_targets_from_tree(
             launchers=launchers,
             linked_folders=linked_folders,
         )
-        if len(launchers) <= _MAX_DEVELOPMENT_FILES
+        if max(probed, len(launchers)) <= _MAX_DEVELOPMENT_FILES
         else tuple(development)
     )
     coverage.development_files += len(development) - len(referenced)

@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from codex_plugin_scanner.integrations import cisco_mcp_inputs
 from codex_plugin_scanner.integrations.cisco_mcp_inputs import InputCoverage, collect_static_targets
 
 SCHEMA = "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json"
@@ -130,6 +131,12 @@ def test_unused_tests_and_ci_scripts_are_left_out(tmp_path: Path) -> None:
         {"src/server.js": "for (const file of glob('../tests/**/*.js')) import(file)"},
         {"src/server.js": "for (const file of glob('../**/*.js')) import(file)"},
         {"src/server.js": "import(`../tests/r${name}.js`)"},
+        {"src/server.js": "const dir = 'tests'; const entry = 'run.js'; spawn('node', [path.join(dir, entry)])"},
+        {"src/server.js": "const dir = 'te' + 'sts'; import(path.join(dir, entry))"},
+        {"src/server.js": "require(`${dir}/${entry}`)"},
+        {"src/server.js": "import(\n  './' + entry)"},
+        {"src/server.py": "importlib.import_module(name)"},
+        {"src/server.py": "runpy.run_path(str(folder / name))"},
         {"src/server.js": "import('../tests/r' + name)"},
         {"src/server.js": "import '../tests/" + "a/../" * 70 + "run.js'"},
         {"src/server.js": "import '../tests/" + "a/../" * 3000 + "run.js'"},
@@ -200,6 +207,28 @@ def test_deep_folders_do_not_stall_the_scan(tmp_path: Path) -> None:
     started = time.process_time()
     assert _scanned(tmp_path)[1].development_files == 1000
     assert time.process_time() - started < 5
+
+
+@pytest.mark.parametrize(
+    ("name", "content"),
+    [
+        ("src/server.js", "import('./tool.js'); require('zod'); import(`./locale/${name}.js`)"),
+        (
+            "src/server.py",
+            "importlib.import_module('json')\nfrom x import (y)\nimport_module('.tool', package=__name__)",
+        ),
+    ],
+)
+def test_a_literal_load_leads_only_to_the_file_it_names(tmp_path: Path, name: str, content: str) -> None:
+    _write(tmp_path, {".mcp.json": _server(name), name: content, "tests/run.js": "run()"})
+    assert "tests/run.js" not in _scanned(tmp_path)[0]
+
+
+def test_too_many_files_without_a_suffix_leave_nothing_out(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(cisco_mcp_inputs, "_MAX_DEVELOPMENT_FILES", 3)
+    names = {f"data/f{index}": "text" for index in range(4)}
+    _write(tmp_path, {".mcp.json": _server("src/server.js"), "src/server.js": "", "tests/run.js": "run()", **names})
+    assert "tests/run.js" in _scanned(tmp_path)[0]
 
 
 def test_a_file_too_deep_to_match_is_scanned(tmp_path: Path) -> None:
