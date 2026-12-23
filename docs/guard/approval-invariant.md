@@ -82,9 +82,13 @@ A prompt has no execution binding, so a review held at the prompt could offer
 neither choice. When a prompt's only risks are ones a later tool call carries
 out (reading local secrets, sending data out, deleting files, running a
 subprocess), Guard sends it with a notice and reviews that tool call instead,
-with both choices. A prompt that asks to switch Guard off or to override
-trusted instructions, or whose risk Guard cannot classify, is still held, and
-its notice says nothing is waiting for approval.
+with both choices. That covers an everyday verb on its own (`format prices`,
+`delete the old branch`, `then upload it`), which takes the class of the tool
+call that would carry it out. A prompt that asks to switch Guard off or to
+override trusted instructions, or whose risk Guard cannot classify, is still
+held, and its notice says nothing is waiting for approval. So is a verb aimed at
+a disk or removable drive, at every process, at Guard, or at a home, system or
+production target.
 
 Two limits follow from this. An agent can answer a prompt that asks for a
 secret from text already in its conversation without a tool call, so no review
