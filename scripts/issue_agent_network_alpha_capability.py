@@ -35,7 +35,9 @@ def require_alpha(version: str, build_sha: str) -> None:
         raise ValueError("a canonical alpha version and build SHA are required")
 
 
-def verify_artifact(args: argparse.Namespace, *, artifact_family: str | None = None) -> None:
+def verify_artifact(
+    args: argparse.Namespace, *, artifact_family: str | None = None, release_target: str | None = None
+) -> None:
     require_alpha(args.version, args.build_sha)
     digest = hashlib.sha256()
     with args.artifact.open("rb") as artifact:
@@ -65,6 +67,8 @@ def verify_artifact(args: argparse.Namespace, *, artifact_family: str | None = N
         or manifest.get("source_sha") != args.build_sha
     ):
         raise ValueError("the artifact manifest does not match the asserted alpha version and build")
+    if release_target is not None and manifest.get("target") != release_target:
+        raise ValueError("the runtime manifest does not match the approved release target")
 
 
 def sign_verified_release(args: argparse.Namespace, now: datetime, private_key: Ed25519PrivateKey) -> dict[str, str]:

@@ -60,6 +60,7 @@ pub fn release_capability(
         "package_version": package_version,
         "build_identity": build_identity,
         "artifact_family": "native-wheel",
+        "release_target": env!("HOL_GUARD_RELEASE_TARGET"),
     });
     let request = GuardSyncRequest {
         url: RELEASE_ENDPOINT.into(),
