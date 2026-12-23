@@ -26,7 +26,10 @@
   "tools": [
     {
       "name": "browser_repl",
-      "verb": "Evaluate"
+      "verb": "Evaluate",
+      "script": [
+        "code"
+      ]
     },
     {
       "name": "computer",
@@ -133,7 +136,10 @@
     },
     {
       "name": "save_download",
-      "verb": "Download"
+      "verb": "Download",
+      "file": [
+        "path"
+      ]
     }
   ]
 }

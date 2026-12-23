@@ -120,10 +120,13 @@ never reads or keeps the token.
   Browserbase, not on this computer." It counts as a browser with sign-ins, and an approval for a
   site does not cover typing a secret there.
 - **Tools that click on a picture of the screen.** The card says "Guard cannot see which site this
-  click lands on" and names no site. Each click asks on its own.
+  click lands on" and names no site. Each click asks on its own unless an exact saved approval
+  already covers that step.
 - **Browsers built into an AI tool.** Guard knows the tools of Claude in Chrome and of the Claude
   desktop app's browser pane. Where the product asks you about a site itself, Guard does not ask
-  again to open or read it. Clicks and typing still ask.
+  again to open a named address that clears Guard's checks. Reading, screenshots, scrolling,
+  history navigation, clicks and typing still pass Guard's review because the hook cannot see
+  the current page. An exact saved approval can cover the same step.
 - **Firefox and WebKit.** The Browser area says "Protocol protection: not available for this
   browser." Guard checks the tool calls only.
 

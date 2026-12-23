@@ -67,9 +67,10 @@ pub(super) fn routine_browser_call(
     .unwrap_or(false)
 }
 
-/// Whether `payload` opens or reads a page in a browser the agent product ships, in a mode where
-/// the product asks the user about the site itself (BPN-T089). A server of that name in the user's
-/// or a project's configuration is some other program, so the call keeps its review.
+/// Whether `payload` names a navigation destination in a browser the product ships, in a mode
+/// where the product asks the user about the site itself (BPN-T089). A targetless read cannot use
+/// this path. A server of that name in the user's or a project's configuration is some other
+/// program, so the call keeps its review.
 fn product_asked(
     payload: &Value,
     harness: &str,

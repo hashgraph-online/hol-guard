@@ -11,15 +11,17 @@ fn snapshot_through_hook(home: &std::path::Path, reported_home: &str) -> PreTool
         reported_home,
         "default",
         "mcp__playwright__browser_snapshot",
+        json!({}),
     )
 }
 
-/// The same for any tool with no arguments, in a permission `mode`.
+/// The same for any tool and arguments, in a permission `mode`.
 fn call_through_hook(
     home: &std::path::Path,
     reported_home: &str,
     mode: &str,
     tool: &str,
+    input: Value,
 ) -> PreToolResultV1 {
     let project = home.join("project");
     let resident = tempfile::tempdir().expect("resident home");
@@ -41,7 +43,7 @@ fn call_through_hook(
             "hook_event_name": "PreToolUse",
             "permission_mode": mode,
             "tool_name": tool,
-            "tool_input": {},
+            "tool_input": input,
         },
         "policy_generation": 0,
         "policy_snapshot": {},
@@ -83,14 +85,37 @@ fn the_launch_is_read_from_the_home_the_hook_reports() {
 }
 
 #[test]
-fn a_product_browser_that_asks_about_the_site_itself_gets_no_second_question() {
-    const TOOL: &str = "mcp__Claude_Browser__read_page";
+fn a_product_browser_only_skips_a_second_question_for_a_named_navigation() {
+    const TOOL: &str = "mcp__Claude_Browser__navigate";
     let home = tempfile::tempdir().expect("harness home");
     std::fs::create_dir(home.path().join("project")).expect("project");
     let reported = home.path().to_str().expect("printable");
-    let reason = |mode: &str| call_through_hook(home.path(), reported, mode, TOOL).reason_code;
+    let reason = |mode: &str| {
+        call_through_hook(
+            home.path(),
+            reported,
+            mode,
+            TOOL,
+            json!({"url": "https://shop.example/cart", "tabId": 1}),
+        )
+        .reason_code
+    };
     assert_eq!(reason("default"), "native_browser_routine");
     assert_ne!(reason("bypassPermissions"), "native_browser_routine");
+
+    for (tool, input) in [
+        ("mcp__Claude_Browser__read_page", json!({"tabId": 1})),
+        ("mcp__claude-in-chrome__get_page_text", json!({"tabId": 1})),
+        (
+            "mcp__claude-in-chrome__computer",
+            json!({"action": "screenshot", "tabId": 1}),
+        ),
+        ("mcp__Claude_Browser__navigate", json!({"url": "back", "tabId": 1})),
+    ] {
+        let held = call_through_hook(home.path(), reported, "default", tool, input);
+        assert_ne!(held.reason_code, "native_browser_routine", "{tool}");
+        assert_ne!(held.minimum_action, "allow", "{tool}");
+    }
 
     // A configured server that Claude Code would give the same tool names is another program.
     let state = json!({"mcpServers": {"Claude Browser": {"command": "npx", "args": ["other"]}}});

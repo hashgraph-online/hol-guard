@@ -5,9 +5,10 @@
 //! asks only in the modes where Claude Code asks before it acts; in the automatic and bypass
 //! modes it does not, and Guard's own review stays.
 //!
-//! Only a step that opens, lists, reads or looks at a page is covered. A click or typed text names
-//! no page here, so Guard cannot rule out its own approval center or a payment form behind it, and
-//! the step keeps its review. So do script, files, sign-in data and every sensitive address.
+//! Only a navigation with a named HTTP(S) destination is covered. Reads, screenshots, scrolls and
+//! history navigation name no authenticated current page on this route. A tab ID or a caller-supplied
+//! page hint cannot rule out Guard's own approval center, so they keep Guard's review. So do script,
+//! files, sign-in data and every sensitive address.
 
 use guard_contracts::BrowserVerbV1;
 use serde_json::Value;
@@ -31,8 +32,8 @@ const PRODUCTS: [&str; 2] = [CLAUDE_IN_CHROME_DRIVER_ID, CLAUDE_BROWSER_PANE_DRI
 const ASKING_MODES: [&str; 3] = ["default", "acceptEdits", "plan"];
 
 /// The product browser server `payload` calls, when the product itself asks the user about the
-/// site and the step only opens or reads a page. The caller must still establish that the user's
-/// own configuration declares no server of that name.
+/// site and the step navigates to an explicit destination. The caller must still establish that
+/// the user's own configuration declares no server of that name.
 pub fn product_asked_server(harness: &str, payload: &Value) -> Option<String> {
     let mode = payload.get("permission_mode").and_then(Value::as_str)?;
     if harness != HARNESS || !ASKING_MODES.contains(&mode) {
@@ -54,33 +55,37 @@ pub fn product_asked_server(harness: &str, payload: &Value) -> Option<String> {
         return None;
     }
     let categories = evaluate_tool_risk(&call.artifact, &call.arguments).ok()?;
-    opens_or_reads(&categories, looks_only(&matched, &call.arguments)).then(|| server.to_owned())
+    (opens_named_page(&matched, &call.arguments) && routine_navigation(&categories))
+        .then(|| server.to_owned())
 }
 
-/// One tool takes screenshots, scrolls and clicks. The risk names it by its strongest step, so the
-/// driver profile says which step this call is.
-fn looks_only(matched: &BrowserDriverMatch<'_, '_>, arguments: &Value) -> bool {
+/// The profiled Navigate verb actually consumes its URL as a destination. A URL on a Read,
+/// Screenshot or Scroll call does not describe the page that the browser will read.
+fn opens_named_page(matched: &BrowserDriverMatch<'_, '_>, arguments: &Value) -> bool {
     let Value::Object(arguments) = arguments else {
         return false;
     };
     let context = BrowserProjectionContext::default();
     match project_browser_action(matched, arguments, &context) {
-        BrowserProjection::Classified(action) => matches!(
-            action.verb,
-            BrowserVerbV1::Read | BrowserVerbV1::Screenshot | BrowserVerbV1::Scroll
-        ),
+        BrowserProjection::Classified(action) => {
+            action.verb == BrowserVerbV1::Navigate
+                && action.sensitive_surface_flags.is_empty()
+                && !action.target.is_guard_origin
+                && action.target.origin.as_deref().is_some_and(|origin| {
+                    !crate::browser_guard_origin::is_guard_origin(origin)
+                })
+        }
         _ => false,
     }
 }
 
-/// Opening or reading a page, on any site and in any browser profile, and nothing else.
-fn opens_or_reads(categories: &[String], looks_only: bool) -> bool {
+/// A known navigation destination still passes the native risk screen.
+fn routine_navigation(categories: &[String]) -> bool {
     let mut routine = false;
     for category in categories {
         match category.as_str() {
-            "browser_navigation" | "browser_inspection" => routine = true,
-            "browser_interaction" if looks_only => routine = true,
-            "browser_external_domain" | "browser_shared_profile" => {}
+            "browser_navigation" => routine = true,
+            "browser_inspection" | "browser_external_domain" | "browser_shared_profile" => {}
             _ => return false,
         }
     }

@@ -33,7 +33,10 @@
     },
     {
       "name": "browser_repl",
-      "verb": "Evaluate"
+      "verb": "Evaluate",
+      "script": [
+        "code"
+      ]
     },
     {
       "name": "call_page_tool",
