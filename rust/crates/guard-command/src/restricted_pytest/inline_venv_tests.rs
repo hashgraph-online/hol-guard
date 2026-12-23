@@ -1,3 +1,4 @@
+#![cfg(unix)]
 //! `.venv/bin/python -c ...` has to see the packages of that environment, so
 //! the contained run starts the launcher the command named.
 use super::contained_tests::{fixture, Fixture};
