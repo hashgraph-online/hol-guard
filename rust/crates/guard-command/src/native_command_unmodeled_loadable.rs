@@ -21,7 +21,7 @@ use super::split_unquoted;
 
 /// Whether the written file is plain output, such as a log, that no
 /// interpreter resolves as a module when it is named without its extension.
-pub(super) fn inert_output(name: &str) -> bool {
+pub(in super::super) fn inert_output(name: &str) -> bool {
     name.rsplit_once('.').is_some_and(|(stem, extension)| {
         !stem.is_empty()
             && matches!(

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import shutil
 from dataclasses import replace
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -16,12 +18,25 @@ _CATALOG_HOMES = {}
 
 @pytest.fixture(scope="session")
 def mcp_policy_inventory(tmp_path_factory):
-    return _build_inventory.__wrapped__(tmp_path_factory)
+    inventory = _build_inventory.__wrapped__(tmp_path_factory)
+    return {**inventory, "transferred": tmp_path_factory.mktemp("transferred-packs")}
 
 
 @pytest.fixture
 def mcp_policy_delivery(mcp_policy_inventory, tmp_path, monkeypatch):
-    return _build_delivery.__wrapped__(mcp_policy_inventory, tmp_path, monkeypatch)
+    verified, _, engine = _build_delivery.__wrapped__(mcp_policy_inventory, tmp_path, monkeypatch)
+    return verified, mcp_policy_inventory["transferred"], engine
+
+
+def _copy_transfers(source: Path, destination: Path) -> None:
+    """Copy completed downloads that `destination` lacks, never a lease or a partial file."""
+    for path in source.rglob("*"):
+        relative = path.relative_to(source)
+        target = destination / relative
+        if path.is_dir() or target.exists() or any(part.startswith(".") for part in relative.parts):
+            continue
+        target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        shutil.copy2(path, target)
 
 
 @pytest.fixture(autouse=True)
@@ -83,7 +98,7 @@ def admit_mcp_layers(store, layers):
         store.guard_home = _CATALOG_HOMES[key]
         store.path = store.guard_home / "guard.db"
         return
-    verified, _, engine = _DELIVERY[0]
+    verified, transferred, engine = _DELIVERY[0]
     enabled = {
         control.target.target_id
         for layer in layers
@@ -97,12 +112,13 @@ def admit_mcp_layers(store, layers):
     store.path = store.guard_home / "guard.db"
     real = GuardStore(store.guard_home)
     provision_native_verifier_key_for_store(real)
-    prepared = preparation.prepare(
-        verified,
-        enabled,
-        store.guard_home / "native-runtime" / "command-packs",
-        engine=engine,
-    )
+    # Every home needs the same signed pack files. Hand it the ones an earlier
+    # home downloaded; preparation still runs in full and checks each digest.
+    packs = store.guard_home / "native-runtime" / "command-packs"
+    packs.mkdir(mode=0o700, parents=True, exist_ok=True)
+    _copy_transfers(transferred, packs)
+    prepared = preparation.prepare(verified, enabled, packs, engine=engine)
+    _copy_transfers(packs, transferred)
     rebound = tuple(replace(layer, catalog_digest=prepared.metadata.catalog_digest) for layer in layers)
     snapshot = ExtensionControlRuntimeSnapshot.from_authority_view(
         ExtensionControlAuthorityView(

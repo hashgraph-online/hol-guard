@@ -93,6 +93,7 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
         "relayed-duplicate-pending-command",
         "approved-retry-heredoc-written-script-run",
         "approved-retry-written-script-run-with-a-deadline-in-a-loop",
+        "approved-retry-written-script-then-a-project-script",
         "approved-retry-counter-loops",
         "approved-retry-counter-while-loop",
         "approved-retry-loop-braced-assignment-null-redirect",
@@ -243,6 +244,9 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
         "mkdir -p /tmp/hg-report-check && cat > /tmp/hg-report-check/report.py <<'PY' && "
         "python3 /tmp/hg-report-check/report.py\nimport json\nprint(json.dumps({'ok': True}))\nPY",
     )
+    # The same written script beside a script the project already has. Each is
+    # reviewed alone; together they were refused with nothing left to approve.
+    assert by_id["approved-retry-written-script-then-a-project-script"].commands[0].endswith("; python3 -B test_calc.py")
     # Sourcing a version manager's init file and then calling one of the
     # functions it defines is the first line of every Node project's setup. The
     # file lives outside the workspace and carries no marker of its own, so the
