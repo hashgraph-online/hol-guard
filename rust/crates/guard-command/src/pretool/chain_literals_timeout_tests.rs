@@ -139,7 +139,10 @@ fn an_unlaunchable_projected_containment_preserves_the_original_refusal() {
     // its raw command has no workspace, and hence no containment launch proof.
     let (result, producer_checks) = judge(
         &allowed,
-        &verdict("sandbox-required", crate::pretool::workspace_contained::REASON),
+        &verdict(
+            "sandbox-required",
+            crate::pretool::workspace_contained::REASON,
+        ),
     );
     assert_eq!(result, verdict("block", EVALUATION_FAILED));
     assert!(producer_checks > 0);
