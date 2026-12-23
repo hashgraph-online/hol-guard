@@ -63,6 +63,22 @@ def set_case_environment(case: GateCase, tokens: dict[str, str], patch: pytest.M
         patch.setenv(name, value)
 
 
+@contextmanager
+def existing_unread_source(case: GateCase, cwd: Path) -> Iterator[None]:
+    """The unread-source control needs an existing file, not an absent one."""
+    if case.base_id != "neg-launcher-shell-sources-an-unread-file":
+        yield
+        return
+    path = cwd / "settings"
+    # Exclusive creation also proves the ordinary fixture does not supply it.
+    with path.open("xb") as source:
+        source.write(bytes((255, 254, 10)))
+    try:
+        yield
+    finally:
+        path.unlink()
+
+
 class EntryCase(Protocol):
     """A case that says whether it is judged with contained entry on."""
 

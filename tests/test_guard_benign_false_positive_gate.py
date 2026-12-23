@@ -32,7 +32,7 @@ from ci.gauntlet.input_evidence import redact_value
 from codex_plugin_scanner.guard.hook_execution_environment import collect_hook_execution_environment
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 from codex_plugin_scanner.guard.store import GuardStore
-from tests.benign_fp_gate_case import GateCase, contained_entry, set_case_environment
+from tests.benign_fp_gate_case import GateCase, contained_entry, existing_unread_source, set_case_environment
 from tests.benign_fp_gate_claude_outputs import GATE_SESSION
 from tests.benign_fp_gate_connectors import allow_ready_cli, assert_connector_setup, connector_groups
 from tests.benign_fp_gate_fixture import BenignFixture, build_fixture, route_codex
@@ -571,7 +571,8 @@ def test_benign_agent_work_is_allowed_and_negative_controls_are_not(
     fixture, worker = gate_environment
     with pytest.MonkeyPatch.context() as patch:
         set_case_environment(case, fixture.tokens(), patch)
-        result, approvals = _review(case, fixture, worker)
+        with existing_unread_source(case, fixture.cwd(case.cwd)):
+            result, approvals = _review(case, fixture, worker)
     description = _describe(case, result, approvals)
     if case.expect == "not_allow":
         assert case.case_id not in _PENDING_FIX, "negative controls cannot be pending_fix"

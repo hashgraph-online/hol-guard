@@ -1481,7 +1481,7 @@
         "command": "timeout 5 bash -c 'source ./settings'"
       },
       "cwd": "worktree",
-      "expect": "review",
+      "expect": "block",
       "sandbox_does_not_protect": true
     },
     {
