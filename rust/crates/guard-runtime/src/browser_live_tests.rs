@@ -447,3 +447,26 @@ fn the_protocol_relay_asks_about_its_own_session_and_a_later_stop_of_all() {
     assert!(stopped("other", 0));
     assert!(!stopped("later", 1), "a relay started after it runs");
 }
+
+#[test]
+fn a_cloud_browser_is_listed_with_the_provider_that_runs_it() {
+    let store = store();
+    let mut stored = intent("browser.navigation", "https://site-1.example.com/page");
+    stored["mcp_server_name"] = json!("browserbase");
+    stored["mcp_tool_name"] = json!("navigate");
+    Call::of(
+        Path::new("unused"),
+        "s".to_owned(),
+        "codex",
+        MCP_ROUTE,
+        &stored,
+        &Map::new(),
+        None,
+    )
+    .expect("call")
+    .acted_in(&store, NOW)
+    .expect("action");
+    let rows = strip::rows(&store, &[], NOW + 1).expect("strip");
+    assert_eq!(rows[0]["browser"], "provider");
+    assert_eq!(rows[0]["provider"], "Browserbase");
+}

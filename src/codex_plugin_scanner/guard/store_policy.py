@@ -50,7 +50,6 @@ if TYPE_CHECKING:
 from .artifact_identity import scoped_policy_artifact_key
 from .native_approval_proof import approval_reuse_claim_disposition as native_claim_disposition
 from .native_execution import _resident_request
-from .native_memory_pattern import memory_pattern_verdict
 from .native_policy_presence import (
     NativePolicyPresenceError,
     extension_control_authority_base,
@@ -141,32 +140,6 @@ def _degraded_lookup_evidence(
         degraded_trust_status=TrustStatus.from_policy_integrity_state(integrity_state).to_dict(),
         has_saved_rows=has_saved_rows,
     )
-
-
-def memory_lookup_candidates(
-    harness: str,
-    artifact_id: str | None,
-    *,
-    memory_command: str | None,
-    memory_artifact_type: str | None,
-    memory_artifact_name: str | None,
-    guard_home: Path | None = None,
-) -> tuple[tuple[str, ...], str | None]:
-    """Exact-command ids and the memory-pattern id probed after the direct artifact.
-
-    The resident builds both; a native failure raises rather than skipping the
-    remembered-decision probes.
-    """
-
-    verdict = memory_pattern_verdict(
-        command=memory_command,
-        artifact_type=memory_artifact_type,
-        artifact_id=artifact_id,
-        artifact_name=memory_artifact_name,
-        harness=harness,
-        guard_home=guard_home,
-    )
-    return verdict.exact_artifact_ids, verdict.memory_artifact_id
 
 
 def _approval_authority_revision(connection: sqlite3.Connection) -> int:

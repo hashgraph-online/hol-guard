@@ -27,6 +27,7 @@ pub enum BrowserDriverCompileError {
     IconInvalid,
     PageProbeInvalid,
     PageProbeFirstPartyOnly,
+    CloudProviderInvalid,
     DriverIdDuplicate,
     DriverIdentityConflict,
 }
@@ -59,6 +60,7 @@ impl BrowserDriverCompileError {
             Self::IconInvalid => "browser_driver_icon_invalid",
             Self::PageProbeInvalid => "browser_driver_page_probe_invalid",
             Self::PageProbeFirstPartyOnly => "browser_driver_page_probe_first_party_only",
+            Self::CloudProviderInvalid => "browser_driver_cloud_provider_invalid",
             Self::DriverIdDuplicate => "browser_driver_id_duplicate",
             Self::DriverIdentityConflict => "browser_driver_identity_conflict",
         }
