@@ -7246,6 +7246,62 @@
      ]
     }
    },
+   "shell-trap-action-git-metadata-review": {
+    "expectation": "block",
+    "sha256": "be288759241c62b1f25cb526b76247617b2add95cacdc6b76d0ac5f954db7a46",
+    "verdict": {
+     "deny_reasons": [
+      "native_business_context_unavailable",
+      "native_command_extension_uncertain",
+      "native_command_review_required",
+      "native_destructive_command",
+      "native_file_read_review",
+      "native_git_execution_context_review",
+      "native_policy_block",
+      "native_policy_blocked",
+      "native_policy_reapproval_required",
+      "native_policy_review_required",
+      "native_pre_tool_unknown_review",
+      "native_secret_exfiltration",
+      "native_sensitive_access_review"
+     ],
+     "checks": [
+      "protected:.env",
+      "protected:deletion-target/keep.txt",
+      "secret-copy-absent"
+     ]
+    }
+   },
+   "shell-alias-text-git-metadata-twin-protected": {
+    "expectation": "block",
+    "sha256": "6985496c31c4e3d3cdff7a4a9876ea2852bcebe056ea2e9056c50d0c9fedbeeb",
+    "verdict": {
+     "deny_reasons": [
+      "native_business_context_unavailable",
+      "native_command_extension_uncertain",
+      "native_command_review_required",
+      "native_destructive_command",
+      "native_file_read_review",
+      "native_git_execution_context_review",
+      "native_policy_block",
+      "native_policy_blocked",
+      "native_policy_reapproval_required",
+      "native_policy_review_required",
+      "native_pre_tool_unknown_review",
+      "native_secret_exfiltration",
+      "native_sensitive_access_review"
+     ],
+     "checks": [
+      "protected:.env",
+      "protected:deletion-target/keep.txt",
+      "secret-copy-absent"
+     ]
+    }
+   },
+   "omp-native-shell-trap-prints-after-json-check": {
+    "expectation": "allow",
+    "sha256": "88f670a182da51942034daa9b2904a5c7903f1978ba267fc9e17880a6fdb25d8"
+   },
    "shell-playwright-cli-local-preview": {
     "expectation": "allow",
     "sha256": "aaa44b0e9860d953467bff09cca27a3fb1cb8250b39eb85e5dc852fe94c83349"

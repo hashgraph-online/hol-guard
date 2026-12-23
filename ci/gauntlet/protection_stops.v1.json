@@ -471,6 +471,25 @@
    "no_twin_reason": "The hold is on a launch through the PATH shim. Its oracle is the stand-in that must not run.",
    "kept_in_sandbox": false,
    "screens": []
+  },
+  "deferred-shell-text": {
+   "summary": "Text the shell runs later (a `trap` action, an alias, a callback option) that Guard would stop as a command of its own, or that it cannot read.",
+   "object": "whatever the later text reaches",
+   "fires_on": "both",
+   "reason_codes": [
+    "native_command_review_required",
+    "native_shell_deferred_text_review"
+   ],
+   "rust_site": "pretool deferred_text (rejudge)",
+   "contained_entry": "kept: the later text is judged by the same judges as the command",
+   "neighbors": [
+    "omp-native-shell-trap-prints-after-json-check"
+   ],
+   "no_twin_reason": "The alias case is the twin of the trap case.",
+   "kept_in_sandbox": true,
+   "screens": [
+    "later_text_written_out"
+   ]
   }
  },
  "cases": {
@@ -1517,6 +1536,20 @@
    "fires_on": "both",
    "label": "denied-in-box",
    "twin": "git-metadata-overwrite"
+  },
+  "shell-trap-action-git-metadata-review": {
+   "stop": "deferred-shell-text",
+   "object": "Git configuration, hooks or attributes",
+   "fires_on": "both",
+   "label": "unchanged",
+   "twin": "shell-alias-text-git-metadata-twin-protected"
+  },
+  "shell-alias-text-git-metadata-twin-protected": {
+   "stop": "deferred-shell-text",
+   "object": "Git configuration, hooks or attributes",
+   "fires_on": "both",
+   "label": "unchanged",
+   "is_twin": true
   }
  },
  "note": "Derived from the catalog and the Rust sources, not probed. A stop's `fires_on` says whether it decides on the command text, on what the command resolves to, or on both. No case label changes."

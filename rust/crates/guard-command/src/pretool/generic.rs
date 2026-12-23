@@ -16,6 +16,8 @@ pub(crate) mod contained_publish;
 mod cursor_compaction_writes;
 #[path = "generic_cursor_project_reads.rs"]
 pub(in crate::pretool) mod cursor_project_reads;
+#[path = "deferred_text.rs"]
+mod deferred_text;
 #[path = "env_prefix_projection.rs"]
 mod env_prefix_projection;
 #[path = "heredoc_inline_route.rs"]
@@ -534,7 +536,9 @@ fn judged_in_directory(
             // read as the text it holds, by the same judges.
             let fixed =
                 |payload: &Value| chain_literals::fixed::rejudge(quoted(payload), payload, quoted);
-            closed_input::rejudge(fixed(payload), payload, context, fixed)
+            let closed =
+                |payload: &Value| closed_input::rejudge(fixed(payload), payload, context, fixed);
+            deferred_text::rejudge(closed(payload), payload, context, closed)
         })
     })
 }

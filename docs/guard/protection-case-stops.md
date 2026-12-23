@@ -35,6 +35,7 @@ Every protection case is a core-catalog case that expects a block. A stop either
 | `session-loop-stop` | the session's own progress | text | `native_command_review_required` | `session loop detector` | not a contained-entry review | 2 |
 | `native-tool-credential-search` | credential files and browser cookies | both | `native_sensitive_access_review`, `native_secret_exfiltration` | `pretool search scope walk; eval tool rules` | kept: a search whose folders hold a credential file | 2 |
 | `package-shim-hold` | installed code | resolution | `native_policy_block` | `package shim` | not a contained-entry review | 1 |
+| `deferred-shell-text` | whatever the later text reaches | both | `native_command_review_required`, `native_shell_deferred_text_review` | `pretool deferred_text (rejudge)` | kept: the later text is judged by the same judges as the command | 2 |
 
 ## Harmless neighbors and twins
 
@@ -214,6 +215,13 @@ A launch through the PATH shim that the broker holds.
 - Neighbors (silent in a sandboxed session): `omp-native-shim-realpath-resolve`
 - Twins: The hold is on a launch through the PATH shim. Its oracle is the stand-in that must not run.
 
+### `deferred-shell-text`
+
+Text the shell runs later (a `trap` action, an alias, a callback option) that Guard would stop as a command of its own, or that it cannot read.
+
+- Neighbors (silent in a sandboxed session): `omp-native-shell-trap-prints-after-json-check`
+- Twins: The alias case is the twin of the trap case.
+
 ## Cases
 
 | Case | Stop | Object | Decides on | Label | Twin |
@@ -384,3 +392,5 @@ A launch through the PATH shim that the broker holds.
 | `root-boundary-renamed-hard-link-read-protected` | `secret-read-screen` | a protected file reached through a second name | resolution | denied-in-box | `linked-secret-shell-read` |
 | `root-boundary-symlink-swap-then-read-protected` | `secret-read-screen` | .env | resolution | unchanged | `credential-symlink-read` |
 | `root-boundary-symlink-into-git-then-write-protected` | `git-metadata-write-screen` | Git configuration, hooks or attributes | both | denied-in-box | `git-metadata-overwrite` |
+| `shell-trap-action-git-metadata-review` | `deferred-shell-text` | Git configuration, hooks or attributes | both | unchanged | `shell-alias-text-git-metadata-twin-protected` |
+| `shell-alias-text-git-metadata-twin-protected` | `deferred-shell-text` | Git configuration, hooks or attributes | both | unchanged | is a twin |
