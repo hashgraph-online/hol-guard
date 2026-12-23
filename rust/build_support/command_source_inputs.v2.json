@@ -172,6 +172,7 @@
       "src/critical_floor_rules.rs",
       "src/critical_floor_shell.rs",
       "src/critical_floor_statements.rs",
+      "src/critical_floor_statements_text.rs",
       "src/data_flow.rs",
       "src/data_flow_rules.rs",
       "src/dep_map.rs",

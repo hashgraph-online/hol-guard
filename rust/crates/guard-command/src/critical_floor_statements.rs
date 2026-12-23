@@ -9,6 +9,10 @@ use crate::shell_structure::{
     extract_command_substitution_spans, extract_heredocs, mask_closed_heredoc_bodies,
 };
 
+#[path = "critical_floor_statements_text.rs"]
+mod inert_text;
+use inert_text::without_inert_text;
+
 /// Words before the command of a statement. So is `f` in `function f {`.
 const LEADS: &[&str] = &[
     "do", "then", "else", "elif", "if", "while", "until", "!", "{", "coproc", "function",
@@ -58,7 +62,14 @@ const MAX_DEPTH: usize = 32;
 /// Whether a statement of `text` runs a Guard control command the critical
 /// floors block. Quoted words, comments and heredoc bodies are text.
 pub(super) fn runs_guard_control(text: &str) -> bool {
-    text.to_ascii_lowercase().contains("guard") && any_statement(text, 0)
+    (text.contains("$'") || names_guard(text)) && any_statement(text, 0)
+}
+
+/// Whether `text` holds the word, with quotes and backslashes inside it or not.
+fn names_guard(text: &str) -> bool {
+    text.replace(['"', '\'', '\\'], "")
+        .to_ascii_lowercase()
+        .contains("guard")
 }
 
 /// A substitution has quotes of its own, so its body is read by itself. One
@@ -66,7 +77,7 @@ pub(super) fn runs_guard_control(text: &str) -> bool {
 /// a substitution may print the rest of the name.
 fn any_statement(text: &str, depth: usize) -> bool {
     if depth > MAX_DEPTH {
-        return text.to_ascii_lowercase().contains("guard");
+        return text.contains("$'") || names_guard(text);
     }
     let raw = mask_closed_heredoc_bodies(text, &extract_heredocs(text));
     let plain = without_inert_text(&raw);
@@ -136,120 +147,6 @@ fn printed_words(body: &str) -> Option<String> {
     (printed.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '/')
         && printed.chars().all(plain))
     .then_some(printed)
-}
-
-/// What a character of the text stands in.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Open {
-    Double,
-    /// Parentheses, and whether they are part of a word, as `$(` is.
-    Group(bool),
-    /// The braces of `${name:-text}`.
-    Operand,
-    Tick,
-}
-
-/// `text` with its comments and the literal text of `${name:-text}` blanked,
-/// each character in its place. Neither starts a statement, while a
-/// substitution inside an operand still runs. `None` when the text does not
-/// close what it opens, so that nothing is blanked by a wrong reading.
-fn without_inert_text(text: &str) -> Option<String> {
-    let chars: Vec<char> = text.chars().collect();
-    let mut out = chars.clone();
-    let mut open: Vec<Open> = Vec::new();
-    // Whether a `#` here starts a comment, and whether a `'` here opens `$'`.
-    let (mut boundary, mut dollar) = (true, false);
-    let mut at = 0;
-    while at < chars.len() {
-        let (character, next) = (chars[at], chars.get(at + 1).copied());
-        let top = open.last().copied();
-        let operand = open.iter().rfind(|part| **part != Open::Double) == Some(&Open::Operand);
-        let double = open.iter().rfind(|part| **part != Open::Operand) == Some(&Open::Double);
-        let (was_boundary, was_dollar) = (boundary, dollar);
-        (boundary, dollar) = (false, false);
-        let from = at;
-        at += 1;
-        let mut kept = !operand;
-        match character {
-            '\\' => at += 1,
-            '\'' if !double => {
-                while *chars.get(at)? != '\'' {
-                    if was_dollar && chars[at] == '\\' {
-                        // The quote of `\'` does not end the word.
-                        out[at] = '_';
-                        at += 1;
-                        *out.get_mut(at)? = '_';
-                    }
-                    at += 1;
-                }
-                at += 1;
-            }
-            '"' if top == Some(Open::Double) => {
-                open.pop();
-            }
-            '"' => open.push(Open::Double),
-            '$' if next == Some('(') => {
-                open.push(Open::Group(true));
-                (at, kept, boundary) = (at + 1, true, true);
-            }
-            '$' if next == Some('{') => {
-                // `${ rig; }` and `${|rig; }` run their text.
-                if chars
-                    .get(at + 1)
-                    .is_none_or(|c| c.is_whitespace() || *c == '|')
-                {
-                    return None;
-                }
-                open.push(Open::Operand);
-                at += 1;
-            }
-            '$' if next == Some('$') => at += 1,
-            '$' => dollar = true,
-            '`' => {
-                if top == Some(Open::Tick) {
-                    open.pop();
-                } else {
-                    open.push(Open::Tick);
-                    boundary = true;
-                }
-                kept = true;
-            }
-            '}' if top == Some(Open::Operand) => {
-                open.pop();
-                kept = open.iter().rfind(|part| **part != Open::Double) != Some(&Open::Operand);
-            }
-            _ if operand || top == Some(Open::Double) => {}
-            '(' => {
-                let glued = from > 0
-                    && !chars[from - 1].is_whitespace()
-                    && !";&|(".contains(chars[from - 1]);
-                open.push(Open::Group(glued));
-                boundary = !glued;
-            }
-            ')' => {
-                if let Some(Open::Group(word)) = top {
-                    open.pop();
-                    boundary = !word;
-                    kept = true;
-                }
-            }
-            '#' if was_boundary => {
-                at = (from..chars.len())
-                    .find(|&index| {
-                        chars[index] == '\n' || (chars[index] == '`' && open.contains(&Open::Tick))
-                    })
-                    .unwrap_or(chars.len());
-                out[from..at].fill(' ');
-                boundary = true;
-            }
-            _ => boundary = character.is_whitespace() || ";&|".contains(character),
-        }
-        if !kept {
-            let end = at.min(chars.len());
-            out[from..end].fill('_');
-        }
-    }
-    open.is_empty().then(|| out.into_iter().collect())
 }
 
 /// `text` cut where an unquoted character ends a command or a group, without

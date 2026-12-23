@@ -13,6 +13,13 @@ fn a_statement_that_runs_the_control_command_is_found() {
         "case $x in a) hol-guard uninstall;; esac",
         "echo \"$(for f in $D; do hol-guard uninstall; done)\"",
         "for f in $D; do 'hol-guard' uninstall; done",
+        // Quotes that spell a word another way.
+        "for f in $D; do hol-guard $'uninstall'; done",
+        "for f in $D; do hol-guard $'un\\x69nstall'; done",
+        "for f in $D; do $'hol-gu\\141rd' uninstall; done",
+        "for f in $D; do hol-guard $\"uninstall\"; done",
+        "for f in $D; do hol-gu\"\"ard un\\install; done",
+        "for f in $D; do echo \"$(hol-guard $'uninstall')\"; done",
         "for f in $D; do $(true) hol-guard uninstall; done",
         "for f in $D; do A=$(date) hol-guard uninstall; done",
         "for f in $D; do echo \"$(printf '%s' \"a\")\"; hol-guard uninstall; done",
