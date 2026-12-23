@@ -114,6 +114,19 @@ Some setups carry a token that skips the browser's own permission prompt. The ca
 setup skips the browser's own permission prompt". Guard tells this from the name of the setting. It
 never reads or keeps the token.
 
+### Browsers Guard sees less of
+
+- **A browser in the cloud.** The card, the terminal and the Browser area say "This browser runs at
+  Browserbase, not on this computer." It counts as a browser with sign-ins, and an approval for a
+  site does not cover typing a secret there.
+- **Tools that click on a picture of the screen.** The card says "Guard cannot see which site this
+  click lands on" and names no site. Each click asks on its own.
+- **Browsers built into an AI tool.** Guard knows the tools of Claude in Chrome and of the Claude
+  desktop app's browser pane. Where the product asks you about a site itself, Guard does not ask
+  again to open or read it. Clicks and typing still ask.
+- **Firefox and WebKit.** The Browser area says "Protocol protection: not available for this
+  browser." Guard checks the tool calls only.
+
 ### What you asked for
 
 Where the AI tool tells Guard about your last request, the card shows one line of it after "You

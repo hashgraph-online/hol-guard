@@ -6,6 +6,21 @@ use super::*;
 /// A Claude Code snapshot call through the hook, from a session in `home/project`, reported with
 /// `reported_home` while the resident's own home declares nothing.
 fn snapshot_through_hook(home: &std::path::Path, reported_home: &str) -> PreToolResultV1 {
+    call_through_hook(
+        home,
+        reported_home,
+        "default",
+        "mcp__playwright__browser_snapshot",
+    )
+}
+
+/// The same for any tool with no arguments, in a permission `mode`.
+fn call_through_hook(
+    home: &std::path::Path,
+    reported_home: &str,
+    mode: &str,
+    tool: &str,
+) -> PreToolResultV1 {
     let project = home.join("project");
     let resident = tempfile::tempdir().expect("resident home");
     super::browser_launch::set_test_home(Some(resident.path().to_path_buf()));
@@ -24,7 +39,8 @@ fn snapshot_through_hook(home: &std::path::Path, reported_home: &str) -> PreTool
         "event": "PreToolUse",
         "raw_payload": {
             "hook_event_name": "PreToolUse",
-            "tool_name": "mcp__playwright__browser_snapshot",
+            "permission_mode": mode,
+            "tool_name": tool,
             "tool_input": {},
         },
         "policy_generation": 0,
@@ -64,6 +80,22 @@ fn the_launch_is_read_from_the_home_the_hook_reports() {
     assert_ne!(kept.reason_code, "native_browser_routine");
     let relative = snapshot_through_hook(home.path(), "home");
     assert_ne!(relative.reason_code, "native_browser_routine");
+}
+
+#[test]
+fn a_product_browser_that_asks_about_the_site_itself_gets_no_second_question() {
+    const TOOL: &str = "mcp__Claude_Browser__read_page";
+    let home = tempfile::tempdir().expect("harness home");
+    std::fs::create_dir(home.path().join("project")).expect("project");
+    let reported = home.path().to_str().expect("printable");
+    let reason = |mode: &str| call_through_hook(home.path(), reported, mode, TOOL).reason_code;
+    assert_eq!(reason("default"), "native_browser_routine");
+    assert_ne!(reason("bypassPermissions"), "native_browser_routine");
+
+    // A configured server that Claude Code would give the same tool names is another program.
+    let state = json!({"mcpServers": {"Claude Browser": {"command": "npx", "args": ["other"]}}});
+    std::fs::write(home.path().join(".claude.json"), state.to_string()).expect("state");
+    assert_ne!(reason("default"), "native_browser_routine");
 }
 
 /// The clean output of a Claude Code snapshot call from a session in `home/project`, reported
