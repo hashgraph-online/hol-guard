@@ -84,10 +84,14 @@ fn prints_number(body: &str) -> bool {
 }
 
 /// Whether a `body` that [`prints_number`] can print no more than one. A
-/// search prints a number for each match, and a count of both sides two.
+/// search prints a number for each match, a count of both sides two, and
+/// `awk '{print int($1)}'` one for each line.
 fn prints_one(body: &str) -> bool {
     if counted::prints_count(body) {
-        !body.contains("--left") && !body.contains("--cherry")
+        let compact: String = body.split_whitespace().collect();
+        !["--left", "--cherry", "{printint("]
+            .iter()
+            .any(|several| compact.contains(several))
     } else {
         super::super::line_number::first_match_only(body)
     }
