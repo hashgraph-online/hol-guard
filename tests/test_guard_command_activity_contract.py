@@ -9,7 +9,9 @@ from typing import cast
 import pytest
 
 from codex_plugin_scanner.guard.models import GuardAction
-from codex_plugin_scanner.guard.runtime.command_activity_contract import (
+from codex_plugin_scanner.guard.runtime.effect_contract import EffectKind, UncertaintyKind
+from scripts.ci.command_activity_extension_evidence_oracle import EvidenceSeverity, ExtensionRuleIdentity
+from scripts.ci.command_activity_oracle import (
     COMMAND_ACTIVITY_SCHEMA_VERSION,
     ActivityApprovalReuseStatus,
     ActivityDecisionReason,
@@ -26,8 +28,6 @@ from codex_plugin_scanner.guard.runtime.command_activity_contract import (
     CorrelationKind,
     ReceiptLinkStatus,
 )
-from codex_plugin_scanner.guard.runtime.effect_contract import EffectKind, UncertaintyKind
-from codex_plugin_scanner.guard.runtime.extension_evidence import EvidenceSeverity, ExtensionRuleIdentity
 
 
 def _identity(rule_id: str = "command.git.push") -> ExtensionRuleIdentity:

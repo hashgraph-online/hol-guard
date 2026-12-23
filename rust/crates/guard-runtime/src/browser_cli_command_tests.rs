@@ -168,9 +168,11 @@ fn a_cli_start_is_persisted_before_its_strip_observation_is_enqueued() {
     let guard = std::path::PathBuf::from(desk.folder("guard"));
     let path = guard.join(crate::local_store_read::STORE_FILE_NAME);
     let open = "playwright-cli open https://example.com";
-    let expected_digest =
-        crate::browser_debug_ports::harness_session_digest("claude-code", &Desk::payload("s1", open))
-            .expect("synthetic harness session digest");
+    let expected_digest = crate::browser_debug_ports::harness_session_digest(
+        "claude-code",
+        &Desk::payload("s1", open),
+    )
+    .expect("synthetic harness session digest");
     let (verdict, observed) = crate::browser_live::call::observe_next_enqueue_for_test(
         guard,
         move |acted| {
