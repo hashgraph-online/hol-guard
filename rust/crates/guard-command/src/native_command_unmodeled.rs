@@ -111,6 +111,8 @@ mod substituted_producers;
 mod substitution;
 #[path = "native_command_unmodeled_substitution_operands.rs"]
 mod substitution_operands;
+#[path = "native_command_unmodeled_tree_writes.rs"]
+mod tree_writes;
 #[path = "native_command_unmodeled_version_query.rs"]
 mod version_query;
 #[path = "native_command_unmodeled_written.rs"]
@@ -943,6 +945,12 @@ fn reviewable_structure(
     }
     // A file read from a name the text binds starts nothing (`parameter_input`).
     if let Some(text) = parameter_input::without_bound_parameter_input(&command.normalized_text) {
+        let mut read = command.clone();
+        read.normalized_text = text;
+        return reviewable_structure(&read, context);
+    }
+    // Git writes no link outside its own tree (`tree_writes`).
+    if let Some(text) = tree_writes::without_own_tree_writes(&command.normalized_text, context) {
         let mut read = command.clone();
         read.normalized_text = text;
         return reviewable_structure(&read, context);

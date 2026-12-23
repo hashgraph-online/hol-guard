@@ -1,0 +1,205 @@
+use super::super::tests::{controls, github};
+
+const FAILED: &str = "native_command_extension_evaluation_failed";
+
+/// A repository in one fresh folder and a scratch folder beside it.
+struct Place {
+    _held: tempfile::TempDir,
+    repo: String,
+    scratch: String,
+}
+
+fn place() -> Place {
+    let held = tempfile::tempdir().unwrap();
+    let base = std::fs::canonicalize(held.path()).unwrap();
+    for folder in ["repo/.git", "repo/src", "scratch", "plain"] {
+        std::fs::create_dir_all(base.join(folder)).unwrap();
+    }
+    Place {
+        repo: base.join("repo").to_str().unwrap().to_owned(),
+        scratch: base.join("scratch").to_str().unwrap().to_owned(),
+        _held: held,
+    }
+}
+
+/// `REPO` and `SCRATCH` stand for the two folders.
+fn decision(place: &Place, cwd: &str, command: &str) -> (String, String) {
+    let filled = |text: &str| {
+        text.replace("REPO", &place.repo)
+            .replace("SCRATCH", &place.scratch)
+    };
+    let controls = controls(github("enabled", None), false);
+    let result = crate::pretool::evaluate_pre_tool_envelope_with_execution_context(
+        "zcode",
+        "PreToolUse",
+        &serde_json::json!({
+            "tool_name": "Bash",
+            "cwd": filled(cwd),
+            "tool_input": {"command": filled(command)}
+        }),
+        Some(&controls),
+        None,
+        crate::pretool::PathContext {
+            cwd: Some(&filled(cwd)),
+            ..Default::default()
+        },
+        None,
+    );
+    (result.minimum_action, result.reason_code)
+}
+
+#[test]
+fn a_branch_change_beside_a_log_outside_the_repository_is_reviewed() {
+    let place = place();
+    for verb in [
+        "checkout main",
+        "checkout -b topic",
+        "checkout -- src",
+        "switch main",
+        "restore src",
+        "reset --hard HEAD~1",
+        "merge topic",
+        "merge --abort",
+        "rebase main",
+        "rebase --continue",
+        "cherry-pick abc1234",
+        "revert --no-edit abc1234",
+        "stash pop",
+        "stash",
+        "pull --ff-only",
+        "checkout --detach $rev",
+        "checkout -- 'src/*.ts'",
+        "merge --no-edit \"origin/main\"",
+    ] {
+        for command in [
+            format!("git {verb}; make check > SCRATCH/o.log"),
+            format!("git {verb} && make check > SCRATCH/o.log 2>&1"),
+            format!("git {verb} > SCRATCH/g.log 2>&1; make check >> SCRATCH/new/o.log"),
+            format!("cd REPO && git {verb} && make check > SCRATCH/o.log"),
+            format!("git -C REPO {verb}; make check > \"SCRATCH/o.log\""),
+            format!("git {verb}; make check 2>&1 | tail -3 > SCRATCH/o.log"),
+            format!("cd REPO/src; cd REPO; git {verb}; make check > SCRATCH/o.log"),
+            format!("git -c user.name=dev {verb}; make check > SCRATCH/evaluated.log"),
+            format!("for j in 1 2; do git {verb}; make check > SCRATCH/o.log; done"),
+        ] {
+            let found = decision(&place, "REPO", &command);
+            assert_ne!(found.1, FAILED, "{command}");
+            assert_eq!(found.0, "review", "{command}");
+        }
+    }
+}
+
+#[test]
+fn a_write_the_tree_could_redirect_keeps_the_failure() {
+    let place = place();
+    for command in [
+        "git checkout main; make check > o.log",
+        "git checkout main; make check > REPO/o.log",
+        "git checkout main; make check > SCRATCH/../repo/o.log",
+        "git checkout main; make check > SCRATCH/o.log; ls > REPO/n.log",
+        "git -C SCRATCH checkout main; make check > SCRATCH/o.log",
+        "cd SCRATCH && git checkout main && make check > SCRATCH/o.log",
+        "X=1 cd SCRATCH; git checkout main; make check > SCRATCH/o.log",
+        "\"cd\" SCRATCH; git checkout main; make check > SCRATCH/o.log",
+        "git -c core.worktree=SCRATCH checkout main; make check > SCRATCH/o.log",
+        "git --work-tree=SCRATCH checkout main; make check > SCRATCH/o.log",
+        "git --work-tree SCRATCH checkout main; make check > SCRATCH/o.log",
+        "git config core.worktree SCRATCH; git checkout main; make check > SCRATCH/o.log",
+        "export GIT_WORK_TREE=SCRATCH; git checkout main; make check > SCRATCH/o.log",
+        "git -c Core.WorkTree=SCRATCH checkout main; make check > SCRATCH/o.log",
+        "git -c include.path=SCRATCH/c checkout main; make check > SCRATCH/o.log",
+        "git -c \"$setting\" checkout main; make check > SCRATCH/o.log",
+        "eval cd SCRATCH; git checkout main; make check > SCRATCH/o.log",
+        "cd REPO/missing; git checkout main; make check > SCRATCH/o.log",
+        "git rebase $flags main; make check > SCRATCH/o.log",
+        "git worktree add SCRATCH/w main; make check > SCRATCH/w/o.log",
+        "git clone links SCRATCH/w; make check > SCRATCH/w/o.log",
+        "git rebase --exec 'ln -s a b' main; make check > SCRATCH/o.log",
+        "git rebase -x make main; make check > SCRATCH/o.log",
+        "git rebase -i main; make check > SCRATCH/o.log",
+        "git checkout main; ln -s a SCRATCH/o.log; make check > SCRATCH/o.log",
+        "git checkout main; tar -xf a.tar; make check > SCRATCH/o.log",
+    ] {
+        assert_eq!(decision(&place, "REPO", command).1, FAILED, "{command}");
+    }
+}
+
+#[test]
+fn a_folder_outside_any_repository_settles_nothing() {
+    let place = place();
+    for cwd in ["SCRATCH", "SCRATCH/../plain"] {
+        let command = "git checkout main; make check > SCRATCH/o.log";
+        assert_eq!(decision(&place, cwd, command).1, FAILED, "{cwd}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_scratch_folder_that_leads_into_the_repository_keeps_the_failure() {
+    let place = place();
+    std::os::unix::fs::symlink(&place.repo, format!("{}/in", place.scratch)).unwrap();
+    let command = "git checkout main; make check > SCRATCH/in/o.log";
+    assert_eq!(decision(&place, "REPO", command).1, FAILED);
+}
+
+#[test]
+fn an_option_of_another_command_makes_no_copy_a_link() {
+    let place = place();
+    for command in [
+        "cd src && cp a.txt b.txt && git status -s > o.log",
+        "cp a.txt b.txt; while read -r l; do echo $l; done < b.txt > o.log",
+        "for f in a b; do cp a.txt b.txt; make check > o.log 2>&1; ls -l; done",
+        "cd src && cp a.txt \"b.txt\" && git status -s > o.log",
+        "cd src && cp a.txt $out/b.txt && git status -s > o.log",
+        "git worktree list; ls > SCRATCH/o.log",
+    ] {
+        assert_ne!(decision(&place, "REPO", command).1, FAILED, "{command}");
+    }
+    for command in [
+        "cp -l a.txt b.txt; make check > o.log",
+        "cp \"-l\" a.txt b.txt; make check > o.log; ls -l",
+        "ls -l; cp $o a.txt b.txt; make check > o.log",
+        "cd src && cp '\"' \"a;b\" -l && make check > o.log",
+        "cp {-l,a.txt} b.txt; make check > o.log",
+        "cp \\\n -l a.txt b.txt; make check > o.log",
+        "for j in 1 2; do alias cp='cp -s '; cp a.txt b.txt; make check > o.log; done",
+        "make check > o.log; for j in 1 2; do cp a.txt b.txt 2>&1 -l; make check > o.log; done",
+        "cp a.txt b.txt -s; make check > o.log",
+    ] {
+        assert_eq!(decision(&place, "REPO", command).1, FAILED, "{command}");
+    }
+}
+
+#[test]
+fn a_relative_folder_is_read_from_every_folder_before_it() {
+    let place = place();
+    let read = |command: &str, cdpath_unset: bool| {
+        let command = command
+            .replace("REPO", &place.repo)
+            .replace("SCRATCH", &place.scratch);
+        let context = crate::pretool::PathContext {
+            cwd: Some(&place.repo),
+            cdpath_unset,
+            ..Default::default()
+        };
+        super::without_own_tree_writes(&command, context).is_some()
+    };
+    for command in [
+        "cd src; git checkout main; make check > SCRATCH/o.log",
+        "cd REPO; cd src; git checkout main; make check > SCRATCH/o.log",
+        "for j in 1 2; do cd src; git checkout main; make check > SCRATCH/o.log; done",
+    ] {
+        assert!(read(command, true), "{command}");
+        assert!(!read(command, false), "{command}");
+    }
+    for command in [
+        "cd ..; git checkout main; make check > SCRATCH/o.log",
+        "cd REPO; cd ..; git checkout main; make check > SCRATCH/o.log",
+        "cd src; cd ../..; git checkout main; make check > SCRATCH/o.log",
+        "for j in 1 2; do cd ..; git checkout main; make check > SCRATCH/o.log; done",
+        "cd missing; git checkout main; make check > SCRATCH/o.log",
+        "cd $there; git checkout main; make check > SCRATCH/o.log",
+    ] {
+        assert!(!read(command, true), "{command}");
+    }
+}

@@ -13,8 +13,74 @@ use super::command_words;
 /// compared
 /// case-insensitively without `.exe` or `.cmd`, and any `--sy` option is
 /// taken as GNU's abbreviation of `--symbolic-link`.
+///
+/// An option or a subcommand counts for the command it stands in: `cp a b; wc
+/// -l b > n.txt` copies a file and counts lines, yet the `-l` of `wc` made the
+/// copy a hard link and blocked the line outright, with no approval left to
+/// give it. A command whose words this split may not hold whole is read with
+/// the words of the entire text (see `holds_its_words`).
 pub(super) fn creates_links(literal: &str) -> bool {
-    let words = || literal.split_whitespace();
+    let separator = |character: char| {
+        matches!(
+            character,
+            ';' | '&' | '|' | '(' | ')' | '{' | '}' | '\n' | '`'
+        )
+    };
+    let renamed = literal.contains("alias");
+    let mut at = 0;
+    literal.split(separator).any(|piece| {
+        at += piece.len();
+        let next = literal[at..].chars().next();
+        at += next.map_or(0, char::len_utf8);
+        let whole = !renamed && holds_its_words(piece, next);
+        command_words(piece).any(|word| makes_links(word, if whole { piece } else { literal }))
+    })
+}
+
+/// Whether `piece`, cut from its text at `next`, spells every word its command
+/// receives. A quote left open, an escape, a brace, a glob or a line that goes
+/// on can each add an option this piece does not show, and so can a value; one
+/// with a path behind it, as in `$out/a.txt`, is a file.
+fn holds_its_words(piece: &str, next: Option<char>) -> bool {
+    !matches!(next, Some('(' | '{' | '}' | '`'))
+        && !piece.contains(['\\', '*', '?', '['])
+        && !["xargs", "parallel"]
+            .iter()
+            .any(|word| piece.contains(word))
+        && piece
+            .split_whitespace()
+            .all(|word| !word.contains('$') || word.contains('/'))
+        && !leaves_a_quote_open(piece)
+}
+
+fn leaves_a_quote_open(piece: &str) -> bool {
+    let mut open = None;
+    for character in piece.chars().filter(|c| matches!(c, '"' | '\'')) {
+        match open {
+            None => open = Some(character),
+            Some(quote) if quote == character => open = None,
+            Some(_) => {}
+        }
+    }
+    open.is_some()
+}
+
+/// `text` with its redirect operators blank. The `&` of `2>&1` and the `|` of
+/// `>|` belong to the redirect and end no command.
+fn without_angles(text: &str) -> String {
+    [">&", "<&", "&>", ">|"]
+        .iter()
+        .fold(text.to_owned(), |text, operator| {
+            text.replace(operator, "  ")
+        })
+        .replace(['<', '>'], " ")
+}
+
+/// Whether the program `word` names makes links given the words of `text`.
+fn makes_links(word: &str, text: &str) -> bool {
+    // The shell drops quotes and escapes: `"-l"` and `\-l` are both `-l`.
+    let bare = text.replace(['"', '\'', '\\'], "");
+    let words = || bare.split_whitespace();
     let link_copy = words().any(|word| {
         word.starts_with("--sy")
             || matches!(
@@ -52,32 +118,30 @@ pub(super) fn creates_links(literal: &str) -> bool {
         ) || *word == "--ext-diff"
             || group_writes_tree(word, listed.get(index + 1).copied())
     });
-    command_words(literal).any(|word| {
-        let base = word.rsplit(['/', '\\']).next().unwrap_or(word);
-        let lowered = base.to_ascii_lowercase();
-        let name = lowered
-            .strip_suffix(".exe")
-            .or_else(|| lowered.strip_suffix(".cmd"))
-            .unwrap_or(&lowered);
-        matches!(
-            name,
-            "ln" | "gln"
-                | "link"
-                | "mklink"
-                | "mv"
-                | "gmv"
-                | "tar"
-                | "gtar"
-                | "bsdtar"
-                | "unzip"
-                | "cpio"
-                | "pax"
-                | "7z"
-                | "rsync"
-                | "ditto"
-        ) || (link_copy && matches!(name, "cp" | "gcp"))
-            || (writes_tree && name == "git")
-    })
+    let base = word.rsplit(['/', '\\']).next().unwrap_or(word);
+    let lowered = base.to_ascii_lowercase();
+    let name = lowered
+        .strip_suffix(".exe")
+        .or_else(|| lowered.strip_suffix(".cmd"))
+        .unwrap_or(&lowered);
+    matches!(
+        name,
+        "ln" | "gln"
+            | "link"
+            | "mklink"
+            | "mv"
+            | "gmv"
+            | "tar"
+            | "gtar"
+            | "bsdtar"
+            | "unzip"
+            | "cpio"
+            | "pax"
+            | "7z"
+            | "rsync"
+            | "ditto"
+    ) || (link_copy && matches!(name, "cp" | "gcp"))
+        || (writes_tree && name == "git")
 }
 
 /// Whether `text` can leave a link a later write could follow (see
@@ -85,7 +149,7 @@ pub(super) fn creates_links(literal: &str) -> bool {
 /// link is written out once per pass, so that a later pass's write is read
 /// after the link an earlier pass left.
 pub(crate) fn may_leave_a_link(text: &str) -> bool {
-    creates_links(&super::unquoted_literal(text).replace(['<', '>'], " "))
+    creates_links(&without_angles(&super::unquoted_literal(text)))
 }
 
 /// Whether a program that can leave a link (see `creates_links`) may run
@@ -123,7 +187,9 @@ pub(super) fn link_precedes_a_write(text: &str, literal: &str) -> bool {
         return true;
     };
     repeats_or_overlaps
-        || creates_links(&super::unquoted_literal(&text[..last_write]).replace(['<', '>'], " "))
+        || creates_links(&without_angles(&super::unquoted_literal(
+            &text[..last_write],
+        )))
 }
 
 /// Whether a Git subcommand group lays down a working tree. `worktree` and
