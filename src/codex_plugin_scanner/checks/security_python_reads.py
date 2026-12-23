@@ -65,7 +65,7 @@ class _Scope:
 
 @dataclass
 class _Fork:
-    statement: ast.If | ast.For | ast.AsyncFor
+    statement: ast.If | ast.While | ast.For | ast.AsyncFor
 
 
 @dataclass
@@ -90,6 +90,8 @@ class _Bind:
 def _matches(node: ast.expr, member: str, imports: _Imports) -> bool:
     if isinstance(node, ast.Name):
         return member in imports.get(node.id, ())
+    if member == "environ.get":
+        return isinstance(node, ast.Attribute) and node.attr == "get" and _matches(node.value, "environ", imports)
     return (
         isinstance(node, ast.Attribute)
         and node.attr == member
@@ -103,9 +105,7 @@ def _key(node: ast.AST, imports: _Imports) -> ast.expr | None:
         return node.slice
     if isinstance(node, ast.Call):
         func = node.func
-        if _matches(func, "getenv", imports) or (
-            isinstance(func, ast.Attribute) and func.attr == "get" and _matches(func.value, "environ", imports)
-        ):
+        if _matches(func, "getenv", imports) or _matches(func, "environ.get", imports):
             return node.args[0] if node.args else next((k.value for k in node.keywords if k.arg == "key"), None)
     return None
 
@@ -304,7 +304,7 @@ def python_credential_reads(path: Path, content: str) -> list[Finding]:
                 )
                 if context not in states:
                     states.append(context)
-        if isinstance(node, ast.If):
+        if isinstance(node, (ast.If, ast.While)):
             stack.extend([(_Fork(node), scope), (node.test, scope)])
             continue
         if isinstance(node, (ast.For, ast.AsyncFor)):
@@ -343,7 +343,9 @@ def python_credential_reads(path: Path, content: str) -> list[Finding]:
             bindings = (
                 imports.get(node.value.id, frozenset())
                 if isinstance(node.value, ast.Name)
-                else frozenset(member for member in ("getenv", "environ") if _matches(node.value, member, imports))
+                else frozenset(
+                    member for member in ("getenv", "environ", "environ.get") if _matches(node.value, member, imports)
+                )
             )
             definitions = (
                 scope.definitions.get(node.value.id, frozenset()) if isinstance(node.value, ast.Name) else frozenset()
