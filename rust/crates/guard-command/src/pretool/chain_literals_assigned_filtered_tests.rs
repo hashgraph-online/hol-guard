@@ -16,6 +16,10 @@ fn a_filter_over_kept_output_reads_the_command_it_came_from() {
             "cat out.log\nn=$(cat out.log | grep -o ok | wc -l)\necho \"$n\"",
         ),
         (
+            "s=$(cat out.log); n=$(printf '%s' \"$s\" | wc -l); echo \"$n\"",
+            "cat out.log; n=$(cat out.log | wc -l); echo \"$n\"",
+        ),
+        (
             "o=$(cat out.log); echo \"$(echo \"$o\" | tail -1)\"",
             "cat out.log; echo \"$(cat out.log | tail -1)\"",
         ),

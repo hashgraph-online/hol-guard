@@ -194,7 +194,9 @@ fn inline_span(
             if source.end > scope_end {
                 return None;
             }
-            if (start..end).contains(&at) {
+            // The printer's own text can spell the name again, as the `s` of
+            // `printf '%s' "$s"`; the printer is still replaced once.
+            if (start..end).contains(&at) && edits.last().is_none_or(|edit| edit.0 != start) {
                 edits.push((start, end, format!("{} ", assignment.body)));
                 last_inlined = last_inlined.max(source.end);
             }
