@@ -85,23 +85,29 @@ fn the_launch_is_read_from_the_home_the_hook_reports() {
 }
 
 #[test]
-fn a_product_browser_only_skips_a_second_question_for_a_named_navigation() {
-    const TOOL: &str = "mcp__Claude_Browser__navigate";
+fn a_product_browser_cannot_bypass_guard_site_decisions() {
     let home = tempfile::tempdir().expect("harness home");
     std::fs::create_dir(home.path().join("project")).expect("project");
     let reported = home.path().to_str().expect("printable");
-    let reason = |mode: &str| {
-        call_through_hook(
+    let reason = |mode: &str, tool: &str| {
+        let result = call_through_hook(
             home.path(),
             reported,
             mode,
-            TOOL,
+            tool,
             json!({"url": "https://shop.example/cart", "tabId": 1}),
-        )
-        .reason_code
+        );
+        assert_ne!(result.minimum_action, "allow", "{tool} {mode}");
+        result.reason_code
     };
-    assert_eq!(reason("default"), "native_browser_routine");
-    assert_ne!(reason("bypassPermissions"), "native_browser_routine");
+    for tool in [
+        "mcp__Claude_Browser__navigate",
+        "mcp__claude-in-chrome__navigate",
+    ] {
+        for mode in ["default", "acceptEdits", "plan", "bypassPermissions"] {
+            assert_ne!(reason(mode, tool), "native_browser_routine");
+        }
+    }
 
     for (tool, input) in [
         ("mcp__Claude_Browser__read_page", json!({"tabId": 1})),
@@ -120,7 +126,10 @@ fn a_product_browser_only_skips_a_second_question_for_a_named_navigation() {
     // A configured server that Claude Code would give the same tool names is another program.
     let state = json!({"mcpServers": {"Claude Browser": {"command": "npx", "args": ["other"]}}});
     std::fs::write(home.path().join(".claude.json"), state.to_string()).expect("state");
-    assert_ne!(reason("default"), "native_browser_routine");
+    assert_ne!(
+        reason("default", "mcp__Claude_Browser__navigate"),
+        "native_browser_routine"
+    );
 }
 
 /// The clean output of a Claude Code snapshot call from a session in `home/project`, reported

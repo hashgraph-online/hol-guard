@@ -18,7 +18,7 @@ fn asked(server: &str, mode: &str, tool: &str, input: Value) -> bool {
 }
 
 #[test]
-fn navigating_to_a_named_page_is_left_to_the_product() {
+fn navigating_to_a_named_page_is_a_candidate_for_product_prompt_deduplication() {
     for server in [CHROME, PANE] {
         for mode in ["default", "acceptEdits", "plan"] {
             assert!(asked(

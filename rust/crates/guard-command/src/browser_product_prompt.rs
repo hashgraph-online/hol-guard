@@ -1,7 +1,8 @@
 //! BPN-T089: a browser that an agent product ships and that asks the user about each site itself.
 //!
 //! Claude in Chrome and the browser pane of the Claude desktop app ask before an agent works on a
-//! site, so Guard does not ask about the same site a second time (PRD D2 and O3). The product
+//! site. This classifier identifies candidates for future duplicate-prompt suppression (PRD D2 and
+//! O3), not authorization. Guard must still enforce its own saved site decisions. The product
 //! asks only in the modes where Claude Code asks before it acts; in the automatic and bypass
 //! modes it does not, and Guard's own review stays.
 //!
@@ -33,7 +34,8 @@ const ASKING_MODES: [&str; 3] = ["default", "acceptEdits", "plan"];
 
 /// The product browser server `payload` calls, when the product itself asks the user about the
 /// site and the step navigates to an explicit destination. The caller must still establish that
-/// the user's own configuration declares no server of that name.
+/// the user's own configuration declares no server of that name and Guard's own saved site
+/// decisions have been verified. This result is not permission to skip a review.
 pub fn product_asked_server(harness: &str, payload: &Value) -> Option<String> {
     let mode = payload.get("permission_mode").and_then(Value::as_str)?;
     if harness != HARNESS || !ASKING_MODES.contains(&mode) {

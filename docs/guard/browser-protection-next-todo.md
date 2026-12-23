@@ -338,8 +338,8 @@ Phase 1 (PR 4 to 8) and phase 2 (PR 9 to 14) can run side by side. The first use
 
 ### PR 24: Built-in browsers, cloud place, no-site drivers, other engines
 
-- [x] **BPN-T089** Profiles for product browsers whose tool names are public and whose calls reach Guard's hooks (per BPN-T010). No second ask for site access where the product has its own prompt. Evidence: profiles validate; gate rows.
-  Landed: `browser.claude-in-chrome` and `browser.claude-browser-pane`, with gate rows for every tool. Opening an explicit HTTP(S) destination that clears Guard's checks does not ask again where the product asks for the site itself. Reads, screenshots, scrolling, tab listing, history navigation, clicks and typing keep Guard's review, because the hook does not see the page. Cursor's built-in browser is left out until BPN-T010 shows that its calls reach a hook.
+- [ ] **BPN-T089** Profiles for product browsers whose tool names are public and whose calls reach Guard's hooks (per BPN-T010). No second ask for site access where the product has its own prompt. Evidence: profiles validate; gate rows.
+  Profiles landed: `browser.claude-in-chrome` and `browser.claude-browser-pane`, with gate rows for every tool. Guard retains review even for an explicit HTTP(S) destination until the product route can verify Guard's saved site decisions before lifting the duplicate prompt. Reads and other page operations also retain review because the hook cannot authenticate the current page. Cursor's built-in browser remains out of scope until BPN-T010 establishes hook coverage.
 - [x] **BPN-T090** Cloud browsers: place value set, card and Browser area line "This browser runs at <provider>", secrets strict unless site-bound. Evidence: case.
   Landed: `cloudProvider` in a first-party profile sets the place, the card line and the Browser area line. Case: `neg-browser-browserbase-act-types-secret-site-grant`.
 - [x] **BPN-T091** Screenshot-and-mouse drivers: use the relay's front-tab site when known; otherwise the honest card and a gate. Evidence: tests; no invented site.

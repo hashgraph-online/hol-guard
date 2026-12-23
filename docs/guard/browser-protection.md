@@ -123,10 +123,10 @@ never reads or keeps the token.
   click lands on" and names no site. Each click asks on its own unless an exact saved approval
   already covers that step.
 - **Browsers built into an AI tool.** Guard knows the tools of Claude in Chrome and of the Claude
-  desktop app's browser pane. Where the product asks you about a site itself, Guard does not ask
-  again to open a named address that clears Guard's checks. Reading, screenshots, scrolling,
-  history navigation, clicks and typing still pass Guard's review because the hook cannot see
-  the current page. An exact saved approval can cover the same step.
+  desktop app's browser pane. Guard retains its own review even when the product asks about the
+  destination. The product's prompt does not establish Guard's saved site decisions, and the hook
+  cannot authenticate the current page for reads, screenshots, scrolling, history navigation,
+  clicks or typing.
 - **Firefox and WebKit.** The Browser area says "Protocol protection: not available for this
   browser." Guard checks the tool calls only.
 

@@ -14,12 +14,9 @@
 //! reads from the harness's own MCP configuration (`policy_enforcement_browser_launch.rs`), so a
 //! shared-profile or remote-debugging launch keeps its review as on the relay.
 
-use super::browser_launch::{
-    claude_code_declares, declared_entries, env_names, server_launches, server_relayed,
-};
+use super::browser_launch::{declared_entries, env_names, server_launches, server_relayed};
 use crate::browser_cli_session;
 use guard_command::browser_cli_driver::{as_mcp_payload, cli_browser_call};
-use guard_command::browser_product_prompt::product_asked_server;
 use guard_command::hook_adapter_browser::{
     hook_browser_launch_args, hook_browser_routine, ServerLaunch,
 };
@@ -52,9 +49,8 @@ pub(super) fn routine_browser_call(
     session_cwd: Option<&str>,
     home_dir: Option<&str>,
 ) -> bool {
-    if product_asked(payload, harness, session_cwd, home_dir) {
-        return true;
-    }
+    // Product permission modes do not prove Guard's stored site decisions.
+    // Do not lift a built-in browser's review before the site-decision path.
     with_hook_request(payload, harness, event, session_cwd, |request, cwd| {
         hook_browser_routine(request, |server| {
             match cli_launch(payload, harness, cwd, home_dir) {
@@ -65,27 +61,6 @@ pub(super) fn routine_browser_call(
         .unwrap_or(false)
     })
     .unwrap_or(false)
-}
-
-/// Whether `payload` names a navigation destination in a browser the product ships, in a mode
-/// where the product asks the user about the site itself (BPN-T089). A targetless read cannot use
-/// this path. A server of that name in the user's or a project's configuration is some other
-/// program, so the call keeps its review.
-fn product_asked(
-    payload: &Value,
-    harness: &str,
-    session_cwd: Option<&str>,
-    home_dir: Option<&str>,
-) -> bool {
-    let Some(server) = product_asked_server(harness, payload) else {
-        return false;
-    };
-    let cwd = payload
-        .get("cwd")
-        .and_then(Value::as_str)
-        .filter(|cwd| !cwd.trim().is_empty())
-        .or(session_cwd);
-    claude_code_declares(&server, cwd, home_dir) == Some(false)
 }
 
 /// The launch arguments the harness's own MCP configuration declares for a hook browser call's
