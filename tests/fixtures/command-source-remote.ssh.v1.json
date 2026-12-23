@@ -8282,7 +8282,12 @@
                         "ssh.cmd",
                         "ssh.exe"
                       ],
-                      "forbidden_flags": [],
+                      "forbidden_flags": [
+                        "-G",
+                        "-O",
+                        "-Q",
+                        "-V"
+                      ],
                       "ignored_values": [],
                       "option_names": [
                         "-o"
@@ -13116,6 +13121,17 @@
       "expected_action": "review",
       "expected_effective_segments": [],
       "id": "ssh_custom_connection_miss_settings_4",
+      "rule_id": "command.remote.ssh.custom-connection"
+    },
+    {
+      "command": "ssh -G -o SessionType=none web-1",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "ssh_custom_connection_miss_settings_5",
       "rule_id": "command.remote.ssh.custom-connection"
     },
     {

@@ -4,6 +4,7 @@ use std::borrow::Cow;
 use std::collections::BTreeSet;
 
 use crate::command_option_parsing::{python_is_alphanumeric, python_is_whitespace};
+use crate::parser_segments::{joins_streams, received_words};
 use crate::CommandSegmentV1;
 
 use super::{lowercase, normalize_option_token, python_trim};
@@ -11,86 +12,33 @@ use super::{lowercase, normalize_option_token, python_trim};
 /// The arguments a program receives, without the shell's own words.
 ///
 /// The parser keeps a stream join such as `2>&1` and an escaped line break among
-/// the arguments, where each would count as an operand. Only a join written with
-/// a quote or an escape is a real argument. A blank line in front of a word names
-/// no option or operand, whoever wrote it.
+/// the arguments, where each would count as an operand. The segment's text says
+/// which of them the shell keeps for itself. Arguments that do not line up with
+/// that text are returned as the parser read them.
 pub(crate) fn received_arguments(segment: &CommandSegmentV1) -> Cow<'_, [String]> {
-    let words = || segment.arguments.iter().map(|word| unbroken(word));
-    let joins = words().filter(|word| joins_streams(word)).count();
-    if joins == 0 && !segment.arguments.iter().any(|word| word.starts_with('\n')) {
-        return Cow::Borrowed(&segment.arguments);
+    let arguments = &segment.arguments;
+    if !arguments
+        .iter()
+        .any(|word| word.contains('\n') || joins_streams(word))
+    {
+        return Cow::Borrowed(arguments);
     }
-    // A text whose words do not line up with the arguments proves no join real.
-    let mut written = joins_written_as_text(&segment.text);
-    if written.len() != joins {
-        written.clear();
+    let Ok(words) = received_words(&segment.text, cfg!(windows)) else {
+        return Cow::Borrowed(arguments);
+    };
+    // The arguments are the last words of the text, after any wrapper.
+    let Some(first) = words.len().checked_sub(arguments.len()) else {
+        return Cow::Borrowed(arguments);
+    };
+    let written = &words[first..];
+    if !written.iter().map(|(token, _)| token).eq(arguments.iter()) {
+        return Cow::Borrowed(arguments);
     }
-    let mut written = written.into_iter();
-    words()
-        .zip(&segment.arguments)
-        .filter(|(word, original)| {
-            if joins_streams(word) {
-                written.next().unwrap_or(false)
-            } else {
-                !word.is_empty() || original.is_empty()
-            }
-        })
-        .map(|(word, _)| word.to_owned())
+    written
+        .iter()
+        .filter_map(|(_, word)| word.clone())
         .collect::<Vec<_>>()
         .into()
-}
-
-fn unbroken(word: &str) -> &str {
-    word.trim_start_matches('\n')
-}
-
-fn joins_streams(word: &str) -> bool {
-    word.trim_start_matches(|value: char| value.is_ascii_digit())
-        .strip_prefix(">&")
-        .is_some_and(|stream| {
-            !stream.is_empty() && stream.bytes().all(|byte| byte.is_ascii_digit())
-        })
-}
-
-/// Each word that reads as a stream join, in order, and whether a quote or an
-/// escape makes it text. Substitutions and `$'...'` strings are not followed, so
-/// a source with one reports no word.
-fn joins_written_as_text(source: &str) -> Vec<bool> {
-    let mut found = Vec::new();
-    if ["`", "$(", "$'"]
-        .iter()
-        .any(|marker| source.contains(marker))
-    {
-        return found;
-    }
-    let (mut word, mut literal, mut quote) = (String::new(), false, None);
-    let mut characters = source.chars();
-    while let Some(character) = characters.next() {
-        match (quote, character) {
-            (Some(open), close) if open == close => quote = None,
-            (None, '\'' | '"') => (literal, quote) = (true, Some(character)),
-            (None | Some('"'), '\\') => match characters.next() {
-                // A line continuation is no part of any word.
-                Some('\n') | None => {}
-                Some(escaped) => {
-                    literal = true;
-                    word.push(escaped);
-                }
-            },
-            (None, space) if space.is_whitespace() => {
-                if joins_streams(&word) {
-                    found.push(literal);
-                }
-                word.clear();
-                literal = false;
-            }
-            (_, other) => word.push(other),
-        }
-    }
-    if joins_streams(&word) {
-        found.push(literal);
-    }
-    found
 }
 
 pub(crate) fn leading_flags_and_operands<'a>(

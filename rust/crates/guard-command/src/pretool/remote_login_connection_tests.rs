@@ -29,6 +29,7 @@ fn a_login_with_its_own_settings_names_its_rule() {
         "ssh -F 'config(a).conf' web-1 2>&1",
         "ssh -E '2>&1' -F ssh.conf web-1 2>&1",
         "ssh -F ssh.conf \\\n  web-1",
+        "ssh -\\\nF ssh.conf web-1",
         "ssh -F \\\n  ssh.conf \\\n  web-1 \\\n  2>&1",
         "ssh -F 'ssh.conf' web-1 2>&1 | head -5",
         "mosh --ssh=\"ssh -p 2222\" web-1",

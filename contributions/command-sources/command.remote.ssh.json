@@ -8277,7 +8277,12 @@
                   "ssh.cmd",
                   "ssh.exe"
                 ],
-                "forbidden_flags": [],
+                "forbidden_flags": [
+                  "-G",
+                  "-O",
+                  "-Q",
+                  "-V"
+                ],
                 "ignored_values": [],
                 "option_names": [
                   "-o"
