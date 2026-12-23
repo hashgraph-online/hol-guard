@@ -1,0 +1,197 @@
+{
+  "schemaVersion": "guard.browser-driver.v1",
+  "id": "browser.claude-in-chrome",
+  "name": "Claude in Chrome",
+  "publisher": {
+    "name": "HOL Guard",
+    "url": "https://github.com/hashgraph-online/hol-guard",
+    "verified": true
+  },
+  "referenceUrls": [
+    "https://code.claude.com/docs/en/chrome"
+  ],
+  "match": {
+    "mcpServerNames": [
+      "claude-in-chrome"
+    ],
+    "packages": [],
+    "toolNamespaces": [
+      "mcp__claude-in-chrome__"
+    ],
+    "harnessTools": []
+  },
+  "profileMode": {
+    "default": "shared"
+  },
+  "tools": [
+    {
+      "name": "browser_batch",
+      "verb": "Evaluate",
+      "script": [
+        "actions"
+      ]
+    },
+    {
+      "name": "browser_repl",
+      "verb": "Evaluate",
+      "script": [
+        "code"
+      ]
+    },
+    {
+      "name": "call_page_tool",
+      "verb": "Evaluate"
+    },
+    {
+      "name": "computer",
+      "discriminator": "action",
+      "cases": {
+        "double_click": {
+          "verb": "Click"
+        },
+        "hover": {
+          "verb": "Click"
+        },
+        "left_click": {
+          "verb": "Click"
+        },
+        "left_click_drag": {
+          "verb": "Click"
+        },
+        "right_click": {
+          "verb": "Click"
+        },
+        "triple_click": {
+          "verb": "Click"
+        },
+        "key": {
+          "verb": "Key",
+          "text": [
+            "text"
+          ]
+        },
+        "type": {
+          "verb": "Type",
+          "text": [
+            "text"
+          ]
+        },
+        "screenshot": {
+          "verb": "Screenshot"
+        },
+        "zoom": {
+          "verb": "Screenshot"
+        },
+        "scroll": {
+          "verb": "Scroll"
+        },
+        "scroll_to": {
+          "verb": "Scroll"
+        },
+        "wait": {
+          "verb": "Read"
+        }
+      }
+    },
+    {
+      "name": "file_upload",
+      "verb": "Upload",
+      "file": [
+        "paths"
+      ]
+    },
+    {
+      "name": "find",
+      "verb": "Read"
+    },
+    {
+      "name": "form_input",
+      "verb": "Type",
+      "text": [
+        "value"
+      ]
+    },
+    {
+      "name": "get_page_text",
+      "verb": "Read"
+    },
+    {
+      "name": "gif_creator",
+      "verb": "Record"
+    },
+    {
+      "name": "javascript_tool",
+      "verb": "Evaluate",
+      "script": [
+        "text"
+      ]
+    },
+    {
+      "name": "list_connected_browsers",
+      "verb": "Read"
+    },
+    {
+      "name": "list_page_tools",
+      "verb": "Read"
+    },
+    {
+      "name": "navigate",
+      "verb": "Navigate",
+      "url": [
+        "url"
+      ]
+    },
+    {
+      "name": "read_console_messages",
+      "verb": "Read"
+    },
+    {
+      "name": "read_network_requests",
+      "verb": "Read"
+    },
+    {
+      "name": "read_page",
+      "verb": "Read"
+    },
+    {
+      "name": "request_user_tab",
+      "verb": "TabControl"
+    },
+    {
+      "name": "resize_window",
+      "verb": "Emulate"
+    },
+    {
+      "name": "select_browser",
+      "verb": "ProfileManage"
+    },
+    {
+      "name": "shortcuts_execute",
+      "verb": "Delegate"
+    },
+    {
+      "name": "shortcuts_list",
+      "verb": "Read"
+    },
+    {
+      "name": "switch_browser",
+      "verb": "ProfileManage"
+    },
+    {
+      "name": "tabs_close_mcp",
+      "verb": "TabControl"
+    },
+    {
+      "name": "tabs_context_mcp",
+      "verb": "Read"
+    },
+    {
+      "name": "tabs_create_mcp",
+      "verb": "TabControl"
+    },
+    {
+      "name": "upload_image",
+      "verb": "Upload"
+    }
+  ]
+}

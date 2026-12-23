@@ -5,7 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard import native_daemon_lifecycle as transport
+from codex_plugin_scanner.guard import native_daemon_lifecycle as probe
+from tests import daemon_lifecycle_scenario_client as transport
 
 
 class _Identity:
@@ -23,6 +24,10 @@ class _Status:
 
 @pytest.fixture(autouse=True)
 def _isolated_cache(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The scenario client calls the real retained readiness helper. Route its
+    # host probes through the same synthetic inputs as the old transport tests.
+    monkeypatch.setattr(probe, "native_runtime_status", lambda **kw: transport.native_runtime_status(**kw))
+    monkeypatch.setattr(probe, "native_runtime_probe_missed", lambda: transport.native_runtime_probe_missed())
     transport._NEED_KEYS.clear()
     transport._VERDICTS.clear()
     monkeypatch.setattr(transport, "native_runtime_status", lambda **_kw: _Status())
