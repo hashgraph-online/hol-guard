@@ -80,14 +80,30 @@ def test_every_original_windows_selection_still_runs() -> None:
                 ),
             ),
             (runtime, ("browser_relay", "mcp_relay_started_browser", "mcp_relay_browser")),
+            (runtime, ("windows_readonly::git::tests",)),
         ],
         "command": [
             (integration, ("pretool_windows_compound_shapes", "--nocapture")),
             (integration, ("pretool_python_heredoc_workspace_path", "--nocapture")),
             (("-p", "guard-runtime-windows-process", "--lib"), ("restricted_output_launch", "--nocapture")),
             (("-p", "guard-browser-relay", "--lib"), ()),
+            (("-p", "guard-contained-process", "--lib"), ("windows::readonly::git_tests",)),
         ],
     }
+
+
+def test_required_git_selections_have_every_named_control() -> None:
+    selections = {
+        (target.name, arguments)
+        for targets in native.SUITES.values()
+        for target in targets
+        for arguments in target.runs
+    }
+    runtime = ("hol-guard-runtime", ("windows_readonly::git::tests",))
+    contained = ("guard-contained-process", ("windows::readonly::git_tests",))
+    assert set(native.GIT_REQUIRED_NAMES) == {runtime, contained} <= selections
+    assert len(set(native.GIT_REQUIRED_NAMES[runtime])) == 6
+    assert len(set(native.GIT_REQUIRED_NAMES[contained])) == 8
 
 
 def test_each_suite_runs_on_windows_and_is_required() -> None:
@@ -113,11 +129,13 @@ def test_a_cache_hit_skips_only_the_build() -> None:
         "Identify the Windows test build",
         "Restore the exact Windows test executables",
         "Build the Windows native tests",
+        "Provision trusted Python for native Git containment tests",
         "Run the Windows native tests",
         "Save the Windows test executables",
     ]
     assert [name for name in names if name in order] == order
     assert _step("Build the Windows native tests")["if"] == MISS
+    assert _step("Provision trusted Python for native Git containment tests")["if"] == "inputs.suite == 'command'"
     run = _step("Run the Windows native tests")
     assert "if" not in run
     assert "$PSNativeCommandUseErrorActionPreference = $true" in run["run"]
@@ -212,3 +230,40 @@ def test_run_fails_on_a_failed_or_empty_selection(
     monkeypatch.setattr(native, "SUITES", {"runtime": (native.Target("sample", (), (("one",),)),)})
     assert native.run("runtime", directory) == failures
     assert (tmp_path / "rust/target/tmp").is_dir()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="uses a script as the stand-in test executable")
+@pytest.mark.parametrize(
+    ("reported", "failures"),
+    [
+        (("sample::first", "sample::second"), 0),
+        (("sample::first",), 1),
+        (("another::second", "sample::first"), 1),
+    ],
+)
+def test_native_git_selection_requires_strict_environment_and_every_named_result(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    reported: tuple[str, ...],
+    failures: int,
+) -> None:
+    package = tmp_path / "rust/crates/sample"
+    package.mkdir(parents=True)
+    directory = tmp_path / "kept"
+    directory.mkdir()
+    executable = directory / "sample"
+    checks = "import os; assert os.environ['HOL_GUARD_REQUIRE_NATIVE_GIT_TESTS'] == '1'"
+    lines = [f"test {name} ... ok" for name in reported]
+    body = f"for line in {lines!r}: print(line)"
+    executable.write_text(
+        f"#!{sys.executable}\n{checks}\n{body}\nprint('test result: ok. {len(lines)} passed; 0 failed')\n",
+        encoding="utf-8",
+    )
+    executable.chmod(0o755)
+    manifest = {"sample": {"executable": "sample", "package": "rust/crates/sample"}}
+    (directory / native.MANIFEST).write_text(json.dumps(manifest), encoding="utf-8")
+    monkeypatch.setattr(native, "ROOT", tmp_path.resolve())
+    monkeypatch.delenv("HOL_GUARD_REQUIRE_NATIVE_GIT_TESTS", raising=False)
+    monkeypatch.setattr(native, "SUITES", {"runtime": (native.Target("sample", (), (("one",),)),)})
+    monkeypatch.setattr(native, "GIT_REQUIRED_NAMES", {("sample", ("one",)): ("sample::first", "sample::second")})
+    assert native.run("runtime", directory) == failures

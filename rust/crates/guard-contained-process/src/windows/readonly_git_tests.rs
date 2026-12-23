@@ -5,6 +5,27 @@ use super::*;
 use std::process::Command;
 use std::time::Duration;
 
+// Dedicated native Git CI must not count missing prerequisites as passing tests.
+// Local developers can still run the suite without the optional installed tools.
+fn skip_unavailable(reason: &str) {
+    assert!(
+        std::env::var_os("HOL_GUARD_REQUIRE_NATIVE_GIT_TESTS").is_none(),
+        "required native Git regression could not execute: {reason}"
+    );
+    eprintln!("skipped: {reason}");
+}
+
+#[test]
+fn missing_prerequisite_fails_in_strict_mode() {
+    // CI independently requires this environment setting. Local runs without
+    // the optional fixture exercise the original non-strict path.
+    let required = std::env::var_os("HOL_GUARD_REQUIRE_NATIVE_GIT_TESTS").is_some();
+    let result = std::panic::catch_unwind(|| {
+        skip_unavailable("synthetic unavailable prerequisite");
+    });
+    assert_eq!(result.is_err(), required);
+}
+
 /// `HEAD`, the index, refs, objects and `info` only, as the runtime admits.
 fn kept(relative: &Path) -> bool {
     let first = relative
@@ -53,7 +74,7 @@ fn repository() -> Option<(tempfile::TempDir, PathBuf)> {
             ],
         );
     if !ready {
-        eprintln!("skipped: git is not available");
+        skip_unavailable("git repository fixture setup failed");
         return None;
     }
     fs::write(workspace.join("visible.txt"), "changed").unwrap();
@@ -71,8 +92,16 @@ fn run(
     code: &str,
     git_metadata: Option<GitMetadata<'_>>,
 ) -> Option<CapturedOutput> {
-    let python = installed_python().or_else(|| {
-        eprintln!("skipped: no Python installed under Program Files");
+    let python = if std::env::var_os("HOL_GUARD_REQUIRE_NATIVE_GIT_TESTS").is_some() {
+        std::env::var_os("ProgramFiles")
+            .map(PathBuf::from)
+            .map(|root| root.join("Python314-HolGitFixture").join("python.exe"))
+            .filter(|path| path.is_file())
+    } else {
+        installed_python()
+    }
+    .or_else(|| {
+        skip_unavailable("required Python fixture is unavailable under Program Files");
         None
     })?;
     let cancel = AtomicBool::new(false);
@@ -120,6 +149,23 @@ fn run(
 const STATUS: &str = "import subprocess, sys; r = subprocess.run(['git', 'status', '--short'], capture_output=True, text=True); sys.stdout.write(r.stdout); sys.stderr.write(r.stderr); sys.exit(r.returncode)";
 
 #[test]
+fn python_fixture_starts_in_readonly_containment() {
+    let (_directory, workspace) = workspace();
+    let Some(output) = run(
+        &workspace,
+        "import os; print(open('visible.txt').read()); print(os.path.exists('.env'))",
+        None,
+    ) else {
+        return;
+    };
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.exit_code, Some(0), "{stdout}{stderr}");
+    assert!(stdout.contains("visible-sentinel"), "{stdout}{stderr}");
+    assert_eq!(stdout.lines().last(), Some("False"), "{stdout}{stderr}");
+}
+
+#[test]
 fn git_status_in_a_contained_run_reads_the_copied_repository() {
     let Some((_directory, workspace)) = repository() else {
         return;
@@ -158,6 +204,12 @@ fn git_status_in_a_contained_run_reads_the_copied_repository() {
         return;
     };
     let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(
+        output.exit_code,
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     assert!(!stdout.contains("config-secret-sentinel"), "{stdout}");
     assert!(stdout.contains("repositoryformatversion"), "{stdout}");
     assert_eq!(stdout.lines().last(), Some("False"), "{stdout}");
@@ -196,6 +248,12 @@ fn a_repository_over_the_budget_is_left_out() {
         return;
     };
     let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(
+        output.exit_code,
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     assert_eq!(stdout.trim(), "False", "{stdout}");
 }
 
@@ -224,12 +282,50 @@ fn linked_worktree(main: &Path, parent: &Path) -> Option<PathBuf> {
             &linked.to_string_lossy(),
         ],
     ) {
-        eprintln!("skipped: git worktree add failed");
+        skip_unavailable("git worktree add failed");
         return None;
     }
     fs::write(linked.join("visible.txt"), "linked change").unwrap();
     fs::write(linked.join("linked-only.txt"), "new").unwrap();
-    Some(linked)
+    // Match the ordinary workspace fixture's canonical drive-path spelling.
+    // Keep the runtime's exact filesystem-binding checks unchanged.
+    let Ok(canonical) = linked.canonicalize() else {
+        skip_unavailable("linked worktree canonicalization failed");
+        return None;
+    };
+    Some(fixture_drive_spelling(canonical))
+}
+
+/// Only the Windows verbatim drive prefix needs to match the workspace's
+/// ordinary drive spelling. UNC and volume paths are already absolute.
+fn fixture_drive_spelling(canonical: PathBuf) -> PathBuf {
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
+    use std::path::{Component, Prefix};
+
+    if matches!(
+        canonical.components().next(),
+        Some(Component::Prefix(prefix)) if matches!(prefix.kind(), Prefix::VerbatimDisk(_))
+    ) {
+        let ordinary: Vec<u16> = canonical.as_os_str().encode_wide().skip(4).collect();
+        PathBuf::from(OsString::from_wide(&ordinary))
+    } else {
+        canonical
+    }
+}
+
+#[test]
+fn fixture_path_spelling_preserves_non_drive_prefixes() {
+    for (source, expected) in [
+        (r"\\?\C:\linked", r"C:\linked"),
+        (r"\\?\UNC\server\share\linked", r"\\?\UNC\server\share\linked"),
+        (r"\\?\Volume{fixture}\linked", r"\\?\Volume{fixture}\linked"),
+        (r"C:\linked", r"C:\linked"),
+    ] {
+        assert_eq!(
+            fixture_drive_spelling(PathBuf::from(source)).as_os_str(),
+            OsStr::new(expected)
+        );
+    }
 }
 
 #[test]
@@ -259,6 +355,12 @@ fn git_status_in_a_linked_worktree_reads_that_worktree() {
     ) else {
         return;
     };
+    assert_eq!(
+        output.exit_code,
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "side");
 }
 
@@ -287,5 +389,11 @@ fn a_git_file_naming_a_worktree_that_does_not_name_it_back_is_not_followed() {
         return;
     };
     let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(
+        output.exit_code,
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     assert_eq!(stdout.trim(), "False", "{stdout}");
 }

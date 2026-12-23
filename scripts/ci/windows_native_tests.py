@@ -3,7 +3,8 @@
 The required Windows jobs run a fixed list of Rust tests. Compiling the two
 large test crates takes most of their time, so a run whose Rust inputs match a
 main build reuses that build's test executables. The tests themselves always
-run: `run` starts every selection below and fails when one runs no test.
+run: `run` starts every selection below and fails when one runs no test or a
+required named native Git regression is missing.
 """
 
 from __future__ import annotations
@@ -75,6 +76,8 @@ SUITES: dict[str, tuple[Target, ...]] = {
                 ),
                 # Browser protocol relay.
                 ("browser_relay", "mcp_relay_started_browser", "mcp_relay_browser"),
+                # Native Git projection with required prerequisites.
+                ("windows_readonly::git::tests",),
             ),
         ),
     ),
@@ -96,6 +99,36 @@ SUITES: dict[str, tuple[Target, ...]] = {
             (("restricted_output_launch", "--nocapture"),),
         ),
         Target("guard-browser-relay", ("-p", "guard-browser-relay", "--lib"), ((),)),
+        # The command suite includes the core crate input partition.
+        Target(
+            "guard-contained-process",
+            ("-p", "guard-contained-process", "--lib"),
+            (("windows::readonly::git_tests",),),
+        ),
+    ),
+}
+
+
+# These selections must prove every named case, not merely run a nonempty set.
+# The fixture-dependent skip sites read this per-selection environment.
+GIT_REQUIRED_NAMES = {
+    ("hol-guard-runtime", ("windows_readonly::git::tests",)): (
+        "windows_readonly::git::tests::missing_prerequisite_fails_in_strict_mode",
+        "windows_readonly::git::tests::only_repository_state_is_kept",
+        "windows_readonly::git::tests::the_written_configuration_holds_only_read_settings",
+        "windows_readonly::git::tests::only_code_that_names_git_copies_the_repository",
+        "windows_readonly::git::tests::the_copied_history_names_files_but_holds_none_of_their_contents",
+        "windows_readonly::git::tests::a_repository_with_no_commit_gets_no_history",
+    ),
+    ("guard-contained-process", ("windows::readonly::git_tests",)): (
+        "windows::readonly::git_tests::missing_prerequisite_fails_in_strict_mode",
+        "windows::readonly::git_tests::fixture_path_spelling_preserves_non_drive_prefixes",
+        "windows::readonly::git_tests::python_fixture_starts_in_readonly_containment",
+        "windows::readonly::git_tests::git_status_in_a_contained_run_reads_the_copied_repository",
+        "windows::readonly::git_tests::git_without_the_copied_repository_reports_no_repository",
+        "windows::readonly::git_tests::a_repository_over_the_budget_is_left_out",
+        "windows::readonly::git_tests::git_status_in_a_linked_worktree_reads_that_worktree",
+        "windows::readonly::git_tests::a_git_file_naming_a_worktree_that_does_not_name_it_back_is_not_followed",
     ),
 }
 
@@ -163,10 +196,14 @@ def run(suite: str, directory: Path) -> int:
         environment = {**os.environ, "CARGO_MANIFEST_DIR": str(package)}
         for arguments in target.runs:
             print(f"::group::{target.name} {' '.join(arguments)}", flush=True)
+            required_names = GIT_REQUIRED_NAMES.get((target.name, arguments), ())
+            selection_env = (
+                {**environment, "HOL_GUARD_REQUIRE_NATIVE_GIT_TESTS": "1"} if required_names else environment
+            )
             completed = subprocess.run(
                 [str((directory / entry["executable"]).resolve()), *arguments],
                 cwd=package,
-                env=environment,
+                env=selection_env,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 encoding="utf-8",
@@ -183,6 +220,12 @@ def run(suite: str, directory: Path) -> int:
                 # A renamed test would otherwise pass by matching nothing.
                 failures += 1
                 print(f"::error::{target.name} ran no test: {' '.join(arguments)}", flush=True)
+            else:
+                output_lines = set(completed.stdout.splitlines())
+                missing = [name for name in required_names if f"test {name} ... ok" not in output_lines]
+                if missing:
+                    failures += 1
+                    print(f"::error::{target.name} missing successful named tests: {', '.join(missing)}", flush=True)
     return failures
 
 
