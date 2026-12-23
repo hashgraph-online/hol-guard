@@ -16,6 +16,8 @@ impl Engine {
             Input::Begin {} => self.agents.begin(now)?,
             input => {
                 let credential = match &input {
+                    #[cfg(feature = "agent_network_mls")]
+                    Input::ReadClusterNote { credential, .. } => credential,
                     Input::Status { credential, .. }
                     | Input::Compile { credential, .. }
                     | Input::Explain { credential, .. }
@@ -51,6 +53,15 @@ impl Engine {
                             if scope.policy.sources.native_policy_facts {
                                 tools.push("explain_guard_action");
                             }
+                            #[cfg(feature = "agent_network_mls")]
+                            if self
+                                .agents
+                                .handoff(&id, &scope_id)?
+                                .as_ref()
+                                .is_some_and(|pending| pending.current(&self.home))
+                            {
+                                tools.push("read_guard_cluster_note");
+                            }
                             if shared && scope.graph.access().propose {
                                 tools.extend([
                                     "propose_guard_context_note",
@@ -61,6 +72,15 @@ impl Engine {
                             json!({"phase":"authorized", "session_id":id, "scope_id":scope_id,
                             "app":scope.app,"identity_binding":"human_paired_mcp_process", "harness_route_qualification":"not_established",
                             "tools":tools,"sharing":scope.graph.metadata()})
+                        }
+                        #[cfg(feature = "agent_network_mls")]
+                        Input::ReadClusterNote { .. } => {
+                            let handoff = self
+                                .agents
+                                .handoff(&id, &scope_id)?
+                                .take()
+                                .ok_or(RuntimeError::ScopeDenied)?;
+                            self.reviewed_cluster_note(runtime, &handoff)?.1
                         }
                         Input::Compile { arguments, .. } => {
                             let context = if shared {

@@ -1,6 +1,53 @@
 use super::*;
 
+fn addition_id(owner: &str, key: &str) -> String {
+    format!("note:{:x}", Sha256::digest(format!("{owner}\0{key}")))
+}
+
 impl Backend {
+    #[cfg(feature = "agent_network_mls")]
+    pub(in super::super) fn owns_revision(
+        &self,
+        grant: &crate::context_assistance_agents::Handoff,
+    ) -> bool {
+        self.note_revision.as_ref() == Some(&grant.revision)
+            && self.proposal_owners.get(&grant.proposal_id) == Some(&grant.sender_session)
+    }
+
+    #[cfg(feature = "agent_network_mls")]
+    pub(in super::super) fn reviewed_note<'a>(
+        &'a self,
+        runtime: &VerifiedRuntime,
+        handoff: &crate::context_assistance_agents::Handoff,
+    ) -> Result<(&'a str, &'a str), RuntimeError> {
+        self.check_cache_read()?;
+        let Some(Mode::Shared(domain)) = &self.mode else {
+            return Err(RuntimeError::ScopeDenied);
+        };
+        let (proposal, _) = runtime
+            .broker_proposal_records(domain)?
+            .into_iter()
+            .find(|(p, state)| *state == "admitted" && p.proposal_id == handoff.proposal_id)
+            .ok_or(RuntimeError::ContextStale)?;
+        let owner = self
+            .proposal_owners
+            .get(&handoff.proposal_id)
+            .ok_or(RuntimeError::ContextStale)?;
+        // A proposal carries earlier notes too. Only its own addition may leave this scope.
+        let id = addition_id(owner, &proposal.request_key);
+        if handoff.note_id != id
+            || self.note_revision.as_ref() != Some(&handoff.revision)
+            || proposal.documents != self.notes
+        {
+            return Err(RuntimeError::ContextStale);
+        }
+        let note = self
+            .notes
+            .iter()
+            .find(|d| d.id == id)
+            .ok_or(RuntimeError::ContextStale)?;
+        Ok((owner, &note.text))
+    }
     pub(in super::super) fn clear_notes(
         &mut self,
         runtime: &mut VerifiedRuntime,
@@ -51,7 +98,7 @@ impl Backend {
         };
         let expected = runtime.broker_cached_revision(domain, "guard:notes")?;
         let mut docs = self.notes.clone();
-        let id = format!("note:{:x}", Sha256::digest(format!("{owner}\0{key}")));
+        let id = addition_id(owner, key);
         // Stable keys never replace an admitted note silently.
         if docs.iter().any(|d| d.id == id) {
             return Err(RuntimeError::ContextConflict);
@@ -127,12 +174,22 @@ impl Backend {
             .into_iter()
             .find(|(p, _)| p.proposal_id == id)
             .ok_or(RuntimeError::ContextStale)?;
-        Ok(
-            json!({"proposal_id":id,"state":state,"connection_id":self.proposal_owners.get(id),"basis_snapshot":p.basis_snapshot,
+        let detail = json!({"proposal_id":id,"state":state,"connection_id":self.proposal_owners.get(id),"basis_snapshot":p.basis_snapshot,
             "expected":p.expected,"basis":p.basis,"documents":p.documents,"data_role":true,"approval_grant":false,
             "current_documents":if self.note_revision.as_ref()==Some(&p.expected) {Some(&self.notes)}else{None},
-            "current_revision":self.note_revision}),
-        )
+            "current_revision":self.note_revision});
+        #[cfg(feature = "agent_network_mls")]
+        if state == "admitted" && self.note_revision.is_some() && p.documents == self.notes {
+            if let Some(owner) = self.proposal_owners.get(id) {
+                let addition = addition_id(owner, &p.request_key);
+                if self.notes.iter().any(|doc| doc.id == addition) {
+                    let mut detail = detail;
+                    detail["approved_addition_id"] = json!(addition);
+                    return Ok(detail);
+                }
+            }
+        }
+        Ok(detail)
     }
     pub(in super::super) fn decide_proposal(
         &mut self,

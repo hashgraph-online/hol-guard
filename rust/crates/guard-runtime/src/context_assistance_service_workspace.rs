@@ -20,6 +20,7 @@ impl Service {
         let permitted = match &request {
             #[cfg(feature = "agent_network_mls")]
             WorkspaceRequest::AdmitNetworkContext { .. }
+            | WorkspaceRequest::ShareClusterNote { .. }
             | WorkspaceRequest::LaunchNetworkWork { .. }
             | WorkspaceRequest::ApproveNetworkContextSend { .. } => grant_write,
             // Drafting uses a previously authorized project and cannot launch.
@@ -47,6 +48,9 @@ impl Service {
         if matches!(
             &request,
             WorkspaceRequest::PrepareNetworkWork { .. }
+                | WorkspaceRequest::ShareClusterNote { .. }
+                | WorkspaceRequest::CancelClusterNote { .. }
+                | WorkspaceRequest::PendingClusterShares { .. }
                 | WorkspaceRequest::LaunchNetworkWork { .. }
         ) {
             crate::agent_network_local::require_networks(home)

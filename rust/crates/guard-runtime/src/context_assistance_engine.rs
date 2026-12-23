@@ -159,6 +159,16 @@ impl Engine {
                 scope.history.clear();
             }
         }
+        // Prune after proposal owners and revisions expire. A stale offer would
+        // advertise a dead tool and prevent the recipient receiving a new note.
+        #[cfg(feature = "agent_network_mls")]
+        self.agents.retain_shares(|grant| {
+            live.contains(&grant.sender_session)
+                && self
+                    .scopes
+                    .get(&grant.scope_id)
+                    .is_some_and(|source| !source.revoked && source.graph.owns_revision(grant))
+        });
         self.sweep_saved()?;
         Ok(())
     }
@@ -253,6 +263,86 @@ impl Engine {
             | Request::RejectProposal { .. }
             | Request::ClearNotes { .. } => self.proposal_request(runtime, request),
             #[cfg(feature = "agent_network_mls")]
+            Request::ShareClusterNote {
+                session_id,
+                mut handoff,
+            } => {
+                handoff.epoch = crate::agent_network_local::network_epoch(&self.home)
+                    .map_err(|_| RuntimeError::ScopeDenied)?;
+                let app = |id: &str| {
+                    self.scopes
+                        .get(id)
+                        .map(|scope| scope.app.clone())
+                        .ok_or(RuntimeError::ScopeDenied)
+                };
+                handoff.apps = [app(&handoff.scope_id)?, app(&handoff.target_scope_id)?];
+                handoff.registrations = crate::agent_network_local::local_app_ids(
+                    &self.home,
+                    &handoff.network_id,
+                    &handoff.device_ref,
+                    &[&handoff.apps[0], &handoff.apps[1]],
+                )
+                .ok_or(RuntimeError::ScopeDenied)?;
+                handoff.sender_session = self.reviewed_cluster_note(runtime, &handoff)?.0;
+                let slot = self.agents.handoff(&session_id, &handoff.target_scope_id)?;
+                if slot
+                    .as_ref()
+                    .is_some_and(|pending| pending.current(&self.home))
+                {
+                    return Err(RuntimeError::ContextConflict);
+                }
+                let mut nonce = [0; 16];
+                getrandom::fill(&mut nonce).map_err(|_| RuntimeError::ResourceLimit)?;
+                handoff.share_id = hex::encode(nonce);
+                let result = json!({"session_id":session_id,"share_id":handoff.share_id,
+                    "available":true,"approval_grant":false});
+                *slot = Some(handoff);
+                Ok(result)
+            }
+            #[cfg(feature = "agent_network_mls")]
+            Request::PendingClusterShares {
+                network_id,
+                device_ref,
+                scope_id,
+                proposal_id,
+                note_id,
+            } => {
+                let shares: Vec<_> = self
+                    .agents
+                    .pending_shares()
+                    .filter(|(_, grant)| {
+                        grant.network_id == network_id
+                            && grant.device_ref == device_ref
+                            && grant.scope_id == scope_id
+                            && grant.proposal_id == proposal_id
+                            && grant.note_id == note_id
+                            && grant.current(&self.home)
+                    })
+                    .map(|(session, grant)| {
+                        json!({"session_id":session,"target_scope_id":grant.target_scope_id,
+                            "share_id":grant.share_id})
+                    })
+                    .collect();
+                Ok(json!({"shares":shares}))
+            }
+            #[cfg(feature = "agent_network_mls")]
+            Request::CancelClusterNote {
+                session_id,
+                target_scope_id,
+                scope_id,
+                share_id,
+            } => {
+                let slot = self.agents.handoff(&session_id, &target_scope_id)?;
+                // A delayed cancellation must never withdraw a subsequent share.
+                let cancelled = slot.as_ref().is_some_and(|pending| {
+                    pending.share_id == share_id && pending.scope_id == scope_id
+                });
+                if cancelled {
+                    *slot = None;
+                }
+                Ok(json!({"cancelled":cancelled}))
+            }
+            #[cfg(feature = "agent_network_mls")]
             Request::AdmitNetworkContext {
                 scope_id,
                 package_id,
@@ -271,6 +361,7 @@ impl Engine {
                     &self.home,
                     &package_id,
                     &ciphertext_digest,
+                    scope.app == "dashboard",
                 )
             }
             #[cfg(feature = "agent_network_mls")]

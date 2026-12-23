@@ -103,6 +103,35 @@ test("creating a Cluster leads straight to one scoped choice without registering
   expect(calls).toEqual([]);
 });
 
+test("Context explains how to connect a recipient without confusing local apps with members", async ({ page }) => {
+  const { calls } = await openNetwork(page);
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.route("**/v1/agent-network/context/proposals", route => route.fulfill({ json: { items: [] } }));
+  await page.goto("/clusters/alpha?guardDaemon=http://127.0.0.1:4175");
+  await page.getByRole("navigation", { name: "Cluster sections" }).getByRole("button", { name: "Context" }).click();
+  await expect(page.getByText("Connect another device to send notes")).toBeVisible();
+  await page.getByRole("button", { name: "Review a request" }).press("Enter");
+  await expect(page.getByRole("heading", { name: "Invite a member" })).toBeFocused();
+  const refresh = async (connected: boolean) => {
+    await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
+      enabled: true, enrollment_auth: "cloud_dpop_v1", networks: 1,
+      local_networks: [{ network_id: "alpha", display_name: "Labs", can_invite: false,
+        context_recipients: connected ? [{ key_id: "peer", uaid: "uaid:aid:design" }] : [] }],
+    } }));
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  };
+  await refresh(false);
+  await expect(page.getByText(/Ask the owner to check/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Invite someone" })).toHaveCount(0);
+  const recipient = page.getByRole("combobox", { name: "Recipient" });
+  await expect(recipient).toHaveCount(0);
+  await refresh(true);
+  await expect(recipient).toBeVisible();
+  await expect(recipient).toHaveValue("");
+  await expect(page.getByText(/Ask the owner to check/)).toHaveCount(0);
+  expect(calls).toEqual([]);
+});
+
 for (const denied of [false, true]) test(`an owner can share steps from the roster (clipboard denied=${denied})`, async ({ page }) => {
   const { calls } = await openNetwork(page);
   await page.addInitScript(blocked => Object.defineProperty(navigator, "clipboard", {
@@ -273,7 +302,8 @@ for (const outcome of ["success", "device", "reconnect", "wrong address", "blur"
     return route.abort();
   });
   await openTab("Agents");
-  const panel = page.getByRole("region", { name: "Add an agent to a Cluster" });
+  if (device) await page.getByRole("button", { name: "Register or link a cloud identity" }).click();
+  const panel = page.getByRole("region", { name: device ? "Cloud registration" : "Add an agent to a Cluster" });
   if (device) {
     await expect(panel).toContainText("This device · Labs");
     await expect(panel.getByRole("combobox")).toHaveCount(0);

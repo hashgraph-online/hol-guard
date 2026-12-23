@@ -30,7 +30,10 @@ for (const stale of [false, true]) test(`Agents opens the selected Cluster’s a
   await openTab("Agents");
   const saves: unknown[] = [];
   let failReadback = stale;
-  await page.route("**/v1/agent-network/agents", route => {
+  let releaseRoster!: () => void;
+  const firstRead = new Promise<void>(resolve => { releaseRoster = resolve; });
+  await page.route("**/v1/agent-network/agents", async route => {
+    await firstRead;
     if (route.request().method() === "POST") saves.push(route.request().postDataJSON());
     else if (failReadback && saves.length) {
       failReadback = false;
@@ -54,13 +57,18 @@ for (const stale of [false, true]) test(`Agents opens the selected Cluster’s a
     await expect(page.locator("body")).not.toHaveAttribute("data-old-picker-document", "true");
   }
   await expect(page.getByRole("heading", { name: "Use an app on this device" })).toBeFocused();
+  // Only the picker should announce the pending app list.
+  const announcements = page.locator('[role="status"], [aria-live="polite"], [aria-live="assertive"]');
+  await expect(announcements.filter({ hasText: /Waiting for the app list before/ })).toHaveCount(1);
+  await expect(announcements.filter({ hasText: /Pair manually|Cloud registration isn’t active|Loading agents|Checking projects/ })).toHaveCount(0);
+  releaseRoster();
   await expect(page).toHaveURL(/\/clusters\/beta(?:#|$)/);
   expect(saves).toEqual([]);
   await page.getByRole("button", { name: "Show all apps" }).press("Enter");
   const cursor = page.getByRole("button", { name: "Add Cursor", exact: true });
   await expect(cursor).toBeEnabled();
   await cursor.press("Enter");
-  const saved = page.getByText(/Cursor added on this device/);
+  const saved = page.getByRole("status").filter({ hasText: "Cursor added on this device. No files were shared." });
   if (stale) {
     const retry = page.getByRole("button", { name: "Retry app list" });
     await expect(retry).toBeVisible();
@@ -68,7 +76,7 @@ for (const stale of [false, true]) test(`Agents opens the selected Cluster’s a
     await retry.press("Enter");
   }
   await expect(saved).toBeVisible();
-  await expect(page.getByText("Added here", { exact: true })).toBeVisible();
+  await expect(page.getByText("Saved on this device", { exact: true })).toBeVisible();
   expect(saves).toEqual([{ network_id: "beta", device_ref: "device:" + "b".repeat(64), local_app: "cursor" }]);
 });
 
@@ -148,7 +156,7 @@ async function openPicker(page: Page, pauseOnLoad = false) {
   await pending;
   const add = page.getByRole("button", { name: "Add Codex", exact: true });
   await expect(add).toBeEnabled();
-  await expect(page.getByText(/Cloud registration isn’t active/)).toBeVisible();
+  await expect(page.getByText(/Cloud registration isn’t active/)).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Add Cursor", exact: true })).toHaveCount(0);
   return { add, release };
 }
@@ -181,7 +189,7 @@ test("a successful save waits for an app-list match without posting again", asyn
   visibleInRoster = true;
   await retry.press("Enter");
   await expect(page.getByText(/Codex added on this device/)).toBeVisible();
-  await expect(page.getByText("Added here", { exact: true })).toBeVisible();
+  await expect(page.getByText("Saved on this device", { exact: true })).toBeVisible();
   await expect(retry).toHaveCount(0);
   expect(readbacks).toBe(2);
   expect(saves).toEqual([{ network_id: "alpha", device_ref: device, local_app: "codex" }]);
@@ -205,14 +213,18 @@ test("joining cannot pull focus back to Overview during an app save", async ({ p
   });
   const heading = page.getByRole("heading", { name: "Codex", exact: true });
   try {
-    // Switch sections before the delayed Overview announcement, then hold the save through it.
+    // Moving to a button before the picker paints must cancel heading focus.
+    await add.focus();
     await page.clock.runFor(40);
+    await expect(add).toBeFocused();
+    // Hold the save through the delayed Overview announcement.
     await add.press("Enter");
     await expect(add).toBeDisabled();
     await page.clock.runFor(200);
+    await expect(page.getByRole("heading", { name: "Use an app on this device" })).not.toBeFocused();
     finish();
     await expect(heading).toBeFocused();
-    await expect(page.getByText("Added here", { exact: true })).toBeVisible();
+    await expect(page.getByText("Saved on this device", { exact: true })).toBeVisible();
     expect(saves).toEqual([{ network_id: "alpha", device_ref: device, local_app: "codex" }]);
   } finally {
     finish();
