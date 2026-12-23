@@ -4225,6 +4225,14 @@
     "expectation": "allow",
     "sha256": "28ec98a4196182e8f149be672ddebd2faa6c2f22c5de394433624baf878be482"
    },
+   "omp-native-loop-exit-status": {
+    "expectation": "allow",
+    "sha256": "cdc4ee014776652ccfdb73d2415aba2feb4c474be3abdc4b17cfafd4c93385c7"
+   },
+   "omp-native-kept-output-in-conditions": {
+    "expectation": "allow",
+    "sha256": "f7a35f8db34a4fb6a9d89364ae34ae54edc8d0ded0a6f46e126cd6ade582f1f7"
+   },
    "omp-native-capital-named-lookups": {
     "expectation": "allow",
     "sha256": "44a4592b647fea243028f6969bd125bfcebbd713917297c4a57b3dc095ff099d"
@@ -8508,6 +8516,10 @@
     "sha256": "ccfa53b56d99ae2a34f6c5ef93c173c9978c22c0a6a75f162ef90eb81c803d28",
     "original": true
    },
+   "approved-retry-quiet-setting-beside-git": {
+    "expectation": "allow",
+    "sha256": "32c708d5fa38a185accaa1e74c4904299ccfe95717cabf795271355f4ad457de"
+   },
    "approved-retry-script-revision-argument-in-a-list": {
     "expectation": "allow",
     "sha256": "51edaac74b829d3a99be7b7e1c033ae7e3811a95435da04103ab531e966604da"
@@ -8934,6 +8946,10 @@
    {
     "sha256": "ebfa82e4f1a97b8524cab0aaebe1b54064e1ddc53b4f5044a002439c287ed1d0",
     "reason": "Cases that type at a page through a browser command tool name their own stop reason; no existing case changes its verdict"
+   },
+   {
+    "sha256": "ebfa82e4f1a97b8524cab0aaebe1b54064e1ddc53b4f5044a002439c287ed1d0",
+    "reason": "The verifier accepts a source manifest of up to 2 MB so a larger scenario catalog still fits. No verdict rule changed."
    }
   ]
  }

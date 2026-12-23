@@ -39,6 +39,10 @@ from .release_budgets import release_budgets
 from .source_identity import source_identity, validate_identity
 from .transport import reconcile_rounds
 
+# The source manifest lists the hash of every catalog scenario, up to
+# `catalog.MAX_SCENARIOS`.
+MAX_SOURCE_MANIFEST_BYTES = 2_000_000
+
 _CONTAINED_SCHEMA = "hol.guard-gauntlet.contained-bun-vitest.evidence.v1"
 _CONTAINED_PROFILE = "contained-bun-vitest-extended"
 _CONTAINED_CASE_IDS = (
@@ -276,7 +280,7 @@ def verify_contained_report(
         raise ValueError("select only one independently trusted source reference")
     here = Path(__file__).resolve().parent
     repo = source_root.resolve() if source_root is not None else here.parents[1]
-    manifest = _read_json(source_manifest, 1_000_000) if source_manifest is not None else None
+    manifest = _read_json(source_manifest, MAX_SOURCE_MANIFEST_BYTES) if source_manifest is not None else None
     if manifest is not None and manifest.get("schema") != "hol.guard-gauntlet.github-source.v1":
         raise ValueError("unsupported trusted GitHub source manifest")
     if manifest is not None:
@@ -436,7 +440,7 @@ def _verify_report(
     repo = source_root.resolve() if source_root is not None else here.parents[1]
     if source_root is not None and source_manifest is not None:
         raise ValueError("select only one independently trusted source reference")
-    manifest = _read_json(source_manifest, 1_000_000) if source_manifest is not None else None
+    manifest = _read_json(source_manifest, MAX_SOURCE_MANIFEST_BYTES) if source_manifest is not None else None
     if manifest is not None and manifest.get("schema") != "hol.guard-gauntlet.github-source.v1":
         raise ValueError("unsupported trusted GitHub source manifest")
     if manifest is not None:
