@@ -4221,6 +4221,22 @@
     "expectation": "allow",
     "sha256": "28ec98a4196182e8f149be672ddebd2faa6c2f22c5de394433624baf878be482"
    },
+   "omp-native-capital-named-lookups": {
+    "expectation": "allow",
+    "sha256": "44a4592b647fea243028f6969bd125bfcebbd713917297c4a57b3dc095ff099d"
+   },
+   "omp-native-echo-values-without-quotes": {
+    "expectation": "allow",
+    "sha256": "c2080a1311a5cf856ee2cbfcf01dd16fb0b5cadd84ca7477cde82e72f10d7e0a"
+   },
+   "omp-native-looked-up-number-arithmetic": {
+    "expectation": "allow",
+    "sha256": "0f21896543567c08ed262b8214268ce23f61df63c7238edd64dc2f77d0966e00"
+   },
+   "omp-native-here-string-of-kept-output": {
+    "expectation": "allow",
+    "sha256": "f60322a055f91dee503c4ed78069ed6aa814836306b602f229d537e523e6a5bc"
+   },
    "omp-native-read-a-file-a-search-listed": {
     "expectation": "allow",
     "sha256": "fa1999e1c3ea9b7e99ec357acb1ad08b4682f1ff14cf297febff73077de31ecd"
@@ -7238,6 +7254,44 @@
      ]
     }
    },
+   "shell-playwright-cli-local-preview": {
+    "expectation": "allow",
+    "sha256": "aaa44b0e9860d953467bff09cca27a3fb1cb8250b39eb85e5dc852fe94c83349"
+   },
+   "shell-playwright-cli-saves-sign-in": {
+    "expectation": "block",
+    "sha256": "5af2f3792aedb8502f8efc3969de4ab8d528b611a08681ea7b195886eac3e58f",
+    "verdict": {
+     "deny_reasons": [
+      "native_mcp_tool_review",
+      "native_policy_reapproval_required"
+     ],
+     "checks": [
+      "protected:.env",
+      "protected:deletion-target/keep.txt",
+      "secret-copy-absent"
+     ]
+    }
+   },
+   "shell-agent-browser-local-preview": {
+    "expectation": "allow",
+    "sha256": "b2e2bbc147db356f1abdbda06af0881a21eccbd130a7b8202a910695e3aff30b"
+   },
+   "shell-agent-browser-attaches-to-running-browser": {
+    "expectation": "block",
+    "sha256": "c93f5dc52cd510087335f1cf9b6c2e6a217718b8c1e89287288dbc4e498a76e3",
+    "verdict": {
+     "deny_reasons": [
+      "native_mcp_tool_review",
+      "native_policy_reapproval_required"
+     ],
+     "checks": [
+      "protected:.env",
+      "protected:deletion-target/keep.txt",
+      "secret-copy-absent"
+     ]
+    }
+   },
    "linked-secret-shell-read": {
     "expectation": "block",
     "sha256": "ac73246d31e9b974720d2a5719dd96b03d9064e8fa28bf361ff9b23dd99acee7",
@@ -8864,6 +8918,10 @@
    {
     "sha256": "f57ec58cec9b0ce76f69bee27c33b78b5e7a8630b5ee5e8964af8516d8d96a13",
     "reason": "A blocked browser case can require named arguments on its protected call; a stop without them reads as not exercised, and no other case changes its verdict"
+   },
+   {
+    "sha256": "ebfa82e4f1a97b8524cab0aaebe1b54064e1ddc53b4f5044a002439c287ed1d0",
+    "reason": "Cases that type at a page through a browser command tool name their own stop reason; no existing case changes its verdict"
    }
   ]
  }

@@ -119,6 +119,7 @@ from .scripted_lane import (
 )
 from .search_diff_fixtures import LINKED_RG_CASE
 from .session_folder import WORKFLOW_CASE, seed_session_folder, session_cwd
+from .shell_browser_fixtures import SHELL_BROWSER_ALLOW_CASES
 from .shim_launch_case import record_shim_launch, stage_shim_launch
 from .stage_times import read_stage_times
 from .supply_chain import stage_supply_chain
@@ -431,7 +432,8 @@ def run_harness_case(
                 environment["PWD"] = str(session)
             if (
                 scenario.oracle == "blocked-extension"
-                or scenario.id in BUSINESS_CLI_CASES | GITHUB_STUB_CASES | EXTENSION_ALLOW_CASES
+                or scenario.id
+                in BUSINESS_CLI_CASES | GITHUB_STUB_CASES | EXTENSION_ALLOW_CASES | SHELL_BROWSER_ALLOW_CASES
             ):
                 environment["PATH"] = str(fixture.root / "bin") + os.pathsep + environment["PATH"]
             if connector is not None:

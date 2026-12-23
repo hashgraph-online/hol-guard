@@ -201,6 +201,7 @@ fn executable_file(candidate: &Path) -> bool {
 }
 
 mod authority;
+mod borrowed_modules;
 mod contained;
 #[cfg(test)]
 mod contained_tests;
@@ -217,6 +218,8 @@ mod git_plan;
 mod inline_git;
 #[cfg(test)]
 mod inline_git_tests;
+#[cfg(test)]
+mod inline_venv_tests;
 mod launch_roots;
 mod launch_shebang;
 mod mapping;
