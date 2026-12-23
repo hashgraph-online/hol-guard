@@ -46,7 +46,11 @@ impl ProbeOutbox {
                     if writer_failed.load(Ordering::Acquire) {
                         break;
                     }
-                    if stdin.write_all(&framed).and_then(|()| stdin.flush()).is_err() {
+                    if stdin
+                        .write_all(&framed)
+                        .and_then(|()| stdin.flush())
+                        .is_err()
+                    {
                         writer_failed.store(true, Ordering::Release);
                         break;
                     }
@@ -164,7 +168,10 @@ mod tests {
         assert!(outbox.failed());
         assert_eq!(receiver.try_recv().unwrap().as_slice(), b"{\"id\":1}\n");
         outbox.write(&json!({"id": 3}));
-        assert!(matches!(receiver.try_recv(), Err(mpsc::TryRecvError::Empty)));
+        assert!(matches!(
+            receiver.try_recv(),
+            Err(mpsc::TryRecvError::Empty)
+        ));
 
         let (sender, receiver) = mpsc::sync_channel(1);
         drop(receiver);
@@ -219,10 +226,10 @@ mod tests {
             bounded_cursor(Some(&json!(cursor))),
             Ok(Some(cursor.clone()))
         );
-        assert!(
-            outbound_frame(&json!({"id": 2, "method":"tools/list","params":{"cursor":cursor}}))
-                .is_some()
-        );
+        assert!(outbound_frame(
+            &json!({"id": 2, "method":"tools/list","params":{"cursor":cursor}})
+        )
+        .is_some());
         assert!(bounded_cursor(Some(&json!("x".repeat(MCP_PROBE_OUTPUT_LIMIT + 1)))).is_err());
         assert!(bounded_cursor(Some(&json!({"cursor":"x"}))).is_err());
         for id in [json!(1), json!(""), json!("opaque-🌟")] {

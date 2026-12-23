@@ -45,7 +45,10 @@ fn a_folder_that_is_not_unicode_is_refused_not_renamed() {
     assert!(resolve_argv_from_tokens(&[executable.clone(), "server".into()], &odd).is_none());
     // Nonexistent/literal arguments and flags are still passed unchanged.
     let tokens = [executable, "missing".into(), "--stdio".into()];
-    assert_eq!(resolve_argv_from_tokens(&tokens, &odd).unwrap(), tokens.to_vec());
+    assert_eq!(
+        resolve_argv_from_tokens(&tokens, &odd).unwrap(),
+        tokens.to_vec()
+    );
 }
 
 #[test]
