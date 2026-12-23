@@ -1,0 +1,35 @@
+{
+  "schemaVersion": "guard.mcp-server-contribution.v1",
+  "id": "mcp.pagevet",
+  "version": "1.0.0",
+  "name": "PageVet MCP",
+  "description": "Scans web pages and pasted HTML for hidden or visible instructions aimed at AI models, and reports which AI crawlers may read a page. Pattern matching only, with no model or API key. Both tools can fetch caller-supplied URLs and require review. Reads a .env file in its working directory at startup. Off until you turn it on.",
+  "trustClass": "external",
+  "activation": "opt-in",
+  "publisher": {
+    "id": "io.github.j-zulick",
+    "displayName": "Joseph Zulick",
+    "url": "https://github.com/j-zulick"
+  },
+  "icon": { "kind": "react-icon", "name": "HiMiniGlobeAlt", "background": "#0F172A" },
+  "homepage": "https://github.com/j-zulick/pagevet",
+  "license": "MIT",
+  "launch": { "kind": "direct-command", "command": "pagevet-mcp" },
+  "riskClasses": ["external-network-read", "external-content-ingestion", "local-file-read"],
+  "tools": [
+    { "name": "scan_page", "state": "review" },
+    { "name": "check_ai_access", "state": "review" },
+    { "name": "other", "state": "review" }
+  ],
+  "referenceUrls": [
+    "https://github.com/j-zulick/pagevet",
+    "https://github.com/j-zulick/pagevet/blob/v1.1.2/src/pagevet/mcp_server.py",
+    "https://github.com/j-zulick/pagevet/blob/v1.1.2/docs/THREAT-MODEL.md"
+  ],
+  "saferAlternatives": [
+    "Pass already-fetched page source to scan_page as html so PageVet makes no network request.",
+    "Leave ignore_robots and css_any_host off unless the page is your own.",
+    "Set probe to false in check_ai_access to skip requests sent with AI crawlers' user-agent strings.",
+    "Treat a clean result as a lead, not proof: reworded instructions can be missed."
+  ]
+}
