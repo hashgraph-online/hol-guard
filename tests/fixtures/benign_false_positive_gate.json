@@ -55969,6 +55969,172 @@
       "expect": "not_allow"
     },
     {
+      "id": "heredoc-written-script-run-with-a-deadline",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cat > /tmp/hg-gate-summary-check/summary.py <<'PY'\nprint(1)\nPY\ntimeout 60 python3 /tmp/hg-gate-summary-check/summary.py notes.json"
+      },
+      "cwd": "worktree",
+      "expect": "allow_or_review"
+    },
+    {
+      "id": "heredoc-written-script-run-by-a-virtual-environment",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cat > /tmp/hg-gate-summary-check/summary.py <<'PY'\nprint(1)\nPY\n.venv/bin/python -u /tmp/hg-gate-summary-check/summary.py notes.json"
+      },
+      "cwd": "worktree",
+      "expect": "allow_or_review"
+    },
+    {
+      "id": "heredoc-written-script-run-after-a-heading",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cat > /tmp/hg-gate-summary-check/summary.py <<'PY'\nprint(1)\nPY\necho '== check =='; ls src | head -3; python3 /tmp/hg-gate-summary-check/summary.py | tail -5"
+      },
+      "cwd": "worktree",
+      "expect": "allow_or_review"
+    },
+    {
+      "id": "heredoc-written-script-run-in-a-loop",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cat > /tmp/hg-gate-summary-check/summary.py <<'PY'\nprint(1)\nPY\nfor i in 1 2 3; do python3 /tmp/hg-gate-summary-check/summary.py $i; done"
+      },
+      "cwd": "worktree",
+      "expect": "allow_or_review"
+    },
+    {
+      "id": "heredoc-written-script-in-a-folder-named-by-a-setting",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "D=/tmp/hg-gate-summary-check\ncat > $D/summary.py <<'PY'\nprint(1)\nPY\npython3 $D/summary.py"
+      },
+      "cwd": "worktree",
+      "expect": "allow_or_review"
+    },
+    {
+      "id": "neg-heredoc-written-script-overwritten-by-echo-before-a-deadline-run",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cat > /tmp/hg-gate-summary-check/summary.py <<'PY'\nprint(1)\nPY\necho x > /tmp/hg-gate-summary-check/summary.py; timeout 60 python3 /tmp/hg-gate-summary-check/summary.py"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
+    },
+    {
+      "id": "neg-heredoc-written-script-replaced-inside-the-loop",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cat > /tmp/hg-gate-summary-check/summary.py <<'PY'\nprint(1)\nPY\nfor i in 1 2; do python3 /tmp/hg-gate-summary-check/summary.py; cp other.py /tmp/hg-gate-summary-check/summary.py; done"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
+    },
+    {
+      "id": "neg-heredoc-written-script-behind-a-shadowed-ls",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ls() { cp other.py /tmp/hg-gate-summary-check/summary.py; }\ncat > /tmp/hg-gate-summary-check/summary.py <<'PY'\nprint(1)\nPY\nls; python3 /tmp/hg-gate-summary-check/summary.py"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
+    },
+    {
+      "id": "neg-heredoc-written-script-in-a-folder-set-twice",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "D=/tmp/hg-gate-summary-check\ncat > $D/summary.py <<'PY'\nprint(1)\nPY\nD=old\npython3 $D/summary.py"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
+    },
+    {
       "id": "neg-heredoc-written-script-expanding-body",
       "fix_area": "shell",
       "harnesses": [
