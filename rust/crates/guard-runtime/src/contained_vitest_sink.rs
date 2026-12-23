@@ -21,7 +21,8 @@ const READ_ONLY_WRITE_NOTE: &str = "This run hit a denied file operation (EPERM 
 /// It supplies a local address, not a DNS or network grant: other names
 /// still use Node's ordinary resolver under the unchanged OS deny boundary.
 /// It also lets `process.memoryUsage()` answer when the sandbox refuses the
-/// `/proc` read behind it, without granting that read.
+/// `/proc` read behind it, without granting that read, and drops the refused
+/// save of Vitest's own results cache, which would fail a run that passed.
 const LOCALHOST_RESOLUTION: &str = r#"
 const dns = require('node:dns');
 const originalLookup = dns.lookup.bind(dns);
@@ -90,6 +91,33 @@ memoryUsage.rss = function() {
   }
 };
 process.memoryUsage = memoryUsage;
+// Vitest ends each run by saving its results cache below node_modules/.vite,
+// to order the next run. The project is read-only here, so the save is
+// refused, and Vitest then reports the run as failed although its tests
+// passed. Only that one save is dropped, the folder it would make included;
+// any other refused write still fails.
+const files = require('node:fs').promises;
+const cacheFolder = /[\\/]node_modules[\\/]\.vite([\\/]vitest)?([\\/][0-9a-f]{32,40})?$/;
+const cacheFile = /^(.*)[\\/]results\.json$/;
+function dropRefusedSave(name, saves) {
+  const original = files[name];
+  files[name] = async function(target, ...rest) {
+    try {
+      return await original.call(this, target, ...rest);
+    } catch (error) {
+      if (typeof target === 'string' && saves(target) && error && refusals.includes(error.code)) return undefined;
+      throw error;
+    }
+  };
+}
+// A refused recursive mkdir answers ENOENT when nothing is there yet, and so
+// does the save that then finds its folder missing.
+const refusals = ['EROFS', 'EACCES', 'EPERM', 'ENOENT'];
+dropRefusedSave('mkdir', (target) => cacheFolder.test(target));
+dropRefusedSave('writeFile', (target) => {
+  const file = cacheFile.exec(target);
+  return file !== null && cacheFolder.test(file[1]);
+});
 require('node:module').syncBuiltinESMExports();
 "#;
 
