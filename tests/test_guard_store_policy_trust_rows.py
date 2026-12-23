@@ -272,5 +272,6 @@ def test_actual_maximum_compact_astral_bundle_remains_readable(tmp_path: Path, m
 
         monkeypatch.setattr(store, "get_sync_payload", no_python_bundle)
     assert store.policy_bundle_trust_rows().policy_bundle == value
-    assert calls.count("policy_bundle_trust_rows") == 2
+    assert calls.count("policy_bundle_trust_rows") == (0 if capable else 2)
+    assert calls.count("policy_bundle_trust_rows_paged") == (2 if capable else 0)
     assert calls.count("policy_bundle_trust_page") == (72 if capable else 0)

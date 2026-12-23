@@ -55,6 +55,7 @@ pub(crate) fn handles(method: &str) -> bool {
     matches!(
         method,
         "policy_bundle_trust_rows"
+            | "policy_bundle_trust_rows_paged"
             | "policy_bundle_trust_page"
             | "record_review_verification_keyring"
     )
@@ -66,7 +67,7 @@ pub(crate) fn dispatch(
     args: &Args<'_>,
 ) -> StoreResult<Value> {
     match method {
-        "policy_bundle_trust_rows" => trust_rows(
+        "policy_bundle_trust_rows" | "policy_bundle_trust_rows_paged" => trust_rows(
             connection,
             args.flag("keys_only")?,
             bundle_key(args.opt_str("bundle")?)?,

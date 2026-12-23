@@ -45,7 +45,7 @@ class Store(trust.StorePolicyTrustRowsMixin):
     def _native_store_call(self, method: str, args: Mapping[str, object], **_kwargs: object):
         self.calls.append((method, dict(args)))
         raw = self.last_good if args.get("bundle") == "last_good" else self.raw
-        if method == "policy_bundle_trust_rows":
+        if method in {"policy_bundle_trust_rows", "policy_bundle_trust_rows_paged"}:
             stamp = _stamp(raw, str(args.get("bundle", "current")))
             if args.get("keys_only"):
                 return {"policy_bundle_deferred": False, "policy_bundle_keyring": {"keys": []}}
@@ -98,7 +98,7 @@ def test_same_length_same_time_replacement_retries_a_complete_snapshot(monkeypat
     assert old["sha256"] != new["sha256"]
     assert rows.policy_bundle == json.loads(store.raw)
     assert store.legacy_calls == []
-    assert [method for method, _args in store.calls].count("policy_bundle_trust_rows") == 4
+    assert [method for method, _args in store.calls].count("policy_bundle_trust_rows_paged") == 4
 
 
 @pytest.mark.parametrize("bad_reply", ["changed", "digest", "offset"])
@@ -116,7 +116,7 @@ def test_exact_malformed_bundle_stays_absent_after_confirming_snapshot(monkeypat
     store = Store(b"{" + b"x" * (pages._INLINE_BYTES + 1))
     assert store.policy_bundle_trust_rows().policy_bundle is None
     assert store.legacy_calls == []
-    assert [method for method, _args in store.calls].count("policy_bundle_trust_rows") == 2
+    assert [method for method, _args in store.calls].count("policy_bundle_trust_rows_paged") == 2
 
 
 def test_previous_capability_absence_selects_existing_compatibility_lane(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -149,7 +149,7 @@ def test_maximum_compact_astral_bundle_uses_bounded_ascii_pages(monkeypatch: pyt
     assert store.policy_bundle_trust_rows().policy_bundle == value
     calls = [method for method, _args in store.calls]
     assert calls.count("policy_bundle_trust_page") == 72
-    assert calls.count("policy_bundle_trust_rows") == 2 and not store.legacy_calls
+    assert calls.count("policy_bundle_trust_rows_paged") == 2 and not store.legacy_calls
 
 
 @pytest.mark.parametrize("size", [pages._INLINE_BYTES, pages._MAX_STORED_BYTES + 1])
@@ -185,4 +185,23 @@ def test_unbound_page_remains_retryable_in_policy_sync(monkeypatch: pytest.Monke
         policy_sync_call._validated_bundle(store, {}, {})
     assert raised.value.reply["status"] == 503
     assert raised.value.reply["body"]["error"] == NATIVE_UNAVAILABLE_REJECTION
+    assert not store.legacy_calls
+
+
+def test_a_legacy_shaped_success_on_versioned_read_never_downgrades(monkeypatch: pytest.MonkeyPatch) -> None:
+    store = Store(_raw())
+    calls = []
+
+    def unexpected_legacy_shape(method, args):
+        calls.append(method)
+        return {
+            "policy_bundle_deferred": True,
+            "policy_bundle_stamp": {"bytes": 2 * 1024 * 1024, "updated_at": "2026-12-20T00:00:00Z"},
+        }
+
+    monkeypatch.setattr(trust, "bundle_pages_available", lambda: True)
+    monkeypatch.setattr(store, "_native_store_call", unexpected_legacy_shape)
+    with pytest.raises(NativeGuardStoreUnavailable):
+        store.policy_bundle_trust_rows()
+    assert calls == ["policy_bundle_trust_rows_paged"]
     assert not store.legacy_calls

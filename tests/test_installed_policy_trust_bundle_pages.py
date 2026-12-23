@@ -6,7 +6,9 @@ import hashlib
 import json
 import os
 import sys
+from contextlib import suppress
 from pathlib import Path
+from typing import BinaryIO
 from zipfile import ZipFile
 
 import pytest
@@ -22,6 +24,14 @@ pytestmark = pytest.mark.skipif(
     os.environ.get("HOL_GUARD_TEST_USE_INSTALLED") != "1", reason="requires isolated candidate wheel"
 )
 _PREVIOUS_SOURCE = "6da3cd22aa1d7bc0b2e8f20adedcea2c3c3355ce"
+
+
+def _binary_sha256(binary: BinaryIO) -> str:
+    """Hash a wheel entry or installed executable without a Python 3.11 dependency."""
+    digest = hashlib.sha256()
+    for chunk in iter(lambda: binary.read(1024 * 1024), b""):
+        digest.update(chunk)
+    return digest.hexdigest()
 
 
 def _selected_identity(kind: str, selected: Path) -> tuple[Path, str, str]:
@@ -40,9 +50,9 @@ def _selected_identity(kind: str, selected: Path) -> tuple[Path, str, str]:
             assert (package / relative).read_bytes() == archive.read(f"codex_plugin_scanner/{relative}")
         manifest = json.loads(archive.read("codex_plugin_scanner/_native/runtime-manifest.json"))
         with archive.open(f"codex_plugin_scanner/_native/{runtime_name}") as binary:
-            archived_sha = hashlib.file_digest(binary, "sha256").hexdigest()
+            archived_sha = _binary_sha256(binary)
         with bundled.open("rb") as binary:
-            installed_sha = hashlib.file_digest(binary, "sha256").hexdigest()
+            installed_sha = _binary_sha256(binary)
         assert archived_sha == installed_sha == manifest["runtime_sha256"]
 
     status = native_runtime_status()
@@ -51,7 +61,7 @@ def _selected_identity(kind: str, selected: Path) -> tuple[Path, str, str]:
     identity, capabilities = status.identity, status.capabilities
     assert identity.path.resolve(strict=True) == selected
     with selected.open("rb") as binary:
-        assert hashlib.file_digest(binary, "sha256").hexdigest() == identity.sha256
+        assert _binary_sha256(binary) == identity.sha256
     expected_version = str(manifest["package_version"]) if kind == "current" else "3.62.0"
     selected_manifest, error = _manifest_for_bundled_identity(identity, expected_package_version=expected_version)
     assert error is None and selected_manifest is not None
@@ -100,7 +110,10 @@ def test_installed_policy_trust_bundle_pages(
         assert identity and caps and (identity.path.resolve(), identity.sha256, caps.build_sha) == original_identity
         assert status.available and status.compatible and status.mode == "force"
         assert kwargs["operation"] == "guard_store"
-        observed.append(kwargs["request"]["method"])
+        assert kwargs["guard_home"].resolve() == tmp_path.resolve()
+        method = kwargs["request"]["method"]
+        if method != "policy_bundle_trust_rows" or kwargs["request"]["args"].get("keys_only") is not True:
+            observed.append(method)
         return original(**kwargs)
 
     monkeypatch.setattr(native_guard_store, "_resident_request", observe)
@@ -114,8 +127,14 @@ def test_installed_policy_trust_bundle_pages(
         else:
             assert case == "malformed"
             real_store.test_an_unreadable_bundle_too_large_for_one_reply_reads_as_absent(tmp_path)
-        assert "policy_bundle_trust_rows" in observed
+        assert ("policy_bundle_trust_rows_paged" in observed) is (kind == "current")
+        assert ("policy_bundle_trust_rows" in observed) is (kind == "previous")
         assert ("policy_bundle_trust_page" in observed) is (kind == "current")
         assert _selected_identity(kind, selected) == original_identity
-    finally:
-        close_native_residents(tmp_path)
+    except BaseException:
+        # Best-effort cleanup must not replace the original proof failure.
+        with suppress(Exception):
+            close_native_residents(tmp_path)
+        raise
+    else:
+        assert close_native_residents(tmp_path), "policy trust proof left a native resident running"

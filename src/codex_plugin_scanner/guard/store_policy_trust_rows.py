@@ -134,8 +134,12 @@ class StorePolicyTrustRowsMixin:
         role = "last_good" if last_good else "current"
         args: dict[str, object] = {"bundle": role}
         use_pages = bundle_pages_available()
+        # Old owners of a shared home know the legacy method but answer it with
+        # a legacy stamp. A versioned snapshot read instead gets the explicit
+        # unknown-method response that permits the native isolated-read path.
+        method = "policy_bundle_trust_rows_paged" if use_pages else "policy_bundle_trust_rows"
         for _attempt in range(_DEFERRED_BUNDLE_ATTEMPTS):
-            answer = self._native_store_call("policy_bundle_trust_rows", args)
+            answer = self._native_store_call(method, args)
             if not isinstance(answer, dict) or answer.get("policy_bundle_deferred") is not True:
                 return PolicyBundleTrustRows.from_native(answer)
             if use_pages:
@@ -144,7 +148,7 @@ class StorePolicyTrustRowsMixin:
                     continue
             else:
                 bundle = _deferred_bundle(self, role)
-            if self._native_store_call("policy_bundle_trust_rows", args) == answer:
+            if self._native_store_call(method, args) == answer:
                 if bundle is UNBOUND:
                     raise bundle_page_unavailable()
                 return PolicyBundleTrustRows.from_native(answer, policy_bundle=bundle)
