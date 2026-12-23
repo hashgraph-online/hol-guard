@@ -111,6 +111,8 @@ mod substitution;
 mod substitution_operands;
 #[path = "native_command_unmodeled_version_query.rs"]
 mod version_query;
+#[path = "native_command_unmodeled_wrapped.rs"]
+mod wrapped;
 #[path = "native_command_unmodeled_written.rs"]
 mod written;
 #[path = "native_command_unmodeled_xargs.rs"]
@@ -2105,6 +2107,10 @@ mod export_redirect_tests;
 #[cfg(test)]
 #[path = "native_command_unmodeled_env_prefix_line_tests.rs"]
 mod env_prefix_line_tests;
+
+#[cfg(test)]
+#[path = "native_command_unmodeled_quiet_settings_tests.rs"]
+mod quiet_settings_tests;
 
 #[cfg(test)]
 #[path = "native_command_unmodeled_fd_exec_tests.rs"]

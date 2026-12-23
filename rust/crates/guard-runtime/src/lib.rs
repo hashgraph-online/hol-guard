@@ -718,6 +718,7 @@ mod guard_store_connect_effective;
 #[cfg(test)]
 mod guard_store_connect_vectors_tests;
 mod guard_store_connector_context;
+mod guard_store_consumer_history;
 #[cfg(unix)]
 mod guard_store_contained_root;
 mod guard_store_continuity_write;
@@ -759,6 +760,7 @@ mod guard_store_local_cli_catalog;
 #[cfg(test)]
 mod guard_store_local_cli_grant_vectors_tests;
 mod guard_store_local_cli_grants;
+mod guard_store_local_cli_history_replay;
 mod guard_store_local_cli_inventory;
 mod guard_store_local_cli_inventory_capabilities;
 mod guard_store_local_cli_inventory_item;

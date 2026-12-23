@@ -25,7 +25,7 @@ def _text(node: Any) -> str:
     return bytes(node.text).decode()
 
 
-def _fixed_python(ref: Any, nodes: list[Any]) -> bool:
+def _fixed_python(ref: Any, nodes: list[Any], exports: list[int]) -> bool:
     if ref.type != "identifier":
         return False
     definitions = [n for n in nodes if n.type == "variable_declarator" and _text(n.named_children[0]) == _text(ref)]
@@ -46,7 +46,15 @@ def _fixed_python(ref: Any, nodes: list[Any]) -> bool:
     if literal is not None and literal.type == "call_expression":
         from .process_file_script import static_file_script
 
-        return static_file_script(declaration, literal)
+        if not static_file_script(declaration, literal):
+            return False
+        from .json_export import export_line
+
+        template = literal.named_children[-1]
+        line = export_line(_text(template)[1:-1])
+        if line is not None:
+            exports.append(template.start_point[0] + line)
+        return True
     if literal is None or literal.type not in {"template_string", "string"}:
         # An invocation, including a tagged template, depends on a runtime binding.
         return False
@@ -87,7 +95,7 @@ def _literal_python_body(body: ast.Module) -> bool:
     )
 
 
-def _fixed_args(args: list[Any], nodes: list[Any]) -> bool:
+def _fixed_args(args: list[Any], nodes: list[Any], exports: list[int]) -> bool:
     if len(args) < 2 or args[0].type != "string" or args[1].type != "array":
         return False
     program = _text(args[0])[1:-1]
@@ -100,7 +108,7 @@ def _fixed_args(args: list[Any], nodes: list[Any]) -> bool:
     if any(n.type != "string" or _text(n)[1:-1] != flag for n, flag in zip(elements, prefix, strict=False)):
         return False
     if program == "python3":
-        return _fixed_python(elements[3], nodes)
+        return _fixed_python(elements[3], nodes, exports)
     return len(elements) == len(prefix) + 1 and elements[-1].type == "identifier"
 
 
@@ -152,7 +160,7 @@ def _checked_env(args: list[Any], nodes: list[Any], edits: dict[Any, str], forwa
     return True
 
 
-def _forwarded(call: Any, args: list[Any], nodes: list[Any], edits: dict[Any, str]) -> bool:
+def _forwarded(call: Any, args: list[Any], nodes: list[Any], edits: dict[Any, str], exports: list[int]) -> bool:
     if any(n.type != "identifier" for n in args[:2]):
         return False
     parent = call.parent
@@ -204,7 +212,7 @@ def _forwarded(call: Any, args: list[Any], nodes: list[Any], edits: dict[Any, st
             n.parent.type == "call_expression"
             and n.parent.named_children[0] == n
             and _checked_env(n.parent.named_children[-1].named_children, nodes, edits)
-            and _fixed_args(n.parent.named_children[-1].named_children, nodes)
+            and _fixed_args(n.parent.named_children[-1].named_children, nodes, exports)
             for n in uses
         )
     ):
@@ -320,6 +328,7 @@ def _filename_filter(regex: Any, nodes: list[Any]) -> bool:
 
 
 def javascript_evidence(content: str) -> ProcessEvidence:
+    exports: list[int] = []
     ts = import_module("tree_sitter")
     language = import_module("tree_sitter_javascript").language()
     source = content.encode()
@@ -442,7 +451,8 @@ def javascript_evidence(content: str) -> ProcessEvidence:
             if len(args) not in (2, 3):
                 return ProcessEvidence()
             if not (
-                (_checked_env(args, nodes, edits) and _fixed_args(args, nodes)) or _forwarded(call, args, nodes, edits)
+                (_checked_env(args, nodes, edits) and _fixed_args(args, nodes, exports))
+                or _forwarded(call, args, nodes, edits, exports)
             ):
                 return ProcessEvidence()
             if len(args) == 3:
@@ -483,4 +493,8 @@ def javascript_evidence(content: str) -> ProcessEvidence:
         chunks.extend((source[offset : node.start_byte], edits[node].encode()))
         offset = node.end_byte
     chunks.append(source[offset:])
-    return ProcessEvidence(lines, b"".join(chunks).decode().removeprefix("#!/usr/bin/env node\n"))
+    return ProcessEvidence(
+        lines,
+        b"".join(chunks).decode().removeprefix("#!/usr/bin/env node\n"),
+        exports[0] if len(exports) == 1 else None,
+    )

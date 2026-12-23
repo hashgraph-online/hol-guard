@@ -461,7 +461,9 @@ pub use generic::{bindable_setting, reviewable_setting_name};
 pub use generic::{
     bounded_task_metadata_output, claude_host_tool_output, evaluate_pre_tool_envelope,
 };
-pub(crate) use generic::{shown_cleared_setting, shown_prefix_setting, shown_setting};
+pub(crate) use generic::{
+    quiet_setting, shown_cleared_setting, shown_prefix_setting, shown_setting,
+};
 pub use git_push::{
     install_git_push_verdict, push_environment_git, GitPushRequest, GitPushVerdict,
 };
