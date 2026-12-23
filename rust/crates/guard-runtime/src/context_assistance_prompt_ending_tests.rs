@@ -25,10 +25,10 @@ fn only_a_note_guard_added_ends_with_the_harness_hint() {
     ] {
         let mut notice = json!({"hookSpecificOutput": {"additionalContext": "notice"}});
         let before = context_len(&notice);
-        end_note(&mut notice, harness, before, None);
+        end_tested_note(&mut notice, harness, before, None);
         assert_eq!(notice["hookSpecificOutput"]["additionalContext"], "notice");
         add_context(&mut notice, "map");
-        end_note(&mut notice, harness, before, None);
+        end_tested_note(&mut notice, harness, before, None);
         let expected = ending.map_or("notice\n\nmap".to_owned(), |ending| {
             format!("notice\n\nmap\n\n{ending}")
         });
@@ -37,6 +37,12 @@ fn only_a_note_guard_added_ends_with_the_harness_hint() {
             "{harness}"
         );
     }
+}
+
+/// `end_note` after a scan that found the project's tests.
+fn end_tested_note(response: &mut Value, harness: &str, before: usize, session: Option<&Session>) {
+    found_no_tests(false);
+    end_note(response, harness, before, session);
 }
 
 /// A Codex ending as a project with tests gets it.
@@ -61,7 +67,7 @@ fn a_session_gets_the_hint_once() {
         if added {
             add_context(&mut response, "map");
         }
-        end_note(&mut response, harness, before, Some(session));
+        end_tested_note(&mut response, harness, before, Some(session));
         response["hookSpecificOutput"]["additionalContext"]
             .as_str()
             .unwrap()
@@ -215,7 +221,7 @@ fn code_cut_from_a_note_is_forgotten() {
 fn documents_only_notes_get_the_document_ending() {
     let ending = |context: &str| {
         let mut response = json!({"hookSpecificOutput": {"additionalContext": context}});
-        end_note(&mut response, "codex", 0, None);
+        end_tested_note(&mut response, "codex", 0, None);
         response["hookSpecificOutput"]["additionalContext"]
             .as_str()
             .unwrap()
@@ -235,7 +241,7 @@ fn documents_only_notes_get_the_document_ending() {
 fn a_codex_note_with_the_rename_command_asks_to_run_it() {
     let ending = |context: &str, harness: &str| {
         let mut response = json!({"hookSpecificOutput": {"additionalContext": context}});
-        end_note(&mut response, harness, 0, None);
+        end_tested_note(&mut response, harness, 0, None);
         response["hookSpecificOutput"]["additionalContext"]
             .as_str()
             .unwrap()
@@ -269,7 +275,7 @@ fn project_text_holding_the_rename_title_does_not_switch_the_ending() {
     let ends = |harness: &str| {
         let mut response = json!({"hookSpecificOutput": {"additionalContext": ""}});
         add_context(&mut response, &planted);
-        end_note(&mut response, harness, 0, None);
+        end_tested_note(&mut response, harness, 0, None);
         response["hookSpecificOutput"]["additionalContext"]
             .as_str()
             .unwrap()
@@ -291,7 +297,7 @@ fn a_later_rename_note_in_a_session_still_asks_to_run_the_command() {
         let mut response = json!({"hookSpecificOutput": {"additionalContext": "notice"}});
         let before = context_len(&response);
         add_context(&mut response, added);
-        end_note(&mut response, "codex", before, Some(&session));
+        end_tested_note(&mut response, "codex", before, Some(&session));
         response["hookSpecificOutput"]["additionalContext"]
             .as_str()
             .unwrap()
@@ -328,7 +334,8 @@ fn a_codex_note_without_test_indicators_still_requires_applicable_tests() {
     assert!(note.contains("Run applicable tests or add tests when the task requires them"));
     assert!(!note.contains("the change needs no test script"));
     assert!(!note.contains("Run the test that covers the change"));
-    assert!(ending("map", "codex").ends_with(&with_script(ACT_ON_IT)));
+    // No scan ran for this one, so Guard knows of no test to ask for.
+    assert!(ending("map", "codex").ends_with(&with_script_if_both(ACT_ON_IT)));
     found_no_tests(false);
     assert!(ending("map", "codex").ends_with(&with_script(ACT_ON_IT)));
     found_no_tests(true);
@@ -372,12 +379,15 @@ fn a_rename_note_without_test_indicators_does_not_ask_for_a_covering_test() {
 
 /// Every Codex note asks for the edit and its check from one exec script. A
 /// project without test indicators is left out: its first note says when to
-/// run a check, and a later one adds nothing.
+/// run a check, and a later one adds nothing. Where no scan ran, the line
+/// does not speak as if there were a check to run.
 #[test]
 fn a_later_codex_note_repeats_the_one_script_line_where_there_are_tests() {
     let session = session("codex", "one-script");
-    let note = |untested: bool| {
-        found_no_tests(untested);
+    let note = |untested: Option<bool>| {
+        if let Some(untested) = untested {
+            found_no_tests(untested);
+        }
         let mut response = json!({"hookSpecificOutput": {"additionalContext": "notice"}});
         let before = context_len(&response);
         add_context(&mut response, "map");
@@ -387,9 +397,11 @@ fn a_later_codex_note_repeats_the_one_script_line_where_there_are_tests() {
             .unwrap()
             .to_owned()
     };
-    assert!(note(true).ends_with(ACT_ON_IT_UNTESTED));
-    assert_eq!(note(true), "notice\n\nmap");
-    assert_eq!(note(false), format!("notice\n\nmap\n\n{ONE_SCRIPT}"));
+    assert!(note(Some(true)).ends_with(ACT_ON_IT_UNTESTED));
+    assert_eq!(note(Some(true)), "notice\n\nmap");
+    let with = |line: &str| format!("notice\n\nmap\n\n{line}");
+    assert_eq!(note(Some(false)), with(ONE_SCRIPT));
+    assert_eq!(note(None), with(ONE_SCRIPT_IF_BOTH));
 }
 
 /// A note of documents says there is no test to run, and a rename note says

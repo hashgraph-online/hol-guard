@@ -1,4 +1,5 @@
 //! The names a change gives for finding the tests that use what it touched.
+use super::super::super::ending::end_note;
 use super::super::Hunk;
 use super::{add_tests, names, Changed};
 use std::fs;
@@ -80,9 +81,33 @@ fn the_tests_are_shown_when_only_tests_hold_the_name() {
     );
 }
 
+/// A prompt about changes alone runs this one scan, so its note has to pass on
+/// what the scan found: a project without test indicators is not told, note
+/// after note, to run a check with each edit.
+#[test]
+fn a_note_of_changes_alone_says_whether_the_project_has_tests() {
+    for tested in [true, false] {
+        let mut response = after_add_tests(true, tested);
+        end_note(&mut response, "codex", 0, None);
+        let note = context(&response);
+        assert_eq!(note.contains("from one exec script"), tested, "{note}");
+        assert_eq!(note.contains("no test indicators"), !tested, "{note}");
+    }
+}
+
 /// What `add_tests` adds for a change to `Group.split_value`, with
 /// `src/group.py` on disk or not.
 fn tests_shown(with_source: bool) -> String {
+    context(&after_add_tests(with_source, true))
+}
+
+fn context(response: &serde_json::Value) -> String {
+    let text = response["hookSpecificOutput"]["additionalContext"].as_str();
+    text.unwrap_or_default().to_owned()
+}
+
+/// The hook answer after `add_tests`, for a note that starts with the change.
+fn after_add_tests(with_source: bool, with_tests: bool) -> serde_json::Value {
     let guard_home = tempfile::tempdir().unwrap();
     fs::write(
         guard_home.path().join("config.toml"),
@@ -94,13 +119,15 @@ fn tests_shown(with_source: bool) -> String {
     let repo = tempfile::tempdir().unwrap();
     let root = fs::canonicalize(repo.path()).unwrap();
     fs::create_dir_all(root.join("src")).unwrap();
-    fs::create_dir_all(root.join("tests")).unwrap();
     if with_source {
         fs::write(root.join("src/group.py"), GROUP).unwrap();
     }
     let test = "from src.group import Group\n\n\ndef test_words():\n    \
 assert Group([]).split_value(\"a b\") == [\"a\", \"b\"]\n";
-    fs::write(root.join("tests/test_group.py"), test).unwrap();
+    if with_tests {
+        fs::create_dir_all(root.join("tests")).unwrap();
+        fs::write(root.join("tests/test_group.py"), test).unwrap();
+    }
     let changed = vec![Hunk {
         path: "src/group.py".into(),
         start: 6,
@@ -111,7 +138,9 @@ assert Group([]).split_value(\"a b\") == [\"a\", \"b\"]\n";
         text: String::new(),
         names: names(&changed, &texts),
     };
-    let mut response = serde_json::json!({ "hookSpecificOutput": {} });
+    let mut response = serde_json::json!({
+        "hookSpecificOutput": { "additionalContext": "What changed:" }
+    });
     let at = (guard_home.path(), root.as_path(), "codex", None);
     add_tests(
         &mut response,
@@ -122,6 +151,5 @@ assert Group([]).split_value(\"a b\") == [\"a\", \"b\"]\n";
         || true,
         &mut Vec::new(),
     );
-    let text = response["hookSpecificOutput"]["additionalContext"].as_str();
-    text.unwrap_or_default().to_owned()
+    response
 }

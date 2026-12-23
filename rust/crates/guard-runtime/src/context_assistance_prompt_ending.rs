@@ -38,9 +38,10 @@ costs another turn.";
 const ONE_SCRIPT: &str = "When you change a file, call apply_patch and then the command that \
 checks the change from one exec script, as two tool calls. Put reads that do not depend on each \
 other in one exec script too.";
-/// `ONE_SCRIPT` for a note that asks for no check (documents) or for an edit
-/// apply_patch does not make (a rename command). It asks for neither, only
-/// that the two go out together when both are made.
+/// `ONE_SCRIPT` for a note that asks for no check (documents), for an edit
+/// apply_patch does not make (a rename command), or for one built without a
+/// scan that could say whether there are tests. It asks for neither, only that
+/// the two go out together when both are made.
 const ONE_SCRIPT_IF_BOTH: &str = "When you use apply_patch and then check the result, call both \
 from one exec script, as two tool calls. Put reads that do not depend on each other in one exec \
 script too.";
@@ -69,13 +70,14 @@ thread_local! {
     /// budget can drop the block after it was built.
     static RENAME_COMMAND: Cell<Option<String>> = const { Cell::new(None) };
     /// Whether the bounded walk for this thread's note found no test
-    /// indicators, taken by `end_note` the same way.
-    static UNTESTED: Cell<bool> = const { Cell::new(false) };
+    /// indicators, taken by `end_note` the same way. `None` when no walk ran,
+    /// as for a note that lists only what changed.
+    static UNTESTED: Cell<Option<bool>> = const { Cell::new(None) };
 }
 
 /// Records whether the bounded scan found no test indicators.
 pub(super) fn found_no_tests(untested: bool) {
-    UNTESTED.with(|mark| mark.set(untested));
+    UNTESTED.with(|mark| mark.set(Some(untested)));
 }
 
 /// Records the one-command rename block the note being built offers, as the
@@ -142,7 +144,8 @@ pub(super) fn end_note(
 ) {
     // Taken first, so the mark never outlives this prompt.
     let gave = RENAME_COMMAND.with(Cell::take);
-    let untested = UNTESTED.with(Cell::take);
+    let scanned = UNTESTED.with(Cell::take);
+    let untested = scanned == Some(true);
     let Some(ending) = ending_for(harness) else {
         return;
     };
@@ -172,7 +175,7 @@ pub(super) fn end_note(
     // A project without tests has an ending of its own on when to run a check;
     // told of a check with every note, Codex wrote scripts for one.
     if harness == "codex" && added && !untested {
-        let line = if documents || rename {
+        let line = if documents || rename || scanned.is_none() {
             ONE_SCRIPT_IF_BOTH
         } else {
             ONE_SCRIPT
