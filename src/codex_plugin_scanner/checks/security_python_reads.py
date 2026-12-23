@@ -199,14 +199,14 @@ def _coverage_limit(path: Path, description: str) -> Finding:
 
 
 def python_credential_reads(path: Path, content: str) -> list[Finding]:
-    if path.suffix != ".py" or ("getenv" not in content and "environ" not in content):
+    if path.suffix.lower() not in {".py", ".pyw"} or ("getenv" not in content and "environ" not in content):
         return []
     if len(content) > _MAX_PYTHON_SOURCE_CHARS:
         return [_coverage_limit(path, "This file exceeds the source size limit for Python credential read analysis.")]
     try:
         tree = ast.parse(content)
     except (SyntaxError, ValueError, RecursionError, OverflowError):
-        return []
+        return [_coverage_limit(path, "The scanner could not parse this Python file for credential reads.")]
     locations: set[int] = set()
     postponed = any(
         isinstance(s, ast.ImportFrom) and s.module == "__future__" and any(a.name == "annotations" for a in s.names)
