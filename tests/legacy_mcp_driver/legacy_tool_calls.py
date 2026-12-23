@@ -19,12 +19,12 @@ from codex_plugin_scanner.guard.runtime.approval_context import (
     current_extension_control_binding_digest,
 )
 from codex_plugin_scanner.guard.runtime.approval_reuse import ApprovalReuseStatus
-from codex_plugin_scanner.guard.runtime.composio_contract import composio_requires_action_review
 from codex_plugin_scanner.guard.runtime.mcp_protection import (
     McpServerIdentity,
 )
 from codex_plugin_scanner.guard.store import GuardStore
 
+from .composio_contract import composio_requires_action_review
 from .legacy_evidence import receipt_evidence_for_mcp_tool_call
 from .legacy_identity import NativeToolCallIdentity, native_tool_call_identity, server_identity_dto
 
