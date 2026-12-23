@@ -1,4 +1,4 @@
-use super::{with_lookups, Read};
+use super::{strictness_of, with_lookups, Read};
 
 #[test]
 fn a_lookup_reads_as_the_name_it_looks_up() {
@@ -66,4 +66,23 @@ fn a_fallback_and_a_quoted_lookup_have_their_own_readings() {
     );
     // Quotes that hold more than the lookup stay.
     assert_eq!(with_lookups("\"$(which node) a\"", Read::Unquoted), None);
+}
+
+#[test]
+fn the_stricter_of_two_programs_is_the_answer() {
+    let general = "native_command_review_required";
+    let ordered = [
+        ("allow", "native_exact_safe_command"),
+        ("sandbox-required", "native_workspace_containment_required"),
+        ("review", general),
+        ("review", "native_sensitive_file_access"),
+        ("require-reapproval", general),
+    ];
+    for pair in ordered.windows(2) {
+        let [weaker, stricter] = pair else { continue };
+        assert!(
+            strictness_of(weaker.0, weaker.1) < strictness_of(stricter.0, stricter.1),
+            "{weaker:?} {stricter:?}"
+        );
+    }
 }

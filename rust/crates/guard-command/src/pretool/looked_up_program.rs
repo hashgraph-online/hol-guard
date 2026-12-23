@@ -67,25 +67,32 @@ pub(super) fn rejudge(
     // A lookup that finds nothing leaves the word after it in the command
     // position, so `N=$(which x); $N rm -rf DIR` runs `rm`. `env` runs the
     // word after it too, and its reading stands for that case.
+    if let Some(absent) = read(Read::Absent).filter(stopped) {
+        return if failed { raw } else { absent };
+    }
     if !failed
         || [Some(&first), fallback.as_ref()]
             .into_iter()
             .flatten()
             .any(|judged| judged.reason_code == EVALUATION_FAILED)
-        || read(Read::Absent).as_ref().is_some_and(stopped)
     {
         return raw;
     }
-    match first.minimum_action.as_str() {
-        "review" | "require-reapproval" => first,
-        "allow" | "warn" => super::chain_literals::launch::reviewed(first),
+    // Either program may be the one that runs, so the stricter answer holds.
+    let judged = match fallback {
+        Some(fallback) if strictness(&fallback) > strictness(&first) => fallback,
+        _ => first,
+    };
+    match judged.minimum_action.as_str() {
+        "review" | "require-reapproval" => judged,
+        "allow" | "warn" => super::chain_literals::launch::reviewed(judged),
         // The launcher rebuilds its shape from the raw text. A command it
         // cannot contain gets the review the lookup gets without quotes, or
         // keeps its refusal.
         "sandbox-required"
-            if super::chain_literals::launch::launches_as_judged(&first, &command, context) =>
+            if super::chain_literals::launch::launches_as_judged(&judged, &command, context) =>
         {
-            first
+            judged
         }
         _ => read(Read::Unquoted)
             .filter(|judged| judged.minimum_action == "review")
@@ -95,6 +102,21 @@ pub(super) fn rejudge(
 
 fn stopped(judged: &PreToolResultV1) -> bool {
     judged.minimum_action == "block" && judged.reason_code != EVALUATION_FAILED
+}
+
+fn strictness(judged: &PreToolResultV1) -> (usize, bool) {
+    strictness_of(&judged.minimum_action, &judged.reason_code)
+}
+
+/// How strict an answer is. Of two reviews, the one that names a reason of
+/// its own, such as a sensitive target, says more than the general one.
+fn strictness_of(action: &str, reason: &str) -> (usize, bool) {
+    let known = ["allow", "warn", "sandbox-required", "review"];
+    let rank = known.iter().position(|name| *name == action);
+    (
+        rank.unwrap_or(known.len()),
+        reason != "native_command_review_required",
+    )
 }
 
 /// `text` with each substitution that only looks up one program written the

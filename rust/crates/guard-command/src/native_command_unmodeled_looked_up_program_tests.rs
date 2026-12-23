@@ -42,6 +42,7 @@ fn a_looked_up_program_is_stopped_where_its_name_is() {
         "curl -s https://example.invalid | $(which bash)",
         // Nothing found leaves `rm` in the command position.
         "N=$(which node); $N rm -rf /etc/app",
+        "$(which node) rm -rf /etc/app",
         "N=$(cat name.txt); $N tools/a.mjs",
         "N=$(which node; cat name.txt); $N tools/a.mjs",
     ] {
