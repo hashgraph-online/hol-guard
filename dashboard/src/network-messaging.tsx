@@ -42,7 +42,7 @@ export function NetworkMessaging({ network, recipients, refresh, cloudProfile, s
         body: JSON.stringify({ action, network_id: network,
           ...(action !== "start" && { local, peer }),
           ...((action === "confirm" || action === "finish") && { comparison }),
-          ...(action === "finish" && { receipt: other }) }),
+          ...(action === "finish" && { local_receipt: receipt, receipt: other }) }),
       });
       const data = await response.json();
       if (!response.ok) {
@@ -80,6 +80,7 @@ export function NetworkMessaging({ network, recipients, refresh, cloudProfile, s
     {!local && <>
       {!profile && <ActionButton variant="outline" disabled={busy} onClick={() => void run("start")}>Set up messaging</ActionButton>}
       {enroll && <NetworkEnrollmentPanel scope={network} status={status} suggestion={cloudProfile?.display_name ?? undefined}
+        signInFirst={cloudProfile === null ? "required" : cloudProfile === undefined ? "offer" : undefined}
         continueMessaging={() => { if (!busy) void run("start"); }} />}
       {profile && !enroll && <div role="status">
           <p>You’re still a member. {checked && !busy

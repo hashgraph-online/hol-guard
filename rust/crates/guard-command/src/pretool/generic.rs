@@ -23,6 +23,9 @@ mod heredoc_inline_route;
 #[path = "inert_unquoted_heredocs.rs"]
 pub(in crate::pretool) mod inert_unquoted_heredocs;
 #[cfg(test)]
+#[path = "remote_login_connection_tests.rs"]
+mod remote_login_connection_tests;
+#[cfg(test)]
 #[path = "remote_login_tests.rs"]
 mod remote_login_tests;
 #[path = "windows_host_steps.rs"]
@@ -98,6 +101,8 @@ pub fn omp_bash_execution_directory(
 }
 #[path = "git_output_redirect.rs"]
 mod git_output_redirect;
+#[path = "looked_up_program.rs"]
+mod looked_up_program;
 #[cfg(all(test, unix))]
 #[path = "generic_omp_bash_cwd_tests.rs"]
 mod omp_bash_cwd_tests;
@@ -572,7 +577,10 @@ fn judged_in_directory(
                 |payload: &Value| chain_literals::fixed::rejudge(quoted(payload), payload, quoted);
             let closed =
                 |payload: &Value| closed_input::rejudge(fixed(payload), payload, context, fixed);
-            restated_input::rejudge(closed(payload), payload, context, closed)
+            let restated = |payload: &Value| {
+                restated_input::rejudge(closed(payload), payload, context, closed)
+            };
+            looked_up_program::rejudge(restated(payload), payload, context, restated)
         })
     });
     // Every route into the box ends here, contained entry included. Each

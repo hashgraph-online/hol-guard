@@ -96,6 +96,7 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
         "approved-retry-counter-loops",
         "approved-retry-counter-while-loop",
         "approved-retry-loop-braced-assignment-null-redirect",
+        "approved-retry-looked-up-program",
         "relayed-desktop-approval-link-held-command",
         "browser-approval-allow-once",
         "browser-approval-always-exact",

@@ -9324,6 +9324,10 @@
     "expectation": "allow",
     "sha256": "6f3db16a71f7bda0c104da5611c4fb5fb5486286343ddcf24ef56aa18df11b79"
    },
+   "approved-retry-looked-up-program": {
+    "expectation": "allow",
+    "sha256": "000df9c89b4755fc780e6f95443cbe76dd8839691482ccdebdffaef96edbec66"
+   },
    "relayed-approval-link-held-command": {
     "expectation": "allow",
     "sha256": "d8e6db2a41f29d7fa37d96e175cc5e77ec07e5346a1d5f5a5f082a98bf7cccdf",

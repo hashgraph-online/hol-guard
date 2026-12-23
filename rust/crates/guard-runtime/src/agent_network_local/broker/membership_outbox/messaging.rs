@@ -166,20 +166,22 @@ fn run(home: &Path, body: &Value) -> Reply {
             "local",
             "peer",
             "comparison",
+            "local_receipt",
             "receipt",
         ],
     )?;
-    let receipt = body["receipt"]
-        .as_str()
-        .filter(|s| s.len() == 86)
-        .ok_or_else(invalid)?;
-    if body["action"] != "finish"
-        || !group.verify_peer_signature(
-            peer.device.as_bytes(),
-            approval.as_bytes(),
-            &B64.decode(receipt).map_err(|_| invalid())?,
-        )
-    {
+    if body["action"] != "finish" {
+        return Err(invalid());
+    }
+    // Confirm signs this exact pair of active, epoch-bound cards. A finish
+    // request must return that local approval as well as the peer approval;
+    // possessing cards and another member\'s approval is not local consent.
+    let expected_local = group
+        .sign_context_envelope(approval.as_bytes())
+        .map_err(|_| invalid())?;
+    if !approved_pair(body, &expected_local, |signature| {
+        group.verify_peer_signature(peer.device.as_bytes(), approval.as_bytes(), signature)
+    }) {
         return Err(invalid());
     }
     if !connected {
@@ -187,4 +189,68 @@ fn run(home: &Path, body: &Value) -> Reply {
         save(home, &state).map_err(|code| failure(500, code))?;
     }
     Ok(json!({"connected": true, "peer": peer.device}))
+}
+
+fn approval_receipt(value: &Value) -> Option<Vec<u8>> {
+    let encoded = value.as_str().filter(|s| s.len() == 86)?;
+    let bytes = B64.decode(encoded).ok()?;
+    (bytes.len() == 64).then_some(bytes)
+}
+
+fn approved_pair(
+    body: &Value,
+    expected_local: &[u8],
+    verify_peer: impl FnOnce(&[u8]) -> bool,
+) -> bool {
+    let (Some(local), Some(peer)) = (
+        approval_receipt(&body["local_receipt"]),
+        approval_receipt(&body["receipt"]),
+    ) else {
+        return false;
+    };
+    // Signatures are public attestations. Both must bind the same pair;
+    // neither may be substituted for the other.
+    local == expected_local && local != peer && verify_peer(&peer)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ring::signature::{Ed25519KeyPair, KeyPair, UnparsedPublicKey, ED25519};
+
+    #[test]
+    fn a_finish_requires_both_distinct_approvals_of_this_exact_pair() {
+        // Synthetic fixed test keys; no real MLS group or stored identity.
+        let local = Ed25519KeyPair::from_seed_unchecked(&[1; 32]).unwrap();
+        let peer = Ed25519KeyPair::from_seed_unchecked(&[2; 32]).unwrap();
+        let pair = json!(["guard-contact-approval/v1", "a".repeat(64)]).to_string();
+        let other_pair = json!(["guard-contact-approval/v1", "b".repeat(64)]).to_string();
+        let local_sig = local.sign(pair.as_bytes());
+        let peer_sig = peer.sign(pair.as_bytes());
+        let local_receipt = encode(local_sig.as_ref());
+        let peer_receipt = encode(peer_sig.as_ref());
+        let check = |body: &Value| {
+            approved_pair(body, local_sig.as_ref(), |bytes| {
+                UnparsedPublicKey::new(&ED25519, peer.public_key().as_ref())
+                    .verify(pair.as_bytes(), bytes)
+                    .is_ok()
+            })
+        };
+        assert!(check(&json!({
+            "local_receipt": local_receipt, "receipt": peer_receipt
+        })));
+        for refused in [
+            json!({"receipt": peer_receipt}),
+            json!({"local_receipt": local_receipt}),
+            json!({"local_receipt": peer_receipt, "receipt": local_receipt}),
+            json!({"local_receipt": local_receipt, "receipt": local_receipt}),
+            json!({"local_receipt": peer_receipt, "receipt": peer_receipt}),
+            json!({"local_receipt": "", "receipt": peer_receipt}),
+            json!({"local_receipt": local_receipt, "receipt": "x".repeat(87)}),
+            json!({"local_receipt": encode(local.sign(other_pair.as_bytes()).as_ref()), "receipt": peer_receipt}),
+            json!({"local_receipt": local_receipt, "receipt": encode(peer.sign(other_pair.as_bytes()).as_ref())}),
+        ] {
+            assert!(!check(&refused));
+        }
+    }
 }
