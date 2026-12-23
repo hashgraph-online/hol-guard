@@ -5016,6 +5016,7 @@ function codexConfigChange(fields, proof) {
     ...proof?.totpCode ? { approval_totp_code: proof.totpCode } : {}
   }) };
 }
+const CODEX_LEAN_TESTED = 6e4;
 const PATH$1 = "/v1/context-assistance/codex-lean";
 function parsed$1(body) {
   const state = isObject(body) ? body.state : null;
@@ -5023,18 +5024,18 @@ function parsed$1(body) {
   if (state !== "on" && state !== "off" && state !== "yours" || limit !== null && typeof limit !== "number") {
     throw new ContextAssistanceApiError("codex_lean_payload_invalid", "Guard returned a Codex setting this page does not understand.");
   }
-  return { state, limit };
+  const suggested = isObject(body) && typeof body.suggested_limit === "number" ? body.suggested_limit : null;
+  return { state, limit, suggested };
 }
 function readCodexLean(signal) {
   return callCodexConfig(PATH$1, "codex_lean_unavailable", parsed$1, { method: "GET" }, signal);
 }
-const CODEX_LEAN_LIMIT = 6e4;
-function setCodexLean(enabled, proof, signal) {
+function setCodexLean(limit, proof, signal) {
   return callCodexConfig(
     PATH$1,
     "codex_lean_unavailable",
     parsed$1,
-    codexConfigChange(enabled ? { enabled, limit: CODEX_LEAN_LIMIT } : { enabled }, proof),
+    codexConfigChange(limit === null ? { enabled: false } : { enabled: true, limit }, proof),
     signal
   );
 }
@@ -5042,13 +5043,23 @@ function message$1(cause) {
   return cause instanceof ContextAssistanceApiError ? cause.message : "Guard could not reach your Codex config. Refresh and try again.";
 }
 const SUMMARY = "Codex knows the older turns only from that summary";
-const TRADE = `In Guard's tests at ${CODEX_LEAN_LIMIT.toLocaleString("en-US")} tokens, long chats cost 19–54% less. ${SUMMARY}, and it passed 76% of the checks, against 81% without it.`;
-const UNTESTED = `${SUMMARY}. Guard's savings figures are for ${CODEX_LEAN_LIMIT.toLocaleString("en-US")} tokens, not this size: turn it off and on again to use that.`;
-function codexLeanCaption({ state, limit }) {
-  const size = `${(limit ?? CODEX_LEAN_LIMIT).toLocaleString("en-US")} tokens`;
-  if (state === "on") return `On. Codex sums up the older turns once a chat passes ${size}. ${limit === CODEX_LEAN_LIMIT ? TRADE : UNTESTED}`;
+const TRADE = `In Guard's tests at ${tokens(CODEX_LEAN_TESTED)}, long chats cost 19–54% less. ${SUMMARY}, and it passed 76% of the checks, against 81% without it.`;
+const ROOM = `Your recent chats already hold a lot at the start or right after a summary, so Guard picked more than the ${tokens(CODEX_LEAN_TESTED)} it tested.`;
+const UNTESTED = `How much this size saves is not measured. ${SUMMARY}.`;
+function tokens(limit) {
+  return `${limit.toLocaleString("en-US")} tokens`;
+}
+function expectation(limit, suggested) {
+  const effect = limit === CODEX_LEAN_TESTED ? TRADE : UNTESTED;
+  if (limit === suggested) return limit === CODEX_LEAN_TESTED ? effect : `${ROOM} ${effect}`;
+  return `${effect} For your recent chats Guard would pick ${tokens(suggested)}: turn it off and on again to use that.`;
+}
+function codexLeanCaption({ state, limit, suggested: named }) {
+  const suggested = named ?? CODEX_LEAN_TESTED;
+  const size = (state === "on" ? limit : null) ?? suggested;
+  if (state === "on") return `On. Codex sums up the older turns once a chat passes ${tokens(size)}. ${expectation(size, suggested)}`;
   if (state === "yours") return "Your Codex config has a summary size you set, so Guard left it as it is.";
-  return `Off. Turn it on to have Codex sum up the older turns once a chat passes ${size}. ${TRADE}`;
+  return `Off. Turn it on to have Codex sum up the older turns once a chat passes ${tokens(size)}. ${expectation(size, suggested)}`;
 }
 function buttonLabel$1(saving, on) {
   if (saving) return "Saving…";
@@ -5066,15 +5077,16 @@ function CodexLeanSessions({ gate, disabled }) {
     readCodexLean(controller.signal).then(setState, () => void 0);
     return () => controller.abort();
   }, [demo]);
-  async function save(enabled, credentials) {
+  async function save(limit, credentials) {
     setSaving(true);
     setError(null);
     try {
-      setState(await setCodexLean(enabled, credentials));
+      const changed = await setCodexLean(limit, credentials);
+      setState((was) => ({ ...changed, suggested: changed.suggested ?? was?.suggested ?? null }));
       setProof(null);
     } catch (cause) {
       if (cause instanceof ContextAssistanceApiError && cause.code.startsWith("approval")) {
-        setProof({ enabled, error: credentials ? "That approval did not work. Try again." : null });
+        setProof({ limit, error: credentials ? "That approval did not work. Try again." : null });
       } else {
         setProof(null);
         setError(message$1(cause));
@@ -5085,7 +5097,8 @@ function CodexLeanSessions({ gate, disabled }) {
   }
   if (demo || state === null) return null;
   const on = state.state === "on";
-  const next = !on;
+  const next = on ? null : state.suggested ?? CODEX_LEAN_TESTED;
+  const turningOn = proof !== null && proof.limit !== null;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs(SettingsFormSection, { title: "Shorter Codex chats", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center justify-between gap-3 py-3", children: [
@@ -5096,7 +5109,7 @@ function CodexLeanSessions({ gate, disabled }) {
             variant: "outline",
             disabled: disabled || saving,
             onClick: () => {
-              if (gate?.enabled) setProof({ enabled: next, error: null });
+              if (gate?.enabled) setProof({ limit: next, error: null });
               else void save(next);
             },
             children: buttonLabel$1(saving, on)
@@ -5111,14 +5124,14 @@ function CodexLeanSessions({ gate, disabled }) {
         open: proof !== null,
         mode: "verify-save",
         gate,
-        title: proof?.enabled ? "Approve shorter Codex chats" : "Approve turning off shorter Codex chats",
-        detail: proof?.enabled ? `Guard adds one line to your Codex config that makes Codex sum up a chat once it passes ${CODEX_LEAN_LIMIT.toLocaleString("en-US")} tokens.` : "Guard removes the line it added to your Codex config. A size you set yourself stays.",
-        confirmLabel: proof?.enabled ? "Turn on" : "Turn off",
+        title: turningOn ? "Approve shorter Codex chats" : "Approve turning off shorter Codex chats",
+        detail: proof?.limit ? `Guard adds one line to your Codex config that makes Codex sum up a chat once it passes ${tokens(proof.limit)}.` : "Guard removes the line it added to your Codex config. A size you set yourself stays.",
+        confirmLabel: turningOn ? "Turn on" : "Turn off",
         error: proof?.error ?? null,
         pending: saving,
         onCancel: () => setProof(null),
         onConfirm: (credentials) => {
-          void save(proof?.enabled ?? false, { currentPassword: credentials.currentPassword, totpCode: credentials.totpCode });
+          void save(proof?.limit ?? null, { currentPassword: credentials.currentPassword, totpCode: credentials.totpCode });
         }
       }
     )
