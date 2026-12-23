@@ -101,19 +101,15 @@ fn awk_count(program: &str) -> bool {
 /// body holding a NUL is refused, so a quoted `'<'` stays a file operand.
 const REDIRECT: &str = "<\0";
 
-/// The words of each stage of `body`, quotes removed; `None` when it holds
-/// anything but one pipeline of plain words: a list, a background job, a
-/// backslash, an expansion outside single quotes, an unclosed quote, or an
-/// unquoted glob, brace or a word-leading `~` or `=` the shell would expand
-/// into file names. A stage before the last may drop its errors with
-/// `2>/dev/null` or pass them on with `2>&1`: the last stage still prints
-/// the value, and only its own output.
 /// Whether a `git rev-list` count in `body` takes no option but `--count`.
 /// `--left-right`, `--cherry-mark` and the like print a count per side, in
-/// any quoting the shell removes.
+/// any quoting the shell removes, and a `tr` after it keeps them apart.
 pub(in super::super::super) fn plain_rev_list(body: &str) -> bool {
     stages(body)
-        .and_then(|stages| stages.into_iter().last())
+        .and_then(|stages| {
+            let mut stages = stages.into_iter().rev();
+            stages.find(|stage| stage.first().is_none_or(|program| program != "tr"))
+        })
         .is_some_and(|stage| match stage.as_slice() {
             [git, rev_list, rest @ ..] if git == "git" && rev_list == "rev-list" => rest
                 .iter()
@@ -122,6 +118,27 @@ pub(in super::super::super) fn plain_rev_list(body: &str) -> bool {
         })
 }
 
+/// Whether a `body` that [`prints_count`] prints one count and no more: no
+/// count per side, and no `awk` that prints for every line. The words are read
+/// with their quotes removed, so `--le'ft'-right` is `--left-right`.
+pub(in super::super::super) fn prints_one_count(body: &str) -> bool {
+    plain_rev_list(body)
+        && prints_count(body)
+        && stages(body).is_some_and(|stages| {
+            stages.iter().all(|stage| match stage.as_slice() {
+                [awk, program, ..] if awk == "awk" => program.trim_start().starts_with("END"),
+                _ => true,
+            })
+        })
+}
+
+/// The words of each stage of `body`, quotes removed; `None` when it holds
+/// anything but one pipeline of plain words: a list, a background job, a
+/// backslash, an expansion outside single quotes, an unclosed quote, or an
+/// unquoted glob, brace or a word-leading `~` or `=` the shell would expand
+/// into file names. A stage before the last may drop its errors with
+/// `2>/dev/null` or pass them on with `2>&1`: the last stage still prints
+/// the value, and only its own output.
 fn stages(body: &str) -> Option<Vec<Vec<String>>> {
     if body.contains('\0') {
         return None;

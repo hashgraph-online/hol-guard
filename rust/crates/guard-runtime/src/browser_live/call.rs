@@ -5,7 +5,7 @@ use std::sync::mpsc::{sync_channel, SyncSender};
 use std::sync::OnceLock;
 
 use guard_command::browser_first_party_drivers::{
-    first_party_server_driver, BROWSERBASE_DRIVER_ID,
+    first_party_cloud_provider, first_party_server_driver,
 };
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 use serde_json::{json, Map, Value};
@@ -37,32 +37,153 @@ const MAX_WAITING: usize = 1024;
 enum Record {
     Seen(Call),
     Acted(Call),
+    #[cfg(test)]
+    Barrier(SyncSender<()>),
 }
+
+/// Test-only observer on the producing thread, before a matching record reaches the queue.
+/// A synthetic fixture consumes its own record to avoid leaving a worker on a removed home.
+#[cfg(test)]
+mod test_enqueue {
+    use std::cell::RefCell;
+    use std::path::PathBuf;
+
+    use super::Record;
+
+    type Observer = (PathBuf, Box<dyn FnOnce(bool)>);
+
+    thread_local! {
+        static OBSERVER: RefCell<Option<Observer>> = const { RefCell::new(None) };
+    }
+
+    pub(super) fn intercept(record: &Record) -> bool {
+        let (call, acted) = match record {
+            Record::Seen(call) => (call, false),
+            Record::Acted(call) => (call, true),
+            Record::Barrier(_) => return false,
+        };
+        let observer = OBSERVER.with(|slot| {
+            let matches = slot
+                .borrow()
+                .as_ref()
+                .is_some_and(|(home, _)| home == &call.guard_home);
+            if matches {
+                slot.borrow_mut().take()
+            } else {
+                None
+            }
+        });
+        if let Some((_, observe)) = observer {
+            observe(acted);
+            true
+        } else {
+            false
+        }
+    }
+
+    pub(crate) fn observe_next<T>(
+        home: PathBuf,
+        observe: impl FnOnce(bool) + 'static,
+        run: impl FnOnce() -> T,
+    ) -> (T, bool) {
+        struct ClearObservation;
+
+        impl Drop for ClearObservation {
+            fn drop(&mut self) {
+                OBSERVER.with(|slot| {
+                    let _ = slot.borrow_mut().take();
+                });
+            }
+        }
+
+        OBSERVER.with(|slot| {
+            assert!(slot.borrow().is_none(), "nested browser strip observer");
+            *slot.borrow_mut() = Some((home, Box::new(observe)));
+        });
+        let _clear = ClearObservation;
+        let result = run();
+        let observed = OBSERVER.with(|slot| slot.borrow().is_none());
+        (result, observed)
+    }
+}
+
+#[cfg(test)]
+pub(crate) use test_enqueue::observe_next as observe_next_enqueue_for_test;
 
 /// Hands `record` to the one thread that writes them, so a session's steps are listed in the order
 /// Guard let them through.
 fn record_soon(record: Record) {
-    static RECORDER: OnceLock<SyncSender<Record>> = OnceLock::new();
-    let recorder = RECORDER.get_or_init(|| {
+    #[cfg(test)]
+    if test_enqueue::intercept(&record) {
+        return;
+    }
+    let _ = recorder().try_send(record);
+}
+
+static RECORDER: OnceLock<SyncSender<Record>> = OnceLock::new();
+
+fn recorder() -> &'static SyncSender<Record> {
+    RECORDER.get_or_init(|| {
         let (sender, records) = sync_channel(MAX_WAITING);
         let _ = std::thread::Builder::new()
             .name("guard-browser-strip".to_owned())
             .spawn(move || records.iter().for_each(|record: Record| record.write()));
         sender
-    });
-    let _ = recorder.try_send(record);
+    })
+}
+
+/// Wait for records already enqueued before removing their synthetic test home.
+/// The same FIFO consumer processes the barrier only after earlier stores have
+/// been closed. Production never waits for this best-effort recorder.
+#[cfg(test)]
+pub(crate) fn flush_records_for_test() {
+    use std::sync::mpsc::TrySendError;
+    use std::time::{Duration, Instant};
+
+    let Some(recorder) = RECORDER.get() else {
+        return;
+    };
+    let (done, received) = sync_channel(1);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut barrier = Record::Barrier(done);
+    loop {
+        match recorder.try_send(barrier) {
+            Ok(()) => break,
+            Err(TrySendError::Full(record)) => {
+                assert!(
+                    Instant::now() < deadline,
+                    "browser recorder queue did not drain"
+                );
+                barrier = record;
+                std::thread::yield_now();
+            }
+            Err(TrySendError::Disconnected(_)) => panic!("browser recorder disconnected"),
+        }
+    }
+    received
+        .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+        .expect("browser recorder did not finish queued fixture rows");
 }
 
 impl Record {
     fn write(self) {
         let now = super::now_unix();
-        let (Self::Seen(call) | Self::Acted(call)) = &self;
+        let call = match &self {
+            Self::Seen(call) | Self::Acted(call) => call,
+            #[cfg(test)]
+            Self::Barrier(done) => {
+                let _ = done.try_send(());
+                return;
+            }
+        };
         let Some(store) = super::open(&call.guard_home) else {
             return;
         };
         let _ = match &self {
             Self::Seen(call) => call.seen(&store.connection, now),
             Self::Acted(call) => call.acted_in(&store.connection, now),
+            #[cfg(test)]
+            Self::Barrier(_) => unreachable!("barrier already handled"),
         };
     }
 }
@@ -118,19 +239,19 @@ impl Call {
             "site": site,
         }))
         .ok()?;
-        let hosted = named("mcp_server_name").and_then(first_party_server_driver)
-            == Some(BROWSERBASE_DRIVER_ID);
-        let browser = if hosted {
-            "provider"
-        } else {
-            named("profile_mode").unwrap_or("unknown")
+        let provider = named("mcp_server_name")
+            .and_then(first_party_server_driver)
+            .and_then(first_party_cloud_provider);
+        let browser = match provider {
+            Some(provider) => format!("{}{provider}", strip::PROVIDER_PREFIX),
+            None => named("profile_mode").unwrap_or("unknown").to_owned(),
         };
         Some(Self {
             guard_home: guard_home.to_owned(),
             key,
             harness: harness.to_owned(),
             route,
-            browser: browser.to_owned(),
+            browser,
             site,
             verb: verb(intent),
             digest: guard_policy_snapshot::digest_bytes(&bytes),

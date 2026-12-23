@@ -6,7 +6,7 @@ from typing import cast
 
 import pytest
 
-from codex_plugin_scanner.guard.runtime.command_activity_contract import (
+from scripts.ci.command_activity_oracle import (
     COMMAND_ACTIVITY_FIELDS,
     COMMAND_ACTIVITY_MATCH_FIELDS,
     CorrelationKind,
