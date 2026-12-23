@@ -2211,7 +2211,7 @@ impl RuntimeRunnerApi for ResidentRuntimeRunner {
                 message: m,
                 retryable: false,
             },
-            EvalError::Validation(m) => LocalSupplyChainError::NotAvailable {
+            EvalError::Validation(m) | EvalError::HttpStatus(429, m) => LocalSupplyChainError::NotAvailable {
                 message: m,
                 retryable: true,
             },

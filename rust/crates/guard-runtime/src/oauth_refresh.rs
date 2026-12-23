@@ -353,7 +353,7 @@ pub(crate) fn refresh_oauth_access_token(
             ))
         }
         circuit::Check::RateLimited { wait_seconds } => {
-            return Err(EvalError::Validation(format!(
+            return Err(EvalError::HttpStatus(429, format!(
                 "Guard Cloud rate-limited the token refresh; retry in {wait_seconds}s."
             )))
         }
@@ -451,7 +451,7 @@ pub(crate) fn refresh_oauth_access_token(
                     rate_limit_seconds(header.as_deref(), retry_after),
                     now_timestamp(),
                 );
-                return Err(EvalError::Validation(format!(
+                return Err(EvalError::HttpStatus(429, format!(
                     "Guard Cloud rate-limited the token refresh; retry in {retry_after:.0}s."
                 )));
             }
