@@ -39,9 +39,81 @@ enum Record {
     Acted(Call),
 }
 
+/// Test-only observer on the producing thread, before a matching record reaches the queue.
+/// A synthetic fixture consumes its own record to avoid leaving a worker on a removed home.
+#[cfg(test)]
+mod test_enqueue {
+    use std::cell::RefCell;
+    use std::path::PathBuf;
+
+    use super::Record;
+
+    type Observer = (PathBuf, Box<dyn FnOnce(bool)>);
+
+    thread_local! {
+        static OBSERVER: RefCell<Option<Observer>> = const { RefCell::new(None) };
+    }
+
+    pub(super) fn intercept(record: &Record) -> bool {
+        let (call, acted) = match record {
+            Record::Seen(call) => (call, false),
+            Record::Acted(call) => (call, true),
+        };
+        let observer = OBSERVER.with(|slot| {
+            let matches = slot
+                .borrow()
+                .as_ref()
+                .is_some_and(|(home, _)| home == &call.guard_home);
+            if matches {
+                slot.borrow_mut().take()
+            } else {
+                None
+            }
+        });
+        if let Some((_, observe)) = observer {
+            observe(acted);
+            true
+        } else {
+            false
+        }
+    }
+
+    pub(crate) fn observe_next<T>(
+        home: PathBuf,
+        observe: impl FnOnce(bool) + 'static,
+        run: impl FnOnce() -> T,
+    ) -> (T, bool) {
+        struct ClearObservation;
+
+        impl Drop for ClearObservation {
+            fn drop(&mut self) {
+                OBSERVER.with(|slot| {
+                    let _ = slot.borrow_mut().take();
+                });
+            }
+        }
+
+        OBSERVER.with(|slot| {
+            assert!(slot.borrow().is_none(), "nested browser strip observer");
+            *slot.borrow_mut() = Some((home, Box::new(observe)));
+        });
+        let _clear = ClearObservation;
+        let result = run();
+        let observed = OBSERVER.with(|slot| slot.borrow().is_none());
+        (result, observed)
+    }
+}
+
+#[cfg(test)]
+pub(crate) use test_enqueue::observe_next as observe_next_enqueue_for_test;
+
 /// Hands `record` to the one thread that writes them, so a session's steps are listed in the order
 /// Guard let them through.
 fn record_soon(record: Record) {
+    #[cfg(test)]
+    if test_enqueue::intercept(&record) {
+        return;
+    }
     static RECORDER: OnceLock<SyncSender<Record>> = OnceLock::new();
     let recorder = RECORDER.get_or_init(|| {
         let (sender, records) = sync_channel(MAX_WAITING);
