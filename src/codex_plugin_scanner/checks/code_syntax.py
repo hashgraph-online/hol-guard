@@ -29,6 +29,10 @@ _CONDITION_WORDS = frozenset({"if", "while", "for", "with"})
 _LINE_ENDS = "\n\r\u2028\u2029"
 _WORD_RE = re.compile(r"[^\W]+(?:[$#]+[^\W]*)*|[$#]+[^\W]*(?:[$#]+[^\W]*)*")
 
+# ``1.`` is a whole number, so its dot does not lead to a member name.
+_NUMBER_RE = re.compile(r"0[xXbBoO]\w+|[0-9][0-9_]*(?:\.[0-9_]*)?(?:[eE][+-]?[0-9][0-9_]*)?n?", re.ASCII)
+_CLOSES = {")": frozenset({"(", "condition", "unsure"}), "]": frozenset({"["}), "}": frozenset({"{"})}
+
 
 class PythonCalls(NamedTuple):
     direct_eval: bool
@@ -203,18 +207,25 @@ class _ScriptReader:
     def _bracket(self, index: int) -> int | None:
         character = self.content[index]
         if character in "([{":
-            condition = character == "(" and self.word in _CONDITION_WORDS
-            unsure = character == "(" and self.word in _UNSURE_WORDS
-            self.open.append("condition" if condition else "unsure" if unsure else character)
+            opening = character
+            if character == "(" and self.word in _CONDITION_WORDS:
+                opening = "condition"
+            elif character == "(" and self.word in _UNSURE_WORDS:
+                opening = "unsure"
+            self.open.append(opening)
             self.before = "operator"
         else:
             opened = self.open.pop() if self.open else ""
             if character == "}" and opened == "template":
                 return self._template(index + 1)
-            expected = {")": {"(", "condition", "unsure"}, "]": {"["}, "}": {"{"}}[character]
-            if opened not in expected:
+            if opened not in _CLOSES[character]:
                 return None
-            self.before = "operator" if opened == "condition" else "unsure" if opened in {"unsure", "{"} else "value"
+            if opened == "condition":
+                self.before = "operator"
+            elif opened in {"unsure", "{"}:
+                self.before = "unsure"
+            else:
+                self.before = "value"
         self.word = ""
         return index + 1
 
@@ -228,6 +239,9 @@ class _ScriptReader:
         else:
             self.before = "operator" if match[0] in _REGEX_AFTER_WORDS else "value"
         return match.end()
+
+    def _number(self, match: re.Match[str]) -> int | None:
+        return None if _WORD_RE.match(self.content, match.end()) else self._literal(match.end())
 
     def _step(self, index: int) -> int | None:
         character = self.content[index]
@@ -243,6 +257,8 @@ class _ScriptReader:
             return self._bracket(index)
         if character == "\\":
             return None
+        if self.word != "." and (match := _NUMBER_RE.match(self.content, index)):
+            return self._number(match)
         if match := _WORD_RE.match(self.content, index):
             return self._name(match)
         if self.content[index : index + 2] in {"++", "--"}:

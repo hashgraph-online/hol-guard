@@ -226,3 +226,35 @@ def test_a_long_list_naming_self_is_read_quickly(tmp_path: Path) -> None:
 
 def test_every_closing_comment_spelling_keeps_the_text_check() -> None:
     assert script_without_comments("const a = 1; --!> eval(a)\n") is None
+
+
+@pytest.mark.parametrize(
+    "source",
+    (
+        'const n = 1. / /"/.source.length; const s = "//"; eval(payload);\n',
+        'const n = 1. in /"/; const s = "//"; eval(payload);\n',
+        "const n = 017.in / 2; eval(payload);\n",
+        "const n = 1.5e+3 / 2 / 0x1f / 1_000n; eval(payload); // done\n",
+    ),
+)
+def test_numbers_do_not_hide_a_call(tmp_path: Path, source: str) -> None:
+    assert _eval_found(tmp_path, "plugin.js", source)
+
+
+def test_a_comment_after_numbers_is_quiet(tmp_path: Path) -> None:
+    source = "const n = 1. / 2 / .5 / list[0].size / 1e3; // eval(payload)\n"
+    assert not _eval_found(tmp_path, "plugin.js", source)
+
+
+@pytest.mark.parametrize(
+    ("argument", "found"),
+    (
+        ('"git " + "log " + name', True),
+        ("\"git \" +\n  'log ' + (name)", True),
+        ('"git " + "log " + "--oneline"', False),
+        ('"git log"', False),
+    ),
+)
+def test_a_joined_command_counts_only_with_a_value(tmp_path: Path, argument: str, found: bool) -> None:
+    source = f"const {{ exec }} = require('child_process');\nexec({argument});\n"
+    assert _shell_found(tmp_path, "plugin.js", source) is found

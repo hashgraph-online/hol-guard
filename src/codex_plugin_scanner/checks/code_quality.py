@@ -59,7 +59,8 @@ SHELL_RECEIVER_PATTERN = (
     r"require\s*\(\s*['\"](?:node:)?child_process['\"]\s*\))"
 )
 # ``"git log " + name`` builds the same command as a template does.
-JOINED_TEXT_PATTERN = r"""(?:"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')\s*\+\s*[A-Za-z_$(]"""
+QUOTED_TEXT_PATTERN = r"""(?:"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')"""
+JOINED_TEXT_PATTERN = rf"(?:{QUOTED_TEXT_PATTERN}\s*\+\s*)+[A-Za-z_$(]"
 BUILT_TEXT_PATTERN = rf"(?:{INTERPOLATED_TEMPLATE_PATTERN}|{JOINED_TEXT_PATTERN})"
 DIRECT_SHELL_TEMPLATE_RE = re.compile(
     rf"(?<![\w.]){SHELL_CALL_PATTERN}\s*\(\s*{BUILT_TEXT_PATTERN}",
