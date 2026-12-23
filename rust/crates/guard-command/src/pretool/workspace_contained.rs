@@ -53,6 +53,8 @@ pub(crate) mod entry;
 pub(crate) mod environment_reads;
 #[path = "workspace_contained_find_delete.rs"]
 mod find_delete;
+#[path = "workspace_contained_fixed.rs"]
+mod fixed;
 #[path = "workspace_contained_git.rs"]
 mod git_metadata;
 #[path = "workspace_contained_home_cd.rs"]
@@ -252,9 +254,7 @@ pub(crate) fn command_shape(
         return None;
     }
     let linked = super::worktree_writes::linked_worktree_common_dir(workspace).is_some();
-    let temp_fixed = !reach::rebinds_private_temp(&model.normalized_text);
-    // `~` is the private home the launcher seeds only while nothing rebinds it.
-    let home_fixed = !model.normalized_text.contains("HOME");
+    let fixed = fixed::Fixed::of(&model.normalized_text);
     // How far under the workspace root each segment's shell stands, so a
     // relative path may spend that many parent steps and stay inside.
     let below = cwd::depths(model, workspace);
@@ -342,14 +342,13 @@ pub(crate) fn command_shape(
                 &status::spelled(model, index),
                 name,
                 workspace,
-                temp_fixed,
-                home_fixed,
+                fixed,
                 &accounted,
                 below.get(index).copied().unwrap_or(0),
             )
             || (moves
                 && !matches!(segment.arguments.as_slice(),
-                    [target] if cd::bounded(target, workspace, temp_fixed)
+                    [target] if cd::bounded(target, workspace, fixed.temp)
                         || (walked_inside && cd::walked(target))))
         {
             return None;

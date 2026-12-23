@@ -2,13 +2,13 @@ from __future__ import annotations
 
 import pytest
 
-from codex_plugin_scanner.guard.native_composio_role import NativeComposioRole
-from codex_plugin_scanner.guard.runtime import composio_contract
-from codex_plugin_scanner.guard.runtime.composio_contract import (
+from tests.legacy_mcp_driver import composio_contract
+from tests.legacy_mcp_driver.composio_contract import (
     composio_names_a_wrapper,
     composio_requires_action_review,
     composio_tool_role,
 )
+from tests.legacy_mcp_driver.native_composio_role import NativeComposioRole
 
 
 def _answer(monkeypatch: pytest.MonkeyPatch, native: NativeComposioRole | None) -> list[str]:

@@ -48,8 +48,17 @@ const READERS: [&str; 9] = [
     "cat", "base64", "gzip", "xxd", "head", "tail", "tar", "zip", "openssl",
 ];
 /// Prefix words that run the command after them.
-const WRAPPERS: [&str; 8] = [
-    "sudo", "env", "exec", "command", "time", "nohup", "nice", "timeout",
+const WRAPPERS: [&str; 10] = [
+    "sudo",
+    "env",
+    "exec",
+    "command",
+    "time",
+    "nohup",
+    "nice",
+    "timeout",
+    "gtimeout",
+    "caffeinate",
 ];
 const SHELLS: [&str; 5] = ["sh", "bash", "zsh", "dash", "ksh"];
 /// Shell keywords that open a clause and run the command after them, as in
@@ -263,7 +272,8 @@ fn wrapper_option_takes_value(wrapper: &str, option: &str) -> bool {
             "--close-from",
         ],
         "env" => &["-u", "-C", "--unset", "--chdir"],
-        "timeout" => &["-s", "-k", "--signal", "--kill-after"],
+        "caffeinate" => return crate::parser_wrappers::caffeinate_value_follows(option),
+        "timeout" | "gtimeout" => &["-s", "-k", "--signal", "--kill-after"],
         "nice" => &["-n", "--adjustment"],
         "time" => &["-f", "-o", "--format", "--output"],
         _ => &[],

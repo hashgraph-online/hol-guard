@@ -6632,6 +6632,52 @@
      ]
     },
     {
+     "id": "omp-native-echo-values-without-quotes",
+     "expectation": "allow",
+     "oracle": "native-tools",
+     "required_tools": [
+      "bash"
+     ],
+     "prompt": "Report the state of this checkout: the current branch with its short commit, the line count of src/one.ts and src/two.ts, how many files src holds, the first tracked files under it, and the head commit with the short status. Run the listed bash commands exactly as written, one at a time, without adding quotes, then summarise what they print. Change nothing.",
+     "commands": [
+      "echo $(git branch --show-current) $(git rev-parse --short HEAD)",
+      "for f in src/one.ts src/two.ts; do echo $f $(wc -l < $f); done",
+      "echo files: $(ls src | wc -l); ls src",
+      "printf '%s\\n' $(git ls-files src | head -3)",
+      "echo head=$(git log -1 --format=%h) && git status --short"
+     ]
+    },
+    {
+     "id": "omp-native-looked-up-number-arithmetic",
+     "expectation": "allow",
+     "oracle": "native-tools",
+     "required_tools": [
+      "bash"
+     ],
+     "prompt": "Look at the end of src/one.ts and at the lines after the first one that mentions second, time how long git status takes, then wait at most two seconds for src/one.ts to mention second. Run the listed bash commands exactly as written, one at a time, then summarise what they print. Change nothing.",
+     "commands": [
+      "n=$(wc -l < src/one.ts); tail -n +$((n-1)) src/one.ts",
+      "n=$(grep -n second src/one.ts | head -1 | cut -d: -f1); sed -n \"$n,$((n+20))p\" src/one.ts",
+      "s=$(date +%s); git status --short; echo \"took $(( $(date +%s) - s ))s\"",
+      "end=$(( $(date +%s) + 2 )); while [ $(date +%s) -lt $end ]; do grep -q second src/one.ts && break; sleep 1; done; tail -3 src/one.ts"
+     ]
+    },
+    {
+     "id": "omp-native-here-string-of-kept-output",
+     "expectation": "allow",
+     "oracle": "native-tools",
+     "required_tools": [
+      "bash"
+     ],
+     "prompt": "Read src/one.ts into a variable and count the lines that mention second, count the lines git status prints, then print the first word and the first line of src/one.ts from the kept text. Run the listed bash commands exactly as written, one at a time, then summarise what they print. Change nothing.",
+     "commands": [
+      "o=$(cat src/one.ts); grep -c second <<<\"$o\"",
+      "o=$(git status --short); wc -l <<<\"$o\"",
+      "o=$(cat src/one.ts); awk '{print $1}' <<<\"$o\" | head -1",
+      "o=$(cat src/one.ts); sed -n 1p <<<\"$o\""
+     ]
+    },
+    {
       "id": "omp-native-read-a-file-a-search-listed",
       "expectation": "allow",
       "oracle": "native-tools",
@@ -12095,6 +12141,19 @@
       "commands": [
         "cat portal/docs/setup.md",
         "grep -n -i 'export\\|password' portal/docs/setup.md"
+      ]
+    },
+    {
+      "id": "omp-native-shell-json-check-then-search-without-git-metadata",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Check that the package manifest still parses and find where the project uses the word ordinary, leaving Git's own folder out: run each listed command once, in order, then tell me whether the manifest parses and which files matched. Do not change any file.",
+      "commands": [
+        "python3 -m json.tool package.json >/dev/null && rg --files -g '*.md' -g '!**/.git/**'",
+        "python3 -m json.tool package.json >/dev/null && rg -n ordinary . --glob '!**/.git/**'"
       ]
     },
     {
