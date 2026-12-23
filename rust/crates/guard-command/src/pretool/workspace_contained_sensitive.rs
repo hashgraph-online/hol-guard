@@ -161,7 +161,10 @@ pub(super) fn workspace_holds_no_readable_credential_file(workspace: &Path) -> b
                 return false;
             };
             entries += 1;
-            if entries > MAX_ENTRIES || started.elapsed() > WALK_BUDGET {
+            if entries > MAX_ENTRIES
+                || started.elapsed() > WALK_BUDGET
+                || super::entry::budget::spent()
+            {
                 return false;
             }
             let path = entry.path();
