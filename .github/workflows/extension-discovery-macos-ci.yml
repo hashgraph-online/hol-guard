@@ -212,6 +212,10 @@ jobs:
           HOL_GUARD_MCP_RUNTIME_KIND=current HOL_GUARD_NATIVE_BINARY="$current_runtime" "$installed" -m pytest -q tests/test_installed_policy_projection.py --tb=short
           HOL_GUARD_MCP_RUNTIME_KIND=previous HOL_GUARD_NATIVE_BINARY="$previous_runtime" "$installed" -m pytest -q tests/test_installed_mcp_retirement.py::test_installed_mcp_relay_uses_real_native_decisions --tb=short
           HOL_GUARD_MCP_RUNTIME_KIND=previous HOL_GUARD_NATIVE_BINARY="$previous_runtime" "$installed" -m pytest -q tests/test_installed_policy_projection.py --tb=short
+          HOL_GUARD_NATIVE=force HOL_GUARD_MCP_RUNTIME_KIND=current HOL_GUARD_NATIVE_BINARY="$current_runtime" \
+            "$installed" -m pytest -q tests/test_installed_extension_control_prepare.py --tb=short
+          HOL_GUARD_NATIVE=force HOL_GUARD_MCP_RUNTIME_KIND=previous HOL_GUARD_NATIVE_BINARY="$previous_runtime" \
+            "$installed" -m pytest -q tests/test_installed_extension_control_prepare.py --tb=short
       - name: Prove installed macOS current local CLI history replay
         shell: bash
         env:
@@ -252,10 +256,6 @@ jobs:
           export HOL_GUARD_HISTORY_EXPECTED_BINARY="$runtime"
           export HOL_GUARD_NATIVE_BINARY="$runtime"
           "$installed" -m pytest -q tests/test_installed_local_cli_history_replay.py --tb=short
-          HOL_GUARD_NATIVE=force HOL_GUARD_MCP_RUNTIME_KIND=current HOL_GUARD_NATIVE_BINARY="$current_runtime" \
-            "$installed" -m pytest -q tests/test_installed_extension_control_prepare.py --tb=short
-          HOL_GUARD_NATIVE=force HOL_GUARD_MCP_RUNTIME_KIND=previous HOL_GUARD_NATIVE_BINARY="$previous_runtime" \
-            "$installed" -m pytest -q tests/test_installed_extension_control_prepare.py --tb=short
       - name: Prove installed macOS current daemon lifecycle scenario retirement
         shell: bash
         env:
