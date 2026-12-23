@@ -44,7 +44,9 @@ pub(crate) fn plan(connection: &Connection, args: &Args<'_>) -> StoreResult<Valu
         &[],
     )?
     .and_then(|row| row.get("width").and_then(Value::as_i64))
-    .ok_or(StoreError::Invalid("native_guard_store_local_cli_history_invalid"))?;
+    .ok_or(StoreError::Invalid(
+        "native_guard_store_local_cli_history_invalid",
+    ))?;
     if !(0..MAX_READ_BYTES).contains(&width) {
         return Ok(compatibility());
     }
@@ -103,7 +105,10 @@ pub(crate) fn plan(connection: &Connection, args: &Args<'_>) -> StoreResult<Valu
         let Some(instant) = parse_utc(&Value::from(stamp)) else {
             continue;
         };
-        if latest.get(&key).is_none_or(|(current, _)| instant > *current) {
+        if latest
+            .get(&key)
+            .is_none_or(|(current, _)| instant > *current)
+        {
             latest.insert(key, (instant, stamp));
         }
     }
@@ -120,7 +125,8 @@ pub(crate) fn plan(connection: &Connection, args: &Args<'_>) -> StoreResult<Valu
     let reply = json!({"compatibility_required": false, "commands": commands});
     if serde_json::to_vec(&reply)
         .map_err(|_| StoreError::Invalid("native_guard_store_local_cli_history_invalid"))?
-        .len() >= PAGE_BYTES
+        .len()
+        >= PAGE_BYTES
     {
         return Ok(compatibility());
     }
@@ -183,10 +189,38 @@ mod tests {
             Some("2026-01-01T01:00:00+02:00"),
             "bad",
         );
-        add(&conn, "y", "tool:provider", w, Some("2026-01-01T00:30:00Z"), "bad");
-        add(&conn, "x", "custom read", w, Some("2026-01-01T00:00:00Z"), "bad");
-        add(&conn, "w", "other read", w, Some("2026-01-01T00:00:00Z"), "bad");
-        add(&conn, "v", "custom read", w, Some("2026-01-01T00:00:00+00:00"), "bad");
+        add(
+            &conn,
+            "y",
+            "tool:provider",
+            w,
+            Some("2026-01-01T00:30:00Z"),
+            "bad",
+        );
+        add(
+            &conn,
+            "x",
+            "custom read",
+            w,
+            Some("2026-01-01T00:00:00Z"),
+            "bad",
+        );
+        add(
+            &conn,
+            "w",
+            "other read",
+            w,
+            Some("2026-01-01T00:00:00Z"),
+            "bad",
+        );
+        add(
+            &conn,
+            "v",
+            "custom read",
+            w,
+            Some("2026-01-01T00:00:00+00:00"),
+            "bad",
+        );
         add(&conn, "u", "fallback", w, Some(""), "2025-12-31");
         add(&conn, "t", "missing", w, None, "invalid");
         let expected = json!({"compatibility_required": false, "commands": [
@@ -211,7 +245,14 @@ mod tests {
             } else {
                 "tool:filtered".to_owned()
             };
-            add(&conn, &format!("{n:04}"), &command, w, Some("2026-01-01"), "bad");
+            add(
+                &conn,
+                &format!("{n:04}"),
+                &command,
+                w,
+                Some("2026-01-01"),
+                "bad",
+            );
         }
         let result = call(&conn, true);
         let rows = result["commands"].as_array().unwrap();
@@ -231,11 +272,7 @@ mod tests {
     #[test]
     fn aliases_and_oversized_history_explicitly_use_legacy() {
         let conn = setup();
-        let alias = if cfg!(windows) {
-            r"C:\w\.\x"
-        } else {
-            "/w/./x"
-        };
+        let alias = if cfg!(windows) { r"C:\w\.\x" } else { "/w/./x" };
         add(&conn, "a", "custom", alias, None, "2026-01-01");
         assert_eq!(call(&conn, true), compatibility());
         conn.execute("delete from approval_requests", []).unwrap();
