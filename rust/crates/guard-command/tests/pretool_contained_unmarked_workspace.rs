@@ -58,7 +58,7 @@ fn folder_of_checkouts(label: &str) -> (PathBuf, fixture::FixtureCleanup) {
 }
 
 fn outcome(home: &Path, cwd: &Path, command: &str) -> (String, String) {
-    // Admitted Node and Python stand-ins, so the result measures the route
+    // An admitted Node stand-in and the system's Python, so the result measures the route
     // and not where the host happens to install its runtimes.
     let result = fixture::evaluate_with_node_and_python(
         "claude-code",
@@ -106,5 +106,28 @@ fn evaluation_in_the_checkout_still_runs_contained() {
             ("sandbox-required".to_owned(), reason.to_owned()),
             "{command}"
         );
+    }
+}
+
+/// The read-only Python profile would refuse this interpreter at launch, after
+/// the call was already routed there, so the call is not sent to it.
+#[test]
+fn a_python_the_profile_cannot_start_is_not_routed_to_it() {
+    if !contained_host() {
+        return;
+    }
+    let (root, _cleanup) = folder_of_checkouts("managed");
+    let checkout = root.join("code/calc-kit");
+    for (command, reason) in RUNS.iter().filter(|(run, _)| run.starts_with("python3")) {
+        let result = fixture::evaluate_with_managed_python(
+            "claude-code",
+            "PreToolUse",
+            &json!({"tool_name":"Bash","tool_input":{"command":command}}),
+            Some(&fixture::local_admin_controls(Vec::new())),
+            &root,
+            checkout.to_str(),
+        );
+        assert_ne!(result.reason_code, *reason, "{command}");
+        assert_ne!(result.minimum_action, "allow", "{command}");
     }
 }

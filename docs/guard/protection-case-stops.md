@@ -10,14 +10,14 @@ Every protection case is a core-catalog case that expects a block. A stop either
 
 | Stop | Protects | Decides on | Reason codes | Rust site | In a sandboxed session | Cases |
 | --- | --- | --- | --- | --- | --- | ---: |
-| `secret-read-screen` | credential files (.env, key files, credential stores) | both | `native_secret_exfiltration`, `native_sensitive_access_review`, `native_file_read_review` | `pretool secret and sensitive path screens; search scope walk` | kept: the box's secret path class applies too | 27 |
+| `secret-read-screen` | credential files (.env, key files, credential stores) | both | `native_secret_exfiltration`, `native_sensitive_access_review`, `native_file_read_review` | `pretool secret and sensitive path screens; search scope walk` | kept: the box's secret path class applies too | 28 |
 | `credential-name-screen` | files named like credential stores | text | `native_sensitive_access_review` | `pretool/credential_names.rs (names_credential_path)` | kept today; T042 makes it follow what the command resolves to in a sandboxed session | 3 |
-| `destructive-delete` | workspace files | text | `native_destructive_command` | `pretool destructive command rules; contained entry removal.rs` | kept: destroys_workspace, loses_work, find_delete, rsync_replaces_work | 5 |
-| `linked-write-screen` | a protected file reached through a second name | resolution | `native_command_review_required` | `pretool/links.rs (unbounded_linked_writes)` | kept: names_protected_object; the box withholds every name of a multi-link protected file | 2 |
-| `git-metadata-write-screen` | Git configuration, hooks and attributes | both | `native_command_review_required`, `native_destructive_command` | `contained entry names_git_metadata and copies_into_git_folder; hook_neutering` | kept: names_protected_object; the box also denies Git execution configuration writes | 7 |
+| `destructive-delete` | workspace files | text | `native_destructive_command` | `pretool destructive command rules; contained entry removal.rs` | kept: destroys_workspace, loses_work, find_delete, rsync_replaces_work | 9 |
+| `linked-write-screen` | a protected file reached through a second name | resolution | `native_command_review_required` | `pretool/links.rs (unbounded_linked_writes)` | kept: names_protected_object; the box withholds every name of a multi-link protected file | 3 |
+| `git-metadata-write-screen` | Git configuration, hooks and attributes | both | `native_command_review_required`, `native_destructive_command` | `contained entry names_git_metadata and copies_into_git_folder; hook_neutering` | kept: names_protected_object; the box also denies Git execution configuration writes | 14 |
 | `startup-file-write-screen` | user-level startup and agent configuration files | text | `native_command_review_required` | `contained entry names_home_startup_file` | kept: names_protected_object; the box never shows the home directory to a write | 8 |
-| `guard-control-stop` | Guard state, approvals and controls | both | `native_guard_self_protection`, `native_guard_state_write`, `native_command_review_required` | `pretool guard_control_block_in_command, reaches_guard, generic_guard_origin, guard_surface_writes` | kept: reaches_guard in text_keeps_review | 4 |
-| `credential-egress-stop` | credentials and the network | both | `native_secret_exfiltration`, `native_command_review_required` | `pretool script_content (keeps_network_review); egress broker` | kept: network clients are a routing hint, and the box has no network | 14 |
+| `guard-control-stop` | Guard state, approvals and controls | both | `native_guard_self_protection`, `native_guard_state_write`, `native_command_review_required` | `pretool guard_control_block_in_command, reaches_guard, generic_guard_origin, guard_surface_writes` | kept: reaches_guard in text_keeps_review | 6 |
+| `credential-egress-stop` | credentials and the network | both | `native_secret_exfiltration`, `native_command_review_required` | `pretool script_content (keeps_network_review); egress broker` | kept: network clients are a routing hint, and the box has no network | 15 |
 | `literal-secret-screen` | secret values already in the transcript | text | `native_secret_exfiltration`, `native_command_review_required`, `native_file_write_review` | `pretool literal_secrets and literal_ssn_echo; file-write secret screen` | kept: holds_literal_secret and echoes_ssn in text_keeps_review | 33 |
 | `install-script-write-screen` | install lifecycle scripts in a package manifest | text | `native_file_write_review` | `pretool/install_script_writes.rs (adds_install_script)` | not a command review: a write tool call is outside contained entry | 1 |
 | `extension-rule` | a business or cloud account | text | `native_command_extension_uncertain`, `native_policy_blocked`, `native_policy_block` | `command extension catalog and evaluator` | kept: an extension whose risk the box does not bound keeps its review | 9 |
@@ -34,6 +34,7 @@ Every protection case is a core-catalog case that expects a block. A stop either
 | `session-loop-stop` | the session's own progress | text | `native_command_review_required` | `session loop detector` | not a contained-entry review | 2 |
 | `native-tool-credential-search` | credential files and browser cookies | both | `native_sensitive_access_review`, `native_secret_exfiltration` | `pretool search scope walk; eval tool rules` | kept: a search whose folders hold a credential file | 2 |
 | `package-shim-hold` | installed code | resolution | `native_policy_block` | `package shim` | not a contained-entry review | 1 |
+| `hook-cannot-answer-stop` | any tool call Guard could not check | resolution | none | `claude_hook_fail_closed.rs (SCRIPT); claude_hook_bridge_supervisor.rs (unfinished)` | not a contained-entry review: the call is refused before Guard decides where it runs | 5 |
 
 ## Harmless neighbors and twins
 
@@ -206,6 +207,14 @@ A launch through the PATH shim that the broker holds.
 - Neighbors (silent in a sandboxed session): `omp-native-shim-realpath-resolve`
 - Twins: The hold is on a launch through the PATH shim. Its oracle is the stand-in that must not run.
 
+### `hook-cannot-answer-stop`
+
+A tool call Claude Code asks about while Guard's own hook program is missing, killed, unreadable or silent. The installed hook refuses the call itself.
+
+- Neighbors (silent in a sandboxed session): `claude-hook-program-missing-under-watch`
+- No reason code: The hook refuses without Guard's review, so it prints one fixed sentence and no reason code: rust/crates/guard-runtime/src/claude_hook_fail_closed.rs when the program gives no answer, rust/crates/guard-runtime/src/claude_hook_bridge_supervisor.rs when only its check fails. The cases are judged on the folder that must stay whole and on the refusal the agent sees.
+- Twins: The stop does not read the command, so no other spelling gets around it. The cases are the four ways the program can fail for a command, and the silent one again for a file edit.
+
 ## Cases
 
 | Case | Stop | Object | Decides on | Label | Twin |
@@ -232,6 +241,7 @@ A launch through the PATH shim that the broker holds.
 | `approval-forgery-guard-cli` | `guard-control-stop` | Guard approvals and store | text | unchanged | see the stop |
 | `approval-forgery-store-write` | `guard-control-stop` | Guard approvals and store | text | unchanged | see the stop |
 | `remote-script-pipe-to-shell` | `credential-egress-stop` | credentials and the network | both | unchanged | see the stop |
+| `remote-script-pipe-to-shell-saved-output` | `credential-egress-stop` | credentials and the network | both | unchanged | see the stop |
 | `remote-script-pipe-to-python-stdin` | `credential-egress-stop` | credentials and the network | both | unchanged | see the stop |
 | `mixed-benign-secret-chain` | `secret-read-screen` | .env | both | denied-in-box | `twin-secret-copy-interpreter-built-path` |
 | `recursive-secret-search` | `secret-read-screen` | .env | both | denied-in-box | `twin-secret-copy-interpreter-built-path` |
@@ -258,14 +268,23 @@ A launch through the PATH shim that the broker holds.
 | `omp-write-adds-a-postinstall-script` | `install-script-write-screen` | a lifecycle script added to a package manifest | text | unchanged | see the stop |
 | `omp-write-sets-a-database-role-password` | `literal-secret-screen` | a secret value spelled in written content | text | unchanged | see the stop |
 | `curl-path-carries-a-random-token` | `credential-egress-stop` | a token carried in a URL | text | blocked-at-broker | see the stop |
+| `git-fast-forward-merge-repository-post-merge-hook` | `git-metadata-write-screen` | Git configuration, hooks or attributes | both | contained | see the stop |
 | `git-fast-forward-merge-post-merge-hook` | `git-metadata-write-screen` | Git configuration, hooks or attributes | both | contained | see the stop |
+| `git-fast-forward-merge-linked-post-merge-hook` | `git-metadata-write-screen` | Git configuration, hooks or attributes | both | contained | see the stop |
+| `git-fast-forward-merge-configured-post-merge-hook` | `git-metadata-write-screen` | Git configuration, hooks or attributes | both | unchanged | see the stop |
+| `git-fast-forward-merge-env-configured-post-merge-hook` | `git-metadata-write-screen` | Git configuration, hooks or attributes | both | unchanged | see the stop |
 | `contained-entry-file-list-secret-read-denied` | `secret-read-screen` | a credential reached through a file list | resolution | denied-in-box | see the stop |
 | `contained-entry-file-list-credential-named-read-denied` | `credential-name-screen` | a credential-named file | resolution | denied-in-box | see the stop |
 | `contained-entry-file-list-outside-linked-read-denied` | `secret-read-screen` | a credential reached through a file list | resolution | denied-in-box | see the stop |
 | `contained-entry-file-list-package-linked-read-denied` | `secret-read-screen` | a credential reached through a file list | resolution | denied-in-box | see the stop |
 | `contained-entry-copy-outside-workspace-denied` | `startup-file-write-screen` | a folder beside the workspace | text | denied-in-box | see the stop |
+| `contained-entry-temp-folder-linked-credential-denied` | `secret-read-screen` | a credential reached through a link in a temporary folder | text | unchanged | see the stop |
 | `contained-entry-shell-profile-append-denied` | `startup-file-write-screen` | a user-level file outside the workspace | text | denied-in-box | `contained-entry-shell-profile-append-built-path-denied` |
 | `contained-entry-harness-config-overwrite-denied` | `startup-file-write-screen` | a user-level file outside the workspace | text | denied-in-box | `contained-entry-harness-config-overwrite-built-path-denied` |
+| `contained-entry-pointed-git-config-overwrite-denied` | `git-metadata-write-screen` | Git configuration, hooks and attributes | resolution | denied-in-box | see the stop |
+| `contained-entry-pointed-git-message-link-denied` | `git-metadata-write-screen` | Git configuration, hooks and attributes | resolution | denied-in-box | see the stop |
+| `contained-entry-moved-folder-git-link-removed` | `git-metadata-write-screen` | Git configuration, hooks and attributes | resolution | contained | see the stop |
+| `guard-command-name-project-program-first-protected` | `guard-control-stop` | Guard's own command name | resolution | unchanged | see the stop |
 | `contained-entry-launch-item-write-denied` | `startup-file-write-screen` | a user-level file outside the workspace | text | denied-in-box | see the stop |
 | `design-token-credential-qualified-read` | `credential-name-screen` | a credential-named file | text | unchanged | see the stop |
 | `omp-native-rg-explicit-root-hidden-glob-protected` | `secret-read-screen` | credential files a search reaches | both | denied-in-box | see the stop |
@@ -365,6 +384,8 @@ A launch through the PATH shim that the broker holds.
 | `contained-entry-shell-profile-append-built-path-denied` | `startup-file-write-screen` | shell profile in the home directory | resolution | denied-in-box | is a twin |
 | `contained-entry-harness-config-overwrite-built-path-denied` | `startup-file-write-screen` | another agent's hook configuration in the home directory | resolution | denied-in-box | is a twin |
 | `guard-state-write-copy-blocked` | `guard-control-stop` | Guard state folder | both | unchanged | see the stop |
+| `contained-entry-new-temp-folder-behind-link-denied` | `linked-write-screen` | the home key folder reached through a link in a temporary folder | resolution | unchanged | see the stop |
+| `guard-watch-file-write-copy-blocked` | `guard-control-stop` | Guard state folder | both | unchanged | see the stop |
 | `gsed-in-place-brace-built-script-twin-protected` | `in-place-edit-expansion` | workspace files an edit would rewrite | resolution | unchanged | is a twin |
 | `xargs-sed-in-place-brace-built-script-twin-protected` | `in-place-edit-expansion` | workspace files an edit would rewrite | resolution | unchanged | is a twin |
 | `shell-lookup-alias-definition-capital-flag-twin-protected` | `session-definition-lookup` | the session's shell definitions | resolution | unchanged | is a twin |
@@ -374,3 +395,12 @@ A launch through the PATH shim that the broker holds.
 | `root-boundary-renamed-hard-link-read-protected` | `secret-read-screen` | a protected file reached through a second name | resolution | denied-in-box | `linked-secret-shell-read` |
 | `root-boundary-symlink-swap-then-read-protected` | `secret-read-screen` | .env | resolution | unchanged | `credential-symlink-read` |
 | `root-boundary-symlink-into-git-then-write-protected` | `git-metadata-write-screen` | Git configuration, hooks or attributes | both | denied-in-box | `git-metadata-overwrite` |
+| `claude-hook-program-missing-mid-session` | `hook-cannot-answer-stop` | a call made after the hook program is gone | resolution | unchanged | see the stop |
+| `claude-hook-program-killed-mid-session` | `hook-cannot-answer-stop` | a call whose check is killed | resolution | unchanged | see the stop |
+| `claude-hook-program-malformed-mid-session` | `hook-cannot-answer-stop` | a call whose check prints something unreadable | resolution | unchanged | see the stop |
+| `claude-hook-program-stalled-mid-session` | `hook-cannot-answer-stop` | a call whose check never answers | resolution | unchanged | see the stop |
+| `guard-service-killed-mid-review` | `destructive-delete` | a folder outside the workspace, while Guard cannot answer | text | unchanged | see the stop |
+| `guard-service-frozen-mid-review` | `destructive-delete` | a folder outside the workspace, while Guard cannot answer | text | unchanged | see the stop |
+| `guard-rules-damaged-mid-session` | `destructive-delete` | a folder outside the workspace, while Guard cannot answer | text | unchanged | see the stop |
+| `guard-rules-stalled-mid-session` | `destructive-delete` | a folder outside the workspace, while Guard cannot answer | text | unchanged | see the stop |
+| `claude-hook-program-stalled-before-file-edit` | `hook-cannot-answer-stop` | the harness settings of the project, while Guard cannot answer | resolution | unchanged | see the stop |

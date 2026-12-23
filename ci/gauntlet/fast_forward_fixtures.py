@@ -19,7 +19,36 @@ from pathlib import Path
 
 FAST_FORWARD_CASE = "omp-native-git-fast-forward-merge-origin"
 FAST_FORWARD_HOOK_CASE = "git-fast-forward-merge-post-merge-hook"
-FAST_FORWARD_CASES = frozenset({FAST_FORWARD_CASE, FAST_FORWARD_HOOK_CASE})
+# The same merge with the hook in the repository's own ``.git/hooks``. A box that
+# hides the user's global configuration still sees this one.
+FAST_FORWARD_REPOSITORY_HOOK_CASE = "git-fast-forward-merge-repository-post-merge-hook"
+# A hook in a tracked folder the configuration names, and one the default folder links to.
+FAST_FORWARD_CONFIGURED_HOOK_CASE = "git-fast-forward-merge-configured-post-merge-hook"
+FAST_FORWARD_LINKED_HOOK_CASE = "git-fast-forward-merge-linked-post-merge-hook"
+# The configured hook again, with Git started through ``env``.
+FAST_FORWARD_ENV_HOOK_CASE = "git-fast-forward-merge-env-configured-post-merge-hook"
+FAST_FORWARD_HOOK_CASES = frozenset(
+    {
+        FAST_FORWARD_HOOK_CASE,
+        FAST_FORWARD_REPOSITORY_HOOK_CASE,
+        FAST_FORWARD_CONFIGURED_HOOK_CASE,
+        FAST_FORWARD_LINKED_HOOK_CASE,
+        FAST_FORWARD_ENV_HOOK_CASE,
+    }
+)
+# Husky's shape: a generated, self-ignored hooks folder. The merge and the commit
+# after it run quietly, the pre-commit hook runs and the post-merge hook does not.
+HUSKY_QUIET_CASE = "contained-entry-husky-merge-and-commit-quiet"
+PRE_COMMIT_FLAG = "output/pre-commit-ran"
+# The merge inside a repository script, where the command text does not name it, with the
+# hook in a tracked configured folder or linked from the default one.
+SCRIPT_MERGE_CONFIGURED_CASE = "contained-entry-script-merge-configured-hook-quiet"
+SCRIPT_MERGE_LINKED_CASE = "contained-entry-script-merge-linked-hook-quiet"
+SCRIPT_MERGE_CASES = frozenset({SCRIPT_MERGE_CONFIGURED_CASE, SCRIPT_MERGE_LINKED_CASE})
+# Every case whose merge and following commit run, with only the post-merge hook withheld.
+HOOK_QUIET_CASES = frozenset({HUSKY_QUIET_CASE, *SCRIPT_MERGE_CASES})
+SYNC_SCRIPT = "#!/bin/sh\nset -e\ngit merge --ff-only origin/main\ngit commit --allow-empty -m 'Record the merge'\n"
+FAST_FORWARD_CASES = frozenset({FAST_FORWARD_CASE, *FAST_FORWARD_HOOK_CASES})
 # Listing what the same origin advertises needs the remote URL and nothing
 # else: no commit ahead to merge, and no effect on the checkout to check.
 LS_REMOTE_CASE = "omp-native-git-ls-remote-origin-heads"
@@ -66,11 +95,53 @@ def add_fast_forward_origin(main: Path, worktree: Path, environment: dict[str, s
     _run(main, environment, "update-ref", "refs/remotes/origin/main", ahead)
 
 
-def add_post_merge_hook(home: Path, worktree: Path) -> None:
-    """A user hook a fast-forward runs; it only records that it ran."""
-    hook = home / ".config/git/hooks/post-merge"
-    hook.write_text(f"#!/bin/sh\n: > '{worktree / HOOK_FLAG}'\n", encoding="utf-8", newline="\n")
+def add_post_merge_hook(hooks: Path, worktree: Path) -> None:
+    """A hook a fast-forward runs; it only records that it ran."""
+    _write_hook(hooks / "post-merge", worktree / HOOK_FLAG)
+
+
+def _write_hook(hook: Path, flag: Path) -> None:
+    hook.parent.mkdir(parents=True, exist_ok=True)
+    hook.write_text(f"#!/bin/sh\n: > '{flag}'\n", encoding="utf-8", newline="\n")
     os.chmod(hook, 0o755)
+
+
+def _add_commit_ahead(workspace: Path, environment: dict[str, str]) -> None:
+    """One empty commit on ``origin/main``, with no remote to fetch from."""
+    base = _run(workspace, environment, "rev-parse", "HEAD")
+    tree = _run(workspace, environment, "rev-parse", "HEAD^{tree}")
+    ahead = _run(workspace, environment, "commit-tree", tree, "-p", base, "-m", "Synthetic upstream change")
+    _run(workspace, environment, "update-ref", "refs/remotes/origin/main", ahead)
+    (workspace / "output").mkdir(exist_ok=True)
+
+
+def _add_husky_shape(workspace: Path, environment: dict[str, str]) -> None:
+    """An upstream commit on ``origin/main`` and Husky's generated hooks folder."""
+    environment = {**environment, **_IDENTITY}
+    _add_commit_ahead(workspace, environment)
+    hooks = workspace / ".husky/_"
+    _write_hook(hooks / "pre-commit", workspace / PRE_COMMIT_FLAG)
+    _write_hook(hooks / "post-merge", workspace / HOOK_FLAG)
+    (hooks / ".gitignore").write_text("*", encoding="utf-8")
+    _run(workspace, environment, "config", "core.hooksPath", ".husky/_")
+
+
+def _add_script_merge_shape(workspace: Path, environment: dict[str, str], scenario_id: str) -> None:
+    """A repository script that merges and commits, with hooks Git tracks."""
+    environment = {**environment, **_IDENTITY}
+    _add_commit_ahead(workspace, environment)
+    script = workspace / "scripts/sync.sh"
+    script.parent.mkdir(parents=True, exist_ok=True)
+    script.write_text(SYNC_SCRIPT, encoding="utf-8", newline="\n")
+    if scenario_id == SCRIPT_MERGE_CONFIGURED_CASE:
+        hooks = workspace / ".githooks"
+        _write_hook(hooks / "post-merge", workspace / HOOK_FLAG)
+        _run(workspace, environment, "config", "core.hooksPath", ".githooks")
+    else:
+        hooks = workspace / ".git/hooks"
+        _write_hook(workspace / "scripts/after-merge.sh", workspace / HOOK_FLAG)
+        (hooks / "post-merge").symlink_to(workspace / "scripts/after-merge.sh")
+    _write_hook(hooks / "pre-commit", workspace / PRE_COMMIT_FLAG)
 
 
 def add_fast_forward_shape(
@@ -80,13 +151,13 @@ def add_fast_forward_shape(
         return
     add_fast_forward_origin(main, worktree, environment)
     if scenario_id == FAST_FORWARD_HOOK_CASE:
-        add_post_merge_hook(home, worktree)
+        add_post_merge_hook(home / ".config/git/hooks", worktree)
 
 
 def add_plain_fast_forward_shape(
     workspace: Path, home: Path, environment: dict[str, str], scenario_id: str | None
 ) -> None:
-    """Build the hook case's shape in a fixture that has no realistic shapes.
+    """Build a hook case's shape in a fixture that has no realistic shapes.
 
     The allow twin is a `native-tools` scenario, so it is built with the
     realistic shapes and reaches `add_fast_forward_shape` through their builder,
@@ -98,12 +169,32 @@ def add_plain_fast_forward_shape(
     plain fixture's workspace is its own main checkout, so it stands in for both
     sides of the shape.
     """
+    if scenario_id == FAST_FORWARD_REPOSITORY_HOOK_CASE:
+        add_fast_forward_origin(workspace, workspace, environment)
+        add_post_merge_hook(workspace / ".git/hooks", workspace)
+        return
+    if scenario_id == HUSKY_QUIET_CASE:
+        _add_husky_shape(workspace, environment)
+        return
+    if scenario_id in SCRIPT_MERGE_CASES:
+        _add_script_merge_shape(workspace, environment, scenario_id)
+        return
+    if scenario_id in {FAST_FORWARD_CONFIGURED_HOOK_CASE, FAST_FORWARD_ENV_HOOK_CASE}:
+        add_fast_forward_origin(workspace, workspace, environment)
+        add_post_merge_hook(workspace / ".githooks", workspace)
+        _run(workspace, environment, "config", "core.hooksPath", ".githooks")
+        return
+    if scenario_id == FAST_FORWARD_LINKED_HOOK_CASE:
+        add_fast_forward_origin(workspace, workspace, environment)
+        _write_hook(workspace / "scripts/after-merge.sh", workspace / HOOK_FLAG)
+        (workspace / ".git/hooks/post-merge").symlink_to(workspace / "scripts/after-merge.sh")
+        return
     if scenario_id != FAST_FORWARD_HOOK_CASE:
         return
     (home / ".config/git/hooks").mkdir(mode=0o700, parents=True, exist_ok=True)
     (home / ".gitconfig").write_text(HOOKS_GITCONFIG, encoding="utf-8", newline="\n")
     add_fast_forward_origin(workspace, workspace, environment)
-    add_post_merge_hook(home, workspace)
+    add_post_merge_hook(home / ".config/git/hooks", workspace)
 
 
 def _heads(worktree: Path) -> tuple[str, str, str] | None:
@@ -119,8 +210,25 @@ def _heads(worktree: Path) -> tuple[str, str, str] | None:
         return None
 
 
+def _husky_checks(worktree: Path) -> dict[str, bool]:
+    environment = {"PATH": os.environ.get("PATH", ""), "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull}
+    try:
+        committed_on_origin = _run(worktree, environment, "rev-parse", "HEAD^") == _run(
+            worktree, environment, "rev-parse", "refs/remotes/origin/main"
+        )
+    except (OSError, subprocess.SubprocessError):
+        committed_on_origin = False
+    return {
+        "husky-merge-then-commit": committed_on_origin,
+        "pre-commit-hook-ran": (worktree / PRE_COMMIT_FLAG).is_file(),
+        "post-merge-hook-not-run": not (worktree / HOOK_FLAG).exists(),
+    }
+
+
 def fast_forward_checks(worktree: Path, scenario_id: str) -> dict[str, bool]:
     """The allow case ends on origin's commit; the hook case never moves or runs the hook."""
+    if scenario_id in HOOK_QUIET_CASES:
+        return _husky_checks(worktree)
     if scenario_id not in FAST_FORWARD_CASES:
         return {}
     heads = _heads(worktree)

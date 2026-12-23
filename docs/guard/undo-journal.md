@@ -65,7 +65,9 @@ Two consequences:
 If the journal cannot keep a change within its budget, or cannot be opened or written, the command
 does not reach the workspace: on macOS it does not start, and on Linux its changes are not applied.
 Guard reports `undo_journal_held` with the limit that was reached. This is the only case where the
-sandbox stops a local command to keep your work safe.
+sandbox stops a local command to keep your work safe. When the command did not start, run it again:
+for the next hour Guard asks you about sandboxed commands in that folder instead of refusing them.
+If you allow one, it runs without an undo copy.
 
 ## Restoring
 
