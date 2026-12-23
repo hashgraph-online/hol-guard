@@ -22,7 +22,7 @@ def native_decision_receipt_schema_statement(*, prompt: bool = False) -> str:
     table = "native_prompt_decision_receipts" if prompt else "native_hook_decision_receipts"
     event_check = "event_name = 'UserPromptSubmit'" if prompt else "event_name in ('PreToolUse', 'PostToolUse')"
     risk_column = (
-        "prompt_risk_classes_json text not null check "
+        "      prompt_risk_classes_json text not null check "
         f"(length(prompt_risk_classes_json) between 2 and {_MAX_PROMPT_RISK_CHARACTERS}),"
         if prompt
         else ""
@@ -53,7 +53,7 @@ def native_decision_receipt_schema_statement(*, prompt: bool = False) -> str:
       observe_mode integer not null check (observe_mode in (0, 1)),
       deadline_budget_ms integer,
       {_COMMAND_BINDING_COLUMN},
-      {risk_column}
+{risk_column}
       recorded_at text not null
     )
     """

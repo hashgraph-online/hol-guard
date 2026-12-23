@@ -205,6 +205,10 @@ def test_fresh_manifest_matches_live_python_schema_and_canonical_seeds(tmp_path,
         staged.executescript(ddl)
         assert staged.execute("pragma foreign_key_check").fetchall() == []
         assert recovery_schema_files(export_recovery_schema(staged)) == packaged
+        # The installed proof compares SQLite's stored DDL, not only its
+        # generator-normalized representation. Keep both comparisons.
+        schema_rows = "select type, name, tbl_name, sql from sqlite_schema where name not like 'sqlite_%' order by name"
+        assert python_store.execute(schema_rows).fetchall() == staged.execute(schema_rows).fetchall()
 
 
 @pytest.mark.parametrize("native_ready", [False, True])
