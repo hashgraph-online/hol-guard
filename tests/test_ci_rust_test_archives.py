@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import subprocess
 from pathlib import Path
@@ -9,12 +11,14 @@ from pathlib import Path
 import pytest
 import yaml
 
+from tests.support.ci_workflow import expand_ci_job_actions
+
 ROOT = Path(__file__).resolve().parents[1]
 PARTITION = "matrix.check == 'test-command' && 'command' || (matrix.check == 'test-core' && 'core' || 'runtime')"
 
 
 def workflow(name):
-    return yaml.safe_load((ROOT / ".github/workflows" / name).read_text())
+    return expand_ci_job_actions(yaml.safe_load((ROOT / ".github/workflows" / name).read_text()))
 
 
 def named(steps, name):
@@ -54,7 +58,13 @@ def test_main_test_locks_follow_archive_families_and_leave_other_runs_independen
     assert runtime["steps"] == ci["steps"]
     assert runtime["name"] == ci["name"]
     assert runtime["if"] == ci["if"]
-    assert runtime["concurrency"] == ci["concurrency"]
+    assert runtime["concurrency"]["queue"] == ci["concurrency"]["queue"]
+    assert runtime["concurrency"]["cancel-in-progress"] == ci["concurrency"]["cancel-in-progress"]
+    assert runtime["concurrency"]["group"] == (
+        "${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && "
+        "github.ref == 'refs/heads/main' && format('trusted-rust-tests-{0}-runtime', github.sha) || "
+        "format('rust-workspace-{0}-{1}-{2}', github.run_id, github.run_attempt, matrix.check) }}"
+    )
     assert runtime["timeout-minutes"] == ci["timeout-minutes"]
     assert runtime["runs-on"] == ci["runs-on"]
     assert ci["strategy"]["max-parallel"] == 3 and runtime["strategy"]["max-parallel"] == 2
@@ -78,6 +88,41 @@ def test_main_test_locks_follow_archive_families_and_leave_other_runs_independen
     assert 'nextest_args+=(--partition "hash:${CARGO_CHECK##*-}/2")' in validate
     assert "--test-threads 4 --retries 0 --no-fail-fast" in validate
     assert "--workspace-remap" in validate and "--profile ci" in validate
+
+
+def test_workspace_composite_preserves_every_existing_step_and_shell():
+    raw = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+    action_path = "./.github/actions/ci-job-rust-workspace"
+    callers = {
+        name
+        for name, job in raw["jobs"].items()
+        if any(step.get("uses") == action_path for step in job.get("steps", []))
+    }
+    assert callers == {"native-workspace", "native-workspace-runtime"}
+    for name in callers:
+        checkout, invocation = raw["jobs"][name]["steps"]
+        assert checkout["uses"].startswith("actions/checkout@")
+        assert checkout["with"] == {"persist-credentials": False}
+        assert invocation == {"uses": action_path, "with": {"check": "${{ matrix.check }}"}}
+
+    action = yaml.safe_load((ROOT / action_path[2:] / "action.yml").read_text())
+    assert action["runs"]["using"] == "composite"
+    assert set(action["inputs"]) == {"check"} and action["inputs"]["check"]["required"] is True
+    expanded = expand_ci_job_actions(raw)["jobs"]
+    for name in callers:
+        # Composite shell syntax requires an explicit shell. The previous
+        # Ubuntu default was bash -e, not the pipefail variant of explicit bash.
+        steps = expanded[name]["steps"]
+        for step in steps:
+            if "run" in step:
+                assert step.pop("shell") == "bash -e {0}"
+            else:
+                assert "shell" not in step
+        # Exact original 19-step matrix recipe, after input substitution.
+        # A real change to the test recipe must update this reviewed contract.
+        assert hashlib.sha256(json.dumps(steps, sort_keys=True).encode()).hexdigest() == (
+            "abeb17b71688337fbd13465dc301e6c858bf49eb391f0b380ebe310fca79d6c3"
+        )
 
 
 def test_consumers_keep_the_checked_profile_and_main_only_compiler_cache_writes():
