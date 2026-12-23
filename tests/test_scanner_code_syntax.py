@@ -33,6 +33,7 @@ def _shell_found(tmp_path: Path, name: str, source: str) -> bool:
         'message = "eval(source) is not allowed"\n',
         "# do not use new Function() in the page\nvalue = 1\n",
         "BLOCKED = {'eval', 'exec'}\nfound = node.id in BLOCKED or node.func is eval\n",
+        "def build():\n    eval = classmethod(lambda cls, x: None)\n    return make('f', eval=eval)\n",
     ),
 )
 def test_python_methods_comments_and_text_are_quiet(tmp_path: Path, source: str) -> None:
@@ -55,6 +56,11 @@ def test_python_methods_comments_and_text_are_quiet(tmp_path: Path, source: str)
         "sort(key=eval)",
         "def pick():\n    return eval\n",
         "if (run := eval):\n    pass\n",
+        "def go():\n    eval = pick()\n    return eval(source)\n",
+        "def go():\n    eval = builtins.eval\n    return map(eval, lines)\n",
+        "def go():\n    global eval\n    eval = eval\n",
+        "def go():\n    def inner():\n        eval = 1\n    return map(eval, lines)\n",
+        "def go():\n    [eval for eval in names]\n    return map(eval, lines)\n",
         "text = f'{eval(user_input)}'",
         'text = f"{x + f"{eval(source)}"}"',
         "class Model:\n    def eval(self):\n        return eval(self.text)\n",

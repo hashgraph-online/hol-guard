@@ -35,6 +35,18 @@ _NUMBER_RE = re.compile(r"0[xXbBoO]\w+|[0-9][0-9_]*(?:\.[0-9_]*)?(?:[eE][+-]?[0-
 _CLOSES = {")": frozenset({"(", "condition", "unsure"}), "]": frozenset({"["}), "}": frozenset({"{"})}
 
 
+_OWN_SCOPES = (
+    ast.FunctionDef,
+    ast.AsyncFunctionDef,
+    ast.ClassDef,
+    ast.Lambda,
+    ast.ListComp,
+    ast.SetComp,
+    ast.DictComp,
+    ast.GeneratorExp,
+)
+
+
 class PythonCalls(NamedTuple):
     direct_eval: bool
     script_constructor: bool
@@ -56,6 +68,27 @@ def _eval_names(tree: ast.AST) -> tuple[set[str], set[str]]:
     return names, modules
 
 
+def _own_eval_names(nodes: tuple[ast.AST, ...]) -> set[int]:
+    """Uses of ``eval`` in functions that assign the name, where it is their own variable."""
+    own: set[int] = set()
+    for function in nodes:
+        if not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        body: list[ast.AST] = list(function.body)
+        uses: list[ast.Name] = []
+        shared = False
+        while body:
+            node = body.pop()
+            shared |= isinstance(node, (ast.Global, ast.Nonlocal, ast.Import, ast.ImportFrom))
+            if isinstance(node, ast.Name) and node.id == "eval":
+                uses.append(node)
+            if not isinstance(node, _OWN_SCOPES):
+                body.extend(ast.iter_child_nodes(node))
+        if not shared and any(isinstance(use.ctx, ast.Store) for use in uses):
+            own.update(map(id, uses))
+    return own
+
+
 def python_dynamic_calls(content: str, eval_text: re.Pattern[str], script_text: re.Pattern[str]) -> PythonCalls | None:
     """Read a Python file for calls of the built-in ``eval``, renamed or handed on.
 
@@ -71,6 +104,7 @@ def python_dynamic_calls(content: str, eval_text: re.Pattern[str], script_text: 
         return None
 
     names, modules = _eval_names(tree)
+    own = _own_eval_names(nodes)
 
     def is_eval(node: ast.AST | None) -> bool:
         if isinstance(node, ast.Name):
@@ -82,10 +116,13 @@ def python_dynamic_calls(content: str, eval_text: re.Pattern[str], script_text: 
             and node.value.id in modules
         )
 
+    def hands_on(node: ast.AST | None) -> bool:
+        return is_eval(node) and id(node) not in own
+
     def uses_eval(node: ast.AST) -> bool:
         if isinstance(node, ast.Call):
-            return any(map(is_eval, (node.func, *node.args, *(keyword.value for keyword in node.keywords))))
-        return isinstance(node, (ast.Assign, ast.AnnAssign, ast.NamedExpr, ast.Return)) and is_eval(node.value)
+            return is_eval(node.func) or any(map(hands_on, (*node.args, *(item.value for item in node.keywords))))
+        return isinstance(node, (ast.Assign, ast.AnnAssign, ast.NamedExpr, ast.Return)) and hands_on(node.value)
 
     direct = any(map(uses_eval, nodes))
     if not _PYTHON_TEXT_SINK_RE.search(content):
