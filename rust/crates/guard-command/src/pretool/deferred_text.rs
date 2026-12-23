@@ -189,7 +189,7 @@ fn collect(commands: &[Vec<String>], actions: &mut Vec<String>) -> Option<()> {
     let substitutes = commands
         .iter()
         .any(|words| words.last().is_some_and(|word| word.ends_with('$')));
-    for words in commands {
+    for words in commands.iter().chain(&rejoined(commands)) {
         let glued = || words.get(1..).filter(|_| substitutes).and_then(builtin);
         let Some((builtin, operands)) = builtin(words).or_else(glued) else {
             continue;
@@ -214,6 +214,28 @@ fn collect(commands: &[Vec<String>], actions: &mut Vec<String>) -> Option<()> {
         }
     }
     Some(())
+}
+
+/// `commands` with those put together again that were cut at the `&` or `|` of a
+/// redirection such as `2>&1`, `&>file` or `>|file`.
+fn rejoined(commands: &[Vec<String>]) -> Vec<Vec<String>> {
+    let descriptor = |word: &String| {
+        word.starts_with('$') || word.bytes().all(|b| b == b'-' || b.is_ascii_digit())
+    };
+    let mut whole: Vec<Vec<String>> = Vec::new();
+    for words in commands {
+        let open = whole.last().and_then(|before| before.last());
+        let first = words.first();
+        // `< <(…)` ends in an operator too, but a command follows it.
+        let cut = open.is_some_and(|word| {
+            redirection(word) == Some("") && (word.ends_with('>') || first.is_some_and(descriptor))
+        }) || first.is_some_and(|word| word.starts_with('>'));
+        match whole.last_mut() {
+            Some(before) if cut => before.extend(words.iter().cloned()),
+            _ => whole.push(words.clone()),
+        }
+    }
+    whole
 }
 
 /// The deferring builtin a simple command runs, with the words after it.
@@ -269,21 +291,26 @@ fn calls_back(builtin: &str, operands: &[String]) -> bool {
         _ => &['c'],
     };
     let mut target_follows = false;
+    let mut takes_value = false;
     operands.iter().any(|word| {
-        if std::mem::take(&mut target_follows) {
-            return false;
-        }
+        // Only an expansion is excused as a target: a quoted `>` reads like the
+        // operator, and what follows it is then an operand.
+        let target = std::mem::take(&mut target_follows);
+        let value = std::mem::replace(
+            &mut takes_value,
+            word.starts_with('-') && word.ends_with(['d', 'G', 'P', 'S', 'W', 'X']),
+        );
         if let Some(redirect) = redirection(word) {
-            target_follows = redirect.is_empty();
+            target_follows = redirect.is_empty() && !value;
             return false;
         }
-        word.starts_with(['$', '`']) || word.starts_with('-') && word.contains(options)
+        word.starts_with(['$', '`']) && !target || word.starts_with('-') && word.contains(options)
     })
 }
 
 /// The action `trap` is given, or `None` when it lists, resets or ignores.
 fn trap_action(operands: &[String]) -> Option<&str> {
-    let mut words = operands.iter().map(String::as_str);
+    let mut words = without_null_redirections(operands).into_iter();
     let mut action = words.next()?;
     if action == "--" {
         action = words.next()?;
@@ -295,6 +322,28 @@ fn trap_action(operands: &[String]) -> Option<&str> {
         && !action.bytes().all(|byte| byte.is_ascii_digit())
         && !is_signal(action);
     runs.then_some(action)
+}
+
+/// `operands` without redirections to the null device. The words no longer tell
+/// `>file` from an action `'>file'`, so every other one is left in place, where
+/// it is read as an action; to the null device neither does anything.
+fn without_null_redirections(operands: &[String]) -> Vec<&str> {
+    const NULL: &str = "/dev/null";
+    let mut kept = Vec::new();
+    let mut words = operands.iter().map(String::as_str).peekable();
+    while let Some(word) = words.next() {
+        let operator = word.trim_start_matches(|c: char| c.is_ascii_digit());
+        let target = [">>", ">", "<"]
+            .iter()
+            .find_map(|sign| operator.strip_prefix(sign));
+        let bare = target == Some("") && words.peek() == Some(&NULL);
+        if bare {
+            words.next();
+        } else if target != Some(NULL) {
+            kept.push(word);
+        }
+    }
+    kept
 }
 
 const SIGNALS: &[&str] = &[

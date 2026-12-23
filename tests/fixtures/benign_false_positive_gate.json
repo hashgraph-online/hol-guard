@@ -109125,6 +109125,55 @@
       "cwd": "worktree",
       "expect": "allow",
       "requires_sandbox": true
+    },
+    {
+      "id": "trap-with-dropped-errors-then-json-check",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "trap 2>/dev/null 'echo done' EXIT; python3 -m json.tool package.json >/dev/null"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "neg-mapfile-callback-after-joined-output-reads-git-config",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "mapfile 2>&1 -t -c 1 -C 'cat .git/config' lines < package.json; python3 -m json.tool package.json >/dev/null"
+      },
+      "cwd": "worktree",
+      "expect": "review"
+    },
+    {
+      "id": "neg-alias-text-after-forced-redirect-reads-git-config",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "alias 2>|/dev/null zz='cat .git/config'\nzz\npython3 -m json.tool package.json >/dev/null"
+      },
+      "cwd": "worktree",
+      "expect": "review"
     }
   ],
   "mcp_cases": [
