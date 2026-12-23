@@ -132,14 +132,7 @@ pub(super) fn labelled(
     if !word.is_empty() {
         words.push(word);
     }
-    let mut words = words.as_slice();
-    while let Some((first, rest)) = words.split_first() {
-        if matches!(first.as_str(), "do" | "then" | "else" | "!") {
-            words = rest;
-        } else {
-            break;
-        }
-    }
+    let words = super::after_openers(&words);
     words
         .iter()
         .skip(1)
