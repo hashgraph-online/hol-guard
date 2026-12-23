@@ -34,7 +34,7 @@ def test_required_consumers_are_the_only_test_archive_producers():
     assert "main" in trigger["push"]["branches"]
     assert "paths" not in trigger["push"] and "paths-ignore" not in trigger["push"]
     assert ci["jobs"]["native-runtime-test-archive"]["if"]
-    assert ci["jobs"]["native-workspace"]["if"]
+    assert ci["jobs"]["native-workspace"]["if"] == ci["jobs"]["native-workspace-runtime"]["if"]
     # Preserve active main work and coalesce obsolete pending source revisions.
     assert ci["concurrency"] == {
         "group": "ci-${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && "
@@ -44,14 +44,22 @@ def test_required_consumers_are_the_only_test_archive_producers():
 
 
 def test_main_test_locks_follow_archive_families_and_leave_other_runs_independent():
-    ci = workflow("ci.yml")["jobs"]["native-workspace"]
-    assert ci["strategy"]["matrix"]["check"] == [
-        "clippy",
-        "test-core",
-        "test-command",
-        "test-runtime-1",
-        "test-runtime-2",
-    ]
+    jobs = workflow("ci.yml")["jobs"]
+    ci = jobs["native-workspace"]
+    runtime = jobs["native-workspace-runtime"]
+    assert ci["strategy"]["matrix"]["check"] == ["clippy", "test-core", "test-command"]
+    assert runtime["strategy"]["matrix"]["check"] == ["test-runtime-1", "test-runtime-2"]
+    assert ci["needs"] == ["plan"]
+    assert runtime["needs"] == ["plan", "native-runtime-test-archive"]
+    assert runtime["steps"] == ci["steps"]
+    assert runtime["name"] == ci["name"]
+    assert runtime["if"] == ci["if"]
+    assert runtime["concurrency"] == ci["concurrency"]
+    assert runtime["timeout-minutes"] == ci["timeout-minutes"]
+    assert runtime["runs-on"] == ci["runs-on"]
+    assert ci["strategy"]["max-parallel"] == 3 and runtime["strategy"]["max-parallel"] == 2
+    assert {"native-workspace", "native-workspace-runtime"} <= set(jobs["required"]["needs"])
+    assert runtime["strategy"]["fail-fast"] is False
     assert ci["strategy"]["fail-fast"] is False
     assert ci["concurrency"]["queue"] == "max"
     assert ci["concurrency"]["cancel-in-progress"] is False

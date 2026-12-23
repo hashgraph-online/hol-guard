@@ -285,10 +285,10 @@ jobs:
           path: ${{ runner.temp }}/runtime-test-archive.tar.zst
           key: ${{ steps.runtime-archive.outputs.cache-primary-key }}
 
-  # Rust validation is required, but is not on the artifact/Python fan-out critical path.
+  # Independent checks need only the plan, not the runtime test archive.
   native-workspace:
     name: Rust workspace (${{ matrix.check }})
-    needs: [plan, native-runtime-test-archive]
+    needs: [plan]
     if: >-
       !cancelled() &&
       (github.event_name != 'pull_request' ||
@@ -306,12 +306,10 @@ jobs:
       cancel-in-progress: false
     strategy:
       fail-fast: false
-      # Runtime shards consume the exact archive produced above. Keep the
-      # independent check families concurrent on pull requests.
-      max-parallel: 5
+      max-parallel: 3
       matrix:
-        check: [clippy, test-core, test-command, test-runtime-1, test-runtime-2]
-    steps:
+        check: [clippy, test-core, test-command]
+    steps: &rust-workspace-steps
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
           persist-credentials: false
@@ -505,6 +503,32 @@ jobs:
           path: clippy-report/
           if-no-files-found: error
           retention-days: 1
+
+  # Only runtime partitions depend on and consume the producer archive.
+  native-workspace-runtime:
+    name: Rust workspace (${{ matrix.check }})
+    needs: [plan, native-runtime-test-archive]
+    if: >-
+      !cancelled() &&
+      (github.event_name != 'pull_request' ||
+       (needs.plan.result == 'success' && needs.plan.outputs.data_only != 'true' &&
+        needs.plan.outputs.platform_required != 'false'))
+    runs-on: ubuntu-24.04
+    # A change to guard-command misses the runtime test archive, and the cold
+    # optimized runtime build alone takes about twelve minutes.
+    timeout-minutes: 20
+    # Required main consumers are the archive producers. Only the two runtime
+    # shards share an archive; core/command and PR/Clippy work stay independent.
+    concurrency:
+      group: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && matrix.check != 'clippy' && format('trusted-rust-tests-{0}-{1}', github.sha, matrix.check == 'test-command' && 'command' || (matrix.check == 'test-core' && 'core' || 'runtime')) || format('rust-workspace-{0}-{1}-{2}', github.run_id, github.run_attempt, matrix.check) }}
+      queue: max
+      cancel-in-progress: false
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        check: [test-runtime-1, test-runtime-2]
+    steps: *rust-workspace-steps
 
   native-command-evaluators:
     needs: plan
@@ -1076,12 +1100,13 @@ jobs:
           partition: ${{ matrix.partition }}
 
   sonar:
-    needs: [sonar-context, sonar-rust-coverage, native-workspace, coverage]
+    needs: [sonar-context, sonar-rust-coverage, native-workspace, native-workspace-runtime, coverage]
     if: >-
       !cancelled() &&
       needs.sonar-context.outputs.has-token == 'true' &&
       needs.sonar-rust-coverage.result == 'success' &&
       needs.native-workspace.result == 'success' &&
+      needs.native-workspace-runtime.result == 'success' &&
       needs.coverage.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -2069,7 +2094,7 @@ jobs:
   required:
     name: hol-guard / required
     if: always()
-    needs: [plan, native-runtime-test-archive, native-workspace, native-command-evaluators, native-offline-previous, native-offline-upgrade, native-gates, quality, python-focused, coverage, ci-contract-tests, compatibility, scheduling-sensitive, dashboard, dashboard-integration-wheel, dashboard-integration, linux-installed-discovery, linux-installed-doctor-reliability, mcp-installed-retirement, gauntlet-scripted, gauntlet-box-overhead, cisco-full, pi-exact-continuation, cross-platform, windows-native-runtime, windows-installed-discovery, windows-shim-admin, windows-packaged-daemon, macos-native-runtime, macos-skill-identity, macos-gates]
+    needs: [plan, native-runtime-test-archive, native-workspace, native-workspace-runtime, native-command-evaluators, native-offline-previous, native-offline-upgrade, native-gates, quality, python-focused, coverage, ci-contract-tests, compatibility, scheduling-sensitive, dashboard, dashboard-integration-wheel, dashboard-integration, linux-installed-discovery, linux-installed-doctor-reliability, mcp-installed-retirement, gauntlet-scripted, gauntlet-box-overhead, cisco-full, pi-exact-continuation, cross-platform, windows-native-runtime, windows-installed-discovery, windows-shim-admin, windows-packaged-daemon, macos-native-runtime, macos-skill-identity, macos-gates]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     permissions:
@@ -2102,10 +2127,10 @@ jobs:
           # providers are intentionally skipped on a trusted data-only plan.
           # They must still succeed on every full plan.
           always_on = ["plan", "quality"]
-          data_only_providers = ["native-runtime-test-archive", "native-workspace", "native-command-evaluators",
+          data_only_providers = ["native-runtime-test-archive", "native-workspace", "native-workspace-runtime", "native-command-evaluators",
                                  "native-offline-previous", "native-offline-upgrade",
                                  "native-gates"]
-          platform_providers = ["native-runtime-test-archive", "native-workspace",
+          platform_providers = ["native-runtime-test-archive", "native-workspace", "native-workspace-runtime",
                                 "native-command-evaluators", "native-offline-previous",
                                 "native-offline-upgrade", "native-gates", "coverage", "dashboard",
                                 "dashboard-integration-wheel", "dashboard-integration", "linux-installed-discovery", "linux-installed-doctor-reliability", "mcp-installed-retirement",
@@ -2114,7 +2139,7 @@ jobs:
                                 "cross-platform", "windows-native-runtime", "windows-installed-discovery",
                                 "windows-shim-admin", "windows-packaged-daemon", "macos-native-runtime",
                                 "macos-skill-identity", "macos-gates"]
-          contract_optional_providers = ["python-focused", "coverage", "native-runtime-test-archive", "native-workspace",
+          contract_optional_providers = ["python-focused", "coverage", "native-runtime-test-archive", "native-workspace", "native-workspace-runtime",
                                         "native-command-evaluators", "native-offline-previous",
                                         "native-offline-upgrade", "scheduling-sensitive", "compatibility",
                                         "pi-exact-continuation",
@@ -2192,6 +2217,7 @@ jobs:
       - name: Verify Python CI dependencies
         env:
           NATIVE_WORKSPACE_RESULT: ${{ needs.native-workspace.result }}
+          NATIVE_RUNTIME_WORKSPACE_RESULT: ${{ needs.native-workspace-runtime.result }}
           QUALITY_RESULT: ${{ needs.quality.result }}
           NATIVE_PRODUCER_RESULT: ${{ needs.native-command-evaluators.result }}
           COVERAGE_RESULT: ${{ needs.coverage.result }}
@@ -2209,7 +2235,7 @@ jobs:
           else
             ok_set='success'
           fi
-          for r in "$NATIVE_WORKSPACE_RESULT" "$QUALITY_RESULT" "$NATIVE_PRODUCER_RESULT" \
+          for r in "$NATIVE_WORKSPACE_RESULT" "$NATIVE_RUNTIME_WORKSPACE_RESULT" "$QUALITY_RESULT" "$NATIVE_PRODUCER_RESULT" \
                    "$COVERAGE_RESULT" "$COMPATIBILITY_RESULT" "$SCHEDULING_SENSITIVE_RESULT"; do
             case " $ok_set " in *" $r "*) : ;; *) echo "dependency result not OK: $r"; exit 1;; esac
           done
