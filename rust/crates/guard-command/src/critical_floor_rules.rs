@@ -102,7 +102,7 @@ pub(super) fn critical_floor(
         };
         return Some((action, "critical.destructive-filesystem"));
     }
-    if executable == "timeout" && destructive_timeout_shell(arguments) {
+    if matches!(executable, "timeout" | "gtimeout") && destructive_timeout_shell(arguments) {
         return Some((GuardAction::Block, "critical.destructive-filesystem"));
     }
     if executable == "gh" && destructive_graphql(arguments) {

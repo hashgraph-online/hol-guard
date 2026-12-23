@@ -91,7 +91,8 @@ fn program_words(tokens: &[String]) -> &[String] {
             "sudo" | "doas" => &["-u", "-g", "-C", "-D", "-h", "-p", "-r", "-t", "-U"],
             "env" => &["-u", "--unset", "-C", "--chdir"],
             "nice" => &["-n", "--adjustment"],
-            "timeout" => &["-s", "--signal", "-k", "--kill-after"],
+            "timeout" | "gtimeout" => &["-s", "--signal", "-k", "--kill-after"],
+            "caffeinate" => &["-t", "-w"],
             "command" | "nohup" | "setsid" | "stdbuf" | "time" => &[],
             _ => break,
         };
@@ -112,7 +113,7 @@ fn program_words(tokens: &[String]) -> &[String] {
                 break;
             }
         }
-        if wrapper == "timeout" && index < tokens.len() {
+        if matches!(wrapper, "timeout" | "gtimeout") && index < tokens.len() {
             index += 1;
         }
         if wrapper == "env" && index >= tokens.len() {

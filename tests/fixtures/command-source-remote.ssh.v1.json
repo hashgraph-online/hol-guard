@@ -16,7 +16,8 @@
             "SSH known host key removal",
             "SSH agent identity removal",
             "Persistent SSH session command",
-            "SFTP batch command"
+            "SFTP batch command",
+            "SSH client status command"
           ],
           "aliases": [],
           "conflicts": [],
@@ -82,6 +83,32 @@
               "risk_tier": "high",
               "safer_guidance": [
                 "Preview the change with ssh-copy-id -n and install keys through reviewed provisioning."
+              ],
+              "typed_capabilities": []
+            },
+            {
+              "action_classes": [
+                "SSH client status command"
+              ],
+              "baseline_floor": "review",
+              "configurable": true,
+              "conflicts": [],
+              "default_enabled": true,
+              "dependencies": [],
+              "deprecated": false,
+              "description": "Identifies commands that list agent keys, print key fingerprints and host keys, show resolved SSH settings, or check and close a shared connection.",
+              "example_command": "ssh-add -l",
+              "family": null,
+              "fixed_reason": null,
+              "implementation_version": "1.0.0",
+              "implied_permissions": [],
+              "introduced_version": "3.63.0",
+              "label": "SSH client status",
+              "permission_id": "command.remote.ssh.permission.client-status",
+              "replacement_permission_id": null,
+              "risk_tier": "low",
+              "safer_guidance": [
+                "Compare a scanned host key with one published by the host's owner before trusting it."
               ],
               "typed_capabilities": []
             },
@@ -3717,13 +3744,401 @@
               ],
               "severity": "medium",
               "title": "SFTP batch file operations"
+            },
+            {
+              "action_classes": [
+                "SSH client status command"
+              ],
+              "default_mode": "review",
+              "description": "Identifies commands that report on the SSH client: the keys an agent holds, a key fingerprint, a known or offered host key, the settings resolved for a host, the supported algorithms, and the state or end of a shared connection.",
+              "family": null,
+              "matcher": {
+                "config": {},
+                "matchers": [
+                  {
+                    "config": {
+                      "executables": [
+                        "ssh-add",
+                        "ssh-add.exe"
+                      ],
+                      "options_with_values": [],
+                      "required_flags": [
+                        "-l"
+                      ]
+                    },
+                    "op": "zero-operand-flags.v1"
+                  },
+                  {
+                    "config": {
+                      "executables": [
+                        "ssh-add",
+                        "ssh-add.exe"
+                      ],
+                      "options_with_values": [],
+                      "required_flags": [
+                        "-L"
+                      ]
+                    },
+                    "op": "zero-operand-flags.v1"
+                  },
+                  {
+                    "config": {
+                      "excluded_first_arguments": [],
+                      "executables": [
+                        "ssh-keygen",
+                        "ssh-keygen.exe"
+                      ],
+                      "forbidden_flags": [
+                        "-A",
+                        "-B",
+                        "-C",
+                        "-D",
+                        "-H",
+                        "-I",
+                        "-K",
+                        "-L",
+                        "-M",
+                        "-N",
+                        "-O",
+                        "-P",
+                        "-Q",
+                        "-R",
+                        "-S",
+                        "-T",
+                        "-U",
+                        "-V",
+                        "-W",
+                        "-Y",
+                        "-Z",
+                        "-a",
+                        "-c",
+                        "-d",
+                        "-e",
+                        "-g",
+                        "-h",
+                        "-i",
+                        "-j",
+                        "-k",
+                        "-m",
+                        "-n",
+                        "-o",
+                        "-p",
+                        "-q",
+                        "-r",
+                        "-s",
+                        "-t",
+                        "-u",
+                        "-w",
+                        "-x",
+                        "-y",
+                        "-z"
+                      ],
+                      "minimum_operands": 1,
+                      "options_with_values": [],
+                      "required_flags": [
+                        "-l"
+                      ]
+                    },
+                    "op": "operand-gated-flags.v1"
+                  },
+                  {
+                    "config": {
+                      "excluded_first_arguments": [],
+                      "executables": [
+                        "ssh-keygen",
+                        "ssh-keygen.exe"
+                      ],
+                      "forbidden_flags": [
+                        "-A",
+                        "-B",
+                        "-C",
+                        "-D",
+                        "-H",
+                        "-I",
+                        "-K",
+                        "-L",
+                        "-M",
+                        "-N",
+                        "-O",
+                        "-P",
+                        "-Q",
+                        "-R",
+                        "-S",
+                        "-T",
+                        "-U",
+                        "-V",
+                        "-W",
+                        "-Y",
+                        "-Z",
+                        "-a",
+                        "-c",
+                        "-d",
+                        "-e",
+                        "-g",
+                        "-h",
+                        "-i",
+                        "-j",
+                        "-k",
+                        "-m",
+                        "-n",
+                        "-o",
+                        "-p",
+                        "-q",
+                        "-r",
+                        "-s",
+                        "-t",
+                        "-u",
+                        "-w",
+                        "-x",
+                        "-y",
+                        "-z"
+                      ],
+                      "minimum_operands": 1,
+                      "options_with_values": [],
+                      "required_flags": [
+                        "-F"
+                      ]
+                    },
+                    "op": "operand-gated-flags.v1"
+                  },
+                  {
+                    "config": {
+                      "executables": [
+                        "ssh-keyscan",
+                        "ssh-keyscan.exe"
+                      ],
+                      "forbidden_flags": [
+                        "-f"
+                      ],
+                      "minimum_operands": 1,
+                      "options_with_values": [
+                        "-O",
+                        "-T",
+                        "-f",
+                        "-p",
+                        "-t"
+                      ]
+                    },
+                    "op": "leading-operand-count.v1"
+                  },
+                  {
+                    "config": {
+                      "excluded_first_arguments": [],
+                      "executables": [
+                        "ssh",
+                        "ssh.cmd",
+                        "ssh.exe"
+                      ],
+                      "forbidden_flags": [
+                        "-E",
+                        "-F",
+                        "-I",
+                        "-O",
+                        "-Q",
+                        "-V",
+                        "-o"
+                      ],
+                      "minimum_operands": 1,
+                      "options_with_values": [
+                        "-B",
+                        "-D",
+                        "-E",
+                        "-F",
+                        "-I",
+                        "-J",
+                        "-L",
+                        "-O",
+                        "-P",
+                        "-Q",
+                        "-R",
+                        "-S",
+                        "-W",
+                        "-b",
+                        "-c",
+                        "-e",
+                        "-i",
+                        "-l",
+                        "-m",
+                        "-o",
+                        "-p",
+                        "-w"
+                      ],
+                      "required_flags": [
+                        "-G"
+                      ]
+                    },
+                    "op": "operand-gated-flags.v1"
+                  },
+                  {
+                    "config": {
+                      "excluded_first_arguments": [],
+                      "executables": [
+                        "ssh",
+                        "ssh.cmd",
+                        "ssh.exe"
+                      ],
+                      "forbidden_flags": [
+                        "-E",
+                        "-F",
+                        "-G",
+                        "-I",
+                        "-O",
+                        "-V",
+                        "-o"
+                      ],
+                      "minimum_operands": 1,
+                      "options_with_values": [
+                        "-B",
+                        "-D",
+                        "-E",
+                        "-F",
+                        "-I",
+                        "-J",
+                        "-L",
+                        "-O",
+                        "-P",
+                        "-R",
+                        "-S",
+                        "-W",
+                        "-b",
+                        "-c",
+                        "-e",
+                        "-i",
+                        "-l",
+                        "-m",
+                        "-o",
+                        "-p",
+                        "-w"
+                      ],
+                      "required_flags": [
+                        "-Q"
+                      ]
+                    },
+                    "op": "operand-gated-flags.v1"
+                  },
+                  {
+                    "config": {
+                      "cluster_options_with_values": [
+                        "-B",
+                        "-D",
+                        "-E",
+                        "-F",
+                        "-I",
+                        "-J",
+                        "-L",
+                        "-O",
+                        "-P",
+                        "-Q",
+                        "-R",
+                        "-S",
+                        "-W",
+                        "-b",
+                        "-c",
+                        "-e",
+                        "-i",
+                        "-l",
+                        "-m",
+                        "-o",
+                        "-p",
+                        "-w"
+                      ],
+                      "executables": [
+                        "ssh",
+                        "ssh.cmd",
+                        "ssh.exe"
+                      ],
+                      "forbidden_flags": [
+                        "-E",
+                        "-F",
+                        "-G",
+                        "-I",
+                        "-Q",
+                        "-V",
+                        "-o"
+                      ],
+                      "ignored_values": [],
+                      "option_names": [
+                        "-O"
+                      ],
+                      "required_key_values": [],
+                      "value_keys": [
+                        "check",
+                        "exit",
+                        "stop"
+                      ]
+                    },
+                    "op": "option-value-key.v1"
+                  }
+                ],
+                "op": "any.v1"
+              },
+              "native_capability": null,
+              "permission_id": "command.remote.ssh.permission.client-status",
+              "risk_classes": [
+                "network_egress"
+              ],
+              "rule_id": "command.remote.ssh.client-status",
+              "rule_version": "1.0.0",
+              "safe_variants": [
+                {
+                  "matcher": {
+                    "config": {},
+                    "matchers": [
+                      {
+                        "config": {
+                          "executables": [
+                            "ssh-add",
+                            "ssh-add.exe"
+                          ],
+                          "required_arguments": [
+                            "-d"
+                          ]
+                        },
+                        "op": "arguments.v1"
+                      },
+                      {
+                        "config": {
+                          "executables": [
+                            "ssh-add",
+                            "ssh-add.exe"
+                          ],
+                          "required_arguments": [
+                            "-k"
+                          ]
+                        },
+                        "op": "arguments.v1"
+                      },
+                      {
+                        "config": {
+                          "executables": [
+                            "ssh-add",
+                            "ssh-add.exe"
+                          ],
+                          "required_arguments": [
+                            "-x"
+                          ]
+                        },
+                        "op": "arguments.v1"
+                      }
+                    ],
+                    "op": "any.v1"
+                  },
+                  "title": "Key listing that also changes the agent",
+                  "variant_id": "agent-change"
+                }
+              ],
+              "safer_alternatives": [
+                "Compare a scanned host key with one published by the host's owner before trusting it."
+              ],
+              "severity": "low",
+              "title": "SSH client status or key listing"
             }
           ],
           "safer_alternatives": [
             "Connect interactively or inspect resolved connection settings with ssh -G first."
           ],
           "source": "built-in",
-          "version": "1.3.0"
+          "version": "1.4.0"
         },
         "schema": "guard.command-extension-source.v1"
       }
@@ -5584,6 +5999,270 @@
       ],
       "id": "ssh_login_refuses_local_command",
       "rule_id": "command.remote.ssh.interactive-login"
+    },
+    {
+      "command": "ssh-add -l",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "ssh_client_status_agent_list",
+      "rule_id": "command.remote.ssh.client-status"
+    },
+    {
+      "command": "ssh-add -L",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "ssh_client_status_agent_public_keys",
+      "rule_id": "command.remote.ssh.client-status"
+    },
+    {
+      "command": "ssh-keygen -lf ./key.pub",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "ssh_client_status_fingerprint",
+      "rule_id": "command.remote.ssh.client-status"
+    },
+    {
+      "command": "ssh-keygen -E sha256 -l -f ./key.pub",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "ssh_client_status_fingerprint_hash",
+      "rule_id": "command.remote.ssh.client-status"
+    },
+    {
+      "command": "ssh-keygen -F host.example",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "ssh_client_status_known_host_lookup",
+      "rule_id": "command.remote.ssh.client-status"
+    },
+    {
+      "command": "ssh-keyscan -T 5 -t ed25519 host.example",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "ssh_client_status_keyscan",
+      "rule_id": "command.remote.ssh.client-status"
+    },
+    {
+      "command": "ssh -G host.example",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "ssh_client_status_resolved_settings",
+      "rule_id": "command.remote.ssh.client-status"
+    },
+    {
+      "command": "ssh -Q cipher",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "ssh_client_status_algorithms",
+      "rule_id": "command.remote.ssh.client-status"
+    },
+    {
+      "command": "ssh -O check host.example",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "ssh_client_status_shared_check",
+      "rule_id": "command.remote.ssh.client-status"
+    },
+    {
+      "command": "ssh -S ./ctl -O exit host.example",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "ssh_client_status_shared_exit",
+      "rule_id": "command.remote.ssh.client-status"
+    },
+    {
+      "command": "ssh-add ./key.pem",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "ssh_client_status_not_agent_add",
+      "rule_id": "command.remote.ssh.client-status"
+    },
+    {
+      "command": "ssh-add -l -s ./provider.so",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "ssh_client_status_not_agent_library",
+      "rule_id": "command.remote.ssh.client-status"
+    },
+    {
+      "command": "ssh-add -l -x",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "ssh_client_status_not_agent_lock",
+      "rule_id": "command.remote.ssh.client-status"
+    },
+    {
+      "command": "ssh-keygen -t ed25519 -f ./key",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "ssh_client_status_not_key_create",
+      "rule_id": "command.remote.ssh.client-status"
+    },
+    {
+      "command": "ssh-keygen -y -f ./key",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "ssh_client_status_not_key_extract",
+      "rule_id": "command.remote.ssh.client-status"
+    },
+    {
+      "command": "ssh-keygen -l -D ./provider.so",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "ssh_client_status_not_fingerprint_library",
+      "rule_id": "command.remote.ssh.client-status"
+    },
+    {
+      "command": "ssh-keygen -F host.example -R host.example",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "ssh_client_status_not_lookup_then_remove",
+      "rule_id": "command.remote.ssh.known-host-removal"
+    },
+    {
+      "command": "ssh-keyscan -f ./hosts",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "ssh_client_status_not_keyscan_file",
+      "rule_id": "command.remote.ssh.client-status"
+    },
+    {
+      "command": "ssh -G -F ./custom.conf host.example",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "ssh_client_status_not_settings_other_config",
+      "rule_id": "command.remote.ssh.client-status"
+    },
+    {
+      "command": "ssh -vGoProxyCommand='sh -c id' host.example",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "ssh_client_status_not_settings_proxy",
+      "rule_id": "command.remote.ssh.client-status"
+    },
+    {
+      "command": "ssh -O forward -L 8080:db.example:80 host.example",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "ssh_client_status_not_shared_forward",
+      "rule_id": "command.remote.ssh.client-status"
+    },
+    {
+      "command": "ssh -O check -E ./log host.example",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "ssh_client_status_not_shared_log",
+      "rule_id": "command.remote.ssh.client-status"
     }
   ],
   "schema": "guard.command-extension-fixtures.v1"

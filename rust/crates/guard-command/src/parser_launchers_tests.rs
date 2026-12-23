@@ -308,3 +308,28 @@ fn an_exec_without_a_named_program_is_not_a_launcher() {
         );
     }
 }
+
+/// `caffeinate` holds a power assertion while the named program runs. Its
+/// switches stand alone or together, and only `-t` and `-w` carry a number.
+#[test]
+fn caffeinate_names_the_program_it_keeps_awake() {
+    for (command, program) in [
+        ("caffeinate npm test", Some(1)),
+        ("caffeinate -i ssh web-1 uptime", Some(2)),
+        ("caffeinate -dims cargo build", Some(2)),
+        ("caffeinate -d -i -t 600 npm test", Some(5)),
+        ("caffeinate -it600 npm test", Some(2)),
+        ("caffeinate -is -w 4242 npm test", Some(4)),
+        ("caffeinate -i -- npm test", Some(3)),
+        ("caffeinate", None),
+        ("caffeinate -t 600", None),
+        ("caffeinate -i", None),
+        ("caffeinate -x npm test", None),
+        ("caffeinate -t soon npm test", None),
+        ("caffeinate -i ./deploy.sh", None),
+        ("caffeinate -i python3 deploy.py", None),
+        ("./caffeinate -i npm test", None),
+    ] {
+        assert_eq!(launcher_program(&words(command), 0), program, "{command}");
+    }
+}
