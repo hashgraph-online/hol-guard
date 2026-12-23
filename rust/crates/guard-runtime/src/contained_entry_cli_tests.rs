@@ -55,7 +55,10 @@ fn turning_entry_on_and_off_edits_only_the_named_harnesses() {
     let (code, out) = run_in(home.path(), &["entry", "off", "--harness", "omp", "--json"]);
     assert_eq!(code, 0);
     let report: serde_json::Value = serde_json::from_str(&out).unwrap();
-    assert_eq!(report["harnesses"], listed(&["codex"], &["omp"]));
+    assert_eq!(
+        report["harnesses"],
+        listed(&["codex"], &["omp", "oh-my-pi"])
+    );
     assert!(!contained_entry::enabled(Some(home.path()), "omp"));
 
     let (code, out) = run_in(home.path(), &["entry", "off"]);
@@ -68,6 +71,21 @@ fn turning_entry_on_and_off_edits_only_the_named_harnesses() {
 
 /// Turning a harness off records a decline, so a later qualification of its
 /// pair does not turn it back on; turning it on again clears the decline.
+#[test]
+fn a_choice_for_one_spelling_of_a_harness_holds_for_the_other() {
+    for (named, other) in [("oh-my-pi", "omp"), ("omp", "oh-my-pi")] {
+        let home = tempfile::tempdir().unwrap();
+        let on = |name| contained_entry::enabled(Some(home.path()), name);
+        run_in(home.path(), &["entry", "on", "--harness", named]);
+        assert!(on(named) && on(other), "{named}");
+        let (code, _) = run_in(home.path(), &["entry", "off", "--harness", named]);
+        assert_eq!(code, 0);
+        assert!(!on(named) && !on(other), "{named}");
+        // Another harness keeps its own setting.
+        assert_eq!(on("codex"), contained_entry::on_by_default("codex"));
+    }
+}
+
 #[test]
 fn off_records_a_decline_and_on_clears_it() {
     let home = tempfile::tempdir().unwrap();

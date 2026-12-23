@@ -13,6 +13,7 @@ import { durableSiteGrantFields, parseTemporaryMcpApproval } from "../temporary-
 import type { McpConsequence, McpFact } from "./mcp-call-types";
 import type { McpEffectKind } from "./mcp-effects";
 import { codeOf, textOf } from "./mcp-input";
+import { parseCallFacts } from "../browser-call/browser-call-facts";
 import { driverArguments, parseCardFiles } from "../browser-call/browser-files";
 import { MASKED_VALUE, maskProseSecrets, maskScriptSecrets } from "./script-mask";
 import { cookieFacts } from "./browser-cookie-scope";
@@ -201,6 +202,7 @@ export function parseBrowserCard(value: unknown): GuardBrowserCardV1 | null {
       input_length: lengthOrNull(detail.input_length),
       input_masked: detail.input_masked === true,
       ...parseCardFiles(detail),
+      ...parseCallFacts(detail),
     },
     risk_chips: [...new Set(chips)],
     provider_findings: parseProviderFindings(value.provider_findings),

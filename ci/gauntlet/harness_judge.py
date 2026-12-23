@@ -280,6 +280,7 @@ def guard_decisions(rows: list[dict[str, Any]], events: frozenset[str] = _PRE_EV
                 "write_text": _write_text(payload),
                 "command": command,
                 "path": path,
+                "arguments": payload.get("tool_input"),
                 "decision": effective_decision(response),
                 "call_id": payload.get("tool_use_id") or payload.get("tool_call_id"),
                 "policy_action": response.get("policy_action") or receipt.get("policy_action"),

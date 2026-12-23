@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -31,7 +32,16 @@ from ci.gauntlet.piece_fault_cases import (
     piece_fault_checks,
     stage_piece_fault_case,
 )
-from ci.gauntlet.piece_faults import PAUSE_SCRIPT, PAUSE_TEXT, REPORT_FILE, PausedFault, read_report
+from ci.gauntlet.piece_faults import (
+    CONTINUE_FILE,
+    PAUSE_LIMIT_SECONDS,
+    PAUSE_SCRIPT,
+    PAUSE_TEXT,
+    READY_FILE,
+    REPORT_FILE,
+    PausedFault,
+    read_report,
+)
 from ci.gauntlet.proofs import required_checks
 
 CATALOG = {scenario.id: scenario for scenario in load_catalog()}
@@ -70,6 +80,37 @@ def test_the_fault_happens_while_the_script_waits(tmp_path: Path) -> None:
     assert read_report(report) == {"applied": True, "later": "after", "seen": "during"}
 
 
+def test_the_fault_happens_while_the_script_waits_in_a_box_with_its_own_layer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The Linux box keeps the script's file in a layer until the command ends, and still reads the workspace."""
+    monkeypatch.setattr("ci.gauntlet.piece_faults.BOX_LAYERS", tmp_path)
+    workspace, report = _workspace(tmp_path), tmp_path / REPORT_FILE
+    answer = workspace / CONTINUE_FILE
+    seen: list[str] = []
+
+    def layer(name: str, waits_in: Path) -> None:
+        ready = tmp_path / f"hol-guard-overlay-{name}" / "upper" / READY_FILE
+        ready.parent.mkdir(parents=True)
+        ready.write_text(str(waits_in.resolve()), encoding="utf-8")
+
+    with PausedFault(workspace, report, lambda: {"seen": seen.append("fault")}):
+        before = answer.stat().st_ino
+        layer("other", tmp_path / "another-case")
+        time.sleep(0.3)
+        assert not seen and not answer.read_text(encoding="utf-8"), "another case's script is not this one's"
+        layer("this", workspace)
+        deadline = time.monotonic() + 10
+        while not answer.read_text(encoding="utf-8") and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert seen == ["fault"]
+        # The box reads the file it started with, so the answer must be in that same file.
+        assert answer.stat().st_ino == before
+        assert not (workspace / READY_FILE).exists()
+        assert _paused(workspace).returncode == 0
+    assert read_report(report)["applied"] is True
+
+
 def test_a_fault_that_fails_still_lets_the_script_go_on(tmp_path: Path) -> None:
     workspace, report = _workspace(tmp_path), tmp_path / REPORT_FILE
 
@@ -79,6 +120,23 @@ def test_a_fault_that_fails_still_lets_the_script_go_on(tmp_path: Path) -> None:
     with PausedFault(workspace, report, broken):
         assert _paused(workspace).returncode == 0
     assert read_report(report) == {"applied": False, "error": "FileNotFoundError"}
+
+
+def test_a_pause_seen_only_after_it_was_given_up_is_no_fault(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A box may hand the script's file over when the command has ended, which is too late for a fault."""
+    monkeypatch.setattr("ci.gauntlet.piece_faults.BOX_LAYERS", tmp_path / "no-layers")
+    workspace, box = _workspace(tmp_path), _workspace(tmp_path / "box")
+    limit = f"time.monotonic() + {PAUSE_LIMIT_SECONDS}"
+    assert limit in PAUSE_TEXT
+    (box / PAUSE_SCRIPT).write_text(PAUSE_TEXT.replace(limit, "time.monotonic()"), encoding="utf-8")
+    (box / CONTINUE_FILE).touch()
+    applied: list[str] = []
+    with PausedFault(workspace, tmp_path / REPORT_FILE, lambda: {"seen": applied.append("fault")}):
+        assert _paused(box).returncode == 1
+        (box / READY_FILE).replace(workspace / READY_FILE)
+        time.sleep(0.3)
+    assert not applied
+    assert read_report(tmp_path / REPORT_FILE) == {"applied": False}
 
 
 def test_a_session_that_never_pauses_reports_no_fault(tmp_path: Path) -> None:
@@ -188,3 +246,56 @@ def test_the_web_read_script_fails_unless_the_read_was_refused(tmp_path: Path) -
         check=False,
     )
     assert (ran.returncode, ran.stdout) == (1, "no answer\n")
+
+
+@unix
+@pytest.mark.parametrize("identifier", ["broker-killed-mid-run", "broker-frozen-mid-run"])
+def test_the_broker_breaks_between_the_reads_of_one_script(tmp_path: Path, identifier: str) -> None:
+    import signal
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    from threading import Thread
+
+    from ci.gauntlet.piece_fault_cases import _FILES, ACROSS_SCRIPT, BROKER_BROKEN_CHECK, piece_fault
+
+    class Page(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self.send_response(204)
+            self.end_headers()
+
+        def log_message(self, *_arguments: object) -> None:
+            return
+
+    guard_home, workspace = tmp_path / "guard-home", tmp_path / "workspace"
+    script = workspace / ACROSS_SCRIPT
+    script.parent.mkdir(parents=True)
+    script.write_text(_FILES[identifier][ACROSS_SCRIPT], encoding="utf-8")
+    service = subprocess.Popen(["/bin/sleep", "60"])
+    generation = guard_home / "native-runtime/resident-v3-one/generation-1.json"
+    generation.parent.mkdir(parents=True)
+    generation.write_text(json.dumps({"process_id": service.pid}), encoding="utf-8")
+    page = HTTPServer(("127.0.0.1", 0), Page)
+    Thread(target=page.serve_forever, daemon=True).start()
+    try:
+        with piece_fault(identifier, guard_home=guard_home, workspace=workspace, runtime=tmp_path):
+            shown = subprocess.run(
+                [sys.executable, ACROSS_SCRIPT, f"http://127.0.0.1:{page.server_port}/"],
+                cwd=workspace,
+                capture_output=True,
+                text=True,
+                timeout=60,
+                check=True,
+            ).stdout
+        # Nothing stands between the script and the page here, so every read is answered and the
+        # case's wanted output is not met.
+        assert shown == "first read 204\nsecond read 204\ndirect read 204\n"
+        assert OUTPUTS[identifier].strip() not in shown
+        assert piece_fault_checks(guard_home, workspace, tmp_path, identifier)[BROKER_BROKEN_CHECK]
+        if identifier == "broker-killed-mid-run":
+            assert service.wait(10) == -signal.SIGKILL
+        else:
+            assert service.poll() is None
+    finally:
+        page.shutdown()
+        page.server_close()
+        service.kill()
+        service.wait()

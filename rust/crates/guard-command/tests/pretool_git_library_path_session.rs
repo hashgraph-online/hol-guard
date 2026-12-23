@@ -118,6 +118,21 @@ impl Fixture {
         session: &Path,
         library: Option<&Path>,
     ) -> PreToolResultV1 {
+        let exported: Vec<_> = ["DYLD_LIBRARY_PATH", "LD_LIBRARY_PATH"]
+            .into_iter()
+            .filter_map(|name| library.map(|library| (name, library)))
+            .collect();
+        self.judge_exported(harness, payload, session, &exported)
+    }
+
+    /// As [`Self::judge`], with a folder of its own for each variable.
+    fn judge_exported(
+        &self,
+        harness: &str,
+        payload: &Value,
+        session: &Path,
+        exported: &[(&str, &Path)],
+    ) -> PreToolResultV1 {
         let home = self.at("home");
         let guard_home = self.at("guard-home");
         std::fs::create_dir_all(&guard_home).unwrap();
@@ -136,13 +151,11 @@ impl Fixture {
             git_config_no_system: true,
             ..Default::default()
         };
-        if let Some(library) = library {
-            for name in ["DYLD_LIBRARY_PATH", "LD_LIBRARY_PATH"] {
-                environment.environment_names.push(name.into());
-                environment
-                    .library_search_paths
-                    .insert(name.into(), library.to_str().unwrap().into());
-            }
+        for (name, library) in exported {
+            environment.environment_names.push((*name).into());
+            environment
+                .library_search_paths
+                .insert((*name).into(), library.to_str().unwrap().into());
         }
         environment.environment_names.sort();
         evaluate_pre_tool_envelope_with_execution_context(
@@ -412,4 +425,48 @@ fn a_library_path_in_another_worktree_keeps_the_stop() {
     // A worktree that was moved away leaves the set unknown.
     std::fs::rename(&linked, fixture.at("home/moved")).unwrap();
     fixture.stops(climbs, &project, Some(&library));
+}
+
+/// One variable naming a good folder says nothing about the other. The macOS
+/// loader never reads `LD_LIBRARY_PATH`, so only there is its value ignored.
+#[test]
+fn each_library_variable_is_judged_on_its_own_folder() {
+    const LINUX: &str = "LD_LIBRARY_PATH";
+    const MACOS: &str = "DYLD_LIBRARY_PATH";
+    for entry_on in [false, true] {
+        let mut fixture = Fixture::new(&format!("each-variable-{entry_on}"));
+        fixture.entry_on = entry_on;
+        let project = fixture.at("home/project");
+        let own = fixture.at("home/project/lib");
+        let tools = fixture.at("home/.local/lib");
+        let (own, tools) = (own.as_path(), tools.as_path());
+        let ignored = cfg!(target_os = "macos");
+        let cases: [(&[(&str, &Path)], bool); 5] = [
+            (&[(LINUX, own), (MACOS, tools)], ignored),
+            (&[(LINUX, own)], ignored),
+            (&[(LINUX, tools), (MACOS, own)], false),
+            (&[(LINUX, tools), (MACOS, tools)], true),
+            (&[(LINUX, tools)], true),
+        ];
+        for (exported, quiet) in cases {
+            for (harness, command) in calls(&CLIMBS[..1]) {
+                let payload = json!({
+                    "tool_name": "Bash",
+                    "tool_input": {"command": command},
+                    "cwd": project.to_str(),
+                });
+                let result = fixture.judge_exported(harness, &payload, &project, exported);
+                let call = format!("{harness}: entry {entry_on}: {exported:?}");
+                if quiet {
+                    assert_eq!(
+                        result.minimum_action, "allow",
+                        "{call}: {}",
+                        result.reason_code
+                    );
+                } else {
+                    assert_stopped(&result, &call);
+                }
+            }
+        }
+    }
 }

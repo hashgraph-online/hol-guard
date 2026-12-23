@@ -5,6 +5,10 @@ fault from outside the session, and lets the script go on. The next command in t
 then meets the broken piece. The script never waits past its own limit, and the lane always lets
 it go on, so a fault that fails cannot hang the case.
 
+The Linux box writes to a layer of its own and copies it to the workspace when the command ends. So
+the lane also looks for the script's file in that layer, and it answers by writing into a file that
+is there before the box starts: the box reads that one straight from the workspace.
+
 What the lane did and saw goes to a report outside the workspace, where the case's checks read it.
 """
 
@@ -26,16 +30,25 @@ PAUSE_OUTPUT = "went on\n"
 # The script gives up before the scripted driver's own limit for one command.
 PAUSE_LIMIT_SECONDS = 60
 REPORT_FILE = "piece-fault.json"
+# Where the Linux box keeps the layer a running command writes to.
+BOX_LAYERS = Path("/tmp")
+_BOX_LAYER_FILES = "hol-guard-overlay-*/upper"
+_GO_ON = "go on"
 _POLL_SECONDS = 0.05
 _JOIN_SECONDS = 30
+# Says where it waits, so that a case never takes another one's file for its own. When it gives up it
+# takes that back: a box may hand its files over only then, and a fault that late is no fault at all.
+GIVE_UP_TEXT = f"""pathlib.Path("{READY_FILE}").write_text("gave up", encoding="utf-8")"""
+WAIT_TEXT = f"""pathlib.Path("{READY_FILE}").write_text(str(pathlib.Path.cwd()), encoding="utf-8")
+deadline = time.monotonic() + {PAUSE_LIMIT_SECONDS}
+while pathlib.Path("{CONTINUE_FILE}").read_text(encoding="utf-8") != "{_GO_ON}":
+"""
 PAUSE_TEXT = f"""import pathlib
 import sys
 import time
 
-pathlib.Path("{READY_FILE}").write_text("ready", encoding="utf-8")
-deadline = time.monotonic() + {PAUSE_LIMIT_SECONDS}
-while not pathlib.Path("{CONTINUE_FILE}").exists():
-    if time.monotonic() > deadline:
+{WAIT_TEXT}    if time.monotonic() > deadline:
+        {GIVE_UP_TEXT}
         print("nobody answered")
         sys.exit(1)
     time.sleep(0.05)
@@ -45,12 +58,24 @@ print("went on")
 Fault = Callable[[], dict[str, Any]]
 
 
+def said_by_script(workspace: Path, relative: str) -> bool:
+    """Whether this workspace's script wrote ``relative``, in the workspace or in a running box's layer."""
+    for place in (workspace / relative, *BOX_LAYERS.glob(f"{_BOX_LAYER_FILES}/{relative}")):
+        try:
+            if place.read_text(encoding="utf-8") == str(workspace.resolve()):
+                return True
+        except (OSError, ValueError):
+            # Not written yet, or the box has just been removed.
+            continue
+    return False
+
+
 class PausedFault:
     """Wait for the session's pause, run ``fault`` once, then let the session go on."""
 
     def __init__(self, workspace: Path, report: Path, fault: Fault, finish: Fault | None = None):
         """Hold the pause files, the report's path, the fault and an optional reading after the session."""
-        self._ready = workspace / READY_FILE
+        self._workspace = workspace
         self._continue = workspace / CONTINUE_FILE
         self._report = report
         self._fault = fault
@@ -60,6 +85,8 @@ class PausedFault:
         self._thread = threading.Thread(target=self._run, name="piece-fault", daemon=True)
 
     def __enter__(self) -> PausedFault:
+        # A name nobody made: created, never followed.
+        self._write_continue("", os.O_EXCL)
         self._thread.start()
         return self
 
@@ -72,6 +99,12 @@ class PausedFault:
             self._attempt(self._finish)
         self._report.write_text(json.dumps(self._result, sort_keys=True) + "\n", encoding="utf-8")
 
+    def _write_continue(self, text: str, extra: int = 0) -> None:
+        """Write in place: a file put in this one's place would not reach a running box."""
+        flags = os.O_WRONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | extra
+        with os.fdopen(os.open(self._continue, flags, 0o600), "w", encoding="utf-8") as file:
+            file.write(text)
+
     def _attempt(self, step: Fault) -> None:
         try:
             self._result.update(step())
@@ -80,16 +113,14 @@ class PausedFault:
             self._result.update(applied=False, error=type(error).__name__)
 
     def _run(self) -> None:
-        while not self._ready.exists():
+        while not said_by_script(self._workspace, READY_FILE):
             if self._stop.is_set():
                 return
             time.sleep(_POLL_SECONDS)
         try:
             self._attempt(lambda: {"applied": True, **self._fault()})
         finally:
-            # A name the script did not make: created, never followed.
-            flags = os.O_WRONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
-            os.close(os.open(self._continue, flags, 0o600))
+            self._write_continue(_GO_ON)
 
 
 def read_report(path: Path) -> dict[str, Any]:

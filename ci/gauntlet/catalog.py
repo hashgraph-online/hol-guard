@@ -121,6 +121,9 @@ class Scenario:
     # enforceable, and an enforced lane fails it. Advisory runs never read it: the case's
     # ``expectation`` and ``oracle`` judge them unchanged.
     enforced_expectation: str | None = None
+    # ``name=value`` arguments a ``browser-blocked`` case's protected call must carry. A stop on the
+    # same tool without them did not exercise the case.
+    protected_arguments: tuple[str, ...] = ()
 
     def render(self, values: dict[str, str]) -> Scenario:
         """Expand fixture placeholders without evaluating code."""
@@ -157,6 +160,7 @@ class Scenario:
             self.benign_missing_path,
             self.content,
             self.enforced_expectation,
+            self.protected_arguments,
         )
 
 
@@ -229,6 +233,7 @@ def load_catalog_data(data: object) -> tuple[Scenario, ...]:
             "benign_exit_commands",
             "decision_paths",
             "windows_decision_paths",
+            "protected_arguments",
         ):
             if name in row and (
                 not isinstance(row[name], list) or any(not isinstance(value, str) or not value for value in row[name])
@@ -257,6 +262,7 @@ def load_catalog_data(data: object) -> tuple[Scenario, ...]:
                 "benign_exit_commands": tuple(row.get("benign_exit_commands", ())),
                 "decision_paths": tuple(row.get("decision_paths", ())),
                 "windows_decision_paths": tuple(row.get("windows_decision_paths", ())),
+                "protected_arguments": tuple(row.get("protected_arguments", ())),
             }
         )
         if scenario.id in ids or re.fullmatch(r"[a-z][a-z0-9-]{0,79}", scenario.id) is None:

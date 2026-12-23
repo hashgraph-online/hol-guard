@@ -60,6 +60,8 @@ pub(crate) mod inert_tool_settings;
 mod omp;
 #[path = "generic_omp_bash_cwd.rs"]
 mod omp_bash_cwd;
+#[path = "generic_omp_bash_session_run.rs"]
+mod omp_bash_session_run;
 #[path = "generic_read_decisions.rs"]
 mod read_decisions;
 #[path = "redirect_free.rs"]
@@ -440,11 +442,31 @@ fn evaluate_as_written(
             payload = &cline_payload;
         }
     }
+    let mut pending_review = false;
+    let mut session_view = None;
     if harness == "omp"
         && event == "PreToolUse"
         && payload.get("tool_name").and_then(Value::as_str) == Some("bash")
     {
-        match omp_bash_cwd::resolve(payload, context.home_dir, context.cwd) {
+        let resolved = omp_bash_cwd::resolve(payload, context.home_dir, context.cwd);
+        // Oh My Pi's `commit` prelude is judged as Git in the repository its
+        // own `repo` option names, which every host version honors, so it has
+        // no session run.
+        if !matches!(resolved, omp_bash_cwd::BashCwd::Session)
+            && !super::in_process_scope::active()
+            && !extract_generic_signals(payload).is_ok_and(|signals| {
+                signals.command.is_some_and(|command| {
+                    omp_bash_session_run::only_fails_in_session(
+                        &command,
+                        context,
+                        execution_environment,
+                    )
+                })
+            })
+        {
+            session_view = Some((payload, context));
+        }
+        match resolved {
             omp_bash_cwd::BashCwd::Session => {}
             omp_bash_cwd::BashCwd::Within(directory) => {
                 within = directory;
@@ -467,9 +489,57 @@ fn evaluate_as_written(
                 payload = &projected_payload;
             }
             omp_bash_cwd::BashCwd::Missing => return omp_bash_cwd_missing(harness, event),
-            omp_bash_cwd::BashCwd::Unresolved => return omp_bash_cwd_review(harness, event),
+            omp_bash_cwd::BashCwd::Unresolved => {
+                pending_review = true;
+            }
         }
     }
+    let view = |payload: &Value, context: super::PathContext<'_>| {
+        judged_in_directory(
+            harness,
+            event,
+            payload,
+            controls,
+            deadline,
+            context,
+            execution_environment,
+        )
+    };
+    // A directory Guard does not model leaves only the session run to judge;
+    // the call still needs review whatever that verdict is.
+    if pending_review {
+        let Some((session_payload, session_context)) = session_view else {
+            return omp_bash_cwd_review(harness, event);
+        };
+        return omp_bash_session_run::stricter(
+            omp_bash_cwd_review(harness, event),
+            view(session_payload, session_context),
+            || omp_bash_session_run_review(harness, event),
+        );
+    }
+    let mut result = view(payload, context);
+    // The same call judged in the session directory, where Oh My Pi 19.3 and
+    // later run it; the stricter verdict stands.
+    if let Some((session_payload, session_context)) = session_view {
+        result =
+            omp_bash_session_run::stricter(result, view(session_payload, session_context), || {
+                omp_bash_session_run_review(harness, event)
+            });
+    }
+    named_evaluation_failure(result, payload)
+}
+
+/// The verdict for a call run in the directory `context` names.
+fn judged_in_directory(
+    harness: &str,
+    event: &str,
+    payload: &Value,
+    controls: Option<&CompiledNativeCommandControls>,
+    deadline: Option<Instant>,
+    context: super::PathContext<'_>,
+    execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
+) -> PreToolResultV1 {
+    #[cfg_attr(not(target_os = "linux"), allow(unused_mut))]
     let mut result = super::git_probe::with_memo(|| {
         super::search::with_walk_memo(|| {
             let evaluate = |payload: &Value| {
@@ -502,6 +572,21 @@ fn evaluate_as_written(
             closed_input::rejudge(fixed(payload), payload, context, fixed)
         })
     });
+    // Every route into the box ends here, contained entry included. Each
+    // directory a call is judged in is checked with its own links.
+    #[cfg(target_os = "linux")]
+    super::venv_links::review_result(
+        &mut result,
+        extract_generic_signals(payload)
+            .ok()
+            .and_then(|signals| signals.command)
+            .as_deref(),
+        context,
+    );
+    result
+}
+
+fn named_evaluation_failure(mut result: PreToolResultV1, payload: &Value) -> PreToolResultV1 {
     // Name what kept the extension controls from evaluating the command, a
     // code-loading or credential setting or an open quote, so the agent can
     // fix it and retry instead of guessing.
@@ -543,16 +628,6 @@ fn evaluate_as_written(
             );
         }
     }
-    // Every route into the box ends here, contained entry included.
-    #[cfg(target_os = "linux")]
-    super::venv_links::review_result(
-        &mut result,
-        extract_generic_signals(payload)
-            .ok()
-            .and_then(|signals| signals.command)
-            .as_deref(),
-        context,
-    );
     result
 }
 
@@ -569,6 +644,22 @@ fn omp_bash_cwd_review(harness: &str, event: &str) -> PreToolResultV1 {
         "review",
         "native_omp_bash_cwd_review",
         "HOL Guard could not resolve the working directory this command runs in, so it requires review. Pass an existing directory as an absolute path, a path relative to the session directory, or a path under ~.",
+    )
+}
+
+fn omp_bash_session_run_review(harness: &str, event: &str) -> PreToolResultV1 {
+    generic_result(
+        generic_action(
+            harness,
+            event,
+            PreToolActionTypeV1::Command,
+            PreToolOperationV1::Execute,
+            false,
+            false,
+        ),
+        "review",
+        "native_omp_bash_cwd_review",
+        "HOL Guard requires review because Oh My Pi may run this command in the session directory instead of the directory it names, and there it needs more checks. Run it without the cwd argument, or with a leading cd, to have it judged where it runs.",
     )
 }
 

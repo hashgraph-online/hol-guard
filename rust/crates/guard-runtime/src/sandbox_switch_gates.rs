@@ -15,6 +15,7 @@ use guard_command::contained_entry;
 use guard_egress_broker::{gate as broker, policy::Profile};
 
 use super::{Host, Piece};
+use crate::contained_entry_cli::every_spelling;
 
 const LOCK_FILE: &str = ".sandbox-switch.lock";
 
@@ -48,15 +49,16 @@ pub(super) fn turn_on(home: &Path, host: &Host, harness: &str) -> Result<(), Pie
         None => broker::Gate::new(BTreeSet::new(), Profile::default(), BTreeSet::new())
             .ok_or(Piece::Broker)?,
     };
-    gate.harnesses.insert(harness.to_owned());
+    let spelled = every_spelling([harness]);
+    gate.harnesses.extend(spelled.iter().cloned());
     broker::write(home, &gate).map_err(|_| Piece::Broker)?;
     if broker::enabled(home, harness).is_none() {
         return Err(Piece::Broker);
     }
     contained_entry::update(home, |current| {
         let mut next = current.clone();
-        next.harnesses.insert(harness.to_owned());
-        next.declined.remove(harness);
+        next.harnesses.extend(spelled.iter().cloned());
+        next.declined.retain(|name| !spelled.contains(name));
         Some(next)
     })
     .map_err(|_| Piece::ContainedEntry)?;
@@ -79,9 +81,12 @@ fn existing_broker_gate(home: &Path) -> Result<Option<broker::Gate>, Piece> {
 /// Take `harness` out of both gates without recording a decline, so a refused
 /// `on` leaves it at its default.
 pub(super) fn withdraw(home: &Path, harness: &str) -> Result<(), Piece> {
+    let spelled = every_spelling([harness]);
     let broker_result = match existing_broker_gate(home) {
         Ok(Some(mut gate)) => {
-            if gate.harnesses.remove(harness) {
+            let before = gate.harnesses.len();
+            gate.harnesses.retain(|name| !spelled.contains(name));
+            if gate.harnesses.len() != before {
                 broker::write(home, &gate).map_err(|_| Piece::Broker)
             } else {
                 Ok(())
@@ -92,7 +97,8 @@ pub(super) fn withdraw(home: &Path, harness: &str) -> Result<(), Piece> {
     };
     let entry_result = contained_entry::update(home, |current| {
         let mut next = current.clone();
-        next.harnesses.remove(harness).then_some(next)
+        next.harnesses.retain(|name| !spelled.contains(name));
+        (next.harnesses.len() != current.harnesses.len()).then_some(next)
     })
     .map(|_| ())
     .map_err(|_| Piece::ContainedEntry);
@@ -134,21 +140,18 @@ impl Left {
 /// harness. A Guard home that is not there is created to record the decline.
 pub(super) fn turn_off(home: &Path, harnesses: &[String]) -> Result<(), Piece> {
     crate::contained_entry_cli::ensure_guard_home(home).map_err(|_| Piece::ContainedEntry)?;
-    let named: BTreeSet<&str> = harnesses.iter().map(String::as_str).collect();
+    let named = every_spelling(harnesses.iter().map(String::as_str));
     if let Some(mut gate) = existing_broker_gate(home)? {
         let before = gate.harnesses.len();
-        gate.harnesses
-            .retain(|harness| !named.contains(harness.as_str()));
+        gate.harnesses.retain(|harness| !named.contains(harness));
         if gate.harnesses.len() != before {
             broker::write(home, &gate).map_err(|_| Piece::Broker)?;
         }
     }
     contained_entry::update(home, |current| {
         let mut next = current.clone();
-        next.harnesses
-            .retain(|harness| !named.contains(harness.as_str()));
-        next.declined
-            .extend(named.iter().map(|harness| (*harness).to_owned()));
+        next.harnesses.retain(|harness| !named.contains(harness));
+        next.declined.extend(named.iter().cloned());
         Some(next)
     })
     .map_err(|_| Piece::ContainedEntry)?;

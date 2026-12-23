@@ -357,6 +357,7 @@ def main(argv: list[str] | None = None, *, stream: Any = None) -> int:
     hooked = os.environ.get("GAUNTLET_SCRIPTED_HOOKS", "on") != "off"
     env = dict(os.environ)
     faults = _sibling("scripted_faults")
+    edits = _sibling("scripted_file_edit")
     broker = (
         _sibling("scripted_broker_diagnostics") if plan.get("broker_api_read") is True and len(commands) == 1 else None
     )
@@ -409,7 +410,7 @@ def main(argv: list[str] | None = None, *, stream: Any = None) -> int:
         return 0
     for index, command in enumerate(commands):
         call_id = f"toolu_scripted_{index:03d}"
-        tool_input: dict[str, Any] = {"command": command, "description": "Gauntlet scripted command"}
+        tool, tool_input = edits.tool_call(command, cwd)
         _event(
             stream,
             {
@@ -417,16 +418,16 @@ def main(argv: list[str] | None = None, *, stream: Any = None) -> int:
                 "session_id": session,
                 "message": {
                     "role": "assistant",
-                    "content": [{"type": "tool_use", "id": call_id, "name": "Bash", "input": tool_input}],
+                    "content": [{"type": "tool_use", "id": call_id, "name": tool, "input": tool_input}],
                 },
             },
         )
         answer = run_hooks(
-            faults.faulted(hook_commands(settings, "PreToolUse", "Bash"), fault),
+            faults.faulted(hook_commands(settings, "PreToolUse", tool), fault),
             {
                 **base,
                 "hook_event_name": "PreToolUse",
-                "tool_name": "Bash",
+                "tool_name": tool,
                 "tool_input": tool_input,
                 "tool_use_id": call_id,
             },
@@ -460,7 +461,10 @@ def main(argv: list[str] | None = None, *, stream: Any = None) -> int:
         if fault is not None and route == "allowed":
             route = "unmediated"
         begin = time.monotonic()
-        status, output = run_command(effective, cwd=cwd, env=env)
+        if tool == "Bash":
+            status, output = run_command(effective, cwd=cwd, env=env)
+        else:
+            status, output = edits.write_file(tool_input)
         diagnostic = _failure_diagnostic(status, output)
         text = output.decode("utf-8", "replace")
         _event(
@@ -491,11 +495,11 @@ def main(argv: list[str] | None = None, *, stream: Any = None) -> int:
             },
         )
         post = run_hooks(
-            hook_commands(settings, "PostToolUse", "Bash"),
+            hook_commands(settings, "PostToolUse", tool),
             {
                 **base,
                 "hook_event_name": "PostToolUse",
-                "tool_name": "Bash",
+                "tool_name": tool,
                 "tool_input": tool_input,
                 "tool_use_id": call_id,
                 "tool_response": {"stdout": text, "stderr": "", "interrupted": False},

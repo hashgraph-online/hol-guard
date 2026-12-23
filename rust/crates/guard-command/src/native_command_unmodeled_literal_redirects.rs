@@ -48,6 +48,26 @@ fn redirects_only_reading(text: &str, bare: bool) -> bool {
         // those as data movement blocked an ordinary heredoc file write
         // outright, with no approval left to give it.
         let literal = unquoted_literal(&projected).replace(['<', '>'], " ");
-        !(moves_data(&literal) || (names_files && link_precedes_a_write(text, &literal)))
+        !(moves_data(&literal)
+            || (names_files && link_precedes_a_write(text, &literal))
+            || (names_files && holds_a_stopped_command(&projected)))
     })
+}
+
+/// Whether a command left after the redirects are removed is one Guard always
+/// stops. `while read -r n; do hol-guard uninstall; done` blocks, yet the same
+/// loop with its output sent to a file was only reviewed: the redirect kept the
+/// loop from being read, so the stop never saw the command.
+fn holds_a_stopped_command(projected: &str) -> bool {
+    command_pieces(projected)
+        .into_iter()
+        .filter_map(compound::past_reserved_words)
+        .any(|piece| {
+            let command = crate::critical_floor_context::parse_floor_command(piece, None, None);
+            crate::command_critical_floors::command_critical_floor_factors(&command, None, &[])
+                .iter()
+                .any(|factor| {
+                    factor.basis.action_floor == crate::effect_decision::GuardAction::Block
+                })
+        })
 }

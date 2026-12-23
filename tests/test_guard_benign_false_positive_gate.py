@@ -119,6 +119,8 @@ _FIXED_TOOLS = {
     "agent": "Agent",
     # Claude Code's and Qoder's worktree switch: `path` enters one that exists, `name` creates one.
     "enter_worktree": "EnterWorktree",
+    # Claude Code's own edit: a file, the text to replace and its replacement.
+    "claude_edit": "Edit",
     # Claude Code's and Qoder's task board: display text, task ids and a status.
     "task_create": "TaskCreate",
     "task_update": "TaskUpdate",

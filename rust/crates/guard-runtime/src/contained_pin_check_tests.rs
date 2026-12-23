@@ -114,6 +114,30 @@ fn a_listener_whose_socket_name_is_gone_still_closes() {
     }
 }
 
+/// A process started beside the check holds a copy of the descriptor for a
+/// moment. The command must not reach the socket through it.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_copy_of_the_listening_descriptor_takes_no_later_connection() {
+    let private = tempfile::tempdir().expect("temporary folder");
+    let (address, second) = (private.path().join("pins.sock"), private.path().join("two"));
+    let listener = std::os::unix::net::UnixListener::bind(&address).expect("listener");
+    let _copy = listener.try_clone().expect("copy");
+    std::fs::hard_link(&address, &second).expect("second name");
+    let heard_at = address.clone();
+    let heard = std::thread::spawn(move || {
+        super::hear(
+            listener,
+            &heard_at,
+            &std::sync::atomic::AtomicBool::new(false),
+        )
+    });
+    let mut stream = UnixStream::connect(&address).expect("connect");
+    assert!(super::told(&mut stream));
+    assert!(UnixStream::connect(&second).is_err());
+    assert_eq!(heard.join().expect("answer"), Answer::Matched);
+}
+
 #[cfg(target_os = "linux")]
 #[path = "contained_pin_check_box_tests.rs"]
 mod boxed;

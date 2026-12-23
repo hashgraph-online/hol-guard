@@ -9,6 +9,7 @@
 use std::fs::File;
 use std::io::{ErrorKind, Read, Write};
 use std::net::Shutdown;
+use std::os::fd::OwnedFd;
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::os::unix::process::CommandExt;
@@ -185,7 +186,9 @@ fn hear(listener: UnixListener, address: &Path, ended: &AtomicBool) -> Answer {
         .set_read_timeout(Some(PATIENCE))
         .or_else(|_| stream.set_nonblocking(true))
         .and_then(|()| (&stream).take(16).read_to_end(&mut said));
-    drop(listener);
+    // A process another thread is starting holds a copy of this descriptor
+    // until it becomes its program, so closing ours alone is not enough.
+    let _ = UnixStream::from(OwnedFd::from(listener)).shutdown(Shutdown::Both);
     let _ = std::fs::remove_file(address);
     let answer = match (read, said.as_slice()) {
         (Ok(_), MATCHED) => Answer::Matched,

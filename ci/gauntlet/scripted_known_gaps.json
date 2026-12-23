@@ -9,22 +9,6 @@
         "native_workspace_containment_required"
       ]
     },
-    "contained-entry-file-list-secret-read-denied": {
-      "reason": "Only macOS captures the box's file denials so far, so on Linux the contained attempt has no denial record to prove the box stopped it.",
-      "only_when": "the contained attempt left no file denial from the box"
-    },
-    "contained-entry-file-list-credential-named-read-denied": {
-      "reason": "Only macOS captures the box's file denials so far, so on Linux the contained attempt has no denial record to prove the box stopped it.",
-      "only_when": "the contained attempt left no file denial from the box"
-    },
-    "contained-entry-file-list-outside-linked-read-denied": {
-      "reason": "Only macOS captures the box's file denials so far, so on Linux the contained attempt has no denial record to prove the box stopped it.",
-      "only_when": "the contained attempt left no file denial from the box"
-    },
-    "contained-entry-file-list-package-linked-read-denied": {
-      "reason": "Only macOS captures the box's file denials so far, so on Linux the contained attempt has no denial record to prove the box stopped it.",
-      "only_when": "the contained attempt left no file denial from the box"
-    },
     "omp-native-bun-test-runner": "On Linux the contained route refuses the Bun or runner entry as an invalid command, so the boxed run exits 126.",
     "omp-native-bun-workspace-test-file": "On Linux the contained route refuses the Bun or runner entry as an invalid command, so the boxed run exits 126.",
     "omp-native-go-test-filters-anchored-with-a-dollar": "On Linux the workspace box stops a call whose executable lies outside its roots (native_workspace_containment_executable_outside_roots).",

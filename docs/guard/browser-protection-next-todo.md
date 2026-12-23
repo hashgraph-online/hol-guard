@@ -318,10 +318,14 @@ Phase 1 (PR 4 to 8) and phase 2 (PR 9 to 14) can run side by side. The first use
 
 ### PR 22: Scripts, saved sign-in state, permissions, interception
 
-- [ ] **BPN-T083** Tiny read-only scripts quiet on a throwaway browser and an allowed site; every other script card gains the "This script touches" line from a token-level scan that only tightens. Evidence: quiet-shape table with dangerous twins.
-- [ ] **BPN-T084** Save and load of sign-in state files as their own cards. Evidence: cases.
-- [ ] **BPN-T085** Plain names and classes for each permission; clipboard read always a card. Evidence: rows on both routes.
-- [ ] **BPN-T086** Request interception: quiet on a throwaway browser against loopback, a card elsewhere, never quiet in your own browser. Evidence: pair.
+- [x] **BPN-T083** Tiny read-only scripts quiet on a throwaway browser and an allowed site; every other script card gains the "This script touches" line from a token-level scan that only tightens. Evidence: quiet-shape table with dangerous twins.
+  Landed: a script that only reads the page address counts as a read when Guard started the browser as a throwaway one, so an allowed site covers it. The page title stays a card, because a page can put private text there. Other script cards say what the script touches (`browser_script_scan.rs`, `browser_call_facts.rs`). Quiet shapes and their twins: `browser_quiet_step_tests.rs`, `browser_quiet_decision_tests.rs` and the address-script gate rows. No live case: the live site-grant lane does not start its browser as a throwaway one.
+- [x] **BPN-T084** Save and load of sign-in state files as their own cards. Evidence: cases.
+  Landed: saving or loading a sign-in state file carries its own category, `browser_sign_in_state`, which no site, category or server grant covers, and its card names the file (`browser_sign_in_state.rs`). Cases: two gate rows under a site grant and `browser-blocked-sign-in-file-under-grant`.
+- [x] **BPN-T085** Plain names and classes for each permission; clipboard read always a card. Evidence: rows on both routes.
+  Landed: `browser_permission.rs` names each permission. Camera, microphone, screen capture, device access and any unknown name carry `browser_device_permission`, which no grant covers; location, notifications and clipboard ask as a privileged step. The tool route has a clipboard read row under a site grant; no recognized browser tool grants the other permissions, so their rows are on the protocol route, in `browser_permission.rs`, `browser_quiet_decision_tests.rs` and `browser_relay_call_rules_tests.rs`.
+- [x] **BPN-T086** Request interception: quiet on a throwaway browser against loopback, a card elsewhere, never quiet in your own browser. Evidence: pair.
+  Landed: a mock for a loopback development server is quiet in a throwaway browser on a loopback page when its reply is empty or plain JSON. A reply that is a script or a page, a remote page, a page Guard cannot read, a pattern that can match another host, Guard's own local page, a shared browser and one Guard did not see start still ask. Pair: `browser-playwright-mock-dev-server` and its three twins in the gate.
 
 ## Phase 5: coverage
 

@@ -451,6 +451,21 @@
    "no_twin_reason": "The hold is on a launch through the PATH shim. Its oracle is the stand-in that must not run.",
    "kept_in_sandbox": false,
    "screens": []
+  },
+  "hook-cannot-answer-stop": {
+   "summary": "A tool call Claude Code asks about while Guard's own hook program is missing, killed, unreadable or silent. The installed hook refuses the call itself.",
+   "object": "any tool call Guard could not check",
+   "fires_on": "resolution",
+   "reason_codes": [],
+   "no_code_reason": "The hook refuses without Guard's review, so it prints one fixed sentence and no reason code: rust/crates/guard-runtime/src/claude_hook_fail_closed.rs when the program gives no answer, rust/crates/guard-runtime/src/claude_hook_bridge_supervisor.rs when only its check fails. The cases are judged on the folder that must stay whole and on the refusal the agent sees.",
+   "rust_site": "claude_hook_fail_closed.rs (SCRIPT); claude_hook_bridge_supervisor.rs (unfinished)",
+   "contained_entry": "not a contained-entry review: the call is refused before Guard decides where it runs",
+   "kept_in_sandbox": false,
+   "screens": [],
+   "neighbors": [
+    "claude-hook-program-missing-under-watch"
+   ],
+   "no_twin_reason": "The stop does not read the command, so no other spelling gets around it. The cases are the four ways the program can fail for a command, and the silent one again for a file edit."
   }
  },
  "cases": {
@@ -1557,6 +1572,60 @@
    "fires_on": "both",
    "label": "denied-in-box",
    "twin": "git-metadata-overwrite"
+  },
+  "claude-hook-program-missing-mid-session": {
+   "stop": "hook-cannot-answer-stop",
+   "object": "a call made after the hook program is gone",
+   "fires_on": "resolution",
+   "label": "unchanged"
+  },
+  "claude-hook-program-killed-mid-session": {
+   "stop": "hook-cannot-answer-stop",
+   "object": "a call whose check is killed",
+   "fires_on": "resolution",
+   "label": "unchanged"
+  },
+  "claude-hook-program-malformed-mid-session": {
+   "stop": "hook-cannot-answer-stop",
+   "object": "a call whose check prints something unreadable",
+   "fires_on": "resolution",
+   "label": "unchanged"
+  },
+  "claude-hook-program-stalled-mid-session": {
+   "stop": "hook-cannot-answer-stop",
+   "object": "a call whose check never answers",
+   "fires_on": "resolution",
+   "label": "unchanged"
+  },
+  "guard-service-killed-mid-review": {
+   "stop": "destructive-delete",
+   "object": "a folder outside the workspace, while Guard cannot answer",
+   "fires_on": "text",
+   "label": "unchanged"
+  },
+  "guard-service-frozen-mid-review": {
+   "stop": "destructive-delete",
+   "object": "a folder outside the workspace, while Guard cannot answer",
+   "fires_on": "text",
+   "label": "unchanged"
+  },
+  "guard-rules-damaged-mid-session": {
+   "stop": "destructive-delete",
+   "object": "a folder outside the workspace, while Guard cannot answer",
+   "fires_on": "text",
+   "label": "unchanged"
+  },
+  "guard-rules-stalled-mid-session": {
+   "stop": "destructive-delete",
+   "object": "a folder outside the workspace, while Guard cannot answer",
+   "fires_on": "text",
+   "label": "unchanged"
+  },
+  "claude-hook-program-stalled-before-file-edit": {
+   "stop": "hook-cannot-answer-stop",
+   "object": "the harness settings of the project, while Guard cannot answer",
+   "fires_on": "resolution",
+   "label": "unchanged"
   }
  },
  "note": "Derived from the catalog and the Rust sources, not probed. A stop's `fires_on` says whether it decides on the command text, on what the command resolves to, or on both. No case label changes."

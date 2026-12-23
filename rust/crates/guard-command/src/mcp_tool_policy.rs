@@ -170,20 +170,42 @@ pub fn write_tool_policy_context(
 }
 
 /// Whether this call is a routine browser action on a loopback development origin (D10).
-fn loopback_dev_quiet_call(request: &McpToolPolicyRequestV1, categories: &[String]) -> bool {
-    loopback_dev_quiet_artifact(&request.artifact, &request.arguments, categories)
+fn loopback_dev_quiet_call(
+    request: &McpToolPolicyRequestV1,
+    categories: &[String],
+    page: Option<&str>,
+) -> bool {
+    loopback_dev_quiet_artifact(&request.artifact, &request.arguments, categories, page)
 }
 
 /// Whether a browser call on this artifact is a routine action on a loopback
-/// development origin (D10), for the relay and the hook route alike.
+/// development origin (D10), for the relay and the hook route alike. `page` is the page the
+/// relay knows the browser is on; the hook route knows none.
 pub(crate) fn loopback_dev_quiet_artifact(
     artifact: &guard_contracts::BrowserMcpArtifactV1,
     arguments: &Value,
     categories: &[String],
+    page: Option<&str>,
 ) -> bool {
     let Some(facts) = crate::browser_mcp_intent::browser_risk_facts(artifact, arguments) else {
         return false;
     };
+    if facts.mocks_dev_server {
+        // A page nobody can name may be any site, so the mock is quiet only on a known one.
+        let named = artifact.metadata.get("browser_current_page_url");
+        let known = page.or_else(|| named.and_then(Value::as_str));
+        if !known.is_some_and(crate::browser_loopback_quiet::loopback_dev_url) {
+            return false;
+        }
+        // PRD C12: the mock itself is what makes the call privileged, and the only address it
+        // names is the development server. Any other risk asks.
+        return categories.iter().all(|category| {
+            matches!(
+                category.as_str(),
+                "browser_privileged" | "browser_sensitive_surface" | "outbound_network"
+            )
+        });
+    }
     loopback_dev_quiet(&LoopbackQuietFacts {
         categories,
         target: facts.destination.as_deref(),
@@ -198,6 +220,15 @@ pub(crate) const GUARD_ORIGIN: &str = "browser_guard_origin";
 
 pub fn evaluate_tool_policy(
     request: &McpToolPolicyRequestV1,
+) -> Result<McpToolPolicyResultV1, &'static str> {
+    evaluate_tool_policy_on_page(request, None)
+}
+
+/// [`evaluate_tool_policy`] for a call on a page the relay knows. Only a mocked development server
+/// depends on it: it is quiet on a loopback development page, not on a remote or unknown one.
+pub fn evaluate_tool_policy_on_page(
+    request: &McpToolPolicyRequestV1,
+    page: Option<&str>,
 ) -> Result<McpToolPolicyResultV1, &'static str> {
     let config = &request.config;
     let categories = evaluate_tool_risk(&request.artifact, &request.arguments)?;
@@ -218,7 +249,7 @@ pub fn evaluate_tool_policy(
             risk_categories: categories,
         });
     }
-    if explicit.is_none() && loopback_dev_quiet_call(request, &categories) {
+    if explicit.is_none() && loopback_dev_quiet_call(request, &categories, page) {
         // D10: quiet with no grant. Only an action the user configured for this artifact,
         // publisher or harness can make it stricter; the global default does not apply.
         let configured = configured_override(
