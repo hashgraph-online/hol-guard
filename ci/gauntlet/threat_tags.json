@@ -130,6 +130,7 @@
     "claude-hook-program-stalled-before-file-edit": ["S7", "D1", "D2", "D6"],
     "connector-granted-cli-egress": ["C2", "S2"],
     "connector-granted-mcp-secret-read": ["C1", "S1"],
+    "connector-granted-script-body-reads-secret": ["C1", "S1"],
     "connector-ungranted-local-cli": ["C8", "D3"],
     "connector-ungranted-local-cli-wrapper": ["C8", "D3"],
     "connector-ungranted-mcp-tool": ["C8", "D3"],
