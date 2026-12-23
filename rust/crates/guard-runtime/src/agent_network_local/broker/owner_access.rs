@@ -1,6 +1,5 @@
 //! Only the Cloud issuer and the broker verify signatures and authorize requests.
 //! These extra client checks prevent mixing pairings across an account switch.
-use super::super::release_capability::{valid_for_build, MAX_CAPABILITY_BYTES};
 use super::*;
 use crate::cloud_bundle_fetch::resolve_auth;
 use crate::package_authority_op::ResidentSupplyChainStore;
@@ -10,6 +9,9 @@ use guard_contracts::AgentNetworkAlphaCapability;
 use serde_json::Map;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
+
+mod issuance;
+pub(super) use issuance::{relay_capability, verify_relay_binding};
 
 const ISSUER: &str = "https://hol.org";
 const SCOPE: &str = "network:enroll";
@@ -25,6 +27,11 @@ fn unavailable() -> Failure {
 }
 
 fn claims(token: &str, audience: &str, thumbprint: &str, now: i64) -> Option<Value> {
+    let body = bound_claims(token, audience, thumbprint, now)?;
+    (body["exp"].as_i64()? > now).then_some(body)
+}
+
+fn bound_claims(token: &str, audience: &str, thumbprint: &str, now: i64) -> Option<Value> {
     let mut parts = token.split('.');
     let header: Value =
         serde_json::from_slice(&URL_SAFE_NO_PAD.decode(parts.next()?).ok()?).ok()?;
@@ -39,7 +46,6 @@ fn claims(token: &str, audience: &str, thumbprint: &str, now: i64) -> Option<Val
         || thumbprint.is_empty()
         || body["cnf"]["jkt"] != thumbprint
         || body["machine"]["proofThumbprint"] != thumbprint
-        || body["exp"].as_i64()? <= now
         || body["iat"].as_i64()? > now + 30
     {
         return None;
@@ -360,6 +366,9 @@ impl Owner {
     fn resolve_capability(&self, home: &Path, code: u16, value: Value) -> Result<Value, Failure> {
         if code == 200
             && value["device_proof_thumbprint"].as_str() == Some(self.pairing.thumbprint.as_str())
+            && value["expires_at"]
+                .as_str()
+                .is_some_and(|expires| issuance::fresh(expires, chrono::Utc::now()))
         {
             return Ok(value);
         }
@@ -369,73 +378,12 @@ impl Owner {
     fn start(home: &Path) -> Result<Self, Failure> {
         gate(home)?;
         let generation = generation(home)?;
-        let pairing = Pairing::read(home).inspect_err(|_| CACHE.clear())?;
+        let pairing = Pairing::read(home).inspect_err(clear_on_reconnect)?;
         CACHE.check(generation)?;
         Ok(Self {
             pairing,
             generation,
         })
-    }
-
-    fn issue_capability(&self, home: &Path) -> Result<Value, Failure> {
-        let _serial = CACHE.issuance_lock.lock().map_err(|_| unavailable())?;
-        self.verify(home)?;
-        let now = chrono::Utc::now();
-        if let Some(cached) = CACHE.capability.lock().map_err(|_| unavailable())?.as_ref() {
-            if cached.home == home
-                && cached.binding == self.binding()
-                && valid_for_build(&cached.assertion, now)
-                && chrono::DateTime::parse_from_rfc3339(&cached.assertion.expires_at)
-                    .is_ok_and(|expires| expires > now + chrono::Duration::minutes(2))
-            {
-                CACHE.check(self.generation)?;
-                return serde_json::to_value(&cached.assertion).map_err(|_| unavailable());
-            }
-        }
-
-        let version = option_env!("HOL_GUARD_PACKAGE_VERSION").ok_or_else(unavailable)?;
-        let token = CACHE.get(self.generation, self.binding(), || self.pairing.exchange())?;
-        let response = brokered(|| {
-            let owner = OwnerAuthorization {
-                token: &token,
-                key: self.pairing.key(),
-                now: chrono::Utc::now().timestamp(),
-            };
-            let response = oauth::release_capability(owner, version, crate::BUILD_SHA);
-            if guard_command::egress_broker::needs_pending() {
-                Err(SyncError::Pending)
-            } else {
-                Ok(response)
-            }
-        })
-        .map_err(|_| unavailable())?;
-        let raw = match response {
-            BrokerResponse::Accepted(bytes) if bytes.len() <= MAX_CAPABILITY_BYTES => {
-                Zeroizing::new(bytes)
-            }
-            BrokerResponse::Refused(401 | 403) => return Err(reconnect()),
-            BrokerResponse::Refused(404 | 409) => {
-                return Err((409, json!({"error":"alpha_capability_unavailable"})))
-            }
-            _ => return Err(unavailable()),
-        };
-        let assertion: AgentNetworkAlphaCapability =
-            serde_json::from_slice(&raw).map_err(|_| unavailable())?;
-        if !valid_for_build(&assertion, chrono::Utc::now())
-            || assertion.device_proof_thumbprint.as_deref() != Some(&self.pairing.thumbprint)
-        {
-            return Err((503, json!({"error":"alpha_capability_invalid"})));
-        }
-        self.verify(home)?;
-        let value = serde_json::to_value(&assertion).map_err(|_| unavailable())?;
-        let mut slot = CACHE.capability.lock().map_err(|_| unavailable())?;
-        CACHE.check(self.generation)?;
-        *slot = Some(IssuedCapability {
-            home: home.to_owned(),
-            binding: self.binding(),
-            assertion,
-        });
-        Ok(value)
     }
 
     pub(super) fn binding(&self) -> Binding {
@@ -445,7 +393,7 @@ impl Owner {
     pub(super) fn verify(&self, home: &Path) -> Result<(), Failure> {
         check_generation(home, self.generation)?;
         gate(home)?;
-        let current = Pairing::read(home).inspect_err(|_| CACHE.clear())?;
+        let current = Pairing::read(home).inspect_err(clear_on_reconnect)?;
         if current.binding != self.binding() {
             CACHE.clear();
             return Err(reconnect());
@@ -498,6 +446,12 @@ impl Owner {
         }
         self.verify(home)?;
         result
+    }
+}
+
+fn clear_on_reconnect((status, _): &Failure) {
+    if *status == 401 {
+        CACHE.clear();
     }
 }
 

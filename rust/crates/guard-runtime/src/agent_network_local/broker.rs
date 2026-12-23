@@ -79,7 +79,20 @@ fn exchange(
     body: &Value,
 ) -> Result<Zeroizing<Vec<u8>>, (u16, Value)> {
     let generation = owner_access::generation(home)?;
-    let assertion = owner_access::broker_capability(home)?;
+    let (assertion, relay_binding) = match operation {
+        BrokerOperation::MembershipInbox { .. }
+        | BrokerOperation::ContextInbox { .. }
+        | BrokerOperation::SendCiphertext { .. }
+        | BrokerOperation::MembershipReceipt { .. }
+        | BrokerOperation::ContextReceipt { .. }
+        | BrokerOperation::Acknowledge { .. }
+        | BrokerOperation::ContextDisplayed { .. } => owner_access::relay_capability(home)?,
+        BrokerOperation::Quote { .. }
+        | BrokerOperation::Register { .. }
+        | BrokerOperation::RegistrationStatus { .. }
+        | BrokerOperation::StartPairing { .. }
+        | BrokerOperation::Pair => (owner_access::broker_capability(home)?, None),
+    };
     owner_access::check_generation(home, generation)?;
     gate(home)?;
     let encoded = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(assertion.to_string());
@@ -100,6 +113,7 @@ fn exchange(
             let bytes = Zeroizing::new(body);
             owner_access::check_generation(home, generation)?;
             gate(home)?;
+            owner_access::verify_relay_binding(home, relay_binding)?;
             Ok(bytes)
         }
         Ok(BrokerResponse::Refused(401 | 403)) => {

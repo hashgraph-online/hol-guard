@@ -1401,7 +1401,7 @@ const LocalTask = lazyWorkspace(
 );
 function NetworkEnrollmentPanel({ status, ...props }) {
   if (status?.enrollment_auth !== "cloud_dpop_v1") return /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Update Guard to register agents with Guard Cloud." });
-  return /* @__PURE__ */ jsxRuntimeExports.jsx(Enrollment, { ...props, provisioned: status.enrollment_available ?? status.enrollment_provisioned, networks: status.local_networks ?? [] }, props.scope);
+  return /* @__PURE__ */ jsxRuntimeExports.jsx(Enrollment, { ...props, provisioned: status.enrollment_available, networks: status.local_networks ?? [] }, props.scope);
 }
 function Enrollment({ selection, networks, initialAgent, scope, suggestion, provisioned, onNavigate, checks, continueLabel, continueMessaging }) {
   const id = reactExports.useId();
@@ -2221,7 +2221,7 @@ function NetworkMessaging({ network, recipients, refresh, cloudProfile, status }
       setBusy(false);
     }
   }
-  const enroll = profile && (status?.enrollment_available ?? status?.enrollment_provisioned) && status?.enrollment_auth === "cloud_dpop_v1";
+  const enroll = profile && status?.enrollment_available && status?.enrollment_auth === "cloud_dpop_v1";
   const recipientExists = recipients?.some((r) => r.key_id === saved);
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "my-3 space-y-3 text-sm text-slate-700", children: [
     !local && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
@@ -4983,7 +4983,7 @@ function NetworkWorkspace(props) {
   const [sectionTitle, sectionDescription] = sectionCopy(activeTab, !!routeNetworkId);
   const sendEpoch = selectedNetwork?.mls_epoch;
   const canAdd = status?.enrollment_auth === "cloud_dpop_v1" && !!selectedNetwork && !selectedNetwork.mls_epoch_update_required;
-  const canEnroll = status?.enrollment_available ?? status?.enrollment_provisioned;
+  const canEnroll = status?.enrollment_available;
   const localPicker = status?.enrollment_auth === "cloud_dpop_v1" && isDeviceRef(selectedNetwork?.device_enrollment_ref);
   const showAgents = reactExports.useCallback((target) => setSection({ route: target, tab: "agents" }), []);
   const openAgentPicker = useClusterAgentPicker(route, !!routeNetworkId && props.alphaEligible && props.enabled, activeTab === "agents" && canAdd, workspaceNode, props.onNavigate, showAgents);
