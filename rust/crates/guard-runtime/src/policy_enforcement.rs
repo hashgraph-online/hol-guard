@@ -69,9 +69,7 @@ use policy_enforcement_helpers::{
     join_action, normalized_harness, policy_floor_with_cause_and_delivery, FloorCause, FloorInput,
 };
 use policy_enforcement_policy::CompiledEffectivePolicy;
-use policy_enforcement_reason::{
-    policy_override_reason, PromptStop, NO_SCRIPT_INSTALL_ALTERNATIVE,
-};
+use policy_enforcement_reason::{policy_override_reason, PromptStop};
 
 #[path = "policy_enforcement_admission.rs"]
 mod policy_enforcement_admission;
@@ -453,14 +451,6 @@ pub(crate) fn apply_pre_tool_policy_with_inspection(
         );
         output.reason_code = reason_code.to_owned();
         output.reason = reason;
-        if floor_cause == FloorCause::Risk("package_script")
-            && output.action.action_type == guard_contracts::PreToolActionTypeV1::Package
-            && output.action.operation == guard_contracts::PreToolOperationV1::Install
-            && guard_command::pretool::held_command_installs(payload)
-        {
-            output.reason.push(' ');
-            output.reason.push_str(NO_SCRIPT_INSTALL_ALTERNATIVE);
-        }
     }
     output.policy_action = effective.clone();
     output.minimum_action = effective.clone();
@@ -470,11 +460,15 @@ pub(crate) fn apply_pre_tool_policy_with_inspection(
         "deny".to_owned()
     };
     output.explicitly_benign = effective == "allow";
+    let raised_by = policy_raised.then_some(floor_cause);
+    alternative::name_alternative(&mut output, raised_by, payload);
     prompt::defer_prompt_review(&mut output);
     validate_pre_tool_result_matrix(&output)?;
     Ok(output)
 }
 
+#[path = "policy_enforcement_alternative.rs"]
+mod alternative;
 #[path = "policy_enforcement_browser.rs"]
 mod browser;
 #[path = "policy_enforcement_browser_launch.rs"]

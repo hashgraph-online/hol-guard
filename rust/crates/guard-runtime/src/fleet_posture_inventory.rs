@@ -12,7 +12,6 @@
 //! `delta`. Building never writes state: the caller commits `next_state`
 //! only after Guard Cloud accepted the request.
 
-
 use serde_json::{json, Map, Value};
 
 use crate::guard_store_json::py_str;
