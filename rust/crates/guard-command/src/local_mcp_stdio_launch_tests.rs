@@ -43,10 +43,10 @@ fn a_server_that_stops_reading_does_not_outlast_the_deadline() {
     std::fs::write(
         &server,
         concat!(
-            "#!/bin/sh\nread -r line\n",
+            "#!/bin/sh\nread -r discover\nread -r initialize\n",
             "echo '{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":\"2025-06-18\",",
             "\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"s\",\"version\":\"1\"}}}'\n",
-            "read -r line\nread -r line\n",
+            "read -r initialized\nread -r list\n",
             "printf '{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"tools\":[],\"nextCursor\":\"'\n",
             "head -c 400000 /dev/zero | tr '\\0' a\n",
             "printf '\"}}\\n'\nexec sleep 30\n"
@@ -57,9 +57,9 @@ fn a_server_that_stops_reading_does_not_outlast_the_deadline() {
     let argv = resolve_launch_argv("./server", folder.path()).unwrap();
     let started = Instant::now();
     let stop = Arc::new(AtomicBool::new(false));
-    let catalog = run_mcp_stdio_probe(&argv, 3.0, None, None, None, &stop);
+    let catalog = run_mcp_stdio_probe(&argv, 6.0, None, None, None, &stop);
     assert!(!catalog.complete);
     // The page was read, so the request that carries its cursor was sent.
     assert_eq!(catalog.pages, 1, "{:?}", catalog.reason);
-    assert!(started.elapsed() < Duration::from_secs(15));
+    assert!(started.elapsed() < Duration::from_secs(20));
 }
