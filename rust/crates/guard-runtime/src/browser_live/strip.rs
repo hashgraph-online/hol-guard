@@ -28,6 +28,8 @@ const MAX_ASKS: usize = 20;
 /// How long after its last browser call a session is still shown.
 const SHOWN_SECONDS: i64 = 60 * 60;
 const SESSION_GRANT: &str = "session:";
+/// Marks a stored browser as one a provider runs; the provider's name follows.
+pub(super) const PROVIDER_PREFIX: &str = "provider:";
 const PAUSED: &str = "select session_key from browser_session_control where state = 'paused'";
 
 /// One step Guard let through.
@@ -198,10 +200,12 @@ pub(crate) fn rows(
                 .iter()
                 .any(|selector| blocks.contains(selector))
         });
+        let provider = live.browser.strip_prefix(PROVIDER_PREFIX);
         shown.push(json!({
             "session": live.key,
             "harness": live.harness,
-            "browser": live.browser,
+            "browser": if provider.is_some() { "provider" } else { live.browser.as_str() },
+            "provider": provider,
             "state": state.name(),
             "cause": held.as_ref().filter(|_| state == State::Paused).map(|held| held.cause.name()),
             "site": held.as_ref().and_then(|held| held.site.as_deref()),

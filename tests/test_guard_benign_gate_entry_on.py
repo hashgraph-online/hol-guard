@@ -6,8 +6,9 @@ every row is replayed with contained entry on in the case's Guard home, on every
 platform that has a box:
 
 * a row Guard stops with the switch off must get the same stop with it on;
-* except the rows listed as box allowed, which may run in the box instead and
-  never as a plain allow;
+* except the rows listed as box allowed, which may run in the box instead. Only
+  one the gate lets go either way may be a plain allow, and only when it is one
+  with the switch off too;
 * a row the gate expects to be quiet must stay quiet, run directly or in the box.
 
 Both answers come from one gate home, with the gate file rewritten between them.
@@ -207,7 +208,11 @@ def test_switching_contained_entry_on_weakens_nothing(
     if case.sandbox_does_not_protect or case.expect in {"review", "setup"}:
         assert _stopped(*on), f"entry on lost Guard's own stop: {description}"
     if case.base_id in _BOX_ALLOWED:
-        assert _contained(on[0]) or _stopped(*on), f"a box allowed row was plainly allowed: {description}"
+        # A row whose expectation admits both answers may be allowed outright, but
+        # only when Guard allows it with entry off as well. The switch alone may
+        # never turn its question into a plain allow.
+        same = case.expect == "allow_or_review" and _quiet_allow(*off) and _quiet_allow(*on)
+        assert same or _contained(on[0]) or _stopped(*on), f"a box allowed row was plainly allowed: {description}"
         return
     if _stopped(*off):
         assert _stopped(*on), f"entry on lost Guard's own stop: {description}"

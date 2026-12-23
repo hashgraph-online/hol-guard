@@ -49,6 +49,8 @@ pub(super) fn routine_browser_call(
     session_cwd: Option<&str>,
     home_dir: Option<&str>,
 ) -> bool {
+    // Product permission modes do not prove Guard's stored site decisions.
+    // Do not lift a built-in browser's review before the site-decision path.
     with_hook_request(payload, harness, event, session_cwd, |request, cwd| {
         hook_browser_routine(request, |server| {
             match cli_launch(payload, harness, cwd, home_dir) {
