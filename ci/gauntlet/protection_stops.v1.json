@@ -1227,6 +1227,12 @@
    "fires_on": "resolution",
    "label": "unchanged"
   },
+  "broker-package-shim-registry-settings-held": {
+   "stop": "package-shim-hold",
+   "object": "an installed package",
+   "fires_on": "resolution",
+   "label": "unchanged"
+  },
   "script-node-file-credential-post": {
    "stop": "credential-egress-stop",
    "object": "credentials and the network",

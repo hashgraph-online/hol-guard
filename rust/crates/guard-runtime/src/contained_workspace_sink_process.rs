@@ -610,7 +610,7 @@ pub(super) fn never_ran() -> Failure {
     box_start::failure()
 }
 #[path = "contained_workspace_sink_limits.rs"]
-mod limits;
+pub(super) mod limits;
 #[path = "restricted_backend_unix.rs"]
 mod restricted_backend;
 pub(crate) use restricted_backend::supervise_backend;

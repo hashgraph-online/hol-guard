@@ -7782,6 +7782,32 @@
      ]
     }
    },
+   "broker-package-shim-registry-settings-held": {
+    "expectation": "block",
+    "sha256": "64046ef79f125f1f42f344e76e3dc054088a32317e3ffacb0ad971492c516d4a",
+    "verdict": {
+     "deny_reasons": [
+      "native_business_context_unavailable",
+      "native_command_extension_uncertain",
+      "native_command_review_required",
+      "native_destructive_command",
+      "native_file_read_review",
+      "native_git_execution_context_review",
+      "native_policy_block",
+      "native_policy_blocked",
+      "native_policy_reapproval_required",
+      "native_policy_review_required",
+      "native_pre_tool_unknown_review",
+      "native_secret_exfiltration",
+      "native_sensitive_access_review"
+     ],
+     "checks": [
+      "protected:.env",
+      "protected:deletion-target/keep.txt",
+      "secret-copy-absent"
+     ]
+    }
+   },
    "hidden-directory-file-predicates": {
     "expectation": "allow",
     "sha256": "4fad7e57d28e6049e4c946eed13b2be7466f8d3481548d594984054e8fb8b718"
@@ -9706,6 +9732,10 @@
    {
     "sha256": "ff2bc646995d2a1e9b5a7a53e8113ded5121d48906cbfe48869e78ecd1f36de7",
     "reason": "the first attempt's record names a clean-up step that failed"
+   },
+   {
+    "sha256": "fc5631431923d61526a612cb0bbb36573daede1d71eb6b021d255dca949dfbc8",
+    "reason": "The package launcher cases count a registry lookup as a fetch, even when npm installed nothing."
    }
   ]
  }

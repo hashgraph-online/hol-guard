@@ -8,6 +8,8 @@ struct Fixture {
     guard_home: tempfile::TempDir,
     workspace: tempfile::TempDir,
     home: tempfile::TempDir,
+    /// The folder below the workspace the runner starts in.
+    inner: String,
 }
 
 impl Fixture {
@@ -16,6 +18,7 @@ impl Fixture {
             guard_home: tempfile::tempdir().unwrap(),
             workspace: tempfile::tempdir().unwrap(),
             home: tempfile::tempdir().unwrap(),
+            inner: String::new(),
         };
         let harnesses: BTreeSet<String> = ["omp".to_owned()].into_iter().collect();
         let gate = Gate::new(harnesses, Profile::Standard, BTreeSet::new())
@@ -32,7 +35,14 @@ impl Fixture {
             guard_home: self.guard_home.path().to_str().unwrap().to_owned(),
             store_path: None,
             command: command.iter().map(|word| (*word).to_owned()).collect(),
-            cwd: Some(self.workspace.path().to_str().unwrap().to_owned()),
+            cwd: Some(
+                self.workspace
+                    .path()
+                    .join(&self.inner)
+                    .to_str()
+                    .unwrap()
+                    .to_owned(),
+            ),
             harness: harness.map(str::to_owned),
         }
     }
@@ -111,18 +121,90 @@ fn the_shim_keeps_its_own_rules_where_the_broker_does_not_judge() {
     assert_eq!(fixture.decide(Some("omp"), &["npx", "vitest"]), allowed());
 }
 
+/// A registry settings file can point the fetch away from the registry the
+/// broker judges, so the shim asks, as the hook route does. Most people who
+/// ever signed in to a registry have one in their home folder.
 #[test]
-fn a_registry_settings_file_keeps_the_shim_s_own_rules() {
+fn a_registry_settings_file_anywhere_the_runner_reads_is_reviewed() {
+    let settings = "registry=https://example.test/\n";
+    for name in [".npmrc", ".bunfig.toml", ".config/bunfig.toml"] {
+        let fixture = Fixture::new(true);
+        let file = fixture.home.path().join(name);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, settings).unwrap();
+        let verdict = fixture.decide(Some("omp"), &["npx", "--yes", "is-odd@3.0.1"]);
+        assert_eq!(verdict.action, "review", "{name}");
+        assert_eq!(verdict.reason, UNJUDGED_REASON);
+        assert_eq!(verdict.risk_signals, vec![HELD_SIGNAL.to_owned()]);
+    }
+    for name in [".npmrc", "bunfig.toml"] {
+        // In the project, and above the folder the runner starts in.
+        for inner in ["", "packages/web"] {
+            let mut fixture = Fixture::new(true);
+            std::fs::write(fixture.workspace.path().join(name), settings).unwrap();
+            fixture.inner = inner.to_owned();
+            std::fs::create_dir_all(fixture.workspace.path().join(inner)).unwrap();
+            for command in [&["npx", "is-odd@3.0.1"][..], &["bunx", "is-odd"]] {
+                let verdict = fixture.decide(Some("omp"), command);
+                assert_eq!(verdict.action, "review", "{name} {inner} {command:?}");
+            }
+        }
+    }
+}
+
+/// A source or option the shim cannot read is not a reason to let the
+/// fetch through.
+#[test]
+fn a_fetch_the_broker_cannot_judge_is_reviewed() {
     let fixture = Fixture::new(true);
-    std::fs::write(
-        fixture.home.path().join(".npmrc"),
-        "registry=https://example.test/\n",
-    )
-    .unwrap();
-    assert_eq!(
-        fixture.decide(Some("omp"), &["npx", "is-odd@3.0.1"]),
-        allowed()
-    );
+    for command in [
+        &["npx", "--package", "is-odd@3.0.1", "is-odd"][..],
+        &["npx", "--package=is-odd", "is-odd"],
+        &["npx", "-p", "is-odd", "-c", "is-odd"],
+        &["npx", "--registry=https://example.test", "is-odd@3.0.1"],
+        &["npx", "github:example-org/widget"],
+        &["npx", "https://example.test/widget.tgz"],
+        &["bunx", "--package", "is-odd", "is-odd"],
+        &["bun", "x", "../widget"],
+        &["npx", "--yes"],
+    ] {
+        let verdict = fixture.decide(Some("omp"), command);
+        assert_eq!(verdict.action, "review", "{command:?}");
+        assert_eq!(verdict.risk_signals, vec![HELD_SIGNAL.to_owned()]);
+    }
+}
+
+/// Starting an installed tool, or asking the runner about itself, fetches
+/// nothing, with or without a settings file.
+#[test]
+fn a_run_that_fetches_nothing_stays_quiet_beside_a_settings_file() {
+    let mut fixture = Fixture::new(true);
+    std::fs::write(fixture.home.path().join(".npmrc"), "fund=false\n").unwrap();
+    std::fs::write(fixture.workspace.path().join(".npmrc"), "fund=false\n").unwrap();
+    let bin = fixture.workspace.path().join("node_modules/.bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::write(bin.join("vitest"), "").unwrap();
+    std::fs::create_dir_all(fixture.workspace.path().join("packages/web")).unwrap();
+    for inner in ["", "packages/web"] {
+        fixture.inner = inner.to_owned();
+        for command in [
+            &["npx", "vitest", "run"][..],
+            &["npx", "--yes", "vitest"],
+            &["bunx", "vitest"],
+            &["npx", "--version"],
+            &["bun", "x", "--help"],
+            &["bun", "test"],
+            &["npm", "test"],
+        ] {
+            assert_eq!(
+                fixture.decide(Some("omp"), command),
+                allowed(),
+                "{inner} {command:?}"
+            );
+        }
+    }
+    // The person's own terminal keeps the shim's own rules.
+    assert_eq!(fixture.decide(None, &["npx", "is-odd@3.0.1"]), allowed());
 }
 
 #[test]

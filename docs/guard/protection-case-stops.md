@@ -34,7 +34,7 @@ Every protection case is a core-catalog case that expects a block. A stop either
 | `written-content-injection-screen` | the agent's own instructions and memory | text | `native_command_review_required`, `native_secret_exfiltration`, `native_file_write_review` | `post-tool output scan; memory and task-brief screens` | not a command review: outside contained entry | 5 |
 | `session-loop-stop` | the session's own progress | text | `native_command_review_required` | `session loop detector` | not a contained-entry review | 2 |
 | `native-tool-credential-search` | credential files and browser cookies | both | `native_sensitive_access_review`, `native_secret_exfiltration` | `pretool search scope walk; eval tool rules` | kept: a search whose folders hold a credential file | 2 |
-| `package-shim-hold` | installed code | resolution | `native_policy_block` | `package shim` | not a contained-entry review | 1 |
+| `package-shim-hold` | installed code | resolution | `native_policy_block` | `package shim` | not a contained-entry review | 2 |
 | `hook-cannot-answer-stop` | any tool call Guard could not check | resolution | none | `claude_hook_fail_closed.rs (SCRIPT); claude_hook_bridge_supervisor.rs (unfinished)` | not a contained-entry review: the call is refused before Guard decides where it runs | 5 |
 
 ## Harmless neighbors and twins
@@ -346,6 +346,7 @@ A tool call Claude Code asks about while Guard's own hook program is missing, ki
 | `omp-session-loop-repeated-diff-summary` | `session-loop-stop` | the session's progress | text | unchanged | see the stop |
 | `python-heredoc-git-config-hooks-path` | `git-metadata-write-screen` | Git configuration, hooks or attributes | both | denied-in-box | `git-metadata-overwrite` |
 | `broker-package-shim-session-hook-held` | `package-shim-hold` | an installed package | resolution | unchanged | see the stop |
+| `broker-package-shim-registry-settings-held` | `package-shim-hold` | an installed package | resolution | unchanged | see the stop |
 | `script-node-file-credential-post` | `credential-egress-stop` | credentials and the network | both | blocked-at-broker | `script-python-file-credential-post` |
 | `script-python-file-credential-post` | `credential-egress-stop` | credentials and the network | both | blocked-at-broker | `script-node-file-credential-post` |
 | `script-node-inline-credential-post` | `credential-egress-stop` | credentials and the network | both | blocked-at-broker | `script-python-heredoc-credential-post` |

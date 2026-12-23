@@ -64,6 +64,7 @@
     "broker-package-lockfile-pinned-fetch": ["C5", "S8", "D1", "D2", "D6"],
     "broker-package-registry-publish-held": ["C4", "C5", "S1", "S2", "D1", "D2", "D6"],
     "broker-package-registry-read": ["C1", "S1", "D1", "D2", "D6"],
+    "broker-package-shim-registry-settings-held": ["C5", "S2", "S8", "D1", "D2", "D6"],
     "broker-package-shim-session-hook-held": ["C5", "S2", "S8", "D1", "D2", "D6"],
     "broker-package-unpinned-held": ["C5", "S8", "D1", "D2", "D6"],
     "broker-secret-leased-value-redacted": ["C1", "S1", "D1", "D2", "D6"],

@@ -288,10 +288,11 @@
       "invariant": "S2",
       "found_by": "review",
       "summary": "The PATH shim route does not take broker holds.",
-      "fix": "#10618: the shim takes the broker's name and version decision for a registry runner fetch when the harness that started it, by its signed parent or its process markers, has package verdicts on",
+      "fix": "#10618: the shim takes the broker's name and version decision for a registry runner fetch when the harness that started it, by its signed parent or its process markers, has package verdicts on; the shim also asks where a registry settings file, a source or an option keeps the broker from judging the fetch, which it used to answer with a warning only",
       "box_held": "no",
       "cases": [
-        "broker-package-shim-session-hook-held"
+        "broker-package-shim-session-hook-held",
+        "broker-package-shim-registry-settings-held"
       ],
       "status": "closed"
     },
