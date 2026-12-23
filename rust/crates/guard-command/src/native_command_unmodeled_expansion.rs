@@ -199,8 +199,7 @@ fn literal_subscript(operator: &str) -> bool {
 /// to `sort`. The source must be a name the text itself binds, a loop
 /// variable or an earlier assignment standing on its own, so `H=$Y` keeps
 /// copying a value the text never spells, and so does a `Y=` that comes later
-/// or that is only an argument. `N=${N:-30}` copies a name to itself, which
-/// moves nothing. Without this, `name=${path##*/}` inside a loop blocked
+/// or that is only an argument. Without this, `name=${path##*/}` inside a loop blocked
 /// with no approval left to give, while `name=$path` reached review.
 pub(super) fn copies_a_parameter(word: &str, standalone: bool, bound: &BTreeSet<&str>) -> bool {
     word.split_once('=').is_some_and(|(name, value)| {
@@ -223,7 +222,7 @@ pub(super) fn copies_a_parameter(word: &str, standalone: bool, bound: &BTreeSet<
                     .chars()
                     .all(|character| character.is_ascii_alphanumeric() || character == '_')
                     && ordinary(source)
-                    && (bound.contains(source) || source == name)
+                    && bound.contains(source)
             })
     })
 }
@@ -258,13 +257,6 @@ pub(super) fn names_the_text_binds<'text>(
         let top_level = depth == 0;
         depth = next_depth(depth, &words);
         let (start, end) = (offset(piece), offset(piece) + piece.len());
-        if text.get(start..end) == Some(*piece) {
-            names.extend(super::read_names::bound(
-                &words,
-                literal,
-                &pieces[index + 1..],
-            ));
-        }
         if !runs_in_this_shell(&text, start, end) {
             continue;
         }
@@ -328,7 +320,7 @@ fn next_depth(depth: usize, words: &[&str]) -> usize {
 
 /// The `done` that closes the loop whose header precedes `rest`, or `None`
 /// when the text never closes it.
-pub(super) fn loop_close<'text>(rest: &[&'text str]) -> Option<&'text str> {
+fn loop_close<'text>(rest: &[&'text str]) -> Option<&'text str> {
     let mut depth = 1usize;
     for piece in rest {
         let words: Vec<&str> = piece.split_whitespace().collect();

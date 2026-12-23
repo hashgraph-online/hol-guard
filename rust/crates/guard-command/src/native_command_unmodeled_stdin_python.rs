@@ -58,7 +58,7 @@ pub(super) fn heredoc_python(command: &str) -> bool {
 
 /// Python flags that only take away what the interpreter loads, writes or
 /// prints.
-const QUIET_FLAGS: &[&str] = &["-I", "-B", "-O", "-OO", "-u", "-q"];
+pub(super) const QUIET_FLAGS: &[&str] = &["-I", "-B", "-O", "-OO", "-u", "-q"];
 
 /// Python's built-in warning categories, which a `-W` filter names without
 /// importing a module.

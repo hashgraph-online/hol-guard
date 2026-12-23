@@ -20,7 +20,7 @@ pub(super) fn rung(
     if label.is_some_and(|label| label.mode == guard_contracts::EnforcementMode::Enforced) {
         return 4;
     }
-    if entry && contained_entry::on_by_default(harness) {
+    if entry && host.box_available && contained_entry::on_by_default(harness) {
         return 3;
     }
     u8::from(entry && broker_on && host.box_available && self_check == SelfCheck::Passed)

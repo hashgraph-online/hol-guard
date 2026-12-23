@@ -42,6 +42,7 @@ pub(super) fn agent_search_root(target: &str, home_dir: Option<&str>, cwd: Optio
         || super::claude_session_outputs::own_output_folder(target, home_dir)
 }
 pub(super) use git_metadata::safe_git_entry;
+pub(super) use grep::creates_nothing;
 use options::unsafe_search_value;
 pub(super) use rg::{rg_hidden_whitelist_reason, safe_rg_stdin_arguments};
 pub(super) use rg_exclusions::rg_sensitive_reach_reason;
