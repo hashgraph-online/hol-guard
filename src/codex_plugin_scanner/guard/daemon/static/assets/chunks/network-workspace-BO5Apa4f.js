@@ -1566,6 +1566,7 @@ function Enrollment({ selection, networks, initialAgent, scope, suggestion, prov
   reactExports.useEffect(() => {
     if (connected) return;
     const recheck = () => {
+      if (showSignIn) return;
       if (!saved && (submitting.current || checking || locked || needsConsent)) return;
       if (pairing.current !== "idle") {
         pairing.current = "recheck";
@@ -1580,7 +1581,7 @@ function Enrollment({ selection, networks, initialAgent, scope, suggestion, prov
     };
     window.addEventListener("focus", recheck);
     return () => window.removeEventListener("focus", recheck);
-  }, [saved, connected, checking, locked, needsConsent, rememberSelection]);
+  }, [saved, connected, checking, locked, needsConsent, rememberSelection, showSignIn]);
   function reload() {
     clearLookup();
     setChecking(true);

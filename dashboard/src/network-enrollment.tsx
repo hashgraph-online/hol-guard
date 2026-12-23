@@ -177,6 +177,8 @@ function Enrollment({ selection, networks, initialAgent, scope, suggestion, prov
   useEffect(() => {
     if (connected) return;
     const recheck = () => {
+      // Returning from the sign-in window must not cancel its consent check.
+      if (showSignIn) return;
       // A session can stop while the owner is in another app. Preserve drafts
       // and never reset an in-flight confirmation or a recovery warning.
       if (!saved && (submitting.current || checking || locked || needsConsent)) return;
@@ -193,7 +195,7 @@ function Enrollment({ selection, networks, initialAgent, scope, suggestion, prov
     };
     window.addEventListener("focus", recheck);
     return () => window.removeEventListener("focus", recheck);
-  }, [saved, connected, checking, locked, needsConsent, rememberSelection]);
+  }, [saved, connected, checking, locked, needsConsent, rememberSelection, showSignIn]);
   function reload() {
     clearLookup();
     setChecking(true);
