@@ -20,12 +20,31 @@ import pytest
 from tests.guard_daemon_state_signing import load_daemon_discovery_key
 
 
-def _run(args: list[str], guard_home: Path) -> tuple[int, dict[str, object]]:
+def _safe_gate_diagnostic(value: object) -> str:
+    from codex_plugin_scanner.guard.native_approval_gate import _TRANSPORT_DIAGNOSTIC_CODES
+
+    known = _TRANSPORT_DIAGNOSTIC_CODES | {
+        "native_approval_gate_unavailable",
+        "approval_gate_required",
+        "approval_gate_totp_required",
+        "approval_gate_locked",
+    }
+    return value if isinstance(value, str) and value in known else "unknown"
+
+
+def _run(
+    args: list[str], guard_home: Path, *, native_gate_diagnostics: list[str] | None = None
+) -> tuple[int, dict[str, object]]:
     result = subprocess.run(
         ["hol-guard", *args, f"--guard-home={guard_home}", "--json"],
         capture_output=True,
         text=True,
     )
+    if native_gate_diagnostics is not None:
+        prefix = "native_approval_gate_transport_unavailable stage=request code="
+        for line in result.stderr.splitlines():
+            if line.startswith(prefix):
+                native_gate_diagnostics.append(_safe_gate_diagnostic(line.removeprefix(prefix)))
     try:
         parsed: object = json.loads(result.stdout or result.stderr or "{}")
         payload: dict[str, object]
@@ -36,6 +55,13 @@ def _run(args: list[str], guard_home: Path) -> tuple[int, dict[str, object]]:
     except json.JSONDecodeError:
         payload = {"raw": result.stdout or result.stderr}
     return result.returncode, payload
+
+
+def test_native_gate_diagnostics_do_not_report_arbitrary_data() -> None:
+    assert _safe_gate_diagnostic("native_client_timed_out") == "native_client_timed_out"
+    assert _safe_gate_diagnostic("native_approval_gate_unavailable") == "native_approval_gate_unavailable"
+    assert _safe_gate_diagnostic("synthetic_untrusted_data") == "unknown"
+    assert _safe_gate_diagnostic({"message": "synthetic"}) == "unknown"
 
 
 class TestDaemonStatusCommand:
@@ -308,9 +334,15 @@ class TestDaemonStopCommand:
         assert not captured.err
         assert calls == [("stop", tmp_path, ("native-daemon-stop-v1",))]
 
-    def test_stop_succeeds_when_no_daemon_running(self, tmp_path: Path) -> None:
-        code, payload = _run(["daemon", "stop"], tmp_path)
-        assert code == 0
+    def test_stop_succeeds_when_no_daemon_running(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("HOL_GUARD_NATIVE_DIAGNOSTIC", "1")
+        diagnostics: list[str] = []
+        code, payload = _run(["daemon", "stop"], tmp_path, native_gate_diagnostics=diagnostics)
+        assert code == 0, {
+            "exit_code": code,
+            "gate_error": _safe_gate_diagnostic(payload.get("error")),
+            "native_gate_diagnostics": diagnostics,
+        }
         assert payload.get("stopped") is True or payload.get("running") is False
 
     def test_stop_clears_daemon_state(self, tmp_path: Path) -> None:

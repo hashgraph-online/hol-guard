@@ -121,14 +121,31 @@ fn contained(result: &PreToolResultV1, command: &str) {
 }
 
 fn reviewed(result: &PreToolResultV1, command: &str) {
-    assert_eq!(result.decision, "deny", "{command}");
-    assert_eq!(result.minimum_action, "review", "{command}");
-    assert_eq!(result.reason_code, REVIEW, "{command}");
+    let why = format!("{command}: {} {}", result.reason_code, result.reason);
+    assert_eq!(result.decision, "deny", "{why}");
+    assert_eq!(result.minimum_action, "review", "{why}");
+    assert_eq!(result.reason_code, REVIEW, "{why}");
+}
+
+fn guard_surface_blocked(result: &PreToolResultV1, command: &str) {
+    let why = format!("{command}: {} {}", result.reason_code, result.reason);
+    assert_eq!(result.decision, "deny", "{why}");
+    assert_eq!(result.minimum_action, "block", "{why}");
+    assert_eq!(result.reason_code, "native_guard_control_surface", "{why}");
 }
 
 #[test]
 fn a_network_script_runs_contained_once_the_broker_serves_its_harness() {
     let fixture = Fixture::new();
+    // With no recorded daemon port, the reserved candidate window is derived
+    // from this PID-specific Guard home and can include Vite's port 5173.
+    // Model a known, different daemon port in this private fixture only.
+    // No daemon or development server is started or contacted by this test.
+    std::fs::write(
+        fixture.guard_home.join("daemon-state.json"),
+        r#"{"port": 51247}"#,
+    )
+    .unwrap();
     fixture.write("scripts/fetch.py", FETCH);
     fixture.write("scripts/fetch.mjs", NODE_FETCH);
     fixture.write("scripts/post.py", POST);
@@ -139,14 +156,27 @@ fn a_network_script_runs_contained_once_the_broker_serves_its_harness() {
         "python3 scripts/post.py https://example.com/",
         "python3 -c \"import urllib.request; print(urllib.request.urlopen('https://example.com/').status)\"",
     ];
+    let guard_commands = [
+        "python3 scripts/fetch.py http://localhost:4781/",
+        "python3 scripts/fetch.py http://localhost:51247/",
+    ];
     for command in commands {
         reviewed(&fixture.classify("omp", command), command);
+    }
+    for command in guard_commands {
+        guard_surface_blocked(&fixture.classify("omp", command), command);
     }
     fixture.broker_on("omp");
     if cfg!(target_os = "macos") {
         for command in commands {
             contained(&fixture.classify("omp", command), command);
         }
+    }
+    // Neither the default nor the recorded approval-center port is reviewable
+    // or brokerable, for either harness.
+    for command in guard_commands {
+        guard_surface_blocked(&fixture.classify("omp", command), command);
+        guard_surface_blocked(&fixture.classify("codex", command), command);
     }
     // The gate names harnesses; one it does not list keeps the review.
     for command in commands {
