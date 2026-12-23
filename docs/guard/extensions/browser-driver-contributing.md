@@ -27,6 +27,9 @@ A profile is evidence about a driver. It never allows a call, lowers a review or
   with `browser_driver_page_probe_first_party_only`. The probe must resolve to a `Read`,
   `Navigate` or `TabControl` operation and pass no URL, script, file, text or element argument;
   anything else is refused with `browser_driver_page_probe_invalid`.
+- Only a shipped first-party profile may declare `cloudProvider`, the name of the company that runs
+  the browser. Its default profile mode must be `remote-debugging` or `shared`. Anything else is
+  refused with `browser_driver_cloud_provider_invalid`.
 
 ## 1. Check what already exists
 

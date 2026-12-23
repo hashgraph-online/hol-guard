@@ -29,6 +29,8 @@ pub(super) struct RawDriver {
     pub icon: Option<String>,
     #[serde(default, deserialize_with = "present")]
     pub page_probe: Option<RawPageProbe>,
+    #[serde(default, deserialize_with = "present")]
+    pub cloud_provider: Option<String>,
 }
 
 /// The read-only call that reports the page the browser shows.
