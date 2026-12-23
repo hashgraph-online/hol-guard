@@ -108,3 +108,74 @@ fn a_large_program_does_not_hide_a_module() {
     assert!(verifies(&module));
     assert!(venv_links_admissible(&fixture.workspace));
 }
+
+/// A program that uses up its bounds leaves the modules their own.
+#[test]
+fn a_program_takes_nothing_from_a_module() {
+    let fixture = fixture();
+    let module = fixture.link("sample/core.py", b"VALUE = 1\n");
+    let sample = program(&fixture, "sample", PROGRAM);
+    let next = program(&fixture, "next", PROGRAM);
+    fixture.record(&[
+        row("sample/core.py", b"VALUE = 1\n"),
+        row("../../../bin/sample", PROGRAM),
+        row("../../../bin/next", PROGRAM),
+    ]);
+    let verifies = |records: &mut VenvRecords, path: &Path| {
+        let metadata = std::fs::metadata(path).unwrap();
+        records.verifies(path, metadata.dev(), metadata.ino())
+    };
+    let mut records = VenvRecords::default();
+    records.programs.bytes = PROGRAM.len() as u64;
+    records.modules.bytes = 10;
+    assert!(verifies(&mut records, &sample));
+    assert!(!verifies(&mut records, &next));
+    assert!(verifies(&mut records, &module));
+
+    // The rows the programs had no room for are read for the module.
+    let mut records = VenvRecords::default();
+    records.programs.records = 0;
+    assert!(!verifies(&mut records, &sample));
+    assert!(verifies(&mut records, &module));
+}
+
+/// A distribution or Python version left behind may list the program too.
+#[test]
+fn an_older_row_does_not_hide_the_current_program() {
+    let fixture = fixture();
+    let sample = program(&fixture, "sample", PROGRAM);
+    let old = [row("../../../bin/sample", b"#!/bin/sh\necho older one\n")];
+    fixture.record(&old);
+    let lib = fixture.workspace.join(".venv/lib");
+    for site in ["python3.11", "python3.12", "python3.13"] {
+        let site = lib.join(site).join("site-packages");
+        for version in ["0.8", "0.9", "1.1", "1.2"] {
+            let folder = site.join(format!("sample-{version}.dist-info"));
+            std::fs::create_dir_all(&folder).unwrap();
+            std::fs::write(folder.join("RECORD"), old.join("\n")).unwrap();
+        }
+    }
+    assert!(!fixture.verifies(&sample));
+    fixture.record(&[row("../../../bin/sample", PROGRAM)]);
+    assert!(fixture.verifies(&sample));
+}
+
+/// The lists of an environment reached through a link are not this one's.
+#[test]
+fn a_linked_folder_lists_no_program() {
+    let fixture = fixture();
+    let sample = program(&fixture, "sample", PROGRAM);
+    fixture.record(&[row("../../../bin/sample", PROGRAM)]);
+    let environment = fixture.workspace.join(".venv");
+    let other = fixture.store.join("other");
+    std::fs::create_dir_all(&other).unwrap();
+    for name in ["lib/python3.12/site-packages", "lib/python3.12", "lib"] {
+        assert!(fixture.verifies(&sample), "{name}");
+        let (folder, moved) = (environment.join(name), other.join(name.replace('/', "-")));
+        std::fs::rename(&folder, &moved).unwrap();
+        std::os::unix::fs::symlink(&moved, &folder).unwrap();
+        assert!(!fixture.verifies(&sample), "{name}");
+        std::fs::remove_file(&folder).unwrap();
+        std::fs::rename(&moved, &folder).unwrap();
+    }
+}

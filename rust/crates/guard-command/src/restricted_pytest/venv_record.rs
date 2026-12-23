@@ -42,7 +42,7 @@ const MAX_PROGRAMS: usize = 512;
 const PROGRAMS: &str = "../../../bin";
 /// The largest `RECORD` read.
 const MAX_RECORD: u64 = 4 * 1024 * 1024;
-/// The most `RECORD` bytes one check reads.
+/// The most `RECORD` bytes one check reads for each kind of file.
 const MAX_RECORDS: u64 = 16 * 1024 * 1024;
 /// The most entries of an environment's `lib` folder searched for the
 /// site-packages that list its programs.
@@ -54,14 +54,16 @@ const PLACEHOLDER_ROOT: &str = "/w";
 /// The digest and size one `RECORD` row lists.
 type Row = (Vec<u8>, Option<u64>);
 
-/// The row of each file a site-packages folder's `RECORD` files list, by path
-/// there, and of each program, by its path below [`PROGRAMS`].
-type Listed = HashMap<PathBuf, Row>;
+/// The rows of each file a site-packages folder's `RECORD` files list, by path
+/// there, and of each program, by its path below [`PROGRAMS`]. A distribution
+/// left behind may list a name again.
+type Listed = HashMap<PathBuf, Vec<Row>>;
 
-/// What one launch may still hash of one kind of file.
+/// What one launch may still read for one kind of file.
 struct Budget {
     files: usize,
     bytes: u64,
+    records: u64,
 }
 
 /// One launch's bounds, the `RECORD` files it has read and the files it has
@@ -69,9 +71,10 @@ struct Budget {
 pub struct VenvRecords {
     modules: Budget,
     programs: Budget,
-    records: u64,
     protected: Option<RegexSet>,
-    sites: BTreeMap<PathBuf, Listed>,
+    /// By site-packages folder, with whether the bound of the programs cut the
+    /// reading short.
+    sites: BTreeMap<PathBuf, (Listed, bool)>,
     verified: BTreeMap<PathBuf, (u64, u64)>,
 }
 
@@ -88,12 +91,13 @@ impl Default for VenvRecords {
             modules: Budget {
                 files: MAX_FILES,
                 bytes: MAX_BYTES,
+                records: MAX_RECORDS,
             },
             programs: Budget {
                 files: MAX_PROGRAMS,
                 bytes: MAX_BYTES,
+                records: MAX_RECORDS,
             },
-            records: MAX_RECORDS,
             protected,
             sites: BTreeMap::new(),
             verified: BTreeMap::new(),
@@ -120,10 +124,11 @@ impl VenvRecords {
         self.verified.get(path) == Some(&(device, inode))
     }
 
-    /// The row of a real environment's `RECORD` for `path`, without reading
-    /// the file, and whether the name screens refuse to read it.
-    fn row(&mut self, path: &Path) -> Option<(&Row, bool)> {
+    /// The rows of a real environment's `RECORD` files for `path`, without
+    /// reading the file, and whether the name screens refuse to read it.
+    fn listed(&mut self, path: &Path) -> Option<(Vec<Row>, bool)> {
         let name = path.file_name()?.to_str()?;
+        let program = site_packages(path).is_none();
         let (sites, relative, shown) = match site_packages(path) {
             Some(site) => {
                 let relative = path.strip_prefix(site).ok()?;
@@ -143,27 +148,36 @@ impl VenvRecords {
         let text = format!("{PLACEHOLDER_ROOT}/{}", shown.to_str()?);
         let refused = self.protected.as_ref()?.is_match(&text)
             || guard_secure_fs::credential_named_path(Path::new(name));
-        let site = sites
-            .into_iter()
-            .find(|site| self.listed(site).contains_key(&relative))?;
-        Some((self.sites.get(&site)?.get(&relative)?, refused))
+        let mut found = Vec::new();
+        for site in sites {
+            let listed = self.site(&site, program);
+            found.extend(listed.get(&relative).into_iter().flatten().cloned());
+        }
+        (!found.is_empty()).then_some((found, refused))
     }
 
-    fn listed(&mut self, site: &Path) -> &Listed {
-        if !self.sites.contains_key(site) {
-            let listed = read_records(site, &mut self.records);
-            self.sites.insert(site.to_path_buf(), listed);
+    fn site(&mut self, site: &Path, program: bool) -> &Listed {
+        let known = self.sites.get(site).map(|(_, cut)| *cut);
+        // What the bound of the programs cut short is read again for a module.
+        if known.is_none_or(|cut| cut && !program) {
+            let left = if program {
+                &mut self.programs.records
+            } else {
+                &mut self.modules.records
+            };
+            let (listed, whole) = read_records(site, left);
+            self.sites
+                .insert(site.to_path_buf(), (listed, program && !whole));
         }
-        &self.sites[site]
+        &self.sites[site].0
     }
 
     fn check(&mut self, path: &Path, device: u64, inode: u64) -> Option<()> {
         let program = site_packages(path).is_none();
-        let (expected, refused) = self.row(path)?;
+        let (expected, refused) = self.listed(path)?;
         if refused {
             return None;
         }
-        let expected = expected.0.clone();
         // The very file that was found, not whatever holds its name by now.
         let (file, metadata) = open_regular(path)?;
         let left = if program {
@@ -190,23 +204,34 @@ impl VenvRecords {
             left.bytes = rest;
             digest.update(&buffer[..read]);
         }
-        (digest.finalize().as_slice() == expected.as_slice()).then_some(())
+        let held = digest.finalize();
+        expected
+            .iter()
+            .any(|(digest, _)| digest.as_slice() == held.as_slice())
+            .then_some(())
     }
 }
 
-/// The site-packages folders of the environment whose `bin` holds `path`.
+/// The site-packages folders of the environment whose `bin` holds `path`. One
+/// reached through a link belongs to another environment.
 fn program_sites(path: &Path) -> Option<Vec<PathBuf>> {
     let bin = path.parent()?;
     if bin.file_name()? != "bin" {
         return None;
     }
-    let versions = std::fs::read_dir(bin.parent()?.join("lib")).ok()?;
+    let folder =
+        |path: &Path| std::fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_dir());
+    let lib = bin.parent()?.join("lib");
+    if !folder(&lib) {
+        return None;
+    }
+    let versions = std::fs::read_dir(lib).ok()?;
     let sites = versions
         .take(MAX_VERSIONS)
         .flatten()
         .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
         .map(|entry| entry.path().join("site-packages"))
-        .filter(|site| site_packages(&site.join("any")) == Some(site))
+        .filter(|site| folder(site) && site_packages(&site.join("any")) == Some(site))
         .collect();
     Some(sites)
 }
@@ -253,11 +278,11 @@ fn open_regular(path: &Path) -> Option<(std::fs::File, std::fs::Metadata)> {
 
 /// The rows of every `RECORD` in `site`. A `RECORD` that is a link, has a
 /// second name, is too large or lists a path outside its environment counts
-/// for nothing.
-fn read_records(site: &Path, budget: &mut u64) -> Listed {
-    let mut listed = Listed::new();
+/// for nothing. Also whether `budget` sufficed.
+fn read_records(site: &Path, budget: &mut u64) -> (Listed, bool) {
+    let (mut listed, mut whole) = (Listed::new(), true);
     let Ok(entries) = std::fs::read_dir(site) else {
-        return listed;
+        return (listed, whole);
     };
     for entry in entries.flatten() {
         let folder = entry.path();
@@ -269,7 +294,11 @@ fn read_records(site: &Path, budget: &mut u64) -> Listed {
         let Some((file, metadata)) = open_regular(&folder.join("RECORD")) else {
             continue;
         };
-        if metadata.nlink() != 1 || metadata.len() > MAX_RECORD.min(*budget) {
+        if metadata.nlink() != 1 || metadata.len() > MAX_RECORD {
+            continue;
+        }
+        if metadata.len() > *budget {
+            whole = false;
             continue;
         }
         let mut text = String::new();
@@ -277,11 +306,11 @@ fn read_records(site: &Path, budget: &mut u64) -> Listed {
             continue;
         }
         *budget = budget.saturating_sub(text.len() as u64);
-        if let Some(rows) = rows(&text) {
-            listed.extend(rows);
+        for (path, row) in rows(&text).into_iter().flatten() {
+            listed.entry(path).or_default().push(row);
         }
     }
-    listed
+    (listed, whole)
 }
 
 /// The rows that name a file in site-packages or a program directly in the
@@ -338,8 +367,9 @@ pub fn venv_links_admissible(workspace: &Path) -> bool {
     };
     let mut records = VenvRecords::default();
     linked.iter().all(|file| {
-        records.row(&file.path).is_some_and(|((_, size), refused)| {
-            refused || size.is_none_or(|size| size == file.length)
+        records.listed(&file.path).is_some_and(|(rows, refused)| {
+            let fits = |(_, size): &Row| size.is_none_or(|size| size == file.length);
+            refused || rows.iter().any(fits)
         })
     })
 }
