@@ -387,6 +387,7 @@ pub(crate) mod shell_literal;
 mod shell_names;
 mod shell_script;
 mod shell_syntax_check;
+mod simple_commands;
 mod sink_peel;
 mod stderr_merge;
 mod stdin_filter_options;

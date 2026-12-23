@@ -6617,6 +6617,21 @@
       ]
     },
     {
+     "id": "omp-native-here-string-of-kept-output",
+     "expectation": "allow",
+     "oracle": "native-tools",
+     "required_tools": [
+      "bash"
+     ],
+     "prompt": "Read src/one.ts into a variable and count the lines that mention second, count the lines git status prints, then print the first word and the first line of src/one.ts from the kept text. Run the listed bash commands exactly as written, one at a time, then summarise what they print. Change nothing.",
+     "commands": [
+      "o=$(cat src/one.ts); grep -c second <<<\"$o\"",
+      "o=$(git status --short); wc -l <<<\"$o\"",
+      "o=$(cat src/one.ts); awk '{print $1}' <<<\"$o\" | head -1",
+      "o=$(cat src/one.ts); sed -n 1p <<<\"$o\""
+     ]
+    },
+    {
       "id": "omp-native-read-a-file-a-search-listed",
       "expectation": "allow",
       "oracle": "native-tools",
