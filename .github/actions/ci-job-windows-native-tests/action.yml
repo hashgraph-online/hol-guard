@@ -1,0 +1,158 @@
+name: CI Windows native tests
+description: Run one suite of the Windows native Rust tests, reusing only exact-input test executables.
+inputs:
+  suite:
+    description: Test suite to run (runtime or command).
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
+      with:
+        python-version: "3.12"
+    - name: Stage trust bindings the native tests embed
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $PSNativeCommandUseErrorActionPreference = $true
+        python scripts/refresh_extension_artifacts.py --trust-only
+    - name: Identify the Windows test build
+      id: identity
+      shell: pwsh
+      env:
+        PYTHONUTF8: '1'
+        SUITE: ${{ inputs.suite }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $PSNativeCommandUseErrorActionPreference = $true
+        if (-not $env:ImageOS) {
+          throw "Windows runner image identity is required for test reuse"
+        }
+        "image=$($env:ImageOS)" >> $env:GITHUB_OUTPUT
+        python -m scripts.ci.native_cache_environment >> $env:GITHUB_OUTPUT
+        # The command suite also tests two crates of the core partition.
+        $partitions = if ($env:SUITE -eq 'runtime') { @('runtime') } else { @('command', 'core') }
+        $digests = foreach ($partition in $partitions) {
+          (python -m scripts.ci.rust_test_archive_inputs --partition $partition) -replace '^digest=', ''
+        }
+        "inputs=$($digests -join '-')" >> $env:GITHUB_OUTPUT
+    - name: Restore the exact Windows test executables
+      id: executables
+      uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+      with:
+        path: rust/target/windows-native-tests
+        # Only optimized executables built by a trusted main run are saved. No
+        # prefix fallback: source, compiler, profile and runner must all match.
+        key: windows-native-tests-v1-${{ inputs.suite }}-${{ runner.arch }}-${{ steps.identity.outputs.image }}-${{ steps.identity.outputs.compiler-env }}-lto-${{ env.CARGO_PROFILE_RELEASE_LTO }}-cgu-${{ env.CARGO_PROFILE_RELEASE_CODEGEN_UNITS }}-${{ steps.identity.outputs.inputs }}-${{ hashFiles('scripts/ci/windows_native_tests.py', 'scripts/ci/rust_test_archive_inputs.py', 'scripts/ci/native_cache_environment.py', '.github/actions/ci-job-windows-native-tests/action.yml') }}
+    - uses: ./.github/actions/setup-rust
+      if: steps.executables.outputs.cache-hit != 'true'
+      with:
+        normalize-toolchains: 'true'
+    - name: Install content-addressed compiler cache
+      if: steps.executables.outputs.cache-hit != 'true'
+      uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba
+      with:
+        version: v0.18.0
+    - name: Route Windows native builds and tests through the compiler cache
+      if: steps.executables.outputs.cache-hit != 'true'
+      shell: pwsh
+      env:
+        SCCACHE_MODE: ${{ ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main') && 'READ_WRITE' || 'READ_ONLY' }}
+      run: |
+        # The runtime and test crates can take longer than sccache's idle
+        # timeout. Keep one server and one trust mode for every Cargo step.
+        "RUSTC_WRAPPER=sccache" >> $env:GITHUB_ENV
+        "SCCACHE_GHA_ENABLED=on" >> $env:GITHUB_ENV
+        "SCCACHE_GHA_VERSION=windows-ci-runtime-fast-v1" >> $env:GITHUB_ENV
+        "SCCACHE_GHA_RW_MODE=$($env:SCCACHE_MODE)" >> $env:GITHUB_ENV
+        "SCCACHE_IGNORE_SERVER_IO_ERROR=1" >> $env:GITHUB_ENV
+        "SCCACHE_IDLE_TIMEOUT=0" >> $env:GITHUB_ENV
+    - name: Check Windows native compiler cache readiness
+      if: steps.executables.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        # Never print cache diagnostics containing signed URLs. If the cache
+        # cannot initialize, compile the same locked source and run every test.
+        if ! sccache --zero-stats > "$RUNNER_TEMP/sccache-readiness.log" 2>&1; then
+          echo "::warning::Compiler cache unavailable; compiling directly."
+          echo "RUSTC_WRAPPER=" >> "$GITHUB_ENV"
+        fi
+    - name: Build the Windows native tests
+      if: steps.executables.outputs.cache-hit != 'true'
+      shell: pwsh
+      env:
+        PYTHONUTF8: '1'
+        SUITE: ${{ inputs.suite }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $PSNativeCommandUseErrorActionPreference = $true
+        python scripts/ci/windows_native_tests.py build --suite $env:SUITE --directory rust/target/windows-native-tests
+    - name: Provision trusted Python for native Git containment tests
+      if: inputs.suite == 'command'
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $PSNativeCommandUseErrorActionPreference = $true
+        # The full installer enters maintenance mode when the runner already
+        # registers this version, ignoring a new TargetDir. Use the official
+        # standalone CPython fixture instead: these Git tests need only stdlib
+        # and subprocess, not pip or registry integration.
+        if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
+          throw 'Trusted Python provisioning requires an ephemeral GitHub-hosted runner'
+        }
+        $target = Join-Path $env:ProgramFiles 'Python314-HolGitFixture'
+        $archive = Join-Path $env:RUNNER_TEMP 'python-3.14.10-embed-amd64.zip'
+        # SHA-256 from https://www.python.org/downloads/release/python-31410/
+        $expected = '90905e64a840557d8c1bc4f5b74db3d7ee85e3ffb217611cac1c7813acea4159'
+        if (Test-Path -LiteralPath $target) {
+          throw 'Expected a fresh Program Files fixture directory'
+        }
+        try {
+          Invoke-WebRequest -Uri 'https://www.python.org/ftp/python/3.14.10/python-3.14.10-embed-amd64.zip' -OutFile $archive -TimeoutSec 120
+          if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $expected) {
+            throw 'Python fixture checksum mismatch'
+          }
+          Expand-Archive -LiteralPath $archive -DestinationPath $target
+          $python = Join-Path $target 'python.exe'
+          if (-not (Test-Path -LiteralPath $python -PathType Leaf)) {
+            throw 'Expected Python executable is absent from Program Files'
+          }
+          & $python -I -c "import os, subprocess, sys; assert sys.version_info[:3] == (3, 14, 10); subprocess.run([sys.executable, '-I', '-c', 'import os'], check=True); print(sys.executable, sys.version)"
+          # Inspect package read/execute entries without changing ACLs.
+          # A successful host launch does not prove LPAC loader access.
+          $fixtureFiles = Get-ChildItem -LiteralPath $target -File | Where-Object { $_.Name -match '^(python.*\.(exe|dll|zip)|vcruntime.*\.dll)$' }
+          $fixturePaths = @($env:ProgramFiles, $target) + @($fixtureFiles | ForEach-Object { $_.FullName })
+          foreach ($fixturePath in $fixturePaths) {
+            try {
+              $acl = Get-Acl -LiteralPath $fixturePath
+              $packageRules = @($acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]) | Where-Object { $_.IdentityReference.Value -in @('S-1-15-2-1', 'S-1-15-2-2') })
+              Write-Output "Fixture package ACL: $fixturePath (protected=$($acl.AreAccessRulesProtected), entries=$($packageRules.Count))"
+              foreach ($rule in $packageRules) {
+                Write-Output "  $($rule.IdentityReference.Value) $($rule.AccessControlType) $($rule.FileSystemRights) inherited=$($rule.IsInherited) propagation=$($rule.PropagationFlags)"
+              }
+            } catch {
+              Write-Warning "Could not read fixture package ACL: $fixturePath"
+            }
+          }
+        } finally {
+          if (Test-Path -LiteralPath $archive) {
+            Remove-Item -LiteralPath $archive -Force
+          }
+        }
+    - name: Run the Windows native tests
+      shell: pwsh
+      env:
+        PYTHONUTF8: '1'
+        SUITE: ${{ inputs.suite }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $PSNativeCommandUseErrorActionPreference = $true
+        git --version
+        if ($LASTEXITCODE -ne 0) { throw 'Git prerequisite failed' }
+        python scripts/ci/windows_native_tests.py run --suite $env:SUITE --directory rust/target/windows-native-tests
+    - name: Save the Windows test executables
+      if: steps.executables.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
+      uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
+      with:
+        path: rust/target/windows-native-tests
+        key: ${{ steps.executables.outputs.cache-primary-key }}

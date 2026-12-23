@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from scripts.ci.windows_native_tests import SUITES
 from tests.support.ci_workflow import composite_action_steps
 
 
@@ -67,7 +68,7 @@ def test_only_trusted_main_pushes_write_windows_compiler_cache() -> None:
     assert key.endswith("'!rust/target/**') }}")
 
 
-def test_windows_test_compilation_uses_the_cache_on_release_hits_and_misses() -> None:
+def test_runtime_preserves_the_compiler_cache_on_release_hits_and_misses() -> None:
     steps = _steps()
     rust = next(step for step in steps if step.get("uses") == "./.github/actions/setup-rust")
     cache = next(step for step in steps if step.get("name") == "Install content-addressed compiler cache")
@@ -85,6 +86,27 @@ def test_windows_test_compilation_uses_the_cache_on_release_hits_and_misses() ->
     assert cargo_steps
     assert all(steps.index(ready) < steps.index(step) for step in cargo_steps)
     assert all("RUSTC_WRAPPER" not in step.get("env", {}) for step in cargo_steps)
-    tests = [step for step in cargo_steps if "cargo test " in step["run"]]
-    assert sum(step["run"].count("cargo test ") for step in tests) == 12
-    assert all("if" not in step and not step.get("continue-on-error", False) for step in tests)
+    assert not any("cargo test " in step["run"] for step in cargo_steps)
+
+
+def test_split_windows_tests_keep_all_calls_and_the_trusted_cache_fallback() -> None:
+    steps = composite_action_steps("ci-job-windows-native-tests")
+    cache = next(step for step in steps if step.get("name") == "Install content-addressed compiler cache")
+    route = next(
+        step for step in steps if step.get("name") == "Route Windows native builds and tests through the compiler cache"
+    )
+    ready = next(step for step in steps if step.get("name") == "Check Windows native compiler cache readiness")
+    build = next(step for step in steps if step.get("name") == "Build the Windows native tests")
+    run = next(step for step in steps if step.get("name") == "Run the Windows native tests")
+    assert steps.index(cache) < steps.index(route) < steps.index(ready) < steps.index(build) < steps.index(run)
+    miss = "steps.executables.outputs.cache-hit != 'true'"
+    assert cache["if"] == route["if"] == ready["if"] == build["if"] == miss
+    assert not any(step.get("continue-on-error", False) for step in (cache, route, ready, build, run))
+    runtime_route = next(step for step in _steps() if step.get("name") == route["name"])
+    assert route["env"]["SCCACHE_MODE"] == runtime_route["env"]["SCCACHE_MODE"]
+    assert ready["shell"] == "bash"
+    assert 'echo "RUSTC_WRAPPER=" >> "$GITHUB_ENV"' in ready["run"]
+    assert "RUSTC_WRAPPER" not in build["env"]
+    assert "if" not in run
+    assert "windows_native_tests.py run" in run["run"]
+    assert sum(len(target.runs) for targets in SUITES.values() for target in targets) == 14

@@ -8,15 +8,8 @@ use std::time::Duration;
 // Dedicated native Git CI must not count missing prerequisites as passing tests.
 // Local developers can still run the suite without the optional installed tools.
 fn skip_unavailable(reason: &str) {
-    report_unavailable(
-        reason,
-        std::env::var_os("HOL_GUARD_REQUIRE_NATIVE_GIT_TESTS").is_some(),
-    );
-}
-
-fn report_unavailable(reason: &str, required: bool) {
     assert!(
-        !required,
+        std::env::var_os("HOL_GUARD_REQUIRE_NATIVE_GIT_TESTS").is_none(),
         "required native Git regression could not execute: {reason}"
     );
     eprintln!("skipped: {reason}");
@@ -24,10 +17,13 @@ fn report_unavailable(reason: &str, required: bool) {
 
 #[test]
 fn missing_prerequisite_fails_in_strict_mode() {
+    // CI independently requires this environment setting. Local runs without
+    // the optional fixture exercise the original non-strict path.
+    let required = std::env::var_os("HOL_GUARD_REQUIRE_NATIVE_GIT_TESTS").is_some();
     let result = std::panic::catch_unwind(|| {
-        report_unavailable("synthetic unavailable prerequisite", true);
+        skip_unavailable("synthetic unavailable prerequisite");
     });
-    assert!(result.is_err());
+    assert_eq!(result.is_err(), required);
 }
 
 /// `HEAD`, the index, refs, objects and `info` only, as the runtime admits.
@@ -293,10 +289,43 @@ fn linked_worktree(main: &Path, parent: &Path) -> Option<PathBuf> {
     fs::write(linked.join("linked-only.txt"), "new").unwrap();
     // Match the ordinary workspace fixture's canonical drive-path spelling.
     // Keep the runtime's exact filesystem-binding checks unchanged.
-    let canonical = linked.canonicalize().unwrap();
-    Some(PathBuf::from(
-        canonical.to_string_lossy().trim_start_matches(r"\\?\"),
-    ))
+    let Ok(canonical) = linked.canonicalize() else {
+        skip_unavailable("linked worktree canonicalization failed");
+        return None;
+    };
+    Some(fixture_drive_spelling(canonical))
+}
+
+/// Only the Windows verbatim drive prefix needs to match the workspace's
+/// ordinary drive spelling. UNC and volume paths are already absolute.
+fn fixture_drive_spelling(canonical: PathBuf) -> PathBuf {
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
+    use std::path::{Component, Prefix};
+
+    if matches!(
+        canonical.components().next(),
+        Some(Component::Prefix(prefix)) if matches!(prefix.kind(), Prefix::VerbatimDisk(_))
+    ) {
+        let ordinary: Vec<u16> = canonical.as_os_str().encode_wide().skip(4).collect();
+        PathBuf::from(OsString::from_wide(&ordinary))
+    } else {
+        canonical
+    }
+}
+
+#[test]
+fn fixture_path_spelling_preserves_non_drive_prefixes() {
+    for (source, expected) in [
+        (r"\\?\C:\linked", r"C:\linked"),
+        (r"\\?\UNC\server\share\linked", r"\\?\UNC\server\share\linked"),
+        (r"\\?\Volume{fixture}\linked", r"\\?\Volume{fixture}\linked"),
+        (r"C:\linked", r"C:\linked"),
+    ] {
+        assert_eq!(
+            fixture_drive_spelling(PathBuf::from(source)).as_os_str(),
+            OsStr::new(expected)
+        );
+    }
 }
 
 #[test]
