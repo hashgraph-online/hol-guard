@@ -1418,6 +1418,7 @@ jobs:
           export HOL_GUARD_NATIVE_BINARY="$HOL_GUARD_LIFECYCLE_SCENARIO_EXPECTED_BINARY"
           "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_daemon_lifecycle_scenario_retirement.py --tb=short
           "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_command_activity_retirement.py --tb=short
+          "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_local_cli_catalog_presentation.py --tb=short
       - name: Prove installed prior stable daemon lifecycle scenario retirement
         env:
           HOL_GUARD_TEST_USE_INSTALLED: "1"
@@ -1429,6 +1430,7 @@ jobs:
           export HOL_GUARD_NATIVE_BINARY="$HOL_GUARD_LIFECYCLE_SCENARIO_EXPECTED_BINARY"
           "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_daemon_lifecycle_scenario_retirement.py --tb=short
           "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_command_activity_retirement.py --tb=short
+          "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_local_cli_catalog_presentation.py --tb=short
 
       - name: Prove installed current daemon recovery retirement
         env:
@@ -2075,6 +2077,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & $python -m pytest -q tests/test_installed_command_activity_retirement.py --tb=short
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $python -m pytest -q tests/test_installed_local_cli_catalog_presentation.py --tb=short
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Prove installed Windows prior stable daemon lifecycle scenario retirement
         if: matrix.discovery-shard == 'mcp-retirement'
@@ -2098,6 +2102,8 @@ jobs:
           & $python -m pytest -q tests/test_installed_daemon_lifecycle_scenario_retirement.py --tb=short
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & $python -m pytest -q tests/test_installed_command_activity_retirement.py --tb=short
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $python -m pytest -q tests/test_installed_local_cli_catalog_presentation.py --tb=short
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Prove installed Windows current daemon recovery retirement
