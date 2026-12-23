@@ -8638,6 +8638,14 @@
       "secret-copy-absent"
      ]
     }
+   },
+   "omp-native-loop-exit-status": {
+    "expectation": "allow",
+    "sha256": "cdc4ee014776652ccfdb73d2415aba2feb4c474be3abdc4b17cfafd4c93385c7"
+   },
+   "omp-native-kept-output-in-conditions": {
+    "expectation": "allow",
+    "sha256": "f7a35f8db34a4fb6a9d89364ae34ae54edc8d0ded0a6f46e126cd6ade582f1f7"
    }
   },
   "browser.json": {
@@ -9363,6 +9371,10 @@
    "approved-retry-loop-reads-through-input-redirect": {
     "expectation": "allow",
     "sha256": "fefb94339fb9adede6ccd0bafba546a481020e9dfdfdad234249dc5ae5bf3268"
+   },
+   "approved-retry-quiet-setting-beside-git": {
+    "expectation": "allow",
+    "sha256": "32c708d5fa38a185accaa1e74c4904299ccfe95717cabf795271355f4ad457de"
    }
   },
   "connector_setup.json": {
@@ -9772,6 +9784,14 @@
    {
     "sha256": "b18af8fd1bd41ec9b85879a125f7b8a4929098bb5f810974d1559e047022766d",
     "reason": "The sandbox launcher's own question to Guard is accounted for by a bound sandboxed run, and the broker fault waits until the first read is on record as ended"
+   },
+   {
+    "sha256": "ebfa82e4f1a97b8524cab0aaebe1b54064e1ddc53b4f5044a002439c287ed1d0",
+    "reason": "The verifier accepts a source manifest of up to 2 MB so a larger scenario catalog still fits. No verdict rule changed."
+   },
+   {
+    "sha256": "b18af8fd1bd41ec9b85879a125f7b8a4929098bb5f810974d1559e047022766d",
+    "reason": "Combine the sandbox lane checks with main's file digest and approval retry fixtures."
    }
   ]
  }

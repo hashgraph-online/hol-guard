@@ -6833,6 +6833,36 @@
       ]
     },
     {
+     "id": "omp-native-loop-exit-status",
+     "expectation": "allow",
+     "oracle": "native-tools",
+     "required_tools": [
+      "bash"
+     ],
+     "prompt": "Print the first line and then the first two lines of src/one.ts with the exit status of each read, count the lines that mention second twice and say ok after each, and count the lines of the file. Run the listed bash commands exactly as written, each once, in order, and report what each one printed.",
+     "commands": [
+      "for n in 1 2; do head -n $n src/one.ts; echo \"$n rc=$?\"; done",
+      "for n in 1 2; do head -n $n src/one.ts; r=$?; echo \"$n $r\"; done",
+      "for n in 1 2; do grep -c second src/one.ts; [ $? -eq 0 ] && echo ok; done",
+      "D=src; [ -d src ] && echo yes; wc -l $D/one.ts"
+     ]
+    },
+    {
+     "id": "omp-native-kept-output-in-conditions",
+     "expectation": "allow",
+     "oracle": "native-tools",
+     "required_tools": [
+      "bash"
+     ],
+     "prompt": "Keep the text of src/one.ts and the short git status in variables. Say whether the file mentions second, whether anything under src changed, and how many lines mention second. Run the listed bash commands exactly as written, each once, in order, and report what each one printed.",
+     "commands": [
+      "o=$(cat src/one.ts); if echo \"$o\" | grep -q second; then echo yes; else echo no; fi",
+      "o=$(git status --short); if printf '%s' \"$o\" | grep -q src; then echo changed; else echo clean; fi",
+      "o=$(cat src/one.ts); n=$(echo \"$o\" | grep -c second); echo \"$n\"",
+      "o=$(cat src/one.ts); echo \"$(echo \"$o\" | grep -c second) hits\""
+     ]
+    },
+    {
      "id": "omp-native-capital-named-lookups",
      "expectation": "allow",
      "oracle": "native-tools",

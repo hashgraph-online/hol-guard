@@ -2155,6 +2155,10 @@ mod export_redirect_tests;
 mod env_prefix_line_tests;
 
 #[cfg(test)]
+#[path = "native_command_unmodeled_quiet_settings_tests.rs"]
+mod quiet_settings_tests;
+
+#[cfg(test)]
 #[path = "native_command_unmodeled_fd_exec_tests.rs"]
 mod fd_exec_tests;
 

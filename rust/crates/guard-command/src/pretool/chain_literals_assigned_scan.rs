@@ -315,14 +315,7 @@ pub(super) fn echoed(
     let Some(words) = words_to(masked, spans, begin, start) else {
         return false;
     };
-    let mut words = words.as_slice();
-    while let Some((first, rest)) = words.split_first() {
-        if matches!(first.as_str(), "do" | "then" | "else") {
-            words = rest;
-        } else {
-            break;
-        }
-    }
+    let words = super::display::after_openers(&words);
     let printed = match words {
         [program, ..] if program == "echo" => true,
         // The value is never the format, which comes first and names no
