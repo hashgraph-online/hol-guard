@@ -49,3 +49,19 @@ def test_invalid_frames_cannot_poison_later_registration(monkeypatch: pytest.Mon
         assert transitions.loaded_transitions() is None
     assert transitions.publisher_transitions() is not None
     assert len(calls) == 3
+
+
+def test_a_slow_machine_gets_seconds_to_load_the_plan_but_never_past_the_caller(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(transitions, "_loaded", None)
+    given = []
+
+    def busy(*_arguments: object, deadline: float, **_options: object) -> None:
+        given.append(deadline - time.monotonic())
+
+    monkeypatch.setattr(transitions, "runtime_answer", busy)
+    assert transitions.publisher_transitions() is None
+    assert transitions.publisher_transitions(deadline=time.monotonic() + 0.2) is None
+    assert 2.5 < given[0] <= 5.0
+    assert given[1] <= 0.2
