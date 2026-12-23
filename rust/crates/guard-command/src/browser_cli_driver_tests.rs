@@ -263,6 +263,18 @@ fn a_command_says_whose_browser_it_starts() {
             "agent-browser --new-option=1 open https://example.com",
             CliLaunch::Unread,
         ),
+        (
+            "agent-browser --state false open https://example.com",
+            CliLaunch::Own,
+        ),
+        (
+            "agent-browser --profile=false open https://example.com",
+            CliLaunch::Own,
+        ),
+        (
+            "agent-browser --auto-connect=false open https://example.com",
+            CliLaunch::Throwaway,
+        ),
         ("agent-browser connect 9222", CliLaunch::Own),
         ("agent-browser click @e1", CliLaunch::Continues),
     ] {

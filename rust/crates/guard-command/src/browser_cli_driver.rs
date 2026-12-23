@@ -234,9 +234,12 @@ impl Words {
         Some(read)
     }
 
-    fn has(&self, names: &[&str]) -> bool {
+    /// Whether one of `names` is given. Only one of `switches` is turned off by `false`; for any
+    /// other option that is a value, such as a sign-in file of that name.
+    fn has(&self, names: &[&str], switches: &[&str]) -> bool {
         self.options.iter().any(|(name, value)| {
-            names.contains(&name.as_str()) && value.as_deref() != Some("false")
+            let off = value.as_deref() == Some("false") && switches.contains(&name.as_str());
+            names.contains(&name.as_str()) && !off
         })
     }
 

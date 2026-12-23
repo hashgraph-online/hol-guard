@@ -227,9 +227,9 @@ pub(super) fn read(words: &[String]) -> Option<CliBrowserCall> {
 }
 
 fn launch(command: &str, words: &Words) -> CliLaunch {
-    if command == "connect" || words.has(OWN_BROWSER) {
+    if command == "connect" || words.has(OWN_BROWSER, SWITCHES) {
         CliLaunch::Own
-    } else if words.has(UNREAD_LAUNCH) || !words.only(SWITCHES, VALUED) {
+    } else if words.has(UNREAD_LAUNCH, SWITCHES) || !words.only(SWITCHES, VALUED) {
         CliLaunch::Unread
     } else if matches!(command, "open" | "goto" | "navigate") {
         CliLaunch::Throwaway
@@ -374,7 +374,7 @@ fn wait(mut words: Words) -> Option<(&'static str, Map<String, Value>)> {
 
 /// `eval <script>`, and `eval -b <base64>`, which Guard decodes so the card shows the script.
 fn evaluate(mut words: Words) -> Option<(&'static str, Map<String, Value>)> {
-    let encoded = words.has(&["b", "base64"]);
+    let encoded = words.has(&["b", "base64"], SWITCHES);
     words.take(&["b"]);
     words.take(&["base64"]);
     let [script] = words.plain.as_slice() else {
