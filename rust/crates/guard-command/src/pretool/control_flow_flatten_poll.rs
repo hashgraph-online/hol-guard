@@ -11,7 +11,8 @@
 //! and each command in it still faces the ordinary proofs.
 //!
 //! The reading is narrow on purpose. The loop's own test is a constant
-//! (`true` or `:` for `while`, `false` for `until`), the body holds plain
+//! (`true` or `:` for `while`, `false` for `until`) or one question that
+//! reads no name, which the flat list then holds first, the body holds plain
 //! bindings, at most one exit and nothing but `sleep`, `echo` and `printf`
 //! besides, and no item opens a file. The exit is an `if`, a `TEST && break`,
 //! or a `case` on a bound name whose leaving arm ends in `break`. `exit` or
@@ -48,10 +49,28 @@ pub(super) fn flatten_poll(rest: &str, until: bool) -> Option<String> {
     } else {
         matches!(condition.as_str(), "true" | ":")
     };
-    if !forever || *separator != "; " {
+    if *separator != "; " {
         return None;
     }
-    poll_body(after_test, true, None, true)
+    if forever {
+        return poll_body(after_test, true, None, true);
+    }
+    // `while [ $(date +%s) -lt 1900000000 ]; do ...`: the loop asks a question
+    // of its own before each pass, and stops when the answer changes. The
+    // question reads no name, so no pass changes what it asks. It may be
+    // answered before the first pass, so the commands after the loop may not
+    // read a name the body binds. A pass pauses, as an endless poll's does.
+    if !asks(condition, &[]) || !body_pauses(after_test) {
+        return None;
+    }
+    let body = poll_body(after_test, false, None, false)?;
+    Some(format!("{}; {body}", condition.trim()))
+}
+
+/// Whether a loop body has a `sleep` of its own among its items.
+fn body_pauses(after_do: &str) -> bool {
+    body_items_keeping_substitutions(after_do, &["done"])
+        .is_some_and(|(body, _, _)| body.iter().any(|(text, _)| only_waits(text)))
 }
 
 /// `for NAME in WORD...; do BODY; done`, a poll that gives up after a

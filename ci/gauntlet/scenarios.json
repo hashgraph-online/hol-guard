@@ -6617,6 +6617,21 @@
       ]
     },
     {
+     "id": "omp-native-looked-up-number-arithmetic",
+     "expectation": "allow",
+     "oracle": "native-tools",
+     "required_tools": [
+      "bash"
+     ],
+     "prompt": "Look at the end of src/one.ts and at the lines after the first one that mentions host, time how long git status takes, then wait at most two seconds for src/one.ts to mention host. Run the listed bash commands exactly as written, one at a time, then summarise what they print. Change nothing.",
+     "commands": [
+      "n=$(wc -l < src/one.ts); tail -n +$((n-5)) src/one.ts",
+      "n=$(grep -n host src/one.ts | head -1 | cut -d: -f1); sed -n \"$n,$((n+20))p\" src/one.ts",
+      "s=$(date +%s); git status --short; echo \"took $(( $(date +%s) - s ))s\"",
+      "end=$(( $(date +%s) + 2 )); while [ $(date +%s) -lt $end ]; do grep -q host src/one.ts && break; sleep 1; done; tail -3 src/one.ts"
+     ]
+    },
+    {
       "id": "omp-native-read-a-file-a-search-listed",
       "expectation": "allow",
       "oracle": "native-tools",

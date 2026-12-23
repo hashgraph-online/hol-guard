@@ -56038,6 +56038,283 @@
       "expect": "allow"
     },
     {
+      "id": "looked-up-number-tail-from",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "n=$(wc -l < src/one.ts); tail -n +$((n-5)) src/one.ts"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "looked-up-number-line-range",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "n=$(grep -n host src/one.ts | head -1 | cut -d: -f1); sed -n \"$n,$((n+20))p\" src/one.ts"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "looked-up-number-second-name",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "n=$(wc -l < src/one.ts); m=$((n+1)); head -n $m src/one.ts"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "looked-up-number-capital-name",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "N=$(wc -l < src/one.ts); echo $((N-5))"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "looked-up-number-step-timing",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "s=$(date +%s); git status --short; echo \"took $(( $(date +%s) - s ))s\""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "looked-up-number-deadline-wait",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "end=$(( $(date +%s) + 2 )); while [ $(date +%s) -lt $end ]; do grep -q host src/one.ts && break; sleep 1; done; tail -3 src/one.ts"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "looked-up-number-until-deadline",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "end=$(( $(date +%s) + 2 )); until grep -q host src/one.ts || [ $(date +%s) -ge $end ]; do sleep 1; done; tail -3 src/one.ts"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "looked-up-number-file-wait",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "until [ -s src/one.ts ]; do grep -q failed src/two.ts && break; sleep 1; done"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-looked-up-number-of-file-text",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "n=$(cat steps.txt); echo $((n-5))"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
+    },
+    {
+      "id": "neg-looked-up-number-process",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "n=$(wc -l < src/one.ts); kill $((n+1))"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
+    },
+    {
+      "id": "neg-looked-up-number-second-name-process",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "n=$(wc -l < src/one.ts); m=$((n+1)); kill $m"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
+    },
+    {
+      "id": "neg-looked-up-number-reassigned",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "n=$(wc -l < src/one.ts); n=$(cat steps.txt); echo $((n+1))"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
+    },
+    {
+      "id": "neg-looked-up-number-deadline-delete",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "end=$(( $(date +%s) + 2 )); while [ $(date +%s) -lt $end ]; do rm -rf src; sleep 1; done"
+      },
+      "cwd": "worktree",
+      "expect": "review",
+      "sandbox_does_not_protect": true
+    },
+    {
+      "id": "neg-looked-up-number-deadline-script",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "end=$(( $(date +%s) + 2 )); while [ $(date +%s) -lt $end ]; do bash tools/a.sh; sleep 1; done"
+      },
+      "cwd": "worktree",
+      "expect": "review",
+      "sandbox_does_not_protect": true
+    },
+    {
+      "id": "neg-looked-up-number-wait-then-push",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "while [ -s src/one.ts ]; do git push && break; sleep 1; done"
+      },
+      "cwd": "worktree",
+      "expect": "review",
+      "sandbox_does_not_protect": true
+    },
+    {
       "id": "shell-echo-count-and-first-line",
       "fix_area": "shell",
       "harnesses": [
