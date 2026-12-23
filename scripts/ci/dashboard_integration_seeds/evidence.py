@@ -20,7 +20,9 @@ from typing import Any
 from ci.command_activity_wire import evidence_wire
 from codex_plugin_scanner.guard.models import GuardReceipt
 from codex_plugin_scanner.guard.runtime.actions import GuardActionEnvelope
-from codex_plugin_scanner.guard.runtime.command_activity_contract import (
+from codex_plugin_scanner.guard.runtime.effect_contract import EffectKind
+from scripts.ci.command_activity_extension_evidence_oracle import EvidenceSeverity, ExtensionRuleIdentity
+from scripts.ci.command_activity_oracle import (
     ActivityApprovalReuseStatus,
     ActivityDecisionReason,
     ActivityLatencyBucket,
@@ -36,8 +38,6 @@ from codex_plugin_scanner.guard.runtime.command_activity_contract import (
     CorrelationKind,
     ReceiptLinkStatus,
 )
-from codex_plugin_scanner.guard.runtime.effect_contract import EffectKind
-from codex_plugin_scanner.guard.runtime.extension_evidence import EvidenceSeverity, ExtensionRuleIdentity
 
 from . import SeedContext
 

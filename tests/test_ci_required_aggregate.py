@@ -20,6 +20,7 @@ ALWAYS_ON = {"plan", "quality"}
 DATA_ONLY_PROVIDERS = {
     "native-runtime-test-archive",
     "native-workspace",
+    "native-workspace-runtime",
     "native-command-evaluators",
     "native-offline-previous",
     "native-offline-upgrade",
@@ -53,6 +54,7 @@ CONTRACT_PROVIDERS = {"ci-contract-tests"}
 PYTHON_PROVIDERS = {
     "PYTHON_FOCUSED_RESULT": "python-focused",
     "NATIVE_WORKSPACE_RESULT": "native-workspace",
+    "NATIVE_RUNTIME_WORKSPACE_RESULT": "native-workspace-runtime",
     "QUALITY_RESULT": "quality",
     "NATIVE_PRODUCER_RESULT": "native-command-evaluators",
     "COVERAGE_RESULT": "coverage",
@@ -122,7 +124,7 @@ def test_only_the_duplicate_aggregate_is_retired_and_its_step_is_literal(gate: d
     moved = gate["steps"][1]
     # Digest of the complete dependency verification step (name, env and run).
     assert hashlib.sha256(json.dumps(moved, sort_keys=True).encode()).hexdigest() == (
-        "38c8c2f0e263051afd1969d175606a399fcc7a2a66b64479d4be3ac19afa18e6"
+        "210570e314207ea4ec81851e313aa424d5db0be896b590d166a561f8f71b8027"
     )
     for name, job in PYTHON_PROVIDERS.items():
         assert moved["env"][name] == "${{ needs." + job + ".result }}"
@@ -198,6 +200,7 @@ def test_python_plan_allows_platform_and_contract_provider_skips(gate: dict) -> 
     for provider in (
         "native-runtime-test-archive",
         "native-workspace",
+        "native-workspace-runtime",
         "native-command-evaluators",
         "native-offline-previous",
         "native-offline-upgrade",
@@ -278,6 +281,7 @@ def test_ci_contract_plan_allows_optional_native_and_behavioral_jobs_to_skip(gat
     for provider in (
         "native-runtime-test-archive",
         "native-workspace",
+        "native-workspace-runtime",
         "native-command-evaluators",
         "native-offline-previous",
         "native-offline-upgrade",

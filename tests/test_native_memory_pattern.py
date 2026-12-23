@@ -2,19 +2,19 @@ from __future__ import annotations
 
 import gzip
 import json
+from importlib.util import find_spec
 from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard import (
-    memory_decision_event,
-    native_memory_pattern,
-    native_runner_authority,
-    store_policy,
-)
+from codex_plugin_scanner.guard import memory_decision_event, native_runner_authority, store_policy
 from codex_plugin_scanner.guard.memory_decision_event import build_memory_decision_event
-from codex_plugin_scanner.guard.native_memory_pattern import NativeMemoryPatternError, memory_pattern_verdict
-from codex_plugin_scanner.guard.store_policy import memory_lookup_candidates
+from tests import memory_pattern_native_client
+from tests.memory_pattern_native_client import (
+    NativeMemoryPatternError,
+    memory_lookup_candidates,
+    memory_pattern_verdict,
+)
 
 _VECTORS = (
     Path(__file__).resolve().parents[1] / "rust/crates/guard-runtime/tests/fixtures/memory_pattern_vectors.json.gz"
@@ -22,7 +22,7 @@ _VECTORS = (
 _CASES = json.loads(gzip.decompress(_VECTORS.read_bytes()))["cases"]
 
 
-def _as_wire(verdict: native_memory_pattern.MemoryPatternVerdict) -> dict[str, object]:
+def _as_wire(verdict: memory_pattern_native_client.MemoryPatternVerdict) -> dict[str, object]:
     pattern = verdict.pattern
     return {
         "pattern": None
@@ -101,7 +101,7 @@ _MALFORMED = [
 
 @pytest.mark.parametrize("answer", _MALFORMED)
 def test_policy_lookup_fails_closed_without_the_resident(monkeypatch: pytest.MonkeyPatch, answer: object) -> None:
-    monkeypatch.setattr(native_memory_pattern, "native_context_digest", lambda *_args, **_kwargs: answer)
+    monkeypatch.setattr(memory_pattern_native_client, "native_context_digest", lambda *_args, **_kwargs: answer)
 
     with pytest.raises(NativeMemoryPatternError):
         memory_lookup_candidates(
@@ -137,13 +137,15 @@ def test_decision_event_is_skipped_without_the_resident(monkeypatch: pytest.Monk
     assert event is None
 
 
-def test_callers_share_the_native_client() -> None:
-    assert store_policy.memory_pattern_verdict is memory_pattern_verdict
+def test_memory_scenario_client_is_not_shipped() -> None:
+    assert find_spec("codex_plugin_scanner.guard.native_memory_pattern") is None
+    assert not hasattr(store_policy, "memory_pattern_verdict")
+    assert not hasattr(store_policy, "memory_lookup_candidates")
 
 
 def test_unavailable_error_names_the_resident_code(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        native_memory_pattern,
+        memory_pattern_native_client,
         "native_context_digest",
         lambda *_args, **_kwargs: {"status": "error", "code": "native_context_component_invalid"},
     )
@@ -160,7 +162,7 @@ def test_lookup_asks_the_resident_for_the_store_home(monkeypatch: pytest.MonkeyP
     def _digest(*_args: object, guard_home: object, **_kwargs: object) -> None:
         homes.append(guard_home)
 
-    monkeypatch.setattr(native_memory_pattern, "native_context_digest", _digest)
+    monkeypatch.setattr(memory_pattern_native_client, "native_context_digest", _digest)
 
     with pytest.raises(NativeMemoryPatternError):
         memory_lookup_candidates(
