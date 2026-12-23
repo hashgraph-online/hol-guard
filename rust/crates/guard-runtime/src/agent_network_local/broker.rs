@@ -79,10 +79,9 @@ fn exchange(
     body: &Value,
 ) -> Result<Zeroizing<Vec<u8>>, (u16, Value)> {
     let generation = owner_access::generation(home)?;
-    let (code, assertion) = capability(home);
-    if code != 200 {
-        return Err((code, assertion));
-    }
+    let assertion = owner_access::broker_capability(home)?;
+    owner_access::check_generation(home, generation)?;
+    gate(home)?;
     let encoded = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(assertion.to_string());
     let body = Zeroizing::new(body.to_string());
     let response = brokered(|| {

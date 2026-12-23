@@ -1,11 +1,14 @@
 //! Only the Cloud issuer and the broker verify signatures and authorize requests.
 //! These extra client checks prevent mixing pairings across an account switch.
+use super::super::release_capability::{valid_for_build, MAX_CAPABILITY_BYTES};
 use super::*;
 use crate::cloud_bundle_fetch::resolve_auth;
 use crate::package_authority_op::ResidentSupplyChainStore;
 use agent_network_transport::enrollment::{self as oauth, DeviceKey};
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use guard_contracts::AgentNetworkAlphaCapability;
 use serde_json::Map;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 const ISSUER: &str = "https://hol.org";
@@ -204,6 +207,12 @@ struct Grant {
     expires: i64,
 }
 
+struct IssuedCapability {
+    home: PathBuf,
+    binding: Binding,
+    assertion: AgentNetworkAlphaCapability,
+}
+
 // The resident has one active Cloud pairing. Never hold the cache lock over
 // I/O. Invalidating a session must not wait behind an outbound exchange.
 struct Cache {
@@ -211,6 +220,8 @@ struct Cache {
     epoch: Mutex<Option<[u8; 32]>>,
     exchange_lock: Mutex<()>,
     grant: Mutex<Option<Grant>>,
+    issuance_lock: Mutex<()>,
+    capability: Mutex<Option<IssuedCapability>>,
 }
 
 pub(crate) fn network_epoch(home: &Path) -> Result<Option<[u8; 32]>, Failure> {
@@ -234,6 +245,8 @@ impl Cache {
             epoch: Mutex::new(None),
             exchange_lock: Mutex::new(()),
             grant: Mutex::new(None),
+            issuance_lock: Mutex::new(()),
+            capability: Mutex::new(None),
         }
     }
 
@@ -250,6 +263,9 @@ impl Cache {
     fn clear(&self) {
         self.generation.fetch_add(1, Ordering::SeqCst);
         if let Ok(mut slot) = self.grant.lock() {
+            *slot = None;
+        }
+        if let Ok(mut slot) = self.capability.lock() {
             *slot = None;
         }
     }
@@ -301,6 +317,12 @@ pub(super) fn check_generation(home: &Path, start: u64) -> Result<(), Failure> {
     CACHE.check(start)
 }
 
+pub(super) fn broker_capability(home: &Path) -> Result<Value, Failure> {
+    let owner = Owner::start(home)?;
+    let (status, value) = capability(home);
+    owner.resolve_capability(home, status, value)
+}
+
 pub(crate) fn clear_owner_access() {
     CACHE.clear();
 }
@@ -329,25 +351,91 @@ impl Owner {
     }
 
     pub(super) fn resolve(home: &Path) -> Result<Self, Failure> {
+        let owner = Self::start(home)?;
+        let (code, value) = capability(home);
+        owner.resolve_capability(home, code, value)?;
+        Ok(owner)
+    }
+
+    fn resolve_capability(&self, home: &Path, code: u16, value: Value) -> Result<Value, Failure> {
+        if code == 200
+            && value["device_proof_thumbprint"].as_str() == Some(self.pairing.thumbprint.as_str())
+        {
+            return Ok(value);
+        }
+        self.issue_capability(home)
+    }
+
+    fn start(home: &Path) -> Result<Self, Failure> {
         gate(home)?;
         let generation = generation(home)?;
-        let (code, value) = capability(home);
-        if code != 200 {
-            return Err((code, value));
-        }
         let pairing = Pairing::read(home).inspect_err(|_| CACHE.clear())?;
-        if value["device_proof_thumbprint"]
-            .as_str()
-            .is_some_and(|thumbprint| thumbprint != pairing.thumbprint)
-        {
-            CACHE.clear();
-            return Err((503, json!({"error":"alpha_capability_invalid"})));
-        }
         CACHE.check(generation)?;
         Ok(Self {
             pairing,
             generation,
         })
+    }
+
+    fn issue_capability(&self, home: &Path) -> Result<Value, Failure> {
+        let _serial = CACHE.issuance_lock.lock().map_err(|_| unavailable())?;
+        self.verify(home)?;
+        let now = chrono::Utc::now();
+        if let Some(cached) = CACHE.capability.lock().map_err(|_| unavailable())?.as_ref() {
+            if cached.home == home
+                && cached.binding == self.binding()
+                && valid_for_build(&cached.assertion, now)
+                && chrono::DateTime::parse_from_rfc3339(&cached.assertion.expires_at)
+                    .is_ok_and(|expires| expires > now + chrono::Duration::minutes(2))
+            {
+                CACHE.check(self.generation)?;
+                return serde_json::to_value(&cached.assertion).map_err(|_| unavailable());
+            }
+        }
+
+        let version = option_env!("HOL_GUARD_PACKAGE_VERSION").ok_or_else(unavailable)?;
+        let token = CACHE.get(self.generation, self.binding(), || self.pairing.exchange())?;
+        let response = brokered(|| {
+            let owner = OwnerAuthorization {
+                token: &token,
+                key: self.pairing.key(),
+                now: chrono::Utc::now().timestamp(),
+            };
+            let response = oauth::release_capability(owner, version, crate::BUILD_SHA);
+            if guard_command::egress_broker::needs_pending() {
+                Err(SyncError::Pending)
+            } else {
+                Ok(response)
+            }
+        })
+        .map_err(|_| unavailable())?;
+        let raw = match response {
+            BrokerResponse::Accepted(bytes) if bytes.len() <= MAX_CAPABILITY_BYTES => {
+                Zeroizing::new(bytes)
+            }
+            BrokerResponse::Refused(401 | 403) => return Err(reconnect()),
+            BrokerResponse::Refused(404 | 409) => {
+                return Err((409, json!({"error":"alpha_capability_unavailable"})))
+            }
+            _ => return Err(unavailable()),
+        };
+        let assertion: AgentNetworkAlphaCapability =
+            serde_json::from_slice(&raw).map_err(|_| unavailable())?;
+        if !valid_for_build(&assertion, chrono::Utc::now())
+            || assertion.device_proof_thumbprint.as_deref() != Some(&self.pairing.thumbprint)
+        {
+            return Err((503, json!({"error":"alpha_capability_invalid"})));
+        }
+        self.verify(home)?;
+        let value = serde_json::to_value(&assertion).map_err(|_| unavailable())?;
+        let mut slot = CACHE.capability.lock().map_err(|_| unavailable())?;
+        CACHE.check(self.generation)?;
+        *slot = Some(IssuedCapability {
+            home: home.to_owned(),
+            binding: self.binding(),
+            assertion,
+        });
+        Ok(value)
     }
 
     pub(super) fn binding(&self) -> Binding {

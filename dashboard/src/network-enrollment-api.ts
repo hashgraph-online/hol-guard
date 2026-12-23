@@ -144,7 +144,7 @@ export class NetworkAccessError extends Error {
   constructor(readonly reason: "alpha" | "service") {
     super(reason === "service"
       ? "The Clusters service is unavailable. Try again later. If this continues, ask your administrator to check service access for this build."
-      : "This device needs current Clusters alpha access. Ask your alpha administrator to renew access for this build, then try again.");
+      : "Online Clusters setup isn’t available for this build yet. You can still use your local projects. Update Guard when an alpha with Clusters access is available, then try again.");
   }
 }
 export class NetworkSelectionChanged extends Error {}

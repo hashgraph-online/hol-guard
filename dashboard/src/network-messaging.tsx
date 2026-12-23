@@ -74,7 +74,7 @@ export function NetworkMessaging({ network, recipients, refresh, cloudProfile, s
     }
   }
 
-  const enroll = profile && status?.enrollment_provisioned && status.enrollment_auth === "cloud_dpop_v1";
+  const enroll = profile && (status?.enrollment_available ?? status?.enrollment_provisioned) && status?.enrollment_auth === "cloud_dpop_v1";
   const recipientExists = recipients?.some(r => r.key_id === saved);
   return <div className="my-3 space-y-3 text-sm text-slate-700">
     {!local && <>

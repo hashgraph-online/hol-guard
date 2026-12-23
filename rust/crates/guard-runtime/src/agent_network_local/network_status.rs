@@ -144,6 +144,7 @@ pub(crate) fn status(home: &Path, local_dashboard: bool) -> (u16, Value) {
         #[cfg(feature = "agent_network_mls")]
         {
             body["enrollment_provisioned"] = json!(capability(home).0 == 200);
+            body["enrollment_available"] = json!(true);
         }
         #[cfg(target_os = "macos")]
         let apps = desktop_apps(Path::new("/Applications"));
