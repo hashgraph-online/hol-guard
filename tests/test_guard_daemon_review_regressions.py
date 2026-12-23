@@ -3,21 +3,15 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
-import pytest
-
-from codex_plugin_scanner.guard import native_daemon_manage as daemon_manager
+from tests.daemon_recovery_lock_support import LOCK_TIMEOUT, hold_recovery_lock, native_recovery_without_launch
 
 
 def test_recovery_worker_thread_lock_timeout_is_bounded(tmp_path: Path) -> None:
     guard_home = tmp_path / "guard-home"
-    with daemon_manager._guard_daemon_recovery_lock(guard_home):  # pyright: ignore[reportPrivateUsage]
+    with hold_recovery_lock(guard_home):
         started = time.monotonic()
-        with (
-            pytest.raises(RuntimeError, match="recovery ownership"),
-            daemon_manager._guard_daemon_recovery_lock(  # pyright: ignore[reportPrivateUsage]
-                guard_home,
-                timeout_seconds=0.02,
-            ),
-        ):
-            pass
-        assert time.monotonic() - started < 0.5
+        answer = native_recovery_without_launch(guard_home, 250)
+        assert answer == {"error": LOCK_TIMEOUT, "kind": "runtime", "code": "daemon_unavailable"}
+        # The 250ms native budget excludes launching the selected runtime.
+        # Leave room for slow CI startup, but not its normal 14s start deadline.
+        assert time.monotonic() - started < 5.0

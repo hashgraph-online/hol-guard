@@ -1,4 +1,49 @@
+use std::cell::Cell;
+
+use serde_json::json;
+
 use super::*;
+
+#[test]
+fn an_unlaunchable_containment_result_keeps_the_original_refusal() {
+    // Only exercise the passive restatement/decision path. No program runs.
+    let payload = json!({
+        "tool_name": "Bash",
+        "tool_input": {"command": r#"grep -q sample <<< "$saved""#}
+    });
+    let mut original = super::super::omp_bash_cwd_missing("claude-code", "PreToolUse");
+    original.reason_code = "native_command_extension_evaluation_failed".into();
+    assert_eq!(original.minimum_action, "block");
+    assert_eq!(original.decision, "deny");
+    let context = crate::pretool::PathContext::default();
+
+    for action in ["sandbox-required", "allow", "review"] {
+        let called = Cell::new(false);
+        let result = rejudge(original.clone(), &payload, context, |_| {
+            called.set(true);
+            let mut projected = original.clone();
+            projected.minimum_action = action.into();
+            projected.policy_action = action.into();
+            projected.decision = if action == "allow" { "allow" } else { "deny" }.into();
+            projected.reason_code = crate::pretool::workspace_contained::REASON.into();
+            projected
+        });
+        assert!(called.get(), "fixture must reach the restated judge");
+        if action == "sandbox-required" {
+            assert_eq!(result.minimum_action, original.minimum_action);
+            assert_eq!(result.policy_action, original.policy_action);
+            assert_eq!(result.reason_code, original.reason_code);
+            assert_eq!(result.decision, original.decision);
+        } else {
+            assert_eq!(result.minimum_action, action);
+            assert_eq!(result.policy_action, action);
+            assert_eq!(
+                result.decision,
+                if action == "allow" { "allow" } else { "deny" }
+            );
+        }
+    }
+}
 
 #[test]
 fn a_kept_value_fed_to_a_filter_reads_as_a_pipe() {
