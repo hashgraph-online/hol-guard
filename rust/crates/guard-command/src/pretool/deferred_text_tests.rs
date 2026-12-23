@@ -358,6 +358,11 @@ fn an_action_named_like_a_signal_is_read() {
         ("trap '' INT TERM; trap INT TERM; ls", "INT"),
         ("bash -c 'trap '' INT TERM'", "INT"),
         ("echo '' INT TERM$''; trap INT TERM", "INT"),
+        ("trap TERM WINCH; ls", "TERM"),
+        ("trap TERM 2>err.log WINCH; ls", "TERM"),
+        ("trap TERM $SIG; ls", "TERM"),
+        ("echo \"a\"; bash -c 'trap '' INT TERM'", "INT"),
+        ("echo $'\\''; trap INT TERM", "INT"),
     ] {
         let written = later_text_written_out(command);
         assert_eq!(written.as_ref().map(Vec::len), Some(1), "{command}");
@@ -373,6 +378,9 @@ fn an_action_named_like_a_signal_is_read() {
         "trap \"\" INT TERM; ls",
         "trap -- '' INT TERM; ls",
         "trap '' INT TERM; make; trap '' INT TERM",
+        "trap TERM 2>err.log; ls",
+        "cd \"$dir\" && trap '' INT TERM; make",
+        "echo 'a b' \"c d\"; trap \"\" INT TERM; make",
     ] {
         assert_eq!(
             later_text_written_out(command),

@@ -379,27 +379,49 @@ fn trap_action(operands: &[String]) -> Option<&str> {
         action = words.next()?;
     }
     // A number in the action's place resets the signals named with it. A name
-    // resets its own signal, unless another follows: then it is the action.
+    // resets its own signal, unless another operand follows: then it is the
+    // action, whichever signal that operand names.
     let runs = !action.is_empty()
         && !action.starts_with('-')
         && !is_number(action)
-        && (!is_signal(action) || words.any(is_signal));
+        && (!is_signal(action) || words.any(|word| !opens_redirection(word)));
     runs.then_some(action)
+}
+
+fn opens_redirection(word: &str) -> bool {
+    word.trim_start_matches(|c: char| c.is_ascii_digit())
+        .starts_with(['<', '>'])
 }
 
 /// `text` with `trap '' INT` written as `trap - INT`. Neither has an action, but
 /// the empty word is lost when the text is split into words, and the signal
-/// after it would look like one. Only where nothing before it opens a quote.
+/// after it would look like one. Read only as far as the quotes are certain.
 fn without_empty_actions(mut text: String) -> String {
-    while let Some(at) = text.find(['\'', '"', '\\', '`', '#', '<']) {
+    let mut from = 0;
+    while let Some(found) = text[from..].find(['\'', '"', '\\', '`', '#', '<']) {
+        let at = from + found;
         let (before, after) = text.split_at(at);
-        let first = before.ends_with("trap ") || before.ends_with("trap -- ");
-        if !first || !["'' ", "\"\" "].iter().any(|word| after.starts_with(word)) {
+        let Some(quoted) = plainly_quoted(before, after) else {
             break;
+        };
+        let first = before.ends_with("trap ") || before.ends_with("trap -- ");
+        from = at + quoted;
+        if first && quoted == 2 && text[from..].starts_with(' ') {
+            text.replace_range(at..from, "-");
+            from = at + 1;
         }
-        text.replace_range(at..at + 2, "-");
     }
     text
+}
+
+/// The length of the quoted word part `after` starts with, when no escape or
+/// expansion in it could end the quotes elsewhere.
+fn plainly_quoted(before: &str, after: &str) -> Option<usize> {
+    let quote = after.chars().next().filter(|c| matches!(c, '\'' | '"'))?;
+    let inside = after[1..].split_once(quote)?.0;
+    let nests = quote == '"'
+        && (inside.contains(['\\', '`']) || inside.contains("$(") || inside.contains("${"));
+    (!before.ends_with('$') && !nests).then_some(inside.len() + 2)
 }
 
 /// `operands` without redirections to the null device. The words no longer tell
