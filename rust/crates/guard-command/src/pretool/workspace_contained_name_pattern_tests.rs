@@ -56,6 +56,9 @@ fn a_search_that_skips_git_metadata_by_name_runs_in_the_workspace_sandbox() {
 fn a_path_into_git_metadata_still_keeps_the_review() {
     let ws = searchable("git-name-operand");
     for command in [
+        // Later inclusions can re-include an earlier exclusion.
+        "rg --no-config --hidden -n url . -g '!**/.git/**' -g '**/config'",
+        "rg --no-config --hidden -n url . --glob='!**/.git/**' --iglob '**/CONFIG'",
         // The metadata directory as the walk's root or a file operand.
         "grep -rn match_case .git",
         "find .git -name config",
@@ -124,9 +127,12 @@ fn a_ripgrep_search_into_git_metadata_still_keeps_the_review() {
         // A glob without `!` brings the metadata in.
         "rg --hidden -n url . -g '**/.git/config'",
         "rg --hidden -n url . -g '!node_modules/**' --glob='.git/**'",
+        // Later inclusions can re-include an earlier exclusion.
+        "rg --no-config --hidden -n url . -g '!**/.git/**' -g '**/config'",
+        "rg --no-config --hidden -n url . --glob='!**/.git/**' --iglob '**/CONFIG'",
         // The metadata directory as the walk's root, whatever is left out.
-        "rg -n url .git -g '!**/.git/**'",
-        "python3 -m json.tool data.json >/dev/null && rg -n url .git/config -g '!**/.git/**'",
+        "rg --no-config -n url .git -g '!**/.git/**'",
+        "python3 -m json.tool data.json >/dev/null && rg --no-config -n url .git/config -g '!**/.git/**'",
         // `-e` and `--regexp` take the `-g`, so the next word is a file.
         "rg -n -e -g '!src/.git/config'",
         "rg -n --regexp --glob '!src/.git/config'",

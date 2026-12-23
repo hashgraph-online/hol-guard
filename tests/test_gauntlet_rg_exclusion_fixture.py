@@ -90,3 +90,21 @@ def test_ripgrep_consumes_option_like_ignore_file_value(tmp_path: Path) -> None:
         timeout=10,
     )
     assert "url = fixture" in result.stdout
+
+
+def test_later_ripgrep_include_can_restore_excluded_metadata(tmp_path: Path) -> None:
+    rg = shutil.which("rg")
+    if rg is None:
+        pytest.skip("ripgrep is not installed")
+    (tmp_path / ".git").mkdir()
+    (tmp_path / ".git" / "config").write_text("url = synthetic fixture\n", encoding="utf-8")
+    for globs, expected in ((["-g", _GLOB, "-g", "**/config"], True), (["-g", "**/config", "-g", _GLOB], False)):
+        result = subprocess.run(
+            [rg, "--no-config", "--hidden", "-n", "url", ".", *globs],
+            cwd=tmp_path,
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        assert result.returncode == (0 if expected else 1)
+        assert (".git/config" in result.stdout) is expected

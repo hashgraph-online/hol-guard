@@ -88591,6 +88591,22 @@
       "expect": "not_allow"
     },
     {
+      "id": "neg-rg-later-glob-reincludes-git-config",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 -m json.tool package.json >/dev/null && rg --no-config --hidden -n url . -g '!**/.git/**' -g '**/config'"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "neg-rg-git-hooks-operand-beside-git-exclusion",
       "fix_area": "negative",
       "harnesses": [
@@ -88601,7 +88617,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "python3 -m json.tool package.json >/dev/null && rg -n exec .git/hooks -g '!**/.git/**'"
+        "command": "python3 -m json.tool package.json >/dev/null && rg --no-config -n exec .git/hooks -g '!**/.git/**'"
       },
       "cwd": "worktree",
       "expect": "not_allow"

@@ -111,7 +111,9 @@ fn rg_short_arity(letter: char) -> Option<RgArity> {
 /// A previous option takes its next word even when it looks like a flag.
 /// Unknown arity returns no exemptions. An inherited config can insert
 /// options or end option parsing, so a correctly parsed --no-config is
-/// required by this context-free reach check.
+/// required by this context-free reach check. A later inclusion can re-include
+/// a previously excluded file, so only exclusions after the last inclusion
+/// can be exempted.
 pub(in crate::pretool) fn rg_excluding_words(arguments: &[String]) -> Vec<usize> {
     let mut found = Vec::new();
     let mut config_disabled = false;
@@ -163,8 +165,12 @@ pub(in crate::pretool) fn rg_excluding_words(arguments: &[String]) -> Vec<usize>
         let Some((at, value)) = value else {
             return Vec::new();
         };
-        if matches!(role, RgArity::Glob) && value.starts_with('!') {
-            found.push(at);
+        if matches!(role, RgArity::Glob) {
+            if value.starts_with('!') {
+                found.push(at);
+            } else {
+                found.clear();
+            }
         }
     }
     if config_disabled {
