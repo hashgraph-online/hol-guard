@@ -125,7 +125,7 @@ fn launch_models_exactly(text: &str, context: PathContext<'_>) -> bool {
 
 /// The words the output redirects of `text` write to, apart from
 /// `/dev/null`. `None` when the scan cannot pick one out.
-fn written_files(text: &str) -> Option<Vec<&str>> {
+pub(super) fn written_files(text: &str) -> Option<Vec<&str>> {
     let words = split_unquoted(text, char::is_whitespace)?;
     let words: Vec<&str> = words.into_iter().filter(|word| !word.is_empty()).collect();
     let mut targets = Vec::new();

@@ -131,11 +131,15 @@ test("missing alpha access or unavailable service preserves the draft without an
   await panel.getByLabel("Cluster for registration").selectOption("alpha");
   await panel.getByLabel("Agent name").fill("Research");
   const quote = panel.getByRole("button", { name: "Get registration quote" });
-  for (const error of ["alpha_capability_unavailable", "alpha_capability_invalid", "broker_network_unavailable", "broker_unavailable"]) {
-    await page.route("**/broker/quote", route => route.fulfill({ status: 503, json: { error } }), { times: 1 });
+  for (const [error, status, notice] of [
+    ["alpha_capability_unavailable", 409, "isn’t available for this version of Guard"],
+    ["alpha_capability_invalid", 503, "couldn’t verify online Clusters access"],
+    ["broker_network_unavailable", 503, "Clusters service is unavailable"],
+    ["broker_unavailable", 503, "Clusters service is unavailable"],
+  ] as const) {
+    await page.route("**/broker/quote", route => route.fulfill({ status, json: { error } }), { times: 1 });
     await quote.click();
-    await expect(panel.getByRole("alert")).toContainText(error.startsWith("broker_")
-      ? "Clusters service is unavailable" : "renew access for this build");
+    await expect(panel.getByRole("alert")).toContainText(notice);
     await expect(panel.getByRole("button", { name: "Continue with Guard Cloud" })).toHaveCount(0);
     await expect(panel.getByLabel("Agent name")).toHaveValue("Research");
     expect(calls).toEqual([]);

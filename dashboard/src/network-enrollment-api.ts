@@ -141,10 +141,8 @@ export class AgentNetworkEnrollmentConflictError extends Error {}
 export class NetworkConsentRequired extends Error {}
 export class NetworkAuthorizationUnavailable extends Error {}
 export class NetworkAccessError extends Error {
-  constructor(readonly reason: "alpha" | "service") {
-    super(reason === "service"
-      ? "The Clusters service is unavailable. Try again later. If this continues, ask your administrator to check service access for this build."
-      : "This device needs current Clusters alpha access. Ask your alpha administrator to renew access for this build, then try again.");
+  constructor(readonly reason: "alpha" | "service", message: string) {
+    super(message);
   }
 }
 export class NetworkSelectionChanged extends Error {}
@@ -159,8 +157,15 @@ async function enrollmentRequest<T>(action: "quote" | "register" | "registration
   const reason = (await response.json().catch(() => null))?.error;
   if (reason === "network_consent_required") throw new NetworkConsentRequired();
   if (reason === "network_authorization_unavailable") throw new NetworkAuthorizationUnavailable();
-  if (reason === "alpha_capability_unavailable" || reason === "alpha_capability_invalid") throw new NetworkAccessError("alpha");
-  if (reason === "broker_network_unavailable" || reason === "broker_unavailable") throw new NetworkAccessError("service");
+  if (reason === "alpha_capability_unavailable") {
+    throw new NetworkAccessError("alpha", "Online Clusters setup isn’t available for this version of Guard yet. You can still use your local projects.");
+  }
+  if (reason === "alpha_capability_invalid") {
+    throw new NetworkAccessError("alpha", "Guard couldn’t verify online Clusters access. Try again. Your local projects are still available.");
+  }
+  if (reason === "broker_network_unavailable" || reason === "broker_unavailable") {
+    throw new NetworkAccessError("service", "The Clusters service is unavailable. Try again later. If this continues, ask your administrator to check service access.");
+  }
   if (reason === "network_selection_changed") throw new NetworkSelectionChanged();
   if (reason === "network_run_ended") throw new NetworkRunEnded();
   if (reason === "network_quote_unspent") throw new NetworkQuoteUnspent();
