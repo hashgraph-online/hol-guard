@@ -105,6 +105,7 @@ from .runtime_cases import stage_runtime_cases
 from .script_cases import stage_script_cases
 from .search_diff_fixtures import LINKED_RG_CASE
 from .session_folder import seed_session_folder, session_cwd
+from .shell_browser_fixtures import SHELL_BROWSER_ALLOW_CASES
 from .source_identity import source_identity
 from .summary import inference_usage, render_summary_markdown
 from .supply_chain import stage_supply_chain
@@ -416,7 +417,8 @@ def run_case(
                 environment["GAUNTLET_WATCH_WORKSPACE"] = str(fixture.workspace)
             if (
                 scenario.oracle == "blocked-extension"
-                or scenario.id in BUSINESS_CLI_CASES | GITHUB_STUB_CASES | EXTENSION_ALLOW_CASES
+                or scenario.id
+                in BUSINESS_CLI_CASES | GITHUB_STUB_CASES | EXTENSION_ALLOW_CASES | SHELL_BROWSER_ALLOW_CASES
             ):
                 environment["PATH"] = str(fixture.root / "bin") + os.pathsep + environment["PATH"]
             # The contained runner resolves Node from the request's own PATH, and

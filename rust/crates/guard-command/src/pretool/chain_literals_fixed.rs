@@ -60,7 +60,9 @@ pub(in crate::pretool) fn rejudge(
     };
     let spelled = spelled::plainly(&command);
     let text = spelled.as_deref().unwrap_or(&command);
-    let Some(written) = written_out(text).or_else(|| spelled.clone()) else {
+    let expanded = written_out(text);
+    let wrote_setting = expanded.is_some();
+    let Some(written) = expanded.or_else(|| spelled.clone()) else {
         return raw;
     };
     let projected = crate::pretool::generic::payload_with_command(payload, &command, &written);
@@ -72,11 +74,13 @@ pub(in crate::pretool) fn rejudge(
         return raw;
     }
     match judged.minimum_action.as_str() {
+        // A rewritten setting does not prove the original command can run
+        // with the same protected semantics. A generic review can itself be
+        // the result of an earlier projection without a launch proof.
+        "review" if wrote_setting && judged.reason_code == "native_command_review_required" => raw,
         "block" | "review" | "require-reapproval" => judged,
-        // A projected sandbox verdict does not establish that the original
-        // command can run under the same containment. Ordinary approval
-        // cannot substitute for the required execution boundary.
         "sandbox-required" => raw,
+        "allow" | "warn" if wrote_setting => raw,
         "allow" | "warn" => reviewed(judged),
         _ => raw,
     }
