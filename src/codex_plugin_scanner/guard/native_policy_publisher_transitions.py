@@ -16,6 +16,10 @@ _SCHEMA = "guard-policy-publisher-transitions.v1"
 # The complete v1 program is invariant across installations. Reject even a
 # well-shaped reply that changes a single transition before sharing it.
 _PROGRAM_DIGEST = "bd604bbfbd2bc8f8660c0eaef4e921d5e9b91e241b770c02ad2d3bad22ee85d9"
+# One status check and one command, each a new process. A busy Windows machine
+# needs about a second for either, and a publisher without this plan never
+# publishes, so the wait has room for both. A caller's own deadline still wins.
+_LOAD_TIMEOUT_SECONDS = 5.0
 _Table = Mapping[tuple[bool, ...], str]
 
 
@@ -63,13 +67,14 @@ def publisher_transitions(*, deadline: float | None = None) -> PublisherTransiti
     now = time.monotonic()
     if deadline is not None and deadline <= now:
         return None
+    limit = now + _LOAD_TIMEOUT_SECONDS
     try:
         answer = runtime_answer(
             "native-policy-publisher-transitions-v1",
             "policy-publisher-transitions",
             {"schema": _SCHEMA},
             output_limit=8192,
-            deadline=min(now + 0.5, deadline) if deadline is not None else now + 0.5,
+            deadline=limit if deadline is None else min(limit, deadline),
             allow_bundled_helper=True,
         )
         if answer is None or _digest_v3(answer) != _PROGRAM_DIGEST:
