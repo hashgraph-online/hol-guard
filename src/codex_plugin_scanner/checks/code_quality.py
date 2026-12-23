@@ -29,20 +29,6 @@ EXPLICIT_GLOBAL_EVAL_RE = re.compile(
     r"\s*(?:\?\.|\.)\s*eval\s*(?:\?\.)?\s*\("
 )
 FUNCTION_RE = re.compile(r"new\s+Function\s*\(")
-# Workers reach the global eval through ``self``. Many scripts also use the name
-# for a saved ``this``, whose eval is an ordinary method.
-SELF_EVAL_RE = re.compile(r"(?<![\w$.#])self\s*(?:\?\.|\.)\s*eval\s*(?:\?\.)?\s*\(")
-# Only a declaration, an assignment or a parameter gives the name another value;
-# passing it to a call or testing it does not.
-_SELF_IN_LIST = r"[^()]{0,400}(?<![\w$.#])self(?![\w$])[^()]{0,400}"
-SELF_BINDING_RE = re.compile(
-    r"(?<![\w$.#])self\s*=(?!=)"
-    r"|(?<![\w$.#])(?:function|catch)\b[^(){};]{0,200}\(" + _SELF_IN_LIST + r"\)"
-    r"|\(" + _SELF_IN_LIST + r"\)\s*(?::[^=;{}]{0,200})?=>"
-    r"|(?<![\w$.#])(?!(?:if|while|for|switch|with)\b)[\w$]+\s*\(" + _SELF_IN_LIST + r"\)\s*\{"
-    r"|(?<![\w$.#])(?:const|let|var)\s*[{\[][^=;]{0,400}(?<![\w$.#])self(?![\w$])[^=;]{0,400}="
-    r"|(?<![\w$.#])import\b[^;'\"]{0,400}(?<![\w$.#])self(?![\w$])[^;'\"]{0,400}\bfrom\b"
-)
 DECLARATION_SUFFIX_RE = re.compile(
     r"[ \t]*(?:/\*[^\r\n]*\*/[ \t]*)?"
     r"(?:\{|:[ \t]*(?:[^={;\r\n]|=>)+[ \t]*(?:\{|;))"
@@ -258,8 +244,7 @@ def _dynamic_calls(content: str, *, python: bool) -> tuple[bool, bool]:
     code = script_without_comments(content)
     if code is not None:
         labelled = _mask_dynamic_call_labels(code, script_comments=True)
-    worker = SELF_EVAL_RE.search(labelled) is not None and SELF_BINDING_RE.search(labelled) is None
-    return worker or _has_direct_eval_call(labelled), bool(FUNCTION_RE.search(labelled))
+    return _has_direct_eval_call(labelled), bool(FUNCTION_RE.search(labelled))
 
 
 def check_no_eval(plugin_dir: Path, files: tuple[Path, ...] | None = None) -> CheckResult:

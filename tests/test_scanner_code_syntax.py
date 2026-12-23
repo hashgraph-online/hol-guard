@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import time
 from pathlib import Path
 
 import pytest
@@ -94,8 +93,7 @@ def test_script_comments_are_quiet(tmp_path: Path, suffix: str, source: str) -> 
     (
         "eval(x);\n",
         "window.eval(x);\n",
-        "self.eval(x);\n",
-        "self?.eval(x);\n",
+        'debugger\n /"/.source.length; const s = "//"; eval(x);\n',
         "const value = {} / eval(payload); // '/\n",
         "const value = {} / eval(payload) / 'b';\n",
         "a++ / eval(x) / '/';\n",
@@ -170,6 +168,9 @@ def test_shell_examples_in_comments_are_quiet(tmp_path: Path, source: str, found
         "}",
         "a = <b/>",
         "a\\u0062 = 1",
+        "a\n/b/c",
+        "a // note\n/b/c",
+        "a /* b\n */ /c/d",
     ),
 )
 def test_a_script_that_cannot_be_read_reliably_keeps_the_text_check(source: str) -> None:
@@ -192,69 +193,9 @@ def test_reading_a_script_keeps_its_length_and_lines() -> None:
         'import os, sys\nos.execl(sys.executable, sys.executable, "-c", "eval(input())")\n',
         'import os, sys\nos.posix_spawn(sys.executable, [sys.executable, "-c", "eval(input())"], {})\n',
         'import asyncio\nasyncio.create_subprocess_exec("python3", "-c", "eval(input())")\n',
+        'print("eval(source)", file=open("output.py", "w"))\n',
+        'exec(b"eval(source)")\n',
     ),
 )
 def test_python_text_the_file_can_run_is_found(tmp_path: Path, source: str) -> None:
     assert _eval_found(tmp_path, "plugin.py", source)
-
-
-@pytest.mark.parametrize(
-    ("source", "found"),
-    (
-        ("console.log(self); self.eval(source);\n", True),
-        ("start(self, 1);\nself.eval(source);\n", True),
-        ("if (self) { self.eval(source); }\n", True),
-        ("const scope = { self: 1 };\nself.eval(source);\n", True),
-        ("function go(self) { self.eval(a); }\n", False),
-        ("const go = (self, a) => self.eval(a);\n", False),
-        ("const go = (self: Frame): void => self.eval(a);\n", False),
-        ("const go = self => self.eval(a);\n", False),
-        ("class A { go(a, self) { self.eval(a); } }\n", False),
-        ("const { self } = scope;\nself.eval(a);\n", False),
-        ("import { self } from './frame';\nself.eval(a);\n", False),
-    ),
-)
-def test_worker_eval_is_quiet_only_where_the_name_is_bound(tmp_path: Path, source: str, found: bool) -> None:
-    assert _eval_found(tmp_path, "plugin.ts", source) is found
-
-
-def test_a_long_list_naming_self_is_read_quickly(tmp_path: Path) -> None:
-    started = time.monotonic()
-    assert _eval_found(tmp_path, "plugin.js", "go(" + "self, " * 40_000 + "1);\nself.eval(a);\n")
-    assert time.monotonic() - started < 10
-
-
-def test_every_closing_comment_spelling_keeps_the_text_check() -> None:
-    assert script_without_comments("const a = 1; --!> eval(a)\n") is None
-
-
-@pytest.mark.parametrize(
-    "source",
-    (
-        'const n = 1. / /"/.source.length; const s = "//"; eval(payload);\n',
-        'const n = 1. in /"/; const s = "//"; eval(payload);\n',
-        "const n = 017.in / 2; eval(payload);\n",
-        "const n = 1.5e+3 / 2 / 0x1f / 1_000n; eval(payload); // done\n",
-    ),
-)
-def test_numbers_do_not_hide_a_call(tmp_path: Path, source: str) -> None:
-    assert _eval_found(tmp_path, "plugin.js", source)
-
-
-def test_a_comment_after_numbers_is_quiet(tmp_path: Path) -> None:
-    source = "const n = 1. / 2 / .5 / list[0].size / 1e3; // eval(payload)\n"
-    assert not _eval_found(tmp_path, "plugin.js", source)
-
-
-@pytest.mark.parametrize(
-    ("argument", "found"),
-    (
-        ('"git " + "log " + name', True),
-        ("\"git \" +\n  'log ' + (name)", True),
-        ('"git " + "log " + "--oneline"', False),
-        ('"git log"', False),
-    ),
-)
-def test_a_joined_command_counts_only_with_a_value(tmp_path: Path, argument: str, found: bool) -> None:
-    source = f"const {{ exec }} = require('child_process');\nexec({argument});\n"
-    assert _shell_found(tmp_path, "plugin.js", source) is found

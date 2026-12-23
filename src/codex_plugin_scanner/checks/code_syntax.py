@@ -15,7 +15,8 @@ from typing import NamedTuple
 # Text handed to one of these can run, or reach a file or page that runs it.
 _PYTHON_TEXT_SINK_RE = re.compile(
     r"exec|spawn|subprocess|[Pp]open|"
-    r"\b(?:compile|system|run\w*|timeit|evaluate\w*|write\w*|dump\w*|send\w*|render\w*)\b"
+    r"\b(?:compile|system|run\w*|timeit|evaluate\w*|write\w*|dump\w*|send\w*|render\w*|redirect_std\w+)\b"
+    r"|\b(?:file|stdout|stderr)\s*="
 )
 # A file that reads its own documentation or source can run what it says.
 _READS_OWN_TEXT_RE = re.compile(r"__doc__|getdoc|getsource|doctest")
@@ -91,9 +92,9 @@ def python_dynamic_calls(content: str, eval_text: re.Pattern[str], script_text: 
         return PythonCalls(direct, False)
     docstrings = set() if _READS_OWN_TEXT_RE.search(content) else _docstrings(tree)
     texts = [
-        node.value
+        node.value.decode("latin-1") if isinstance(node.value, bytes) else node.value
         for node in nodes
-        if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in docstrings
+        if isinstance(node, ast.Constant) and isinstance(node.value, (str, bytes)) and id(node) not in docstrings
     ]
     return PythonCalls(direct or any(map(eval_text.search, texts)), any(map(script_text.search, texts)))
 
@@ -167,6 +168,7 @@ class _ScriptReader:
         self.comments: list[tuple[int, int]] = []
         self.before = "operator"
         self.word = ""
+        self.line_broken = False
         self.open: list[str] = []
 
     def _comment(self, start: int, end: int) -> int:
@@ -199,7 +201,8 @@ class _ScriptReader:
             return None if close == -1 else self._comment(index, close + 2)
         if self.before == "operator":
             return self._literal(_regex_end(content, index))
-        if self.before == "unsure":
+        # A line end after a value may close the statement, as after ``debugger``.
+        if self.before == "unsure" or self.line_broken:
             return None
         self.before, self.word = "operator", ""
         return index + 1
@@ -274,7 +277,13 @@ class _ScriptReader:
         if self.content.startswith("#!"):
             index = next((at for at, item in enumerate(self.content) if item in _LINE_ENDS), len(self.content))
         while index is not None and index < len(self.content):
-            index = self._step(index)
+            start, comments = index, len(self.comments)
+            index = self._step(start)
+            piece = self.content[start:index]
+            if len(self.comments) > comments or not piece.strip("\ufeff \t"):
+                self.line_broken |= any(character in _LINE_ENDS for character in piece)
+            else:
+                self.line_broken = piece.isspace() and (self.line_broken or piece in _LINE_ENDS)
         return index is not None and not self.open
 
 
