@@ -30,7 +30,13 @@ def base64url(value: bytes) -> str:
     return base64.urlsafe_b64encode(value).decode("ascii").rstrip("=")
 
 
+def require_alpha(version: str, build_sha: str) -> None:
+    if not eligible(version, build_sha):
+        raise ValueError("a canonical alpha version and build SHA are required")
+
+
 def verify_artifact(args: argparse.Namespace, *, artifact_family: str | None = None) -> None:
+    require_alpha(args.version, args.build_sha)
     digest = hashlib.sha256()
     with args.artifact.open("rb") as artifact:
         for chunk in iter(lambda: artifact.read(1024 * 1024), b""):
@@ -63,8 +69,7 @@ def verify_artifact(args: argparse.Namespace, *, artifact_family: str | None = N
 
 def sign_verified_release(args: argparse.Namespace, now: datetime, private_key: Ed25519PrivateKey) -> dict[str, str]:
     """Sign for an artifact that was checked against trusted release inventory."""
-    if not eligible(args.version, args.build_sha):
-        raise ValueError("a canonical alpha version and build SHA are required")
+    require_alpha(args.version, args.build_sha)
     if not re.fullmatch(r"[0-9a-f]{64}", args.verified_sha256):
         raise ValueError("the verified artifact digest must be 64 lowercase hex characters")
     device_bound = args.device_proof_thumbprint is not None
