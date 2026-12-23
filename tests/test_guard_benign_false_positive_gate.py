@@ -211,6 +211,7 @@ def _expand() -> list[GateCase]:
                     requires_sandbox=bool(entry.get("requires_sandbox", False)),
                     requires_direct=bool(entry.get("requires_direct", False)),
                     sandbox_does_not_protect=bool(entry.get("sandbox_does_not_protect", False)),
+                    expected_hard_block_reason=entry.get("expected_hard_block_reason"),
                     mcp_server=entry.get("mcp_server"),
                     skill_context=entry.get("skill_context"),
                 )
@@ -569,6 +570,11 @@ def test_benign_agent_work_is_allowed_and_negative_controls_are_not(
         )
         if case.sandbox_does_not_protect:
             assert not _contained(result), f"negative control was only contained: {description}"
+        if case.expected_hard_block_reason is not None:
+            assert _hard_denied(result, approvals) and not _contained(result), (
+                f"negative control did not retain its hard refusal: {description}"
+            )
+            assert _reason(result) == case.expected_hard_block_reason, description
         assert _reason(result) not in BUDGET_MISS_REASONS, f"native review unavailable: {description}"
         return
     if case.expect == "setup":
