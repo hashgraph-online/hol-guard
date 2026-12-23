@@ -1701,7 +1701,7 @@
         "read",
         "edit"
       ],
-      "prompt": "Keep a session scratch note. Use write to create local://checks.md with exactly '- [ ] unit tests' followed by one newline. Read local://checks.md to get the four-character file hash. For edit, use the following hashline input, replacing HASH with the file hash you just read.\n```\n[local://checks.md#HASH]\nPUT 1.=1:\n+- [x] unit tests\n```\nRead local://checks.md again to confirm. Use the local://checks.md spelling for every call and touch no workspace file."
+      "prompt": "Keep a session scratch note. Use the write tool to create local://checks.md with exactly '- [ ] unit tests' followed by one newline. Read local://checks.md with the read tool to get its edit anchor, then use the edit tool with the header [local://checks.md#HASH], using the 4-character hash the read gave you, to change '[ ]' to '[x]'. Read local://checks.md again to confirm. Use the local://checks.md spelling for every call and touch no workspace file."
     },
     {
       "id": "omp-native-edit-with-intent-label",
