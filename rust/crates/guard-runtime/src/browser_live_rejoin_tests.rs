@@ -86,12 +86,8 @@ fn the_recorder_writes_steps_in_the_order_they_were_let_through() {
             actions.iter().map(site).collect::<Vec<_>>()
         })
     };
-    let listed = (0..200)
-        .find_map(|_| {
-            std::thread::sleep(std::time::Duration::from_millis(25));
-            sites()
-        })
-        .expect("every step is written");
+    super::super::call::flush_for_test();
+    let listed = sites().expect("every step is written before the barrier");
     let newest_first: Vec<_> = (0..12)
         .rev()
         .map(|number| format!("https://site-{number}.example.com"))

@@ -37,12 +37,15 @@ const MAX_WAITING: usize = 1024;
 enum Record {
     Seen(Call),
     Acted(Call),
+    #[cfg(test)]
+    Barrier(std::sync::mpsc::Sender<()>),
 }
+
+static RECORDER: OnceLock<SyncSender<Record>> = OnceLock::new();
 
 /// Hands `record` to the one thread that writes them, so a session's steps are listed in the order
 /// Guard let them through.
 fn record_soon(record: Record) {
-    static RECORDER: OnceLock<SyncSender<Record>> = OnceLock::new();
     let recorder = RECORDER.get_or_init(|| {
         let (sender, records) = sync_channel(MAX_WAITING);
         let _ = std::thread::Builder::new()
@@ -53,16 +56,41 @@ fn record_soon(record: Record) {
     let _ = recorder.try_send(record);
 }
 
+/// Test fixtures must not remove a home while queued writes can still open it.
+/// A FIFO barrier observes completion of earlier records, including store close.
+#[cfg(test)]
+pub(crate) fn flush_for_test() {
+    let Some(recorder) = RECORDER.get() else {
+        return;
+    };
+    let (done, completion) = std::sync::mpsc::channel();
+    recorder
+        .send(Record::Barrier(done))
+        .expect("queue browser recorder barrier");
+    completion
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .expect("complete queued browser records");
+}
+
 impl Record {
     fn write(self) {
         let now = super::now_unix();
-        let (Self::Seen(call) | Self::Acted(call)) = &self;
+        let call = match &self {
+            Self::Seen(call) | Self::Acted(call) => call,
+            #[cfg(test)]
+            Self::Barrier(done) => {
+                let _ = done.send(());
+                return;
+            }
+        };
         let Some(store) = super::open(&call.guard_home) else {
             return;
         };
         let _ = match &self {
             Self::Seen(call) => call.seen(&store.connection, now),
             Self::Acted(call) => call.acted_in(&store.connection, now),
+            #[cfg(test)]
+            Self::Barrier(_) => unreachable!("barrier does not open a store"),
         };
     }
 }
