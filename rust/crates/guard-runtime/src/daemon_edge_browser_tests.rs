@@ -5,7 +5,8 @@ use serde_json::{json, Map, Value};
 
 use super::*;
 use crate::daemon_route_paths::{
-    hosted_dashboard_api_path, local_surface_session_allowed, requires_header_token,
+    browser_connect_session_allowed, hosted_dashboard_api_path, local_surface_session_allowed,
+    requires_header_token,
 };
 
 /// 2027-01-15T08:00:00Z.
@@ -111,6 +112,15 @@ fn the_routes_need_the_token_and_stay_off_the_hosted_list() {
     }
     assert!(owns("GET", "/v1/browser/sessions"));
     assert!(!owns("DELETE", "/v1/browser/grants"));
+    let path = "/v1/browser/drivers/unlisted";
+    assert!(requires_header_token(path));
+    assert!(!hosted_dashboard_api_path(path));
+    assert!(local_surface_session_allowed("GET", path));
+    assert!(!browser_connect_session_allowed("GET", path));
+    assert!(owns("GET", path));
+    assert!(!owns("POST", path));
+    assert!(!owns("DELETE", path));
+    assert!(!owns("GET", "/v1/browser/drivers/unlisted/extra"));
 }
 
 #[test]
@@ -329,4 +339,43 @@ fn a_stop_clears_the_grants_of_the_stopped_session() {
     assert_eq!(answer.status, 200);
     assert_eq!(answer.body["sessions"], 1);
     assert_eq!(*cleared.borrow(), [json!([id])]);
+}
+
+#[test]
+fn unlisted_read_never_creates_the_store_or_migrates_it() {
+    let edge = Edge::new();
+    let path = "/v1/browser/drivers/unlisted";
+    let db = edge.home.path().join("guard.db");
+    assert!(!db.exists());
+    assert_eq!(edge.call("GET", path, Value::Null, &no_clear).status, 503);
+    assert!(!db.exists());
+
+    let store = edge.store();
+    store
+        .execute_batch(
+            "create table approval_requests (request_id text primary key, harness text,
+          action_envelope_json text, browser_intent_json text, created_at text)",
+        )
+        .unwrap();
+    let version: i64 = store
+        .query_row("pragma schema_version", [], |row| row.get(0))
+        .unwrap();
+    let answer = edge.call("GET", path, Value::Null, &no_clear);
+    assert_eq!(answer.status, 200);
+    assert_eq!(
+        answer.body,
+        json!({"partial": false, "sampled": 0, "tools": []})
+    );
+    let after: i64 = store
+        .query_row("pragma schema_version", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, after);
+    let tables: i64 = store
+        .query_row(
+            "select count(*) from sqlite_master where type='table'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(tables, 1);
 }

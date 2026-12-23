@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import { normalizeUnlistedTools, unlistedToolsReport } from "./browser-area-unlisted";
+import { normalizeUnlistedSample, normalizeUnlistedTools, unlistedToolsReport } from "./browser-area-unlisted";
 import { UnlistedToolsSection } from "./browser-area-unlisted-section";
+import { fetchBrowserArea } from "./browser-area-api";
+import { fetchBrowserProtectionApi } from "../guard-api";
 
 const rows = normalizeUnlistedTools({
   tools: [
@@ -24,11 +26,63 @@ assert.deepEqual(normalizeUnlistedTools(null), []);
 const report = unlistedToolsReport(rows);
 assert.equal(
   report,
-  "Browser tools HOL Guard does not know yet\n\n- browser.playwright-mcp: browser_zap (asked 2 times)\n- browser.chrome-devtools-mcp: new_idea (asked 1 time)",
+  "Unlisted tool identities in recent HOL Guard approvals\nProfile alias matches, not verified driver provenance.\n\n- browser.playwright-mcp: 2 approval requests\n- browser.chrome-devtools-mcp: 1 approval request",
 );
 
 const markup = renderToStaticMarkup(createElement(UnlistedToolsSection, { tools: rows }));
-assert.match(markup, /Copy the anonymized report to clipboard/);
-assert.match(markup, /Playwright MCP, asked 2 times/);
+assert.match(markup, /Copy the report preview to clipboard/);
+assert.match(markup, /Matched Playwright MCP profile, 2 approval requests/);
+assert.match(markup, /may contain private identifiers/);
+assert.doesNotMatch(report, /browser_zap|new_idea/);
+assert.match(unlistedToolsReport(rows, true, true), /browser_zap.*2 approval requests/);
+assert.match(unlistedToolsReport(rows, true, true), /Partial sample/);
 assert.doesNotMatch(markup, /private\.example/);
 assert.equal(renderToStaticMarkup(createElement(UnlistedToolsSection, { tools: [] })), "");
+
+assert.deepEqual(normalizeUnlistedSample({ tools: rows, sampled: 3, partial: true }), { tools: rows, partial: true });
+assert.equal(normalizeUnlistedSample({ tools: rows, sampled: 2, partial: false }), null);
+assert.equal(normalizeUnlistedSample({ tools: rows, sampled: 3 }), null);
+assert.match(renderToStaticMarkup(createElement(UnlistedToolsSection, { tools: [], status: "partial" })), /partial sample/);
+assert.match(renderToStaticMarkup(createElement(UnlistedToolsSection, { tools: [], status: "unavailable" })), /unavailable/);
+
+const originalFetch = globalThis.fetch;
+const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+Object.defineProperty(globalThis, "window", {
+  configurable: true,
+  value: {
+    location: { origin: "http://127.0.0.1:4455", pathname: "/", search: "", hash: "" },
+    sessionStorage: { getItem: (name: string) => name === "guard-token" ? "synthetic-session" : null },
+  },
+});
+try {
+  let seen = 0;
+  for (const [status, body, expected] of [
+    [200, { tools: rows, sampled: 3, partial: true }, "partial"],
+    [200, { tools: rows }, "unavailable"],
+    [503, { error: "browser_store_unavailable" }, "unavailable"],
+    [404, {}, undefined],
+  ] as const) {
+    globalThis.fetch = async (input, init) => {
+      if (String(input).endsWith("/v1/browser/drivers/unlisted")) {
+        seen++;
+        assert.equal(init?.method ?? "GET", "GET");
+        assert.equal(new Headers(init?.headers).get("X-Guard-Dashboard-Session"), "synthetic-session");
+        return Response.json(body, { status });
+      }
+      return Response.json({ sessions: [], grants: [], sites: [], drivers: [], connections: [], prompt_counts: [], asks: [] });
+    };
+    const page = await fetchBrowserArea();
+    assert.equal(page.unlistedStatus, expected);
+    assert.deepEqual(page.unlistedTools, expected === "partial" ? rows : []);
+  }
+  assert.equal(seen, 4);
+  for (const path of ["/v1/browser/drivers/unlisted/extra", "/v1/browser/drivers/unlisted?x=1"]) {
+    await assert.rejects(fetchBrowserProtectionApi(path), /Invalid browser protection API path/);
+  }
+  await assert.rejects(fetchBrowserProtectionApi("/v1/browser/drivers/unlisted", { method: "POST" }), /Invalid browser protection API path/);
+  assert.equal(seen, 4);
+} finally {
+  globalThis.fetch = originalFetch;
+  if (originalWindow) Object.defineProperty(globalThis, "window", originalWindow);
+  else Reflect.deleteProperty(globalThis, "window");
+}

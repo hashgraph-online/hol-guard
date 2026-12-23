@@ -109,7 +109,9 @@ def tools_from_output(stdout: str) -> list[dict[str, Any]]:
                 raise DriftError("the server pages its tool list, so the listing is incomplete")
             if len(tools) > _TOOL_LIMIT:
                 raise DriftError(f"the server lists more than {_TOOL_LIMIT} tools")
-            return [tool for tool in tools if isinstance(tool, dict)]
+            if not all(isinstance(tool, dict) for tool in tools):
+                raise DriftError("the server returned invalid tool list entries")
+            return tools
     raise DriftError("the server did not answer tools/list")
 
 
@@ -173,13 +175,22 @@ def _profile_text(profile: dict[str, Any]) -> str:
 
 
 def _named(tools: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
-    return {
-        tool["name"]: tool for tool in tools if isinstance(tool.get("name"), str) and _TOOL_NAME.fullmatch(tool["name"])
-    }
+    named: dict[str, dict[str, Any]] = {}
+    duplicates: set[str] = set()
+    for tool in tools:
+        name = tool.get("name")
+        if not isinstance(name, str) or not _TOOL_NAME.fullmatch(name) or name in duplicates:
+            continue
+        if name in named:
+            del named[name]
+            duplicates.add(name)
+        else:
+            named[name] = tool
+    return named
 
 
 def _unusable(tools: list[dict[str, Any]]) -> set[str]:
-    """The listed names that no profile can hold, such as one with a capital letter."""
+    """Unsupported or ambiguous names, used internally for counts only."""
     return {repr(tool.get("name")) for tool in tools} - {repr(name) for name in _named(tools)}
 
 
@@ -224,7 +235,11 @@ def drift_for(repository: Path, source: str, package: str, list_tools: ListTools
     if not releases:
         drift.error = errors["reviewed"]
         return drift
-    drift.error = "; ".join(f"the {release} release was not checked: {error}" for release, error in errors.items())
+    issues = [f"the {release} release was not checked: {error}" for release, error in errors.items()]
+    for release, tools in releases.items():
+        if _unusable(tools):
+            issues.append(f"the {release} release lists unsupported or ambiguous tool names")
+    drift.error = "; ".join(issues)
     listed = {tool.get("name") for tool in profile.get("tools", [])}
     pinned = _named(releases.get("reviewed", []))
     drift.unmapped_pinned_tools = sorted(pinned.keys() - listed)
@@ -237,16 +252,16 @@ def drift_for(repository: Path, source: str, package: str, list_tools: ListTools
     # name is upstream text.
     drift.skipped_tools = len(_unusable(upstream) - _unusable(releases.get("reviewed", [])))
     drift.new_tools = sorted(valid - listed)
-    if "reviewed" in releases:
-        # A profile also types tools a server lists only behind an option, so "removed" is what the
-        # reviewed release listed and the newest one does not.
+    if "reviewed" in releases and not any(_unusable(tools) for tools in releases.values()):
+        # Removal and rename require two complete, unambiguous inventories.
+        # A profile also types tools a server lists only behind an option.
         drift.removed_tools = sorted(pinned.keys() - valid)
         drift.renamed_tools = renames(pinned, newest)
     if not drift.new_tools:
         return drift
     slug = profile["id"].removeprefix("browser.")
     server = ((profile.get("match") or {}).get("mcpServerNames") or [slug])[0]
-    fresh = [tool for tool in upstream if tool.get("name") in drift.new_tools]
+    fresh = [tool for name, tool in newest.items() if name in drift.new_tools]
     # The builder refuses a shipped id, so it drafts under a scratch slug that the rows then lose.
     draft_slug = f"drift-{slug}"
     try:
@@ -418,7 +433,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--fail-on-drift",
         action="store_true",
-        help="exit 1 when a tool was added, renamed or dropped, or when no driver could be checked",
+        help="exit 1 on tool drift or an incomplete driver check",
     )
     args = parser.parse_args(argv)
     if args.render_report:
@@ -446,7 +461,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.issue_body:
         args.issue_body.write_text(body, encoding="utf-8")
     print(body, end="")
-    if args.fail_on_drift and (any(drift.has_drift for drift in drifts) or all(drift.error for drift in drifts)):
+    if args.fail_on_drift and any(drift.has_drift or drift.error for drift in drifts):
         print("::error::A first-party browser driver no longer matches its profile.", file=sys.stderr)
         return 1
     return 0
