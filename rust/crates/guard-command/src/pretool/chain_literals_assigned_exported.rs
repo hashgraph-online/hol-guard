@@ -141,7 +141,7 @@ fn command_unread(words: &[String]) -> bool {
         // The words of a loop, whose body is read as commands of its own.
         "for" => arguments.get(1).is_some_and(|word| word == "in"),
         "find" => !arguments.iter().any(|word| listed(FIND_RUNS, word)),
-        "xargs" => command_unread(xargs_command(arguments)),
+        "xargs" => xargs_unread(arguments),
         _ => listed(ENVIRONMENT_BLIND, program) && !starts_program(program, arguments),
     }
 }
@@ -156,21 +156,42 @@ fn opens_browser(group: &str, verb: &str, options: &[String]) -> bool {
     })
 }
 
-/// The command `xargs` runs: what follows its options and their values. The
-/// value of `-n` may be attached, as in `-n1`, or the next word.
-fn xargs_command(arguments: &[String]) -> &[String] {
-    let mut rest = arguments;
-    while let Some((option, after)) = rest.split_first() {
-        let Some(letters) = option.strip_prefix('-') else {
-            break;
-        };
-        let separate = !letters.starts_with('-')
-            && letters
-                .find(|letter| "nPILsdEJRS".contains(letter))
-                .is_some_and(|at| at + 1 == letters.len());
-        rest = after.get(usize::from(separate)..).unwrap_or(&[]);
+/// Programs that stay blind to the name whatever words `xargs` adds: none has
+/// an option that starts a program, or a filter that reads the environment.
+const BLIND_TO_ANY_WORD: &str = "basename cat cksum cut dirname du echo egrep fgrep grep head ls \
+    md5 md5sum nl readlink realpath rev sha256sum shasum stat tac tail wc";
+
+/// Whether the program `xargs` runs cannot read the name. The words it adds
+/// are not in the text, so the program is one no argument changes. Only plain
+/// options are read past: a count, attached or as the next word, `-0` and
+/// `-r`. Any other option leaves the program unread.
+fn xargs_unread(arguments: &[String]) -> bool {
+    let mut rest = arguments.iter().map(String::as_str);
+    while let Some(word) = rest.next() {
+        match word {
+            "-0" | "-r" | "--null" | "--no-run-if-empty" => {}
+            "-n" | "-P" | "-L" => {
+                if !rest.next().is_some_and(is_count) {
+                    return false;
+                }
+            }
+            _ if word.starts_with('-') => {
+                if !["-n", "-P", "-L"]
+                    .iter()
+                    .any(|option| word.strip_prefix(option).is_some_and(is_count))
+                {
+                    return false;
+                }
+            }
+            _ => return listed(BLIND_TO_ANY_WORD, word),
+        }
     }
-    rest
+    // With no program named, `xargs` runs `echo`.
+    true
+}
+
+fn is_count(word: &str) -> bool {
+    !word.is_empty() && word.bytes().all(|byte| byte.is_ascii_digit())
 }
 
 /// [`command_begins`] without braces: where each command starts, split only
