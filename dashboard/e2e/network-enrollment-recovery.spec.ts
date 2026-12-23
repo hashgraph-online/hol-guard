@@ -25,7 +25,7 @@ test("alpha access loss hides the paid receipt until Guard verifies it again", a
     status: 503, json: { error: "alpha_capability_invalid" },
   }), { times: 1 });
   await retry.click();
-  await expect(panel.getByRole("alert")).toContainText("renew access for this build");
+  await expect(panel.getByRole("alert")).toContainText("couldn’t verify online Clusters access");
   await expect(retry).toHaveCount(0);
   await expect(panel).not.toContainText(confirmation.display_name);
   expect(await readSaved()).toEqual(confirmation);
@@ -314,7 +314,7 @@ for (const offline of [false, true]) test(`an ended run can be replaced without 
   if (offline) await page.route("**/v1/swarm", route => route.fulfill({ status: 503, json: {} }), { times: 1 });
   await panel.getByRole("button", { name: "Connect agent" }).click();
   if (offline) {
-    await expect(panel.getByRole("alert")).toContainText("couldn’t check Swarm sessions");
+    await expect(panel.getByRole("alert")).toContainText("couldn’t load your connected apps");
     await expect(panel.getByLabel("Replacement agent")).toHaveCount(0);
     await panel.getByRole("button", { name: "Refresh agents" }).click();
     await expect(panel.getByLabel("Replacement agent")).toBeVisible();

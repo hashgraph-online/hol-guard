@@ -98,6 +98,7 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
   const [sectionTitle, sectionDescription] = sectionCopy(activeTab, !!routeNetworkId);
   const sendEpoch = selectedNetwork?.mls_epoch;
   const canAdd = status?.enrollment_auth === "cloud_dpop_v1" && !!selectedNetwork && !selectedNetwork.mls_epoch_update_required;
+  const canEnroll = status?.enrollment_available;
   const localPicker = status?.enrollment_auth === "cloud_dpop_v1" && isDeviceRef(selectedNetwork?.device_enrollment_ref);
   const showAgents = useCallback((target: string) => setSection({ route: target, tab: "agents" }), []);
   const openAgentPicker = useClusterAgentPicker(route, !!routeNetworkId && props.alphaEligible && props.enabled, activeTab === "agents" && canAdd, workspaceNode, props.onNavigate, showAgents);
@@ -376,7 +377,7 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
       <ClusterAccess showList={route === "/clusters" && !statusUnavailable && !status?.recovery_required}
         localNetworks={localNetworks} openNetwork={openNetwork} networkLabel={networkLabel} savedNetwork={savedNetwork}
         selectedNetwork={selectedNetwork} statusUnavailable={statusUnavailable} refreshNetworkStatus={refreshNetworkStatus}
-        connectOwner={canAdd && status?.enrollment_provisioned ? () => setSection({ route, tab: "agents", owner: enrollmentScope, inviteSetup: true }) : undefined} />
+        connectOwner={canAdd && canEnroll ? () => setSection({ route, tab: "agents", owner: enrollmentScope, inviteSetup: true }) : undefined} />
       {showCreation && <ClusterCreateForm name={name} setName={setName} creating={creating} createNetwork={createNetwork}
         cancel={() => { setName(""); props.onNavigate("/clusters"); }} join={() => props.onNavigate("/clusters/join")} />}
       {message ? <p className="mt-4 text-sm text-brand-dark" role="status">{message}</p> : null}
@@ -392,8 +393,8 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
       <NetworkDiagnostics status={status} unavailable={statusUnavailable} scoped={!!routeNetworkId} network={selectedNetwork} />
   </section>;
   if (setup) return <div ref={workspace} className="py-4 pb-12">{membership}</div>;
-  const showMembershipFirst = !firstUse && !routeNetworkId && (activeTab === 'activity' || (activeTab === 'agents' && !localNetworks.length && status?.enrollment_provisioned === false));
-  const profiles = status?.enabled && !status.recovery_required && status.enrollment_provisioned !== false && status.enrollment_auth === "cloud_dpop_v1" &&
+  const showMembershipFirst = !firstUse && !routeNetworkId && (activeTab === 'activity' || (activeTab === 'agents' && !localNetworks.length && canEnroll === false));
+  const profiles = status?.enabled && !status.recovery_required && canEnroll !== false && status.enrollment_auth === "cloud_dpop_v1" &&
     <div hidden={statusUnavailable} inert={statusUnavailable}>
       <NetworkProfiles key={enrollmentScope} cloudProfile={props.cloudProfile} />
     </div>;
