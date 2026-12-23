@@ -14,6 +14,10 @@ fn a_substitution_that_prints_a_script_argument_is_bounded() {
         "sh tools/notify.sh $(date +%s)",
         "python3 tools/report.py --since $(git log -1 --format=%cs)",
         "cd tools && bash run.sh $(git rev-parse --short HEAD) > /tmp/run.log 2>&1",
+        "node run.js $(cat f)",
+        "python3 -u -B tools/report.py $(cat f)",
+        "python3 -m tools.report $(cat f)",
+        "python3 -I -m tools.report --since $(cat f)",
     ] {
         assert!(bounded_substitutions(command).is_some(), "{command}");
     }
@@ -32,7 +36,12 @@ fn a_substitution_an_interpreter_could_run_keeps_the_failure() {
         "python3 -m $(cat f)",
         "python3 - $(cat f)",
         "node inspect $(cat f)",
-        "node run.js $(cat f)",
+        "node -r $(cat f) run.js",
+        "python3 -u $(cat f)",
+        "python3 -I -m $(cat f)",
+        "python3 -um $(cat f)",
+        "python3 -W $(cat f) run.py",
+        "python3 -c $(cat f)",
         // The script word is built from something the text does not hold.
         "bash $SCRIPT $(cat f)",
         "bash run$(echo x).sh $(cat f)",
