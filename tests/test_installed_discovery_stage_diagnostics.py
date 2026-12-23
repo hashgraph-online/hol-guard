@@ -48,7 +48,7 @@ def test_stage_trace_does_not_change_results_or_captured_cli_output():
     kit = SimpleNamespace(run_source_compiler=source)
     progress, cli = io.StringIO(), io.StringIO()
     namespace = _helpers(
-        progress=progress,
+        _PROBE_PROGRESS=progress,
         lifecycle=lifecycle,
         offline_authoring_native=offline,
         source_compiler_module=compiler,

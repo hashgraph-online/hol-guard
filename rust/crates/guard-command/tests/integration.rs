@@ -459,6 +459,7 @@ pub mod pretool_rm_temporary_file;
 pub mod pretool_root_removal;
 pub mod pretool_rsync_local_copies;
 pub mod pretool_rust_version_probe;
+pub mod pretool_rustfmt_read_modes;
 pub mod pretool_scratch_checkout_copies;
 pub mod pretool_scratch_edits;
 pub mod pretool_script_content;

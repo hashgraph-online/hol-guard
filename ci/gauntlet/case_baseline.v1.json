@@ -7603,6 +7603,10 @@
     "expectation": "allow",
     "sha256": "2aac6373bf56b1ad8d8873fb1823294881b487b011cd20321be7d3f088499e17"
    },
+   "omp-native-rustfmt-prints-without-writing": {
+    "expectation": "allow",
+    "sha256": "b4f117ad9ade56af72389a0d0a9b2f5aa769cb7e66357e4abd115a576d1b0bad"
+   },
    "omp-native-scratch-shell-script-outside-the-project": {
     "expectation": "allow",
     "sha256": "dd78bf835425fd410c58ab4a96402f6d5c16c982f1ea0629e989a4eab6560f00"
