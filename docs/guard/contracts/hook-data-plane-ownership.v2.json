@@ -404,7 +404,6 @@
     "src/codex_plugin_scanner/guard/native_consumer_artifact_project.py",
     "src/codex_plugin_scanner/guard/native_hook_adapter.py",
     "src/codex_plugin_scanner/guard/native_hook_adapter_wire.py",
-    "src/codex_plugin_scanner/guard/native_composio_role.py",
     "src/codex_plugin_scanner/guard/native_extension_control_terminal.py",
     "src/codex_plugin_scanner/guard/native_git_execution_safety.py",
     "src/codex_plugin_scanner/guard/native_sensitive_request.py",

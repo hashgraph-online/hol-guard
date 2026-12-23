@@ -1531,4 +1531,8 @@ export type GuardBrowserCardV1 = {
   user_request?: string | null;
   /** The setup carries a value that turns off the browser's own permission prompt. */
   skips_browser_prompt?: boolean;
+  /** Who runs the browser, when it does not run on this computer. */
+  runs_at?: string | null;
+  /** What Guard cannot see about a step that names no page, in Core's words. */
+  site_unseen?: string | null;
 };

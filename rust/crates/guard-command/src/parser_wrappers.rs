@@ -7,7 +7,7 @@ mod env_prefix;
 #[path = "parser_launchers.rs"]
 mod launchers;
 
-pub(crate) use launchers::launcher_program;
+pub(crate) use launchers::{caffeinate_value_follows, launcher_program};
 
 /// Strips `sudo` wrappers and `timeout`/`command`/`time`/`env` prefixes, and
 /// the scheduling prefixes `launchers` reads.
@@ -50,10 +50,9 @@ pub(super) fn unwrap_wrappers(
             index = next;
             continue;
         }
-        if !tokens
-            .get(index)
-            .is_some_and(|token| matches!(executable_basename(token), "sudo" | "timeout"))
-        {
+        if !tokens.get(index).is_some_and(|token| {
+            matches!(executable_basename(token), "sudo" | "timeout" | "gtimeout")
+        }) {
             break;
         }
         if wrappers.len() + prefixes == 4 {
@@ -62,7 +61,7 @@ pub(super) fn unwrap_wrappers(
         let clock = trusted_timeout(&tokens[index]);
         let wrapper = executable_basename(&tokens[index]);
         index += 1;
-        if wrapper == "timeout" {
+        if matches!(wrapper, "timeout" | "gtimeout") {
             if clock {
                 prefixes += 1;
             } else {
@@ -175,11 +174,15 @@ pub(crate) fn transparent_prefix(tokens: &[String], index: usize) -> Option<(usi
 
 /// Whether this word is the system clock rather than a file that happens to
 /// be named for it. The shell resolves a bare `timeout` on `PATH`, and the
-/// two system paths name the same program; `./timeout`, `bin/timeout` and
+/// two system paths name the same program, as does `gtimeout`, the name GNU
+/// coreutils installs it under on macOS; `./timeout`, `bin/timeout` and
 /// `/tmp/timeout` are whatever that file holds, so they stay wrappers and
 /// keep the command under review.
 pub(crate) fn trusted_timeout(token: &str) -> bool {
-    matches!(token, "timeout" | "/usr/bin/timeout" | "/bin/timeout")
+    matches!(
+        token,
+        "timeout" | "gtimeout" | "/usr/bin/timeout" | "/bin/timeout"
+    )
 }
 
 /// The seconds in a duration `timeout` reads: a number of seconds, or one
@@ -370,6 +373,7 @@ pub(crate) fn models_another_program(words: &[String]) -> bool {
                 | "env"
                 | "exec"
                 | "fish"
+                | "gtimeout"
                 | "ksh"
                 | "nohup"
                 | "time"
