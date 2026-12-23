@@ -62,7 +62,9 @@ test("paid agent enrollment resumes an expired confirmation and its pending iden
   await expect(panel.getByText("Add credits to your Broker account.", { exact: false })).toBeVisible();
   await check.click();
   await expect(panel.getByText("Registration saved. Connect to Guard to finish.")).toBeVisible();
+  await expect(panel.getByText(uaid, { exact: true })).toHaveCount(1);
   await expect(panel.getByText(uaid, { exact: true })).toBeHidden();
+  await expect(page.getByText(uaid, { exact: true }).filter({ visible: true })).toHaveCount(0);
   await panel.getByText("Messaging address", { exact: true }).click();
   await expect(panel.getByText(uaid, { exact: true })).toBeVisible();
   expect(await readSaved()).toEqual({ ...confirmation, runtime_id: runtimeId });
@@ -115,6 +117,11 @@ for (const { mode, title } of [
       await panel.getByRole("button", { name: "Retry saved registration" }).click();
       if (mode === "stale") {
         await expect(panel.getByText("Registration saved. Connect to Guard to finish.")).toBeVisible();
+        await expect(panel.getByText(uaid, { exact: true })).toHaveCount(1);
+        await expect(panel.getByText(uaid, { exact: true })).toBeHidden();
+        await expect(page.getByText(uaid, { exact: true }).filter({ visible: true })).toHaveCount(0);
+        await panel.getByText("Messaging address", { exact: true }).click();
+        await expect(panel.getByText(uaid, { exact: true })).toBeVisible();
         expect(await readSaved()).toEqual({ ...confirmation, runtime_id: runtimeId });
       } else {
         await expect(panel.getByRole("alert")).toContainText("Guard could not confirm the outcome");
@@ -152,6 +159,11 @@ test("a lost registration reply uses native status on the primary retry", async 
   await expect(panel.getByRole("alert")).toContainText("Guard could not confirm the outcome");
   await panel.getByRole("button", { name: "Retry saved registration" }).click();
   await expect(panel.getByText("Registration saved. Connect to Guard to finish.")).toBeVisible();
+  await expect(panel.getByText(uaid, { exact: true })).toHaveCount(1);
+  await expect(panel.getByText(uaid, { exact: true })).toBeHidden();
+  await expect(page.getByText(uaid, { exact: true }).filter({ visible: true })).toHaveCount(0);
+  await panel.getByText("Messaging address", { exact: true }).click();
+  await expect(panel.getByText(uaid, { exact: true })).toBeVisible();
   expect(calls.map(c => c.action)).toEqual(["quote","register","registration"]);
 });
 

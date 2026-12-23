@@ -385,6 +385,7 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
     <p>{detail}</p>
     {!sending && <fieldset disabled={refreshing || step !== "review"} className="space-y-2">
       <legend className="font-semibold">How should {name} work with notes?</legend>
+      <p>These choices apply to this app’s project. Read and reply to messages from other people in Clusters.</p>
       {([
         ["reply", "Read and reply", "Read approved notes and suggest replies. You review each one before sharing."],
         ["read", "Read only", "Read approved notes without suggesting replies."],

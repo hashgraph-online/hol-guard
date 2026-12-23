@@ -1,7 +1,7 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/agent-map-CbITJGWs.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/work-DPWaZlHI.js","assets/chunks/composer-CScDkUJT.js","assets/chunks/api-BLS1hfT_.js","assets/chunks/inspector-ARTY6vNk.js"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/agent-map-CbITJGWs.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/work-DPWaZlHI.js","assets/chunks/composer-DoM-N5yS.js","assets/chunks/api-DMCoAkJ6.js","assets/chunks/inspector-cDhcPksc.js"])))=>i.map(i=>d[i]);
 import { r as reactExports, f as fetchContextAssistance, l as listContextWorkspaces, j as jsxRuntimeExports, H as HiMiniPlus, a as HiMiniCommandLine, b as HiMiniFolder, c as HiMiniCircleStack, d as HiMiniSquares2X2, e as HiMiniComputerDesktop, g as HiMiniMagnifyingGlass, h as HiMiniListBullet, i as HiMiniArrowPath, k as loadWorkspaceModule, m as browserSessionStorage, _ as __vitePreload } from "../guard-dashboard.js";
 import { w as withAcceptedAgents, p as projectsFor, f as filterAgents, i as isLive, U as UNKNOWN_PROJECT } from "./swarm-Ca_1fpkG.js";
-import { r as readSwarm, e as enrollmentRef } from "./api-BLS1hfT_.js";
+import { r as readSwarm, e as enrollmentRef } from "./api-DMCoAkJ6.js";
 import "./swarm-handoff-BIqKreGh.js";
 function useSwarm() {
   const [snapshot, setSnapshot] = reactExports.useState(null);
@@ -91,8 +91,8 @@ function useSwarm() {
 }
 const load = (id, loader) => loadWorkspaceModule(loader, { moduleId: id, storage: browserSessionStorage() });
 const AgentMap = reactExports.lazy(() => load("swarm-agent-map", () => __vitePreload(() => import("./agent-map-CbITJGWs.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6]) : void 0)).then((module) => ({ default: module.AgentMap })));
-const AgentComposer = reactExports.lazy(() => load("swarm-composer", () => __vitePreload(() => import("./composer-CScDkUJT.js"), true ? __vite__mapDeps([7,1,2,8,3,4,5,6]) : void 0)).then((module) => ({ default: module.AgentComposer })));
-const AgentInspector = reactExports.lazy(() => load("swarm-inspector", () => __vitePreload(() => import("./inspector-ARTY6vNk.js"), true ? __vite__mapDeps([9,1,2,4,8,3,5]) : void 0)).then((module) => ({ default: module.AgentInspector })));
+const AgentComposer = reactExports.lazy(() => load("swarm-composer", () => __vitePreload(() => import("./composer-DoM-N5yS.js"), true ? __vite__mapDeps([7,1,2,8,3,4,5,6]) : void 0)).then((module) => ({ default: module.AgentComposer })));
+const AgentInspector = reactExports.lazy(() => load("swarm-inspector", () => __vitePreload(() => import("./inspector-cDhcPksc.js"), true ? __vite__mapDeps([9,1,2,4,8,3,5]) : void 0)).then((module) => ({ default: module.AgentInspector })));
 function LocalTask({ onNavigate, close, started }) {
   const { snapshot, stale, error, refresh } = useSwarm();
   const [pending, setPending] = reactExports.useState();

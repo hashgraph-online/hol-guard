@@ -10,7 +10,7 @@ use crate::command_database_matchers::check_command_bounds;
 use crate::command_option_parsing::{python_is_alphabetic, python_is_whitespace};
 use crate::command_structured_matchers::{
     check_deadline, normalize_lower_set, normalize_option_set, operands_without_options,
-    present_flags, segment_matches_executable,
+    present_flags, received_arguments, segment_matches_executable,
 };
 use crate::CanonicalCommandV1;
 
@@ -188,22 +188,21 @@ impl OperandMatcher {
             if !segment_matches_executable(segment, &common.executables)? {
                 continue;
             }
+            let arguments = received_arguments(segment);
             // Dispatch exclusions examine the literal raw first argument.
-            if segment
-                .arguments
+            if arguments
                 .first()
                 .is_some_and(|value| common.excluded_first_arguments.contains(value))
             {
                 continue;
             }
-            let flags = present_flags(&segment.arguments, &common.options_with_values);
+            let flags = present_flags(&arguments, &common.options_with_values);
             if !common.required_flags.is_subset(&flags)
                 || !common.forbidden_flags.is_disjoint(&flags)
             {
                 continue;
             }
-            let operands =
-                operands_without_options(&segment.arguments, &common.options_with_values)?;
+            let operands = operands_without_options(&arguments, &common.options_with_values)?;
             if operands.len() < common.minimum_operands {
                 continue;
             }
