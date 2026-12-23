@@ -2101,12 +2101,20 @@ function TransferInput({ id, label: label2, limit, value, disabled, onChange }) 
 }
 function useCopyValue(value, success, fallback) {
   const [result, setResult] = reactExports.useState({ status: "", manual: false });
+  const copying = reactExports.useRef(false);
   async function copy() {
+    if (copying.current) return;
+    copying.current = true;
+    setResult({ status: "Copying…", manual: false });
     try {
       await navigator.clipboard.writeText(value);
       setResult({ status: success, manual: false });
+      return true;
     } catch {
       setResult({ status: fallback, manual: true });
+      return false;
+    } finally {
+      copying.current = false;
     }
   }
   return { copy, ...result };
@@ -2442,6 +2450,29 @@ function noteSize(text, sender) {
   const sealedBytes = encoder.encode(JSON.stringify(content)).length + 12 + 16;
   return { size, fits: Math.ceil(sealedBytes / 3) * 4 + 1024 <= relayContextByteLimit };
 }
+function LocalClusterNoteDraft({ text, discard }) {
+  const noteField = reactExports.useRef(null);
+  const { copy, status } = useCopyValue(
+    text,
+    "Note copied. Paste it into the chat you choose.",
+    "Clipboard access is unavailable. The note is selected so you can copy it yourself."
+  );
+  async function copyNote() {
+    if (await copy() !== false) return;
+    noteField.current?.focus();
+    noteField.current?.select();
+  }
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-2", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm", children: "No recipient is ready to receive this note in the Cluster. To send it here, finish the messaging steps in Shared context." }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm", children: "You can also copy the note into a chat you choose. This draft stays open until you leave the screen." }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap gap-2", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", onClick: copyNote, children: "Copy note" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: discard, children: "Discard draft" })
+    ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", className: "text-sm empty:sr-only", children: status }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("textarea", { ref: noteField, "aria-label": "Unsent note", className: "w-full rounded-lg border p-3", rows: 4, value: text, readOnly: true })
+  ] });
+}
 function sameProject(scope, prior) {
   return !!prior && scope.scope_id === prior.scope_id && scope.workspace === prior.workspace && scope.app === prior.app && scope.policy_revision === prior.policy_revision && scope.network_context_workspace_id === prior.network_context_workspace_id;
 }
@@ -2771,11 +2802,7 @@ function NetworkContextComposer({ replyRef, fromApp, networkId, epoch, rekeyRequ
         setImporting(fromApp);
       }, children: "Check note again" })
     ] }),
-    !binding && !recipients.length && text && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-2", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "No verified recipient yet. This draft stays here until you leave this screen. Set up messaging before sending." }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("textarea", { "aria-label": "Unsent note", className: "w-full rounded-lg border p-3", rows: 4, value: text, readOnly: true }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: () => setText(""), children: "Discard draft" })
-    ] }),
+    !binding && !recipients.length && text && /* @__PURE__ */ jsxRuntimeExports.jsx(LocalClusterNoteDraft, { text, discard: () => setText("") }, fromApp?.suggestion.proposalId),
     incomplete && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: "Guard couldn’t match some pending sends to this Cluster. Refresh to check again." }),
     !binding && recoverable.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { "aria-label": "Pending context sends", className: "space-y-2", children: recoverable.map((send2) => /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "flex flex-wrap items-center gap-2 text-sm", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "break-all", children: send2.recipient_uaid }),
