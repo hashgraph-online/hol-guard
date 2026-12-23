@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import errno
+import os
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -168,6 +171,8 @@ def test_fresh_initializer_accepts_only_exact_installed_receipt(tmp_path, monkey
     def answer(feature, command, request, *, on_dispatch, **kwargs):
         assert kwargs["required_runtime_sha256"] == "verified-fixture"
         assert not kwargs.get("allow_bundled_helper")
+        request = request()
+        assert request is not None
         on_dispatch()
         (Path(request["home"]) / "guard.db").touch()
         return {
@@ -177,6 +182,7 @@ def test_fresh_initializer_accepts_only_exact_installed_receipt(tmp_path, monkey
             "status": "installed",
         }
 
+    monkeypatch.setattr(initializer, "_hardlink_supported", lambda directory: True)
     monkeypatch.setattr(initializer, "runtime_answer", answer)
     assert initializer.initialize_fresh_schema(tmp_path, deadline=1.0) is True
 
@@ -305,3 +311,151 @@ def test_runtime_does_not_dispatch_to_an_unverified_selected_binary(monkeypatch,
         )
         is None
     )
+
+
+def _selected_fresh_runtime(monkeypatch, tmp_path, *, digest="verified-fixture", features=None, transport_run=None):
+    from codex_plugin_scanner.guard import native_runtime
+
+    selected = SimpleNamespace(
+        available=True,
+        compatible=True,
+        identity=SimpleNamespace(sha256=digest, path=tmp_path / "runtime"),
+        capabilities=SimpleNamespace(features=("native-sqlite-store-fresh-init-v1",) if features is None else features),
+    )
+    answer = initializer.runtime_answer
+
+    def controlled_answer(*args, **kwargs):
+        # Exercise the real preflight/request-builder/dispatch boundary, but
+        # do not change the status of any unrelated GuardStore operation.
+        with monkeypatch.context() as transport:
+            transport.setattr(native_runtime, "native_runtime_status", lambda **kwargs: selected)
+            run = transport_run or (lambda *args, **kwargs: pytest.fail("dispatched"))
+            transport.setattr(native_runtime, "_run_native_process", run)
+            return answer(*args, **kwargs)
+
+    monkeypatch.setattr(initializer, "runtime_answer", controlled_answer)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX native fresh-store ownership only")
+def test_real_link_probe_removes_both_private_entries(tmp_path):
+    assert initializer._hardlink_supported(tmp_path)
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX native fresh-store ownership only")
+def test_supported_link_dispatches_once_after_private_probe(tmp_path, monkeypatch):
+    import json
+
+    requests = []
+
+    def installed(executable, arguments, **kwargs):
+        assert arguments == ("sqlite-store-fresh-init", "--stdin")
+        request = json.loads(kwargs["input_text"])
+        requests.append(request)
+        stage = Path(request["stage"])
+        assert stage.parent.parent == tmp_path.resolve()
+        assert list(stage.parent.iterdir()) == []
+        (tmp_path / "guard.db").touch()
+        return json.dumps(
+            {
+                "schema": "guard-sqlite-store-fresh-init-result.v1",
+                "request_id": request["request_id"],
+                "schema_sha256": request["schema_sha256"],
+                "status": "installed",
+            }
+        )
+
+    _selected_fresh_runtime(monkeypatch, tmp_path, transport_run=installed)
+    assert initializer.initialize_fresh_schema(tmp_path, deadline=time.monotonic() + 5) is True
+    assert len(requests) == 1
+    assert not list(tmp_path.glob("sqlite-recovery-*"))
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX native fresh-store ownership only")
+@pytest.mark.parametrize("error_number", sorted({errno.ENOTSUP, errno.EOPNOTSUPP}) if os.name == "posix" else [0])
+def test_unsupported_link_uses_real_legacy_schema_before_dispatch(tmp_path, monkeypatch, error_number):
+    from codex_plugin_scanner.guard.store import GuardStore
+
+    _selected_fresh_runtime(monkeypatch, tmp_path)
+    probes = []
+
+    def unsupported(source, target):
+        # Both entries are in the same private staging subdirectory.
+        assert source.parent == target.parent
+        assert source.parent.parent.parent == tmp_path.resolve()
+        assert source.is_file() and not target.exists()
+        assert not (tmp_path / "guard.db").exists()
+        probes.append(source.parent)
+        raise OSError(error_number, "synthetic unsupported hardlink")
+
+    monkeypatch.setattr(initializer, "_link", unsupported)
+    store = GuardStore(tmp_path, prime_policy_integrity=False)
+    assert len(probes) == 1
+    assert store._schema_is_current()
+    assert not probes[0].exists()
+    assert not list(tmp_path.glob("sqlite-recovery-*"))
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX native fresh-store ownership only")
+@pytest.mark.parametrize("late_entry", ["guard.db", "guard.db-wal", "guard.db-shm", "guard.db-journal"])
+def test_unsupported_link_does_not_fallback_if_destination_changes(tmp_path, monkeypatch, late_entry):
+    _selected_fresh_runtime(monkeypatch, tmp_path)
+
+    def unsupported(source, target):
+        (tmp_path / late_entry).write_bytes(b"synthetic concurrent entry")
+        raise OSError(errno.EOPNOTSUPP, "synthetic unsupported hardlink")
+
+    monkeypatch.setattr(initializer, "_link", unsupported)
+    with pytest.raises(RuntimeError, match="destination changed|orphaned SQLite sidecar"):
+        initializer.initialize_fresh_schema(tmp_path, deadline=time.monotonic() + 5)
+    assert (tmp_path / late_entry).read_bytes() == b"synthetic concurrent entry"
+    assert not list(tmp_path.glob("sqlite-recovery-*"))
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX native fresh-store ownership only")
+@pytest.mark.parametrize("error_number", [errno.EIO, errno.EPERM, errno.EACCES])
+def test_ambiguous_link_probe_failure_does_not_fallback(tmp_path, monkeypatch, error_number):
+    _selected_fresh_runtime(monkeypatch, tmp_path)
+
+    def rejected(source, target):
+        raise OSError(error_number, "synthetic ambiguous hardlink failure")
+
+    monkeypatch.setattr(initializer, "_link", rejected)
+    with pytest.raises(RuntimeError, match="publication support"):
+        initializer.initialize_fresh_schema(tmp_path, deadline=time.monotonic() + 5)
+    assert not (tmp_path / "guard.db").exists()
+    assert not list(tmp_path.glob("sqlite-recovery-*"))
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX native fresh-store ownership only")
+@pytest.mark.parametrize(
+    ("digest", "features"),
+    [("verified-fixture", ()), ("different-runtime", ("native-sqlite-store-fresh-init-v1",))],
+)
+def test_nonselected_or_old_runtime_never_probes_link_support(tmp_path, monkeypatch, digest, features):
+    _selected_fresh_runtime(monkeypatch, tmp_path, digest=digest, features=features)
+    monkeypatch.setattr(initializer, "_hardlink_supported", lambda directory: pytest.fail("old runtime probe"))
+    assert initializer.initialize_fresh_schema(tmp_path, deadline=time.monotonic() + 5) is False
+    assert not (tmp_path / "guard.db").exists()
+
+
+@pytest.mark.parametrize("status", ["refused", "exists", "publication_unconfirmed"])
+def test_no_postdispatch_receipt_permits_legacy_fallback(tmp_path, monkeypatch, status):
+    monkeypatch.setattr(initializer, "os", SimpleNamespace(name="posix"))
+    monkeypatch.setattr(initializer, "_hardlink_supported", lambda directory: True)
+
+    def answer(feature, command, request, *, on_dispatch, **kwargs):
+        request = request()
+        assert request is not None
+        on_dispatch()
+        return {
+            "schema": "guard-sqlite-store-fresh-init-result.v1",
+            "request_id": request["request_id"],
+            "schema_sha256": request["schema_sha256"],
+            "status": status,
+        }
+
+    monkeypatch.setattr(initializer, "runtime_answer", answer)
+    with pytest.raises(RuntimeError, match="could not confirm"):
+        initializer.initialize_fresh_schema(tmp_path, deadline=1.0)
+    assert not (tmp_path / "guard.db").exists()
