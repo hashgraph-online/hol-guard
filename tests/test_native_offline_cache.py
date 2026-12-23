@@ -31,6 +31,7 @@ from codex_plugin_scanner.guard.catalog_delivery.metadata_objects import encoded
 from codex_plugin_scanner.guard.extension_builder import native_source_compiler as bridge
 from tests.extension_builder_support import use_installed_native_source_compiler
 from tests.native_activation_support import activation_slot_call
+from tests.offline_data_fixture import build_scratch
 from tests.offline_data_fixture import offline_data_owner as offline_data_owner
 from tests.offline_data_fixture import offline_data_path as offline_data_path
 
@@ -102,7 +103,8 @@ def packaged(tmp_path_factory):
         bundle = package / "guard/contracts/data/extensions/command-pack-bundle"
         bundle.parent.mkdir(parents=True)
         published = base / "published"
-        report = builder.build(BINARY, bundle, "a" * 40, source_root=source, assets_output=published)
+        with build_scratch(base):
+            report = builder.build(BINARY, bundle, "a" * 40, source_root=source, assets_output=published)
         assert report["extensions"] > 512
         assert report["installed_asset_bytes"] < report["asset_bytes"]
 
