@@ -29,6 +29,7 @@ from .native_runtime import native_runtime_status
 from .native_runtime_resilience import native_record_resident_failure, native_record_resident_success
 
 GUARD_STORE_FEATURE = "guard-store-v1"
+POLICY_CLAIM_BINDING_FEATURE = "guard-store-policy-claim-binding-v1"
 GUARD_STORE_MAX_REQUEST_BYTES = 4 * 1024 * 1024
 _REQUEST_SCHEMA = "guard-store-request.v1"
 _RESULT_SCHEMA = "guard-store-result.v1"
@@ -154,7 +155,12 @@ def native_guard_store_call(
     against; callers that have a store pass it rather than let one be opened.
     """
 
-    if not ensure_resident_prerequisite(guard_home, store=prerequisite_store):
+    claim_binding = method == "policy_claim_bundle_binding"
+    if claim_binding:
+        prerequisite_ready = ensure_resident_prerequisite(guard_home, store=prerequisite_store, provision=False)
+    else:
+        prerequisite_ready = ensure_resident_prerequisite(guard_home, store=prerequisite_store)
+    if not prerequisite_ready:
         raise _unavailable(prerequisite_unavailable_code("native_guard_store_prerequisite_unavailable", guard_home))
     remaining_seconds = deadline_monotonic - time.monotonic()
     if remaining_seconds <= 0:
@@ -190,7 +196,7 @@ def native_guard_store_call(
         request=request,
         guard_home=guard_home,
         timeout_seconds=remaining_seconds,
-        required_feature=GUARD_STORE_FEATURE,
+        required_feature=POLICY_CLAIM_BINDING_FEATURE if claim_binding else GUARD_STORE_FEATURE,
         response_schema=_RESULT_SCHEMA,
         max_request_bytes=GUARD_STORE_MAX_REQUEST_BYTES + _ENVELOPE_SLACK_BYTES,
         record_success=False,

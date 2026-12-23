@@ -101,6 +101,7 @@ pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
     guard_contracts::PROTECT_REQUEST_FEATURE,
     guard_contracts::PROTECT_ADVISORY_MERGE_FEATURE,
     guard_contracts::CLAIM_APPROVAL_REUSE_FEATURE,
+    crate::claim_reuse_binding::POLICY_CLAIM_BINDING_FEATURE,
     guard_contracts::APPROVAL_REUSE_DIAGNOSTIC_FEATURE,
     guard_contracts::APPROVAL_REUSE_DIAGNOSTIC_REUSE_FEATURE,
     guard_contracts::APPROVAL_BULK_ELIGIBILITY_FEATURE,
