@@ -3,24 +3,38 @@
 from __future__ import annotations
 
 import ast
+from dataclasses import dataclass
 from pathlib import Path
 
 from ..models import Finding, Severity
 from .security_shell_reads import _credential_name
 
+_Imports = dict[str, frozenset[str]]
 
-def _matches(node: ast.expr, member: str, imports: dict[str, str]) -> bool:
+
+def _merge_bindings(target: _Imports, other: _Imports) -> None:
+    for name, bindings in other.items():
+        target[name] = target.get(name, frozenset()) | bindings
+
+
+@dataclass
+class _Join:
+    body: _Imports
+    alternative: _Imports
+
+
+def _matches(node: ast.expr, member: str, imports: _Imports) -> bool:
     if isinstance(node, ast.Name):
-        return imports.get(node.id) == member
+        return member in imports.get(node.id, ())
     return (
         isinstance(node, ast.Attribute)
         and node.attr == member
         and isinstance(node.value, ast.Name)
-        and imports.get(node.value.id) == "os"
+        and "os" in imports.get(node.value.id, ())
     )
 
 
-def _key(node: ast.AST, imports: dict[str, str]) -> ast.expr | None:
+def _key(node: ast.AST, imports: _Imports) -> ast.expr | None:
     if isinstance(node, ast.Subscript) and isinstance(node.ctx, ast.Load) and _matches(node.value, "environ", imports):
         return node.slice
     if isinstance(node, ast.Call):
@@ -72,23 +86,28 @@ def python_credential_reads(path: Path, content: str) -> list[Finding]:
     locations: set[int] = set()
     # Visit defaults and decorators immediately. Function bodies look up globals
     # when called, so resolve them after the enclosing scope has been visited.
-    pending: list[tuple[_Function, dict[str, str]]] = []
+    pending: list[tuple[_Function, _Imports]] = []
     definitions: dict[tuple[int, str], _Function] = {}
-    called: dict[_Function, dict[str, str]] = {}
-    class_scopes: dict[int, dict[str, str]] = {}
-    retained: list[dict[str, str]] = []
-    stack: list[tuple[ast.AST, dict[str, str]]] = [(tree, {})]
+    called: dict[_Function, _Imports] = {}
+    class_scopes: dict[int, _Imports] = {}
+    retained: list[_Imports] = []
+    stack: list[tuple[ast.AST | _Join, _Imports]] = [(tree, {})]
     while stack or pending:
         if not stack:
             fn, outer = pending.pop()
             local = outer.copy()
-            local.update(called.pop(fn, {}))
+            _merge_bindings(local, called.pop(fn, {}))
             for name in _locals(fn):
                 local.pop(name, None)
             retained.append(local)
             body = [fn.body] if isinstance(fn, ast.Lambda) else fn.body
             stack.extend((child, local) for child in reversed(body))
         node, imports = stack.pop()
+        if isinstance(node, _Join):
+            imports.clear()
+            imports.update(node.body)
+            _merge_bindings(imports, node.alternative)
+            continue
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
             pending.append((node, class_scopes.get(id(imports), imports)))
             if not isinstance(node, ast.Lambda):
@@ -110,13 +129,14 @@ def python_credential_reads(path: Path, content: str) -> list[Finding]:
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
             definition = definitions.get((id(imports), node.func.id))
             if definition:
-                called.setdefault(definition, {}).update(imports)
+                _merge_bindings(called.setdefault(definition, {}), imports)
         if isinstance(node, ast.If):
             # Each alternative starts with the bindings before the conditional.
-            other = imports.copy()
-            retained.append(other)
+            body, other = imports.copy(), imports.copy()
+            retained.extend((body, other))
+            stack.append((_Join(body, other), imports))
             stack.extend((s, other) for s in reversed(node.orelse))
-            stack.extend((s, imports) for s in reversed(node.body))
+            stack.extend((s, body) for s in reversed(node.body))
             stack.append((node.test, imports))
             continue
         if isinstance(node, (ast.For, ast.AsyncFor, ast.comprehension)):
@@ -135,14 +155,14 @@ def python_credential_reads(path: Path, content: str) -> list[Finding]:
             for alias in node.names:
                 name = alias.asname or alias.name.split(".")[0]
                 if alias.name == "os":
-                    imports[name] = "os"
+                    imports[name] = frozenset({"os"})
                 else:
                     imports.pop(name, None)
         elif isinstance(node, ast.ImportFrom):
             for alias in node.names:
                 name = alias.asname or alias.name
                 if not node.level and node.module == "os" and alias.name in {"getenv", "environ"}:
-                    imports[name] = alias.name
+                    imports[name] = frozenset({alias.name})
                 else:
                     imports.pop(name, None)
         if isinstance(node, (ast.Assign, ast.AnnAssign, ast.NamedExpr)) and node.value is not None:
