@@ -9,6 +9,7 @@ import pytest
 
 from ci.gauntlet.cargo_package_fixtures import (
     CARGO_FORMAT_CASE,
+    CARGO_FORMAT_PRINT_CASE,
     CARGO_MANIFEST_CASE,
     CARGO_PACKAGE_FILES,
     add_cargo_package,
@@ -63,8 +64,9 @@ def test_no_usable_host_default_leaves_home_alone(
     assert not (home / ".rustup").exists()
 
 
+@pytest.mark.parametrize("scenario_id", [CARGO_FORMAT_CASE, CARGO_FORMAT_PRINT_CASE])
 def test_rustfmt_case_gets_the_toolchain_and_a_formatted_entry_point(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, scenario_id: str
 ) -> None:
     """The rustfmt case formats the package's entry point, which must already be formatted."""
     host = _host(tmp_path, f'default_toolchain = "{TOOLCHAIN}"\n')
@@ -75,8 +77,8 @@ def test_rustfmt_case_gets_the_toolchain_and_a_formatted_entry_point(
     home.mkdir()
     workspace.mkdir()
 
-    add_rustup_home(home, CARGO_FORMAT_CASE)
-    add_cargo_package(workspace, CARGO_FORMAT_CASE)
+    add_rustup_home(home, scenario_id)
+    add_cargo_package(workspace, scenario_id)
 
     assert (home / ".rustup" / "settings.toml").is_file()
     assert (workspace / "src" / "main.rs").read_text(encoding="utf-8") == CARGO_PACKAGE_FILES["src/main.rs"]
