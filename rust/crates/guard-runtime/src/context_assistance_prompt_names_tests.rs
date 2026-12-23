@@ -187,3 +187,21 @@ fn prose_holds_a_name_only_written_as_code() {
         "prompt = ask()\n```\nThen a reproducible prompt."
     ));
 }
+
+/// Code CIGAR picked that holds none of the names a prompt writes leaves the
+/// prompt to Guard's own read. A prompt that names no project code keeps an
+/// empty answer, so an unrelated one still carries nothing, and so does one
+/// CIGAR picked nothing for.
+#[test]
+fn excerpts_without_the_named_code_leave_the_matched_files_to_serve() {
+    use super::super::{fitting, render, Miss};
+    let picked = [excerpt("docs/filters.py", FILTERS)];
+    let ranked = ["docs/filters.py".to_owned()];
+    let words = terms(PROMPT);
+    let names = ["parsefilterblock".to_owned()];
+    let note = |names: &[String]| render(&picked, &ranked, &words, &[], names);
+    assert_eq!(fitting(Some(note(&names)), &names), Err(Miss::Elsewhere));
+    assert!(fitting(Some(note(&[])), &[]).unwrap().is_some());
+    assert_eq!(fitting(Some(None), &[]), Ok(None));
+    assert_eq!(fitting(None, &names), Ok(None));
+}

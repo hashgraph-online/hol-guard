@@ -1,5 +1,6 @@
 //! The context a prompt gets from the excerpts its search picked.
 
+use super::lookup::Miss;
 use super::names::holds;
 use super::seen::Span;
 use super::{Rendered, HEADER, MAX_CONTEXT_CHARS, MAX_OTHER_FILES, REPEATED_HEADER};
@@ -76,6 +77,19 @@ fn relevant<'a>(
             .unwrap_or(usize::MAX)
     });
     found
+}
+
+/// What a prompt that `named` project code gets from the excerpts CIGAR
+/// picked: the note they made, or a [`Miss`] when they made none, so the
+/// matched files serve it. `None` for `note` when CIGAR picked nothing.
+pub(super) fn fitting(
+    note: Option<Option<Rendered>>,
+    named: &[String],
+) -> Result<Option<Rendered>, Miss> {
+    match note {
+        Some(None) if !named.is_empty() => Err(Miss::Elsewhere),
+        note => Ok(note.flatten()),
+    }
 }
 
 /// The context text, never longer than `MAX_CONTEXT_CHARS`, or `None` when

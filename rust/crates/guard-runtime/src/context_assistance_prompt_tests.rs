@@ -415,7 +415,7 @@ fn a_prompt_cigar_is_busy_with_gets_code_not_a_file_list() {
             shown: Vec::new(),
         })
     };
-    for miss in [Miss::Starting, Miss::Pending] {
+    for miss in [Miss::Starting, Miss::Pending, Miss::Elsewhere] {
         let text = answered(Err(miss), read).unwrap().text;
         assert!(text.contains("src/cart.ts (lines 1-"), "{text}");
         assert!(text.contains("cartTotal"), "{text}");
