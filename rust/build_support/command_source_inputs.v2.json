@@ -385,6 +385,7 @@
       "src/native_command_unmodeled_substitution_mask.rs",
       "src/native_command_unmodeled_substitution_operands.rs",
       "src/native_command_unmodeled_substitution_script.rs",
+      "src/native_command_unmodeled_substitution_statements.rs",
       "src/native_command_unmodeled_target_names.rs",
       "src/native_command_unmodeled_tree_writes.rs",
       "src/native_command_unmodeled_version_query.rs",

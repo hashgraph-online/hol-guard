@@ -8536,6 +8536,10 @@
     "expectation": "allow",
     "sha256": "ba43bf9b35d398556b0ffdfa0146830e750536f482eb10dac301f0de8e9d1b4e"
    },
+   "approved-retry-wait-with-deadline": {
+    "expectation": "allow",
+    "sha256": "bdf189f7b467c3018212821ccf53f20c5396685956aeec14be4c551f969a760d"
+   },
    "approved-retry-script-revision-argument-in-a-list": {
     "expectation": "allow",
     "sha256": "51edaac74b829d3a99be7b7e1c033ae7e3811a95435da04103ab531e966604da"

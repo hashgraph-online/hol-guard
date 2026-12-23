@@ -50,6 +50,8 @@ mod arithmetic_value;
 mod mask;
 #[path = "native_command_unmodeled_substitution_script.rs"]
 mod script;
+#[path = "native_command_unmodeled_substitution_statements.rs"]
+mod statements;
 use script::runs_a_named_script;
 pub(super) use script::{
     copied_files, expansions_are_arguments, hands_to_a_named_program, substitution_bodies,
@@ -681,7 +683,7 @@ fn expands_a_name(piece: &str, names: &BTreeSet<String>) -> bool {
 fn value_consumers(text: &str, names: &BTreeSet<String>) -> Option<BTreeSet<String>> {
     let mut consumers = BTreeSet::new();
     let mut names = names.clone();
-    for piece in statements(text)? {
+    for piece in statements::statements(text)? {
         if !expands_a_name(&piece, &names) {
             continue;
         }
@@ -795,63 +797,6 @@ fn loop_name(piece: &str) -> Option<String> {
             .chars()
             .all(|character| character.is_ascii_alphanumeric() || character == '_');
     (plain && words.next() == Some("in")).then(|| name.to_owned())
-}
-
-/// The text's statements, split where the shell reads a separator.
-///
-/// A `(`, a `)` or a `|` inside a quoted word is ordinary text:
-/// `printf "(%s)" "$version"` is one statement whose program is `printf`.
-/// Splitting on the parenthesis cut it in half and left a piece whose first
-/// word was quoting, so the receiver that owns the value was lost.
-///
-/// A `#` that opens a word starts a comment the shell runs nothing from, so
-/// the rest of the line is dropped rather than read as a statement whose
-/// program is `#`. Text whose quoting never closes is `None`: an open quote
-/// swallows every separator after it, and the piece holding the value would
-/// carry words belonging to statements that are not its own.
-fn statements(text: &str) -> Option<Vec<String>> {
-    let mut pieces = vec![String::new()];
-    let (mut single, mut double, mut escaped, mut comment) = (false, false, false, false);
-    let mut word_start = true;
-    for character in text.chars() {
-        if comment {
-            if character == '\n' {
-                comment = false;
-                pieces.push(String::new());
-                word_start = true;
-            }
-            continue;
-        }
-        // A backslash puts the character after it inside the word, a space
-        // included, so `echo a\ #` is one word and the `#` is ordinary text.
-        let escaped_here = escaped && !single;
-        if single {
-            single = character != '\'';
-        } else if escaped {
-            escaped = false;
-        } else {
-            match character {
-                '\\' => escaped = true,
-                '\'' if !double => single = true,
-                '"' => double = !double,
-                '#' if !double && word_start => {
-                    comment = true;
-                    continue;
-                }
-                '\n' | ';' | '&' | '|' | '(' | ')' if !double => {
-                    pieces.push(String::new());
-                    word_start = true;
-                    continue;
-                }
-                _ => {}
-            }
-        }
-        word_start = !escaped_here && !single && !double && character.is_whitespace();
-        if let Some(piece) = pieces.last_mut() {
-            piece.push(character);
-        }
-    }
-    (!single && !double).then_some(pieces)
 }
 
 /// The program a substitution's result reaches, or `None` when this text does
