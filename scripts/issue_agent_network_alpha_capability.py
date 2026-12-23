@@ -60,11 +60,14 @@ def issue(args: argparse.Namespace, now: datetime) -> dict[str, str]:
         raise ValueError("a canonical alpha version and build SHA are required")
     if not re.fullmatch(r"[0-9a-f]{64}", args.verified_sha256):
         raise ValueError("the verified artifact digest must be 64 lowercase hex characters")
-    if not re.fullmatch(r"[A-Za-z0-9_-]{43}", args.runtime_public_key):
-        raise ValueError("the runtime public key must be unpadded base64url")
-    key_bytes = base64.urlsafe_b64decode(args.runtime_public_key + "=")
-    if len(key_bytes) != 32 or base64url(key_bytes) != args.runtime_public_key:
-        raise ValueError("the runtime public key must encode exactly 32 bytes")
+    device_bound = args.device_proof_thumbprint is not None
+    binding_field = "device_proof_thumbprint" if device_bound else "runtime_public_key"
+    binding = args.device_proof_thumbprint if device_bound else args.runtime_public_key
+    if not re.fullmatch(r"[A-Za-z0-9_-]{43}", binding):
+        raise ValueError(f"{binding_field} must be unpadded base64url")
+    binding_bytes = base64.urlsafe_b64decode(binding + "=")
+    if len(binding_bytes) != 32 or base64url(binding_bytes) != binding:
+        raise ValueError(f"{binding_field} must encode exactly 32 bytes")
     for value in (args.signing_key_id, args.revocation_reference):
         if not re.fullmatch(r"[A-Za-z0-9._:-]{1,128}", value):
             raise ValueError("key and revocation references must have 1 to 128 identifier characters")
@@ -80,12 +83,12 @@ def issue(args: argparse.Namespace, now: datetime) -> dict[str, str]:
         raise ValueError("the signing key must be Ed25519")
 
     assertion = {
-        "schema_version": "network-alpha-capability/v1",
+        "schema_version": "network-alpha-capability/v2" if device_bound else "network-alpha-capability/v1",
         "build_identity": args.build_sha,
         "package_version": args.version,
         "release_channel": "alpha",
         "artifact_reference": f"sha256:{args.verified_sha256}",
-        "runtime_public_key": args.runtime_public_key,
+        binding_field: binding,
         "protocol_version": "hol-agent-network/1",
         "issued_at": now.isoformat(timespec="seconds"),
         "expires_at": (now + timedelta(hours=args.valid_hours)).isoformat(timespec="seconds"),
@@ -102,7 +105,9 @@ def main() -> None:
     parser.add_argument("--verified-sha256", required=True)
     parser.add_argument("--version", required=True)
     parser.add_argument("--build-sha", required=True)
-    parser.add_argument("--runtime-public-key", required=True)
+    binding = parser.add_mutually_exclusive_group(required=True)
+    binding.add_argument("--runtime-public-key")
+    binding.add_argument("--device-proof-thumbprint")
     parser.add_argument("--signing-key", required=True, type=Path)
     parser.add_argument("--signing-key-id", required=True)
     parser.add_argument("--revocation-reference", required=True)

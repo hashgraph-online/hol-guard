@@ -19,7 +19,7 @@ from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 from codex_plugin_scanner.guard.store import GuardStore
 
 # A warn with one of these reasons is recorded in the receipt but shows nothing.
-_SILENT_WARNING_CODES = frozenset({"native_policy_observed", "native_policy_warning"})
+_SILENT_WARNING_CODES = frozenset({"native_policy_observed", "native_policy_warning", "native_browser_routine"})
 _SHELL_TOOL = {"codex": "Bash", "claude-code": "Bash", "zcode": "Bash", "omp": "bash", "pi": "bash", "cursor": "Shell"}
 
 

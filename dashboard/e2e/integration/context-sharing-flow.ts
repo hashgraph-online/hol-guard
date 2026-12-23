@@ -59,10 +59,16 @@ export async function contextSharingFlow(page: Page, state: IntegrationState, sa
     expect(hidden.data.result.brief.rendered).not.toContain(note);
     const notes = page.getByRole("region", { name: "Reviewed shared notes", exact: true });
     await notes.getByRole("button", { name: "Refresh proposals", exact: true }).click();
-    const open = notes.getByRole("button", { name: `Review ${proposed.data.proposal_id}`, exact: true });
+    const review = (id: string) => notes.getByRole("listitem").filter({ hasText: id }).getByRole("button", { name: /^Review suggestion / });
+    const open = review(proposed.data.proposal_id);
     await open.focus(); await page.keyboard.press("Enter");
     const detail = notes.getByRole("region", { name: "Shared note proposal", exact: true });
     await expect(detail.getByText(note, { exact: true }).first()).toBeVisible();
+    await expect(detail.getByRole("heading")).toBeFocused();
+    await detail.getByRole("button", { name: "Hide suggestion" }).press("Enter");
+    await expect(open).toBeFocused();
+    await expect(notes.getByText(note, { exact: true })).toHaveCount(0);
+    await open.press("Enter");
     const unproved = await page.request.post(`${state.origin}/v1/context-assistance/workspace-grant`, {
       headers: { "x-guard-token": state.daemonToken }, data: { input: { action: "admit_proposal", scope_id: pending[0].scope_id ?? (await a.request("get_context_status")).data.scope_id,
         proposal_id: proposed.data.proposal_id } },
@@ -84,7 +90,7 @@ export async function contextSharingFlow(page: Page, state: IntegrationState, sa
     const second = await a.request("propose_guard_context_note", { snapshot_id: current.data.result.brief.snapshot_id, request_key: "browser:two", text: secondText });
     expect(second.ok).toBe(true);
     await notes.getByRole("button", { name: "Refresh proposals", exact: true }).click();
-    await notes.getByRole("button", { name: `Review ${second.data.proposal_id}`, exact: true }).click();
+    await review(second.data.proposal_id).click();
     await expect(detail.getByText("Proposed changes", { exact: true })).toBeVisible();
     await expect(detail.getByText(secondText, { exact: true }).first()).toBeVisible();
     await page.setViewportSize({ width: 390, height: 844 });
