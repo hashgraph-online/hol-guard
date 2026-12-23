@@ -64,6 +64,11 @@ pub(super) fn register_enabled(home: &Path, body: &Value) -> (u16, Value) {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut state = load(home);
+    #[cfg(feature = "agent_network_mls")]
+    if !mls_lifecycle::active_member(&state, &network_id) {
+        return (403, json!({"error":"network_membership_required"}));
+    }
+    #[cfg(not(feature = "agent_network_mls"))]
     if !state
         .networks
         .iter()
@@ -146,7 +151,7 @@ fn add_local_app(home: &Path, body: &Value) -> (u16, Value) {
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut state = load(home);
     if network_status::device_reference(&state, &network).as_ref() != Some(&reference)
-        || mls_lifecycle::restore_group(&state, &network).is_err()
+        || !mls_lifecycle::active_member(&state, &network)
     {
         return (409, json!({"error":"network_selection_changed"}));
     }
@@ -254,13 +259,20 @@ pub(super) fn review_enabled(
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut state = load(home);
     {
-        let Some(agent) = state
+        let Some(index) = state
             .agents
-            .iter_mut()
-            .find(|agent| agent.agent_id == agent_id)
+            .iter()
+            .position(|agent| agent.agent_id == agent_id)
         else {
             return (404, json!({"error":"not_found"}));
         };
+        #[cfg(feature = "agent_network_mls")]
+        if next == "paired"
+            && !mls_lifecycle::active_member(&state, &state.agents[index].network_id)
+        {
+            return (403, json!({"error":"network_membership_required"}));
+        }
+        let agent = &mut state.agents[index];
         if agent.state == "revoked" || (agent.state == "local" && action != "revoke") {
             return (409, json!({"error":"agent_state_conflict"}));
         }

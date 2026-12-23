@@ -207,6 +207,16 @@ impl Sessions {
         session.expires = now + if shared { PENDING_TTL } else { ACTIVE_TTL };
         Ok(())
     }
+    pub(crate) fn reset_views<'a>(&'a mut self, scope: &'a str) -> impl Iterator<Item = &'a str> {
+        let now = Instant::now();
+        self.sessions.iter_mut().filter_map(move |(id, session)| {
+            if session.expires <= now || session.scope_id.as_deref() != Some(scope) {
+                return None;
+            }
+            session.snapshots.clear();
+            Some(id.as_str())
+        })
+    }
     pub(crate) fn expires(&self, id: &str) -> Result<Instant, RuntimeError> {
         self.sessions
             .get(id)

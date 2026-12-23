@@ -61,11 +61,14 @@ test("paid agent enrollment resumes an expired confirmation and its pending iden
   await check.click();
   await expect(panel.getByText("Add credits to your Broker account.", { exact: false })).toBeVisible();
   await check.click();
+  await expect(panel.getByText("Registration saved. Connect to Guard to finish.")).toBeVisible();
+  await expect(panel.getByText(uaid, { exact: true })).toBeHidden();
+  await panel.getByText("Messaging address", { exact: true }).click();
   await expect(panel.getByText(uaid, { exact: true })).toBeVisible();
   expect(await readSaved()).toEqual({ ...confirmation, runtime_id: runtimeId });
   await panel.getByRole("button", { name: "Connect agent" }).click();
   await expect.poll(readSaved).toBeNull();
-  await expect(panel.getByText("Agent connected.", { exact: false })).toBeVisible();
+  await expect(panel.getByText("Connected. You can now set up messaging in your Cluster.")).toBeVisible();
   await expect(panel).not.toContainText(uaid);
   await panel.getByRole("button", { name: "Register another agent" }).click();
   await expect(panel.getByRole("button", { name: "Get registration quote" })).toBeDisabled();
@@ -111,7 +114,7 @@ for (const { mode, title } of [
       await openTab("Agents");
       await panel.getByRole("button", { name: "Retry saved registration" }).click();
       if (mode === "stale") {
-        await expect(panel.getByText(uaid, { exact: true })).toBeVisible();
+        await expect(panel.getByText("Registration saved. Connect to Guard to finish.")).toBeVisible();
         expect(await readSaved()).toEqual({ ...confirmation, runtime_id: runtimeId });
       } else {
         await expect(panel.getByRole("alert")).toContainText("Guard could not confirm the outcome");
@@ -148,7 +151,7 @@ test("a lost registration reply uses native status on the primary retry", async 
   const { calls, panel } = await enrollFixture(page, "manual");
   await expect(panel.getByRole("alert")).toContainText("Guard could not confirm the outcome");
   await panel.getByRole("button", { name: "Retry saved registration" }).click();
-  await expect(panel.getByText(uaid, { exact: true })).toBeVisible();
+  await expect(panel.getByText("Registration saved. Connect to Guard to finish.")).toBeVisible();
   expect(calls.map(c => c.action)).toEqual(["quote","register","registration"]);
 });
 
@@ -185,7 +188,7 @@ for (const focus of [true, false]) test(`pairing recovers a stored connection on
     await expect(panel.getByRole("alert")).toBeVisible();
     await panel.getByRole("button", { name: "Connect agent" }).click();
   }
-  await expect(panel.getByText(/Agent connected/)).toBeVisible();
+  await expect(panel.getByText("Connected. You can now set up messaging in your Cluster.")).toBeVisible();
   await expect(panel).not.toContainText(uaid);
   expect(await readSaved()).toBeNull();
   expect(pairs).toBe(1);
@@ -321,7 +324,7 @@ for (const offline of [false, true]) test(`an ended run can be replaced without 
   await expect(connect).toBeDisabled();
   await panel.getByLabel("Replacement agent").selectOption(selection.agent_ref);
   await connect.click();
-  await expect(panel.getByText(/Agent connected/)).toBeVisible();
+  await expect(panel.getByText("Connected. You can now set up messaging in your Cluster.")).toBeVisible();
   expect(calls.at(-1)?.body).toEqual({ intent_id, runtime_id: runtimeId, agent_ref: selection.agent_ref });
   expect(calls.filter(c => c.action === "register")).toHaveLength(1);
 });

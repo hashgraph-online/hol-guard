@@ -221,6 +221,21 @@ pub(crate) fn entry_turned_off(entry: &Map<String, Value>) -> bool {
         || entry.get("disabled") == Some(&Value::Bool(true))
 }
 
+/// Check removal in reverse so a customized entry or any other change fails closed.
+#[cfg(all(feature = "agent_network_mls", target_os = "macos"))]
+pub(crate) fn remove_server_text(
+    ai_tool: &str,
+    current: &str,
+    name: &str,
+    expected: &Value,
+) -> Option<String> {
+    let tool = tool(ai_tool)?;
+    let after = super::render_removal(tool, current, name, false).ok()?;
+    let remaining = document(tool, &after).ok()?;
+    only_added(tool, &remaining, current, name, expected).ok()?;
+    Some(after)
+}
+
 /// Refuse a rendering that changes anything but the new entry.
 fn only_added(
     tool: &Tool,
