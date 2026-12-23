@@ -1,7 +1,7 @@
 import { r as reactExports, j as jsxRuntimeExports, A as ActionButton, S as SettingsSaveProofModal, z as ask, t as listContextAgentSessions, o as harnessDisplayName, w as fetchWithGuardAuth, f as fetchContextAssistance, F as fetchSettings, a4 as controlContextAssistance, l as listContextWorkspaces, c9 as manageContextWorkspace, c8 as grantContextWorkspace, C as ContextAssistanceApiError } from "../guard-dashboard.js";
-import { N as CopyStep, O as NoteRequest, P as ConnectionCodeInput, h as readRecentProjects, j as forgetProject, F as FolderPickerDialog, n as ContextAgentsPanel, C as ContextNotesPanel, x as loadCigarVersionsData, Q as cigarBusyHold, K as sameCigarPreferences, s as saveCigarPreference, R as activateAndVerifyCigar, S as isCigarProofError, m as rememberProject } from "./selection-settings-B_GMKLzv.js";
+import { N as CopyStep, O as NoteRequest, P as ConnectionCodeInput, h as readRecentProjects, j as forgetProject, F as FolderPickerDialog, n as ContextAgentsPanel, C as ContextNotesPanel, x as loadCigarVersionsData, Q as cigarBusyHold, K as sameCigarPreferences, s as saveCigarPreference, R as activateAndVerifyCigar, S as isCigarProofError, m as rememberProject } from "./selection-settings-ob1FEebp.js";
 import { a as approvedNoteText } from "./index-CQ0BncDi.js";
-import { l as localName } from "./network-workspace-CznEDwz1.js";
+import { l as localName } from "./network-workspace-BmePb8a5.js";
 import "./workspace-model-BB4u2Iu2.js";
 import "./connect-guard-cloud-button-iJZAdBKi.js";
 import "./app-catalog-QY0PYv0B.js";
