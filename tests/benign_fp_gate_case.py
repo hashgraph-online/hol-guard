@@ -38,3 +38,6 @@ class GateCase:
     mcp_server: dict[str, object] | None = None
     # The record Qoder sends beside a `Skill` call, naming the skill it resolved.
     skill_context: object = None
+    # Some negative controls must refuse without creating an approval row.
+    # Pin their native reason so a fail-safe outage cannot satisfy the proof.
+    expected_hard_block_reason: str | None = None

@@ -232,7 +232,8 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         // Every named command queue lane, read as one view.
         | "command_queue_lane_rows"
         // Two rows read as one consent pair.
-        | "exact_cloud_review_state" => Kind::Snapshot,
+        | "exact_cloud_review_state"
+        | "consumer_artifact_history" => Kind::Snapshot,
         // The authority revision and the two continuity rows a commit is
         // checked against, as one view.
         "custom_extension_continuity_rows" => Kind::Snapshot,
@@ -416,7 +417,9 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         | "decline_mcp_policy_request"
         | "fail_mcp_policy_request" => Kind::Write,
         "list_pending_mcp_policy_requests" | "policy_rows_fingerprint" => Kind::Snapshot,
-        "policy_row_presence" | "extension_control_authority_head" => Kind::Snapshot,
+        "policy_row_presence"
+        | "extension_control_authority_head"
+        | crate::guard_store_local_cli_history_replay::METHOD => Kind::Snapshot,
         crate::guard_store_policy_projection::PLAN_METHOD
         | crate::guard_store_policy_projection::PROJECT_METHOD => Kind::Snapshot,
         "find_local_mcp_observation" => Kind::Read,
