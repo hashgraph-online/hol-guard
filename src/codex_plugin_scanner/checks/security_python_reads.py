@@ -155,6 +155,20 @@ def _lambda_defaults(fn: ast.Lambda) -> list[ast.expr]:
     return [*fn.args.defaults, *(v for v in fn.args.kw_defaults if v is not None)]
 
 
+def _argument_literals(call: ast.Call, definition: _Function, literals: _Literals, used: set[str]) -> _Literals:
+    args = definition.args
+    passed: dict[str, ast.expr] = {}
+    for parameter, value in zip((*args.posonlyargs, *args.args), call.args, strict=False):
+        if isinstance(value, ast.Starred):
+            break
+        passed[parameter.arg] = value
+    keywords = {parameter.arg for parameter in (*args.args, *args.kwonlyargs)}
+    for item in call.keywords:
+        if item.arg in keywords and item.arg is not None:
+            passed[item.arg] = item.value
+    return {name: values for name in used & passed.keys() if (values := _literal_keys(passed[name], literals))}
+
+
 def _locals(fn: _Function, postponed: bool) -> set[str]:
     args = fn.args
     names = {p.arg for p in (*args.posonlyargs, *args.args, *args.kwonlyargs, args.vararg, args.kwarg) if p}
@@ -215,7 +229,7 @@ def python_credential_reads(path: Path, content: str) -> list[Finding]:
     # Visit defaults and decorators immediately. Function bodies look up globals
     # when called, so resolve them after the enclosing scope has been visited.
     pending: list[tuple[_Function, _Scope]] = []
-    called: dict[_Function, list[tuple[_Imports, _Literals]]] = {}
+    called: dict[_Function, list[tuple[_Imports, _Literals, _Literals]]] = {}
     references: dict[_Function, set[str]] = {}
     extra_body_visits = _MAX_EXTRA_BODY_VISITS
     context_limit_reached = False
@@ -224,16 +238,20 @@ def python_credential_reads(path: Path, content: str) -> list[Finding]:
         if not stack:
             fn, outer = pending.pop()
             references.pop(fn, None)
-            states = called.pop(fn, []) or [outer.deferred_bindings()]
+            states = called.pop(fn, [])
+            if not states:
+                bindings, literals = outer.deferred_bindings()
+                states = [(bindings, literals, {})]
             context_limit_reached |= len(states) > 1 + extra_body_visits
             states = states[: 1 + extra_body_visits]
             extra_body_visits -= len(states) - 1
             local_names = _locals(fn, postponed)
             body = [fn.body] if isinstance(fn, ast.Lambda) else fn.body
-            for bindings, literals in reversed(states):
+            for bindings, literals, arguments in reversed(states):
                 scope = _Scope(bindings, literals=literals)
                 for name in local_names:
                     scope.forget(name)
+                scope.literals.update(arguments)
                 stack.extend((child, scope) for child in reversed(body))
         node, scope = stack.pop()
         imports = scope.imports
@@ -293,7 +311,7 @@ def python_credential_reads(path: Path, content: str) -> list[Finding]:
             stack.extend((e, scope) for e in reversed(_definition_header(node, postponed)))
             continue
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
-            for definition in scope.definitions.get(node.func.id, ()):
+            for definition in scope.definitions.get(node.func.id, frozenset()):
                 states = called.setdefault(definition, [])
                 if definition not in references:
                     references[definition] = {
@@ -303,6 +321,7 @@ def python_credential_reads(path: Path, content: str) -> list[Finding]:
                 context = (
                     {name: imports[name] for name in names if name in imports},
                     {name: scope.literals[name] for name in names if name in scope.literals},
+                    _argument_literals(node, definition, scope.literals, names),
                 )
                 if context not in states:
                     if len(states) < _MAX_CALL_STATES:
