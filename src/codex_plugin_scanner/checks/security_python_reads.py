@@ -12,6 +12,7 @@ from .security_shell_reads import _credential_name
 _Imports = dict[str, frozenset[str]]
 _Function = ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda
 _Definitions = dict[str, frozenset[_Function]]
+_MAX_PYTHON_SOURCE_CHARS = 128 * 1024
 
 
 def _merge_bindings(target: _Imports, other: _Imports) -> None:
@@ -162,8 +163,20 @@ def _locals(fn: _Function, postponed: bool) -> set[str]:
 
 
 def python_credential_reads(path: Path, content: str) -> list[Finding]:
-    if path.suffix != ".py" or len(content) > 128 * 1024 or ("getenv" not in content and "environ" not in content):
+    if path.suffix != ".py" or ("getenv" not in content and "environ" not in content):
         return []
+    if len(content) > _MAX_PYTHON_SOURCE_CHARS:
+        return [
+            Finding(
+                rule_id="PYTHON_CREDENTIAL_READ_COVERAGE_LIMIT",
+                severity=Severity.INFO,
+                category="security",
+                title="Python credential read analysis incomplete",
+                description="This file exceeds the source size limit for Python credential read analysis.",
+                remediation="Review this file for credential reads and where their values go.",
+                file_path=path.as_posix(),
+            )
+        ]
     try:
         tree = ast.parse(content)
     except (SyntaxError, ValueError, RecursionError, OverflowError):
