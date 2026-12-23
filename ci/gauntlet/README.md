@@ -238,6 +238,11 @@ pull request's sealed wheel. The `macos-scripted-gauntlet` job in the nightly na
 it on macOS with Seatbelt, in eight shards, against that night's sealed arm64 wheel. Both jobs upload
 each shard's `summary.json`, which names cases, outcomes and digests only.
 
+`gauntlet-scripted` and `gauntlet-box-overhead` run only on this repository's release pull request, where
+`hol-guard / required` needs both to succeed, and on manual dispatch. They are skipped on ordinary pull
+requests and on pushes to main, so run the gate locally when a change touches its cases, contained entry
+or the scripted driver.
+
 #### The floor pass: protection cases with the sandbox on
 
 Turning the sandbox on must not make any protection case weaker. The scripted lane checks this on every
