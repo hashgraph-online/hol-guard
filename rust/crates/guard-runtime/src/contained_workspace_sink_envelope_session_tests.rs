@@ -118,6 +118,10 @@ fn a_sync_applies_a_new_file_and_holds_a_git_hook() {
 
 #[test]
 fn a_check_cut_short_applies_nothing_and_the_next_sync_retries() {
+    if nix::unistd::geteuid().is_root() {
+        // Root reads a file whatever its mode says, so no check is cut short.
+        return;
+    }
     let root = temp("retry");
     let (workspace, guard_home) = (root.join("ws"), root.join("guard"));
     std::fs::create_dir_all(&workspace).unwrap();
