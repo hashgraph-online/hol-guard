@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 
+from .mcp_stdio import has_source_encoding
 from .process_file_script import static_file_body
 
 
@@ -35,7 +36,7 @@ def _output_line(body: list[ast.stmt]) -> int | None:
 
 def export_line(source: str) -> int | None:
     """Only accept closed helpers whose inputs are literals or members of one input ZIP."""
-    if len(source) > 32768 or source.count("json.dump") != 1 or not source.isascii():
+    if len(source) > 32768 or source.count("json.dump") != 1 or not source.isascii() or has_source_encoding(source):
         return None
     try:
         tree = ast.parse(source)
@@ -53,7 +54,12 @@ def export_line(source: str) -> int | None:
             if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id == "sys":
                 if n.attr == "exit":
                     continue
-                if n.attr != "argv" or ast.unparse(parents[n]) not in {"sys.argv[1]", "sys.argv[2]"}:
+                arg = parents[n]
+                call = parents.get(arg)
+                if n.attr != "argv" or not isinstance(call, ast.Call) or call.args[:1] != [arg]:
+                    return None
+                expected = {"zipfile.ZipFile": "sys.argv[1]", "os.open": "sys.argv[2]"}
+                if expected.get(ast.unparse(call.func)) != ast.unparse(arg):
                     return None
         imports = {a.name for stmt in tree.body if isinstance(stmt, ast.Import) for a in stmt.names}
         if "json" not in imports:
@@ -127,6 +133,36 @@ def export_line(source: str) -> int | None:
         for name in (archive.id, member):
             if sum(isinstance(n, ast.Name) and n.id == name and isinstance(n.ctx, ast.Store) for n in nodes) != 1:
                 return None
-        return _output_line(archives[0].body if len(body) == 1 else body)
+        output_body = archives[0].body if len(body) == 1 else body
+        line = _output_line(output_body)
+        if line is None:
+            return None
+        dump = next(c for c in calls if ast.unparse(c.func) == "json.dump")
+        payload = ast.unparse(dump.args[0])
+        stores = [n for n in nodes if isinstance(n, ast.Name) and n.id == payload and isinstance(n.ctx, ast.Store)]
+        if len(stores) != 1 or not isinstance(assignment := parents[stores[0]], ast.Assign):
+            return None
+        if isinstance(assignment.value, ast.ListComp):
+            return line if read in ast.walk(assignment.value.elt) else None
+        if not isinstance(assignment.value, ast.List) or assignment.value.elts:
+            return None
+        appends = [c for c in calls if ast.unparse(c.func) == f"{payload}.append"]
+        if len(appends) != 1 or not isinstance(loops[0], ast.For) or appends[0] not in ast.walk(loops[0]):
+            return None
+        if read in ast.walk(appends[0]):
+            return line
+        for stmt in loops[0].body:
+            if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and read in ast.walk(stmt.value):
+                target = stmt.targets[0]
+                if (
+                    isinstance(target, ast.Name)
+                    and sum(
+                        isinstance(n, ast.Name) and n.id == target.id and isinstance(n.ctx, ast.Store) for n in nodes
+                    )
+                    == 1
+                    and any(isinstance(n, ast.Name) and n.id == target.id for n in ast.walk(appends[0]))
+                ):
+                    return line
+        return None
     except (SyntaxError, ValueError, RecursionError, IndexError, OverflowError):
         return None
