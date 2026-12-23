@@ -206,6 +206,11 @@ def test_wrapper_requires_complete_package_scope(tmp_path, name, caller):
             Severity.CRITICAL,
         ),
         ("python3 -c 'import ast, sys, helper; ast.parse(open(sys.argv[1]).read())' wrap.py", Severity.CRITICAL),
+        (
+            'python3() { custom_runner "$@"; }\n'
+            "python3 -c 'import ast, sys; ast.parse(open(sys.argv[1]).read())' wrap.py",
+            Severity.CRITICAL,
+        ),
     ],
 )
 def test_import_scope_across_statements(tmp_path, command, severity):

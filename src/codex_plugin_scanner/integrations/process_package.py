@@ -79,9 +79,12 @@ def standalone_script(root: Path, script: Path, content: str) -> bool:
                     flat = data.replace(b"\\\r\n", b"").replace(b"\\\n", b"")
                     if loader.search(flat):
                         return False
+                    # A surrounding shell script can redefine the interpreter.
+                    # Only consider a standalone command in the original bytes.
+                    check = _literal_syntax_check(data.rstrip(b"\r\n")) if b"ast.parse(" in data else None
                     for line in flat.splitlines():
                         if b"import" in line:
-                            if check := _literal_syntax_check(line):
+                            if check is not None:
                                 line = line[: check.end("code")]
                             start = re.search(rb"\b(?:from|import)\b", line)
                             if start and module.search(line, start.end()):
