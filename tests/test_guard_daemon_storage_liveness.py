@@ -17,7 +17,7 @@ import pytest
 
 from ci.guard_daemon_harness import GuardDaemonServer
 from codex_plugin_scanner.guard import store_review_event_outbox, store_storage_gate
-from codex_plugin_scanner.guard.native_daemon_route import _MAX_CONCURRENT_ASKS, native_route_facts
+from codex_plugin_scanner.guard.native_daemon_route import _MAX_CONCURRENT_ASKS
 from codex_plugin_scanner.guard.sqlite_tuning import (
     sqlite_connect_timeout_override,
     sqlite_connect_timeout_seconds,
@@ -25,6 +25,7 @@ from codex_plugin_scanner.guard.sqlite_tuning import (
 )
 from codex_plugin_scanner.guard.store import GuardStore
 from codex_plugin_scanner.guard.store_review_event_outbox import StoreReviewEventOutboxMixin
+from tests.native_daemon_route_scenarios import native_route_facts
 
 
 def _is_string_object_dict(value: object) -> TypeGuard[dict[str, object]]:

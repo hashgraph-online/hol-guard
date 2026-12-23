@@ -583,7 +583,14 @@ def _current_cases() -> list[dict]:
 
 
 def _tokens() -> dict[str, str]:
-    from codex_plugin_scanner.guard.runtime.approval_context import build_approval_context_token
+    # The token scenario helper belongs to the current checkout. Keep the
+    # oracle child on its independent base-checkout PYTHONPATH.
+    repository = str(Path(__file__).resolve().parents[1])
+    sys.path.insert(0, repository)
+    try:
+        from tests.approval_context_scenarios import build_approval_context_token
+    finally:
+        sys.path.pop(0)
 
     def token(**overrides: object) -> str:
         components = {"identity": "codex", "content": "hash-1", "capabilities": {}, "policy": "warn", "sandbox": "none"}

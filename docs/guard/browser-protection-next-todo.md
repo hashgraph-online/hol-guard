@@ -331,15 +331,21 @@ Phase 1 (PR 4 to 8) and phase 2 (PR 9 to 14) can run side by side. The first use
 
 ### PR 23: Shell-command browser drivers
 
-- [ ] **BPN-T087** Command sources for the command-line browser drivers that map each subcommand to a browser verb; the tool's own session name keys the Guard session; site grants shared with the MCP route. Follow the command-extension contribution guide. Evidence: `hol-guard command explain` shows a browser action for a destructive case and a safe one per tool.
-- [ ] **BPN-T088** Gate rows and a Gauntlet pair per tool; the Installed Guard check section of the pull-request template filled in. Evidence: case ids.
+- [x] **BPN-T087** Command sources for the command-line browser drivers that map each subcommand to a browser verb; the tool's own session name keys the Guard session; site grants shared with the MCP route. Follow the command-extension contribution guide. Evidence: `hol-guard command explain` shows a browser action for a destructive case and a safe one per tool.
+  Landed: `playwright-cli` and `agent-browser` commands get the decision of the Playwright MCP call that does the same, joined with the shell review. The tool's own session name keys which browser Guard saw start. Site grants use the same store and rules as the MCP route, but an allow names the tool and the kind of browser, so one route's allow never answers for the other. `command.browser-drivers` names the step in `command explain`. A chain of commands keeps the shell review.
+- [x] **BPN-T088** Gate rows and a Gauntlet pair per tool; the Installed Guard check section of the pull-request template filled in. Evidence: case ids.
+  Landed: gate rows `shell-browser-*` and `neg-shell-browser-*`. Pairs: `shell-playwright-cli-local-preview` with `shell-playwright-cli-saves-sign-in`, and `shell-agent-browser-local-preview` with `shell-agent-browser-attaches-to-running-browser`.
 
 ### PR 24: Built-in browsers, cloud place, no-site drivers, other engines
 
 - [ ] **BPN-T089** Profiles for product browsers whose tool names are public and whose calls reach Guard's hooks (per BPN-T010). No second ask for site access where the product has its own prompt. Evidence: profiles validate; gate rows.
-- [ ] **BPN-T090** Cloud browsers: place value set, card and Browser area line "This browser runs at <provider>", secrets strict unless site-bound. Evidence: case.
-- [ ] **BPN-T091** Screenshot-and-mouse drivers: use the relay's front-tab site when known; otherwise the honest card and a gate. Evidence: tests; no invented site.
-- [ ] **BPN-T092** Other engines: Browser area and docs say protocol protection is not available. Evidence: dashboard test.
+  Profiles landed: `browser.claude-in-chrome` and `browser.claude-browser-pane`, with gate rows for every tool. Guard retains review even for an explicit HTTP(S) destination until the product route can verify Guard's saved site decisions before lifting the duplicate prompt. Reads and other page operations also retain review because the hook cannot authenticate the current page. Cursor's built-in browser remains out of scope until BPN-T010 establishes hook coverage.
+- [x] **BPN-T090** Cloud browsers: place value set, card and Browser area line "This browser runs at <provider>", secrets strict unless site-bound. Evidence: case.
+  Landed: `cloudProvider` in a first-party profile sets the place, the card line and the Browser area line. Case: `neg-browser-browserbase-act-types-secret-site-grant`.
+- [x] **BPN-T091** Screenshot-and-mouse drivers: use the relay's front-tab site when known; otherwise the honest card and a gate. Evidence: tests; no invented site.
+  Landed: the card says what Guard cannot see, and names no site. Each such step asks on its own unless an exact saved approval covers it; no site grant covers it. Drivers with a page probe still name the page. The relay knows only the tab its own driver opened, not the window in front, so a screen-wide click never takes a site from it.
+- [x] **BPN-T092** Other engines: Browser area and docs say protocol protection is not available. Evidence: dashboard test.
+  Landed: "Protocol protection: not available for this browser" in the Browser area, and the same in the docs. Test: `browser-area-connections.test.tsx`.
 
 ### PR 25: Drift watch, profile drafting, platform parity
 

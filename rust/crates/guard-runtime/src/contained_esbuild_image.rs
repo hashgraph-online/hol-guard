@@ -67,16 +67,30 @@ pub(super) fn snapshot(project: &Path, images: &Path, follow: &[&str]) -> Outcom
 /// package's real directory up to the project, and a step that finds
 /// nothing resolves the next name from where the walk stands, so a project
 /// without those packages falls back to its own `node_modules`.
+///
+/// A linked worktree may link its whole `node_modules` to the checkout that
+/// installed it. The real directory of such a package lies in that checkout,
+/// so the walk goes on there, up to the directory that holds the packages.
+/// If that resolution selects an esbuild outside the borrowed package root,
+/// `copy` refuses it. Do not silently substitute the root binary, even if
+/// its version appears to match: it is not the image the runner resolved.
 fn esbuild_modules(project: &Path, follow: &[&str]) -> PathBuf {
     let fallback = project.join("node_modules");
-    let Ok(top) = project.canonicalize() else {
+    let Ok(mut top) = project.canonicalize() else {
         return fallback;
     };
+    let borrowed = fallback
+        .canonicalize()
+        .ok()
+        .filter(|modules| !modules.starts_with(&top));
     let mut from = top.clone();
     for name in follow {
         if let Some(package) =
             resolve(&from, name, &top).and_then(|modules| modules.join(name).canonicalize().ok())
         {
+            if let Some(modules) = borrowed.as_ref().filter(|root| package.starts_with(root)) {
+                top = modules.parent().unwrap_or(modules).to_path_buf();
+            }
             if package.starts_with(&top) {
                 from = package;
             }

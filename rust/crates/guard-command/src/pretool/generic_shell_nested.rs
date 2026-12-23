@@ -219,10 +219,12 @@ pub(super) fn runs_interpreter(words: &[String]) -> bool {
 /// `find . -exec open {} +`, `timeout 5 open …`).
 const LAUNCHERS: &[&str] = &[
     "busybox",
+    "caffeinate",
     "chronic",
     "doas",
     "find",
     "flock",
+    "gtimeout",
     "ionice",
     "nice",
     "parallel",

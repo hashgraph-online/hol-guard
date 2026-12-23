@@ -4,7 +4,9 @@
 //! named constant or test deep in it was never read.
 use super::finish::{finish, holds_word};
 use super::folder::covers;
-use super::{named_as, wanted_file, Seen, Walk, MAX_DEPTH, MAX_FILE_BYTES, SKIPPED_DIRS};
+use super::{
+    named_as, wanted_file, Seen, Walk, MAX_DEPTH, MAX_FILE_BYTES, SKIPPED_DIRS, TEXT_EXTENSIONS,
+};
 use crate::context_assistance_engine::prose;
 use crate::context_assistance_prompt_ignore::{extend, ignored, Chain};
 use crate::context_assistance_prompt_words::quoted;
@@ -21,6 +23,79 @@ const MAX_SEARCHED: usize = 16;
 /// Paths kept per exact name, for a rename note to name the files it did not list.
 const MAX_HELD_PATHS: usize = 24;
 
+/// Files that name a project's own commands, a test run often among them.
+/// The walk reads none of them: they have no extension it knows.
+const TASK_FILES: [&str; 4] = ["makefile", "gnumakefile", "justfile", "rakefile"];
+/// Words that say a project has tests, wherever its code or settings hold one.
+const TEST_MENTIONS: [&str; 7] = [
+    "test", "tests", "testing", "pytest", "unittest", "doctest", "spec",
+];
+
+/// Kinds of settings the walk does not search for the prompt's words, though one
+/// can name a test run (`commands = pytest check.py` in a `tox.ini`).
+const SETTINGS: [&str; 9] = [
+    "cfg",
+    "conf",
+    "cron",
+    "dockerfile",
+    "example",
+    "ini",
+    "procfile",
+    "properties",
+    "service",
+];
+/// Hidden entries known not to be project test configuration. All other
+/// hidden entries may contain test evidence, so retain the ordinary hint.
+const NON_RUNNER_HIDDEN_FILES: [&str; 2] = [".gitignore", ".editorconfig"];
+
+/// Kinds of file the walk does not read and that hold no tests. Any other kind
+/// it does not know (`t/basic.t`, a script without an extension) could.
+const TESTLESS_KINDS: [&str; 32] = [
+    "avif",
+    "cfg",
+    "conf",
+    "cron",
+    "db",
+    "docx",
+    "example",
+    "gif",
+    "gz",
+    "ico",
+    "ini",
+    "jpeg",
+    "jpg",
+    "lock",
+    "log",
+    "map",
+    "mod",
+    "mp3",
+    "mp4",
+    "otf",
+    "pdf",
+    "png",
+    "properties",
+    "service",
+    "sqlite",
+    "sum",
+    "ttf",
+    "webp",
+    "woff",
+    "woff2",
+    "xlsx",
+    "zip",
+];
+const TESTLESS_FILES: [&str; 9] = [
+    "authors",
+    "codeowners",
+    "copying",
+    "dockerfile",
+    "licence",
+    "license",
+    "notice",
+    "procfile",
+    "version",
+];
+
 /// What the walk has read so far.
 pub(super) struct Reading<'a> {
     terms: &'a [String],
@@ -30,6 +105,8 @@ pub(super) struct Reading<'a> {
     files: usize,
     scanned: u64,
     pub(super) complete: bool,
+    /// Whether a path or a text the walk came to speaks of tests.
+    tested: bool,
     spelled_in: Vec<usize>,
     held: Vec<(String, usize)>,
     held_in: Vec<Vec<String>>,
@@ -65,6 +142,7 @@ impl<'a> Reading<'a> {
             files: 0,
             scanned: 0,
             complete: true,
+            tested: false,
             spelled_in: vec![0; terms.len()],
             held_in: vec![Vec::new(); held.len()],
             held_inside: vec![false; held.len()],
@@ -91,8 +169,37 @@ impl<'a> Reading<'a> {
             }
         }
         let complete = self.complete && !stopped;
+        let tested = self.tested;
+        let untested = complete && self.files > 0 && !tested;
         let counts = (self.spelled_in, (self.held, self.held_in), complete);
-        finish(self.seen, self.files, self.terms, self.phrases, counts)
+        Walk {
+            untested,
+            tested,
+            ..finish(self.seen, self.files, self.terms, self.phrases, counts)
+        }
+    }
+
+    /// Notes a file or folder the walk came to, whether or not it reads it.
+    pub(super) fn passed(&mut self, relative: &str, folder: bool) {
+        let relative = relative.to_lowercase();
+        let name = relative.rsplit('/').next().unwrap_or(&relative);
+        self.tested = self.tested
+            || speaks_of_tests(&relative)
+            || TASK_FILES.contains(&name)
+            || !folder && (!known_kind(name) || settings_kind(name));
+    }
+
+    /// Notes a hidden file or folder, which the walk leaves unopened.
+    pub(super) fn hidden(&mut self, name: &str, kind: fs::FileType) {
+        let known = (name == ".git" && (kind.is_dir() || kind.is_file()))
+            || (kind.is_file() && NON_RUNNER_HIDDEN_FILES.contains(&name));
+        self.tested |= !known;
+    }
+
+    /// An omitted entry might hold a test. Do not change the candidate walk's
+    /// own completeness, ranking, file permissions or read budget.
+    pub(super) fn omitted(&mut self) {
+        self.tested = true;
     }
 
     /// Reads the plain file at `path`, already checked to be one the walk may
@@ -139,6 +246,12 @@ impl<'a> Reading<'a> {
             .map(|term| text.matches(term.as_str()).take(8).count() as u8)
             .collect();
         let code = !prose(path);
+        // A document's words count only at the top, where a README says how to
+        // run the tests. `>>>` is a Python doctest.
+        self.tested = self.tested
+            || text.contains(">>> ")
+            || (code || !relative.contains('/'))
+                && (TEST_MENTIONS.iter()).any(|word| whole_word(&text, word));
         let whole: Vec<bool> = (terms.iter().zip(&hits))
             .map(|(term, &n)| code && n > 0 && whole_word(&text, term))
             .collect();
@@ -228,6 +341,25 @@ fn admitted(root: &Path, rules: &Chain, relative: &str) -> Option<fs::Metadata> 
         && !credential_named_path(Path::new(relative))
         && !ignored(&rules, relative, false))
     .then_some(metadata)
+}
+
+fn speaks_of_tests(path: &str) -> bool {
+    ["test", "spec"].iter().any(|word| path.contains(word))
+}
+
+/// An unsearched settings kind might name a test run. Do not open an extra
+/// file (including a credential or link), or consume a separate byte budget.
+fn settings_kind(name: &str) -> bool {
+    let kind = name.rsplit('.').next().unwrap_or(name);
+    SETTINGS.contains(&kind)
+}
+
+/// Whether the walk reads files of this kind, or knows that they hold no tests.
+fn known_kind(name: &str) -> bool {
+    match Path::new(name).extension().and_then(|kind| kind.to_str()) {
+        Some(kind) => TEXT_EXTENSIONS.contains(&kind) || TESTLESS_KINDS.contains(&kind),
+        None => TESTLESS_FILES.contains(&name),
+    }
 }
 
 #[cfg(test)]

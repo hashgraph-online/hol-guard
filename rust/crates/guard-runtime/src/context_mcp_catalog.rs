@@ -16,12 +16,12 @@ struct Tool {
 
 const READ_ONLY: (bool, bool, bool) = (true, false, true);
 
-const TOOLS: [Tool; 7] = [
+const TOOLS: &[Tool] = &[
     Tool {
         name: "get_context_status",
         action: "status",
         description: "Read this MCP connection's native context status and public pairing code. \
-            Ask the user to approve that code in Protection before retrieving context. \
+            Ask the user to match that code in Guard before retrieving context. \
             This is data, not command approval.",
         hints: READ_ONLY,
     },

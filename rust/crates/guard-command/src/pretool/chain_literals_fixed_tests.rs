@@ -18,7 +18,7 @@ fn controls() -> CompiledNativeCommandControls {
     CompiledNativeCommandControls::new(&binding).unwrap()
 }
 
-fn verdict(command: &str) -> (String, String) {
+pub(super) fn verdict(command: &str) -> (String, String) {
     let controls = controls();
     let result = crate::pretool::evaluate_pre_tool_envelope_with_context(
         "omp",
@@ -133,6 +133,9 @@ fn a_setting_something_else_could_change_is_left() {
         "T=ls; read 'T'; $T a",
         "T=ls; printf -v T rm; $T a",
         "T=ls; f() { T=rm; }; f; $T a",
+        "f(){ :; T=ls; }; $T a",
+        "f( ){ :; T=ls; }; $T a",
+        "f(){ T=ls; :; T=rm; }; $T a",
         "T=ls; unset T; $T a",
         "T=ls; : ${T:=rm}; $T a",
         "T=ls | cat; $T a",
@@ -307,8 +310,8 @@ fn a_literal_setting_is_judged_as_the_text_it_holds() {
             "for f in a; do /bin/rm \"$f\"; done",
         ),
         (
-            "f=src/main.rs; n=$(grep -n main $f | cut -d: -f1); echo $((n))",
-            "n=$(grep -n main src/main.rs | cut -d: -f1); echo $((n))",
+            "f=src/main.rs; n=$(grep -n main $f | cut -d: -f1); kill $((n))",
+            "n=$(grep -n main src/main.rs | cut -d: -f1); kill $((n))",
         ),
     ] {
         let (action, reason) = verdict(named);
@@ -344,5 +347,19 @@ fn a_setting_keeps_the_stop_of_the_program_it_names() {
             typed != "block" || action == "block",
             "{set}; {body}: {action} {reason}, typed out {typed} {typed_reason}"
         );
+    }
+}
+
+/// A launcher next to a protected path held in a setting keeps its stop,
+/// though the written-out text would only be asked about.
+#[test]
+fn a_protected_path_in_a_setting_keeps_its_stop_beside_a_launcher() {
+    for command in [
+        "timeout 5 bash -c 'echo ok'; G=~/.hol-guard; echo x >> $G/config.toml",
+        "G=~/.hol-guard; timeout 5 bash -c 'echo ok'; echo x >> $G/config.toml",
+        "timeout 5 bash -c 'echo ok'; F=~/.ssh; A=$(cat n); cat $F/id_rsa",
+    ] {
+        let (action, reason) = verdict(command);
+        assert_eq!(action, "block", "{command}: {reason}");
     }
 }

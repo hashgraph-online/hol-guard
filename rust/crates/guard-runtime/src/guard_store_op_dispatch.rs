@@ -63,6 +63,7 @@ use crate::guard_store_outbox_recover::recover_sequences;
 use crate::guard_store_outbox_requeue::{repair_rejected_correlation, requeue_method};
 use crate::guard_store_policy_clear::clear_policy_decisions;
 use crate::guard_store_policy_import as policy_import;
+use crate::guard_store_policy_projection as policy_projection;
 use crate::guard_store_policy_source_context::policy_source_contexts;
 use crate::guard_store_policy_upsert::upsert_policy;
 use crate::guard_store_queue_live_wait::queue_with_live_wait;
@@ -361,6 +362,9 @@ pub(crate) fn dispatch(
         "mark_inventory_removed" => inventory::mark_removed(connection, args),
         "list_artifact_inventory" => inventory::list_inventory(connection, args),
         "find_artifact_inventory_item" => inventory::find_inventory_item(connection, args),
+        "consumer_artifact_history" => {
+            crate::guard_store_consumer_history::history(connection, args)
+        }
         "save_artifact_capability" => inventory::save_capability(connection, args),
         "get_artifact_capability" => inventory::get_capability(connection, args),
         "upsert_provenance_cache" => inventory::upsert_provenance(connection, args),
@@ -489,6 +493,8 @@ pub(crate) fn dispatch(
         "get_latest_receipt" => receipt_reads::get_latest(connection, args),
         "count_receipts" => receipt_reads::count(connection, args),
         "policy_source_contexts" => policy_source_contexts(connection, args),
+        policy_projection::PLAN_METHOD => policy_projection::plan(connection, args),
+        policy_projection::PROJECT_METHOD => policy_projection::project(connection, args),
         "receipt_summary_between" => receipt_reads::summary_between(connection, args),
         "receipt_analytics" => receipt_reads::analytics(connection, args),
         "receipt_decision_counts" => receipt_reads::decision_counts(connection, args),

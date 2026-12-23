@@ -32,6 +32,11 @@ pub(super) fn session_scope(
     SessionScope(SESSION_PATH.with(|cell| cell.replace(stamped)))
 }
 
+/// The stamped session `PATH` of the evaluation running on this thread.
+pub(super) fn session_path() -> Option<String> {
+    SESSION_PATH.with(|cell| cell.borrow().clone())
+}
+
 #[must_use]
 pub(super) struct SessionScope(Option<String>);
 

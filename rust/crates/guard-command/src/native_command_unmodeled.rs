@@ -47,6 +47,8 @@ use crate::CanonicalCommandV1;
 mod bound;
 #[path = "native_command_unmodeled_case.rs"]
 mod case_labels;
+#[path = "native_command_unmodeled_composed.rs"]
+mod composed;
 #[path = "native_command_unmodeled_compound.rs"]
 mod compound;
 pub(crate) use compound::parameters_only_root_paths;
@@ -70,8 +72,12 @@ mod heredoc_lead;
 mod home;
 #[path = "native_command_unmodeled_inline_shell.rs"]
 mod inline_shell;
+pub(crate) use inline_shell::launch_text_hides_a_protected_path;
 #[path = "native_command_unmodeled_inner.rs"]
 mod inner;
+#[path = "native_command_unmodeled_job.rs"]
+mod job;
+pub(crate) use job::foreground_text;
 #[path = "native_command_unmodeled_kubernetes.rs"]
 mod kubernetes;
 #[path = "native_command_link_makers.rs"]
@@ -95,6 +101,8 @@ mod pieces;
 mod quoted_angles;
 #[path = "native_command_unmodeled_quotes.rs"]
 mod quotes;
+#[path = "native_command_unmodeled_read_names.rs"]
+mod read_names;
 #[path = "native_command_unmodeled_redirections.rs"]
 mod redirections;
 #[path = "native_command_unmodeled_shapes.rs"]
@@ -109,6 +117,8 @@ mod substitution;
 mod substitution_operands;
 #[path = "native_command_unmodeled_version_query.rs"]
 mod version_query;
+#[path = "native_command_unmodeled_wrapped.rs"]
+mod wrapped;
 #[path = "native_command_unmodeled_written.rs"]
 mod written;
 #[path = "native_command_unmodeled_xargs.rs"]
@@ -118,12 +128,15 @@ use fd_exec::{fd_exec_programs, text_outside_fd_exec_arguments};
 use find_exec::{find_exec_programs, text_outside_exec_arguments, EXEC_ACTIONS};
 use link_makers::link_precedes_a_write;
 pub(crate) use link_makers::may_leave_a_link;
-use literal_redirects::{bare_literal_redirects_only, literal_redirects_only};
+use literal_redirects::{
+    bare_literal_redirects_only, literal_redirects_only, one_file_read_before_a_link,
+};
 use operands::text_in_command_positions;
 pub(crate) use prefix::{
     behind_launcher_prefix, launcher_body, prefix_reads_a_program_file, Handover,
 };
 use quoted_angles::plain_after_heredocs;
+pub(crate) use redirections::without_output_redirections;
 use redirections::without_redirections;
 pub(crate) use shapes::python_is_builtin_only;
 use shapes::{data_heredocs, without_lookups, without_plain_awk};
@@ -290,6 +303,9 @@ impl CompiledNativeCommandControls {
             // read from that spelling (see `shell_plain_ansi_c`).
             Err(error) if UNMODELED_ERRORS.contains(&error) => with_plain_ansi_c_words(command)
                 .and_then(|plain| self.unmodeled_floor(&plain, context))
+                // No shape covers the whole text, but each command in it may
+                // have a floor of its own (see `composed`).
+                .or_else(|| self.composed_floor(command, deadline, context, environment))
                 .map(|floor| {
                     // The rules that own the program behind a leading
                     // `nohup` or around a heredoc still apply on top of the
@@ -523,12 +539,20 @@ impl CompiledNativeCommandControls {
                 None if compound::redirected_launch(command, context) => {}
                 // The script a substituted launch runs is read as the same
                 // launch with the argument typed out, so the programs it
-                // names count toward the owners as they do there.
-                None if compound::substituted_launch(command, context) => named.extend(
-                    compound::substituted_launch_sources(command, context)?
-                        .iter()
-                        .flat_map(|source| named_words(source)),
-                ),
+                // names count toward the owners as they do there. A script this
+                // scan does not read is the one a listed launch may name too:
+                // `bash run.sh $rev` reviews it, and so does this.
+                None if compound::substituted_launch(command, context) => {
+                    match compound::substituted_launch_sources(command, context) {
+                        Some(sources) => {
+                            named.extend(sources.iter().flat_map(|source| named_words(source)));
+                        }
+                        None if compound::unread_script_takes_words(command) => {
+                            startup_unproven = true;
+                        }
+                        None => return None,
+                    }
+                }
                 // A script the step right before wrote from a heredoc that
                 // expands nothing runs the body spelled in this text, whose
                 // words `named` already holds. The file was not there to read
@@ -643,6 +667,39 @@ impl CompiledNativeCommandControls {
             }
         }
         Some(floor)
+    }
+
+    /// The strongest floor of every active extension that owns one of
+    /// `named`, and never less than review.
+    fn owners_floor(&self, named: &BTreeSet<String>) -> &'static str {
+        self.candidate_index
+            .extension_indices()
+            .iter()
+            .filter(|&&index| {
+                let compatibility =
+                    compatibility_executables(&self.program.extensions[index].extension_id);
+                self.program
+                    .extension_names(index, compatibility)
+                    .is_none_or(|names| names.is_empty() || !names.is_disjoint(named))
+            })
+            .map(|&index| self.extension_floor(index))
+            .chain(["review"])
+            .max_by_key(|floor| rank(floor))
+            .unwrap_or("review")
+    }
+
+    /// Whether an active extension lists one of `named` as its program.
+    fn owned_program(&self, named: &BTreeSet<String>) -> bool {
+        self.candidate_index
+            .extension_indices()
+            .iter()
+            .any(|&index| {
+                let compatibility =
+                    compatibility_executables(&self.program.extensions[index].extension_id);
+                self.program
+                    .extension_names(index, compatibility)
+                    .is_some_and(|names| !names.is_disjoint(named))
+            })
     }
 
     /// An active extension that is not required lists a program in
@@ -1014,6 +1071,12 @@ fn reviewable_structure(
                 && (heredoc::input_heredoc(&text)
                     || here_string::input_here_string(&text)
                     || literal_redirects_only(&text)
+                    || one_file_read_before_a_link(&command.normalized_text)
+                    // `n="${f##*/}"` keeps its redirect as the uncertainty.
+                    // It is read as the plain `"$f"` it takes its value from,
+                    // which this arm already admits.
+                    || (expansion::expansions_are_inert(&text)
+                        && bare_literal_redirects_only(&text))
                     || data_heredocs(&text).is_some_and(|(shell, _)| plain_after_heredocs(&shell))
                     || heredoc_after_plain_commands(&text))
         }
@@ -2092,6 +2155,10 @@ mod export_redirect_tests;
 mod env_prefix_line_tests;
 
 #[cfg(test)]
+#[path = "native_command_unmodeled_quiet_settings_tests.rs"]
+mod quiet_settings_tests;
+
+#[cfg(test)]
 #[path = "native_command_unmodeled_fd_exec_tests.rs"]
 mod fd_exec_tests;
 
@@ -2177,6 +2244,12 @@ mod derived_binding_tests;
 #[cfg(test)]
 #[path = "native_command_unmodeled_quoted_dollar_tests.rs"]
 mod quoted_dollar_tests;
+
+#[cfg(test)]
+#[path = "native_command_unmodeled_composed_tests.rs"]
+mod composed_tests;
+#[cfg(test)]
+pub(crate) use composed_tests::{REVIEWED_AS_SCRIPTS, REVIEWED_IN_ORDER};
 
 /// `command` with each escape-free ANSI-C word written single-quoted, and
 /// each `${NAME:-$(...)}` written as the substitution it holds (see

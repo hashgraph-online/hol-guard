@@ -304,7 +304,7 @@ fn brace_list(value: &str) -> bool {
         })
 }
 
-fn credential_operand(value: &str, cwd: &Path) -> bool {
+pub(super) fn credential_operand(value: &str, cwd: &Path) -> bool {
     if value.is_empty() || value.starts_with('-') {
         return false;
     }
