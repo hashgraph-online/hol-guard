@@ -180,6 +180,16 @@ def test_windows_sink_run_passes_and_stays_bound_to_this_installation(fixture, t
     assert assess_case(SCENARIO, posix_home)["reason"] == "contained wrapper guard-home binding is malformed"
 
 
+def test_windows_sink_run_without_a_receipt_only_question_is_a_harness_error(fixture, tmp_path):
+    case = _contained(fixture, tmp_path, windows=True, guard_home="{{fixture}}\\guard-home")
+    case["native_routes"]["native_resident"] -= SINK_RECEIPTS
+    case["sink_receipt_routes"] = {}
+    case["sink_receipt_calls"] = {}
+    assessment = assess_case(SCENARIO, case)
+    assert assessment["outcome"] == "harness-error"
+    assert assessment["reason"] == "a bound native sink run has no receipt-only route"
+
+
 def test_windows_sink_under_the_redacted_operator_home_passes(fixture, tmp_path):
     """Guard's Python and the request file live under the home that evidence redaction hides."""
     case = _contained(fixture, tmp_path, windows=True, guard_home="{{fixture}}\\guard-home", operator_home=True)
