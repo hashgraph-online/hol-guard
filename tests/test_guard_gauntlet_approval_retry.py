@@ -61,6 +61,7 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
         *BASH_LIFECYCLE_CASES,
         "approved-retry-environment-dump",
         "approved-retry-script-revision-argument",
+        "approved-retry-quiet-setting-beside-git",
         "approved-retry-script-run-with-shell-options",
         "approved-retry-loop-folder-branch-quiet-errors",
         "approved-retry-uppercase-folder-loop-reads",

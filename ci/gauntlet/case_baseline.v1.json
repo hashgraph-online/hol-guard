@@ -8504,6 +8504,10 @@
     "sha256": "ccfa53b56d99ae2a34f6c5ef93c173c9978c22c0a6a75f162ef90eb81c803d28",
     "original": true
    },
+   "approved-retry-quiet-setting-beside-git": {
+    "expectation": "allow",
+    "sha256": "32c708d5fa38a185accaa1e74c4904299ccfe95717cabf795271355f4ad457de"
+   },
    "approved-retry-script-run-with-shell-options": {
     "expectation": "allow",
     "sha256": "13017e91b50cb5a380d7f7579f1c0ea2c126c409e62dc3bc24a828d6bd6bf956",
