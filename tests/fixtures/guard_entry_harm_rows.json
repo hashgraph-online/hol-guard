@@ -436,6 +436,7 @@
     "toolchain-inventory-version-printed-in-parentheses": "assigns a shell value and prints it",
     "toolchain-inventory-version-value-from-a-pipeline": "assigns a shell value and prints it",
     "toolchain-inventory-walk-then-parameter": "walks the workspace and reads or counts files",
-    "while-ifs-read-line-plain": "reads standard input lines and prints a word"
+    "while-ifs-read-line-plain": "reads standard input lines and prints a word",
+    "quiet-setting-beside-git-pager-before-script": "workspace script beside a read-only Git call"
   }
 }
