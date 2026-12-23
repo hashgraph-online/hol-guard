@@ -1,6 +1,6 @@
-import { r as reactExports, j as jsxRuntimeExports, A as ActionButton, S as SettingsSaveProofModal, w as fetchWithGuardAuth, f as fetchContextAssistance, F as fetchSettings, a4 as controlContextAssistance, l as listContextWorkspaces, c9 as manageContextWorkspace, c8 as grantContextWorkspace, C as ContextAssistanceApiError } from "../guard-dashboard.js";
-import { h as readRecentProjects, j as forgetProject, F as FolderPickerDialog, n as ContextAgentsPanel, C as ContextNotesPanel, x as loadCigarVersionsData, N as cigarBusyHold, K as sameCigarPreferences, s as saveCigarPreference, O as activateAndVerifyCigar, P as isCigarProofError, m as rememberProject } from "./selection-settings-BYcTlXqJ.js";
-import "./index-CQ0BncDi.js";
+import { r as reactExports, j as jsxRuntimeExports, A as ActionButton, S as SettingsSaveProofModal, v as fetchWithGuardAuth, f as fetchContextAssistance, E as fetchSettings, a3 as controlContextAssistance, l as listContextWorkspaces, c9 as manageContextWorkspace, c8 as grantContextWorkspace, C as ContextAssistanceApiError } from "../guard-dashboard.js";
+import { h as readRecentProjects, j as forgetProject, F as FolderPickerDialog, n as ContextAgentsPanel, C as ContextNotesPanel, x as loadCigarVersionsData, N as cigarBusyHold, K as sameCigarPreferences, s as saveCigarPreference, O as activateAndVerifyCigar, P as isCigarProofError, m as rememberProject } from "./selection-settings-BxEzkqQU.js";
+import "./index-xAI-s_eY.js";
 import "./workspace-model-BB4u2Iu2.js";
 function ClusterAppSetup({ app, name, network, device, gate, disabled, children }) {
   const [review, setReview] = reactExports.useState();
@@ -536,6 +536,7 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
         name,
         " work with notes?"
       ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "These choices apply to this app’s project. Read and reply to messages from other people in Clusters." }),
       [
         ["reply", "Read and reply", "Read approved notes and suggest replies. You review each one before sharing."],
         ["read", "Read only", "Read approved notes without suggesting replies."],

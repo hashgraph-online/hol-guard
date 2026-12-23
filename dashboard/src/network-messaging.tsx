@@ -42,7 +42,7 @@ export function NetworkMessaging({ network, recipients, refresh, cloudProfile, s
         body: JSON.stringify({ action, network_id: network,
           ...(action !== "start" && { local, peer }),
           ...((action === "confirm" || action === "finish") && { comparison }),
-          ...(action === "finish" && { receipt: other }) }),
+          ...(action === "finish" && { local_receipt: receipt, receipt: other }) }),
       });
       const data = await response.json();
       if (!response.ok) {

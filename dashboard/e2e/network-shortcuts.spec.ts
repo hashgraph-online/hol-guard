@@ -13,7 +13,7 @@ test("Swarm offers to create or join a first Cluster before adding an agent", as
   swarm.pathname = "/swarm";
   await page.goto(swarm.href);
   await page.getByRole("button", { name: "Add an agent", exact: true }).press("Enter");
-  await expect(page.getByRole("heading", { name: "Who do you want to work with?" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Work together in Clusters" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Join a Cluster", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Create a Cluster", exact: true }).press("Enter");
   await expect(page.getByLabel("Cluster name", { exact: true })).toBeVisible();

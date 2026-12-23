@@ -76,7 +76,7 @@ const enabled = renderToStaticMarkup(
   <NetworkWorkspace alphaEligible={true} enabled onNavigate={() => undefined} />,
 );
 assert(enabled.includes("Your Clusters"), "enabled alpha builds show the Cluster chooser");
-assert(!enabled.includes("Who do you want to work with?"), "wait for membership before showing first-use guidance");
+assert(!enabled.includes("Work together in Clusters"), "wait for membership before showing first-use guidance");
 assert(enabled.includes("Alpha"), "enabled alpha builds label the workspace as Alpha");
 assert(enabled.includes('aria-label="Cluster sections"'), "Cluster tabs expose a screen-reader label");
 assert(!enabled.includes("plaintext"), "the dashboard does not render plaintext Cluster content");
