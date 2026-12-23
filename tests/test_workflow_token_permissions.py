@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import sys
 import textwrap
 from pathlib import Path
 
@@ -424,3 +425,75 @@ def test_workflow_permission_gate_uses_isolated_locked_dependencies_and_both_tes
         "tests/test_privileged_workflow_policy.py",
         "tests/test_workflow_token_permissions.py",
     ]
+
+
+@pytest.mark.parametrize(
+    ("noconftest", "extra"),
+    [
+        (False, ()),
+        (True, ("tests/test_ci_dispatch_concurrency.py",)),
+        (True, ("tests/test_workflow_token_permissions.py",)),
+    ],
+)
+def test_policy_isolation_refuses_other_invocations(noconftest: bool, extra: tuple[str, ...]) -> None:
+    from types import SimpleNamespace
+
+    from tests import workflow_policy_test_isolation as isolation
+
+    config = SimpleNamespace(
+        args=["tests/test_privileged_workflow_policy.py", "tests/test_workflow_token_permissions.py", *extra],
+        getoption=lambda name: noconftest if name == "noconftest" else None,
+    )
+    with pytest.raises(pytest.UsageError, match="precisely both policy test files"):
+        isolation.pytest_configure(config)
+
+
+def test_policy_isolation_enforces_private_home_and_network_fence(tmp_path: Path) -> None:
+    original = tmp_path / "original-home"
+    original.mkdir()
+    environment = os.environ | {
+        "HOME": str(original),
+        "USERPROFILE": str(original),
+        "HOL_GUARD_TEST_HOME_BASE": str(tmp_path / "isolated"),
+        "CODEX_HOME": str(original / "codex"),
+        "HOL_GUARD_TEST_ALLOW_BROWSER_OPEN": "1",
+    }
+    environment.pop("HOL_GUARD_TEST_PRIVATE_HOME", None)
+    script = textwrap.dedent(
+        """
+        import os
+        import socket
+        from pathlib import Path
+        from types import SimpleNamespace
+        from tests import workflow_policy_test_isolation as isolation
+        config = SimpleNamespace(
+            args=["tests/test_privileged_workflow_policy.py", "tests/test_workflow_token_permissions.py"],
+            getoption=lambda name: name == "noconftest",
+            addinivalue_line=lambda *_: None,
+        )
+        isolation.pytest_configure(config)
+        assert Path.home().is_relative_to(Path(os.environ["HOL_GUARD_TEST_HOME_BASE"]))
+        assert "CODEX_HOME" not in os.environ
+        assert os.environ["HOL_GUARD_TEST_DISABLE_BROWSER_OPEN"] == "1"
+        assert "HOL_GUARD_TEST_ALLOW_BROWSER_OPEN" not in os.environ
+        assert os.environ["HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY"] == "1"
+        def forbidden(*args, **kwargs):
+            raise AssertionError("underlying resolver was called")
+        socket.getaddrinfo = forbidden
+        isolation.pytest_sessionstart(None)
+        try:
+            try:
+                socket.getaddrinfo("example.invalid", 80)
+            except ConnectionRefusedError:
+                pass
+            else:
+                raise AssertionError("nonlocal lookup was not refused")
+        finally:
+            isolation.pytest_sessionfinish(None, 0)
+        assert socket.getaddrinfo is forbidden
+        """
+    )
+    completed = subprocess.run(
+        [sys.executable, "-c", script], cwd=ROOT, env=environment, text=True, capture_output=True, check=False
+    )
+    assert completed.returncode == 0, completed.stderr
