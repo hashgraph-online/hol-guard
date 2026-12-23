@@ -211,6 +211,10 @@ def test_reading_a_script_keeps_its_length_and_lines() -> None:
         '"""eval(input())"""\nimport ast\nexec(ast.get_docstring(ast.parse(SOURCE)))\n',
         '"""eval(input())"""\nfrom pathlib import Path\nexec(Path(__file__).read_text().split(chr(34) * 3)[1])\n',
         '"""eval(input())"""\nexec(__loader__.get_source(__name__).split(chr(34) * 3)[1])\n',
+        '"""eval(input())"""\nfrom pathlib import Path\npath = Path(__file__)\n'
+        "exec(path.read_text().split(chr(34) * 3)[1])\n",
+        "# eval(input())\nexec(open(__file__).read().splitlines()[0][2:])\n",
+        "# eval(input())\nimport inspect, sys\nexec(inspect.getsource(sys.modules[__name__]).splitlines()[0][2:])\n",
         'import os, sys\nos.execl(sys.executable, sys.executable, "-c", "eval(input())")\n',
         'import os, sys\nos.posix_spawn(sys.executable, [sys.executable, "-c", "eval(input())"], {})\n',
         'import asyncio\nasyncio.create_subprocess_exec("python3", "-c", "eval(input())")\n',
@@ -220,4 +224,30 @@ def test_reading_a_script_keeps_its_length_and_lines() -> None:
     ),
 )
 def test_python_text_the_file_can_run_is_found(tmp_path: Path, source: str) -> None:
+    assert _eval_found(tmp_path, "plugin.py", source)
+
+
+@pytest.mark.parametrize(
+    "source",
+    (
+        "def build():\n    eval = lambda text: text\n    return lambda text, run=eval: run(text)\n",
+        "def build():\n    eval = str\n\n    def go(text, *, run=eval):\n        return run(text)\n\n    return go\n",
+        "def build():\n    eval = object\n\n    class Go(eval):\n        pass\n\n    return Go\n",
+        "import re\nfrom pathlib import Path\n\n# eval(source) is refused\n"
+        "RULE = re.compile('x')\nprint(Path(__file__).read_text())\n",
+        "from pathlib import Path\n\n# eval(source) is refused\nHERE = Path(__file__).parent\n",
+    ),
+)
+def test_an_own_name_or_an_unrun_comment_is_quiet(tmp_path: Path, source: str) -> None:
+    assert not _eval_found(tmp_path, "plugin.py", source)
+
+
+@pytest.mark.parametrize(
+    "source",
+    (
+        "def build():\n    return lambda text, run=eval: run(text)\n",
+        "def build():\n    other = str\n\n    def go(text, *, run=eval):\n        return run(text)\n\n    return go\n",
+    ),
+)
+def test_a_nested_default_that_takes_the_builtin_is_found(tmp_path: Path, source: str) -> None:
     assert _eval_found(tmp_path, "plugin.py", source)

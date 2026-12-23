@@ -8,7 +8,9 @@ because it was hard to read.
 from __future__ import annotations
 
 import ast
+import io
 import re
+import tokenize
 import warnings
 from typing import NamedTuple
 
@@ -22,6 +24,10 @@ _PYTHON_TEXT_SINK_RE = re.compile(
 _READS_OWN_TEXT_RE = re.compile(
     r"__doc__|getdoc|get_docstring|getsource|get_source|doctest|open\(\s*__file__|__file__\)\s*\.read"
 )
+# A file that finds its own source, reads text and runs text can run its comments.
+_FINDS_OWN_SOURCE_RE = re.compile(r"__file__|getsource|get_source")
+_READS_TEXT_RE = re.compile(r"read|open|getsource|get_source|getline")
+_RUNS_TEXT_RE = re.compile(r"""\bexec\b|(?<!\.)\bcompile\b|builtins\.compile|["']-c["']""")
 # Markup and legacy HTML comments follow other rules than script text.
 _MARKUP_RE = re.compile(r"</|/>|<!--|--!?>")
 _REGEX_AFTER_WORDS = frozenset(
@@ -58,6 +64,29 @@ def _docstrings(tree: ast.AST) -> set[int]:
     return {
         id(node.value) for node in ast.walk(tree) if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant)
     }
+
+
+def _runs_own_source(content: str) -> bool:
+    return all(pattern.search(content) for pattern in (_FINDS_OWN_SOURCE_RE, _READS_TEXT_RE, _RUNS_TEXT_RE))
+
+
+def _comments(content: str) -> list[str]:
+    """The comments of a file, or its whole text where they cannot be told apart."""
+    try:
+        tokens = tuple(tokenize.generate_tokens(io.StringIO(content).readline))
+    except (tokenize.TokenError, SyntaxError):
+        return [content]
+    return [token.string for token in tokens if token.type == tokenize.COMMENT]
+
+
+def _outer_parts(node: ast.AST) -> list[ast.AST]:
+    """The parts of a nested scope that run in the scope around it."""
+    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+        defaults = [item for item in (*node.args.defaults, *node.args.kw_defaults) if item is not None]
+        return [*defaults, *getattr(node, "decorator_list", ())]
+    if isinstance(node, ast.ClassDef):
+        return [*node.bases, *(item.value for item in node.keywords), *node.decorator_list]
+    return []
 
 
 def _eval_names(tree: ast.AST) -> tuple[set[str], set[str]]:
@@ -126,8 +155,8 @@ def _own_eval_names(nodes: tuple[ast.AST, ...], modules: set[str]) -> set[int]:
                 uses.append(node)
             if isinstance(node, (ast.Assign, ast.AnnAssign, ast.NamedExpr)) and _binds_eval(node):
                 builtin |= _builtin_eval(node.value, modules)
-            if not isinstance(node, _OWN_SCOPES):
-                body.extend(ast.iter_child_nodes(node))
+            nested = isinstance(node, _OWN_SCOPES)
+            body.extend(_outer_parts(node) if nested else ast.iter_child_nodes(node))
         if not shared and not builtin and any(isinstance(use.ctx, ast.Store) for use in uses):
             own.update(map(id, uses))
     return own
@@ -165,12 +194,15 @@ def python_dynamic_calls(content: str, eval_text: re.Pattern[str], script_text: 
     direct = any(map(uses_eval, nodes))
     if not _PYTHON_TEXT_SINK_RE.search(content):
         return PythonCalls(direct, False)
-    docstrings = set() if _READS_OWN_TEXT_RE.search(content) else _docstrings(tree)
+    own_source = _runs_own_source(content)
+    docstrings = set() if own_source or _READS_OWN_TEXT_RE.search(content) else _docstrings(tree)
     texts = [
         node.value.decode("latin-1") if isinstance(node.value, bytes) else node.value
         for node in nodes
         if isinstance(node, ast.Constant) and isinstance(node.value, (str, bytes)) and id(node) not in docstrings
     ]
+    if own_source:
+        texts.extend(_comments(content))
     return PythonCalls(direct or any(map(eval_text.search, texts)), any(map(script_text.search, texts)))
 
 
