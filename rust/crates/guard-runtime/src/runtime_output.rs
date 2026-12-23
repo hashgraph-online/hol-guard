@@ -240,6 +240,7 @@ pub(crate) const KNOWN_SUBCOMMANDS: &[&str] = &[
     "self-test",
     "serve",
     "serve-managed",
+    "sqlite-store-fresh-init",
     "supervise-managed",
     "workspace-export-preview",
     "workspace-fix",

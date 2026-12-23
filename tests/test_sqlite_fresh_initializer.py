@@ -205,10 +205,23 @@ def test_fresh_manifest_matches_live_python_schema_and_canonical_seeds(tmp_path,
         staged.executescript(ddl)
         assert staged.execute("pragma foreign_key_check").fetchall() == []
         assert recovery_schema_files(export_recovery_schema(staged)) == packaged
-        # The installed proof compares SQLite's stored DDL, not only its
-        # generator-normalized representation. Keep both comparisons.
+        # The recovery manifest erases whitespace-only lines. Preserve that
+        # manifest, and require precisely the historical blank-line spelling
+        # difference in its raw DDL; the installed fresh-owner proof checks
+        # exact, unnormalized sqlite_schema.sql against the Python reference.
         schema_rows = "select type, name, tbl_name, sql from sqlite_schema where name not like 'sqlite_%' order by name"
-        assert python_store.execute(schema_rows).fetchall() == staged.execute(schema_rows).fetchall()
+        legacy_rows = python_store.execute(schema_rows).fetchall()
+        recovery_rows = staged.execute(schema_rows).fetchall()
+        assert len(legacy_rows) == len(recovery_rows)
+        for legacy, recovery in zip(legacy_rows, recovery_rows, strict=True):
+            if legacy[1] == "native_hook_decision_receipts":
+                assert "\n      \n      recorded_at text not null" in legacy[3]
+                assert (
+                    *legacy[:3],
+                    legacy[3].replace("\n      \n      recorded_at", "\n\n      recorded_at", 1),
+                ) == recovery
+            else:
+                assert legacy == recovery
 
 
 @pytest.mark.parametrize("native_ready", [False, True])

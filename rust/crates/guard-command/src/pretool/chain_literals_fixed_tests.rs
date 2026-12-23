@@ -310,8 +310,8 @@ fn a_literal_setting_is_judged_as_the_text_it_holds() {
             "for f in a; do /bin/rm \"$f\"; done",
         ),
         (
-            "f=src/main.rs; n=$(grep -n main $f | cut -d: -f1); echo $((n))",
-            "n=$(grep -n main src/main.rs | cut -d: -f1); echo $((n))",
+            "f=src/main.rs; n=$(grep -n main $f | cut -d: -f1); kill $((n))",
+            "n=$(grep -n main src/main.rs | cut -d: -f1); kill $((n))",
         ),
     ] {
         let (action, reason) = verdict(named);

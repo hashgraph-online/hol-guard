@@ -1,5 +1,6 @@
 //! Build a fresh standalone database for the quarantine transaction.
 
+use std::borrow::Cow;
 use std::fs::{self, OpenOptions};
 use std::io;
 use std::path::Path;
@@ -8,6 +9,23 @@ use rusqlite::{Connection, OpenFlags};
 
 // Keep the numbered parts in generator order and apply them in one transaction.
 const SCHEMA: &str = include!("../data/sqlite-recovery-schema/include.rs");
+
+// Recovery manifests deliberately normalize whitespace-only lines. A fresh
+// database also has to preserve the historical sqlite_schema.sql spelling
+// that the Python initializer and the schema parity vector pin.
+const HOOK_RECEIPT_BLANK: &str = concat!(
+    "      command_extensions_json text check (command_extensions_json is null or ",
+    "length(command_extensions_json) between 2 and 2048),\n\n",
+    "      recorded_at text not null\n    );",
+);
+
+fn fresh_schema_sql() -> io::Result<String> {
+    if SCHEMA.matches(HOOK_RECEIPT_BLANK).count() != 1 {
+        return Err(io::Error::other("fresh store schema spelling changed"));
+    }
+    let legacy = HOOK_RECEIPT_BLANK.replacen("\n\n", "\n      \n", 1);
+    Ok(SCHEMA.replacen(HOOK_RECEIPT_BLANK, &legacy, 1))
+}
 
 pub(super) fn validate_staging_path(home: &Path, staged: &Path) -> Option<()> {
     let directory = staged.parent()?;
@@ -46,7 +64,12 @@ fn stage_private(path: &Path, wal: bool) -> Result<(), Box<dyn std::error::Error
         OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW,
     )?;
     connection.execute_batch("pragma journal_mode=delete; pragma synchronous=full;")?;
-    connection.execute_batch(SCHEMA)?;
+    let schema = if wal {
+        Cow::Owned(fresh_schema_sql()?)
+    } else {
+        Cow::Borrowed(SCHEMA)
+    };
+    connection.execute_batch(&schema)?;
     if !connection.is_autocommit() {
         return Err(io::Error::other("recovery schema left an open transaction").into());
     }
@@ -55,8 +78,7 @@ fn stage_private(path: &Path, wal: bool) -> Result<(), Box<dyn std::error::Error
         return Err(io::Error::other("recovery schema violates a foreign key").into());
     }
     if wal {
-        let mode: String =
-            connection.query_row("pragma journal_mode=wal", [], |row| row.get(0))?;
+        let mode: String = connection.query_row("pragma journal_mode=wal", [], |row| row.get(0))?;
         if !mode.eq_ignore_ascii_case("wal") {
             return Err(io::Error::other("fresh store could not enable WAL").into());
         }
@@ -131,7 +153,9 @@ pub(super) fn publish_fresh(home: &Path, staged: &Path) -> Result<(), FreshSchem
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => return Err(AlreadyExists),
         Err(_) => return Err(BeforePublication),
     }
-    directory.sync_all().map_err(|_| PublishedDurabilityUnconfirmed)?;
+    directory
+        .sync_all()
+        .map_err(|_| PublishedDurabilityUnconfirmed)?;
     if !sidecars_absent(&target) {
         // Publication may already be visible; never remove it or retry.
         return Err(PublishedDurabilityUnconfirmed);
@@ -189,7 +213,8 @@ mod fresh_tests {
         assert_eq!(fs::read(&orphan).unwrap(), old_wal);
         assert_eq!(
             old_connection
-                .query_row("select value from old_store_sentinel", [], |row| row.get::<_, String>(0))
+                .query_row("select value from old_store_sentinel", [], |row| row
+                    .get::<_, String>(0))
                 .unwrap(),
             "synthetic-old-generation"
         );
@@ -273,21 +298,40 @@ mod fresh_tests {
         publish_fresh(&home, &initial).unwrap();
         let target = home.join("guard.db");
         let db = Connection::open(&target).unwrap();
-        let journal: String = db.query_row("pragma journal_mode", [], |row| row.get(0)).unwrap();
+        let journal: String = db
+            .query_row("pragma journal_mode", [], |row| row.get(0))
+            .unwrap();
         assert_eq!(journal, "wal");
-        let version: i64 = db.query_row(
-            "select version from local_cli_schema_migration where singleton = 1",
-            [],
-            |row| row.get(0),
-        ).unwrap();
+        let version: i64 = db
+            .query_row(
+                "select version from local_cli_schema_migration where singleton = 1",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
         assert_eq!(version, 14);
-        assert!(!db.prepare("pragma foreign_key_check").unwrap().exists([]).unwrap());
-        db.execute_batch("CREATE TABLE private_migration_test_sentinel (value INTEGER);").unwrap();
+        assert!(!db
+            .prepare("pragma foreign_key_check")
+            .unwrap()
+            .exists([])
+            .unwrap());
+        let hook_ddl: String = db
+            .query_row(
+                "select sql from sqlite_schema where name = 'native_hook_decision_receipts'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(hook_ddl.contains("\n      \n      recorded_at text not null"));
+        db.execute_batch("CREATE TABLE private_migration_test_sentinel (value INTEGER);")
+            .unwrap();
         assert_eq!(
             publish_fresh(&home, &prepare("sqlite-recovery-second")),
             Err(FreshSchemaError::AlreadyExists)
         );
-        assert!(db.prepare("select value from private_migration_test_sentinel").is_ok());
+        assert!(db
+            .prepare("select value from private_migration_test_sentinel")
+            .is_ok());
     }
 }
 
@@ -306,12 +350,16 @@ pub(crate) fn fresh_command(bytes: &[u8]) -> Result<serde_json::Value, String> {
         stage: std::path::PathBuf,
     }
 
-    let request: Request = serde_json::from_slice(bytes).map_err(|_| "invalid fresh store request")?;
+    let request: Request =
+        serde_json::from_slice(bytes).map_err(|_| "invalid fresh store request")?;
     let digest = format!("{:x}", Sha256::digest(SCHEMA.as_bytes()));
     if request.schema != "guard-sqlite-store-fresh-init-request.v1"
         || request.schema_sha256 != digest
         || request.request_id.len() != 32
-        || !request.request_id.bytes().all(|byte| byte.is_ascii_hexdigit())
+        || !request
+            .request_id
+            .bytes()
+            .all(|byte| byte.is_ascii_hexdigit())
         || !request.home.is_absolute()
         || !request.stage.is_absolute()
     {

@@ -86,6 +86,31 @@ pub(super) fn substituted_launch_sources(
     })
 }
 
+/// Whether a launch whose script this scan does not read still only hands
+/// that script words, the way `bash run.sh $rev` does.
+///
+/// No expansion may land where a program reads code, as in `trap "$p" EXIT`
+/// or `bash "$p"`. A substitution may not read a file this same command
+/// writes either: that text is not here to be judged.
+pub(super) fn unread_script_takes_words(command: &CanonicalCommandV1) -> bool {
+    let text = &command.normalized_text;
+    let (Some(mut written), Some(copied), Some(bodies), Some(bounded)) = (
+        written_files(text),
+        super::substitution::copied_files(text),
+        super::substitution::substitution_bodies(text),
+        super::substitution::bounded_substitutions(text),
+    ) else {
+        return false;
+    };
+    written.extend(copied);
+    // A glob or an expansion in the body could spell the written file too.
+    let reads_one = |body: &String| {
+        !written.is_empty() && could_expand(body)
+            || written.iter().any(|file| body.contains(&file_name(file)))
+    };
+    !bodies.iter().any(reads_one) && super::substitution::expansions_are_arguments(&bounded.text)
+}
+
 fn launch_models_exactly(text: &str, context: PathContext<'_>) -> bool {
     let bare = without_redirections(text);
     let literal = unquoted_literal(text);
