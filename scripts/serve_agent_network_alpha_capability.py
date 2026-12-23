@@ -7,6 +7,7 @@ import argparse
 import hmac
 import json
 import os
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -28,9 +29,11 @@ _RELEASE_FIELDS = (_REQUEST_FIELDS - {"device_proof_thumbprint"}) | {
     "verified_sha256",
     "revocation_reference",
 }
+_RELEASE_TARGET = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
+_TARGET_FIELD = {"release_target"}
 
 
-def release_inventory(path: Path) -> dict[tuple[str, str, str], dict[str, str]]:
+def release_inventory(path: Path) -> dict[tuple[str, str, str, str | None], dict[str, str]]:
     records = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(records, list) or not records:
         raise ValueError("signer needs at least one approved release")
@@ -39,12 +42,15 @@ def release_inventory(path: Path) -> dict[tuple[str, str, str], dict[str, str]]:
     for record in records:
         if (
             not isinstance(record, dict)
-            or record.keys() != _RELEASE_FIELDS
+            or record.keys() - _TARGET_FIELD != _RELEASE_FIELDS
             or not all(isinstance(value, str) for value in record.values())
         ):
             raise ValueError("invalid release inventory record")
         version, build, family = (record[key] for key in ("package_version", "build_identity", "artifact_family"))
-        key = (version, build, family)
+        target = record.get("release_target")
+        if target is not None and not _RELEASE_TARGET.fullmatch(target):
+            raise ValueError("invalid alpha release target")
+        key = (version, build, family, target)
         if family not in ARTIFACT_MANIFEST_PATHS or not eligible(version, build) or key in inventory:
             raise ValueError("invalid or duplicate alpha release identity")
         artifact = Path(record["artifact"])
@@ -58,6 +64,7 @@ def release_inventory(path: Path) -> dict[tuple[str, str, str], dict[str, str]]:
                 verified_sha256=record["verified_sha256"],
             ),
             artifact_family=family,
+            release_target=target,
         )
         inventory[key] = record
     return inventory
@@ -91,13 +98,17 @@ def create_app() -> Starlette:
             return respond({"error": "invalid_release_request"}, 400)
         if (
             not isinstance(payload, dict)
-            or payload.keys() != _REQUEST_FIELDS
+            or payload.keys() - _TARGET_FIELD != _REQUEST_FIELDS
             or not all(isinstance(value, str) for value in payload.values())
         ):
             return respond({"error": "invalid_release_request"}, 400)
 
         version, build, family = (payload[key] for key in ("package_version", "build_identity", "artifact_family"))
-        selected = inventory.get((version, build, family))
+        target = payload.get("release_target")
+        if target is not None and not _RELEASE_TARGET.fullmatch(target):
+            return respond({"error": "invalid_release_request"}, 400)
+        # A targetless request can select only a deliberately targetless record.
+        selected = inventory.get((version, build, family, target))
         if selected is None:
             return respond({"error": "release_not_approved"}, 404)
         args = argparse.Namespace(
