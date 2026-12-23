@@ -24,7 +24,7 @@ def test_windows_runtime_cache_miss_still_builds_the_exact_release_binary() -> N
     # Installer integrity errors fail closed; only post-install readiness can fall back.
     assert not cache.get("continue-on-error", False)
     assert rust["with"] == {"normalize-toolchains": "true"}
-    assert build["if"] == miss
+    assert build["if"] == f"{miss} && env.HOL_GUARD_CI_FAST_NATIVE != 'true'"
     assert cache["uses"] == "mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba"
     assert cache["with"]["version"] == "v0.18.0"
     assert not any(step.get("continue-on-error", False) for step in (cache, build, upload))
@@ -100,7 +100,9 @@ def test_split_windows_tests_keep_all_calls_and_the_trusted_cache_fallback() -> 
     run = next(step for step in steps if step.get("name") == "Run the Windows native tests")
     assert steps.index(cache) < steps.index(route) < steps.index(ready) < steps.index(build) < steps.index(run)
     miss = "steps.executables.outputs.cache-hit != 'true'"
-    assert cache["if"] == route["if"] == ready["if"] == build["if"] == miss
+    assert build["if"] == miss
+    optimized = f"{miss} && env.HOL_GUARD_CI_FAST_NATIVE != 'true'"
+    assert cache["if"] == route["if"] == ready["if"] == optimized
     assert not any(step.get("continue-on-error", False) for step in (cache, route, ready, build, run))
     runtime_route = next(step for step in _steps() if step.get("name") == route["name"])
     assert route["env"]["SCCACHE_MODE"] == runtime_route["env"]["SCCACHE_MODE"]
