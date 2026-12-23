@@ -1479,14 +1479,18 @@ fn evaluate_envelope(
                 NativePromptRiskClassV1::SensitiveMaterial
             });
         }
-        if signals.exfil_intent {
+        // A prompt no detector classed is sent for its everyday verbs, and the
+        // tool call that carries one out is reviewed there.
+        let unclassed = result.reason_code == "native_prompt_review";
+        let verbs = signals.ordinary_verbs;
+        if signals.exfil_intent || (unclassed && verbs.outbound) {
             classes.push(NativePromptRiskClassV1::ExfilIntent);
         }
-        if signals.destructive_intent {
+        if signals.destructive_intent || (unclassed && verbs.destructive) {
             classes.push(NativePromptRiskClassV1::DestructiveIntent);
         }
         if signals.subprocess_intent
-            || (signals.transfer_tool_named && result.reason_code == "native_prompt_review")
+            || (unclassed && (signals.transfer_tool_named || verbs.follow_up))
         {
             classes.push(NativePromptRiskClassV1::SubprocessIntent);
         }
