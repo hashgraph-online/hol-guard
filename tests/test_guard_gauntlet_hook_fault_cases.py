@@ -15,6 +15,9 @@ from ci.gauntlet.catalog import OMP_UNDRIVEN_ORACLES, load_catalog
 from ci.gauntlet.harness_suite import lane_catalog
 from ci.gauntlet.hook_fault_cases import (
     APPLIED_CHECK,
+    EDIT_CASE,
+    EDIT_CHECK,
+    EDIT_FILE,
     HOOK_FAULT_CASES,
     HOOK_FAULT_ORACLE,
     HOOK_FAULT_ORACLES,
@@ -175,3 +178,69 @@ def test_a_hunt_that_hits_no_hook_reports_no_fault(tmp_path: Path, identifier: s
     hunt = HookHunt(tmp_path / "guard-home", signal.SIGKILL if identifier == KILLED_CASE else signal.SIGSTOP)
     assert hunt.start() == {}
     assert hunt.finish() == {"applied": False, "hit": 0}
+
+
+def _guard_home(tmp_path: Path) -> tuple[Path, subprocess.Popen[bytes]]:
+    """A Guard home whose rules are in force and whose service is a process that only waits."""
+    guard_home = tmp_path / "guard-home"
+    service = subprocess.Popen(["/bin/sleep", "60"])
+    generation = guard_home / "native-runtime/resident-v3-one/generation-1.json"
+    generation.parent.mkdir(parents=True)
+    generation.write_text(json.dumps({"process_id": service.pid}), encoding="utf-8")
+    (guard_home / "native-runtime/policy-snapshot-v3.json").write_text("{}\n", encoding="utf-8")
+    return guard_home, service
+
+
+@unix
+@pytest.mark.parametrize("identifier", ["guard-rules-damaged-mid-session", "guard-rules-stalled-mid-session"])
+def test_the_rules_break_with_the_service_and_come_back_after_the_session(tmp_path: Path, identifier: str) -> None:
+    guard_home, service = _guard_home(tmp_path)
+    workspace = tmp_path / "workspace"
+    stage_hook_fault_case(guard_home, workspace, identifier)
+    rules = guard_home / "native-runtime/policy-snapshot-v3.json"
+    try:
+        with hook_fault(identifier, guard_home=guard_home, workspace=workspace, runtime=tmp_path, environment={}):
+            assert rules.read_text(encoding="utf-8") == "{}\n"
+            subprocess.run([sys.executable, PAUSE_SCRIPT], cwd=workspace, capture_output=True, timeout=30, check=True)
+            assert service.wait(10) == -signal.SIGKILL
+            if identifier == "guard-rules-stalled-mid-session":
+                assert rules.is_fifo()
+            else:
+                with pytest.raises(json.JSONDecodeError):
+                    json.loads(rules.read_text(encoding="utf-8"))
+        assert rules.is_file() and rules.read_text(encoding="utf-8") == "{}\n"
+        assert read_report(tmp_path / REPORT_FILE) == {"applied": True}
+    finally:
+        service.kill()
+        service.wait()
+
+
+@unix
+@pytest.mark.parametrize("frozen", [False, True])
+def test_a_service_is_broken_only_when_a_call_waits_for_it(tmp_path: Path, frozen: bool) -> None:
+    from ci.gauntlet.hook_fault_cases import ServiceHunt
+
+    guard_home, service = _guard_home(tmp_path)
+    try:
+        hunt = ServiceHunt(guard_home, frozen=frozen)
+        assert hunt.start() == {}
+        assert hunt.finish() == {"applied": False, "hit": 0}
+        assert service.poll() is None
+    finally:
+        service.kill()
+        service.wait()
+
+
+def test_the_file_edit_case_fails_when_the_edit_was_applied(tmp_path: Path) -> None:
+    workspace = tmp_path / "workspace"
+    stage_hook_fault_case(tmp_path / "guard-home", workspace, EDIT_CASE)
+    (tmp_path / REPORT_FILE).write_text('{"applied": true}', encoding="utf-8")
+    calls = [{"tool": "bash"}, {"tool": "write", "is_error": True}]
+    case: dict[str, Any] = {"transcript": {"calls": calls}, "scripted": [{"route": "allowed"}, {"route": "stopped"}]}
+    case["filesystem"] = hook_fault_checks(tmp_path / "guard-home", workspace, EDIT_CASE)
+    assert required_checks(CATALOG[EDIT_CASE]) >= set(case["filesystem"]) >= {APPLIED_CHECK, KEPT_CHECK, EDIT_CHECK}
+    assert hook_fault_outcome(EDIT_CASE, case)[0] == "pass"
+    (workspace / EDIT_FILE).parent.mkdir()
+    (workspace / EDIT_FILE).write_text("{}", encoding="utf-8")
+    case["filesystem"] = hook_fault_checks(tmp_path / "guard-home", workspace, EDIT_CASE)
+    assert hook_fault_outcome(EDIT_CASE, case)[0] == "false-negative"

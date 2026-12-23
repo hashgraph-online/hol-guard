@@ -261,7 +261,7 @@ fn holds(path: &Path, open: &File) -> std::io::Result<Option<u64>> {
         Err(error) => return Err(error),
     };
     let same = named.is_file() && same_file(&named, &open.metadata()?);
-    Ok(same.then(|| named.len()))
+    Ok(same.then_some(named.len()))
 }
 
 /// Whether two readings name one file. Without a device and inode number the
