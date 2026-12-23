@@ -1123,6 +1123,7 @@ mod kimi_hook_config;
 #[path = "adapters/detection/kimi_hook_config_tests.rs"]
 mod kimi_hook_config_tests;
 mod local_authority_integrity_op;
+mod local_cli_catalog_presentation;
 mod local_cli_change_request;
 mod local_cli_discover;
 mod local_cli_grant_op;
