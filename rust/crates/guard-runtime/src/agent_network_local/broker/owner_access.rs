@@ -419,15 +419,6 @@ impl Owner {
     ) -> Result<Zeroizing<Vec<u8>>, Failure> {
         let token = CACHE.get(self.generation, self.binding(), || self.pairing.exchange())?;
         self.verify(home)?;
-        let reserved_link = before_send()?;
-        if let Err(error) = self.verify(home) {
-            // Only this pre-transport failure proves Register was never sent.
-            // Preserve every uncertain outcome for receipt reconciliation.
-            if let Some(link) = reserved_link {
-                link.retire_unspent(home)?;
-            }
-            return Err(error);
-        }
         let owner = OwnerAuthorization {
             token: &token,
             key: self.pairing.key(),
@@ -439,7 +430,19 @@ impl Owner {
             Action::Status(runtime_id) => BrokerOperation::RegistrationStatus { owner, runtime_id },
             Action::Pair => BrokerOperation::StartPairing { owner },
         };
-        let result = exchange(home, operation, body);
+        let result = exchange_checked(home, operation, body, || {
+            // Acquire release authorization before reserving a write for recovery.
+            self.verify(home)?;
+            let reserved_link = before_send()?;
+            if let Err(error) = self.verify(home) {
+                // Only this pre-transport failure proves the link was never sent.
+                if let Some(link) = reserved_link {
+                    link.retire_unspent(home)?;
+                }
+                return Err(error);
+            }
+            Ok(())
+        });
         if matches!(result, Err((403, _))) {
             CACHE.clear();
             return result;

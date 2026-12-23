@@ -78,6 +78,15 @@ fn exchange(
     operation: BrokerOperation<'_>,
     body: &Value,
 ) -> Result<Zeroizing<Vec<u8>>, (u16, Value)> {
+    exchange_checked(home, operation, body, || Ok(()))
+}
+
+fn exchange_checked(
+    home: &Path,
+    operation: BrokerOperation<'_>,
+    body: &Value,
+    before_send: impl FnOnce() -> Result<(), (u16, Value)>,
+) -> Result<Zeroizing<Vec<u8>>, (u16, Value)> {
     let generation = owner_access::generation(home)?;
     let (assertion, relay_binding) = match operation {
         BrokerOperation::MembershipInbox { .. }
@@ -97,6 +106,7 @@ fn exchange(
     gate(home)?;
     let encoded = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(assertion.to_string());
     let body = Zeroizing::new(body.to_string());
+    before_send()?;
     let response = brokered(|| {
         // The in-process egress scope replays the recorded answer without a
         // second network call. It enforces the managed network policy.
