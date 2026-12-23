@@ -62,6 +62,7 @@ def test_only_trusted_main_pushes_write_windows_compiler_cache() -> None:
     assert "hashFiles('rust/**', 'integrations/cigar/**', 'contributions/**', 'contracts/**', 'spec/**'" in key
     assert "env.CARGO_PROFILE_RELEASE_LTO" in key
     assert "env.CARGO_PROFILE_RELEASE_CODEGEN_UNITS" in key
+    assert key.endswith("'!rust/target/**') }}")
 
 
 def test_windows_test_compilation_uses_the_cache_on_release_hits_and_misses() -> None:
