@@ -99,24 +99,25 @@ process.memoryUsage = memoryUsage;
 const files = require('node:fs').promises;
 const cacheFolder = /[\\/]node_modules[\\/]\.vite([\\/]vitest)?([\\/][0-9a-f]{32,40})?$/;
 const cacheFile = /^(.*)[\\/]results\.json$/;
-function dropRefusedSave(name, saves, codes) {
+function dropRefusedSave(name, saves) {
   const original = files[name];
   files[name] = async function(target, ...rest) {
     try {
       return await original.call(this, target, ...rest);
     } catch (error) {
-      if (typeof target === 'string' && saves(target) && error && codes.includes(error.code)) return undefined;
+      if (typeof target === 'string' && saves(target) && error && refusals.includes(error.code)) return undefined;
       throw error;
     }
   };
 }
-const refusals = ['EROFS', 'EACCES', 'EPERM'];
-dropRefusedSave('mkdir', (target) => cacheFolder.test(target), refusals);
-// With its folder missing, the save itself fails with ENOENT.
+// A refused recursive mkdir answers ENOENT when nothing is there yet, and so
+// does the save that then finds its folder missing.
+const refusals = ['EROFS', 'EACCES', 'EPERM', 'ENOENT'];
+dropRefusedSave('mkdir', (target) => cacheFolder.test(target));
 dropRefusedSave('writeFile', (target) => {
   const file = cacheFile.exec(target);
   return file !== null && cacheFolder.test(file[1]);
-}, [...refusals, 'ENOENT']);
+});
 require('node:module').syncBuiltinESMExports();
 "#;
 

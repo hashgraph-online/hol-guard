@@ -201,6 +201,7 @@ fn a_refused_save_of_the_results_cache_does_not_fail_the_run() {
     ];
     for (folder, file) in [
         ("EROFS", "ENOENT"),
+        ("ENOENT", "ENOENT"),
         ("EACCES", "EACCES"),
         ("EPERM", "EPERM"),
     ] {
