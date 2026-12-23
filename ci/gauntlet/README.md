@@ -202,8 +202,8 @@ PATH=/tmp/scripted-venv/bin:$PATH PYTHONPATH=$PWD \
 shards are disjoint and together cover the selection.
 
 Each ordinary-work case also runs a second time on the host with every hook off, in a fresh fixture, as its
-host twin. A protection case never gets a host twin, because its commands are harmful by design. The
-`corpus` block of `summary.json` compares each scripted command with its twin:
+host twin. A protection case never gets a host twin, because its commands are harmful by design. A twin has no Guard hook, so it is not judged: a finished one reports `host-reference` (ran without Guard, exit status recorded) and one that did not finish stays `harness-error`. A command the host shell could not start (exit 126 or 127) is `host-not-started`, never `same`.
+The `corpus` block of `summary.json` compares each scripted command with its twin:
 
 - `same`: both runs left the same exit status and output digest, with the fixture root folded to a
   placeholder.
@@ -212,6 +212,7 @@ host twin. A protection case never gets a host twin, because its commands are ha
 - `exit-differs`: the two runs left different exit statuses in some other way.
 - `output-differs`: the exit statuses matched but the output digests did not.
 - `stopped`: Guard did not let the command run.
+- `host-missing` / `host-not-started`: the twin left no result for the command, or could not start it.
 
 `box_failed_rate` is box-failed commands over contained commands. `box_entry_overhead` gives the p50 and p95
 of the time a contained command took beyond its host twin, over the contained commands that behaved the
@@ -233,9 +234,10 @@ profiles do not run there yet, that the runner lacks some tools the cases call, 
 and review answers differ from macOS. Each entry leaves the list when its fix lands. An entry
 with `"may_pass": true` covers ordinary work whose box preparation runs out of its time budget on a slow
 runner: it may pass or leave its task unfinished, and any other result fails. A protection case cannot
-carry the marker. The `gauntlet-scripted` CI job runs the gate on Linux with bubblewrap in six shards, against the
+carry the marker. The `gauntlet-scripted` CI job runs the gate on Linux with bubblewrap in twelve shards, against the
 pull request's sealed wheel. The `macos-scripted-gauntlet` job in the nightly native workflow runs
-it on macOS with Seatbelt, in eight shards, against that night's sealed arm64 wheel. Both jobs upload
+it on macOS with Seatbelt, in eight shards, against that night's sealed arm64 wheel. The release pull request
+runs it on macOS too, in 24 shards, from `gauntlet-full-task-runtime.yml`; other pull requests do not. All of them upload
 each shard's `summary.json`, which names cases, outcomes and digests only.
 
 `gauntlet-scripted` and `gauntlet-box-overhead` run only on this repository's release pull request, where
@@ -273,6 +275,9 @@ pending cell that has cases now fails until its entry is removed.
 The live matrix covers omp, with Pi and Claude Code behind `--harness`. Still missing live: a zcode adapter,
 claude-code and codex payload-shape lanes that are merge-qualifying, and the `rendered_fields` proof for
 every non-omp lane.
+
+Only the omp lane lets the native runtime answer hooks itself, as it does under an installed daemon. The
+claude-code and codex judges read what the hook worker saw, so those lanes keep every hook on the worker.
 
 ## Install the test inputs
 

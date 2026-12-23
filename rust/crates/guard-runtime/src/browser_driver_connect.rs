@@ -28,7 +28,7 @@ mod protocol;
 #[path = "browser_driver_connect_tests.rs"]
 mod tests;
 #[path = "browser_driver_connect_write.rs"]
-mod write;
+pub(crate) mod write;
 
 #[path = "browser_driver_launch.rs"]
 mod launch;

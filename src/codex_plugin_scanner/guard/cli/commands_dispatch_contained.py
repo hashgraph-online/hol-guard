@@ -8,6 +8,7 @@ backs the exact call.
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 import time
 from contextlib import suppress
@@ -51,6 +52,19 @@ def _run_guard_pytest_contained_command(
 # The answer then fell back to review and the run refused a call the hook had
 # admitted. The bound stays under the native runtime's nine-second ceiling.
 CONTAINED_SINK_AUTHORITY_SECONDS = 8.0
+
+# On Windows only one process at a time holds the acknowledgement the resident
+# answers under. A sink that found it missing used to publish one of its own at
+# once, which withdrew the daemon's and sent every other sandboxed command and
+# its result check down the same path. The daemon restores its own within a few
+# seconds, so the sink asks again for that long first.
+_WINDOWS_LANE_WAIT_SECONDS = 6.0
+
+
+def _lane_wait_seconds(guard_home: Path) -> float:
+    """How long to wait for a running daemon to reopen the direct lane."""
+    daemon_started = os.name == "nt" and (guard_home / "daemon-state.json").is_file()
+    return _WINDOWS_LANE_WAIT_SECONDS if daemon_started else 0.0
 
 
 def _run_guard_execute_contained_test_command(
@@ -111,6 +125,7 @@ def _run_guard_execute_contained_test_command(
                 store=store,
                 deadline=deadline,
                 trace=diagnosis,
+                lane_wait_seconds=_lane_wait_seconds(guard_home),
             )
         # Codes and a time only: what a failure record carries to say why the
         # resident did not answer.

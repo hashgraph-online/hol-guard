@@ -1,8 +1,54 @@
 import { Buffer } from "node:buffer";
+import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { openEnabledNetworks } from "./network-settings-fixture";
 import { openNetwork } from "./network-enrollment-fixtures";
 import { defaultSettingsPayload } from "./fixture-states";
+
+test("an app project alone cannot send, and choosing a sending project keeps the draft private", async ({ page }) => {
+  await openEnabledNetworks(page);
+  await page.setViewportSize({ width: 375, height: 812 });
+  const workspace = "/projects/Design";
+  const ready = JSON.parse(readFileSync(new URL("../src/context-assistance/fixtures/intent-state.json", import.meta.url), "utf8")).native_test.ready_observation;
+  await page.route("**/v1/context-assistance", route => route.fulfill({ json: ready }));
+  await page.route("**/v1/context-assistance/folders", route => route.fulfill({ json: {
+    schema: "guard-context-folders.v1", path: workspace, home: "/projects", parent: "/projects", name: "Design",
+    separator: "/", project: true, places: [], roots: [], entries: [], truncated: false,
+  } }));
+  await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
+    enabled: true, networks: 1, local_networks: [{ network_id: "alpha", display_name: "Design", mls_epoch: 1,
+      context_recipients: [{ key_id: "peer", uaid: "uaid:aid:design" }] }],
+  } }));
+  await page.route("**/v1/agent-network/context/proposals", route => route.fulfill({ json: { items: [] } }));
+  const scope = { workspace, app: "dashboard", scope_id: "send", sources: [], policy_revision: "f".repeat(64),
+    network_context_admission: false, revoked: false, retained_contexts: 0 };
+  const grants: unknown[] = [];
+  const sends: string[] = [];
+  page.on("request", r => { if (/\/(encrypt|hooks\/effect)$/.test(r.url())) sends.push(r.url()); });
+  await page.route("**/v1/context-assistance/workspace*", route => {
+    const input = route.request().postDataJSON().input;
+    if (input.action !== "list") grants.push(input);
+    const scopes = [{ ...scope, app: "grok", scope_id: "read" }, ...(grants.length ? [scope] : [])];
+    return route.fulfill({ json: { schema: "guard-cigar-workspace-result.v1", data_role: true,
+      result: input.action === "list" ? { scopes } : scope } });
+  });
+  await page.getByText("Browse Clusters", { exact: true }).click();
+  await page.getByRole("list", { name: "Local Clusters" }).getByRole("button", { name: "Design" }).click();
+  await page.getByRole("navigation", { name: "Cluster sections" }).getByRole("button", { name: "Context" }).click();
+  const note = page.getByRole("textbox", { name: /^Context/ });
+  await note.fill("Private draft");
+  await page.getByRole("combobox", { name: "Recipient" }).selectOption("peer");
+  await expect(page.getByRole("option", { name: workspace })).toHaveCount(0);
+  await page.getByRole("button", { name: "Choose a folder for sending" }).press("Enter");
+  await page.getByRole("button", { name: "Use this folder" }).click();
+  await expect(page.getByLabel("Let it read shared notes you approved")).toHaveCount(0);
+  expect(grants).toEqual([]);
+  await page.getByRole("button", { name: "Use folder for sending" }).press("Enter");
+  await expect(page.getByRole("combobox", { name: "CIGAR project" })).toHaveValue("send");
+  await expect(note).toHaveValue("Private draft");
+  expect(grants).toEqual([{ action: "grant", workspace, app: "dashboard", sources: [] }]);
+  expect(sends).toEqual([]);
+});
 
 test("work requests send only bounded terms through the approved context hook", async ({ page }) => {
   await openEnabledNetworks(page);

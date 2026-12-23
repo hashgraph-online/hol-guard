@@ -319,11 +319,15 @@ impl LocalMlsGroup {
         self.fork_paused
     }
 
+    pub(crate) fn membership_removed(&self) -> bool {
+        !self.group.is_active()
+    }
+
     pub(crate) fn require_active(&self) -> Result<(), String> {
         if self.fork_paused {
             return Err("MLS group is fork-paused".to_string());
         }
-        if !self.group.is_active() {
+        if self.membership_removed() {
             return Err("MLS membership is inactive".to_string());
         }
         Ok(())

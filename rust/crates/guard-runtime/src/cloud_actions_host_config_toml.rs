@@ -2,7 +2,7 @@
 
 use serde_json::Value;
 
-use super::{Fields, Tool, EDIT_ERROR, SERVER_NAME};
+use super::{Fields, Tool, EDIT_ERROR};
 
 pub(super) fn toml_edit_entry(
     tool: &Tool,
@@ -82,6 +82,7 @@ fn root_servers_is_inline(document: &toml_edit::DocumentMut, tool: &Tool) -> boo
 pub(super) fn toml_remove_entry(
     tool: &Tool,
     text: &str,
+    name: &str,
     drop_empty_table: bool,
 ) -> Result<String, String> {
     let edit_error = || EDIT_ERROR.to_owned();
@@ -91,7 +92,7 @@ pub(super) fn toml_remove_entry(
         .get_mut(tool.table)
         .and_then(toml_edit::Item::as_table_like_mut)
         .ok_or_else(edit_error)?;
-    servers.remove(SERVER_NAME).ok_or_else(edit_error)?;
+    servers.remove(name).ok_or_else(edit_error)?;
     if servers.is_empty() && drop_empty_table {
         root.remove(tool.table);
     }
