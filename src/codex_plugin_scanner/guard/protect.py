@@ -396,20 +396,22 @@ def evaluate_protect_request(
 
 
 def _shim_harness() -> str | None:
-    """The harness whose broker holds a shim fetch takes: the signed parent, else its markers.
+    """The harness whose broker holds a shim fetch takes: the signed parent, its markers, else the process tree.
 
     A hold only raises the shim's answer, so a marker any process can set can
-    add a review but never remove one.
+    add a review but never remove one. A harness's own session hook carries no
+    marker, and a source install's shim runs in an interpreter that ends the
+    signed walk, so the nearest harness by program name is the last resort.
     """
     from .native_runner_authority import NativeRunnerAuthorityError
-    from .runtime.harness_attribution import resolve_environment_harness
+    from .runtime.harness_attribution import resolve_environment_harness, resolve_parent_process_harness
     from .runtime.package_protect_projection import signed_package_harness
 
     signed = signed_package_harness()
     if signed is not None:
         return signed
     try:
-        return resolve_environment_harness()
+        return resolve_environment_harness() or resolve_parent_process_harness()
     except NativeRunnerAuthorityError:
         return None
 

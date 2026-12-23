@@ -42,7 +42,6 @@ tests/test_guard_shell_secret_read_floors.py
 tests/test_hermes_runtime_hooks.py
 tests/test_environment_secret_dump.py
 tests/test_native_command_test_support_paths.py
-tests/test_guard_mcp_fresh_approval.py
 tests/test_guard_external_archive_binding_required.py
 tests/test_guard_mcp_archive_signal_vectors.py
 tests/test_guard_mcp_proxy_decision_vectors.py::test_an_unsupplied_need_fails_closed

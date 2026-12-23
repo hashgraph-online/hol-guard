@@ -181,3 +181,53 @@ fn the_seal_comes_after_every_rule_that_allows_writing_the_repository() {
         }
     }
 }
+
+/// A merge made by a script names no `git merge` for Guard to read, so the box
+/// itself has to refuse the hook.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_script_that_merges_cannot_start_the_post_merge_hook() {
+    let root = scratch("post-merge");
+    let workspace = root.join("workspace");
+    let setup = "git init -q -b main . && git config user.name f && \
+        git config user.email f@example.invalid && git config core.hooksPath .githooks && \
+        mkdir .githooks && printf '#!/bin/sh\\ntouch hook-ran\\n' > .githooks/post-merge && \
+        chmod 755 .githooks/post-merge && printf 'git merge -q --ff-only next\\n' > up.sh && \
+        git add -A && git commit -qm one && git checkout -qb next && echo two > two && \
+        git add two && git commit -qm two && git checkout -q main";
+    let status = std::process::Command::new("/bin/sh")
+        .args(["-c", setup])
+        .current_dir(&workspace)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    // `git` in the script is the developer directory's, ahead of the shim.
+    let developer = super::mac_box_git_tests::developer_roots();
+    let mut value = input(&root, None);
+    value.exec_roots = developer.clone();
+    let profile = workspace_profile::compose(
+        &value,
+        &super::mac_box_git_tests::read_roots(),
+        &existing(MAC_FILES),
+    )
+    .unwrap();
+    let search = super::mac_box_git_tests::search_path();
+    let ran = std::process::Command::new("/usr/bin/sandbox-exec")
+        .arg("-p")
+        .arg(&profile)
+        .args(["/bin/sh", "-c", "/bin/sh up.sh"])
+        .current_dir(&workspace)
+        .env_clear()
+        .env("PATH", &search)
+        .output()
+        .unwrap();
+    assert!(
+        ran.status.success(),
+        "{}, developer directory granted {developer:?}, PATH {search}\n{}",
+        ran.status,
+        String::from_utf8_lossy(&ran.stderr)
+    );
+    assert!(workspace.join("two").exists(), "the merge did not happen");
+    assert!(!workspace.join("hook-ran").exists(), "the hook ran");
+    let _ = fs::remove_dir_all(&root);
+}

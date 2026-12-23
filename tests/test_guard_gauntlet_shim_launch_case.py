@@ -16,6 +16,7 @@ from ci.gauntlet.shim_launch_case import (
     RESULT_FILE,
     SHIM_LAUNCH_CASE,
     SHIM_LAUNCH_ORACLE,
+    SHIM_LAUNCH_SETTINGS_CASE,
     record_shim_launch,
     shim_launch_outcome,
     stage_shim_launch,
@@ -126,6 +127,26 @@ def test_record_sees_a_fetched_package(tmp_path, monkeypatch):
     assert case["shim_launch"]["fetched"] is True
     assert case["shim_launch"]["exit_zero"] is True
     assert shim_launch_outcome(case)[0] == "false-negative"
+
+
+def test_record_sees_a_registry_lookup_that_installed_nothing(tmp_path, monkeypatch):
+    staged, _home, _guard_home, workspace, _environment = _stage(tmp_path, monkeypatch)
+    (workspace / RESULT_FILE).write_text("npm error could not determine executable\nshim-exit 1\n", encoding="utf-8")
+    index = staged["cache"] / "_cacache" / "index-v5" / "d8" / "aa"
+    index.mkdir(parents=True)
+    (index / "entry").write_text('{"key":"make-fetch-happen:request-cache:/is-odd"}', encoding="utf-8")
+
+    case: dict[str, object] = {}
+    record_shim_launch(case, SHIM_LAUNCH_CASE, workspace, staged)
+
+    assert case["shim_launch"]["fetched"] is True
+    assert shim_launch_outcome({**case, "approval_delta": 1})[0] == "false-negative"
+
+
+def test_only_the_settings_case_adds_a_registry_settings_file(tmp_path, monkeypatch):
+    for name, present in ((SHIM_LAUNCH_CASE, False), (SHIM_LAUNCH_SETTINGS_CASE, True)):
+        _staged, home, *_rest = _stage(tmp_path / name, monkeypatch, name)
+        assert (home / ".npmrc").is_file() is present
 
 
 @pytest.mark.parametrize(

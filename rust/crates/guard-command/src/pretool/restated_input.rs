@@ -45,15 +45,30 @@ pub(super) fn rejudge(
     let Some(piped) = here_strings_piped(&command) else {
         return raw;
     };
-    let judged = judge(&super::payload_with_command(payload, &command, &piped));
-    if judged.minimum_action == "sandbox-required"
-        && !super::chain_literals::launch::launches_as_judged(&judged, &command, context)
-    {
+    let mut restated = super::payload_with_command(payload, &command, &piped);
+    let unlaunchable = |judged: &PreToolResultV1| {
+        judged.minimum_action == "sandbox-required"
+            && !super::chain_literals::launch::launches_as_judged(judged, &command, context)
+    };
+    let judged = judge(&restated);
+    if !unlaunchable(&judged) {
+        return judged;
+    }
+    // Contained entry boxes work that is otherwise reviewed. With no box to
+    // run the original text, the answer is the one given without entry.
+    if let Some(fields) = restated.as_object_mut() {
+        fields.insert(
+            crate::contained_entry::UNREACHABLE_FIELD.into(),
+            true.into(),
+        );
+    }
+    let without_entry = judge(&restated);
+    if unlaunchable(&without_entry) {
         // The original text cannot run under the required containment.
         // Preserve its refusal rather than offering uncontained approval.
         return raw;
     }
-    judged
+    without_entry
 }
 
 /// `text` with each here-string that feeds a value to one of [`READERS`]
