@@ -22,6 +22,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use guard_command::browser_cli_driver::cli_browser_call;
 use guard_contracts::BrowserProfileModeV1;
 use rusqlite::Connection;
 use serde_json::{Map, Value};
@@ -168,7 +169,9 @@ fn scope(
     payload: &Map<String, Value>,
     intent: &Value,
 ) -> Option<(String, String, BrowserProfileModeV1)> {
-    if harness != HARNESS {
+    // A command-line driver keeps several browsers apart by its own session names, which the page
+    // memory does not hold.
+    if harness != HARNESS || cli_browser_call(&Value::Object(payload.clone())).is_some() {
         return None;
     }
     let fields = intent.as_object()?;
