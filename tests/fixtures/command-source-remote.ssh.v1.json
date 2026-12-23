@@ -4090,11 +4090,181 @@
                             "ssh-add",
                             "ssh-add.exe"
                           ],
-                          "required_arguments": [
+                          "options_with_values": [],
+                          "required_flags": [
+                            "-A"
+                          ]
+                        },
+                        "op": "zero-operand-flags.v1"
+                      },
+                      {
+                        "config": {
+                          "executables": [
+                            "ssh-add",
+                            "ssh-add.exe"
+                          ],
+                          "options_with_values": [],
+                          "required_flags": [
+                            "-C"
+                          ]
+                        },
+                        "op": "zero-operand-flags.v1"
+                      },
+                      {
+                        "config": {
+                          "executables": [
+                            "ssh-add",
+                            "ssh-add.exe"
+                          ],
+                          "options_with_values": [],
+                          "required_flags": [
+                            "-D"
+                          ]
+                        },
+                        "op": "zero-operand-flags.v1"
+                      },
+                      {
+                        "config": {
+                          "executables": [
+                            "ssh-add",
+                            "ssh-add.exe"
+                          ],
+                          "options_with_values": [],
+                          "required_flags": [
+                            "-E"
+                          ]
+                        },
+                        "op": "zero-operand-flags.v1"
+                      },
+                      {
+                        "config": {
+                          "executables": [
+                            "ssh-add",
+                            "ssh-add.exe"
+                          ],
+                          "options_with_values": [],
+                          "required_flags": [
+                            "-H"
+                          ]
+                        },
+                        "op": "zero-operand-flags.v1"
+                      },
+                      {
+                        "config": {
+                          "executables": [
+                            "ssh-add",
+                            "ssh-add.exe"
+                          ],
+                          "options_with_values": [],
+                          "required_flags": [
+                            "-K"
+                          ]
+                        },
+                        "op": "zero-operand-flags.v1"
+                      },
+                      {
+                        "config": {
+                          "executables": [
+                            "ssh-add",
+                            "ssh-add.exe"
+                          ],
+                          "options_with_values": [],
+                          "required_flags": [
+                            "-M"
+                          ]
+                        },
+                        "op": "zero-operand-flags.v1"
+                      },
+                      {
+                        "config": {
+                          "executables": [
+                            "ssh-add",
+                            "ssh-add.exe"
+                          ],
+                          "options_with_values": [],
+                          "required_flags": [
+                            "-N"
+                          ]
+                        },
+                        "op": "zero-operand-flags.v1"
+                      },
+                      {
+                        "config": {
+                          "executables": [
+                            "ssh-add",
+                            "ssh-add.exe"
+                          ],
+                          "options_with_values": [],
+                          "required_flags": [
+                            "-Q"
+                          ]
+                        },
+                        "op": "zero-operand-flags.v1"
+                      },
+                      {
+                        "config": {
+                          "executables": [
+                            "ssh-add",
+                            "ssh-add.exe"
+                          ],
+                          "options_with_values": [],
+                          "required_flags": [
+                            "-S"
+                          ]
+                        },
+                        "op": "zero-operand-flags.v1"
+                      },
+                      {
+                        "config": {
+                          "executables": [
+                            "ssh-add",
+                            "ssh-add.exe"
+                          ],
+                          "options_with_values": [],
+                          "required_flags": [
+                            "-T"
+                          ]
+                        },
+                        "op": "zero-operand-flags.v1"
+                      },
+                      {
+                        "config": {
+                          "executables": [
+                            "ssh-add",
+                            "ssh-add.exe"
+                          ],
+                          "options_with_values": [],
+                          "required_flags": [
+                            "-X"
+                          ]
+                        },
+                        "op": "zero-operand-flags.v1"
+                      },
+                      {
+                        "config": {
+                          "executables": [
+                            "ssh-add",
+                            "ssh-add.exe"
+                          ],
+                          "options_with_values": [],
+                          "required_flags": [
+                            "-c"
+                          ]
+                        },
+                        "op": "zero-operand-flags.v1"
+                      },
+                      {
+                        "config": {
+                          "executables": [
+                            "ssh-add",
+                            "ssh-add.exe"
+                          ],
+                          "options_with_values": [],
+                          "required_flags": [
                             "-d"
                           ]
                         },
-                        "op": "arguments.v1"
+                        "op": "zero-operand-flags.v1"
                       },
                       {
                         "config": {
@@ -4102,11 +4272,38 @@
                             "ssh-add",
                             "ssh-add.exe"
                           ],
-                          "required_arguments": [
+                          "options_with_values": [],
+                          "required_flags": [
+                            "-e"
+                          ]
+                        },
+                        "op": "zero-operand-flags.v1"
+                      },
+                      {
+                        "config": {
+                          "executables": [
+                            "ssh-add",
+                            "ssh-add.exe"
+                          ],
+                          "options_with_values": [],
+                          "required_flags": [
+                            "-h"
+                          ]
+                        },
+                        "op": "zero-operand-flags.v1"
+                      },
+                      {
+                        "config": {
+                          "executables": [
+                            "ssh-add",
+                            "ssh-add.exe"
+                          ],
+                          "options_with_values": [],
+                          "required_flags": [
                             "-k"
                           ]
                         },
-                        "op": "arguments.v1"
+                        "op": "zero-operand-flags.v1"
                       },
                       {
                         "config": {
@@ -4114,11 +4311,389 @@
                             "ssh-add",
                             "ssh-add.exe"
                           ],
-                          "required_arguments": [
+                          "options_with_values": [],
+                          "required_flags": [
+                            "-m"
+                          ]
+                        },
+                        "op": "zero-operand-flags.v1"
+                      },
+                      {
+                        "config": {
+                          "executables": [
+                            "ssh-add",
+                            "ssh-add.exe"
+                          ],
+                          "options_with_values": [],
+                          "required_flags": [
+                            "-q"
+                          ]
+                        },
+                        "op": "zero-operand-flags.v1"
+                      },
+                      {
+                        "config": {
+                          "executables": [
+                            "ssh-add",
+                            "ssh-add.exe"
+                          ],
+                          "options_with_values": [],
+                          "required_flags": [
+                            "-s"
+                          ]
+                        },
+                        "op": "zero-operand-flags.v1"
+                      },
+                      {
+                        "config": {
+                          "executables": [
+                            "ssh-add",
+                            "ssh-add.exe"
+                          ],
+                          "options_with_values": [],
+                          "required_flags": [
+                            "-t"
+                          ]
+                        },
+                        "op": "zero-operand-flags.v1"
+                      },
+                      {
+                        "config": {
+                          "executables": [
+                            "ssh-add",
+                            "ssh-add.exe"
+                          ],
+                          "options_with_values": [],
+                          "required_flags": [
                             "-x"
                           ]
                         },
-                        "op": "arguments.v1"
+                        "op": "zero-operand-flags.v1"
+                      },
+                      {
+                        "config": {
+                          "executables": [
+                            "ssh-add",
+                            "ssh-add.exe"
+                          ],
+                          "options_with_values": [],
+                          "required_flags": [
+                            "--apple-l"
+                          ]
+                        },
+                        "op": "zero-operand-flags.v1"
+                      },
+                      {
+                        "config": {
+                          "executables": [
+                            "ssh-add",
+                            "ssh-add.exe"
+                          ],
+                          "options_with_values": [],
+                          "required_flags": [
+                            "--apple-lo"
+                          ]
+                        },
+                        "op": "zero-operand-flags.v1"
+                      },
+                      {
+                        "config": {
+                          "executables": [
+                            "ssh-add",
+                            "ssh-add.exe"
+                          ],
+                          "options_with_values": [],
+                          "required_flags": [
+                            "--apple-loa"
+                          ]
+                        },
+                        "op": "zero-operand-flags.v1"
+                      },
+                      {
+                        "config": {
+                          "executables": [
+                            "ssh-add",
+                            "ssh-add.exe"
+                          ],
+                          "options_with_values": [],
+                          "required_flags": [
+                            "--apple-load"
+                          ]
+                        },
+                        "op": "zero-operand-flags.v1"
+                      },
+                      {
+                        "config": {
+                          "executables": [
+                            "ssh-add",
+                            "ssh-add.exe"
+                          ],
+                          "options_with_values": [],
+                          "required_flags": [
+                            "--apple-load-"
+                          ]
+                        },
+                        "op": "zero-operand-flags.v1"
+                      },
+                      {
+                        "config": {
+                          "executables": [
+                            "ssh-add",
+                            "ssh-add.exe"
+                          ],
+                          "options_with_values": [],
+                          "required_flags": [
+                            "--apple-load-k"
+                          ]
+                        },
+                        "op": "zero-operand-flags.v1"
+                      },
+                      {
+                        "config": {
+                          "executables": [
+                            "ssh-add",
+                            "ssh-add.exe"
+                          ],
+                          "options_with_values": [],
+                          "required_flags": [
+                            "--apple-load-ke"
+                          ]
+                        },
+                        "op": "zero-operand-flags.v1"
+                      },
+                      {
+                        "config": {
+                          "executables": [
+                            "ssh-add",
+                            "ssh-add.exe"
+                          ],
+                          "options_with_values": [],
+                          "required_flags": [
+                            "--apple-load-key"
+                          ]
+                        },
+                        "op": "zero-operand-flags.v1"
+                      },
+                      {
+                        "config": {
+                          "executables": [
+                            "ssh-add",
+                            "ssh-add.exe"
+                          ],
+                          "options_with_values": [],
+                          "required_flags": [
+                            "--apple-load-keyc"
+                          ]
+                        },
+                        "op": "zero-operand-flags.v1"
+                      },
+                      {
+                        "config": {
+                          "executables": [
+                            "ssh-add",
+                            "ssh-add.exe"
+                          ],
+                          "options_with_values": [],
+                          "required_flags": [
+                            "--apple-load-keych"
+                          ]
+                        },
+                        "op": "zero-operand-flags.v1"
+                      },
+                      {
+                        "config": {
+                          "executables": [
+                            "ssh-add",
+                            "ssh-add.exe"
+                          ],
+                          "options_with_values": [],
+                          "required_flags": [
+                            "--apple-load-keycha"
+                          ]
+                        },
+                        "op": "zero-operand-flags.v1"
+                      },
+                      {
+                        "config": {
+                          "executables": [
+                            "ssh-add",
+                            "ssh-add.exe"
+                          ],
+                          "options_with_values": [],
+                          "required_flags": [
+                            "--apple-load-keychai"
+                          ]
+                        },
+                        "op": "zero-operand-flags.v1"
+                      },
+                      {
+                        "config": {
+                          "executables": [
+                            "ssh-add",
+                            "ssh-add.exe"
+                          ],
+                          "options_with_values": [],
+                          "required_flags": [
+                            "--apple-load-keychain"
+                          ]
+                        },
+                        "op": "zero-operand-flags.v1"
+                      },
+                      {
+                        "config": {
+                          "executables": [
+                            "ssh-add",
+                            "ssh-add.exe"
+                          ],
+                          "options_with_values": [],
+                          "required_flags": [
+                            "--apple-u"
+                          ]
+                        },
+                        "op": "zero-operand-flags.v1"
+                      },
+                      {
+                        "config": {
+                          "executables": [
+                            "ssh-add",
+                            "ssh-add.exe"
+                          ],
+                          "options_with_values": [],
+                          "required_flags": [
+                            "--apple-us"
+                          ]
+                        },
+                        "op": "zero-operand-flags.v1"
+                      },
+                      {
+                        "config": {
+                          "executables": [
+                            "ssh-add",
+                            "ssh-add.exe"
+                          ],
+                          "options_with_values": [],
+                          "required_flags": [
+                            "--apple-use"
+                          ]
+                        },
+                        "op": "zero-operand-flags.v1"
+                      },
+                      {
+                        "config": {
+                          "executables": [
+                            "ssh-add",
+                            "ssh-add.exe"
+                          ],
+                          "options_with_values": [],
+                          "required_flags": [
+                            "--apple-use-"
+                          ]
+                        },
+                        "op": "zero-operand-flags.v1"
+                      },
+                      {
+                        "config": {
+                          "executables": [
+                            "ssh-add",
+                            "ssh-add.exe"
+                          ],
+                          "options_with_values": [],
+                          "required_flags": [
+                            "--apple-use-k"
+                          ]
+                        },
+                        "op": "zero-operand-flags.v1"
+                      },
+                      {
+                        "config": {
+                          "executables": [
+                            "ssh-add",
+                            "ssh-add.exe"
+                          ],
+                          "options_with_values": [],
+                          "required_flags": [
+                            "--apple-use-ke"
+                          ]
+                        },
+                        "op": "zero-operand-flags.v1"
+                      },
+                      {
+                        "config": {
+                          "executables": [
+                            "ssh-add",
+                            "ssh-add.exe"
+                          ],
+                          "options_with_values": [],
+                          "required_flags": [
+                            "--apple-use-key"
+                          ]
+                        },
+                        "op": "zero-operand-flags.v1"
+                      },
+                      {
+                        "config": {
+                          "executables": [
+                            "ssh-add",
+                            "ssh-add.exe"
+                          ],
+                          "options_with_values": [],
+                          "required_flags": [
+                            "--apple-use-keyc"
+                          ]
+                        },
+                        "op": "zero-operand-flags.v1"
+                      },
+                      {
+                        "config": {
+                          "executables": [
+                            "ssh-add",
+                            "ssh-add.exe"
+                          ],
+                          "options_with_values": [],
+                          "required_flags": [
+                            "--apple-use-keych"
+                          ]
+                        },
+                        "op": "zero-operand-flags.v1"
+                      },
+                      {
+                        "config": {
+                          "executables": [
+                            "ssh-add",
+                            "ssh-add.exe"
+                          ],
+                          "options_with_values": [],
+                          "required_flags": [
+                            "--apple-use-keycha"
+                          ]
+                        },
+                        "op": "zero-operand-flags.v1"
+                      },
+                      {
+                        "config": {
+                          "executables": [
+                            "ssh-add",
+                            "ssh-add.exe"
+                          ],
+                          "options_with_values": [],
+                          "required_flags": [
+                            "--apple-use-keychai"
+                          ]
+                        },
+                        "op": "zero-operand-flags.v1"
+                      },
+                      {
+                        "config": {
+                          "executables": [
+                            "ssh-add",
+                            "ssh-add.exe"
+                          ],
+                          "options_with_values": [],
+                          "required_flags": [
+                            "--apple-use-keychain"
+                          ]
+                        },
+                        "op": "zero-operand-flags.v1"
                       }
                     ],
                     "op": "any.v1"
@@ -6205,6 +6780,61 @@
       "expected_action": "review",
       "expected_effective_segments": [],
       "id": "ssh_client_status_not_agent_lock",
+      "rule_id": "command.remote.ssh.client-status"
+    },
+    {
+      "command": "ssh-add -A -l",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "ssh_client_status_not_agent_load_keychain",
+      "rule_id": "command.remote.ssh.client-status"
+    },
+    {
+      "command": "ssh-add -Al",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "ssh_client_status_not_agent_clustered_load_keychain",
+      "rule_id": "command.remote.ssh.client-status"
+    },
+    {
+      "command": "ssh-add -ld",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "ssh_client_status_not_agent_clustered_remove",
+      "rule_id": "command.remote.ssh.client-status"
+    },
+    {
+      "command": "ssh-add -l --apple-load-keychain",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "ssh_client_status_not_agent_long_load_keychain",
+      "rule_id": "command.remote.ssh.client-status"
+    },
+    {
+      "command": "ssh-add --apple-l -l",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "ssh_client_status_not_agent_abbreviated_load_keychain",
       "rule_id": "command.remote.ssh.client-status"
     },
     {

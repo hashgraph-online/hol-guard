@@ -132,6 +132,17 @@ fn an_enabled_client_status_hides_nothing_beside_it() {
     let enabled = controls(json!([permission("client-status", "enabled")]));
     for command in [
         "ssh-add -l; rm -rf /",
+        // These load or remove keys while they print a listing.
+        "ssh-add -A -l",
+        "ssh-add -Al",
+        "ssh-add -lA",
+        "ssh-add -l -K",
+        "ssh-add -l -D",
+        "ssh-add -ld",
+        "ssh-add -l -t60",
+        "ssh-add -l --apple-load-keychain",
+        "ssh-add --apple-l -l",
+        "ssh-add --apple-use-key -L",
         "ssh-add ./key.pem",
         "ssh-add -l -s ./provider.so",
         "ssh-add -l -x",
