@@ -104,7 +104,7 @@ pub(super) fn reaches_outside(
     }
     // A name pattern is matched against what the walk finds and never opened,
     // so `-not -path './.git/*'` or `--exclude-dir=.git` reaches nothing.
-    name_patterns::opened(name, &segment.arguments).any(|argument| {
+    name_patterns::opened(name, &segment.arguments, segment.executable.as_deref()).any(|argument| {
         if granted.contains(&argument) || (guide && argument == SAFETY_GUIDE) {
             return false;
         }

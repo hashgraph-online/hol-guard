@@ -39,36 +39,120 @@ fn plain_name(name: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.'))
 }
 
-/// Where the `arguments` of `rg` hold a glob that only leaves names out: the
-/// word with the value of `-g`, `--glob` or `--iglob`, when it starts with `!`.
-/// `rg` matches such a value against what its walk finds and never opens it.
-/// Options are read in order, so a word an earlier option takes is no option
-/// itself: in `rg -e -g '!a/file'` the `-g` is the pattern and the word after
-/// it a path.
+/// Option arity for this name-only pass, not permission to use an option.
+/// Unknown switches are deliberately not guessed, even if another pass rejects them.
+enum RgArity {
+    Flag,
+    Value,
+    Glob,
+}
+
+fn rg_long_arity(name: &str) -> Option<RgArity> {
+    if matches!(name, "--glob" | "--iglob") {
+        return Some(RgArity::Glob);
+    }
+    if options::rg_value_role(name).is_some()
+        || matches!(
+            name,
+            "--ignore-file"
+                | "--pre"
+                | "--pre-glob"
+                | "--hostname-bin"
+                | "--max-filesize"
+                | "--hyperlink-format"
+                | "--generate"
+        )
+    {
+        return Some(RgArity::Value);
+    }
+    if options::safe_rg_flag(name)
+        || matches!(
+            name,
+            "--hidden"
+                | "--follow"
+                | "--unrestricted"
+                | "--no-ignore"
+                | "--no-ignore-dot"
+                | "--no-ignore-exclude"
+                | "--no-ignore-files"
+                | "--no-ignore-global"
+                | "--no-ignore-parent"
+                | "--no-ignore-vcs"
+                | "--glob-case-insensitive"
+                | "--ignore-file-case-insensitive"
+                | "--line-regexp"
+                | "--mmap"
+                | "--multiline"
+                | "--multiline-dotall"
+                | "--auto-hybrid-regex"
+                | "--max-columns-preview"
+                | "--sort-files"
+                | "--no-ignore-messages"
+        )
+    {
+        return Some(RgArity::Flag);
+    }
+    None
+}
+
+fn rg_short_arity(letter: char) -> Option<RgArity> {
+    if letter == 'g' {
+        return Some(RgArity::Glob);
+    }
+    if letter == 'd' || rg::RG_SHORT_VALUE_OPTIONS.contains(&letter) {
+        return Some(RgArity::Value);
+    }
+    "abcFhHiIlLnNopPqsSuUvVwxz0."
+        .contains(letter)
+        .then_some(RgArity::Flag)
+}
+
+/// Return only argument indices proven to be negative glob values.
+/// A previous option takes its next word even when it looks like a flag.
+/// Unknown arity returns no exemptions. An inherited config can insert
+/// options or end option parsing, so a correctly parsed --no-config is
+/// required by this context-free reach check.
 pub(in crate::pretool) fn rg_excluding_words(arguments: &[String]) -> Vec<usize> {
     let mut found = Vec::new();
+    let mut config_disabled = false;
     let mut words = arguments.iter().enumerate();
     while let Some((at, word)) = words.next() {
         if word == "--" {
             break;
         }
-        let (glob, attached) = if word.starts_with("--") {
+        if word.starts_with('\\') && word.replace('\\', "").starts_with('-') {
+            return Vec::new();
+        }
+        let (role, attached) = if word.starts_with("--") {
             let (name, value) = match word.split_once('=') {
                 Some((name, value)) => (name, Some(value)),
                 None => (word.as_str(), None),
             };
-            let Some(role) = options::rg_value_role(name) else {
-                continue;
-            };
-            (matches!(role, super::SearchValueRole::RgGlob), value)
+            match rg_long_arity(name) {
+                Some(RgArity::Flag) if value.is_none() => {
+                    config_disabled |= name == "--no-config";
+                    continue;
+                }
+                Some(RgArity::Flag) | None => return Vec::new(),
+                Some(role) => (role, value),
+            }
         } else if let Some(short) = word.strip_prefix('-') {
-            let Some((index, letter)) = (short.char_indices())
-                .find(|(_, letter)| rg::RG_SHORT_VALUE_OPTIONS.contains(letter))
-            else {
+            let mut valued = None;
+            for (index, letter) in short.char_indices() {
+                match rg_short_arity(letter) {
+                    Some(RgArity::Flag) => continue,
+                    Some(role) => {
+                        let rest = &short[index + letter.len_utf8()..];
+                        valued = Some((role, (!rest.is_empty()).then_some(rest)));
+                        break;
+                    }
+                    None => return Vec::new(),
+                }
+            }
+            let Some(valued) = valued else {
                 continue;
             };
-            let rest = &short[index + letter.len_utf8()..];
-            (letter == 'g', (!rest.is_empty()).then_some(rest))
+            valued
         } else {
             continue;
         };
@@ -76,13 +160,18 @@ pub(in crate::pretool) fn rg_excluding_words(arguments: &[String]) -> Vec<usize>
             Some(value) => Some((at, value)),
             None => words.next().map(|(at, value)| (at, value.as_str())),
         };
-        found.extend(
-            value
-                .filter(|(_, value)| glob && value.starts_with('!'))
-                .map(|(at, _)| at),
-        );
+        let Some((at, value)) = value else {
+            return Vec::new();
+        };
+        if matches!(role, RgArity::Glob) && value.starts_with('!') {
+            found.push(at);
+        }
     }
-    found
+    if config_disabled {
+        found
+    } else {
+        Vec::new()
+    }
 }
 
 /// A review reason for a command that is one `rg` plus filters of its output,

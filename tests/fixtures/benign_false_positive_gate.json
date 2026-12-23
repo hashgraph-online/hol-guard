@@ -88519,7 +88519,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "python3 -m json.tool package.json >/dev/null && rg -n ordinary . --glob '!**/.git/**'"
+        "command": "python3 -m json.tool package.json >/dev/null && rg --no-config -n ordinary . --glob '!**/.git/**'"
       },
       "cwd": "worktree",
       "expect": "allow",
@@ -88536,7 +88536,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "python3 -m json.tool package.json >/dev/null && rg --files -g '*.md' -g '!**/.git/**'"
+        "command": "python3 -m json.tool package.json >/dev/null && rg --no-config --files -g '*.md' -g '!**/.git/**'"
       },
       "cwd": "worktree",
       "expect": "allow",
