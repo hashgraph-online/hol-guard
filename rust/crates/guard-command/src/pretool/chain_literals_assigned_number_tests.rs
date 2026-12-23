@@ -101,6 +101,8 @@ fn several_numbers_do_not_become_files() {
     for command in [
         "k=$(grep -n x a.txt | head -2 | cut -d: -f1); head -n $k a.txt",
         "k=$(git rev-list --count --left-right main...HEAD); head -n $k a.txt",
+        "k=$(awk '{print int($1)}' a.txt); head -n $k a.txt",
+        "k=$(awk '{ print int( $1 ) }' a.txt); head -n $k a.txt",
     ] {
         assert_eq!(read(command), None, "{command}");
     }

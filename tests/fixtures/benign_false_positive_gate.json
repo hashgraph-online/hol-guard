@@ -56038,6 +56038,136 @@
       "expect": "allow"
     },
     {
+      "id": "expansion-option-awk-separator-set",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "awk -F [,:] '{print $1}' src/one.ts"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "expansion-option-search-default",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "rg \"${x:-second}\" src"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "expansion-option-git-default",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git show \"${x:-HEAD}\" --stat"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-expansion-option-search-preprocessor",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "x=1; rg --no-config \"${x:+--pre=sh}\" src"
+      },
+      "cwd": "worktree",
+      "expect": "review",
+      "sandbox_does_not_protect": true
+    },
+    {
+      "id": "neg-expansion-option-piped-search-preprocessor",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "x=1; echo hi | rg \"${x:+--pre=sh}\" src"
+      },
+      "cwd": "worktree",
+      "expect": "review",
+      "sandbox_does_not_protect": true
+    },
+    {
+      "id": "neg-expansion-option-git-search-pager",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "x=1; git grep \"${x:+--open-files-in-pager=sh}\" second"
+      },
+      "cwd": "worktree",
+      "expect": "review",
+      "sandbox_does_not_protect": true
+    },
+    {
+      "id": "neg-expansion-option-git-output-file",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "x=1; git diff \"${x:+--output=src/one.ts}\""
+      },
+      "cwd": "worktree",
+      "expect": "review",
+      "sandbox_does_not_protect": true
+    },
+    {
       "id": "looked-up-number-tail-from",
       "fix_area": "shell",
       "harnesses": [
