@@ -262,7 +262,7 @@ def test_tools_are_read_from_the_tools_list_answer():
         [
             "starting server",
             json.dumps({"jsonrpc": "2.0", "id": 1, "result": {"capabilities": {}}}),
-            json.dumps({"jsonrpc": "2.0", "id": 2, "result": {"tools": [{"name": "navigate"}, "junk"]}}),
+            json.dumps({"jsonrpc": "2.0", "id": 2, "result": {"tools": [{"name": "navigate"}]}}),
         ]
     )
     assert tools_from_output(output) == [{"name": "navigate"}]
@@ -281,6 +281,7 @@ def _answer(result: object) -> str:
         _answer([{"name": "navigate"}]),
         _answer("navigate"),
         _answer({"tools": [{"name": "navigate"}], "nextCursor": "page-2"}),
+        _answer({"tools": [{"name": "navigate"}, "junk"]}),
         _answer({"tools": [{"name": f"tool_{n}"} for n in range(257)]}),
     ],
 )
@@ -401,3 +402,25 @@ def test_rendering_refuses_a_bad_report_and_writes_nothing(tmp_path):
     report.write_text(json.dumps(_report([_entry(new_tools=[])])), encoding="utf-8")
     assert browser_tool_drift.main(argv) == 0
     assert body.read_text(encoding="utf-8").strip() == ""
+
+def test_ambiguous_names_are_incomplete_even_when_both_releases_match(tmp_path, monkeypatch):
+    repository = _repository(tmp_path, ["navigate"])
+    both = [_tool("navigate"), _tool("ambiguous"), _tool("ambiguous"), _tool("oldName")]
+    lister = _releases(both, both)
+    [drift] = check(repository, lister, _unused)
+    assert drift.skipped_tools == 0
+    assert drift.error
+    assert drift.new_tools == drift.removed_tools == drift.renamed_tools == []
+    body = issue_body([drift]) or ""
+    assert "unsupported or ambiguous tool names" in body
+    assert "oldName" not in body
+    assert issue_body(report_drifts(repository, _report([drift.__dict__]))) == body
+    monkeypatch.setattr(browser_tool_drift, "npx_list_tools", lister)
+    assert browser_tool_drift.main(["--repository", str(repository), "--fail-on-drift"]) == 1
+
+
+def test_a_partial_driver_check_is_not_hidden_by_a_clean_driver(monkeypatch):
+    complete = browser_tool_drift.DriverDrift("browser.clean", "pkg", "source")
+    incomplete = browser_tool_drift.DriverDrift("browser.partial", "pkg", "source2", error="unchecked")
+    monkeypatch.setattr(browser_tool_drift, "check", lambda *_: [complete, incomplete])
+    assert browser_tool_drift.main(["--fail-on-drift"]) == 1

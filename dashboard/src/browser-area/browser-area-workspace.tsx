@@ -87,7 +87,7 @@ export function BrowserAreaWorkspace() {
               loadError={load.data.connectionsError}
               density={density}
             />
-            <UnlistedToolsSection tools={load.data.unlistedTools} />
+            <UnlistedToolsSection tools={load.data.unlistedTools} status={load.data.unlistedStatus} />
             <ExpiredAsksSection
               asks={load.data.expiredAsks}
               density={density}

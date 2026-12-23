@@ -75,15 +75,26 @@ function normalizeUnlistedTools(payload) {
   return payload.tools.flatMap((row) => {
     if (!isRecord$1(row)) return [];
     const { driver, tool, asks } = row;
-    if (typeof driver !== "string" || !DRIVER.test(driver)) return [];
-    if (typeof tool !== "string" || !TOOL.test(tool)) return [];
-    if (typeof asks !== "number" || !Number.isSafeInteger(asks) || asks < 1) return [];
+    if (typeof driver !== "string" || driver.trim() !== driver || !DRIVER.test(driver)) return [];
+    if (typeof tool !== "string" || tool.trim() !== tool || !TOOL.test(tool)) return [];
+    if (typeof asks !== "number" || !Number.isSafeInteger(asks) || asks < 1 || asks > 1e3) return [];
     return [{ driver, tool, asks }];
   });
 }
-function unlistedToolsReport(rows2) {
-  const lines = rows2.map((row) => `- ${row.driver}: ${row.tool} (asked ${row.asks} ${row.asks === 1 ? "time" : "times"})`);
-  return ["Browser tools HOL Guard does not know yet", "", ...lines].join("\n");
+function normalizeUnlistedSample(payload) {
+  if (!isRecord$1(payload) || typeof payload.partial !== "boolean" || !Array.isArray(payload.tools) || payload.tools.length > 64) return null;
+  const sampled = payload.sampled;
+  if (typeof sampled !== "number" || !Number.isSafeInteger(sampled) || sampled < 0 || sampled > 1e3) return null;
+  const tools = normalizeUnlistedTools(payload);
+  if (tools.length !== payload.tools.length || tools.reduce((sum, row) => sum + row.asks, 0) > sampled) return null;
+  if (new Set(tools.map((row) => `${row.driver}:${row.tool}`)).size !== tools.length) return null;
+  return { tools, partial: payload.partial };
+}
+function unlistedToolsReport(rows2, includeNames = false, partial = false) {
+  const byProfile = /* @__PURE__ */ new Map();
+  for (const row of rows2) byProfile.set(row.driver, (byProfile.get(row.driver) ?? 0) + row.asks);
+  const lines = includeNames ? rows2.map((row) => `- ${row.driver}: ${row.tool} (${row.asks} approval ${row.asks === 1 ? "request" : "requests"})`) : [...byProfile].map(([driver, count]) => `- ${driver}: ${count} approval ${count === 1 ? "request" : "requests"}`);
+  return ["Unlisted tool identities in recent HOL Guard approvals", "Profile alias matches, not verified driver provenance.", ...partial ? ["Partial sample."] : [], "", ...lines].join("\n");
 }
 class BrowserProtectionApiError extends Error {
   code;
@@ -277,6 +288,7 @@ async function fetchBrowserArea() {
     getConnections(),
     getOptional("/v1/browser/drivers/unlisted")
   ]);
+  const sample = unlisted.present ? normalizeUnlistedSample(unlisted.payload) : null;
   return {
     sessions: normalizeSessions(sessions),
     grants: normalizeGrants(grants),
@@ -286,7 +298,8 @@ async function fetchBrowserArea() {
     expiredAsks: normalizeExpiredAsks(expiredAsks.payload),
     expiredAsksError: expiredAsks.error,
     ...connected,
-    unlistedTools: normalizeUnlistedTools(unlisted.payload)
+    unlistedTools: sample?.tools ?? [],
+    unlistedStatus: unlisted.error || unlisted.present && !sample ? "unavailable" : sample?.partial ? "partial" : void 0
   };
 }
 async function askAgain(requestId) {

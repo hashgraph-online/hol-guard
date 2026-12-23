@@ -1,5 +1,5 @@
 import { r as reactExports, dc as fetchExtensionCatalog, dd as ExtensionControlApiError, de as normalizeExtensionCatalogSummary, df as normalizeExtensionPermission, dg as ExtensionControlProtocolError, dh as normalizeExtensionCatalogItem, di as guardApiCacheScope, dj as fetchExtensionCatalogV2Api, dk as localPermissionDraftState, dl as setLocalPermissionDraftState, dm as extensionPolicyAuthorityUnchanged, dn as newExtensionPolicyDraftIdentity, dp as extensionPolicyDraftIsDirty, dq as setLocalPermissionDraftStates, dr as buildExtensionPolicyDraftMutation, ds as fetchEffectiveExtensionControls, dt as previewExtensionMutation, du as isCurrentExtensionPolicyDraft, dv as applyExtensionMutation, dw as fetchExtensionControlHistory, j as jsxRuntimeExports, dx as managedPermissionState, aN as HiMiniSparkles, ae as HiMiniCheckCircle, a8 as HiMiniNoSymbol, n as HiMiniLockClosed, aU as HiMiniExclamationTriangle, dy as controlProvenance, dz as treatmentLabel, bT as isApprovalProofSubmitDisabled, aO as HiMiniXMark, bS as ApprovalProofFieldInputs, dA as useResolvedApprovalGate, dB as groupPermissionsByFamily, i as HiMiniArrowPath, aH as HiMiniShieldCheck, dC as HiMiniInformationCircle, bU as buildApprovalProofCredentials, dD as LocalCliApiError, dE as hasSuggestedRules, dF as approvalProofRecentlySatisfied, g as HiMiniMagnifyingGlass, dG as StyledSelect, dH as bulkCommandState, a2 as HiMiniChevronRight, dI as fetchLocalCliApi, dJ as ExtensionBrandMark, a6 as HiMiniChevronDown, dK as fetchMcpProviderActions, dL as connectorSetupReady, dM as shortIdentity, dN as customExtensionDisplayName, dO as previewLocalCliMutation, dP as applyLocalCliMutation, dQ as LOCAL_CLI_CAPABILITIES, dR as loadLocalCliCommands, dS as DiscoveryFailure, dT as readJson, cG as useConfirmDialog, dU as enrollablePackageScriptCommands, dV as seenSuggestionMeta, H as HiMiniPlus, dW as looksLikeProjectRelocatePaste, dX as packageScriptFilterNeedle, a7 as HiMiniCheck, dY as initialAddCommand, dZ as suggestedPackageScriptExtensions, d_ as filterExtensionSuggestions, d$ as suggestedHarnessExtensions, e0 as suggestedSeenExtensions, e1 as keepsPackageScriptCatalog, e2 as prefillSuggestedStates, e3 as recognizeLocalCli, e4 as preferredPackageScriptExtension, e5 as looksLikePackageScriptPaste, e6 as enrollmentCommandStates, e7 as isBulkApproveGateReady, cl as HiMiniArrowLeft, e8 as fetchLocalCliList, e9 as normalizeLocalCliList, ea as unreviewedToolChangeCount, eb as connectorSetupMatch, ec as refreshMcpInventory, ed as connectorGroupOutcome, ee as allowedEarlierVersion, ef as startGuardCloudConnect, eg as extensionEffectiveState, eh as permissionEffectiveState, bX as HiMiniArrowTopRightOnSquare, aR as HiMiniCloud, ei as fetchExtensionControlApi, ej as permissionForRule, ek as refreshEffectiveExtensionControls, bm as HiMiniClipboardDocumentCheck, bn as HiMiniClipboard, bp as ApprovalProofModal, el as discoveryFamily, em as fetchExtensionDiscoveryApi, en as discoveryMeasurementPath, af as HiMiniArrowRight, eo as featuredWindowLabel, ep as sponsoredCardLabel, ca as HiMiniClock, eq as useProviderPlacements, er as shelfCells, es as advertiseUrl, am as createCommandActivityClient, an as fetchCommandActivityApi, et as startCancelableDiscoveryJob, eu as waitForMcpDiscoveryJob, ev as isLocalCliId, cA as guardAwareHref, ew as localCliHref, c6 as isGuardDemoMode, ex as fetchPluginUpdatesApi, ey as filterCodexHostApps, ez as connectorWorkspaceItems, eA as customExtensionNeedsReview, eB as profileSetupCommand, eC as customExtensionBadge, bO as HiMiniAdjustmentsHorizontal, eD as extensionDisplayName, eE as catalogRowSecondLine, eF as extensionStateLabel, bP as HiMiniGlobeAlt, eG as HiMiniFunnel, eH as discoveryFailureMessage, eI as orderCatalogRows, eJ as MIN_ORGANIC_ROWS_BEFORE_IN_FEED, eK as inFeedSlotIndexes, W as WorkspacePageHeader, eL as fetchDiscoveryPlacements, eM as refreshCodexHostInventory, eN as CODEX_HOST_FALLBACK, eO as CONFIGURED_CONNECTIONS_FALLBACK, eP as readExtensionDetailUrlState, eQ as parseProtectionRoute, eR as canonicalExtensionId, eS as extensionDetailHref, eT as DEFAULT_EXTENSION_DETAIL_URL_STATE, eU as addCustomExtensionPrefillHref, eV as acknowledgeDegradedExtensionControlAuthority, eW as recoverExtensionControlAuthority, eX as connectorSetupLinkFromSearch, eY as addCustomExtensionHref, eZ as HiMiniCog6Tooth, e_ as fetchBrowserProtectionApi, b$ as HiMiniLink, as as HiMiniShieldExclamation, e$ as fetchBrowserDriverRestarts, f0 as fetchBrowserDriverUpdates, f1 as HiMiniArrowUpCircle, f2 as browserConnectPath, c7 as commitDashboardLocation, f3 as CONNECT_HARNESSES, f4 as HiMiniWindow, aS as HiMiniQuestionMarkCircle, f5 as HiMiniSignal, f6 as HiMiniUserCircle, db as HiMiniKey, f7 as HiMiniStop, f8 as runsAtText, f9 as HiMiniPause, fa as HiMiniPlay, fb as LoggedActionPanel } from "../guard-dashboard.js";
-import { h as EXTENSION_ROW_CLASS, i as EXTENSION_PANEL_CLASS, j as EXTENSION_CHIP_CLASS, k as ExtensionsLoadingState, l as ExtensionsLoadError, m as providerHref, f as followExtensionsLink, B as BROWSER_AREA_HREF, u as useDiscoveryFeed, n as useJoinedDiscovery, r as replaceExtensionHistory, o as pushExtensionHistory, q as ExtensionsNotFound, s as BROWSER_SETTINGS_HREF, t as BROWSER_AREA_DENSITIES, v as densityLabel, e as BrowserProtectionApiError, g as browserErrorMessage, w as applyBrowserChange, x as previewQuestion, y as previewRevoke, z as previewForget, C as previewBlock, D as settledMessage, S as Section, R as RowList, G as Empty, H as Row, J as connectionDriverName, K as protectionLabel, L as Details, M as askAgain, A as ACTION, N as intentLabel, O as Identifier, Q as sessionHeadline, T as profileModeLabel, U as profileModeDetail, V as targetLabel, W as remainingLabel, X as shortHash, Y as unlistedToolsReport, Z as Group, _ as promptCountText, $ as SITE_GRANT_SUGGESTION, a0 as siteRowLabel, a1 as hiddenSitesNote, a2 as fetchBrowserArea, a3 as browserHeroSummary, a4 as siteSections, a5 as isBrowserAreaPath, a6 as parseIntegrationsRoute, a7 as IntegrationsWorkspace } from "./integrations-workspace-BEJ38Cad.js";
+import { h as EXTENSION_ROW_CLASS, i as EXTENSION_PANEL_CLASS, j as EXTENSION_CHIP_CLASS, k as ExtensionsLoadingState, l as ExtensionsLoadError, m as providerHref, f as followExtensionsLink, B as BROWSER_AREA_HREF, u as useDiscoveryFeed, n as useJoinedDiscovery, r as replaceExtensionHistory, o as pushExtensionHistory, q as ExtensionsNotFound, s as BROWSER_SETTINGS_HREF, t as BROWSER_AREA_DENSITIES, v as densityLabel, e as BrowserProtectionApiError, g as browserErrorMessage, w as applyBrowserChange, x as previewQuestion, y as previewRevoke, z as previewForget, C as previewBlock, D as settledMessage, S as Section, R as RowList, G as Empty, H as Row, J as connectionDriverName, K as protectionLabel, L as Details, M as askAgain, A as ACTION, N as intentLabel, O as Identifier, Q as sessionHeadline, T as profileModeLabel, U as profileModeDetail, V as targetLabel, W as remainingLabel, X as shortHash, Y as unlistedToolsReport, Z as Group, _ as promptCountText, $ as SITE_GRANT_SUGGESTION, a0 as siteRowLabel, a1 as hiddenSitesNote, a2 as fetchBrowserArea, a3 as browserHeroSummary, a4 as siteSections, a5 as isBrowserAreaPath, a6 as parseIntegrationsRoute, a7 as IntegrationsWorkspace } from "./integrations-workspace-tu0Gs-wf.js";
 import { B as BrandHero, b as BrandHeroBadge, a as BrandHeroFacts } from "./brand-hero-COty1p6U.js";
 const FOCUSABLE_SELECTOR = [
   "a[href]",
@@ -11249,38 +11249,49 @@ function LiveStripSection(props) {
   );
 }
 function UnlistedToolsSection(props) {
-  if (props.tools.length === 0) return null;
+  const sampleKey = JSON.stringify([props.status, props.tools]);
+  const [namedSample, setNamedSample] = reactExports.useState(null);
+  const includeNames = namedSample === sampleKey;
+  if (props.tools.length === 0 && !props.status) return null;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(
     Section,
     {
       id: "browser-unlisted-tools",
       icon: HiMiniQuestionMarkCircle,
-      title: "Tools Guard does not know yet",
-      summary: "Guard asks about each of these because it cannot tell what they do. A report helps add them.",
+      title: "Unlisted tools in recent approvals",
+      summary: "These stored call identities matched built-in profile aliases. They do not establish which driver or release was connected.",
       count: props.tools.length,
       children: [
+        props.status === "unavailable" && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Recent unlisted tool data is unavailable." }),
+        props.status === "partial" && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Some recent approvals or tool identities could not be included. This is a partial sample." }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(RowList, { children: props.tools.map((row) => /* @__PURE__ */ jsxRuntimeExports.jsxs(Row, { icon: HiMiniQuestionMarkCircle, tone: "neutral", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "break-words font-medium text-brand-dark", children: row.tool }),
           /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-1 text-sm text-brand-dark/75", children: [
+            "Matched ",
             connectionDriverName(row.driver),
-            ", asked ",
+            " profile, ",
             row.asks,
-            " ",
-            row.asks === 1 ? "time" : "times"
+            " approval ",
+            row.asks === 1 ? "request" : "requests"
           ] })
         ] }, `${row.driver}:${row.tool}`)) }),
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-4", children: [
+        props.tools.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-4", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "block text-sm text-brand-dark/75", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "checkbox", checked: includeNames, onChange: (event) => setNamedSample(event.target.checked ? sampleKey : null) }),
+            " ",
+            "Include tool names (may contain private identifiers)"
+          ] }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(
             LoggedActionPanel,
             {
-              label: "Anonymized report",
-              text: unlistedToolsReport(props.tools),
-              copyAriaLabel: "Copy the anonymized report to clipboard",
-              expandAriaLabel: "Expand the anonymized report",
-              collapseAriaLabel: "Collapse the anonymized report"
+              label: "Report preview",
+              text: unlistedToolsReport(props.tools, includeNames, props.status === "partial"),
+              copyAriaLabel: "Copy the report preview to clipboard",
+              expandAriaLabel: "Expand the report preview",
+              collapseAriaLabel: "Collapse the report preview"
             }
           ),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 max-w-prose text-sm text-brand-dark/75", children: "It holds driver names, tool names and counts only: no sites and nothing you typed. Guard sends nothing. Copy it into a public issue if you want to." })
+          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 max-w-prose text-sm text-brand-dark/75", children: "Counts cover at most 1,000 recent approval requests. No arguments or sites are included. Tool names can contain private identifiers; review before sharing. Guard sends nothing automatically." })
         ] })
       ]
     }
@@ -11438,7 +11449,7 @@ function BrowserAreaWorkspace() {
             density
           }
         ),
-        /* @__PURE__ */ jsxRuntimeExports.jsx(UnlistedToolsSection, { tools: load.data.unlistedTools }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(UnlistedToolsSection, { tools: load.data.unlistedTools, status: load.data.unlistedStatus }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(
           ExpiredAsksSection,
           {
