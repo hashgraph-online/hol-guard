@@ -280,14 +280,34 @@ def runs_alone(scenario: Scenario) -> bool:
     return any(CARGO_BUILD.search(command) for command in scenario.commands)
 
 
-def harness_failed(result: dict[str, Any] | None) -> bool:
+# The status the stand-in records for a command it stopped at its time limit.
+COMMAND_TIMED_OUT = 124
+
+
+def host_run_completed(result: dict[str, Any], commands: int) -> bool:
+    """Whether a host twin ran every one of its case's ``commands`` to an exit status of its own."""
+    exits = {row.get("index"): row.get("exit") for row in result.get("scripted", [])}
+    return commands > 0 and all(
+        type(exits.get(index)) is int and exits[index] != COMMAND_TIMED_OUT for index in range(commands)
+    )
+
+
+def harness_failed(result: dict[str, Any] | None, *, host_commands: int = 0) -> bool:
     """Whether the lane, not Guard, failed this run, so the case earns one quiet re-run.
 
     A loaded runner sometimes fails a case's setup (policy import, daemon start)
     before any command reaches Guard. The re-run starts from a fresh fixture root
     and runs alone; a second failure stands, and the summary names every re-run.
+
+    A host twin has no hooks, so the judge always reports that its calls ran without a Guard
+    review. That is the twin's purpose, not a lane failure: the report reads only its commands'
+    exits and output digests. With ``host_commands``, a run that recorded them all is complete.
     """
-    return not result or (result.get("assessment") or {}).get("outcome") == "harness-error"
+    if not result:
+        return True
+    if (result.get("assessment") or {}).get("outcome") != "harness-error":
+        return False
+    return not host_run_completed(result, host_commands)
 
 
 def shard(catalog: tuple[Scenario, ...], index: int, count: int) -> tuple[Scenario, ...]:
@@ -376,7 +396,11 @@ def run_scripted_suite(
         results += run_scheduled(alone, jobs=1, spawn=spawn, worker_died=died)
         for index, result in enumerate(results):
             retain_diagnostics(index, result, 1)
-        again = [index for index, result in enumerate(results) if harness_failed(result)]
+        again = [
+            index
+            for index, ((scenario, driver), result) in enumerate(zip(ordered, results, strict=True))
+            if harness_failed(result, host_commands=len(scenario.commands) if driver == HOST_DRIVER else 0)
+        ]
         if again:
             for driver in (SCRIPTED_DRIVER, HOST_DRIVER, FLOOR_PASS):
                 (root / "retry" / driver).mkdir(mode=0o700, parents=True, exist_ok=True)
