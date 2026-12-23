@@ -205,9 +205,9 @@ def test_replayed_payload_is_quiet_offers_always_or_blocks(
     replay_host_environment: dict[str, str],
 ) -> None:
     kind, fixture, worker = replay_environment
-    if case.base_id == "shell-browser-playwright-cli-open-local":
-        # An independent fresh browser must not inherit the sticky shared-profile
-        # mark from another replayed attach on this worker (even a held attach).
+    if case.base_id in {"shell-browser-playwright-cli-open-local", "shell-browser-agent-browser-open-local"}:
+        # An independent fresh browser must not inherit a sticky shared-profile
+        # mark from another replayed attach/connect on this worker (even a held one).
         # Keep the original default-session payload and judge through a fresh
         # real fixture worker/store, rather than clearing a protection record.
         with _opened_replay_environment(kind, tmp_path_factory, replay_host_environment) as fresh:

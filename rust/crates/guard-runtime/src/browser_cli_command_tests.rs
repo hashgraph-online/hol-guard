@@ -267,6 +267,26 @@ fn the_persons_own_browser_asks_in_every_later_session() {
 }
 
 #[test]
+fn agent_browser_connect_keeps_its_shared_session_separate_from_fresh_ones() {
+    let desk = Desk::new();
+    let open = "agent-browser open http://127.0.0.1:3000";
+    assert_ne!(desk.action("s1", "agent-browser connect 9222"), "allow");
+    assert_ne!(desk.action("s1", open), "allow");
+    assert_ne!(desk.action("s2", open), "allow");
+    assert_eq!(
+        desk.action(
+            "s2",
+            "agent-browser --session=independent open http://127.0.0.1:3000"
+        ),
+        "allow"
+    );
+    assert_eq!(Desk::new().action("s2", open), "allow");
+    let own = desk.intent("s2", "agent-browser snapshot");
+    let risks = own["risk_categories"].as_array().expect("risks");
+    assert!(risks.iter().any(|risk| risk == "browser_shared_profile"));
+}
+
+#[test]
 fn a_settings_file_leaves_the_browser_unknown() {
     let desk = Desk::new();
     let folder = desk.0.path().join("project/.playwright");
