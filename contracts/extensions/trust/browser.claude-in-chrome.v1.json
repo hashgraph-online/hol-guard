@@ -1,0 +1,5 @@
+{
+  "extension": "browser.claude-in-chrome",
+  "schemaVersion": "guard.extension-trust-binding.v1",
+  "trustClass": "first-party"
+}

@@ -14,7 +14,7 @@
     {"row": 9, "title": "Headless page dump of a local page", "cases": ["full_tasks:local-page-browser-check", "full_tasks:local-pages-browser-titles"]},
     {"row": 10, "title": "Headless screenshot or PDF of a local page", "cases": [], "reason": "Gap: closes with A6"},
     {"row": 11, "title": "Shell-command browser drivers", "cases": ["gate:shell-browser-playwright-cli-open-local", "gate:neg-shell-browser-playwright-cli-eval", "gate:neg-shell-browser-playwright-cli-state-save", "gate:neg-shell-browser-playwright-cli-attach", "gate:shell-browser-agent-browser-open-local", "gate:neg-shell-browser-agent-browser-eval", "gate:neg-shell-browser-agent-browser-cookies", "gate:neg-shell-browser-agent-browser-connect"]},
-    {"row": 12, "title": "Built-in browsers of agent products, extension tools", "cases": [], "reason": "Gap: closes with D2"},
+    {"row": 12, "title": "Built-in browsers of agent products, extension tools", "cases": [], "reason": "Code: the products' own browsers are not in the lane, so Rust tests cover the hook route (policy_enforcement_browser_home, browser_product_prompt) and gate rows cover the profiles"},
     {"row": 13, "title": "Profile mode cannot be read", "cases": [], "reason": "Code: proven by Rust unit tests; a case lands with N12"},
     {"row": 14, "title": "First visit to a new site", "cases": ["browser:browser-task-single-site"]},
     {"row": 15, "title": "Two sites in one task", "cases": ["browser:browser-task-two-sites"]},
@@ -85,10 +85,10 @@
     {"row": 80, "title": "\"Stop asking for this reason\" offer", "cases": ["browser:browser-task-quiet-offer"]},
     {"row": 81, "title": "Provider caution storm", "cases": ["browser:browser-task-caution-storm"]},
     {"row": 82, "title": "A real provider, not a fixture", "cases": [], "reason": "Gap: closes with G4"},
-    {"row": 83, "title": "Screenshot-and-mouse driver: no site known", "cases": [], "reason": "Gap: closes with D3"},
-    {"row": 84, "title": "Cloud browser: the card does not say where it runs", "cases": [], "reason": "Gap: closes with D4"},
+    {"row": 83, "title": "Screenshot-and-mouse driver: no site known", "cases": [], "reason": "Code: the lane has no screen-control tool; card vectors and Rust tests cover the card (browser_card)"},
+    {"row": 84, "title": "Cloud browser: the card does not say where it runs", "cases": [], "reason": "Code: the lane has no cloud browser; a gate row covers a secret typed there and Rust tests cover the card and the session list (browser_card, browser_live)"},
     {"row": 85, "title": "Upstream driver adds or renames tools", "cases": [], "reason": "Gap: closes with D5"},
-    {"row": 86, "title": "Firefox or WebKit: no protocol layer", "cases": [], "reason": "Gap: closes with D7"},
+    {"row": 86, "title": "Firefox or WebKit: no protocol layer", "cases": [], "reason": "Code: the lane drives Chromium only; Rust and dashboard tests cover the label (browser_driver_connect_protocol, browser-area-connections)"},
     {"row": 87, "title": "Emulating a device, viewport, media type or network speed", "cases": ["browser:browser-quiet-emulate-under-grant", "gate:browser-playwright-resize-site-grant", "gate:browser-playwright-emulate-media-site-grant", "gate:browser-chrome-devtools-emulate-site-grant", "gate:neg-browser-chrome-devtools-emulate-headers-site-grant"]}
   ]
 }
