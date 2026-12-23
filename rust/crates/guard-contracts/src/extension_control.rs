@@ -169,6 +169,19 @@ pub enum ExtensionControlQueryV1 {
         current_layers: Vec<NativeExtensionControlLayerV1>,
         layers: Vec<NativeExtensionControlLayerV1>,
     },
+    /// Validate exactly the original draft, then bind its canonical mutation
+    /// digest. No authority is written and no approval grant is accepted.
+    MutationPrepare {
+        registry: ExtensionControlMutationRegistryV1,
+        catalog_digest: String,
+        requested_catalog_digest: String,
+        current_layers: Vec<NativeExtensionControlLayerV1>,
+        layers: Vec<NativeExtensionControlLayerV1>,
+        previous_revision: i64,
+        actor_id: String,
+        idempotency_key: String,
+        nonce: String,
+    },
     /// Whether `layers` leave the managed layer and every immutable control of
     /// `current_layers` as they are, against a registry the mutation was
     /// prepared with.
@@ -309,6 +322,13 @@ pub enum ExtensionControlPayloadV1 {
         /// The validated mutation's layers, extension targets canonical. Empty
         /// when the mutation is refused.
         layers: Vec<NativeExtensionControlLayerV1>,
+    },
+    /// The answer to `mutation_prepare`: exactly the validated layers and
+    /// the digest of those layers, or the original mutation refusal.
+    MutationPrepare {
+        refusal: Option<String>,
+        layers: Vec<NativeExtensionControlLayerV1>,
+        digest: Option<String>,
     },
     /// The answer to `mutability_validate`: null when the draft may proceed,
     /// otherwise the immutability reason.
