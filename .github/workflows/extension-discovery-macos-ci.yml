@@ -17,6 +17,18 @@ on:
       - 'rust/crates/guard-runtime/src/mcp_relay*.rs'
       - 'src/codex_plugin_scanner/guard/cli/commands_mcp_relay_launch.py'
       - 'tests/test_installed_mcp_retirement.py'
+      - 'tests/test_installed_policy_snapshot_hook_observations.py'
+      - 'tests/test_native_policy_snapshot_hook_observations.py'
+      - 'src/codex_plugin_scanner/guard/native_policy_snapshot_direct_lane.py'
+      - 'src/codex_plugin_scanner/guard/native_policy_snapshot_publication.py'
+      - 'src/codex_plugin_scanner/guard/native_policy_snapshot_publisher_transport.py'
+      - 'rust/crates/guard-policy-snapshot/src/direct_lane.rs'
+      - 'rust/crates/guard-policy-snapshot/src/lib.rs'
+      - 'rust/crates/guard-runtime/src/policy_snapshot_publish*tests.rs'
+      - 'rust/crates/guard-runtime/src/resident_op_features.rs'
+      - 'src/codex_plugin_scanner/guard/native_policy_snapshot_direct_lane_hook_state.py'
+      - 'rust/crates/guard-policy-snapshot/src/direct_lane_hook_observations.rs'
+      - 'rust/crates/guard-runtime/src/policy_snapshot_publish.rs'
       - 'tests/benign_fp_gate_mcp.py'
       - 'rust/crates/guard-runtime/src/hook_launch_cli.rs'
       - 'rust/crates/guard-runtime/src/hook_process_spawn.rs'
@@ -143,4 +155,6 @@ jobs:
           previous_runtime=$("$prior" -I -c 'from codex_plugin_scanner.guard.native_runtime import native_runtime_status; s = native_runtime_status(); assert s.compatible and s.identity and s.manifest and s.manifest.source_sha == "6da3cd22aa1d7bc0b2e8f20adedcea2c3c3355ce"; print(s.identity.path)')
           export HOL_GUARD_MCP_INSTALLED_WHEEL="${wheels[0]}"
           HOL_GUARD_MCP_RUNTIME_KIND=current HOL_GUARD_NATIVE_BINARY="$current_runtime" "$installed" -m pytest -q tests/test_installed_mcp_retirement.py::test_installed_mcp_relay_uses_real_native_decisions --tb=short
+          HOL_GUARD_MCP_RUNTIME_KIND=current HOL_GUARD_NATIVE_BINARY="$current_runtime" "$installed" -m pytest -q tests/test_installed_policy_snapshot_hook_observations.py --tb=short
           HOL_GUARD_MCP_RUNTIME_KIND=previous HOL_GUARD_NATIVE_BINARY="$previous_runtime" "$installed" -m pytest -q tests/test_installed_mcp_retirement.py::test_installed_mcp_relay_uses_real_native_decisions --tb=short
+          HOL_GUARD_MCP_RUNTIME_KIND=previous HOL_GUARD_NATIVE_BINARY="$previous_runtime" "$installed" -m pytest -q tests/test_installed_policy_snapshot_hook_observations.py --tb=short

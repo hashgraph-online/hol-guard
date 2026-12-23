@@ -25,6 +25,8 @@ mod canonical;
 #[path = "policy_snapshot_crypto.rs"]
 mod crypto;
 mod direct_lane;
+mod direct_lane_hook_observations;
+pub use direct_lane_hook_observations::normalize_direct_lane_hook_observations;
 pub use direct_lane::{
     direct_lane_path_valid, DirectLaneBindingV1, DirectLaneEnvironmentV1, DirectLaneInputV1,
     DirectLanePolicyIntegrityStateV1, DirectLaneSecretV1, DirectLaneStatV1,
