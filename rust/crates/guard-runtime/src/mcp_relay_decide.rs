@@ -157,6 +157,8 @@ pub(crate) struct Inline {
 enum Answer {
     Forward {
         ticket: String,
+        /// A site grant allowed the call on a page Guard confirmed.
+        site_grant: bool,
     },
     Block {
         message: String,

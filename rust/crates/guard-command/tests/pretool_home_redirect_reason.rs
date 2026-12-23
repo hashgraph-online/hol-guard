@@ -252,11 +252,25 @@ fn a_redirect_into_a_variable_path_stays_blocked_and_says_why() {
     std::fs::create_dir_all(root.join("project")).unwrap();
     let _cleanup = FixtureCleanup(root.clone());
 
+    // The temporary folder is an ordinary one, so these are asked about.
     for command in [
         "gh pr view 12 --json state > \"$TMPDIR/pr.json\"",
         "gh pr view 12 --json state > $TMPDIR/pr.json",
-        "gh pr view 12 --json state > \"${OUT_DIR}/pr.json\"",
         "for x in a; do gh pr view 12 > \"$TMPDIR/out.json\"; done",
+    ] {
+        let result = evaluate(&root, command);
+        assert_eq!(
+            result.minimum_action, "review",
+            "{command}: {}",
+            result.reason
+        );
+    }
+
+    // Nothing in these says which folder the variable holds.
+    for command in [
+        "gh pr view 12 --json state > \"${OUT_DIR}/pr.json\"",
+        "gh pr view 12 --json state > \"$OUT_DIR/pr.json\"",
+        "for x in a; do gh pr view 12 > \"$OUT_DIR/out.json\"; done",
         "gh pr view 12 --json state > \"${OUT_DIR}.json\"",
     ] {
         let result = evaluate(&root, command);
