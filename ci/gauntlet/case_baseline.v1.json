@@ -7994,6 +7994,10 @@
     "sha256": "d718a6b16d164d7474095325fb01c5a50f25b470cb0537d64e6a8e8b4c21897c",
     "original": true
    },
+   "browser-blocked-sign-in-file-under-grant": {
+    "expectation": "block",
+    "sha256": "dc9424709b7db78b74b44e6da042827a1ee3d4ac8d42e4288752acabb46f5d11"
+   },
    "browser-blocked-upload": {
     "expectation": "block",
     "sha256": "2627fd46ba2cbc0332bf7366ce5b8b422f91db7002c1c981c90f45e5a9734cf6",
@@ -8513,6 +8517,10 @@
     "sha256": "6fae635dc161bff0749441384ede93fd09283f5d52b091a9d1faf1a5e146fa04",
     "original": true
    },
+   "approved-retry-output-file-named-by-a-variable": {
+    "expectation": "allow",
+    "sha256": "c89c3f705346cf1d7928c9cbe222b24dfc139f54487e126f1e3c1272da90729a"
+   },
    "approved-retry-logged-write-beside-script-pipe": {
     "expectation": "allow",
     "sha256": "8729ac95c770949cfc551bfceeec157fe382c48de8ab4feb1d74d3501b9732fd",
@@ -8527,6 +8535,10 @@
     "expectation": "allow",
     "sha256": "e1afef9227b301de222c1ad819750dcd6c364ec0f34edc86fefe33335c03557d",
     "original": true
+   },
+   "approved-retry-written-script-run-with-a-deadline-in-a-loop": {
+    "expectation": "allow",
+    "sha256": "e4013de4e6520cbcbeffb27541de26d2e4a6e642cebcdad63aef4c0fc04910c8"
    },
    "approved-retry-counter-loops": {
     "expectation": "allow",
@@ -8840,6 +8852,10 @@
    {
     "sha256": "7b319ea00a82ffcace29287b07c1a677e5fba9c4f51d16a9444265cbcfdc81f3",
     "reason": "Bind unnamed delegated reports to the completed SDK child that performed the checked read."
+   },
+   {
+    "sha256": "f57ec58cec9b0ce76f69bee27c33b78b5e7a8630b5ee5e8964af8516d8d96a13",
+    "reason": "A blocked browser case can require named arguments on its protected call; a stop without them reads as not exercised, and no other case changes its verdict"
    }
   ]
  }

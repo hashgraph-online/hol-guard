@@ -85,7 +85,7 @@ pub fn hook_browser_decision(call: &HookBrowserMcpCall) -> Option<HookBrowserDec
     if categories.iter().any(|category| category == GUARD_ORIGIN) {
         return Some(HookBrowserDecision::GuardOrigin);
     }
-    if loopback_dev_quiet_artifact(&call.artifact, &call.arguments, &categories)
+    if loopback_dev_quiet_artifact(&call.artifact, &call.arguments, &categories, None)
         || routine_browser(&categories)
     {
         return Some(HookBrowserDecision::Routine);

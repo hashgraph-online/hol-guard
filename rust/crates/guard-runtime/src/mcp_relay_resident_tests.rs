@@ -327,7 +327,18 @@ fn replies_map_to_forward_or_block() {
     assert_eq!(
         reply(&serde_json::to_vec(&forward).unwrap()),
         Some(Reply::Forward {
-            ticket: "e:1".to_owned()
+            ticket: "e:1".to_owned(),
+            site_grant: false,
+        })
+    );
+    let granted = json!({
+        "schema": RESULT_SCHEMA, "outcome": "forward", "ticket": "e:1", "site_grant": true,
+    });
+    assert_eq!(
+        reply(&serde_json::to_vec(&granted).unwrap()),
+        Some(Reply::Forward {
+            ticket: "e:1".to_owned(),
+            site_grant: true,
         })
     );
     let block = json!({
