@@ -58,6 +58,7 @@ def test_python_methods_comments_and_text_are_quiet(tmp_path: Path, source: str)
         "if (run := eval):\n    pass\n",
         "def go():\n    eval = pick()\n    return eval(source)\n",
         "def go():\n    eval = builtins.eval\n    return map(eval, lines)\n",
+        'import builtins\n\ndef apply(lines):\n    eval = getattr(builtins, "eval")\n    return list(map(eval, lines))\n',
         "def go():\n    global eval\n    eval = eval\n",
         "def go():\n    def inner():\n        eval = 1\n    return map(eval, lines)\n",
         "def go():\n    [eval for eval in names]\n    return map(eval, lines)\n",
@@ -201,6 +202,7 @@ def test_reading_a_script_keeps_its_length_and_lines() -> None:
         'import asyncio\nasyncio.create_subprocess_exec("python3", "-c", "eval(input())")\n',
         'print("eval(source)", file=open("output.py", "w"))\n',
         'exec(b"eval(source)")\n',
+        'import ctypes\nctypes.pythonapi.PyRun_SimpleString(b"eval(source)")\n',
     ),
 )
 def test_python_text_the_file_can_run_is_found(tmp_path: Path, source: str) -> None:

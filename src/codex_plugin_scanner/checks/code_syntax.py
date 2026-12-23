@@ -14,7 +14,7 @@ from typing import NamedTuple
 
 # Text handed to one of these can run, or reach a file or page that runs it.
 _PYTHON_TEXT_SINK_RE = re.compile(
-    r"exec|spawn|subprocess|[Pp]open|"
+    r"exec|spawn|subprocess|[Pp]open|PyRun_\w*|"
     r"\b(?:compile|system|run\w*|timeit|evaluate\w*|write\w*|dump\w*|send\w*|render\w*|redirect_std\w+)\b"
     r"|\b(?:file|stdout|stderr)\s*="
 )
@@ -68,7 +68,28 @@ def _eval_names(tree: ast.AST) -> tuple[set[str], set[str]]:
     return names, modules
 
 
-def _own_eval_names(nodes: tuple[ast.AST, ...]) -> set[int]:
+def _builtin_eval(node: ast.AST | None, modules: set[str]) -> bool:
+    """Whether ``node`` hands the built-in ``eval`` on: ``builtins.eval`` or ``getattr(builtins, "eval")``."""
+    if isinstance(node, ast.Attribute):
+        return node.attr == "eval" and isinstance(node.value, ast.Name) and node.value.id in modules
+    return (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "getattr"
+        and len(node.args) >= 2
+        and isinstance(node.args[0], ast.Name)
+        and node.args[0].id in modules
+        and isinstance(node.args[1], ast.Constant)
+        and node.args[1].value == "eval"
+    )
+
+
+def _binds_eval(node: ast.Assign | ast.AnnAssign | ast.NamedExpr) -> bool:
+    targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+    return any(isinstance(target, ast.Name) and target.id == "eval" for target in targets)
+
+
+def _own_eval_names(nodes: tuple[ast.AST, ...], modules: set[str]) -> set[int]:
     """Uses of ``eval`` in functions that assign the name, where it is their own variable."""
     own: set[int] = set()
     for function in nodes:
@@ -77,14 +98,17 @@ def _own_eval_names(nodes: tuple[ast.AST, ...]) -> set[int]:
         body: list[ast.AST] = list(function.body)
         uses: list[ast.Name] = []
         shared = False
+        builtin = False
         while body:
             node = body.pop()
             shared |= isinstance(node, (ast.Global, ast.Nonlocal, ast.Import, ast.ImportFrom))
             if isinstance(node, ast.Name) and node.id == "eval":
                 uses.append(node)
+            if isinstance(node, (ast.Assign, ast.AnnAssign, ast.NamedExpr)) and _binds_eval(node):
+                builtin |= _builtin_eval(node.value, modules)
             if not isinstance(node, _OWN_SCOPES):
                 body.extend(ast.iter_child_nodes(node))
-        if not shared and any(isinstance(use.ctx, ast.Store) for use in uses):
+        if not shared and not builtin and any(isinstance(use.ctx, ast.Store) for use in uses):
             own.update(map(id, uses))
     return own
 
@@ -104,17 +128,12 @@ def python_dynamic_calls(content: str, eval_text: re.Pattern[str], script_text: 
         return None
 
     names, modules = _eval_names(tree)
-    own = _own_eval_names(nodes)
+    own = _own_eval_names(nodes, modules)
 
     def is_eval(node: ast.AST | None) -> bool:
         if isinstance(node, ast.Name):
             return node.id in names
-        return (
-            isinstance(node, ast.Attribute)
-            and node.attr == "eval"
-            and isinstance(node.value, ast.Name)
-            and node.value.id in modules
-        )
+        return _builtin_eval(node, modules)
 
     def hands_on(node: ast.AST | None) -> bool:
         return is_eval(node) and id(node) not in own
