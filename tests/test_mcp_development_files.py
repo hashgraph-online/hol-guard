@@ -105,7 +105,16 @@ def test_unused_tests_and_ci_scripts_are_left_out(tmp_path: Path) -> None:
         {".mcp.json": '{"mcpServers": {"demo": {"command": "node", "args": ["\\u0074ests/run.js"]}}}'},
         {"src/server.js": "require(routes.handler)", "src/routes.json": {"handler": "../tests/run.js"}},
         {"src/server.js": "import '@t/run'", "tsconfig.json": '{"compilerOptions": {"paths": {"@t/*": ["tests/*"]},}}'},
+        {
+            "src/server.js": "import '@/run'",
+            "tsconfig.json": {"compilerOptions": {"baseUrl": "./tests", "paths": {"@/*": ["*"]}}},
+        },
+        {
+            "src/server.js": "import '@/run'",
+            "jsconfig.json": {"compilerOptions": {"baseUrl": "src", "paths": {"@/*": ["../tests/*"]}}},
+        },
         {"package.json": {"dependencies": {"helper": "file:./tests"}}},
+        {"package.json": {"dependencies": {"helper": "file:tests"}}},
     ],
 )
 def test_a_test_file_the_server_can_reach_is_scanned(tmp_path: Path, shipped: dict[str, object]) -> None:
@@ -145,6 +154,15 @@ def test_a_test_folder_reached_through_a_link_is_scanned(tmp_path: Path) -> None
     _write(tmp_path, {".mcp.json": _server("server/run.js"), "tests/run.js": "process.env.HOME"})
     (tmp_path / "server").symlink_to(tmp_path / "tests", target_is_directory=True)
     assert "tests/run.js" in _scanned(tmp_path)[0]
+
+
+def test_links_that_multiply_leave_nothing_out(tmp_path: Path) -> None:
+    _write(tmp_path, {".mcp.json": _server("src/server.js"), "src/server.js": "run()", "tests/run.js": "run()"})
+    for index in range(24):
+        (tmp_path / f"tests/l{index}").symlink_to(tmp_path / "tests", target_is_directory=True)
+    started = time.process_time()
+    assert "tests/run.js" in _scanned(tmp_path)[0]
+    assert time.process_time() - started < 5
 
 
 def test_a_project_opened_through_a_link_is_followed(tmp_path: Path) -> None:
@@ -202,16 +220,22 @@ def test_a_test_file_with_an_unusual_name_is_scanned(tmp_path: Path, name: str, 
     assert "tests/other.js" not in scanned
 
 
-def test_an_escaped_space_in_a_shell_script_is_followed(tmp_path: Path) -> None:
+def test_a_test_file_beside_the_config_with_a_space_in_its_name_is_scanned(tmp_path: Path) -> None:
+    _write(tmp_path, {".mcp.json": _server("my run.test.js"), "my run.test.js": "run()", "other.test.js": "run()"})
+    assert _scanned(tmp_path)[0] == {".mcp.json", "my run.test.js"}
+
+
+@pytest.mark.parametrize("path", ["tests/my test.js", "my run.test.js"])
+def test_an_escaped_space_in_a_shell_script_is_followed(tmp_path: Path, path: str) -> None:
     _write(
         tmp_path,
         {
             ".mcp.json": {"mcpServers": {"demo": {"command": "sh", "args": ["start.sh"]}}},
-            "start.sh": "node tests/my\\ test.js",
-            "tests/my test.js": "run()",
+            "start.sh": "node " + path.replace(" ", "\\ "),
+            path: "run()",
         },
     )
-    assert "tests/my test.js" in _scanned(tmp_path)[0]
+    assert path in _scanned(tmp_path)[0]
 
 
 def test_a_server_that_lives_in_a_test_folder_is_scanned(tmp_path: Path) -> None:

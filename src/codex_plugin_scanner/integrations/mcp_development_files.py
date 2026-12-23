@@ -35,6 +35,8 @@ _MAX_REFERENCES = 20_000
 _MAX_PATH_LENGTH = 4096
 _MAX_FOLLOWED_FILES = 512
 _MAX_SCRIPTS = 1000
+_MAX_LINKED_FOLDERS = 64
+_MAX_NAMES_PER_FILE = 32
 
 _JS_COMMENT_LINE = re.compile(r"^[ \t]*(?://|/?\*[ \t/*]).*$", re.MULTILINE)
 _PY_COMMENT_LINE = re.compile(r"^[ \t]*#.*$", re.MULTILINE)
@@ -138,7 +140,7 @@ def referenced_development_files(
     shipped: Sequence[Path],
     development: Sequence[Path],
     launchers: Sequence[Path] = (),
-    linked_folders: Iterable[Path] = (),
+    linked_folders: Sequence[Path] = (),
 ) -> tuple[Path, ...]:
     """Return development files that the server configuration, package entries or shipped code can reach.
 
@@ -148,9 +150,16 @@ def referenced_development_files(
     """
     if not development:
         return ()
+    if len(linked_folders) > _MAX_LINKED_FOLDERS:
+        return tuple(development)
     root = scan_root.resolve()
     links = [(_name_within(root, link.parent, link.name), _name_within(root, link)) for link in linked_folders]
-    pending = {path: _names(root, path, links) for path in (*development, *launchers)}
+    pending: dict[Path, frozenset[str]] = {}
+    for path in (*development, *launchers):
+        names = _names(root, path, links)
+        if names is None:
+            return tuple(development)
+        pending[path] = names
     found = _References(known=_folders_and_files(pending.values()))
     launcher_set = set(launchers)
     unread = [config_path, *(path for path in shipped if path != config_path)]
@@ -187,11 +196,16 @@ def _name_within(root: Path, path: Path, *below: str) -> str:
         return "/".join((path.name, *below))
 
 
-def _names(root: Path, path: Path, links: Iterable[tuple[str, str]]) -> frozenset[str]:
-    """Return each name that leads to a file: its own, the file it links to and those through a linked folder."""
+def _names(root: Path, path: Path, links: Iterable[tuple[str, str]]) -> frozenset[str] | None:
+    """Return each name that leads to a file: its own, the file it links to and those through a linked folder.
+
+    Links to a folder that holds other links multiply the names. ``None`` means that there are too many.
+    """
     names = {_name_within(root, path.parent, path.name), _name_within(root, path)}
     for link, target in links:
         names |= {f"{link}/{name.removeprefix(f'{target}/')}" for name in names if name.startswith(f"{target}/")}
+        if len(names) > _MAX_NAMES_PER_FILE:
+            return None
     return frozenset(_without_suffix(name.lower()) for name in names)
 
 
@@ -324,7 +338,7 @@ def _collect_paths(content: str, folder: tuple[str, ...], found: _References) ->
     for quoted in _QUOTED:
         tokens.update(quoted.findall(content))
     for token in tokens:
-        if "/" in token or "\\" in token:
+        if "/" in token or "\\" in token or _SOURCE_SUFFIX.search(token):
             found.add(token, folder, ())
     for token in set(_DOTTED_NAME.findall(content)):
         found.add(token, folder, ())
@@ -338,7 +352,7 @@ def _collect_command(content: str, folder: tuple[str, ...], found: _References) 
     found.commands.update(_WORD.findall(content))
     _collect_paths(f" {content} ", folder, found)
     for word in set(_SHELL_WORD.findall(content)):
-        if "/" in word:
+        if "/" in word or _SOURCE_SUFFIX.search(word):
             found.add(re.sub(r"\\(.)", r"\1", word), folder, ())
     for name in set(_RUN_FILE.findall(content)):
         found.add(name, folder, ())
@@ -362,12 +376,23 @@ def _loaded_json(name: str, content: str, folder: tuple[str, ...], found: _Refer
     except (ValueError, RecursionError):
         return content
     if not is_config and compiler:
-        # The folders a compiler reads are not run. Its import aliases are.
+        # The folders a compiler reads are not run. Imports resolve through its base folder and aliases.
         options = value.get("compilerOptions") if isinstance(value, dict) else None
-        value = options.get("paths") if isinstance(options, dict) else None
+        value = _import_aliases(options, folder, found) if isinstance(options, dict) else None
     elif not is_config and name == "package.json":
         value = _package_entries(value, folder, found) if isinstance(value, dict) else None
     return json.dumps(value, ensure_ascii=False)
+
+
+def _import_aliases(options: Mapping[str, object], folder: tuple[str, ...], found: _References) -> object:
+    aliases, base = options.get("paths"), options.get("baseUrl")
+    if isinstance(base, str):
+        found.add(base, folder)
+        for targets in aliases.values() if isinstance(aliases, dict) else ():
+            for target in targets if isinstance(targets, list) else ():
+                if isinstance(target, str):
+                    found.add(f"{base}/{target.partition('*')[0]}", folder)
+    return aliases
 
 
 def _package_entries(package: Mapping[str, object], folder: tuple[str, ...], found: _References) -> dict[str, object]:
@@ -377,10 +402,7 @@ def _package_entries(package: Mapping[str, object], folder: tuple[str, ...], fou
     entries = {key: package[key] for key in _PACKAGE_ENTRIES if key in package}
     for key in _DEPENDENCY_KEYS:
         dependencies = package.get(key)
-        if isinstance(dependencies, dict):
-            entries[key] = [
-                value
-                for value in dependencies.values()
-                if isinstance(value, str) and value.startswith(_LOCAL_DEPENDENCY)
-            ]
+        for value in dependencies.values() if isinstance(dependencies, dict) else ():
+            if isinstance(value, str) and value.startswith(_LOCAL_DEPENDENCY):
+                found.add(value.partition(":")[2], folder, ())
     return entries
