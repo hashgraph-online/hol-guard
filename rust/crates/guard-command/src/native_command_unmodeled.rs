@@ -559,8 +559,15 @@ impl CompiledNativeCommandControls {
                 // yet, which is all that made it look unopened.
                 None if written::runs_only_scripts_it_wrote(text, context) => {}
                 None => {
+                    // A script this command wrote runs before the others and
+                    // could rewrite one, so none of them counts as read.
+                    let mixed = written::without_written_launches(text, &bare, shell, context);
+                    startup_unproven |= mixed.is_some();
+                    let (bare, shell) = mixed
+                        .as_ref()
+                        .map_or((bare.as_str(), shell), |(bare, shell)| (bare, shell));
                     let listed = compound::listed_inline_sources(
-                        &bare,
+                        bare,
                         Some(shell),
                         sourced_bounded,
                         context,

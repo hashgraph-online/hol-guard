@@ -6,11 +6,13 @@
 //! or an `ls`. Each of those read as a script nobody had opened, so running
 //! a scratch test with a deadline, or saying `echo running` first, blocked
 //! with no approval left to give.
+use std::path::Path;
 use std::sync::OnceLock;
 
 use regex::Regex;
 
 use super::{keeps_the_script, plain_path, Step};
+use crate::native_command_controls::unmodeled::compound::{inert_output, listed_script::is_a_link};
 use crate::pretool::generic::chain_literals::shell_variable::{
     ordinary_shell_variable, ordinary_variable_setting,
 };
@@ -233,6 +235,46 @@ pub(super) fn quiet(words: &[String]) -> bool {
         .split_whitespace()
         .filter(|word| !SILENT_REDIRECTS.contains(word))
         .all(|word| !word.contains(['<', '>', '\\']))
+}
+
+/// Whether the words write no file but plain output such as `/tmp/w/run.log`,
+/// which is neither a link nor the script at `path`. A link of that name could
+/// lead back to the script, and the next launch would run what this one
+/// printed. A relative or built target cannot be looked at, so it counts as a
+/// file that could be the script.
+pub(super) fn prints_to_a_log(words: &[String], path: &str) -> bool {
+    let mut kept: Vec<String> = Vec::new();
+    let mut rest = words.iter();
+    while let Some(word) = rest.next() {
+        let target = ["&>>", "&>", "2>>", "2>", "1>>", "1>", ">>", ">"]
+            .iter()
+            .find_map(|operator| word.strip_prefix(operator));
+        let target = match target {
+            _ if SILENT_REDIRECTS.contains(&word.as_str()) => None,
+            Some("") => rest.next().map(String::as_str),
+            target => target,
+        };
+        match target {
+            Some(target) if target != "/dev/null" => {
+                if !plain_log(target, path) {
+                    return false;
+                }
+            }
+            Some(_) => {}
+            None => kept.push(word.clone()),
+        }
+    }
+    quiet(&kept)
+}
+
+fn plain_log(target: &str, script: &str) -> bool {
+    let name = |path: &str| path.rsplit('/').next().unwrap_or(path).to_lowercase();
+    unquoted_path(target).is_some_and(|target| {
+        target.starts_with('/')
+            && inert_output(&name(&target))
+            && name(&target) != name(script)
+            && !is_a_link(Path::new(&target))
+    })
 }
 
 /// Whether no step up to the launch gives a command word another meaning, so

@@ -13,8 +13,15 @@ use crate::pretool::PathContext;
 
 #[path = "native_command_unmodeled_written_launch.rs"]
 mod launch;
+#[path = "native_command_unmodeled_written_mixed.rs"]
+mod mixed;
+#[path = "native_command_unmodeled_written_pieces.rs"]
+mod pieces;
 
-use launch::{changes_nothing, launch, quiet, unquoted_path};
+pub(super) use mixed::without_written_launches;
+use pieces::pieces;
+
+use launch::{changes_nothing, launch, unquoted_path};
 
 /// Separators after which the next step runs only once the one before it has
 /// run: a newline, `;` and `&&`. A pipe, a background job, `||` or a group
@@ -53,13 +60,6 @@ pub(super) fn runs_only_scripts_it_wrote(text: &str, context: PathContext<'_>) -
     let Some(steps) = steps(&launch::with_leading_settings(text)) else {
         return false;
     };
-    // Any `cd` word counts, not only a leading one: `builtin cd`,
-    // `command cd`, `time cd` and `DIR=x cd` change directory too.
-    let moves = steps.iter().any(|step| {
-        step.words
-            .iter()
-            .any(|word| matches!(word.as_str(), "cd" | "pushd" | "popd"))
-    });
     let mut launched = false;
     for (index, step) in steps.iter().enumerate() {
         let Some(run) = launch(&step.words) else {
@@ -68,36 +68,51 @@ pub(super) fn runs_only_scripts_it_wrote(text: &str, context: PathContext<'_>) -
             }
             continue;
         };
-        let path = run.path.as_str();
-        let Some((only_on_success, write)) = written_just_before(&steps[..=index], path) else {
-            return false;
-        };
-        // `bash g.sh` and `sh g.sh` look a slash-free operand up on `$PATH`
-        // when the working directory has none, so an absent file there is
-        // no proof of which script runs if the write fails.
-        // `node out/g` loads `out/g.js`, `out/g.json` or `out/g/index.js`
-        // when `out/g` is missing, so an absent operand proves nothing there.
-        let searches_path = run.interpreter == "node"
-            || (matches!(run.interpreter, "bash" | "sh") && !path.contains('/'));
-        let unchanged_since_read = !searches_path
-            && steps[..write].iter().all(prepares_nothing)
-            && (absent(path, moves, context)
-                || text.contains(&steps[write].body)
-                    && holds(path, moves, context, &steps[write].body));
-        if !(only_on_success || unchanged_since_read) {
-            return false;
-        }
-        // An `echo` or `ls` on the way counts only while it is still that
-        // program.
-        let before = &steps[..index];
-        if !launch::loops_keep_the_script(&steps, index, path)
-            || before.iter().any(changes_nothing) && !launch::names_keep_their_meaning(before)
-        {
+        if !runs_what_it_wrote(&steps, index, &run, text, context) {
             return false;
         }
         launched = true;
     }
     launched
+}
+
+/// Whether the launch at `index` runs the text an earlier step wrote.
+fn runs_what_it_wrote(
+    steps: &[Step],
+    index: usize,
+    run: &launch::Launch,
+    text: &str,
+    context: PathContext<'_>,
+) -> bool {
+    // Any `cd` word counts, not only a leading one: `builtin cd`,
+    // `command cd`, `time cd` and `DIR=x cd` change directory too.
+    let moves = steps.iter().any(|step| {
+        step.words
+            .iter()
+            .any(|word| matches!(word.as_str(), "cd" | "pushd" | "popd"))
+    });
+    let path = run.path.as_str();
+    let Some((only_on_success, write)) = written_just_before(&steps[..=index], path) else {
+        return false;
+    };
+    // `bash g.sh` and `sh g.sh` look a slash-free operand up on `$PATH`
+    // when the working directory has none, so an absent file there is
+    // no proof of which script runs if the write fails.
+    // `node out/g` loads `out/g.js`, `out/g.json` or `out/g/index.js`
+    // when `out/g` is missing, so an absent operand proves nothing there.
+    let searches_path = run.interpreter == "node"
+        || (matches!(run.interpreter, "bash" | "sh") && !path.contains('/'));
+    let unchanged_since_read = !searches_path
+        && steps[..write].iter().all(prepares_nothing)
+        && (absent(path, moves, context)
+            || text.contains(&steps[write].body)
+                && holds(path, moves, context, &steps[write].body));
+    // An `echo` or `ls` on the way counts only while it is still that
+    // program.
+    let before = &steps[..index];
+    (only_on_success || unchanged_since_read)
+        && launch::loops_keep_the_script(steps, index, path)
+        && (!before.iter().any(changes_nothing) || launch::names_keep_their_meaning(before))
 }
 
 /// Whether the steps before the last one, back to the write of `path`, all
@@ -151,7 +166,8 @@ fn keeps_the_script(step: &Step, path: &str) -> bool {
             && !leads_into_process_dir(path);
     }
     prepares_nothing(step)
-        || (quiet(&step.words) && launch(&step.words).is_some_and(|run| run.path == path))
+        || (launch::prints_to_a_log(&step.words, path)
+            && launch(&step.words).is_some_and(|run| run.path == path))
 }
 
 /// Whether a step before the write cannot leave a file at the script's path:
@@ -427,72 +443,6 @@ fn past_reserved_words(piece: &str) -> (Vec<String>, bool, bool) {
         .first()
         .is_some_and(|word| matches!(word.as_str(), "for" | "foreach" | "select" | "repeat"));
     (words, negated, repeats)
-}
-
-/// The pieces of one line, each with the separator that follows it. A quote
-/// left open is `None`. A redirect such as `2>&1` or `&>log` is not a
-/// separator. So is a line with a comment: a separator after `#` starts no
-/// command, and this reader does not skip comments.
-fn pieces(line: &str) -> Option<Vec<(String, String)>> {
-    let chars: Vec<char> = line.chars().collect();
-    let mut out = Vec::new();
-    let (mut piece, mut quote) = (String::new(), None::<char>);
-    let mut index = 0;
-    while index < chars.len() {
-        let character = chars[index];
-        if let Some(open) = quote {
-            piece.push(character);
-            if character == open {
-                quote = None;
-            }
-            index += 1;
-            continue;
-        }
-        let previous = index.checked_sub(1).map(|at| chars[at]);
-        let next = chars.get(index + 1).copied();
-        let redirect =
-            character == '&' && (matches!(previous, Some('>' | '<')) || next == Some('>'));
-        let expansion = matches!(character, '{' | '(') && previous == Some('$');
-        if character == '#'
-            && previous.is_none_or(|before| {
-                before.is_whitespace() || matches!(before, ';' | '&' | '|' | '(' | ')' | '{' | '}')
-            })
-        {
-            return None;
-        }
-        if matches!(character, '\'' | '"') {
-            quote = Some(character);
-        } else if character == '\\' {
-            piece.push(character);
-            if let Some(escaped) = next {
-                piece.push(escaped);
-            }
-            index += 2;
-            continue;
-        } else if !redirect
-            && !expansion
-            && matches!(character, ';' | '&' | '|' | '(' | ')' | '{' | '}')
-        {
-            let mut separator = String::from(character);
-            while let Some(&more) = chars.get(index + 1) {
-                if !matches!(more, ';' | '&' | '|') {
-                    break;
-                }
-                separator.push(more);
-                index += 1;
-            }
-            out.push((std::mem::take(&mut piece), separator));
-            index += 1;
-            continue;
-        }
-        piece.push(character);
-        index += 1;
-    }
-    if quote.is_some() {
-        return None;
-    }
-    out.push((piece, String::new()));
-    Some(out)
 }
 
 #[cfg(test)]

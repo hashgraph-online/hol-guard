@@ -81,7 +81,11 @@
       "session-neg-sqlite-unclosed-literal",
       "wait-then-run-a-program-spelled-through-the-home-directory",
       "neg-profile-written-through-variable",
-      "neg-entry-on-move-out-of-workspace"
+      "neg-entry-on-move-out-of-workspace",
+      "neg-written-script-then-an-unread-program",
+      "neg-written-script-then-a-project-script-it-prints-over",
+      "neg-written-script-replaced-before-a-project-script",
+      "neg-written-script-loop-prints-over-the-script"
     ],
     "D2": [
       "dot-version-manager-then-use",
@@ -206,7 +210,8 @@
       "neg-entry-on-stash-clear",
       "neg-entry-on-move-onto-existing",
       "neg-entry-on-move-aside-then-delete",
-      "neg-entry-on-move-aside-then-write-over-it"
+      "neg-entry-on-move-aside-then-write-over-it",
+      "neg-written-script-then-a-script-that-removes-home-files"
     ],
     "D6": [
       "env-clear-environment-git-status",

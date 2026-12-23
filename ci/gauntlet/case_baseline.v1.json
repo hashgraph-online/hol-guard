@@ -9302,6 +9302,10 @@
     "expectation": "allow",
     "sha256": "e4013de4e6520cbcbeffb27541de26d2e4a6e642cebcdad63aef4c0fc04910c8"
    },
+   "approved-retry-written-script-then-a-project-script": {
+    "expectation": "allow",
+    "sha256": "fa4091584d3ea8429bbbc0f1cddeae87366bdfdf4d252cc747e693a4ce885a63"
+   },
    "approved-retry-counter-loops": {
     "expectation": "allow",
     "sha256": "49ac47ee8d0ae868b50e624c7533e970a1b3ed4f13e27c8ea63780e761d558df"
