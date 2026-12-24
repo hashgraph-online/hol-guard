@@ -4412,6 +4412,16 @@
     "sha256": "5018617243b1e705c53ebcfff46dd7026325f7a6c14296e50c47a35dfdf398a4",
     "original": true
    },
+   "omp-native-grep-escaped-bracket-pattern-clearance": {
+    "expectation": "allow",
+    "sha256": "1562a80bce35be512881645892626cb414ed8aa1e7445443dae784b10a123d53",
+    "edits": [
+     {
+      "sha256": "b88a56d1d0dba7d52b69cbafd9cc408cb01dbcc67ad99a9bf5eb3386cecc0645",
+      "reason": "search a clone that holds an untracked settings backup, so the case needs the new pattern reading"
+     }
+    ]
+   },
    "omp-native-grep-regex-pattern-clearance": {
     "expectation": "allow",
     "sha256": "89353f628adf1a3d4b8c20e7e4c738b8c08044c51ad824e39bc0e19df297aca8",
@@ -9472,6 +9482,14 @@
     "expectation": "allow",
     "sha256": "a09c1c2e0faba36149e6c34cdf61da92f618aa536d0ad2a5ef0872704f14f408"
    },
+   "approved-retry-script-beside-a-lookup": {
+    "expectation": "allow",
+    "sha256": "56b41e70c9e4b2ccd02e2c2b50d87043fbbcb5fc79117dcb8660898f9c5196d7"
+   },
+   "approved-retry-script-output-read-back": {
+    "expectation": "allow",
+    "sha256": "d1c95e52281f832a667ca144a56875705418456825d70023050812f4896c4de1"
+   },
    "approved-retry-loop-built-value": {
     "expectation": "allow",
     "sha256": "6bce61218ca6786b5a022b9a3fa56283817e523ba3ac419e41b891d94af76734"
@@ -9938,7 +9956,11 @@
     "reason": "Require the borrowed-dependency search to reach the borrowing worktree"
    },
    {
-    "sha256": "5549ef0d493f5b52906468428a28b684834c6b89acadc3b92dab512ea568f590",
+    "sha256": "f2755d8f82f18cd2b0d3e1832ca29ef82142cc9891064eadd0305393824e37d2",
+    "reason": "require the searched source line in the escaped-bracket search output"
+   },
+   {
+    "sha256": "b93b40f234513f034b1d23af39c3e1ae21157d3298c71adf73e5d7226e0e502f",
     "reason": "One more case stages its own files for contained entry; no verdict rule changed."
    }
   ]

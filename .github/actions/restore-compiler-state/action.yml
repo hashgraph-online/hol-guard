@@ -1,0 +1,54 @@
+name: Restore main's compiler state
+description: Unpack the newest state main saved for one build. Without one, the caller builds from nothing.
+inputs:
+  family:
+    description: Which build the state belongs to.
+    required: true
+  directory:
+    description: Cargo profile directory to unpack into, such as rust/target/release.
+    required: true
+outputs:
+  restored:
+    description: Set to true when the state is in place.
+    value: ${{ steps.unpack.outputs.restored }}
+runs:
+  using: composite
+  steps:
+    - name: Find main's newest compiler state
+      id: find
+      shell: bash
+      env:
+        FAMILY: ${{ inputs.family }}
+        GITHUB_TOKEN: ${{ github.token }}
+      run: |
+        python=$(command -v python || command -v python3)
+        "$python" scripts/ci/compiler_state.py find --family "$FAMILY" >> "$GITHUB_OUTPUT"
+    - name: Download the compiler state
+      if: steps.find.outputs.run-id != ''
+      continue-on-error: true
+      uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+      with:
+        name: ${{ steps.find.outputs.name }}
+        path: ${{ runner.temp }}/compiler-state
+        run-id: ${{ steps.find.outputs.run-id }}
+        github-token: ${{ github.token }}
+    - name: Unpack the compiler state
+      id: unpack
+      if: steps.find.outputs.run-id != ''
+      shell: bash
+      env:
+        DIRECTORY: ${{ inputs.directory }}
+      run: |
+        archive="$RUNNER_TEMP/compiler-state/state.tar.zst"
+        restored=false
+        if [ -f "$archive" ]; then
+          mkdir -p "$DIRECTORY"
+          if zstd -dc "$archive" | tar -xf - -C "$DIRECTORY"; then
+            restored=true
+          else
+            echo "::warning::The compiler state could not be unpacked."
+            (cd "$DIRECTORY" && rm -rf .fingerprint build deps incremental)
+          fi
+          rm -f "$archive"
+        fi
+        echo "restored=$restored" >> "$GITHUB_OUTPUT"

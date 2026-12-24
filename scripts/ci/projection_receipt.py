@@ -145,10 +145,19 @@ def restore(root: Path, compiler: Path) -> int:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Write the receipt after the evaluator job has checked its projections."""
+    """Write the receipt in the evaluator job, or match a later job's checkout to it."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--compiler", required=True, type=Path)
+    parser.add_argument("--restore", action="store_true", help="match this checkout to the receipt, or exit 1")
     args = parser.parse_args(argv)
+    if args.restore:
+        try:
+            count = restore(ROOT, args.compiler)
+        except ReceiptMismatchError as error:
+            print(f"The checkout does not match the projection receipt: {error}", flush=True)
+            return 1
+        print(f"Matched {count} files to the projection receipt", flush=True)
+        return 0
     try:
         destination = write(ROOT, args.compiler)
     except ReceiptMismatchError as error:

@@ -191,3 +191,33 @@ fn an_unlisted_node_keeps_the_decision_it_would_have_had_without_a_box() {
     assert_eq!(on.minimum_action, off.minimum_action);
     assert_eq!(on.reason_code, off.reason_code);
 }
+
+/// The profile hides a file that has a second name, so a test whose packages
+/// are links into a store goes to the box that can read them.
+#[cfg(target_os = "linux")]
+#[test]
+fn packages_linked_from_a_store_leave_the_read_only_profile() {
+    let ws = workspace("linked-packages", true);
+    let home = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
+    let home = home.path();
+    let path = path_with(home, ".nvm/versions/node/v20.0.0/bin", "node");
+    let package = ws.join("node_modules/left");
+    std::fs::create_dir_all(&package).unwrap();
+    let manifest = package.join("package.json");
+    std::fs::write(&manifest, "{}").unwrap();
+    // A copied package, as npm installs it.
+    assert!(plans(NODE_TEST, "node --test", &ws, home, &path));
+    if host() {
+        let decided = decide("node --test", &ws, home, &path, &[]);
+        assert_eq!(decided.reason_code, NODE_TEST);
+    }
+    std::fs::hard_link(&manifest, ws.join("store")).unwrap();
+    assert!(!plans(NODE_TEST, "node --test", &ws, home, &path));
+    if host() {
+        // Whether or not the sandbox is on for the harness.
+        for on in [&[][..], &["claude-code"]] {
+            let decided = decide("node --test", &ws, home, &path, on);
+            assert_eq!(decided.reason_code, CONTAINED, "{on:?}");
+        }
+    }
+}

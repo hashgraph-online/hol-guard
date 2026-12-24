@@ -4,7 +4,13 @@ import base64
 
 import pytest
 
-from codex_plugin_scanner.guard.catalog_delivery import installed_bundle, lifecycle, offline, preparation_authority
+from codex_plugin_scanner.guard.catalog_delivery import (
+    installed_bundle,
+    lifecycle,
+    offline,
+    preparation_authority,
+    transport,
+)
 
 
 @pytest.fixture
@@ -91,11 +97,12 @@ def test_offline_prefetch_batches_objects_and_retains_archive_transfer(bundle, m
     )
     fetched = []
 
-    def fetch(self, location, maximum):
-        fetched.append((location, maximum))
-        return b"archive"
+    def fetch_archives(self, needs):
+        for need in needs:
+            fetched.append((need["reference"]["location"], need["reference"]["length"]))
+            yield need, b"archive"
 
-    monkeypatch.setattr(installed_bundle.VerifiedInstalledBundle, "fetch", fetch)
+    monkeypatch.setattr(installed_bundle.VerifiedInstalledBundle, "fetch_archives", fetch_archives)
     monkeypatch.setattr(
         installed_bundle,
         "call_object",
@@ -109,3 +116,70 @@ def test_offline_prefetch_batches_objects_and_retains_archive_transfer(bundle, m
     assert objects == [(object_ref["sha256"], b"object")]
     assert fetched == [(archive_ref["location"], archive_ref["length"])]
     assert len(archives) == 1 and archives[0][1] == b"archive"
+
+
+def _packs(count):
+    return [{"reference": {"location": {"asset": f"pack-{i}"}, "length": 7 + i}} for i in range(count)]
+
+
+@pytest.fixture
+def pack_transport(bundle, monkeypatch):
+    """Every third pack is installed; the rest need a native download URL."""
+    checks, downloads = [], []
+
+    def installed(self, location, maximum):
+        index = int(location["asset"].removeprefix("pack-"))
+        return f"installed-{index}".encode() if index % 3 == 0 else None
+
+    def native(kind, **fields):
+        assert kind == "installed-assets"
+        assert fields["runtime_manifest"] == "checked"
+        checks.append(fields["items"])
+        return {"items": [{"url": item["location"]["asset"]} for item in fields["items"]]}
+
+    def download(url, maximum):
+        downloads.append((url, maximum))
+        return f"downloaded-{url}".encode()
+
+    monkeypatch.setattr(installed_bundle.VerifiedInstalledBundle, "_installed", installed)
+    monkeypatch.setattr(lifecycle, "release_evidence", lambda authority: {"runtime_manifest": "checked"})
+    monkeypatch.setattr(lifecycle, "invoke", native)
+    monkeypatch.setattr(transport, "download", download)
+    return checks, downloads
+
+
+def test_archives_share_one_release_check_per_batch(bundle, pack_transport):
+    checks, downloads = pack_transport
+    needs = _packs(131)
+    answers = [(need["reference"], data) for need, data in bundle.fetch_archives(needs)]
+    assert sorted(ref["length"] - 7 for ref, _data in answers) == list(range(131))
+    for reference, data in answers:
+        index = reference["length"] - 7
+        assert data == (f"installed-{index}" if index % 3 == 0 else f"downloaded-pack-{index}").encode()
+    missing = [need["reference"] for i, need in enumerate(needs) if i % 3]
+    assert [item for items in checks for item in items] == missing
+    assert downloads == [(ref["location"]["asset"], ref["length"]) for ref in missing]
+    assert len(checks) == 3
+
+
+def test_installed_archives_need_no_release_check(bundle, pack_transport):
+    checks, downloads = pack_transport
+    needs = [need for i, need in enumerate(_packs(9)) if i % 3 == 0]
+    assert [data for _need, data in bundle.fetch_archives(needs)] == [b"installed-0", b"installed-3", b"installed-6"]
+    assert list(bundle.fetch_archives([])) == []
+    assert not checks and not downloads
+
+
+@pytest.mark.parametrize("fault", ["refused", "short"])
+def test_a_refused_or_short_release_check_downloads_nothing_unchecked(bundle, pack_transport, monkeypatch, fault):
+    _checks, downloads = pack_transport
+
+    def native(kind, **fields):
+        if fault == "refused":
+            raise ValueError("pack_lifecycle_release_binding_invalid")
+        return {"items": []}
+
+    monkeypatch.setattr(lifecycle, "invoke", native)
+    with pytest.raises(ValueError):
+        list(bundle.fetch_archives(_packs(3)))
+    assert downloads == []

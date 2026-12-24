@@ -48,6 +48,13 @@ runs:
       if: steps.executables.outputs.cache-hit != 'true'
       with:
         normalize-toolchains: 'true'
+    - name: Restore main's compiler state for these tests
+      id: test-state
+      if: steps.executables.outputs.cache-hit != 'true' && env.HOL_GUARD_CI_FAST_NATIVE == 'true'
+      uses: ./.github/actions/restore-compiler-state
+      with:
+        family: windows-tests-${{ inputs.suite }}
+        directory: rust/target/release
     - name: Install content-addressed compiler cache
       if: steps.executables.outputs.cache-hit != 'true' && env.HOL_GUARD_CI_FAST_NATIVE != 'true'
       uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba
@@ -83,6 +90,7 @@ runs:
       env:
         PYTHONUTF8: '1'
         SUITE: ${{ inputs.suite }}
+        STATE_RESTORED: ${{ steps.test-state.outputs.restored }}
       run: |
         $ErrorActionPreference = 'Stop'
         $PSNativeCommandUseErrorActionPreference = $true
@@ -94,6 +102,9 @@ runs:
           $optConfig = Join-Path $env:RUNNER_TEMP 'workspace-opt.toml'
           python scripts/release/workspace_opt_profile.py --opt-level 0 --output $optConfig
           $configs = @('--config', $optConfig)
+        }
+        if ($env:STATE_RESTORED -eq 'true') {
+          $configs += '--incremental'
         }
         python scripts/ci/windows_native_tests.py build --suite $env:SUITE --directory rust/target/windows-native-tests @configs
     - name: Run the Windows native tests
