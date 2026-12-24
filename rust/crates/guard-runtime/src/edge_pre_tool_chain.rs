@@ -98,6 +98,7 @@ fn judge_pre_tool_with_observation(
         evaluated,
         runtime_risk::apply_to_envelope,
     );
+    let evaluated = crate::browser_team_hook::apply_to_envelope(envelope, harness, evaluated);
     let (evaluated, observation) =
         crate::browser_live::hook::evaluate_for_envelope(envelope, harness, evaluated);
     let evaluated = crate::policy_enforcement::deferred_prompt_review(evaluated);

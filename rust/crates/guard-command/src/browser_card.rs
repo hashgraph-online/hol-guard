@@ -146,12 +146,15 @@ fn action_phrase(request: &BrowserCardRequestV1) -> Cow<'static, str> {
     Cow::Borrowed(verb_or_secret_phrase(&request.action))
 }
 
+/// The headline phrase for a tool that reads cookies and sign-in headers.
+pub(crate) const COOKIES_OR_HEADERS: &str = "read cookies or sign-in headers";
+
 fn verb_or_secret_phrase(action: &BrowserActionV2) -> &'static str {
     let headers = action
         .sensitive_surface_flags
         .contains(&BrowserSensitiveSurfaceV1::AuthHeaders);
     if action.verb == BrowserVerbV1::CookieRead && headers {
-        return "read cookies or sign-in headers";
+        return COOKIES_OR_HEADERS;
     }
     if let Some(kind) = action.secret_kind {
         return crate::browser_card_text::secret_phrase(kind);

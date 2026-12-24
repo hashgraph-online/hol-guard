@@ -22,6 +22,10 @@ const CAPABILITIES: Record<string, { label: string; checks: string }> = {
     label: "Site policy",
     checks: "Whether your organization allows agents to use a website.",
   },
+  "browser.action-check": {
+    label: "Action check",
+    checks: "Whether an action fits what you asked the agent to do. It never sees the page.",
+  },
 };
 
 /** What each shareable fact sends, so "What leaves this device" never shows a raw code alone. */
@@ -34,6 +38,7 @@ const FACTS: Record<string, string> = {
   "page.script_hashes": "Fingerprints of the scripts on the page, never their contents",
   "download.sha256": "The fingerprint of a downloaded file, never the file",
   "guard.version": "The HOL Guard version",
+  "asked.line": "The \"You asked\" line from the card, which quotes your own request",
 };
 
 const STATES: Record<ProviderState, string> = {
@@ -62,7 +67,7 @@ export function capabilityChecks(capability: string): string | null {
 }
 
 /** Facts a provider may only receive after the person turns them on (PRD 6.4). */
-const OPT_IN_ONLY_FACTS: ReadonlySet<string> = new Set(["target.path_prefix"]);
+const OPT_IN_ONLY_FACTS: ReadonlySet<string> = new Set(["target.path_prefix", "asked.line"]);
 
 export function factIsOptIn(fact: string): boolean {
   return OPT_IN_ONLY_FACTS.has(fact);

@@ -1,7 +1,7 @@
 # ADR 0026: Browser Protection Next spikes and pinned tests
 
 Status: proposed. Records the findings of the spike slice (BPN-T006 to BPN-T011) before the work
-that depends on them starts. Each section says what was measured, what was read in code, and what is
+that depends on them starts, and two later decisions (BPN-T102 and BPN-T103). Each section says what was measured, what was read in code, and what is
 still unverified. An unverified line is a question for the slice that needs the answer, not a fact.
 
 ## 1. Pausing top-level page loads in the relay (BPN-T006)
@@ -180,3 +180,87 @@ Unverified. No measurement has been taken. Questions for the spike:
   reaches the person's clipboard?
 
 BPN-T011 stays open.
+
+## 7. The companion extension: go or no-go (BPN-T102)
+
+Question: now that the relay, the driver profiles and the own-browser gate exist, is the extension
+designed in [ADR 0020](0020-browser-companion-extension.md) worth building?
+
+Decision: **no-go for this program.** ADR 0020 stays accepted as a design. No extension code is
+written, and no store listing is made.
+
+The numbers from phases 3 and 4:
+
+| What the extension would add | What covers it now | Measured |
+| --- | --- | --- |
+| Which page an action lands on, in a browser Guard starts | The relay's own page connection | At most 11 ms median added per page load on a busy host (section 1) |
+| What a protocol call does, in a browser Guard starts | The relay's per-command decision | 0.150 ms and 0.109 ms added per round trip at the 95th percentile, against a 2 ms target (BPN-T056) |
+| That a field is a password field, in a browser Guard starts | The relay reads the field before it types a saved password (BPN-T074) | Tested on real Chrome; no time was recorded |
+| The same facts in the person's own browser | The own-browser gate, and a card for each strict step | Not measured. This is the gap that remains |
+
+Why no-go:
+
+- **It would help in one place only.** The relay already answers these questions for browsers Guard
+  starts. The extension would matter only for the person's own browser when Guard did not start it.
+- **It could not remove a card there.** A fact from the extension can only tighten a decision. The
+  person's own browser already asks before its first use and at every strict step.
+- **It costs more than it returns.** It is code running in every page of a real profile, with its own
+  update channel, store reviews and signing keys.
+
+What this decision does not rest on: nobody has measured how often a person's own browser is used
+through an agent, or how often a page fact would have changed a decision there.
+
+Look at it again if either of these becomes true:
+
+1. The fatigue table (BPN-T108) shows that the person's own browser is a large share of browser work.
+2. A reported miss in the person's own browser could have been stopped only by a fact from the page.
+
+## 8. A browser inside the Silent Sandbox box (BPN-T103)
+
+Question: can Guard start the driver's browser inside the box that contained commands use, with its
+network going only through Guard's egress broker?
+
+Decision: **possible on macOS with the headless shell build, not ready to plan.** No code in this
+program. The sandbox program's owner has not reviewed this record yet.
+
+Measured on 2026-12-22 on one macOS host. The profile was written by hand after Guard's own: deny by
+default, read access to system folders and the browser, write access to one work folder, and network
+to one loopback port. It is not the profile Guard composes. The browsers were Playwright's headless
+shell 148.0.7778.96 and installed Chrome 159.0.8154.113. Each row is a single run.
+
+| Run | Result |
+| --- | --- |
+| Headless shell, box that allows everything, browser sandbox on | Fails: "sandbox initialization failed: Operation not permitted" |
+| Headless shell, box that allows everything, browser sandbox off | Page loads |
+| Headless shell, deny-by-default box, browser sandbox off | Crashes at start |
+| The same, plus the two rules below | Page loads, and the DevTools pipe answers in 0.26 s |
+| The same, page on the internet, no proxy | Blocked. The page loads when the box allows everything |
+| Boxed headless shell, loopback proxy set | Plain and secure requests both arrive at the proxy, without proxy credentials |
+| Installed Chrome, three variants of the box | Does not start. It starts outside the restrictions in 1.9 s |
+
+The two extra rules are looking up and registering Mach service names that start with
+`org.chromium.` or `com.google.`, and opening the power management user client
+(`RootDomainUserClient`).
+
+What stands in the way:
+
+- **The browser's own sandbox has to be off on macOS.** A process that is already in a Seatbelt box
+  cannot start a second one. Every page would then run with the rights of the whole box, so one
+  broken page could read all that the box can read. The box would need a profile of its own, with no
+  workspace in it.
+- **The broker expects a credential per session.** Chrome did not send one by itself. Guard would
+  have to answer the proxy's challenge over the DevTools connection, or give the browser a listener
+  of its own.
+- **The broker's web-read rule does not fit a browser.** For a host the project has not pinned, it
+  admits one bounded `GET` or `HEAD` per connection and drops upgrade headers. Forms, sign-ins and
+  web sockets need a pin, and the browser would have to trust the box's own certificate authority.
+
+Unverified:
+
+- Installed Chrome, which most drivers use, inside any restricted profile.
+- Linux. The box there uses namespaces, and whether Chrome's sandbox can nest in it was not tried.
+- Windows, which has no box for workspace writes yet.
+- A real driver, downloads, and a window that a person can see.
+
+Before a slice is planned, the sandbox program would have to agree on a browser profile and a broker
+route that lets a listed site do more than read.

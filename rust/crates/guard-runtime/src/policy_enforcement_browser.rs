@@ -180,6 +180,35 @@ pub(crate) fn hook_launch_relayed(
     .unwrap_or(false)
 }
 
+/// Whether every launch the harness declares for a hook browser call's server names one exact
+/// stable version of its package. A bare command, a range, a tag, a remote server and a
+/// command-line driver name none.
+pub(crate) fn hook_launch_pinned(
+    payload: &Value,
+    harness: &str,
+    event: &str,
+    session_cwd: Option<&str>,
+    home_dir: Option<&str>,
+) -> bool {
+    if cli_browser_call(payload).is_some() {
+        return false;
+    }
+    with_hook_request(payload, harness, event, session_cwd, |request, cwd| {
+        let mut pinned = false;
+        let args = hook_browser_launch_args(request, |server| {
+            let launches = server_launches(harness, server, cwd, home_dir)?;
+            pinned = !launches.is_empty()
+                && launches.iter().all(|launch| {
+                    let version = launch.version.as_deref().unwrap_or_default();
+                    crate::browser_driver_update::stable(version).is_some()
+                });
+            Some(launches)
+        });
+        pinned && matches!(args, Ok(Some(_)))
+    })
+    .unwrap_or(false)
+}
+
 /// The launch a command-line driver's command stands for (BPN-T087): the outer `None` when
 /// `payload` carries no such command, the inner one when Guard does not know its browser.
 fn cli_launch(

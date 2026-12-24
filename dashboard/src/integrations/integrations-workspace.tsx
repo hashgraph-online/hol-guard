@@ -21,6 +21,7 @@ import {
 } from "./integrations-copy";
 import { ProviderConnectDialog } from "./provider-connect-dialog";
 import { ProviderNoiseSection } from "./provider-noise-section";
+import { ProviderTrialSection } from "./provider-trial-section";
 import { ProviderQuietedSection } from "./provider-quieted-section";
 import { followExtensionsLink, navigateExtensions, providerHref, redirectToBrowserSettings, type IntegrationsRoute } from "./integrations-route";
 import {
@@ -229,6 +230,7 @@ export function ProviderDetailView(props: { detail: ProviderDetail; onConnect: (
           ))}
         </ul>
       </section>
+      {summary.state === "connected" ? <ProviderTrialSection comparisons={detail.comparisons} /> : null}
       {summary.state === "connected" ? <ProviderNoiseSection noise={detail.noise} /> : null}
       <ProviderQuietedSection
         providerId={summary.id}

@@ -52,6 +52,7 @@ from ci.gauntlet.browser_fixtures import (
     UNPROFILED_DRIVER,
     install_server,
 )
+from tests.benign_fp_gate_browser_team import TEAM_STATES
 from tests.benign_fp_gate_provider import PROVIDER_CAUTION
 
 # The protocol relay's server is replayed like a driver: each relayed command is one ``protocol``
@@ -59,7 +60,7 @@ from tests.benign_fp_gate_provider import PROVIDER_CAUTION
 BROWSER_SERVERS = (REFERENCE_DRIVER, *PROFILED_DRIVERS, UNPROFILED_DRIVER, RELAY_DRIVER)
 
 # PRD 8.2 state presets, shared with the Gauntlet's ``browser_fixture`` field.
-BROWSER_STATES = BROWSER_FIXTURES
+BROWSER_STATES = frozenset({*BROWSER_FIXTURES, *TEAM_STATES})
 # R-QUIET-1: the gate makes the same call once before the measured call and leaves it unanswered.
 PENDING_SAME_CALL = "pending-same-call"
 # BP-T065: an earlier call on the same site was approved with a site grant.
@@ -79,7 +80,7 @@ SITE_ANSWERS = {
 }
 SITE_STATES = frozenset(SITE_ANSWERS)
 SEEDED_STATES = frozenset({PENDING_SAME_CALL, SAVED_EXACT, *SITE_STATES})
-WIRED_STATES = frozenset({"none", *SEEDED_STATES, PROVIDER_CAUTION})
+WIRED_STATES = frozenset({"none", *SEEDED_STATES, *TEAM_STATES, PROVIDER_CAUTION})
 # The page of the row's origin the ``site-grant`` seed navigates to.
 SITE_GRANT_SEED_PATH = "/guide/getting-started"
 # An approval token in a failure message is replaced before it is printed.

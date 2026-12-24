@@ -19,7 +19,6 @@ use guard_contracts::{
 use serde_json::{json, Map, Value};
 
 use crate::approval_proof_op::{claim_disposition, fresh_tool_approval, Disposition};
-use crate::browser_read_sites as read_sites;
 use crate::mcp_tool_policy_composio::{provider_floor_blocks, requires_action_review};
 use crate::mcp_tool_policy_decision::{replaced, with_reuse, Current, Decision};
 use crate::mcp_tool_policy_grants::browser_intent;
@@ -28,6 +27,8 @@ use crate::mcp_tool_policy_site_deny::{blocked_by_site, site_denied};
 
 #[path = "mcp_tool_policy_fill.rs"]
 mod fill_steer;
+#[path = "mcp_tool_policy_team.rs"]
+mod team_steer;
 
 #[path = "mcp_tool_policy_memo.rs"]
 mod memo;
@@ -219,6 +220,9 @@ fn apply_temporary_grant(
     if original != GuardAction::Block && site_denied(ctx, phase, &subject.harness, intent)? {
         return Ok(blocked_by_site(current));
     }
+    if let Some(refused) = team_steer::refused(ctx, subject, intent, &current) {
+        return Ok(refused);
+    }
     let local_decision;
     let granted = match &subject.extension {
         Some(extension) => {
@@ -286,12 +290,7 @@ fn apply_temporary_grant(
                 }
             }
         }
-        if current.action == GuardAction::Review
-            && read_sites::covers(subject, intent, &current.risk_categories, ctx.page_url)
-        {
-            let allow = GuardAction::Allow;
-            current = replaced(current, allow, "temporary-mcp-grant", read_sites::SUMMARY);
-        }
+        current = team_steer::keep_quiet(ctx, subject, intent, current);
         current = fill_steer::keep_quiet(ctx, subject, current);
     }
     if composio {
@@ -369,6 +368,7 @@ pub(crate) fn evaluate_pass(
     let current = memo::current(ctx.memo, subject, ctx.page_url)?;
     let current = apply_temporary_grant(ctx, phase, subject, intent.as_ref(), current)?;
     let current = fill_steer::ask_first(ctx, subject, current);
+    let current = team_steer::always_ask(ctx, subject, intent.as_ref(), current);
     // What the relay decided before a provider floor. A floor that raises or upholds a review
     // adds its signal, so an unchanged action, source and signal list is a floor that kept out
     // of it.

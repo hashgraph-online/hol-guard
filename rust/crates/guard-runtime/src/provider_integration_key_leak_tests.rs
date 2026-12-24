@@ -156,7 +156,7 @@ fn the_key_never_leaves_the_secret_store_on_any_route() {
         &Value::Null,
     ));
     let change = json!({
-        "settings": [{"capability": "browser.origin-reputation", "effect": "tighten",
+        "settings": [{"capability": "browser.origin-reputation", "effect": "observe",
                       "require_fresh_check": true, "quieted_reason_codes": []}],
         "enabled_opt_in_facts": [],
     });

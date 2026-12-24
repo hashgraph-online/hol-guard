@@ -26,8 +26,23 @@ takes the stronger of its own decision and the provider's.
 Each provider runs at an effect level the user picks:
 
 - `observe`: `caution` and `danger` write would-have-reviewed receipts and change nothing.
-- `tighten` (the default): as in the table above.
+- `tighten`: as in the table above.
 - `enforce`: as `tighten`, and `danger` blocks.
+
+A new connection starts every capability at `observe`. Guard sets each answer beside its own decision
+and counts agreement; after 20 compared subjects the user can pick another level, or keep this one.
+An administrator's managed policy can set a level directly.
+
+## The checker slot
+
+`browser.action-check` is for a provider that judges one agent action instead of a site. Its request
+body may use the action's facts (`action.verb`, `target.origin`, `target.site_group`) and
+`asked.line`, the short "You asked" line, which the user has to turn on when they connect. The
+compiler refuses a checker that asks for `page.script_hashes` or `download.sha256`, and refuses
+`asked.line` for every other capability (`provider_integration_fact_not_for_capability`). A checker
+never sees page content, and like any provider it can only make Guard stricter.
+
+Guard ships no checker and does not ask one yet. A first one needs a calibration report.
 
 ## Noise caps
 

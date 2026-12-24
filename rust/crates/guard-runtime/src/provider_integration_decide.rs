@@ -75,6 +75,8 @@ pub struct ProviderAnswer {
     pub verified: bool,
     /// The signal version the noise caps count.
     pub revision: u64,
+    /// The capability only records findings (`observe`), so the answer changed no decision.
+    pub observed_only: bool,
 }
 
 /// What the provider signals did to the decision.
@@ -255,6 +257,7 @@ pub fn decide(
             fresh: candidate.fresh,
             verified: candidate.provider.verified,
             revision: signal.revision,
+            observed_only: candidate.setting.effect_level == ProviderEffectLevelV1::Observe,
         });
     }
     let outcome = ledger.admit_subject(&noise);

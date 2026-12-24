@@ -20,7 +20,9 @@
 //! answer applies from the next call on that origin.
 //!
 //! A provider answer that raised a review or block, would have under `observe`, or was quieted to
-//! a finding is recorded for the noise view (`provider_integration_noise`, BP-T182).
+//! a finding is recorded for the noise view (`provider_integration_noise`, BP-T182). While a
+//! capability only records findings, its answers are also compared with Guard's own decision
+//! (`provider_integration_compared`, BPN-T100).
 //!
 //! Queueing and recording share one wait of at most [`QUEUE_BUSY_WAIT`] for the store, and a
 //! request or record that cannot be written is dropped: it never changes or delays the decision
@@ -41,17 +43,17 @@ use crate::managed_policy_load::{load_managed_policy, ManagedPolicySource};
 use crate::mcp_tool_policy_decision::Current;
 use crate::mcp_tool_policy_flow::Ctx;
 use crate::policy_decision_lookup_op::{open_lookup_connection, LookupConnection};
+use crate::provider_integration_compared::compared_answers;
 use crate::provider_integration_decide::{decide, DecideProvider, DecideRequest, ProviderDecision};
 use crate::provider_integration_fixture::served_providers;
 use crate::provider_integration_managed::{managed_settings, ManagedProviderSettings};
-use crate::provider_integration_noise::{
-    allowed_through_reviews, record_provider_effect, EffectRecord, RecordedEffect,
-};
+use crate::provider_integration_noise::{allowed_through_reviews, EffectRecord, RecordedEffect};
 use crate::provider_integration_purge::has_provider_tables;
 use crate::provider_integration_queue::request_lookup;
 use crate::provider_integration_routes::origin_subject;
 use crate::provider_integration_store::{provider_connection, signals_for_subject};
 use crate::provider_noise_session::NoiseCall;
+use records::Records;
 
 /// The longest the decision path waits for the store to queue a lookup request.
 pub(crate) const QUEUE_BUSY_WAIT: Duration = Duration::from_millis(25);
@@ -174,11 +176,11 @@ pub(crate) fn floor(input: &Floor<'_>) -> Current {
         .execute_batch("rollback to provider_floor; release provider_floor");
     let deadline = Instant::now() + QUEUE_BUSY_WAIT;
     queue_lookups(input.connection, &missing, input, deadline);
-    record_effect(input.connection, effect.as_ref(), input.now_ms, deadline);
+    records::write(input.connection, &effect, input.now_ms, deadline);
     let mut current = applied(current, raised);
     if let (Some(set), Some((missing, raised, effect))) = (set.as_ref(), scripted) {
         questions::queue_lookups(input.connection, &missing, set, input.now_ms, deadline);
-        record_effect(input.connection, effect.as_ref(), input.now_ms, deadline);
+        records::write(input.connection, &effect, input.now_ms, deadline);
         current = applied(current, raised);
     }
     current
@@ -238,10 +240,10 @@ fn raised_in_snapshot(
     connected: &[DecideProvider<'_>],
     question: &Question<'_>,
     action: GuardAction,
-) -> (Option<Raised>, Option<EffectRecord>) {
+) -> (Option<Raised>, Records) {
     let subject_digest = question.subject_digest;
     if connected.is_empty() {
-        return (None, None);
+        return (None, Records::default());
     }
     let baseline = baseline(action);
     let Some(managed) = input.managed else {
@@ -256,7 +258,7 @@ fn raised_in_snapshot(
                 "managed-policy",
             )
         });
-        return (raised, None);
+        return (raised, Records::default());
     };
     let request = DecideRequest {
         baseline,
@@ -282,10 +284,18 @@ fn raised_in_snapshot(
         ledger.restore_allowed_through(&provider_id, subject_digest, revision);
     }
     let Ok(decided) = decide(input.connection, ledger, &request) else {
-        return (None, None);
+        return (None, Records::default());
     };
     pass.decided = true;
-    let effect = effect_record(&decided, question);
+    let effect = Records {
+        effect: effect_record(&decided, question),
+        compared: compared_answers(
+            &decided,
+            question.capability,
+            subject_digest,
+            baseline != BaselineDecision::Allow,
+        ),
+    };
     if decided.decision <= baseline {
         return (None, effect);
     }
@@ -343,26 +353,6 @@ fn effect_record(decided: &ProviderDecision, question: &Question<'_>) -> Option<
         effect,
         reason_codes: answer.reason_codes.clone(),
     })
-}
-
-/// Records the decision's provider effect for the noise view, waiting for the store no later than
-/// `deadline`. A record that cannot be written is dropped: it never changes or delays the decision
-/// beyond that wait.
-fn record_effect(
-    connection: &Connection,
-    effect: Option<&EffectRecord>,
-    now_ms: u64,
-    deadline: Instant,
-) {
-    let Some(effect) = effect else {
-        return;
-    };
-    with_store_wait(connection, || {
-        let remaining = deadline.saturating_duration_since(Instant::now());
-        if !remaining.is_zero() && connection.busy_timeout(remaining).is_ok() {
-            let _ = record_provider_effect(connection, effect, now_ms);
-        }
-    });
 }
 
 /// Runs `body`, then puts the connection's own busy timeout back.
@@ -490,6 +480,8 @@ fn managed_policy_source() -> ManagedPolicySource {
 pub(crate) mod hook;
 #[path = "mcp_tool_policy_provider_questions.rs"]
 mod questions;
+#[path = "mcp_tool_policy_provider_records.rs"]
+mod records;
 use questions::{Question, SITE_WORDS};
 
 #[cfg(test)]
