@@ -354,8 +354,7 @@ fn admissible(root: &Path, workspace: &Path, home: Option<&Path>) -> bool {
 }
 
 /// Whether `path`, spelled canonically, lies below a temporary directory.
-#[cfg(unix)]
-pub(super) fn in_temporary(path: &Path) -> bool {
+pub(in crate::pretool) fn in_temporary(path: &Path) -> bool {
     temporary_roots()
         .iter()
         .any(|root| path.starts_with(root) && path != root)

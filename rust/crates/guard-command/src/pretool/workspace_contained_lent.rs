@@ -95,7 +95,7 @@ fn full_paths(command: &str) -> Vec<&str> {
             let word = start.take();
             let joined = word.is_some();
             if let Some((from, false)) = word {
-                let within_a_name = c != '\n' && c.is_whitespace() && quote.is_some();
+                let within_a_name = c.is_whitespace() && quote.is_some();
                 if line[from..].starts_with('/') && !within_a_name {
                     words.push(&line[from..at]);
                 }
@@ -183,6 +183,7 @@ fn holds_nothing_private(folder: &Path, left: &mut usize) -> bool {
             let private = path.to_str().is_none_or(|text| {
                 crate::credential_patterns::withholds(text)
                     || guard_secure_fs::credential_named_path(&path)
+                    || is_a_key_file(text)
             });
             let kind = metadata.file_type();
             if private || (kind.is_file() && metadata.nlink() != 1) {
@@ -196,6 +197,15 @@ fn holds_nothing_private(folder: &Path, left: &mut usize) -> bool {
         }
     }
     true
+}
+
+/// Whether `path` has an ending that key stores and certificates use. The
+/// files of a lent folder are not read, so the name alone decides.
+fn is_a_key_file(path: &str) -> bool {
+    let lowered = path.to_ascii_lowercase();
+    [".jks", ".key", ".keystore", ".p12", ".pem", ".pfx"]
+        .iter()
+        .any(|suffix| lowered.ends_with(suffix))
 }
 
 /// Whether `path` lies in this user's repository somewhere below `home`,

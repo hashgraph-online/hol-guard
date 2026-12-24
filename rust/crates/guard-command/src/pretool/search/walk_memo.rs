@@ -214,7 +214,7 @@ pub(super) fn cleared(
 /// A proof that charges `clearance`, once per evaluation for each `key`,
 /// pattern and clearance count, leaving the counters where the proof itself
 /// would have.
-pub(super) fn memoized_cleared(
+pub(in crate::pretool) fn memoized_cleared(
     key: String,
     clearance: &crate::pretool::search_pattern_clearance::PatternClearance,
     prove: impl FnOnce() -> bool,

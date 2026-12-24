@@ -111,7 +111,7 @@ pub(super) fn safe_listing_segment(
                 search::safe_recursive_listing_target(argument, context, lists_hidden)
                     || (absent_recursive
                         && (!argument.starts_with('~') || context.shell_home_matches)
-                        && absent_listing_operand(argument, context))
+                        && absent_name_operand(argument, context))
             }
             // A listing without a glob admits a name that is not there, because
             // the shell prints an error and nothing else. One glob beside it
@@ -121,7 +121,7 @@ pub(super) fn safe_listing_segment(
             Operand::Plain => {
                 surviving += 1;
                 safe_reads::bounded_read_target(argument, context.home_dir, context.cwd, true)
-                    || absent_listing_operand(argument, context)
+                    || absent_name_operand(argument, context)
             }
             Operand::QuotedLiteral => {
                 surviving += 1;
@@ -194,6 +194,17 @@ pub(super) fn tested_glob_operand(value: &str, context: super::PathContext<'_>) 
 /// path must clear the sensitive screens, so the probe cannot spell a
 /// credential location.
 pub(super) fn absent_listing_operand(value: &str, context: super::PathContext<'_>) -> bool {
+    absent_operand(value, context, false)
+}
+
+/// The same probe by a command that only ever prints names, as `ls` does. It
+/// may also name a language tool's folder (`.venv`), which a search may not:
+/// one that opens files would read whatever is there by the time it runs.
+pub(super) fn absent_name_operand(value: &str, context: super::PathContext<'_>) -> bool {
+    absent_operand(value, context, true)
+}
+
+fn absent_operand(value: &str, context: super::PathContext<'_>, names_only: bool) -> bool {
     if value.is_empty()
         || value.len() > 4096
         || value.starts_with('-')
@@ -245,7 +256,7 @@ pub(super) fn absent_listing_operand(value: &str, context: super::PathContext<'_
                 }) || hidden_listing::absent_home_hidden_tool_path(
                     &expanded, ancestor, home,
                 ) || hidden_listing::absent_repository_hidden_path(
-                    &expanded, ancestor, home, cwd,
+                    &expanded, ancestor, home, cwd, names_only,
                 ) || private_temporary
                     || super::listing_temporary::absent_shared_temporary_leaf(
                         &expanded, ancestor, &missing,

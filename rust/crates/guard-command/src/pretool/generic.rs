@@ -804,8 +804,7 @@ fn evaluate_envelope(
         && event == "PreToolUse"
         && omp::strict_tool_input(payload)
             .is_some_and(|input| github::read_only_call(input, signals.tool_name.as_deref()));
-    // A search pattern is data, not a command: a proven search scope skips the
-    // command authority but still passes the command controls below.
+    // A pattern is data: a proven scope skips command authority, not the controls below.
     let search_scope_proven = event == "PreToolUse"
         && signals.url_values.is_empty()
         && super::search_scope::harness_search_scope_proven(
@@ -814,6 +813,7 @@ fn evaluate_envelope(
             payload,
             home_dir,
             cwd,
+            deadline,
         );
     // Codex sends an edit as `apply_patch` with the patch body in `command`.
     // That body is an edit description, not shell, so it has its own proof.

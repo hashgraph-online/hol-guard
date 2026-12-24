@@ -167,11 +167,20 @@ fn is_a_comment(line: &[char]) -> bool {
 /// redirects, instead of naming an operand.
 fn ends_the_command(line: &[char]) -> bool {
     let rest: String = line.iter().collect();
-    // A quote left open would carry the line on into what is read as the body.
-    if ['\'', '"']
-        .iter()
-        .any(|quote| rest.matches(*quote).count() % 2 == 1)
-    {
+    let closed = |text: &str| {
+        ['\'', '"']
+            .iter()
+            .all(|quote| text.matches(*quote).count() % 2 == 0)
+    };
+    // A comment outside quotes may hold an apostrophe.
+    let code = rest
+        .match_indices(" #")
+        .map(|(at, _)| &rest[..at])
+        .find(|before| closed(before))
+        .unwrap_or(&rest);
+    // A quote left open would carry the line on into what is read as the body,
+    // and an escaped one cannot be counted.
+    if !closed(code) || code.contains("\\'") || code.contains("\\\"") {
         return false;
     }
     let rest = rest.trim_start_matches([' ', '\t']);

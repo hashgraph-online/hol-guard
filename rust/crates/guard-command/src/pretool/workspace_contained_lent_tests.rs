@@ -154,7 +154,7 @@ fn a_folder_that_holds_something_private_is_not_lent() {
     place.file("work/other/data/deep/more.csv", "1\n");
     assert_eq!(place.lent(command), vec![data.clone()]);
     assert!(place.lent("python3 tool.py HOME/work/other").is_empty());
-    for name in [".env", "id_rsa", "server.pem"] {
+    for name in [".env", "id_rsa", "server.pem", "store.P12"] {
         let private = place.file(&format!("work/other/data/deep/{name}"), "x\n");
         assert!(place.lent(command).is_empty(), "{name}");
         std::fs::remove_file(private).unwrap();

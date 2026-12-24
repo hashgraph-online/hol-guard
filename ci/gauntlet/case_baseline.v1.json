@@ -2782,6 +2782,24 @@
     "sha256": "0298c459aa8b1d3126d3aa32453b6a4656ffc1017eaed0ba9a4e82c2d71e8f82",
     "original": true
    },
+   "omp-native-shell-filtered-read-into-scratch-file": {
+    "expectation": "allow",
+    "sha256": "6b06ef4ddd34e270bb503b845691c791b09851d121e0036b9d0c71ed620e3864"
+   },
+   "omp-native-shell-git-read-into-python-filter": {
+    "expectation": "allow",
+    "sha256": "3f5f3082268572fff83a7b622c211a18283c32b1c2a48adceb46f6e63f67b4b8",
+    "edits": [
+     {
+      "sha256": "eec48ec3cdeed83602cc3930d543167ce99069f246e84539c4bc483fbd3ae588",
+      "reason": "The Git search now looks for a word the project's README holds, so the filter reads real output"
+     }
+    ]
+   },
+   "omp-native-shell-missing-python-env-listing": {
+    "expectation": "allow",
+    "sha256": "4688e1a345559b21a869a3aba1d9a0604cc9f2e41efa2dd5d38809037cdb4d73"
+   },
    "omp-native-shell-grep-clone-local-config": {
     "expectation": "allow",
     "sha256": "d637aed7cdf4598dfc37fd44e815c3728b41a38b69df8c22526502a41e8c5f20",
@@ -9996,6 +10014,14 @@
    {
     "sha256": "2fe96f492d40308ffb4b3effab7fa607a0567f4f9a9b1dd77bc0b1dacccd33da",
     "reason": "the plan and sibling reads compare the whole path, not its ending"
+   },
+   {
+    "sha256": "2fe96f492d40308ffb4b3effab7fa607a0567f4f9a9b1dd77bc0b1dacccd33da",
+    "reason": "say pytest cache in the prompt"
+   },
+   {
+    "sha256": "2fe96f492d40308ffb4b3effab7fa607a0567f4f9a9b1dd77bc0b1dacccd33da",
+    "reason": "say pytest cache in the prompt"
    },
    {
     "sha256": "489a6b8c11485d4c5cecf99469a1ee2e6d2bd9aba3d2294383aaec8e0ccd8c55",

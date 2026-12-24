@@ -19,6 +19,10 @@ fn code_in_a_quoted_heredoc_is_read_as_the_interpreter_alone() {
             "python3 --version | head -3\n",
         ),
         (
+            fed("python3 -", " | head -3 # it's short"),
+            "python3 --version | head -3 # it's short\n",
+        ),
+        (
             fed("cd docs && python3.12 -", " > out.txt"),
             "cd docs && python3.12 --version > out.txt\n",
         ),
@@ -71,6 +75,9 @@ fn any_other_heredoc_leaves_the_command_as_it_was() {
         fed("tools/python3 -", ""),
         fed("../bin/node -", ""),
         format!("echo \"$(python3 - <<'EOF'\n{BODY}\nEOF\n)\""),
+        // A quote that stays open, or an escaped one, on the line of the code.
+        fed("python3 -", " | grep 'a # b"),
+        fed("python3 -", " | grep \\' '"),
         // Input from elsewhere stands beside the heredoc.
         fed("python3 - < data.csv", ""),
         "python3 - <<< 'print(1)'".to_owned(),

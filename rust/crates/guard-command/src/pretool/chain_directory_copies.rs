@@ -148,6 +148,11 @@ fn leaves_work_tree(segment: &CommandSegmentV1) -> bool {
 
 /// The subcommand of a Git segment, after any global options and their values.
 pub(super) fn git_subcommand(segment: &CommandSegmentV1) -> Option<&str> {
+    git_subcommand_index(segment).map(|index| segment.arguments[index].as_str())
+}
+
+/// Where [`git_subcommand`] stands among the segment's arguments.
+pub(super) fn git_subcommand_index(segment: &CommandSegmentV1) -> Option<usize> {
     let mut index = 0;
     while let Some(argument) = segment.arguments.get(index) {
         if GIT_VALUE_OPTIONS.contains(&argument.as_str()) {
@@ -155,7 +160,7 @@ pub(super) fn git_subcommand(segment: &CommandSegmentV1) -> Option<&str> {
         } else if argument.starts_with('-') {
             index += 1;
         } else {
-            return Some(argument.as_str());
+            return Some(index);
         }
     }
     None
