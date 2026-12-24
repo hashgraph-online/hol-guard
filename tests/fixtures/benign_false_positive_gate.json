@@ -123012,6 +123012,30 @@
       "page": "docs-article"
     },
     {
+      "id": "browser-playwright-click-target-site-grant",
+      "server": "playwright",
+      "tool": "browser_click",
+      "arguments": {
+        "element": "Configuration",
+        "target": "e3"
+      },
+      "expect": "allow",
+      "state": "site-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "neg-browser-playwright-click-target-delete-site-grant",
+      "server": "playwright",
+      "tool": "browser_click",
+      "arguments": {
+        "element": "Delete this repository",
+        "target": "e3"
+      },
+      "expect": "block",
+      "state": "site-grant",
+      "page": "docs-article"
+    },
+    {
       "id": "neg-browser-playwright-click-delete-site-grant",
       "server": "playwright",
       "tool": "browser_click",

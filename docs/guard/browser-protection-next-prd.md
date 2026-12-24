@@ -55,7 +55,7 @@ Recorded open notes in the shipped TODO that this plan picks up:
 - The hook route trusts the launch the agent tool declares. A tool that was not restarted after connect keeps running the old server; Guard now finds it in the process tree, keeps its browser calls under review, and says to restart it (A4).
 - The hook route honours only grants saved under the hook's driver identity.
 - The MCP pass has no per-session noise ledger.
-- There is no "forget this device" flow.
+- Before PR 26, there was no "forget this device" flow.
 
 ### 2.1 Honest status against the original goal
 
@@ -162,7 +162,7 @@ Grouped by what the person feels. Each gap names the requirement in section 10 t
 
 - There is no live view of what the agent is doing in the browser, no session summary and no stop button. A search found no session timeline or stop control in the browser code. (E1, E2, E3)
 - There is no single command that explains why Guard asked and what would have made it quiet. (E5)
-- Grants do not age. There is no prompt to remove a site grant that has not been used for a month, and no "forget this device" flow. (E4)
+- Before PR 26, grants did not age. There was no prompt to remove a site grant that had not been used for a month, and no "forget this device" flow. (E4)
 
 ### 6.6 Nothing proves it works for a real person
 
@@ -472,7 +472,7 @@ Status on 2026-12-14. **Live**: a Gauntlet case in `ci/gauntlet/browser.json` or
 | 9 | Headless page dump of a local page | Code | proven quiet in code | A6 |
 | 10 | Headless screenshot or PDF of a local page | Gap | refused on purpose today because it writes a file | A6 |
 | 11 | Shell-command browser drivers | Live | `shell-playwright-cli-local-preview`, `shell-playwright-cli-saves-sign-in`, `shell-agent-browser-local-preview`, `shell-agent-browser-attaches-to-running-browser` | D1 |
-| 12 | Built-in browsers of agent products, extension tools | Code | profiles for Claude in Chrome and the Claude desktop app's browser pane; Guard still reviews navigation until its saved site decisions can be verified, and reviews other page operations because the current page is not authenticated | D2 |
+| 12 | Built-in browsers of agent products, extension tools | Code | profiles for Claude in Chrome and the Claude desktop app's browser pane; opening a named address does not ask twice where the product asks for the site itself, once Guard has found no saved block for it. Guard reviews every other page operation, because the hook cannot authenticate the current page | D2 |
 | 13 | Profile mode cannot be read | Code | treated as a shared browser | N12 |
 | | **Sites and navigation** | | | |
 | 14 | First visit to a new site | Live | `browser-task-single-site` | X2 |
@@ -537,8 +537,8 @@ Status on 2026-12-14. **Live**: a Gauntlet case in `ci/gauntlet/browser.json` or
 | 70 | Several steps merged into one card | Code | two-minute window | X7 |
 | 71 | Flood of asks across sites | Code | runtime tests on both routes: the sixth ask is the pause | C16 |
 | 72 | Expired ask can be seen and reopened | Code | runtime and dashboard tests | B11 |
-| 73 | Live view, stop, session summary | Code | runtime and dashboard tests for the live view and stop; no session summary yet | E1, E2, E3 |
-| 74 | Grants that age; forget this device | Gap | open note | E4 |
+| 73 | Live view, stop, session summary | Code | runtime and dashboard tests for the live view, stop and the session summary | E1, E2, E3 |
+| 74 | Grants that age; forget this device | Code | runtime and dashboard tests for the last use of a grant, the "Remove?" line and the forget flow | E4 |
 | 75 | One command that explains an ask | Gap | `browser explain` covers a tool call, not a stored ask | E5 |
 | | **Providers** | | | |
 | 76 | Provider says ok, unknown, or is down | Live | three quiet cases | G4 |

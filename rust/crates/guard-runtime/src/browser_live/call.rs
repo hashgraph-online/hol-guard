@@ -4,13 +4,20 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{sync_channel, SyncSender};
 use std::sync::OnceLock;
 
-use guard_command::browser_first_party_drivers::{
-    first_party_cloud_provider, first_party_server_driver,
+use guard_command::browser_action_project::{
+    project_browser_action, BrowserProjection, BrowserProjectionContext,
 };
+use guard_command::browser_driver_match::{match_browser_driver, BrowserToolCallIdentity};
+use guard_command::browser_first_party_drivers::{
+    first_party_browser_drivers, first_party_cloud_provider, first_party_server_driver,
+};
+use guard_contracts::BrowserVerbV1;
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 use serde_json::{json, Map, Value};
 
 use super::control::{self, Cause, Change};
+use super::grant_uses::Use;
+use super::history::{self, Outcome, Session};
 use super::ledger::{self, Ask};
 use super::strip::{self, Action};
 
@@ -27,6 +34,8 @@ pub(crate) struct Call {
     browser: String,
     pub(crate) site: Option<String>,
     verb: &'static str,
+    /// The word the session's history counts this call under.
+    step: &'static str,
     digest: String,
 }
 
@@ -35,78 +44,22 @@ const MAX_WAITING: usize = 1024;
 
 /// What the recorder writes for a call.
 enum Record {
-    Seen(Call),
     Acted(Call),
+    Blocked(Call),
+    Refused(Call),
+    Used(Use),
     #[cfg(test)]
     Barrier(SyncSender<()>),
 }
 
-/// Test-only observer on the producing thread, before a matching record reaches the queue.
-/// A synthetic fixture consumes its own record to avoid leaving a worker on a removed home.
-#[cfg(test)]
-mod test_enqueue {
-    use std::cell::RefCell;
-    use std::path::PathBuf;
-
-    use super::Record;
-
-    type Observer = (PathBuf, Box<dyn FnOnce(bool)>);
-
-    thread_local! {
-        static OBSERVER: RefCell<Option<Observer>> = const { RefCell::new(None) };
-    }
-
-    pub(super) fn intercept(record: &Record) -> bool {
-        let (call, acted) = match record {
-            Record::Seen(call) => (call, false),
-            Record::Acted(call) => (call, true),
-            Record::Barrier(_) => return false,
-        };
-        let observer = OBSERVER.with(|slot| {
-            let matches = slot
-                .borrow()
-                .as_ref()
-                .is_some_and(|(home, _)| home == &call.guard_home);
-            if matches {
-                slot.borrow_mut().take()
-            } else {
-                None
-            }
-        });
-        if let Some((_, observe)) = observer {
-            observe(acted);
-            true
-        } else {
-            false
-        }
-    }
-
-    pub(crate) fn observe_next<T>(
-        home: PathBuf,
-        observe: impl FnOnce(bool) + 'static,
-        run: impl FnOnce() -> T,
-    ) -> (T, bool) {
-        struct ClearObservation;
-
-        impl Drop for ClearObservation {
-            fn drop(&mut self) {
-                OBSERVER.with(|slot| {
-                    let _ = slot.borrow_mut().take();
-                });
-            }
-        }
-
-        OBSERVER.with(|slot| {
-            assert!(slot.borrow().is_none(), "nested browser strip observer");
-            *slot.borrow_mut() = Some((home, Box::new(observe)));
-        });
-        let _clear = ClearObservation;
-        let result = run();
-        let observed = OBSERVER.with(|slot| slot.borrow().is_none());
-        (result, observed)
-    }
+/// Hands a use of saved grants to the recorder.
+pub(super) fn used_soon(used: Use) {
+    record_soon(Record::Used(used));
 }
 
+#[cfg(test)]
+#[path = "test_enqueue.rs"]
+mod test_enqueue;
 #[cfg(test)]
 pub(crate) use test_enqueue::observe_next as observe_next_enqueue_for_test;
 
@@ -168,20 +121,23 @@ pub(crate) fn flush_records_for_test() {
 impl Record {
     fn write(self) {
         let now = super::now_unix();
-        let call = match &self {
-            Self::Seen(call) | Self::Acted(call) => call,
+        let guard_home = match &self {
+            Self::Acted(call) | Self::Blocked(call) | Self::Refused(call) => &call.guard_home,
+            Self::Used(used) => &used.guard_home,
             #[cfg(test)]
             Self::Barrier(done) => {
                 let _ = done.try_send(());
                 return;
             }
         };
-        let Some(store) = super::open(&call.guard_home) else {
+        let Some(store) = super::open(guard_home) else {
             return;
         };
         let _ = match &self {
-            Self::Seen(call) => call.seen(&store.connection, now),
             Self::Acted(call) => call.acted_in(&store.connection, now),
+            Self::Blocked(call) => call.blocked_in(&store.connection, now),
+            Self::Refused(call) => call.refused_in(&store.connection, now),
+            Self::Used(used) => used.write(&store.connection, now),
             #[cfg(test)]
             Self::Barrier(_) => unreachable!("barrier already handled"),
         };
@@ -207,6 +163,40 @@ pub(crate) fn verb(intent: &Value) -> &'static str {
         Some("browser.interact") => "act",
         Some("browser.transfer") => "transfer",
         _ => "control",
+    }
+}
+
+/// The word the history counts `tool` under: what its driver's profile says the call does, or
+/// `verb` for a high-stakes step and for a tool no profile lists.
+fn step(
+    server: Option<&str>,
+    tool: &str,
+    arguments: &Map<String, Value>,
+    verb: &'static str,
+) -> &'static str {
+    if !matches!(verb, "open" | "read" | "act" | "transfer" | "control") {
+        return verb;
+    }
+    let identity = BrowserToolCallIdentity {
+        harness_tool_name: tool,
+        mcp_server_name: server,
+        mcp_tool_name: server.is_some().then_some(tool),
+        package: None,
+    };
+    let projected = match_browser_driver(first_party_browser_drivers(), &identity).map(|matched| {
+        project_browser_action(&matched, arguments, &BrowserProjectionContext::default())
+    });
+    let Some(BrowserProjection::Classified(action)) = projected else {
+        return verb;
+    };
+    match action.verb {
+        BrowserVerbV1::Navigate => "open",
+        BrowserVerbV1::Read | BrowserVerbV1::Screenshot | BrowserVerbV1::Scroll => "read",
+        BrowserVerbV1::Click => "click",
+        BrowserVerbV1::Type => "type",
+        BrowserVerbV1::Upload => "upload",
+        BrowserVerbV1::Download => "download",
+        _ => verb,
     }
 }
 
@@ -246,6 +236,7 @@ impl Call {
             Some(provider) => format!("{}{provider}", strip::PROVIDER_PREFIX),
             None => named("profile_mode").unwrap_or("unknown").to_owned(),
         };
+        let verb = verb(intent);
         Some(Self {
             guard_home: guard_home.to_owned(),
             key,
@@ -253,15 +244,40 @@ impl Call {
             route,
             browser,
             site,
-            verb: verb(intent),
+            verb,
+            step: step(named("mcp_server_name"), tool, arguments, verb),
             digest: guard_policy_snapshot::digest_bytes(&bytes),
         })
     }
 
-    /// Lists the session of a call Guard blocks, on the recorder's thread, so `stop --all` reaches
-    /// a session none of whose calls went through.
-    pub(crate) fn listed_soon(&self) {
-        record_soon(Record::Seen(self.clone()));
+    /// Counts a call Guard blocks and lists its session, on the recorder's thread, so `stop --all`
+    /// reaches a session none of whose calls went through.
+    pub(crate) fn blocked_soon(&self) {
+        record_soon(Record::Blocked(self.clone()));
+    }
+
+    fn blocked_in(&self, connection: &Connection, now_unix: i64) -> rusqlite::Result<()> {
+        self.seen(connection, now_unix)?;
+        self.refused_in(connection, now_unix)
+    }
+
+    /// Counts a call a stop, a pause or the ask cap refuses. It does not list the session as seen:
+    /// the user stopped it, and further tries do not make it live again.
+    pub(crate) fn refused_soon(&self) {
+        record_soon(Record::Refused(self.clone()));
+    }
+
+    fn refused_in(&self, connection: &Connection, now_unix: i64) -> rusqlite::Result<()> {
+        history::add(connection, self.session(), Outcome::Blocked, now_unix)
+    }
+
+    fn session(&self) -> Session<'_> {
+        Session {
+            key: &self.key,
+            harness: &self.harness,
+            route: self.route,
+            browser: &self.browser,
+        }
     }
 
     /// Records the ask this call raised, once its card is the call's answer. A store that cannot
@@ -327,7 +343,12 @@ impl Call {
             site: self.site.as_deref(),
             opens: self.verb == "open",
         };
-        strip::acted(connection, &self.key, &action, now_unix)
+        strip::acted(connection, &self.key, &action, now_unix)?;
+        let took = Outcome::Took {
+            step: self.step,
+            site: self.site.as_deref(),
+        };
+        history::add(connection, self.session(), took, now_unix)
     }
 
     fn seen(&self, connection: &Connection, now_unix: i64) -> rusqlite::Result<()> {

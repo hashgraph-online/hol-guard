@@ -22,9 +22,9 @@ use fs2::FileExt;
 use guard_browser_relay::upstream::{StartedBrowser, Upstream};
 
 /// The folder under Guard home that holds the running browsers' profiles.
-const PROFILES: &str = "browser-profiles";
+pub(crate) const PROFILES: &str = "browser-profiles";
 /// The folder in each profile where downloads wait for Guard's decision.
-const HOLDING: &str = "guard-downloads";
+pub(crate) const HOLDING: &str = "guard-downloads";
 /// The file in each profile folder its running browser's owner keeps locked.
 const LOCK: &str = "guard.lock";
 /// Where Chrome writes the port it picked and its browser socket path.
@@ -274,7 +274,7 @@ impl GuardBrowser {
         Self::with_chrome(chrome, guard_home, environment)
     }
 
-    fn with_chrome(
+    pub(crate) fn with_chrome(
         chrome: PathBuf,
         guard_home: &Path,
         environment: &BTreeMap<String, String>,

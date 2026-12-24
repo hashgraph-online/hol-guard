@@ -18,6 +18,33 @@ function Field(props) {
     props.hint ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-xs text-slate-500", children: props.hint }) : null
   ] });
 }
+function isRecord$3(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function text$2(value) {
+  return typeof value === "string" && value.trim() !== "" ? value : null;
+}
+function whole$1(value) {
+  return typeof value === "number" && Number.isSafeInteger(value) ? value : null;
+}
+function normalizeHistory(payload) {
+  if (!isRecord$3(payload) || !Array.isArray(payload.sessions)) return [];
+  return payload.sessions.flatMap((row) => {
+    if (!isRecord$3(row)) return [];
+    const session = text$2(row.session);
+    const harness = text$2(row.harness);
+    const summary = text$2(row.summary);
+    const firstUnix = whole$1(row.first_unix);
+    const lastUnix = whole$1(row.last_unix);
+    if (session === null || harness === null || summary === null || firstUnix === null || lastUnix === null) return [];
+    const steps = (Array.isArray(row.steps) ? row.steps : []).flatMap((entry) => {
+      const step = isRecord$3(entry) ? text$2(entry.step) : null;
+      const times = isRecord$3(entry) ? whole$1(entry.times) : null;
+      return step === null || times === null || times < 1 ? [] : [{ step, site: text$2(entry.site), times }];
+    });
+    return [{ session, harness, browser: text$2(row.browser) ?? "unknown", provider: text$2(row.provider), firstUnix, lastUnix, summary, steps }];
+  });
+}
 function isRecord$2(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -163,7 +190,9 @@ function normalizeGrants(payload) {
       driverIdentityHash: text(row.driver_identity_hash),
       serverIdentityHash: text(row.server_identity_hash),
       expiresAt: text(row.expires_at),
-      remainingSeconds: remaining === null ? null : Math.max(0, remaining)
+      remainingSeconds: remaining === null ? null : Math.max(0, remaining),
+      lastUsedUnix: whole(row.last_used_unix),
+      staleDays: row.unused === true ? whole(row.unused_days) : null
     };
   });
 }
@@ -284,14 +313,15 @@ function unlistedStatus(answer, sample) {
   return void 0;
 }
 async function fetchBrowserArea() {
-  const [sessions, grants, sites, drivers, expiredAsks, connected, unlisted] = await Promise.all([
+  const [sessions, grants, sites, drivers, expiredAsks, connected, unlisted, history] = await Promise.all([
     get("/v1/browser/sessions"),
     get("/v1/browser/grants"),
     get("/v1/browser/sites"),
     get("/v1/browser/drivers"),
     getOptional("/v1/browser/asks/expired"),
     getConnections(),
-    getOptional("/v1/browser/drivers/unlisted")
+    getOptional("/v1/browser/drivers/unlisted"),
+    getOptional("/v1/browser/history")
   ]);
   const sample = unlisted.present ? normalizeUnlistedSample(unlisted.payload) : null;
   return {
@@ -303,6 +333,7 @@ async function fetchBrowserArea() {
     expiredAsks: normalizeExpiredAsks(expiredAsks.payload),
     expiredAsksError: expiredAsks.error,
     ...connected,
+    history: history.present ? normalizeHistory(history.payload) : null,
     unlistedTools: sample?.tools ?? [],
     unlistedStatus: unlistedStatus(unlisted, sample)
   };
@@ -350,12 +381,29 @@ async function previewBlock(site) {
     body: { site }
   };
 }
+function previewHistory() {
+  return { kind: "history", subject: "the recent sessions", settled: false, rowCount: 0, challenge: null, body: {} };
+}
+async function previewDevice() {
+  const payload = await post("/v1/browser/forget-device/preview", {});
+  return {
+    kind: "device",
+    subject: "this device",
+    settled: false,
+    rowCount: whole(payload.grants) ?? 0,
+    challenge: challengeOf(payload),
+    body: {}
+  };
+}
 const APPLY_PATHS = {
   revoke: "/v1/browser/grants/revoke",
   forget: "/v1/browser/sites/forget",
-  block: "/v1/browser/sites/block"
+  block: "/v1/browser/sites/block",
+  history: "/v1/browser/history/forget",
+  device: "/v1/browser/forget-device"
 };
 async function applyBrowserChange(preview) {
+  if (preview.kind === "history") return post(APPLY_PATHS.history, {});
   if (preview.settled || preview.challenge === null) {
     throw new BrowserProtectionApiError("browser_nothing_to_change", 400);
   }
@@ -498,6 +546,10 @@ function previewQuestion(preview) {
       return `Forget ${preview.subject}? This removes ${preview.rowCount} remembered ${preview.rowCount === 1 ? "choice" : "choices"} and any grant there.`;
     case "block":
       return `Block ${preview.subject} for every agent and driver until you forget it?`;
+    case "history":
+      return "Forget the recent sessions? Your grants and blocked sites stay.";
+    case "device":
+      return `Forget this device? This removes ${plural$1(preview.rowCount, "live grant", "live grants")}, the recent sessions, and every connected browser provider with its key.`;
   }
 }
 function settledMessage(preview) {
@@ -1418,43 +1470,45 @@ function IntegrationsWorkspace(props) {
   return props.route.kind === "integrations" ? /* @__PURE__ */ jsxRuntimeExports.jsx(MovedToBrowserSettings, {}) : /* @__PURE__ */ jsxRuntimeExports.jsx(ProviderDetailPage, { providerId: props.route.providerId }, props.route.providerId);
 }
 export {
-  SITE_GRANT_SUGGESTION as $,
+  Group as $,
   ACTION as A,
   BROWSER_AREA_HREF as B,
-  previewBlock as C,
-  settledMessage as D,
+  previewRevoke as C,
+  previewDevice as D,
   ErrorNote as E,
   Field as F,
-  Empty as G,
-  Row as H,
+  previewHistory as G,
+  settledMessage as H,
   IconTile as I,
-  connectionDriverName as J,
-  protectionLabel as K,
-  Details as L,
-  askAgain as M,
-  intentLabel as N,
-  Identifier as O,
+  Empty as J,
+  Row as K,
+  connectionDriverName as L,
+  protectionLabel as M,
+  Details as N,
+  askAgain as O,
   PULSE_INPUT_CLASS as P,
-  sessionHeadline as Q,
+  intentLabel as Q,
   RowList as R,
   Section as S,
-  profileModeLabel as T,
-  profileModeDetail as U,
-  targetLabel as V,
-  remainingLabel as W,
-  shortHash as X,
-  unlistedToolsReport as Y,
-  Group as Z,
-  promptCountText as _,
+  Identifier as T,
+  sessionHeadline as U,
+  profileModeLabel as V,
+  profileModeDetail as W,
+  targetLabel as X,
+  remainingLabel as Y,
+  shortHash as Z,
+  unlistedToolsReport as _,
   PULSE_SITE_URL as a,
-  siteRowLabel as a0,
-  hiddenSitesNote as a1,
-  fetchBrowserArea as a2,
-  browserHeroSummary as a3,
-  siteSections as a4,
-  isBrowserAreaPath as a5,
-  parseIntegrationsRoute as a6,
-  IntegrationsWorkspace as a7,
+  promptCountText as a0,
+  SITE_GRANT_SUGGESTION as a1,
+  siteRowLabel as a2,
+  hiddenSitesNote as a3,
+  fetchBrowserArea as a4,
+  browserHeroSummary as a5,
+  siteSections as a6,
+  isBrowserAreaPath as a7,
+  parseIntegrationsRoute as a8,
+  IntegrationsWorkspace as a9,
   PULSE_LABEL_CLASS as b,
   ProviderListPanel as c,
   fetchBrowserDrivers as d,
@@ -1478,6 +1532,6 @@ export {
   densityLabel as v,
   applyBrowserChange as w,
   previewQuestion as x,
-  previewRevoke as y,
+  previewBlock as y,
   previewForget as z
 };

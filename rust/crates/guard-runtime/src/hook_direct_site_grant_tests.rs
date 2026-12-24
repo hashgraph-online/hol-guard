@@ -308,6 +308,14 @@ fn a_review_another_layer_raised_is_never_answered_by_a_site_grant() {
     let mut reapproval = review(BROWSER_REVIEW_CODE);
     reapproval.insert("minimum_action".to_owned(), json!("require-reapproval"));
     assert!(selectors(&context(&call, &bound), &reapproval).is_empty());
+    // The shipped unreviewed-tool setting alone raised this one, so it is the browser review still.
+    reapproval.insert(
+        "reason_code".to_owned(),
+        json!("native_browser_reapproval_required"),
+    );
+    assert!(!selectors(&context(&call, &bound), &reapproval).is_empty());
+    reapproval.insert("minimum_action".to_owned(), json!("block"));
+    assert!(selectors(&context(&call, &bound), &reapproval).is_empty());
 }
 
 #[test]

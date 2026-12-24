@@ -4,6 +4,7 @@ use std::sync::LazyLock;
 
 use fancy_regex::Regex as FancyRegex;
 
+use crate::benign_request_api::ovalue_from_json;
 use crate::hook_adapter_envelope_text::{normalized_secret_key, PATH_KEYS, PROMPT_PATH};
 use crate::hook_adapter_paths::{redacted_target_path, PathEnv};
 use crate::hook_adapter_prepare::AdapterError;
@@ -180,4 +181,28 @@ pub fn redacted_payload(
         out.insert(key, redacted_value(key, value, home_dir, env)?);
     }
     Ok(out)
+}
+
+/// Tool arguments with no hook payload around them, redacted by the same rules. `None` when a
+/// value cannot be read or redacted, so the caller stores nothing.
+pub fn redacted_tool_input(
+    arguments: &serde_json::Map<String, serde_json::Value>,
+    env: &PathEnv,
+) -> Option<serde_json::Value> {
+    let input = ovalue_from_json(&serde_json::Value::Object(arguments.clone()));
+    let redacted = redacted_payload(input.as_map()?, env.tilde_home.as_deref(), env).ok()?;
+    Some(plain_json(&OValue::Map(redacted)))
+}
+
+fn plain_json(value: &OValue) -> serde_json::Value {
+    match value {
+        OValue::List(items) => items.iter().map(plain_json).collect(),
+        OValue::Map(map) => serde_json::Value::Object(
+            map.iter()
+                .map(|(key, item)| (key.to_owned(), plain_json(item)))
+                .collect(),
+        ),
+        // A scalar's wire form is the JSON scalar itself.
+        scalar => scalar.to_wire(),
+    }
 }

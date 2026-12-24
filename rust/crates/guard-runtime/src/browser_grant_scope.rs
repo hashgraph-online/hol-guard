@@ -453,8 +453,8 @@ pub(crate) fn selectors_in_order(
 
 #[path = "browser_grant_scope_site.rs"]
 mod site;
-pub(crate) use site::hook_approved_call;
 use site::site_selectors_for;
+pub(crate) use site::{hook_approved_call, pair_allowed};
 
 #[cfg(test)]
 #[path = "browser_grant_scope_tests.rs"]

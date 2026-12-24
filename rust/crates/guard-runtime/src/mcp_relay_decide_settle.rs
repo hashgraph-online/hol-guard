@@ -114,6 +114,12 @@ pub(super) fn settle(
                     fields["queue_group_id"] = json!(group);
                 }
             }
+            // The silent row files the page and session the call was judged
+            // on, as a prompted row does, so its card can offer the site.
+            let projected = super::ask_row::project(request, &identity.artifact).ok();
+            if let Some(intent) = projected.and_then(|found| found.browser_intent) {
+                fields["browser_intent"] = intent;
+            }
             review = Some(fields);
             let (message, data) = queue::safe_alternative_block(tool, server, &decision.signals);
             let (message, mut data) = (message, data);

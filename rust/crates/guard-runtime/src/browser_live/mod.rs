@@ -7,6 +7,7 @@
 //! | `ledger`  | one row per browser ask, on the MCP route and the hook route                |
 //! | `control` | whether a session is running, paused or stopped                             |
 //! | `strip`   | the browser kind, the read list and the last actions of a session           |
+//! | `history` | what each session did, for 30 days after it ends                             |
 //! | `call`    | the facts of one browser call the other modules record                      |
 //! | `hook`    | the stop, the cap and the records for calls the agent's hook reports         |
 //!
@@ -32,6 +33,8 @@ use crate::local_store_read::STORE_FILE_NAME;
 
 pub(crate) mod call;
 pub(crate) mod control;
+pub(crate) mod grant_uses;
+pub(crate) mod history;
 pub(crate) mod hook;
 pub(crate) mod ledger;
 pub(crate) mod relay;
@@ -115,10 +118,17 @@ pub(crate) fn open(guard_home: &Path) -> Option<Store> {
 
 /// Puts this module's tables in place.
 pub(crate) fn prepare(connection: &Connection) -> rusqlite::Result<()> {
-    if has_table(connection, "browser_live_sites")? {
-        return Ok(());
+    if !has_table(connection, "browser_live_sites")? {
+        connection.execute_batch(CREATE)?;
     }
-    connection.execute_batch(CREATE)
+    if !has_table(connection, "browser_session_steps")? {
+        connection.execute_batch(history::CREATE)?;
+    }
+    if !has_table(connection, "browser_grant_uses")? {
+        connection.execute_batch(grant_uses::CREATE)?;
+        grant_uses::start(connection, now_unix())?;
+    }
+    Ok(())
 }
 
 pub(crate) fn has_table(connection: &Connection, name: &str) -> rusqlite::Result<bool> {

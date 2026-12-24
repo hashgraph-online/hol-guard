@@ -2,9 +2,10 @@
 //! relay (`mcp_tool_policy_flow::apply_temporary_grant`).
 //!
 //! - Only the plain browser MCP review (`native_mcp_tool_review` at `review`) that an approval may
-//!   override is answered. A re-approval, a block, and a review another layer raised (a provider,
-//!   the network or debug-port overlays, a runtime finding) keep asking, as the relay applies the
-//!   grant before those floors.
+//!   override is answered, or the same review when the shipped unreviewed-MCP-tool setting alone
+//!   raised it to a reapproval (`native_browser_reapproval_required`). Any other re-approval, a
+//!   block, and a review another layer raised (a provider, the network or debug-port overlays, a
+//!   runtime finding) keep asking, as the relay applies the grant before those floors.
 //! - The call's intent is the one its review row files ([`browser_intent`]): scoped to the driver
 //!   identity and the target origin. A tool the driver profile does not map has no driver hash, so
 //!   no site grant covers it.
@@ -19,12 +20,24 @@ use super::store::StoreShape;
 use super::{lookup, render, Context, HookDirectDefer};
 use crate::browser_grant_scope::site_grant_selectors;
 use crate::browser_site_deny::call_deny_selectors;
+use crate::policy_enforcement::BROWSER_REAPPROVAL_REASON;
 use guard_command::hook_responses::Object;
 use rusqlite::Connection;
 use serde_json::{json, Map, Value};
+use std::path::Path;
 
 /// The edge's review of a browser MCP call no other layer has raised.
 const BROWSER_REVIEW_CODE: &str = "native_mcp_tool_review";
+/// Whether `result`'s code and action are the browser review a site grant may answer: that review,
+/// or the same one the shipped unreviewed-MCP-tool setting alone raised to a reapproval.
+fn browser_review(result: &Object) -> bool {
+    let text = |key| result.get(key).and_then(Value::as_str);
+    match text("reason_code") {
+        Some(BROWSER_REVIEW_CODE) => text("minimum_action") == Some("review"),
+        Some(BROWSER_REAPPROVAL_REASON) => text("minimum_action") == Some("require-reapproval"),
+        _ => false,
+    }
+}
 const GRANT_REASON_CODE: &str = "temporary-mcp-grant";
 const GRANT_REASON: &str = "A site approval you gave covers this routine browser action.";
 
@@ -98,10 +111,34 @@ pub(crate) fn forget_unless_browser_review(
     edge: &[u8],
 ) {
     let reviewed = serde_json::from_slice::<Value>(edge).is_ok_and(|edge| {
-        edge.pointer("/result/reason_code").and_then(Value::as_str) == Some(BROWSER_REVIEW_CODE)
+        matches!(
+            edge.pointer("/result/reason_code").and_then(Value::as_str),
+            Some(BROWSER_REVIEW_CODE | BROWSER_REAPPROVAL_REASON)
+        )
     });
     if !reviewed {
         page::forget(harness, payload, guard_home);
+    }
+}
+
+/// Hands the session of a browser call the policy allowed with no review to Guard's relay, until a
+/// relay is paired with it ([`relay::allowed_handoff`]).
+pub(crate) fn hand_over_allowed(
+    harness: &str,
+    payload: &Map<String, Value>,
+    guard_home: &str,
+    launch: super::review_request::browser::HookLaunch<'_>,
+    edge: &[u8],
+) {
+    let allowed = serde_json::from_slice::<Value>(edge).is_ok_and(|edge| {
+        let action = edge.pointer("/result/minimum_action");
+        matches!(action.and_then(Value::as_str), Some("allow" | "warn"))
+    });
+    if !allowed {
+        return;
+    }
+    if let Some(handoff) = relay::allowed_handoff(harness, payload, guard_home, launch) {
+        handoff.record();
     }
 }
 
@@ -113,9 +150,7 @@ pub(crate) fn site_selectors(
     launch: super::review_request::browser::HookLaunch<'_>,
     result: &Object,
 ) -> SiteSelectors {
-    let reviewed = result.get("minimum_action").and_then(Value::as_str) == Some("review")
-        && result.get("reason_code").and_then(Value::as_str) == Some(BROWSER_REVIEW_CODE)
-        && super::overridable(result);
+    let reviewed = browser_review(result) && super::overridable(result);
     // A provider answer that upheld the review keeps the reason code, so the review it
     // held for this call is what says another layer asked.
     if !reviewed || provider_held(harness, payload) {
@@ -222,6 +257,7 @@ pub(super) fn answer(
     let elsewhere =
         crate::browser_agent_site_grants::elsewhere(connection, context.harness, &selectors.grant);
     let mut gate = crate::browser_own_gate::Gate::default();
+    let mut used = Vec::new();
     for selector in selectors.grant.iter().chain(&elsewhere) {
         if !gate.reads(selector) {
             continue;
@@ -236,7 +272,11 @@ pub(super) fn answer(
             continue;
         }
         let found = lookup::policy_lookup(context, connection, selector, None)?;
-        if !covers(&found, selector) || !gate.answered_by(selector) {
+        if !covers(&found, selector) {
+            continue;
+        }
+        used.push(selector);
+        if !gate.answered_by(selector) {
             continue;
         }
         // A block saved while the grant was read still outranks it.
@@ -244,6 +284,8 @@ pub(super) fn answer(
             return Ok(None);
         }
         selectors.remember_grant();
+        let home = Path::new(context.guard_home);
+        crate::browser_live::grant_uses::used_soon(home, context.harness, used);
         return render(context.harness, &granted(result), "accepted")
             .map(Some)
             .ok_or(HookDirectDefer::SavedDecision);

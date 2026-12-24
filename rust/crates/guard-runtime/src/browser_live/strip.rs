@@ -387,9 +387,10 @@ pub(crate) fn grants_a_session(selector: &str) -> bool {
     selector.contains(&format!(":{SESSION_GRANT}"))
 }
 
-/// Whether the grant `selector` was given for one of the sessions `names`.
+/// Whether the grant `selector` was given for one of the sessions `names`, on a site or for the
+/// user's own browser. A name is a digest of fixed length, so it never matches a longer one.
 pub(crate) fn grants_session(selector: &str, names: &BTreeSet<String>) -> bool {
     names
         .iter()
-        .any(|name| selector.contains(&format!(":{SESSION_GRANT}{name}:")))
+        .any(|name| selector.contains(&format!(":{SESSION_GRANT}{name}")))
 }

@@ -25,6 +25,7 @@ use super::{authorize_origin, authorize_token, json_response, refusals, NativeRe
 use crate::browser_driver_connect::Environment;
 use crate::browser_driver_connect_routes::{self as connect_routes, ConnectContext};
 use crate::browser_live_routes as live;
+use crate::browser_memory_routes as memory;
 use crate::browser_routes::{
     self as routes, BrowserContext, ProofLedger, RouteAnswer, Step, STORE_UNAVAILABLE,
 };
@@ -33,6 +34,7 @@ use crate::browser_site_block_routes as site_block;
 use crate::browser_sites_routes as sites;
 use crate::browser_unlisted_tools as unlisted;
 use crate::hook_evidence_store_gate::hold_storage_gate;
+use crate::provider_integration_purge::purge_provider_integrations;
 
 pub(super) fn owns(method: &str, path: &str) -> bool {
     routes::owns(method, path) || connect_routes::owns(method, path)
@@ -211,6 +213,21 @@ pub(super) fn serve(
                 .map(|grant| clear(&routes::clear_filters(grant)))
                 .collect();
             live::stopped(&stop, &cleared)
+        }
+        Some(Some(Step::SessionEnded(grants))) => {
+            let cleared = grants
+                .iter()
+                .map(|grant| clear(&routes::clear_filters(grant)));
+            crate::browser_session_end::ended(cleared.flatten().sum())
+        }
+        Some(Some(Step::ForgetDevice(forget))) => {
+            let cleared: Vec<_> = forget
+                .grants
+                .iter()
+                .map(|grant| clear(&routes::clear_filters(grant)))
+                .collect();
+            let purge = purge_provider_integrations(Path::new(&config.guard_home)).ok();
+            memory::device_forgotten(&forget, &cleared, purge.as_ref())
         }
     }
 }

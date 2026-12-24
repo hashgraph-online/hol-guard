@@ -92,6 +92,9 @@ pub(super) fn refuse(
     policy_store: &PolicySnapshotStore,
 ) -> Result<Answer, &'static str> {
     let (reason, line) = refusal;
+    if let Some(call) = resolved.live.as_ref() {
+        call.refused_soon();
+    }
     let decision = &mut resolved.decision;
     decision.action = guard_command::effect_decision::GuardAction::Block;
     decision.source = reason.to_owned();

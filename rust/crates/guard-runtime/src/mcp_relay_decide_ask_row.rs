@@ -303,12 +303,14 @@ pub(super) fn scanner_evidence(decision: &Decision) -> Vec<Value> {
 /// The `queue_blocked_approvals` arguments for this one item.
 pub(super) fn args(
     request: &McpRelayDecideRequestV1,
-    item: Map<String, Value>,
+    mut item: Map<String, Value>,
     artifact: &McpToolCallArtifactV1,
     center: &str,
     now: &str,
     redaction_level: &str,
 ) -> Map<String, Value> {
+    let arguments = crate::browser_grant_scope::arguments_map(&request.arguments);
+    crate::relay_row_browser_call::name_call(&mut item, &arguments);
     queue_args(
         request,
         item,

@@ -236,3 +236,41 @@ fn asking_again_reads_the_claim_without_a_write() {
     assert!(started.elapsed() < BUSY_TIMEOUT);
     holder.execute_batch("rollback").unwrap();
 }
+
+#[test]
+fn a_session_is_paired_only_once_a_relay_claimed_its_call() {
+    let home = tempfile::tempdir().unwrap();
+    let store = home.path().join(STORE_FILE_NAME);
+    assert!(!paired(home.path(), SESSION, SERVER));
+    let connection = Connection::open(&store).unwrap();
+    assert!(!paired(home.path(), SESSION, SERVER));
+    // A call no hook recorded pairs nothing, and neither does the hook's row on its own.
+    pair_allowed(home.path(), "call", "relay-a", SERVER);
+    record_in(&connection, &handoff("call", SESSION), now_unix()).unwrap();
+    pair_allowed(home.path(), "another call", "relay-a", SERVER);
+    assert!(!paired(home.path(), SESSION, SERVER));
+
+    pair_allowed(home.path(), "call", "relay-a", SERVER);
+    assert!(paired(home.path(), SESSION, SERVER));
+    assert!(!paired(home.path(), OTHER, SERVER));
+    assert!(!paired(home.path(), SESSION, OTHER));
+    let now = now_unix();
+    assert!(!paired_in(
+        &connection,
+        SESSION,
+        SERVER,
+        now + PAIR_SECONDS + 1
+    ));
+}
+
+#[test]
+fn a_relay_does_not_pair_when_two_sessions_recorded_the_same_call() {
+    let home = tempfile::tempdir().unwrap();
+    let connection = Connection::open(home.path().join(STORE_FILE_NAME)).unwrap();
+    for session in [SESSION, OTHER] {
+        record_in(&connection, &handoff("call", session), now_unix()).unwrap();
+    }
+    pair_allowed(home.path(), "call", "relay-a", SERVER);
+    assert!(!paired(home.path(), SESSION, SERVER));
+    assert!(!paired(home.path(), OTHER, SERVER));
+}

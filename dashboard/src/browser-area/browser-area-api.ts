@@ -1,3 +1,4 @@
+import { normalizeHistory, type BrowserHistoryRow } from "./browser-area-history";
 import { fetchBrowserProtectionApi } from "../guard-api";
 import { normalizeConnections, type BrowserConnectionRow } from "./browser-area-connections";
 import { normalizeUnlistedSample, type UnlistedToolRow } from "./browser-area-unlisted";
@@ -27,6 +28,10 @@ export type BrowserGrantRow = {
   serverIdentityHash: string | null;
   expiresAt: string | null;
   remainingSeconds: number | null;
+  /** When it last answered a call, or null when it never did or Guard was not counting yet. */
+  lastUsedUnix: number | null;
+  /** Whole days without a use, once Guard suggests removing the grant. Null before that. */
+  staleDays: number | null;
 };
 
 export type BrowserSiteRow = {
@@ -153,6 +158,8 @@ export function normalizeGrants(payload: unknown): BrowserGrantRow[] {
       serverIdentityHash: text(row.server_identity_hash),
       expiresAt: text(row.expires_at),
       remainingSeconds: remaining === null ? null : Math.max(0, remaining),
+      lastUsedUnix: whole(row.last_used_unix),
+      staleDays: row.unused === true ? whole(row.unused_days) : null,
     };
   });
 }
@@ -272,6 +279,8 @@ export type BrowserAreaData = {
   connectionsError: string | null;
   /** Recent approval identities that matched a profile alias, not a live driver listing. */
   unlistedTools: UnlistedToolRow[];
+  /** The sessions of the last 30 days, or null for a Core that keeps none. */
+  history: BrowserHistoryRow[] | null;
   unlistedStatus?: "partial" | "unavailable";
 };
 
@@ -308,7 +317,7 @@ function unlistedStatus(
 }
 
 export async function fetchBrowserArea(): Promise<BrowserAreaData> {
-  const [sessions, grants, sites, drivers, expiredAsks, connected, unlisted] = await Promise.all([
+  const [sessions, grants, sites, drivers, expiredAsks, connected, unlisted, history] = await Promise.all([
     get("/v1/browser/sessions"),
     get("/v1/browser/grants"),
     get("/v1/browser/sites"),
@@ -316,6 +325,7 @@ export async function fetchBrowserArea(): Promise<BrowserAreaData> {
     getOptional("/v1/browser/asks/expired"),
     getConnections(),
     getOptional("/v1/browser/drivers/unlisted"),
+    getOptional("/v1/browser/history"),
   ]);
   const sample = unlisted.present ? normalizeUnlistedSample(unlisted.payload) : null;
   return {
@@ -327,6 +337,7 @@ export async function fetchBrowserArea(): Promise<BrowserAreaData> {
     expiredAsks: normalizeExpiredAsks(expiredAsks.payload),
     expiredAsksError: expiredAsks.error,
     ...connected,
+    history: history.present ? normalizeHistory(history.payload) : null,
     unlistedTools: sample?.tools ?? [],
     unlistedStatus: unlistedStatus(unlisted, sample),
   };
@@ -344,11 +355,12 @@ export async function fetchBrowserDrivers(): Promise<BrowserDriverRow[]> {
 
 /** A change Guard previewed: what it will do and the one-use proof that applies exactly that. */
 export type BrowserChangePreview = {
-  kind: "revoke" | "forget" | "block";
+  kind: "revoke" | "forget" | "block" | "history" | "device";
   subject: string;
   /** Nothing to change: the site has nothing remembered, or is already blocked. */
   settled: boolean;
   rowCount: number;
+  /** The proof Confirm spends. Forgetting the history needs none, because it changes no decision. */
   challenge: string | null;
   /** The grant id a revoke applies to; the site text a forget or block applies to. */
   body: Json;
@@ -395,14 +407,34 @@ export async function previewBlock(site: string): Promise<BrowserChangePreview> 
   };
 }
 
+/** Nothing to ask Guard first: the page already lists what goes. */
+export function previewHistory(): BrowserChangePreview {
+  return { kind: "history", subject: "the recent sessions", settled: false, rowCount: 0, challenge: null, body: {} };
+}
+
+export async function previewDevice(): Promise<BrowserChangePreview> {
+  const payload = await post("/v1/browser/forget-device/preview", {});
+  return {
+    kind: "device",
+    subject: "this device",
+    settled: false,
+    rowCount: whole(payload.grants) ?? 0,
+    challenge: challengeOf(payload),
+    body: {},
+  };
+}
+
 const APPLY_PATHS: Record<BrowserChangePreview["kind"], string> = {
   revoke: "/v1/browser/grants/revoke",
   forget: "/v1/browser/sites/forget",
   block: "/v1/browser/sites/block",
+  history: "/v1/browser/history/forget",
+  device: "/v1/browser/forget-device",
 };
 
 /** Applies a preview with its proof. A spent or expired proof answers `browser_proof_invalid`. */
 export async function applyBrowserChange(preview: BrowserChangePreview): Promise<Json> {
+  if (preview.kind === "history") return post(APPLY_PATHS.history, {});
   if (preview.settled || preview.challenge === null) {
     throw new BrowserProtectionApiError("browser_nothing_to_change", 400);
   }

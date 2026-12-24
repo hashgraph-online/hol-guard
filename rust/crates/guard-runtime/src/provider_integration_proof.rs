@@ -31,6 +31,9 @@ pub enum ProofAction {
     /// Connecting a browser driver to an AI tool (`browser_driver_connect_routes.rs`).
     /// The subject names the driver and the AI tool, the digest the previewed file.
     BrowserDriverConnect,
+    /// "Forget this device" (`browser_memory_routes.rs`, BPN-T097). The digest names
+    /// the grants the preview counted.
+    BrowserForgetDevice,
     /// Stop asking for one reason code (BP-T177).
     Quiet,
 }

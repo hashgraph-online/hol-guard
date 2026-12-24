@@ -123,10 +123,11 @@ never reads or keeps the token.
   click lands on" and names no site. Each click asks on its own unless an exact saved approval
   already covers that step.
 - **Browsers built into an AI tool.** Guard knows the tools of Claude in Chrome and of the Claude
-  desktop app's browser pane. Guard retains its own review even when the product asks about the
-  destination. The product's prompt does not establish Guard's saved site decisions, and the hook
-  cannot authenticate the current page for reads, screenshots, scrolling, history navigation,
-  clicks or typing.
+  desktop app's browser pane. Where the product asks you about a site itself, Guard does not ask
+  again to open a named address there. It still asks if you blocked the site in Guard, if you chose
+  a stricter setting, or if the product runs in a mode that skips its own question. Reads,
+  screenshots, scrolling, history navigation, clicks and typing always ask, because the hook
+  cannot authenticate the current page.
 - **Firefox and WebKit.** The Browser area says "Protocol protection: not available for this
   browser." Guard checks the tool calls only.
 
@@ -149,7 +150,14 @@ one is a click from the other. The page uses the same full-width layout as the E
 - **Sessions.** Active agent browser sessions and their posture.
 - **Sites.** The sites you allowed, the sites that still ask, and the sites you blocked. You can
   block a site that asks, or forget an allowed or blocked site.
-- **Grants.** Live grants with their remaining time. You can revoke any of them.
+- **Grants.** Live grants with their remaining time, and under **Advanced** when each one last
+  answered a call. You can revoke any of them. A grant that nothing used for 30 days shows **Not used
+  for N days. Remove?**. Guard never sends a card about it and never removes it for you.
+- **Recent sessions.** One line per agent session of the last 30 days, such as "Visited 4 sites, typed
+  on 2, downloaded 1 file, 0 blocked". See [Recent sessions](#recent-sessions).
+- **Forget this device.** Removes every live grant, the recent sessions, and every connected provider
+  with its key. Blocked sites stay, because removing a block would let an agent back onto that site.
+  Saved browser passwords stay too: remove them with `hol-guard browser secret remove`.
 - **Connected drivers.** Each browser driver an AI tool starts, with **Protocol protection: on**,
   **off** or **not available** and the reason. See [Protocol protection](#protocol-protection).
 - **Tools Guard does not know yet.** Tools a connected driver has that its Guard profile does not
@@ -209,6 +217,27 @@ What this does not cover:
 - When Guard's fast path is not running, the approval past the limit can still appear as a site card.
   The session is paused from the next call.
 - Watch files no approvals, so nothing counts toward the limit there. Stop and Pause still hold in Watch.
+
+### Recent sessions
+
+Guard keeps a short record of each browser session on this computer for 30 days: the agent, the kind of
+browser, the first and last time, and how often each step happened on each site. It keeps no page
+address beyond the site, no page text, no file name and nothing that was typed. Guard sends none of it.
+
+**History as text** holds the whole list for you to copy, and **Forget this history** removes it. A
+session driven by shell commands, such as a Playwright script, has no record.
+
+### When a session ends
+
+When the AI tool closes a browser driver that runs through Guard:
+
+- the grants you gave for that session only are removed. If Guard is killed first, they stay listed
+  until they expire, but no later session can use them;
+- the connection between the driver and the browser is closed, and nothing listens on its port;
+- a browser Guard started is closed with its debugging port, and Guard removes its temporary profile;
+- Guard writes the folder that holds the session's downloads to the driver's log. The files stay.
+
+A browser you started yourself stays open.
 
 ## Connect a browser driver
 
@@ -305,6 +334,12 @@ once rather than waiting for your answer, so after you allow it the agent has to
 After you allow a site, the agent can open and read its pages for the rest of the session. Clicking and
 typing there still ask.
 
+Most drivers' clicks and typing name no address, so on their own Guard cannot say which site they act
+on. Once Guard's MCP relay has decided a call in the session, it checks which page is open first. The
+card for the first click then names the site, and "Routine calls on <site>" covers the later ones there.
+Until you restart the AI tool after `hol-guard install`, the relay is not in use, and each click or
+typing asks without naming a site.
+
 For this read list a site is wider than an origin: it is the registrable domain with its scheme. After you
 allow `https://docs.example.com`, the agent can also open and read `https://www.example.com` without a
 card. A page on another registrable domain still gets a card. An IP address or a single-label host is
@@ -377,6 +412,21 @@ hol-guard browser stop <session>
 ```bash
 hol-guard browser stop --all
 ```
+
+```bash
+hol-guard browser state
+```
+
+```bash
+hol-guard browser state --forget
+```
+
+```bash
+hol-guard browser forget-device
+```
+
+`browser state` prints the [recent sessions](#recent-sessions) as text, and `--forget` removes them.
+`browser forget-device` does what **Forget this device** does in the Browser area.
 
 `browser stop` ends browser use for one session, or for all of them. `hol-guard browser status` lists the
 sessions. There is no command that continues a paused session: do that in the Browser area.

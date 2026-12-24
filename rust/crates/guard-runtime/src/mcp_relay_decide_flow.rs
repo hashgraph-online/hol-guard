@@ -252,7 +252,7 @@ fn decide_once(
         }
     }
     if let (Routed::Terminal { .. }, Some(call)) = (&routed, resolved.live.as_ref()) {
-        call.listed_soon();
+        call.blocked_soon();
     }
     let answer = match routed {
         Routed::Claim {

@@ -1,4 +1,4 @@
-import { r as reactExports, gw as previewBrowserConnect, gx as confirmBrowserConnect, j as jsxRuntimeExports, gy as BrowserConnectError, gz as dashboardSessionScope, gA as readGuardToken, f2 as CONNECT_HARNESSES, f1 as browserConnectPath, ah as HiMiniCheckCircle, aY as HiMiniExclamationTriangle, aL as HiMiniShieldCheck } from "../guard-dashboard.js";
+import { r as reactExports, gw as previewBrowserConnect, gx as confirmBrowserConnect, j as jsxRuntimeExports, gy as BrowserConnectError, gz as dashboardSessionScope, gA as readGuardToken, f8 as CONNECT_HARNESSES, f7 as browserConnectPath, ah as HiMiniCheckCircle, aY as HiMiniExclamationTriangle, aL as HiMiniShieldCheck } from "../guard-dashboard.js";
 function connectLinkBound() {
   return dashboardSessionScope(readGuardToken())?.kind === "connect";
 }

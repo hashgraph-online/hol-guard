@@ -1,4 +1,4 @@
-//! `hol-guard browser status|sites|grants|stop`: what Guard remembers about browser use, and removing
+//! `hol-guard browser status|sites|grants|stop|state|forget-device`: what Guard remembers about browser use, and removing
 //! it (BP-T075).
 //!
 //! The Python CLI resolves the Guard home, makes sure the daemon is running and hands every
@@ -20,6 +20,8 @@ use crate::daemon_policy_authority::load_running_guard_daemon_identity;
 
 #[path = "browser_state_cli_args.rs"]
 mod args;
+#[path = "browser_state_cli_memory.rs"]
+mod memory;
 #[path = "browser_state_cli_render.rs"]
 mod render;
 #[cfg(test)]
@@ -161,6 +163,9 @@ impl Session<'_> {
             Action::SitesAllow(site) => Err(site_allow(site)),
             Action::SitesBlock(site) => self.block(daemon, site),
             Action::SitesForget(site) => self.forget(daemon, site),
+            Action::History => self.history(daemon),
+            Action::HistoryForget => self.forget_history(daemon),
+            Action::ForgetDevice => self.forget_device(daemon),
             // A stop can only refuse, so it runs at once, without a preview.
             Action::Stop(session) => {
                 let body = match session {
