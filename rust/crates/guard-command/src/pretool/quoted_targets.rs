@@ -207,18 +207,26 @@ fn bare_targets(text: &str) -> Option<Restated> {
     }
     let mut entered = Some(Vec::new());
     for command in &commands {
-        if matches!(written(&command.words[0]), "cd" | "pushd") {
-            let folder = command
-                .words
-                .get(1)
-                .and_then(|word| plain_text(written(word)));
-            match (
-                &mut entered,
-                folder.filter(|folder| !folder.starts_with('-')),
-            ) {
-                (Some(entered), Some(folder)) => entered.push(folder),
-                _ => entered = None,
+        let spelled = command.words.iter().map(written);
+        let mut words = spelled
+            .skip_while(|word| sets_a_name(word))
+            // A path runs a program of its own, never `cd`.
+            .map(|word| plain_text(word).or_else(|| is_a_path(word).then(String::new)));
+        match words.next().flatten().as_deref() {
+            Some("cd" | "pushd") => {
+                let folder = words.next().flatten();
+                match (&mut entered, folder.filter(|name| !name.starts_with('-'))) {
+                    (Some(entered), Some(folder)) => entered.push(folder),
+                    _ => entered = None,
+                }
             }
+            // A program only the shell knows may be `cd`, and so may a word
+            // behind `command`, a setting or `!`.
+            None | Some("eval" | "source" | ".") => entered = None,
+            Some(_) if words.any(|word| matches!(word.as_deref(), Some("cd" | "pushd"))) => {
+                entered = None;
+            }
+            Some(_) => {}
         }
     }
     edits.sort_by_key(|edit| edit.0);
@@ -316,6 +324,19 @@ fn plain_text(word: &str) -> Option<String> {
         }
     }
     (quote.is_none() && !plain.chars().any(char::is_control)).then_some(plain)
+}
+
+/// Whether `word`, in front of a program, is a setting such as `LC_ALL=C`.
+fn sets_a_name(word: &str) -> bool {
+    word.split_once('=').is_some_and(|(name, _)| {
+        !name.starts_with(|first: char| first.is_ascii_digit())
+            && !name.is_empty()
+            && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+    })
+}
+
+fn is_a_path(word: &str) -> bool {
+    word.contains('/') && !word.contains(['$', '`'])
 }
 
 /// Whether the shell opens `name` exactly as written without quotes.

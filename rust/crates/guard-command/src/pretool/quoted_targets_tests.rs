@@ -132,6 +132,11 @@ fn a_renamed_file_that_is_a_link_is_not_judged_by_its_stand_in() {
         r#"cd sub && make check > "sub notes.txt""#,
         r#"cd sub; cd ..; make check > "my notes.txt""#,
         r#"cd "$D"; make check > "new notes.txt""#,
+        r#""cd" ./sub && make check > "sub notes.txt""#,
+        r#"c\d sub && make check > "sub notes.txt""#,
+        r#"LC_ALL=C cd sub && make check > "sub notes.txt""#,
+        r#"command cd sub && make check > "sub notes.txt""#,
+        r#"$GO sub && make check > "sub notes.txt""#,
     ] {
         assert!(opens(text), "{text}");
     }
@@ -140,6 +145,8 @@ fn a_renamed_file_that_is_a_link_is_not_judged_by_its_stand_in() {
         r#"make check > "new notes.txt""#,
         r#"cd sub && make check > "new notes.txt""#,
         r#"make check > "notes.txt""#,
+        r#"LC_ALL=C make check > "new notes.txt""#,
+        r#"~/tools/check a > "new notes.txt""#,
     ] {
         assert!(!opens(text), "{text}");
     }
