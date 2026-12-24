@@ -8,6 +8,7 @@ use std::ffi::OsString;
 use std::fs::FileType;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::time::Instant;
 
 use super::search_scope_ignore::{IgnoreTiers, ScopeUnproven, MAX_IGNORE_RULES};
 
@@ -43,8 +44,13 @@ pub(super) fn with_listings<T>(evaluate: impl FnOnce() -> T) -> T {
 /// a large tree opening every directory again was a third of the decision;
 /// within an evaluation each directory is read once, unless a later walk
 /// needs more of it than an earlier one read. `None` when the directory or
-/// an entry cannot be read.
-pub(super) fn read_listing(directory: &Path, limit: usize) -> Option<Rc<[Listed]>> {
+/// an entry cannot be read, or when `stop` passes first: one folder can hold
+/// enough entries to outlast the time a walk has.
+pub(super) fn read_listing(
+    directory: &Path,
+    limit: usize,
+    stop: Option<Instant>,
+) -> Option<Rc<[Listed]>> {
     let cached = LISTINGS.with(|listings| {
         listings
             .borrow()
@@ -62,14 +68,13 @@ pub(super) fn read_listing(directory: &Path, limit: usize) -> Option<Rc<[Listed]
         .ok()?
         .take(limit)
         .map(|entry| {
-            let entry = entry?;
-            Ok(Listed {
+            let entry = entry.ok().filter(|_| !out_of_time(stop))?;
+            Some(Listed {
                 name: entry.file_name(),
-                file_type: entry.file_type()?,
+                file_type: entry.file_type().ok()?,
             })
         })
-        .collect::<std::io::Result<Vec<_>>>()
-        .ok()?
+        .collect::<Option<Vec<_>>>()?
         .into();
     let complete = listed.len() < limit;
     LISTINGS.with(|listings| {
@@ -78,6 +83,11 @@ pub(super) fn read_listing(directory: &Path, limit: usize) -> Option<Rc<[Listed]
         }
     });
     Some(listed)
+}
+
+/// Whether a walk held to `stop` has none of its time left.
+pub(super) fn out_of_time(stop: Option<Instant>) -> bool {
+    stop.is_some_and(|stop| Instant::now() >= stop)
 }
 
 /// Whether a directory listing may hold an entry the file system would open

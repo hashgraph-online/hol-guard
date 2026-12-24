@@ -8,36 +8,30 @@
 
 use super::search_pattern_clearance::PatternClearance;
 use super::search_scope_budget::charged_include_walk;
+use super::search_scope_budget::{entry_allowance, MAX_NAME_SCOPE_ENTRIES, MAX_SCOPE_ENTRIES};
 use super::search_scope_filter::{Override, SearchFilter};
 use super::search_scope_ignore::{
     holds_custom_ignore_file, is_ignored, link_ignored, load_custom_rules, load_ignore_file,
     slash_path, IgnoreRule, IgnoreTiers, ScopeUnproven,
 };
-use super::search_scope_listing::{inherited_tiers, listing_may_hold, read_listing};
+use super::search_scope_listing::{inherited_tiers, listing_may_hold, out_of_time, read_listing};
 use super::search_scope_plain_skips::PlainSkips;
 use super::search_scope_tracked::{Tracked, TrackedFiles};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Instant;
 
-const MAX_SCOPE_ENTRIES: usize = 20_000;
-/// A names-only walk checks only entry metadata and links, never contents,
-/// so it may cover an ordinary mid-size repository in full.
-const MAX_NAME_SCOPE_ENTRIES: usize = 100_000;
 /// The entries an include walk may inspect: as many as a plain recursive
 /// walk.
 ///
-/// The include walk inspects entry metadata only, like the plain walk, and it
-/// already stops on the shared wall clock in `search_scope_budget`, which is
-/// what keeps it inside the evaluation. A lower count bought no time on top of
-/// that clock. It only refused ordinary project folders -- a few thousand
-/// generated reports beside the documentation an agent searches -- that the
-/// clock would have let it finish. A tree too large for either still leaves
-/// the reading unproven, which only returns the answer the readings above
-/// already reached.
+/// It inspects entry metadata only and already stops on the shared wall clock
+/// in `search_scope_budget`, so a lower count bought no time. It only refused
+/// ordinary project folders that the clock would have let it finish. A tree
+/// too large for either leaves the reading unproven, which only returns the
+/// answer the readings above already reached.
 pub(in crate::pretool) const MAX_INCLUDE_SCOPE_ENTRIES: usize = MAX_SCOPE_ENTRIES;
 /// Which ignore files a walk honors, matching the host that searches.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Ignores {
     /// Every reachable entry counts.
     None,
@@ -236,6 +230,7 @@ pub(super) fn include_scope_proven(
 
 /// A content walk where a sensitive file `clearance` proves the pattern
 /// cannot match is not a blocker.
+/// Under the hook's clock the clock ends it, as unproven; with none, a lower count does.
 pub(super) fn walk_scope_cleared(
     root: &Path,
     filter: &SearchFilter,
@@ -244,6 +239,7 @@ pub(super) fn walk_scope_cleared(
     home: Option<&str>,
     blocker: &mut Option<PathBuf>,
 ) -> Result<(), ScopeUnproven> {
+    let stop = super::search_scope_budget::submission_walk_stop();
     walk_scope_inner(
         root,
         filter,
@@ -254,8 +250,8 @@ pub(super) fn walk_scope_cleared(
         false,
         home,
         blocker,
-        None,
-        None,
+        stop.map(|_| MAX_NAME_SCOPE_ENTRIES),
+        stop,
     )
 }
 
@@ -355,14 +351,9 @@ fn walk_scope_inner(
     let mut inspected = 0_usize;
     let mut tracked = TrackedFiles::default();
     let mut nested_repositories = 0_usize;
-    let scope_entries = entries.unwrap_or(if names {
-        MAX_NAME_SCOPE_ENTRIES
-    } else {
-        MAX_SCOPE_ENTRIES
-    });
-    let mut entry_limit = scope_entries;
+    let mut entry_limit = entry_allowance(entries, names, 0);
     while let Some(directory) = pending.pop() {
-        if directory.depth > MAX_SCOPE_DEPTH {
+        if directory.depth > MAX_SCOPE_DEPTH || out_of_time(budget) {
             return Err(ScopeUnproven);
         }
         let base = slash_path(&directory.path).ok_or(ScopeUnproven)?;
@@ -370,8 +361,9 @@ fn walk_scope_inner(
         // directory may hold, so a directory without them costs no lookups.
         // It is read no further than the entry budget could reach, and the
         // other walks proving the same search share it.
-        let limit = (entry_limit + scope_entries).saturating_sub(inspected) + 1;
-        let listed = read_listing(&directory.path, limit).ok_or(ScopeUnproven)?;
+        let limit = entry_allowance(entries, names, nested_repositories + 1);
+        let limit = limit.saturating_sub(inspected) + 1;
+        let listed = read_listing(&directory.path, limit, budget).ok_or(ScopeUnproven)?;
         let children = &listed[..listed.len().min(limit)];
         // A listing names entries and opens none, so a regenerable cache
         // below the root adds nothing it must prove.
@@ -401,12 +393,12 @@ fn walk_scope_inner(
                 nested = true;
                 PlainSkips::enter(&mut skips, &directory.path);
                 // The host walks a nested checkout too, so it stays in the
-                // proof; each one brings its own entry budget, a few at most.
+                // proof; each one brings its own plain count, a few at most.
                 nested_repositories += 1;
                 if nested_repositories > MAX_NESTED_REPOSITORIES {
                     return Err(ScopeUnproven);
                 }
-                entry_limit += scope_entries;
+                entry_limit = entry_allowance(entries, names, nested_repositories);
             }
             if holds(".gitignore") {
                 load_ignore_file(&directory.path.join(".gitignore"), &base, &mut added.git)?;
@@ -422,7 +414,7 @@ fn walk_scope_inner(
         let tiers = inherited_tiers(&directory.tiers, nested, added)?;
         for entry in children {
             inspected += 1;
-            if inspected > entry_limit || budget.is_some_and(|limit| Instant::now() >= limit) {
+            if inspected > entry_limit || out_of_time(budget) {
                 return Err(ScopeUnproven);
             }
             let name = entry.name.to_str().ok_or(ScopeUnproven)?;
