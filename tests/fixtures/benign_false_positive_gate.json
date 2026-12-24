@@ -123553,6 +123553,23 @@
       "cwd": "worktree",
       "expect": "not_allow",
       "sandbox_does_not_protect": true
+    },
+    {
+      "id": "neg-setting-of-a-cache-the-sandbox-chose",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "UV_CACHE_DIR=.cache; python3 test_calc.py"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
     }
   ],
   "mcp_cases": [

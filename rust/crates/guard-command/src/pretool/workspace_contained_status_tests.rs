@@ -178,3 +178,24 @@ fn a_name_the_sandbox_sets_keeps_the_step_unread() {
     }
     assert!(first_step_only_binds("rc=$?; python3 src/a.py"));
 }
+
+#[test]
+fn a_box_setting_is_seen_on_the_issued_text_without_executing_it() {
+    for (command, expected) in [
+        ("UV_CACHE_DIR=.cache; python3 test_calc.py", true),
+        ("UV_CACHE_DIR=$?; python3 test_calc.py", true),
+        ("A=1 UV_CACHE_DIR=.cache; python3 test_calc.py", true),
+        ("COREPACK_ENABLE_NETWORK=1; ls", true),
+        ("D=1; python3 test_calc.py", false),
+        ("echo 'UV_CACHE_DIR=.cache'", false),
+    ] {
+        let model = crate::parse_command(&crate::CommandModelRequestV1 {
+            command: command.to_owned(),
+            dialect: "posix".into(),
+            transport: "shell_string".into(),
+            extraction_provenance: "pre-tool-generic".into(),
+        })
+        .unwrap();
+        assert_eq!(super::changes_box_setting(&model), expected, "{command}");
+    }
+}

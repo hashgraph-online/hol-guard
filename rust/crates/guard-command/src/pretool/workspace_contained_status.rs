@@ -59,6 +59,18 @@ pub(crate) fn set_by_the_sandbox(name: &str) -> bool {
     SET_BY_THE_SANDBOX.contains(&name)
 }
 
+/// A standalone raw assignment changes the environment the sandbox chose.
+/// A later program inherits the new value, so the issued-text screen keeps its review.
+pub(super) fn changes_box_setting(model: &CanonicalCommandV1) -> bool {
+    model.segments.iter().any(|segment| {
+        segment.executable.is_none()
+            && segment
+                .environment_names
+                .iter()
+                .any(|name| set_by_the_sandbox(name))
+    })
+}
+
 /// The variable `segment` sets when it does nothing but keep the last exit
 /// status. A name the sandbox sets itself is refused: the number would replace
 /// the sandbox's own value for every later command.
