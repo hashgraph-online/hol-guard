@@ -278,6 +278,11 @@ async function getConnections() {
     return { connections: [], connectionsError: "browser_answer_invalid" };
   }
 }
+function unlistedStatus(answer, sample) {
+  if (answer.error || answer.present && !sample) return "unavailable";
+  if (sample?.partial) return "partial";
+  return void 0;
+}
 async function fetchBrowserArea() {
   const [sessions, grants, sites, drivers, expiredAsks, connected, unlisted] = await Promise.all([
     get("/v1/browser/sessions"),
@@ -299,7 +304,7 @@ async function fetchBrowserArea() {
     expiredAsksError: expiredAsks.error,
     ...connected,
     unlistedTools: sample?.tools ?? [],
-    unlistedStatus: unlisted.error || unlisted.present && !sample ? "unavailable" : sample?.partial ? "partial" : void 0
+    unlistedStatus: unlistedStatus(unlisted, sample)
   };
 }
 async function askAgain(requestId) {

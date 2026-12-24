@@ -309,13 +309,28 @@ def test_browser_generate_and_validate_through_the_native_runtime(
 def test_from_tools_hands_the_terminal_to_the_native_drafter(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     started: list[list[str]] = []
 
-    def fake_run(words: list[str], *, check: bool) -> SimpleNamespace:
-        started.append(words)
-        return SimpleNamespace(returncode=2)
+    class Drafter:
+        """Stands in for the runtime: Ctrl-C reaches it while Python waits, and it exits on its own."""
+
+        def __init__(self, words: list[str]) -> None:
+            started.append(words)
+            self.interrupts = 2
+
+        def __enter__(self) -> Drafter:
+            return self
+
+        def __exit__(self, *_exc: object) -> None:
+            assert self.interrupts == 0
+
+        def wait(self) -> int:
+            if self.interrupts:
+                self.interrupts -= 1
+                raise KeyboardInterrupt
+            return 2
 
     status = SimpleNamespace(available=True, compatible=True, identity=SimpleNamespace(path=Path("/runtime")))
     monkeypatch.setattr(native_runtime, "native_runtime_status", lambda: status)
-    monkeypatch.setattr(extension_builder_browser.subprocess, "run", fake_run)
+    monkeypatch.setattr(extension_builder_browser.subprocess, "Popen", Drafter)
     output = tmp_path / "browser.example-pilot.json"
     code = cli.main(
         [

@@ -47,7 +47,10 @@ fn every_listed_action_is_one_a_profile_can_name() {
         "../../../../contracts/browser-drivers/driver.v1.schema.json"
     ))
     .unwrap();
-    assert_eq!(schema["$defs"]["verb"]["enum"], json!(VERBS));
+    assert_eq!(
+        schema["$defs"]["verb"]["enum"],
+        json!(manifest_verb_names().collect::<Vec<_>>())
+    );
 }
 
 #[test]
@@ -145,4 +148,21 @@ fn a_stop_signal_cancels_the_listing_or_ends_the_process() {
     assert!(finish_listing(&stop, &listing));
     // The signal arrives after it: the caller ends the process.
     assert!(!cancel_listing(&stop, &listing));
+}
+
+#[test]
+fn a_signal_waits_until_the_profile_and_its_rows_are_both_written() {
+    let folder = tempfile::tempdir().unwrap();
+    let options = options(folder.path());
+    let rows = gate_rows_path(&options.output);
+    let reply = json!({"profileText": "profile", "gateRowsText": "rows"});
+    let held = WRITING.lock().unwrap_or_else(PoisonError::into_inner);
+    std::thread::scope(|scope| {
+        let writer = scope.spawn(|| write_pair(&options, &rows, &reply));
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        assert!(!options.output.exists() && !rows.exists());
+        drop(held);
+        writer.join().unwrap().unwrap();
+    });
+    assert!(options.output.exists() && rows.exists());
 }

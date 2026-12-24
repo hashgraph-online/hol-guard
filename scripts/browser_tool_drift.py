@@ -220,7 +220,9 @@ def renames(before: dict[str, dict[str, Any]], after: dict[str, dict[str, Any]])
     return sorted(pairs)
 
 
-def drift_for(repository: Path, source: str, package: str, list_tools: ListTools, generate: Generate) -> DriverDrift:
+def drift_for(
+    repository: Path, source: str, package: str, list_tools: ListTools, generate: Generate | None
+) -> DriverDrift:
     """Compare a profile with the release it was reviewed against and with the newest one."""
     profile = json.loads((repository / source).read_text(encoding="utf-8"))
     drift = DriverDrift(profile["id"], package, source)
@@ -252,14 +254,16 @@ def drift_for(repository: Path, source: str, package: str, list_tools: ListTools
     # name is upstream text.
     # Without the reviewed list nobody can tell which of them are new.
     if "reviewed" in releases:
-        drift.skipped_tools = len(_unusable(upstream) - _unusable(releases["reviewed"]))
+        # A reviewed name the newest release repeats is ambiguous, not new.
+        known = {repr(tool.get("name")) for tool in releases["reviewed"]}
+        drift.skipped_tools = len(_unusable(upstream) - known)
     drift.new_tools = sorted(valid - listed)
     if "reviewed" in releases and not any(_unusable(tools) for tools in releases.values()):
         # Removal and rename require two complete, unambiguous inventories.
         # A profile also types tools a server lists only behind an option.
         drift.removed_tools = sorted(pinned.keys() - valid)
         drift.renamed_tools = renames(pinned, newest)
-    if not drift.new_tools:
+    if not drift.new_tools or generate is None:
         return drift
     slug = profile["id"].removeprefix("browser.")
     server = ((profile.get("match") or {}).get("mcpServerNames") or [slug])[0]
@@ -289,7 +293,7 @@ def drift_for(repository: Path, source: str, package: str, list_tools: ListTools
     return drift
 
 
-def check(repository: Path, list_tools: ListTools, generate: Generate) -> list[DriverDrift]:
+def check(repository: Path, list_tools: ListTools, generate: Generate | None) -> list[DriverDrift]:
     return [
         drift_for(repository, pin.source, pin.project, list_tools, generate)
         for pin in browser_driver_pins(repository)
@@ -314,11 +318,15 @@ def issue_body(drifts: list[DriverDrift]) -> str | None:
     if changed:
         lines += [
             "The tools these drivers list no longer match their first-party profiles. Until a reviewed "
-            "profile change maps a new or renamed tool, each call to it is an unclassified review. The "
-            "patch and gate rows below are drafts from the Extension Builder: check every verb, add the rows to "
-            "`tests/fixtures/benign_false_positive_gate.json`, then set `referenceVersion`.",
+            "profile change maps a new or renamed tool, each call to it is an unclassified review.",
             "",
         ]
+        if any(drift.patch or drift.gate_rows for drift in changed):
+            lines += [
+                "The patch and gate rows below are drafts from the Extension Builder: check every verb, add the "
+                "rows to `tests/fixtures/benign_false_positive_gate.json`, then set `referenceVersion`.",
+                "",
+            ]
     else:
         lines += [UNCHECKED_INTRO, ""]
     for drift in changed:
@@ -437,6 +445,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="exit 1 on tool drift or an incomplete driver check",
     )
+    parser.add_argument(
+        "--no-draft",
+        action="store_true",
+        help="only compare the tool lists; do not ask the Extension Builder for a patch",
+    )
     args = parser.parse_args(argv)
     if args.render_report:
         if not args.issue_body:
@@ -450,7 +463,7 @@ def main(argv: list[str] | None = None) -> int:
         body = issue_body(reported)
         args.issue_body.write_text(body or "\n", encoding="utf-8")
         return 1 if args.fail_on_drift and body is not None else 0
-    drifts = check(args.repository, npx_list_tools, cli_generate)
+    drifts = check(args.repository, npx_list_tools, None if args.no_draft else cli_generate)
     if args.json:
         report = {"schema": SCHEMA, "drivers": [drift.__dict__ for drift in drifts]}
         args.json.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")

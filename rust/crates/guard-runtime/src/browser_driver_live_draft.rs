@@ -17,6 +17,7 @@ use std::sync::{
 
 use serde_json::{json, Map, Value};
 
+use guard_command::browser_driver_compile::manifest_verb_names;
 use guard_command::local_mcp_stdio::{resolve_launch_argv, run_mcp_stdio_probe};
 
 use crate::browser_driver_builder_command::run_command;
@@ -28,37 +29,8 @@ pub(crate) const DRAFT: &str = "draft";
 const LIST_SECONDS: f64 = 90.0;
 const REASON_MAX_CHARS: usize = 280;
 
-/// Every action a profile can name, in the order `?` prints them.
-const VERBS: &[&str] = &[
-    "Navigate",
-    "Read",
-    "Click",
-    "Type",
-    "Key",
-    "Select",
-    "Scroll",
-    "Screenshot",
-    "Upload",
-    "Download",
-    "Evaluate",
-    "CookieRead",
-    "CookieWrite",
-    "StorageRead",
-    "StorageWrite",
-    "Intercept",
-    "Permission",
-    "TabControl",
-    "Attach",
-    "ExtensionManage",
-    "ProfileManage",
-    "AuthenticatorManage",
-    "AppInstall",
-    "Record",
-    "Emulate",
-    "Delegate",
-    "DelegateRead",
-    "Other",
-];
+/// Held while the profile and its gate rows are written, so a signal never leaves half a pair.
+static WRITING: Mutex<()> = Mutex::new(());
 
 #[derive(Debug, PartialEq)]
 struct Failure(String, String);
@@ -202,6 +174,7 @@ fn stop_on_signal(stop: &Arc<AtomicBool>, listing: &Arc<Mutex<bool>>) {
     std::thread::spawn(move || {
         while let Ok(signal) = signals.wait() {
             if !cancel_listing(&stop, &listing) {
+                let _written = WRITING.lock().unwrap_or_else(PoisonError::into_inner);
                 std::process::exit(128 + signal as i32);
             }
         }
@@ -328,13 +301,18 @@ fn confirm(
             if answer.is_empty() {
                 break verb;
             }
-            if let Some(known) = VERBS
-                .iter()
-                .find(|known| known.eq_ignore_ascii_case(&answer))
+            if let Some(known) =
+                manifest_verb_names().find(|known| known.eq_ignore_ascii_case(&answer))
             {
                 break known;
             }
-            say(prompts, &format!("Actions: {}\n", VERBS.join(", ")))?;
+            say(
+                prompts,
+                &format!(
+                    "Actions: {}\n",
+                    manifest_verb_names().collect::<Vec<_>>().join(", ")
+                ),
+            )?;
         };
         let mut row = Map::from_iter([("verb".to_owned(), json!(verb))]);
         if verb == "Other" && has_risky_word(tool) {
@@ -385,6 +363,7 @@ fn gate_rows_path(output: &Path) -> PathBuf {
 
 /// Both files or neither.
 fn write_pair(options: &Options, rows_path: &Path, reply: &Value) -> Result<(), Failure> {
+    let _writing = WRITING.lock().unwrap_or_else(PoisonError::into_inner);
     let refused = |_| failure("unsafe_path", "An output file could not be written.");
     let text = |key: &str| reply[key].as_str().unwrap_or_default();
     write_new(&options.output, text("profileText")).map_err(refused)?;

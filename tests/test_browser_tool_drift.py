@@ -235,6 +235,23 @@ def test_a_new_name_a_profile_cannot_hold_is_drift(tmp_path):
     assert issue_body(report_drifts(repository, _report([drift.__dict__]))) == body
 
 
+def test_a_reviewed_name_listed_twice_is_not_called_new(tmp_path):
+    repository = _repository(tmp_path, ["navigate"])
+    lister = _releases([_tool("navigate")], [_tool("navigate"), _tool("navigate")])
+    [drift] = check(repository, lister, _unused)
+    assert drift.skipped_tools == 0 and not drift.has_drift
+    assert "the newest release lists unsupported or ambiguous tool names" in drift.error
+
+
+def test_a_comparing_run_names_new_tools_without_a_draft(tmp_path, monkeypatch, capsys):
+    repository = _repository(tmp_path, ["navigate"])
+    monkeypatch.setattr(browser_tool_drift, "npx_list_tools", _releases([_tool("navigate")], [_tool("hover")]))
+    monkeypatch.setattr(browser_tool_drift, "cli_generate", _unused)
+    assert browser_tool_drift.main(["--repository", str(repository), "--fail-on-drift", "--no-draft"]) == 1
+    printed = capsys.readouterr().out
+    assert "`hover`" in printed and "draft unavailable" not in printed
+
+
 def test_the_scheduled_run_fails_when_no_driver_is_found(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(browser_tool_drift, "check", lambda *_args: [])
     assert browser_tool_drift.main(["--repository", str(tmp_path), "--fail-on-drift"]) == 1

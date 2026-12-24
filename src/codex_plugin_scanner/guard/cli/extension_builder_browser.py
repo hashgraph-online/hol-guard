@@ -30,19 +30,26 @@ def _read_text(path: Path, what: str) -> str:
         raise BuilderError("input_encoding", f"The {what} must be UTF-8 JSON.") from exc
 
 
-def native_browser_request(request: dict[str, object], *, code: str) -> dict[str, object]:
-    from ..native_runtime import _run_native_process, native_runtime_status
+def _runtime_path() -> Path:
+    from ..native_runtime import native_runtime_status
 
     status = native_runtime_status()
     if not status.available or not status.compatible or status.identity is None:
         raise BuilderError(
             "native_runtime_unavailable", "The HOL Guard native runtime is required for browser drivers."
         )
+    return status.identity.path
+
+
+def native_browser_request(request: dict[str, object], *, code: str) -> dict[str, object]:
+    from ..native_runtime import _run_native_process
+
+    runtime = _runtime_path()
     line = json.dumps(request, separators=(",", ":"))
     if len(line.encode("utf-8")) + 1 > _MAX_REQUEST_BYTES:
         raise BuilderError("input_too_large", "The request is larger than the native runtime accepts (4 MiB).")
     output = _run_native_process(
-        status.identity.path,
+        runtime,
         ("browser-driver", "--stdin"),
         input_text=line + "\n",
         timeout_seconds=_NATIVE_TIMEOUT_SECONDS,
@@ -80,16 +87,9 @@ def gate_rows_path(output: Path, gate_output: Path | None) -> Path:
 
 def run_live_browser_draft(args: argparse.Namespace) -> int:
     """Hand ``--from-tools`` to the native drafter with the terminal attached; it asks and writes the files."""
-    from ..native_runtime import native_runtime_status
-
     if not args.browser or args.output is None or args.input is not None:
         raise BuilderError("browser_source", "--from-tools needs --browser and --output, and takes no --input.")
-    status = native_runtime_status()
-    if not status.available or not status.compatible or status.identity is None:
-        raise BuilderError(
-            "native_runtime_unavailable", "The HOL Guard native runtime is required for browser drivers."
-        )
-    words = [str(status.identity.path), "browser-driver", "draft"]
+    words = [str(_runtime_path()), "browser-driver", "draft"]
     for flag, value in (
         ("--command", args.from_tools),
         ("--output", args.output),
@@ -104,7 +104,14 @@ def run_live_browser_draft(args: argparse.Namespace) -> int:
             words += [flag, str(value)]
     if args.json:
         words.append("--json")
-    return subprocess.run(words, check=False).returncode
+    with subprocess.Popen(words) as drafter:
+        while True:
+            try:
+                return drafter.wait()
+            except KeyboardInterrupt:
+                # Ctrl-C reaches the drafter too. It stops the server it started before it exits,
+                # so it is waited for and never killed.
+                continue
 
 
 def generate_browser_draft(args: argparse.Namespace) -> dict[str, object]:

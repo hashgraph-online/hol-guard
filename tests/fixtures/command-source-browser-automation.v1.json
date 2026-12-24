@@ -12894,8 +12894,20 @@
                             "$env:localappdata\\bravesoftware\\brave-browser\\user data\\",
                             "$env:localappdata\\chromium\\user data",
                             "$env:localappdata\\chromium\\user data\\",
+                            "$env:localappdata\\google\\chrome beta\\user data",
+                            "$env:localappdata\\google\\chrome beta\\user data\\",
+                            "$env:localappdata\\google\\chrome dev\\user data",
+                            "$env:localappdata\\google\\chrome dev\\user data\\",
+                            "$env:localappdata\\google\\chrome sxs\\user data",
+                            "$env:localappdata\\google\\chrome sxs\\user data\\",
                             "$env:localappdata\\google\\chrome\\user data",
                             "$env:localappdata\\google\\chrome\\user data\\",
+                            "$env:localappdata\\microsoft\\edge beta\\user data",
+                            "$env:localappdata\\microsoft\\edge beta\\user data\\",
+                            "$env:localappdata\\microsoft\\edge dev\\user data",
+                            "$env:localappdata\\microsoft\\edge dev\\user data\\",
+                            "$env:localappdata\\microsoft\\edge sxs\\user data",
+                            "$env:localappdata\\microsoft\\edge sxs\\user data\\",
                             "$env:localappdata\\microsoft\\edge\\user data",
                             "$env:localappdata\\microsoft\\edge\\user data\\",
                             "$env:localappdata\\vivaldi\\user data",
@@ -12905,8 +12917,18 @@
                             "$home/.config/chromium",
                             "$home/.config/chromium/",
                             "$home/.config/google-chrome",
+                            "$home/.config/google-chrome-beta",
+                            "$home/.config/google-chrome-beta/",
+                            "$home/.config/google-chrome-canary",
+                            "$home/.config/google-chrome-canary/",
+                            "$home/.config/google-chrome-unstable",
+                            "$home/.config/google-chrome-unstable/",
                             "$home/.config/google-chrome/",
                             "$home/.config/microsoft-edge",
+                            "$home/.config/microsoft-edge-beta",
+                            "$home/.config/microsoft-edge-beta/",
+                            "$home/.config/microsoft-edge-dev",
+                            "$home/.config/microsoft-edge-dev/",
                             "$home/.config/microsoft-edge/",
                             "$home/.config/opera",
                             "$home/.config/opera/",
@@ -12921,8 +12943,20 @@
                             "$home/library/application support/com.operasoftware.opera",
                             "$home/library/application support/com.operasoftware.opera/",
                             "$home/library/application support/google/chrome",
+                            "$home/library/application support/google/chrome beta",
+                            "$home/library/application support/google/chrome beta/",
+                            "$home/library/application support/google/chrome canary",
+                            "$home/library/application support/google/chrome canary/",
+                            "$home/library/application support/google/chrome dev",
+                            "$home/library/application support/google/chrome dev/",
                             "$home/library/application support/google/chrome/",
                             "$home/library/application support/microsoft edge",
+                            "$home/library/application support/microsoft edge beta",
+                            "$home/library/application support/microsoft edge beta/",
+                            "$home/library/application support/microsoft edge canary",
+                            "$home/library/application support/microsoft edge canary/",
+                            "$home/library/application support/microsoft edge dev",
+                            "$home/library/application support/microsoft edge dev/",
                             "$home/library/application support/microsoft edge/",
                             "$home/library/application support/vivaldi",
                             "$home/library/application support/vivaldi/",
@@ -12932,8 +12966,20 @@
                             "%localappdata%\\bravesoftware\\brave-browser\\user data\\",
                             "%localappdata%\\chromium\\user data",
                             "%localappdata%\\chromium\\user data\\",
+                            "%localappdata%\\google\\chrome beta\\user data",
+                            "%localappdata%\\google\\chrome beta\\user data\\",
+                            "%localappdata%\\google\\chrome dev\\user data",
+                            "%localappdata%\\google\\chrome dev\\user data\\",
+                            "%localappdata%\\google\\chrome sxs\\user data",
+                            "%localappdata%\\google\\chrome sxs\\user data\\",
                             "%localappdata%\\google\\chrome\\user data",
                             "%localappdata%\\google\\chrome\\user data\\",
+                            "%localappdata%\\microsoft\\edge beta\\user data",
+                            "%localappdata%\\microsoft\\edge beta\\user data\\",
+                            "%localappdata%\\microsoft\\edge dev\\user data",
+                            "%localappdata%\\microsoft\\edge dev\\user data\\",
+                            "%localappdata%\\microsoft\\edge sxs\\user data",
+                            "%localappdata%\\microsoft\\edge sxs\\user data\\",
                             "%localappdata%\\microsoft\\edge\\user data",
                             "%localappdata%\\microsoft\\edge\\user data\\",
                             "%localappdata%\\vivaldi\\user data",
@@ -12943,8 +12989,18 @@
                             "~/.config/chromium",
                             "~/.config/chromium/",
                             "~/.config/google-chrome",
+                            "~/.config/google-chrome-beta",
+                            "~/.config/google-chrome-beta/",
+                            "~/.config/google-chrome-canary",
+                            "~/.config/google-chrome-canary/",
+                            "~/.config/google-chrome-unstable",
+                            "~/.config/google-chrome-unstable/",
                             "~/.config/google-chrome/",
                             "~/.config/microsoft-edge",
+                            "~/.config/microsoft-edge-beta",
+                            "~/.config/microsoft-edge-beta/",
+                            "~/.config/microsoft-edge-dev",
+                            "~/.config/microsoft-edge-dev/",
                             "~/.config/microsoft-edge/",
                             "~/.config/opera",
                             "~/.config/opera/",
@@ -12959,8 +13015,20 @@
                             "~/library/application support/com.operasoftware.opera",
                             "~/library/application support/com.operasoftware.opera/",
                             "~/library/application support/google/chrome",
+                            "~/library/application support/google/chrome beta",
+                            "~/library/application support/google/chrome beta/",
+                            "~/library/application support/google/chrome canary",
+                            "~/library/application support/google/chrome canary/",
+                            "~/library/application support/google/chrome dev",
+                            "~/library/application support/google/chrome dev/",
                             "~/library/application support/google/chrome/",
                             "~/library/application support/microsoft edge",
+                            "~/library/application support/microsoft edge beta",
+                            "~/library/application support/microsoft edge beta/",
+                            "~/library/application support/microsoft edge canary",
+                            "~/library/application support/microsoft edge canary/",
+                            "~/library/application support/microsoft edge dev",
+                            "~/library/application support/microsoft edge dev/",
                             "~/library/application support/microsoft edge/",
                             "~/library/application support/vivaldi",
                             "~/library/application support/vivaldi/"
@@ -29644,6 +29712,71 @@
       "expected_effective_segments": [],
       "id": "debug-not-vivaldi-plain",
       "rule_id": "command.browser-automation.remote-debugging-launch"
+    },
+    {
+      "command": "msedge.exe \"--user-data-dir=%LOCALAPPDATA%\\Microsoft\\Edge SxS\\User Data\"",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.browser-automation"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "profile-edge-canary-windows",
+      "rule_id": "command.browser-automation.real-profile-launch"
+    },
+    {
+      "command": "chrome.exe \"--user-data-dir=%LOCALAPPDATA%\\Google\\Chrome Beta\\User Data\"",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.browser-automation"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "profile-chrome-beta-windows",
+      "rule_id": "command.browser-automation.real-profile-launch"
+    },
+    {
+      "command": "'/Applications/Microsoft Edge Canary.app/Contents/MacOS/Microsoft Edge Canary' '--user-data-dir=~/Library/Application Support/Microsoft Edge Canary'",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.browser-automation"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "profile-edge-canary-macos",
+      "rule_id": "command.browser-automation.real-profile-launch"
+    },
+    {
+      "command": "google-chrome-unstable --user-data-dir=$HOME/.config/google-chrome-unstable",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.browser-automation"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "profile-chrome-unstable-linux",
+      "rule_id": "command.browser-automation.real-profile-launch"
+    },
+    {
+      "command": "microsoft-edge-dev --user-data-dir=~/.config/microsoft-edge-dev",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.browser-automation"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "profile-edge-dev-linux",
+      "rule_id": "command.browser-automation.real-profile-launch"
     }
   ],
   "schema": "guard.command-extension-fixtures.v1"

@@ -298,6 +298,15 @@ async function getConnections(): Promise<Pick<BrowserAreaData, "connections" | "
   }
 }
 
+function unlistedStatus(
+  answer: { present: boolean; error: string | null },
+  sample: { partial?: boolean } | null,
+): BrowserAreaData["unlistedStatus"] {
+  if (answer.error || (answer.present && !sample)) return "unavailable";
+  if (sample?.partial) return "partial";
+  return undefined;
+}
+
 export async function fetchBrowserArea(): Promise<BrowserAreaData> {
   const [sessions, grants, sites, drivers, expiredAsks, connected, unlisted] = await Promise.all([
     get("/v1/browser/sessions"),
@@ -319,7 +328,7 @@ export async function fetchBrowserArea(): Promise<BrowserAreaData> {
     expiredAsksError: expiredAsks.error,
     ...connected,
     unlistedTools: sample?.tools ?? [],
-    unlistedStatus: unlisted.error || (unlisted.present && !sample) ? "unavailable" : sample?.partial ? "partial" : undefined,
+    unlistedStatus: unlistedStatus(unlisted, sample),
   };
 }
 
