@@ -349,6 +349,7 @@ fn report_counts_only_recent_sessions_that_were_shown_code() {
         ),
         NOW,
     );
+    // A prompt that got only a hint does not count as helped.
     record_at(
         &homes.guard,
         added("codex", "c1", Some(&codex), &[]),
@@ -377,7 +378,7 @@ fn report_counts_only_recent_sessions_that_were_shown_code() {
     let total = &report.total;
     assert_eq!(
         (total.sessions, total.prompts, total.measured_sessions),
-        (3, 4, 2)
+        (3, 3, 2)
     );
     assert_eq!(
         (
@@ -391,7 +392,7 @@ fn report_counts_only_recent_sessions_that_were_shown_code() {
     assert_eq!(total.used_tokens, 32_000 + 20_000);
     assert_eq!(
         total.estimated_saved_tokens,
-        saved("codex", 32_000, 2, 2) + saved("claude-code", 20_000, 2, 1)
+        saved("codex", 32_000, 2, 1) + saved("claude-code", 20_000, 2, 1)
     );
     // Biggest saver first.
     assert_eq!(report.apps[0].app, "codex");
