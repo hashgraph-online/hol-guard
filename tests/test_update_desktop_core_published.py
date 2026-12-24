@@ -292,7 +292,7 @@ def test_core_waiter_keeps_its_own_deadline_and_leaves_offer_unverified(
 ) -> None:
     answers = AlphaTagAnswers(missing_ttl=60.0)
     monkeypatch.setattr(published, "_ANSWERS", answers)
-    monkeypatch.setattr(published, "LOOKUP_BUDGET_SECONDS", 0.02)
+    monkeypatch.setattr(published, "LOOKUP_BUDGET_SECONDS", 0.1)
     version = "3.64.0a6"
     url = update_desktop_core.core_build_url(version)
     assert url is not None
@@ -312,7 +312,9 @@ def test_core_waiter_keeps_its_own_deadline_and_leaves_offer_unverified(
         first = executor.submit(answers.answer, url, first_lookup)
         try:
             assert started.wait(5)
+            asked_at = time.monotonic()
             assert published.core_build_checker(None)(version) is None
+            assert time.monotonic() - asked_at >= published.LOOKUP_BUDGET_SECONDS
             assert not first.done()
         finally:
             release.set()

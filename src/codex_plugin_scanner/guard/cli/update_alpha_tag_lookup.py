@@ -217,11 +217,13 @@ class AlphaTagAnswers:
         # One lookup per version at a time. Fresh cached answers are free, but
         # a caller that needs to wait must not spend another caller's budget.
         with self._gate(version, deadline) as acquired:
-            if not acquired or (deadline is not None and time.monotonic() >= deadline):
+            if not acquired:
                 return None
             settled, remembered = self._settled(version)
             if settled:
                 return remembered
+            if deadline is not None and time.monotonic() >= deadline:
+                return None
             result, pause = lookup(version)
             now = self._clock()
             expired = deadline is not None and time.monotonic() >= deadline
