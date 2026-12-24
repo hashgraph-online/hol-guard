@@ -9,11 +9,13 @@
 
 use std::path::Path;
 
+use guard_command::browser_hook_mcp::hook_browser_mcp_call;
 use guard_command::harness_identity::canonical_harness_id;
 use guard_command::supply_chain_package_eval::ConfigLoaderApi;
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 
 use super::envelopes::STARTUP_TRANSIENT_CODES;
+use super::{payload_reference, reply_event};
 use crate::guard_config_harness::effective_map;
 use crate::hook_fail_closed_envelopes::{contract, event_kind};
 use crate::hook_watch_posture::harness_in_watch;
@@ -29,12 +31,15 @@ const EMPTY_ANSWER_GOES_ON: [&str; 2] = ["claude-code", "codex"];
 pub(super) fn unless_watched(
     guard_home: &Path,
     harness: &str,
-    event: &str,
+    payload: &Map<String, Value>,
     code: &str,
     refused: Value,
 ) -> Value {
     let runs = refused["hookSpecificOutput"]["permissionDecision"] == "allow";
-    if !runs && goes_on(guard_home, harness, event, code) {
+    if !runs
+        && goes_on(guard_home, harness, &reply_event(payload), code)
+        && !may_be_held(harness, payload)
+    {
         json!({})
     } else {
         refused
@@ -56,6 +61,14 @@ fn goes_on(guard_home: &Path, harness: &str, event: &str, code: &str) -> bool {
         "pre_tool" | "permission"
     ) && harness_in_watch(guard_home, harness)
         && set_to_watch(guard_home, harness)
+}
+
+/// Whether a Stop or a Pause of the browser may hold this call. Both are the
+/// user's own order and hold in Watch too, but only a review looks them up. A
+/// payload that is not in the request names no tool, so it may be one as well.
+fn may_be_held(harness: &str, payload: &Map<String, Value>) -> bool {
+    payload_reference(payload) != Ok(None)
+        || hook_browser_mcp_call(harness, &Value::Object(payload.clone())).is_some()
 }
 
 /// Whether the current settings put `harness` in Watch. The signed posture

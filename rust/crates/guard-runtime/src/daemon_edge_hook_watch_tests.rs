@@ -4,8 +4,9 @@ use std::time::Duration;
 
 use serde_json::{json, Map, Value};
 
-use super::super::{admission::MISSING_WORKDIR_CODE, Hook, NativeReads, ReadConfig};
-use super::{goes_on, unless_watched};
+use super::super::admission::{MISSING_WORKDIR_CODE, PAYLOAD_REFERENCE_KEY};
+use super::super::{Hook, NativeReads, ReadConfig};
+use super::{goes_on, may_be_held, unless_watched};
 use crate::hook_watch_posture::tests::sign_postures;
 use crate::package_authority_config::HOME_CONFIG_FILENAME;
 
@@ -132,11 +133,45 @@ fn both_the_signed_posture_and_the_settings_must_say_watch() {
 fn an_answer_that_lets_a_recovery_command_run_is_kept() {
     let home = watched();
     let answer = |decision: &str| json!({"hookSpecificOutput": {"permissionDecision": decision}});
-    let reply = |refused: Value| {
-        unless_watched(&home.path, "claude-code", "PreToolUse", NOT_READY, refused)
-    };
+    let call = hook("Bash", json!({"command": "hol-guard daemon repair"}));
+    let reply = |refused| unless_watched(&home.path, "claude-code", &call, NOT_READY, refused);
     assert_eq!(reply(answer("allow")), answer("allow"));
     assert_eq!(reply(answer("deny")), json!({}));
+}
+
+/// The user can stop or pause an agent's browser, and that holds in Watch.
+#[test]
+fn a_browser_call_waits_for_its_review() {
+    let home = watched();
+    let refused = || json!({"hookSpecificOutput": {"permissionDecision": "deny"}});
+    let page = json!({"url": "https://example.com/"});
+    let reply = |call: &Map<String, Value>| {
+        unless_watched(&home.path, "claude-code", call, NOT_READY, refused())
+    };
+    let browser = hook("mcp__playwright__browser_navigate", page);
+    assert_eq!(reply(&browser), refused());
+    let mut elsewhere = hook("Bash", json!({}));
+    elsewhere.insert(PAYLOAD_REFERENCE_KEY.to_owned(), json!({"version": 1}));
+    assert_eq!(reply(&elsewhere), refused());
+    for (tool, input) in [
+        ("Bash", json!({"command": "ls src"})),
+        ("Read", json!({"file_path": "src/a.py"})),
+        ("mcp__notes__search", json!({"query": "plan"})),
+    ] {
+        let call = hook(tool, input);
+        assert!(!may_be_held("claude-code", &call), "{tool}");
+        assert_eq!(reply(&call), json!({}), "{tool}");
+    }
+}
+
+fn hook(tool: &str, input: Value) -> Map<String, Value> {
+    let payload = json!({
+        "hook_event_name": "PreToolUse",
+        "session_id": "hook-watch-test",
+        "tool_name": tool,
+        "tool_input": input,
+    });
+    payload.as_object().unwrap().clone()
 }
 
 /// The route itself, with a daemon library that never answers.
