@@ -4,6 +4,7 @@ from pathlib import Path
 
 import yaml
 
+from scripts.ci.compiler_state_refresh import REFRESH
 from tests.support.ci_workflow import load_ci_workflow
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -59,8 +60,10 @@ def test_every_relevant_push_to_main_saves_compiler_state_for_pull_requests() ->
     assert saver["permissions"] == {"contents": "read", "actions": "read"}
     warm = yaml.safe_load((ROOT / ".github/workflows/native-ci-cache-warm.yml").read_text())
     # A rerun starts over, so a state that breaks the build cannot keep breaking it.
-    start_over = "${{ endsWith(github.run_number, '0') || github.run_attempt != '1' }}"
-    assert saver["env"] == {**warm["env"], "HOL_GUARD_CI_STATE_FROM_NOTHING": start_over}
+    start_over = "${{ github.run_attempt != '1' }}"
+    assert saver["env"] == {**warm["env"], REFRESH: "true", "HOL_GUARD_CI_STATE_FROM_NOTHING": start_over}
+    # Only main's own builds refresh a state; a pull request never makes one.
+    assert REFRESH not in str(load_ci_workflow())
     for source in ("rust/**", "contributions/**", "contracts/**", "spec/**", "tests/fixtures/**"):
         assert source in saver[True]["push"]["paths"]
     # A slow build must not hold back the next state of a quick one, and a build

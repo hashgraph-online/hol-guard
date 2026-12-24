@@ -18,6 +18,7 @@ on:
       - 'scripts/ci/zig-requirements.txt'
       - 'scripts/ci/artifact_download.py'
       - 'scripts/ci/compiler_state.py'
+      - 'scripts/ci/compiler_state_refresh.py'
       - 'scripts/ci/compiler_state_tar.py'
       - 'scripts/ci/source_ids.py'
       - 'scripts/ci/source_dates.py'
@@ -48,9 +49,12 @@ permissions:
 env:
   CARGO_PROFILE_RELEASE_LTO: 'false'
   CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
-  # Every tenth run starts over, and so does every rerun: a state that breaks the
-  # build must not be the start of the one that replaces it.
-  HOL_GUARD_CI_STATE_FROM_NOTHING: ${{ endsWith(github.run_number, '0') || github.run_attempt != '1' }}
+  # Start from the last state only while the dependencies are the same, and start
+  # over once in ten runs. See scripts/ci/compiler_state_refresh.py.
+  HOL_GUARD_CI_STATE_REFRESH: 'true'
+  # Every rerun starts over: a state that breaks the build must not be the start
+  # of the one that replaces it.
+  HOL_GUARD_CI_STATE_FROM_NOTHING: ${{ github.run_attempt != '1' }}
 
 # Ordinary pull requests build from the compiler state saved here. The more main
 # has changed since, the less of it they can reuse, so every relevant push saves
