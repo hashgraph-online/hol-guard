@@ -3,6 +3,7 @@
 
 use super::hidden_listing::repository_hidden_source_document;
 use super::hidden_listing_tests::{fixture_root, plant, read};
+use std::path::Path;
 
 const PUBLISHED: [&str; 9] = [
     ".github/actions/setup/action.yml",
@@ -16,6 +17,32 @@ const PUBLISHED: [&str; 9] = [
     ".well-known/agent-card.json",
 ];
 
+fn git(repository: &Path, arguments: &[&str]) {
+    let status = std::process::Command::new("git")
+        .args(["-c", "user.name=fixture", "-c", "user.email=fixture"])
+        .args(["-c", "commit.gpgsign=false", "-c", "core.hooksPath=none"])
+        .args(arguments)
+        .current_dir(repository)
+        .env("HOME", repository)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .stdout(std::process::Stdio::null())
+        .status()
+        .unwrap();
+    assert!(status.success(), "git {arguments:?}");
+}
+
+/// A checkout that commits every one of `names`.
+fn checkout(root: &Path, names: &[&str]) {
+    std::fs::create_dir_all(root).unwrap();
+    git(root, &["init", "-q"]);
+    for name in names {
+        plant(&root.join(name), "name: fixture\n");
+    }
+    git(root, &["add", "-f", "--", "."]);
+    git(root, &["commit", "-q", "-m", "fixture"]);
+}
+
 #[test]
 fn a_sibling_checkout_opens_the_folders_it_publishes() {
     let root = fixture_root();
@@ -24,13 +51,22 @@ fn a_sibling_checkout_opens_the_folders_it_publishes() {
     let sibling = home.join("code/kit");
     let linked = home.join("trees/kit-fix");
     std::fs::create_dir_all(session.join(".git")).unwrap();
-    std::fs::create_dir_all(sibling.join(".git")).unwrap();
-    std::fs::create_dir_all(&linked).unwrap();
-    std::fs::write(linked.join(".git"), "gitdir: /src/kit/.git/worktrees/fix\n").unwrap();
+    checkout(&sibling, &PUBLISHED);
+    std::fs::create_dir_all(linked.parent().unwrap()).unwrap();
+    git(
+        &sibling,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "fix",
+            linked.to_str().unwrap(),
+        ],
+    );
     for checkout in [&sibling, &linked] {
         for name in PUBLISHED {
             let document = checkout.join(name);
-            plant(&document, "name: fixture\n");
             // From another checkout, from the plain folder that holds the
             // checkouts, and from the checkout itself.
             for cwd in [&session, &home.join("code"), checkout] {
@@ -48,8 +84,7 @@ fn other_hidden_content_of_a_sibling_keeps_its_review() {
     let session = home.join("code/app");
     let sibling = home.join("code/kit");
     std::fs::create_dir_all(session.join(".git")).unwrap();
-    std::fs::create_dir_all(sibling.join(".git")).unwrap();
-    for name in [
+    let names = [
         ".private/notes.md",
         ".vscode/settings.json",
         ".codex-plugin/plugin.json",
@@ -67,11 +102,17 @@ fn other_hidden_content_of_a_sibling_keeps_its_review() {
         ".github/credentials.json",
         ".github/auth.json",
         ".github/deploy.pem",
-        ".git/.github/notes.md",
-    ] {
-        plant(&sibling.join(name), "name: fixture\n");
+    ];
+    checkout(&sibling, &names);
+    for name in names {
         assert!(!read(&sibling.join(name), &home, &session), "{name}");
     }
+    let administrative = sibling.join(".git/.github/notes.md");
+    plant(&administrative, "name: fixture\n");
+    assert!(!read(&administrative, &home, &session));
+    // The owners file is the one at the root from inside the checkout too.
+    let nested = sibling.join("docs/.github/CODEOWNERS");
+    assert!(!read(&nested, &home, &sibling));
     // A folder outside any checkout publishes nothing.
     let plain = home.join("code/plain/.github/actions/setup/action.yml");
     plant(&plain, "name: fixture\n");
@@ -93,5 +134,27 @@ fn other_hidden_content_of_a_sibling_keeps_its_review() {
         std::os::unix::fs::symlink(sibling.join(".private/kept.md"), &link).unwrap();
         assert!(!read(&link, &home, &session));
     }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_sibling_publishes_only_what_it_commits() {
+    let root = fixture_root();
+    let home = root.join("home");
+    let session = home.join("code/app");
+    let sibling = home.join("code/kit");
+    std::fs::create_dir_all(session.join(".git")).unwrap();
+    checkout(&sibling, &[".github/release.yml"]);
+    let committed = sibling.join(".github/release.yml");
+    assert!(read(&committed, &home, &session));
+    // A draft nobody committed is not published, whatever folder holds it.
+    let draft = sibling.join(".github/draft.md");
+    plant(&draft, "name: fixture\n");
+    assert!(!read(&draft, &home, &session));
+    assert!(read(&draft, &home, &sibling));
+    // A checkout a tool keeps below a hidden home directory.
+    let cached = home.join(".cache/runner/kit");
+    checkout(&cached, &[".github/release.yml"]);
+    assert!(!read(&cached.join(".github/release.yml"), &home, &session));
     std::fs::remove_dir_all(root).unwrap();
 }

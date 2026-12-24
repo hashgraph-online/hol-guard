@@ -212,7 +212,7 @@ pub(in crate::pretool) fn repository_hidden_source_document(
     canonical.is_file()
         && (guard_secure_fs::source_document_extension(canonical)
             || build_text::committed_build_text(canonical)
-            || published::owners_document(canonical))
+            || published::owners_document(canonical, || enclosing_work_tree(canonical, home_dir)))
         && repository_hidden_below(canonical, home_dir, cwd, true)
 }
 
@@ -347,8 +347,8 @@ fn repository_hidden_below(
     };
     let linked = plugin_manifest_names(leaf, parents) || marker::build_output_parents(parents);
     if content_read
-        && !published::published_document(leaf, parents)
         && !working_in(repository, &home, home_dir, cwd, linked)
+        && !published::sibling_document(canonical, repository, &home, leaf, parents)
     {
         return false;
     }
