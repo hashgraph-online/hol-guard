@@ -12,11 +12,13 @@
 //! action the shell would still expand, or one that runs beside a change of
 //! directory. A mandatory containment floor can never become an ordinary review.
 
+use guard_contracts::PreToolResultV1;
+use serde_json::Value;
+
 use super::evaluate::guard_origin::shell_self::segments;
 
 #[path = "deferred_text_floor.rs"]
 mod floor;
-pub(super) use floor::rejudge;
 
 /// Builtins that take text to run later.
 const DEFERRING: &[&str] = &[
@@ -65,6 +67,47 @@ const DIRECTORY_CHANGES: &[&str] = &["cd", "chdir", "popd", "pushd"];
 
 /// The most actions one command may hold before it keeps a review.
 const MAX_ACTIONS: usize = 4;
+
+/// Judge the deferred text only on the existing allow/warn/contained lane.
+/// The original review, reapproval and hard refusal routes stay intact.
+pub(super) fn rejudge(
+    raw: PreToolResultV1,
+    payload: &Value,
+    context: super::super::PathContext<'_>,
+    judge: impl Fn(&Value) -> PreToolResultV1,
+) -> PreToolResultV1 {
+    if !matches!(
+        raw.minimum_action.as_str(),
+        "allow" | "warn" | "sandbox-required"
+    ) {
+        return raw;
+    }
+    let Some(command) = super::extract_generic_signals(payload)
+        .ok()
+        .filter(|signals| !is_proven_patch(signals.tool_name.as_deref(), &raw))
+        .and_then(|signals| signals.command)
+        .filter(|command| may_defer(command))
+    else {
+        return raw;
+    };
+    let Some(projections) = later_text_written_out(&command) else {
+        return floor::unresolved(raw);
+    };
+    let mut verdict = raw;
+    for projected in projections {
+        let judged = judge(&super::payload_with_command(payload, &command, &projected));
+        let launches = !floor::sandboxed(&judged)
+            || floor::sandboxed(&verdict)
+            || super::chain_literals::launch::launches_as_judged(&judged, &command, context);
+        verdict = floor::compose(verdict, judged, launches);
+    }
+    verdict
+}
+
+/// Codex patch text goes into files rather than the shell.
+fn is_proven_patch(tool: Option<&str>, raw: &PreToolResultV1) -> bool {
+    tool == Some("apply_patch") && raw.reason_code == "native_exact_safe_file_write"
+}
 
 /// Whether the text could name one of the builtins, however it is quoted.
 ///

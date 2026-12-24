@@ -1,10 +1,6 @@
 //! Deferred-text decisions compose without turning mandatory sandboxing into approval.
 
 use guard_contracts::PreToolResultV1;
-use serde_json::Value;
-
-use super::{later_text_written_out, may_defer};
-use crate::pretool::PathContext;
 
 const REVIEW_CODE: &str = "native_shell_deferred_text_review";
 const REVIEW_REASON: &str = "HOL Guard requires review because this command gives the shell text to run \
@@ -32,43 +28,11 @@ fn strictness(result: &PreToolResultV1) -> usize {
     .unwrap_or(usize::MAX)
 }
 
-/// Judge the deferred text only on the existing allow/warn/contained lane.
-/// The original review, reapproval and hard refusal routes stay intact.
-pub(in crate::pretool) fn rejudge(
-    raw: PreToolResultV1,
-    payload: &Value,
-    context: PathContext<'_>,
-    judge: impl Fn(&Value) -> PreToolResultV1,
-) -> PreToolResultV1 {
-    if !matches!(
-        raw.minimum_action.as_str(),
-        "allow" | "warn" | "sandbox-required"
-    ) {
-        return raw;
-    }
-    let Some(command) = super::super::extract_generic_signals(payload)
-        .ok()
-        .filter(|signals| !is_proven_patch(signals.tool_name.as_deref(), &raw))
-        .and_then(|signals| signals.command)
-        .filter(|command| may_defer(command))
-    else {
-        return raw;
-    };
-    let Some(projections) = later_text_written_out(&command) else {
-        return unresolved(raw);
-    };
-    let mut verdict = raw;
-    for projected in projections {
-        let judged = judge(&super::super::payload_with_command(payload, &command, &projected));
-        let launches = strictness(&judged) != SANDBOXED
-            || strictness(&verdict) == SANDBOXED
-            || super::super::chain_literals::launch::launches_as_judged(&judged, &command, context);
-        verdict = compose(verdict, judged, launches);
-    }
-    verdict
+pub(super) fn sandboxed(result: &PreToolResultV1) -> bool {
+    strictness(result) == SANDBOXED
 }
 
-fn unresolved(raw: PreToolResultV1) -> PreToolResultV1 {
+pub(super) fn unresolved(raw: PreToolResultV1) -> PreToolResultV1 {
     if strictness(&raw) == SANDBOXED {
         return containment_conflict(raw);
     }
@@ -78,7 +42,11 @@ fn unresolved(raw: PreToolResultV1) -> PreToolResultV1 {
 /// Containment and an approval requirement cannot be collapsed to either one:
 /// the former may not run the unread text, and the latter may run uncontained.
 /// Until a combined route is proved, the call is a terminal refusal.
-fn compose(raw: PreToolResultV1, judged: PreToolResultV1, launches: bool) -> PreToolResultV1 {
+pub(super) fn compose(
+    raw: PreToolResultV1,
+    judged: PreToolResultV1,
+    launches: bool,
+) -> PreToolResultV1 {
     let old = strictness(&raw);
     let new = strictness(&judged);
     if (old == SANDBOXED && matches!(new, REVIEW | REAPPROVAL))
@@ -105,11 +73,6 @@ fn containment_conflict(mut raw: PreToolResultV1) -> PreToolResultV1 {
     raw.reason_code = CONFLICT_CODE.into();
     raw.reason = CONFLICT_REASON.into();
     raw
-}
-
-/// Codex patch text goes into files rather than the shell.
-fn is_proven_patch(tool: Option<&str>, raw: &PreToolResultV1) -> bool {
-    tool == Some("apply_patch") && raw.reason_code == "native_exact_safe_file_write"
 }
 
 #[cfg(test)]
