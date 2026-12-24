@@ -73,6 +73,7 @@ from tests.benign_fp_gate_projects import (
 from tests.benign_fp_gate_scratch_data import write_scratch_data
 from tests.benign_fp_gate_service_names import write_service_checkouts
 from tests.benign_fp_gate_tmp_scripts import write_tmp_scripts
+from tests.gate_guard_home import gate_guard_home
 
 # Mixed case and digits, joined so the source holds no single literal.
 _LIVE_LOOKING_VALUE = "".join(("Kq7v", "R2mX", "9pL4", "wT8z", "Q1sB", "6nYd"))
@@ -107,7 +108,7 @@ def build_fixture(root: Path) -> BenignFixture:
     nested = parent / "tools" / "nested-repo"
     worktree = projects / "parent-repo-feature"
     gitlink_repo = projects / "gitlink-repo"
-    guard_home = root / "guard-home"
+    guard_home = gate_guard_home(root)
     for directory in (home, guard_home):
         directory.mkdir(parents=True)
     write_home_tree(home)
@@ -152,9 +153,8 @@ def build_fixture(root: Path) -> BenignFixture:
     _write(parent / ".gitignore", "node_modules/\ndashboard/node_modules\n")
     _git(parent, "add", "-A", home=home)
     _git(parent, "commit", "--quiet", "-m", "fixture base", home=home)
-    # Untracked on purpose: the credential-name screen these documents
-    # exercise is only reached for a file the walk cannot prove by its
-    # checkout.
+    # Untracked on purpose: the credential-name screen these documents exercise is only
+    # reached for a file the walk cannot prove by its checkout.
     write_parent_design_tokens(parent)
     _git(parent, "worktree", "add", "--quiet", "-b", "feature", str(worktree), home=home)
     # An existing branch no worktree has checked out, for `git worktree add <path> <branch>`.
