@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import json
 import os
+import select
 import subprocess
 import sys
+import time
 import zipfile
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -64,21 +67,14 @@ def test_the_shared_linux_runtime_is_always_optimized() -> None:
         "hol-guard-runtime",
         "guard-command-source",
     ]
-    changed = build_environment({}, evaluators=True)
-    assert changed == {
-        **build_environment({}),
-        "CARGO_PROFILE_RELEASE_CODEGEN_UNITS": "1024",
-        "CARGO_PROFILE_RELEASE_LTO": "off",
-    }
+    changed = build_environment({})
     assert not any("OPT_LEVEL" in name or "opt-level" in value for name, value in changed.items())
 
 
 def test_main_saves_the_state_that_pull_requests_restore() -> None:
-    family = "== 'ubuntu-24.04' && 'evaluators' || 'runtime' }}"
-    warm = (ROOT / ".github/workflows/native-ci-cache-warm.yml").read_text(encoding="utf-8")
+    family = "== 'true' && 'evaluators' || 'runtime' }}"
     action = (ROOT / ".github/actions/fast-native-runtime/action.yml").read_text(encoding="utf-8")
-    assert warm.count(family) == 1
-    assert action.count(family.replace("'ubuntu-24.04'", "'true'")) == 2
+    assert action.count(family) == 2
     steps = composite_action_steps("fast-native-runtime")
     # On macOS the build tools have a second state.
     restored, saved = (
@@ -94,8 +90,6 @@ def test_main_saves_the_state_that_pull_requests_restore() -> None:
     assert second == {
         name: f"${{{{ runner.os == 'macOS' && '{value}' || '' }}}}" for name, value in saved[1][1].items()
     }
-    # The machines are the ones that ordinary pull requests build on.
-    assert "runner: [ubuntu-24.04, windows-latest, macos-15-intel]" in warm
 
 
 def test_each_of_two_states_is_restored_on_its_own() -> None:
@@ -152,7 +146,6 @@ def test_the_fast_compiler_falls_back_to_the_ordinary_one(tmp_path: Path, script
 def test_only_the_mac_build_repeats_a_crate_that_lost_its_session() -> None:
     assert build_environment({}, target="aarch64-apple-darwin")["RUSTC_WORKSPACE_WRAPPER"] == str(RETRY)
     assert "RUSTC_WORKSPACE_WRAPPER" not in build_environment({})
-    assert "RUSTC_WORKSPACE_WRAPPER" not in build_environment({}, evaluators=True)
 
 
 @pytest.mark.skipif(os.name == "nt", reason="only macOS uses it")
@@ -196,6 +189,154 @@ exit {error}
     # Cargo hears of a lost session only if it never ends.
     assert result.stderr == (f"{lost}\naborting\n" if losses == 9 else "metadata\n")
     assert os.access(RETRY, os.X_OK)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="only macOS uses it")
+def test_the_open_session_of_a_crate_cannot_be_removed(tmp_path: Path) -> None:
+    """rustc opens the lock file of a session to write, both to remove it and to reuse it later."""
+    state = tmp_path / "incremental"
+    for crate in ("big-1", "other-1"):
+        (state / crate).mkdir(parents=True)
+    (state / "big-1/s-old.lock").touch()
+    compiler = tmp_path / "rustc"
+    # The second round stands for a file that something else made writable.
+    compiler.write_text(
+        f"""#!/bin/sh
+cd "{state}"
+exec 3<>big-1/s-new.lock
+touch other-1/s-new.lock
+for round in 1 2; do
+  chmod 600 big-1/s-new.lock
+  tries=0
+  while [ -n "$(find big-1/s-new.lock -perm -200)" ] && [ $tries -lt 100 ]; do sleep 0.1; tries=$((tries + 1)); done
+  find . -name "*.lock" ! -perm -200 >&3
+done
+""",
+        encoding="utf-8",
+    )
+    compiler.chmod(0o755)
+    command = [str(compiler), "--crate-name", "big", "-C", f"incremental={state}"]
+    subprocess.run([sys.executable, str(RETRY), *command], check=True)
+    assert (state / "big-1/s-new.lock").read_text(encoding="utf-8") == "./big-1/s-new.lock\n" * 2
+    assert all(lock.stat().st_mode & 0o200 for lock in state.glob("*/*.lock"))
+
+
+def _wait_until(condition: Callable[[], bool]) -> None:
+    deadline = time.monotonic() + 20
+    while not condition():
+        assert time.monotonic() < deadline
+        time.sleep(0.02)
+
+
+def _writable(path: Path) -> bool:
+    return bool(path.stat().st_mode & 0o200)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="only macOS uses it")
+@pytest.mark.parametrize("ending", ["terminated", "unread"])
+def test_an_interrupted_compiler_stops_before_its_session_is_unlocked(tmp_path: Path, ending: str) -> None:
+    session = tmp_path / "state/big-1"
+    session.mkdir(parents=True)
+    lock, early = session / "s-new.lock", tmp_path / "early"
+    compiler = tmp_path / "rustc"
+    compiler.write_text(
+        f"""#!/bin/sh
+touch "{lock}"
+writable() {{ [ -n "$(find "{lock}" -perm -200)" ]; }}
+while writable; do sleep 0.05; done
+echo warning >&2
+for turn in $(seq 200); do
+  if writable; then touch "{early}"; fi
+  sleep 0.05
+done
+""",
+        encoding="utf-8",
+    )
+    compiler.chmod(0o755)
+    command = [str(compiler), "--crate-name", "big", "-C", f"incremental={session.parent}"]
+    reader, writer = os.pipe()
+    if ending == "unread":
+        os.close(reader)
+    wrapper = subprocess.Popen([sys.executable, str(RETRY), *command], stderr=writer)
+    os.close(writer)
+    if ending == "terminated":
+        assert select.select([reader], [], [], 20)[0]
+        assert os.read(reader, 7) == b"warning"
+        wrapper.terminate()
+        os.close(reader)
+    assert wrapper.wait(timeout=30) != 0
+    assert _writable(lock)
+    time.sleep(0.3)
+    assert not early.exists()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="only macOS uses it")
+@pytest.mark.parametrize(("error", "code"), [(1, 143), (0, 0)])
+def test_a_stop_request_after_the_compiler_ended_prevents_another_try(tmp_path: Path, error: int, code: int) -> None:
+    log, compiler = tmp_path / "runs", tmp_path / "rustc"
+    compiler.write_text(f'#!/bin/sh\necho run >> "{log}"\necho "{LOST_SESSION}" >&2\nexit {error}\n', encoding="utf-8")
+    compiler.chmod(0o755)
+    # The request arrives while the wrapper waits for its lock watcher to finish.
+    driver = """
+import os, signal, sys
+from scripts.ci import rustc_retry
+
+def watch(_command, _known, ended):
+    ended.wait()
+    os.kill(os.getpid(), signal.SIGTERM)
+
+rustc_retry.protect_new_sessions = watch
+sys.exit(rustc_retry.main(sys.argv[1:]))
+"""
+    result = subprocess.run([sys.executable, "-c", driver, str(compiler)], cwd=ROOT, capture_output=True, timeout=30)
+    assert result.returncode == code
+    assert log.read_text(encoding="utf-8") == "run\n"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="only macOS uses it")
+def test_a_finished_compiler_changes_neither_a_held_session_nor_a_linked_file(tmp_path: Path) -> None:
+    import fcntl
+
+    session = tmp_path / "state/big-1"
+    session.mkdir(parents=True)
+    own, other, go = session / "s-own.lock", session / "s-other.lock", tmp_path / "go"
+    outside = tmp_path / "outside"
+    outside.touch()
+    outside.chmod(0o640)
+    compiler = tmp_path / "rustc"
+    compiler.write_text(
+        f"""#!/bin/sh
+ln -s "{outside}" "{session}/s-link.lock"
+touch "{own}"
+while [ ! -e "{go}" ]; do sleep 0.05; done
+""",
+        encoding="utf-8",
+    )
+    compiler.chmod(0o755)
+    command = [str(compiler), "--crate-name", "big", "-C", f"incremental={session.parent}"]
+    wrapper = subprocess.Popen([sys.executable, str(RETRY), *command])
+    _wait_until(own.exists)
+    with other.open("w") as held:
+        fcntl.lockf(held, fcntl.LOCK_EX)
+        _wait_until(lambda: not _writable(own) and not _writable(other))
+        go.touch()
+        assert wrapper.wait(timeout=30) == 0
+        assert _writable(own) and not _writable(other)
+    assert outside.stat().st_mode & 0o777 == 0o640
+
+
+@pytest.mark.skipif(os.name == "nt", reason="only macOS uses it")
+def test_the_compiler_wrapper_ends_when_nobody_reads_its_messages(tmp_path: Path) -> None:
+    compiler = tmp_path / "rustc"
+    compiler.write_text("#!/bin/sh\nsleep 0.5\necho warning >&2\n", encoding="utf-8")
+    compiler.chmod(0o755)
+    reader, writer = os.pipe()
+    os.close(reader)
+    try:
+        result = subprocess.run([sys.executable, str(RETRY), str(compiler)], stderr=writer, timeout=30)
+    finally:
+        os.close(writer)
+    assert result.returncode != 0
 
 
 def test_pull_requests_and_main_share_the_dependency_cache_key() -> None:
