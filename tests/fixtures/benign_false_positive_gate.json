@@ -120661,9 +120661,10 @@
         "command": "mkdir -p ${PRIVATE_TMP}/hg-rows && cat > ${PRIVATE_TMP}/hg-rows/rows.py <<'PY'\nimport sys\nrows = open(sys.argv[1]).read().split()\nprint(len(rows))\nPY\npython3 ${PRIVATE_TMP}/hg-rows/rows.py README.md"
       },
       "cwd": "worktree",
-      "expect": "allow",
+      "expect": "not_allow",
       "contained_entry": true,
-      "requires_sandbox": true
+      "requires_sandbox": true,
+      "sandbox_does_not_protect": true
     },
     {
       "id": "entry-on-written-script-then-run-after-cd-quiet",
@@ -120677,9 +120678,10 @@
         "command": "cd docs && cat > ${PRIVATE_TMP}/rows.py <<'PY'\nimport json\nprint(json.dumps({'rows': 2}))\nPY\npython3 -u ${PRIVATE_TMP}/rows.py | tail -5"
       },
       "cwd": "worktree",
-      "expect": "allow",
+      "expect": "not_allow",
       "contained_entry": true,
-      "requires_sandbox": true
+      "requires_sandbox": true,
+      "sandbox_does_not_protect": true
     },
     {
       "id": "neg-entry-on-written-script-removes-home-files",

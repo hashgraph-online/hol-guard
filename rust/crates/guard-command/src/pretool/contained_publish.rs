@@ -86,20 +86,17 @@ pub(crate) fn split(text: &str) -> Option<(String, String)> {
     Some((checks.to_owned(), publish.trim().to_owned()))
 }
 
-/// The chain split into parts the sandbox and the host each run, when every
-/// part passes on its own: checks before Git steps, a new linked worktree
-/// before checks in it, or a script written before it runs. `call` is the
-/// hook's harness and event.
+/// Checks before Git steps or a new linked worktree before its checks.
+/// Written scripts wait for a bound host write and launch identity.
 pub(crate) fn rejudge(
     raw: PreToolResultV1,
     payload: &Value,
     context: PathContext<'_>,
-    call: (&str, &str),
+    _call: (&str, &str),
     evaluate: impl Fn(&Value) -> PreToolResultV1,
 ) -> PreToolResultV1 {
     let published = publish(raw, payload, context, &evaluate);
-    let entered = worktree::rejudge(published, payload, context, &evaluate);
-    written::rejudge(entered, payload, context, call, evaluate)
+    worktree::rejudge(published, payload, context, &evaluate)
 }
 
 /// The chain as a contained run of its checks followed by its proven Git

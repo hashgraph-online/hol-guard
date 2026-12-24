@@ -10,7 +10,7 @@ fn object(value: Value) -> Map<String, Value> {
 
 /// The steps that fail before the resident is asked anything.
 #[test]
-fn a_chain_the_sink_cannot_split_or_prove_again_writes_nothing() {
+fn an_unbound_legacy_chain_writes_nothing_even_before_authority() {
     let root = tempfile::Builder::new()
         .prefix("written-")
         .tempdir_in("/tmp")
@@ -47,32 +47,10 @@ fn a_chain_the_sink_cannot_split_or_prove_again_writes_nothing() {
             .unwrap_err()
             .message
     };
-    assert_eq!(failure(json!({ "command": "pytest" })), UNSPLIT);
-    assert_eq!(failure(json!({})), "Invalid workspace sandbox request.");
-    // No resident answers here, so the chain cannot be proven again.
+    assert_eq!(failure(json!({ "command": "pytest" })), UNBOUND_WRITE);
+    assert_eq!(failure(json!({})), UNBOUND_WRITE);
     let script = root.path().join("s.py").display().to_string();
     let command = format!("cat > {script} <<'PY'\nprint(1)\nPY\npython3 {script}");
-    assert_eq!(
-        failure(json!({ "command": command })),
-        "The command evidence changed before launch."
-    );
+    assert_eq!(failure(json!({ "command": command })), UNBOUND_WRITE);
     assert!(!root.path().join("s.py").exists());
-}
-
-/// A command that timed out, or ran and then failed to hand its changes back,
-/// may have done part of its work, so nothing suggests running it again.
-#[test]
-fn only_a_refusal_before_the_launch_suggests_a_retry() {
-    let rest = "python3 /tmp/own/s.py";
-    let said = |failure| after_the_write(failure, rest).message;
-    let refused = said(Failure::unauthorized_at("written_chain_authorize"));
-    assert!(refused.contains("written first") && refused.contains(rest));
-    for failure in [
-        Failure::invalid("The command ran, but its changes were not kept."),
-        Failure::with_exit("pytest_restricted_timeout", "It ran out of time.", 124),
-    ] {
-        let message = said(failure);
-        assert!(message.contains("written first"), "{message}");
-        assert!(!message.contains(rest), "{message}");
-    }
 }

@@ -1,5 +1,4 @@
-//! A script the command writes to the temporary folder and then runs: the
-//! write lands on the host, and the script itself runs only in the box.
+//! A stale written-script receipt must not start either half of the chain.
 
 use super::*;
 
@@ -28,6 +27,10 @@ fn allowed() -> Value {
 }
 
 fn run(fixture: &Fixture, command: &str) -> Outcome<i32> {
+    run_with_cwd(fixture, command, None)
+}
+
+fn run_with_cwd(fixture: &Fixture, command: &str, cwd: Option<&std::path::Path>) -> Outcome<i32> {
     close(fixture._root.path());
     let arguments = Arguments {
         harness: "omp".to_owned(),
@@ -43,7 +46,7 @@ fn run(fixture: &Fixture, command: &str) -> Outcome<i32> {
         diagnosis: Default::default(),
         run_id: None,
     };
-    let Value::Object(payload) = json!({
+    let Value::Object(mut payload) = json!({
         "hook_event_name": "PreToolUse",
         "tool_name": "bash",
         "tool_call_id": "call_fixture",
@@ -51,6 +54,13 @@ fn run(fixture: &Fixture, command: &str) -> Outcome<i32> {
     }) else {
         unreachable!()
     };
+    if let Some(cwd) = cwd {
+        payload
+            .get_mut("tool_input")
+            .and_then(Value::as_object_mut)
+            .unwrap()
+            .insert("cwd".to_owned(), json!(cwd));
+    }
     contained(
         &payload,
         &fixture.workspace,
@@ -75,24 +85,45 @@ fn command(fixture: &Fixture) -> (String, PathBuf, PathBuf) {
 }
 
 #[test]
-fn a_written_script_runs_in_the_box_and_only_there() {
-    use std::os::unix::fs::PermissionsExt;
+fn stale_written_receipts_cannot_write_or_launch_even_if_both_halves_are_allowed() {
     let fixture = Fixture::new("entry-written", Some("omp"));
-    if !fixture.sandboxed() {
-        return;
-    }
     let (text, script, outside) = command(&fixture);
     serve(&fixture, allowed(), Value::Object(receipt()));
-    assert_eq!(run(&fixture, &text), Ok(0));
-    assert_eq!(fixture.written("ran"), "in-box\n");
-    assert!(!outside.exists(), "the script wrote outside the workspace");
-    // On Linux the box has a temporary folder of its own, so the write lands
-    // there and goes with it. On macOS it is refused.
-    if cfg!(target_os = "macos") {
-        assert_eq!(fixture.written("refused"), "refused\n");
-    }
-    let mode = std::fs::metadata(&script).unwrap().permissions().mode();
-    assert_eq!(mode & 0o022, 0, "another account could change the script");
+    let refused = run(&fixture, &text).unwrap_err();
+    assert!(
+        refused.message.contains("nothing ran"),
+        "{}",
+        refused.message
+    );
+    assert!(!script.exists());
+    assert!(!outside.exists());
+    assert_eq!(fixture.written("ran"), "");
+    assert_eq!(fixture.written("refused"), "");
+}
+
+#[test]
+fn a_stale_written_receipt_with_cwd_is_refused_without_asking_again() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    let fixture = Fixture::new("entry-written-cwd", Some("omp"));
+    let (text, script, outside) = command(&fixture);
+    let asks = Arc::new(AtomicUsize::new(0));
+    let observed = Arc::clone(&asks);
+    answer_each(&fixture, move |_| {
+        observed.fetch_add(1, Ordering::SeqCst);
+        Value::Object(receipt())
+    });
+    let refused = run_with_cwd(&fixture, &text, Some(&fixture.workspace)).unwrap_err();
+    assert!(
+        refused.message.contains("nothing ran"),
+        "{}",
+        refused.message
+    );
+    assert_eq!(asks.load(Ordering::SeqCst), 0);
+    assert!(!script.exists());
+    assert!(!outside.exists());
+    assert_eq!(fixture.written("ran"), "");
 }
 
 #[test]
@@ -107,12 +138,12 @@ fn an_unproven_write_writes_nothing() {
     assert_eq!(fixture.written("ran"), "");
 }
 
-/// The file on disk is what the second answer judges, so a denial there ends
-/// the run with the script written and never started.
 #[test]
-fn a_script_denied_once_it_is_written_does_not_run() {
+fn an_existing_script_is_not_truncated_by_a_stale_receipt() {
     let fixture = Fixture::new("entry-written-denied", Some("omp"));
     let (text, script, outside) = command(&fixture);
+    std::fs::create_dir_all(script.parent().unwrap()).unwrap();
+    std::fs::write(&script, "print('existing')\n").unwrap();
     serve(
         &fixture,
         allowed(),
@@ -120,11 +151,14 @@ fn a_script_denied_once_it_is_written_does_not_run() {
     );
     let refused = run(&fixture, &text).unwrap_err();
     assert!(
-        refused.message.contains("The script was written first"),
+        refused.message.contains("nothing ran"),
         "{}",
         refused.message
     );
-    assert!(script.exists());
+    assert_eq!(
+        std::fs::read_to_string(&script).unwrap(),
+        "print('existing')\n"
+    );
     assert!(!outside.exists());
     assert_eq!(fixture.written("ran"), "");
 }
