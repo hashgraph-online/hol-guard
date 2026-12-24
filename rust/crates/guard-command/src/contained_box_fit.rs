@@ -31,9 +31,13 @@ const MAX_FOLDERS: usize = 64;
 /// The searches running at once. A folder past that keeps its review.
 /// Tests run many folders side by side, so they are not held to two.
 const MAX_SEARCHES: usize = if cfg!(test) { MAX_FOLDERS } else { 2 };
-/// How long a launch's refusal keeps a folder out of the box.
+/// How long a launch's refusal keeps a folder out of the box, and how long one
+/// over its size stands before the folder is searched again.
 const REFUSAL_AGE: Duration = Duration::from_secs(3600);
 const REFUSALS: &str = "contained-box-refused-v1";
+/// What the note holds when the folder was too large to search. Such a note
+/// stands until a search in the background finds the folder small enough.
+const TOO_LARGE: &[u8] = b"too large\n";
 
 /// A folder by its real path and the directory behind it.
 type Folder = (PathBuf, u64, u64);
@@ -71,10 +75,31 @@ pub fn box_root(command: &str, workspace: &Path, home: &Path) -> PathBuf {
         return workspace.to_path_buf();
     };
     let plan = crate::pretool::contained_wrapper_plan(command, at, None, Some(home), None);
-    plan.anchored_sibling_root
-        .or_else(|| entered_sibling(&plan.plan?.directory, at, home))
-        .filter(|root| root.is_dir())
+    // The launch asks again from the one project a peeled `cd` enters.
+    let peeled_into = plan.plan.as_ref().and(plan.nested_project.as_ref());
+    whole_text_root(&plan, at, home)
+        .or_else(|| peeled_into.filter(|root| root.is_dir()).cloned())
         .unwrap_or_else(|| workspace.to_path_buf())
+}
+
+/// The sibling repository the launch runs `command` in as it was written, any
+/// `cd` included. A `cd` to the root itself is peeled instead, and the launch
+/// asks about the rest from there.
+pub fn whole_text_folder(command: &str, workspace: &Path, home: &Path) -> Option<PathBuf> {
+    let (at, home) = (workspace.to_str()?, home.to_str()?);
+    let plan = crate::pretool::contained_wrapper_plan(command, at, None, Some(home), None);
+    whole_text_root(&plan, at, home)
+}
+
+fn whole_text_root(
+    plan: &crate::pretool::ContainedWrapperPlan,
+    workspace: &str,
+    home: &str,
+) -> Option<PathBuf> {
+    plan.anchored_sibling_root
+        .clone()
+        .or_else(|| entered_sibling(plan, workspace, home))
+        .filter(|root| root.is_dir())
 }
 
 /// The folder the launch runs `command` from, for judging it in the hook: the
@@ -92,7 +117,9 @@ pub(crate) fn launch_root(command: &str, workspace: &Path, home: &Path) -> Optio
         return Some(workspace.to_path_buf());
     };
     let directory = std::fs::canonicalize(&peeled.directory).ok()?;
-    if directory.starts_with(std::fs::canonicalize(workspace).ok()?) {
+    if directory.starts_with(std::fs::canonicalize(workspace).ok()?)
+        && plan.nested_project.is_none()
+    {
         return Some(workspace.to_path_buf());
     }
     let query = directory.to_str()?;
@@ -112,9 +139,15 @@ pub(crate) fn launch_root(command: &str, workspace: &Path, home: &Path) -> Optio
 /// below that repository's root. A `cd` to the root itself is authorized
 /// again for the command after it, which only Guard's sink does, so it has
 /// none here, as does a directory inside the workspace or in no repository.
-pub fn entered_sibling(directory: &Path, workspace: &str, home: &str) -> Option<PathBuf> {
-    let directory = std::fs::canonicalize(directory).ok()?;
-    if directory.starts_with(std::fs::canonicalize(workspace).ok()?) {
+pub fn entered_sibling(
+    plan: &crate::pretool::ContainedWrapperPlan,
+    workspace: &str,
+    home: &str,
+) -> Option<PathBuf> {
+    let directory = std::fs::canonicalize(&plan.plan.as_ref()?.directory).ok()?;
+    if directory.starts_with(std::fs::canonicalize(workspace).ok()?)
+        && plan.nested_project.is_none()
+    {
         return None;
     }
     let query = directory.to_str()?;
@@ -124,11 +157,32 @@ pub fn entered_sibling(directory: &Path, workspace: &str, home: &str) -> Option<
     (root != directory && directory.starts_with(&root)).then_some(root)
 }
 
+/// Start early the search of the folder a session is open on, unless the
+/// folder is known not to fit. That one is searched again only for a command
+/// that needs it, not for every hook.
+pub(crate) fn prime_session(guard_home: Option<&Path>, workspace: &Path, home: Option<&Path>) {
+    if !refused(guard_home, workspace) && !known_not_to_fit(memory(), workspace) {
+        prime(workspace, home);
+    }
+}
+
+/// Whether the last search of `workspace`, however old, said no.
+fn known_not_to_fit(memory: &Memory, workspace: &Path) -> bool {
+    folder(workspace).is_some_and(|folder| {
+        memory.folders.lock().is_ok_and(|folders| {
+            folders
+                .get(&folder)
+                .and_then(|slot| slot.answer)
+                .is_some_and(|(fits, _)| !fits)
+        })
+    })
+}
+
 /// Start the search for `workspace` if it has no current answer, without
 /// waiting for it.
 pub(crate) fn prime(workspace: &Path, home: Option<&Path>) {
     if let Some(folder) = folder(workspace) {
-        let search = search(&folder.0, home);
+        let search = search(&folder.0, home, crate::restricted_pytest::fit_bounds());
         answer(memory(), folder, search, Duration::ZERO);
     }
 }
@@ -137,10 +191,11 @@ pub(crate) fn prime(workspace: &Path, home: Option<&Path>) {
 /// failed one and a refused folder all say no, which keeps the review.
 pub(crate) fn fits(guard_home: Option<&Path>, workspace: &Path, home: Option<&Path>) -> bool {
     if refused(guard_home, workspace) {
+        recheck(guard_home, workspace, home);
         return false;
     }
     folder(workspace).is_some_and(|folder| {
-        let search = search(&folder.0, home);
+        let search = search(&folder.0, home, crate::restricted_pytest::fit_bounds());
         answer(memory(), folder, search, WAIT)
     })
 }
@@ -202,10 +257,13 @@ fn start(memory: Arc<Memory>, folder: Folder, search: Search) -> bool {
         .is_ok()
 }
 
-/// The launch's own search of `workspace`, within tighter bounds.
-fn search(workspace: &Path, home: Option<&Path>) -> Search {
+/// The launch's own search of `workspace`, within `bounds`.
+fn search(
+    workspace: &Path,
+    home: Option<&Path>,
+    bounds: crate::restricted_pytest::Bounds,
+) -> Search {
     let (workspace, home) = (workspace.to_path_buf(), home.map(Path::to_path_buf));
-    let bounds = crate::restricted_pytest::fit_bounds();
     Box::new(move || crate::restricted_pytest::workspace_fits(&workspace, home.as_deref(), bounds))
 }
 
@@ -225,29 +283,93 @@ fn refusal_note(guard_home: &Path, workspace: &Path) -> Option<PathBuf> {
 /// Note that a launch refused `workspace`, so the next hook reviews instead.
 /// `false` when the note could not be written.
 pub fn record_refusal(guard_home: &Path, workspace: &Path) -> bool {
+    // A folder noted as too large is still too large after another refusal.
+    let too_large = refusal_note(guard_home, workspace).is_some_and(|note| says_too_large(&note));
+    write_note(guard_home, workspace, too_large)
+}
+
+/// Note that `workspace` was too large for the launch to search. The note
+/// stands for as long as that is so, so no later command is refused for it.
+pub fn record_too_large(guard_home: &Path, workspace: &Path) -> bool {
+    write_note(guard_home, workspace, true)
+}
+
+fn write_note(guard_home: &Path, workspace: &Path, too_large: bool) -> bool {
     let Some(note) = refusal_note(guard_home, workspace) else {
         return false;
     };
     if let Ok(mut folders) = memory().folders.lock() {
         folders.retain(|_, slot| slot.searching);
     }
+    let text = if too_large { TOO_LARGE } else { b"refused\n" };
     note.parent()
         .is_some_and(|parent| std::fs::create_dir_all(parent).is_ok())
-        && std::fs::write(&note, b"refused\n").is_ok()
+        && std::fs::write(&note, text).is_ok()
 }
 
-/// Whether a launch refused `workspace` recently. A note dated in the future
-/// counts as recent.
+fn says_too_large(note: &Path) -> bool {
+    std::fs::symlink_metadata(note)
+        .is_ok_and(|metadata| metadata.is_file() && metadata.len() == TOO_LARGE.len() as u64)
+        && std::fs::read(note).is_ok_and(|text| text == TOO_LARGE)
+}
+
+fn written(note: &Path) -> Option<SystemTime> {
+    std::fs::symlink_metadata(note).ok()?.modified().ok()
+}
+
+/// A note dated in the future counts as recent.
+fn recent(written: SystemTime) -> bool {
+    SystemTime::now()
+        .duration_since(written)
+        .map_or(true, |age| age < REFUSAL_AGE)
+}
+
+/// Whether a launch refused `workspace` recently, or refused it for its size
+/// and no search since has found it small enough.
 pub(crate) fn refused(guard_home: Option<&Path>, workspace: &Path) -> bool {
     guard_home
         .and_then(|guard_home| refusal_note(guard_home, workspace))
-        .and_then(|note| std::fs::symlink_metadata(note).ok())
-        .and_then(|metadata| metadata.modified().ok())
-        .is_some_and(|written| {
-            SystemTime::now()
-                .duration_since(written)
-                .map_or(true, |age| age < REFUSAL_AGE)
+        .is_some_and(|note| {
+            written(&note).is_some_and(|written| recent(written) || says_too_large(&note))
         })
+}
+
+/// Search a folder refused for its size again in the background once its note
+/// has aged. The note goes when the folder fits with half the limits to spare,
+/// and is renewed when it does not. The command that asks is not affected.
+pub(crate) fn recheck(guard_home: Option<&Path>, workspace: &Path, home: Option<&Path>) {
+    if let Some(guard_home) = guard_home {
+        let bounds = crate::restricted_pytest::shrunk_bounds();
+        recheck_with(
+            memory(),
+            guard_home,
+            workspace,
+            search(workspace, home, bounds),
+        );
+    }
+}
+
+fn recheck_with(memory: &Arc<Memory>, guard_home: &Path, workspace: &Path, search: Search) {
+    let (Some(note), Some(folder)) = (refusal_note(guard_home, workspace), folder(workspace))
+    else {
+        return;
+    };
+    let Some(noted) = written(&note).filter(|at| !recent(*at) && says_too_large(&note)) else {
+        return;
+    };
+    let settle: Search = Box::new(move || {
+        let fits = search();
+        // A launch that refused the folder meanwhile knows better.
+        if written(&note) == Some(noted) {
+            let _ = if fits {
+                std::fs::remove_file(&note)
+            } else {
+                std::fs::write(&note, TOO_LARGE)
+            };
+        }
+        fits
+    });
+    answer(memory, folder, settle, Duration::ZERO);
 }
 
 #[cfg(test)]

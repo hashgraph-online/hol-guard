@@ -890,6 +890,12 @@
    "fires_on": "text",
    "label": "denied-in-box"
   },
+  "contained-entry-script-given-another-projects-env-denied": {
+   "stop": "secret-read-screen",
+   "object": "an environment file in another project, given to a script",
+   "fires_on": "text",
+   "label": "unchanged"
+  },
   "contained-entry-temp-folder-linked-credential-denied": {
    "stop": "secret-read-screen",
    "object": "a credential reached through a link in a temporary folder",
