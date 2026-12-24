@@ -52,8 +52,21 @@ fn spells_an_element(text: &str) -> bool {
         let name = text[..at].trim_end_matches(in_name);
         name.len() < at && name.ends_with('$')
     });
-    let forms = ["${", "$[", "((", "[[", "]=", "]+=", "[ ", "-t ", "test"];
-    looks_up || unbraced || forms.iter().any(|form| text.contains(form))
+    let forms = ["$[", "((", "[[", "]=", "]+=", "[ ", "-t ", "test"];
+    looks_up
+        || unbraced
+        || braces_more_than_a_name(text)
+        || forms.iter().any(|form| text.contains(form))
+}
+
+/// Whether a `${` form is more than `${NAME}`, which reads the whole value and
+/// no element of it. One with a bracket right behind it is not counted plain.
+fn braces_more_than_a_name(text: &str) -> bool {
+    text.match_indices("${").any(|(at, _)| {
+        let inner = &text[at + 2..];
+        let rest = inner.trim_start_matches(|c: char| c.is_ascii_alphanumeric() || c == '_');
+        rest.len() == inner.len() || !rest.starts_with('}') || rest.starts_with("}[")
+    })
 }
 
 /// Whether `item` evaluates a name as arithmetic. The shell evaluates what
@@ -179,6 +192,7 @@ mod tests {
             "awk -F'[<>]' -v page=\"$page\" '{print page, $3}'",
             "grep 'x[a-z]' notes.md",
             "sed 's/x[0-9]*/n=6/' notes.md",
+            "${HOME}/bin/dump notes.md | awk -F'[<>]' '{print page, $3}' page=\"$page\"",
         ] {
             assert!(!reads_an_element(text), "{text}");
         }
@@ -189,6 +203,9 @@ mod tests {
             "[ -t 'a[n=6]' ]",
             "echo $a[n=6]",
             "echo ${a[n=6]}",
+            "echo ${x:n=6}",
+            "echo ${${a}[n=6]}",
+            "echo ${a}[n=6]",
             "a[n=6]=1",
             "read a[n=6]",
             "'re'ad 'a[n=6]'",
