@@ -157,7 +157,7 @@ fn skip_whitespace(chars: &[char], mut index: usize) -> usize {
 /// The index of the `)` closing a group whose body starts at `start`. The body
 /// may hold no other unquoted parenthesis, escape or expansion the shell could
 /// read as a nested construct.
-pub(super) fn group_close(chars: &[char], start: usize) -> Option<usize> {
+fn group_close(chars: &[char], start: usize) -> Option<usize> {
     let mut single = false;
     let mut double = false;
     for (offset, &c) in chars[start..].iter().enumerate() {

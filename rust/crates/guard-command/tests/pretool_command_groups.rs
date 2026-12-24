@@ -55,13 +55,8 @@ fn a_whole_command_group_is_read_as_the_list_inside_it() {
             // for. A group that is only one item of a longer list is left to
             // the path that already reads such a list, not stripped here.
             (format!("(cd {inside} && cat one.txt) > out.txt"), false),
+            (format!("(cd {inside} && cat one.txt) | cat"), false),
             (format!("(cd {inside} && cat one.txt) &"), false),
-            // A pipe into a text filter only shortens what the list prints,
-            // so the list still decides.
-            (format!("(cd {inside} && cat one.txt) | cat"), true),
-            (format!("(cd {inside} && cat .env) | cat"), false),
-            (format!("(cd {inside} && rm one.txt) | cat"), false),
-            (format!("(cd {inside} && cat one.txt) | sh"), false),
             // A second bracket of either kind is a nesting or an expansion
             // this pass has not read.
             (format!("((cd {inside} && cat one.txt))"), false),
@@ -144,12 +139,10 @@ fn a_list_of_command_groups_is_read_as_the_lists_inside_them() {
                 format!("(cd {api} && cat one.txt) && (cd {api} && rm one.txt)"),
                 false,
             ),
-            // A group piped into a text filter is the list with shorter
-            // output. Any other single `|` or `&` keeps the child shell the
-            // brackets carry, so the list inside would pipe or background
-            // its last command alone. Those spellings stay where they were.
-            (format!("(cd {api} && cat one.txt) | cat"), true),
-            (format!("(cd {api} && cat .env) | cat"), false),
+            // A single `|` or `&` keeps the child shell the brackets carry,
+            // so the list inside would pipe or background its last command
+            // alone. Those spellings stay where they were.
+            (format!("(cd {api} && cat one.txt) | cat"), false),
             (
                 format!("cat {web}/two.txt | (cd {api} && cat one.txt)"),
                 false,
@@ -158,8 +151,7 @@ fn a_list_of_command_groups_is_read_as_the_lists_inside_them() {
                 format!("cat {web}/two.txt |& (cd {api} && cat one.txt)"),
                 false,
             ),
-            (format!("(cd {api} && cat one.txt) |& cat"), true),
-            (format!("(cd {api} && cat .env) |& cat"), false),
+            (format!("(cd {api} && cat one.txt) |& cat"), false),
             (
                 format!("(cd {api} && cat one.txt) & cat {web}/two.txt"),
                 false,
@@ -407,7 +399,7 @@ fn a_descriptor_sink_inside_a_group_reads_as_written() {
             ("(cat package.json; ls) 2>&1 && ls", true),
             ("(cat package.json) >/dev/null 2>&1; ls", true),
             ("{ cat package.json; ls; } 2>&1 && ls", true),
-            // A file sink or a background job after the group, or a
+            // A file sink, a pipe or a background job after the group, or a
             // sink the shell reads as a file name, keeps the refusal. The
             // file sinks write outside the workspace: a write inside it is
             // allowed on its own merits.
@@ -415,8 +407,7 @@ fn a_descriptor_sink_inside_a_group_reads_as_written() {
             ("(cat package.json) 2>&1 > ~/out.txt && ls", false),
             ("(cat package.json) 2>/dev/nullx && ls", false),
             ("(cat package.json) >&1} && ls", false),
-            ("(cat package.json) 2>&1 | cat", true),
-            ("(cat .env) 2>&1 | cat", false),
+            ("(cat package.json) 2>&1 | cat", false),
             ("(cat package.json) 2>&1 & ls", false),
             ("(cat package.json) </dev/null && ls", true),
             // The list inside still decides.

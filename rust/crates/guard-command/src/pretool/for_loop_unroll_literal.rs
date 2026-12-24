@@ -13,6 +13,10 @@
 //! behind `&&` or `||`. Anything else that may change a followed name keeps
 //! the loop's review.
 
+/// The longest value followed. Each value may repeat the ones before it, so
+/// without a bound a few items could double their way past any budget.
+const MAX_VALUE_BYTES: usize = 1024;
+
 use super::{capture, rebinds, starts_with_keyword, MARKER};
 
 /// The plain values the body's names hold so far.
@@ -44,6 +48,9 @@ impl<'a> Values<'a> {
             if captured.iter().any(|kept| kept == ident) {
                 return None;
             }
+            if value.len() > MAX_VALUE_BYTES {
+                return None;
+            }
             self.held.retain(|(held, _)| held != ident);
             self.held.push((ident.to_owned(), value.to_owned()));
             return Some(());
@@ -65,10 +72,11 @@ impl<'a> Values<'a> {
         Some(())
     }
 
-    /// The value `$ident` reads, with `next` the character after it. A digit
-    /// written out in front of `<` or `>` would name a descriptor, so a read
-    /// there is not followed.
-    pub(super) fn read(&self, ident: &str, next: Option<char>) -> Option<&str> {
+    /// The value `$ident` reads, with `rest` the unquoted text after it. Digits
+    /// written out in front of `<` or `>` would name a descriptor, as in
+    /// `${n}0>log`, so a read there is not followed.
+    pub(super) fn read(&self, ident: &str, rest: impl Iterator<Item = char>) -> Option<&str> {
+        let next = rest.into_iter().find(|c| !c.is_ascii_digit());
         if matches!(next, Some('<' | '>')) {
             return None;
         }

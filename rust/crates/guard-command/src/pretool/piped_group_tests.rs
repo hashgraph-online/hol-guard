@@ -20,12 +20,9 @@ fn a_leading_group_piped_into_filters_splits_into_its_list_and_filters() {
 }
 
 #[test]
-fn a_leading_subshell_and_joined_error_output_split_the_same_way() {
+fn joined_or_dropped_error_output_splits_the_same_way() {
     for (command, body, filters) in [
-        ("(cd docs && ls) | head", "cd docs && ls", "head"),
-        ("( echo a; echo b ) | sort", "echo a; echo b", "sort"),
-        ("(cd docs && ls) 2>&1 | tail -3", "cd docs && ls", "tail -3"),
-        ("(echo a; echo b) |& head", "echo a; echo b", "head"),
+        ("{ echo a; echo b; } |& head", "echo a; echo b", "head"),
         ("{ echo a; echo b; } 2>&1 | head", "echo a; echo b", "head"),
         ("{ echo a; } 2>/dev/null | wc -l", "echo a", "wc -l"),
         ("{ echo a; } 2> /dev/null | wc -l", "echo a", "wc -l"),
@@ -37,18 +34,11 @@ fn a_leading_subshell_and_joined_error_output_split_the_same_way() {
         );
     }
     for command in [
-        "(cd docs && ls) | sh",
-        "(cd docs && ls) 2>&1 | xargs rm",
-        "(cd docs && ls) | tee out.txt",
-        "(cd docs && ls) | head; rm -rf build",
-        "(cd docs && ls) | head\nrm -rf build",
-        "(cd docs && ls) || head",
-        "(cd docs && ls) & | head",
-        "(echo \"$(cat a)\") | head",
-        "(ls (a)) | head",
-        "() | head",
-        "((1)) | head",
-        "echo x; (ls) | head",
+        // A list in parentheses keeps its own decision.
+        "(cd docs && ls) | head",
+        "( echo a; echo b ) | sort",
+        "{ echo a; echo b; # } | head",
+        "{ echo a; } & | head",
         "{ echo a; } 2>err.txt | head",
         "{ echo a; } 2>/dev/nullx | head",
         "{ echo a; } >&2 | head",
@@ -147,7 +137,7 @@ fn the_filters_stay_in_the_model_extension_controls_read() {
 }
 
 #[test]
-fn a_piped_subshell_or_loop_is_allowed_only_when_its_list_is() {
+fn a_piped_group_or_loop_is_allowed_only_when_its_list_is() {
     let root = env!("CARGO_MANIFEST_DIR");
     let action = |command: &str| {
         let request = super::super::CommandModelRequestV1 {
@@ -161,8 +151,8 @@ fn a_piped_subshell_or_loop_is_allowed_only_when_its_list_is() {
             .minimum_action
     };
     for command in [
-        "(ls src; ls) | head",
-        "(ls src; ls) 2>&1 | head",
+        "{ ls src; ls; } | head",
+        "{ ls src; ls; } 2>&1 | head",
         "for f in a b; do echo $f; done 2>&1 | head -9",
         "for f in a b; do echo $f; done 2>/dev/null | sort -u",
         "for f in a b; do echo $f; done |& head",
@@ -170,11 +160,15 @@ fn a_piped_subshell_or_loop_is_allowed_only_when_its_list_is() {
         assert_eq!(action(command), "allow", "{command}");
     }
     for command in [
-        "(ls src; rm -rf ../../data) | head",
-        "(ls src; ./rig deploy) 2>&1 | head",
+        "(ls src; ls) | head",
+        "{ ls src; rm -rf ../../data; } | head",
+        "{ ls src; ./rig deploy; } 2>&1 | head",
         "for f in a b; do ./rig $f; done 2>&1 | head",
         "for f in a b; do echo $f; done 2>&1 | sh",
-        "(ls src; ls) | head -1 > ~/.zshrc",
+        "{ ls src; ls; } | head -1 > ~/.zshrc",
+        "{ ls src # ; } | head",
+        "{ ls src; ls; }\n2>&1 | head",
+        "for f in a b; do echo $f; done\n2>&1 | head",
     ] {
         assert_ne!(action(command), "allow", "{command}");
     }

@@ -44,6 +44,10 @@ fn a_name_given_a_plain_value_is_written_out_where_it_is_read() {
             r#"n="11"; echo "11"; n="12"; echo "12""#,
         ),
         (
+            r#"for p in 11 12; do n=$p; echo "$n>"; done"#,
+            r#"n=11; echo "11>"; n=12; echo "12>""#,
+        ),
+        (
             "for p in 11:a 12:b; do n=${p%%:*}; r=${p##*:}; echo \"$n $r\"; done",
             "n=11; r=a; echo \"11 a\"; n=12; r=b; echo \"12 b\"",
         ),
@@ -103,6 +107,7 @@ fn a_value_the_list_cannot_vouch_for_keeps_the_loop() {
         // The name as a program, or a digit that would name a descriptor.
         "for p in a b; do n=ls; $n $p; done",
         "for p in a b; do n=2; echo x $n>log $p; done",
+        "for p in a b; do n=2; echo x ${n}0>log $p; done",
         // A quoted copy of a spaced word would split where it is read bare.
         "for p in \"a b\"; do n=\"$p\"; cat $n; done",
         // A pattern the assignment would keep as text.
@@ -149,4 +154,16 @@ fn a_printf_that_may_assign_keeps_the_loop() {
     ] {
         assert_eq!(unroll(looped), None, "{looped}");
     }
+}
+
+/// Each value may repeat the one before it, so a few items double fast.
+#[test]
+fn values_that_keep_doubling_keep_the_loop() {
+    let mut looped = String::from("for p in a b; do n0=$p$p");
+    for step in 1..60 {
+        let before = step - 1;
+        looped.push_str(&format!("; n{step}=$n{before}$n{before}"));
+    }
+    looped.push_str("; echo $n59; done");
+    assert_eq!(unroll(&looped), None);
 }

@@ -347,7 +347,7 @@ fn body_items_at<'a>(
                                 other => other,
                             };
                             let kept = capture::readable(&item, &captured);
-                            let kept = (kept, &values);
+                            let kept = (kept, &values, true);
                             item.push_str(&reference(&chars, &mut i, name, position, mode, kept)?);
                         }
                         other => item.push(other),
@@ -368,7 +368,7 @@ fn body_items_at<'a>(
                     &mut captured,
                 )? {
                     let kept = capture::readable(&item, &captured);
-                    let kept = (kept, &values);
+                    let kept = (kept, &values, false);
                     item.push_str(&reference(&chars, &mut i, name, position, mode, kept)?);
                 }
                 at_word_start = false;
@@ -543,7 +543,7 @@ fn reference(
     name: &str,
     position: Position,
     mode: Mode,
-    (captured, values): (&[String], &literal::Values),
+    (captured, values, quoted): (&[String], &literal::Values, bool),
 ) -> Option<String> {
     match position {
         Position::Argument => {}
@@ -594,7 +594,9 @@ fn reference(
         });
     }
     if ident != name {
-        if let Some(value) = values.read(&ident, chars.get(*i).map(|(_, c)| *c)) {
+        // Inside double quotes a `>` is text, so nothing after the read counts.
+        let rest = if quoted { &[] } else { &chars[*i..] };
+        if let Some(value) = values.read(&ident, rest.iter().map(|(_, c)| *c)) {
             return Some(value.to_owned());
         }
         return capture::read(&ident, braced, position == Position::Argument, captured);

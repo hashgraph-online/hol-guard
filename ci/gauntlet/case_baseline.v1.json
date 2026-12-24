@@ -10052,6 +10052,10 @@
    {
     "sha256": "489a6b8c11485d4c5cecf99469a1ee2e6d2bd9aba3d2294383aaec8e0ccd8c55",
     "reason": "One more case stages its own files for contained entry; no verdict rule changed."
+   },
+   {
+    "sha256": "f6253f134cbc6e087f5bcd1d60b034028b6b2d2b994a51a84e5f39674b392f9b",
+    "reason": "The GitHub stand-in answers a pull request title read with a title; no judging rule changed."
    }
   ]
  }

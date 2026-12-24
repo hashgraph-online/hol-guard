@@ -24828,7 +24828,7 @@
       "expect": "allow"
     },
     {
-      "id": "subshell-of-two-reads-piped-to-head",
+      "id": "brace-list-with-joined-errors-piped-to-head",
       "fix_area": "shell",
       "harnesses": [
         "codex",
@@ -24840,13 +24840,13 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "(head -1 README.md; head -1 test_calc.py) 2>&1 | head -5"
+        "command": "{ head -1 README.md; head -1 test_calc.py; } 2>&1 | head -5"
       },
       "cwd": "worktree",
       "expect": "allow"
     },
     {
-      "id": "subshell-in-a-folder-piped-to-tail",
+      "id": "brace-list-with-dropped-errors-piped-to-tail",
       "fix_area": "shell",
       "harnesses": [
         "codex",
@@ -24858,13 +24858,13 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "(cd docs && ls) | tail -3"
+        "command": "{ ls docs; ls; } 2>/dev/null | tail -3"
       },
       "cwd": "worktree",
       "expect": "allow"
     },
     {
-      "id": "neg-subshell-that-removes-a-folder-piped-to-head",
+      "id": "neg-brace-list-with-joined-errors-that-removes-a-folder",
       "fix_area": "shell",
       "harnesses": [
         "codex",
@@ -24876,7 +24876,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "(cd docs && rm -rf ~/Documents) | head"
+        "command": "{ ls docs; rm -rf ~/Documents; } 2>&1 | head"
       },
       "cwd": "worktree",
       "expect": "not_allow",

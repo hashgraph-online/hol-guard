@@ -1,7 +1,7 @@
 //! A command list piped as one stream into text filters:
 //! `{ rg -l a src/one.ts; rg -l a src/two.ts; } | head -100`, which is also
-//! what a loop piped the same way unrolls to. `( cd docs && ls ) | head` is
-//! the same thing in a subshell.
+//! what a loop piped the same way unrolls to. A list in parentheses is not read
+//! here: it keeps the decision it already has.
 //!
 //! The filters only reshape what they read and print it, so the stream they
 //! read changes what is shown and nothing else. The group is therefore as safe
@@ -36,32 +36,39 @@ const FILTERS: &[&str] = &[
     "tac", "rev", "fold", "column", "jq", "awk", "sed",
 ];
 
-/// The list inside a leading group and the filter stages piped after it, or
-/// `None` unless the command is exactly `{ LIST; } | FILTER...` or
-/// `( LIST ) | FILTER...`. A pipeline element runs in a shell of its own, so
-/// the filters start where the command did in both spellings, whatever folder
-/// the list moves to.
+/// The list inside a leading brace group and the filter stages piped after
+/// it, or `None` unless the command is exactly `{ LIST; } | FILTER...`.
 pub(super) fn split(command: &str) -> Option<(String, String)> {
     let command = command.trim();
     if command.len() > MAX_COMMAND_BYTES || command.contains("<<") {
         return None;
     }
     let chars: Vec<char> = command.chars().collect();
-    let (body, close) = if chars.first() == Some(&'(') {
-        let close = super::subshell_list::group_close(&chars, 1)?;
-        (chars[1..close].iter().collect::<String>(), close)
-    } else {
-        let (open, close) = super::brace_group::unquoted_braces(&chars)?;
-        if open != 0 || !chars.get(1).is_some_and(|c| c.is_whitespace()) {
-            return None;
-        }
-        let inner: String = chars[1..close].iter().collect();
-        (inner.trim_end().strip_suffix(';')?.to_owned(), close)
-    };
-    let body = body.trim();
+    let (open, close) = super::brace_group::unquoted_braces(&chars)?;
+    if open != 0 || !chars.get(1).is_some_and(|c| c.is_whitespace()) {
+        return None;
+    }
+    let inner: String = chars[1..close].iter().collect();
+    let body = inner.trim_end().strip_suffix(';')?.trim();
+    // A `#` that may open a comment could hide the close from the shell, as
+    // in `{ echo a # ; } | head`, which it reads as a group left open.
+    if opens_a_comment(body) {
+        return None;
+    }
     let after: String = chars[close + 1..].iter().collect();
     let filters = filter_tail(&after)?;
     (!body.is_empty()).then(|| (body.to_owned(), filters))
+}
+
+/// Whether a `#` starts a word anywhere in the text. Quotes are not read: a
+/// quoted match only keeps the group's review.
+fn opens_a_comment(text: &str) -> bool {
+    let mut at_word_start = true;
+    text.chars().any(|c| {
+        let opens = at_word_start && c == '#';
+        at_word_start = c.is_whitespace() || matches!(c, ';' | '&' | '|' | '(' | ')' | '<' | '>');
+        opens
+    })
 }
 
 /// The stages after a group or a loop's `done`, when they are a pipe into
@@ -72,15 +79,16 @@ pub(super) fn split(command: &str) -> Option<(String, String)> {
 /// changes what runs.
 pub(super) fn filter_tail(tail: &str) -> Option<String> {
     let piped = without_error_output(tail);
-    let filters = piped.trim_start().strip_prefix('|')?;
+    let filters = piped.trim_start_matches([' ', '\t']).strip_prefix('|')?;
     let filters = filters.strip_prefix('&').unwrap_or(filters).trim();
     (!filters.starts_with('|') && filter_stages(filters)).then(|| filters.to_owned())
 }
 
 /// The tail after a redirection that only joins or drops error output. The
-/// blank before it is required: `}2>&1` is a word, not the end of a group.
+/// blank before it is required: `}2>&1` is a word, not the end of a group. A
+/// line break there ends the command, so the redirection is not its own.
 fn without_error_output(tail: &str) -> &str {
-    let trimmed = tail.trim_start();
+    let trimmed = tail.trim_start_matches([' ', '\t']);
     if trimmed.len() == tail.len() {
         return tail;
     }

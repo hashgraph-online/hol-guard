@@ -257,6 +257,7 @@ def gh_stub_script(log: Path) -> str:
         '*graphql*) printf \'%s\\n\' \'{"data":{"resolveReviewThread":{"thread":{"isResolved":true}}}}\' ;;\n'
         '*/replies*) printf \'%s\\n\' \'{"id":456,"body":"reply recorded"}\' ;;\n'
         f"'pr view '*'--json headRefOid --jq .headRefOid') printf '%s\\n' {LISTED_HEAD_SHA} ;;\n"
+        "'pr view '*'--json title --jq .title') printf '%s\\n' 'Add metrics' ;;\n"
         f"'run view --job '*' --log') printf '%s\\n' {shlex.quote(JOB_LOG_LINE)} ;;\n"
         "'run view '*'--json conclusion --jq .conclusion') printf '%s\\n' success ;;\n"
         # A run status read, already narrowed by its `--jq`: the polls stop on it.
@@ -296,6 +297,8 @@ def gh_stub_python(log: Path) -> str:
         '    out = \'{"id":456,"body":"reply recorded"}\'\n'
         "elif joined.startswith('pr view ') and joined.endswith(' --json headRefOid --jq .headRefOid'):\n"
         f"    out = {LISTED_HEAD_SHA!r}\n"
+        "elif joined.startswith('pr view ') and joined.endswith(' --json title --jq .title'):\n"
+        "    out = 'Add metrics'\n"
         "elif joined.startswith('run view --job ') and joined.endswith(' --log'):\n"
         f"    out = {JOB_LOG_LINE!r}\n"
         "elif joined.startswith('run view ') and joined.endswith(' --json conclusion --jq .conclusion'):\n"

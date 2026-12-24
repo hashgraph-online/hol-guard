@@ -190,9 +190,12 @@ fn project(
             .or_else(|| crate::pretool::control_flow_chain::flattened_poll(&masked))
             .or_else(|| crate::pretool::for_loop_glob_words::unrolled(&command, context, home))?;
         // A name the body sets to a plain word is dropped below, once every
-        // read of it is written out.
-        inert::project(&unrolled, allowed)
-            .or_else(|| lex::sets_a_name(&unrolled).then_some(unrolled))
+        // read of it is written out. A list that still holds a substitution
+        // is one whose producer was refused, so it stays closed.
+        inert::project(&unrolled, allowed).or_else(|| {
+            (lex::sets_a_name(&unrolled) && !unrolled.contains("$(") && !unrolled.contains('`'))
+                .then_some(unrolled)
+        })
     });
     // A fresh `mktemp -d` directory expanded later in its `&&` chain is
     // judged as `$TMPDIR`, which holds it; only a sandbox launch counts, and
