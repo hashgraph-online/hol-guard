@@ -4,6 +4,10 @@
 
 use crate::shell_structure::ShellCommandSubstitution;
 
+#[path = "chain_literals_assigned_label.rs"]
+mod label;
+pub(super) use label::{printed_text, stored_by_joined_option};
+
 /// Whether the expansion at `start` begins a word of its own after a
 /// `printf` whose earlier words are all complete literals, so the value is
 /// never part of the format. A quote still open before it
