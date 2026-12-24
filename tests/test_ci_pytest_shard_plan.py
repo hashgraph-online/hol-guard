@@ -221,6 +221,14 @@ def test_full_corpus_process_timing_runs_serially_without_losing_other_report_ch
     assert nodes.count(timing_node) == 1
     # Use the existing short slice without shifting the other timing workloads.
     assert nodes.index(timing_node) % 4 == 1
+    # Both corpus runs take minutes, so one slice must never hold the two of them.
+    corpus_node = (
+        "tests/test_guard_command_corpus.py::"
+        "test_full_native_evaluation_matches_contract_and_reports_original_oracle_differences"
+    )
+    slices = len(jobs["scheduling-sensitive"]["strategy"]["matrix"]["slice"])
+    assert nodes.count(corpus_node) == 1
+    assert nodes.index(corpus_node) % slices != nodes.index(timing_node) % slices
     assert "-n" not in shlex.split(timing_step["run"])
     assert "scheduling-sensitive" in jobs["required"]["needs"]
 
