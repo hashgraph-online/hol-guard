@@ -2465,6 +2465,8 @@ export function buildDemoRuntimeSnapshot(): GuardRuntimeSnapshot {
       },
       workspace_id: "demo-workspace-282f6ff2",
       plan_id: "team",
+      plan_name: "HOL Gold",
+      plan_credits: "1,480 of 2,000 included credits left, checked 5 min ago",
       dashboard_url: dashboardUrl,
       inbox_url: inboxUrl,
       fleet_url: fleetUrl,

@@ -24330,6 +24330,8 @@ function buildDemoRuntimeSnapshot() {
       },
       workspace_id: "demo-workspace-282f6ff2",
       plan_id: "team",
+      plan_name: "HOL Gold",
+      plan_credits: "1,480 of 2,000 included credits left, checked 5 min ago",
       dashboard_url: dashboardUrl,
       inbox_url: inboxUrl,
       fleet_url: fleetUrl,
@@ -26496,7 +26498,8 @@ function CloudUserMenu(props) {
                 ]
               }
             ) : null,
-            props.planId ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1 inline-flex items-center rounded-md bg-brand-blue/10 px-1.5 py-0.5 text-[10px] font-semibold capitalize text-brand-blue", children: props.planId }) : null
+            props.planName ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1 inline-flex items-center rounded-md bg-brand-blue/10 px-1.5 py-0.5 text-[10px] font-semibold text-brand-blue", children: props.planName }) : null,
+            props.planCredits ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-[10px] text-slate-500", children: props.planCredits }) : null
           ] })
         }
       )
@@ -26553,9 +26556,10 @@ function CloudUserMenu(props) {
           }
         ) : /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-[10px] text-slate-400", children: "Not available" })
       ] }),
-      props.planId ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "border-t border-slate-100 pt-2", children: [
+      props.planName || props.planCredits ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "border-t border-slate-100 pt-2", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-[10px] font-medium uppercase tracking-wider text-slate-400", children: "Plan" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-1 flex items-center gap-1.5", children: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "inline-flex items-center rounded-md bg-brand-blue/10 px-1.5 py-0.5 text-[10px] font-semibold capitalize text-brand-blue", children: props.planId }) })
+        props.planName ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-1 flex items-center gap-1.5", children: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "inline-flex items-center rounded-md bg-brand-blue/10 px-1.5 py-0.5 text-[10px] font-semibold text-brand-blue", children: props.planName }) }) : null,
+        props.planCredits ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-[10px] text-slate-500", children: props.planCredits }) : null
       ] }) : null
     ] }) })
   ] });
@@ -28782,7 +28786,8 @@ function NavigationDrawer(props) {
                 {
                   userProfile: props.cloudUserProfile,
                   workspaceId: props.workspaceId,
-                  planId: props.planId,
+                  planName: props.planName,
+                  planCredits: props.planCredits,
                   collapsed: false
                 }
               )
@@ -28988,7 +28993,8 @@ function PersistentSidebar(props) {
                 {
                   userProfile: props.cloudUserProfile,
                   workspaceId: props.workspaceId,
-                  planId: props.planId,
+                  planName: props.planName,
+                  planCredits: props.planCredits,
                   collapsed: false
                 }
               ) }),
@@ -28997,7 +29003,8 @@ function PersistentSidebar(props) {
                 {
                   userProfile: props.cloudUserProfile,
                   workspaceId: props.workspaceId,
-                  planId: props.planId,
+                  planName: props.planName,
+                  planCredits: props.planCredits,
                   collapsed: true
                 }
               ) })
@@ -32811,7 +32818,7 @@ function EvidenceInsightsShareSheet({ publicUrl, onClose }) {
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-4 rounded-xl border border-brand-blue/10 bg-gradient-to-br from-white to-[#f0f6ff] px-4 py-3", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm font-medium text-brand-dark", children: "A referral link is shown on your public stats page." }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-1 text-xs text-slate-500", children: [
-        "Visitors who sign up through it get 20% off HOL Guard Pro or Team for 12 months. Track referrals and payouts in the",
+        "Visitors who sign up through it get 20% off a HOL plan for 12 months. Track referrals and payouts in the",
         " ",
         /* @__PURE__ */ jsxRuntimeExports.jsx(
           "a",
@@ -47840,7 +47847,8 @@ function ApprovalCenterLayout(props) {
         approvalGate: props.approvalGate ?? null,
         cloudUserProfile: props.runtime.kind === "ready" ? props.runtime.snapshot.cloud_user_profile : null,
         workspaceId: props.runtime.kind === "ready" ? props.runtime.snapshot.cloud_pairing_state.workspace_id ?? null : null,
-        planId: props.runtime.kind === "ready" ? props.runtime.snapshot.cloud_pairing_state.plan_id ?? null : null,
+        planName: props.runtime.kind === "ready" ? props.runtime.snapshot.cloud_pairing_state.plan_name ?? null : null,
+        planCredits: props.runtime.kind === "ready" ? props.runtime.snapshot.cloud_pairing_state.plan_credits ?? null : null,
         networkAvailable: props.networkAvailable
       }
     ),
