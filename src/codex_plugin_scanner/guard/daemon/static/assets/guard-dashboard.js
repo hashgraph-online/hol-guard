@@ -24331,7 +24331,7 @@ function buildDemoRuntimeSnapshot() {
       workspace_id: "demo-workspace-282f6ff2",
       plan_id: "team",
       plan_name: "HOL Gold",
-      plan_credits: "1,480 of 2,000 included credits left",
+      plan_credits: "1,480 of 2,000 included credits left, checked 5 min ago",
       dashboard_url: dashboardUrl,
       inbox_url: inboxUrl,
       fleet_url: fleetUrl,
@@ -26556,9 +26556,9 @@ function CloudUserMenu(props) {
           }
         ) : /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-[10px] text-slate-400", children: "Not available" })
       ] }),
-      props.planName ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "border-t border-slate-100 pt-2", children: [
+      props.planName || props.planCredits ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "border-t border-slate-100 pt-2", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-[10px] font-medium uppercase tracking-wider text-slate-400", children: "Plan" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-1 flex items-center gap-1.5", children: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "inline-flex items-center rounded-md bg-brand-blue/10 px-1.5 py-0.5 text-[10px] font-semibold text-brand-blue", children: props.planName }) }),
+        props.planName ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-1 flex items-center gap-1.5", children: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "inline-flex items-center rounded-md bg-brand-blue/10 px-1.5 py-0.5 text-[10px] font-semibold text-brand-blue", children: props.planName }) }) : null,
         props.planCredits ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-[10px] text-slate-500", children: props.planCredits }) : null
       ] }) : null
     ] }) })

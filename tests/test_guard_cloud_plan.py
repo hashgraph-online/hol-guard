@@ -21,12 +21,20 @@ def _profile(**entitlement: object) -> dict[str, str]:
 def test_a_level_names_the_plan_and_its_credits() -> None:
     profile = _profile(hol_level="gold", usage={"included": 2000, "left": 1480})
     assert cloud_plan_name(profile, "pro") == "HOL Gold"
-    assert cloud_plan_credits(profile) == "1,480 of 2,000 included credits left"
+    assert cloud_plan_credits(profile) == "1,480 of 2,000 included credits left, checked just now"
 
 
 @pytest.mark.parametrize(
     ("plan_id", "name"),
-    [("solo", "HOL Blue"), ("pro", "HOL Gold"), ("free", "No plan"), ("unknown", None), (None, None)],
+    [
+        ("solo", "HOL Blue"),
+        ("pro", "HOL Gold"),
+        ("free", "No plan"),
+        ("paid", "Paid plan"),
+        ("guard-cloud", "Paid plan"),
+        ("starter", "starter"),
+        (None, None),
+    ],
 )
 def test_the_plan_id_names_the_plan_when_no_level_is_sent(plan_id: str | None, name: str | None) -> None:
     profile = _profile()
@@ -40,6 +48,14 @@ def test_the_plan_id_names_the_plan_when_no_level_is_sent(plan_id: str | None, n
 )
 def test_an_unusable_figure_is_left_out(usage: object) -> None:
     assert cloud_plan_credits(_profile(hol_level="gold", usage=usage)) is None
+
+
+@pytest.mark.parametrize(("minutes", "age"), [(12, "12 min ago"), (185, "3 h ago")])
+def test_a_figure_says_how_old_it_is(minutes: int, age: str) -> None:
+    profile = _profile(hol_level="gold", usage={"included": 2000, "left": 1480})
+    later = datetime.now(timezone.utc) + timedelta(minutes=minutes, seconds=5)
+    text = cloud_plan_credits(profile, now=later)
+    assert text is not None and text.endswith(f"checked {age}")
 
 
 def test_an_old_figure_is_hidden() -> None:

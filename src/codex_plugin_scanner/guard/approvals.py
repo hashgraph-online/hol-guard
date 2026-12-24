@@ -1511,7 +1511,9 @@ def _build_runtime_cloud_context(
             "workspace_id": cloud_workspace_id,
             "plan_id": cloud_plan_id,
             "plan_name": cloud_plan_name(cloud_user_profile, cloud_plan_id),
-            "plan_credits": cloud_plan_credits(cloud_user_profile),
+            "plan_credits": None
+            if oauth_repair_required or connect_retry_required
+            else cloud_plan_credits(cloud_user_profile),
             **guard_urls,
         },
         **guard_urls,

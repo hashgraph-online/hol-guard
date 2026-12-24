@@ -1507,6 +1507,8 @@ class TestGuardSurfaceServer:
             "cloud_user_profile": None,
             "workspace_id": None,
             "plan_id": None,
+            "plan_name": None,
+            "plan_credits": None,
             "dashboard_url": "https://hol.org/guard",
             "inbox_url": "https://hol.org/guard/inbox",
             "fleet_url": "https://hol.org/guard/protect",

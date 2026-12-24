@@ -389,7 +389,9 @@ def _build_cloud_context(store: GuardStore) -> tuple[dict[str, Any], dict[str, o
         "connect_retry_refresh_race": connect_retry_refresh_race_from_state(latest_connect_state),
         "shared_proof_recorded": bool(sync_summary) or remote_payload_active,
     }
-    account = store.get_cloud_account_metadata() or {}
+    # Saved account details outlive a broken connection, so show them only while it works.
+    account_connected = cloud_profile is not None and not oauth_repair_required and not connect_retry_required
+    account = (store.get_cloud_account_metadata() if account_connected else None) or {}
     cloud_user_profile = account.get("cloud_user_profile")
     context: dict[str, object] = {
         "cloud_plan_name": cloud_plan_name(cloud_user_profile, account.get("supply_chain_plan_id")),

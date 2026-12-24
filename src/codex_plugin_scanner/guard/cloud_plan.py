@@ -23,7 +23,10 @@ _LEVEL_FOR_PLAN_ID = {
     "team": "gold",
     "enterprise": "enterprise",
 }
-# An old balance is worse than none, so it is hidden until the next sync.
+# Older connections can still hold one of these, which do not say which plan was bought.
+_UNSPECIFIC_PAID_PLAN_IDS = frozenset({"premium", "paid", "guard-cloud"})
+# The balance is only read when the account's access is renewed, so it carries its
+# age, and an old one is hidden.
 _CREDITS_MAX_AGE = timedelta(days=1)
 
 
@@ -46,9 +49,13 @@ def extract_cloud_plan(entitlement: Mapping[str, object], *, now: datetime | Non
 def cloud_plan_name(profile: object, plan_id: object) -> str | None:
     """Name the plan, from the level when Guard Cloud sent one and the plan id otherwise."""
     level = profile.get("hol_level") if isinstance(profile, Mapping) else None
-    if not isinstance(level, str) or level not in _LEVEL_NAMES:
-        level = _LEVEL_FOR_PLAN_ID.get(plan_id.strip().lower()) if isinstance(plan_id, str) else None
-    return _LEVEL_NAMES[level] if level is not None else None
+    if isinstance(level, str) and level in _LEVEL_NAMES:
+        return _LEVEL_NAMES[level]
+    saved_id = plan_id.strip() if isinstance(plan_id, str) else ""
+    if saved_id.lower() in _UNSPECIFIC_PAID_PLAN_IDS:
+        return "Paid plan"
+    level = _LEVEL_FOR_PLAN_ID.get(saved_id.lower())
+    return _LEVEL_NAMES[level] if level is not None else saved_id or None
 
 
 def cloud_plan_credits(profile: object, *, now: datetime | None = None) -> str | None:
@@ -61,6 +68,16 @@ def cloud_plan_credits(profile: object, *, now: datetime | None = None) -> str |
         read_at = datetime.fromisoformat(str(profile["credits_read_at"]))
     except (KeyError, ValueError):
         return None
-    if read_at.tzinfo is None or (now or datetime.now(timezone.utc)) - read_at > _CREDITS_MAX_AGE:
+    if read_at.tzinfo is None:
         return None
-    return f"{left:,} of {included:,} included credits left"
+    age = (now or datetime.now(timezone.utc)) - read_at
+    if age > _CREDITS_MAX_AGE:
+        return None
+    return f"{left:,} of {included:,} included credits left, checked {_age_text(age)}"
+
+
+def _age_text(age: timedelta) -> str:
+    minutes = int(age.total_seconds() // 60)
+    if minutes < 1:
+        return "just now"
+    return f"{minutes} min ago" if minutes < 60 else f"{minutes // 60} h ago"
