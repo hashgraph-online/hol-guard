@@ -15,7 +15,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 /// How long one check waits for a stopped group to disappear.
-const STOP_WINDOW: Duration = Duration::from_millis(400);
+pub(crate) const STOP_WINDOW: Duration = Duration::from_millis(400);
 const STOP_POLL: Duration = Duration::from_millis(10);
 
 /// The process group of a child whose launcher is gone.
@@ -47,17 +47,18 @@ pub(crate) fn announce_starting() -> std::io::Result<()> {
 }
 
 /// Written as soon as the child exists. Without it the client still knows a
-/// child was started, and keeps refusing until that is settled.
+/// child was started, and settles it by the launcher's session
+/// (`hook_launch_sessions`).
 pub(crate) fn announce_started(pid: u32) {
     let marker = crate::resident_process_identity::process_start_marker(pid).ok();
     let _ = announce(&json!({ "launch": "started", "pid": pid, "marker": marker }));
 }
 
-/// Stops each group and returns the ids confirmed gone.
-pub(crate) fn stop_lost(groups: &[LostGroup]) -> Vec<u32> {
+/// Stops each group and returns the ids confirmed gone. Every group is looked
+/// at once even when `until` has passed.
+pub(crate) fn stop_lost(groups: &[LostGroup], until: Instant) -> Vec<u32> {
     let mut left: Vec<&LostGroup> = groups.iter().collect();
     let mut gone = Vec::new();
-    let until = Instant::now() + STOP_WINDOW;
     loop {
         left.retain(|group| {
             let ended = stop_group(group);

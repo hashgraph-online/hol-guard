@@ -24,6 +24,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TypedDict
 
+from . import hook_launch_refusals
 from .hook_launch_trace import LaunchTrace, launcher_identity
 from .hook_launcher_transport import ANSWER_GRACE_SECONDS, LAUNCHER_ARGS, decode_answer, launcher_popen_options
 from .hook_launcher_transport import exchange_launch as _exchange
@@ -102,6 +103,11 @@ def _check_survivors(launcher: str | os.PathLike[str], deadline: float) -> bool:
     groups = [group for lost in _LOST_LAUNCHES if (group := lost.lost_group()) is not None]
     if groups:
         operation["groups"] = groups
+    # A launcher killed between its launch lines never named its child, and a
+    # group whose leader is gone names nobody. Its session still leads to both.
+    sessions = [session for lost in _LOST_LAUNCHES if (session := lost.lost_session()) is not None]
+    if sessions:
+        operation["sessions"] = sessions
     answer = native_launcher_call(operation, launcher=launcher, deadline=deadline)
     stopped = answer.get("stopped") if answer is not None else None
     if isinstance(stopped, list) and all(type(pid) is int and pid in _HOOK_PROCESS_SURVIVORS for pid in stopped):
@@ -110,6 +116,12 @@ def _check_survivors(launcher: str | os.PathLike[str], deadline: float) -> bool:
     asked = {group["pid"] for group in groups}
     if isinstance(ended, list) and all(type(pid) is int and pid in asked for pid in ended):
         _LOST_LAUNCHES[:] = [lost for lost in _LOST_LAUNCHES if lost.child_pid not in ended]
+    emptied = answer.get("ended_sessions") if answer is not None else None
+    asked = {session["id"] for session in sessions}
+    if isinstance(emptied, list) and all(type(pid) is int and pid in asked for pid in emptied):
+        _LOST_LAUNCHES[:] = [
+            lost for lost in _LOST_LAUNCHES if (session := lost.lost_session()) is None or session["id"] not in emptied
+        ]
     if answer is not None and answer.get("announces") is True:
         answered_by = launcher_identity(launcher)
         for lost in _LOST_LAUNCHES:
@@ -122,9 +134,9 @@ def _track_lost_launch(trace: LaunchTrace, answer: Mapping[str, object] | None =
     """Track what an unsettled launch may have left running; ``False`` when that is nothing."""
     if trace.child_ended():
         return False
-    # Without an answer only the launch lines tell, and the last of them, or the
-    # launcher's exit, may not have been read yet.
-    if trace.child_pid is not None or (answer is None and trace.process is not None):
+    # When the answer names nobody only the launch lines and the session tell, and
+    # the last line, or the launcher's exit, may not have been read yet.
+    if trace.child_pid is not None or (trace.process is not None and not _named_survivors(answer)):
         with _HOOK_PROCESS_SURVIVORS_LOCK:
             _LOST_LAUNCHES.append(trace)
     else:
@@ -136,15 +148,14 @@ def _note_lost_launch(trace: LaunchTrace) -> None:
     _ = _track_lost_launch(trace)
 
 
-def _track_survivors(answer: Mapping[str, object] | None) -> None:
+def _named_survivors(answer: Mapping[str, object] | None) -> list[int]:
     named = answer.get("survivors") if answer is not None else None
-    pids = (
-        [pid for pid in named if isinstance(pid, int) and not isinstance(pid, bool) and pid > 0]
-        if isinstance(named, list)
-        else []
-    )
+    return [pid for pid in named if type(pid) is int and pid > 0] if isinstance(named, list) else []
+
+
+def _track_survivors(answer: Mapping[str, object] | None) -> None:
     with _HOOK_PROCESS_SURVIVORS_LOCK:
-        _HOOK_PROCESS_SURVIVORS.update(pids or [_UNKNOWN_SURVIVOR])
+        _HOOK_PROCESS_SURVIVORS.update(_named_survivors(answer) or [_UNKNOWN_SURVIVOR])
 
 
 def native_launcher_path(
@@ -393,7 +404,9 @@ def run_isolated_hook_process(
     path = native_launcher_path(launcher)
     if _containment_failed(deadline=deadline, launcher=path):
         # An earlier survivor is not confirmed stopped: refuse the launch, as the in-process quarantine did.
+        hook_launch_refusals.note_refused()
         return BoundedHookProcessResult(None, "", False, False, containment_failed=True, never_started=True)
+    hook_launch_refusals.note_allowed()
     if path is None:
         return BoundedHookProcessResult(None, "", False, False)
     trace = LaunchTrace(

@@ -86,6 +86,7 @@ def exchange_launch(
     prefix = (json.dumps(dict(launch))[:-1]).encode("utf-8") if bounded_input else b""
     if (stop_event is not None and stop_event.is_set()) or (bounded_input and time.monotonic() >= deadline):
         return None, False
+    options = popen_options()
     try:
         process = subprocess.Popen(
             [launcher, *LAUNCHER_ARGS],
@@ -94,13 +95,15 @@ def exchange_launch(
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
-            **popen_options(),
+            **options,
         )
     except OSError:
         return None, False
     if trace is not None:
         trace.process = process
+        trace.leads_session = os.name != "nt" and options.get("start_new_session") is True
     chunks: list[bytes] = []
+    reader_closes = bounded_input or trace is not None
     answered = threading.Event()
 
     def read_answer() -> None:
@@ -113,11 +116,13 @@ def exchange_launch(
                 if trace is not None:
                     trace.output_ended = True
         except (OSError, ValueError):
-            pass
+            if trace is not None:
+                # A launch line may be lost, so its absence proves nothing now.
+                trace.starting = trace.output_ended = True
         finally:
-            if bounded_input and process.stdout is not None:
-                # The reader owns its buffered stream in bounded mode. Closing
-                # it from the supervisor could wait on an unresolved read.
+            if reader_closes and process.stdout is not None:
+                # Closing the stream from the supervisor could wait on an
+                # unresolved read, or cut off the launch lines still in it.
                 with suppress(OSError, ValueError):
                     process.stdout.close()
             answered.set()
@@ -175,17 +180,11 @@ def exchange_launch(
         _close_stdin(process)
         if bounded_input and may_have_launched and not answered.wait(ANSWER_GRACE_SECONDS):
             note_unknown_survivor()
-        if bounded_input:
-            _reap_launcher(process, graceful_seconds=2.0, close_stdout=False)
-        else:
-            _reap_launcher(process, graceful_seconds=2.0)
+        _reap_launcher(process, graceful_seconds=2.0, close_stdout=not reader_closes)
         raise
     got_answer = answered.is_set()
     graceful = 1.0 if got_answer else 0.0
-    if bounded_input:
-        _reap_launcher(process, graceful_seconds=graceful, close_stdout=False)
-    else:
-        _reap_launcher(process, graceful_seconds=graceful)
+    _reap_launcher(process, graceful_seconds=graceful, close_stdout=not reader_closes)
     reader.join(timeout=1.0)
     if not may_have_launched:
         return None, False

@@ -127,6 +127,7 @@ def test_a_lost_child_is_stopped_by_the_next_launch(tmp_path: Path, monkeypatch:
         started = f'{{"launch":"started","pid":{child.pid},"marker":"began"}}'
         lost = _launch(_stuck_launcher(tmp_path / "launcher", _STARTING, started))
         assert lost.containment_failed
+        launcher_pid = launch._LOST_LAUNCHES[0].process.pid
         asked: list[dict[str, object]] = []
 
         def settle(operation: dict[str, object], **_kwargs: object) -> dict[str, object]:
@@ -141,6 +142,7 @@ def test_a_lost_child_is_stopped_by_the_next_launch(tmp_path: Path, monkeypatch:
             "op": "check_survivors",
             "pids": [],
             "groups": [{"pid": child.pid, "marker": "began"}],
+            "sessions": [{"id": launcher_pid, "group": child.pid}],
         }
     finally:
         child.kill()
@@ -158,9 +160,72 @@ def test_only_a_group_that_was_asked_about_is_dropped(monkeypatch: pytest.Monkey
     assert [lost] == launch._LOST_LAUNCHES
 
 
-def test_a_launcher_killed_while_starting_its_child_stays_latched(tmp_path: Path) -> None:
+def test_a_launcher_killed_while_starting_its_child_is_settled_by_its_session(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     assert _launch(_stuck_launcher(tmp_path / "launcher", _STARTING)).containment_failed
-    assert not launch.hook_processes_contained()
+    [lost] = launch._LOST_LAUNCHES
+    session = lost.process.pid
+    answers: list[object] = [None, [session + 1], [True], [session]]
+
+    def settle(operation: dict[str, object], **_kwargs: object) -> dict[str, object]:
+        assert operation == {"op": "check_survivors", "pids": [], "sessions": [{"id": session, "group": None}]}
+        return {"stopped": [], "stopped_groups": [], "ended_sessions": answers.pop(0)}
+
+    monkeypatch.setattr(launch, "native_launcher_call", settle)
+    # Only an answer about this very session ends the refusals.
+    assert [launch._containment_failed(launcher="runtime") for _ in range(4)] == [True, True, True, False]
+
+
+def test_a_session_is_looked_at_only_once_the_launcher_and_its_lines_are_done() -> None:
+    process = subprocess.Popen(["sleep", "60"])
+    try:
+        trace = LaunchTrace(process=process, leads_session=True, starting=True)
+        assert trace.lost_session() is None
+        process.kill()
+        process.wait()
+        assert trace.lost_session() is None
+        trace.output_ended = True
+        assert trace.lost_session() == {"id": process.pid, "group": None}
+        trace.leads_session = False
+        assert trace.lost_session() is None
+    finally:
+        process.kill()
+        process.wait()
+
+
+def test_an_unsettled_answer_that_names_nobody_is_settled_by_the_session(monkeypatch: pytest.MonkeyPatch) -> None:
+    process = subprocess.Popen(["true"])
+    process.wait()
+    lost = LaunchTrace(process=process, leads_session=True, output_ended=True, starting=True)
+    assert launch._track_lost_launch(lost, {"survivors": []})
+    assert not launch._HOOK_PROCESS_SURVIVORS
+    monkeypatch.setattr(launch, "native_launcher_call", lambda *_a, **_k: {"ended_sessions": [process.pid]})
+    assert not launch._containment_failed(launcher="runtime")
+
+
+def test_launch_lines_are_read_to_their_end_before_the_output_closes(tmp_path: Path) -> None:
+    """Closing the output under its reader left a launch that nothing could settle."""
+    for attempt in range(5):
+        _launch(_stuck_launcher(tmp_path / f"launcher-{attempt}", _STARTING))
+        [lost] = launch._LOST_LAUNCHES
+        until = time.monotonic() + 5
+        while lost.lost_session() is None and time.monotonic() < until:
+            time.sleep(0.01)
+        assert lost.lost_session() is not None
+        launch._LOST_LAUNCHES.clear()
+
+
+def test_a_lost_launch_line_never_proves_that_nothing_started(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def broken(_trace: LaunchTrace, _line: bytes) -> bool:
+        raise OSError("read failed")
+
+    monkeypatch.setattr(LaunchTrace, "take_line", broken)
+    assert _launch(_stuck_launcher(tmp_path / "launcher", _STARTING)).containment_failed
+    [lost] = launch._LOST_LAUNCHES
+    lost.announces = True
+    assert not lost.child_ended()
+    assert lost.lost_session() is not None
 
 
 def test_a_launcher_that_is_still_exiting_is_read_again(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -251,3 +316,25 @@ def test_no_child_starts_when_its_launch_line_cannot_be_written(tmp_path: Path, 
     if readable:
         os.close(read_end)
     assert ran.exists() is readable
+
+
+@pytest.mark.skipif(not _NATIVE, reason="needs the compiled runtime")
+def test_the_real_launcher_stops_a_child_that_was_never_named(tmp_path: Path) -> None:
+    """The launcher died after it started the child and before it could say which."""
+    assert _NATIVE is not None
+    named = tmp_path / "child"
+    launcher = tmp_path / "launcher"
+    launcher.write_text(
+        f"#!/bin/sh\nset -m\necho '{_STARTING}'\nsleep 60 >/dev/null 2>&1 &\necho $! > '{named}'\nexec sleep 60\n",
+        encoding="utf-8",
+    )
+    launcher.chmod(0o700)
+    assert _launch(str(launcher)).containment_failed
+    child = int(named.read_text(encoding="utf-8"))
+    os.kill(child, 0)
+    until = time.monotonic() + 10
+    while launch._containment_failed(launcher=_NATIVE) and time.monotonic() < until:
+        time.sleep(0.05)
+    assert launch.hook_processes_contained()
+    with pytest.raises(ProcessLookupError):
+        os.kill(child, 0)
