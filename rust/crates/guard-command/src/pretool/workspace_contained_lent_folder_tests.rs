@@ -92,6 +92,7 @@ fn a_look_through_a_lent_folder_beside_a_script_runs_contained() {
         "diff -r HOME/work/other/data docs",
         "sed -n 1,5p HOME/work/other/data/rows.csv",
         "sort -u HOME/work/other/data/rows.csv",
+        "md5 -c 900150983cd24fb0d6963f7d28e17f72 HOME/work/other/data/rows.csv",
     ] {
         for command in [
             format!("python3 tool.py; {read}"),

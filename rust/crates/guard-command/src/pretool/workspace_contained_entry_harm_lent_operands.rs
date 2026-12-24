@@ -73,7 +73,8 @@ fn reads_a_list(name: &str, arguments: &[String]) -> bool {
     };
     match name {
         "du" | "wc" => long("--f"),
-        "md5" | "md5sum" | "sha1sum" | "sha256sum" | "shasum" => long("--c") || short('c'),
+        // `md5 -c` is not one: it compares a file with the digest it is given.
+        "md5sum" | "sha1sum" | "sha256sum" | "shasum" => long("--c") || short('c'),
         _ => false,
     }
 }
