@@ -764,7 +764,7 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
                 conformance, integration = check_agent_plugins(package_root, package_index, schema)
                 hook_capabilities = portable_hook_capabilities(integration.metadata)
                 if hook_capabilities:
-                    package = replace(package, component_manifests=(*package.component_manifests, hook_capabilities))
+                    package = replace(package, portable_hook_capabilities=hook_capabilities)
                 declared_checks = (conformance,)
                 integrations.append(integration)
                 if (

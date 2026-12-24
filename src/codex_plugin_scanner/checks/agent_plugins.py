@@ -99,28 +99,25 @@ def _hook_execution_metadata(components: object) -> dict[str, str] | None:
     return metadata
 
 
-def portable_hook_capabilities(metadata: dict[str, str]) -> dict[str, object]:
+def portable_hook_capabilities(metadata: dict[str, str]) -> tuple[str, ...]:
     """Project spec-defined execution and input categories, without publishing handler data."""
     execution = [
-        f"{event}/{mode}"
+        (event, mode)
         for event in _HOOK_INPUTS
         for mode in _EXECUTION_KINDS
         if f"portable_hook_{mode}:{event}" in metadata
     ]
     if not execution:
-        return {}
-    events = [
-        event for event in _HOOK_INPUTS if any(f"portable_hook_{mode}:{event}" in metadata for mode in _EXECUTION_KINDS)
-    ]
-    return {
-        "hooks": events,
-        "capabilities": {
-            "portable_hook_execution": execution,
-            "portable_hook_input": sorted(
-                {"session_context", *(value for event in events for value in _HOOK_INPUTS[event])}
-            ),
-        },
-    }
+        return ()
+    events = dict.fromkeys(event for event, _ in execution)
+    inputs = {"session_context", *(value for event in events for value in _HOOK_INPUTS[event])}
+    return (
+        "capability:portable_hook_execution",
+        "capability:portable_hook_input",
+        *(f"hooks:{event}" for event in events),
+        *(f"portable_hook_execution:{event}/{mode}" for event, mode in execution),
+        *(f"portable_hook_input:{value}" for value in sorted(inputs)),
+    )
 
 
 def check_agent_plugins(root: Path, package_index: int, schema: object) -> tuple[CheckResult, IntegrationResult]:
