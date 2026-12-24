@@ -170,6 +170,8 @@ impl Watch {
     /// Records one outcome; `true` when the publishers must be restarted now.
     pub(in crate::daemon_edge) fn observe(&self, outcome: Outcome<'_>, now: Instant) -> bool {
         let mut state = self.state();
+        // Hooks take the time before the lock, so they can arrive out of order.
+        let now = state.troubled_at.map_or(now, |at| now.max(at));
         match outcome {
             Outcome::Ready => {
                 state.refused = Streak::default();

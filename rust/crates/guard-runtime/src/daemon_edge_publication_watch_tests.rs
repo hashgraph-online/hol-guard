@@ -207,6 +207,13 @@ fn a_fault_back_within_a_minute_is_the_same_one_however_late_a_hook_sees_it() {
     assert!(refuse(&watch, POSTURE, start, 0..2).is_empty());
     assert!(watch.observe(failing_since(3, 62), start + Duration::from_secs(62)));
 
+    // Nor does a hook that arrives out of order lengthen the quiet time.
+    let watch = Watch::default();
+    let begins = Outcome::Refused(Some("e"), Some(Duration::from_millis(500)));
+    assert!(!watch.observe(POSTURE, start + Duration::from_secs(1)));
+    assert!(!watch.observe(POSTURE, start));
+    assert!(watch.observe(begins, start + Duration::from_secs(61)));
+
     // A reply that took a moment puts the start of one fault slightly late.
     let watch = Watch::default();
     assert!(!watch.observe(failing_since(0, 0), start));

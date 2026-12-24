@@ -270,6 +270,8 @@ class NativePolicySnapshotResidentRecoveryMixin:
         with publisher._condition:
             if publisher._closed:
                 return
+            # Before the epoch check: an attempt that newer policy replaced has
+            # failed all the same, and nothing has been published since.
             if publisher._published_since_fault:
                 publisher._published_since_fault = False
                 publisher._fault_began_monotonic = publisher._monotonic_clock()
