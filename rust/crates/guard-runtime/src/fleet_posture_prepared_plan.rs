@@ -262,6 +262,7 @@ impl PreparedPlan {
             gone_keys.insert(self.prior_keys[i].as_str());
         }
         let mut previous_key: Option<&str> = None;
+        let mut new_keys = 0usize;
         for entry in &wire.changed {
             let key = entry.key.as_str();
             if previous_key.is_some_and(|last| last >= key)
@@ -286,8 +287,21 @@ impl PreparedPlan {
                 {
                     return Err(INVALID);
                 }
+            } else {
+                new_keys += 1;
             }
             previous_key = Some(key);
+        }
+        if wire.detail {
+            let shared_count = prior_count - wire.gone_count;
+            let new_count = wire.current_count - shared_count;
+            // The carried prefix cannot introduce more new keys than current,
+            // and any missing new keys must fit in the omitted changed suffix.
+            if new_keys > new_count
+                || new_count - new_keys > wire.changed_count - wire.changed.len()
+            {
+                return Err(INVALID);
+            }
         }
         Ok(())
     }

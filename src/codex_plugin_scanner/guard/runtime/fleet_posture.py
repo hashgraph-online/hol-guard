@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
@@ -412,11 +412,13 @@ def build_fleet_posture_state(
         if diagnostics is None:
             continue
         tools.append(tool_row(harness=harness, diagnostics=diagnostics, store=store, config=config))
-    diagnostics_cache.save()
-
-    # Runtime identities are detail: a minimal report leaves them out.
+    if prepared is None:
+        diagnostics_cache.save()
+    pending_saves: list[Callable[[], None]] = []
+    ttl = settings.runtimes_ttl_seconds
+    defer = pending_saves.append if prepared is not None else None
     runtimes = (
-        runtimes_section(store, settings.context, hash_key=hash_key, now=now, ttl_seconds=settings.runtimes_ttl_seconds)
+        runtimes_section(store, settings.context, hash_key=hash_key, now=now, ttl_seconds=ttl, defer_save=defer)
         if detail
         else None
     )
@@ -450,13 +452,18 @@ def build_fleet_posture_state(
             or type(built["advanced_inventory"]) is not bool
         ):
             raise RuntimeError("native fleet inventory finish returned no complete answer")
-    return FleetPostureBuild(
+    report = FleetPostureBuild(
         payload=built["payload"],
         next_state=committed_state(last, built["next_state"]),
         mode=built["mode"],
         payload_bytes=built["payload_bytes"],
         advanced_inventory=built["advanced_inventory"],
     )
+    if prepared is not None:
+        diagnostics_cache.save()
+        for save in pending_saves:
+            save()
+    return report
 
 
 def commit_fleet_posture_sent(store: GuardStore, built: FleetPostureBuild, *, now: str) -> None:

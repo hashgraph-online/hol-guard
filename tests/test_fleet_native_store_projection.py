@@ -21,6 +21,8 @@ from codex_plugin_scanner.guard.runtime import fleet_posture_aibom as aibom
         "malformed",
         "prepared",
         "finish_refusal",
+        "finish_invalid",
+        "finish_invalid_state",
         "probe_refusal",
         "legacy_refusal",
     ],
@@ -106,6 +108,10 @@ def test_prepare_order_and_no_repeated_probes_or_source_reads(monkeypatch, route
             assert "rows" not in args and args["prepared"]["schema"] == "fleet-inventory-prepared.v3"
             if route == "finish_refusal":
                 raise RuntimeError("synthetic failure")
+            if route == "finish_invalid":
+                return {**answer, "payload": None}
+            if route == "finish_invalid_state":
+                return {**answer, "next_state": {"itemsPatch": {"set": [1]}}}
         else:
             assert kind == "fleet_posture_build" and args["rows"] == [[{"artifact_name": "fixture"}]]
         return answer
@@ -119,8 +125,16 @@ def test_prepare_order_and_no_repeated_probes_or_source_reads(monkeypatch, route
     def cache(*args, **kwargs):
         return SimpleNamespace(lookup=lookup, save=lambda: calls.append("cache-save"))
 
-    def runtimes(*args, **kwargs):
+    def runtimes(*args, defer_save=None, **kwargs):
         calls.append("runtime-observation")
+
+        def save():
+            calls.append("runtime-cache-save")
+
+        if defer_save is None:
+            save()
+        else:
+            defer_save(save)
         return None
 
     store = SimpleNamespace(
@@ -138,28 +152,48 @@ def test_prepare_order_and_no_repeated_probes_or_source_reads(monkeypatch, route
     monkeypatch.setattr(fleet, "policy_section", lambda *a: {})
     monkeypatch.setattr(aibom, "fleet_inventory_rows", old_rows)
     settings = fleet.FleetPostureSettings(SimpleNamespace(), now=datetime.now(timezone.utc), reporting_enabled=True)
-    if route in {"prepare_refusal", "malformed", "finish_refusal", "probe_refusal", "legacy_refusal"}:
+    if route in {"prepare_refusal", "malformed", "finish_refusal", "finish_invalid", "probe_refusal", "legacy_refusal"}:
         with pytest.raises(RuntimeError):
+            fleet.build_fleet_posture_state(store, ["codex"], settings)
+    elif route == "finish_invalid_state":
+        with pytest.raises(TypeError):
             fleet.build_fleet_posture_state(store, ["codex"], settings)
     else:
         assert fleet.build_fleet_posture_state(store, ["codex"], settings).payload == answer["payload"]
     assert (
         calls
         == {
-            "prior": ["legacy-read", "probe", "cache-save", "runtime-observation", "fleet_posture_build"],
+            "prior": [
+                "legacy-read",
+                "probe",
+                "cache-save",
+                "runtime-observation",
+                "runtime-cache-save",
+                "fleet_posture_build",
+            ],
             "unsupported": [
                 "prepare",
                 "legacy-read",
                 "probe",
                 "cache-save",
                 "runtime-observation",
+                "runtime-cache-save",
                 "fleet_posture_build",
             ],
             "legacy_refusal": ["prepare", "legacy-read"],
             "prepare_refusal": ["prepare"],
             "malformed": ["prepare"],
-            "prepared": ["prepare", "probe", "cache-save", "runtime-observation", "fleet_inventory_finish_v3"],
-            "finish_refusal": ["prepare", "probe", "cache-save", "runtime-observation", "fleet_inventory_finish_v3"],
+            "prepared": [
+                "prepare",
+                "probe",
+                "runtime-observation",
+                "fleet_inventory_finish_v3",
+                "cache-save",
+                "runtime-cache-save",
+            ],
+            "finish_refusal": ["prepare", "probe", "runtime-observation", "fleet_inventory_finish_v3"],
+            "finish_invalid": ["prepare", "probe", "runtime-observation", "fleet_inventory_finish_v3"],
+            "finish_invalid_state": ["prepare", "probe", "runtime-observation", "fleet_inventory_finish_v3"],
             "probe_refusal": ["prepare", "probe"],
         }[route]
     )
@@ -239,3 +273,30 @@ def test_known_shape_incompatible_selects_legacy_before_prepare_dispatch(monkeyp
             is None
         )
     assert not called
+
+
+@pytest.mark.parametrize("cached", [False, True])
+def test_runtime_cache_can_wait_for_a_valid_fleet_finish(monkeypatch, cached):
+    from codex_plugin_scanner.guard.runtime import fleet_posture_runtimes as runtimes
+
+    section = {"status": "partial"}
+    writes = []
+    pending = []
+    store = SimpleNamespace(
+        fleet_posture_cached_runtimes=lambda **kwargs: section if cached else None,
+        record_fleet_posture_runtimes=lambda **kwargs: writes.append(kwargs),
+    )
+    monkeypatch.setattr(runtimes, "_advisory_bundle", lambda store: (None, None))
+    monkeypatch.setattr(runtimes, "_cache_scope", lambda *args: "fixture-scope")
+    monkeypatch.setattr(runtimes, "_observe", lambda *args: {"advisory_source": {"valid_until": 123}})
+    monkeypatch.setattr(runtimes, "project_runtime_posture", lambda *args, **kwargs: section)
+    now = datetime.now(timezone.utc)
+    context = SimpleNamespace(guard_home=Path("/synthetic"))
+    assert runtimes.runtimes_section(store, context, hash_key=b"fixture", now=now, defer_save=pending.append) == section
+    assert not writes
+    if cached:
+        assert not pending
+    else:
+        assert len(pending) == 1
+        pending[0]()
+        assert writes == [{"scope": "fixture-scope", "section": section, "valid_until": 123, "now": runtimes.iso(now)}]

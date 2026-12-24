@@ -295,3 +295,31 @@ fn nonstarting_wire_refuses_impossible_shared_or_new_key_counts() {
     bad["gone"].as_array_mut().unwrap().truncate(1);
     assert!(decode(&bad).is_err());
 }
+
+#[test]
+fn nonstarting_wire_requires_removal_for_new_key_replacement() {
+    let old = item(7, 7);
+    let new = item(8, 8);
+    let current = BTreeMap::from([(item_key(&new), new)]);
+    let prior = Map::from_iter([(item_key(&old), tracked(&old))]);
+    let last = json!({"fullStreaming":false,"fullSentAt":iso(NOW).unwrap()});
+    let last = last.as_object().unwrap();
+    let request = Request {
+        current: &current,
+        previous: Some(prior.clone()),
+        last: Some(last),
+        force_full: false,
+        detail: true,
+        now: NOW,
+    };
+    let wire = request.prepare().to_wire().unwrap();
+    let decode = |value: &Value| {
+        PreparedPlan::from_wire(value, Some(last), Some(prior.clone()), false, true, NOW)
+    };
+    assert_eq!(wire["gone_count"], json!(1));
+    assert!(decode(&wire).is_ok());
+    let mut bad = wire;
+    bad["gone_count"] = json!(0);
+    bad["gone"] = json!([]);
+    assert!(decode(&bad).is_err());
+}
