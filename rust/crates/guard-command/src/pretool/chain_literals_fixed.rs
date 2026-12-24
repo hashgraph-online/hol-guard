@@ -30,6 +30,8 @@ mod scan;
 use scan::{binds, ends_statement, name_char, Kind, Scan};
 #[path = "chain_literals_plain_names.rs"]
 mod plain_names;
+#[path = "chain_literals_plain_steps.rs"]
+mod plain_steps;
 #[path = "chain_literals_spelled.rs"]
 mod spelled;
 

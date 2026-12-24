@@ -389,7 +389,7 @@ fn dollar_quote_width(chars: &[char]) -> Option<usize> {
 
 /// Whether a redirect operator after `word` goes on with it: nothing, a
 /// descriptor, or the operator's own first character.
-fn leads_redirect(word: &str) -> bool {
+pub(super) fn leads_redirect(word: &str) -> bool {
     word.ends_with(['<', '>'])
         || word.bytes().all(|byte| byte.is_ascii_digit())
         || (word.starts_with('{') && word.ends_with('}'))
@@ -423,7 +423,9 @@ fn writes_table(word: &str) -> bool {
             .any(|(at, opener)| names_table(&word[at + opener.len()..]))
 }
 
-fn statement_rebinds(words: &[String]) -> bool {
+/// Whether a statement may set a name that its words do not spell, or change
+/// what a later command word runs.
+pub(super) fn statement_rebinds(words: &[String]) -> bool {
     let plain: Vec<String> = words
         .iter()
         .map(|word| word.replace(['\'', '"', '\\', '\n'], ""))

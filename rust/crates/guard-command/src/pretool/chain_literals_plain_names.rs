@@ -16,6 +16,7 @@
 //! a statement of its own that always runs, to a literal without a character
 //! the shell expands, and no other word of the text mentions it.
 use super::super::shell_variable::ordinary_shell_variable;
+use super::plain_steps::Steps;
 use regex::Regex;
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
@@ -37,6 +38,16 @@ pub(super) fn written_out(text: &str, home: Option<&str>) -> Option<String> {
     if text.len() > MAX_TEXT_BYTES || !text.contains('$') || sets_names_unseen(text) {
         return None;
     }
+    let written = read(text, home).filter(|reader| reader.changed)?.out;
+    // A value may itself name a builtin that sets others.
+    let again = read(&written, home)?;
+    let spelled = !again.steps.unspelled() && !sets_names_unseen(&written);
+    spelled.then_some(written)
+}
+
+/// The text read to its end, or `None` when a construct is not followed or a
+/// builtin may set a name the text does not spell.
+fn read<'a>(text: &'a str, home: Option<&'a str>) -> Option<Reader<'a>> {
     let mut reader = Reader {
         text,
         home,
@@ -49,9 +60,10 @@ pub(super) fn written_out(text: &str, home: Option<&str>) -> Option<String> {
         sure: true,
         heredocs: Vec::new(),
         changed: false,
+        steps: Steps::new(),
     };
     reader.read()?;
-    (reader.changed && !sets_names_unseen(&reader.out)).then_some(reader.out)
+    (!reader.steps.rebinds()).then_some(reader)
 }
 
 /// Whether a builtin that takes text or a file as commands may set any name.
@@ -87,6 +99,7 @@ struct Reader<'a> {
     /// Heredocs opened on this line: the delimiter and whether tabs go.
     heredocs: Vec<(String, bool)>,
     changed: bool,
+    steps: Steps,
 }
 
 impl<'a> Reader<'a> {
@@ -103,6 +116,7 @@ impl<'a> Reader<'a> {
         let mut double = false;
         while let Some(character) = self.rest().chars().next() {
             let size = character.len_utf8();
+            let (from, quoted) = (self.at, double);
             if self.starts && matches!(character, '\\' | '$' | '"' | '\'' | '(' | '{') {
                 self.certain = false;
             }
@@ -155,6 +169,8 @@ impl<'a> Reader<'a> {
                 _ if self.starts => self.first_word()?,
                 _ => self.copy(size),
             }
+            self.steps
+                .take(&self.text[from..self.at], quoted, self.starts);
         }
         (!double && self.depth == 0 && self.heredocs.is_empty()).then_some(())
     }
@@ -291,7 +307,11 @@ impl<'a> Reader<'a> {
                 self.copy(2);
             } else {
                 let close = rest.find('}')?;
-                if rest[2..close].contains(['$', '\'', '"', '\\', '{']) {
+                let inside = &rest[2..close];
+                // `${!N:=b}` and `${(P)N::=b}` set the name that `N` holds.
+                if inside.contains(['$', '\'', '"', '\\', '{'])
+                    || (inside.starts_with(['!', '(']) && inside.contains('='))
+                {
                     return None;
                 }
                 self.copy(close + 1);
