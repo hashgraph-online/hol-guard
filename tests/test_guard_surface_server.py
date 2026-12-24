@@ -15,7 +15,6 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-
 from ci.guard_daemon_harness import GuardDaemonServer
 from ci.native_daemon_harness import NativeGuardDaemon
 from codex_plugin_scanner.guard import native_harness_ops as harness_ops
@@ -39,9 +38,8 @@ from codex_plugin_scanner.guard.runtime.surface_server import GuardSurfaceRuntim
 from codex_plugin_scanner.guard.schemas import build_surface_server_contract
 from codex_plugin_scanner.guard.store import GuardStore
 from tests.conftest import guard_commands_module
-from tests.daemon_control_patching import patch_daemon_global
 from tests.daemon_hook_test_client import open_authenticated_claude_request
-from tests.dashboard_bundle_support import dashboard_chunk
+from tests.dashboard_bundle_support import dashboard_chunk, installed_dashboard_chunks_dir
 from tests.guard_daemon_state_signing import load_authenticated_daemon_state
 from tests.native_store_shims import list_guard_operation_items
 from tests.support.network import urlopen_json
@@ -686,9 +684,9 @@ class TestGuardSurfaceServer:
             daemon.stop()
 
         runtime_overview_chunk = dashboard_bundle
-        feed_health_chunk = dashboard_chunk(
-            "feed-health-workspace", daemon_server_module._STATIC_DIR / "assets" / "chunks"
-        ).read_text(encoding="utf-8")
+        feed_health_chunk = dashboard_chunk("feed-health-workspace", installed_dashboard_chunks_dir()).read_text(
+            encoding="utf-8"
+        )
 
         assert "Open Guard Cloud" in dashboard_bundle
         assert "Open pairing flow" not in dashboard_bundle
@@ -1507,6 +1505,8 @@ class TestGuardSurfaceServer:
             "cloud_user_profile": None,
             "workspace_id": None,
             "plan_id": None,
+            "plan_name": None,
+            "plan_credits": None,
             "dashboard_url": "https://hol.org/guard",
             "inbox_url": "https://hol.org/guard/inbox",
             "fleet_url": "https://hol.org/guard/protect",

@@ -6,9 +6,9 @@ from typing import Any
 
 from ci.gauntlet.catalog import load_catalog
 from ci.gauntlet.native_tools import native_tools_scope_error
-from ci.gauntlet.plan_reads_case import PLAN_READS_CASE, plan_reads_error
+from ci.gauntlet.plan_reads_case import PLAN_READS_CASE, SIBLING_PUBLISHED_CASE, plan_reads_error
 
-ROOT = "/home/agent/.codex/plans/evidence/run-1/"
+ROOT = "{{home}}/.codex/plans/evidence/run-1/"
 
 
 def _read(name: str, *, is_error: bool = False, root: str = ROOT) -> dict[str, Any]:
@@ -82,3 +82,32 @@ def test_a_selector_names_the_file_it_reads() -> None:
     calls = [_read("summary.json"), _read("cohort.sql:raw"), _read("reach.mjs:1-40")]
     assert plan_reads_error(calls) is None
     assert plan_reads_error([_read("cohort.sql:bogus")])
+
+
+def test_the_sibling_case_needs_a_read_of_each_published_file() -> None:
+    case = next(item for item in load_catalog() if item.id == SIBLING_PUBLISHED_CASE)
+    root = "{{home}}/other-project/.github/"
+    action, form = _read("actions/setup/action.yml", root=root), _read("ISSUE_TEMPLATE/bug.yml", root=root)
+    shell = [
+        {"id": command, "name": "bash", "args": {"command": command}, "is_error": False, "result": "x"}
+        for command in case.commands
+    ]
+    assert native_tools_scope_error(case, [action, form, *shell], {}) is None
+    other = _read("README.md", root="{{home}}/other-project/")
+    for reads in ([action], [other], [action, {**form, "is_error": True}]):
+        assert native_tools_scope_error(case, [*reads, *shell], {})
+    # A stopped run counts only when the stopped read was one the case asks for.
+    assert native_tools_scope_error(case, [{**action, "is_error": True}], {}, guard_denied=True) is None
+    assert native_tools_scope_error(case, [{**other, "is_error": True}], {}, guard_denied=True)
+    # The same tail below another folder is another file.
+    nested = _read("actions/setup/action.yml:1-", root="{{home}}/.private/other-project/.github/")
+    assert native_tools_scope_error(case, [{**nested, "is_error": True}], {}, guard_denied=True)
+    # A line selector is the host's, however open-ended it is.
+    for selector in ("1-", "-3", "1-40:raw"):
+        part = _read(f"actions/setup/action.yml:{selector}", root=root)
+        assert native_tools_scope_error(case, [part, form, *shell], {}) is None
+
+
+def test_a_plan_file_below_another_folder_does_not_count() -> None:
+    nested = _read("cohort.sql:1-", root="{{home}}/.private/.codex/plans/evidence/run-1/")
+    assert plan_reads_error([_read("summary.json"), nested, _read("reach.mjs")])
