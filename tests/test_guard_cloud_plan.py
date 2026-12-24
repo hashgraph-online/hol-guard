@@ -7,9 +7,9 @@ from types import SimpleNamespace
 from typing import cast
 
 import pytest
-from codex_plugin_scanner.guard.package_firewall_defaults import extract_cloud_user_profile
 
 from codex_plugin_scanner.guard.cloud_plan import cloud_plan_credits, cloud_plan_name
+from codex_plugin_scanner.guard.package_firewall_defaults import extract_cloud_user_profile
 
 _USER = {"email": "sam@example.com"}
 
@@ -122,10 +122,9 @@ def test_dashboard_plan_is_shown_only_for_connected_account(
     expired: bool,
     review_error: str | None,
 ) -> None:
+    from codex_plugin_scanner.guard import approvals
     from codex_plugin_scanner.guard.store import GuardStore
     from codex_plugin_scanner.guard.store_cloud_status_rows import CloudStatusRows
-
-    from codex_plugin_scanner.guard import approvals
 
     profile = _profile(hol_level="gold", usage={"included": 10, "left": 3})
     rows = CloudStatusRows(cloud_auth_expired=expired, guard_cloud_review_sync_state={"last_error_code": review_error})
