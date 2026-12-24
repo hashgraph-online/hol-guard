@@ -10,14 +10,37 @@ pub(super) fn sets(text: &str, name: &str) -> bool {
     text.match_indices(name).any(|(at, _)| {
         let (before, after) = (&text[..at], &text[at + name.len()..]);
         let in_name = |c: char| c.is_ascii_alphanumeric() || c == '_';
-        let open = |opens: &str, closes: &str| {
-            before.matches(opens).count() > before.matches(closes).count()
-        };
         !before.ends_with(in_name)
             && !after.starts_with(in_name)
-            && (open("[", "]") || open("${", "}"))
+            && (subscripted(before) || open(before, "[", ']') || open(before, "${", '}'))
             && (stores(after.trim_start()) || steps(before.trim_end()))
     })
+}
+
+/// Whether `before` opens an array subscript anywhere. Where that subscript
+/// ends depends on quotes this scan does not follow, as in `a["]"+(n=6)]`, so
+/// everything behind it is read as inside.
+fn subscripted(before: &str) -> bool {
+    before.match_indices('[').any(|(at, _)| {
+        before[..at]
+            .chars()
+            .next_back()
+            .is_some_and(|c| !c.is_whitespace() && !matches!(c, '.' | '[' | '"' | '\''))
+    })
+}
+
+/// Whether `opens` is still unclosed at the end of `before`. A `closes` with
+/// nothing open is a plain character and hides no later opening.
+fn open(before: &str, opens: &str, closes: char) -> bool {
+    let mut depth = 0_usize;
+    for (at, character) in before.char_indices() {
+        if before[at..].starts_with(opens) {
+            depth += 1;
+        } else if character == closes {
+            depth = depth.saturating_sub(1);
+        }
+    }
+    depth > 0
 }
 
 /// Whether an operator that stores into the name on its left comes first.
@@ -48,6 +71,11 @@ mod tests {
             "test -v a[--n]",
             "echo ${x:n=6}",
             "test -v 'a[b[0]+(n=6)]'",
+            // A closing bracket that is only a character closes nothing.
+            "test -v \"]\" -o -v a[n=6]",
+            "test -v ] -o -v a[n=6]",
+            "test -v a[\"]\"+(n=6)]",
+            "echo } ${x:n=6}",
         ] {
             assert!(sets(text, "n"), "{text}");
         }
