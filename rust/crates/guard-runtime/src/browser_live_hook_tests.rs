@@ -124,7 +124,7 @@ fn a_deferred_strip_observation_keeps_the_same_outcome() {
     ));
     assert!(matches!(
         decide("block", false).1,
-        Some(Observation::Listed(_))
+        Some(Observation::Blocked(_))
     ));
     assert!(decide("review", false).1.is_none());
     assert!(matches!(
@@ -134,7 +134,7 @@ fn a_deferred_strip_observation_keeps_the_same_outcome() {
     change(&home, "task", Change::Stop);
     let (verdict, observation) = decide("allow", true);
     assert_eq!(verdict.reason_code, control::STOPPED_REASON);
-    assert!(observation.is_none());
+    assert!(matches!(observation, Some(Observation::Refused(_))));
     let _ = std::fs::remove_dir_all(home);
 }
 

@@ -14,22 +14,33 @@ runs:
       shell: bash
       run: |
         python -m scripts.ci.native_cache_environment >> "$GITHUB_OUTPUT"
-        # Git already knows the content of every file, so this takes a second.
-        python -m scripts.ci.source_ids \
+        # Keep the physical input scope and digest for cache selection and output verification.
+        python -m scripts.ci.source_ids --snapshot "$RUNNER_TEMP/native-runtime-source.json" \
           'rust/**' \
           'integrations/cigar/**' \
           'contributions/**' \
           'contracts/**' \
           'spec/**' \
           'src/codex_plugin_scanner/guard/contracts/**' \
+          'src/codex_plugin_scanner/guard/schemas/**' \
           '.cargo/**' \
           '.github/actions/setup-rust/action.yml' \
           '.github/actions/ci-job-macos-native-runtime/action.yml' \
+          '.github/actions/fast-native-runtime/action.yml' \
+          'scripts/ci/fast_native_runtime.py' \
+          'scripts/ci/darwin_cross.py' \
+          'scripts/ci/zig-requirements.txt' \
           'scripts/ci/native_cache_environment.py' \
           'scripts/refresh_extension_artifacts.py' \
           'scripts/ci/source_ids.py' >> "$GITHUB_OUTPUT"
+    - name: Verify native source identity before cache restore
+      shell: bash
+      env:
+        SOURCE_DIGEST: ${{ steps.runtime-platform.outputs.sources }}
+      run: python -m scripts.ci.source_ids --verify-snapshot "$RUNNER_TEMP/native-runtime-source.json" --expected-digest "$SOURCE_DIGEST"
     - name: Restore the exact macOS native runtime
       id: runtime-cache
+      if: steps.runtime-platform.outputs.sources-reusable == 'true'
       uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
       with:
         path: rust/target/release/hol-guard-runtime
@@ -42,13 +53,18 @@ runs:
       uses: ./.github/actions/fast-native-runtime
       with:
         darwin: "true"
+        source-snapshot: ${{ runner.temp }}/native-runtime-source.json
+        source-digest: ${{ steps.runtime-platform.outputs.sources }}
     # The macOS job that tests the runtime links it first.
     - name: Pack what a Mac links
       if: steps.runtime-cache.outputs.cache-hit != 'true' && env.HOL_GUARD_CI_FAST_NATIVE == 'true'
       shell: bash
       run: |
-        zstd -q -T0 -3 --rm rust/target/release/*.bundle
-        ls -l rust/target/release/*.bundle.zst
+        test ! -e rust/target/release/hol-guard-runtime
+        for program in hol-guard-runtime download-mark-tests; do
+          zstd -q -T0 -3 --rm "rust/target/release/$program.bundle"
+        done
+        ls -l rust/target/release/hol-guard-runtime.bundle.zst rust/target/release/download-mark-tests.bundle.zst
     - uses: ./.github/actions/setup-rust
       if: steps.runtime-cache.outputs.cache-hit != 'true' && env.HOL_GUARD_CI_FAST_NATIVE != 'true'
     - name: Install content-addressed compiler cache
@@ -80,6 +96,12 @@ runs:
           echo "SCCACHE_IGNORE_SERVER_IO_ERROR=1"
           echo "SCCACHE_IDLE_TIMEOUT=0"
         } >> "$GITHUB_ENV"
+    - name: Verify native source identity before optimized build
+      if: steps.runtime-cache.outputs.cache-hit != 'true' && env.HOL_GUARD_CI_FAST_NATIVE != 'true'
+      shell: bash
+      env:
+        SOURCE_DIGEST: ${{ steps.runtime-platform.outputs.sources }}
+      run: python -m scripts.ci.source_ids --verify-snapshot "$RUNNER_TEMP/native-runtime-source.json" --expected-digest "$SOURCE_DIGEST"
     - name: Build the macOS native runtime
       if: steps.runtime-cache.outputs.cache-hit != 'true' && env.HOL_GUARD_CI_FAST_NATIVE != 'true'
       shell: bash
@@ -90,8 +112,13 @@ runs:
       if: steps.runtime-cache.outputs.cache-hit != 'true' && env.HOL_GUARD_CI_FAST_NATIVE != 'true'
       shell: bash
       run: cargo test --manifest-path rust/Cargo.toml --locked --release -p guard-browser-relay --lib download_mark
+    - name: Verify native source identity before cache save and artifact upload
+      shell: bash
+      env:
+        SOURCE_DIGEST: ${{ steps.runtime-platform.outputs.sources }}
+      run: python -m scripts.ci.source_ids --verify-snapshot "$RUNNER_TEMP/native-runtime-source.json" --expected-digest "$SOURCE_DIGEST"
     - name: Save the macOS native runtime cache
-      if: steps.runtime-cache.outputs.cache-hit != 'true' && env.HOL_GUARD_CI_FAST_NATIVE != 'true' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
+      if: steps.runtime-platform.outputs.sources-reusable == 'true' && steps.runtime-cache.outputs.cache-hit != 'true' && env.HOL_GUARD_CI_FAST_NATIVE != 'true' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
       uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
       with:
         path: rust/target/release/hol-guard-runtime
@@ -103,7 +130,8 @@ runs:
         # Either the finished program or the parts that a Mac links.
         path: |
           rust/target/release/hol-guard-runtime
-          rust/target/release/*.bundle.zst
+          rust/target/release/hol-guard-runtime.bundle.zst
+          rust/target/release/download-mark-tests.bundle.zst
         compression-level: 1
         if-no-files-found: error
         retention-days: 1

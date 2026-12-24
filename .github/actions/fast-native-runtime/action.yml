@@ -13,11 +13,20 @@ inputs:
   save-state:
     description: Set to true only in main's warm workflow, which builds the state and saves it.
     default: "false"
+  from-nothing:
+    description: Set to true to build without the state that main saved before.
+    default: "false"
   package-version:
     description: Version the runtime reports; empty keeps the crate version.
     default: ""
   build-sha:
     description: Commit the runtime reports; empty leaves it unset.
+    default: ""
+  source-snapshot:
+    description: Exact source scope identity retained by the platform caller.
+    default: ""
+  source-digest:
+    description: Original exact cache source digest.
     default: ""
 runs:
   using: composite
@@ -43,12 +52,13 @@ runs:
           echo "directory=$directory"
         } >> "$GITHUB_OUTPUT"
         "$python" scripts/refresh_extension_artifacts.py --trust-only
-    # The compiler checks what it reuses, so older state is safe. Main builds its
-    # state from nothing, so files for removed dependencies never pile up.
+    # The compiler checks what it reuses, so older state is safe. Main starts from
+    # its last state too, and now and then from nothing, so files for removed
+    # dependencies do not pile up.
     # The macOS runtime is not for the machine that compiles it, so Cargo keeps the
     # build tools in a second directory with a state of its own.
     - name: Restore main's compiler state
-      if: inputs.save-state != 'true'
+      if: inputs.from-nothing != 'true'
       uses: ./.github/actions/restore-compiler-state
       with:
         family: ${{ steps.tools.outputs.family }}
@@ -70,6 +80,14 @@ runs:
         "$PYTHON" -m pip install --quiet --disable-pip-version-check --no-deps --only-binary :all: \
           --require-hashes -r scripts/ci/zig-requirements.txt --target "$RUNNER_TEMP/zig"
         echo "HOL_GUARD_CI_ZIG=$RUNNER_TEMP/zig/ziglang/zig" >> "$GITHUB_ENV"
+    - name: Verify native source identity after final trust and toolchain staging
+      if: inputs.source-snapshot != ''
+      shell: bash
+      env:
+        SOURCE_SNAPSHOT: ${{ inputs.source-snapshot }}
+        SOURCE_DIGEST: ${{ inputs.source-digest }}
+        PYTHON: ${{ steps.tools.outputs.python }}
+      run: '"$PYTHON" -m scripts.ci.source_ids --verify-snapshot "$SOURCE_SNAPSHOT" --expected-digest "$SOURCE_DIGEST"'
     - name: Build from the saved compiler state
       shell: bash
       env:

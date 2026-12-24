@@ -334,9 +334,9 @@ fn project_text(raw: &str, context: super::super::PathContext<'_>) -> Option<Red
     // `gh api ... | base64 -d > /tmp/a.json`. See `final_pipeline_write`.
     let pipe_write = chain
         && bounded_writes
-        && temporary_writes
         && !beyond_pipeline
-        && super::super::chain_temporary::final_pipeline_write(&model);
+        && (super::super::chain_temporary::github_pipeline_write(&model)
+            || (temporary_writes && super::super::chain_temporary::final_pipeline_write(&model)));
     scratch_writes &= targets.iter().all(|target| {
         crate::pretool::curl_reads::output_targets::scratch_output_target(target, context)
     });

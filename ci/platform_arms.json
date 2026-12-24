@@ -419,6 +419,14 @@
    "body": "61f7b6200982"
   },
   {
+   "verdict": "posix-primitive",
+   "note": "Windows has no execute bit: Git for Windows starts the first `true.exe` or `true` it finds on the path, which is the file the trusted-location check already judged. The Unix arm adds the bit Git tests there.",
+   "file": "rust/crates/guard-command/src/pretool/git_merge_driver.rs",
+   "item": "fn executable(_program: &Path) -> bool",
+   "cfg": "not(unix)",
+   "body": "e8566b8be068"
+  },
+  {
    "file": "rust/crates/guard-command/src/pretool/git_probe_repository.rs",
    "item": "fn executable(metadata: &std::fs::Metadata) -> bool",
    "verdict": "posix-primitive",
@@ -2801,6 +2809,14 @@
    "item": "fn stop_group(_: &LostGroup) -> bool",
    "cfg": "not(unix)",
    "body": "37f3e711dcb0"
+  },
+  {
+   "verdict": "posix-primitive",
+   "note": "A process session is a Unix primitive, and the caller sends one only off Windows. There the launcher's Job Object ends its members when the launcher exits. The arm confirms nothing, so a caller holding an unknown survivor keeps refusing further launches, and a daemon child that stays that way is replaced (tests/test_hook_launch_refusals.py).",
+   "file": "rust/crates/guard-runtime/src/hook_launch_sessions.rs",
+   "item": "pub(crate) fn stop_session(_: LostSession) -> bool",
+   "cfg": "not(unix)",
+   "body": "eac09f74c5a2"
   },
   {
    "file": "rust/crates/guard-runtime/src/hook_process_spawn.rs",

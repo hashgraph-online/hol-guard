@@ -4,6 +4,7 @@ from pathlib import Path
 
 import yaml
 
+from scripts.ci.compiler_state_refresh import REFRESH
 from tests.support.ci_workflow import load_ci_workflow
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -35,7 +36,9 @@ def test_warmer_runs_only_on_relevant_main_pushes_and_has_its_own_queue() -> Non
         "artifact_download.py",
         "compiler_state.py",
         "source_ids.py",
+        "source_dates.py",
         "darwin_cross.py",
+        "early_catalog_check.py",
         "zig-requirements.txt",
         "rust_test_state.py",
         "rust_test_selection.py",
@@ -53,9 +56,14 @@ def test_every_relevant_push_to_main_saves_compiler_state_for_pull_requests() ->
     saver = yaml.safe_load(SAVER.read_text())
     assert set(saver[True]) == {"push"}
     assert saver[True]["push"]["branches"] == ["main"]
-    assert saver["permissions"] == {"contents": "read"}
+    # Each build starts from the last saved state, which it reads as an artifact.
+    assert saver["permissions"] == {"contents": "read", "actions": "read"}
     warm = yaml.safe_load((ROOT / ".github/workflows/native-ci-cache-warm.yml").read_text())
-    assert saver["env"] == warm["env"]
+    # A rerun starts over, so a state that breaks the build cannot keep breaking it.
+    start_over = "${{ github.run_attempt != '1' }}"
+    assert saver["env"] == {**warm["env"], REFRESH: "true", "HOL_GUARD_CI_STATE_FROM_NOTHING": start_over}
+    # Only main's own builds refresh a state; a pull request never makes one.
+    assert REFRESH not in str(load_ci_workflow())
     for source in ("rust/**", "contributions/**", "contracts/**", "spec/**", "tests/fixtures/**"):
         assert source in saver[True]["push"]["paths"]
     # A slow build must not hold back the next state of a quick one, and a build
@@ -63,28 +71,44 @@ def test_every_relevant_push_to_main_saves_compiler_state_for_pull_requests() ->
     assert "concurrency" not in saver
     keys = {
         "pull-request-state": "build",
+        "pull-request-lint-state": None,
         "pull-request-rust-test-state": "partition",
         "pull-request-windows-test-state": "suite",
     }
     assert set(saver["jobs"]) == set(keys)
     for name, key in keys.items():
         job = saver["jobs"][name]
-        assert list(job["strategy"]["matrix"]) == [key]
+        assert list(job.get("strategy", {}).get("matrix", {})) == ([key] if key else [])
         assert job["concurrency"] == {
-            "group": f"{name}-${{{{ github.ref }}}}-${{{{ matrix.{key} }}}}",
+            "group": f"{name}-${{{{ github.ref }}}}" + (f"-${{{{ matrix.{key} }}}}" if key else ""),
             "cancel-in-progress": False,
         }
         assert "needs" not in job and "secrets" not in job and "if" not in job
-        assert not any("if" in step for step in job["steps"])
+        conditions = [(step["if"], step["uses"]) for step in job["steps"] if "if" in step]
+        restore = ("env.HOL_GUARD_CI_STATE_FROM_NOTHING != 'true'", "./.github/actions/restore-compiler-state")
+        assert conditions == ([] if name == "pull-request-state" else [restore])
     job = saver["jobs"]["pull-request-state"]
     # The machines are the ones that ordinary pull requests build on.
     assert set(job["strategy"]["matrix"]["build"]) == {"linux", "windows", "macos"}
     assert job["runs-on"] == "${{ matrix.build == 'windows' && 'windows-latest' || 'ubuntu-24.04' }}"
     state = next(step for step in job["steps"] if step.get("uses") == "./.github/actions/fast-native-runtime")
     assert state["with"]["save-state"] == "true"
+    assert state["with"]["from-nothing"] == "${{ env.HOL_GUARD_CI_STATE_FROM_NOTHING }}"
     assert state["with"]["evaluators"] == "${{ matrix.build == 'linux' }}"
     assert state["with"]["darwin"] == "${{ matrix.build == 'macos' }}"
     assert "save-state" not in str(load_ci_workflow())
+
+
+def test_each_saved_state_starts_from_the_same_build_s_last_state() -> None:
+    jobs = yaml.safe_load(SAVER.read_text())["jobs"]
+    for name in ("pull-request-lint-state", "pull-request-rust-test-state", "pull-request-windows-test-state"):
+        steps = jobs[name]["steps"]
+        uses = [step.get("uses", "") for step in steps]
+        restore = uses.index("./.github/actions/restore-compiler-state")
+        save = uses.index("./.github/actions/save-compiler-state")
+        assert steps[restore]["with"] == steps[save]["with"]
+        # Nothing may compile before the state is in place.
+        assert restore < save and not any("run" in step for step in steps[:restore])
 
 
 def test_warmer_and_ci_share_builds_profiles_and_per_commit_deduplication() -> None:

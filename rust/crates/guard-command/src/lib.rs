@@ -45,6 +45,7 @@ pub mod browser_driver_compile;
 pub mod browser_driver_enablement;
 pub mod browser_driver_match;
 pub mod browser_driver_observe;
+mod browser_element_target;
 pub mod browser_first_party_drivers;
 pub mod browser_guard_origin;
 pub mod browser_hook_mcp;
@@ -709,6 +710,7 @@ mod harness_profile_decision_tests;
 pub mod harness_profile_set;
 #[path = "adapters/hook/hook_adapter_redact.rs"]
 mod hook_adapter_redact;
+pub use hook_adapter_redact::redacted_tool_input;
 #[path = "adapters/hook/hook_adapter_secret_path.rs"]
 mod hook_adapter_secret_path;
 #[cfg(all(test, unix))]

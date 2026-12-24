@@ -100,6 +100,7 @@ def test_every_original_windows_selection_still_runs() -> None:
             (integration, ("box_layer_paths", "--nocapture")),
             (("-p", "guard-runtime-windows-process", "--lib"), ("restricted_output_launch", "--nocapture")),
             (("-p", "guard-runtime-windows-process", "--lib"), ("private_desktop", "--nocapture")),
+            (("-p", "guard-runtime-windows-process", "--lib"), ("created_directory",)),
             (("-p", "guard-undo-journal", "--lib"), ("write_ahead", "--nocapture")),
             (("-p", "guard-contained-process", "--lib"), ("box_layer", "withheld_left", "--nocapture")),
             (("-p", "guard-browser-relay", "--lib"), ()),

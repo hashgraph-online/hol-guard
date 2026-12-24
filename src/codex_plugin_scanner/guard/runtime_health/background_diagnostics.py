@@ -36,25 +36,43 @@ _UNPRINTABLE = re.compile(r"[^\x20-\x7e]")
 _lock = threading.Lock()
 _sink: BackgroundSink | None = None
 _notice_sink: BackgroundSink | None = None
+_finish: Callable[[], object] | None = None
 
 
-def install_sink(sink: BackgroundSink, *, notice: BackgroundSink | None = None) -> None:
-    """Route later background failures to ``sink`` and expected states to ``notice``."""
+def install_sink(
+    sink: BackgroundSink, *, notice: BackgroundSink | None = None, finish: Callable[[], object] | None = None
+) -> None:
+    """Route later background failures to ``sink`` and expected states to ``notice``.
 
-    global _sink, _notice_sink
+    ``finish`` writes out what a queueing sink still holds, within a bound.
+    """
+
+    global _sink, _notice_sink, _finish
     with _lock:
         _sink = sink
         _notice_sink = notice
+        _finish = finish
 
 
 def release_sink(sink: BackgroundSink) -> None:
     """Stop routing to ``sink`` and its notice sink; a newer daemon's are left alone."""
 
-    global _sink, _notice_sink
+    global _sink, _notice_sink, _finish
     with _lock:
         if _sink == sink:
             _sink = None
             _notice_sink = None
+            _finish = None
+
+
+def finish_background_events() -> None:
+    """Write out queued records before a process ends without an ordinary exit."""
+
+    with _lock:
+        finish = _finish
+    if finish is not None:
+        with suppress(Exception):
+            _ = finish()
 
 
 def record_background_event(event: str, detail: str) -> bool:
@@ -113,6 +131,7 @@ def failure_detail(error: BaseException) -> str:
 __all__ = [
     "BackgroundSink",
     "failure_detail",
+    "finish_background_events",
     "install_sink",
     "record_background_event",
     "record_background_notice",

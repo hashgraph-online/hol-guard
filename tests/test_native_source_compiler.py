@@ -286,6 +286,52 @@ def test_packaged_compact_validation_requires_matching_compilation_proof(
     assert build["validation_base"] == {"untrusted": "kit context"}
 
 
+@pytest.mark.parametrize(
+    ("base", "mismatch"),
+    [
+        ({"base": "packaged"}, None),
+        ({"base": "packaged"}, "program"),
+        ({"base": "packaged"}, "implementation"),
+        ({"base": "packaged"}, "base"),
+        ({}, "program"),
+        ({}, "implementation"),
+    ],
+)
+def test_fixture_run_shares_its_compile_answer_without_compiling_twice(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, base: dict[str, object], mismatch: str | None
+) -> None:
+    _packaged_compiler(tmp_path, monkeypatch)
+    answer = {
+        "program": {"program_digest": "e" * 64 if mismatch == "program" else "d" * 64},
+        "implementation_digest": "e" * 64 if mismatch == "implementation" else "c" * 64,
+        "base_program_digest": "e" * 64 if mismatch == "base" else "b" * 64,
+    }
+    calls: list[tuple[str, dict[str, object]]] = []
+
+    def respond(arguments: list[str], payload: bytes, *, timeout: float) -> tuple[int, bytes, bytes]:
+        calls.append((arguments[1], json.loads(payload)))
+        result = answer if arguments[1] == "compile" else {"ok": True, "program_digest": "d" * 64}
+        return 0, json.dumps(result).encode(), b""
+
+    monkeypatch.setattr(compiler, "_run_bounded", respond)
+    request = {"build": base, "cases": []}
+    compiled: dict[str, object] = {}
+    if mismatch is None:
+        assert compiler.run_source_compiler("test", request, compiled=compiled)["ok"] is True
+        assert compiled == answer
+    else:
+        with pytest.raises(compiler.NativeSourceCompilerError, match="identit"):
+            compiler.run_source_compiler("test", request, compiled=compiled)
+    # The source is admitted before its fixtures run, and only once.
+    assert [operation for operation, _ in calls] == ["compile", "test"]
+    assert calls[0][1] == calls[1][1]["build"]
+
+
+def test_compile_answer_is_refused_outside_the_fixture_run() -> None:
+    with pytest.raises(compiler.NativeSourceCompilerError, match="only available from the test"):
+        compiler.run_source_compiler("validate", {}, compiled={})
+
+
 def test_subprocess_output_and_timeout_are_bounded(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     noisy = tmp_path / "guard-command-source"
     noisy.write_text("#!/usr/bin/env python3\nimport sys\nsys.stdout.write('x' * 1025)\n", encoding="utf-8")

@@ -111,11 +111,16 @@ SUITES: dict[str, tuple[Target, ...]] = {
                 ("box_layer_paths", "--nocapture"),
             ),
         ),
-        # Restricted test launch budget and pipe merge; private desktop probe.
+        # Restricted test launch budget and pipe merge, private desktop probe, and
+        # first use of a new private directory by several callers at once.
         Target(
             "guard-runtime-windows-process",
             ("-p", "guard-runtime-windows-process", "--lib"),
-            (("restricted_output_launch", "--nocapture"), ("private_desktop", "--nocapture")),
+            (
+                ("restricted_output_launch", "--nocapture"),
+                ("private_desktop", "--nocapture"),
+                ("created_directory",),
+            ),
         ),
         # Box layer: undo record, copy-back and restore.
         Target("guard-undo-journal", ("-p", "guard-undo-journal", "--lib"), (("write_ahead", "--nocapture"),)),

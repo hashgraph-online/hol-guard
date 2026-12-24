@@ -4,6 +4,8 @@ use super::packs::objects::{read_blob, ObjectRef, ObjectWriter};
 use super::*;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use std::io::{BufRead, Read, Write};
+#[path = "native_command_source_authoring_read_ahead.rs"]
+mod read_ahead;
 #[path = "native_command_source_authoring_transport.rs"]
 mod transport;
 
@@ -15,6 +17,8 @@ pub(crate) struct Exchange<R, W> {
     source: Option<String>,
     byte_limit: usize,
     fetched: BTreeMap<String, Vec<u8>>,
+    /// Objects read ahead of the traversal, each handed over once.
+    ahead: BTreeMap<String, Vec<u8>>,
 }
 impl<R: BufRead, W: Write> Exchange<R, W> {
     pub(crate) fn installed(input: R, output: W, source: String, byte_limit: usize) -> Self {
@@ -26,6 +30,7 @@ impl<R: BufRead, W: Write> Exchange<R, W> {
             source: Some(source),
             byte_limit,
             fetched: BTreeMap::new(),
+            ahead: BTreeMap::new(),
         }
     }
     pub(crate) fn bind_installed(&mut self, source: String, byte_limit: usize) {
@@ -73,6 +78,12 @@ impl<R: BufRead, W: Write> Exchange<R, W> {
             {
                 return Ok(bytes.clone());
             }
+        }
+        if let Some(bytes) = reference["sha256"]
+            .as_str()
+            .and_then(|sha| self.ahead.remove(sha))
+        {
+            return Ok(bytes);
         }
         self.event(&serde_json::json!({"kind":"fetch", "reference":reference}))?;
         #[derive(Deserialize)]
@@ -316,6 +327,7 @@ pub fn authoring_context() -> Result<Value, &'static str> {
         source: None,
         byte_limit: 512 * 1024 * 1024,
         fetched: BTreeMap::new(),
+        ahead: BTreeMap::new(),
     };
     let input = io.line()?;
     let context = input["source_context"]
@@ -327,6 +339,9 @@ pub fn authoring_context() -> Result<Value, &'static str> {
             .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
     {
         return Err("authoring_source_context_invalid");
+    }
+    if input["mode"] == "installed" && input["read_ahead"] == true {
+        io.read_ahead(&input["transport"])?;
     }
     let (catalog, manifests) = transport::inventory(&input, &mut io)?;
     // Check every global interface before selecting any policy payload.
@@ -414,6 +429,7 @@ pub fn authoring_index() -> Result<Value, &'static str> {
         source: None,
         byte_limit: 512 * 1024 * 1024,
         fetched: BTreeMap::new(),
+        ahead: BTreeMap::new(),
     };
     let header = io.line()?;
     let count = header["count"]

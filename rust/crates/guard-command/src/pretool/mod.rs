@@ -95,7 +95,8 @@ mod glob_brace_alternatives;
 mod nested_project;
 mod nested_spelling;
 mod readonly_sink_shape;
-#[cfg(target_os = "linux")]
+// Retain the package-link detection characterization without granting authority.
+#[cfg(all(test, target_os = "linux"))]
 mod shared_packages;
 #[cfg(target_os = "linux")]
 mod venv_links;
@@ -216,6 +217,7 @@ pub(crate) mod git_grep;
 pub(crate) mod git_hash_object;
 mod git_init_chain;
 pub(crate) mod git_init_target;
+mod git_merge_driver;
 pub(crate) mod git_merge_file_read;
 pub(crate) mod git_merge_tree_read;
 mod git_message_text;
@@ -306,6 +308,7 @@ mod process_stops;
 mod property_list_reads;
 mod pytest_contained;
 mod shell_limits;
+pub(crate) use shell_limits::private_mask;
 mod sqlite_dot_reads;
 mod sqlite_reads;
 mod status_facts;

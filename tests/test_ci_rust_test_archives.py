@@ -141,10 +141,20 @@ def test_workspace_composite_preserves_every_existing_step_and_shell():
                 assert step.pop("shell") == "bash -e {0}"
             else:
                 assert "shell" not in step
+        # The source-cache guard is the one reviewed change to this recipe.
+        # Require the entire new condition before restoring its prior form
+        # for the full historical recipe pin below. No other step or shell
+        # can be changed by this normalization.
+        restore = named(steps, "Restore main's compiler state for this check")
+        before_target = "steps.runtime-archive.outputs.cache-hit != 'true' && github.event_name == 'pull_request' && "
+        release_head = "!startsWith(github.head_ref, 'release-please--')"
+        assert restore["if"] == before_target + "github.base_ref == 'main' && " + release_head
+        restore["if"] = before_target + release_head
+        assert restore["with"].pop("dependency-cache") == "true"
         # Exact matrix recipe, after input substitution.
         # A real change to the test recipe must update this reviewed contract.
         assert hashlib.sha256(json.dumps(steps, sort_keys=True).encode()).hexdigest() == (
-            "9b7213845e6d58e9f1b8b3850a3773a21c86fdf3c0a074b3d82a4fc355c658ab"
+            "d7ece3e2bc45653681c73ee0ab55f51e81e7b8ce970f6042b5390ee2828c678e"
         )
 
 

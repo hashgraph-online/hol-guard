@@ -6,7 +6,8 @@
 
 #[cfg(unix)]
 use super::workspace_admissible;
-use super::Call;
+use super::{parse, Call};
+use crate::CanonicalCommandV1;
 use serde_json::Value;
 use std::borrow::Cow;
 use std::cell::RefCell;
@@ -109,6 +110,19 @@ pub(super) fn issued_text<'a>(call: &Call<'a>) -> Option<Cow<'a, str>> {
     text.map(Cow::Borrowed)
 }
 
+/// Starts early the search a launch from this call's folder will run.
+#[cfg(unix)]
+pub(super) fn prime_session(call: &Call<'_>) {
+    if !crate::contained_entry::enabled(call.context.guard_home.map(Path::new), call.harness) {
+        return;
+    }
+    let (home, cwd) = (call.context.home_dir.map(Path::new), call.context.cwd);
+    if let Some(workspace) = cwd.and_then(|cwd| workspace_admissible(Path::new(cwd), home)) {
+        let guard_home = call.context.guard_home.map(Path::new);
+        crate::contained_box_fit::prime_session(guard_home, &workspace, home);
+    }
+}
+
 /// The folder the launch of this call roots its box in: `workspace`, or the
 /// repository beside it that the command enters. `None` when that folder
 /// cannot be told or may not hold a box, which keeps the review.
@@ -154,5 +168,113 @@ pub(super) fn launch_cwd<'a>(root: &'a Path, cwd: &'a str) -> Option<&'a str> {
         Some(cwd)
     } else {
         root.to_str()
+    }
+}
+
+/// `text` after a first `cd` that enters `folder`, the folder the box starts
+/// it in. That step moves nothing, so what follows does what it would do
+/// alone. `None` when the folder is spelled another way, and when the rest
+/// could tell that a step came before it: `cd -`, `~-`, `$OLDPWD` and `$_`.
+pub(in crate::pretool) fn without_entering<'a>(
+    text: &'a str,
+    folder: &Path,
+    home: Option<&Path>,
+) -> Option<&'a str> {
+    let (target, next) =
+        super::super::super::contained_wrapper_plan::leading_cd(text, home?.to_str()?)?;
+    // After a link, `..` is not the folder above the one that was reached.
+    if target != folder || std::fs::canonicalize(&target).ok()? != folder {
+        return None;
+    }
+    let rest = ["&&", ";", "\n"]
+        .iter()
+        .find_map(|operator| next.strip_prefix(operator))?
+        .trim_start();
+    let bare = rest.replace(['"', '\'', '\\', '{'], "");
+    let words: Vec<&str> = bare.split_whitespace().collect();
+    let looks_back = ["OLDPWD", "~-", "$_"]
+        .iter()
+        .any(|word| bare.contains(word))
+        || words
+            .windows(2)
+            .any(|pair| pair[0].ends_with("cd") && pair[1].starts_with('-'));
+    (!rest.is_empty() && !looks_back).then_some(rest)
+}
+
+/// The call without a first `cd` into the folder its box starts in.
+pub(super) struct Entered {
+    model: CanonicalCommandV1,
+    text: String,
+    _written: WrittenView,
+}
+
+impl Entered {
+    pub(super) fn call<'a>(&'a self, call: &Call<'a>) -> Call<'a> {
+        Call {
+            model: Some(&self.model),
+            command_text: call.command_text.and(Some(&self.text)),
+            ..*call
+        }
+    }
+}
+
+pub(super) fn entered(call: &Call<'_>, folder: &Path) -> Option<Entered> {
+    let home = call.context.home_dir.map(Path::new);
+    let peel = |text: &str| without_entering(text, folder, home).map(str::to_owned);
+    let text = match call.command_text {
+        Some(text) => peel(text)?,
+        None => peel(&issued_text(call)?)?,
+    };
+    Some(Entered {
+        model: parse(&text)?,
+        text,
+        _written: judge_written_as(peel)?,
+    })
+}
+
+#[cfg(test)]
+#[cfg(unix)]
+mod tests {
+    use super::without_entering;
+
+    #[test]
+    fn only_a_plain_step_into_the_folder_the_box_starts_in_is_left_out() {
+        let made = tempfile::tempdir().expect("folder");
+        let home = std::fs::canonicalize(made.path()).expect("home");
+        let project = home.join("project");
+        std::fs::create_dir_all(project.join("src")).expect("project");
+        std::os::unix::fs::symlink(&project, home.join("linked")).expect("link");
+        let at = project.display();
+        let rest = |text: &str| without_entering(text, &project, Some(&home)).map(str::to_owned);
+
+        for text in [
+            format!("cd {at} && make"),
+            format!("cd {at}; make"),
+            format!("cd {at}\nmake"),
+            format!("cd \"{at}\" && make"),
+            "cd ~/project && make".to_owned(),
+        ] {
+            assert_eq!(rest(&text).as_deref(), Some("make"), "{text}");
+        }
+        for text in [
+            format!("cd {at}"),
+            format!("cd {at} || make"),
+            format!("cd {at} | make"),
+            format!("cd {at} & make"),
+            format!("cd {at}/src && make"),
+            format!("cd {at}/src/.. && make"),
+            format!("cd {}/linked && make", home.display()),
+            format!("cd {}/missing\nmake", home.display()),
+            "cd project && make".to_owned(),
+            format!("cd {at} > made.txt && make"),
+            format!("cd {at} && cd - && make"),
+            format!("cd {at} && \\cd '-' && make"),
+            format!("cd {at} && ls \"$OLDPWD\""),
+            format!("cd {at} && ls ~-"),
+            format!("cd {at} && ls ${{_}}"),
+            format!("X=1 cd {at} && make"),
+        ] {
+            assert_eq!(rest(&text), None, "{text}");
+        }
     }
 }

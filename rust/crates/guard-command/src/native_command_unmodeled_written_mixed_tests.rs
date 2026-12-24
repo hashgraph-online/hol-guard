@@ -311,7 +311,7 @@ fn a_script_nobody_can_name_keeps_the_block_of_a_rewrite() {
         format!("cp other.py {dir}/old.py\n{old}python3 {dir}/old.py"),
         format!("{old}cp other.py {dir}/old.py\npython3 {dir}/old.py"),
         // Where the shell stands by then is not known.
-        "cd scratch\ncat > old.py <<'PY'\nprint(1)\nPY\npython3 old.py".to_owned(),
+        "cd $W\ncat > old.py <<'PY'\nprint(1)\nPY\npython3 old.py".to_owned(),
         format!("cd ~/app\n{}python3 old.py", project.written("old.py")),
         format!("{old}cd \"$HOME/app\"; python3 old.py"),
         // The operand of the `cd` can write the file itself.
