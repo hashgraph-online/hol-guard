@@ -54,7 +54,8 @@ mod script;
 mod statements;
 use script::runs_a_named_script;
 pub(super) use script::{
-    copied_files, expansions_are_arguments, hands_to_a_named_program, substitution_bodies,
+    copied_files, expansions_are_arguments, hands_to_a_named_program,
+    only_other_programs_take_words, substitution_bodies,
 };
 
 use super::{find_exec_programs, is_assignment, named_words, INTERPRETERS, SHELL_PREFIXES};

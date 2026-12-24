@@ -6,6 +6,7 @@ from pathlib import Path
 
 import yaml
 
+from tests.native_gate_shard import SHARD_LISTING
 from tests.support.ci_workflow import expand_ci_job_actions
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -92,11 +93,12 @@ def test_native_replay_shards_are_complete_and_required() -> None:
     # A SHARD_COUNT that disagrees with the matrix silently drops gate cases
     # or runs them twice, and the gate reports green either way.
     assert replay["env"]["SHARD_COUNT"] == len(shards)
-    assert "set -o pipefail" in replay["run"]
-    assert "pytest --collect-only -q" in replay["run"]
-    assert "sort gate-nodes.txt | awk" in replay["run"]
-    assert "(NR - 1) % n == i" in replay["run"]
-    assert "test -s gate-shard.txt" in replay["run"]
+    # tests/test_ci_native_gate_shard.py proves that the plugin's shards are
+    # disjoint and complete. Without the plugin no listing would exist.
+    assert "--select-in-pytest" in replay["run"]
+    assert "-p tests.native_gate_shard " in replay["run"]
+    assert '"${gates[@]}"' in replay["run"]
+    assert f"test -s {SHARD_LISTING}" in replay["run"]
     assert "-n 4 --dist load --max-worker-restart 0" in replay["run"]
     assert "-p tests.native_gate_failure_reporter" in replay["run"]
     for gate_file in (

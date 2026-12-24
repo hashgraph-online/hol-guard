@@ -372,3 +372,56 @@ fn a_glob_directory_replaced_mid_proof_proves_nothing() {
         "a directory swapped into agent state stays proven"
     );
 }
+
+/// The proof of a plain recursive `grep` resolves every operand and the
+/// folders around it before it asks for a walk. Repeated for each reading,
+/// that alone took a busy host past the hook's decision budget, although the
+/// walks behind it were remembered.
+#[test]
+fn a_submission_proves_each_grep_segment_once() {
+    let root = tempfile::Builder::new()
+        .prefix("guard-repeat-grep-proof")
+        .tempdir()
+        .expect("temp root");
+    let home = std::fs::canonicalize(root.path()).expect("canonical home");
+    let worktree = home.join("projects").join("feature");
+    for (path, body) in [
+        ("src/index.ts", "export const ready = true;\n"),
+        ("docs/notes.md", "# notes\n"),
+    ] {
+        let file = worktree.join(path);
+        std::fs::create_dir_all(file.parent().expect("parent")).expect("directory");
+        std::fs::write(file, body).expect("fixture file");
+    }
+    let command = format!(
+        "grep -rn \"read_workspace_record\" \"{}\" 2>/dev/null | head -8",
+        worktree.display()
+    );
+    take_walks();
+    let result = crate::pretool::evaluate_pre_tool_envelope_with_context(
+        "zcode",
+        "PreToolUse",
+        &serde_json::json!({
+            "tool_name": "shell",
+            "tool_input": {"command": command},
+            "cwd": worktree.to_str().expect("cwd text"),
+        }),
+        None,
+        None,
+        home.to_str(),
+        worktree.to_str(),
+    );
+    assert_eq!(
+        (result.minimum_action.as_str(), result.reason_code.as_str()),
+        ("allow", "native_exact_safe_command")
+    );
+    let proofs: Vec<_> = take_walks()
+        .into_iter()
+        .filter(|walk| walk.starts_with("proof grep-proof"))
+        .collect();
+    let mut distinct = proofs.clone();
+    distinct.sort();
+    distinct.dedup();
+    assert!(!proofs.is_empty(), "the search was not proven");
+    assert_eq!(proofs.len(), distinct.len(), "{proofs:?}");
+}

@@ -32,7 +32,7 @@ runs:
       if: inputs.save-state != 'true'
       uses: ./.github/actions/restore-compiler-state
       with:
-        family: ${{ inputs.evaluators == 'true' && 'evaluators' || 'runtime' }}
+        family: ${{ inputs.evaluators == 'true' && 'evaluators-v2' || 'runtime' }}
         directory: rust/target/release
     - name: Install pinned Rust toolchain
       shell: bash
@@ -56,5 +56,5 @@ runs:
       if: inputs.save-state == 'true'
       uses: ./.github/actions/save-compiler-state
       with:
-        family: ${{ inputs.evaluators == 'true' && 'evaluators' || 'runtime' }}
+        family: ${{ inputs.evaluators == 'true' && 'evaluators-v2' || 'runtime' }}
         directory: rust/target/release

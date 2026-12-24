@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.ci.fast_native_runtime import build_command
+from scripts.ci.fast_native_runtime import build_command, build_environment
 from tests.support.ci_workflow import composite_action_steps, load_ci_workflow
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -37,8 +37,8 @@ def test_only_ordinary_pull_requests_skip_optimization() -> None:
 
 def test_the_shared_linux_runtime_is_always_optimized() -> None:
     # Latency and size tests and the gates' time limits run against this build,
-    # so it keeps main's optimization flags. An ordinary pull request may only
-    # start from the compiler state that main saved.
+    # so it keeps main's optimization level. An ordinary pull request may start
+    # from the compiler state that main saved and split the code into more units.
     actions = (ROOT / ".github" / "actions").glob("*/action.yml")
     readers = {path.parent.name for path in actions if FLAG in path.read_text(encoding="utf-8")}
     assert readers == {
@@ -57,6 +57,21 @@ def test_the_shared_linux_runtime_is_always_optimized() -> None:
         "hol-guard-runtime",
         "guard-command-source",
     ]
+    changed = build_environment({}, evaluators=True)
+    assert changed == {
+        **build_environment({}),
+        "CARGO_PROFILE_RELEASE_CODEGEN_UNITS": "256",
+        "CARGO_PROFILE_RELEASE_LTO": "off",
+    }
+    assert not any("OPT_LEVEL" in name or "opt-level" in value for name, value in changed.items())
+
+
+def test_main_saves_the_state_that_pull_requests_restore() -> None:
+    family = "== 'ubuntu-24.04' && 'evaluators-v2' || 'runtime' }}"
+    warm = (ROOT / ".github/workflows/native-ci-cache-warm.yml").read_text(encoding="utf-8")
+    action = (ROOT / ".github/actions/fast-native-runtime/action.yml").read_text(encoding="utf-8")
+    assert warm.count(family) == 1
+    assert action.count(family.replace("'ubuntu-24.04'", "'true'")) == 2
 
 
 @pytest.mark.parametrize(
