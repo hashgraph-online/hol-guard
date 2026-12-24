@@ -28,9 +28,8 @@ runs:
         "$python" scripts/refresh_extension_artifacts.py --trust-only
     # The compiler checks what it reuses, so older state is safe. Main builds its
     # state from nothing, so files for removed dependencies never pile up.
-    # macOS builds from nothing. There the compiler loses its own open session
-    # when a large state takes long to load, and the download, the failed build
-    # and the second one took twice as long as a build without saved state.
+    # macOS builds from nothing. There the compiler can lose its own open session
+    # when a large state takes long to load.
     - name: Restore main's compiler state
       if: inputs.save-state != 'true' && runner.os != 'macOS'
       uses: ./.github/actions/restore-compiler-state
@@ -42,13 +41,14 @@ runs:
       run: |
         rustup toolchain install 1.89.0 --profile minimal
         rustup default 1.89.0
+        if [ "$RUNNER_OS" = macOS ]; then rustup target add aarch64-apple-darwin; fi
     - name: Build from the saved compiler state
       shell: bash
       env:
         PACKAGE_VERSION: ${{ inputs.package-version }}
         BUILD_SHA: ${{ inputs.build-sha }}
         PYTHON: ${{ steps.tools.outputs.python }}
-        BUILD_OPTIONS: ${{ inputs.evaluators == 'true' && '--evaluators' || '' }}
+        BUILD_OPTIONS: ${{ inputs.evaluators == 'true' && '--evaluators' || runner.os == 'macOS' && '--target aarch64-apple-darwin' || '' }}
       run: |
         if [ -n "$PACKAGE_VERSION" ]; then export HOL_GUARD_PACKAGE_VERSION="$PACKAGE_VERSION"; fi
         if [ -n "$BUILD_SHA" ]; then export HOL_GUARD_BUILD_SHA="$BUILD_SHA"; fi

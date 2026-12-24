@@ -14,6 +14,7 @@ on:
       - 'scripts/refresh_extension_artifacts.py'
       - 'scripts/ci/native_cache_environment.py'
       - 'scripts/ci/fast_native_runtime.py'
+      - 'scripts/ci/artifact_download.py'
       - 'scripts/ci/compiler_state.py'
       - 'scripts/ci/rust_test_state.py'
       - 'scripts/ci/rust_test_selection.py'
@@ -62,6 +63,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/ci-job-native-command-build
+        with:
+          prepare-directory: "false"
 
   macos:
     runs-on: macos-latest
@@ -110,9 +113,9 @@ jobs:
         with:
           suite: ${{ matrix.suite }}
 
-  # These three jobs save the compiler state that ordinary pull requests build
-  # from. macOS has none, because building without it is faster there. Each state is made from nothing, so files for removed code never pile
-  # up, and is made again only when main's newest one is three hours old.
+  # The jobs below save the compiler state that ordinary pull requests build
+  # from. macOS has none. Each state is made from nothing, so files for removed
+  # code never pile up, and is made again only when main's newest one is three hours old.
   pull-request-state:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 40

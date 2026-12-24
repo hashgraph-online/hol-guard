@@ -10,6 +10,10 @@ evaluators keep the optimization level, because the gates review real commands
 against the hook's time limit. They are compiled in more, smaller units without
 optimizing across them, so a change recompiles only the units it touches.
 
+macOS builds the Apple silicon runtime on an Intel machine, because the hosted
+Apple silicon ones have less memory than the largest crate needs. It has no saved
+state: the build is short without it.
+
 Nothing here builds a shipped file. Main, the release pull request and every
 release build use the ordinary release profile.
 """
@@ -18,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import shutil
 import subprocess
 import sys
 from collections.abc import Mapping, Sequence
@@ -30,13 +35,17 @@ from scripts.ci.compiler_state import remove_state
 
 LARGE_CRATES = ("guard-command", "hol-guard-runtime")
 MANIFEST = "rust/Cargo.toml"
-RELEASE = Path("rust/target/release")
+TARGET_DIRECTORY = Path("rust/target")
+RELEASE = TARGET_DIRECTORY / "release"
+RUNTIME = "hol-guard-runtime"
 LOST_SESSION = "failed to create dependency graph"
 
 
-def build_command(evaluators: bool = False) -> list[str]:
+def build_command(evaluators: bool = False, target: str = "") -> list[str]:
     command = ["cargo", "build", "--manifest-path", MANIFEST, "--locked", "--release"]
     command += ["-p", "hol-guard-runtime", "--bin", "hol-guard-runtime", "--timings"]
+    if target:
+        command += ["--target", target]
     if evaluators:
         return [*command, "-p", "guard-command", "--bin", "guard-command-source"]
     for crate in LARGE_CRATES:
@@ -44,11 +53,11 @@ def build_command(evaluators: bool = False) -> list[str]:
     return command
 
 
-def build_environment(base: Mapping[str, str], evaluators: bool = False) -> dict[str, str]:
-    """Turn on incremental, multi-threaded compilation for this build alone."""
+def build_environment(base: Mapping[str, str], evaluators: bool = False, target: str = "") -> dict[str, str]:
+    """Turn on multi-threaded compilation, and incremental where state is saved."""
     environment = dict(base)
     environment.pop("RUSTC_WRAPPER", None)
-    environment.update(CARGO_INCREMENTAL="1", RUSTC_BOOTSTRAP="1", RUSTFLAGS="-Z threads=4")
+    environment.update(CARGO_INCREMENTAL="0" if target else "1", RUSTC_BOOTSTRAP="1", RUSTFLAGS="-Z threads=4")
     if evaluators:
         environment.update(CARGO_PROFILE_RELEASE_CODEGEN_UNITS="256", CARGO_PROFILE_RELEASE_LTO="off")
     return environment
@@ -107,23 +116,28 @@ def build_from_state(
     return run(command, root, environment, stdout)
 
 
-def build(root: Path, environment: Mapping[str, str], evaluators: bool = False) -> int:
+def build(root: Path, environment: Mapping[str, str], evaluators: bool = False, target: str = "") -> int:
     """Build with the fast settings, or with the compiler's stable ones if those fail."""
-    command = build_command(evaluators)
-    outcome = build_from_state(command, root, build_environment(environment, evaluators))
-    if outcome.code == 0 or outcome.rejected:
-        return outcome.code
-    print("::warning::The fast build failed; building again without saved state.", flush=True)
-    remove_state(root / RELEASE)
-    return run(command, root, environment).code
+    command = build_command(evaluators, target)
+    outcome = build_from_state(command, root, build_environment(environment, evaluators, target))
+    if outcome.code != 0 and not outcome.rejected:
+        print("::warning::The fast build failed; building again without saved state.", flush=True)
+        remove_state(root / RELEASE)
+        outcome = run(command, root, environment)
+    if outcome.code == 0 and target:
+        # Callers expect the program where a build for the host leaves it.
+        (root / RELEASE).mkdir(parents=True, exist_ok=True)
+        shutil.copy2(root / TARGET_DIRECTORY / target / "release" / RUNTIME, root / RELEASE / RUNTIME)
+    return outcome.code
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=("build",))
     parser.add_argument("--evaluators", action="store_true", help="build both optimized Linux evaluators")
+    parser.add_argument("--target", default="", help="compile the runtime for this platform instead of the host")
     arguments = parser.parse_args(argv)
-    return build(Path.cwd(), os.environ, arguments.evaluators)
+    return build(Path.cwd(), os.environ, arguments.evaluators, arguments.target)
 
 
 if __name__ == "__main__":

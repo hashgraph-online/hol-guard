@@ -13,7 +13,6 @@ runs:
       id: runtime-platform
       shell: bash
       run: |
-        echo "image=${ImageOS:?}" >> "$GITHUB_OUTPUT"
         python -m scripts.ci.native_cache_environment >> "$GITHUB_OUTPUT"
     - name: Restore the exact macOS native runtime
       id: runtime-cache
@@ -21,7 +20,9 @@ runs:
       with:
         path: rust/target/release/hol-guard-runtime
         # Hash before dependency restoration; do not accept partial-key matches.
-        key: macos-hol-guard-runtime-v2-${{ runner.arch }}-${{ steps.runtime-platform.outputs.image }}-${{ steps.runtime-platform.outputs.compiler-env }}-lto-${{ env.CARGO_PROFILE_RELEASE_LTO }}-cgu-${{ env.CARGO_PROFILE_RELEASE_CODEGEN_UNITS }}-${{ hashFiles('rust/**', 'integrations/cigar/**', 'contributions/**', 'contracts/**', 'spec/**', 'src/codex_plugin_scanner/guard/contracts/**', '.cargo/**', '.github/actions/setup-rust/action.yml', '.github/actions/ci-job-macos-native-runtime/action.yml', 'scripts/ci/native_cache_environment.py', 'scripts/refresh_extension_artifacts.py') }}
+        # Main saves this Apple silicon program from an Apple silicon machine, and
+        # ordinary pull requests read it on an Intel one, so name neither machine.
+        key: macos-hol-guard-runtime-v3-arm64-${{ steps.runtime-platform.outputs.compiler-env }}-lto-${{ env.CARGO_PROFILE_RELEASE_LTO }}-cgu-${{ env.CARGO_PROFILE_RELEASE_CODEGEN_UNITS }}-${{ hashFiles('rust/**', 'integrations/cigar/**', 'contributions/**', 'contracts/**', 'spec/**', 'src/codex_plugin_scanner/guard/contracts/**', '.cargo/**', '.github/actions/setup-rust/action.yml', '.github/actions/ci-job-macos-native-runtime/action.yml', 'scripts/ci/native_cache_environment.py', 'scripts/refresh_extension_artifacts.py') }}
     - name: Build an unoptimized runtime for an ordinary pull request
       if: steps.runtime-cache.outputs.cache-hit != 'true' && env.HOL_GUARD_CI_FAST_NATIVE == 'true'
       uses: ./.github/actions/fast-native-runtime

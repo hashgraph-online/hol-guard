@@ -31,6 +31,7 @@ def test_warmer_runs_only_on_relevant_main_pushes_and_has_its_own_queue() -> Non
     assert ".github/workflows/ci.yml" in paths
     for script in (
         "fast_native_runtime.py",
+        "artifact_download.py",
         "compiler_state.py",
         "rust_test_state.py",
         "rust_test_selection.py",
@@ -72,7 +73,12 @@ def test_warmer_and_ci_share_builds_profiles_and_per_commit_deduplication() -> N
         ("windows", "windows-native-runtime", "ci-job-windows-native-runtime"),
     ):
         job, required = warm["jobs"][platform], raw_ci["jobs"][producer]
-        assert job["runs-on"] == required["runs-on"]
+        if platform == "macos":
+            # Ordinary pull requests build on a larger Intel machine; main does not.
+            assert job["runs-on"] == "macos-latest"
+            assert required["runs-on"].endswith("&& 'macos-15-intel' || 'macos-latest' }}")
+        else:
+            assert job["runs-on"] == required["runs-on"]
         assert job["timeout-minutes"] == required["timeout-minutes"]
         assert job["concurrency"] == {
             "group": f"native-ci-build-${{{{ github.sha }}}}-{platform}",

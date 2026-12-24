@@ -53,8 +53,7 @@ def test_macos_runtime_cache_requires_all_inputs_and_trusted_main_can_save() -> 
     assert "scripts.ci.native_cache_environment" in platform["run"]
     assert "restore-keys" not in restore["with"]
     for token in (
-        "runner.arch",
-        "steps.runtime-platform.outputs.image",
+        "macos-hol-guard-runtime-v3-arm64-",
         "steps.runtime-platform.outputs.compiler-env",
         "env.CARGO_PROFILE_RELEASE_LTO",
         "env.CARGO_PROFILE_RELEASE_CODEGEN_UNITS",

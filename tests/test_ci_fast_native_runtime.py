@@ -50,6 +50,27 @@ def test_the_fast_settings_apply_to_the_build_alone() -> None:
     assert base == {"PATH": "/bin", "RUSTC_WRAPPER": "sccache"}
 
 
+def test_the_apple_silicon_runtime_lands_where_a_host_build_leaves_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = "aarch64-apple-darwin"
+    built = tmp_path / "rust/target" / target / "release/hol-guard-runtime"
+    built.parent.mkdir(parents=True)
+    built.write_bytes(b"program")
+    calls = _record(monkeypatch, [fast.Outcome(101), fast.Outcome(0)])
+    assert fast.build(tmp_path, {}, target=target) == 0
+    assert (tmp_path / fast.RELEASE / "hol-guard-runtime").read_bytes() == b"program"
+    # The ordinary build that follows a failed one compiles for the same target.
+    assert all(command[command.index("--target") + 1] == target for command, _ in calls)
+    assert calls[0][1]["CARGO_INCREMENTAL"] == "0"
+
+
+def test_a_failed_target_build_publishes_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _record(monkeypatch, [fast.Outcome(101, rejected=True)])
+    assert fast.build(tmp_path, {}, target="aarch64-apple-darwin") == 101
+    assert not (tmp_path / fast.RELEASE).exists()
+
+
 def test_a_failed_fast_build_starts_over_without_the_saved_state(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

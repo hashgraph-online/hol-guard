@@ -383,19 +383,23 @@ def test_installed_windows_discovery_shards_cover_each_fixture_once():
     shards = runpy.run_path(str(verifier))["DISCOVERY_SHARDS"]
     jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))["jobs"]
     job = jobs["windows-installed-discovery"]
-    assert [*shards, "mcp-retirement", "state-retirement"] == job["strategy"]["matrix"]["discovery-shard"]
+    lanes = ("mcp-retirement", "state-retirement-current", "state-retirement-prior")
+    assert [*shards, *lanes] == job["strategy"]["matrix"]["discovery-shard"]
     steps = {step.get("name"): step for step in job["steps"]}
     discovery = steps["Check installed Windows discovery and replay"]
     retirement = steps["Prove installed Windows current and prior stable MCP relays"]
-    lanes = ("mcp-retirement", "state-retirement")
     assert discovery["if"] == " && ".join(f"matrix.discovery-shard != '{lane}'" for lane in lanes)
     install = steps["Install the current and prior stable Windows packages"]
     assert install["if"] == " || ".join(f"matrix.discovery-shard == '{lane}'" for lane in lanes)
     assert install["run"].count("uv pip install --python") == 2
-    # Both lanes use the packages, and every retirement proof runs in one lane.
-    proofs = [step["if"] for name, step in steps.items() if (name or "").startswith("Prove installed Windows")]
-    assert proofs.count(f"matrix.discovery-shard == '{lanes[0]}'") == 1
-    assert proofs.count(f"matrix.discovery-shard == '{lanes[1]}'") == len(proofs) - 1 == 12
+    # Every lane uses the packages, and every retirement proof runs in one lane.
+    proofs = {name: step["if"] for name, step in steps.items() if (name or "").startswith("Prove installed Windows")}
+    assert len(proofs) == 13
+    for name, condition in proofs.items():
+        lane = lanes[0] if "MCP relays" in name else lanes[2] if "prior stable" in name else lanes[1]
+        assert condition == f"matrix.discovery-shard == '{lane}'", name
+    assert [*proofs.values()].count(f"matrix.discovery-shard == '{lanes[1]}'") == 6
+    assert [*proofs.values()].count(f"matrix.discovery-shard == '{lanes[2]}'") == 6
     assert retirement["if"] == "matrix.discovery-shard == 'mcp-retirement'"
     assert "continue-on-error" not in retirement
     assert "test_installed_mcp_relay_uses_real_native_decisions" in retirement["run"]

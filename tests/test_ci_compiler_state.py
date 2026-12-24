@@ -247,5 +247,6 @@ def test_later_steps_learn_how_the_tests_were_built(
 def test_the_ci_scripts_start_without_the_repository_on_the_path() -> None:
     import subprocess
 
-    for script in ("compiler_state.py", "rust_test_state.py", "fast_native_runtime.py", "windows_native_tests.py"):
+    scripts = ("compiler_state.py", "rust_test_state.py", "fast_native_runtime.py", "windows_native_tests.py")
+    for script in (*scripts, "artifact_download.py"):
         subprocess.run([sys.executable, str(ROOT / "scripts/ci" / script), "--help"], check=True, capture_output=True)

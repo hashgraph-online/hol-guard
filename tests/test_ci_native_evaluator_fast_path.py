@@ -38,15 +38,17 @@ def test_native_evaluator_produces_verified_artifacts_before_python_gates() -> N
     # Public catalogs must be regenerated from the staged trust bindings before
     # they are uploaded. All consumers must receive the same verified artifacts.
     assert sum(step.get("uses") == "./.github/actions/setup-ci-python" for step in producer) == 1
-    generation = names.index("Prepare current public directory before pytest collection")
-    uploaded = names.index("Upload matching native command projections")
-    assert names.index("Verify generated native command catalogs before pytest fan-out") < generation < uploaded
-    generated = producer[generation]["run"]
-    assert "prepare_extension_directory.py" in generated
-    assert generated.splitlines() == [
-        "uv run --no-sync python scripts/prepare_extension_directory.py "
-        "--compiler rust/target/release/guard-command-source --write-and-check"
-    ]
+    verified = names.index("Verify generated native command catalogs before pytest fan-out")
+    python = next(i for i, step in enumerate(producer) if step.get("uses") == "./.github/actions/setup-ci-python")
+    assert python < verified < names.index("Upload matching native command projections")
+    assert producer[verified]["env"]["PREPARE_DIRECTORY"] == "true"
+    # The catalog check also writes and checks the directory, from one inventory.
+    prepared, plain = (
+        producer[verified]["run"].split('if [[ "$PREPARE_DIRECTORY" == "true" ]]; then', 1)[1].split("else")
+    )
+    assert "HOL_GUARD_NATIVE=force" in prepared
+    assert 'verify_native_command_program.py "${arguments[@]}" --prepare-directory' in prepared
+    assert "--prepare-directory" not in plain
 
     # Native contract checks and replay cases do not delay the artifact producer.
     assert not any("uv run --no-sync pytest" in step.get("run", "") for step in producer)
