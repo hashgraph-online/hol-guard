@@ -34,6 +34,7 @@ from .runtime.extension_control_contract import (
 from .runtime.extension_trust import trust_class_for
 
 if TYPE_CHECKING:
+    from .native_runtime import NativeRuntimeStatus
     from .runtime.command_extensions import CommandSafetyExtensionRegistry
 
 EXTENSION_CONTROL_FEATURE: Final = "extension-control-v1"
@@ -248,6 +249,7 @@ def _ask(
     parse: Callable[[dict[str, Any]], Any],
     *,
     operation: ResidentOperation = _OPERATION,
+    selected_status: NativeRuntimeStatus | None = None,
 ) -> Any:
     """Ask the resident; ``parse`` runs inside payload validation so a bad payload counts against its health."""
 
@@ -256,7 +258,8 @@ def _ask(
     def validate(payload: dict[str, Any]) -> None:
         parsed.append(parse(payload))
 
-    _decide(
+    decide = _decide if selected_status is None else functools.partial(_decide, selected_status=selected_status)
+    decide(
         query,
         guard_home,
         fields,

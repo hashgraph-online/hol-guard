@@ -31,8 +31,8 @@ from ..native_extension_control import (
     mutation_bounds,
     request_digest,
     request_json,
-    validate_mutation,
 )
+from ..native_extension_control_mutation_prepare import prepare_or_legacy_mutation
 from ..runtime import command_inspection
 from ..runtime.command_extensions import CommandSafetyExtensionRegistry
 from ..runtime.extension_control_authority import (
@@ -700,24 +700,19 @@ class ExtensionControlApiService:
             idempotency_key = required_request_string(payload, "idempotency_key")
             nonce = required_request_string(payload, "nonce")
             layers = layers_from_json(json.dumps(raw_layers, separators=(",", ":")))
-            verdict = validate_mutation(
+            mutation = prepare_or_legacy_mutation(
                 registry,
                 overlay,
                 catalog_digest=self._registry.catalog_digest,
                 requested_catalog_digest=catalog_digest,
                 current_layers=self._runtime.current().layers,
                 layers=layers,
-                guard_home=self._store.guard_home,
-            )
-            if verdict.refusal is not None:
-                raise _refusal(verdict.refusal)
-            mutation = ExtensionControlMutation(
                 previous_revision=previous_revision,
-                catalog_digest=catalog_digest,
-                layers=verdict.layers,
                 actor_id=actor_id,
                 idempotency_key=idempotency_key,
                 nonce=nonce,
+                refusal_error=_refusal,
+                guard_home=self._store.guard_home,
             )
         except ExtensionControlApiError:
             raise
@@ -743,7 +738,12 @@ class ExtensionControlApiService:
         persisted_signed_layers = tuple(
             layer for layer in raw_authority.layers if layer.kind is ControlLayerKind.SIGNED_CLOUD
         )
-        return replace(mutation, layers=(*local_layers, *persisted_signed_layers))
+        final_layers = (*local_layers, *persisted_signed_layers)
+        # The resident already bound the digest to these exact layers. Only
+        # a changed authority composition needs a fresh digest before proof.
+        if final_layers == mutation.layers:
+            return mutation
+        return replace(mutation, layers=final_layers)
 
     def _effective_layers_for_local_mutation(
         self,

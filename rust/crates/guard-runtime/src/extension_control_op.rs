@@ -33,6 +33,7 @@ use crate::package_authority_op::request_digest_with_limit;
 /// Most scenarios and items one request resolves, bounding both the work and
 /// the reply, which the transport caps at 2 MiB.
 const MAX_SCENARIOS: usize = 64;
+pub(crate) const MUTATION_PREPARE_FEATURE: &str = "extension-control-mutation-prepare-v1";
 const MAX_ITEMS: usize = 4_096;
 /// The request asks for more work than one reply may cost.
 pub(crate) const TOO_MANY_ITEMS: &str = "native_extension_control_too_many_items";
@@ -208,6 +209,9 @@ fn decide(request: &ExtensionControlRequestV1) -> Result<ExtensionControlPayload
             current_layers,
             layers,
         ),
+        ExtensionControlQueryV1::MutationPrepare { .. } => {
+            crate::extension_control_mutation_prepare::prepare(&request.query)
+        }
         ExtensionControlQueryV1::MutabilityValidate {
             registry,
             current_layers,

@@ -17,6 +17,21 @@ on:
       - 'rust/crates/guard-runtime/src/mcp_relay*.rs'
       - 'src/codex_plugin_scanner/guard/cli/commands_mcp_relay_launch.py'
       - 'tests/test_installed_mcp_retirement.py'
+      - 'tests/test_installed_extension_control_prepare.py'
+      - 'tests/test_native_extension_control_mutation_prepare.py'
+      - 'src/codex_plugin_scanner/guard/native_extension_control_mutation_prepare.py'
+      - 'src/codex_plugin_scanner/guard/extension_controls/extension_control_api.py'
+      - 'rust/crates/guard-runtime/src/extension_control_mutation_prepare*.rs'
+      - 'rust/crates/guard-runtime/src/extension_control_op.rs'
+      - 'rust/crates/guard-runtime/src/extension_control_mutation_op.rs'
+      - 'rust/crates/guard-runtime/src/extension_control_proof.rs'
+      - 'src/codex_plugin_scanner/guard/native_extension_control.py'
+      - 'src/codex_plugin_scanner/guard/native_daemon_route.py'
+      - 'src/codex_plugin_scanner/guard/native_resident_decision.py'
+      - 'src/codex_plugin_scanner/guard/native_runtime_request_scope.py'
+      - 'tests/test_native_daemon_route.py'
+      - 'src/codex_plugin_scanner/guard/runtime/extension_control_proof.py'
+      - 'rust/crates/guard-contracts/src/extension_control.rs'
       - 'tests/test_installed_daemon_handler_retirement.py'
       - 'tests/native_daemon_handler_scenarios.py'
       - 'tests/test_native_daemon_handler.py'
@@ -253,6 +268,10 @@ jobs:
           HOL_GUARD_MCP_RUNTIME_KIND=previous HOL_GUARD_NATIVE_BINARY="$previous_runtime" "$installed" -m pytest -q tests/test_installed_policy_projection.py --tb=short
           HOL_GUARD_NATIVE=force HOL_GUARD_MCP_RUNTIME_KIND=previous HOL_GUARD_NATIVE_BINARY="$previous_runtime" "$installed" -m pytest -q tests/test_installed_policy_trust_bundle_pages.py --tb=short
           HOL_GUARD_MCP_RUNTIME_KIND=previous HOL_GUARD_NATIVE_BINARY="$previous_runtime" "$installed" -m pytest -q tests/test_installed_policy_claim_binding.py --tb=short
+          HOL_GUARD_NATIVE=force HOL_GUARD_MCP_RUNTIME_KIND=current HOL_GUARD_NATIVE_BINARY="$current_runtime" \
+            "$installed" -m pytest -q tests/test_installed_extension_control_prepare.py --tb=short
+          HOL_GUARD_NATIVE=force HOL_GUARD_MCP_RUNTIME_KIND=previous HOL_GUARD_NATIVE_BINARY="$previous_runtime" \
+            "$installed" -m pytest -q tests/test_installed_extension_control_prepare.py --tb=short
           export HOL_GUARD_HISTORY_INSTALLED_WHEEL="${wheels[0]}"
           export HOL_GUARD_NATIVE=force
           HOL_GUARD_HISTORY_RUNTIME_KIND=current HOL_GUARD_NATIVE_BINARY="$current_runtime" \

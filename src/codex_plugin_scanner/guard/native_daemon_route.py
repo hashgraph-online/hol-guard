@@ -19,6 +19,8 @@ from typing import Any
 
 from .native_execution import _resident_request
 from .native_resident_decision import ResidentOperation, resident_decide, shape_fields
+from .native_runtime import NativeRuntimeStatus, _scoped_manifest_still_valid
+from .native_runtime_request_scope import _status_binary_unchanged
 
 DAEMON_ROUTE_FEATURE = "daemon-route-v1"
 _TIMEOUT_SECONDS = 2.0
@@ -66,6 +68,7 @@ def _decide(
     max_request_bytes: int | None = None,
     slots: threading.BoundedSemaphore | None = None,
     request_budget_after_preflight: bool = False,
+    selected_status: NativeRuntimeStatus | None = None,
 ) -> dict[str, Any]:
     """Ask the resident and return its payload once it is bound and strictly shaped.
 
@@ -100,11 +103,22 @@ def _decide(
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 return None
+            if selected_status is not None:
+                if not _status_binary_unchanged(selected_status) or not _scoped_manifest_still_valid(selected_status):
+                    # The selected binary or bundled manifest changed while
+                    # the request was being prepared. Refuse, never reselect.
+                    return None
+                # Freshness checks share the existing request deadline.
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return None
             return _resident_request(timeout_seconds=min(timeout_seconds, remaining), **size_cap, **kwargs)
         finally:
             ask_slots.release()
 
-    return resident_decide(operation, bounded_request, query, guard_home, check)
+    if selected_status is None:
+        return resident_decide(operation, bounded_request, query, guard_home, check)
+    return resident_decide(operation, bounded_request, query, guard_home, check, selected_status=selected_status)
 
 
 __all__ = [

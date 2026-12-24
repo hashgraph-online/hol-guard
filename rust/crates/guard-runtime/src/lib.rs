@@ -610,6 +610,7 @@ mod exact_cloud_review;
 mod extension_allow_hint_op;
 mod extension_control_authority_op;
 mod extension_control_mutation_op;
+mod extension_control_mutation_prepare;
 mod extension_control_op;
 mod extension_control_prepared_op;
 mod extension_control_preview_op;
