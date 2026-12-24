@@ -1,3 +1,4 @@
+//! Native one-shot helper feature flags, in the original advertised order.
 /// Feature flags for the one-shot `--stdin` helper commands that replaced
 /// Python modules, advertised right after the resident operations.
 pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
@@ -243,6 +244,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     crate::scanner_release_scans::FEATURE,
     crate::scanner_runtime_comparison::FEATURE,
     crate::scanner_score_dimensions::FEATURE,
+    crate::runtime_cli::plugin_release_evidence::FEATURE,
     crate::policy_examples_op::FEATURE,
     crate::dependency_declarations::FEATURE,
     "native-business-source-current-fence-v2",

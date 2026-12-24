@@ -255,9 +255,17 @@ fn a_payload_reference_needs_version_one_a_path_and_a_digest() {
     );
 }
 
+fn rejection(parameter: &str, reason: &str) -> Rejection {
+    Rejection {
+        parameter: parameter.to_owned(),
+        reason: reason.to_owned(),
+    }
+}
+
 #[test]
 fn a_refused_working_directory_that_does_not_exist_is_answered_at_once() {
     let root = tempfile::tempdir().expect("temporary directory");
+    let shell = object(json!({"tool_name": "Bash"}));
     let present = root.path().to_string_lossy().into_owned();
     let mistyped = root.path().join("projects-gfull-s171").join("pluggy");
     let mistyped = mistyped.to_string_lossy().into_owned();
@@ -268,6 +276,7 @@ fn a_refused_working_directory_that_does_not_exist_is_answered_at_once() {
 
     let reason = missing_workdir(
         "PreToolUse",
+        &shell,
         &outside,
         &[Some(&mistyped), Some(&present), None],
     )
@@ -275,52 +284,135 @@ fn a_refused_working_directory_that_does_not_exist_is_answered_at_once() {
     assert!(reason.contains("working directory does not exist"));
     assert!(reason.contains(&mistyped));
     // The payload `cwd` is the one refused when no workdir was named.
-    assert!(missing_workdir("PreToolUse", &outside, &[None, Some(&mistyped), None]).is_some());
+    assert!(missing_workdir(
+        "PreToolUse",
+        &shell,
+        &outside,
+        &[None, Some(&mistyped), None]
+    )
+    .is_some());
 }
 
 #[test]
 fn a_refused_working_directory_that_exists_still_goes_to_review() {
     let root = tempfile::tempdir().expect("temporary directory");
+    let shell = object(json!({"tool_name": "Bash"}));
     let present = root.path().to_string_lossy().into_owned();
     let missing = root.path().join("absent").to_string_lossy().into_owned();
-    let rejection = |parameter: &str, reason: &str| Rejection {
-        parameter: parameter.to_owned(),
-        reason: reason.to_owned(),
-    };
     let outside = rejection("workspace", "unexpected_root");
 
     assert_eq!(
         missing_workdir(
             "PreToolUse",
+            &shell,
             &outside,
             &[Some(&present), Some(&missing), None]
         ),
         None
     );
     assert_eq!(
-        missing_workdir("PreToolUse", &outside, &[None, Some("relative/dir"), None]),
+        missing_workdir(
+            "PreToolUse",
+            &shell,
+            &outside,
+            &[None, Some("relative/dir"), None]
+        ),
         None
     );
     assert_eq!(
-        missing_workdir("PreToolUse", &outside, &[None, None, None]),
+        missing_workdir("PreToolUse", &shell, &outside, &[None, None, None]),
         None
     );
     assert_eq!(
-        missing_workdir("UserPromptSubmit", &outside, &[Some(&missing), None, None]),
+        missing_workdir(
+            "UserPromptSubmit",
+            &shell,
+            &outside,
+            &[Some(&missing), None, None]
+        ),
         None
     );
     assert_eq!(
-        missing_workdir("PostToolUse", &outside, &[Some(&missing), None, None]),
+        missing_workdir(
+            "PostToolUse",
+            &shell,
+            &outside,
+            &[Some(&missing), None, None]
+        ),
         None
     );
     let home = rejection("home", "unexpected_root");
     assert_eq!(
-        missing_workdir("PreToolUse", &home, &[Some(&missing), None, None]),
+        missing_workdir("PreToolUse", &shell, &home, &[Some(&missing), None, None]),
         None
     );
     let unresolvable = rejection("workspace", "invalid_action_workdir");
     assert_eq!(
-        missing_workdir("PreToolUse", &unresolvable, &[Some(&missing), None, None]),
+        missing_workdir(
+            "PreToolUse",
+            &shell,
+            &unresolvable,
+            &[Some(&missing), None, None]
+        ),
         None
     );
+}
+
+#[test]
+fn a_call_that_starts_no_command_needs_no_working_directory() {
+    let root = tempfile::tempdir().expect("temporary directory");
+    let missing = root.path().join("absent").to_string_lossy().into_owned();
+    let outside = rejection("workspace", "unexpected_root");
+    let refused = |payload: Value| {
+        missing_workdir(
+            "PreToolUse",
+            &object(payload),
+            &outside,
+            &[None, Some(&missing), None],
+        )
+        .is_some()
+    };
+    for name in ["Read", "Write", "Glob", "mcp__folders__change_directory"] {
+        assert!(!refused(json!({"tool_name": name})), "{name}");
+    }
+    for name in [
+        "Bash",
+        "bash",
+        "shell",
+        "exec",
+        "exec_command",
+        "functions.exec_command",
+    ] {
+        assert!(refused(json!({"tool_name": name})), "{name}");
+    }
+    assert!(refused(json!({"toolName": "Bash"})));
+    assert!(refused(json!({"tool_name": " ", "toolName": "Bash"})));
+    assert!(!refused(json!({"tool_name": " ", "toolName": "Read"})));
+    assert!(refused(json!({"tool_input": {"command": "pwd"}})));
+}
+
+#[test]
+fn an_app_that_leaves_a_missing_folder_by_itself_is_not_held_there() {
+    use crate::daemon_edge::reads::HANDSHAKE_SCHEMA;
+
+    let root = tempfile::tempdir().expect("temporary directory");
+    let home = std::fs::canonicalize(root.path()).expect("the directory exists");
+    let handshake = json!({
+        "schema": HANDSHAKE_SCHEMA,
+        "auth_token": "missing-folder-test-value",
+        "guard_home": home.to_str().unwrap(),
+        "store_path": home.join("guard.db").to_str().unwrap(),
+        "source": "default",
+        "busy_timeout_ms": 2000,
+    });
+    let config = ReadConfig::from_line(&serde_json::to_vec(&handshake).unwrap()).unwrap();
+    assert!(app_carries_on(&config, "claude-code"));
+    assert!(app_carries_on(&config, "claude"));
+    // Cursor's hook arrives on Claude Code's route, under its own name.
+    for harness in ["cursor", "codex", "devin", "qoder", "zcode", ""] {
+        assert!(!app_carries_on(&config, harness), "{harness}");
+    }
+    crate::hook_watch_posture::tests::sign_postures(&home, "enforce", &[("codex", "watch")]);
+    assert!(app_carries_on(&config, "codex"));
+    assert!(!app_carries_on(&config, "qoder"));
 }

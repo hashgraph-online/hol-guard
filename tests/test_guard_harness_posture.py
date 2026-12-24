@@ -108,6 +108,36 @@ def test_a_refused_posture_commit_logs_the_runtime_cause(tmp_path, monkeypatch, 
     assert isinstance(refusal.value, posture_sidecar.PostureCommitBusyError) is busy
 
 
+@pytest.mark.parametrize(
+    ("never_started", "code"),
+    [
+        # A helper whose launcher was lost may have written the record.
+        (False, "native_policy_snapshot_posture_commit_failed"),
+        (True, "native_policy_snapshot_helper_refused"),
+    ],
+)
+def test_a_commit_that_never_ran_is_told_apart_from_a_refused_one(tmp_path, monkeypatch, never_started, code):
+    monkeypatch.setattr(
+        posture_sidecar,
+        "_run_native_process_result",
+        lambda *_args, **_kwargs: BoundedHookProcessResult(
+            None, "", False, False, containment_failed=True, never_started=never_started
+        ),
+    )
+    with pytest.raises(NativePolicySnapshotError, match=f"^{code}$") as refusal:
+        posture_sidecar.commit_native_harness_postures(
+            tmp_path / "runtime",
+            tmp_path,
+            generation=11,
+            policy_digest="b" * 64,
+            postures={},
+            watch_ends=(None, {}),
+            resident_confirmation={},
+        )
+    # A commit that never ran must not force a later policy generation.
+    assert isinstance(refusal.value, posture_sidecar.PostureCommitBusyError) is never_started
+
+
 def test_earlier_runtime_uses_bundled_posture_retirement_plan(tmp_path, monkeypatch):
     runtime = tmp_path / "bundled-runtime"
     features = (posture_sidecar.POSTURE_RETIREMENT_PLAN_FEATURE,)

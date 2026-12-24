@@ -423,6 +423,17 @@ fn answer(
             &guard_home,
             &edge,
         );
+        let launch = saved_decision::review_request::browser::HookLaunch {
+            workspace: Some(&workspace),
+            home_dir: Some(&request_home),
+        };
+        saved_decision::site_grant::hand_over_allowed(
+            &request.harness,
+            &saved_decision_payload,
+            &guard_home,
+            launch,
+            &edge,
+        );
     }
     if let Some(scope) = cursor_probe {
         return Ok(cursor::probe_answer(&edge, &evidence_payload, &scope));

@@ -14,6 +14,7 @@
 use super::contained_wrapper;
 use super::contained_wrapper::output_filters;
 use super::contained_wrapper_plan::{ContainedOutput, ContainedWrapperCore};
+use super::nested_project::nested_project;
 use std::path::{Component, Path, PathBuf};
 
 /// A lexed word (`false`) or operator (`true`).
@@ -119,7 +120,8 @@ pub(super) fn peel(
         }
     }
     // A trailing `> <scratch log> 2>&1` is written by the sink itself.
-    let log = scratch_log::log_redirect(&characters);
+    let log =
+        scratch_log::log_redirect_from(&characters, Path::new(workspace), home_dir.map(Path::new));
     if let Some((start, _, _)) = &log {
         characters.truncate(*start);
     }
@@ -208,7 +210,11 @@ pub(super) fn peel(
         spelled = base.join(&target);
         directory =
             std::fs::canonicalize(&spelled).map_err(|_| "cd target outside the workspace")?;
-        let within = directory.starts_with(&inside);
+        // A project in a folder that only holds projects is a sibling's equal.
+        let within = directory.starts_with(&inside)
+            && home_dir
+                .and_then(|home| nested_project(command, workspace.as_ref(), home))
+                .is_none();
         let root = sibling_root(&directory, home_dir);
         // Only a host with no workspace sandbox peels an `&&`-joined relative
         // `cd` that stays inside the workspace; elsewhere that text stays

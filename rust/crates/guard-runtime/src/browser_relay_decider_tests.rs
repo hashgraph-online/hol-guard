@@ -114,6 +114,7 @@ pub(super) fn facts(method: &str, site: Option<&str>, destination: Option<&str>)
         page_site: site.map(str::to_owned),
         input_release: false,
         error_page: false,
+        moving: None,
     }
 }
 

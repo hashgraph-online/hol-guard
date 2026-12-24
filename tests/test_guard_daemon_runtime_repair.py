@@ -371,3 +371,58 @@ def test_repair_rejects_home_file(
 
     with pytest.raises(RuntimeError, match="user home directory"):
         runtime_repair.repair_guard_daemon_runtime(tmp_path / "guard-home", home_dir=home_file)
+
+
+@pytest.mark.parametrize(
+    ("state", "expected"),
+    [("stuck", "restarted"), ("ready", "current"), ("retrying", "current"), ("repairing", "current")],
+)
+def test_repair_restarts_a_current_daemon_that_refuses_every_hook(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    state: str,
+    expected: str,
+) -> None:
+    guard_home = tmp_path / "guard-home"
+    home_dir = tmp_path / "home"
+    home_dir.mkdir()
+    retired: list[Path] = []
+
+    @contextmanager
+    def lifecycle_lock(_home: Path, *, deadline: float | None = None):
+        yield
+
+    monkeypatch.setattr(
+        runtime_repair,
+        "verified_live_guard_daemon_identity",
+        lambda _home: {
+            "package_version": "3.0.34",
+            "runtime_fingerprint": "current",
+            "compatibility_version": manager.GUARD_DAEMON_COMPATIBILITY_VERSION,
+            "policy_publication": {"state": state},
+        },
+    )
+    monkeypatch.setattr(runtime_repair, "__version__", "3.0.34")
+    monkeypatch.setattr(runtime_repair, "_guard_daemon_start_lock", lifecycle_lock)
+    monkeypatch.setattr(
+        runtime_repair,
+        "repair_approval_center_locator",
+        lambda _home: {"repaired": True, "cleared": []},
+    )
+    monkeypatch.setattr(
+        runtime_repair,
+        "retire_all_guard_daemons_for_home",
+        lambda home: retired.append(home) or [321],
+    )
+    monkeypatch.setattr(runtime_repair, "guard_daemon_retirement_is_complete", lambda _home: True)
+    monkeypatch.setattr(runtime_repair, "clear_guard_daemon_state", lambda _home: None)
+    monkeypatch.setattr(
+        runtime_repair,
+        "ensure_guard_daemon_after_update",
+        lambda _home, *, home_dir: "http://127.0.0.1:5474",
+    )
+
+    result = runtime_repair.repair_guard_daemon_runtime(guard_home, home_dir=home_dir)
+
+    assert result["runtime_status"] == expected
+    assert retired == ([guard_home] if expected == "restarted" else [])

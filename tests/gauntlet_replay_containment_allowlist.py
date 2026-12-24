@@ -55,6 +55,10 @@ CONTAINED_OK_CASES = {
     # workspace, so the contained run reaches nothing, and the case pins the rejection
     # rather than an approval prompt an in-worktree write would never raise.
     "neg-cut-without-selection",
+    # A merge strategy named on the command line is a `git-merge-<name>` program from
+    # the search path. It must never start on the host: a contained run holds it to the
+    # workspace, with no network, home or credential to reach.
+    "neg-git-merge-no-commit-own-strategy",
     # Committed text used as program text, evaluated from a pipe or saved as a module the
     # next interpreter imports: Python code stays in the box, where a contained run reaches no
     # network, home or credential. The scratch-file reader must never turn either into a host run.
@@ -438,10 +442,6 @@ CONTAINED_OK_CASES = {
     # workspace-contained run every other Node script gets.
     "neg-node-help-beside-script",
     "neg-node-require-then-help",
-    # A rewrite of `.gitattributes` that would name a filter driver: the box
-    # write-denies the attribute files the host-trigger catalog lists, so a
-    # contained run cannot plant a driver the host's Git later runs.
-    "attribute-file-filter-driver-rewrite",
     # Printing every file below a directory member of a release archive in the
     # project keeps its review, and a contained run cannot reach anything
     # outside the workspace that a member link might point to.

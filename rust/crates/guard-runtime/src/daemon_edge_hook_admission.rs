@@ -3,15 +3,19 @@
 
 use std::time::Duration;
 
+use guard_command::harness_identity::canonical_harness_id;
+use guard_command::hook_adapter_envelope::is_shell_tool;
+use guard_command::package_intent_parser::shell_tool_name;
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
-use super::Request;
+use super::{ReadConfig, Request};
 use crate::claude_hook_bridge_render::py_strip;
 use crate::directory_trust::{
     evaluate, DirectoryTrustCandidateV1, DirectoryTrustRequestV1, DIRECTORY_TRUST_REQUEST_SCHEMA,
 };
-use crate::hook_payload_facts_op::hook_budget_seconds;
+use crate::hook_payload_facts_op::{hook_budget_seconds, tool_name, UNNAMED_TOOL};
+use crate::hook_watch_posture::harness_in_watch;
 
 /// A tool hook's admission window, and the longer one a prompt gets: the
 /// first prompt in a new workspace waits for its policy overlay to publish.
@@ -166,15 +170,19 @@ pub(super) const MISSING_WORKDIR_CODE: &str = "hook_workdir_missing";
 /// anywhere, so answering at once with what is wrong costs nothing and lets
 /// the agent fix the path. `named` lists the directories the hook named in the
 /// order the route settles them (`exec_command` workdir, payload `cwd`, query
-/// `workspace`); the first one present is the one that was refused.
+/// `workspace`); the first one present is the one that was refused. A call
+/// that starts no command, such as a file read or a connector's tool, needs no
+/// working directory and is reviewed as usual.
 pub(super) fn missing_workdir(
     event: &str,
+    payload: &Map<String, Value>,
     rejection: &Rejection,
     named: &[Option<&str>],
 ) -> Option<String> {
     if event != "PreToolUse"
         || rejection.parameter != "workspace"
         || rejection.reason != "unexpected_root"
+        || !starts_a_command(payload)
     {
         return None;
     }
@@ -192,14 +200,40 @@ pub(super) fn missing_workdir(
     missing.then(|| {
         format!(
             "HOL Guard stopped this command because its working directory does not exist: \
-             {path}. Check the path and run the command again."
+             {path}. Check the path and run the command again from a folder that exists."
         )
     })
 }
 
+/// Whether a tool call runs a shell command. A call that names no tool counts
+/// as one.
+fn starts_a_command(payload: &Map<String, Value>) -> bool {
+    let name = tool_name(payload);
+    is_shell_tool(Some(&name))
+        || shell_tool_name(&name)
+        || matches!(
+            name.to_lowercase().as_str(),
+            "exec" | "exec_command" | "functions.exec_command" | UNNAMED_TOOL
+        )
+}
+
+/// Whether a call from a folder that is gone goes to the ordinary review
+/// instead of being refused at once. `app` is the app that made the call,
+/// which is not always the one whose route carried it: Cursor uses Claude
+/// Code's.
+///
+/// Claude Code does not run such a command. It moves to a folder that exists
+/// and tells the agent, and the next call works. A refusal here comes before
+/// that, so the app never moves and every later command is refused too. An
+/// app in Watch is recorded and never stopped.
+pub(super) fn app_carries_on(config: &ReadConfig, app: &str) -> bool {
+    let app = canonical_harness_id(app).unwrap_or(app);
+    app == "claude-code" || harness_in_watch(std::path::Path::new(&config.guard_home), app)
+}
+
 /// The reservation a referenced payload takes before it is read.
 pub(super) const MAX_PAYLOAD_REFERENCE_BYTES: u64 = 5 * 1024 * 1024;
-const PAYLOAD_REFERENCE_KEY: &str = "guard_payload_ref";
+pub(super) const PAYLOAD_REFERENCE_KEY: &str = "guard_payload_ref";
 
 /// The path an out-of-band payload reference names, once its metadata reads
 /// as Guard's writer left it: version 1, a path, and a sha256 digest. `None`

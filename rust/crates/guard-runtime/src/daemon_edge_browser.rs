@@ -14,9 +14,9 @@
 
 use std::path::Path;
 use std::sync::{Mutex, OnceLock};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use rusqlite::Connection;
+use rusqlite::{Connection, OpenFlags};
 use serde_json::{json, Value};
 
 use super::super::http::Request;
@@ -25,12 +25,14 @@ use super::{authorize_origin, authorize_token, json_response, refusals, NativeRe
 use crate::browser_driver_connect::Environment;
 use crate::browser_driver_connect_routes::{self as connect_routes, ConnectContext};
 use crate::browser_live_routes as live;
+use crate::browser_memory_routes as memory;
 use crate::browser_routes::{
     self as routes, BrowserContext, ProofLedger, RouteAnswer, Step, STORE_UNAVAILABLE,
 };
 use crate::browser_session_store::ensure_browser_session_schema;
 use crate::browser_site_block_routes as site_block;
 use crate::browser_sites_routes as sites;
+use crate::browser_unlisted_tools as unlisted;
 use crate::hook_evidence_store_gate::hold_storage_gate;
 
 pub(super) fn owns(method: &str, path: &str) -> bool {
@@ -177,6 +179,9 @@ pub(super) fn serve(
     clear: Clear<'_>,
     file: File<'_>,
 ) -> RouteAnswer {
+    if unlisted::owns(method, path) {
+        return read_unlisted(config, now_ms);
+    }
     let step = with_store(config, |connection| {
         let context = BrowserContext { connection, now_ms };
         routes::answer(&mut lock_ledger(), &context, method, path, body)
@@ -208,7 +213,64 @@ pub(super) fn serve(
                 .collect();
             live::stopped(&stop, &cleared)
         }
+        Some(Some(Step::SessionEnded(grants))) => {
+            let cleared: Vec<_> = grants
+                .iter()
+                .map(|grant| clear(&routes::clear_filters(grant)))
+                .collect();
+            crate::browser_session_end::ended(&cleared)
+        }
+        Some(Some(Step::ForgetDevice(forget))) => {
+            let cleared: Vec<_> = forget
+                .grants
+                .iter()
+                .map(|grant| clear(&routes::clear_filters(grant)))
+                .collect();
+            let purge = super::integrations::forget_every_provider(Path::new(&config.guard_home));
+            // Read again: an approval may have saved a grant since the ones above were listed.
+            let left = with_store(config, |connection| {
+                routes::every_live_grant(&BrowserContext { connection, now_ms })
+            });
+            let left = left.and_then(Result::ok).map(|grants| grants.len());
+            memory::device_forgotten(&forget, &cleared, left, purge.as_ref())
+        }
     }
+}
+
+/// This informational route reads the configured store under the same gate
+/// without creating the database or initializing/migrating browser tables.
+fn read_unlisted(config: &ReadConfig, now_ms: u64) -> RouteAnswer {
+    let wait = Duration::from_millis(config.busy_timeout_ms.max(1));
+    let Ok(_gate) = hold_storage_gate(Path::new(&config.guard_home), wait) else {
+        return routes::unavailable("storage_gate");
+    };
+    // Busy timeout bounds contention only. The progress hook also limits
+    // SQLite VM work for the global ordering scan, without a schema change.
+    let deadline = Instant::now() + wait.min(Duration::from_secs(2));
+    let Ok(mut connection) =
+        Connection::open_with_flags(&config.store_path, OpenFlags::SQLITE_OPEN_READ_ONLY)
+    else {
+        return routes::unavailable("store_open");
+    };
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    if remaining.is_zero() {
+        return routes::unavailable("read_deadline");
+    }
+    if let Err(error) = connection.busy_timeout(remaining) {
+        return routes::unavailable(error);
+    }
+    if let Err(error) = connection.progress_handler(1_000, Some(move || Instant::now() >= deadline))
+    {
+        return routes::unavailable(error);
+    }
+    let answer = unlisted::answer(&BrowserContext {
+        connection: &connection,
+        now_ms,
+    });
+    if Instant::now() >= deadline {
+        return routes::unavailable("read_deadline");
+    }
+    answer
 }
 
 /// Runs `answer` against the daemon store, opened under the storage gate.

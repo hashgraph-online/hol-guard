@@ -13,8 +13,10 @@ import { BrowserChangePanel, useBrowserChange, type ChangeRequest } from "./brow
 import { browserErrorMessage, browserHeroSummary, siteSections, type BrowserAreaDensity } from "./browser-area-model";
 import { ConnectionsSection } from "./browser-area-connections-section";
 import { AskAgainStatus, ExpiredAsksSection, useAskAgain } from "./browser-area-asks";
+import { ForgetDeviceSection, HistorySection } from "./browser-area-history-section";
 import { GrantsSection, SessionsSection } from "./browser-area-live-sections";
 import { LiveStripSection, useLiveStrip } from "./browser-area-live-strip";
+import { UnlistedToolsSection } from "./browser-area-unlisted-section";
 import { SitesSection } from "./browser-area-site-sections";
 
 type Load = { kind: "loading" } | { kind: "error"; code: string } | { kind: "ready"; data: BrowserAreaData };
@@ -86,6 +88,7 @@ export function BrowserAreaWorkspace() {
               loadError={load.data.connectionsError}
               density={density}
             />
+            <UnlistedToolsSection tools={load.data.unlistedTools} status={load.data.unlistedStatus} />
             <ExpiredAsksSection
               asks={load.data.expiredAsks}
               density={density}
@@ -101,6 +104,12 @@ export function BrowserAreaWorkspace() {
               busy={change.busy}
               onChange={onChange}
             />
+            {load.data.history === null && load.data.historyError === null ? null : (
+              <>
+                <HistorySection history={load.data.history} loadError={load.data.historyError} busy={change.busy} onChange={onChange} />
+                <ForgetDeviceSection busy={change.busy} onChange={onChange} />
+              </>
+            )}
           </div>
         </>
       )}

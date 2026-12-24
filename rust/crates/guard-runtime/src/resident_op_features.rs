@@ -132,6 +132,7 @@ pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
     guard_contracts::GUARD_STORE_FEATURE,
     crate::guard_store_local_cli_history_replay::FEATURE,
     crate::guard_store_policy_projection::FEATURE,
+    crate::guard_store_sync_state::policy_trust_rows::BUNDLE_PAGES_FEATURE,
     guard_contracts::APPROVAL_GATE_FEATURE,
     guard_contracts::PACKAGE_AUTHORITY_FEATURE,
     guard_contracts::PACKAGE_INTENT_EXTRACT_FEATURE,
@@ -322,5 +323,5 @@ pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
 ];
 
 #[path = "resident_native_helper_features.rs"]
-mod native_helpers;
-pub(crate) use native_helpers::NATIVE_HELPER_FEATURES;
+mod native_helper_features;
+pub(crate) use native_helper_features::NATIVE_HELPER_FEATURES;

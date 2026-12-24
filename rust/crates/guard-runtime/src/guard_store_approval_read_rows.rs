@@ -210,7 +210,7 @@ pub(crate) fn json_object(row: &Row, name: &str) -> StoreResult<Value> {
 }
 
 /// `_json_object_list`.
-fn json_object_list(row: &Row, name: &str) -> StoreResult<Vec<Value>> {
+pub(crate) fn json_object_list(row: &Row, name: &str) -> StoreResult<Vec<Value>> {
     let Some((PyVal::List(items), surrogate)) = parse_cell(row, name)? else {
         return Ok(Vec::new());
     };
