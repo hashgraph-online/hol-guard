@@ -38,8 +38,6 @@ mod mapping_copy;
 #[cfg(target_os = "linux")]
 mod mappings;
 #[cfg(unix)]
-mod node_option;
-#[cfg(unix)]
 mod paths;
 #[cfg(target_os = "linux")]
 mod pipeline;
@@ -132,15 +130,6 @@ pub(crate) fn evaluate(
                 .ok_or("Invalid Linux executable.")
                 .and_then(|path| elf::resolve(std::path::Path::new(path)))
                 .map(|v| serde_json::json!(v)),
-        );
-    }
-    #[cfg(unix)]
-    if operation == "linux_node_option" {
-        return reply(
-            input["executable"]
-                .as_str()
-                .ok_or("Invalid Linux executable.")
-                .map(|path| serde_json::json!(node_option::answer(std::path::Path::new(path)))),
         );
     }
     #[cfg(target_os = "linux")]

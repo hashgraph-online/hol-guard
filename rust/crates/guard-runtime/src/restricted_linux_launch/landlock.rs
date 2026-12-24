@@ -204,10 +204,80 @@ mod tests {
         assert!(!is_run_shared_memory(&link, mounted), "a symlink");
     }
 
+    // A separate throwaway thread probes only the kernel/interface, not the
+    // production boundary. SoftRequirement reports unavailability without
+    // granting a production run; an available host must still pass every
+    // original HardRequirement and /proc assertion below.
+    fn test_abi3_available() -> bool {
+        use super::{Access, AccessFs, CompatLevel, Compatible, Ruleset, RulesetAttr,
+            RulesetCreatedAttr, RulesetStatus, ABI};
+        if !matches!(std::env::consts::ARCH, "x86_64" | "aarch64") {
+            return false;
+        }
+        std::thread::spawn(|| {
+            let result = Ruleset::default()
+                .set_compatibility(CompatLevel::SoftRequirement)
+                .handle_access(AccessFs::from_all(ABI::V3))
+                .and_then(|ruleset| ruleset.create())
+                .and_then(|ruleset| ruleset.restrict_self());
+            match result {
+                Ok(status) if status.ruleset == RulesetStatus::FullyEnforced && status.no_new_privs => true,
+                Ok(status) if status.ruleset == RulesetStatus::NotEnforced => false,
+                Err(error) if unavailable_landlock_call(&error) => false,
+                other => panic!("Unexpected Landlock availability result: {other:?}"),
+            }
+        })
+        .join()
+        .expect("Landlock availability probe")
+    }
+
+    fn unavailable_landlock_call(error: &(dyn std::error::Error + 'static)) -> bool {
+        let mut source = Some(error);
+        while let Some(error) = source {
+            if let Some(io) = error.downcast_ref::<std::io::Error>() {
+                return matches!(
+                    io.raw_os_error(),
+                    Some(libc::ENOSYS | libc::EOPNOTSUPP | libc::EPERM | libc::EACCES)
+                );
+            }
+            source = error.source();
+        }
+        false
+    }
+
     /// The boundary holds one thread, so a thread of this test can stand in for
     /// the command: it is refused exactly what a boxed command is refused.
     #[test]
     fn a_command_reads_its_own_memory_map_and_no_other_process_file() {
+        // Check whether this host can enforce ABI 3 before creating the
+        // synthetic child. The unsupported branch must still prove refusal.
+        let plan = Plan {
+            command: vec![],
+            read_roots: vec![],
+            read_files: vec![],
+            list_roots: vec![],
+            write_roots: vec![],
+            executables: vec![],
+            device_files: vec![],
+            read_identities: Default::default(),
+            write_identities: Default::default(),
+            mapping_records: serde_json::json!([]),
+            linked_files: Default::default(),
+            shared_memory: None,
+        };
+        if !test_abi3_available() {
+            let refusal = std::thread::spawn(move || enforce(&plan))
+                .join()
+                .expect("boundary refusal");
+            assert!(matches!(
+                refusal,
+                Err("Landlock ABI 3 or later is required; execution was not started."
+                    | "Could not create the Linux access boundary."
+                    | "Could not enforce the Linux access boundary."
+                    | "Unsupported Linux syscall architecture; execution was not started.")
+            ));
+            return;
+        }
         let mut other = std::process::Command::new("sleep")
             .arg("60")
             .spawn()
@@ -234,20 +304,6 @@ mod tests {
             let path = PathBuf::from(format!("/proc/{}/{name}", other.id()));
             assert!(refused.contains(&path), "readable without a box: {path:?}");
         }
-        let plan = Plan {
-            command: vec![],
-            read_roots: vec![],
-            read_files: vec![],
-            list_roots: vec![],
-            write_roots: vec![],
-            executables: vec![],
-            device_files: vec![],
-            read_identities: Default::default(),
-            write_identities: Default::default(),
-            mapping_records: serde_json::json!([]),
-            linked_files: Default::default(),
-            shared_memory: None,
-        };
         let seen = std::thread::spawn(move || {
             enforce(&plan).expect("boundary");
             let opened = |path: &std::path::Path| {
