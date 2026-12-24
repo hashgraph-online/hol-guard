@@ -1,14 +1,14 @@
-//! A single unconditionally assigned literal value may be read in place
-//! where a loop, heredoc or substitution kept the raw text unevaluated.
-//! The whole evaluator judges the rewritten text: never quieter than review.
-//! A projection cannot authorize new containment here; retain the raw refusal.
-//! An existing approval or required-containment floor only gains a block for
-//! an actual danger found. Unknown or changeable values keep the raw answer.
+//! Unconditionally assigned literal values may be read above loops, heredocs
+//! and substitutions. Rejudge with the whole evaluator, never quieter than
+//! review; projected containment retains the raw refusal. Existing approval
+//! or containment gains only a named hard block; unknown values keep raw.
 
 use super::{identifier, listed, names_variable, ordinary_name, reviewed};
 use super::{EVALUATION_FAILED, KEYWORDS, MAX_VALUE_CHARS};
 use guard_contracts::PreToolResultV1;
 use serde_json::Value;
+#[cfg(all(test, unix))]
+use crate::pretool::workspace_contained::lent::oracle;
 
 #[path = "chain_literals_fixed_scan.rs"]
 mod scan;
@@ -36,8 +36,7 @@ struct Setting {
     end: usize,
 }
 
-/// Judge fixed settings only for an evaluation failure or an existing
-/// approval; preserve required containment and hard refusals.
+/// Rejudge fixed settings without relaxing required containment or hard refusals.
 pub(in crate::pretool) fn rejudge(
     raw: PreToolResultV1,
     payload: &Value,
@@ -57,6 +56,8 @@ pub(in crate::pretool) fn rejudge(
     else {
         return raw;
     };
+    #[cfg(all(test, unix))]
+    oracle::raw(&command, &raw);
     let spelled = spelled::plainly(&command);
     let text = spelled.as_deref().unwrap_or(&command);
     // A command that already asks changes its answer only for a danger found.
@@ -78,6 +79,8 @@ pub(in crate::pretool) fn rejudge(
     let Some(judged) = judged else {
         return raw;
     };
+    #[cfg(all(test, unix))]
+    oracle::selected(&command, &judged);
     // A protected path declined by the launch reader retains its stop.
     if judged.minimum_action != "block"
         && crate::native_command_controls::launch_text_hides_a_protected_path(&command)
@@ -86,16 +89,14 @@ pub(in crate::pretool) fn rejudge(
     }
     match judged.minimum_action.as_str() {
         "block" | "review" | "require-reapproval" => judged,
-        // A rewritten command's containment is not proof of a safe original
-        // launch or loan. Never turn it into ordinary approval.
+        // Rewritten containment proves no original launch or loan; never ordinary approval.
         "sandbox-required" => raw,
         "allow" | "warn" => reviewed(judged),
         _ => raw,
     }
 }
 
-/// The verdict for `written` in place of `command`, or `None` when that text
-/// could not be evaluated either.
+/// The verdict for `written`, or `None` when it could not be evaluated.
 fn judged_as(
     payload: &Value,
     command: &str,
@@ -106,7 +107,11 @@ fn judged_as(
     if projected == *payload {
         return None;
     }
+    #[cfg(all(test, unix))]
+    let oracle_attempt = oracle::begin(command, written);
     let judged = judge(&projected);
+    #[cfg(all(test, unix))]
+    oracle_attempt.finish(&judged);
     (judged.reason_code != EVALUATION_FAILED).then_some(judged)
 }
 
@@ -116,10 +121,9 @@ fn names_a_danger(judged: &PreToolResultV1) -> bool {
     judged.minimum_action == "block" && judged.reason_code != "native_command_extension_uncertain"
 }
 
-/// The command with every fixed setting written out where it is used, or
-/// `None` when nothing is. What one pass writes can spell a builtin the next
-/// one refuses (`E=re; ${E}ad "$N"`), so a refusal in any pass, or one still
-/// writing after the last, drops what the earlier ones wrote.
+/// Write each fixed setting at its use, or return `None` when none. A pass
+/// can spell a refused builtin (`E=re; ${E}ad "$N"`), so any refusal or
+/// writes after the last pass discard all earlier writes.
 pub(super) fn written_out(command: &str) -> Option<String> {
     if !has_settings_to_write(command) {
         return None;
@@ -149,8 +153,7 @@ fn one_pass(command: &str) -> Option<Option<String>> {
     if scan.rebinds() || !scan.dollar_quotes.is_empty() {
         return None;
     }
-    // An already changed command still needs this validation when its final
-    // expansion leaves no more settings to write.
+    // Validate changed commands even when final expansion leaves no settings.
     if !has_settings_to_write(command) {
         return Some(None);
     }
@@ -176,12 +179,10 @@ fn one_pass(command: &str) -> Option<Option<String>> {
 }
 
 impl Scan {
-    /// The settings a top-level assignment that always runs fixes to literal
-    /// text. Reading stops at the first word that could open a construct:
-    /// whether a later assignment stands inside it is not this reader's to
-    /// tell, since an argument may be spelled `done` as well. In
-    /// `Y=1 && true & echo $Y` the closing `&` sends the whole list to a child
-    /// shell, so what the list sets counts only once it is known not to end so.
+    /// Read always-run top-level literal assignments up to a possible
+    /// construct; a later `done` may just be an argument. In
+    /// `Y=1 && true & echo $Y`, `&` sends the whole list to a child shell,
+    /// so settings count only when the list is known not to end that way.
     fn settings(&self) -> Vec<Setting> {
         let mut settings = Vec::new();
         let mut listed = Vec::new();
@@ -261,8 +262,7 @@ impl Scan {
         })
     }
 
-    /// Whether a top-level statement ends at `at`. The `&` of `2>&1` and
-    /// `&>` belongs to a redirect.
+    /// Does the statement end at `at`? `&` in `2>&1` or `&>` is a redirect.
     fn separates(&self, at: usize) -> bool {
         self.bare(at)
             && self.nested[at] == 0
@@ -305,8 +305,7 @@ impl Scan {
         settings
     }
 
-    /// The literal text a value holds, and whether it starts at the home
-    /// directory.
+    /// Literal value and whether it starts at the home directory.
     fn literal(&self, start: usize, end: usize) -> Option<(String, bool)> {
         let raw = self.text(start, end);
         let quote = raw.chars().next().filter(|c| matches!(c, '\'' | '"'));

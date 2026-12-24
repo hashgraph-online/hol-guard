@@ -88,6 +88,15 @@ pub(crate) fn lent(
     found
 }
 
+#[cfg(all(test, unix))]
+#[path = "projection_floor_oracle_tests.rs"]
+pub(crate) mod oracle;
+
+#[cfg(all(test, unix))]
+pub(crate) fn oracle_no_loan_candidates(command: &str) -> bool {
+    command.len() <= MAX_TEXT && full_paths(command).is_empty()
+}
+
 /// The words of `command` that start at the root. A name with a blank in it
 /// is one path the word would only begin, a word that goes on from a quote or an
 /// expansion does not start at the root, and one that goes on behind its end

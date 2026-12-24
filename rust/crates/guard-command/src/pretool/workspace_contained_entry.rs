@@ -33,8 +33,7 @@
 //!   hint, not a boundary: a command that hides either one fails inside the
 //!   sandbox and never escapes it.
 //!
-//! Every other generic review becomes the classifier route's own
-//! `sandbox-required` receipt, which the sink re-derives before launch.
+//! Other generic reviews receive `sandbox-required`, re-derived by the sink.
 //!
 //! A review Guard raised because its check against the user's command rules
 //! ran out of time takes the same route. The screens above still run, on a
@@ -111,8 +110,7 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
     else {
         return;
     };
-    // The call's own directory is the sandbox root, as on the classifier
-    // route; a broad or sensitive directory is never one.
+    // The call's own directory is the root unless broad or sensitive.
     let Some(workspace) =
         workspace_admissible(Path::new(cwd), call.context.home_dir.map(Path::new))
     else {
@@ -122,8 +120,7 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
     let issued = call;
     let text = launch_folder::issued_text(call);
     let text = text.as_deref();
-    // The launch may root the box in a neighbouring repository the command
-    // enters. It is judged from that folder, as from a session started there.
+    // An entered neighbouring repository is judged from that folder.
     let Some(workspace) = launch_folder::launch_folder(call, text, workspace) else {
         return;
     };
@@ -137,8 +134,7 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
         },
         ..*call
     };
-    // A first `cd` into that folder does nothing there. What follows it is
-    // judged alone; rule results count the steps of the whole command.
+    // Judge the rest after the first cd; count the whole command's rules.
     let entered = launch_folder::entered(call, &workspace);
     let call = &entered.as_ref().map_or(*call, |entered| entered.call(call));
     let (whole, model) = (model, call.model.unwrap_or(model));
@@ -157,9 +153,8 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
     if issued.context.cwd != Some(cwd) && crate::contained_box_view::another_sessions(&workspace) {
         return;
     }
-    // A check that finished must find only risks the sandbox bounds. One that
-    // ran out of time found nothing either way; the sink's second check
-    // settles it before launch.
+    // A finished check finds only bounded risks; an unfinished one is
+    // settled by the sink's second check before launch.
     let unfinished = unfinished(result);
     if (!unfinished && !extensions_contain(result, controls, whole, false))
         || (unfinished && visibly_mutates(model))
@@ -171,8 +166,7 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
         )
         || super::credential_names::names_credential_path(model, Path::new(cwd))
         || super::scratch::over_guard_home(model, &workspace, call.context)
-        // The sandbox would deny these too, but it is a second wall, never a
-        // stand-in for the stop Guard gives them with the sandbox off.
+        // Sandbox denial is a second wall, not a substitute for Guard's stop.
         || protected::names_protected_object(
             model,
             // A heredoc body is in the issued text, not the parsed model.
@@ -181,8 +175,7 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
             &workspace,
             call.context.home_dir,
         )
-        // A link made inside the command is unseen by the check: the box would
-        // deny the write, but only as a second wall behind Guard's review.
+        // An unseen in-command link is denied by the box behind Guard's review.
         || made_links::keeps_review(
             model,
             text,
@@ -285,8 +278,7 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
     {
         return;
     }
-    // The launch searches the whole folder and its refusal has no buttons, so
-    // a folder not known to pass keeps the review.
+    // A folder not known to pass the launch search keeps the review.
     #[cfg(unix)]
     if !crate::contained_box_fit::fits(
         call.context.guard_home.map(Path::new),
@@ -295,6 +287,8 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
     ) {
         return;
     }
+    #[cfg(all(test, unix))]
+    let oracle_before = super::lent::oracle::before_conversion(result);
     mark_contained(result);
     result.reason = if unfinished {
         crate::contained_entry::UNFINISHED_ENTRY_REASON
@@ -302,12 +296,12 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
         ENTRY_REASON_TEXT
     }
     .into();
+    #[cfg(all(test, unix))]
+    super::lent::oracle::entry_conversion(issued, call, unfinished, oracle_before, result);
 }
 
-/// The deadline the entry screens run under. A review that stands because
-/// its check ran out of time arrives with the budget spent, and a screen
-/// with no time left keeps the review, so the screens get a short budget of
-/// their own.
+/// Entry screens get a short budget of their own when the decision timed out;
+/// screens with no time left retain the review.
 pub(in crate::pretool) fn screen_deadline(
     result: &PreToolResultV1,
     deadline: Option<Instant>,
@@ -343,8 +337,7 @@ fn issued_text_keeps_review(
     home: Option<&Path>,
 ) -> bool {
     let text = command_text.unwrap_or(&model.normalized_text);
-    // Guard's own state and controls keep their review: an agent must never
-    // reach them silently, even where the sandbox would deny the write.
+    // Guard state/controls keep review, even when the sandbox denies writes.
     super::super::reaches_guard(model)
         // A `cd` the box cannot follow would fail inside it.
         || super::scratch::entered(model, text, workspace, home).is_err()
@@ -362,8 +355,7 @@ fn issued_text_keeps_review(
             .iter()
             .any(|wrapper| hint_program(super::super::executable_basename(wrapper)))
         || model.segments.iter().any(|segment| {
-            // A wrapper such as `sudo` or `env` is peeled off the program the
-            // segment names, so the wrappers and the first word count too.
+            // Peeled wrappers (`sudo`, `env`) and the first word count too.
             let local_rsync =
                 segment.executable.as_deref().is_some_and(|executable| {
                     super::super::executable_basename(executable) == "rsync"
