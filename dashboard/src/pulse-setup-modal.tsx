@@ -8,7 +8,8 @@ import {
   fetchWithGuardAuth,
   type GuardPulseEnrollment,
 } from "./guard-api";
-import type { GuardSettingsPayload } from "./guard-types";
+import type { GuardPulseSettingsPayload } from "./guard-types";
+import { presentPulseConfirmation } from "./pulse-confirmation";
 import {
   waitForPulseApproval,
   type PulseApprovalStatus,
@@ -111,7 +112,7 @@ const STEP_TEXT: Record<SetupStep, { label: string; title: string; description: 
 /** Pulse setup in the same three-step window as the authenticator setup. */
 export function PulseSetupModal(props: {
   totpEnabled: boolean;
-  onSettingsPayload: (payload: GuardSettingsPayload) => void;
+  onSettingsPayload: (payload: GuardPulseSettingsPayload) => void;
   onClose: () => void;
 }) {
   const [step, setStep] = useState<SetupStep>("confirm");
@@ -190,12 +191,19 @@ export function PulseSetupModal(props: {
         },
         verifying: () => setStep("verifying"),
         confirm: async (requestId) => {
-          const { pulse_recovery_code: recovery, ...settings } = await confirmApprovalGatePulseEnrollment({
+          const confirmation = await confirmApprovalGatePulseEnrollment({
             request_id: requestId,
             cooldown_seconds: cooldown,
           });
-          props.onSettingsPayload(settings);
-          return recovery;
+          return presentPulseConfirmation(
+            confirmation,
+            (recovery) => {
+              setRecoveryCode(recovery);
+              setStep("recovery");
+            },
+            props.onSettingsPayload,
+            () => setError("Pulse is on. Save your recovery code, then reload settings to see the updated state."),
+          );
         },
       });
       if (code === null) return;
@@ -328,6 +336,7 @@ export function PulseSetupModal(props: {
               <p className="mt-2 font-mono text-lg tracking-wider text-brand-dark">{recoveryCode}</p>
               <p className="mt-2 text-xs text-slate-600">Guard will not show it again.</p>
             </div>
+            <ErrorNote message={error} />
             <ActionButton onClick={props.onClose}>I saved it</ActionButton>
           </div>
         ) : null}

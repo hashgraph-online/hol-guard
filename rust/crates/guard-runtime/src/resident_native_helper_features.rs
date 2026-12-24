@@ -66,6 +66,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     crate::upgrade_nudge_state::FEATURE,
     crate::command_result::FEATURE,
     "native-guard-config-resolve-v1",
+    crate::guard_config_resolve::SETTINGS_VIEW_FEATURE,
     "native-installation-continuity-v1",
     "native-boot-observation-v1",
     "native-machine-state-files-v1",

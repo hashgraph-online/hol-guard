@@ -9,7 +9,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import TypeGuard, cast, get_args
 
-from .approval_gate import ApprovalGateGrant, public_config, require_settings_write
+from .approval_gate import ApprovalGateGrant, require_settings_write
+from .approval_gate import public_config as public_config
 from .approval_wait_limits import MAX_APPROVAL_WAIT_TIMEOUT_SECONDS  # noqa: F401 - re-exported
 from .config_constants import (
     VALID_GUARD_ACTIONS,
@@ -20,10 +21,16 @@ from .config_file_io import ConfigFileTrustError
 from .config_mutation import notify_native_policy_mutation, record_posture_change_if_needed
 from .harness_posture import (
     HARNESS_POSTURES_KEY,
-    effective_harness_postures,
-    harness_posture_status,
-    managed_locks_harness_postures,
     watch_auto_revert_due,
+)
+from .harness_posture import (
+    effective_harness_postures as effective_harness_postures,
+)
+from .harness_posture import (
+    harness_posture_status as harness_posture_status,
+)
+from .harness_posture import (
+    managed_locks_harness_postures as managed_locks_harness_postures,
 )
 from .mdm.contracts import ManagedPolicy, ManagedPolicyState
 from .mdm.policy import fail_closed_managed_policy, load_managed_policy
@@ -300,66 +307,9 @@ def load_guard_config(
 
 def editable_guard_settings(config: GuardConfig) -> dict[str, object]:
     """Return Guard config values that are safe to edit from the local dashboard."""
+    from .settings_policy_view import editable_settings_payload
 
-    settings: dict[str, object] = {
-        "mode": config.mode,
-        "presentation_mode": config.presentation_mode,
-        "presentation_mode_explicit": config.presentation_mode_explicit,
-        "presentation_schema_version": config.presentation_schema_version,
-        "presentation_revision": config.presentation_revision,
-        "presentation": {
-            "value": config.presentation_mode,
-            "source": config.presentation_source,
-            "explicit": config.presentation_mode_explicit,
-            "writable": True,
-            "schema_version": config.presentation_schema_version,
-            "revision": config.presentation_revision,
-            "diagnostic": config.presentation_diagnostic,
-        },
-        "presentation_diagnostic": config.presentation_diagnostic,
-        "protection_posture": config.protection_posture,
-        "protection_posture_explicit": config.protection_posture_explicit,
-        "watch_auto_revert_hours": config.watch_auto_revert_hours,
-        "harness_postures": dict(config.harness_postures or {}),
-        "harness_watch_entered_at": dict(config.harness_watch_entered_at or {}),
-        **dict(config.native_settings or {}),
-        "harness_postures_effective": effective_harness_postures(config),
-        "harness_posture_status": harness_posture_status(config),
-        "harness_postures_locked": managed_locks_harness_postures(config.managed_locked_settings),
-        "security_level": config.security_level,
-        "default_action": config.default_action,
-        "unknown_publisher_action": config.unknown_publisher_action,
-        "changed_hash_action": config.changed_hash_action,
-        "new_network_domain_action": config.new_network_domain_action,
-        "subprocess_action": config.subprocess_action,
-        "risk_actions": _effective_risk_actions(config),
-        "risk_action_overrides": dict(config.risk_actions or {}),
-        "harness_risk_actions": dict(config.harness_risk_actions or {}),
-        "approval_wait_timeout_seconds": config.approval_wait_timeout_seconds,
-        "approval_surface_policy": config.approval_surface_policy,
-        "blocked_request_mode": config.blocked_request_mode,
-        "approval_browser_delay_seconds": config.approval_browser_delay_seconds,
-        "approval_browser_immediate_severity": config.approval_browser_immediate_severity,
-        "desktop_notifications": config.desktop_notifications,
-        "update_channel": config.update_channel,
-        "update_mode": config.update_mode,
-        "telemetry": config.telemetry,
-        "sync": config.sync,
-        "receipt_redaction_level": config.receipt_redaction_level,
-        "billing": config.billing,
-        "approval_gate": public_config(config.guard_home).to_dict(),
-        "context_assistance": config.context_assistance_requested
-        if config.context_assistance_requested_available
-        else config.context_assistance,
-        "context_assistance_diagnostic": config.context_assistance_diagnostic,
-        "managed_policy_status": config.managed_policy_status,
-        "managed_policy_hash": config.managed_policy_hash,
-        "managed_locked_settings": list(config.managed_locked_settings),
-        "install_owner": config.install_owner,
-    }
-    if config.context_assistance_requested_available:
-        settings["context_assistance_requested"] = config.context_assistance_requested
-    return settings
+    return editable_settings_payload(config)
 
 
 # The daemon serves settings writes from a bounded threading HTTP server, so

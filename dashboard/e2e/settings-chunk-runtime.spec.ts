@@ -294,3 +294,140 @@ test("Authenticator proof submits once with Enter and stays guarded while pendin
     releaseRequest();
   }
 });
+
+// The resident has committed Pulse before returning either response shape.
+// Exercise the actual built Dashboard route; all requests are synthetic.
+for (const reduced of [true, false]) {
+  test(`Pulse confirmation keeps its one-time recovery code with ${reduced ? "reduced" : "full"} settings`, async ({ page }) => {
+    const runtimeErrors: string[] = [];
+    page.on("pageerror", (error) => runtimeErrors.push(error.message));
+    await mountSettingsFixture(page);
+    const gate = { ...gatedSettingsPayload.settings.approval_gate, pulse_enabled: true, pulse_cooldown_seconds: 0 };
+    const actions: string[] = [];
+    await page.route("**/v1/approval-gate/pulse/enroll", async (route) => {
+      const body = route.request().postDataJSON();
+      const authorize = body.step === "authorize";
+      actions.push(authorize ? "authorize" : "enroll");
+      await route.fulfill({ json: authorize ? { status: "authorized", expires_at: "2099-01-01T00:00:00Z" } : {
+        ...gatedSettingsPayload,
+        pulse_enrollment: {
+          status: "pending", request_id: "synthetic-pulse-request", match_code: "SYNTH1",
+          yid_hint: "yid_…", decide_by: "2099-01-01T00:00:00Z",
+        },
+      } });
+    });
+    await page.route("**/v1/approval-gate/pulse/poll", async (route) => {
+      actions.push("poll");
+      await route.fulfill({ json: { status: "approved" } });
+    });
+    await page.route("**/v1/approval-gate/pulse/confirm", async (route) => {
+      actions.push("confirm");
+      await route.fulfill({ json: {
+        ...(reduced ? { approval_gate: gate } : {
+          ...gatedSettingsPayload,
+          settings: { ...gatedSettingsPayload.settings, approval_gate: gate },
+        }),
+        pulse_recovery_code: "synthetic-once",
+      } });
+    });
+
+    await page.goto(`/settings?${DAEMON}&section=approval`);
+    await expect(page.getByRole("tabpanel", { name: "Approval gate settings" })).toBeVisible();
+    await page.getByRole("button", { name: /Approval gate/ }).click();
+    await page.getByRole("button", { name: "Set up Pulse" }).click();
+    const setup = page.getByRole("dialog", { name: "Set up Yanez Pulse" });
+    await setup.getByLabel("Approval password").fill("synthetic-password");
+    await setup.getByRole("button", { name: "Continue", exact: true }).click();
+    await setup.getByLabel("YID agent key").fill("yak_synthetic");
+    await setup.getByRole("button", { name: "Continue", exact: true }).click();
+    // The UI polls at its ordinary ten-second cadence.
+    await expect(setup.getByText("synthetic-once", { exact: true })).toBeVisible({ timeout: 20000 });
+    await expect(setup.getByRole("button", { name: "Close Pulse setup" })).toBeHidden();
+    await setup.getByRole("button", { name: "I saved it" }).click();
+    await expect(setup).not.toBeVisible();
+    await expect(page.getByText("synthetic-once", { exact: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Turn off Pulse" })).toBeVisible();
+    expect(actions).toEqual(["authorize", "enroll", "poll", "confirm"]);
+    expect(runtimeErrors).toEqual([]);
+  });
+}
+
+
+// A successful mutation must stay committed even without a full settings view.
+for (const action of ["disable", "recover"] as const) {
+  for (const reduced of [true, false]) {
+    test(`Pulse off keeps committed ${action} with ${reduced ? "reduced" : "full"} settings`, async ({ page }) => {
+      const runtimeErrors: string[] = [];
+      page.on("pageerror", (error) => runtimeErrors.push(error.message));
+      const gate = { ...gatedSettingsPayload.settings.approval_gate, pulse_enabled: true, pulse_cooldown_seconds: 0 };
+      const initial = { ...gatedSettingsPayload, settings: { ...gatedSettingsPayload.settings, approval_gate: gate } };
+      const committed = { ...gate, pulse_enabled: false };
+      await mountSettingsFixture(page, initial);
+      const posts: Record<string, unknown>[] = [];
+      await page.route(`**/v1/approval-gate/pulse/${action}`, async (route) => {
+        posts.push(route.request().postDataJSON());
+        await route.fulfill({ json: reduced ? { approval_gate: committed } : {
+          ...initial, settings: { ...initial.settings, approval_gate: committed },
+        } });
+      });
+
+      await page.goto(`/settings?${DAEMON}&section=approval`);
+      await expect(page.getByRole("tabpanel", { name: "Approval gate settings" })).toBeVisible();
+      await page.getByRole("button", { name: /Approval gate/ }).click();
+      if (action === "recover") {
+        await page.getByRole("button", { name: "Lost the YID app?" }).click();
+        await page.getByLabel("Approval password", { exact: true }).fill("synthetic-password");
+        await page.getByLabel("Recovery code", { exact: true }).fill("synthetic-code");
+      }
+      await page.getByRole("button", { name: "Turn off Pulse" }).click();
+      await expect(page.getByRole("button", { name: "Set up Pulse" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Turn off Pulse" })).toHaveCount(0);
+      await expect(page.getByLabel("Recovery code", { exact: true })).toHaveCount(0);
+      expect(posts).toHaveLength(1);
+      if (action === "recover") {
+        expect(posts[0]).toMatchObject({ approval_password: "synthetic-password", pulse_recovery_code: "synthetic-code" });
+      }
+      expect(runtimeErrors).toEqual([]);
+    });
+  }
+}
+
+// An accepted mutation with an unusable settings projection must not expose stale controls after tab switches.
+test("Pulse refresh stays required across settings tab switches", async ({ page }) => {
+  const runtimeErrors: string[] = [];
+  page.on("pageerror", (error) => runtimeErrors.push(error.message));
+  const gate = { ...gatedSettingsPayload.settings.approval_gate, pulse_enabled: true, pulse_cooldown_seconds: 0 };
+  const initial = { ...gatedSettingsPayload, settings: { ...gatedSettingsPayload.settings, approval_gate: gate } };
+  const committed = { ...initial, settings: { ...initial.settings, approval_gate: { ...gate, pulse_enabled: false } } };
+  await mountSettingsFixture(page, initial);
+  let posts = 0;
+  await page.route("**/v1/approval-gate/pulse/disable", async (route) => {
+    posts += 1;
+    // The mutation committed; only the full settings projection is malformed.
+    await route.fulfill({ json: { ...committed, settings: null } });
+  });
+  await page.goto(`/settings?${DAEMON}&section=approval`);
+  await expect(page.getByRole("tabpanel", { name: "Approval gate settings" })).toBeVisible();
+  const approvalTab = page.getByTestId("settings-section-nav-approval");
+  await approvalTab.click();
+  await page.getByRole("button", { name: "Turn off Pulse" }).click();
+  const warning = page.getByText("Pulse is off. Reload this page to see the updated settings.");
+  await expect(warning).toBeVisible();
+  await page.getByTestId("settings-section-nav-notifications").click();
+  await expect(page.getByRole("tabpanel", { name: "Notifications settings" })).toBeVisible();
+  await expect(warning).toHaveCount(0);
+  await approvalTab.click();
+  await expect(warning).toBeVisible();
+  await expect(page.getByText("Refresh required", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Turn off Pulse" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Lost the YID app?" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Set up Pulse" })).toHaveCount(0);
+  expect(posts).toBe(1);
+  // Only a new successful settings read can restore the management controls.
+  await page.route("**/v1/settings", async (route) => route.fulfill({ json: committed }));
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Set up Pulse" })).toBeVisible();
+  await expect(warning).toHaveCount(0);
+  expect(posts).toBe(1);
+  expect(runtimeErrors).toEqual([]);
+});

@@ -90,6 +90,10 @@ jobs:
         working-directory: dashboard
         run: bunx playwright test e2e/browser-approval-card.spec.ts --project chromium
 
+      - name: Verify committed Pulse recovery survives settings projection failure
+        working-directory: dashboard
+        run: bunx playwright test e2e/settings-chunk-runtime.spec.ts --project chromium -g 'Pulse (confirmation keeps|off keeps|refresh stays)'
+
       - name: Verify Agent Cluster enrollment, recovery, owned identities and work controls
         working-directory: dashboard
         run: >-

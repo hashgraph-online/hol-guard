@@ -73,6 +73,8 @@ import type {
   SupplyChainRepairResult,
   SupplyChainSnapshot,
   GuardSettingsPayload,
+  GuardPulseConfirmation,
+  GuardPulseSettingsPayload,
   GuardSettingsExport,
   GuardHarnessPosturePatch,
   GuardSettings,
@@ -5478,7 +5480,7 @@ export async function pollApprovalGatePulse(requestId: string): Promise<{ status
 export async function confirmApprovalGatePulseEnrollment(payload: {
   request_id: string;
   cooldown_seconds: 0 | 900 | 3600;
-}): Promise<GuardSettingsPayload & { pulse_recovery_code: string }> {
+}): Promise<GuardPulseConfirmation> {
   return readJson("/v1/approval-gate/pulse/confirm", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -5490,7 +5492,7 @@ export async function confirmApprovalGatePulseEnrollment(payload: {
  * Return to the approval password. The Pulse layer asks the YID app first;
  * aborting `signal` stops waiting for it.
  */
-export async function disableApprovalGatePulse(signal?: AbortSignal): Promise<GuardSettingsPayload> {
+export async function disableApprovalGatePulse(signal?: AbortSignal): Promise<GuardPulseSettingsPayload> {
   return readJson("/v1/approval-gate/pulse/disable", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -5520,7 +5522,7 @@ export async function setApprovalGatePulseShowCommand(
 export async function recoverApprovalGatePulse(payload: {
   approval_password: string;
   pulse_recovery_code: string;
-}): Promise<GuardSettingsPayload> {
+}): Promise<GuardPulseSettingsPayload> {
   return readJson("/v1/approval-gate/pulse/recover", {
     method: "POST",
     headers: { "Content-Type": "application/json" },

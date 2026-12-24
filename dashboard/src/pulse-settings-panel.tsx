@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useId, useRef, useState, type ChangeEvent } from "react";
 import { ActionButton, SectionLabel, Tag } from "./approval-center-primitives";
 import { disableApprovalGatePulse, recoverApprovalGatePulse, setApprovalGatePulseShowCommand } from "./guard-api";
-import type { GuardApprovalGatePublicConfig, GuardSettingsPayload } from "./guard-types";
+import type { GuardApprovalGatePublicConfig, GuardPulseSettingsPayload } from "./guard-types";
+import { presentPulseDisabled } from "./pulse-confirmation";
 import { PulseSetupModal, pulseCooldownLabel } from "./pulse-setup-modal";
 import { SettingsToggleRow } from "./settings/settings-row-primitives";
 
@@ -24,7 +25,9 @@ export function pulseShowsCommand(gateConfig: GuardApprovalGatePublicConfig | nu
 type PulseSettingsPanelProps = {
   gateConfig: GuardApprovalGatePublicConfig | null;
   savedGateConfig: GuardApprovalGatePublicConfig | null;
-  onSettingsPayload: (payload: GuardSettingsPayload) => void;
+  onSettingsPayload: (payload: GuardPulseSettingsPayload) => void;
+  refreshRequired: boolean;
+  onRefreshRequired: () => void;
   onSetupOpenChange?: (open: boolean) => void;
 };
 
@@ -32,7 +35,7 @@ const INPUT_CLASS =
   "mt-1 min-h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm text-brand-dark focus:border-brand-blue focus:outline-none focus:ring-2 focus:ring-brand-blue/20";
 
 /** Settings > Approval gate > Yanez Pulse: the third factor beside the password and the authenticator. */
-export function PulseSettingsPanel({ gateConfig, savedGateConfig, onSettingsPayload, onSetupOpenChange }: PulseSettingsPanelProps) {
+export function PulseSettingsPanel({ gateConfig, savedGateConfig, onSettingsPayload, refreshRequired, onRefreshRequired, onSetupOpenChange }: PulseSettingsPanelProps) {
   const id = useId();
   const pulseEnabled = gateConfig?.pulse_enabled === true;
   const wasConfigured = savedGateConfig?.configured === true;
@@ -59,8 +62,12 @@ export function PulseSettingsPanel({ gateConfig, savedGateConfig, onSettingsPayl
     setError(null);
   }, []);
 
+  const finishDisable = useCallback((payload: GuardPulseSettingsPayload) => {
+    presentPulseDisabled(payload, reset, onSettingsPayload, onRefreshRequired);
+  }, [onSettingsPayload, onRefreshRequired, reset]);
+
   const run = useCallback(async (action: () => Promise<void>) => {
-    if (running.current) return;
+    if (running.current || refreshRequired) return;
     running.current = true;
     setPending(true);
     setError(null);
@@ -72,23 +79,28 @@ export function PulseSettingsPanel({ gateConfig, savedGateConfig, onSettingsPayl
       running.current = false;
       setPending(false);
     }
-  }, []);
+  }, [refreshRequired]);
 
   /** Run a change that waits on the YID app; Cancel stops waiting. */
   const runWithCancel = useCallback(
-    (kind: "disable" | "show-command", change: (signal: AbortSignal) => Promise<GuardSettingsPayload>) => run(async () => {
+    (kind: "disable" | "show-command", change: (signal: AbortSignal) => Promise<GuardPulseSettingsPayload>) => run(async () => {
       const controller = new AbortController();
       cancelWait.current = controller;
       setWaitingFor(kind);
       try {
-        onSettingsPayload(await change(controller.signal));
-        reset();
+        const payload = await change(controller.signal);
+        if (kind === "disable") {
+          finishDisable(payload);
+        } else {
+          onSettingsPayload(payload);
+          reset();
+        }
       } finally {
         cancelWait.current = null;
         setWaitingFor(null);
       }
     }),
-    [onSettingsPayload, reset, run],
+    [finishDisable, onSettingsPayload, reset, run],
   );
 
   const handleDisable = useCallback(() => runWithCancel("disable", disableApprovalGatePulse), [runWithCancel]);
@@ -108,9 +120,8 @@ export function PulseSettingsPanel({ gateConfig, savedGateConfig, onSettingsPayl
   }, [saveShowCommand]);
 
   const handleRecover = useCallback(() => run(async () => {
-    onSettingsPayload(await recoverApprovalGatePulse({ approval_password: password, pulse_recovery_code: recoveryCode.trim() }));
-    reset();
-  }), [onSettingsPayload, password, recoveryCode, reset, run]);
+    finishDisable(await recoverApprovalGatePulse({ approval_password: password, pulse_recovery_code: recoveryCode.trim() }));
+  }), [finishDisable, password, recoveryCode, run]);
 
   const field = (label: string, value: string, onChange: (value: string) => void) => (
     <label className="block" htmlFor={`${id}-${label}`}>
@@ -137,11 +148,11 @@ export function PulseSettingsPanel({ gateConfig, savedGateConfig, onSettingsPayl
           </p>
         </div>
         <div className="px-4">
-          <Tag tone={pulseEnabled ? "green" : "slate"}>{pulseEnabled ? "Enabled" : "Not connected"}</Tag>
+          <Tag tone={pulseEnabled && !refreshRequired ? "green" : "slate"}>{refreshRequired ? "Refresh required" : pulseEnabled ? "Enabled" : "Not connected"}</Tag>
         </div>
       </div>
       <div className="space-y-3 border-t border-slate-100 bg-slate-50/50 px-4 py-3">
-        {!gateActive ? (
+        {refreshRequired ? null : !gateActive ? (
           <p className="text-xs leading-5 text-slate-500">
             {wasConfigured
               ? "Turn on Ask for proof to manage Yanez Pulse."
@@ -204,11 +215,11 @@ export function PulseSettingsPanel({ gateConfig, savedGateConfig, onSettingsPayl
         ) : null}
 
         {/* Stays open after Pulse turns on, to show the recovery code. */}
-        {step === "setup" ? (
+        {!refreshRequired && step === "setup" ? (
           <PulseSetupModal totpEnabled={totpEnabled} onSettingsPayload={onSettingsPayload} onClose={reset} />
         ) : null}
 
-        {step === "recover" ? (
+        {!refreshRequired && step === "recover" ? (
           <div className="space-y-3">
             <p className="text-xs leading-5 text-slate-600">Enter your approval password and the recovery code you saved when you set up Pulse.</p>
             {field("Approval password", password, setPassword)}
@@ -220,8 +231,8 @@ export function PulseSettingsPanel({ gateConfig, savedGateConfig, onSettingsPayl
           </div>
         ) : null}
 
-        {error ? (
-          <p role="alert" className="rounded-lg border border-brand-attention/20 bg-brand-attention/[0.06] px-3 py-2 text-sm text-brand-attention">{error}</p>
+        {refreshRequired || error ? (
+          <p role="alert" className="rounded-lg border border-brand-attention/20 bg-brand-attention/[0.06] px-3 py-2 text-sm text-brand-attention">{refreshRequired ? "Pulse is off. Reload this page to see the updated settings." : error}</p>
         ) : null}
       </div>
     </div>

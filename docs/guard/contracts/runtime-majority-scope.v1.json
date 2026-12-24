@@ -495,6 +495,10 @@
         "reason": "Count the bounded native policy trust-bundle page transport in full. It reassembles byte pages against a native snapshot correlation digest and returns decoded JSON only after binding; signature, trust and policy decisions remain with the existing authority. No runtime behavior is excluded."
       },
       {
+        "path": "src/codex_plugin_scanner/guard/settings_policy_view.py",
+        "reason": "Count the complete lazily imported settings display adapter and prior-runtime compatibility path. The current native resolver supplies effective posture, ordered harness rows and risk-action projection; Python preserves the editable public DTO and validates the bounded response."
+      },
+      {
         "path": "src/codex_plugin_scanner/guard/launcher_input_pipe.py",
         "reason": "Count bounded request delivery and cancellation polling for the existing contained runtime launch. The bridge does not select native commands or change containment rules."
       },

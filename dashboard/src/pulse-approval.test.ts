@@ -16,7 +16,8 @@ import { PULSE_SITE_URL, pulseSetupCanClose, runPulseEnrollment, type PulseEnrol
 import { bulkPulsePrompt } from "./queue-bulk-approval-credentials";
 import { PULSE_SHOW_COMMAND_NOTICE, pulseShowsCommand } from "./pulse-settings-panel";
 import { buildApprovalProofCredentials, isApprovalProofSubmitDisabled } from "./approval-proof-inline";
-import type { GuardApprovalGatePublicConfig } from "./guard-types";
+import type { GuardApprovalGatePublicConfig, GuardPulseConfirmation } from "./guard-types";
+import { presentPulseConfirmation } from "./pulse-confirmation";
 
 function assert(condition: boolean, message: string): void {
   if (!condition) {
@@ -382,6 +383,40 @@ async function closingSetupWhileItStartsNeverTurnsPulseOn(): Promise<void> {
     "PULSE-15: setup can close while it waits for the YID app; closing cancels the wait");
 }
 
+function committedPulseCodeSurvivesSettingsFailure(): void {
+  const gate = { pulse_enabled: true } as GuardApprovalGatePublicConfig;
+  const reduced = { approval_gate: gate, pulse_recovery_code: "synthetic-once" };
+  const full = {
+    guard_home: "/synthetic",
+    config_path: "/synthetic/config",
+    settings: { approval_gate: gate },
+    pulse_recovery_code: "synthetic-once",
+  } as GuardPulseConfirmation;
+  for (const confirmation of [reduced, full]) {
+    for (const throws of [false, true]) {
+      const events: string[] = [];
+      const result = presentPulseConfirmation(
+        confirmation,
+        (code) => {
+          assert(code === "synthetic-once", "PULSE-18: the one-time code is preserved");
+          events.push("show");
+        },
+        (settings) => {
+          assert(!("pulse_recovery_code" in settings), "PULSE-18: the code never enters settings state");
+          const applied = "settings" in settings ? settings.settings.approval_gate : settings.approval_gate;
+          assert(applied === gate, "PULSE-18: committed gate is present in either response");
+          events.push("apply");
+          if (throws) throw new Error("synthetic settings update failure");
+        },
+        () => events.push("warn"),
+      );
+      assert(result === "synthetic-once", "PULSE-18: enrollment does not fail after commit");
+      assert(events.join(",") === (throws ? "show,apply,warn" : "show,apply"),
+        "PULSE-18: show recovery before settings update even on failure");
+    }
+  }
+}
+
 function theSetupLinkTellsYanezItCameFromGuard(): void {
   const link = new URL(PULSE_SITE_URL);
   assert(link.origin === "https://pulse.yanez.ai", "PULSE-16: setup links to the YID app page");
@@ -472,6 +507,7 @@ setupCannotCloseWhileFinishing();
 theBulkPromptCountsWhatThePhoneShows();
 pulseModeNeverAsksForAPasswordOrCode();
 await closingSetupWhileItStartsNeverTurnsPulseOn();
+committedPulseCodeSurvivesSettingsFailure();
 theSetupLinkTellsYanezItCameFromGuard();
 await theCommandSwitchIsOffByDefaultAndNeedsTheYidApp();
 console.log("pulse-approval tests passed");
