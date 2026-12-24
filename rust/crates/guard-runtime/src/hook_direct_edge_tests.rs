@@ -180,7 +180,10 @@ fn only_a_typed_deferred_containment_block_retries_without_an_approval() {
         ("policy_action", json!("review")),
         ("decision", json!("allow")),
         ("explicitly_benign", json!(true)),
-        ("reason_code", json!("native_shell_deferred_text_containment_conflict")),
+        (
+            "reason_code",
+            json!("native_shell_deferred_text_containment_conflict"),
+        ),
     ] {
         let mut malformed = denied.clone();
         malformed[field] = value;

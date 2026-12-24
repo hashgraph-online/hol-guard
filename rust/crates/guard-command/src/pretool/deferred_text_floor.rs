@@ -74,7 +74,10 @@ pub(super) fn compose(
     {
         return containment_conflict(raw);
     }
-    let deferred_refusal = matches!(raw.reason_code.as_str(), CONFLICT_CODE | CONTAINMENT_TIMEOUT);
+    let deferred_refusal = matches!(
+        raw.reason_code.as_str(),
+        CONFLICT_CODE | CONTAINMENT_TIMEOUT
+    );
     if new <= old && !(deferred_refusal && judged.minimum_action == "block") {
         return raw;
     }
