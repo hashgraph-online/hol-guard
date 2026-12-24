@@ -145,7 +145,9 @@ use quoted_angles::plain_after_heredocs;
 pub(crate) use redirections::without_output_redirections;
 use redirections::without_redirections;
 pub(crate) use shapes::python_is_builtin_only;
-use shapes::{data_heredocs, feeds_node, without_awk_filters, without_lookups, without_plain_awk};
+use shapes::{
+    data_heredocs, loads_unseen_code_first, without_awk_filters, without_lookups, without_plain_awk,
+};
 pub(crate) use stdin_python::{
     literal_inherited_pythonpath, local_pythonpath, python_stdin, without_local_pythonpath,
     without_python_timeouts,
@@ -443,7 +445,7 @@ impl CompiledNativeCommandControls {
         let mut named = named_words(text);
         // Code the launch loads before its own text, which names no program
         // here: every active extension may own what it starts.
-        let mut startup_unproven = !context.npm_config_inert && feeds_node(text);
+        let mut startup_unproven = loads_unseen_code_first(text, context);
         for source in sourced.iter().flatten() {
             // The owners come from the same reading that bounded them. A
             // program named only in a comment or in a wrapper nothing calls

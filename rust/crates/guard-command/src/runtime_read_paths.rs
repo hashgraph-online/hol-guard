@@ -361,5 +361,7 @@ pub(crate) fn open_runtime_file(path: &Path) -> Option<std::fs::File> {
 
 #[cfg(not(unix))]
 pub(crate) fn open_runtime_file(path: &Path) -> Option<std::fs::File> {
-    std::fs::File::open(path).ok()
+    std::fs::File::open(path)
+        .ok()
+        .filter(|file| file.metadata().is_ok_and(|metadata| metadata.is_file()))
 }

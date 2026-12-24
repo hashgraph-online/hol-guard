@@ -1,5 +1,6 @@
 //! Prove which heredocs supply literal data rather than executable input.
 
+use super::super::compound::split_unquoted;
 use super::super::stdin_python::heredoc_python;
 use super::super::written::only_output_redirects;
 use super::fed_program::{fed_program, Fed};
@@ -144,7 +145,15 @@ fn runs_only_the_body(command: &str, rest: &str) -> bool {
             break;
         }
     }
-    let words: Vec<String> = rest[..end].split_whitespace().map(str::to_owned).collect();
+    // A blank inside quotes belongs to the word: `> 'out file'` names one file.
+    let Some(words) = split_unquoted(&rest[..end], char::is_whitespace) else {
+        return false;
+    };
+    let words: Vec<String> = words
+        .into_iter()
+        .filter(|word| !word.is_empty())
+        .map(str::to_owned)
+        .collect();
     command.split_whitespace().any(|word| word == "-") || only_output_redirects(&words)
 }
 

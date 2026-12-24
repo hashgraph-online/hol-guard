@@ -177,3 +177,40 @@ fn a_file_or_input_behind_the_delimiter_keeps_the_failure() {
         assert_eq!(decision(&controls, command).0, "review", "{command}");
     }
 }
+
+#[test]
+fn a_quoted_log_name_behind_the_delimiter_is_one_word() {
+    reviewed(&["A=1; python3 <<'EOF' > 'out.txt'\nprint(1)\nEOF"]);
+    blocked(&[(
+        "A=1; python3 <<'EOF' 'other file.py'\nprint(1)\nEOF",
+        FAILED,
+    )]);
+}
+
+/// `NODE_OPTIONS`, `PERL5OPT` and `RUBYOPT` can load a file before the body
+/// runs, so an extension the user turned off may own what that file starts
+/// unless the settings are proven absent.
+#[test]
+fn a_heredoc_program_may_load_code_no_body_shows() {
+    let unproven = crate::pretool::PathContext::default();
+    let inert = crate::pretool::PathContext {
+        npm_config_inert: true,
+        perl_environment_inert: true,
+        gem_config_absent: true,
+        ..Default::default()
+    };
+    for (program, hidden) in [
+        ("node", true),
+        ("perl", true),
+        ("ruby", true),
+        ("cat", false),
+    ] {
+        let text = format!("ls docs && {program} - <<'EOF'\n1\nEOF");
+        assert_eq!(
+            super::loads_unseen_code_first(&text, unproven),
+            hidden,
+            "{text}"
+        );
+        assert!(!super::loads_unseen_code_first(&text, inert), "{text}");
+    }
+}

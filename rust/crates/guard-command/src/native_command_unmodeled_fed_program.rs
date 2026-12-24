@@ -56,15 +56,25 @@ pub(super) fn fed_program(command: &str) -> Option<Fed> {
     (FED_PROGRAMS.contains(&name) && !substitutes(program)).then_some(Fed::Data)
 }
 
-/// Whether Node runs a heredoc of `text`. An inherited `NODE_OPTIONS` can
-/// make it load a module first, which no body shows.
-pub(in super::super) fn feeds_node(text: &str) -> bool {
+/// Whether an interpreter runs a heredoc of `text` after code an inherited
+/// setting can make it load first, which no body shows: `NODE_OPTIONS`,
+/// `PERL5OPT` or `RUBYOPT`.
+pub(in super::super) fn loads_unseen_code_first(
+    text: &str,
+    context: crate::pretool::PathContext<'_>,
+) -> bool {
+    (!context.npm_config_inert && feeds(text, "node"))
+        || (!context.perl_environment_inert && feeds(text, "perl"))
+        || (!context.gem_config_absent && feeds(text, "ruby"))
+}
+
+fn feeds(text: &str, program: &str) -> bool {
     text.lines()
         .filter_map(|line| line.split_once("<<"))
         .any(|(before, _)| {
             before
                 .split([' ', '\t', ';', '&', '|', '('])
-                .any(|word| word == "node")
+                .any(|word| word == program)
         })
 }
 

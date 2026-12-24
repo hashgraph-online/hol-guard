@@ -1108,11 +1108,11 @@
   },
   {
    "file": "rust/crates/guard-command/src/runtime_read_paths.rs",
-   "item": "fn open_runtime_file(path: &Path) -> Option<std::fs::File>",
+   "item": "pub(crate) fn open_runtime_file(path: &Path) -> Option<std::fs::File>",
    "verdict": "windows-permissive",
-   "note": "No `O_NOFOLLOW`, so a reparse point left on the runtime path is followed. The path is under the account's own installation directory.",
+   "note": "No `O_NOFOLLOW`, so a reparse point left on the runtime path is followed. The opened handle must still be a regular file. The path is under the account's own installation directory, or a script file the reviewed command names, whose text only adds stops.",
    "cfg": "not(unix)",
-   "body": "fc7808b6315c"
+   "body": "02433b7d98e7"
   },
   {
    "file": "rust/crates/guard-command/src/sfrs_gh_body_file_check.rs",
