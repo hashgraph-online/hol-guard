@@ -14,7 +14,7 @@ use crate::hook_adapter_pytext::{
 use crate::hook_adapter_value::{parse_python_json, OMap, OValue, PyJsonError};
 
 static PATCH_HEADER: LazyLock<regex::Regex> =
-    LazyLock::new(|| compile(r"(?m)^\*\*\* (?:Add|Delete|Update) File: (?P<path>.+)$"));
+    LazyLock::new(|| compile(r"(?m)^\*\*\* (?:(?:Add|Delete|Update) File|Move to): (?P<path>.+)$"));
 pub static PROMPT_PATH: LazyLock<FancyRegex> = LazyLock::new(|| {
     compile_fancy(concat!(
         r"(?<![A-Za-z0-9_./-])",
