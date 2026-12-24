@@ -188,6 +188,21 @@ fn a_printf_that_may_assign_keeps_the_loop() {
 }
 
 /// Each value may repeat the one before it, so a few items double fast.
+/// zsh ties these lowercase arrays to its search paths, so writing one changes
+/// which program every later step runs. None of them is a kept word.
+#[test]
+fn a_name_the_shell_searches_by_is_never_a_kept_word() {
+    for name in ["path", "fpath", "cdpath", "manpath", "module_path"] {
+        for looped in [
+            format!("for p in ./bin; do {name}=$p; echo \"${name}\"; cat README.md; done"),
+            format!("for p in ./bin; do {name}=$(cat a); echo \"${name}\"; echo $p; done"),
+        ] {
+            assert_eq!(unroll(&looped), None, "{looped}");
+        }
+    }
+    assert!(unroll("for p in ./bin; do place=$p; echo \"$place\"; cat README.md; done").is_some());
+}
+
 #[test]
 fn values_that_keep_doubling_keep_the_loop() {
     let mut looped = String::from("for p in a b; do n0=$p$p");
