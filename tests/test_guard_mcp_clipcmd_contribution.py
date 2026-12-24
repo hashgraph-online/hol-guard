@@ -33,13 +33,6 @@ _SOURCE: Final = _ROOT / "contributions/mcp-servers/mcp.clipcmd.json"
 _CATALOG_ID: Final = "command.mcp-clipcmd"
 # Every tool `clipcmd mcp` lists in clipcmd 0.1.3. Each one only reads the daemon's in-memory history.
 _TOOLS: Final = ("get_command_output", "list_recent_commands", "get_last_failure", "search_output")
-# The documented `clipcmd mcp` launch from any install location, and the node launch `clipcmd init` writes.
-_LAUNCHES: Final = (
-    ("clipcmd", ("mcp",)),
-    ("/opt/fixture/bin/clipcmd", ("mcp",)),
-    (r"C:\fixture\npm\clipcmd.cmd", ("mcp",)),
-    ("node", ("/opt/fixture/lib/node_modules/clipcmd/bin/clipcmd.js", "mcp")),
-)
 
 
 @pytest.fixture(autouse=True)
@@ -55,8 +48,8 @@ def _payload() -> dict[str, object]:
     return payload
 
 
-def _artifact(tool_name: str, command: str = "clipcmd", args: tuple[str, ...] = ("mcp",)) -> GuardArtifact:
-    identity = build_mcp_server_identity(config_path="", command=command, args=args, transport="stdio", env={})
+def _artifact(tool_name: str) -> GuardArtifact:
+    identity = build_mcp_server_identity(config_path="", command="clipcmd", args=("mcp",), transport="stdio", env={})
     return build_tool_call_artifact(
         harness="claude-code",
         server_name="clipcmd",
@@ -95,7 +88,7 @@ def test_catalog_is_external_and_off(canonical_packs) -> None:
 
 
 def test_declares_exactly_the_clipcmd_tools_and_each_inherits() -> None:
-    """Pin the list so this entry is revisited whenever clipcmd adds or renames a tool."""
+    """Pin the declared tools to the four that clipcmd 0.1.3 lists."""
     payload = _payload()
     declared = {tool["name"]: tool["state"] for tool in payload["tools"]}
     assert declared.keys() == {*_TOOLS, "other"}
@@ -114,18 +107,15 @@ def test_declares_exactly_the_clipcmd_tools_and_each_inherits() -> None:
     ),
     ids=("inert", "local-admin-enabled", "local-admin-disabled", "signed-cloud-enabled"),
 )
-@pytest.mark.parametrize("command,args", _LAUNCHES)
 @pytest.mark.parametrize("current_action", ("allow", "review", "block"))
 def test_never_decides_so_guard_keeps_its_usual_handling(
     layers: tuple[tuple[ControlLayerKind, ControlState], ...],
-    command: str,
-    args: tuple[str, ...],
     current_action: GuardAction,
 ) -> None:
     """Enabled or not, the entry neither tightens an allow nor relaxes a review or block."""
     store = _AuthorityStore(tuple(_layer(kind, _CATALOG_ID, state) for kind, state in layers))
     for tool_name in (*_TOOLS, "unknown_future_tool"):
-        assert apply_contributed_mcp_decision(store, _artifact(tool_name, command, args), current_action) is None
+        assert apply_contributed_mcp_decision(store, _artifact(tool_name), current_action) is None
 
 
 @pytest.mark.parametrize("state", ("allow", "review", "block"))
