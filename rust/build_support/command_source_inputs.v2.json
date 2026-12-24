@@ -315,6 +315,7 @@
       "src/native_command_source_addition.rs",
       "src/native_command_source_admission.rs",
       "src/native_command_source_authoring.rs",
+      "src/native_command_source_authoring_read_ahead.rs",
       "src/native_command_source_authoring_transport.rs",
       "src/native_command_source_baseline.rs",
       "src/native_command_source_capabilities.rs",

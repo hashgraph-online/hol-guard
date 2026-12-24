@@ -1298,6 +1298,11 @@ jobs:
         needs.plan.outputs.platform_required != 'false'))
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # Each runtime answers on its own machine; both must pass.
+        runtime: [current, previous]
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
@@ -1334,6 +1339,7 @@ jobs:
           echo "HOL_GUARD_MCP_PRE_RELAY_BINARY=$older" >> "$GITHUB_ENV"
           echo "HOL_GUARD_MCP_INSTALLED_WHEEL=$(echo "$RUNNER_TEMP"/dashboard-integration-wheel/hol_guard-*.whl)" >> "$GITHUB_ENV"
       - name: Prove the current installed MCP relay and old same-v1 refusal
+        if: matrix.runtime == 'current'
         env:
           HOL_GUARD_TEST_USE_INSTALLED: "1"
           HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
@@ -1344,6 +1350,7 @@ jobs:
           "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_policy_projection.py --tb=short
           "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_policy_claim_binding.py --tb=short
       - name: Prove the explicitly selected previous stable relay using the candidate wheel
+        if: matrix.runtime == 'previous'
         env:
           HOL_GUARD_TEST_USE_INSTALLED: "1"
           HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
@@ -1353,20 +1360,34 @@ jobs:
           "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_mcp_retirement.py::test_installed_mcp_relay_uses_real_native_decisions --tb=short
           "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_policy_projection.py --tb=short
           "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_policy_claim_binding.py --tb=short
-      - name: Prove installed consumer history on current and pinned prior runtimes
+      - name: Prove installed consumer history on the current runtime
+        if: matrix.runtime == 'current'
         env:
           HOL_GUARD_TEST_USE_INSTALLED: "1"
           HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
           HOL_GUARD_NATIVE: force
+          HOL_GUARD_HISTORY_RUNTIME_KIND: current
         run: |
           set -euo pipefail
           export HOL_GUARD_HISTORY_INSTALLED_WHEEL="$HOL_GUARD_MCP_INSTALLED_WHEEL"
-          HOL_GUARD_HISTORY_RUNTIME_KIND=current HOL_GUARD_NATIVE_BINARY="$HOL_GUARD_MCP_CURRENT_BINARY" \
-            "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_consumer_history.py --tb=short
-          HOL_GUARD_HISTORY_RUNTIME_KIND=previous HOL_GUARD_NATIVE_BINARY="$HOL_GUARD_MCP_PREVIOUS_BINARY" \
-            "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_consumer_history.py --tb=short
+          export HOL_GUARD_NATIVE_BINARY="$HOL_GUARD_MCP_CURRENT_BINARY"
+          "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_consumer_history.py --tb=short
+
+      - name: Prove installed consumer history on the pinned prior runtime
+        if: matrix.runtime == 'previous'
+        env:
+          HOL_GUARD_TEST_USE_INSTALLED: "1"
+          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
+          HOL_GUARD_NATIVE: force
+          HOL_GUARD_HISTORY_RUNTIME_KIND: previous
+        run: |
+          set -euo pipefail
+          export HOL_GUARD_HISTORY_INSTALLED_WHEEL="$HOL_GUARD_MCP_INSTALLED_WHEEL"
+          export HOL_GUARD_NATIVE_BINARY="$HOL_GUARD_MCP_PREVIOUS_BINARY"
+          "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_consumer_history.py --tb=short
 
       - name: Prove installed current surface read retirement
+        if: matrix.runtime == 'current'
         env:
           HOL_GUARD_TEST_USE_INSTALLED: "1"
           HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
@@ -1377,6 +1398,7 @@ jobs:
           export HOL_GUARD_NATIVE_BINARY="$HOL_GUARD_SURFACE_EXPECTED_BINARY"
           "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_surface_read_retirement.py --tb=short
       - name: Prove installed prior stable surface read retirement
+        if: matrix.runtime == 'previous'
         env:
           HOL_GUARD_TEST_USE_INSTALLED: "1"
           HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
@@ -1388,6 +1410,7 @@ jobs:
           "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_surface_read_retirement.py --tb=short
 
       - name: Prove installed current local CLI history replay
+        if: matrix.runtime == 'current'
         env:
           HOL_GUARD_TEST_USE_INSTALLED: "1"
           HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
@@ -1398,6 +1421,7 @@ jobs:
           export HOL_GUARD_NATIVE_BINARY="$HOL_GUARD_HISTORY_EXPECTED_BINARY"
           "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_local_cli_history_replay.py --tb=short
       - name: Prove installed prior stable local CLI history replay
+        if: matrix.runtime == 'previous'
         env:
           HOL_GUARD_TEST_USE_INSTALLED: "1"
           HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
@@ -1409,6 +1433,7 @@ jobs:
           "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_local_cli_history_replay.py --tb=short
 
       - name: Prove installed current daemon lifecycle scenario retirement
+        if: matrix.runtime == 'current'
         env:
           HOL_GUARD_TEST_USE_INSTALLED: "1"
           HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
@@ -1421,6 +1446,7 @@ jobs:
           "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_command_activity_retirement.py --tb=short
           "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_local_cli_catalog_presentation.py --tb=short
       - name: Prove installed prior stable daemon lifecycle scenario retirement
+        if: matrix.runtime == 'previous'
         env:
           HOL_GUARD_TEST_USE_INSTALLED: "1"
           HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
@@ -1434,6 +1460,7 @@ jobs:
           "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_local_cli_catalog_presentation.py --tb=short
 
       - name: Prove installed current daemon recovery retirement
+        if: matrix.runtime == 'current'
         env:
           HOL_GUARD_TEST_USE_INSTALLED: "1"
           HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
@@ -1444,6 +1471,7 @@ jobs:
           export HOL_GUARD_NATIVE_BINARY="$HOL_GUARD_RECOVERY_EXPECTED_BINARY"
           "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_daemon_recovery_retirement.py --tb=short
       - name: Prove installed prior stable daemon recovery retirement
+        if: matrix.runtime == 'previous'
         env:
           HOL_GUARD_TEST_USE_INSTALLED: "1"
           HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
@@ -1455,6 +1483,7 @@ jobs:
           "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_daemon_recovery_retirement.py --tb=short
 
       - name: Prove installed current approval context scenario retirement
+        if: matrix.runtime == 'current'
         env:
           HOL_GUARD_TEST_USE_INSTALLED: "1"
           HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
@@ -1465,6 +1494,7 @@ jobs:
           export HOL_GUARD_NATIVE_BINARY="$HOL_GUARD_CONTEXT_SCENARIO_EXPECTED_BINARY"
           "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_approval_context_scenario_retirement.py --tb=short
       - name: Prove installed prior stable approval context scenario retirement
+        if: matrix.runtime == 'previous'
         env:
           HOL_GUARD_TEST_USE_INSTALLED: "1"
           HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
@@ -1476,6 +1506,7 @@ jobs:
           "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_approval_context_scenario_retirement.py --tb=short
 
       - name: Prove installed current daemon handler retirement
+        if: matrix.runtime == 'current'
         env:
           HOL_GUARD_TEST_USE_INSTALLED: "1"
           HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
@@ -1486,6 +1517,7 @@ jobs:
           export HOL_GUARD_NATIVE_BINARY="$HOL_GUARD_HANDLER_EXPECTED_BINARY"
           "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_daemon_handler_retirement.py --tb=short
       - name: Prove installed prior stable daemon handler retirement
+        if: matrix.runtime == 'previous'
         env:
           HOL_GUARD_TEST_USE_INSTALLED: "1"
           HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"

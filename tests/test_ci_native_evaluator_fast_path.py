@@ -6,7 +6,7 @@ from pathlib import Path
 
 import yaml
 
-from tests.native_gate_shard import SHARD_LISTING
+from tests.native_gate_shard import HALF_SHARE, SHARD_LISTING
 from tests.support.ci_workflow import expand_ci_job_actions
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -83,7 +83,7 @@ def test_native_replay_shards_are_complete_and_required() -> None:
     assert "test_managed_extension_fails_safe_on_ambiguous_success_payloads" in contracts["run"]
     # Exactly one shard runs the real box, and not the one with the groups above.
     box = next(step for step in steps if step.get("name") == "Start the real Linux box as an unprivileged user")
-    assert box["if"] == "matrix.shard-index == 1"
+    assert box["if"] == f"matrix.shard-index == {HALF_SHARE}"
     assert box["env"]["HOL_GUARD_REQUIRE_LINUX_BOX"] == "1"
     assert "tests/test_guard_restricted_linux_box.py" in box["run"]
 
