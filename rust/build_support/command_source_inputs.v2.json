@@ -493,6 +493,7 @@
       "src/pretool/chain_literals_assigned_globs.rs",
       "src/pretool/chain_literals_assigned_number.rs",
       "src/pretool/chain_literals_assigned_number_places.rs",
+      "src/pretool/chain_literals_assigned_printed.rs",
       "src/pretool/chain_literals_assigned_scan.rs",
       "src/pretool/chain_literals_assigned_word.rs",
       "src/pretool/chain_literals_commit_message.rs",
