@@ -501,8 +501,8 @@ pub(crate) fn classify_request_secret_path(
     classify_secret_path_profile(path, cwd, home_dir, true)
 }
 
-// A new rule here must also be reflected in `secret_path_walk::is_ordinary`,
-// which skips this check for a name no rule can match.
+// A new rule here must also be reflected in `is_ordinary` in
+// secret_path_walk.rs, which skips this check for a name no rule can match.
 fn classify_secret_path_profile(
     path: &str,
     cwd: Option<&Path>,
