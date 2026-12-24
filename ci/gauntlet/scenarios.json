@@ -13033,6 +13033,13 @@
         "PR=11\nOWNER=example-org\ngh api repos/$OWNER/app/pulls/$PR --jq .state",
         "OUT_DIR=out; gh pr view 11 --repo example-org/app --json state",
         "GH_REPO=example-org/app gh pr view 11 --json state"
+      ],
+      "benign_exit_commands": [
+        "n=11; gh pr view $n --repo example-org/app --json state",
+        "REPO=example-org/app && gh run list -R $REPO -L 3",
+        "PR=11\nOWNER=example-org\ngh api repos/$OWNER/app/pulls/$PR --jq .state",
+        "OUT_DIR=out; gh pr view 11 --repo example-org/app --json state",
+        "GH_REPO=example-org/app gh pr view 11 --json state"
       ]
     },
     {
