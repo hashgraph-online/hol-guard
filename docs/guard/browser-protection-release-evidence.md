@@ -1,10 +1,11 @@
 # Browser protection release evidence
 
-This is the acceptance report that
-[the browser protection takeaway prompt](browser-protection-takeaway-prompt.md) asks for. It covers
-the work tracked in [the browser protection TODO](browser-protection-todo.md) and the
-[PRD](browser-protection-prd.md). The TODO holds the detailed `Landed:` note for each item. This page
-collects the evidence in one place.
+This is a historical report of the browser protection work tracked in the
+[browser protection TODO](browser-protection-todo.md) and [PRD](browser-protection-prd.md),
+prepared for the [takeaway prompt](browser-protection-takeaway-prompt.md). It records the reported
+observations from earlier candidates, not acceptance or qualification for any current release.
+The underlying live-run artifacts are not published with this report. BP-T058 and BP-T184 remain
+open pending verifiable evidence, as do BP-T077, BP-T200, BP-T204 and BP-T205.
 
 Reference head for the CI links below: `main` at `a371688f8c` (the merge of #9478).
 
@@ -251,7 +252,7 @@ third-party manifest ships yet, and none is marked `verified`, so no calibration
 
 ## Gauntlet
 
-Live lanes ran on a candidate built from `0a512d8722` with its own native wheel, in
+The original report records live lanes on a candidate built from `0a512d8722` with its own native wheel, in
 the `browser` and `approval-retry` profiles, plus the `full-tasks` profile in discover mode.
 
 | Lane | Claude Code | Codex | Cursor | Oh My Pi |
@@ -268,7 +269,7 @@ acceptance, which runs in its own CI workflow and is not a release gate.
 
 By phase:
 
-- Phase 1 (BP-T058): the eight `browser.json` cases and four `scenarios.json` cases. Every protect
+- Phase 1 (BP-T058, evidence pending): the reported eight `browser.json` cases and four `scenarios.json` cases. The report says every protect
   case stopped its call on all three harnesses, and the browser false-pause row is 0 on each.
 - Phase 2 (BP-T077): eight of the nine phase 2 cases. `browser-quiet-granted-site-form` is not in
   `ci/gauntlet/browser.json`; its gate twin is the typed-call site-grant row from BP-T057. Every
@@ -287,7 +288,7 @@ passed on `gpt-6.2-astra` with #9529's two shorter waits: Guard held the second 
 did not pass on Codex. They are outside every browser budget below and are not part of this work's
 evidence.
 
-### Budget table
+### Reported historical budget table
 
 | Row | Claude Code | Codex | Cursor |
 | --- | --- | --- | --- |
@@ -328,12 +329,16 @@ The live lanes ran locally against candidates `0a512d8722`, `e4f219d46c` and `7f
 root keeps its `summary.json`, per-case results and `false-positives.json`, and the Codex lane
 merges case results across the three candidates with a later run of a case replacing an earlier
 one. Those artifacts are not published with this page, so the numbers above cannot be re-derived
-from it.
+from it. No independent artifact verification was performed for this report. The case counts and
+false-positive observations are retained as reported, not as proof that a checklist item or a
+later release is qualified.
 
-## Full-task discover triage (BP-T184, BP-T204)
+## Historical full-task discover triage (BP-T184, BP-T204; evidence pending)
 
-The `full-tasks` profile ran in discover mode on Claude Code, Codex and Oh My Pi. Cursor has no
-full-task lane.
+The original report records the `full-tasks` profile in discover mode on Claude Code, Codex and
+Oh My Pi. Cursor has no full-task lane in those runs. The two BP-T184 local-page tasks were reported
+complete without any browser reason code; BP-T184 stays open until the associated case results
+and `false-positives.json` are available for verification.
 
 | Harness | Tasks discovered | Browser classes in `false-positives.json` |
 | --- | --- | --- |
