@@ -174,7 +174,7 @@ def packaged(tmp_path_factory):
 def complete(packaged, offline_data_owner):
     authority, _base, report = packaged
     directory = offline_data_owner / "cache"
-    batch_sizes = []
+    batch_sizes, pack_checks = [], []
     run_bounded = bridge._run_bounded
 
     def count_batches(arguments, payload, **kwargs):
@@ -183,6 +183,8 @@ def complete(packaged, offline_data_owner):
             request = json.loads(payload)
             if request.get("kind") == "object" and request.get("operation") == "installed-batch":
                 batch_sizes.append(len(request["items"]))
+            assert request.get("kind") != "installed-asset", "packs must share one release check per batch"
+            pack_checks.extend(["items" in request] if request.get("kind") == "installed-assets" else [])
         return result
 
     with pytest.MonkeyPatch.context() as patch:
@@ -191,6 +193,7 @@ def complete(packaged, offline_data_owner):
     assert plan["complete"] and plan["extensions"] == report["extensions"]
     assert len(plan["archives"]) > 512
     assert batch_sizes and len(batch_sizes) < sum(batch_sizes)
+    assert pack_checks and len(pack_checks) < 64
     print(json.dumps({"native_object_batches": len(batch_sizes), "native_object_reads": sum(batch_sizes)}))
     print(json.dumps({"offline_plan": {k: v if k not in {"objects", "archives"} else len(v) for k, v in plan.items()}}))
     return authority, directory, plan

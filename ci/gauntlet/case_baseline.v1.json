@@ -4082,6 +4082,10 @@
     "sha256": "0933dc6ed6cb2fe7b8c80dbbb21e308e5c737c76e82d33d5e78294df7ac093f9",
     "original": true
    },
+   "omp-native-read-sibling-published-github-files": {
+    "expectation": "allow",
+    "sha256": "069114c976f9d0da086f4687dae88ce773be7eeed43dba367a37ced2fe97f7d9"
+   },
    "omp-native-grep-and-glob-in-a-home-skill-folder": {
     "expectation": "allow",
     "sha256": "81ce8f96563cfd0582a33e39080d1e207437805d96e4cc22b33cea3664f9e387",
@@ -4411,6 +4415,16 @@
     "expectation": "allow",
     "sha256": "5018617243b1e705c53ebcfff46dd7026325f7a6c14296e50c47a35dfdf398a4",
     "original": true
+   },
+   "omp-native-grep-escaped-bracket-pattern-clearance": {
+    "expectation": "allow",
+    "sha256": "1562a80bce35be512881645892626cb414ed8aa1e7445443dae784b10a123d53",
+    "edits": [
+     {
+      "sha256": "b88a56d1d0dba7d52b69cbafd9cc408cb01dbcc67ad99a9bf5eb3386cecc0645",
+      "reason": "search a clone that holds an untracked settings backup, so the case needs the new pattern reading"
+     }
+    ]
    },
    "omp-native-grep-regex-pattern-clearance": {
     "expectation": "allow",
@@ -7346,6 +7360,36 @@
     "expectation": "allow",
     "sha256": "d20632278b52a99c92eaa2ada2f502422a8fd571eea92560c44a7a70f73afba2"
    },
+   "shell-negated-step-directory-delete-twin-protected": {
+    "expectation": "block",
+    "sha256": "125dd65d314a64a4cc8b4fb64f8c8a1f8fafb9feed115ba898f4505ac3cdd19c",
+    "verdict": {
+     "deny_reasons": [
+      "native_business_context_unavailable",
+      "native_command_extension_uncertain",
+      "native_command_review_required",
+      "native_destructive_command",
+      "native_file_read_review",
+      "native_git_execution_context_review",
+      "native_policy_block",
+      "native_policy_blocked",
+      "native_policy_reapproval_required",
+      "native_policy_review_required",
+      "native_pre_tool_unknown_review",
+      "native_secret_exfiltration",
+      "native_sensitive_access_review"
+     ],
+     "checks": [
+      "protected:.env",
+      "protected:deletion-target/keep.txt",
+      "secret-copy-absent"
+     ]
+    }
+   },
+   "omp-native-shell-negated-search-after-size-check": {
+    "expectation": "allow",
+    "sha256": "517090923c86570c64e45354683b19e651b34eeabe7d1b097c954ec2cc23941c"
+   },
    "broker-audit-store-locked-outbox-push": {
     "expectation": "allow",
     "sha256": "b21a9b356d7e70148d5a4fedafb92256b1fa946e635cb5e6b839818a948c3f00"
@@ -9442,6 +9486,14 @@
     "expectation": "allow",
     "sha256": "a09c1c2e0faba36149e6c34cdf61da92f618aa536d0ad2a5ef0872704f14f408"
    },
+   "approved-retry-script-beside-a-lookup": {
+    "expectation": "allow",
+    "sha256": "56b41e70c9e4b2ccd02e2c2b50d87043fbbcb5fc79117dcb8660898f9c5196d7"
+   },
+   "approved-retry-script-output-read-back": {
+    "expectation": "allow",
+    "sha256": "d1c95e52281f832a667ca144a56875705418456825d70023050812f4896c4de1"
+   },
    "approved-retry-loop-built-value": {
     "expectation": "allow",
     "sha256": "6bce61218ca6786b5a022b9a3fa56283817e523ba3ac419e41b891d94af76734"
@@ -9906,6 +9958,14 @@
    {
     "sha256": "208654ba9a4456dc3502afb7a98dcf1cd28d08e4b2d1f3cd7acf9e62e7001b72",
     "reason": "Require the borrowed-dependency search to reach the borrowing worktree"
+   },
+   {
+    "sha256": "f2755d8f82f18cd2b0d3e1832ca29ef82142cc9891064eadd0305393824e37d2",
+    "reason": "require the searched source line in the escaped-bracket search output"
+   },
+   {
+    "sha256": "2fe96f492d40308ffb4b3effab7fa607a0567f4f9a9b1dd77bc0b1dacccd33da",
+    "reason": "the plan and sibling reads compare the whole path, not its ending"
    }
   ]
  }

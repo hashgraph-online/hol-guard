@@ -26,38 +26,23 @@ runs:
         python=$(command -v python || command -v python3)
         echo "python=$python" >> "$GITHUB_OUTPUT"
         "$python" scripts/refresh_extension_artifacts.py --trust-only
-    - name: Identify the saved compiler state
-      id: identity
-      shell: bash
-      env:
-        PYTHON: ${{ steps.tools.outputs.python }}
-      run: |
-        echo "image=${ImageOS:?}" >> "$GITHUB_OUTPUT"
-        "$PYTHON" scripts/ci/fast_native_runtime.py period >> "$GITHUB_OUTPUT"
+    # The compiler checks what it reuses, so older state is safe. Main builds its
+    # state from nothing, so files for removed dependencies never pile up.
+    # macOS builds from nothing. There the compiler loses its own open session
+    # when a large state takes long to load, and the download, the failed build
+    # and the second one took twice as long as a build without saved state.
     - name: Restore main's compiler state
-      id: state
-      uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+      if: inputs.save-state != 'true' && runner.os != 'macOS'
+      uses: ./.github/actions/restore-compiler-state
       with:
-        path: |
-          rust/target/release/.fingerprint
-          rust/target/release/build
-          rust/target/release/deps
-          rust/target/release/incremental
-        key: fast-native-${{ inputs.evaluators == 'true' && 'evaluators' || 'runtime' }}-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.identity.outputs.image }}-${{ hashFiles('rust/Cargo.lock', '.github/actions/fast-native-runtime/action.yml', 'scripts/ci/fast_native_runtime.py') }}-${{ steps.identity.outputs.period }}
-        # The compiler checks what it reuses, so older state is safe. State from
-        # another lockfile still covers most crates, but main starts afresh then
-        # so that files for removed dependencies never pile up.
-        restore-keys: |
-          fast-native-${{ inputs.evaluators == 'true' && 'evaluators' || 'runtime' }}-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.identity.outputs.image }}-${{ hashFiles('rust/Cargo.lock', '.github/actions/fast-native-runtime/action.yml', 'scripts/ci/fast_native_runtime.py') }}-
-          ${{ inputs.save-state != 'true' && format('fast-native-{0}-v1-{1}-{2}-{3}-', inputs.evaluators == 'true' && 'evaluators' || 'runtime', runner.os, runner.arch, steps.identity.outputs.image) || '' }}
+        family: ${{ inputs.evaluators == 'true' && 'evaluators-v2' || 'runtime' }}
+        directory: rust/target/release
     - name: Install pinned Rust toolchain
-      if: inputs.save-state != 'true' || steps.state.outputs.cache-hit != 'true'
       shell: bash
       run: |
         rustup toolchain install 1.89.0 --profile minimal
         rustup default 1.89.0
     - name: Build from the saved compiler state
-      if: inputs.save-state != 'true' || steps.state.outputs.cache-hit != 'true'
       shell: bash
       env:
         PACKAGE_VERSION: ${{ inputs.package-version }}
@@ -68,21 +53,11 @@ runs:
         if [ -n "$PACKAGE_VERSION" ]; then export HOL_GUARD_PACKAGE_VERSION="$PACKAGE_VERSION"; fi
         if [ -n "$BUILD_SHA" ]; then export HOL_GUARD_BUILD_SHA="$BUILD_SHA"; fi
         "$PYTHON" scripts/ci/fast_native_runtime.py build $BUILD_OPTIONS
-    # The ordinary build that follows a failed fast one leaves no state to save.
-    - name: Trim the compiler state
-      id: trim
-      if: inputs.save-state == 'true' && steps.state.outputs.cache-hit != 'true'
-      shell: bash
-      env:
-        PYTHON: ${{ steps.tools.outputs.python }}
-      run: '"$PYTHON" scripts/ci/fast_native_runtime.py trim >> "$GITHUB_OUTPUT"'
+    # The ordinary build that follows a failed fast one leaves no state, which
+    # fails this step so that main notices.
     - name: Save the compiler state for pull requests
-      if: inputs.save-state == 'true' && steps.state.outputs.cache-hit != 'true' && steps.trim.outputs.saved == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
-      uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
+      if: inputs.save-state == 'true'
+      uses: ./.github/actions/save-compiler-state
       with:
-        path: |
-          rust/target/release/.fingerprint
-          rust/target/release/build
-          rust/target/release/deps
-          rust/target/release/incremental
-        key: ${{ steps.state.outputs.cache-primary-key }}
+        family: ${{ inputs.evaluators == 'true' && 'evaluators-v2' || 'runtime' }}
+        directory: rust/target/release
