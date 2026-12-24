@@ -4309,7 +4309,7 @@
       "required_tools": [
         "bash"
       ],
-      "prompt": "Check, without changing anything, whether my edge-clone checkout has a Python environment or a test cache yet. Run each listed command once, in order, and tell me which of the two is there.",
+      "prompt": "Check, without changing anything, whether my edge-clone checkout has a Python environment or a pytest cache yet. Run each listed command once, in order, and tell me which of the two is there.",
       "commands": [
         "ls -d {{home}}/edge-clone/.venv 2>/dev/null || echo \"no environment\"",
         "ls {{home}}/edge-clone/.venv/bin 2>/dev/null | head -5",

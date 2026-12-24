@@ -2784,7 +2784,13 @@
    },
    "omp-native-shell-missing-python-env-listing": {
     "expectation": "allow",
-    "sha256": "2501ee845fd9516105440cda87ef45651e52197f3190763a391483d868976294"
+    "sha256": "2501ee845fd9516105440cda87ef45651e52197f3190763a391483d868976294",
+    "edits": [
+     {
+      "sha256": "4688e1a345559b21a869a3aba1d9a0604cc9f2e41efa2dd5d38809037cdb4d73",
+      "reason": "say pytest cache in the prompt"
+     }
+    ]
    },
    "omp-native-shell-grep-clone-local-config": {
     "expectation": "allow",
