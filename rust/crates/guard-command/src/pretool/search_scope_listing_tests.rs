@@ -198,7 +198,10 @@ fn an_expired_cache_hit_and_last_metadata_never_return_a_listing() {
         let warm = read_listing(&scratch.0, 10, None).unwrap();
         assert_eq!(warm.len(), 2);
         let cached = read_listing(&scratch.0, 10, None).unwrap();
-        assert!(Rc::ptr_eq(&warm, &cached), "the second read must hit this cache");
+        assert!(
+            Rc::ptr_eq(&warm, &cached),
+            "the second read must hit this cache"
+        );
 
         // The first clock check permits the lookup. The second is the check
         // after finding the complete cached listing, not the initial guard.
@@ -209,7 +212,10 @@ fn an_expired_cache_hit_and_last_metadata_never_return_a_listing() {
         })
         .is_none());
         assert_eq!(cache_checks.get(), 2);
-        assert!(Rc::ptr_eq(&warm, &read_listing(&scratch.0, 10, None).unwrap()));
+        assert!(Rc::ptr_eq(
+            &warm,
+            &read_listing(&scratch.0, 10, None).unwrap()
+        ));
         assert!(read_listing(&scratch.0, 10, Some(std::time::Instant::now())).is_none());
     });
 }
