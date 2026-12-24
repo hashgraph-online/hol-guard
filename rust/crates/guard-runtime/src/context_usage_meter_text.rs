@@ -137,13 +137,12 @@ fn after_summary(week: &Value, lines: &mut Vec<String>) {
     .iter()
     .map(|field| int(week, field))
     .sum();
-    if requests == 0 || input == 0 {
+    let share = tokens.saturating_mul(100);
+    if requests == 0 || input == 0 || share < input {
         return;
     }
-    let share = tokens.saturating_mul(100) / input;
-    if share == 0 {
-        return;
-    }
+    // An upper limit is rounded up.
+    let share = share.div_ceil(input);
     lines.push(format!(
         "  After a summary, each request sent again what its chat went on with: about {} tokens, at most {share}% of all input.",
         grouped(rounded(tokens / requests))

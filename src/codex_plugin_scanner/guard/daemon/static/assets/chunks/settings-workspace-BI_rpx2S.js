@@ -4034,10 +4034,10 @@ function afterSummary(totals2) {
   const tokens2 = totals2.after_summary_tokens ?? 0;
   const requests = totals2.after_summary_requests ?? 0;
   const input = totals2.uncached_input_tokens + totals2.cached_input_tokens + totals2.cache_write_tokens;
-  const share = input > 0 ? Math.floor(100 * tokens2 / input) : 0;
-  if (!requests || !share) return null;
+  const share = input > 0 ? 100 * tokens2 / input : 0;
+  if (!requests || share < 1) return null;
   const size = Math.floor(tokens2 / requests);
-  return { size: size < 1e4 ? size : Math.round(size / 1e3) * 1e3, share };
+  return { size: size < 1e4 ? size : Math.round(size / 1e3) * 1e3, share: Math.ceil(share) };
 }
 function listNames(names) {
   const shown = names.map((name) => NAMES[name] ?? name);

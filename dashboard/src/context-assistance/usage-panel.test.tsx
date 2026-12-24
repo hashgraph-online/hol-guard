@@ -8,7 +8,7 @@ const totals = { uncached_input_tokens: 45_000, cached_input_tokens: 190_000, ca
 assert.equal(afterSummary(totals), null);
 assert.equal(afterSummary({ ...totals, after_summary_tokens: 0, after_summary_requests: 0 }), null);
 // 135,000 of 245,000 tokens over four requests.
-assert.deepEqual(afterSummary({ ...totals, after_summary_tokens: 135_000, after_summary_requests: 4 }), { size: 34_000, share: 55 });
+assert.deepEqual(afterSummary({ ...totals, after_summary_tokens: 135_000, after_summary_requests: 4 }), { size: 34_000, share: 56 });
 // Below one percent there is nothing worth a line.
 assert.equal(afterSummary({ ...totals, after_summary_tokens: 2_000, after_summary_requests: 1 }), null);
 

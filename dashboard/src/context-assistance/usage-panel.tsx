@@ -29,10 +29,10 @@ export function afterSummary(totals: UsageTotals): { size: number; share: number
   const tokens = totals.after_summary_tokens ?? 0;
   const requests = totals.after_summary_requests ?? 0;
   const input = totals.uncached_input_tokens + totals.cached_input_tokens + totals.cache_write_tokens;
-  const share = input > 0 ? Math.floor(100 * tokens / input) : 0;
-  if (!requests || !share) return null;
+  const share = input > 0 ? 100 * tokens / input : 0;
+  if (!requests || share < 1) return null;
   const size = Math.floor(tokens / requests);
-  return { size: size < 10_000 ? size : Math.round(size / 1_000) * 1_000, share };
+  return { size: size < 10_000 ? size : Math.round(size / 1_000) * 1_000, share: Math.ceil(share) };
 }
 
 export function listNames(names: string[]): string {

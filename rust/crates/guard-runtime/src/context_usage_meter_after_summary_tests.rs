@@ -50,11 +50,11 @@ fn every_request_after_a_summary_sends_its_first_size_again() {
         after(&files, "codex"),
         (30_000 + 30_000 + 40_000 + 35_000, 4)
     );
-    // 135,000 of 245,000 tokens, over four requests.
+    // 135,000 of 245,000 tokens (55.1%), over four requests.
     let printed = render(&summarize(&files, today()), &Value::Null);
     assert!(
         printed.contains(
-            "After a summary, each request sent again what its chat went on with: about 34,000 tokens, at most 55% of all input."
+            "After a summary, each request sent again what its chat went on with: about 34,000 tokens, at most 56% of all input."
         ),
         "{printed}"
     );
