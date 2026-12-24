@@ -35,7 +35,9 @@ def test_warmer_runs_only_on_relevant_main_pushes_and_has_its_own_queue() -> Non
         "artifact_download.py",
         "compiler_state.py",
         "source_ids.py",
+        "source_dates.py",
         "darwin_cross.py",
+        "early_catalog_check.py",
         "zig-requirements.txt",
         "rust_test_state.py",
         "rust_test_selection.py",
@@ -63,15 +65,16 @@ def test_every_relevant_push_to_main_saves_compiler_state_for_pull_requests() ->
     assert "concurrency" not in saver
     keys = {
         "pull-request-state": "build",
+        "pull-request-lint-state": None,
         "pull-request-rust-test-state": "partition",
         "pull-request-windows-test-state": "suite",
     }
     assert set(saver["jobs"]) == set(keys)
     for name, key in keys.items():
         job = saver["jobs"][name]
-        assert list(job["strategy"]["matrix"]) == [key]
+        assert list(job.get("strategy", {}).get("matrix", {})) == ([key] if key else [])
         assert job["concurrency"] == {
-            "group": f"{name}-${{{{ github.ref }}}}-${{{{ matrix.{key} }}}}",
+            "group": f"{name}-${{{{ github.ref }}}}" + (f"-${{{{ matrix.{key} }}}}" if key else ""),
             "cancel-in-progress": False,
         }
         assert "needs" not in job and "secrets" not in job and "if" not in job

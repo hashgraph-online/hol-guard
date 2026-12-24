@@ -8,6 +8,9 @@ use serde_json::{json, Value};
 use super::text::{grouped, render};
 use super::{scan, summarize, Files, CACHE_NAME};
 
+#[path = "context_usage_meter_after_summary_tests.rs"]
+mod after_summary;
+
 struct Homes {
     _root: tempfile::TempDir,
     home: PathBuf,
@@ -109,7 +112,8 @@ fn codex_rollout_counts_requests_compactions_and_the_model() {
     assert_eq!(
         codex["totals"],
         json!({"uncached_input_tokens": 400, "cached_input_tokens": 1800, "cache_write_tokens": 0,
-            "output_tokens": 120, "requests": 2, "compactions": 1})
+            "output_tokens": 120, "requests": 2, "compactions": 1,
+            "after_summary_tokens": 0, "after_summary_requests": 0})
     );
     assert_eq!(codex["recent"][0]["model"], "gpt-test");
     assert_eq!(codex["recent"][0]["folder"], "beta");
@@ -144,7 +148,8 @@ fn claude_code_counts_one_response_once_even_when_it_is_logged_again() {
     assert_eq!(
         tool["totals"],
         json!({"uncached_input_tokens": 9, "cached_input_tokens": 310, "cache_write_tokens": 10,
-            "output_tokens": 18, "requests": 4, "compactions": 1})
+            "output_tokens": 18, "requests": 4, "compactions": 1,
+            "after_summary_tokens": 0, "after_summary_requests": 0})
     );
     assert_eq!(tool["recent"][0]["model"], "claude-test");
     assert_eq!(tool["recent"][0]["folder"], "alpha");
@@ -370,7 +375,9 @@ fn the_cli_text_names_the_tables_and_labels_the_estimate() {
     assert!(none.contains("Claude Code: no sessions in the last 7 days."));
     assert!(none.contains("Copilot, Cursor, Gemini, OpenCode or Pi"));
     assert!(none.contains("did not answer, so it cannot estimate"));
-    let report = json!({"window_days": 7, "apps": [{"app": "codex", "rate_percent": 60}],
+    let mut report = json!({"window_days": 7,
+        "apps": [{"app": "codex", "rate_percent": 60, "measured_sessions": 2},
+            {"app": "qoder", "rate_percent": 0, "measured_sessions": 0}],
         "total": {"sessions": 3, "measured_sessions": 2, "used_tokens": 9000,
             "estimated_saved_tokens": 12345, "prompts": 1, "context_tokens": 800,
             "files_checked": 4, "files_opened_anyway": 1}});
@@ -378,8 +385,20 @@ fn the_cli_text_names_the_tables_and_labels_the_estimate() {
     assert!(
         text.contains("CIGAR saved about 12,345 tokens in the last 7 days. This is an estimate.")
     );
-    assert!(text.contains("The estimate covers 2 of 3 sessions."));
+    assert!(text.contains("covers 2 of 3 sessions. Guard could not read the rest.\n"));
     assert!(text.contains("It handed 1 prompt about 800 tokens of code."));
     assert!(text.contains("Of 4 files it showed, the agent opened 1 again anyway."));
-    assert!(text.contains("benchmark (Codex 60%)"));
+    assert!(text.contains("measured on ordinary work (Codex 60%), counted"));
+    // Reading a session of an untested app does not put it in the estimate.
+    report["apps"][1]["measured_sessions"] = json!(1);
+    report["total"]["measured_sessions"] = json!(3);
+    assert!(render(&state, &report).contains(
+        "covers 2 of 3 sessions. Guard could not read the rest or has not tested their app.\n"
+    ));
+    let mut unmeasured = report;
+    unmeasured["apps"] = json!([{"app": "qoder", "rate_percent": 0}]);
+    unmeasured["total"]["estimated_saved_tokens"] = json!(0);
+    let text = render(&state, &unmeasured);
+    assert!(text.contains("it gives no estimate."));
+    assert!(!text.contains("saved about") && !text.contains("0%"));
 }

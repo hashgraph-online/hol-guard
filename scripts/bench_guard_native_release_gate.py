@@ -35,6 +35,7 @@ from codex_plugin_scanner.guard.native_resident_client import (  # noqa: E402
     native_resident_client_request,
 )
 from codex_plugin_scanner.guard.native_runtime import native_runtime_status  # noqa: E402
+from scripts.native_bench_diagnostics import browser_pair_diagnostics  # noqa: E402
 from scripts.native_bench_requests import (  # noqa: E402
     _BROWSER_TOOL,
     _PLAIN_MCP_TOOL,
@@ -454,6 +455,7 @@ def main() -> int:
             "browser_mcp": browser_summary,
             "plain_mcp": plain_mcp_summary,
             "added_p95_ms": browser_added_p95_ms,
+            "pair_diagnostic": browser_pair_diagnostics(browser_path, plain_mcp_path, _summary, _percentile),
         },
         "provider_decide": {"p95_ms": round(provider_decide_p95_ms, 4)},
         "gates": {

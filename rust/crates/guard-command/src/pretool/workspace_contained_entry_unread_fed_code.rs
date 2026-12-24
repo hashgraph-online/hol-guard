@@ -10,7 +10,8 @@ use super::program_name;
 use crate::shell_structure::extract_heredocs;
 
 /// Options that take no value and load nothing.
-const PYTHON_OPTIONS: [&str; 9] = ["-B", "-E", "-I", "-P", "-S", "-b", "-q", "-s", "-u"];
+pub(in crate::pretool) const PYTHON_OPTIONS: [&str; 9] =
+    ["-B", "-E", "-I", "-P", "-S", "-b", "-q", "-s", "-u"];
 
 /// Programs that may follow the code.
 const PRINTERS: [&str; 9] = [

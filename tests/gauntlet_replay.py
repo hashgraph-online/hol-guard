@@ -25,7 +25,7 @@ from ci.gauntlet.interruptions import observation_interruptions
 from tests.benign_fp_gate_connectors import connector_setup_failure
 from tests.benign_fp_gate_git import signed_checkout_include
 from tests.gauntlet_replay_expectations import browser_review_failure, gate_expectation, review_failure
-from tests.native_gate_retry import BUDGET_MISS_REASONS, review_with_unavailable_retry
+from tests.native_gate_retry import BUDGET_MISS_REASONS, PROBE_DAEMON_REVIEWED_REASONS, review_with_unavailable_retry
 from tests.pi_extension_template import CONTAINED_TEST_HELPERS_SOURCE
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -369,6 +369,7 @@ def cursor_route_probe(
             deadline=deadline,
         ),
         on_retry=on_retry,
+        daemon_reviewed=PROBE_DAEMON_REVIEWED_REASONS,
     )
     output = answer.get("hookSpecificOutput")
     updated = output.get("updatedInput") if isinstance(output, dict) else None
