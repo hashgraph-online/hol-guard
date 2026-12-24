@@ -253,6 +253,43 @@ pub(super) fn filter(
     Ok(result)
 }
 
+/// What [`filter`] sets for a workspace run besides [`box_caches`].
+const BOX_SETTINGS: &[&str] = &[
+    "CARGO_HOME",
+    "CARGO_NET_OFFLINE",
+    "COREPACK_DEFAULT_TO_LATEST",
+    "COREPACK_ENABLE_AUTO_PIN",
+    "COREPACK_ENABLE_DOWNLOAD_PROMPT",
+    "COREPACK_ENABLE_NETWORK",
+    "COREPACK_HOME",
+    "GOCACHE",
+    "GOMODCACHE",
+    "GOPATH",
+    "GOPROXY",
+    "GOTOOLCHAIN",
+    "HOME",
+    "MAVEN_ARGS",
+    "MAVEN_OPTS",
+    "MAVEN_USER_HOME",
+    "PATH",
+    "PWD",
+    "PYTHONNOUSERSITE",
+    "RUSTUP_HOME",
+    "TEMP",
+    "TMP",
+    "TMPDIR",
+];
+
+/// Whether a workspace run exports `name` with a value the sandbox chose. The
+/// shell passes a new value of an exported name to every later command, so a
+/// step that sets one of these replaces that choice for the rest of the run.
+pub(crate) fn set_by_the_box(name: &str) -> bool {
+    BOX_SETTINGS.contains(&name)
+        || box_caches(Path::new(""))
+            .iter()
+            .any(|(key, _)| *key == name)
+}
+
 /// The cache each common package manager and build tool selects through its
 /// own environment variable, all in the run's private directory.
 pub(crate) fn box_caches(private_tmp: &Path) -> [(&'static str, PathBuf); 11] {

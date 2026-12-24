@@ -435,3 +435,26 @@ fn a_contained_run_is_never_given_a_ripgrep_config() {
         assert!(!name.to_ascii_uppercase().contains("RIPGREP"), "{name}");
     }
 }
+
+/// Every name a workspace run sets is known as one, so a step inside the run
+/// that sets it again is never read as an ordinary setting.
+#[test]
+fn every_setting_a_workspace_run_makes_is_known() {
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path().canonicalize().unwrap();
+    let environment = filter(
+        &BTreeMap::new(),
+        &root,
+        &root,
+        &root,
+        &root,
+        &[],
+        false,
+        None,
+    )
+    .unwrap();
+    for key in environment.keys() {
+        assert!(set_by_the_box(key), "{key}");
+    }
+    assert!(!set_by_the_box("LABEL"));
+}

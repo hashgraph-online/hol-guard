@@ -159,3 +159,19 @@ fn a_redirect_joined_to_the_value_is_seen() {
         assert!(!first_step_only_binds(command), "{command}");
     }
 }
+
+#[test]
+fn a_name_the_sandbox_sets_keeps_the_step_unread() {
+    for command in [
+        "COREPACK_ENABLE_AUTO_PIN=1; pnpm test",
+        "COREPACK_ENABLE_NETWORK=1; pnpm test",
+        "UV_CACHE_DIR=.cache; python3 src/a.py",
+        "npm_config_cache=.cache; npm test",
+        "RUFF_CACHE_DIR=.cache; python3 src/a.py",
+        "GOPROXY=direct; python3 src/a.py",
+        "CARGO_NET_OFFLINE=false; python3 src/a.py",
+        "A=1 UV_CACHE_DIR=.cache; python3 src/a.py",
+    ] {
+        assert!(!first_step_only_binds(command), "{command}");
+    }
+}

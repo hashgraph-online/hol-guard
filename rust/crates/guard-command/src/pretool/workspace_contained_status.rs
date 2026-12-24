@@ -31,7 +31,9 @@ pub(super) fn kept(segment: &CommandSegmentV1) -> Option<&str> {
 /// A name something still expands, sets or unsets is refused, so a step whose
 /// words the shape cannot read never passes for one it can. So is a value
 /// written as an option: in `x=-f; awk $x report.awk` it decides what the
-/// program does with the words after it, and that keeps its question.
+/// program does with the words after it, and that keeps its question. A name
+/// the sandbox sets itself is refused as well, since the new value would
+/// replace the sandbox's own for every later command.
 pub(super) fn only_binds(model: &CanonicalCommandV1, segment: &CommandSegmentV1) -> bool {
     let text = segment.text.trim();
     kept(segment).is_some()
@@ -47,7 +49,8 @@ pub(super) fn only_binds(model: &CanonicalCommandV1, segment: &CommandSegmentV1)
                 // itself would stay and count as a mention.
                 let rest = model.normalized_text.replacen(text, " ", 1);
                 segment.environment_names.iter().all(|name| {
-                    !crate::pretool::generic::chain_literals::unused::mentions(&rest, name)
+                    !crate::restricted_pytest::set_by_the_box(name)
+                        && !crate::pretool::generic::chain_literals::unused::mentions(&rest, name)
                 })
             })
 }
