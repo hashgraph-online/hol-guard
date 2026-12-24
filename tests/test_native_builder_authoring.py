@@ -212,7 +212,15 @@ def test_fixed_installed_bundle_uses_native_traversal_and_selected_archive(
         assert len(data) == maximum
         return data
 
-    bundle = SimpleNamespace(manifest=lambda: {"policy": policy}, digest="a" * 64, fetch=fetch)
+    groups = []
+
+    def fetch_objects(references):
+        groups.append(len(references))
+        return [fetch(location, length) for location, length in references]
+
+    bundle = SimpleNamespace(
+        manifest=lambda: {"policy": policy}, digest="a" * 64, fetch=fetch, fetch_objects=fetch_objects
+    )
     monkeypatch.setattr(installed_bundle, "load_installed_bundle", lambda: bundle)
     if corrupt:
         with pytest.raises(ValueError, match="integrity"):
@@ -221,6 +229,10 @@ def test_fixed_installed_bundle_uses_native_traversal_and_selected_archive(
         result = validation_base(request["request"], native[0], installed=True, directory=tmp_path / "consumer")
         assert result["programs"] == [native[2]["program"]]
         assert fetched.count(archive["location"]["asset"]) == 1
+        # Every interface object arrives in a group; the archive is the only
+        # single read. One read per object started the runtime for each.
+        assert sum(groups) == len(fetched) - 1 > 1660
+        assert max(groups) <= 64 and len(groups) < 100
 
 
 @pytest.mark.parametrize("kind", ["cli", "mcp"])

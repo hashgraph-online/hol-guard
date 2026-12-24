@@ -131,7 +131,7 @@ export function GrantsSection(props: Shared & { grants: BrowserGrantRow[] }) {
                   onClick={() => props.onChange({ kind: "revoke", decisionId: grant.decisionId })}
                   aria-label={`Revoke grant on ${grant.site ?? targetLabel(grant.target)}`}
                 >
-                  Revoke
+                  {grant.staleDays === null ? "Revoke" : "Remove"}
                 </button>
               }
             >
@@ -139,11 +139,15 @@ export function GrantsSection(props: Shared & { grants: BrowserGrantRow[] }) {
               <p className="mt-1 text-sm text-brand-dark/75">
                 {targetLabel(grant.target)} · <span className="font-medium tabular-nums text-brand-dark">{remainingLabel(grant.remainingSeconds)}</span>
               </p>
+              {grant.staleDays === null ? null : (
+                <p className="mt-1 text-sm font-medium text-brand-attention-text">Not used for {grant.staleDays} days. Remove?</p>
+              )}
               <Details
                 density={props.density}
                 advanced={[
                   ["Agent", grant.harness],
                   ["Kind of action", grant.category ?? "any routine action"],
+                  ["Last used", grant.lastUsedUnix === null ? "no use recorded" : new Date(grant.lastUsedUnix * 1000).toLocaleString()],
                   ["Expires", grant.expiresAt ?? "when you remove it"],
                 ]}
                 developer={[

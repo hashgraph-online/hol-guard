@@ -304,12 +304,25 @@ fn an_option_of_another_command_makes_no_copy_a_link() {
         "cd src && cp '\"' \"a;b\" -l && make check > o.log",
         "cp {-l,a.txt} b.txt; make check > o.log",
         "cp \\\n -l a.txt b.txt; make check > o.log",
-        "for j in 1 2; do alias cp='cp -s '; cp a.txt b.txt; make check > o.log; done",
         "make check > o.log; for j in 1 2; do cp a.txt b.txt 2>&1 -l; make check > o.log; done",
         "cp a.txt b.txt -s; make check > o.log",
     ] {
         assert_eq!(decision(&place, "REPO", command).1, FAILED, "{command}");
     }
+    // The alias is unread deferred text. If the workspace lane would have
+    // contained it, the combined unproven floor is a terminal denial, not
+    // an approvable review. On an uncontained host the original refusal may
+    // remain; in either case the command must never run.
+    let alias = "for j in 1 2; do alias cp='cp -s '; cp a.txt b.txt; make check > o.log; done";
+    let (minimum, reason) = decision(&place, "REPO", alias);
+    assert_eq!(minimum, "block", "{alias}: {reason}");
+    assert!(
+        matches!(
+            reason.as_str(),
+            FAILED | "native_shell_deferred_text_containment_conflict"
+        ),
+        "{alias}: {reason}"
+    );
 }
 
 #[test]

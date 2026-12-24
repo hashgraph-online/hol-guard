@@ -38,7 +38,12 @@ pub(super) const APPROVAL_PENDING_SOURCE: &str = "approval-center-pending";
 /// The inbox row a safe-alternative block adds, `_redaction_level`, and the
 /// approval center origin the resident links it to.
 pub(super) const REVIEW_KEY: &str = "review";
-const REVIEW_FIELDS: [&str; 3] = ["redaction_level", "approval_center_url", "queue_group_id"];
+const REVIEW_FIELDS: [&str; 4] = [
+    "redaction_level",
+    "approval_center_url",
+    "queue_group_id",
+    "browser_intent",
+];
 const REDACTION_LEVELS: [&str; 3] = ["full", "partial", "none"];
 /// A safe-alternative block's decision source.
 pub(super) const SAFE_ALTERNATIVE_SOURCE: &str = "policy-safe-alternative";
@@ -401,6 +406,9 @@ pub(super) fn review_fields(review: &Value) -> Option<(&str, &str, Option<&str>)
     if !review
         .keys()
         .all(|key| REVIEW_FIELDS.contains(&key.as_str()))
+        || review
+            .get("browser_intent")
+            .is_some_and(|intent| !intent.is_object())
     {
         return None;
     }

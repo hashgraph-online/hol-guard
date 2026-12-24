@@ -89,6 +89,7 @@ fn a_url_bearing_command_is_decided_on_its_destination() {
             page_site: None,
             input_release: false,
             error_page: false,
+            moving: None,
         }
     );
     let blank =
@@ -288,4 +289,45 @@ fn only_the_letting_go_half_of_an_input_is_a_release() {
     ] {
         assert!(!release(method, kind), "{method} {kind}");
     }
+}
+
+#[test]
+fn a_load_under_way_covers_only_commands_on_the_page_itself() {
+    let mut tracker = page_on("https://shop.example.com/");
+    let context = |id: u32, frame: &str| {
+        json!({"context": {"id": id, "origin": "https://shop.example.com",
+            "auxData": {"frameId": frame, "isDefault": true}}})
+    };
+    let child = json!({"frame": {"id": "F2", "parentId": "F1", "url": "https://ads.example.net/"}});
+    tracker.observe("Page.frameNavigated", &child, None);
+    tracker.observe("Runtime.executionContextCreated", &context(1, "F1"), None);
+    tracker.observe("Runtime.executionContextCreated", &context(2, "F2"), None);
+    let next = json!({"frameId": "F1", "url": "https://shop.example.com/mug"});
+    tracker.observe("Page.frameStartedNavigating", &next, None);
+    let moving = |params: &str| {
+        let text = format!(r#"{{"id":1,"method":"Runtime.evaluate","params":{params}}}"#);
+        facts(&parse_command(&text).unwrap(), &tracker)
+            .moving
+            .is_some()
+    };
+    assert!(moving(r#"{"expression":"1"}"#));
+    assert!(moving(r#"{"expression":"1","contextId":1}"#));
+    assert!(
+        !moving(r#"{"expression":"1","contextId":2}"#),
+        "a child frame"
+    );
+    assert!(
+        !moving(r#"{"expression":"1","contextId":9}"#),
+        "an unknown context"
+    );
+    let quads = |frame: &str| {
+        let text = format!(
+            r#"{{"id":1,"method":"Page.createIsolatedWorld","params":{{"frameId":"{frame}"}}}}"#
+        );
+        facts(&parse_command(&text).unwrap(), &tracker)
+            .moving
+            .is_some()
+    };
+    assert!(quads("F1"));
+    assert!(!quads("F2"));
 }
