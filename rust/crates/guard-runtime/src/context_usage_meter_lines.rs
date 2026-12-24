@@ -65,8 +65,9 @@ fn count(entry: &mut Entry, day: Option<String>, counts: Counts) {
     }
 }
 
-/// Counts one request, and how much of its input the chat had already gone on
-/// with after its latest summary.
+/// Counts one request, and at most how much of its input the chat had already
+/// gone on with after its latest summary: the size of the first request after
+/// that summary, or the whole request when it is smaller.
 fn count_request(entry: &mut Entry, day: Option<String>, mut counts: Counts) {
     let sent =
         counts.uncached_input_tokens + counts.cached_input_tokens + counts.cache_write_tokens;
@@ -79,8 +80,11 @@ fn count_request(entry: &mut Entry, day: Option<String>, mut counts: Counts) {
     count(entry, day, counts);
 }
 
-fn count_summary(entry: &mut Entry, day: Option<String>) {
-    entry.restart = Some(0);
+/// Counts one summary. A helper agent's says nothing about the main chat.
+fn count_summary(entry: &mut Entry, day: Option<String>, helper: bool) {
+    if !helper {
+        entry.restart = Some(0);
+    }
     let counts = Counts {
         compactions: 1,
         ..Counts::default()
@@ -133,7 +137,7 @@ pub(super) fn codex_line(entry: &mut Entry, record: &Map<String, Value>) {
             };
             count_request(entry, day, counts);
         }
-        Some("compacted") => count_summary(entry, day),
+        Some("compacted") => count_summary(entry, day, false),
         Some("turn_context") => {
             let (model, cwd) = (field("model").cloned(), field("cwd").cloned());
             describe(entry, model.as_ref(), cwd.as_ref());
@@ -182,10 +186,12 @@ impl Seen {
 pub(super) fn claude_line(entry: &mut Entry, seen: &mut Seen, record: &Map<String, Value>) {
     let day = local_day(record.get("timestamp"));
     let kind = record.get("type").and_then(Value::as_str);
+    // A helper agent logged in the same file has a chat of its own.
+    let helper = record.get("isSidechain") == Some(&Value::Bool(true));
     if kind == Some("system")
         && record.get("subtype").and_then(Value::as_str) == Some("compact_boundary")
     {
-        count_summary(entry, day);
+        count_summary(entry, day, helper);
         return;
     }
     let Some(message) = object(record.get("message")) else {
@@ -217,8 +223,7 @@ pub(super) fn claude_line(entry: &mut Entry, seen: &mut Seen, record: &Map<Strin
         requests: 1,
         ..Counts::default()
     };
-    // A helper agent logged in the same file has a chat of its own.
-    if record.get("isSidechain") == Some(&Value::Bool(true)) {
+    if helper {
         count(entry, day, counts);
     } else {
         count_request(entry, day, counts);

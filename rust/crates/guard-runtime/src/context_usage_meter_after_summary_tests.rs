@@ -54,7 +54,7 @@ fn every_request_after_a_summary_sends_its_first_size_again() {
     let printed = render(&summarize(&files, today()), &Value::Null);
     assert!(
         printed.contains(
-            "After a summary, a chat went on with about 34,000 tokens, and each request sent them again: 55% of all input."
+            "After a summary, each request sent again what its chat went on with: about 34,000 tokens, at most 55% of all input."
         ),
         "{printed}"
     );
@@ -91,6 +91,30 @@ fn claude_code_counts_cached_input_and_leaves_helper_agents_out() {
     .concat();
     std::fs::write(homes.projects.join("session-1.jsonl"), text).unwrap();
     assert_eq!(after(&scan_now(&homes), "claude-code"), (160_020, 2));
+}
+
+#[test]
+fn a_helper_agents_summary_does_not_change_the_main_chat() {
+    let homes = homes();
+    let mut helper: Value = serde_json::from_str(&boundary()).unwrap();
+    helper["isSidechain"] = json!(true);
+    let path = homes.projects.join("session-1.jsonl");
+    // The main chat was never summed up, so the helper's summary says nothing about it.
+    let start = claude("msg_one", 10, 40_000, 0, 7, "claude-test") + &line(&helper);
+    std::fs::write(
+        &path,
+        start + &claude("msg_two", 10, 50_000, 0, 7, "claude-test"),
+    )
+    .unwrap();
+    let files = scan_now(&homes);
+    assert_eq!(after(&files, "claude-code"), (0, 0));
+    assert_eq!(week(&files, "claude-code")["totals"]["compactions"], 1);
+    // Later the main chat is summed up, and a second helper summary keeps its size.
+    append(&path, &boundary());
+    append(&path, &claude("msg_three", 0, 20_000, 0, 7, "claude-test"));
+    append(&path, &line(&helper));
+    append(&path, &claude("msg_four", 0, 90_000, 0, 7, "claude-test"));
+    assert_eq!(after(&scan_now(&homes), "claude-code"), (40_000, 2));
 }
 
 #[test]

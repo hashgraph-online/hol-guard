@@ -9,7 +9,7 @@ export type UsageTotals = {
   output_tokens: number;
   requests: number;
   compactions: number;
-  /** Input requests sent again because their chat went on with it after its latest summary, and how many requests did. */
+  /** At most how much input requests sent again because their chat went on with it after its latest summary, and how many requests did. */
   after_summary_tokens?: number;
   after_summary_requests?: number;
 };

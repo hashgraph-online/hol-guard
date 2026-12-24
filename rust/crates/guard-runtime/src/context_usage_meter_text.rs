@@ -122,7 +122,8 @@ fn rounded(size: u64) -> u64 {
 }
 
 /// What each request sends again because the chat went on with it after a
-/// summary. Only counts from the records, no estimate.
+/// summary. The records give only the size of whole requests, so this is an
+/// upper limit and the text says so.
 fn after_summary(week: &Value, lines: &mut Vec<String>) {
     let (tokens, requests) = (
         int(week, "after_summary_tokens"),
@@ -144,11 +145,11 @@ fn after_summary(week: &Value, lines: &mut Vec<String>) {
         return;
     }
     lines.push(format!(
-        "  After a summary, a chat went on with about {} tokens, and each request sent them again: {share}% of all input.",
+        "  After a summary, each request sent again what its chat went on with: about {} tokens, at most {share}% of all input.",
         grouped(rounded(tokens / requests))
     ));
     lines.push(
-        "  That part is the summary, your instruction files, and the skills and tools the app loads. A new chat starts without the summary."
+        "  That part holds the summary, the messages the app kept, your instruction files, and the skills and tools it loads. A new chat starts without the summary."
             .to_owned(),
     );
 }

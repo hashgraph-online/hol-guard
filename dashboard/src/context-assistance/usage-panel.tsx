@@ -2,13 +2,13 @@ import { useEffect, useState } from "react";
 import { ActionButton } from "../approval-center-primitives";
 import { isGuardDemoMode } from "../guard-demo";
 import { CigarSavingsPanel } from "./savings-panel";
-import { readUsageMeter, type UsageMeter, type UsageTool, type UsageTotals } from "./usage-api";
+import { USAGE_FIELDS, readUsageMeter, type UsageMeter, type UsageTool, type UsageTotals } from "./usage-api";
 import { pollUsage } from "./usage-poll";
 
 const NAMES: Record<string, string> = {
   codex: "Codex", "claude-code": "Claude Code", copilot: "Copilot", cursor: "Cursor", gemini: "Gemini", opencode: "OpenCode", pi: "Pi",
 };
-const ROWS: [keyof UsageTotals, string][] = [
+const ROWS: [(typeof USAGE_FIELDS)[number], string][] = [
   ["uncached_input_tokens", "Input at full price"],
   ["cached_input_tokens", "Input read from cache"],
   ["cache_write_tokens", "Input written to cache"],
@@ -24,7 +24,7 @@ export function usageNumber(value: number): string {
   return value >= 1_000_000 ? compact.format(value) : exact.format(value);
 }
 
-/** What a chat went on with after a summary and how much of all input that was, or null when no summary ran. */
+/** What a chat went on with after a summary and at most how much of all input that was, or null when no summary ran. */
 export function afterSummary(totals: UsageTotals): { size: number; share: number } | null {
   const tokens = totals.after_summary_tokens ?? 0;
   const requests = totals.after_summary_requests ?? 0;
@@ -62,7 +62,7 @@ function ToolCard({ week, today, days }: { week: UsageTool; today: UsageTool | u
       <tbody>{ROWS.map(([field, label]) => <tr key={field}><th scope="row">{label}</th>
         <Cell value={today?.totals[field] ?? 0} /><Cell value={week.totals[field]} /></tr>)}</tbody>
     </table>
-    {restart ? <p className="cigar-usage-foot">After a summary, a chat went on with about {exact.format(restart.size)} tokens, and each request sent them again: {restart.share}% of all input. That part is the summary, your instruction files, and the skills and tools the app loads. A new chat starts without the summary.</p> : null}
+    {restart ? <p className="cigar-usage-foot">After a summary, each request sent again what its chat went on with: about {exact.format(restart.size)} tokens, at most {restart.share}% of all input. That part holds the summary, the messages the app kept, your instruction files, and the skills and tools it loads. A new chat starts without the summary.</p> : null}
     {week.recent.length ? <details className="cigar-usage-recent">
       <summary>Latest sessions</summary>
       <ul>{week.recent.map((session, index) => <li key={index}>
