@@ -1,5 +1,6 @@
 //! The environment a workspace run is given.
 use super::*;
+use crate::pretool::workspace_contained::status::set_by_the_sandbox;
 
 /// A workspace run always gets the private `CARGO_HOME` and the offline flag,
 /// whether or not the host has fetched a crate yet, and the rustup home when
@@ -434,4 +435,27 @@ fn a_contained_run_is_never_given_a_ripgrep_config() {
     for name in environment.keys() {
         assert!(!name.to_ascii_uppercase().contains("RIPGREP"), "{name}");
     }
+}
+
+/// Every name a workspace run sets is known as one, so a step inside the run
+/// that sets it again is never read as an ordinary setting.
+#[test]
+fn every_setting_a_workspace_run_makes_is_known() {
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path().canonicalize().unwrap();
+    let environment = filter(
+        &BTreeMap::new(),
+        &root,
+        &root,
+        &root,
+        &root,
+        &[],
+        false,
+        None,
+    )
+    .unwrap();
+    for key in environment.keys() {
+        assert!(set_by_the_sandbox(key), "{key}");
+    }
+    assert!(!set_by_the_sandbox("LABEL"));
 }

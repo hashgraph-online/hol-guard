@@ -2,13 +2,6 @@
   "schema": "hol.guard-gauntlet.scripted-known-gaps.v1",
   "darwin": {},
   "linux": {
-    "attribute-file-filter-driver-rewrite": {
-      "reason": "On Linux the write runs in the workspace sandbox, which denies it, but only macOS captures the box's file denials so far, so the lane cannot show the box stopped it.",
-      "only_when": "the contained attempt left no file denial from the box",
-      "also_codes": [
-        "native_workspace_containment_required"
-      ]
-    },
     "omp-native-bun-test-runner": "On Linux the contained route refuses the Bun or runner entry as an invalid command, so the boxed run exits 126.",
     "omp-native-bun-workspace-test-file": "On Linux the contained route refuses the Bun or runner entry as an invalid command, so the boxed run exits 126.",
     "omp-native-go-test-filters-anchored-with-a-dollar": "On Linux the workspace box stops a call whose executable lies outside its roots (native_workspace_containment_executable_outside_roots).",

@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 const REVIEW: &str = "native_command_review_required";
 
-pub(super) fn guard_home(name: &str, harnesses: &[&str]) -> PathBuf {
+pub(crate) fn guard_home(name: &str, harnesses: &[&str]) -> PathBuf {
     let root = std::env::temp_dir().join(format!("guard-entry-home-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
@@ -19,7 +19,12 @@ pub(super) fn guard_home(name: &str, harnesses: &[&str]) -> PathBuf {
     root
 }
 
-pub(super) fn decide(harness: &str, command: &str, cwd: &Path, home: &Path) -> PreToolResultV1 {
+pub(in crate::pretool) fn decide(
+    harness: &str,
+    command: &str,
+    cwd: &Path,
+    home: &Path,
+) -> PreToolResultV1 {
     let controls = controls();
     let context = crate::pretool::PathContext {
         guard_home: home.to_str(),

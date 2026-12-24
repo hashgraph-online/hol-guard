@@ -17,6 +17,7 @@ function render(): string {
   return renderToStaticMarkup(createElement(ServiceRecoveryPanel, {
     bridge: null,
     installMode: "desktop-bundled",
+    triesBeforeHelp: 0,
     onRetryConnection: () => undefined,
   }));
 }
@@ -45,7 +46,7 @@ assert(desktop.includes(ICON_MESSAGE), "#7485: the Desktop window says its recov
 assert(desktop.includes("choose Troubleshoot Guard"), "#7485: the Desktop window names Troubleshoot Guard");
 assert(!desktop.includes(BROWSER_STEP), "#7485: the Desktop window is not told to open Guard Desktop");
 assert(!desktop.includes(BROWSER_MESSAGE), "#7485: the Desktop window is not called a browser tab");
-assert(desktop.includes("Retry connection"), "#7485: the Desktop window keeps the retry action");
+assert(desktop.includes("Try now"), "#7485: the Desktop window keeps the retry action");
 
 // desktop_embed is only a URL parameter, so a browser tab can carry it too.
 // The same steps must still hold there: they never claim to be in the

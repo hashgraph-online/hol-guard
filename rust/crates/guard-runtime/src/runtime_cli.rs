@@ -96,6 +96,12 @@ pub(super) fn run() -> Result<(), String> {
         [command, rest @ ..] if command == contained_workspace_sink::LAUNCH_COMMAND => {
             std::process::exit(contained_workspace_sink::launch(rest))
         }
+        [command, op, rest @ ..]
+            if command == browser_driver_builder_command::COMMAND
+                && op == browser_driver_live_draft::DRAFT =>
+        {
+            std::process::exit(browser_driver_live_draft::run(rest))
+        }
         [command, rest @ ..] if command == browser_cli::COMMAND => {
             std::process::exit(browser_cli::run(rest))
         }

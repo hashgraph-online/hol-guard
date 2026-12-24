@@ -350,14 +350,33 @@ fn admissible(root: &Path, workspace: &Path, home: Option<&Path>) -> bool {
     {
         return false;
     }
-    let mut folder = temporary;
-    for (depth, component) in below.components().enumerate() {
-        folder.push(component);
-        if depth >= shared && !std::fs::symlink_metadata(&folder).is_ok_and(|m| owned(&m)) {
-            return false;
-        }
-    }
-    root.is_dir() && holds_only_own_files(root)
+    own_steps(root) && root.is_dir() && holds_only_own_files(root)
+}
+
+/// Whether `path`, spelled canonically, lies below a temporary directory.
+pub(in crate::pretool) fn in_temporary(path: &Path) -> bool {
+    temporary_roots()
+        .iter()
+        .any(|root| path.starts_with(root) && path != root)
+}
+
+/// Whether every folder from the temporary directory down to `folder` is this
+/// user's and closed to others' writes. The two levels macOS makes for every
+/// account above a user's own temporary folder are passed over, but never
+/// `folder` itself, which may be another account's.
+pub(in crate::pretool) fn own_steps(folder: &Path) -> bool {
+    let Some(temporary) = temporary_roots()
+        .into_iter()
+        .find(|temporary| folder.starts_with(temporary))
+    else {
+        return false;
+    };
+    let shared = if temporary.ends_with("folders") { 2 } else { 0 };
+    let steps = folder.components().count() - temporary.components().count();
+    folder
+        .ancestors()
+        .take(steps.saturating_sub(shared).max(steps.min(1)))
+        .all(|step| std::fs::symlink_metadata(step).is_ok_and(|metadata| owned(&metadata)))
 }
 
 /// Whether the backends may grant `root`: [`admissible`], and Guard's own

@@ -4,8 +4,7 @@ Steps, each isolated so one failure never skips the rest:
 
 1. ``daemon``: restart the local daemon when it is not healthy.
 2. ``native_runtime``: prune dead ``resident-v3-*`` dirs and sockets (fail closed).
-3. ``native_install``: restore the execute bit Guard's own runtime copy lost;
-   report an install only a reinstall can fix.
+3. ``native_install``: restore a lost execute bit; report what only a reinstall fixes.
 4. ``onefile_leaks``: reclaim leaked ``_MEI*`` Guard extraction dirs (fail closed).
 5. ``hooks``: re-verify managed harness hooks and reinstall the broken ones.
 6. ``package_shims`` and ``command_queue``: the same repairs as ``doctor --repair``.
@@ -128,8 +127,10 @@ def _daemon_result(guard_home: Path, *, home_dir: Path, dry_run: bool) -> dict[s
     try:
         if dry_run:
             from .native_daemon_peer import verified_live_guard_daemon_identity
+            from .runtime_health.runtime_repair import policy_publication_is_stuck
 
-            healthy = verified_live_guard_daemon_identity(guard_home) is not None
+            identity = verified_live_guard_daemon_identity(guard_home)
+            healthy = identity is not None and not policy_publication_is_stuck(identity)
             healthy = healthy and _stuck_resident_recovery(guard_home, dry_run=True) != "stuck"
             return {"step": "daemon", "probe": "healthy" if healthy else "unhealthy"}
         from .runtime_health.runtime_repair import repair_guard_daemon_runtime

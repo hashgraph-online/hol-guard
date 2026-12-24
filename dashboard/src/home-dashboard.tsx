@@ -38,7 +38,7 @@ import { watchBannerModel } from "./harness-posture-ui";
 import { guardActionActivityCopy, guardActionDisposition } from "./guard-action";
 import { approvalLeftActionStopped } from "./evidence/approval-outcome";
 import { isConnectableAppHarness } from "./apps/harness-setup-target";
-import { buildHomeRuntimeErrorCopy } from "./home-runtime-error";
+import { runtimeErrorKind } from "./home-runtime-error";
 import { ServiceRecoveryPanel } from "./service-recovery-panel";
 import type { RecoveryHandoffResult, RecoveryInstallMode } from "./service-recovery";
 import { RuntimeErrorState } from "./runtime-error-state";
@@ -93,7 +93,7 @@ export function buildEmptyStateCopy(): { title: string; body: string; installHin
   };
 }
 
-export { buildDaemonErrorCopy, buildHomeRuntimeErrorCopy } from "./home-runtime-error";
+export { runtimeErrorKind } from "./home-runtime-error";
 
 export function redactHomeArtifactLabel(value: string | null | undefined): string {
   if (typeof value !== "string" || value.trim().length === 0) {
@@ -315,12 +315,9 @@ export function HomeWorkspace(props: {
   }
 
   if (props.runtime.kind === "error") {
-    const errorCopy = buildHomeRuntimeErrorCopy(props.runtime.message);
-    if (errorCopy.kind === "daemon") {
+    if (runtimeErrorKind(props.runtime.message) === "daemon") {
       return (
         <ServiceRecoveryPanel
-          title={errorCopy.title}
-          body={errorCopy.body}
           onRetryConnection={props.onRefreshRuntime}
           onOpenRecovery={props.onOpenRecovery}
           installMode={props.recoveryInstallMode}
@@ -332,8 +329,6 @@ export function HomeWorkspace(props: {
         message={props.runtime.message}
         onReconnectSession={props.onReconnectSession}
         onRefreshRuntime={props.onRefreshRuntime}
-        onOpenInbox={props.onOpenInbox}
-        onOpenSettings={props.onOpenSettings}
       />
     );
   }

@@ -3051,7 +3051,7 @@ def _build_cloud_summary_panel(payload: dict[str, object]) -> Panel:
     if payload.get("cloud_plan_name"):
         body.add_row("Plan", str(payload.get("cloud_plan_name")))
     if payload.get("cloud_plan_credits"):
-        body.add_row("Credits", str(payload.get("cloud_plan_credits")))
+        body.add_row("Usage", str(payload.get("cloud_plan_credits")))
     body.add_row("Home", str(payload.get("dashboard_url") or "https://hol.org/guard"))
     if payload.get("inbox_url"):
         body.add_row("Inbox", str(payload.get("inbox_url")))

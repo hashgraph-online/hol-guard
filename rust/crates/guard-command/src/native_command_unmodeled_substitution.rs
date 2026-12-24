@@ -35,6 +35,8 @@ pub(super) use super::quotes::with_default_substitutions_plain;
 
 #[path = "native_command_unmodeled_clock.rs"]
 mod clock;
+#[path = "native_command_unmodeled_substitution_copies.rs"]
+mod copies;
 #[path = "native_command_unmodeled_substitution_login.rs"]
 mod login;
 pub(super) use login::holds_a_stored_login;
@@ -553,7 +555,16 @@ fn scan(text: &str, flow: ValueFlow) -> Option<BoundedSubstitutions> {
     if !exports.assigned.is_empty() {
         // A name in an arithmetic expansion reaches the program around it as
         // a number, and the expansion's brackets end no statement.
-        let consumers = value_consumers(&without_arithmetic_brackets(text), &exports.assigned)?;
+        let pieces = statements::statements(&without_arithmetic_brackets(text))?;
+        let names = copies::with_copies(&pieces, &exports.assigned)?;
+        // An arithmetic expansion runs code its text holds, and a copy holds
+        // the text its source was looked up with.
+        if !arithmetic_value::arithmetic_names(text)
+            .is_disjoint(&names.difference(&exports.assigned).cloned().collect())
+        {
+            return None;
+        }
+        let consumers = value_consumers(pieces, &names)?;
         programs.extend(consumers.iter().cloned());
         receivers.extend(consumers);
     }
@@ -681,19 +692,14 @@ fn expands_a_name(piece: &str, names: &BTreeSet<String>) -> bool {
 /// read through, because `(gh pr view $TARGET)` runs `gh` and taking the
 /// bracket as the receiver would hand the owner check a name no extension can
 /// own.
-fn value_consumers(text: &str, names: &BTreeSet<String>) -> Option<BTreeSet<String>> {
+fn value_consumers(pieces: Vec<String>, names: &BTreeSet<String>) -> Option<BTreeSet<String>> {
     let mut consumers = BTreeSet::new();
-    let mut names = names.clone();
-    for piece in statements::statements(text)? {
-        if !expands_a_name(&piece, &names) {
-            continue;
-        }
-        // `for p in "$x"; do echo "$p"; done` hands the value to the loop's
-        // own name, and the body is where a program receives it. The loop
-        // name is followed from here on like the name the assignment kept,
-        // so the body's programs join the receivers.
-        if let Some(name) = loop_name(&piece) {
-            names.insert(name);
+    // `for p in "$x"; do echo "$p"; done` hands the value to the loop's own
+    // name, and the body is where a program receives it. `B=out/$x` puts it
+    // in a second name. `names` holds both, so the programs that expand them
+    // join the receivers.
+    for piece in pieces {
+        if !expands_a_name(&piece, names) || loop_name(&piece).is_some() {
             continue;
         }
         let mut receiver = None;
@@ -748,29 +754,11 @@ fn value_consumers(text: &str, names: &BTreeSet<String>) -> Option<BTreeSet<Stri
             Some(receiver) => {
                 consumers.insert(receiver);
             }
-            None if assigns_followed_names(&piece, &names) => {}
+            None if copies::assigns_followed_names(&piece, names) => {}
             None => return None,
         }
     }
     Some(consumers)
-}
-
-/// Whether a statement only puts values in names `names` already follows, as
-/// `n=$((n+1))` does: no program receives the value there and it gains no
-/// second name. `U=$T` copies it to one this reader does not follow, and
-/// after `command`, `builtin` or `nohup` the word names a program.
-fn assigns_followed_names(piece: &str, names: &BTreeSet<String>) -> bool {
-    let mut words = piece
-        .split_whitespace()
-        .skip_while(|word| {
-            SHELL_PREFIXES.contains(word) && !matches!(*word, "command" | "builtin" | "nohup")
-        })
-        .peekable();
-    words.peek().is_some()
-        && words.all(|word| {
-            word.split_once('=')
-                .is_some_and(|(name, _)| names.contains(name))
-        })
 }
 
 /// The name a `for NAME in WORDS` header binds, when the statement is exactly

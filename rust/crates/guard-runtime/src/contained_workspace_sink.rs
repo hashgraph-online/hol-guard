@@ -97,6 +97,8 @@ mod vitest;
 mod worktree;
 #[path = "contained_workspace_sink_wrapper.rs"]
 mod wrapper;
+#[path = "contained_workspace_sink_written.rs"]
+mod written;
 
 use paths::{expand_user, py_normal, search_path, wire_path};
 use plan_check::{plan_paths, sibling_root, validated_plan};
@@ -112,6 +114,7 @@ pub(crate) use filters::matched;
 pub(crate) use filters::matched_with_limits;
 #[cfg(unix)]
 pub(crate) use filters::matched_within;
+use guard_command::contained_box_view::{lends_again, open_lending};
 use guard_command::contained_expectation::{same_chain, workspace_chain};
 use guard_command::contained_stage_clock::{self as clock, Stage};
 pub(crate) use plan_check::entered_sibling;
@@ -420,6 +423,9 @@ fn run_in_box(
     if chain == Some("worktree") {
         return worktree::run(payload, workspace, authority, first_receipt, signals);
     }
+    if chain == Some("written") {
+        return written::run(payload, workspace, authority, first_receipt, signals);
+    }
     // The session workspace, or the sibling repository the call is anchored
     // in; authority is still asked from the session workspace.
     let root = path_text(workspace)?;
@@ -473,14 +479,12 @@ fn run_in_box(
     };
     // Planning and the plan's check see what the hook's check saw.
     let view_payload = Value::Object(payload.clone());
-    let _view = guard_command::contained_box_view::open(
-        Some(&authority.arguments.guard_home),
-        &authority.arguments.harness,
-        crate::contained_prompt_grants::session_of(&authority.arguments.harness, &view_payload),
-        Path::new(&root),
-        Some(Path::new(&home)),
-    );
-    let plan = clock::time(Stage::Profile, || {
+    let harness = authority.arguments.harness.as_str();
+    let guard = Some(authority.arguments.guard_home.as_path());
+    let session = crate::contained_prompt_grants::session_of(harness, &view_payload);
+    let (folder, user) = (Path::new(&root), Some(Path::new(&home)));
+    let _view = open_lending(command, guard, harness, session, folder, user);
+    let mut plan = clock::time(Stage::Profile, || {
         let plan = native("prepare_workspace_contained", input)?;
         validated_plan(
             plan,
@@ -491,6 +495,10 @@ fn run_in_box(
             Some(&home),
         )
     })?;
+    // Taken before the second receipt judges the loan again, as the plan's own
+    // pins are taken before its grants are.
+    let lent = guard_command::contained_box_view::lent();
+    plan.pinned_reads.extend(plan_check::pin_lent(&lent));
     // A second receipt taken after planning must still bind the same evidence.
     let second = authority
         .authorize_as(Stage::SinkReceipt, payload)
@@ -503,6 +511,9 @@ fn run_in_box(
         return Err(Failure::invalid(
             "The command evidence changed before launch.",
         ));
+    }
+    if !lends_again(command, guard, harness, session, folder, user) {
+        return Err(Failure::invalid(READS_CHANGED));
     }
     if !publish {
         clock::time(grants, || {
@@ -518,6 +529,12 @@ fn run_in_box(
             authority.arguments,
             authorized,
         );
+        let lent = lent
+            .iter()
+            .filter_map(|path| path.to_str().map(str::to_owned));
+        // What the person named in a prompt comes first. `open_lending` lends
+        // nothing that would not fit behind it.
+        let session_reads = session_reads.into_iter().chain(lent).collect();
         let session_reads = roots::read_roots(&granted_roots, session_reads);
         (granted_roots, session_reads)
     });
@@ -582,7 +599,7 @@ fn run_in_box(
     self_check::gate(&mut launch, authority.arguments, session, &root)?;
     if let Some(prefix) = &plan.prefix {
         // `prefix && git init && rest`: a failed prefix ends the command.
-        let exit_code = launch.contained(&["/bin/sh".into(), "-c".into(), prefix.clone()])?;
+        let exit_code = launch.contained(&plan_check::shell_argv(prefix)?)?;
         if exit_code != 0 {
             return Ok(exit_code);
         }
@@ -592,7 +609,7 @@ fn run_in_box(
     }
     if let Some(arguments) = &plan.bootstrap {
         bootstrap_init(arguments, workspace, &private)?;
-        if plan.argv[2].is_empty() {
+        if plan.argv.last().is_none_or(String::is_empty) {
             return Ok(0);
         }
     }

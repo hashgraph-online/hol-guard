@@ -265,7 +265,7 @@ mod home_path_text;
 mod home_path_text_parity_tests;
 pub mod homebrew_intent;
 pub mod hook_config_risk;
-#[cfg(unix)]
+#[cfg_attr(windows, allow(dead_code))]
 mod host_trigger_catalog;
 mod inline_shell_quoting;
 pub mod jsonc;
@@ -365,6 +365,7 @@ pub mod runtime_artifact_identity;
 mod runtime_artifact_identity_tests;
 mod runtime_read_paths;
 pub mod secret_path_probe;
+pub mod secret_path_walk;
 mod sed_substitution;
 pub mod sensitive_request;
 mod sfrs_agent_guidance;
@@ -728,6 +729,8 @@ pub mod js_semver;
 pub mod linux_artifact_supply_chain;
 #[cfg(any(unix, windows))]
 pub mod local_mcp_stdio;
+#[cfg(all(unix, test))]
+mod local_mcp_stdio_launch_tests;
 #[cfg(all(unix, test))]
 mod local_mcp_stdio_tests;
 pub mod mcp_decision;

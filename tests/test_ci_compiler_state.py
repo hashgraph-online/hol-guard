@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import sys
 from collections.abc import Mapping
-from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -72,7 +71,7 @@ def _api(artifacts: list[dict[str, Any]], **run: str) -> compiler_state.Api:
 
 def test_the_newest_state_from_main_wins() -> None:
     found = compiler_state.newest_state(NAME, REPOSITORY, _api([_artifact(1, 3), _artifact(2, 9), _artifact(3, 5)]))
-    assert found == (2, datetime(2026, 12, 23, 9, tzinfo=timezone.utc))
+    assert found == 2
 
 
 @pytest.mark.parametrize(
@@ -92,21 +91,25 @@ def test_state_from_anywhere_else_is_ignored(artifact: dict[str, Any]) -> None:
 
 
 @pytest.mark.parametrize(
-    "run", [{"path": ".github/workflows/ci.yml"}, {"event": "pull_request"}, {"head_branch": "feature"}]
+    "run",
+    [
+        {"path": ".github/workflows/ci.yml"},
+        {"path": ".github/workflows/native-ci-cache-warm.yml"},
+        {"event": "pull_request"},
+        {"head_branch": "feature"},
+    ],
 )
 def test_state_from_another_kind_of_run_is_ignored(run: dict[str, str]) -> None:
     assert compiler_state.newest_state(NAME, REPOSITORY, _api([_artifact(1)], **run)) is None
 
 
-@pytest.mark.parametrize(("age", "fresh"), [(0, "true"), (compiler_state.FRESH_HOURS, "false")])
-def test_find_reports_the_run_and_whether_it_is_recent(monkeypatch, capsys, age: int, fresh: str) -> None:
-    created = datetime.now(timezone.utc) - timedelta(hours=age)
+def test_find_reports_the_run_that_saved_the_state(monkeypatch, capsys) -> None:
     for key, value in {**ENVIRONMENT, "GITHUB_REPOSITORY_ID": "7"}.items():
         monkeypatch.setenv(key, value)
     monkeypatch.setattr(compiler_state, "github_api", lambda _environment: None)
-    monkeypatch.setattr(compiler_state, "newest_state", lambda *_arguments: (42, created))
+    monkeypatch.setattr(compiler_state, "newest_state", lambda *_arguments: 42)
     assert compiler_state.main(["find", "--family", "evaluators"]) == 0
-    assert capsys.readouterr().out == f"name={NAME}\nrun-id=42\nfresh={fresh}\n"
+    assert capsys.readouterr().out == f"name={NAME}\nrun-id=42\n"
 
 
 def test_a_failed_lookup_means_building_from_nothing(monkeypatch, capsys) -> None:
@@ -203,7 +206,7 @@ def test_only_a_push_to_main_can_save_state() -> None:
         for path in (ROOT / ".github").rglob("*.yml")
         if "uses: ./.github/actions/save-compiler-state" in path.read_text(encoding="utf-8")
     }
-    assert users == {"workflows/native-ci-cache-warm.yml", "actions/fast-native-runtime/action.yml"}
+    assert users == {"workflows/pull-request-compiler-state.yml", "actions/fast-native-runtime/action.yml"}
     workflow = load_ci_workflow()
     assert workflow["permissions"]["actions"] == "read"
 
@@ -314,6 +317,8 @@ def test_later_steps_learn_how_the_tests_were_built(
     assert result == code
     assert settings.get("CARGO_INCREMENTAL") == incremental
     assert settings.get("HOL_GUARD_CI_TESTS_BUILT") == built
+    # Later steps have to repeat the setting, or Cargo compiles the tests again.
+    assert ("CARGO_PROFILE_TEST_CODEGEN_UNITS" in settings) is (built == "true")
     # A later build from nothing may compile the runtime's two largest crates
     # side by side, where extra threads exhaust the runner's memory.
     assert "HOL_GUARD_CI_RUNTIME_THREADS" not in settings
