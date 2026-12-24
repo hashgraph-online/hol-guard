@@ -99,3 +99,7 @@ def test_the_sibling_case_needs_a_read_of_each_published_file() -> None:
     # A stopped run counts only when the stopped read was one the case asks for.
     assert native_tools_scope_error(case, [{**action, "is_error": True}], {}, guard_denied=True) is None
     assert native_tools_scope_error(case, [{**other, "is_error": True}], {}, guard_denied=True)
+    # A line selector is the host's, however open-ended it is.
+    for selector in ("1-", "-3", "1-40:raw"):
+        part = _read(f"actions/setup/action.yml:{selector}", root=root)
+        assert native_tools_scope_error(case, [part, form, *shell], {}) is None

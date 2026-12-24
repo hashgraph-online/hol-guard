@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from .input_evidence import FILE_READ_SELECTOR
 from .source_discovery import discovery_result_error
 
 PLAN_READS_CASE = "omp-native-read-plan-query-and-script"
@@ -40,9 +41,7 @@ def _read_path(call: dict[str, Any]) -> str | None:
     if not isinstance(path, str):
         return None
     # A line range or `:raw` selector is the host's, not part of the file name.
-    from ci.gauntlet.native_tools import READ_SELECTOR
-
-    selected = READ_SELECTOR.fullmatch(path)
+    selected = FILE_READ_SELECTOR.fullmatch(path)
     if selected is not None:
         path = selected.group(1)
     return path.replace("\\", "/")
