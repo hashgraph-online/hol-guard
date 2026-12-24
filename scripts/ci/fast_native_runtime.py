@@ -6,8 +6,9 @@ pull requests start from it. Cargo and rustc check every reused piece against th
 current source; missing or stale state only makes the build slower.
 
 On macOS and Windows the two largest crates are not optimized. The Linux
-evaluators keep every optimization flag, because the gates review real commands
-against the hook's time limit.
+evaluators keep the optimization level, because the gates review real commands
+against the hook's time limit. They are compiled in more, smaller units without
+optimizing across them, so a change recompiles only the units it touches.
 
 Nothing here builds a shipped file. Main, the release pull request and every
 release build use the ordinary release profile.
@@ -43,11 +44,13 @@ def build_command(evaluators: bool = False) -> list[str]:
     return command
 
 
-def build_environment(base: Mapping[str, str]) -> dict[str, str]:
+def build_environment(base: Mapping[str, str], evaluators: bool = False) -> dict[str, str]:
     """Turn on incremental, multi-threaded compilation for this build alone."""
     environment = dict(base)
     environment.pop("RUSTC_WRAPPER", None)
     environment.update(CARGO_INCREMENTAL="1", RUSTC_BOOTSTRAP="1", RUSTFLAGS="-Z threads=4")
+    if evaluators:
+        environment.update(CARGO_PROFILE_RELEASE_CODEGEN_UNITS="256", CARGO_PROFILE_RELEASE_LTO="off")
     return environment
 
 
@@ -107,7 +110,7 @@ def build_from_state(
 def build(root: Path, environment: Mapping[str, str], evaluators: bool = False) -> int:
     """Build with the fast settings, or with the compiler's stable ones if those fail."""
     command = build_command(evaluators)
-    outcome = build_from_state(command, root, build_environment(environment))
+    outcome = build_from_state(command, root, build_environment(environment, evaluators))
     if outcome.code == 0 or outcome.rejected:
         return outcome.code
     print("::warning::The fast build failed; building again without saved state.", flush=True)
