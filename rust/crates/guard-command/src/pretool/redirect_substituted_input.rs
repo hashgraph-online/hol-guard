@@ -65,18 +65,18 @@ enum Quote {
     Double,
 }
 
-/// The parser models nothing in a substitution that still holds its `<`, so
-/// the raw text can only report that the controls could not evaluate it. The
-/// rewritten text runs the same programs on the same file, and every control
-/// evaluates it, so its verdict answers for the command: a read of a
-/// credential file still asks and a script fed to a shell still blocks.
+/// A raw evaluation block may be rejudged through the established input
+/// projection. An actual containment floor is not an evaluation block:
+/// even with the failed reason, only a named hard refusal can strengthen it.
 pub(super) fn rejudge(
     raw: PreToolResultV1,
     payload: &Value,
     context: super::super::PathContext<'_>,
     judge: impl Fn(&Value) -> PreToolResultV1,
 ) -> PreToolResultV1 {
-    if raw.reason_code != "native_command_extension_evaluation_failed" {
+    if raw.reason_code != "native_command_extension_evaluation_failed"
+        || !matches!(raw.minimum_action.as_str(), "block" | "sandbox-required")
+    {
         return raw;
     }
     let Some(command) = super::extract_generic_signals(payload)
@@ -89,13 +89,34 @@ pub(super) fn rejudge(
         return raw;
     };
     let judged = judge(&super::payload_with_command(payload, &command, &rewritten));
-    // The sandbox launcher rebuilds its shape from the raw text, which still
-    // holds the substitution, so a sandbox verdict for the rewritten text
-    // stands only when the raw text launches as judged.
-    if judged.minimum_action == "sandbox-required"
-        && !super::chain_literals::launch::launches_as_judged(&judged, &command, context)
-    {
-        return super::chain_literals::launch::reviewed(judged);
+    settle_projected(raw, judged, |judged| {
+        super::chain_literals::launch::launches_as_judged(judged, &command, context)
+    })
+}
+
+fn settle_projected(
+    raw: PreToolResultV1,
+    judged: PreToolResultV1,
+    launches_as_judged: impl FnOnce(&PreToolResultV1) -> bool,
+) -> PreToolResultV1 {
+    // A reason string alone does not erase a typed containment floor. The
+    // failed-reason case may only gain a named hard refusal, not an ordinary
+    // approval, a different containment profile or another generic failure.
+    if raw.minimum_action == "sandbox-required" {
+        return if judged.minimum_action == "block"
+            && !matches!(
+                judged.reason_code.as_str(),
+                "native_command_extension_evaluation_failed" | "native_command_extension_uncertain"
+            ) {
+            judged
+        } else {
+            raw
+        };
+    }
+    // The launcher rebuilds its shape from the raw text. Preserve the
+    // original refusal if the required containment cannot run that shape.
+    if judged.minimum_action == "sandbox-required" && !launches_as_judged(&judged) {
+        return raw;
     }
     judged
 }

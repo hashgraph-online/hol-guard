@@ -88,6 +88,12 @@ pub(crate) fn lent(
     found
 }
 
+/// A lexical absence of loan candidates, not merely an empty selected
+/// loan list (which can also mean a cap or a refused path).
+pub(crate) fn no_command_loan_candidates(command: &str) -> bool {
+    command.len() <= MAX_TEXT && full_paths(command).is_empty()
+}
+
 /// The words of `command` that start at the root. A name with a blank in it
 /// is one path the word would only begin, a word that goes on from a quote or an
 /// expansion does not start at the root, and one that goes on behind its end
@@ -347,3 +353,16 @@ pub(crate) fn covers(lent: &[PathBuf], written: &str) -> bool {
 #[cfg(test)]
 #[path = "workspace_contained_lent_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod optional_review_lexical_tests {
+    use super::{no_command_loan_candidates, MAX_TEXT};
+
+    #[test]
+    fn local_review_requires_bounded_text_with_no_loan_candidate() {
+        assert!(no_command_loan_candidates("T=./rig; echo \"$T\""));
+        assert!(!no_command_loan_candidates("T=/opt/tools/rig; echo \"$T\""));
+        assert!(!no_command_loan_candidates("echo \"/tmp/synthetic\""));
+        assert!(!no_command_loan_candidates(&"x".repeat(MAX_TEXT + 1)));
+    }
+}

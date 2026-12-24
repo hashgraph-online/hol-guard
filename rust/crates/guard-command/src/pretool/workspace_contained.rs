@@ -683,6 +683,7 @@ pub(super) fn convert(
     event: &str,
     payload: &Value,
     command_text: Option<&str>,
+    optional_review: Option<&mut Option<(PreToolResultV1, PreToolResultV1)>>,
 ) {
     let keyword_only = sensitive::keyword_only(result, model, context, payload);
     if !(host_eligible(harness, event, payload) || windows_eligible(harness, event))
@@ -737,14 +738,10 @@ pub(super) fn convert(
     // matched rule to carry only risks the sandbox bounds.
     let reviewable =
         |reason: &str| reason == floor_reason || (!package && reason == EXTENSION_REVIEW);
-    // A sensitive-data review raised only by a protected word in the command
-    // text: the sandbox withholds every credential path and the home folder,
-    // so it can stand in for the review once the workspace walk below finds
-    // no credential-named file the sandbox would leave readable.
+    // A sensitive word alone may be boxed only after proving no readable
+    // credential-named file is left in the workspace.
     let sensitive_review = !package && keyword_only;
-    // A program whose only sensitive word is its own environment is reviewed
-    // as a sensitive read on the host; the sandbox's environment holds no
-    // secret, so that review is one the sandbox can stand in for.
+    // Environment-only reads on the host may be boxed without its secrets.
     let environment_only = result.reason_code == "native_sensitive_access_review"
         && result.action.sensitive_target
         && environment_reads::only_environment_reads(command_text);
@@ -800,19 +797,16 @@ pub(super) fn convert(
     let command_text = launcher
         .as_ref()
         .map_or(command_text, |list| Some(list.text.as_str()));
-    // The home spelling and the directory it expands to are the same command
-    // written two ways, so the screens that answer for what the agent issued
-    // answer for the expanded spelling too. The package projection below is a
-    // different list the sink synthesizes, which those screens never read.
+    // Home expansion is the same issued command; the package projection
+    // below is a different list synthesized by the sink.
     let issued = model;
     let projected = super::contained_wrapper::package_dir::as_cd_list(model, context);
     let model = projected.as_ref().map_or(model, |list| &list.model);
     let command_text = projected
         .as_ref()
         .map_or(command_text, |list| Some(list.text.as_str()));
-    // After `cd <sibling root> &&` the sink runs the rest from that root, so
-    // the rest is checked with the root as its workspace and working directory.
-    // One command after a `cd` elsewhere in a sibling runs whole from its root.
+    // Check a command entering a sibling root from that root; a command
+    // below its root runs whole from the root.
     let sibling = sibling::sibling_run(model, context);
     let root = match &sibling {
         Some((root, _)) => root.to_str(),
@@ -831,24 +825,21 @@ pub(super) fn convert(
         cwd: Some(root),
         ..context
     };
-    // A home skill script is found under the session's home, not the runtime's.
     let _home = script::SessionHome::enter(context.home_dir);
     // `npx vite` with vite installed runs `node_modules/.bin/vite`. `npx` and
     // `bunx` arrive as commands rather than package actions, so a runner is
     // held to every package check below whichever way it arrived.
     // A runner fetching its tool goes to the broker only when no inherited
     // npm setting can move the registry it reads.
-    // A user `.npmrc` or `bunfig.toml` in the home folder can do the same.
+    // User registry settings can move the same registry.
     let fetches = super::package_broker::judges_fetches()
         && context.npm_config_inert
         && runner::user_registry_config_absent(context.home_dir);
     let runners = runner::installed_tools(shaped, &workspace, fetches);
     let package = package || runners.is_some();
-    // A package-firewall permission records which manager ran. It is evidence
-    // the command is a manager's, not that the work it does leaves the
-    // workspace, so a manager running a local verb answers for the
-    // observation too. A command with no manager in it proves nothing about
-    // the permission, so it keeps the admission it has.
+    // The firewall permission identifies the manager, not work outside the
+    // workspace. A proven local manager verb answers for the observation;
+    // a command naming no manager keeps its admission.
     let local_work = package::local_package_work(shaped, runners.is_some(), &workspace);
     let manager_work = local_work && package::names_a_manager(shaped);
     if !extensions_contain(result, controls, issued, package || manager_work)
@@ -929,15 +920,13 @@ pub(super) fn convert(
         || removal::loses_work(result, issued, context, execution_environment)
         || find_delete::leaves_workspace(issued, Path::new(cwd), &workspace)
         || removal::rsync_replaces_work(issued, sent_text, context, execution_environment)
-        // Nor may a wrapper word hide the command those screens would hold.
+        // Hold a hidden command or a program adding a hooked worktree.
         || started::keeps_review(shaped, &workspace, context, execution_environment)
-        // Nor may a program start the hook an add typed here is held for.
         || entry::program_adds_hooked_worktree(issued, launch_context, execution_environment)
     {
         return;
     }
-    // Last, so a check above that keeps the review keeps its own reason. A
-    // run the egress broker serves reaches the network only through it.
+    // Keep earlier review reasons; brokered runs reach the network through it.
     if !super::script_content::carries_network(issued, sent_text, harness, launch_context)
         && super::script_content::keeps_network_review(result, issued, sent_text, launch_context)
     {
@@ -958,8 +947,7 @@ pub(super) fn convert(
         return;
     }
     if launch::outside(shaped, &workspace, context, execution_environment) {
-        // Nothing marks a generic review as unrecognised any more plainly, so
-        // only that one is renamed; any other reason already says more.
+        // Rename only a generic review; other reasons already say more.
         if result.reason_code == floor_reason && !package {
             result.reason_code = OUTSIDE_ROOTS_REASON.into();
             result.reason = concat!(
@@ -978,11 +966,18 @@ pub(super) fn convert(
         entry::written_over::ask(result);
         return;
     }
+    let before = (optional_review.is_some()
+        && sent_text == command_text
+        && launch_context.cwd == context.cwd
+        && launch_context.home_dir == context.home_dir
+        && home.is_none() && launcher.is_none() && projected.is_none() && sibling.is_none())
+        .then(|| result.clone());
     mark_contained(result);
     if sensitive_review {
-        // The sandbox, not a review, now bounds the access, so the policy
-        // layer must not raise its secret-read setting for this run.
         result.action.sensitive_target = false;
+    }
+    if let (Some(capture), Some(before)) = (optional_review, before) {
+        *capture = Some((before, result.clone()));
     }
 }
 

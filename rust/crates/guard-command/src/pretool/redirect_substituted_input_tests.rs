@@ -1,6 +1,40 @@
 use super::rewrite;
 
 #[test]
+fn a_rewritten_input_keeps_required_containment_or_the_original_refusal() {
+    use super::super::chain_literals::launch::synthetic_verdict;
+    use super::{rejudge, settle_projected};
+
+    let raw = synthetic_verdict("block", "native_command_extension_evaluation_failed");
+    let sandbox = synthetic_verdict("sandbox-required", "native_workspace_containment_required");
+    assert_eq!(
+        settle_projected(raw.clone(), sandbox.clone(), |_| false),
+        raw
+    );
+    assert_eq!(
+        settle_projected(raw.clone(), sandbox.clone(), |_| true),
+        sandbox
+    );
+
+    for floor in ["block", "review", "require-reapproval", "allow", "warn"] {
+        let projected = synthetic_verdict(floor, "native_synthetic_projection");
+        let result = settle_projected(raw.clone(), projected.clone(), |_| {
+            panic!("ordinary decisions must not need containment launch proof");
+        });
+        assert_eq!(result, projected);
+    }
+
+    let hard = synthetic_verdict("block", "native_independent_hard_refusal");
+    let result = rejudge(
+        hard.clone(),
+        &serde_json::Value::Null,
+        Default::default(),
+        |_| panic!("a prior hard refusal must not run the projection"),
+    );
+    assert_eq!(result, hard);
+}
+
+#[test]
 fn a_substitution_that_reads_one_file_is_spelled_as_a_pipe() {
     for (raw, spelled) in [
         (
@@ -206,4 +240,103 @@ fn a_heredoc_body_is_copied_as_it_stands() {
     );
     assert_eq!(rewrite(&format!("{body}n=$(wc -l out.log)")), None);
     assert_eq!(rewrite("n=$(wc -l < out.log); cat <<<\"$n\""), None);
+}
+
+#[test]
+fn an_unlaunchable_projected_sandbox_keeps_the_raw_refusal() {
+    use super::super::chain_literals::launch::synthetic_verdict;
+    use serde_json::json;
+    use std::cell::Cell;
+
+    // The current real rejudge seam must evaluate a changed payload before
+    // refusing the unlaunchable containment; no shell command is executed.
+    let payload = json!({
+        "tool_name": "Bash",
+        "tool_input": {"command": r#"echo "$(wc -l < out.log)""#}
+    });
+    let raw = synthetic_verdict("block", "native_command_extension_evaluation_failed");
+    let projected = synthetic_verdict(
+        "sandbox-required",
+        crate::pretool::workspace_contained::REASON,
+    );
+    let calls = Cell::new(0);
+    let result = super::rejudge(
+        raw.clone(),
+        &payload,
+        crate::pretool::PathContext::default(),
+        |rewritten| {
+            assert_ne!(rewritten, &payload);
+            calls.set(calls.get() + 1);
+            projected.clone()
+        },
+    );
+    assert_eq!(calls.get(), 1, "the projection must actually be evaluated");
+    assert_eq!(
+        result, raw,
+        "unlaunchable containment must not become review"
+    );
+}
+
+#[test]
+fn a_redirected_projection_does_not_relax_existing_typed_containment() {
+    use super::super::chain_literals::launch::synthetic_verdict;
+    use serde_json::json;
+    use std::cell::Cell;
+
+    let payload = json!({
+        "tool_name": "Bash",
+        "tool_input": {"command": r#"echo "$(wc -l < out.log)""#}
+    });
+    let raw = synthetic_verdict(
+        "sandbox-required",
+        "native_command_extension_evaluation_failed",
+    );
+    for (floor, reason) in [
+        ("allow", "native_synthetic_projection"),
+        ("warn", "native_synthetic_projection"),
+        ("review", "native_synthetic_projection"),
+        ("require-reapproval", "native_synthetic_projection"),
+        ("sandbox-required", "native_workspace_containment_required"),
+        ("block", "native_command_extension_evaluation_failed"),
+        ("block", "native_command_extension_uncertain"),
+        ("block", "native_command_permission_disabled"),
+    ] {
+        let projected = synthetic_verdict(floor, reason);
+        let calls = Cell::new(0);
+        let result = super::rejudge(
+            raw.clone(),
+            &payload,
+            crate::pretool::PathContext::default(),
+            |rewritten| {
+                assert_ne!(rewritten, &payload);
+                calls.set(calls.get() + 1);
+                projected.clone()
+            },
+        );
+        assert_eq!(calls.get(), 1, "{floor}: {reason}");
+        let expected = if reason == "native_command_permission_disabled" {
+            &projected
+        } else {
+            &raw
+        };
+        assert_eq!(&result, expected, "{floor}: {reason}");
+    }
+    // A normal raw sandbox or ordinary review cannot enter the failed-block
+    // rescue at all, even if an inconsistent reason string says it failed.
+    for raw in [
+        synthetic_verdict("sandbox-required", "native_workspace_containment_required"),
+        synthetic_verdict("review", "native_command_extension_evaluation_failed"),
+        synthetic_verdict(
+            "require-reapproval",
+            "native_command_extension_evaluation_failed",
+        ),
+    ] {
+        let result = super::rejudge(
+            raw.clone(),
+            &payload,
+            crate::pretool::PathContext::default(),
+            |_| panic!("only the typed failed block may be ordinarily rescued"),
+        );
+        assert_eq!(result, raw);
+    }
 }

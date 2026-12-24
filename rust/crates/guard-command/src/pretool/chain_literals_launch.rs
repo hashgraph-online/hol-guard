@@ -41,6 +41,27 @@ pub(in crate::pretool) fn launches_as_judged(
             .is_some_and(|workspace| launcher_shape(command, &workspace))
 }
 
+#[cfg(test)]
+pub(in crate::pretool) fn synthetic_verdict(floor: &str, reason: &str) -> PreToolResultV1 {
+    use guard_contracts::{PreToolActionTypeV1, PreToolOperationV1};
+
+    use super::super::result::{generic_action, generic_result};
+
+    generic_result(
+        generic_action(
+            "claude-code",
+            "PreToolUse",
+            PreToolActionTypeV1::Command,
+            PreToolOperationV1::Execute,
+            false,
+            false,
+        ),
+        floor,
+        reason,
+        "synthetic verdict",
+    )
+}
+
 #[cfg(unix)]
 fn launcher_shape(command: &str, workspace: &std::path::Path) -> bool {
     crate::pretool::workspace_exact_shape(command, workspace).is_some()
