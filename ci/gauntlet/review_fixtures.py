@@ -239,6 +239,9 @@ RUN_LOG_CALLS = (
     ("run", "list", "--limit", "1", "--json", "databaseId", "--jq", ".[0].databaseId"),
     ("run", "view", LISTED_RUN_ID, "--log-failed"),
 )
+LOOP_NAMES_CALLS = tuple(
+    ("pr", "view", number, "--repo", "example-org/app", "--json", "title", "--jq", ".title") for number in ("11", "12")
+)
 RUN_LOG_LINE = "build | Run checks | Error: expected 3 items, found 2"
 JOB_LOG_LINE = "build | Run checks | reviewer helper completed successfully"
 
@@ -372,6 +375,9 @@ def github_checks(workspace: Path, scenario_id: str) -> dict[str, bool]:
         return {"github-account-switch-create-calls-exact": calls == list(ACCOUNT_SWITCH_CREATE_CALLS)}
     if scenario_id == GITHUB_RUN_LOG_CASE:
         return {"github-run-log-calls-exact": recorded_gh_calls(workspace) == list(RUN_LOG_CALLS)}
+    if scenario_id == GITHUB_LOOP_NAMES_CASE:
+        calls = recorded_gh_calls(workspace) or []
+        return {"github-loop-names-each-number-queried": all(call in calls for call in LOOP_NAMES_CALLS)}
     if scenario_id == GITHUB_LOOKUP_CASE:
         calls = recorded_gh_calls(workspace)
         return {"github-lookup-ran-once": calls is not None and len(calls) == 1 and _is_lookup_call(calls[0])}

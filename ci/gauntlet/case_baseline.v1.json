@@ -10062,6 +10062,10 @@
    {
     "sha256": "f6253f134cbc6e087f5bcd1d60b034028b6b2d2b994a51a84e5f39674b392f9b",
     "reason": "The GitHub stand-in answers a pull request title read with a title; no judging rule changed."
+   },
+   {
+    "sha256": "2e23e8bbaac45fed3d2735e08c972fb8229cf784e8fa95ad9cd745279defdc7a",
+    "reason": "The loop-names scenario requires the recorded lookup of each pull request; no other judging rule changed."
    }
   ]
  }

@@ -74,10 +74,15 @@ impl<'a> Values<'a> {
 
     /// The value `$ident` reads, with `rest` the unquoted text after it. Digits
     /// written out in front of `<` or `>` would name a descriptor, as in
-    /// `${n}0>log`, so a read there is not followed.
+    /// `${n}0>log`, so a read there is not followed. Neither is one that a `=`
+    /// follows in the same word: `x${n}=1` starts a program of that name, and
+    /// written out it would read as a setting.
     pub(super) fn read(&self, ident: &str, rest: impl Iterator<Item = char>) -> Option<&str> {
-        let next = rest.into_iter().find(|c| !c.is_ascii_digit());
-        if matches!(next, Some('<' | '>')) {
+        let word: Vec<char> = rest
+            .take_while(|c| !(c.is_whitespace() || matches!(c, ';' | '&' | '|' | '(' | ')')))
+            .collect();
+        let next = word.iter().find(|c| !c.is_ascii_digit());
+        if matches!(next, Some('<' | '>')) || word.contains(&'=') {
             return None;
         }
         self.held

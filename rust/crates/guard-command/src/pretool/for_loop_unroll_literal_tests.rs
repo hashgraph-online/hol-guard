@@ -108,6 +108,10 @@ fn a_value_the_list_cannot_vouch_for_keeps_the_loop() {
         "for p in a b; do n=ls; $n $p; done",
         "for p in a b; do n=2; echo x $n>log $p; done",
         "for p in a b; do n=2; echo x ${n}0>log $p; done",
+        // `=` behind the read starts a program, not a setting.
+        "for p in a b; do n=foo; x${n}=bar; echo $p; done",
+        "for p in a b; do n=foo; x$n/y=bar ls $p; done",
+        "for p in a b; do n=1; x$p=bar; echo $n; done",
         // A quoted copy of a spaced word would split where it is read bare.
         "for p in \"a b\"; do n=\"$p\"; cat $n; done",
         // A pattern the assignment would keep as text.
