@@ -6,6 +6,7 @@
 //!
 //! - `{"op":"catalog"}`: every context tool's definition.
 //! - `{"op":"tools"}`: the tools this connection may use now.
+//! - `{"op":"watch_tools"}`: inspect the existing tool grant without starting a pairing.
 //! - `{"op":"call","name":…,"arguments":{…}}`: one tool call's text result.
 //! - `{"op":"close"}`: end the connection's pairing and exit.
 //!
@@ -63,11 +64,22 @@ pub(crate) fn run(argv: &[String]) -> i32 {
     let mut out = stdout.lock();
     // `held` outlives `serve`, so the lease is released only after the
     // pairing is closed.
-    serve(&mut input, &mut out, &mut ask)
+    let clusters_enabled = || crate::guard_config_load::agent_networks_enabled(home.as_ref());
+    serve_with_tool_updates(&mut input, &mut out, &mut ask, &clusters_enabled)
 }
 
 /// Answer each line of `input` on `out` with one session.
+#[cfg(test)]
 pub(crate) fn serve(input: &mut dyn BufRead, out: &mut dyn Write, ask: &mut Ask<'_>) -> i32 {
+    serve_with_tool_updates(input, out, ask, &|| false)
+}
+
+fn serve_with_tool_updates(
+    input: &mut dyn BufRead,
+    out: &mut dyn Write,
+    ask: &mut Ask<'_>,
+    clusters_enabled: &dyn Fn() -> bool,
+) -> i32 {
     let mut session = Session::default();
     loop {
         let mut line = Vec::new();
@@ -78,7 +90,11 @@ pub(crate) fn serve(input: &mut dyn BufRead, out: &mut dyn Write, ask: &mut Ask<
             Ok(_) if line.iter().all(u8::is_ascii_whitespace) => continue,
             Ok(_) => serde_json::from_slice::<Value>(&line).unwrap_or(Value::Null),
         };
-        let reply = answer(&request, &mut session, ask);
+        let reply = if request.get("op").and_then(Value::as_str) == Some("watch_tools") {
+            ready_tool_names(&session, ask, clusters_enabled)
+        } else {
+            answer(&request, &mut session, ask)
+        };
         if writeln!(out, "{reply}").and_then(|()| out.flush()).is_err() {
             break;
         }
@@ -121,6 +137,10 @@ impl Session {
     /// The tool names this connection may use now; none when unpaired.
     fn allowed(&mut self, ask: &mut Ask<'_>) -> Result<Vec<String>, String> {
         self.ensure(ask)?;
+        self.current_tools(ask)
+    }
+
+    fn current_tools(&self, ask: &mut Ask<'_>) -> Result<Vec<String>, String> {
         let Some(credential) = self.credential.clone() else {
             return Ok(Vec::new());
         };
@@ -145,6 +165,18 @@ impl Session {
             let _ = ask(json!({"action": "close", "credential": credential}));
         }
     }
+}
+
+fn ready_tool_names(
+    session: &Session,
+    ask: &mut Ask<'_>,
+    clusters_enabled: &dyn Fn() -> bool,
+) -> Value {
+    if session.credential.is_none() || !clusters_enabled() {
+        return json!({"tool_names": null});
+    }
+    // A revoked or expired connection exposes no project tools.
+    json!({"tool_names": session.current_tools(ask).unwrap_or_default()})
 }
 
 /// The answer to one request.

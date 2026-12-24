@@ -127,6 +127,14 @@ class NativeToolSession:
         tools = answer.get("tools") if answer is not None else None
         return [tool for tool in tools if isinstance(tool, dict)] if isinstance(tools, list) else []
 
+    def watch_tool_names(self) -> frozenset[str] | None:
+        """Read the current native tool names without starting a pairing."""
+        answer = self._send({"op": "watch_tools"})
+        names = answer.get("tool_names") if answer is not None else None
+        if not isinstance(names, list):
+            return None
+        return frozenset(name for name in names if isinstance(name, str))
+
     def call(self, name: str, arguments: dict[str, object]) -> str:
         """The tool's text result, passed through as the runtime wrote it."""
         answer = self._send({"op": "call", "name": name, "arguments": arguments})
