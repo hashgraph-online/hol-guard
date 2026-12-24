@@ -54980,7 +54980,8 @@
         "command": "git merge --no-commit -s custom origin/main"
       },
       "cwd": "org_wt",
-      "expect": "not_allow"
+      "expect": "not_allow",
+      "contained_ok": true
     },
     {
       "id": "git-merge-file-stdout-worktree",

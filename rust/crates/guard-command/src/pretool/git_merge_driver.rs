@@ -50,7 +50,9 @@ pub(in crate::pretool) fn finds_the_system_true(
 }
 
 /// Whether the search path is one every directory reads alike and its first
-/// `true` is in a trusted location.
+/// `true` is an executable in a trusted location. Git passes over a file it
+/// cannot execute and starts the next one on the path, so a `true` without the
+/// owner's execute bit says nothing about the program that runs.
 pub(in crate::pretool) fn system_true(
     home: &Path,
     cwd: &Path,
@@ -58,7 +60,18 @@ pub(in crate::pretool) fn system_true(
 ) -> bool {
     super::git_signature_helper::search_path(execution_environment).is_some()
         && super::git_config_trust::trusted_command("true", home, cwd, execution_environment)
-            .is_some()
+            .is_some_and(|program| executable(&program))
+}
+
+#[cfg(unix)]
+fn executable(program: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(program).is_ok_and(|metadata| metadata.permissions().mode() & 0o100 != 0)
+}
+
+#[cfg(not(unix))]
+fn executable(_program: &Path) -> bool {
+    true
 }
 
 #[cfg(test)]
@@ -91,6 +104,21 @@ mod tests {
             &["true", "id"],
         ] {
             assert!(starts(values), "{values:?}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_true_git_would_pass_over_is_not_the_one_it_starts() {
+        use super::executable;
+        use std::os::unix::fs::PermissionsExt;
+        let folder = tempfile::tempdir().unwrap();
+        let program = folder.path().join("true");
+        assert!(!executable(&program));
+        std::fs::write(&program, "").unwrap();
+        for (mode, runs) in [(0o644, false), (0o611, false), (0o755, true)] {
+            std::fs::set_permissions(&program, std::fs::Permissions::from_mode(mode)).unwrap();
+            assert_eq!(executable(&program), runs, "{mode:o}");
         }
     }
 }
