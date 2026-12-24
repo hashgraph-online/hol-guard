@@ -1,7 +1,12 @@
+use std::path::Path;
+
 use serde_json::{json, Value};
 use tempfile::TempDir;
 
-use super::{evaluate_contained_node_execute, evaluate_contained_typescript_execute};
+use super::{
+    evaluate_contained_node_execute, evaluate_contained_typescript_execute, run_runner,
+    RunnerRequest,
+};
 use guard_contracts::{
     ContainedNodeExecuteRequestV2, ContainedTypescriptExecuteRequestV2,
     CONTAINED_NODE_EXECUTE_REQUEST_SCHEMA, CONTAINED_NODE_EXECUTE_RESULT_SCHEMA,
@@ -126,4 +131,52 @@ fn a_system_root_workspace_or_missing_shim_directory_returns_to_review() {
             "refusal": null,
         }))
     );
+}
+
+#[test]
+fn missing_shim_identity_never_enters_runner_flow() {
+    let workspace = TempDir::new().unwrap();
+    let shims = TempDir::new().unwrap();
+    let workspace = workspace.path().to_str().unwrap();
+    let shim_directory = shims.path().to_str().unwrap();
+    let node = ["--no-install", "vitest", "run"].map(str::to_owned);
+    let typescript = ["--no-install", "tsc", "--noEmit"].map(str::to_owned);
+    let script = ["run", "test"].map(str::to_owned);
+    let cases: [(&str, &[String]); 3] = [("npx", &node), ("npx", &typescript), ("bun", &script)];
+    for (manager, argv) in cases {
+        let mut request = RunnerRequest {
+            workspace,
+            manager,
+            argv,
+            shim_directory: None,
+            environment: None,
+            timeout_seconds: None,
+        };
+        let mut entered = 0;
+        // The closure is the exact flow seam used by all three resident
+        // evaluators. It records entry even when a real runner would fail
+        // later on package evidence or sandbox setup.
+        assert_eq!(
+            run_runner(&request, |_| {
+                entered += 1;
+            }),
+            None
+        );
+        assert_eq!(entered, 0, "a missing shim must prevent all flow entry");
+
+        // Positive control: change only the shim field. No package or manager
+        // executes; the recording closure proves the flow is reachable.
+        request.shim_directory = Some(shim_directory);
+        assert_eq!(
+            run_runner(&request, |launch| {
+                entered += 1;
+                assert_eq!(launch.workspace, Path::new(workspace));
+                assert_eq!(launch.shim_directory, Path::new(shim_directory));
+                assert_eq!(launch.manager, manager);
+                assert_eq!(launch.argv, argv);
+            }),
+            Some(())
+        );
+        assert_eq!(entered, 1, "a supplied shim must reach the flow once");
+    }
 }

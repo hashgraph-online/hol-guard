@@ -327,20 +327,21 @@ def test_containment_health_probe_reply_reaches_the_caller(transport, tmp_path):
     assert bridge.containment_health_probe_native(daemon_fingerprint="f" * 64, guard_home=tmp_path) is None
 
 
-def test_contained_runner_transport_budget_covers_resident_overhead(transport, tmp_path):
-    transport.client.return_value = b'{"schema":"guard-contained-node-execute-result.v2","result":null,"refusal":null}'
-    bridge._contained_runner_request(
-        op_prefix="contained_node_execute",
-        request_schema="guard-contained-node-execute-request.v2",
-        workspace=tmp_path,
-        manager="npx",
-        argv=("--no-install", "vitest", "run"),
-        guard_home=tmp_path,
-        shim_directory=tmp_path,
-        environment={},
-        timeout_seconds=100.0,
+def test_contained_workspace_write_transport_budget_covers_resident_overhead(transport, tmp_path):
+    transport.client.return_value = b'{"schema":"guard-contained-workspace-write-execute-result.v1","result":null}'
+    assert (
+        bridge.contained_workspace_write_execute_native(
+            tmp_path,
+            guard_home=tmp_path,
+            timeout_seconds=100.0,
+            operation="patch-check",
+            source="fixture.patch",
+        )
+        is None
     )
     envelope = json.loads(transport.client.call_args.kwargs["payload"])
+    assert envelope["operation"] == "contained_workspace_write_execute"
+    assert envelope["request"]["timeout_seconds"] == 100
     assert envelope["deadline_budget_ms"] >= 100_000 + 60_000
     assert transport.client.call_args.kwargs["timeout_seconds"] >= 160.0
 
@@ -368,20 +369,28 @@ def test_contained_node_reply_must_carry_its_refusal_slot(transport, tmp_path, r
     )
 
 
-def test_contained_node_refusal_stops_the_launch(transport, tmp_path):
+def test_contained_node_hard_refusal_survives_resident_transport(transport, tmp_path):
+    # Actual stopping authority is the native package_launch test
+    # an_uncontained_vitest_handoff_from_the_installed_shims_is_refused.
     refusal = "HOL Guard refused uncontained Vitest execution: sandbox startup or enforcement proof failed"
     reply = {"schema": "guard-contained-node-execute-result.v2", "result": None, "refusal": refusal}
     transport.client.return_value = json.dumps(reply).encode()
-    with pytest.raises(SystemExit) as stopped:
-        bridge.contained_node_execute_native(
-            tmp_path,
-            "bunx",
-            ("vitest", "run"),
+    assert (
+        bridge._resident_request(
+            operation="contained_node_execute",
+            request={
+                "schema": "guard-contained-node-execute-request.v2",
+                "workspace": str(tmp_path),
+                "manager": "bunx",
+                "argv": ["vitest", "run"],
+                "guard_home": str(tmp_path),
+            },
             guard_home=tmp_path,
-            shim_directory=tmp_path,
-            environment={},
+            timeout_seconds=1.0,
+            required_feature="contained-execution-v1",
         )
-    assert stopped.value.code == refusal
+        == reply
+    )
     envelope = json.loads(transport.client.call_args.kwargs["payload"])
     assert envelope["operation"] == "contained_node_execute"
     assert envelope["request"]["schema"] == "guard-contained-node-execute-request.v2"
@@ -416,3 +425,21 @@ def test_framed_resident_refusal_keeps_its_finite_code(transport, tmp_path, fram
     assert response is None
     assert native_resident_client_failure_code() == expected
     transport.failed.assert_called_once_with("a" * 64, tmp_path, reason="native_daemon_lifecycle_decide_schema")
+
+
+def test_historical_contained_runner_client_is_not_shipped():
+    import importlib.util
+
+    assert importlib.util.find_spec("codex_plugin_scanner.guard.contained_runner_result") is None
+    for name in (
+        "ContainedVerdictUnavailableError",
+        "_contained_request",
+        "_contained_runner_request",
+        "_contained_runner_result",
+        "contained_runner_execute_native",
+        "contained_node_execute_native",
+        "contained_typescript_execute_native",
+        "contained_package_script_execute_native",
+    ):
+        assert not hasattr(bridge, name), name
+
