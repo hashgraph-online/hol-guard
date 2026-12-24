@@ -259,6 +259,14 @@
    "body": "94362e039608"
   },
   {
+   "verdict": "windows-unsupported",
+   "note": "Off Unix no write is taken to land in a folder only this user can change, so a script written and then run keeps the review it already had: the sink that writes the file and boxes its run exists only on macOS and Linux. Fails closed.",
+   "file": "rust/crates/guard-command/src/pretool/contained_written_script.rs",
+   "item": "fn lands_in_own_folder(_script: &str) -> bool",
+   "cfg": "not(unix)",
+   "body": "28bd75819c89"
+  },
+  {
    "verdict": "windows-equivalent",
    "note": "The list of extensions Windows runs a file by, shared by every route that asks the question. Data, not a branch: a fixed list rather than the caller's `PATHEXT`, which the agent's environment controls.",
    "file": "rust/crates/guard-command/src/pretool/curl_output_targets.rs",
@@ -612,6 +620,14 @@
   },
   {
    "verdict": "windows-unsupported",
+   "note": "Windows finds no project to root a run at, because it has no workspace sandbox to root, so there is nothing to spell in full. The command stays as it was written and keeps the decision it has without the sandbox.",
+   "file": "rust/crates/guard-command/src/pretool/nested_spelling.rs",
+   "item": "fn in_full -- cfg! expression",
+   "cfg": "unix",
+   "body": "c0d64d1e21eb"
+  },
+  {
+   "verdict": "windows-unsupported",
    "note": "Windows can relocate long session paths. Keep edits under review when the note location cannot be proven.",
    "file": "rust/crates/guard-command/src/pretool/omp_session_notes.rs",
    "item": "fn edit -- cfg! expression",
@@ -908,6 +924,14 @@
   },
   {
    "verdict": "windows-unsupported",
+   "note": "A log in a folder below the temporary one needs Unix owner and mode facts for every folder on the way, so off Unix none is taken and a trailing write outside the workspace keeps its existing review, as with log_target beside it.",
+   "file": "rust/crates/guard-command/src/pretool/sink_peel_log.rs",
+   "item": "fn nested_target(_spelled: &str, _workspace: &Path, _home: &Path) -> Option<PathBuf>",
+   "cfg": "not(unix)",
+   "body": "e4ddcad025d9"
+  },
+  {
+   "verdict": "windows-unsupported",
    "note": "The scratch-log check needs Unix owner, link-count and private temporary-directory facts, so off Unix no redirect is taken as a sink-written log and a trailing write outside the workspace keeps its existing review.",
    "file": "rust/crates/guard-command/src/pretool/sink_peel_log.rs",
    "item": "pub(in crate::pretool) fn log_target(_spelled: &str) -> Option<PathBuf>",
@@ -984,7 +1008,7 @@
    "file": "rust/crates/guard-command/src/pretool/workspace_contained_entry.rs",
    "item": "fn admit -- cfg! expression",
    "cfg": "unix",
-   "body": "9acf41f771ef"
+   "body": "c6b10ee76ccb"
   },
   {
    "verdict": "windows-unsupported",

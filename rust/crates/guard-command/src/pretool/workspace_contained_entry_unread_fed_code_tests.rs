@@ -30,6 +30,15 @@ fn code_in_a_quoted_heredoc_is_read_as_the_interpreter_alone() {
             fed("/opt/sample/bin/python -", ""),
             "/opt/sample/bin/python --version\n",
         ),
+        // Plain operands stay, so their paths are judged with the rest.
+        (
+            fed("python3 - data.csv --limit=5", " | tail -2"),
+            "python3 --version data.csv --limit=5 | tail -2\n",
+        ),
+        (
+            fed("python3 -u -", " data.csv out/a.txt > run.log"),
+            "python3 --version data.csv out/a.txt > run.log\n",
+        ),
         (
             fed("cd docs; python3 -", "") + "\nls docs | head -3; echo done",
             "cd docs; python3 --version\nls docs | head -3; echo done",
@@ -60,6 +69,20 @@ fn any_other_heredoc_leaves_the_command_as_it_was() {
         // An operand, a setting or an option could change what the code does.
         fed("python3 - ../other/data.csv", ""),
         fed("python3 -", " ../other/data.csv"),
+        fed("python3 - /opt/other/data.csv", ""),
+        fed("python3 - ~/data.csv", ""),
+        fed("python3 - --out=/opt/other/a.txt", ""),
+        fed("python3 - -o/opt/other/a.txt", ""),
+        fed("python3 - docs/../../other", ""),
+        fed("python3 - .env", ""),
+        fed("python3 - docs/.settings/a", ""),
+        fed("python3 - \"$1\"", ""),
+        fed("python3 - *.csv", ""),
+        fed("python3 - 'data.csv'", ""),
+        fed("python3 - a.csv", " b.csv"),
+        // Without the `-`, the first operand names the program.
+        fed("python3", " data.csv"),
+        fed("node - data.csv", ""),
         // A quote in a comment there could be one that is left open.
         fed("python3 -", " | head -3 # it's short"),
         fed("python3 tool.py", ""),
