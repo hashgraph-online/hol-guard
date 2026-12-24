@@ -220,10 +220,12 @@ def test_fast_native_rechecks_exact_scope_after_final_source_staging() -> None:
     steps = composite_action_steps("fast-native-runtime")
     verify_name = "Verify native source identity after final trust and toolchain staging"
     verify = next(step for step in steps if step.get("name") == verify_name)
-    stage = next(step for step in steps if step.get("name") == "Stage trust bindings the native build embeds")
+    stage = next(step for step in steps if step.get("name") == "Stage trust bindings and choose the compiler state")
     toolchain = next(step for step in steps if step.get("name") == "Install pinned Rust toolchain")
     build = next(step for step in steps if step.get("name") == "Build from the saved compiler state")
-    assert steps.index(stage) < steps.index(toolchain) < steps.index(verify) < steps.index(build)
+    darwin_tools = next(step for step in steps if step.get("name") == "Install what compiles for macOS")
+    assert steps.index(stage) < steps.index(toolchain) < steps.index(darwin_tools) < steps.index(verify)
+    assert steps.index(verify) < steps.index(build)
     assert verify["if"] == "inputs.source-snapshot != ''"
     assert verify["env"]["SOURCE_SNAPSHOT"] == "${{ inputs.source-snapshot }}"
     assert verify["env"]["SOURCE_DIGEST"] == "${{ inputs.source-digest }}"

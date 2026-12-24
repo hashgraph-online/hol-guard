@@ -16,7 +16,9 @@ from scripts.ci import source_ids
 
 def _record(value: str = "new", *, reusable: bool = True) -> bytes:
     ids = {"rust/lib.rs": "file 420 " + ("a" if value == "new" else "b") * 64}
-    return json.dumps({"version": 2, "time": 1_700_000_000, "ids": ids if reusable else {}, "reusable": reusable}).encode()
+    return json.dumps(
+        {"version": 2, "time": 1_700_000_000, "ids": ids if reusable else {}, "reusable": reusable}
+    ).encode()
 
 
 def _archive(extra: tuple[tuple[str, bytes, bytes], ...] = (), *, record: bytes | None = None) -> bytes:
@@ -209,19 +211,21 @@ def _linked_archive(target: str, *, name: str = "deps/alias", first: bool = Fals
     # Preserve full directory and timestamp metadata and insert a link with
     # a caller-selected target.
     output = io.BytesIO()
-    with tarfile.open(fileobj=io.BytesIO(_archive()), mode="r:") as old:
-        with tarfile.open(fileobj=output, mode="w", format=tarfile.PAX_FORMAT) as archive:
-            member = tarfile.TarInfo(name)
-            member.type = tarfile.LNKTYPE
-            member.linkname = target
-            member.mode = 0o755
-            member.pax_headers = {"mtime": "1234.123456789"}
-            for original in old:
-                if first and original.name == "deps/libshared.rlib":
-                    archive.addfile(member)
-                archive.addfile(original, old.extractfile(original) if original.isreg() else None)
-            if not first:
+    with (
+        tarfile.open(fileobj=io.BytesIO(_archive()), mode="r:") as old,
+        tarfile.open(fileobj=output, mode="w", format=tarfile.PAX_FORMAT) as archive,
+    ):
+        member = tarfile.TarInfo(name)
+        member.type = tarfile.LNKTYPE
+        member.linkname = target
+        member.mode = 0o755
+        member.pax_headers = {"mtime": "1234.123456789"}
+        for original in old:
+            if first and original.name == "deps/libshared.rlib":
                 archive.addfile(member)
+            archive.addfile(original, old.extractfile(original) if original.isreg() else None)
+        if not first:
+            archive.addfile(member)
     return output.getvalue()
 
 

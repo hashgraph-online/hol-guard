@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
 import sys
 from pathlib import Path
+from typing import IO
 
 import pytest
 
-from scripts.ci import fast_native_runtime as fast, source_ids
+from scripts.ci import darwin_cross, source_ids
+from scripts.ci import fast_native_runtime as fast
 from scripts.ci.compiler_state import STATE_DIRECTORIES
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -71,33 +74,86 @@ def test_the_compiler_never_has_to_merge_units() -> None:
     assert int(fast.CODEGEN_UNITS) > 10 * largest
 
 
-def test_the_apple_silicon_runtime_lands_where_a_host_build_leaves_it(
+def _darwin_checkout(root: Path) -> tuple[Path, Path]:
+    built = root / "rust/target" / darwin_cross.TARGET / "release"
+    (built / "deps").mkdir(parents=True)
+    (built / "hol-guard-runtime").write_bytes(b"runtime parts")
+    tests = root / "relay-tests"
+    tests.write_bytes(b"test parts")
+    _state(root)
+    source_ids.record(root, built)
+    return built, tests
+
+
+@pytest.mark.parametrize("fast_build_fails", [False, True])
+def test_the_mac_runtime_and_its_mark_tests_are_left_for_a_mac_to_link(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fast_build_fails: bool
+) -> None:
+    built, tests = _darwin_checkout(tmp_path)
+    calls: list[tuple[list[str], dict[str, str]]] = []
+
+    def run(
+        command: list[str], _root: Path, environment: dict[str, str], stdout: IO[str] | None = None
+    ) -> fast.Outcome:
+        calls.append((command, dict(environment)))
+        if stdout is not None:
+            stdout.write('note\n{"reason": "compiler-artifact", "executable": null}\n')
+            stdout.write(json.dumps({"reason": "compiler-artifact", "executable": str(tests)}) + "\n")
+        return fast.Outcome(101 if fast_build_fails and len(calls) == 1 else 0)
+
+    monkeypatch.setattr(fast, "run", run)
+    assert fast.build(tmp_path, {}, darwin=True) == 0
+    release = tmp_path / fast.RELEASE
+    assert (release / fast.RUNTIME_BUNDLE).read_bytes() == b"runtime parts"
+    assert (release / fast.MARK_TESTS_BUNDLE).read_bytes() == b"test parts"
+    # A file of this name would pass for a finished program.
+    assert not (release / "hol-guard-runtime").exists()
+    assert [command[1] for command, _ in calls] == ["build"] * (1 + fast_build_fails) + ["test"]
+    for command, environment in calls:
+        assert command[command.index("--target") + 1] == darwin_cross.TARGET
+        assert environment["CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER"].endswith("/darwin-tools/linker")
+    assert calls[0][1]["CARGO_INCREMENTAL"] == "1"
+    # The tests reuse what the build that worked compiled. An ordinary build
+    # starts without the runtime's saved state and without the build tools'.
+    assert calls[-1][1] == calls[-2][1]
+    for profile in (built, release):
+        assert source_ids.read_record(profile / source_ids.RECORD)["reusable"] is True
+    assert ("CARGO_INCREMENTAL" in calls[-1][1]) is not fast_build_fails
+    for profile in (built, release) if fast_build_fails else ():
+        assert not (profile / "deps").exists()
+
+
+@pytest.mark.parametrize("results", [[fast.Outcome(101, rejected=True)], [fast.Outcome(0), fast.Outcome(101)]])
+def test_a_failed_mac_build_leaves_nothing_to_link(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, results: list[fast.Outcome]
+) -> None:
+    _darwin_checkout(tmp_path)
+    _record(monkeypatch, results)
+    assert fast.build(tmp_path, {}, darwin=True) == 101
+    assert not list((tmp_path / fast.RELEASE).glob("*.bundle"))
+
+
+def test_source_change_during_mark_compile_rejects_both_darwin_bundles(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    target = "aarch64-apple-darwin"
-    built = tmp_path / "rust/target" / target / "release/hol-guard-runtime"
-    built.parent.mkdir(parents=True)
-    built.write_bytes(b"program")
-    for profile in (built.parent, tmp_path / fast.RELEASE):
-        (profile / "deps").mkdir(parents=True)
-    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
-    source = tmp_path / "source.rs"
-    source.write_text("fn main() {}", encoding="utf-8")
-    subprocess.run(["git", "-C", str(tmp_path), "add", "source.rs"], check=True)
-    calls = _record(monkeypatch, [fast.Outcome(101), fast.Outcome(0)])
-    assert fast.build(tmp_path, {}, target=target) == 0
-    assert (tmp_path / fast.RELEASE / "hol-guard-runtime").read_bytes() == b"program"
-    # The ordinary build that follows a failed one compiles for the same target.
-    assert all(command[command.index("--target") + 1] == target for command, _ in calls)
-    assert calls[0][1]["CARGO_INCREMENTAL"] == "1"
-    # It keeps neither the program's saved state nor the build tools'.
-    assert not (built.parent / "deps").exists() and not (tmp_path / fast.RELEASE / "deps").exists()
+    built, tests = _darwin_checkout(tmp_path)
+    release = tmp_path / fast.RELEASE
 
+    def run(_command, _root, _environment, stdout=None):
+        if stdout is not None:
+            (tmp_path / "source.rs").write_text("fn main() { panic!() }", encoding="utf-8")
+            stdout.write(json.dumps({"reason": "compiler-artifact", "executable": str(tests)}) + "\n")
+        return fast.Outcome(0)
 
-def test_a_failed_target_build_publishes_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    _record(monkeypatch, [fast.Outcome(101, rejected=True)])
-    assert fast.build(tmp_path, {}, target="aarch64-apple-darwin") == 101
-    assert not (tmp_path / fast.RELEASE).exists()
+    monkeypatch.setattr(fast, "run", run)
+    assert fast.build(tmp_path, {}, darwin=True) == 1
+    assert not (release / fast.RUNTIME_BUNDLE).exists()
+    assert not (release / fast.MARK_TESTS_BUNDLE).exists()
+    for profile in (built, release):
+        assert not (profile / fast.RUNTIME).exists()
+        assert not any((profile / name).exists() for name in STATE_DIRECTORIES)
+        with pytest.raises((OSError, source_ids.SourceIdentityError)):
+            source_ids.read_record(profile / source_ids.RECORD)
 
 
 def test_a_failed_fast_build_starts_over_without_the_saved_state(
@@ -110,13 +166,43 @@ def test_a_failed_fast_build_starts_over_without_the_saved_state(
     assert not any((release / name).exists() for name in STATE_DIRECTORIES)
 
 
-def test_a_state_is_not_used_when_the_files_cannot_be_compared(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("enclosing_checkout", [False, True])
+def test_a_state_is_not_used_when_the_files_cannot_be_compared(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, enclosing_checkout: bool
+) -> None:
+    if enclosing_checkout:
+        subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+        tmp_path = tmp_path / "nested"
     release = _state(tmp_path)
     shutil.rmtree(tmp_path / ".git")
     calls = _record(monkeypatch, [fast.Outcome(0)])
     assert fast.build(tmp_path, {}) == 1
     assert len(calls) == 1
     assert not any((release / name).exists() for name in STATE_DIRECTORIES)
+
+
+def test_a_linked_worktree_keeps_its_own_source_identity(tmp_path: Path) -> None:
+    checkout = tmp_path / "checkout"
+    _state(checkout)
+    subprocess.run(
+        [
+            "git",
+            "-C",
+            str(checkout),
+            "-c",
+            "user.name=Fixture",
+            "-c",
+            "user.email=fixture@example.invalid",
+            "commit",
+            "-qm",
+            "Fixture",
+        ],
+        check=True,
+    )
+    linked = tmp_path / "linked"
+    subprocess.run(["git", "-C", str(checkout), "worktree", "add", "--detach", str(linked)], check=True)
+    assert source_ids.capture(linked) is not None
+    assert source_ids.file_ids(linked)["source.rs"] == source_ids.file_ids(checkout)["source.rs"]
 
 
 @pytest.mark.skipif(os.name == "nt", reason="needs permission to make links on Windows")
@@ -134,7 +220,9 @@ def test_unknown_link_clears_saved_state_before_compiler(tmp_path: Path, monkeyp
         source_ids.read_record(release / source_ids.RECORD)
 
 
-def test_changed_source_during_build_is_never_saved_as_reusable(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_changed_source_during_build_is_never_saved_as_reusable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     release = _state(tmp_path)
 
     output = release / "hol-guard-runtime"

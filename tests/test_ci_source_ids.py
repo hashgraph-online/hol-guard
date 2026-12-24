@@ -253,12 +253,15 @@ def test_build_record_requires_equal_before_after_sources(checkout: Path) -> Non
         source_ids.read_record(profile / source_ids.RECORD)
 
 
-@pytest.mark.parametrize("malformed", [
-    '{"version":2,"time":1,"reusable":true,"ids":{},"ids":{}}',
-    '{"version":2,"time":NaN,"reusable":true,"ids":{"x":"dir ' + "a" * 64 + '"}}',
-    '{"version":1,"time":1,"reusable":true,"ids":{"x":"dir ' + "a" * 64 + '"}}',
-    '{"version":2,"time":1,"reusable":true,"ids":{"../x":"dir ' + "a" * 64 + '"}}',
-])
+@pytest.mark.parametrize(
+    "malformed",
+    [
+        '{"version":2,"time":1,"reusable":true,"ids":{},"ids":{}}',
+        '{"version":2,"time":NaN,"reusable":true,"ids":{"x":"dir ' + "a" * 64 + '"}}',
+        '{"version":1,"time":1,"reusable":true,"ids":{"x":"dir ' + "a" * 64 + '"}}',
+        '{"version":2,"time":1,"reusable":true,"ids":{"../x":"dir ' + "a" * 64 + '"}}',
+    ],
+)
 def test_unknown_or_malformed_source_record_cannot_backdate(checkout: Path, malformed: str) -> None:
     profile = checkout / PROFILE
     profile.mkdir(parents=True)
@@ -453,7 +456,12 @@ def test_only_builds_that_date_their_files_keep_records(tmp_path: Path) -> None:
     assert compiler_state.trim(plain) == 6
     assert not any((plain / "deps").iterdir())
     # The other builds do not date their files, so Cargo has to rebuild it all.
-    assert set(compiler_state.DATED) == {"evaluators", "runtime", "runtime-build-tools"}
+    assert set(compiler_state.DATED) == {
+        "evaluators",
+        "runtime",
+        "macos-runtime",
+        "macos-runtime-build-tools",
+    }
 
 
 @pytest.mark.parametrize(

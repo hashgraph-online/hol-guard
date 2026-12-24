@@ -80,8 +80,8 @@ export function readEffectReview(value: unknown): EffectReview | null {
 }
 
 /** The pending effect reviews. An older daemon without the route has none. */
-export async function fetchEffectReviews(): Promise<EffectReview[]> {
-  const response = await fetchGuardApi("/v1/effects/reviews");
+export async function fetchEffectReviews(signal?: AbortSignal): Promise<EffectReview[]> {
+  const response = await fetchGuardApi("/v1/effects/reviews", { signal });
   if (response.status === 404) return [];
   const payload: unknown = await response.json().catch(() => null);
   if (!response.ok || !isRecord(payload) || !Array.isArray(payload.reviews)) {
@@ -185,8 +185,8 @@ export function readEffectDecision(value: unknown): EffectDecision | null {
 }
 
 /** The saved effect answers. An older daemon without the route has none. */
-export async function fetchEffectDecisions(): Promise<EffectDecision[]> {
-  const response = await fetchGuardApi("/v1/effects/decisions");
+export async function fetchEffectDecisions(signal?: AbortSignal): Promise<EffectDecision[]> {
+  const response = await fetchGuardApi("/v1/effects/decisions", { signal });
   if (response.status === 404) return [];
   const payload: unknown = await response.json().catch(() => null);
   if (!response.ok || !isRecord(payload) || !Array.isArray(payload.decisions)) {

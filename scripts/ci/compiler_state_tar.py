@@ -159,11 +159,14 @@ def extract(source: BinaryIO, unpacked: Path) -> None:
             parts = member.name.split("/")
             if (
                 parts[0] not in STATE_ENTRIES
-                or (parts[0] == source_ids.RECORD and (
-                    len(parts) != 1
-                    or member.type not in {tarfile.REGTYPE, tarfile.AREGTYPE}
-                    or not 0 < member.size <= source_ids.MAX_RECORD_BYTES
-                ))
+                or (
+                    parts[0] == source_ids.RECORD
+                    and (
+                        len(parts) != 1
+                        or member.type not in {tarfile.REGTYPE, tarfile.AREGTYPE}
+                        or not 0 < member.size <= source_ids.MAX_RECORD_BYTES
+                    )
+                )
                 or not all(map(_part_valid, parts))
                 or member.type not in {tarfile.DIRTYPE, tarfile.REGTYPE, tarfile.AREGTYPE, tarfile.LNKTYPE}
                 or member.sparse is not None
@@ -239,7 +242,6 @@ def _mtime_ns(member: tarfile.TarInfo) -> int:
     return int(value * 1_000_000_000)
 
 
-
 def validate_stage(unpacked: Path) -> None:
     if not plain(unpacked, directory=True) or {path.name for path in unpacked.iterdir()} != set(STATE_ENTRIES):
         raise ValueError("compiler-state directories or source record are incomplete")
@@ -268,5 +270,3 @@ def validate_stage(unpacked: Path) -> None:
                 raise ValueError("non-regular compiler-state path")
     # The record and all four subtrees describe one complete saved build.
     source_ids.read_record(unpacked / source_ids.RECORD)
-
-

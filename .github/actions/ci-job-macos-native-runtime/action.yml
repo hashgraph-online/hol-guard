@@ -26,6 +26,10 @@ runs:
           '.cargo/**' \
           '.github/actions/setup-rust/action.yml' \
           '.github/actions/ci-job-macos-native-runtime/action.yml' \
+          '.github/actions/fast-native-runtime/action.yml' \
+          'scripts/ci/fast_native_runtime.py' \
+          'scripts/ci/darwin_cross.py' \
+          'scripts/ci/zig-requirements.txt' \
           'scripts/ci/native_cache_environment.py' \
           'scripts/refresh_extension_artifacts.py' \
           'scripts/ci/source_ids.py' >> "$GITHUB_OUTPUT"
@@ -42,14 +46,25 @@ runs:
         path: rust/target/release/hol-guard-runtime
         # The content key is made before dependency restoration; do not accept partial-key matches.
         # Main saves this Apple silicon program from an Apple silicon machine, and
-        # ordinary pull requests read it on an Intel one, so name neither machine.
+        # ordinary pull requests read it on a Linux one, so name neither machine.
         key: macos-hol-guard-runtime-v4-arm64-${{ steps.runtime-platform.outputs.compiler-env }}-lto-${{ env.CARGO_PROFILE_RELEASE_LTO }}-cgu-${{ env.CARGO_PROFILE_RELEASE_CODEGEN_UNITS }}-${{ steps.runtime-platform.outputs.sources }}
-    - name: Build an unoptimized runtime for an ordinary pull request
+    - name: Compile an unoptimized runtime for an ordinary pull request
       if: steps.runtime-cache.outputs.cache-hit != 'true' && env.HOL_GUARD_CI_FAST_NATIVE == 'true'
       uses: ./.github/actions/fast-native-runtime
       with:
+        darwin: "true"
         source-snapshot: ${{ runner.temp }}/native-runtime-source.json
         source-digest: ${{ steps.runtime-platform.outputs.sources }}
+    # The macOS job that tests the runtime links it first.
+    - name: Pack what a Mac links
+      if: steps.runtime-cache.outputs.cache-hit != 'true' && env.HOL_GUARD_CI_FAST_NATIVE == 'true'
+      shell: bash
+      run: |
+        test ! -e rust/target/release/hol-guard-runtime
+        for program in hol-guard-runtime download-mark-tests; do
+          zstd -q -T0 -3 --rm "rust/target/release/$program.bundle"
+        done
+        ls -l rust/target/release/hol-guard-runtime.bundle.zst rust/target/release/download-mark-tests.bundle.zst
     - uses: ./.github/actions/setup-rust
       if: steps.runtime-cache.outputs.cache-hit != 'true' && env.HOL_GUARD_CI_FAST_NATIVE != 'true'
     - name: Install content-addressed compiler cache
@@ -92,8 +107,9 @@ runs:
       shell: bash
       run: cargo build --manifest-path rust/Cargo.toml --locked --release -p hol-guard-runtime --bin hol-guard-runtime --timings
     - name: Test the downloaded-file mark on macOS
-      # Before the cache is saved, so a later cache hit means this passed.
-      if: steps.runtime-cache.outputs.cache-hit != 'true'
+      # Before the cache is saved, so a later cache hit means this passed. Ordinary
+      # pull requests run the same tests in the job that links the runtime.
+      if: steps.runtime-cache.outputs.cache-hit != 'true' && env.HOL_GUARD_CI_FAST_NATIVE != 'true'
       shell: bash
       run: cargo test --manifest-path rust/Cargo.toml --locked --release -p guard-browser-relay --lib download_mark
     - name: Verify native source identity before cache save and artifact upload
@@ -111,7 +127,12 @@ runs:
       uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
       with:
         name: macos-native-runtime
-        path: rust/target/release/hol-guard-runtime
+        # Either the finished program or the parts that a Mac links.
+        path: |
+          rust/target/release/hol-guard-runtime
+          rust/target/release/hol-guard-runtime.bundle.zst
+          rust/target/release/download-mark-tests.bundle.zst
+        compression-level: 1
         if-no-files-found: error
         retention-days: 1
         overwrite: true

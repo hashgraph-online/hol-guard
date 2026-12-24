@@ -35,8 +35,9 @@ def test_a_placed_state_replaces_the_complete_generation(tmp_path: Path) -> None
     from scripts.ci import source_ids
 
     unpacked, profile = _state(tmp_path / "unpacked"), _state(tmp_path / "release")
-    record = json.dumps({"version": 2, "time": 1_700_000_000,
-        "ids": {"rust/lib.rs": "file 420 " + "a" * 64}, "reusable": True})
+    record = json.dumps(
+        {"version": 2, "time": 1_700_000_000, "ids": {"rust/lib.rs": "file 420 " + "a" * 64}, "reusable": True}
+    )
     (unpacked / source_ids.RECORD).write_text(record)
     (unpacked / "deps" / "libshared.rlib").write_text("new")
     (unpacked / "incremental" / "crate-1").mkdir()
@@ -157,7 +158,10 @@ def test_the_warmer_fails_when_a_build_leaves_no_state(
     assert capsys.readouterr().out == f"saved={str(has_state).lower()}\n{named}"
 
 
-@pytest.mark.parametrize("family", ["evaluators", "runtime", "rust-tests-core", "windows-tests-command"])
+@pytest.mark.parametrize(
+    "family",
+    ["evaluators", "runtime", "macos-runtime", "macos-runtime-build-tools", "rust-tests-core", "windows-tests-command"],
+)
 def test_a_changed_build_setting_gives_the_state_a_new_name(tmp_path: Path, family: str) -> None:
     files = next(files for start, files in compiler_state.RECIPES.items() if family.startswith(start))
     for name in (*files, compiler_state.MANIFEST):

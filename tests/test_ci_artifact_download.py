@@ -210,7 +210,9 @@ def test_member_parser_never_sees_a_failed_raw_digest(monkeypatch: pytest.Monkey
 
     monkeypatch.setattr(artifact_download, "_verified_member", refuse)
     with pytest.raises(artifact_download.DownloadError, match="recorded digest"):
-        artifact_download.download_member(artifact_download.Link(lambda: ""), len(data), "0" * 64, io.BytesIO(), tmp_path)
+        artifact_download.download_member(
+            artifact_download.Link(lambda: ""), len(data), "0" * 64, io.BytesIO(), tmp_path
+        )
 
 
 def test_the_raw_download_never_parses_unverified_zip(monkeypatch: pytest.MonkeyPatch) -> None:

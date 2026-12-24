@@ -25,6 +25,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import suppress
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -41,7 +42,6 @@ MANIFEST = "rust/Cargo.toml"
 NATIVE_RECIPE = (
     "rust/rust-toolchain.toml",
     "scripts/ci/fast_native_runtime.py",
-    "scripts/ci/rustc_retry.py",
     "scripts/ci/source_ids.py",
     # The producer and archive contract are part of the saved generation.
     WARM_WORKFLOW,
@@ -55,6 +55,7 @@ NATIVE_RECIPE = (
 # The files that choose a build's compiler settings, by the start of its family name.
 RECIPES = {
     "evaluators": NATIVE_RECIPE,
+    "macos-runtime": (*NATIVE_RECIPE, "scripts/ci/darwin_cross.py", "scripts/ci/zig-requirements.txt"),
     "runtime": NATIVE_RECIPE,
     "rust-tests-": (
         *NATIVE_RECIPE,
@@ -73,7 +74,7 @@ RECIPES = {
 }
 # These builds date every file by its content first, see source_ids.py, so Cargo
 # may keep what it recorded about crates that did not change.
-DATED = ("evaluators", "runtime", "runtime-build-tools")
+DATED = ("evaluators", "runtime", "macos-runtime", "macos-runtime-build-tools")
 # Nearly every change rebuilds these, and they are the largest files.
 ALWAYS_REBUILT = {"hol_guard_runtime", "guard_command_source"}
 Api = Callable[[str], Mapping[str, Any]]
@@ -175,10 +176,8 @@ def _profile_parent(profile: Path, root: Path, *, create: bool = False) -> Path:
     for component in parts[:-1]:
         parent /= component
         if create:
-            try:
+            with suppress(FileExistsError):
                 parent.mkdir()
-            except FileExistsError:
-                pass
         if _entry_present(parent) and not plain(parent, directory=True):
             raise ValueError("compiler-state ancestor is not a directory")
     if _entry_present(profile) and not plain(profile, directory=True):
@@ -190,10 +189,10 @@ def _caller_checkout(profile: Path) -> Path:
     # The non-CLI callers pass a profile under their explicit checkout.
     # Keep the anchor when tests supply an isolated checkout.
     parts = profile.absolute().parts
-    matches = [i for i in range(len(parts) - 2) if parts[i:i + 2] == ("rust", "target")]
+    matches = [i for i in range(len(parts) - 2) if parts[i : i + 2] == ("rust", "target")]
     if not matches:
         raise ValueError("compiler-state profile is outside the Cargo target")
-    return Path(*parts[:matches[-1]])
+    return Path(*parts[: matches[-1]])
 
 
 def remove_state(profile: Path) -> None:
@@ -368,7 +367,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             for profile in profiles:
                 _profile_parent(profile, ROOT)
             first, second = (tuple(part.casefold() for part in profile.absolute().parts) for profile in profiles)
-            if first[:len(second)] == second or second[:len(first)] == first:
+            if first[: len(second)] == second or second[: len(first)] == first:
                 raise ValueError("compiler-state profiles overlap")
         except (OSError, ValueError) as error:
             print(f"::error::Compiler-state destinations refused ({type(error).__name__}).", file=sys.stderr)

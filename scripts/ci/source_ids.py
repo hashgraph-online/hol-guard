@@ -47,16 +47,15 @@ class SourceRecord(TypedDict):
 def _diagnose(error: BaseException) -> None:
     # Only static reasons are logged; exception messages may contain paths.
     reasons = (
-        "invalid source path|invalid checkout root|linked or non-directory source ancestor|"
-        "checkout identity changed|source ancestor identity changed|source open identity changed|"
-        "source ancestry changed|source identity changed|nonregular or shared source file|"
-        "unmerged or nonregular indexed source|invalid source directory|invalid source record file|"
-        "snapshot open identity changed|source record identity changed|oversized source record|"
-        "invalid native cache identity|unknown native cache identity|initial snapshot not reusable|"
-        "native cache source identity changed|Windows birthtime unavailable"
-    ).split("|")
+        "invalid source path|invalid checkout root|linked or non-directory source ancestor|checkout identity changed|so"
+        "urce ancestor identity changed|source open identity changed|source ancestry changed|source identity changed|no"
+        "nregular or shared source file|unmerged or nonregular indexed source|invalid source directory|invalid source r"
+        "ecord file|snapshot open identity changed|source record identity changed|oversized source record|invalid nativ"
+        "e cache identity|unknown native cache identity|initial snapshot not reusable|native cache source identity chan"
+        "ged|Windows birthtime unavailable"
+    )
     reason = "source identity data unavailable"
-    if isinstance(error, SourceIdentityError) and str(error) in reasons:
+    if isinstance(error, SourceIdentityError) and str(error) in reasons.split("|"):
         reason = str(error)
     elif isinstance(error, OSError):
         reason = "filesystem error: " + errno.errorcode.get(error.errno or 0, "UNKNOWN")
@@ -75,8 +74,10 @@ def _listed(output: str) -> list[str]:
 def _relative(name: str) -> bool:
     path = Path(name)
     return (
-        bool(name) and "\0" not in name and (os.name != "nt" or "\\" not in name)
-        and not path.is_absolute() and not path.drive
+        bool(name)
+        and "\0" not in name
+        and (os.name != "nt" or "\\" not in name)
+        and not (path.is_absolute() or path.drive)
         and all(part not in {"", ".", ".."} for part in name.split("/"))
     )
 
@@ -135,11 +136,9 @@ def _opened_source(root: Path, name: str, observed: Observation) -> Iterator[tup
     info, ancestors = observed
     flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     with ExitStack() as stack:
+
         def opened(path: str, mode: int, parent: int | None = None) -> int:
-            if parent is None:
-                fd = os.open(path, mode)
-            else:
-                fd = os.open(path, mode, dir_fd=parent)
+            fd = os.open(path, mode) if parent is None else os.open(path, mode, dir_fd=parent)
             stack.callback(os.close, fd)
             return fd
 
@@ -187,6 +186,10 @@ def _regular_id(root: Path, name: str, observed: Observation) -> str:
 
 def file_ids(root: Path, paths: Sequence[str] = ()) -> dict[str, str]:
     root = root.resolve(strict=True)
+    # Require Git's own top level, including linked worktrees; samefile handles platform spelling.
+    reported = Path(_git(root, "rev-parse", "--show-toplevel").rstrip("\r\n"))
+    if not reported.is_absolute() or not reported.samefile(root):
+        raise SourceIdentityError("checkout identity changed")
     scope = ("--", *(paths or (".",)), *IGNORED)
     names: set[str] = set()
     for entry in _listed(_git(root, "ls-files", "-z", "--stage", *scope)):
@@ -201,7 +204,6 @@ def file_ids(root: Path, paths: Sequence[str] = ()) -> dict[str, str]:
         try:
             observed = _observe_path(root, name)
         except FileNotFoundError:
-            # A deleted source is absent from the physical identity.
             continue
         ids[name] = _regular_id(root, name, observed)
     return ids
@@ -225,7 +227,8 @@ def _directory_names(root: Path, starts: Iterable[Path]) -> set[str]:
                     raise SourceIdentityError("invalid source directory")
                 names.add(relative)
             children[:] = [
-                child for child in children
+                child
+                for child in children
                 if child not in {".git", "__pycache__", ".venv", "node_modules"}
                 and (base / child).relative_to(root).as_posix() != "rust/target"
             ]
@@ -315,17 +318,24 @@ def read_record(path: Path) -> SourceRecord:
     except (ValueError, RecursionError) as error:
         raise SourceIdentityError("invalid source record JSON") from error
     if (
-        not isinstance(row, dict) or set(row) != {"version", "time", "reusable", "ids"}
-        or type(row["version"]) is not int or row["version"] != RECORD_VERSION
-        or row["reusable"] is not True or type(row["time"]) not in {int, float}
-        or not 0 < row["time"] < 4_102_444_800 or not math.isfinite(row["time"])
-        or not isinstance(row["ids"], dict) or not row["ids"]
+        not isinstance(row, dict)
+        or set(row) != {"version", "time", "reusable", "ids"}
+        or type(row["version"]) is not int
+        or row["version"] != RECORD_VERSION
+        or row["reusable"] is not True
+        or type(row["time"]) not in {int, float}
+        or not 0 < row["time"] < 4_102_444_800
+        or not math.isfinite(row["time"])
+        or not isinstance(row["ids"], dict)
+        or not row["ids"]
     ):
         raise SourceIdentityError("unknown or invalid source record")
     ids: dict[str, str] = {}
     for name, content in row["ids"].items():
         if (
-            not isinstance(name, str) or not _relative(name) or not isinstance(content, str)
+            not isinstance(name, str)
+            or not _relative(name)
+            or not isinstance(content, str)
             or not (_FILE_ID.fullmatch(content) or _DIRECTORY_ID.fullmatch(content))
         ):
             raise SourceIdentityError("invalid source record identity")
@@ -387,9 +397,7 @@ def _touch_source(root: Path, name: str, observed: Observation, date: float) -> 
         os.utime(fd, (date, date))
 
 
-def date_sources(
-    root: Path, profiles: Iterable[Path], *, expected: Mapping[str, str] | None = None
-) -> int:
+def date_sources(root: Path, profiles: Iterable[Path], *, expected: Mapping[str, str] | None = None) -> int:
     """Only backdate verified source identities shared by every complete saved state."""
     records: list[SourceRecord] = []
     for profile in profiles:
@@ -406,9 +414,7 @@ def date_sources(
     ids = source_ids(root)
     if expected is not None and ids != expected:
         raise SourceIdentityError("source changed before dating")
-    unchanged = {
-        name for name, content in ids.items() if all(entry["ids"].get(name) == content for entry in records)
-    }
+    unchanged = {name for name, content in ids.items() if all(entry["ids"].get(name) == content for entry in records)}
     if any(_attributes(entry["ids"]) != _attributes(ids) for entry in records):
         unchanged.clear()
     # Reject unsafe ancestry and changed types first; on any failure the caller discards all state.
@@ -416,7 +422,7 @@ def date_sources(
     for name in ids:
         observation = _observe_path(root, name)
         info = observation[0]
-        if not (stat.S_ISDIR(info.st_mode) or stat.S_ISREG(info.st_mode) and info.st_nlink == 1):
+        if not (stat.S_ISDIR(info.st_mode) or (stat.S_ISREG(info.st_mode) and info.st_nlink == 1)):
             raise SourceIdentityError("source identity changed")
         observed[name] = observation
     for name, observation in observed.items():
@@ -443,11 +449,16 @@ def verify_snapshot(root: Path, path: Path, expected_digest: str) -> None:
     if isinstance(row, dict) and row.get("reusable") is False:
         raise SourceIdentityError("initial snapshot not reusable")
     if (
-        not isinstance(row, dict) or set(row) != {"version", "patterns", "digest", "reusable"}
-        or type(row["version"]) is not int or row["version"] != RECORD_VERSION
-        or row["reusable"] is not True or not isinstance(row["patterns"], list)
-        or not row["patterns"] or not all(isinstance(value, str) and value for value in row["patterns"])
-        or not isinstance(row["digest"], str) or re.fullmatch(r"[a-f0-9]{64}", row["digest"]) is None
+        not isinstance(row, dict)
+        or set(row) != {"version", "patterns", "digest", "reusable"}
+        or type(row["version"]) is not int
+        or row["version"] != RECORD_VERSION
+        or row["reusable"] is not True
+        or not isinstance(row["patterns"], list)
+        or not row["patterns"]
+        or not all(isinstance(value, str) and value for value in row["patterns"])
+        or not isinstance(row["digest"], str)
+        or re.fullmatch(r"[a-f0-9]{64}", row["digest"]) is None
         or row["digest"] != expected_digest
     ):
         raise SourceIdentityError("unknown native cache identity")

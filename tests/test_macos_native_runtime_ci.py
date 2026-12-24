@@ -29,7 +29,12 @@ def test_macos_native_runtime_builds_early_and_publishes_the_binary() -> None:
     assert "cargo build --manifest-path rust/Cargo.toml --locked --release -p hol-guard-runtime" in steps[build]["run"]
     upload = next(step for step in steps if step.get("uses", "").startswith("actions/upload-artifact@"))
     assert upload["with"]["name"] == "macos-native-runtime"
-    assert upload["with"]["path"] == "rust/target/release/hol-guard-runtime"
+    # The finished program, or what a Mac links on an ordinary pull request.
+    assert upload["with"]["path"].split() == [
+        "rust/target/release/hol-guard-runtime",
+        "rust/target/release/hol-guard-runtime.bundle.zst",
+        "rust/target/release/download-mark-tests.bundle.zst",
+    ]
 
 
 def test_macos_skill_identity_consumes_the_ci_runtime() -> None:

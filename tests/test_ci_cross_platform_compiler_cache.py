@@ -30,7 +30,7 @@ def test_runtime_cache_preserves_the_optimized_profile_and_cold_build_allowance(
     assert "CARGO_PROFILE_RELEASE_OPT_LEVEL" not in workflow["env"]
     # Cold crate-graph builds on this stack measure ~19 min on macOS (PRs read
     # the compiler cache read-only until main seeds new crates), so the macOS
-    # allowance is 40: pull requests build on a slower Intel machine. Windows
+    # allowance is 40: the optimized Mac build still runs on Apple silicon. Windows
     # needs room for integration tests after cold runtime and unit test builds
     # measured at 23 and 20 minutes.
     allowances = {"macos-native-runtime": 40, "windows-native-runtime": 65}
@@ -71,6 +71,10 @@ def test_macos_runtime_cache_requires_all_inputs_and_trusted_main_can_save() -> 
         "'src/codex_plugin_scanner/guard/schemas/**'",
         "'.github/actions/setup-rust/action.yml'",
         "'.github/actions/ci-job-macos-native-runtime/action.yml'",
+        "'.github/actions/fast-native-runtime/action.yml'",
+        "'scripts/ci/fast_native_runtime.py'",
+        "'scripts/ci/darwin_cross.py'",
+        "'scripts/ci/zig-requirements.txt'",
         "'.cargo/**'",
         "'scripts/ci/native_cache_environment.py'",
         "'scripts/refresh_extension_artifacts.py'",
@@ -99,5 +103,17 @@ def test_macos_runtime_cache_requires_all_inputs_and_trusted_main_can_save() -> 
     upload = next(step for step in steps if step.get("name") == "Upload the macOS native runtime")
     assert "if" not in upload
     assert upload["with"]["if-no-files-found"] == "error"
-    assert restore["with"]["path"] == save["with"]["path"] == upload["with"]["path"]
-    assert steps.index(build) < steps.index(save) < steps.index(upload)
+    assert restore["with"]["path"] == save["with"]["path"] == upload["with"]["path"].split()[0]
+    assert upload["with"]["path"].split()[1:] == [
+        "rust/target/release/hol-guard-runtime.bundle.zst",
+        "rust/target/release/download-mark-tests.bundle.zst",
+    ]
+    verify_before = step_index(steps, "Verify native source identity before cache restore")
+    verify_build = step_index(steps, "Verify native source identity before optimized build")
+    verify_after = step_index(steps, "Verify native source identity before cache save and artifact upload")
+    pack = step_index(steps, "Pack what a Mac links")
+    assert steps.index(platform) < verify_before < steps.index(restore)
+    assert verify_build < steps.index(build) < verify_after < steps.index(save) < steps.index(upload)
+    assert pack < verify_after
+    assert restore["if"] == "steps.runtime-platform.outputs.sources-reusable == 'true'"
+    assert all("--expected-digest" in steps[index]["run"] for index in (verify_before, verify_build, verify_after))
