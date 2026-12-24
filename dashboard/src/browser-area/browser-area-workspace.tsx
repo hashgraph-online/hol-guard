@@ -13,6 +13,7 @@ import { BrowserChangePanel, useBrowserChange, type ChangeRequest } from "./brow
 import { browserErrorMessage, browserHeroSummary, siteSections, type BrowserAreaDensity } from "./browser-area-model";
 import { ConnectionsSection } from "./browser-area-connections-section";
 import { AskAgainStatus, ExpiredAsksSection, useAskAgain } from "./browser-area-asks";
+import { ForgetDeviceSection, HistorySection } from "./browser-area-history-section";
 import { GrantsSection, SessionsSection } from "./browser-area-live-sections";
 import { LiveStripSection, useLiveStrip } from "./browser-area-live-strip";
 import { UnlistedToolsSection } from "./browser-area-unlisted-section";
@@ -103,6 +104,12 @@ export function BrowserAreaWorkspace() {
               busy={change.busy}
               onChange={onChange}
             />
+            {load.data.history === null && load.data.historyError === null ? null : (
+              <>
+                <HistorySection history={load.data.history} loadError={load.data.historyError} busy={change.busy} onChange={onChange} />
+                <ForgetDeviceSection busy={change.busy} onChange={onChange} />
+              </>
+            )}
           </div>
         </>
       )}

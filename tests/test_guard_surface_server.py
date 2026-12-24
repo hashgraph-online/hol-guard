@@ -43,6 +43,7 @@ from tests.dashboard_bundle_support import dashboard_chunk, installed_dashboard_
 from tests.guard_daemon_state_signing import load_authenticated_daemon_state
 from tests.native_store_shims import list_guard_operation_items
 from tests.support.network import urlopen_json
+from tests.surface_session_fixtures import seed_session
 
 pytestmark = pytest.mark.usefixtures("approval_questionnaire_mode")
 
@@ -2209,7 +2210,8 @@ class TestGuardSurfaceServer:
         store = GuardStore(tmp_path / "guard-home")
         runtime = GuardSurfaceRuntime(store)
 
-        session = runtime.start_session(
+        session = seed_session(
+            store,
             harness="codex",
             surface="cli",
             workspace=str(tmp_path / "workspace"),
@@ -2262,7 +2264,8 @@ class TestGuardSurfaceServer:
     def test_surface_runtime_rejects_invalid_block_payload_without_persisting_operation(self, tmp_path) -> None:
         store = GuardStore(tmp_path / "guard-home")
         runtime = GuardSurfaceRuntime(store)
-        session = runtime.start_session(
+        session = seed_session(
+            store,
             harness="codex",
             surface="cli",
             workspace=str(tmp_path / "workspace"),
@@ -2289,7 +2292,8 @@ class TestGuardSurfaceServer:
         store = GuardStore(tmp_path / "guard-home")
         runtime = GuardSurfaceRuntime(store)
         opened_urls: list[str] = []
-        session = runtime.start_session(
+        session = seed_session(
+            store,
             harness="pi",
             surface="harness-adapter",
             workspace=str(tmp_path / "workspace"),
@@ -2393,7 +2397,8 @@ class TestGuardSurfaceServer:
                 "request_summary": "Codex prompt for `.env`: read .env",
             },
         )
-        session = runtime.start_session(
+        session = seed_session(
+            store,
             harness="codex",
             surface="harness-adapter",
             workspace=str(workspace_dir),

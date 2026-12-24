@@ -1,5 +1,5 @@
-import { r as reactExports, dd as fetchExtensionCatalog, de as ExtensionControlApiError, df as normalizeExtensionCatalogSummary, dg as normalizeExtensionPermission, dh as ExtensionControlProtocolError, di as normalizeExtensionCatalogItem, dj as guardApiCacheScope, dk as fetchExtensionCatalogV2Api, dl as localPermissionDraftState, dm as setLocalPermissionDraftState, dn as extensionPolicyAuthorityUnchanged, dp as newExtensionPolicyDraftIdentity, dq as extensionPolicyDraftIsDirty, dr as setLocalPermissionDraftStates, ds as buildExtensionPolicyDraftMutation, dt as fetchEffectiveExtensionControls, du as previewExtensionMutation, dv as isCurrentExtensionPolicyDraft, dw as applyExtensionMutation, dx as fetchExtensionControlHistory, j as jsxRuntimeExports, dy as managedPermissionState, aK as HiMiniSparkles, ah as HiMiniCheckCircle, ab as HiMiniNoSymbol, aj as HiMiniLockClosed, aR as HiMiniExclamationTriangle, dz as controlProvenance, dA as treatmentLabel, b$ as isApprovalProofSubmitDisabled, aL as HiMiniXMark, b_ as ApprovalProofFieldInputs, dB as useResolvedApprovalGate, dC as groupPermissionsByFamily, i as HiMiniArrowPath, aE as HiMiniShieldCheck, dD as HiMiniInformationCircle, c0 as buildApprovalProofCredentials, dE as LocalCliApiError, dF as hasSuggestedRules, dG as approvalProofRecentlySatisfied, g as HiMiniMagnifyingGlass, dH as StyledSelect, dI as bulkCommandState, a5 as HiMiniChevronRight, dJ as fetchLocalCliApi, dK as ExtensionBrandMark, a9 as HiMiniChevronDown, dL as fetchMcpProviderActions, dM as connectorSetupReady, dN as shortIdentity, dO as customExtensionDisplayName, dP as previewLocalCliMutation, dQ as applyLocalCliMutation, dR as LOCAL_CLI_CAPABILITIES, dS as loadLocalCliCommands, dT as DiscoveryFailure, dU as readJson, cH as useConfirmDialog, dV as enrollablePackageScriptCommands, dW as seenSuggestionMeta, H as HiMiniPlus, dX as looksLikeProjectRelocatePaste, dY as packageScriptFilterNeedle, aa as HiMiniCheck, dZ as initialAddCommand, d_ as suggestedPackageScriptExtensions, d$ as filterExtensionSuggestions, e0 as suggestedHarnessExtensions, e1 as suggestedSeenExtensions, e2 as keepsPackageScriptCatalog, e3 as prefillSuggestedStates, e4 as recognizeLocalCli, e5 as preferredPackageScriptExtension, e6 as looksLikePackageScriptPaste, e7 as enrollmentCommandStates, e8 as isBulkApproveGateReady, cn as HiMiniArrowLeft, e9 as fetchLocalCliList, ea as normalizeLocalCliList, eb as unreviewedToolChangeCount, ec as connectorSetupMatch, ed as refreshMcpInventory, ee as connectorGroupOutcome, ef as allowedEarlierVersion, eg as startGuardCloudConnect, eh as extensionEffectiveState, ei as permissionEffectiveState, c3 as HiMiniArrowTopRightOnSquare, aO as HiMiniCloud, ej as fetchExtensionControlApi, ek as permissionForRule, el as refreshEffectiveExtensionControls, br as HiMiniClipboardDocumentCheck, bs as HiMiniClipboard, bg as ApprovalProofModal, em as discoveryFamily, en as fetchExtensionDiscoveryApi, eo as discoveryMeasurementPath, ai as HiMiniArrowRight, ep as featuredWindowLabel, eq as sponsoredCardLabel, c9 as HiMiniClock, er as useProviderPlacements, es as shelfCells, et as advertiseUrl, aq as createCommandActivityClient, ar as fetchCommandActivityApi, eu as startCancelableDiscoveryJob, ev as waitForMcpDiscoveryJob, ew as isLocalCliId, cB as guardAwareHref, ex as localCliHref, cl as isGuardDemoMode, ey as fetchPluginUpdatesApi, ez as filterCodexHostApps, eA as connectorWorkspaceItems, eB as customExtensionNeedsReview, eC as profileSetupCommand, eD as customExtensionBadge, bW as HiMiniAdjustmentsHorizontal, eE as extensionDisplayName, eF as catalogRowSecondLine, eG as extensionStateLabel, bX as HiMiniGlobeAlt, eH as HiMiniFunnel, eI as discoveryFailureMessage, eJ as orderCatalogRows, eK as MIN_ORGANIC_ROWS_BEFORE_IN_FEED, eL as inFeedSlotIndexes, Y as WorkspacePageHeader, eM as fetchDiscoveryPlacements, eN as refreshCodexHostInventory, eO as CODEX_HOST_FALLBACK, eP as CONFIGURED_CONNECTIONS_FALLBACK, eQ as readExtensionDetailUrlState, eR as parseProtectionRoute, eS as canonicalExtensionId, eT as extensionDetailHref, eU as DEFAULT_EXTENSION_DETAIL_URL_STATE, eV as addCustomExtensionPrefillHref, eW as acknowledgeDegradedExtensionControlAuthority, eX as recoverExtensionControlAuthority, eY as connectorSetupLinkFromSearch, eZ as addCustomExtensionHref, e_ as HiMiniCog6Tooth, e$ as fetchBrowserProtectionApi, f0 as HiMiniLink, f1 as HiMiniShieldExclamation, f2 as fetchBrowserDriverRestarts, f3 as fetchBrowserDriverUpdates, f4 as HiMiniArrowUpCircle, f5 as browserConnectPath, c6 as commitDashboardLocation, f6 as CONNECT_HARNESSES, f7 as HiMiniWindow, aP as HiMiniQuestionMarkCircle, f8 as HiMiniSignal, f9 as HiMiniUserCircle, dc as HiMiniKey, fa as HiMiniStop, fb as runsAtText, fc as HiMiniPause, fd as HiMiniPlay, fe as LoggedActionPanel } from "../guard-dashboard.js";
-import { h as EXTENSION_ROW_CLASS, i as EXTENSION_PANEL_CLASS, j as EXTENSION_CHIP_CLASS, k as ExtensionsLoadingState, l as ExtensionsLoadError, m as providerHref, f as followExtensionsLink, B as BROWSER_AREA_HREF, u as useDiscoveryFeed, n as useJoinedDiscovery, r as replaceExtensionHistory, o as pushExtensionHistory, q as ExtensionsNotFound, s as BROWSER_SETTINGS_HREF, t as BROWSER_AREA_DENSITIES, v as densityLabel, e as BrowserProtectionApiError, g as browserErrorMessage, w as applyBrowserChange, x as previewQuestion, y as previewRevoke, z as previewForget, C as previewBlock, D as settledMessage, S as Section, R as RowList, G as Empty, H as Row, J as connectionDriverName, K as protectionLabel, L as Details, M as askAgain, A as ACTION, N as intentLabel, O as Identifier, Q as sessionHeadline, T as profileModeLabel, U as profileModeDetail, V as targetLabel, W as remainingLabel, X as shortHash, Y as unlistedToolsReport, Z as Group, _ as promptCountText, $ as SITE_GRANT_SUGGESTION, a0 as siteRowLabel, a1 as hiddenSitesNote, a2 as fetchBrowserArea, a3 as browserHeroSummary, a4 as siteSections, a5 as isBrowserAreaPath, a6 as parseIntegrationsRoute, a7 as IntegrationsWorkspace } from "./integrations-workspace-DCZLDLOS.js";
+import { r as reactExports, dd as fetchExtensionCatalog, de as ExtensionControlApiError, df as normalizeExtensionCatalogSummary, dg as normalizeExtensionPermission, dh as ExtensionControlProtocolError, di as normalizeExtensionCatalogItem, dj as guardApiCacheScope, dk as fetchExtensionCatalogV2Api, dl as localPermissionDraftState, dm as setLocalPermissionDraftState, dn as extensionPolicyAuthorityUnchanged, dp as newExtensionPolicyDraftIdentity, dq as extensionPolicyDraftIsDirty, dr as setLocalPermissionDraftStates, ds as buildExtensionPolicyDraftMutation, dt as fetchEffectiveExtensionControls, du as previewExtensionMutation, dv as isCurrentExtensionPolicyDraft, dw as applyExtensionMutation, dx as fetchExtensionControlHistory, j as jsxRuntimeExports, dy as managedPermissionState, aK as HiMiniSparkles, ah as HiMiniCheckCircle, ab as HiMiniNoSymbol, aj as HiMiniLockClosed, aR as HiMiniExclamationTriangle, dz as controlProvenance, dA as treatmentLabel, b$ as isApprovalProofSubmitDisabled, aL as HiMiniXMark, b_ as ApprovalProofFieldInputs, dB as useResolvedApprovalGate, dC as groupPermissionsByFamily, i as HiMiniArrowPath, aE as HiMiniShieldCheck, dD as HiMiniInformationCircle, c0 as buildApprovalProofCredentials, dE as LocalCliApiError, dF as hasSuggestedRules, dG as approvalProofRecentlySatisfied, g as HiMiniMagnifyingGlass, dH as StyledSelect, dI as bulkCommandState, a5 as HiMiniChevronRight, dJ as fetchLocalCliApi, dK as ExtensionBrandMark, a9 as HiMiniChevronDown, dL as fetchMcpProviderActions, dM as connectorSetupReady, dN as shortIdentity, dO as customExtensionDisplayName, dP as previewLocalCliMutation, dQ as applyLocalCliMutation, dR as LOCAL_CLI_CAPABILITIES, dS as loadLocalCliCommands, dT as DiscoveryFailure, dU as readJson, cH as useConfirmDialog, dV as enrollablePackageScriptCommands, dW as seenSuggestionMeta, H as HiMiniPlus, dX as looksLikeProjectRelocatePaste, dY as packageScriptFilterNeedle, aa as HiMiniCheck, dZ as initialAddCommand, d_ as suggestedPackageScriptExtensions, d$ as filterExtensionSuggestions, e0 as suggestedHarnessExtensions, e1 as suggestedSeenExtensions, e2 as keepsPackageScriptCatalog, e3 as prefillSuggestedStates, e4 as recognizeLocalCli, e5 as preferredPackageScriptExtension, e6 as looksLikePackageScriptPaste, e7 as enrollmentCommandStates, e8 as isBulkApproveGateReady, cn as HiMiniArrowLeft, e9 as fetchLocalCliList, ea as normalizeLocalCliList, eb as unreviewedToolChangeCount, ec as connectorSetupMatch, ed as refreshMcpInventory, ee as connectorGroupOutcome, ef as allowedEarlierVersion, eg as startGuardCloudConnect, eh as extensionEffectiveState, ei as permissionEffectiveState, c3 as HiMiniArrowTopRightOnSquare, aO as HiMiniCloud, ej as fetchExtensionControlApi, ek as permissionForRule, el as refreshEffectiveExtensionControls, br as HiMiniClipboardDocumentCheck, bs as HiMiniClipboard, bg as ApprovalProofModal, em as discoveryFamily, en as fetchExtensionDiscoveryApi, eo as discoveryMeasurementPath, ai as HiMiniArrowRight, ep as featuredWindowLabel, eq as sponsoredCardLabel, c9 as HiMiniClock, er as useProviderPlacements, es as shelfCells, et as advertiseUrl, aq as createCommandActivityClient, ar as fetchCommandActivityApi, eu as startCancelableDiscoveryJob, ev as waitForMcpDiscoveryJob, ew as isLocalCliId, cB as guardAwareHref, ex as localCliHref, cl as isGuardDemoMode, ey as fetchPluginUpdatesApi, ez as filterCodexHostApps, eA as connectorWorkspaceItems, eB as customExtensionNeedsReview, eC as profileSetupCommand, eD as customExtensionBadge, bW as HiMiniAdjustmentsHorizontal, eE as extensionDisplayName, eF as catalogRowSecondLine, eG as extensionStateLabel, bX as HiMiniGlobeAlt, eH as HiMiniFunnel, eI as discoveryFailureMessage, eJ as orderCatalogRows, eK as MIN_ORGANIC_ROWS_BEFORE_IN_FEED, eL as inFeedSlotIndexes, Y as WorkspacePageHeader, eM as fetchDiscoveryPlacements, eN as refreshCodexHostInventory, eO as CODEX_HOST_FALLBACK, eP as CONFIGURED_CONNECTIONS_FALLBACK, eQ as readExtensionDetailUrlState, eR as parseProtectionRoute, eS as canonicalExtensionId, eT as extensionDetailHref, eU as DEFAULT_EXTENSION_DETAIL_URL_STATE, eV as addCustomExtensionPrefillHref, eW as acknowledgeDegradedExtensionControlAuthority, eX as recoverExtensionControlAuthority, eY as connectorSetupLinkFromSearch, eZ as addCustomExtensionHref, e_ as HiMiniCog6Tooth, e$ as fetchBrowserProtectionApi, f0 as HiMiniLink, f1 as HiMiniShieldExclamation, f2 as HiMiniSignal, f3 as HiMiniStop, f4 as runsAtText, f5 as HiMiniPause, f6 as HiMiniPlay, ag as HiMiniDocumentText, f7 as LoggedActionPanel, e as HiMiniComputerDesktop, f8 as fetchBrowserDriverRestarts, f9 as fetchBrowserDriverUpdates, fa as HiMiniArrowUpCircle, fb as browserConnectPath, c6 as commitDashboardLocation, fc as CONNECT_HARNESSES, fd as HiMiniWindow, aP as HiMiniQuestionMarkCircle, fe as HiMiniUserCircle, dc as HiMiniKey } from "../guard-dashboard.js";
+import { h as EXTENSION_ROW_CLASS, i as EXTENSION_PANEL_CLASS, j as EXTENSION_CHIP_CLASS, k as ExtensionsLoadingState, l as ExtensionsLoadError, m as providerHref, f as followExtensionsLink, B as BROWSER_AREA_HREF, u as useDiscoveryFeed, n as useJoinedDiscovery, r as replaceExtensionHistory, o as pushExtensionHistory, q as ExtensionsNotFound, s as BROWSER_SETTINGS_HREF, t as BROWSER_AREA_DENSITIES, v as densityLabel, w as isRecord$2, e as BrowserProtectionApiError, x as text$1, g as browserErrorMessage, y as applyBrowserChange, z as previewQuestion, C as previewBlock, D as previewForget, G as previewRevoke, H as previewDevice, J as previewHistory, K as settledMessage, S as Section, R as RowList, L as Empty, M as Row, N as connectionDriverName, O as protectionLabel, Q as Details, T as askAgain, A as ACTION, U as intentLabel, V as Identifier, W as sessionHeadline, X as profileModeLabel, Y as profileModeDetail, Z as targetLabel, _ as remainingLabel, $ as shortHash, a0 as unlistedToolsReport, a1 as Group, a2 as promptCountText, a3 as SITE_GRANT_SUGGESTION, a4 as siteRowLabel, a5 as hiddenSitesNote, a6 as fetchBrowserArea, a7 as browserHeroSummary, a8 as siteSections, a9 as isBrowserAreaPath, aa as parseIntegrationsRoute, ab as IntegrationsWorkspace } from "./integrations-workspace-D-Q_vJWp.js";
 import { B as BrandHero, b as BrandHeroBadge, a as BrandHeroFacts } from "./brand-hero-COty1p6U.js";
 const FOCUSABLE_SELECTOR = [
   "a[href]",
@@ -70,7 +70,7 @@ const CATALOG_PREPARATION_FAILED = "catalog_read_preparation_failed";
 class CatalogV2UnsupportedError extends ExtensionControlApiError {
 }
 const readCache = /* @__PURE__ */ new Map();
-function isRecord$2(value) {
+function isRecord$1(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function protocolError(message, code) {
@@ -93,13 +93,13 @@ async function readOnce(path, ifNoneMatch, signal) {
     payload = void 0;
   }
   if (!response.ok) {
-    const code = isRecord$2(payload) && typeof payload.error === "string" ? payload.error : void 0;
+    const code = isRecord$1(payload) && typeof payload.error === "string" ? payload.error : void 0;
     if (UNSUPPORTED.has(`${response.status}:${code ?? ""}`)) {
       throw new CatalogV2UnsupportedError("Guard does not serve the v2 catalog", response.status, code);
     }
     throw new ExtensionControlApiError(code ?? `Request failed (${response.status})`, response.status, code);
   }
-  if (!isRecord$2(payload)) throw protocolError(`Guard returned invalid JSON (${response.status})`);
+  if (!isRecord$1(payload)) throw protocolError(`Guard returned invalid JSON (${response.status})`);
   return { status: 200, etag, payload, size };
 }
 function waitBeforeRetry(delayMs, signal) {
@@ -155,7 +155,7 @@ async function readSized(route, query, signal) {
 }
 function pageFields(page) {
   const { snapshot_id, native_catalog_digest, total_count, items, next_cursor } = page;
-  if (typeof snapshot_id !== "string" || typeof native_catalog_digest !== "string" || !Number.isSafeInteger(total_count) || !Array.isArray(items) || !items.every(isRecord$2) || !(next_cursor === null || next_cursor === void 0 || typeof next_cursor === "string")) {
+  if (typeof snapshot_id !== "string" || typeof native_catalog_digest !== "string" || !Number.isSafeInteger(total_count) || !Array.isArray(items) || !items.every(isRecord$1) || !(next_cursor === null || next_cursor === void 0 || typeof next_cursor === "string")) {
     throw protocolError("Guard returned an invalid catalog page");
   }
   return { snapshot_id, digest: native_catalog_digest, total: total_count, items, next: next_cursor ?? null };
@@ -217,7 +217,7 @@ function requireSnapshot(observed, expected) {
 async function v2Detail(extensionId, snapshotId) {
   const detail = (await readSized(extensionRoute(extensionId), "")).payload;
   const { extension, collections } = detail;
-  if (typeof detail.snapshot_id !== "string" || !isRecord$2(extension) || !isRecord$2(collections) || !isRecord$2(extension.catalog_defaults)) {
+  if (typeof detail.snapshot_id !== "string" || !isRecord$1(extension) || !isRecord$1(collections) || !isRecord$1(extension.catalog_defaults)) {
     throw protocolError("Guard returned an invalid catalog detail");
   }
   requireSnapshot(detail.snapshot_id, snapshotId);
@@ -7832,14 +7832,14 @@ function SkillPreflightPreview({ plan }) {
 }
 const FALLBACK_FAILURE = "Guard could not check for plugin updates. Try again in a minute.";
 const MAX_UPDATES = 200;
-function isRecord$1(value) {
+function isRecord(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
-function text$1(value) {
+function text(value) {
   return typeof value === "string" && value.length > 0 && value.length <= 512 ? value : null;
 }
 function safeReleasesUrl(value) {
-  const raw = text$1(value);
+  const raw = text(value);
   if (!raw) return null;
   try {
     const url = new URL(raw);
@@ -7849,11 +7849,11 @@ function safeReleasesUrl(value) {
   }
 }
 function parsePluginUpdate(value) {
-  if (!isRecord$1(value)) return null;
-  const slug = text$1(value.slug);
-  const runtime = text$1(value.runtime);
-  const installedVersion = text$1(value.installedVersion);
-  const latestVersion = text$1(value.latestVersion);
+  if (!isRecord(value)) return null;
+  const slug = text(value.slug);
+  const runtime = text(value.runtime);
+  const installedVersion = text(value.installedVersion);
+  const latestVersion = text(value.latestVersion);
   if (!slug || !runtime || !installedVersion || !latestVersion) return null;
   const reason = value.reason === "security_fix" || value.reason === "installed_high_severity" ? value.reason : null;
   return {
@@ -7869,7 +7869,7 @@ function parsePluginUpdate(value) {
 async function failureMessage(response) {
   try {
     const payload = await response.json();
-    if (isRecord$1(payload) && typeof payload.message === "string" && payload.message.length <= 300) {
+    if (isRecord(payload) && typeof payload.message === "string" && payload.message.length <= 300) {
       return payload.message;
     }
   } catch {
@@ -7887,7 +7887,7 @@ async function checkPluginUpdates(signal) {
   }
   if (!response.ok) return { status: "failed", message: await failureMessage(response) };
   const payload = await response.json().catch(() => null);
-  if (!isRecord$1(payload) || !Array.isArray(payload.updates)) {
+  if (!isRecord(payload) || !Array.isArray(payload.updates)) {
     return { status: "failed", message: FALLBACK_FAILURE };
   }
   const updates = payload.updates.slice(0, MAX_UPDATES).map(parsePluginUpdate).filter((update) => update !== null).sort((left, right) => Number(right.urgent) - Number(left.urgent) || left.slug.localeCompare(right.slug));
@@ -10446,14 +10446,8 @@ function BrowserSettingsAction() {
   );
 }
 const MAX_LIVE_ACTIONS = 20;
-function isRecord(value) {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-function text(value) {
-  return typeof value === "string" && value.trim() !== "" ? value : null;
-}
 function texts(value) {
-  return Array.isArray(value) ? value.flatMap((entry) => text(entry) ?? []) : [];
+  return Array.isArray(value) ? value.flatMap((entry) => text$1(entry) ?? []) : [];
 }
 function timeMs(value) {
   if (typeof value === "number" && Number.isSafeInteger(value)) return value * 1e3;
@@ -10463,29 +10457,29 @@ function timeMs(value) {
 function steps(value) {
   if (!Array.isArray(value)) return [];
   return value.flatMap((row) => {
-    const verb = isRecord(row) ? text(row.verb) : null;
-    return verb === null ? [] : [{ verb, site: text(row.site), atMs: timeMs(row.at) }];
+    const verb = isRecord$2(row) ? text$1(row.verb) : null;
+    return verb === null ? [] : [{ verb, site: text$1(row.site), atMs: timeMs(row.at) }];
   });
 }
 function normalizeLiveSessions(payload) {
-  if (!isRecord(payload) || !Array.isArray(payload.sessions)) {
+  if (!isRecord$2(payload) || !Array.isArray(payload.sessions)) {
     throw new BrowserProtectionApiError("browser_answer_invalid", 200);
   }
   return payload.sessions.flatMap((row) => {
-    if (!isRecord(row)) return [];
-    const session = text(row.session);
-    const harness = text(row.harness);
+    if (!isRecord$2(row)) return [];
+    const session = text$1(row.session);
+    const harness = text$1(row.harness);
     const state = row.state === "running" || row.state === "paused" || row.state === "stopped" ? row.state : null;
     if (session === null || harness === null || state === null) return [];
     return [
       {
         session,
         harness,
-        browser: text(row.browser) ?? "unknown",
-        provider: text(row.provider),
+        browser: text$1(row.browser) ?? "unknown",
+        provider: text$1(row.provider),
         state,
         cause: row.cause === "user" || row.cause === "ask-cap" ? row.cause : null,
-        site: text(row.site),
+        site: text$1(row.site),
         readSites: texts(row.read_sites),
         actSites: texts(row.act_sites),
         actions: steps(row.actions).slice(0, MAX_LIVE_ACTIONS),
@@ -10497,9 +10491,9 @@ function normalizeLiveSessions(payload) {
 async function answer(response) {
   const payload = await response.json().catch(() => null);
   if (!response.ok) {
-    throw new BrowserProtectionApiError(isRecord(payload) && text(payload.error) || "browser_request_failed", response.status);
+    throw new BrowserProtectionApiError(isRecord$2(payload) && text$1(payload.error) || "browser_request_failed", response.status);
   }
-  if (!isRecord(payload)) throw new BrowserProtectionApiError("browser_answer_invalid", response.status);
+  if (!isRecord$2(payload)) throw new BrowserProtectionApiError("browser_answer_invalid", response.status);
   return payload;
 }
 async function fetchLiveSessions() {
@@ -10518,16 +10512,31 @@ async function controlLive(control) {
 function codeOf$1(error) {
   return error instanceof BrowserProtectionApiError ? error.code : "browser_request_failed";
 }
-function previewFor(request2) {
-  if (request2.kind === "revoke") return previewRevoke(request2.decisionId);
-  return request2.kind === "forget" ? previewForget(request2.site) : previewBlock(request2.site);
+async function previewFor(request2) {
+  switch (request2.kind) {
+    case "history":
+      return previewHistory();
+    case "device":
+      return previewDevice();
+    case "revoke":
+      return previewRevoke(request2.decisionId);
+    case "forget":
+      return previewForget(request2.site);
+    case "block":
+      return previewBlock(request2.site);
+  }
 }
 const DONE_COPY = {
   revoke: (subject) => `Revoked the grant for ${subject}.`,
   forget: (subject) => `Guard forgot ${subject}.`,
-  block: (subject) => `${subject} is blocked for every agent.`
+  block: (subject) => `${subject} is blocked for every agent.`,
+  history: () => "Guard forgot the recent sessions.",
+  device: () => "Guard forgot this device."
 };
-async function finish(preview, resume) {
+async function finish(preview, resume, answer2) {
+  if (preview.kind === "device" && answer2?.forgotten !== true) {
+    return { text: "Guard could not remove everything. Try again to remove the rest.", tone: "error" };
+  }
   const done = preview.settled ? settledMessage(preview) : DONE_COPY[preview.kind](preview.subject);
   if (resume === void 0) return { text: done, tone: "done" };
   try {
@@ -10543,7 +10552,7 @@ function useBrowserChange(onChanged) {
     setState({ kind: "working" });
     try {
       const preview = await previewFor(request2);
-      const resume = request2.kind === "revoke" ? void 0 : request2.resume;
+      const resume = "resume" in request2 ? request2.resume : void 0;
       setState(preview.settled ? { kind: "message", ...await finish(preview, resume) } : { kind: "confirm", preview, resume });
     } catch (error) {
       setState({ kind: "message", text: browserErrorMessage(codeOf$1(error)), tone: "error" });
@@ -10553,8 +10562,8 @@ function useBrowserChange(onChanged) {
     async (preview, resume) => {
       setState({ kind: "working" });
       try {
-        await applyBrowserChange(preview);
-        setState({ kind: "message", ...await finish(preview, resume) });
+        const answer2 = await applyBrowserChange(preview);
+        setState({ kind: "message", ...await finish(preview, resume, answer2) });
         onChanged();
       } catch (error) {
         setState({ kind: "message", text: browserErrorMessage(codeOf$1(error)), tone: "error" });
@@ -10729,6 +10738,321 @@ function ExpiredAsksSection(props) {
           ask.requestId
         )) })
       ]
+    }
+  );
+}
+const POLL_MS = 1e3;
+const BROWSER_LABEL = {
+  isolated: "Throwaway browser",
+  dedicated: "Separate browser profile",
+  shared: "Your own browser",
+  "remote-debugging": "Your own browser, through its debugging port",
+  provider: "Browser at a provider"
+};
+const VERB_LABEL = {
+  open: "Opened a page",
+  read: "Read a page",
+  act: "Clicked or typed",
+  transfer: "Moved a file",
+  control: "Controlled the browser",
+  pay: "Payment step",
+  delete: "Delete step",
+  send: "Send step",
+  "sign-in": "Sign-in step",
+  "grant-access": "Access grant",
+  "security-setting": "Security setting",
+  install: "Install step"
+};
+const ASK_LABEL = {
+  open: "Open a page",
+  read: "Read a page",
+  act: "Click or type",
+  transfer: "Move a file",
+  control: "Control the browser"
+};
+const STATE_LABEL = { running: "Active", paused: "Paused", stopped: "Stopped" };
+const STATE_TONE = {
+  running: "bg-brand-green-bg text-brand-green-text",
+  paused: "bg-brand-attention-bg text-brand-attention-text",
+  stopped: "bg-slate-100 text-brand-dark/70"
+};
+function browserKindLabel(browser) {
+  return BROWSER_LABEL[browser] ?? "Browser not known";
+}
+function codeOf(error) {
+  return error instanceof BrowserProtectionApiError ? error.code : "browser_request_failed";
+}
+function doneText(control, grantsLeft) {
+  if (control.action === "continue") return "The session can use the browser again.";
+  if (control.action === "pause") return "The session is paused. Guard refuses its browser steps until you continue it.";
+  const stopped = "all" in control ? "Every browser session is stopped." : "The session is stopped. It cannot use the browser again.";
+  return grantsLeft === 0 ? stopped : `${stopped} Some of its grants could not be removed, but a stopped session cannot use them.`;
+}
+function useLiveStrip(onChanged) {
+  const [sessions, setSessions] = reactExports.useState(null);
+  const [loadError, setLoadError] = reactExports.useState(null);
+  const [busy, setBusy] = reactExports.useState(false);
+  const [message, setMessage] = reactExports.useState(null);
+  const generation = reactExports.useRef(0);
+  const read = reactExports.useCallback(async () => {
+    const started = generation.current;
+    try {
+      const next = await fetchLiveSessions();
+      if (started !== generation.current) return;
+      setSessions(next);
+      setLoadError(null);
+    } catch (error) {
+      if (started === generation.current) setLoadError(codeOf(error));
+    }
+  }, []);
+  reactExports.useEffect(() => {
+    let live = true;
+    let timer;
+    const tick = async () => {
+      if (document.visibilityState !== "hidden") await read();
+      if (live) timer = setTimeout(() => void tick(), POLL_MS);
+    };
+    void tick();
+    return () => {
+      live = false;
+      generation.current += 1;
+      clearTimeout(timer);
+    };
+  }, [read]);
+  const control = reactExports.useCallback(
+    (request2) => {
+      setBusy(true);
+      setMessage(null);
+      controlLive(request2).then(
+        ({ grantsLeft }) => {
+          setMessage({ text: doneText(request2, grantsLeft), tone: "done" });
+          onChanged();
+        },
+        (error) => setMessage({ text: browserErrorMessage(codeOf(error)), tone: "error" })
+      ).finally(() => {
+        generation.current += 1;
+        setBusy(false);
+        void read();
+      });
+    },
+    [onChanged, read]
+  );
+  return { sessions, loadError, busy, message, control };
+}
+function Steps(props) {
+  return /* @__PURE__ */ jsxRuntimeExports.jsx("ol", { className: "mt-1 space-y-1", children: props.steps.map((step, index) => /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "grid grid-cols-[1fr_auto] gap-x-3 text-sm text-brand-dark/80", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "min-w-0", children: [
+      props.labels[step.verb] ?? VERB_LABEL[step.verb] ?? step.verb,
+      step.site === null ? null : /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "break-all font-mono", children: [
+        " ",
+        step.site
+      ] })
+    ] }),
+    step.atMs === null ? null : /* @__PURE__ */ jsxRuntimeExports.jsx("time", { dateTime: new Date(step.atMs).toISOString(), className: "tabular-nums text-brand-dark/70", children: new Date(step.atMs).toLocaleTimeString() })
+  ] }, `${index}-${step.verb}-${step.atMs}`)) });
+}
+function SiteList$1(props) {
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("h4", { className: "text-sm font-medium text-brand-dark", children: props.title }),
+    props.sites.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-sm text-brand-dark/70", children: props.none }) : /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "mt-1 space-y-1", children: props.sites.map((site) => /* @__PURE__ */ jsxRuntimeExports.jsx("li", { className: "break-all font-mono text-sm text-brand-dark/80", children: site }, site)) })
+  ] });
+}
+function PauseCard(props) {
+  const { live, busy } = props;
+  const { session, site } = live;
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-3 rounded-lg bg-brand-attention-bg px-4 py-3", role: "group", "aria-label": `${live.harness} is paused`, children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm font-medium text-brand-attention-text", children: live.cause === "ask-cap" ? `${live.harness} asked for too many browser approvals in a short time, so Guard paused it.` : `You paused ${live.harness}.` }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-1 text-sm text-brand-dark/80", children: [
+      live.cause === "ask-cap" && site !== null ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+        "Most of the asks were for ",
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "break-all font-mono", children: site }),
+        ".",
+        " "
+      ] }) : null,
+      "Its browser steps are refused until you continue. Continuing allows nothing by itself."
+    ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-3 flex flex-wrap gap-2", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", className: ACTION, disabled: busy, onClick: () => props.onControl({ action: "continue", session }), children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniPlay, { className: "size-4", "aria-hidden": "true" }),
+        "Continue"
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", className: ACTION, disabled: busy, onClick: () => props.onControl({ action: "stop", session }), children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniStop, { className: "size-4", "aria-hidden": "true" }),
+        "Stop the session"
+      ] }),
+      live.cause === "ask-cap" && site !== null ? /* @__PURE__ */ jsxRuntimeExports.jsx(
+        "button",
+        {
+          type: "button",
+          className: ACTION,
+          disabled: busy,
+          "aria-label": `Block the site ${site}`,
+          onClick: () => props.onChange({ kind: "block", site, resume: session }),
+          children: "Block the site"
+        }
+      ) : null
+    ] })
+  ] });
+}
+function LiveSession(props) {
+  const { live, busy } = props;
+  const { session } = live;
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "border-b border-brand-dark/10 py-4", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-x-4 gap-y-3", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0 flex-1 basis-56", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("h3", { className: "flex flex-wrap items-center gap-2 font-medium text-brand-dark", children: [
+          live.harness,
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: `rounded-full px-2 py-0.5 text-xs font-semibold ${STATE_TONE[live.state]}`, children: STATE_LABEL[live.state] })
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-0.5 text-sm text-brand-dark/75", children: live.provider ? runsAtText(live.provider) : browserKindLabel(live.browser) })
+      ] }),
+      live.state === "running" ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap gap-2", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", className: ACTION, disabled: busy, "aria-label": `Pause ${live.harness}`, onClick: () => props.onControl({ action: "pause", session }), children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniPause, { className: "size-4", "aria-hidden": "true" }),
+          "Pause"
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", className: ACTION, disabled: busy, "aria-label": `Stop ${live.harness}`, onClick: () => props.onControl({ action: "stop", session }), children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniStop, { className: "size-4", "aria-hidden": "true" }),
+          "Stop"
+        ] })
+      ] }) : null
+    ] }),
+    live.state === "paused" ? /* @__PURE__ */ jsxRuntimeExports.jsx(PauseCard, { ...props }) : null,
+    live.state === "stopped" ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm text-brand-dark/75", children: "This session cannot use the browser again. A new agent session starts fresh." }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-3 grid gap-4 sm:grid-cols-2", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx(SiteList$1, { title: "Sites opened", none: "No site yet", sites: live.readSites }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(SiteList$1, { title: "Can act on", none: "No site. Guard decides each step.", sites: live.actSites })
+    ] }),
+    live.asks.length === 0 ? null : /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-3", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("h4", { className: "text-sm font-medium text-brand-attention-text", children: "Waiting for your answer" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(Steps, { steps: live.asks, labels: ASK_LABEL })
+    ] }),
+    live.actions.length === 0 ? null : /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "mt-3", open: live.state === "running", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("summary", { className: "inline-flex min-h-11 cursor-pointer items-center text-sm font-medium text-brand-blue", children: [
+        "Last ",
+        live.actions.length === 1 ? "step" : `${live.actions.length} steps`
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(Steps, { steps: live.actions, labels: VERB_LABEL })
+    ] })
+  ] });
+}
+function pausedText(sessions) {
+  return sessions.filter((live) => live.state === "paused").map((live) => `${live.harness} is paused in the browser.`).join(" ");
+}
+function LiveStripSection(props) {
+  const { sessions, loadError, message, control } = props.state;
+  if (sessions === null && loadError === null) return null;
+  const listed = sessions ?? [];
+  const busy = props.busy || props.state.busy;
+  const stoppable = listed.filter((live) => live.state !== "stopped");
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs(
+    Section,
+    {
+      id: "browser-live",
+      icon: HiMiniSignal,
+      title: "Live activity",
+      summary: "What each agent does in a browser: sites, steps and times. Stop ends the browser for that session at once.",
+      count: stoppable.length,
+      children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", className: "sr-only", children: pausedText(listed) }),
+        loadError === null ? null : /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "alert", className: "mb-3 text-sm font-medium text-brand-attention-text", children: [
+          "Guard could not refresh live activity. ",
+          browserErrorMessage(loadError)
+        ] }),
+        message === null ? null : /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: message.tone === "error" ? "alert" : "status", className: `mb-3 text-sm font-medium ${message.tone === "error" ? "text-brand-attention-text" : "text-brand-dark"}`, children: message.text }),
+        stoppable.length < 2 ? null : /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", className: `${ACTION} mb-3`, disabled: busy, onClick: () => control({ action: "stop", all: true }), children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniStop, { className: "size-4", "aria-hidden": "true" }),
+          "Stop all"
+        ] }),
+        listed.length === 0 ? null : /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "border-t border-brand-dark/10", children: listed.map((live) => /* @__PURE__ */ jsxRuntimeExports.jsx(LiveSession, { live, busy, onControl: control, onChange: props.onChange }, live.session)) }),
+        listed.length > 0 || loadError !== null ? null : /* @__PURE__ */ jsxRuntimeExports.jsx(Empty, { icon: HiMiniSignal, children: "No agent used a browser in the last hour." })
+      ]
+    }
+  );
+}
+const SHOWN = 10;
+function stepText(entry) {
+  return `${entry.step} ${entry.site ?? "a page with no known site"}, ${entry.times} ${entry.times === 1 ? "time" : "times"}`;
+}
+function historyBrowserLabel(row) {
+  return row.provider === null ? browserKindLabel(row.browser) : `Browser at ${row.provider}`;
+}
+function historyText({ rows, older }) {
+  const utc = (unix) => `${new Date(unix * 1e3).toISOString().slice(0, 16).replace("T", " ")} UTC`;
+  const listed = rows.map(
+    (row) => [
+      `${utc(row.firstUnix)} to ${utc(row.lastUnix)}, ${row.harness}, ${historyBrowserLabel(row)}`,
+      row.summary,
+      ...row.steps.map((entry) => `- ${stepText(entry)}`)
+    ].join("\n")
+  );
+  return (older > 0 ? [...listed, unlistedText(older)] : listed).join("\n\n");
+}
+function unlistedText(older) {
+  return `${older} older ${older === 1 ? "session is" : "sessions are"} kept but not listed.`;
+}
+function HistorySection(props) {
+  const rows = props.history?.rows ?? [];
+  const older = props.history?.older ?? 0;
+  const more = rows.length - SHOWN;
+  const forget = /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: ACTION, disabled: props.busy, onClick: () => props.onChange({ kind: "history" }), children: "Forget this history" });
+  return /* @__PURE__ */ jsxRuntimeExports.jsx(
+    Section,
+    {
+      id: "browser-history",
+      icon: HiMiniDocumentText,
+      title: "Recent sessions",
+      summary: "Sites, steps, counts and times, kept on this computer for 30 days. Guard keeps no page text and nothing that was typed.",
+      count: rows.length + older,
+      children: props.history === null ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs(Empty, { icon: HiMiniExclamationTriangle, children: [
+          "Guard could not load the recent sessions. ",
+          browserErrorMessage(props.loadError ?? "browser_request_failed")
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-4", children: forget })
+      ] }) : rows.length === 0 && older === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx(Empty, { icon: HiMiniClock, children: "No agent used a browser in the last 30 days." }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx(RowList, { children: rows.slice(0, SHOWN).map((row) => /* @__PURE__ */ jsxRuntimeExports.jsxs(Row, { icon: HiMiniClock, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "break-words font-medium text-brand-dark", children: row.summary }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-1 text-sm text-brand-dark/75", children: [
+            row.harness,
+            " · ",
+            historyBrowserLabel(row),
+            " · ",
+            new Date(row.lastUnix * 1e3).toLocaleString()
+          ] })
+        ] }, row.session)) }),
+        more > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-3 text-sm text-brand-dark/75", children: [
+          more,
+          " older ",
+          more === 1 ? "session is" : "sessions are",
+          " in the text below."
+        ] }) : null,
+        older > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-3 text-sm text-brand-dark/75", children: unlistedText(older) }) : null,
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-4 space-y-3", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx(
+            LoggedActionPanel,
+            {
+              label: "History as text",
+              text: historyText(props.history),
+              copyAriaLabel: "Copy the browser history to clipboard",
+              expandAriaLabel: "Expand the browser history",
+              collapseAriaLabel: "Collapse the browser history"
+            }
+          ),
+          forget
+        ] })
+      ] })
+    }
+  );
+}
+function ForgetDeviceSection(props) {
+  return /* @__PURE__ */ jsxRuntimeExports.jsx(
+    Section,
+    {
+      id: "browser-forget-device",
+      icon: HiMiniComputerDesktop,
+      title: "Forget this device",
+      summary: "Removes every live grant, the recent sessions, and every connected browser provider with its key. Blocked sites and saved browser passwords stay.",
+      children: /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: ACTION, disabled: props.busy, onClick: () => props.onChange({ kind: "device" }), children: "Forget this device" })
     }
   );
 }
@@ -10987,7 +11311,7 @@ function GrantsSection(props) {
               disabled: props.busy,
               onClick: () => props.onChange({ kind: "revoke", decisionId: grant.decisionId }),
               "aria-label": `Revoke grant on ${grant.site ?? targetLabel(grant.target)}`,
-              children: "Revoke"
+              children: grant.staleDays === null ? "Revoke" : "Remove"
             }
           ),
           children: [
@@ -10997,6 +11321,11 @@ function GrantsSection(props) {
               " · ",
               /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-medium tabular-nums text-brand-dark", children: remainingLabel(grant.remainingSeconds) })
             ] }),
+            grant.staleDays === null ? null : /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-1 text-sm font-medium text-brand-attention-text", children: [
+              "Not used for ",
+              grant.staleDays,
+              " days. Remove?"
+            ] }),
             /* @__PURE__ */ jsxRuntimeExports.jsx(
               Details,
               {
@@ -11004,6 +11333,7 @@ function GrantsSection(props) {
                 advanced: [
                   ["Agent", grant.harness],
                   ["Kind of action", grant.category ?? "any routine action"],
+                  ["Last used", grant.lastUsedUnix === null ? "no use recorded" : new Date(grant.lastUsedUnix * 1e3).toLocaleString()],
                   ["Expires", grant.expiresAt ?? "when you remove it"]
                 ],
                 developer: [
@@ -11017,234 +11347,6 @@ function GrantsSection(props) {
         },
         grant.decisionId
       )) })
-    }
-  );
-}
-const POLL_MS = 1e3;
-const BROWSER_LABEL = {
-  isolated: "Throwaway browser",
-  dedicated: "Separate browser profile",
-  shared: "Your own browser",
-  "remote-debugging": "Your own browser, through its debugging port",
-  provider: "Browser at a provider"
-};
-const VERB_LABEL = {
-  open: "Opened a page",
-  read: "Read a page",
-  act: "Clicked or typed",
-  transfer: "Moved a file",
-  control: "Controlled the browser",
-  pay: "Payment step",
-  delete: "Delete step",
-  send: "Send step",
-  "sign-in": "Sign-in step",
-  "grant-access": "Access grant",
-  "security-setting": "Security setting",
-  install: "Install step"
-};
-const ASK_LABEL = {
-  open: "Open a page",
-  read: "Read a page",
-  act: "Click or type",
-  transfer: "Move a file",
-  control: "Control the browser"
-};
-const STATE_LABEL = { running: "Active", paused: "Paused", stopped: "Stopped" };
-const STATE_TONE = {
-  running: "bg-brand-green-bg text-brand-green-text",
-  paused: "bg-brand-attention-bg text-brand-attention-text",
-  stopped: "bg-slate-100 text-brand-dark/70"
-};
-function browserKindLabel(browser) {
-  return BROWSER_LABEL[browser] ?? "Browser not known";
-}
-function codeOf(error) {
-  return error instanceof BrowserProtectionApiError ? error.code : "browser_request_failed";
-}
-function doneText(control, grantsLeft) {
-  if (control.action === "continue") return "The session can use the browser again.";
-  if (control.action === "pause") return "The session is paused. Guard refuses its browser steps until you continue it.";
-  const stopped = "all" in control ? "Every browser session is stopped." : "The session is stopped. It cannot use the browser again.";
-  return grantsLeft === 0 ? stopped : `${stopped} Some of its grants could not be removed, but a stopped session cannot use them.`;
-}
-function useLiveStrip(onChanged) {
-  const [sessions, setSessions] = reactExports.useState(null);
-  const [loadError, setLoadError] = reactExports.useState(null);
-  const [busy, setBusy] = reactExports.useState(false);
-  const [message, setMessage] = reactExports.useState(null);
-  const generation = reactExports.useRef(0);
-  const read = reactExports.useCallback(async () => {
-    const started = generation.current;
-    try {
-      const next = await fetchLiveSessions();
-      if (started !== generation.current) return;
-      setSessions(next);
-      setLoadError(null);
-    } catch (error) {
-      if (started === generation.current) setLoadError(codeOf(error));
-    }
-  }, []);
-  reactExports.useEffect(() => {
-    let live = true;
-    let timer;
-    const tick = async () => {
-      if (document.visibilityState !== "hidden") await read();
-      if (live) timer = setTimeout(() => void tick(), POLL_MS);
-    };
-    void tick();
-    return () => {
-      live = false;
-      generation.current += 1;
-      clearTimeout(timer);
-    };
-  }, [read]);
-  const control = reactExports.useCallback(
-    (request2) => {
-      setBusy(true);
-      setMessage(null);
-      controlLive(request2).then(
-        ({ grantsLeft }) => {
-          setMessage({ text: doneText(request2, grantsLeft), tone: "done" });
-          onChanged();
-        },
-        (error) => setMessage({ text: browserErrorMessage(codeOf(error)), tone: "error" })
-      ).finally(() => {
-        generation.current += 1;
-        setBusy(false);
-        void read();
-      });
-    },
-    [onChanged, read]
-  );
-  return { sessions, loadError, busy, message, control };
-}
-function Steps(props) {
-  return /* @__PURE__ */ jsxRuntimeExports.jsx("ol", { className: "mt-1 space-y-1", children: props.steps.map((step, index) => /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "grid grid-cols-[1fr_auto] gap-x-3 text-sm text-brand-dark/80", children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "min-w-0", children: [
-      props.labels[step.verb] ?? VERB_LABEL[step.verb] ?? step.verb,
-      step.site === null ? null : /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "break-all font-mono", children: [
-        " ",
-        step.site
-      ] })
-    ] }),
-    step.atMs === null ? null : /* @__PURE__ */ jsxRuntimeExports.jsx("time", { dateTime: new Date(step.atMs).toISOString(), className: "tabular-nums text-brand-dark/70", children: new Date(step.atMs).toLocaleTimeString() })
-  ] }, `${index}-${step.verb}-${step.atMs}`)) });
-}
-function SiteList$1(props) {
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0", children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsx("h4", { className: "text-sm font-medium text-brand-dark", children: props.title }),
-    props.sites.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-sm text-brand-dark/70", children: props.none }) : /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "mt-1 space-y-1", children: props.sites.map((site) => /* @__PURE__ */ jsxRuntimeExports.jsx("li", { className: "break-all font-mono text-sm text-brand-dark/80", children: site }, site)) })
-  ] });
-}
-function PauseCard(props) {
-  const { live, busy } = props;
-  const { session, site } = live;
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-3 rounded-lg bg-brand-attention-bg px-4 py-3", role: "group", "aria-label": `${live.harness} is paused`, children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm font-medium text-brand-attention-text", children: live.cause === "ask-cap" ? `${live.harness} asked for too many browser approvals in a short time, so Guard paused it.` : `You paused ${live.harness}.` }),
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-1 text-sm text-brand-dark/80", children: [
-      live.cause === "ask-cap" && site !== null ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-        "Most of the asks were for ",
-        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "break-all font-mono", children: site }),
-        ".",
-        " "
-      ] }) : null,
-      "Its browser steps are refused until you continue. Continuing allows nothing by itself."
-    ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-3 flex flex-wrap gap-2", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", className: ACTION, disabled: busy, onClick: () => props.onControl({ action: "continue", session }), children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniPlay, { className: "size-4", "aria-hidden": "true" }),
-        "Continue"
-      ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", className: ACTION, disabled: busy, onClick: () => props.onControl({ action: "stop", session }), children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniStop, { className: "size-4", "aria-hidden": "true" }),
-        "Stop the session"
-      ] }),
-      live.cause === "ask-cap" && site !== null ? /* @__PURE__ */ jsxRuntimeExports.jsx(
-        "button",
-        {
-          type: "button",
-          className: ACTION,
-          disabled: busy,
-          "aria-label": `Block the site ${site}`,
-          onClick: () => props.onChange({ kind: "block", site, resume: session }),
-          children: "Block the site"
-        }
-      ) : null
-    ] })
-  ] });
-}
-function LiveSession(props) {
-  const { live, busy } = props;
-  const { session } = live;
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "border-b border-brand-dark/10 py-4", children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-x-4 gap-y-3", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0 flex-1 basis-56", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("h3", { className: "flex flex-wrap items-center gap-2 font-medium text-brand-dark", children: [
-          live.harness,
-          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: `rounded-full px-2 py-0.5 text-xs font-semibold ${STATE_TONE[live.state]}`, children: STATE_LABEL[live.state] })
-        ] }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-0.5 text-sm text-brand-dark/75", children: live.provider ? runsAtText(live.provider) : browserKindLabel(live.browser) })
-      ] }),
-      live.state === "running" ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap gap-2", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", className: ACTION, disabled: busy, "aria-label": `Pause ${live.harness}`, onClick: () => props.onControl({ action: "pause", session }), children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniPause, { className: "size-4", "aria-hidden": "true" }),
-          "Pause"
-        ] }),
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", className: ACTION, disabled: busy, "aria-label": `Stop ${live.harness}`, onClick: () => props.onControl({ action: "stop", session }), children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniStop, { className: "size-4", "aria-hidden": "true" }),
-          "Stop"
-        ] })
-      ] }) : null
-    ] }),
-    live.state === "paused" ? /* @__PURE__ */ jsxRuntimeExports.jsx(PauseCard, { ...props }) : null,
-    live.state === "stopped" ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm text-brand-dark/75", children: "This session cannot use the browser again. A new agent session starts fresh." }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-3 grid gap-4 sm:grid-cols-2", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx(SiteList$1, { title: "Sites opened", none: "No site yet", sites: live.readSites }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(SiteList$1, { title: "Can act on", none: "No site. Guard decides each step.", sites: live.actSites })
-    ] }),
-    live.asks.length === 0 ? null : /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-3", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("h4", { className: "text-sm font-medium text-brand-attention-text", children: "Waiting for your answer" }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(Steps, { steps: live.asks, labels: ASK_LABEL })
-    ] }),
-    live.actions.length === 0 ? null : /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "mt-3", open: live.state === "running", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("summary", { className: "inline-flex min-h-11 cursor-pointer items-center text-sm font-medium text-brand-blue", children: [
-        "Last ",
-        live.actions.length === 1 ? "step" : `${live.actions.length} steps`
-      ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(Steps, { steps: live.actions, labels: VERB_LABEL })
-    ] })
-  ] });
-}
-function pausedText(sessions) {
-  return sessions.filter((live) => live.state === "paused").map((live) => `${live.harness} is paused in the browser.`).join(" ");
-}
-function LiveStripSection(props) {
-  const { sessions, loadError, message, control } = props.state;
-  if (sessions === null && loadError === null) return null;
-  const listed = sessions ?? [];
-  const busy = props.busy || props.state.busy;
-  const stoppable = listed.filter((live) => live.state !== "stopped");
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs(
-    Section,
-    {
-      id: "browser-live",
-      icon: HiMiniSignal,
-      title: "Live activity",
-      summary: "What each agent does in a browser: sites, steps and times. Stop ends the browser for that session at once.",
-      count: stoppable.length,
-      children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", className: "sr-only", children: pausedText(listed) }),
-        loadError === null ? null : /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "alert", className: "mb-3 text-sm font-medium text-brand-attention-text", children: [
-          "Guard could not refresh live activity. ",
-          browserErrorMessage(loadError)
-        ] }),
-        message === null ? null : /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: message.tone === "error" ? "alert" : "status", className: `mb-3 text-sm font-medium ${message.tone === "error" ? "text-brand-attention-text" : "text-brand-dark"}`, children: message.text }),
-        stoppable.length < 2 ? null : /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", className: `${ACTION} mb-3`, disabled: busy, onClick: () => control({ action: "stop", all: true }), children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniStop, { className: "size-4", "aria-hidden": "true" }),
-          "Stop all"
-        ] }),
-        listed.length === 0 ? null : /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "border-t border-brand-dark/10", children: listed.map((live) => /* @__PURE__ */ jsxRuntimeExports.jsx(LiveSession, { live, busy, onControl: control, onChange: props.onChange }, live.session)) }),
-        listed.length > 0 || loadError !== null ? null : /* @__PURE__ */ jsxRuntimeExports.jsx(Empty, { icon: HiMiniSignal, children: "No agent used a browser in the last hour." })
-      ]
     }
   );
 }
@@ -11470,7 +11572,11 @@ function BrowserAreaWorkspace() {
             busy: change.busy,
             onChange
           }
-        )
+        ),
+        load.data.history === null && load.data.historyError === null ? null : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx(HistorySection, { history: load.data.history, loadError: load.data.historyError, busy: change.busy, onChange }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(ForgetDeviceSection, { busy: change.busy, onChange })
+        ] })
       ] })
     ] })
   ] });

@@ -19,10 +19,13 @@ import json
 import os
 import shutil
 import sys
+import tarfile
+import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import suppress
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -30,15 +33,24 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from scripts.ci import source_ids
+from scripts.ci.compiler_state_tar import STATE_DIRECTORIES, STATE_ENTRIES, extract, plain, validate_stage
 
 WARM_WORKFLOW = ".github/workflows/pull-request-compiler-state.yml"
-STATE_DIRECTORIES = (".fingerprint", "build", "deps", "incremental")
+PLACEMENT_COLD = 3
+PLACEMENT_UNTOUCHED = 4
 ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = "rust/Cargo.toml"
 NATIVE_RECIPE = (
     "rust/rust-toolchain.toml",
     "scripts/ci/fast_native_runtime.py",
     "scripts/ci/source_ids.py",
+    # The producer and archive contract are part of the saved generation.
+    WARM_WORKFLOW,
+    "scripts/ci/compiler_state.py",
+    "scripts/ci/compiler_state_tar.py",
+    "scripts/ci/artifact_download.py",
+    ".github/actions/save-compiler-state/action.yml",
+    ".github/actions/restore-compiler-state/action.yml",
     ".github/actions/fast-native-runtime/action.yml",
 )
 # The files that choose a build's compiler settings, by the start of its family name.
@@ -139,24 +151,176 @@ def newest_state(name: str, repository_id: int, api: Api) -> int | None:
     return None
 
 
+class PlacementNotStartedError(ValueError):
+    """Placement was refused before any live generation rename."""
+
+
+class PlacementIncompleteError(RuntimeError):
+    """Rollback or cold cleanup failed; refuse to build against mixed state."""
+
+
+def _entry_present(path: Path) -> bool:
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        return False
+    return True
+
+
+def _profile_parent(profile: Path, root: Path, *, create: bool = False) -> Path:
+    """Check every Cargo-target ancestor from the trusted CI checkout."""
+    profile = profile.absolute()
+    root = root.absolute()
+    try:
+        parts = profile.relative_to(root).parts
+    except ValueError as error:
+        raise ValueError("compiler-state profile is outside the checkout") from error
+    if parts[:2] != ("rust", "target") or len(parts) < 3 or ".." in parts:
+        raise ValueError("compiler-state profile is outside the Cargo target")
+    parent = root
+    for component in parts[:-1]:
+        parent /= component
+        if create:
+            with suppress(FileExistsError):
+                parent.mkdir()
+        if _entry_present(parent) and not plain(parent, directory=True):
+            raise ValueError("compiler-state ancestor is not a directory")
+    if _entry_present(profile) and not plain(profile, directory=True):
+        raise ValueError("compiler-state profile is not a directory")
+    return parent
+
+
+def validate_profile(profile: Path, root: Path) -> None:
+    """Refuse an unsafe profile ancestry before touching any native outputs."""
+    _profile_parent(profile, root)
+
+
+def _caller_checkout(profile: Path) -> Path:
+    # The non-CLI callers pass a profile under their explicit checkout.
+    # Keep the anchor when tests supply an isolated checkout.
+    parts = profile.absolute().parts
+    matches = [i for i in range(len(parts) - 2) if parts[i : i + 2] == ("rust", "target")]
+    if not matches:
+        raise ValueError("compiler-state profile is outside the Cargo target")
+    return Path(*parts[: matches[-1]])
+
+
 def remove_state(profile: Path) -> None:
-    for name in STATE_DIRECTORIES:
-        shutil.rmtree(profile / name, ignore_errors=True)
-    (profile / source_ids.RECORD).unlink(missing_ok=True)
+    """Cold means the complete state and record are gone or the build stops."""
+    _profile_parent(profile, _caller_checkout(profile))
+    if not _entry_present(profile):
+        return
+    entries = {name.casefold(): name for name in STATE_ENTRIES}
+    present = []
+    for path in profile.iterdir():
+        name = entries.get(path.name.casefold())
+        if name is None:
+            continue
+        if path.name != name or not plain(path, directory=name in STATE_DIRECTORIES):
+            raise PlacementIncompleteError("compiler-state cleanup found a linked, ambiguous or non-regular entry")
+        present.append((name, path))
+    for name, path in present:
+        if name in STATE_DIRECTORIES:
+            shutil.rmtree(path)
+        else:
+            path.unlink()
+    if any(_entry_present(profile / name) for name in STATE_ENTRIES):
+        raise PlacementIncompleteError("compiler-state cleanup is incomplete")
+
+
+def dependency_fallback(profile: Path) -> None:
+    """Keep only the untouched dependency cache restored by setup-rust."""
+    _profile_parent(profile, ROOT)
+    if not _entry_present(profile):
+        return
+    # setup-rust disables workspace caches; its pinned action saves only these
+    # directories. A previous source record, incremental state, or anything
+    # ambiguous is not the dependency-only generation this route may retain.
+    dependencies = {".fingerprint", "build", "deps"}
+    if all(child.name in dependencies and plain(child, directory=True) for child in profile.iterdir()):
+        return
+    remove_state(profile)
+
+
+def prepare_stage(profile: Path) -> Path:
+    """Create a unique private stage on the destination filesystem."""
+    parent = _profile_parent(profile, ROOT, create=True)
+    return Path(tempfile.mkdtemp(prefix="compiler-state-stage-", dir=parent))
+
+
+def _prepare_placement(unpacked: Path, profile: Path) -> Path:
+    validate_stage(unpacked)
+    stage_path, profile_path = unpacked.resolve(), profile.resolve()
+    if stage_path.is_relative_to(profile_path) or profile_path.is_relative_to(stage_path):
+        raise ValueError("compiler-state stage overlaps profile")
+    if not plain(profile, directory=True) or not plain(profile.parent, directory=True):
+        raise ValueError("compiler-state profile is not a directory")
+    if not plain(unpacked.parent, directory=True):
+        raise ValueError("compiler-state stage parent is not a directory")
+    # Refuse case aliases and nonregular live entries before moving either
+    # generation. Unrelated profile-level files remain untouched.
+    aliases: dict[str, str] = {}
+    for child in profile.iterdir():
+        alias = child.name.casefold()
+        if alias in aliases:
+            raise ValueError("ambiguous compiler-state destination")
+        aliases[alias] = child.name
+    for name in STATE_ENTRIES:
+        if aliases.get(name.casefold(), name) != name:
+            raise ValueError("ambiguous compiler-state destination")
+        target = profile / name
+        if _entry_present(target) and not plain(target, directory=name in STATE_DIRECTORIES):
+            raise ValueError("invalid compiler-state destination")
+    return Path(tempfile.mkdtemp(prefix="compiler-state-backup-", dir=profile.parent))
 
 
 def place(unpacked: Path, profile: Path) -> None:
-    """Move a complete unpacked state into a profile that may already hold dependencies."""
-    for name in STATE_DIRECTORIES:
-        (profile / name).mkdir(parents=True, exist_ok=True)
-        for source in (unpacked / name).iterdir():
-            target = profile / name / source.name
-            if target.is_dir() and not target.is_symlink():
-                shutil.rmtree(target)
+    """Replace the complete saved generation, including its source record.
+
+    The CI build is not running during placement. A journal restores the
+    previous generation on a local rename failure; no claim of atomicity
+    against concurrent readers or abrupt runner termination is made.
+    """
+    try:
+        backup = _prepare_placement(unpacked, profile)
+    except (OSError, ValueError) as error:
+        raise PlacementNotStartedError(str(error)) from error
+    renames: list[tuple[Path, Path]] = []
+
+    def move(source: Path, target: Path) -> None:
+        if _entry_present(target):
+            raise PlacementIncompleteError("compiler-state rename target appeared unexpectedly")
+        renames.append((source, target))
+        try:
             source.replace(target)
-    # States saved before this record existed have none, and count as unknown.
-    if (unpacked / source_ids.RECORD).is_file():
-        (unpacked / source_ids.RECORD).replace(profile / source_ids.RECORD)
+        except BaseException as error:
+            source_present, target_present = _entry_present(source), _entry_present(target)
+            if source_present and not target_present:
+                renames.pop()
+            elif source_present or not target_present:
+                renames.pop()
+                raise PlacementIncompleteError("compiler-state rename outcome is uncertain") from error
+            raise
+
+    try:
+        # Move each entire subtree, not individual entries. Otherwise a new
+        # source record could be paired with stale, unmatched fingerprints.
+        # The record is installed last and participates in the same rollback.
+        for name in STATE_ENTRIES:
+            target = profile / name
+            if _entry_present(target):
+                move(target, backup / name)
+            move(unpacked / name, target)
+    except BaseException as failure:
+        try:
+            for source, target in reversed(renames):
+                target.replace(source)
+        except BaseException as error:
+            raise PlacementIncompleteError("compiler-state rollback failed; refusing to build") from error
+        if not isinstance(failure, PlacementIncompleteError):
+            shutil.rmtree(backup, ignore_errors=True)
+        raise
+    shutil.rmtree(backup, ignore_errors=True)
 
 
 def trim(profile: Path, dated: bool = False) -> int | None:
@@ -201,25 +365,113 @@ def main(argv: Sequence[str] | None = None) -> int:
     drop = commands.add_parser("trim", help="prepare a finished build's state for saving")
     drop.add_argument("--directory", type=Path, required=True)
     drop.add_argument("--family", required=True)
-    put = commands.add_parser("place", help="move an unpacked state into a profile")
+    stage = commands.add_parser("stage", help="create private scratch under the CI target")
+    stage.add_argument("--directory", type=Path, required=True)
+    unpack = commands.add_parser("extract", help="extract a verified compiler-state tar into a private stage")
+    unpack.add_argument("--unpacked", type=Path, required=True)
+    pair = commands.add_parser("check-pair", help="verify two profiles do not overlap")
+    pair.add_argument("--directory", type=Path, required=True)
+    pair.add_argument("--second-directory", type=Path, required=True)
+    cold = commands.add_parser("discard", help="remove all compiler state before a cold build")
+    cold.add_argument("--directory", type=Path, required=True)
+    dependencies = commands.add_parser("dependency-fallback", help="keep untouched dependency-only state")
+    dependencies.add_argument("--directory", type=Path, required=True)
+    put = commands.add_parser("place", help="replace the complete saved generation")
     put.add_argument("--unpacked", type=Path, required=True)
     put.add_argument("--directory", type=Path, required=True)
     arguments = parser.parse_args(argv)
-    if arguments.command == "place":
-        place(arguments.unpacked, arguments.directory)
+    if arguments.command == "stage":
+        try:
+            print(prepare_stage(arguments.directory).as_posix())
+        except (OSError, ValueError) as error:
+            print(f"::warning::Compiler-state scratch refused ({type(error).__name__}).", file=sys.stderr)
+            return 1
         return 0
+    if arguments.command == "extract":
+        try:
+            extract(sys.stdin.buffer, arguments.unpacked)
+        except (OSError, ValueError, ArithmeticError, tarfile.TarError) as error:
+            print(f"::warning::Compiler-state extraction refused ({type(error).__name__}).", file=sys.stderr)
+            return 1
+        return 0
+    if arguments.command == "check-pair":
+        try:
+            profiles = (arguments.directory, arguments.second_directory)
+            for profile in profiles:
+                _profile_parent(profile, ROOT)
+            first, second = (tuple(part.casefold() for part in profile.absolute().parts) for profile in profiles)
+            if first[: len(second)] == second or second[: len(first)] == first:
+                raise ValueError("compiler-state profiles overlap")
+        except (OSError, ValueError) as error:
+            print(f"::error::Compiler-state destinations refused ({type(error).__name__}).", file=sys.stderr)
+            return 2
+        return 0
+    if arguments.command in {"discard", "dependency-fallback"}:
+        try:
+            _profile_parent(arguments.directory, ROOT)
+            if arguments.command == "dependency-fallback":
+                dependency_fallback(arguments.directory)
+            else:
+                remove_state(arguments.directory)
+        except (OSError, ValueError, PlacementIncompleteError) as error:
+            print(f"::error::Compiler-state cleanup failed ({type(error).__name__}).", file=sys.stderr)
+            return 2
+        return 0
+    if arguments.command == "place":
+        try:
+            parent = _profile_parent(arguments.directory, ROOT, create=True)
+            stage = arguments.unpacked.absolute().parent
+            if stage.parent != parent or not stage.name.startswith("compiler-state-stage-"):
+                raise ValueError("compiler-state stage is not private to the target")
+            arguments.directory.mkdir(exist_ok=True)
+        except (OSError, ValueError) as error:
+            print(f"::warning::Compiler-state placement refused ({type(error).__name__}).", file=sys.stderr)
+            return PLACEMENT_UNTOUCHED
+        try:
+            place(arguments.unpacked, arguments.directory)
+        except PlacementNotStartedError as error:
+            print(f"::warning::Compiler-state placement refused ({type(error).__name__}).", file=sys.stderr)
+            return PLACEMENT_UNTOUCHED
+        except PlacementIncompleteError as error:
+            print(f"::error::{error}", file=sys.stderr)
+            return 2
+        except (OSError, ValueError) as error:
+            print(f"::warning::Compiler-state placement refused ({type(error).__name__}).", file=sys.stderr)
+            return PLACEMENT_COLD
+        return 0
+    dated = arguments.family in DATED
     if arguments.command == "trim":
-        removed = trim(arguments.directory, arguments.family in DATED)
-        print(f"saved={str(removed is not None).lower()}")
+        if dated and not source_ids.dating_supported():
+            # This platform cannot reuse a dated generation. Do not publish
+            # an archive that would be downloaded only to be discarded.
+            print("saved=false")
+            return 0
+        removed = trim(arguments.directory, dated)
         if removed is None:
+            print("saved=false")
             # Pull requests would keep using an older state with nobody noticing.
             print("::error::The build left no compiler state to save.", file=sys.stderr)
             return 1
-        source_ids.record(ROOT, arguments.directory)
+        try:
+            if dated:
+                # The fast builder records its before/after physical input proof.
+                # Never synthesize a missing dated record from a post-build snapshot.
+                if not _entry_present(arguments.directory / source_ids.RECORD):
+                    raise source_ids.SourceIdentityError("compiler state missing source record")
+            else:
+                source_ids.record(ROOT, arguments.directory)
+            source_ids.read_record(arguments.directory / source_ids.RECORD)
+        except (OSError, ValueError) as error:
+            print("saved=false")
+            print(f"::error::Compiler-state record refused ({type(error).__name__}).", file=sys.stderr)
+            return 1
+        print("saved=true")
         print(f"name={artifact_name(arguments.family, os.environ)}")
         return 0
     name = artifact_name(arguments.family, os.environ)
     print(f"name={name}")
+    if dated and not source_ids.dating_supported():
+        return 0
     try:
         found = newest_state(name, int(os.environ["GITHUB_REPOSITORY_ID"]), github_api(os.environ))
     except (OSError, urllib.error.URLError, KeyError, TypeError, ValueError) as error:
