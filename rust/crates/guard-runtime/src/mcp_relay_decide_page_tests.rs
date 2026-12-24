@@ -71,6 +71,7 @@ fn resolved(action: GuardAction, source: &str) -> Resolved {
         noise: None,
         live: None,
         fill: None,
+        used: None,
     }
 }
 
@@ -368,4 +369,40 @@ mod fills {
         let plain = request("playwright", "browser_type", None);
         assert!(fill(&plain).is_none());
     }
+}
+
+/// The card of a review offers to allow or block the page's site, so a remembered page is read
+/// again first.
+#[test]
+fn a_review_that_takes_its_site_from_a_remembered_page_probes_it_first() {
+    let page = |confirmed: bool| {
+        Some(json!({"url": "https://shop.example.test/cart", "confirmed": confirmed}))
+    };
+    let probed = |asked: &McpRelayDecideRequestV1, action: GuardAction| {
+        let mut resolved = resolved(action, "policy");
+        let identity = json!({"server_name": asked.build.server_name});
+        resolved.identity.artifact.metadata = identity.as_object().unwrap().clone();
+        match probe_stale(asked, &resolved) {
+            Some(Answer::ConfirmPage { tool, .. }) => Some(tool),
+            _ => None,
+        }
+    };
+    let review = GuardAction::Review;
+    let click = request("playwright", "browser_click", page(false));
+    assert_eq!(probed(&click, review).as_deref(), Some("browser_tabs"));
+    assert_eq!(probed(&click, GuardAction::Allow), None);
+    // Decided again with the page the probe read, or with none.
+    let confirmed = request("playwright", "browser_click", page(true));
+    assert_eq!(probed(&confirmed, review), None);
+    let unknown = request("playwright", "browser_click", None);
+    assert_eq!(probed(&unknown, review), None);
+    // A call that names its own site takes nothing from the page.
+    let mut goes = request("playwright", "browser_navigate", page(false));
+    goes.arguments = serde_json::from_value(
+        json!({"format": "mapping", "entries": [["url", "https://docs.example.test/"]]}),
+    )
+    .unwrap();
+    goes.params =
+        json!({"name": "browser_navigate", "arguments": {"url": "https://docs.example.test/"}});
+    assert_eq!(probed(&goes, review), None);
 }

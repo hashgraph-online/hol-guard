@@ -98,17 +98,21 @@ fn native(operation: &str, input: &Value, deadline: Instant) -> Result<Value> {
         .ok_or("Linux runtime evidence could not be admitted.")
 }
 
+type Indexed = Vec<(PathBuf, (u64, u64))>;
+
 fn admit(
     (grants, discovered): (Vec<super::paths::Grant>, super::paths::Candidates),
-    indexed: &mut BTreeMap<PathBuf, (u64, u64)>,
+    indexed: &mut Indexed,
     candidates: &mut super::paths::Candidates,
 ) {
     for (name, parents) in discovered {
         candidates.entry(name).or_default().extend(parents);
     }
-    for (path, device, inode) in grants {
-        indexed.insert(path, (device, inode));
-    }
+    indexed.extend(
+        grants
+            .into_iter()
+            .map(|(path, device, inode)| (path, (device, inode))),
+    );
 }
 
 pub(super) fn argv(value: &Value, deadline: Instant) -> Result<Value> {
@@ -191,7 +195,7 @@ pub(super) fn argv_with_system(
         .chain(runtime_roots.iter().cloned())
         .chain([helper.clone()])
         .collect();
-    let mut indexed = BTreeMap::new();
+    let mut indexed = Indexed::new();
     let mut candidates = super::paths::Candidates::new();
     let records_read = Mutex::new(VenvRecords::default());
     let workspace_files = super::paths::walk(
@@ -252,9 +256,12 @@ pub(super) fn argv_with_system(
         if !super::system_links::grantable(&path, metadata.nlink()) {
             return Err("Ambiguous Linux runtime read target.");
         }
-        indexed.insert(path.clone(), (metadata.dev(), metadata.ino()));
+        indexed.push((path.clone(), (metadata.dev(), metadata.ino())));
         mounts.push(path);
     }
+    // Each walk lists its files in path order, so one build of the map compares
+    // neighbors only. For a path found twice the later identity counts.
+    let indexed: BTreeMap<_, _> = indexed.into_iter().collect();
     for path in &input.output_roots {
         use std::os::unix::fs::DirBuilderExt;
         if !path.exists() {

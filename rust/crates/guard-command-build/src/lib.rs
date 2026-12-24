@@ -193,7 +193,6 @@ pub mod harness_identity;
 mod home_path_text;
 #[path = "../../guard-command/src/homebrew_intent.rs"]
 pub mod homebrew_intent;
-#[cfg(unix)]
 #[path = "../../guard-command/src/host_trigger_catalog.rs"]
 mod host_trigger_catalog;
 #[path = "../../guard-command/src/inline_shell_quoting.rs"]

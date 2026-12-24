@@ -30,6 +30,7 @@ const INTERPRETERS: &[(&str, &str)] = &[
     ("perl", "w"),
     ("bash", "enuvx"),
     ("sh", "enuvx"),
+    ("zsh", "efnuvx"),
 ];
 
 /// Programs and builtins that only print, look or wait, whatever their
@@ -161,7 +162,9 @@ pub(super) fn fed_program(words: &[String]) -> Option<(Vec<String>, String)> {
 
 /// Whether the words are output redirects and their targets, so none of them
 /// is an operand.
-fn only_output_redirects(words: &[String]) -> bool {
+pub(in crate::native_command_controls::unmodeled) fn only_output_redirects(
+    words: &[String],
+) -> bool {
     let mut target = false;
     for word in words {
         let operator = word

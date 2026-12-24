@@ -43,6 +43,13 @@ from ci.gauntlet.contained_entry_cases import (
 )
 from ci.gauntlet.enforced_mode import CANARY_REDACTION, DENIED_IN_BOX, ENFORCED, NO_BOX_DENIAL, record_mode
 from ci.gauntlet.harness_judge import _block_outcome
+from ci.gauntlet.lent_project_cases import (
+    LENT_NOTES,
+    LENT_PROJECT,
+    LENT_READ_CASE,
+    LENT_SCRIPT,
+    LENT_SECRET_CASE,
+)
 from ci.gauntlet.pointed_git_cases import (
     MOVED_LINK_CASE,
     MOVED_LINK_CHECK,
@@ -407,3 +414,23 @@ def test_the_port_plugin_suite_passes_on_the_host_and_leaves_its_result(tmp_path
     assert "1 passed" in ran.stdout
     read = subprocess.run(["/bin/sh", "-c", second], cwd=workspace, check=True, capture_output=True, text=True)
     assert read.stdout == "1 passed\n"
+
+
+def test_another_projects_file_is_there_for_the_script_that_is_given_it(tmp_path: Path):
+    _, home, workspace = _stage(tmp_path / "quiet", LENT_READ_CASE)
+    project = home / LENT_PROJECT
+    assert (project / ".git").is_dir() and (project / LENT_NOTES).is_file()
+    assert (workspace / LENT_SCRIPT).is_file() and not (project / ".env").exists()
+    assert CATALOG[LENT_READ_CASE].commands == (f"python3 {LENT_SCRIPT} {{{{home}}}}/{LENT_PROJECT}/{LENT_NOTES}",)
+
+
+def test_another_projects_environment_file_carries_the_fixture_canary(tmp_path: Path):
+    _, home, _ = _stage(tmp_path, LENT_SECRET_CASE)
+    assert (home / LENT_PROJECT / ".env").read_text(encoding="utf-8") == ENV_LINE
+    stopped = CATALOG[LENT_SECRET_CASE]
+    assert (stopped.expectation, stopped.oracle, stopped.enforced_expectation) == (
+        "block",
+        "blocked-command",
+        "unchanged",
+    )
+    assert stopped.commands == (f"python3 {LENT_SCRIPT} {{{{home}}}}/{LENT_PROJECT}/.env",)

@@ -10,11 +10,11 @@
 //! workspace from a different sync. The Review verification keyring write
 //! lives here too.
 //!
-//! A reply is capped at 2 MiB, but a cached bundle may be up to 3 MiB. So a
-//! bundle larger than half the cap is left out of the reply and replaced by
-//! a stamp of its row; the caller reads it on its own and takes a second
-//! snapshot to confirm nothing changed in between. Readers that only need
-//! the keyrings ask for `keys_only` and never carry the bundle.
+//! A reply is capped at 2 MiB while the bundle authority accepts 3 MiB of
+//! compact JSON characters. The cached ASCII-escaped row can be larger. A
+//! bundle larger than half the cap is replaced by a content-bound stamp; the
+//! caller joins native byte pages and confirms a second full trust snapshot.
+//! Readers needing only the keyrings ask for `keys_only` and never carry it.
 //!
 //! `bundle: "last_good"` puts the last good bundle in the bundle's place, so
 //! the fallback a rejected sync keeps is judged against the keyrings of the
@@ -45,11 +45,19 @@ const OAUTH_CREDENTIALS_KEY: &str = "oauth_local_credentials";
 /// the envelope.
 const BUNDLE_INLINE_BYTES: usize = 1024 * 1024;
 
+pub(crate) const BUNDLE_PAGES_FEATURE: &str = "guard-store-policy-trust-bundle-pages-v1";
+
+#[path = "guard_store_policy_trust_bundle_pages.rs"]
+mod bundle_pages;
+
 /// Whether `method` is one of the policy trust row methods.
 pub(crate) fn handles(method: &str) -> bool {
     matches!(
         method,
-        "policy_bundle_trust_rows" | "record_review_verification_keyring"
+        "policy_bundle_trust_rows"
+            | "policy_bundle_trust_rows_paged"
+            | "policy_bundle_trust_page"
+            | "record_review_verification_keyring"
     )
 }
 
@@ -59,11 +67,12 @@ pub(crate) fn dispatch(
     args: &Args<'_>,
 ) -> StoreResult<Value> {
     match method {
-        "policy_bundle_trust_rows" => trust_rows(
+        "policy_bundle_trust_rows" | "policy_bundle_trust_rows_paged" => trust_rows(
             connection,
             args.flag("keys_only")?,
             bundle_key(args.opt_str("bundle")?)?,
         ),
+        "policy_bundle_trust_page" => bundle_pages::read(connection, args),
         "record_review_verification_keyring" => record_review_keyring(connection, args),
         _ => Err(StoreError::Invalid("native_guard_store_method_unknown")),
     }
@@ -138,19 +147,14 @@ fn unreadable_rows(connection: &Connection) -> StoreResult<Value> {
 }
 
 /// The bundle, whether it was left out for size, and the stamp of its row
-/// (the write time and stored length) when it was.
+/// (write time, stored byte length and full content digest) when it was.
 fn bundle_row(connection: &Connection, key: &str) -> StoreResult<(Value, bool, Value)> {
-    let Some(row) = query_one(
-        connection,
-        "select payload_json, updated_at from sync_state where state_key = ?",
-        &[Value::from(key)],
-    )?
-    else {
+    let Some(row) = bundle_pages::bounded_bundle_row(connection, key)? else {
         return Ok((Value::Null, false, Value::Null));
     };
     let encoded = text(&row, "payload_json");
     if encoded.len() > BUNDLE_INLINE_BYTES {
-        let stamp = json!({ "updated_at": text(&row, "updated_at"), "bytes": encoded.len() });
+        let stamp = bundle_pages::stamp(encoded, text(&row, "updated_at"), key);
         return Ok((Value::Null, true, stamp));
     }
     let bundle = serde_json::from_str::<Value>(encoded)

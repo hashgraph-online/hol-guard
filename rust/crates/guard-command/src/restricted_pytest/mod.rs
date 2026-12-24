@@ -258,8 +258,12 @@ mod workspace_linux;
 mod workspace_overlay;
 mod workspace_overlay_op;
 mod workspace_overlay_paths;
+mod workspace_shell;
 pub use workspace_linked::linked_git_journal_scope;
 pub use workspace_overlay_paths::{overlay_changes, OverlayChange};
+pub use workspace_shell::{
+    changes_the_shell, workspace_shell, workspace_shell_argv, workspace_shell_script,
+};
 pub fn evaluate_with_deadline(
     operation: &str,
     input: &serde_json::Value,
@@ -293,7 +297,7 @@ pub use validation::python_args_target_pytest;
 pub use workspace::{workspace_scratch_root, workspace_script_reads};
 #[cfg(test)]
 pub(crate) use workspace_fit::test_bounds;
-pub(crate) use workspace_fit::{fit_bounds, workspace_fits};
+pub(crate) use workspace_fit::{fit_bounds, shrunk_bounds, workspace_fits, Bounds};
 pub(crate) use workspace_linux::available as linux_workspace_sandbox_available;
 
 /// Whether the contained planner takes `workspace` as a project root, so the
@@ -308,6 +312,10 @@ pub use workspace_linux::remove_overlay_root as remove_workspace_overlay_root;
 /// The runtime runs the Linux box's relay to the egress broker under this
 /// mode, at the path the box sees it.
 pub use workspace_linux::PIN_CHECK_VERB;
+/// Why this host cannot start the Linux box, for a status.
+pub use workspace_linux::{box_outage, BoxOutage, OVERLAY_BOX_VERB};
+/// The backends the runtime mounts an overlay for, and their check.
+pub use workspace_linux::{is_overlay_backend, trusted_overlay_backend};
 pub use workspace_linux::{
     EGRESS_FORWARDER_IN_BOX, EGRESS_FORWARD_VERB, ENVELOPE_BROKER_SOCKET, ENVELOPE_HOOK_SOCKET,
     ENVELOPE_PROBE, ENVELOPE_TRUST_DIR, STRICT_VM_MARKER,

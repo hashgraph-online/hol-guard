@@ -50,9 +50,8 @@ CODEQL_KEY = re.compile(r"^(codeql-overlay-base-database-.+)-[0-9a-f]{40}-[0-9]+
 CODEQL_STATUS_PREFIX = "codeql-overlay-status-"
 OFFLINE_PREVIOUS_KEY = re.compile(r"^(native-offline-previous-v1-.+)-[0-9a-f]{40}-[0-9a-f]{64}$")
 RUNTIME_ARCHIVE_KEY = re.compile(
-    r"^((?:runtime-test-archive-v[123]|linux-native-evaluators-v1|macos-hol-guard-runtime-v2|windows-hol-guard-runtime-v[23]|shipped-runtime-v[12])-.+)-[0-9a-f]{64}$"
+    r"^((?:runtime-test-archive-v[123]|linux-native-evaluators-v1|macos-hol-guard-runtime-v[23]|windows-hol-guard-runtime-v[23]|shipped-runtime-v[12])-.+)-[0-9a-f]{64}$"
 )
-FAST_RUNTIME_KEY = re.compile(r"^(fast-native-(?:runtime|evaluators)-v[0-9]+-.+)-[0-9a-f]{64}-[0-9]{8}-[0-3]$")
 RUST_PREFIXES = ("v0-rust-", "release-native-")
 RUST_GENERATION = re.compile(r"^(?P<job>.+)-[0-9a-f]{8}-[0-9a-f]{8}$")
 SCCACHE_PREFIX = "sccache/"
@@ -152,9 +151,6 @@ def cache_family(key: str) -> str | None:
     runtime_archive = RUNTIME_ARCHIVE_KEY.fullmatch(key)
     if runtime_archive:
         return runtime_archive.group(1)
-    fast_runtime = FAST_RUNTIME_KEY.fullmatch(key)
-    if fast_runtime:
-        return fast_runtime.group(1)
     if not key.startswith(RUST_PREFIXES):
         return None
     family, separator, suffix = key.rpartition("-")

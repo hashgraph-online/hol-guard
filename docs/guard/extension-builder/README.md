@@ -293,7 +293,26 @@ hol-guard extensions validate --browser browser.example-pilot.json \
   --gate-rows browser.example-pilot.gate-rows.json
 ```
 
-The input may be a `tools/list` result, a JSON-RPC response that contains one,
+To start from a running driver instead of a file, use `--from-tools` with the
+command that starts the server, in quotes and without pipes or redirects:
+
+```sh
+hol-guard extensions generate --browser \
+  --from-tools 'npx -y example-pilot-mcp@1.2.3' \
+  --slug example-pilot \
+  --server example-pilot \
+  --name 'Example Pilot' \
+  --publisher-name 'Example Maintainer' \
+  --output browser.example-pilot.json
+```
+
+Guard starts the server, reads its tool list and stops it again. It calls no
+tool, and it does not pass your shell's credentials to the server. It then shows
+each tool with the verb it proposes. Press Enter to accept a verb, or type
+another one. The profile is written after you confirm the last tool. Pin the
+server's version, because the command runs that package on your computer.
+
+The input file may be a `tools/list` result, a JSON-RPC response that contains one,
 or a bare array of tools. The native runtime proposes a verb from each tool
 name and reads argument pointers (`url`, `element`, `text`, `script`, `file`)
 from known input schema property names. The draft is strict:

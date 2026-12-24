@@ -38,6 +38,8 @@ mod mapping_copy;
 #[cfg(target_os = "linux")]
 mod mappings;
 #[cfg(unix)]
+mod node_option;
+#[cfg(unix)]
 mod paths;
 #[cfg(target_os = "linux")]
 mod pipeline;
@@ -45,6 +47,8 @@ mod pipeline;
 mod prepare;
 #[cfg(target_os = "linux")]
 mod read;
+#[cfg(unix)]
+mod subtree_size;
 #[cfg(all(test, target_os = "linux"))]
 mod tests;
 
@@ -57,6 +61,13 @@ pub(crate) fn budget_spent_code() -> &'static str {
 #[cfg(not(target_os = "linux"))]
 pub(crate) fn budget_spent_code() -> &'static str {
     crate::request_context_op::BUDGET_EXCEEDED
+}
+
+/// Give up every capability and any way to gain one, for this process and all
+/// it starts, and check that the kernel says so.
+#[cfg(target_os = "linux")]
+pub(crate) fn drop_all_capabilities() -> Result<(), &'static str> {
+    capabilities::drop_all()
 }
 
 pub(crate) fn evaluate(
@@ -121,6 +132,17 @@ pub(crate) fn evaluate(
                 .ok_or("Invalid Linux executable.")
                 .and_then(|path| elf::resolve(std::path::Path::new(path)))
                 .map(|v| serde_json::json!(v)),
+        );
+    }
+    #[cfg(unix)]
+    if operation == "linux_node_option" {
+        return reply(
+            input["executable"]
+                .as_str()
+                .ok_or("Invalid Linux executable.")
+                .map(|path| {
+                    serde_json::json!(node_option::answer(std::path::Path::new(path), deadline))
+                }),
         );
     }
     #[cfg(target_os = "linux")]

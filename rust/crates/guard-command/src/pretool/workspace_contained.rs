@@ -61,12 +61,17 @@ mod git_metadata;
 pub(super) mod home_cd;
 #[path = "workspace_contained_home_exec.rs"]
 pub(super) mod home_exec;
+#[path = "workspace_contained_host_triggers.rs"]
+pub(in crate::pretool) mod host_triggers;
 #[path = "workspace_git_keeps_work.rs"]
 mod keeps_work;
 #[path = "workspace_contained_kill.rs"]
 pub(super) mod kill;
 #[path = "workspace_contained_launch.rs"]
 mod launch;
+#[cfg(unix)]
+#[path = "workspace_contained_lent.rs"]
+pub(crate) mod lent;
 #[path = "workspace_contained_links.rs"]
 pub(in crate::pretool) mod links;
 #[path = "workspace_contained_login.rs"]
@@ -133,7 +138,7 @@ pub(super) mod sibling;
 mod started;
 pub(super) use started::WRAPPERS;
 #[path = "workspace_contained_status.rs"]
-mod status;
+pub(crate) mod status;
 #[path = "workspace_contained_vendored.rs"]
 mod vendored;
 #[path = "workspace_contained_windows_chain.rs"]
@@ -284,7 +289,10 @@ pub(crate) fn command_shape(
     let mut bootstrap = None;
     let mut read_files = Vec::new();
     let mut named = Vec::new();
-    if links::unbounded_linked_writes(model, workspace) {
+    if links::unbounded_linked_writes(model, workspace)
+        // The sandbox would only deny these writes, so they keep a review.
+        || host_triggers::steps_write(model, workspace)
+    {
         return None;
     }
     let linked = super::worktree_writes::linked_worktree_common_dir(workspace).is_some();
@@ -299,14 +307,16 @@ pub(crate) fn command_shape(
     let walked_inside = cwd::moves_stay_inside(model, workspace);
     for (index, segment) in model.segments.iter().enumerate() {
         // A bare private assignment starts no program, and neither does one
-        // that keeps the last exit status (`status=$?`), a number.
+        // that keeps an exit status or a literal no other word names.
         if segment.executable.is_none()
-            && (cd::assigns_private(model, segment) || status::kept(segment).is_some())
+            && (cd::assigns_private(model, segment) || status::only_binds(model, segment))
         {
             continue;
         }
         let executable = segment.executable.as_deref()?;
+        // The checks below read the program by its name.
         if executable.contains('$')
+            || !links::glob::names_one_program(executable)
             || !segment.wrapper_chain.is_empty()
             || segment.path_overridden
             // Redirecting Git's repository or configuration roots would move

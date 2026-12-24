@@ -52,6 +52,23 @@ pub(in crate::pretool) fn judge_as_written(text: &str, targets: &[String]) -> Wr
     WrittenView(before)
 }
 
+/// Judge what follows with the text as written spelled as `spell` spells it.
+/// `None` when a written text is in view that has no such spelling.
+pub(in crate::pretool) fn judge_written_as(
+    spell: impl FnOnce(&str) -> Option<String>,
+) -> Option<WrittenView> {
+    let before = written();
+    let now = match before.clone() {
+        Some(issued) => Some(Written {
+            text: spell(&issued.text)?,
+            ..issued
+        }),
+        None => None,
+    };
+    WRITTEN.with(|written| *written.borrow_mut() = now);
+    Some(WrittenView(before))
+}
+
 pub(super) fn written() -> Option<Written> {
     WRITTEN.with(|written| written.borrow().clone())
 }
