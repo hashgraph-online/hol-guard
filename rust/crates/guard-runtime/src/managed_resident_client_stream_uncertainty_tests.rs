@@ -131,7 +131,10 @@ fn other_operations_and_malformed_workspace_requests_keep_generic_redaction() {
         b"{invalid",
         b"null",
     ] {
-        assert_eq!(local_error(bytes, EVIDENCE_SUBMISSION_UNCERTAIN).0, REDACTED);
+        assert_eq!(
+            local_error(bytes, EVIDENCE_SUBMISSION_UNCERTAIN).0,
+            REDACTED
+        );
     }
 }
 

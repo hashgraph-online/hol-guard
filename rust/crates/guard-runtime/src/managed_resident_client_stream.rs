@@ -76,8 +76,14 @@ fn verification_write(payload: &[u8]) -> bool {
         && !request.guard_home.is_empty()
         && (1..=crate::guard_store_op::MAX_BUSY_TIMEOUT_MS).contains(&request.busy_timeout_ms)
         && request.args.len() == 3
-        && request.args.get("codebase_key").is_some_and(Value::is_string)
-        && request.args.get("worktree_key").is_some_and(Value::is_string)
+        && request
+            .args
+            .get("codebase_key")
+            .is_some_and(Value::is_string)
+        && request
+            .args
+            .get("worktree_key")
+            .is_some_and(Value::is_string)
         && request.args.get("now_ms").is_some_and(Value::is_i64)
 }
 
@@ -98,8 +104,7 @@ fn peer_verification_marker(payload: &[u8], response: &[u8]) -> bool {
         return false;
     };
     if fields.len() != 2
-        || fields.get("error").and_then(Value::as_str)
-            != Some(super::EVIDENCE_SUBMISSION_UNCERTAIN)
+        || fields.get("error").and_then(Value::as_str) != Some(super::EVIDENCE_SUBMISSION_UNCERTAIN)
         || fields.get("retryable").and_then(Value::as_bool) != Some(false)
     {
         return false;
@@ -113,7 +118,7 @@ fn peer_verification_marker(payload: &[u8], response: &[u8]) -> bool {
 fn dispatch_response(payload: &[u8], result: Result<Vec<u8>, String>) -> (Vec<u8>, bool) {
     match result {
         Ok(response) if peer_verification_marker(payload, &response) => (
-            crate::resident_protocol::error_response("native_request_invalid_json", false),
+            crate::resident_protocol::invalid_request_response(false),
             false,
         ),
         Ok(response) => (response, false),
@@ -124,16 +129,15 @@ fn dispatch_response(payload: &[u8], result: Result<Vec<u8>, String>) -> (Vec<u8
             // request may have arrived. For this exact method only, keep
             // that local terminal marker so the host can refresh existing
             // rows without repeating the write. Never expose arbitrary errors.
-            let response = if error == super::EVIDENCE_SUBMISSION_UNCERTAIN
-                && verification_write(payload)
-            {
-                crate::resident_protocol::error_response(
-                    super::EVIDENCE_SUBMISSION_UNCERTAIN,
-                    false,
-                )
-            } else {
-                crate::resident_protocol::safe_error_response(&error, false)
-            };
+            let response =
+                if error == super::EVIDENCE_SUBMISSION_UNCERTAIN && verification_write(payload) {
+                    crate::resident_protocol::error_response(
+                        super::EVIDENCE_SUBMISSION_UNCERTAIN,
+                        false,
+                    )
+                } else {
+                    crate::resident_protocol::safe_error_response(&error, false)
+                };
             (response, should_exit)
         }
     }
@@ -160,7 +164,10 @@ pub(super) fn run(state_base: &Path) -> Result<(), String> {
                     super::client_request_with_lease(state_base, &payload, timeout, lease)
                 }),
             ),
-            Err(error) => (crate::resident_protocol::safe_error_response(error, false), false),
+            Err(error) => (
+                crate::resident_protocol::safe_error_response(error, false),
+                false,
+            ),
         };
         observe(Phase::StreamResponseWrite, || {
             write_frame(&mut output, &response)

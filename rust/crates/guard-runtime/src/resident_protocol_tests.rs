@@ -1,4 +1,7 @@
-use super::{error_response, evaluate_resident_bytes, is_retryable_refusal, safe_error_response};
+use super::{
+    error_response, evaluate_resident_bytes, invalid_request_response, is_retryable_refusal,
+    safe_error_response,
+};
 use guard_contracts::NATIVE_APPROVAL_MAX_BYTES;
 use serde_json::Value;
 use std::fs;
@@ -35,6 +38,23 @@ fn policy_store() -> (crate::policy_store::PolicySnapshotStore, PathBuf) {
     }
     let store = crate::policy_store::PolicySnapshotStore::new(&root, &"a".repeat(64)).unwrap();
     (store, root)
+}
+
+#[test]
+fn invalid_request_response_preserves_generic_redaction_and_retryability() {
+    for retryable in [false, true] {
+        let expected: &[u8] = if retryable {
+            br#"{"error":"native_request_invalid_json","retryable":true}"#
+        } else {
+            br#"{"error":"native_request_invalid_json","retryable":false}"#
+        };
+        let reply = invalid_request_response(retryable);
+        assert_eq!(reply, expected);
+        assert_eq!(
+            reply,
+            safe_error_response("native_approval_future_unregistered_code", retryable)
+        );
+    }
 }
 
 #[test]
