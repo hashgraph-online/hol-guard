@@ -332,7 +332,8 @@ pub(crate) fn evaluate_pass(
     claim: bool,
 ) -> Flow<Pass> {
     let mut after = AfterFloor::default();
-    let pass = pass_over(ctx, subject, phase, claim, &mut after)?;
+    let mut floored = GuardAction::Allow;
+    let pass = pass_over(ctx, subject, phase, claim, &mut after, &mut floored)?;
     // Only a pass that reached its answer writes, so a call replayed for an observation writes once.
     let allowed = match &pass {
         Pass::Final(decision) => {
@@ -340,6 +341,12 @@ pub(crate) fn evaluate_pass(
         }
         Pass::Claimed { .. } => true,
     };
+    if let Pass::Final(decision) = &pass {
+        let action = decision.action;
+        if !allowed && action != floored && most_restrictive(action, floored) == action {
+            after.stopped_later();
+        }
+    }
     if let Some(store) = ctx.provider_store {
         after.write(store, allowed);
     }
@@ -352,6 +359,7 @@ fn pass_over(
     phase: Phase,
     claim: bool,
     after: &mut AfterFloor,
+    floored: &mut GuardAction,
 ) -> Flow<Pass> {
     let intent = browser_intent(subject)?;
     let current = memo::current(ctx.memo, subject, ctx.page_url)?;
@@ -364,6 +372,7 @@ fn pass_over(
     let standing = |now: &Current| (now.action, now.source.clone(), now.signals.len());
     let unfloored = standing(&current);
     let current = with_provider_floor(ctx, subject, intent.as_ref(), current, after);
+    *floored = current.action;
     let floor_kept = unfloored == standing(&current);
     let command = subject.artifact.command.as_deref().unwrap_or("");
     let composio = requires_action_review(command);

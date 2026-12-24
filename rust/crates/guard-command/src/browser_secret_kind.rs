@@ -122,7 +122,7 @@ fn typed_kinds<'a>(
     }
     let mut kinds = Vec::new();
     if TEXT_KEYS.iter().any(|key| argument(key).is_some()) {
-        kinds.extend(names_kind(&argument));
+        kinds.extend(names_kinds(&argument));
         kinds.extend(TEXT_KEYS.iter().filter_map(|key| text_kind(argument(key)?)));
     }
     for field in FORM_KEYS
@@ -130,7 +130,7 @@ fn typed_kinds<'a>(
         .filter_map(|key| argument(key).and_then(Value::as_array))
         .flat_map(|fields| fields.iter())
     {
-        kinds.extend(names_kind(&|key: &str| field.get(key)));
+        kinds.extend(names_kinds(&|key: &str| field.get(key)));
         kinds.extend(
             TEXT_KEYS
                 .iter()
@@ -151,23 +151,49 @@ fn address_signs_in(url: &str) -> bool {
     crate::browser_address::address_flags(url).contains(&BrowserSiteAddressFlagV1::SignInDetails)
 }
 
-/// The kind the field's own names say, if any.
-fn names_kind<'a>(read: &impl Fn(&str) -> Option<&'a Value>) -> Option<BrowserSecretKindV1> {
+/// Every kind the field's own names say. A one-time password is no password, so the words of a
+/// one-time code are left out before a password is looked for.
+fn names_kinds<'a>(read: &impl Fn(&str) -> Option<&'a Value>) -> Vec<BrowserSecretKindV1> {
     let named: Vec<Vec<String>> = NAME_KEYS
         .iter()
         .filter_map(|key| read(key).and_then(Value::as_str))
         .map(words)
         .collect();
     let any = |phrases| named.iter().any(|words| words_match(words, phrases));
+    let mut kinds = Vec::new();
     if any(PAYMENT_FIELD_WORDS) {
-        Some(BrowserSecretKindV1::Payment)
-    } else if any(ONE_TIME_CODE_WORDS) {
-        Some(BrowserSecretKindV1::OneTimeCode)
-    } else if any(PASSWORD_WORDS) {
-        Some(BrowserSecretKindV1::Password)
-    } else {
-        None
+        kinds.push(BrowserSecretKindV1::Payment);
     }
+    if any(ONE_TIME_CODE_WORDS) {
+        kinds.push(BrowserSecretKindV1::OneTimeCode);
+    }
+    if named
+        .iter()
+        .any(|words| words_match(&without_one_time_code(words), PASSWORD_WORDS))
+    {
+        kinds.push(BrowserSecretKindV1::Password);
+    }
+    kinds
+}
+
+/// `words` with each phrase that names a one-time code blanked, so no phrase joins across the gap.
+fn without_one_time_code(words: &[String]) -> Vec<String> {
+    let mut left = words.to_vec();
+    for phrase in ONE_TIME_CODE_WORDS {
+        for start in 0..words.len().saturating_sub(phrase.len() - 1) {
+            let window = &words[start..start + phrase.len()];
+            if window
+                .iter()
+                .zip(phrase.iter())
+                .all(|(word, part)| word == part)
+            {
+                left[start..start + phrase.len()]
+                    .iter_mut()
+                    .for_each(String::clear);
+            }
+        }
+    }
+    left
 }
 
 /// The kind the typed text itself shows, if any.

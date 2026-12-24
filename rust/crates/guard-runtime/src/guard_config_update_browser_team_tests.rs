@@ -65,8 +65,14 @@ fn a_list_past_the_limit_is_refused() {
     let sites: Vec<String> = (0..=BROWSER_TEAM_SITES_MAX)
         .map(|n| format!("site-{n}.example.com"))
         .collect();
-    let response = save(home.path(), json!({ "browser_read_sites": sites }));
-    assert_ne!(response["ok"], json!(true), "{response}");
+    for key in ["browser_read_sites", "browser_act_sites"] {
+        let response = save(home.path(), json!({ key: sites }));
+        assert_ne!(response["ok"], json!(true), "{key}: {response}");
+    }
+    let response = save(home.path(), json!({ "browser_blocked_sites": sites }));
+    assert_eq!(response["ok"], json!(true), "{response}");
+    let last = sites.last().unwrap();
+    assert!(stored(home.path()).contains(last.as_str()));
 }
 
 #[test]

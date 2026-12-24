@@ -14,6 +14,7 @@
 //! reads from the harness's own MCP configuration (`policy_enforcement_browser_launch.rs`), so a
 //! shared-profile or remote-debugging launch keeps its review as on the relay.
 
+pub(crate) use super::browser_launch::own_executable;
 use super::browser_launch::{
     claude_code_declares, declared_entries, env_names, server_launches, server_relayed,
 };

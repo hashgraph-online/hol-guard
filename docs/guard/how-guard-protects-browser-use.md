@@ -31,7 +31,8 @@ does not cover them.
 - Typing a password, a one-time code or payment details.
 - Reading or changing cookies and site storage.
 - Running a script, uploading a file or giving a site your camera.
-- Anything on a site you or your administrator blocked. Guard stops this one without asking.
+- Anything on a site you or your administrator blocked. Guard stops this one without asking. In Watch
+  mode it only records it.
 
 ## Reading a card
 

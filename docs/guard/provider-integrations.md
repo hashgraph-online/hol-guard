@@ -86,8 +86,8 @@ provider's page and `hol-guard integrations status provider.<slug>` show how man
 compared, how many agreed with Guard, how many questions the provider would have added, and how many
 stops it had no warning for.
 
-After 20 compared answers, one per site or script, the trial is complete and you can let a check ask or
-block, unless a managed policy locks it. Before that, Guard refuses the change with
+After 20 compared answers the trial is complete. Site reputation counts one answer per site, and script
+integrity one per site and the set of scripts its page loads. You can then let a check ask or block, unless a managed policy locks it. Before that, Guard refuses the change with
 `provider_still_comparing`, and a required fresh check counts as asking. The trial does not raise a
 check for you: you decide after reading the counts. A check you raised and later set back to `observe`
 starts no new trial. An administrator's managed policy can set a level directly.

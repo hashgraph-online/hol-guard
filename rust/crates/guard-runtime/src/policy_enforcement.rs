@@ -489,7 +489,7 @@ mod post;
 mod prompt;
 pub(crate) use browser::{
     extension_evidence_clear, hook_launch_args, hook_launch_env_names, hook_launch_pinned,
-    hook_launch_relayed,
+    hook_launch_relayed, own_executable,
 };
 #[cfg(test)]
 pub(crate) use post::apply_post_tool_policy;

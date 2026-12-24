@@ -18,6 +18,7 @@ use crate::browser_team_policy::{always_asks, quiet, refusal, types_password, La
 use crate::browser_team_policy::{ALWAYS_ASK, LISTED};
 use crate::guard_config_load::{browser_team_policy, BrowserTeamPolicy};
 use crate::mcp_tool_policy_decision::Current;
+use crate::policy_enforcement::own_executable;
 
 /// The decision source of a refusal. The settings page is where it is changed, not a card.
 pub(crate) const SOURCE: &str = "browser-team-policy";
@@ -72,14 +73,12 @@ fn pinned(subject: &McpToolPolicySubjectV1) -> bool {
 /// Whether the launch is Guard's own protocol relay. It decides commands no tool call covers under
 /// its own identity, and the driver that sends them met the pin on its own server.
 fn guards_relay(harness: &str, command: Option<&str>, args_hash: Option<&str>) -> bool {
-    let Ok(own) = std::env::current_exe() else {
+    let Some(command) = command.filter(|command| own_executable(command)) else {
         return false;
     };
     let args = crate::browser_relay_cli::relay_words(harness);
-    let relay = build_mcp_server_identity("", &own.to_string_lossy(), &args, "stdio", None, &[]);
-    let same_program =
-        command.is_some_and(|command| Path::new(command).file_name() == own.file_name());
-    same_program && args_hash == Some(relay.args_hash.as_str())
+    let relay = build_mcp_server_identity("", command, &args, "stdio", None, &[]);
+    args_hash == Some(relay.args_hash.as_str())
 }
 
 /// The block a key gives this call, if any.

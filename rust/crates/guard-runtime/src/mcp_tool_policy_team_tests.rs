@@ -172,6 +172,12 @@ fn only_guards_own_relay_launch_is_free_of_the_pin() {
     let own = own.to_string_lossy();
     assert!(launched(&own, &words));
     assert!(!launched("/opt/example/other-program", &words));
+    let named_alike = tempfile::tempdir().unwrap();
+    let copy = named_alike
+        .path()
+        .join(std::path::Path::new(&*own).file_name().unwrap());
+    std::fs::write(&copy, "another program").unwrap();
+    assert!(!launched(&copy.to_string_lossy(), &words));
     assert!(!launched(&own, &["browser".to_owned(), "other".to_owned()]));
 }
 

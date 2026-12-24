@@ -33,8 +33,8 @@ mod context_snapshot;
 mod python_view;
 pub(crate) use browser_cap::{browser_ask_cap, BROWSER_ASK_CAP, BROWSER_ASK_CAP_MAX};
 pub(crate) use browser_team::{
-    browser_team_policy, compose_managed, listed_site, BrowserTeamPolicy, BROWSER_TEAM_FLAGS,
-    BROWSER_TEAM_LISTS, BROWSER_TEAM_SITES_MAX,
+    browser_team_policy, compose_managed, listed_site, BrowserTeamPolicy, BLOCKED_SITES,
+    BROWSER_TEAM_FLAGS, BROWSER_TEAM_LISTS, BROWSER_TEAM_SITES_MAX,
 };
 #[cfg(all(test, unix))]
 pub(crate) use context_snapshot::with_changed_reads;

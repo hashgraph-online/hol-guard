@@ -159,6 +159,18 @@ fn a_password_field_is_found_beside_a_stronger_secret() {
     assert!(types(
         json!({"fields": [field("Password"), field("One-time code")]})
     ));
+    for name in [
+        "Card account password",
+        "Password one-time code",
+        "One-time code or password",
+    ] {
+        assert!(types(json!({"fields": [field(name)]})), "{name}");
+        assert!(types(json!({"element": name, "text": "words"})), "{name}");
+    }
+    for name in ["One-time password", "One-time passcode", "Card number"] {
+        assert!(!types(json!({"fields": [field(name)]})), "{name}");
+        assert!(!types(json!({"element": name, "text": "words"})), "{name}");
+    }
     assert!(!types(
         json!({"fields": [field("Card number"), field("Email")]})
     ));

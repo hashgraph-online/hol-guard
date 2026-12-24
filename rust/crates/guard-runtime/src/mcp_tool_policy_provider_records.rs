@@ -51,6 +51,17 @@ impl AfterFloor {
         self.scripts = set.map(|set| (set, missing, records));
     }
 
+    /// Notes that Guard itself stopped the call after the provider floor, by a saved block for
+    /// example. The floor compared its answers with what Guard had decided until then.
+    pub(crate) fn stopped_later(&mut self) {
+        let scripts = self.scripts.as_mut().map(|(_, _, records)| records);
+        for records in std::iter::once(&mut self.records).chain(scripts) {
+            for answer in &mut records.compared {
+                answer.guard_stopped = true;
+            }
+        }
+    }
+
     fn is_empty(&self) -> bool {
         let empty = |missing: &[String], records: &Records| {
             missing.is_empty() && records.effect.is_none() && records.compared.is_empty()

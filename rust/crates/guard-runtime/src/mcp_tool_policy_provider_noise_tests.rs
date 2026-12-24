@@ -349,6 +349,31 @@ fn a_stop_the_user_already_approved_is_no_comparison() {
 }
 
 #[test]
+fn a_stop_after_the_floor_is_guards_own_stop() {
+    use crate::provider_integration_compared::provider_comparison;
+    let connection = connected(V::Danger);
+    set_level(&connection, Level::Observe);
+    let providers = [provider()];
+    let (_, mut after) = floored(&Floor {
+        connection: &connection,
+        providers: &providers,
+        managed: Some(&ManagedProviderSettings::none()),
+        origin: SITE,
+        scripts: &[],
+        now_ms: NOW,
+        current: current(GuardAction::Allow),
+        noise: None,
+    });
+    after.stopped_later();
+    after.write(&connection, false);
+    let found = provider_comparison(&connection, SHIELD, Cap::OriginReputation).unwrap();
+    assert_eq!(
+        (found.compared, found.agreed, found.provider_only),
+        (1, 1, 0)
+    );
+}
+
+#[test]
 fn a_read_only_connection_still_gets_its_comparisons_and_lookups_written() {
     use crate::provider_integration_compared::provider_comparison;
     let home = tempfile::tempdir().unwrap();

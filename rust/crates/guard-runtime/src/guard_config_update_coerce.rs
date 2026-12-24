@@ -4,7 +4,7 @@ use guard_command::local_supply_chain::VALID_RISK_ACTION_KEYS;
 
 use crate::guard_config_harness::canonical_harness_id;
 use crate::guard_config_load::{
-    listed_site, BROWSER_ASK_CAP_MAX, BROWSER_TEAM_FLAGS, BROWSER_TEAM_LISTS,
+    listed_site, BLOCKED_SITES, BROWSER_ASK_CAP_MAX, BROWSER_TEAM_FLAGS, BROWSER_TEAM_LISTS,
     BROWSER_TEAM_SITES_MAX,
 };
 use crate::guard_config_update_value::{
@@ -120,7 +120,8 @@ fn browser_sites(key: &str, value: &PyVal) -> Result<Tv, String> {
             sites.push(site);
         }
     }
-    if sites.len() > BROWSER_TEAM_SITES_MAX {
+    // The loader never cuts a block list short, so the settings page can send back a longer one.
+    if key != BLOCKED_SITES && sites.len() > BROWSER_TEAM_SITES_MAX {
         return Err(invalid(&format!(
             "{key} can hold at most {BROWSER_TEAM_SITES_MAX} sites."
         )));
