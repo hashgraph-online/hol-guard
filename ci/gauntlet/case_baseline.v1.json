@@ -9928,6 +9928,10 @@
    {
     "sha256": "be564a025786715704849a69629146fba4b5590fdee21e141e2560dcaace2a07",
     "reason": "the plan and sibling reads accept every line selector the other checks accept"
+   },
+   {
+    "sha256": "6a4c97d6e9f8a1da72a35e63ea2742be2ca92454fbcab16390b6d321d283780a",
+    "reason": "the plan and sibling reads compare the whole path, not its ending"
    }
   ]
  }
