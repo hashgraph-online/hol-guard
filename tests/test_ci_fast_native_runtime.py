@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -71,13 +73,20 @@ def test_success_and_rejected_source_are_final(
     assert (release / "deps").is_dir()
 
 
-def test_run_recognizes_a_source_error(tmp_path: Path) -> None:
-    script = "echo 'error[E0308]: mismatched types' >&2; exit 101"
-    assert fast.run(["sh", "-c", script], tmp_path, {"PATH": "/bin:/usr/bin"}) == (101, True)
-    assert fast.run(["sh", "-c", "echo 'error: linking failed' >&2; exit 1"], tmp_path, {"PATH": "/bin:/usr/bin"}) == (
-        1,
-        False,
-    )
+@pytest.mark.parametrize(
+    ("stderr", "rejected"),
+    [
+        ("error[E0308]: mismatched types", True),
+        ("error: expected `;`, found `}`\n --> crates/a/src/lib.rs:1:2", True),
+        ("error: usage of an `unsafe` block\n  --> crates/a/src/lib.rs:3:5", True),
+        ("error: linking with `cc` failed: exit status: 1\n  |", False),
+        ("error: internal compiler error: unexpected panic\n --> crates/a/src/lib.rs:1:2", False),
+        ("warning: unused\n --> crates/a/src/lib.rs:1:2\nerror: could not compile `a`", False),
+    ],
+)
+def test_run_recognizes_a_source_error(tmp_path: Path, stderr: str, rejected: bool) -> None:
+    script = f"import sys; sys.stderr.write({stderr + chr(10)!r}); sys.exit(101)"
+    assert fast.run([sys.executable, "-c", script], tmp_path, os.environ) == (101, rejected)
 
 
 def test_trim_keeps_dependencies_and_compiler_state(tmp_path: Path) -> None:
@@ -93,9 +102,14 @@ def test_trim_keeps_dependencies_and_compiler_state(tmp_path: Path) -> None:
     assert len(list((release / "incremental").iterdir())) == 2
 
 
-def test_trim_refuses_to_save_a_build_without_state(tmp_path: Path) -> None:
-    with pytest.raises(FileNotFoundError):
-        fast.trim(tmp_path)
+@pytest.mark.parametrize("has_state", [True, False])
+def test_trim_reports_whether_there_is_state_to_save(tmp_path: Path, monkeypatch, capsys, has_state: bool) -> None:
+    if has_state:
+        _state(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "argv", ["fast_native_runtime.py", "trim"])
+    assert fast.main() == 0
+    assert capsys.readouterr().out == f"saved={str(has_state).lower()}\n"
 
 
 def test_saved_states_share_a_window_and_older_ones_are_pruned() -> None:

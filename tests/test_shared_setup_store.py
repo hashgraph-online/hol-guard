@@ -10,7 +10,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from tests.shared_setup_store import build_once, completed_files, prepared_packs, shared_root
+from tests.shared_setup_store import build_once, completed_files, copy_missing, prepared_packs, shared_root
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -75,6 +75,23 @@ def test_each_selection_is_prepared_once_and_copied_privately(tmp_path):
     (first / "objects/a.json").write_text("changed by one test")
     assert (second / "objects/a.json").read_text() == "a"
     assert (second / "objects/a.json").stat().st_nlink == 1
+
+
+def test_a_copy_cut_short_is_not_taken_for_a_finished_file(tmp_path, monkeypatch):
+    source, shared = _packs(tmp_path, "source"), _packs(tmp_path, "shared")
+    (source / "pack.json").write_text("complete")
+
+    def cut_short(_source, target):
+        Path(target).write_text("comp")
+        raise OSError("disk full")
+
+    with monkeypatch.context() as patch:
+        patch.setattr("tests.shared_setup_store.shutil.copy2", cut_short)
+        with pytest.raises(OSError, match="disk full"):
+            copy_missing(source, shared, ["pack.json"])
+    assert completed_files(shared) == []
+    copy_missing(source, shared, ["pack.json"])
+    assert (shared / "pack.json").read_text() == "complete"
 
 
 def test_a_failed_preparation_is_retried(tmp_path):

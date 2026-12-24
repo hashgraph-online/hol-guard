@@ -248,6 +248,8 @@ def build_affinity_node_shards(
     pack_setup = {path for path in by_file if fnmatch.fnmatchcase(path, PACK_SETUP_FILES)}
     pack_load = sum(load for path, _, _, load in groups if path in pack_setup)
     pack_shards = min(shard_count, max(1, math.ceil(pack_load / target_seconds)))
+    # Another setup costs less than one shard that everything else waits for.
+    overload = max(target_seconds * 1.1, max((load for *_, load in groups), default=0.0))
     for file_path, group_index, group_nodes, group_load in sorted(
         groups,
         key=lambda group: (group[0] not in pack_setup, -group[3], group[0], group[1]),
@@ -255,6 +257,9 @@ def build_affinity_node_shards(
         _ = group_index
         eligible = range(pack_shards if file_path in pack_setup else shard_count)
         shard_index = min(eligible, key=lambda index: (loads[index], index))
+        if file_path in pack_setup and pack_shards < shard_count and loads[shard_index] + group_load > overload:
+            shard_index = pack_shards
+            pack_shards += 1
         shards[shard_index].extend(group_nodes)
         loads[shard_index] += group_load
 

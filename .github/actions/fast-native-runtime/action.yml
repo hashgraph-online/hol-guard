@@ -68,14 +68,16 @@ runs:
         if [ -n "$PACKAGE_VERSION" ]; then export HOL_GUARD_PACKAGE_VERSION="$PACKAGE_VERSION"; fi
         if [ -n "$BUILD_SHA" ]; then export HOL_GUARD_BUILD_SHA="$BUILD_SHA"; fi
         "$PYTHON" scripts/ci/fast_native_runtime.py build $BUILD_OPTIONS
+    # The ordinary build that follows a failed fast one leaves no state to save.
     - name: Trim the compiler state
+      id: trim
       if: inputs.save-state == 'true' && steps.state.outputs.cache-hit != 'true'
       shell: bash
       env:
         PYTHON: ${{ steps.tools.outputs.python }}
-      run: '"$PYTHON" scripts/ci/fast_native_runtime.py trim'
+      run: '"$PYTHON" scripts/ci/fast_native_runtime.py trim >> "$GITHUB_OUTPUT"'
     - name: Save the compiler state for pull requests
-      if: inputs.save-state == 'true' && steps.state.outputs.cache-hit != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+      if: inputs.save-state == 'true' && steps.state.outputs.cache-hit != 'true' && steps.trim.outputs.saved == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
       uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
       with:
         path: |

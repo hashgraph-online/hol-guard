@@ -65,10 +65,13 @@ def run(command: Sequence[str], root: Path, environment: Mapping[str, str]) -> t
         command, cwd=root, env=environment, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace"
     )
     assert process.stderr is not None
-    rejected = False
+    rejected = plain_error = False
     for line in process.stderr:
         sys.stderr.write(line)
-        rejected = rejected or line.startswith("error[E")
+        # Syntax and lint errors have no code, but unlike a linker or compiler
+        # failure they point at a source line right after the message.
+        rejected = rejected or line.startswith("error[E") or (plain_error and line.lstrip().startswith("--> "))
+        plain_error = line.startswith("error:") and "internal compiler error" not in line
     return process.wait(), rejected
 
 
@@ -83,10 +86,13 @@ def build(root: Path, environment: Mapping[str, str], evaluators: bool = False) 
     return run(command, root, environment)[0]
 
 
-def trim(release: Path) -> int:
-    """Drop finished programs and libraries that a fresh checkout always rebuilds."""
+def trim(release: Path) -> int | None:
+    """Drop finished programs and libraries that a fresh checkout always rebuilds.
+
+    Returns None when the ordinary build ran instead and left no state to save.
+    """
     if not (release / "incremental").is_dir():
-        raise FileNotFoundError("the build left no incremental state to save")
+        return None
     # Each incremental directory is named after the crate it belongs to.
     members = {path.name.rpartition("-")[0] for path in (release / "incremental").iterdir()}
     removed = 0
@@ -107,7 +113,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"period={period(datetime.now(timezone.utc))}")
         return 0
     if arguments.command == "trim":
-        print(f"Removed {trim(RELEASE)} rebuilt files from the saved state")
+        removed = trim(RELEASE)
+        if removed is None:
+            print("::warning::The fast build left no state, so none is saved.", file=sys.stderr)
+        else:
+            print(f"Removed {removed} rebuilt files from the saved state", file=sys.stderr)
+        print(f"saved={str(removed is not None).lower()}")
         return 0
     return build(Path.cwd(), os.environ, arguments.evaluators)
 

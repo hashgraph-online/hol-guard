@@ -72,7 +72,11 @@ def copy_missing(source: Path, destination: Path, names: Iterable[str]) -> None:
         if target.exists():
             continue
         target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        shutil.copy2(source / name, target)
+        # A copy cut short must never pass for a finished file, so it gets its
+        # name last. The dot keeps it out of `completed_files`.
+        partial = target.with_name(f".{target.name}.{os.getpid()}.part")
+        shutil.copy2(source / name, partial)
+        os.replace(partial, target)
 
 
 def prepared_packs(root: Path, key: object, packs: Path, prepare: Callable[[], dict[str, str]]) -> dict[str, str]:
