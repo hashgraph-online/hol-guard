@@ -448,6 +448,7 @@ def test_no_postdispatch_receipt_permits_legacy_fallback(tmp_path, monkeypatch, 
         request = request()
         assert request is not None
         on_dispatch()
+        (Path(request["home"]) / "guard.db").write_bytes(b"synthetic native destination")
         return {
             "schema": "guard-sqlite-store-fresh-init-result.v1",
             "request_id": request["request_id"],
@@ -458,4 +459,5 @@ def test_no_postdispatch_receipt_permits_legacy_fallback(tmp_path, monkeypatch, 
     monkeypatch.setattr(initializer, "runtime_answer", answer)
     with pytest.raises(RuntimeError, match="could not confirm"):
         initializer.initialize_fresh_schema(tmp_path, deadline=1.0)
-    assert not (tmp_path / "guard.db").exists()
+    assert (tmp_path / "guard.db").read_bytes() == b"synthetic native destination"
+    assert not list(tmp_path.glob("sqlite-recovery-*"))
