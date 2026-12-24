@@ -140,7 +140,7 @@ def test_workspace_composite_preserves_every_existing_step_and_shell():
         # Exact matrix recipe, after input substitution.
         # A real change to the test recipe must update this reviewed contract.
         assert hashlib.sha256(json.dumps(steps, sort_keys=True).encode()).hexdigest() == (
-            "f114898a845178900ef71ae82fd6cac4951bbf68a9e29c24803fe06a8638a742"
+            "e47451701d8a3fd1abf12ea5607d2d28b681fdca254eb427dec27240e75eec46"
         )
 
 

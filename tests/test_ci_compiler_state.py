@@ -1,0 +1,206 @@
+"""Pull requests reuse only compiler state that main's own warm workflow saved."""
+
+from __future__ import annotations
+
+import sys
+from collections.abc import Mapping
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+
+import pytest
+import yaml
+
+from scripts.ci import compiler_state, rust_test_state
+from scripts.ci.fast_native_runtime import Outcome
+from tests.support.ci_workflow import composite_action_steps, load_ci_workflow
+
+ROOT = Path(__file__).resolve().parents[1]
+WARM = ROOT / compiler_state.WARM_WORKFLOW
+REPOSITORY = 7
+ENVIRONMENT = {"RUNNER_OS": "Linux", "RUNNER_ARCH": "X64", "ImageOS": "ubuntu24"}
+NAME = compiler_state.artifact_name("evaluators", ENVIRONMENT)
+
+
+def _state(profile: Path) -> Path:
+    for name in compiler_state.STATE_DIRECTORIES:
+        (profile / name).mkdir(parents=True)
+    return profile
+
+
+def _artifact(run_id: int, hour: int = 1, *, name: str = NAME, expired: bool = False, **source: Any) -> dict[str, Any]:
+    origin = {"id": run_id, "head_branch": "main", "repository_id": REPOSITORY, "head_repository_id": REPOSITORY}
+    created = f"2026-12-23T{hour:02d}:00:00Z"
+    return {"name": name, "expired": expired, "created_at": created, "workflow_run": {**origin, **source}}
+
+
+def _api(artifacts: list[dict[str, Any]], **run: str) -> compiler_state.Api:
+    trusted = {"path": compiler_state.WARM_WORKFLOW, "event": "push", "head_branch": "main"}
+
+    def get(path: str) -> Mapping[str, Any]:
+        return {"artifacts": artifacts} if path.startswith("actions/artifacts?") else {**trusted, **run}
+
+    return get
+
+
+def test_the_newest_state_from_main_wins() -> None:
+    found = compiler_state.newest_state(NAME, REPOSITORY, _api([_artifact(1, 3), _artifact(2, 9), _artifact(3, 5)]))
+    assert found == (2, datetime(2026, 12, 23, 9, tzinfo=timezone.utc))
+
+
+@pytest.mark.parametrize(
+    "artifact",
+    [
+        _artifact(1, head_branch="feature"),
+        # A fork may also call its branch main.
+        _artifact(1, head_repository_id=8),
+        _artifact(1, repository_id=8),
+        _artifact(1, expired=True),
+        _artifact(1, name=f"{NAME}-other"),
+        {**_artifact(1), "workflow_run": None},
+    ],
+)
+def test_state_from_anywhere_else_is_ignored(artifact: dict[str, Any]) -> None:
+    assert compiler_state.newest_state(NAME, REPOSITORY, _api([artifact])) is None
+
+
+@pytest.mark.parametrize(
+    "run", [{"path": ".github/workflows/ci.yml"}, {"event": "pull_request"}, {"head_branch": "feature"}]
+)
+def test_state_from_another_kind_of_run_is_ignored(run: dict[str, str]) -> None:
+    assert compiler_state.newest_state(NAME, REPOSITORY, _api([_artifact(1)], **run)) is None
+
+
+@pytest.mark.parametrize(("age", "fresh"), [(1, "true"), (compiler_state.FRESH_HOURS + 1, "false")])
+def test_find_reports_the_run_and_whether_it_is_recent(monkeypatch, capsys, age: int, fresh: str) -> None:
+    created = datetime.now(timezone.utc) - timedelta(hours=age)
+    for key, value in {**ENVIRONMENT, "GITHUB_REPOSITORY_ID": "7"}.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setattr(compiler_state, "github_api", lambda _environment: None)
+    monkeypatch.setattr(compiler_state, "newest_state", lambda *_arguments: (42, created))
+    assert compiler_state.main(["find", "--family", "evaluators"]) == 0
+    assert capsys.readouterr().out == f"name={NAME}\nrun-id=42\nfresh={fresh}\n"
+
+
+def test_a_failed_lookup_means_building_from_nothing(monkeypatch, capsys) -> None:
+    for key, value in {**ENVIRONMENT, "GITHUB_REPOSITORY_ID": "7"}.items():
+        monkeypatch.setenv(key, value)
+
+    def unavailable(_path: str) -> Mapping[str, Any]:
+        raise OSError("offline")
+
+    monkeypatch.setattr(compiler_state, "github_api", lambda _environment: unavailable)
+    assert compiler_state.main(["find", "--family", "evaluators"]) == 0
+    assert capsys.readouterr().out == f"name={NAME}\n"
+
+
+def test_trim_keeps_dependencies_and_compiler_state(tmp_path: Path) -> None:
+    release = _state(tmp_path)
+    (release / "incremental" / "guard_command-1abc").mkdir()
+    (release / "incremental" / "hol_guard_runtime-2def").mkdir()
+    dropped = ("libguard_command-aa.rlib", "guard_command-aa.d", "hol_guard_runtime-bb.exe")
+    kept = ("libserde-cc.rlib", "libguard_command_extra-dd.rlib")
+    for name in (*dropped, *kept):
+        (release / "deps" / name).touch()
+    for name in ("guard-command-ee", "serde-ff"):
+        (release / ".fingerprint" / name).mkdir()
+    assert compiler_state.trim(release) == len(dropped) + 1
+    assert {path.name for path in (release / "deps").iterdir()} == set(kept)
+    assert [path.name for path in (release / ".fingerprint").iterdir()] == ["serde-ff"]
+    assert len(list((release / "incremental").iterdir())) == 2
+
+
+@pytest.mark.parametrize(("built", "has_state"), [("fast", True), ("ordinary", False), ("nothing", False)])
+def test_trim_reports_whether_there_is_state_to_save(tmp_path: Path, capsys, built: str, has_state: bool) -> None:
+    if built != "nothing":
+        _state(tmp_path)
+        if built == "fast":
+            (tmp_path / "incremental/guard-1").mkdir()
+    assert compiler_state.main(["trim", "--directory", str(tmp_path)]) == 0
+    assert capsys.readouterr().out == f"saved={str(has_state).lower()}\n"
+
+
+def test_only_a_push_to_main_can_save_state() -> None:
+    pack, upload = composite_action_steps("save-compiler-state")
+    assert pack["if"] == "github.event_name == 'push' && github.ref == 'refs/heads/main'"
+    assert upload["if"] == "steps.pack.outputs.saved == 'true'"
+    # Only main's warm workflow, and the action it calls, may name the saver.
+    users = {
+        path.relative_to(ROOT / ".github").as_posix()
+        for path in (ROOT / ".github").rglob("*.yml")
+        if "uses: ./.github/actions/save-compiler-state" in path.read_text(encoding="utf-8")
+    }
+    assert users == {"workflows/native-ci-cache-warm.yml", "actions/fast-native-runtime/action.yml"}
+    workflow = load_ci_workflow()
+    assert workflow["permissions"]["actions"] == "read"
+
+
+def test_the_warmer_compiles_the_tests_as_pull_requests_do() -> None:
+    warm = yaml.safe_load(WARM.read_text(encoding="utf-8"))["jobs"]
+    recipe = composite_action_steps("ci-job-rust-workspace")
+    job = warm["pull-request-rust-test-state"]
+    assert set(job["strategy"]["matrix"]["partition"]) == set(rust_test_state.PACKAGES)
+
+    def commands(steps: list[dict[str, Any]], text: str) -> list[str]:
+        run = next(step["run"] for step in steps if text in step.get("run", ""))
+        return [line.strip() for line in run.splitlines() if not line.strip().startswith("#")]
+
+    assert commands(job["steps"], "CARGO_PROFILE_TEST") == commands(recipe, "CARGO_PROFILE_TEST")
+    route = commands(job["steps"], "RUSTC_WORKSPACE_WRAPPER")
+    assert route[:3] == commands(recipe, "RUSTC_WORKSPACE_WRAPPER")[:3]
+    restore = next(step for step in recipe if step.get("uses") == "./.github/actions/restore-compiler-state")
+    condition = " ".join(restore["if"].split())
+    assert "github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release-please--')" in condition
+    save = next(step for step in job["steps"] if step.get("uses") == "./.github/actions/save-compiler-state")
+    assert restore["with"]["directory"] == save["with"]["directory"] == str(rust_test_state.DEBUG)
+
+    windows = warm["pull-request-windows-test-state"]
+    reader = next(
+        step
+        for step in composite_action_steps("ci-job-windows-native-tests")
+        if step.get("uses") == "./.github/actions/restore-compiler-state"
+    )
+    assert reader["if"].endswith("env.HOL_GUARD_CI_FAST_NATIVE == 'true'")
+    save = next(step for step in windows["steps"] if step.get("uses") == "./.github/actions/save-compiler-state")
+    assert reader["with"] == {key: value.replace("matrix.suite", "inputs.suite") for key, value in save["with"].items()}
+
+
+@pytest.mark.parametrize(
+    ("check", "partition"),
+    [("test-core", "core"), ("test-command-3", "command"), ("test-runtime-1", "runtime"), ("test-runtime", "runtime")],
+)
+def test_each_check_compiles_its_own_partition(check: str, partition: str) -> None:
+    assert rust_test_state.partition(check) == partition
+    assert set(rust_test_state.PACKAGES[partition]) <= set(rust_test_state.build_command(check))
+
+
+def test_an_unknown_check_is_refused() -> None:
+    with pytest.raises(ValueError, match="unsupported"):
+        rust_test_state.partition("clippy")
+
+
+@pytest.mark.parametrize(
+    ("outcome", "code", "incremental", "built", "kept"),
+    [
+        (Outcome(0), 0, "1", "true", True),
+        (Outcome(101, rejected=True), 101, None, None, True),
+        (Outcome(101), 0, "0", None, False),
+    ],
+)
+def test_later_steps_learn_how_the_tests_were_built(
+    tmp_path: Path, monkeypatch, outcome: Outcome, code: int, incremental: str | None, built: str | None, kept: bool
+) -> None:
+    profile = _state(tmp_path / rust_test_state.DEBUG)
+    monkeypatch.setattr(rust_test_state, "build_from_state", lambda *_arguments: outcome)
+    result, settings = rust_test_state.build("test-core", tmp_path, {})
+    assert result == code
+    assert settings.get("CARGO_INCREMENTAL") == incremental
+    assert settings.get("HOL_GUARD_CI_TESTS_BUILT") == built
+    assert (profile / "incremental").exists() is kept
+
+
+def test_the_ci_scripts_start_without_the_repository_on_the_path() -> None:
+    import subprocess
+
+    for script in ("compiler_state.py", "rust_test_state.py", "fast_native_runtime.py", "windows_native_tests.py"):
+        subprocess.run([sys.executable, str(ROOT / "scripts/ci" / script), "--help"], check=True, capture_output=True)
