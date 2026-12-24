@@ -87,6 +87,8 @@ Codex: 1 session
   Output                              16,800              16,800
   Model requests                          12                  12
   Chat summaries                           1                   1
+  After a summary, each request sent again what its chat went on with: about 32,000 tokens, at most 8% of all input.
+  That part holds the summary, the messages the app kept, your instruction files, and the skills and tools it loads. A new chat starts without the summary.
 
 Claude Code: no sessions in the last 7 days.
 
@@ -97,6 +99,8 @@ Each row comes from the app's own usage record, not from an estimate:
 
 - **Codex:** the `token_usage_record` entries in each session file under `~/.codex/sessions` (or `$CODEX_HOME/sessions`).
 - **Claude Code:** the usage on each reply in each session transcript under `~/.claude/projects` (or `$CLAUDE_CONFIG_DIR/projects`). A reply Claude Code writes twice is counted once.
+
+The two lines under a table show up once a chat was summed up. They count, for each request after a summary, the size of the first request that followed that summary, or the whole request when it is smaller. The records do not say what a request was made of, so the share is an upper limit. The app sends that part with every request until the next summary. When it is a large share, shorter instruction files, fewer skills and tools, or a new chat for a new job bring it down. Summing up earlier does not, because the chat still goes on with that part. Helper agents that Claude Code writes into the same transcript are left out.
 
 | Row | Meaning |
 |---|---|
