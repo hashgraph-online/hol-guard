@@ -1,29 +1,60 @@
 #!/usr/bin/env python3
-"""Run rustc, again if it deleted its own open incremental session.
+"""Run rustc and keep it from deleting its own open incremental session.
 
 After loading saved state, rustc removes sessions that nobody holds and that are
 older than ten seconds. On macOS its lock does not hold against itself, so a
-large crate on a slow machine can remove the session it has just opened. It then
-stops before it compiles anything. Cargo would fail the whole build for that, so
-Cargo calls rustc through this program, which repeats only the affected crate.
+large crate on a slow machine can remove the session it has just opened. Cargo
+would fail the whole build for that, minutes later.
+
+Before it removes a session, rustc opens the lock file of that session to write.
+So Cargo calls rustc through this program, which makes the file read-only as soon
+as rustc has it open. If a session is lost anyway, only that crate is repeated.
 """
 
 from __future__ import annotations
 
 import subprocess
 import sys
+import threading
 from collections.abc import Sequence
+from pathlib import Path
 
 LOST_SESSION = b"failed to create dependency graph"
 TRIES = 5
+INCREMENTAL = "incremental="
+READ_ONLY = 0o400
+LOOK_EVERY_SECONDS = 0.25
+
+
+def session_locks(command: Sequence[str]) -> set[Path]:
+    """List the session lock files of the crate that this command compiles."""
+    state = next((word.partition(INCREMENTAL)[2] for word in command if INCREMENTAL in word), "")
+    if not state or "--crate-name" not in command[:-1]:
+        return set()
+    crate = command[command.index("--crate-name") + 1]
+    return set(Path(state).glob(f"{crate}-*/s-*.lock"))
+
+
+def protect_new_sessions(command: Sequence[str], known: set[Path], ended: threading.Event) -> None:
+    """Make each lock file that appears read-only; rustc keeps the file it has open."""
+    while not ended.wait(LOOK_EVERY_SECONDS):
+        for lock in session_locks(command) - known:
+            known.add(lock)
+            try:
+                lock.chmod(READ_ONLY)
+            except FileNotFoundError:
+                continue
 
 
 def compile_once(command: Sequence[str]) -> tuple[int, list[bytes]]:
     """Run rustc and pass its messages on, but hold back a report of a lost session."""
     held: list[bytes] = []
+    ended = threading.Event()
+    guard = threading.Thread(target=protect_new_sessions, args=(command, session_locks(command), ended))
     # Cargo hands out its job slots through open files that rustc has to inherit.
     process = subprocess.Popen(command, stderr=subprocess.PIPE, close_fds=False)
     assert process.stderr is not None
+    guard.start()
     for line in process.stderr:
         if held or LOST_SESSION in line:
             held.append(line)
@@ -32,6 +63,8 @@ def compile_once(command: Sequence[str]) -> tuple[int, list[bytes]]:
         sys.stderr.buffer.write(line)
         sys.stderr.buffer.flush()
     code = process.wait()
+    ended.set()
+    guard.join()
     return (code if code >= 0 else 128 - code), held
 
 

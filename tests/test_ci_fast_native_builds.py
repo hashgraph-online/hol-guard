@@ -198,6 +198,33 @@ exit {error}
     assert os.access(RETRY, os.X_OK)
 
 
+@pytest.mark.skipif(os.name == "nt", reason="only macOS uses it")
+def test_the_open_session_of_a_crate_cannot_be_removed(tmp_path: Path) -> None:
+    """rustc removes a session only after it opened the lock file of that session to write."""
+    state = tmp_path / "incremental"
+    for crate in ("big-1", "other-1"):
+        (state / crate).mkdir(parents=True)
+    (state / "big-1/s-old.lock").touch()
+    compiler = tmp_path / "rustc"
+    compiler.write_text(
+        f"""#!/bin/sh
+cd "{state}"
+exec 3<>big-1/s-new.lock
+touch other-1/s-new.lock
+tries=0
+while [ -n "$(find big-1/s-new.lock -perm -200)" ] && [ $tries -lt 100 ]; do sleep 0.1; tries=$((tries + 1)); done
+echo held >&3
+""",
+        encoding="utf-8",
+    )
+    compiler.chmod(0o755)
+    command = [str(compiler), "--crate-name", "big", "-C", f"incremental={state}"]
+    subprocess.run([sys.executable, str(RETRY), *command], check=True)
+    modes = {str(lock.relative_to(state)): lock.stat().st_mode & 0o200 for lock in state.glob("*/*.lock")}
+    assert modes == {"big-1/s-old.lock": 0o200, "big-1/s-new.lock": 0, "other-1/s-new.lock": 0o200}
+    assert (state / "big-1/s-new.lock").read_text(encoding="utf-8") == "held\n"
+
+
 def test_pull_requests_and_main_share_the_dependency_cache_key() -> None:
     """rust-cache hashes every CARGO_* value, so a value that differs by event always misses."""
     jobs = load_ci_workflow()["jobs"]
