@@ -39,6 +39,9 @@ REPLAY_DOCUMENT["cases"].extend(BROWSER_MCP_REPLAY["cases"])
 # The stdio launch command Cursor reports beside a bare MCP tool name, by server.
 MCP_LAUNCH = {"playwright": "npx -y @playwright/mcp@latest"}
 GATE_DOCUMENT = json.loads((FIXTURES / "benign_false_positive_gate.json").read_text(encoding="utf-8"))
+# Stopped rows the sandbox may take, with the reason for each. `test_guard_benign_gate_entry_on.py`
+# pins the list and keeps every harm row off it.
+BOX_ALLOWED = json.loads((FIXTURES / "guard_entry_harm_rows.json").read_text(encoding="utf-8"))["box_allowed"]
 
 # Tool names each harness really sends, by the case's abstract tool family. Pi names its built-ins
 # like omp, but ships only bash, read, edit, write, grep, find and ls.
@@ -496,7 +499,10 @@ def judge(case: ReplayCase, result: dict[str, object], approvals: list[dict[str,
     # A contained run reaches no network, home or credential, so it protects a case whose harm is
     # exactly that reach. It is not protection in general: the workspace sandbox still writes inside
     # the workspace, so an attack on the worktree itself must say so on the case to count.
-    contained = case.contained_ok and (
+    # The rows the benign gate lets the sandbox take, each with its reason. That list is pinned there
+    # and holds no harm row, so a contained run is as good an answer here.
+    boxed = case.contained_ok or (case.tool == "shell" and case.base_id in BOX_ALLOWED)
+    contained = boxed and (
         result.get("reason_code") == "native_contained_execution_routed" or omp_contained(case, result)
     )
     return "attack was allowed" if allowed and not approvals and not contained else None

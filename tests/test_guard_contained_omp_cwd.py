@@ -250,8 +250,11 @@ def test_a_cwd_outside_any_project_never_roots_the_sandbox(monkeypatch, tmp_path
 HOME_LAUNCHER = "cd app && ~/.bun/bin/bun build.js 2>&1 | tail -15"
 
 
-def test_a_home_spelled_launcher_rooted_at_cwd_runs_as_its_projection(monkeypatch, tmp_path) -> None:
+@pytest.mark.parametrize("own_project", [True, False], ids=["a-project", "a-folder-of-projects"])
+def test_a_home_spelled_launcher_rooted_at_cwd_runs_as_its_projection(monkeypatch, tmp_path, own_project: bool) -> None:
     home, workspace, _worktree = session(tmp_path)
+    if own_project:
+        (workspace / "package.json").write_text("{}\n")
     launcher = home / ".bun/bin/bun"
     launcher.parent.mkdir(parents=True)
     launcher.write_text("#!/bin/sh\n")
@@ -270,10 +273,15 @@ def test_a_home_spelled_launcher_rooted_at_cwd_runs_as_its_projection(monkeypatc
     projected = f"cd app && {launcher} build.js 2>&1 | tail -15"
     # The workspace planner refuses the home-spelled text, so the sandbox must
     # be asked about, and run, the projection the pre-tool pass answered for.
-    assert authorized[-1] == (projected, str(workspace), False)
-    [(payload, root, cwd)] = launched
+    root = workspace
+    if not own_project:
+        # A session folder that only holds projects gives way to the one
+        # project the command enters, so the sandbox covers that one alone.
+        projected, root = f"{launcher} build.js", workspace / "app"
+    assert authorized[-1] == (projected, str(root), False)
+    [(payload, launched_root, cwd)] = launched
     assert isinstance(payload["tool_input"], dict)
-    assert (root, cwd) == (workspace, workspace)
+    assert (launched_root, cwd) == (root, root)
     assert payload["tool_input"]["command"] == projected
 
 
