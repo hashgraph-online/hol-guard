@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
-from typing import Any
 
 import pytest
 
@@ -16,6 +14,7 @@ from tests.workspace_fix_support import (
     KEYS,
     NOW,
     T0,
+    assert_current_verification_refusal,
     assess,
     digest,
     finding,
@@ -85,72 +84,7 @@ def test_native_verification_refusal_leaves_the_stored_proposal_unchanged(
         pytest.skip("requires the current native verification store")
     store, proposal_id = _applied(tmp_path)
     _verification_run(store, snapshot="after", findings=[])
-    run = assessments.latest_assessed_run(store, KEYS)
-    assert run is not None
-    run_id = run["run_id"]
-    # Seed synthetic historical stored inputs, not a new assessment scanner
-    # result. Everything stays under the existing storage and wire limits.
-    with store._connect() as connection:
-        if cause == "comparison-budget":
-            old_ids = [f"old-{index:04d}-" + "x" * 24 for index in range(400)]
-            new_ids = [f"new-{index:04d}-" + "x" * 24 for index in range(60)]
-            findings = [
-                finding(finding_id=f"{index:032x}", package_version="1.2.9", advisory_ids=new_ids, rule_ids=[])
-                for index in range(60)
-            ]
-            # 400*60*60 ID comparisons over 33-byte strings exceed the native
-            # work cap, but the stored JSON columns are below their byte limits.
-            connection.execute(
-                "update workspace_fix_proposals set advisory_ids_json = ? where proposal_id = ?",
-                (json.dumps(old_ids), proposal_id),
-            )
-            connection.execute(
-                "update workspace_assessment_runs set findings_json = ? where run_id = ?",
-                (json.dumps(findings), run_id),
-            )
-        else:
-            # The old Python full-row decoder rejected a fractional generation;
-            # current refusal leaves the proposal unsettled and readable.
-            connection.execute(
-                "update workspace_assessment_runs set dirty_generation = 0.5 where run_id = ?", (run_id,)
-            )
-    args = {"codebase_key": KEYS.codebase_key, "worktree_key": KEYS.worktree_key}
-    before = store._native_store_call("get_workspace_fix_proposal", {"proposal_id": proposal_id})
-    assert before["state"] == "applied" and before["verification_run_id"] is None
-    assert store._native_store_call("workspace_fix_verification_pending", args) is True
-    assert store._native_store_call("verify_workspace_fix_proposals", {**args, "now_ms": NOW + 99_000}) is False
-
-    real_call = store._native_store_call
-    calls: list[str] = []
-
-    def call(method: str, arguments: dict[str, object], **kwargs: Any) -> Any:
-        calls.append(method)
-        return real_call(method, arguments, **kwargs)
-
-    def refuse_legacy(*_args: object, **_kwargs: object) -> bool:
-        raise AssertionError("native verification refusal must not replay the older verifier")
-
-    monkeypatch.setattr(store, "_native_store_call", call)
-    monkeypatch.setattr(fixes, "_settle_against_newest", refuse_legacy)
-    [listed] = fixes.list_proposals(store, KEYS, now_ms=NOW + 99_000)
-    assert listed["state"] == "applied"
-    assert listed["verification_run_id"] is None and listed["verified_at_ms"] is None
-    assert calls == [
-        "workspace_fix_verification_pending",
-        "verify_workspace_fix_proposals",
-        "list_workspace_fix_proposals",
-    ]
-    assert real_call("get_workspace_fix_proposal", {"proposal_id": proposal_id}) == before
-
-    # Restoring the valid, small input permits a real current settlement.
-    with store._connect() as connection:
-        connection.execute(
-            "update workspace_assessment_runs set findings_json = '[]', dirty_generation = ? where run_id = ?",
-            (run["dirty_generation"], run_id),
-        )
-    assert real_call("verify_workspace_fix_proposals", {**args, "now_ms": NOW + 99_000}) is True
-    after = real_call("get_workspace_fix_proposal", {"proposal_id": proposal_id})
-    assert after["state"] == "verified_fixed" and after["verification_run_id"] == run_id
+    assert_current_verification_refusal(store, proposal_id, cause=cause, now_ms=NOW + 99_000, monkeypatch=monkeypatch)
 
 
 def test_a_run_that_finishes_during_verification_decides_instead(

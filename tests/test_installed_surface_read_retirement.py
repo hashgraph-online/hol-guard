@@ -13,8 +13,9 @@ from contextlib import closing
 from pathlib import Path
 from zipfile import ZipFile
 
-import codex_plugin_scanner
 import pytest
+
+import codex_plugin_scanner
 from ci.native_daemon_harness import NativeGuardDaemon
 from codex_plugin_scanner.guard.local_dashboard_session import build_local_dashboard_session_token
 from codex_plugin_scanner.guard.native_runtime import _manifest_for_bundled_identity, native_runtime_status
@@ -136,7 +137,15 @@ def test_installed_workspace_fix_verification_uses_current_transaction_or_pinned
 
     from codex_plugin_scanner.guard import native_runner_authority as runner
     from codex_plugin_scanner.guard import workspace_assessment_fix_proposals as fixes
-    from tests.workspace_fix_support import FINDING_ID, KEYS, T0, assess, finding, seeded_store
+    from tests.workspace_fix_support import (
+        KEYS,
+        T0,
+        assert_current_verification_refusal,
+        assess,
+        finding,
+        seed_applied_verification_proposal,
+        seeded_store,
+    )
 
     kind = os.environ["HOL_GUARD_SURFACE_RUNTIME_KIND"]
     selected = _selected_identity(kind)
@@ -155,47 +164,7 @@ def test_installed_workspace_fix_verification_uses_current_transaction_or_pinned
     root.mkdir()
     store = seeded_store(tmp_path, root)
     source_run = assess(store, snapshot="before", at=T0 + 100, findings=[finding()])
-    # Seed an already applied proposal through the real prior/current store
-    # methods. This fixture isolates verification from platform-specific
-    # file replacement; the prepare/apply integration tests retain that check.
-    run = store._native_store_call(
-        "latest_workspace_assessment_run",
-        {"codebase_key": KEYS.codebase_key, "worktree_key": KEYS.worktree_key},
-    )
-    assert run["run_id"] == source_run
-    [proposal] = fixes._store_prepared(
-        store,
-        KEYS,
-        FINDING_ID,
-        run,
-        [
-            {
-                "manifest_path": "package.json",
-                "base_sha256": "b" * 64,
-                "new_sha256": "n" * 64,
-                "diff": "synthetic diff",
-                "edits": [
-                    {
-                        "section": "dependencies",
-                        "start": 1,
-                        "end": 2,
-                        "from_spec": "1.2.0",
-                        "to_spec": "1.2.9",
-                    }
-                ],
-            }
-        ],
-        {
-            "ecosystem": "npm",
-            "package_name": "minimist",
-            "fix_version": "1.2.9",
-            "advisory_ids": ["GHSA-demo-0001"],
-            "rule_ids": ["known-malicious"],
-        },
-        now_ms=T0 + 200,
-    )
-    proposal_id = str(proposal["proposal_id"])
-    fixes._set_state(store, proposal_id, "applied", now_ms=T0 + 300, applied=True)
+    proposal_id = seed_applied_verification_proposal(store, source_run)
 
     store_calls: list[str] = []
     authority_calls: list[str] = []
@@ -256,6 +225,20 @@ def test_installed_workspace_fix_verification_uses_current_transaction_or_pinned
         assert store_calls == ["workspace_fix_verification_pending", "latest_workspace_assessment_run"]
     else:
         assert store_calls == ["latest_workspace_assessment_run", "list_workspace_fix_proposals_to_verify"]
+    if kind == "current":
+        # Use the installed current feature, without a skip or a legacy
+        # path. Two separate stores leave the original parity test untouched.
+        for cause in ("comparison-budget", "malformed-run"):
+            fixture = tmp_path / cause
+            fixture_root = fixture / "worktree"
+            fixture_root.mkdir(parents=True)
+            refused_store = seeded_store(fixture, fixture_root)
+            before = assess(refused_store, snapshot="before", at=T0 + 100, findings=[finding()])
+            refused_id = seed_applied_verification_proposal(refused_store, before)
+            assess(refused_store, snapshot="after", at=T0 + 400, findings=[])
+            assert_current_verification_refusal(
+                refused_store, refused_id, cause=cause, now_ms=T0 + 500, monkeypatch=monkeypatch
+            )
     assert _selected_identity(kind) == selected
 
 

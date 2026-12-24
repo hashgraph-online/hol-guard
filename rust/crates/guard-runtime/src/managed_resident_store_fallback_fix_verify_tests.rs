@@ -56,7 +56,10 @@ fn only_a_bound_unknown_write_refusal_allows_the_old_verifier() {
     current_refusal["status"] = json!("ok");
     current_refusal["code"] = json!("ok");
     current_refusal["payload"] = json!(false);
-    assert_eq!(reply_value(&payload, &current_refusal, soon()), current_refusal);
+    assert_eq!(
+        reply_value(&payload, &current_refusal, soon()),
+        current_refusal
+    );
 
     let mut explicit_null = response.clone();
     explicit_null["outbox_generation"] = Value::Null;
