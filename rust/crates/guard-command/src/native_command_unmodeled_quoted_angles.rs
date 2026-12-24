@@ -8,6 +8,69 @@
 //! substitution was read as the word it prints, and blocked outright with no
 //! approval left to give, while the same message typed out reached review.
 
+/// The text with each Git conflict marker of seven `<` written as `+`.
+///
+/// No shell grammar takes seven `<` in a row: outside quotes they are a
+/// syntax error, so where the command runs at all they are literal text, in
+/// `grep -c '<<<<<<<' "$f"` the text to look for. Left in place they read as a
+/// heredoc nobody could close, which blocked the search beside any lookup.
+/// `+` can neither start an assignment nor name a heredoc delimiter.
+///
+/// Only a quoted word of `grep`, `rg` or `git grep` is rewritten: anywhere
+/// else the marker may be part of a script's name or of a heredoc's body, and
+/// the readers further on must see those as they stand.
+pub(super) fn with_plain_conflict_markers(text: &str) -> String {
+    if !text.contains(MARKER) || text.replace(MARKER, "").contains("<<") {
+        return text.to_owned();
+    }
+    let mut out = String::with_capacity(text.len());
+    let (mut single, mut double, mut start, mut index) = (false, false, 0, 0);
+    let mut outer = Vec::new();
+    while let Some(character) = text[index..].chars().next() {
+        let quoted = single || double;
+        if quoted && text[index..].starts_with(MARKER) && searches(&text[start..index]) {
+            out.push_str("+++++++");
+            index += MARKER.len();
+            continue;
+        }
+        let mut next = index + character.len_utf8();
+        match character {
+            '\'' if !double => single = !single,
+            _ if single => {}
+            '\\' => next += text[next..].chars().next().map_or(0, char::len_utf8),
+            '"' => double = !double,
+            '(' if !double || text[..index].ends_with('$') => {
+                outer.push((double, start));
+                (double, start) = (false, next);
+            }
+            _ if double => {}
+            ')' => (double, start) = outer.pop().unwrap_or((false, next)),
+            ';' | '&' | '|' | '\n' => start = next,
+            // The quotes of a comment open nothing.
+            '#' if text[..index].ends_with(char::is_whitespace) => {
+                next = text[index..].find('\n').map_or(text.len(), |at| index + at);
+            }
+            _ => {}
+        }
+        out.push_str(&text[index..next]);
+        index = next;
+    }
+    out
+}
+
+const MARKER: &str = "<<<<<<<";
+
+/// Whether the command that starts with `before` searches for its operand.
+fn searches(before: &str) -> bool {
+    let command = super::compound::past_reserved_words(before).unwrap_or(before);
+    let mut words = command.split_whitespace();
+    match words.next() {
+        Some("grep" | "egrep" | "fgrep" | "rg") => true,
+        Some("git") => words.next() == Some("grep"),
+        _ => false,
+    }
+}
+
 /// The text with every `<` and `>` inside a double-quoted span written as
 /// `_`, or `None` when the quoting cannot be followed exactly: an
 /// unterminated quote, a substitution or backtick still in the text, whose
@@ -72,7 +135,33 @@ pub(super) fn plain_after_heredocs(shell: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::with_quoted_angles_inert;
+    use super::{with_plain_conflict_markers, with_quoted_angles_inert};
+
+    #[test]
+    fn only_a_searched_marker_is_rewritten() {
+        for (text, expected) in [
+            ("grep -c '<<<<<<<' a", "grep -c '+++++++' a"),
+            (
+                "n=\"$(git grep -E '^(<<<<<<<|=======)' é)\"; ls",
+                "n=\"$(git grep -E '^(+++++++|=======)' é)\"; ls",
+            ),
+            (
+                "ls # it's\nif grep -q \"<<<<<<<\" a; then ls; fi",
+                "ls # it's\nif grep -q \"+++++++\" a; then ls; fi",
+            ),
+        ] {
+            assert_eq!(with_plain_conflict_markers(text), expected, "{text}");
+        }
+        for text in [
+            "bash '<<<<<<<'",
+            "grep a b; python3 'x<<<<<<<.py'",
+            "bash \"$(grep a b)<<<<<<<\"",
+            "grep <<<<<<< a",
+            "bash <<'E'\ngrep '<<<<<<<' a\nE",
+        ] {
+            assert_eq!(with_plain_conflict_markers(text), text);
+        }
+    }
 
     #[test]
     fn only_double_quoted_angles_become_inert() {
