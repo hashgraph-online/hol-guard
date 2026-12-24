@@ -17,23 +17,20 @@ from __future__ import annotations
 
 import argparse
 import os
-import shutil
 import subprocess
 import sys
 from collections.abc import Mapping, Sequence
-from datetime import datetime, timezone
 from pathlib import Path
+from typing import IO, NamedTuple
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from scripts.ci.compiler_state import remove_state
 
 LARGE_CRATES = ("guard-command", "hol-guard-runtime")
-SAVE_INTERVAL_HOURS = 6
 MANIFEST = "rust/Cargo.toml"
 RELEASE = Path("rust/target/release")
-STATE_DIRECTORIES = (".fingerprint", "build", "deps", "incremental")
-
-
-def period(now: datetime) -> str:
-    """Name the six-hour window that shares one saved state."""
-    return f"{now:%Y%m%d}-{now.hour // SAVE_INTERVAL_HOURS}"
+LOST_SESSION = "failed to create dependency graph"
 
 
 def build_command(evaluators: bool = False) -> list[str]:
@@ -54,74 +51,75 @@ def build_environment(base: Mapping[str, str]) -> dict[str, str]:
     return environment
 
 
-def remove_state(release: Path) -> None:
-    for name in STATE_DIRECTORIES:
-        shutil.rmtree(release / name, ignore_errors=True)
+class Outcome(NamedTuple):
+    """How one Cargo run ended."""
+
+    code: int
+    # The source itself does not compile, so no other settings will help.
+    rejected: bool = False
+    # The compiler deleted its own open session, which leaves saved state intact.
+    lost_session: bool = False
 
 
-def run(command: Sequence[str], root: Path, environment: Mapping[str, str]) -> tuple[int, bool]:
-    """Run Cargo, show its output, and say whether the source itself was rejected."""
+def run(command: Sequence[str], root: Path, environment: Mapping[str, str], stdout: IO[str] | None = None) -> Outcome:
+    """Run Cargo, show its errors, and say why it failed."""
     process = subprocess.Popen(
-        command, cwd=root, env=environment, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace"
+        command,
+        cwd=root,
+        env=environment,
+        stdout=stdout,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
     )
     assert process.stderr is not None
-    rejected = plain_error = False
+    rejected = plain_error = lost_session = False
     for line in process.stderr:
         sys.stderr.write(line)
         # Syntax and lint errors have no code, but unlike a linker or compiler
         # failure they point at a source line right after the message.
         rejected = rejected or line.startswith("error[E") or (plain_error and line.lstrip().startswith("--> "))
         plain_error = line.startswith("error:") and "internal compiler error" not in line
-    return process.wait(), rejected
+        lost_session = lost_session or LOST_SESSION in line
+    return Outcome(process.wait(), rejected, lost_session)
+
+
+def build_from_state(
+    command: Sequence[str], root: Path, environment: Mapping[str, str], stdout: IO[str] | None = None
+) -> Outcome:
+    """Run one incremental build, once more if the compiler lost its open session.
+
+    A compiler that takes a while to load a large state can mistake its own new
+    session for an abandoned one. The saved state is untouched, and the second
+    try loads it from memory.
+    """
+    outcome = run(command, root, environment, stdout)
+    if outcome.code == 0 or outcome.rejected or not outcome.lost_session:
+        return outcome
+    print("::warning::The compiler lost its incremental session; trying once more.", flush=True)
+    if stdout is not None:
+        stdout.seek(0)
+        stdout.truncate()
+    return run(command, root, environment, stdout)
 
 
 def build(root: Path, environment: Mapping[str, str], evaluators: bool = False) -> int:
     """Build with the fast settings, or with the compiler's stable ones if those fail."""
     command = build_command(evaluators)
-    code, rejected = run(command, root, build_environment(environment))
-    if code == 0 or rejected:
-        return code
+    outcome = build_from_state(command, root, build_environment(environment))
+    if outcome.code == 0 or outcome.rejected:
+        return outcome.code
     print("::warning::The fast build failed; building again without saved state.", flush=True)
     remove_state(root / RELEASE)
-    return run(command, root, environment)[0]
-
-
-def trim(release: Path) -> int | None:
-    """Drop finished programs and libraries that a fresh checkout always rebuilds.
-
-    Returns None when the ordinary build ran instead and left no state to save.
-    """
-    incremental = release / "incremental"
-    # Cargo creates the directory for an ordinary build too, but leaves it empty.
-    if not incremental.is_dir() or not any(incremental.iterdir()):
-        return None
-    # Each incremental directory is named after the crate it belongs to.
-    members = {path.name.rpartition("-")[0] for path in (release / "incremental").iterdir()}
-    removed = 0
-    for path in (release / "deps").iterdir():
-        name = path.name.split(".", 1)[0].rpartition("-")[0]
-        if path.is_file() and (name in members or name.removeprefix("lib") in members):
-            path.unlink()
-            removed += 1
-    return removed
+    return run(command, root, environment).code
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("build", "period", "trim"))
+    parser.add_argument("command", choices=("build",))
     parser.add_argument("--evaluators", action="store_true", help="build both optimized Linux evaluators")
     arguments = parser.parse_args(argv)
-    if arguments.command == "period":
-        print(f"period={period(datetime.now(timezone.utc))}")
-        return 0
-    if arguments.command == "trim":
-        removed = trim(RELEASE)
-        if removed is None:
-            print("::warning::The fast build left no state, so none is saved.", file=sys.stderr)
-        else:
-            print(f"Removed {removed} rebuilt files from the saved state", file=sys.stderr)
-        print(f"saved={str(removed is not None).lower()}")
-        return 0
     return build(Path.cwd(), os.environ, arguments.evaluators)
 
 

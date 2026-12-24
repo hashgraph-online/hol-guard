@@ -4,27 +4,25 @@ from __future__ import annotations
 
 import os
 import sys
-from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
 
 from scripts.ci import fast_native_runtime as fast
-from scripts.ci.prune_superseded_caches import cache_family
-from tests.support.ci_workflow import composite_action_steps
+from scripts.ci.compiler_state import STATE_DIRECTORIES
 
 
 def _state(root: Path) -> Path:
     release = root / fast.RELEASE
-    for name in fast.STATE_DIRECTORIES:
+    for name in STATE_DIRECTORIES:
         (release / name).mkdir(parents=True)
     return release
 
 
-def _record(monkeypatch: pytest.MonkeyPatch, results: list[tuple[int, bool]]) -> list[tuple[list[str], dict[str, str]]]:
+def _record(monkeypatch: pytest.MonkeyPatch, results: list[fast.Outcome]) -> list[tuple[list[str], dict[str, str]]]:
     calls: list[tuple[list[str], dict[str, str]]] = []
 
-    def run(command: list[str], _root: Path, environment: dict[str, str]) -> tuple[int, bool]:
+    def run(command: list[str], _root: Path, environment: dict[str, str], _stdout: object = None) -> fast.Outcome:
         calls.append((command, dict(environment)))
         return results[len(calls) - 1]
 
@@ -56,19 +54,19 @@ def test_a_failed_fast_build_starts_over_without_the_saved_state(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     release = _state(tmp_path)
-    calls = _record(monkeypatch, [(101, False), (0, False)])
+    calls = _record(monkeypatch, [fast.Outcome(101), fast.Outcome(0)])
     assert fast.build(tmp_path, {"PATH": "/bin"}) == 0
     assert [environment.get("CARGO_INCREMENTAL") for _, environment in calls] == ["1", None]
-    assert not any((release / name).exists() for name in fast.STATE_DIRECTORIES)
+    assert not any((release / name).exists() for name in STATE_DIRECTORIES)
 
 
-@pytest.mark.parametrize("result", [(0, False), (101, True)])
+@pytest.mark.parametrize("result", [fast.Outcome(0), fast.Outcome(101, rejected=True)])
 def test_success_and_rejected_source_are_final(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, result: tuple[int, bool]
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, result: fast.Outcome
 ) -> None:
     release = _state(tmp_path)
     calls = _record(monkeypatch, [result])
-    assert fast.build(tmp_path, {}) == result[0]
+    assert fast.build(tmp_path, {}) == result.code
     assert len(calls) == 1
     assert (release / "deps").is_dir()
 
@@ -86,49 +84,43 @@ def test_success_and_rejected_source_are_final(
 )
 def test_run_recognizes_a_source_error(tmp_path: Path, stderr: str, rejected: bool) -> None:
     script = f"import sys; sys.stderr.write({stderr + chr(10)!r}); sys.exit(101)"
-    assert fast.run([sys.executable, "-c", script], tmp_path, os.environ) == (101, rejected)
+    assert fast.run([sys.executable, "-c", script], tmp_path, os.environ) == fast.Outcome(101, rejected)
 
 
-def test_trim_keeps_dependencies_and_compiler_state(tmp_path: Path) -> None:
-    release = _state(tmp_path)
-    (release / "incremental" / "guard_command-1abc").mkdir()
-    (release / "incremental" / "hol_guard_runtime-2def").mkdir()
-    dropped = ("libguard_command-aa.rlib", "guard_command-aa.d", "hol_guard_runtime-bb.exe")
-    kept = ("libserde-cc.rlib", "libguard_command_extra-dd.rlib")
-    for name in (*dropped, *kept):
-        (release / "deps" / name).touch()
-    assert fast.trim(release) == len(dropped)
-    assert {path.name for path in (release / "deps").iterdir()} == set(kept)
-    assert len(list((release / "incremental").iterdir())) == 2
+LOST = "error: failed to create dependency graph at `x/dep-graph.part.bin`: No such file or directory (os error 2)"
 
 
-@pytest.mark.parametrize(("built", "has_state"), [("fast", True), ("ordinary", False), ("nothing", False)])
-def test_trim_reports_whether_there_is_state_to_save(
-    tmp_path: Path, monkeypatch, capsys, built: str, has_state: bool
+def test_a_lost_compiler_session_keeps_the_state_for_one_more_try(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    if built != "nothing":
-        release = _state(tmp_path)
-        if built == "fast":
-            (release / "incremental/guard-1").mkdir()
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(sys, "argv", ["fast_native_runtime.py", "trim"])
-    assert fast.main() == 0
-    assert capsys.readouterr().out == f"saved={str(has_state).lower()}\n"
+    script = f"import sys; sys.stderr.write({LOST + chr(10)!r}); sys.exit(101)"
+    lost = fast.run([sys.executable, "-c", script], tmp_path, os.environ)
+    assert lost == fast.Outcome(101, lost_session=True)
+    release = _state(tmp_path)
+    calls = _record(monkeypatch, [lost, fast.Outcome(0)])
+    assert fast.build(tmp_path, {}) == 0
+    assert [environment.get("CARGO_INCREMENTAL") for _, environment in calls] == ["1", "1"]
+    assert (release / "incremental").is_dir()
 
 
-def test_saved_states_share_a_window_and_older_ones_are_pruned() -> None:
-    def key(hour: int) -> str:
-        window = fast.period(datetime(2026, 12, 23, hour, tzinfo=timezone.utc))
-        return f"fast-native-runtime-v1-Windows-X64-win25-{'a' * 64}-{window}"
+def test_a_second_lost_session_ends_in_the_ordinary_build(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    release = _state(tmp_path)
+    lost = fast.Outcome(101, lost_session=True)
+    calls = _record(monkeypatch, [lost, lost, fast.Outcome(0)])
+    assert fast.build(tmp_path, {}) == 0
+    assert [environment.get("CARGO_INCREMENTAL") for _, environment in calls] == ["1", "1", None]
+    assert not (release / "incremental").exists()
 
-    assert key(6) == key(11) != key(12)
-    assert cache_family(key(6)) == cache_family(key(23)) == "fast-native-runtime-v1-Windows-X64-win25"
-    steps = composite_action_steps("fast-native-runtime")
-    restore = next(step for step in steps if step.get("id") == "state")
-    save = next(step for step in steps if step.get("uses", "").startswith("actions/cache/save@"))
-    assert restore["with"]["key"].startswith(
-        "fast-native-${{ inputs.evaluators == 'true' && 'evaluators' || 'runtime' }}-v1-${{ runner.os }}-"
-    )
-    assert cache_family(key(6).replace("runtime", "evaluators")) == "fast-native-evaluators-v1-Windows-X64-win25"
-    assert save["with"]["path"] == restore["with"]["path"]
-    assert save["with"]["key"] == "${{ steps.state.outputs.cache-primary-key }}"
+
+def test_a_retry_replaces_the_messages_of_the_first_try(tmp_path: Path) -> None:
+    script = f"""import pathlib, sys
+first = not pathlib.Path("tried").exists()
+pathlib.Path("tried").touch()
+print("first try, longer" if first else "second")
+if first:
+    sys.exit({LOST!r})
+"""
+    with (tmp_path / "messages").open("w+", encoding="utf-8") as messages:
+        outcome = fast.build_from_state([sys.executable, "-c", script], tmp_path, os.environ, messages)
+        messages.seek(0)
+        assert (outcome.code, messages.read().strip()) == (0, "second")
