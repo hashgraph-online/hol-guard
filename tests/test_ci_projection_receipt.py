@@ -49,6 +49,18 @@ def test_exact_state_is_reused_and_orphan_descriptors_are_removed(checkout) -> N
     assert not marker.exists()
 
 
+def test_the_restore_command_reports_whether_the_checkout_matches(checkout, monkeypatch, capsys) -> None:
+    root, compiler = checkout
+    monkeypatch.setattr(receipts, "ROOT", root)
+    _write(root / ORPHAN, "{}\n")
+    assert receipts.main(["--compiler", str(compiler), "--restore"]) == 0
+    assert not (root / ORPHAN).exists()
+    # The plan job runs the complete preparation after this exit code.
+    _write(root / "docs/guard/extensions/projection.json", "changed\n")
+    assert receipts.main(["--compiler", str(compiler), "--restore"]) == 1
+    assert "does not match" in capsys.readouterr().out
+
+
 def _change_projection(root: Path, compiler: Path) -> None:
     _write(root / "docs/guard/extensions/projection.json", "changed\n")
 

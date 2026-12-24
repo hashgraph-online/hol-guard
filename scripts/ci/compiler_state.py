@@ -1,0 +1,140 @@
+"""Keep main's compiler state as workflow artifacts and find it for pull requests.
+
+The compiler can reuse the work of an earlier build when it still has that
+build's incremental state. Main's warm workflow saves the state, and ordinary
+pull requests start from it. Artifacts hold it because the shared cache is too
+small for state this large. Anyone's pull request can upload an artifact with
+the same name, so a state counts only when main's own warm workflow made it.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+from collections.abc import Callable, Mapping, Sequence
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+
+WARM_WORKFLOW = ".github/workflows/native-ci-cache-warm.yml"
+STATE_DIRECTORIES = (".fingerprint", "build", "deps", "incremental")
+FRESH_HOURS = 3
+Api = Callable[[str], Mapping[str, Any]]
+
+
+def artifact_name(family: str, environment: Mapping[str, str]) -> str:
+    """Name one build's state for the runner it was made on."""
+    system, architecture, image = (environment[key] for key in ("RUNNER_OS", "RUNNER_ARCH", "ImageOS"))
+    return f"compiler-state-{family}-{system}-{architecture}-{image}"
+
+
+def github_api(environment: Mapping[str, str]) -> Api:
+    root = f"{environment.get('GITHUB_API_URL', 'https://api.github.com')}/repos/{environment['GITHUB_REPOSITORY']}"
+
+    def get(path: str) -> Mapping[str, Any]:
+        request = urllib.request.Request(
+            f"{root}/{path}",
+            headers={
+                "Accept": "application/vnd.github+json",
+                "Authorization": f"Bearer {environment['GITHUB_TOKEN']}",
+            },
+        )
+        with urllib.request.urlopen(request, timeout=20) as response:
+            return json.load(response)
+
+    return get
+
+
+def newest_state(name: str, repository_id: int, api: Api) -> tuple[int, datetime] | None:
+    """Return the run and time of the newest state that main's warm workflow saved."""
+    listed = api(f"actions/artifacts?per_page=100&name={urllib.parse.quote(name, safe='')}")
+    candidates = []
+    for artifact in listed["artifacts"]:
+        source = artifact.get("workflow_run") or {}
+        if (
+            artifact["name"] == name
+            and not artifact["expired"]
+            and source.get("head_branch") == "main"
+            and source.get("repository_id") == repository_id
+            and source.get("head_repository_id") == repository_id
+        ):
+            candidates.append((datetime.fromisoformat(artifact["created_at"].replace("Z", "+00:00")), source["id"]))
+    for created, run_id in sorted(candidates, reverse=True)[:3]:
+        run = api(f"actions/runs/{run_id}")
+        if run["path"].partition("@")[0] == WARM_WORKFLOW and run["event"] == "push" and run["head_branch"] == "main":
+            return run_id, created
+    return None
+
+
+def remove_state(profile: Path) -> None:
+    for name in STATE_DIRECTORIES:
+        shutil.rmtree(profile / name, ignore_errors=True)
+
+
+def trim(profile: Path) -> int | None:
+    """Drop everything Cargo recorded about this repository's own crates.
+
+    Only their incremental state stays, and the compiler checks each piece of it
+    against the current source. Without records Cargo has to rebuild every crate
+    of this repository, so a state can never stand in for changed source.
+
+    Returns None when there is no incremental state worth saving.
+    """
+    incremental = profile / "incremental"
+    # Cargo creates the directory for an ordinary build too, but leaves it empty.
+    if not incremental.is_dir() or not any(incremental.iterdir()):
+        return None
+    # Each incremental directory is named after the crate it belongs to.
+    members = {path.name.rpartition("-")[0] for path in incremental.iterdir()}
+    removed = 0
+    for path in (profile / "deps").iterdir():
+        name = path.name.split(".", 1)[0].rpartition("-")[0]
+        if path.is_file() and (name in members or name.removeprefix("lib") in members):
+            path.unlink()
+            removed += 1
+    for parent in (profile / ".fingerprint", profile / "build"):
+        for path in parent.iterdir():
+            if path.name.rpartition("-")[0].replace("-", "_") in members:
+                shutil.rmtree(path)
+                removed += 1
+    return removed
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    find = commands.add_parser("find", help="print the run that saved the newest state, if any")
+    find.add_argument("--family", required=True)
+    drop = commands.add_parser("trim", help="prepare a finished build's state for saving")
+    drop.add_argument("--directory", type=Path, required=True)
+    arguments = parser.parse_args(argv)
+    if arguments.command == "trim":
+        removed = trim(arguments.directory)
+        print(f"saved={str(removed is not None).lower()}")
+        if removed is None:
+            # Pull requests would keep using an older state with nobody noticing.
+            print("::error::The build left no compiler state to save.", file=sys.stderr)
+            return 1
+        return 0
+    name = artifact_name(arguments.family, os.environ)
+    print(f"name={name}")
+    try:
+        found = newest_state(name, int(os.environ["GITHUB_REPOSITORY_ID"]), github_api(os.environ))
+    except (OSError, urllib.error.URLError, KeyError, TypeError, ValueError) as error:
+        print(f"::warning::Looking up compiler state failed ({type(error).__name__}).", file=sys.stderr)
+        found = None
+    if found is not None:
+        run_id, created = found
+        fresh = datetime.now(timezone.utc) - created < timedelta(hours=FRESH_HOURS)
+        print(f"run-id={run_id}\nfresh={str(fresh).lower()}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

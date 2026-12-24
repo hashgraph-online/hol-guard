@@ -28,7 +28,9 @@ from tests.benign_fp_gate_browser import (
     start_page,
     unwired_state,
 )
-from tests.benign_fp_gate_mcp import McpCase, mcp_cases, mcp_failure, server_command
+from tests.benign_fp_gate_mcp import McpCase, mcp_cases
+from tests.benign_fp_gate_mcp_outcome import mcp_failure
+from tests.benign_fp_gate_mcp_servers import server_command
 
 _DOCUMENT = json.loads((Path(__file__).parent / "fixtures" / "benign_false_positive_gate.json").read_text())
 

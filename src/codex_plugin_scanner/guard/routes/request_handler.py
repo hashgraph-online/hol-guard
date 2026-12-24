@@ -21,7 +21,6 @@ from ..runtime.surface_server import GuardSurfaceRuntime
 from ..runtime_health.diagnostics import DaemonDiagnostics
 from ..store import GuardStore
 
-_LOCAL_DASHBOARD_SESSION_REFRESH_GRACE_SECONDS = 7 * 24 * 60 * 60
 _DEFAULT_HEADLESS_CLOUD_SYNC_INTERVAL_SECONDS = 30.0
 _PLUGIN_TELEMETRY_FIRST_CHECK_SECONDS = 300.0
 _PLUGIN_TELEMETRY_CHECK_INTERVAL_SECONDS = 6 * 60 * 60.0

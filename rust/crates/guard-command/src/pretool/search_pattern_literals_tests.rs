@@ -26,6 +26,29 @@ fn each_alternative_keeps_the_runs_every_match_holds() {
         ("a[|]b", "a.*b"),
         ("a[]|]b", "a.*b"),
         ("TODO: .*", "TODO: "),
+        // A call or a block: the escaped bracket is a literal in ripgrep and
+        // opens a group in basic grep.
+        (r"load_config\(", "load_config"),
+        (r"fn main\(\) \{", "fn main.* |fn main"),
+        (r"abc\(x\)", "abc.*x|abc"),
+        (r"abc\{2\}", "abc.*2|ab"),
+        (r"abc\(x\|y\)", "abc.*x|y|abc"),
+        (r"abc\(x\)*d", "abc.*x.*d|abc.*d"),
+        (r"\{alpha,beta", "alpha,beta"),
+        ("impl .*Display.* \\{$", "impl .*Display.* |impl .*Display"),
+        // The same call as basic grep or a fixed string spells it.
+        ("load_config(", "load_config"),
+        ("fn a(|fn b(", "fn a|fn b"),
+        ("(abc", "abc"),
+        // A bare bar is text to basic grep, so this adds no wide alternative.
+        (r"load\((one|two)", "load|load.*one.*two"),
+        // A brace that is no interval is a literal.
+        ("struct Item {", "struct Item"),
+        ("import { alpha } from", r"import.* alpha \} from"),
+        ("foo{|bar}", r"fo|bar\}"),
+        ("foo{a}", r"fo.*a\}"),
+        // `\|` splits a basic pattern even inside plain parentheses.
+        (r"x(a\|b)y", "x.*y|x.*a|b.*y"),
     ] {
         assert_eq!(
             required_reading(pattern).as_deref(),
@@ -57,19 +80,21 @@ fn a_pattern_a_dialect_could_read_wider_is_refused() {
         r"abc\1",
         r"\Qa.b\E",
         r"\p{L}abc",
-        r"abc\(x\)",
-        r"abc\{2\}",
-        // In basic grep `\|` is an alternative even inside parentheses.
-        r"x(a\|b)y",
-        // A brace that is no interval is a literal in extended grep, so the
-        // `|` after it would split the pattern.
-        "foo{|bar}",
-        "foo{a}",
+        // Intervals to some dialects only.
         "foo{,}",
+        "foo{ 1, 2 }",
+        r"foo\{,\}",
+        // A group that holds the only text, in one dialect or in both.
+        r"\(abc\)",
+        r"abc\|\(def\)",
+        // Closed before it opens, or left open beside a closed group.
+        r"abc\)",
+        "a)b(c",
+        "x(a)*y(",
+        r"x\(a\)*y\(",
         "foo{1,2,3}",
         // Unbalanced groups and classes.
         "abc)",
-        "(abc",
         "abc[",
         "abc[[:alpha:]]",
         r"abc[\]]",
