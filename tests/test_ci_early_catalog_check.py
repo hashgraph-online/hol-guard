@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import os
 import subprocess
+import sys
+import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -19,9 +22,10 @@ CHECK = """
 import os, sys, time
 from pathlib import Path
 time.sleep(0.2)
-runtime = "rust/target/release/hol-guard-runtime"
 compiler = "rust/target/release/guard-command-source"
-assert sys.argv[1:] == ["--compiler", compiler, "--prepare-directory", "--wait-for-runtime", runtime]
+assert sys.argv[1:-1] == ["--compiler", compiler, "--prepare-directory", "--wait-for-build"]
+while not Path(sys.argv[-1]).exists():
+    time.sleep(0.05)
 print("checked", Path(sys.argv[2]).read_text())
 with open(os.environ["GITHUB_ENV"], "a") as handle:
     handle.write("HOL_GUARD_BUILD_SOURCE_COMPILER=/compiler\\n")
@@ -85,6 +89,7 @@ def test_caller_checks_when_nothing_checked_this_compiler(tmp_path) -> None:
     (root / early.RUNTIME).unlink()
     early.start(directory, root)
     _build(root, "first")
+    (directory / early.BUILT).touch()
     while not (directory / "ended").exists():
         time.sleep(0.05)
     for program in (early.COMPILER, early.RUNTIME):
@@ -120,12 +125,47 @@ def test_wait_gives_up_without_a_compiler(tmp_path) -> None:
     assert not (directory / "claim").exists()
 
 
-def test_directory_waits_for_the_runtime_the_build_is_still_making(tmp_path) -> None:
-    runtime = tmp_path / "runtime"
-    with pytest.raises(SystemExit, match="runtime was never built"):
-        verify._wait_for(runtime, seconds=0.1)
-    runtime.touch()
-    verify._wait_for(runtime, seconds=0.0)
+def test_check_writes_nothing_until_the_build_has_ended(tmp_path, monkeypatch) -> None:
+    """The build rejects its output when a file in the checkout changes meanwhile."""
+    phases: list[str] = []
+
+    class Inventory:
+        compiler = tmp_path / "compiler"
+
+        def __init__(self, *_arguments: object) -> None: ...
+        def __enter__(self) -> Inventory:
+            return self
+
+        def __exit__(self, *_error: object) -> None: ...
+        def validate(self) -> None: ...
+
+    def program(arguments: list[str], **_options: object) -> int:
+        phases.append(arguments[2] if len(arguments) > 2 else "write")
+        return 0
+
+    def directory(*_arguments: object, check: bool, **_options: object) -> dict[str, object]:
+        phases.append("directory-check" if check else "directory-write")
+        return {}
+
+    for name, members in (
+        ("build_native_command_program", {"main": program}),
+        ("prepare_extension_directory", {"prepare": directory}),
+        ("native_projection_inventory", {"ProjectionInventory": Inventory}),
+    ):
+        monkeypatch.setitem(sys.modules, name, SimpleNamespace(**members))
+    built = tmp_path / "built"
+    check = threading.Thread(target=verify._prepare_directory, args=(Inventory.compiler, built), daemon=True)
+    check.start()
+    time.sleep(0.5)
+    assert phases == ["--check-public-descriptors"]
+    built.touch()
+    check.join(timeout=10)
+    assert phases == ["--check-public-descriptors", "write", "--check", "directory-write", "directory-check"]
+
+
+def test_check_gives_up_when_the_build_never_ends(tmp_path) -> None:
+    with pytest.raises(SystemExit, match="never reported as finished"):
+        verify._wait_for(tmp_path / "built", seconds=0.1)
 
 
 def test_action_starts_the_check_before_the_build_and_joins_it() -> None:
