@@ -45,6 +45,8 @@ mod pipeline;
 mod prepare;
 #[cfg(target_os = "linux")]
 mod read;
+#[cfg(unix)]
+mod subtree_size;
 #[cfg(all(test, target_os = "linux"))]
 mod tests;
 
