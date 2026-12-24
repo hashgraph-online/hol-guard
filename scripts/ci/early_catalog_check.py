@@ -1,11 +1,13 @@
 """Check the generated catalogs while Cargo is still compiling the runtime.
 
-The command catalogs need only guard-command-source, which Cargo finishes well
-before the runtime. `start` leaves a process behind that waits for that program
-and then runs the ordinary check, which waits for the runtime before it reaches
-the extension directory. `finish` waits for it, prints its output and passes its
-result on. A check that never began, or one that used different programs from
-those the build left, exits with NOT_CHECKED so the caller runs it itself.
+The first and longest part of the check needs only guard-command-source, which
+Cargo finishes well before the runtime. `start` leaves a process behind that
+waits for that program and then runs the ordinary check. That check only reads
+until `finish` reports the end of the build, because the build rejects its own
+output when a file in the checkout changes while it runs. `finish` then waits
+for the check, prints its output and passes its result on. A check that never
+began, or one that used different programs from those the build left, exits with
+NOT_CHECKED so the caller runs it itself.
 """
 
 from __future__ import annotations
@@ -24,6 +26,7 @@ ROOT = Path(__file__).resolve().parents[2]
 COMPILER = "rust/target/release/guard-command-source"
 RUNTIME = "rust/target/release/hol-guard-runtime"
 CHECK = "scripts/ci/verify_native_command_program.py"
+BUILT = "built"
 NOT_CHECKED = 3
 WAIT_SECONDS = 1200.0
 
@@ -79,7 +82,8 @@ def wait(directory: Path, root: Path = ROOT, seconds: float = WAIT_SECONDS) -> i
     digest = _digest(compiler)
     # The variables of this step are gone by the time the check ends.
     environment = {**os.environ, "GITHUB_ENV": str(directory / "environment")}
-    command = [sys.executable, CHECK, "--compiler", COMPILER, "--prepare-directory", "--wait-for-runtime", RUNTIME]
+    command = [sys.executable, CHECK, "--compiler", COMPILER, "--prepare-directory"]
+    command += ["--wait-for-build", str(directory / BUILT)]
     status = 1
     try:
         status = subprocess.run(command, cwd=root, env=environment, check=False).returncode
@@ -93,7 +97,9 @@ def finish(directory: Path, root: Path = ROOT, seconds: float = 300.0, grace: fl
     if not directory.is_dir():
         print("The catalogs were not checked during the build")
         return NOT_CHECKED
-    # The build is over, so a check that is going to begin does so at once.
+    # The build has proven its sources, so the check may write from here on.
+    (directory / BUILT).touch()
+    # A check that is going to begin does so at once.
     deadline = time.monotonic() + grace
     while not (directory / "claim").exists() and time.monotonic() < deadline:
         time.sleep(0.1)

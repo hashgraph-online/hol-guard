@@ -26,16 +26,16 @@ def _run(command: list[str]) -> None:
         raise SystemExit(completed.returncode)
 
 
-def _wait_for(program: Path, seconds: float = 1200.0) -> None:
-    """Cargo links a finished program into place, so one that exists is complete."""
+def _wait_for(signal: Path, seconds: float = 1200.0) -> None:
+    """Wait until the caller reports that the build has ended."""
     deadline = time.monotonic() + seconds
-    while not program.exists():
+    while not signal.exists():
         if time.monotonic() > deadline:
-            raise SystemExit(f"{program.name} was never built")
+            raise SystemExit("The build was never reported as finished")
         time.sleep(0.2)
 
 
-def _prepare_directory(compiler: Path, runtime: Path | None = None) -> Path:
+def _prepare_directory(compiler: Path, built: Path | None = None) -> Path:
     """Keep one private inventory alive across all five unchanged checks."""
     scripts = str(ROOT / "scripts")
     sys.path.insert(0, scripts)
@@ -51,6 +51,11 @@ def _prepare_directory(compiler: Path, runtime: Path | None = None) -> Path:
                 ("command-build", []),
                 ("command-check", ["--check"]),
             ):
+                if built is not None and phase == "command-build":
+                    # The first phase only reads. A build rejects its own output
+                    # when any file in the checkout changes while it runs, so
+                    # nothing may be written here before it has ended.
+                    _wait_for(built)
                 started = time.monotonic()
                 inventory.validate()
                 result = program.main([*arguments, *extra], inventory=inventory)
@@ -58,9 +63,6 @@ def _prepare_directory(compiler: Path, runtime: Path | None = None) -> Path:
                     raise SystemExit(result)
                 inventory.validate()
                 print(f"Projection preparation {phase} completed in {time.monotonic() - started:.3f}s", flush=True)
-            if runtime is not None:
-                # The directory validates MCP contributions with the runtime.
-                _wait_for(runtime)
             for check in (False, True):
                 started = time.monotonic()
                 inventory.validate()
@@ -87,7 +89,7 @@ def main(argv: list[str] | None = None) -> int:
         "--prepare-directory", action="store_true", help="Prepare and check directory outputs in this invocation."
     )
     parser.add_argument(
-        "--wait-for-runtime", type=Path, help="Prepare the directory once a build that is still running left this."
+        "--wait-for-build", type=Path, help="Write nothing until this file reports that a running build has ended."
     )
     parser.add_argument(
         "--changed-from",
@@ -98,7 +100,7 @@ def main(argv: list[str] | None = None) -> int:
         args.compiler += ".exe"
     prepared_compiler = None
     if args.prepare_directory:
-        prepared_compiler = _prepare_directory(Path(args.compiler), args.wait_for_runtime)
+        prepared_compiler = _prepare_directory(Path(args.compiler), args.wait_for_build)
     else:
         command = [sys.executable, "scripts/build_native_command_program.py", "--compiler", args.compiler]
         # Check Git blobs first; scratch regeneration cannot repair missing PR inputs.
