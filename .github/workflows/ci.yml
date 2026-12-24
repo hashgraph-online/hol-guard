@@ -302,8 +302,13 @@ jobs:
           uv run --no-sync python scripts/prepare_extension_directory.py --compiler rust/target/release/guard-command-source --write-and-check
       - name: Record the verified projections for the test shards
         run: python3 scripts/ci/projection_receipt.py --compiler rust/target/release/guard-command-source
+      # Windows builds this wheel itself when it is missing, so a failure here
+      # must not hold back the jobs that wait for the evaluators.
       - name: Build the portable wheel for the Windows package
+        id: portable-wheel
         if: env.HOL_GUARD_CI_FAST_NATIVE == 'true'
+        continue-on-error: true
+        timeout-minutes: 3
         env:
           HOL_GUARD_BUILD_SOURCE_COMPILER: rust/target/release/guard-command-source
         run: |
@@ -311,13 +316,16 @@ jobs:
           SOURCE_SHA=$(rust/target/release/hol-guard-runtime capabilities --json | jq -r '.build_sha')
           HOL_GUARD_BUNDLE_SOURCE_SHA="$SOURCE_SHA" uv build --wheel --out-dir "$RUNNER_TEMP/portable-wheel"
       - name: Upload the portable wheel
-        if: env.HOL_GUARD_CI_FAST_NATIVE == 'true'
+        if: steps.portable-wheel.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 3
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: portable-guard-wheel
           path: ${{ runner.temp }}/portable-wheel/hol_guard-*-py3-none-any.whl
           if-no-files-found: error
           retention-days: 1
+          overwrite: true
       - name: Upload native command evaluators
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:

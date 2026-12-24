@@ -74,7 +74,7 @@ def test_only_ordinary_pull_requests_use_the_linux_wheel() -> None:
     downloaded = [step for step in windows if "portable" in step.get("name", "")]
     assert len(built) == 2
     assert len(downloaded) == 1
-    assert {step["if"] for step in [*built, *downloaded]} == {FAST}
+    assert [step["if"] for step in [*built, *downloaded]] == [FAST, "steps.portable-wheel.outcome == 'success'", FAST]
     seal = next(step["run"] for step in windows if "portable_wheel.py" in step.get("run", ""))
     # Main and the release pull request still build the wheel on Windows.
     reuse, build = seal.split("if (-not $pureWheel) {", 1)
@@ -83,6 +83,23 @@ def test_only_ordinary_pull_requests_use_the_linux_wheel() -> None:
     # The packaging script checks the reused wheel against the runtime again.
     assert "--source-sha $caps.build_sha" in build
     assert "--implementation-digest $compiler.implementation_digest" in build
+
+
+def test_a_lost_linux_wheel_never_blocks_a_job() -> None:
+    evaluators = load_ci_workflow()["jobs"]["native-command-evaluators"]["steps"]
+    windows = composite_action_steps("ci-job-windows-installed-wheel")
+    shared = [step for step in [*evaluators, *windows] if "portable" in step.get("name", "")]
+    assert len(shared) == 3
+    assert all(step["continue-on-error"] is True for step in shared)
+    # A rerun of the job uploads the wheel again under the same name.
+    upload = next(step for step in shared if step.get("with", {}).get("path", "").endswith("none-any.whl"))
+    assert upload["with"]["overwrite"] is True
+    # A failed download can leave part of a wheel behind, so its outcome decides.
+    seal = next(step for step in windows if "portable_wheel.py" in step.get("run", ""))
+    assert seal["env"]["PORTABLE_WHEEL_DOWNLOAD"] == "${{ steps.portable-wheel.outcome }}"
+    assert "continue-on-error" not in seal
+    guard = seal["run"].index("if ($env:PORTABLE_WHEEL_DOWNLOAD -eq 'success')")
+    assert guard < seal["run"].index("portable_wheel.py") < seal["run"].index("if (-not $pureWheel)")
 
 
 def test_pi_recovery_still_runs_against_the_published_package() -> None:

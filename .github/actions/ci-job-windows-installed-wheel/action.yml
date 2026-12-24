@@ -40,7 +40,9 @@ runs:
       name: windows-native-runtime
       path: ${{ runner.temp }}/hol-guard-native-runtime
   - name: Download this run's portable wheel
+    id: portable-wheel
     if: env.HOL_GUARD_CI_FAST_NATIVE == 'true'
+    continue-on-error: true
     uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
     with:
       name: portable-guard-wheel
@@ -49,6 +51,7 @@ runs:
     env:
       HOL_GUARD_CI_WHEEL_RUNTIME: ${{ runner.temp }}/hol-guard-native-runtime/hol-guard-runtime.exe
       HOL_GUARD_NATIVE: auto
+      PORTABLE_WHEEL_DOWNLOAD: ${{ steps.portable-wheel.outcome }}
     shell: pwsh
     run: |
       $ErrorActionPreference = 'Stop'
@@ -63,9 +66,13 @@ runs:
       $env:HOL_GUARD_BUNDLE_SOURCE_SHA = $caps.build_sha
       # An ordinary pull request already built this wheel on Linux. Start from it
       # when it names this runtime's commit and engine. Main and the release pull
-      # request never download it, so they always build it here.
-      $pureWheel = uv run --no-sync python scripts/ci/portable_wheel.py --directory $portableDir `
-        --source-sha $caps.build_sha --engine $compiler.implementation_digest
+      # request never download it, so they always build it here. A failed
+      # download can leave part of a wheel behind, so only a finished one counts.
+      $pureWheel = $null
+      if ($env:PORTABLE_WHEEL_DOWNLOAD -eq 'success') {
+        $pureWheel = uv run --no-sync python scripts/ci/portable_wheel.py --directory $portableDir `
+          --source-sha $caps.build_sha --engine $compiler.implementation_digest
+      }
       if (-not $pureWheel) {
         Write-Host "No matching portable wheel; building it here"
         uv build --wheel --out-dir $wheelDir
