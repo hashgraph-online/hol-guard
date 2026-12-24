@@ -92,6 +92,7 @@ mod contained_wrapper_plan;
 mod dotted_env_member;
 mod git_format_value;
 mod glob_brace_alternatives;
+mod nested_project;
 mod readonly_sink_shape;
 // Retain the package-link detection characterization without granting authority.
 #[cfg(all(test, target_os = "linux"))]
@@ -147,7 +148,7 @@ pub(crate) mod port_probes;
 pub(crate) mod rsync_local;
 mod which_on_path;
 mod windows_escaped_paths;
-mod workspace_contained;
+pub(crate) mod workspace_contained;
 #[cfg(unix)]
 pub(crate) use contained_exact_shape::{
     exact_shape as workspace_exact_shape, runs_whole as workspace_runs_whole,
@@ -1444,7 +1445,7 @@ fn rewritten_command_list_at(command: &str, home_dir: Option<&str>) -> Option<St
         .or_else(|| for_loop_unroll::unroll_at(command, home_dir))
         .or_else(|| control_flow_flatten::flatten(command))
         .or_else(|| control_flow_chain::spliced(command, home_dir))
-        .or_else(|| list_wrapper::unwrapped(command))
+        .or_else(|| list_wrapper::as_list(command))
         .or_else(|| brace_operands::expanded(command))
 }
 

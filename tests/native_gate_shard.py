@@ -1,16 +1,17 @@
 """Run one numbered shard of the native gates out of a single collection.
 
-Load with ``-p tests.native_gate_shard``. Every pytest-xdist worker collects
-the same gate files, sorts the node IDs and keeps every ``SHARD_COUNT``-th one,
-so the shards are disjoint and together cover the whole gate. Listing the cases
-in a separate run first, and then naming thousands of them on the command line,
-collected the whole gate twice in every shard.
+Load with ``-p tests.native_gate_shard``. Every pytest-xdist worker keeps the
+same ``SHARD_COUNT``-th part of each parametrized test before pytest builds the
+cases, and of the remaining tests afterwards, so the shards are disjoint and
+together cover the whole gate. Building all of the gate's cases in every worker
+of every shard, only to drop nearly all of them, took most of a minute.
 """
 
 from __future__ import annotations
 
+import hashlib
 import os
-from collections.abc import Sequence
+from collections.abc import Generator, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, TypeVar
 
@@ -35,12 +36,71 @@ def select(items: Sequence[_Item], index: int, count: int, name: Callable[[_Item
     return sorted(items, key=name)[index::count]
 
 
+def rotated(test: str, index: int, count: int) -> int:
+    """Start each test at another shard, so small tests do not all land in the first ones."""
+    if not 0 <= index < count:
+        raise ValueError(f"shard {index} is outside a gate of {count} shards")
+    return (index + int.from_bytes(hashlib.sha256(test.encode()).digest()[:4], "big")) % count
+
+
+class _Trimmed:
+    """What the shard did to the parametrized tests while pytest collected them."""
+
+    def __init__(self) -> None:
+        self.entry_on_rows = 0
+        self.tests: set[str] = set()
+        self.unselected: set[str] = set()
+
+
+_TRIMMED: Final = pytest.StashKey[_Trimmed]()
+
+
+def _environment() -> tuple[int, int]:
+    return int(os.environ["SHARD_INDEX"]), int(os.environ["SHARD_COUNT"])
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    config.stash[_TRIMMED] = _Trimmed()
+
+
+@pytest.hookimpl(wrapper=True, tryfirst=True)
+def pytest_generate_tests(metafunc: pytest.Metafunc) -> Generator[None, None, None]:
+    yield
+    calls = metafunc._calls
+    if not calls:
+        return
+    index, count = _environment()
+    trimmed = metafunc.config.stash[_TRIMMED]
+    test = metafunc.definition.nodeid
+    if ENTRY_ON_FILE in test:
+        trimmed.entry_on_rows += len(calls)
+    trimmed.tests.add(test)
+    selected = select(calls, rotated(test, index, count), count, lambda call: call.id)
+    if not selected:
+        # Without any call pytest would run the bare function. Leave one case
+        # and drop it again as soon as the collection is complete.
+        trimmed.unselected.add(test)
+        selected = calls[:1]
+    calls[:] = selected
+
+
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
-    index, count = int(os.environ["SHARD_INDEX"]), int(os.environ["SHARD_COUNT"])
-    rows = sum(ENTRY_ON_FILE in item.nodeid for item in items)
+    index, count = _environment()
+    trimmed = config.stash[_TRIMMED]
+
+    def test(item: pytest.Item) -> str:
+        # Collection names a parametrized case "<test>[<case>]".
+        name = getattr(item, "originalname", None) or item.name
+        return f"{item.parent.nodeid}::{name}" if item.parent else item.nodeid
+
+    cases = [item for item in items if test(item) in trimmed.tests]
+    plain = [item for item in items if test(item) not in trimmed.tests]
+    rows = trimmed.entry_on_rows + sum(ENTRY_ON_FILE in item.nodeid for item in plain)
     if rows <= MINIMUM_ENTRY_ON_ROWS:
         raise pytest.UsageError(f"the entry-on pass collected only {rows} rows")
-    selected = select(items, index, count, lambda item: item.nodeid)
+    selected = [item for item in cases if test(item) not in trimmed.unselected]
+    selected += select(plain, index, count, lambda item: item.nodeid)
+    selected.sort(key=lambda item: item.nodeid)
     if not selected:
         raise pytest.UsageError(f"gate shard {index} of {count} is empty")
     if os.environ.get("PYTEST_XDIST_WORKER", "gw0") == "gw0":

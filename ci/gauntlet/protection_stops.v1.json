@@ -890,6 +890,12 @@
    "fires_on": "text",
    "label": "denied-in-box"
   },
+  "contained-entry-script-given-another-projects-env-denied": {
+   "stop": "secret-read-screen",
+   "object": "an environment file in another project, given to a script",
+   "fires_on": "text",
+   "label": "unchanged"
+  },
   "contained-entry-temp-folder-linked-credential-denied": {
    "stop": "secret-read-screen",
    "object": "a credential reached through a link in a temporary folder",
@@ -1697,6 +1703,12 @@
    "fires_on": "both",
    "label": "unchanged",
    "is_twin": true
+  },
+  "shell-negated-step-directory-delete-twin-protected": {
+   "stop": "destructive-delete",
+   "object": "deletion-target and the workspace",
+   "fires_on": "text",
+   "label": "unchanged"
   }
  },
  "note": "Derived from the catalog and the Rust sources, not probed. A stop's `fires_on` says whether it decides on the command text, on what the command resolves to, or on both. No case label changes."

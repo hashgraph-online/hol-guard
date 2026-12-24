@@ -214,3 +214,35 @@ fn a_proven_answer_is_an_allow_or_the_default_floor_warning() {
         assert!(!proves(refused.clone()), "{refused}");
     }
 }
+
+/// The shell of a host step takes no function or option from the caller's
+/// environment that the shell before it did not take.
+#[cfg(target_os = "linux")]
+#[test]
+fn an_exported_function_does_not_stand_in_for_a_command() {
+    const CHILD: &str = "HOST_STEP_UNDER_EXPORTED_FUNCTION";
+    if std::env::var_os(CHILD).is_none() {
+        let module = module_path!().split_once("::").unwrap().1;
+        let name = format!("{module}::an_exported_function_does_not_stand_in_for_a_command");
+        let ran = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", &name, "--test-threads", "1"])
+            .env(CHILD, "1")
+            .env("BASH_FUNC_uname%%", "() { exit 9; }")
+            .env("SHELLOPTS", "noexec")
+            .status()
+            .unwrap();
+        assert!(ran.success());
+        return;
+    }
+    let root = tempfile::tempdir().unwrap();
+    let ran = run_launched(
+        Command::new("/usr/bin/env"),
+        "uname > /dev/null; [[ a == a ]] && exit 7",
+        "The Git steps",
+        OsStr::new("/usr/bin:/bin"),
+        &root.path().canonicalize().unwrap(),
+        &process::Signals::idle(),
+        30,
+    );
+    assert_eq!(ran, Ok(7));
+}

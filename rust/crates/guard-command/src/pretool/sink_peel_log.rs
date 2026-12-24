@@ -158,7 +158,7 @@ pub(in crate::pretool) fn sink_writes(
     ) else {
         return false;
     };
-    let root = if resolved.starts_with(&inside) {
+    let root = if resolved.starts_with(&inside) && plan.nested_project.is_none() {
         Some(inside)
     } else {
         context

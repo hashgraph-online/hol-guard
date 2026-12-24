@@ -18,7 +18,8 @@ PARALLEL = ["-Z", "threads=4"]
 
 @pytest.fixture(autouse=True)
 def _optimized_build(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("HOL_GUARD_CI_FAST_NATIVE", raising=False)
+    for name in ("FAST_NATIVE", "RUNTIME_THREADS", "COMMAND_LIBRARY"):
+        monkeypatch.delenv(f"HOL_GUARD_CI_{name}", raising=False)
 
 
 @pytest.mark.skipif(os.name == "nt", reason="The compiler wrapper runs in Linux CI")
@@ -81,7 +82,7 @@ def test_pull_requests_leave_only_the_two_large_crates_unoptimized(
     launcher, received = _launcher(tmp_path, "rust_test_compiler.sh", arguments)
     # main never caches the unoptimized crates, so they skip the compiler cache.
     assert launcher == ("rustc" if extra else "sccache")
-    # Two runtime crates compile together, so extra threads there exhaust memory.
+    # Two runtime crates can compile together, so extra threads there exhaust memory.
     assert received == [*arguments, *extra, *(PARALLEL if crate == "guard_command" else [])]
 
 
@@ -95,6 +96,42 @@ def test_pull_request_test_harnesses_use_parallel_type_checking_only_for_the_com
     harness = [*arguments, "-C", "opt-level=0", "-C", "link-arg=-fuse-ld=lld"]
     assert _launcher(tmp_path, "rust_test_compiler.sh", arguments) == (
         ("rustc", [*harness, *PARALLEL]) if crate == "guard_command" else ("sccache", harness)
+    )
+
+
+@pytest.mark.skipif(os.name == "nt", reason="The compiler wrapper runs in Linux CI")
+@pytest.mark.parametrize("fast", ["true", "false"])
+def test_the_runtime_crate_gets_threads_only_when_its_builder_asks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fast: str
+) -> None:
+    monkeypatch.setenv("HOL_GUARD_CI_FAST_NATIVE", fast)
+    monkeypatch.setenv("HOL_GUARD_CI_RUNTIME_THREADS", "true")
+    library = ["--crate-name", "hol_guard_runtime", "--crate-type", "lib", "src/lib.rs"]
+    harness = ["--crate-name", "hol_guard_runtime", "src/lib.rs", "--test"]
+    program = ["--crate-name", "hol_guard_runtime", "--crate-type", "bin", "src/main.rs"]
+    smaller = ["--crate-name", "guard_contracts", "--crate-type", "lib", "src/lib.rs"]
+    for arguments, threaded in ((library, True), (harness, True), (program, False), (smaller, True)):
+        launcher, received = _launcher(tmp_path, "rust_test_compiler.sh", arguments)
+        expected = threaded and fast == "true"
+        assert (received[-2:] == PARALLEL) is expected
+        assert launcher == ("rustc" if fast == "true" else "sccache")
+    # Questions about the compiler, and build scripts, reach it unchanged.
+    for arguments in (["-vV"], ["--crate-name", "build_script_build", "--crate-type", "bin", "build.rs"]):
+        assert _launcher(tmp_path, "rust_test_compiler.sh", arguments) == ("sccache", arguments)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="The compiler wrapper runs in Linux CI")
+def test_the_command_library_stays_optimized_for_its_integration_tests(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HOL_GUARD_CI_COMMAND_LIBRARY", "optimized")
+    arguments = ["--crate-name", "guard_command", "--crate-type", "lib", "src/lib.rs", "-C", "opt-level=1"]
+    # Main and the release pull request ignore the setting.
+    assert _launcher(tmp_path, "rust_test_compiler.sh", arguments) == ("sccache", arguments)
+    monkeypatch.setenv("HOL_GUARD_CI_FAST_NATIVE", "true")
+    assert _launcher(tmp_path, "rust_test_compiler.sh", arguments) == (
+        "rustc",
+        [*arguments, "-C", "lto=off", *PARALLEL],
     )
 
 

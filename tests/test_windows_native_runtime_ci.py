@@ -9,6 +9,7 @@ from pathlib import Path
 
 import yaml
 
+from scripts.ci import source_ids
 from tests.support.ci_workflow import composite_action_steps, load_ci_workflow
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -21,10 +22,13 @@ def _restore_step() -> dict:
 
 
 def _cache_key_globs() -> list[str]:
-    """Extract the hashFiles globs embedded in the runtime cache key."""
-    match = re.search(r"hashFiles\(([^)]*)\)", _restore_step()["with"]["key"])
+    """Extract the globs whose content the runtime cache key names."""
+    assert "steps.runtime-platform.outputs.sources" in _restore_step()["with"]["key"]
+    run = next(step["run"] for step in composite_action_steps(RUNTIME_ACTION) if step.get("id") == "runtime-platform")
+    match = re.search(r"scripts\.ci\.source_ids(.*?)>>", run, flags=re.DOTALL)
     assert match is not None
-    return re.findall(r"'([^']+)'", match.group(1))
+    # The script itself leaves build outputs out.
+    return [*re.findall(r"'([^']+)'", match.group(1)), "!rust/target/**"]
 
 
 def _covered(path: str, globs: list[str]) -> bool:
@@ -81,7 +85,7 @@ def _build_script_inputs() -> list[str]:
 def test_runtime_cache_key_covers_every_build_input_outside_rust() -> None:
     """Assert the runtime cache key hashes every non-rust build input."""
     globs = _cache_key_globs()
-    assert globs[-1] == "!rust/target/**"
+    assert ":(exclude,glob)rust/target/**" in source_ids.IGNORED
     assert not _covered("rust/target/release/deps/example.rlib", globs)
     assert _covered("rust/Cargo.toml", globs)
     embedded = _embedded_inputs()
