@@ -39,12 +39,12 @@ from codex_plugin_scanner.guard.runtime.surface_server import GuardSurfaceRuntim
 from codex_plugin_scanner.guard.schemas import build_surface_server_contract
 from codex_plugin_scanner.guard.store import GuardStore
 from tests.conftest import guard_commands_module
-from tests.daemon_control_patching import patch_daemon_global
 from tests.daemon_hook_test_client import open_authenticated_claude_request
-from tests.dashboard_bundle_support import dashboard_chunk
+from tests.dashboard_bundle_support import installed_dashboard_chunk
 from tests.guard_daemon_state_signing import load_authenticated_daemon_state
 from tests.native_store_shims import list_guard_operation_items
 from tests.support.network import urlopen_json
+from tests.surface_session_fixtures import seed_session
 
 pytestmark = pytest.mark.usefixtures("approval_questionnaire_mode")
 
@@ -686,9 +686,7 @@ class TestGuardSurfaceServer:
             daemon.stop()
 
         runtime_overview_chunk = dashboard_bundle
-        feed_health_chunk = dashboard_chunk(
-            "feed-health-workspace", daemon_server_module._STATIC_DIR / "assets" / "chunks"
-        ).read_text(encoding="utf-8")
+        feed_health_chunk = installed_dashboard_chunk("feed-health-workspace").read_text(encoding="utf-8")
 
         assert "Open Guard Cloud" in dashboard_bundle
         assert "Open pairing flow" not in dashboard_bundle
@@ -2209,7 +2207,8 @@ class TestGuardSurfaceServer:
         store = GuardStore(tmp_path / "guard-home")
         runtime = GuardSurfaceRuntime(store)
 
-        session = runtime.start_session(
+        session = seed_session(
+            store,
             harness="codex",
             surface="cli",
             workspace=str(tmp_path / "workspace"),
@@ -2262,7 +2261,8 @@ class TestGuardSurfaceServer:
     def test_surface_runtime_rejects_invalid_block_payload_without_persisting_operation(self, tmp_path) -> None:
         store = GuardStore(tmp_path / "guard-home")
         runtime = GuardSurfaceRuntime(store)
-        session = runtime.start_session(
+        session = seed_session(
+            store,
             harness="codex",
             surface="cli",
             workspace=str(tmp_path / "workspace"),
@@ -2289,7 +2289,8 @@ class TestGuardSurfaceServer:
         store = GuardStore(tmp_path / "guard-home")
         runtime = GuardSurfaceRuntime(store)
         opened_urls: list[str] = []
-        session = runtime.start_session(
+        session = seed_session(
+            store,
             harness="pi",
             surface="harness-adapter",
             workspace=str(tmp_path / "workspace"),
@@ -2393,7 +2394,8 @@ class TestGuardSurfaceServer:
                 "request_summary": "Codex prompt for `.env`: read .env",
             },
         )
-        session = runtime.start_session(
+        session = seed_session(
+            store,
             harness="codex",
             surface="harness-adapter",
             workspace=str(workspace_dir),
