@@ -10,7 +10,7 @@ inputs:
 outputs:
   restored:
     description: Set to true when the state is in place.
-    value: ${{ steps.unpack.outputs.restored }}
+    value: ${{ steps.stream.outputs.restored == 'true' || steps.unpack.outputs.restored == 'true' }}
 runs:
   using: composite
   steps:
@@ -23,8 +23,30 @@ runs:
       run: |
         python=$(command -v python || command -v python3)
         "$python" scripts/ci/compiler_state.py find --family "$FAMILY" >> "$GITHUB_OUTPUT"
-    - name: Download the compiler state
+    - name: Stream the compiler state into place
+      id: stream
       if: steps.find.outputs.run-id != ''
+      shell: bash
+      env:
+        DIRECTORY: ${{ inputs.directory }}
+        GITHUB_TOKEN: ${{ github.token }}
+        RUN_ID: ${{ steps.find.outputs.run-id }}
+        STATE_NAME: ${{ steps.find.outputs.name }}
+      run: |
+        set -o pipefail
+        python=$(command -v python || command -v python3)
+        # The download fails when a byte differs from the recorded digest. Until
+        # then the state stays apart from what the profile already holds.
+        unpacked="$DIRECTORY/../unpacked-compiler-state"
+        mkdir -p "$DIRECTORY" "$unpacked"
+        if "$python" scripts/ci/artifact_download.py --run-id "$RUN_ID" --name "$STATE_NAME" |
+          zstd -dc | tar -xf - -C "$unpacked" &&
+          "$python" scripts/ci/compiler_state.py place --unpacked "$unpacked" --directory "$DIRECTORY"; then
+          echo "restored=true" >> "$GITHUB_OUTPUT"
+        fi
+        rm -rf "$unpacked"
+    - name: Download the compiler state the ordinary way
+      if: steps.find.outputs.run-id != '' && steps.stream.outputs.restored != 'true'
       continue-on-error: true
       uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
       with:
@@ -34,7 +56,7 @@ runs:
         github-token: ${{ github.token }}
     - name: Unpack the compiler state
       id: unpack
-      if: steps.find.outputs.run-id != ''
+      if: steps.find.outputs.run-id != '' && steps.stream.outputs.restored != 'true'
       shell: bash
       env:
         DIRECTORY: ${{ inputs.directory }}
@@ -42,13 +64,15 @@ runs:
         archive="$RUNNER_TEMP/compiler-state/state.tar.zst"
         restored=false
         if [ -f "$archive" ]; then
-          mkdir -p "$DIRECTORY"
-          if zstd -dc "$archive" | tar -xf - -C "$DIRECTORY"; then
+          python=$(command -v python || command -v python3)
+          unpacked="$DIRECTORY/../unpacked-compiler-state"
+          mkdir -p "$DIRECTORY" "$unpacked"
+          if zstd -dc "$archive" | tar -xf - -C "$unpacked" &&
+            "$python" scripts/ci/compiler_state.py place --unpacked "$unpacked" --directory "$DIRECTORY"; then
             restored=true
           else
             echo "::warning::The compiler state could not be unpacked."
-            (cd "$DIRECTORY" && rm -rf .fingerprint build deps incremental)
           fi
-          rm -f "$archive"
+          rm -rf "$archive" "$unpacked"
         fi
         echo "restored=$restored" >> "$GITHUB_OUTPUT"

@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import os
 import subprocess
+import zipfile
 from pathlib import Path
 
 import pytest
 
+from scripts import build_native_hol_guard_wheel
 from scripts.ci.fast_native_runtime import build_command, build_environment
 from tests.support.ci_workflow import composite_action_steps, load_ci_workflow
 
@@ -19,6 +21,8 @@ FAST_JOBS = {
     "native-workspace-runtime",
     "windows-native-tests",
     "native-command-evaluators",
+    # Skips no optimization; it only decides whether to build the portable wheel.
+    "dashboard-integration-wheel",
     "windows-installed-wheel",
     *PLATFORM_RUNTIMES,
 }
@@ -61,26 +65,45 @@ def test_the_shared_linux_runtime_is_always_optimized() -> None:
     changed = build_environment({}, evaluators=True)
     assert changed == {
         **build_environment({}),
-        "CARGO_PROFILE_RELEASE_CODEGEN_UNITS": "256",
+        "CARGO_PROFILE_RELEASE_CODEGEN_UNITS": "1024",
         "CARGO_PROFILE_RELEASE_LTO": "off",
     }
     assert not any("OPT_LEVEL" in name or "opt-level" in value for name, value in changed.items())
 
 
 def test_main_saves_the_state_that_pull_requests_restore() -> None:
-    family = "== 'ubuntu-24.04' && 'evaluators-v2' || 'runtime' }}"
+    family = "== 'ubuntu-24.04' && 'evaluators' || 'runtime' }}"
     warm = (ROOT / ".github/workflows/native-ci-cache-warm.yml").read_text(encoding="utf-8")
     action = (ROOT / ".github/actions/fast-native-runtime/action.yml").read_text(encoding="utf-8")
     assert warm.count(family) == 1
     assert action.count(family.replace("'ubuntu-24.04'", "'true'")) == 2
-    restore = next(
+    steps = composite_action_steps("fast-native-runtime")
+    # On macOS the build tools have a second state.
+    restored, saved = (
+        [(step["if"], step["with"]) for step in steps if step.get("uses") == f"./.github/actions/{name}-compiler-state"]
+        for name in ("restore", "save")
+    )
+    assert [condition for condition, _ in restored] == [
+        "inputs.save-state != 'true'",
+        "inputs.save-state != 'true' && runner.os == 'macOS'",
+    ]
+    assert saved == [(condition.replace("!=", "==", 1), inputs) for condition, inputs in restored]
+    # The machines are the ones that ordinary pull requests build on.
+    assert "runner: [ubuntu-24.04, windows-latest, macos-15-intel]" in warm
+
+
+def test_pull_requests_build_the_apple_silicon_runtime_with_enough_memory() -> None:
+    jobs = load_ci_workflow()["jobs"]
+    ordinary = "github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release-please--')"
+    assert jobs["macos-native-runtime"]["runs-on"] == f"${{{{ ({ordinary}) && 'macos-15-intel' || 'macos-latest' }}}}"
+    # The program is still tested on the machine it is built for.
+    assert jobs["macos-skill-identity"]["runs-on"] == jobs["macos-gates"]["runs-on"] == "macos-latest"
+    build = next(
         step
         for step in composite_action_steps("fast-native-runtime")
-        if step.get("uses") == "./.github/actions/restore-compiler-state"
+        if step.get("name") == "Build from the saved compiler state"
     )
-    # Main saves no macOS state: building without it is faster there.
-    assert restore["if"] == "inputs.save-state != 'true' && runner.os != 'macOS'"
-    assert "runner: [ubuntu-24.04, windows-latest]" in warm
+    assert 'if [ "$RUNNER_OS" = macOS ]; then options+=(--target aarch64-apple-darwin); fi' in build["run"]
 
 
 @pytest.mark.parametrize(
@@ -144,7 +167,7 @@ def test_an_unoptimized_platform_runtime_stays_in_its_own_run(name: str) -> None
         for step in composite_action_steps("fast-native-runtime")
         if step.get("uses") == "./.github/actions/save-compiler-state"
     ]
-    assert [step["if"] for step in states] == ["inputs.save-state == 'true'"]
+    assert states and all(step["if"].startswith("inputs.save-state == 'true'") for step in states)
 
 
 def test_only_an_unoptimized_wheel_may_exceed_the_published_size() -> None:
@@ -156,6 +179,19 @@ def test_only_an_unoptimized_wheel_may_exceed_the_published_size() -> None:
     assert allowed.strip() == """$wheelBound = @('--max-runtime-bytes', "$(512 * 1024 * 1024)")"""
     assert "--max-runtime-bytes" not in before + after
     assert "build_native_hol_guard_wheel.py @wheelBound" in after
+
+
+def test_only_an_unpublished_wheel_is_compressed_less(tmp_path: Path) -> None:
+    entries = {"package/runtime": b"runtime bytes " * 40_000}
+    write = build_native_hol_guard_wheel._write_output_wheel_exclusive
+    write(tmp_path / "published.whl", entries, {})
+    write(tmp_path / "quick.whl", entries, {}, 1)
+    for name in ("published", "quick"):
+        with zipfile.ZipFile(tmp_path / f"{name}.whl") as archive:
+            assert archive.read("package/runtime") == entries["package/runtime"]
+    assert (tmp_path / "published.whl").stat().st_size < (tmp_path / "quick.whl").stat().st_size
+    source = Path(build_native_hol_guard_wheel.__file__).read_text(encoding="utf-8")
+    assert "9 if max_runtime_bytes <= _MAX_RUNTIME_BYTES else 1)" in source
 
 
 def test_optimized_runtime_tests_build_one_crate_at_a_time() -> None:

@@ -28,36 +28,51 @@ runs:
         "$python" scripts/refresh_extension_artifacts.py --trust-only
     # The compiler checks what it reuses, so older state is safe. Main builds its
     # state from nothing, so files for removed dependencies never pile up.
-    # macOS builds from nothing. There the compiler loses its own open session
-    # when a large state takes long to load, and the download, the failed build
-    # and the second one took twice as long as a build without saved state.
+    # macOS compiles for another platform than its own, so Cargo keeps the build
+    # tools in a second directory with a state of its own.
     - name: Restore main's compiler state
-      if: inputs.save-state != 'true' && runner.os != 'macOS'
+      if: inputs.save-state != 'true'
       uses: ./.github/actions/restore-compiler-state
       with:
-        family: ${{ inputs.evaluators == 'true' && 'evaluators-v2' || 'runtime' }}
+        family: ${{ inputs.evaluators == 'true' && 'evaluators' || 'runtime' }}
+        directory: ${{ runner.os == 'macOS' && 'rust/target/aarch64-apple-darwin/release' || 'rust/target/release' }}
+    - name: Restore main's compiler state for the macOS build tools
+      if: inputs.save-state != 'true' && runner.os == 'macOS'
+      uses: ./.github/actions/restore-compiler-state
+      with:
+        family: runtime-build-tools
         directory: rust/target/release
     - name: Install pinned Rust toolchain
       shell: bash
       run: |
         rustup toolchain install 1.89.0 --profile minimal
         rustup default 1.89.0
+        if [ "$RUNNER_OS" = macOS ]; then rustup target add aarch64-apple-darwin; fi
     - name: Build from the saved compiler state
       shell: bash
       env:
         PACKAGE_VERSION: ${{ inputs.package-version }}
         BUILD_SHA: ${{ inputs.build-sha }}
         PYTHON: ${{ steps.tools.outputs.python }}
-        BUILD_OPTIONS: ${{ inputs.evaluators == 'true' && '--evaluators' || '' }}
+        EVALUATORS: ${{ inputs.evaluators }}
       run: |
         if [ -n "$PACKAGE_VERSION" ]; then export HOL_GUARD_PACKAGE_VERSION="$PACKAGE_VERSION"; fi
         if [ -n "$BUILD_SHA" ]; then export HOL_GUARD_BUILD_SHA="$BUILD_SHA"; fi
-        "$PYTHON" scripts/ci/fast_native_runtime.py build $BUILD_OPTIONS
+        options=()
+        if [ "$EVALUATORS" = true ]; then options+=(--evaluators); fi
+        if [ "$RUNNER_OS" = macOS ]; then options+=(--target aarch64-apple-darwin); fi
+        "$PYTHON" scripts/ci/fast_native_runtime.py build ${options[@]+"${options[@]}"}
     # The ordinary build that follows a failed fast one leaves no state, which
     # fails this step so that main notices.
     - name: Save the compiler state for pull requests
       if: inputs.save-state == 'true'
       uses: ./.github/actions/save-compiler-state
       with:
-        family: ${{ inputs.evaluators == 'true' && 'evaluators-v2' || 'runtime' }}
+        family: ${{ inputs.evaluators == 'true' && 'evaluators' || 'runtime' }}
+        directory: ${{ runner.os == 'macOS' && 'rust/target/aarch64-apple-darwin/release' || 'rust/target/release' }}
+    - name: Save the compiler state of the macOS build tools
+      if: inputs.save-state == 'true' && runner.os == 'macOS'
+      uses: ./.github/actions/save-compiler-state
+      with:
+        family: runtime-build-tools
         directory: rust/target/release
