@@ -74,3 +74,23 @@ fn a_program_behind_a_second_name_is_a_receiver() {
     let command = "S=$(cat id); B=x$S; gh pr view $B";
     assert_eq!(decision(&off, command).0, "block");
 }
+
+/// Review: a brace group hid the `export` in front of the name, and a setting
+/// beside the copy was followed as though it held the value too.
+#[test]
+fn a_group_hides_no_export_and_a_neighbor_is_no_copy() {
+    let controls = controls(github("enabled", None), false);
+    for command in [
+        "S=$(cat VERSION); { export B=x$S; }; gh pr view 1",
+        "S=$(cat VERSION); { B=x$S; export B; }; ls",
+        "S=$(cat VERSION); { B=x$S; $B; }",
+        "S=$(cat VERSION); set -a; B=x$S; ls",
+        "S=$(cat VERSION); set -o allexport; B=x$S; ls",
+    ] {
+        assert_eq!(decision(&controls, command).0, "block", "{command}");
+    }
+    let followed = std::collections::BTreeSet::from(["S".to_owned()]);
+    let pieces = ["B=out/$S C=5".to_owned(), "{ D=x$B".to_owned()];
+    let names = super::with_copies(&pieces, &followed).expect("nothing is exported");
+    assert_eq!(names.iter().collect::<Vec<_>>(), ["B", "D", "S"]);
+}

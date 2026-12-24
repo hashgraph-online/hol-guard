@@ -349,7 +349,7 @@ pub(crate) fn read_small_runtime_text_file(
 /// named pipe swapped in after that check from holding the review, and the
 /// opened handle must still be a regular file.
 #[cfg(unix)]
-fn open_runtime_file(path: &Path) -> Option<std::fs::File> {
+pub(crate) fn open_runtime_file(path: &Path) -> Option<std::fs::File> {
     use std::os::unix::fs::OpenOptionsExt;
     std::fs::OpenOptions::new()
         .read(true)
@@ -360,6 +360,6 @@ fn open_runtime_file(path: &Path) -> Option<std::fs::File> {
 }
 
 #[cfg(not(unix))]
-fn open_runtime_file(path: &Path) -> Option<std::fs::File> {
+pub(crate) fn open_runtime_file(path: &Path) -> Option<std::fs::File> {
     std::fs::File::open(path).ok()
 }

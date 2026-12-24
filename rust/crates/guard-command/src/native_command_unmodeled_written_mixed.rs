@@ -103,8 +103,7 @@ fn text_before(
     match std::fs::symlink_metadata(&path) {
         Ok(found) if found.is_file() && found.len() <= EARLIER_TEXT_LIMIT => {
             let mut text = String::new();
-            std::fs::File::open(&path)
-                .ok()?
+            crate::runtime_read_paths::open_runtime_file(&path)?
                 .take(EARLIER_TEXT_LIMIT + 1)
                 .read_to_string(&mut text)
                 .ok()?;

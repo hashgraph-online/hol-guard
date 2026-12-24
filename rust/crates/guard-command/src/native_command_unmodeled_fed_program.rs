@@ -39,6 +39,10 @@ pub(super) fn fed_program(command: &str) -> Option<Fed> {
     let program = past_reserved_words(command)?;
     let reserved = &command[..command.len() - program.len()];
     let program = behind_launcher_prefix(program).unwrap_or(program);
+    // Outside quotes any run of blanks separates two words as one does.
+    let spaced = (!program.contains(['\'', '"', '\\']))
+        .then(|| program.split_whitespace().collect::<Vec<_>>().join(" "));
+    let program = spaced.as_deref().unwrap_or(program);
     if shell_pieces(program)?.iter().any(|(_, operator)| *operator) {
         return None;
     }
@@ -50,6 +54,18 @@ pub(super) fn fed_program(command: &str) -> Option<Fed> {
     }
     let name = program.split_whitespace().next()?;
     (FED_PROGRAMS.contains(&name) && !substitutes(program)).then_some(Fed::Data)
+}
+
+/// Whether Node runs a heredoc of `text`. An inherited `NODE_OPTIONS` can
+/// make it load a module first, which no body shows.
+pub(in super::super) fn feeds_node(text: &str) -> bool {
+    text.lines()
+        .filter_map(|line| line.split_once("<<"))
+        .any(|(before, _)| {
+            before
+                .split([' ', '\t', ';', '&', '|', '('])
+                .any(|word| word == "node")
+        })
 }
 
 /// Whether the shell runs a substitution while it builds the words of

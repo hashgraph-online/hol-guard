@@ -10,6 +10,7 @@ mod data_heredocs;
 mod fed_program;
 use super::SHELL_PREFIXES;
 pub(super) use data_heredocs::data_heredocs;
+pub(super) use fed_program::feeds_node;
 #[cfg(test)]
 #[path = "native_command_unmodeled_shapes_spelled_tests.rs"]
 mod spelled_tests;
