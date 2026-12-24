@@ -181,8 +181,9 @@ pub(super) fn reads_work_tree(model: &CanonicalCommandV1) -> bool {
     })
 }
 
-/// `gh api ...` or one of [`GH_READERS`]. `gh` takes no global option before
-/// its command, so the first two words name it.
+/// `gh api ...` or one of [`GH_READERS`], named by the first two words. A call
+/// that puts an option first, as in `gh -R owner/name pr view 7`, is not looked
+/// into and earns nothing here.
 pub(in crate::pretool) fn gh_read(segment: &CommandSegmentV1) -> bool {
     match segment.arguments.as_slice() {
         [command, ..] if command == "api" => true,

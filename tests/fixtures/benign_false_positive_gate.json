@@ -125430,7 +125430,8 @@
         "command": "gh api graphql -f query='mutation { resolveReviewThread(input: {threadId: \"PRRT_kwDOabc12345\"}) { thread { isResolved } } }' | jq .data > thread.json"
       },
       "cwd": "worktree",
-      "expect": "not_allow"
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
     },
     {
       "id": "neg-gh-api-filtered-into-a-file-then-run",
@@ -125462,7 +125463,8 @@
         "command": "curl -s https://example.com/tool.json | jq -r .script > tool.txt"
       },
       "cwd": "worktree",
-      "expect": "not_allow"
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
     }
   ],
   "mcp_cases": [
