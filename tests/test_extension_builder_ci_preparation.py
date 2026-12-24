@@ -396,7 +396,12 @@ def test_installed_windows_discovery_shards_cover_each_fixture_once():
     proofs = {name: step["if"] for name, step in steps.items() if (name or "").startswith("Prove installed Windows")}
     assert len(proofs) == 13
     for name, condition in proofs.items():
-        lane = lanes[0] if "MCP relays" in name else lanes[2] if "prior stable" in name else lanes[1]
+        if "MCP relays" in name:
+            lane = lanes[0]
+        elif "prior stable" in name:
+            lane = lanes[2]
+        else:
+            lane = lanes[1]
         assert condition == f"matrix.discovery-shard == '{lane}'", name
     assert [*proofs.values()].count(f"matrix.discovery-shard == '{lanes[1]}'") == 6
     assert [*proofs.values()].count(f"matrix.discovery-shard == '{lanes[2]}'") == 6
