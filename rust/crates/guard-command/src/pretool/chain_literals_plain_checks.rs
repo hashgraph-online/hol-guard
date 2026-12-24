@@ -74,9 +74,16 @@ pub(super) fn changes_splitting(text: &str) -> bool {
 
 /// Whether an unquoted `value` means in the text what the name it replaces
 /// meant. The shell looks for braces, `~`, settings and numbered redirects
-/// before it fills names in, so a value that completes one changes it.
+/// before it fills names in, so a value that completes one changes it. Braces
+/// also reach the name itself: `$D{cho,x}` reads `$Dcho` and `$Dx`, and
+/// `{$D,x}cho` reads `$Dcho`.
 pub(super) fn reads_as_written(text: &str, before: &str, value: &str, after: &str) -> bool {
-    let in_braces = (value.contains(',') || value.contains("..")) && opens_a_brace(text);
+    let in_braces = (value.contains(',')
+        || value.contains("..")
+        || before.ends_with("..")
+        || after.starts_with("..")
+        || after.starts_with(['{', ',', '}']))
+        && opens_a_brace(text);
     let number = value.bytes().all(|byte| byte.is_ascii_digit()) && after.starts_with(['<', '>']);
     !(in_braces || number || before.ends_with('~') || after.starts_with(['=', '+']))
 }

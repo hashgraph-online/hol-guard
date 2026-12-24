@@ -305,3 +305,23 @@ fn a_destructive_step_behind_a_plain_name_stays_blocked() {
     let named = format!("{BEFORE}R=rm; $R -rf ~/Documents");
     assert_ne!(verdict(&named).1, FAILED, "{named}");
 }
+
+/// The shell expands braces before it fills a name in, so a brace that touches
+/// the name can read another one.
+#[test]
+fn a_name_that_touches_a_brace_keeps_its_spelling() {
+    for step in [
+        "$D{cho,x} a.md",
+        "{$D,x}cho a.md",
+        "{x,$D}cho a.md",
+        "echo {1..$D}",
+        "echo {$D..9}",
+    ] {
+        let text = format!("D=e; Dcho=ls; Dx=; {step}");
+        assert_eq!(written_out(&text, HOME), None, "{text}");
+    }
+    for step in ["echo $D/{a,b}.md", "echo {a,b}/$D.md", "echo \"$D\"{a,b}"] {
+        let text = format!("D=e; {step}");
+        assert!(written_out(&text, HOME).is_some(), "{text}");
+    }
+}
