@@ -138,13 +138,16 @@ fn a_partial_forget_says_so() {
         keys_deleted: 1,
         providers_forgotten: 1,
     };
-    let whole = device_forgotten(&forget, &[Some(1), Some(1)], Some(&purge));
+    let whole = device_forgotten(&forget, &[Some(1), Some(1)], Some(0), Some(&purge));
     assert_eq!(whole.body["forgotten"], true);
     assert_eq!(whole.body["grants_removed"], 2);
-    let left = device_forgotten(&forget, &[Some(1), None], Some(&purge));
+    let left = device_forgotten(&forget, &[Some(1), None], Some(1), Some(&purge));
     assert_eq!(left.body["forgotten"], false);
     assert_eq!(left.body["grants_left"], 1);
-    let keys = device_forgotten(&forget, &[], None);
+    let keys = device_forgotten(&forget, &[], Some(0), None);
     assert_eq!(keys.body["forgotten"], false);
     assert_eq!(keys.body["providers_forgotten"], Value::Null);
+    let unread = device_forgotten(&forget, &[Some(1)], None, Some(&purge));
+    assert_eq!(unread.body["forgotten"], false);
+    assert_eq!(unread.body["grants_left"], Value::Null);
 }

@@ -229,7 +229,12 @@ pub(super) fn serve(
                 .collect();
             super::integrations::supersede_connects();
             let purge = purge_provider_integrations(Path::new(&config.guard_home)).ok();
-            memory::device_forgotten(&forget, &cleared, purge.as_ref())
+            // Read again: an approval may have saved a grant since the ones above were listed.
+            let left = with_store(config, |connection| {
+                routes::every_live_grant(&BrowserContext { connection, now_ms })
+            });
+            let left = left.and_then(Result::ok).map(|grants| grants.len());
+            memory::device_forgotten(&forget, &cleared, left, purge.as_ref())
         }
     }
 }

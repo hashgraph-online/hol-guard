@@ -74,16 +74,18 @@ pub(crate) fn answer(
 }
 
 /// The answer once the edge has removed the rest. `cleared` holds one entry per grant, `None` when
-/// the store could not clear it; `purge` is `None` when a provider or its key could not be removed.
-/// Anything left is counted, so a partial forget never reads as a whole one.
+/// the store could not clear it; `left` is how many grants are live after that, one saved meanwhile
+/// included, or `None` when they could not be read; `purge` is `None` when a provider or its key
+/// could not be removed. A partial forget never reads as a whole one.
 pub(crate) fn device_forgotten(
     forget: &DeviceForget,
     cleared: &[Option<i64>],
+    left: Option<usize>,
     purge: Option<&ProviderPurge>,
 ) -> RouteAnswer {
-    let left = cleared.iter().filter(|cleared| cleared.is_none()).count();
+    let whole = left == Some(0) && cleared.iter().all(Option::is_some);
     ok(json!({
-        "forgotten": left == 0 && purge.is_some(),
+        "forgotten": whole && purge.is_some(),
         "sessions_forgotten": forget.sessions,
         "grants_removed": cleared.iter().flatten().sum::<i64>(),
         "grants_left": left,

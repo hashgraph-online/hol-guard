@@ -135,6 +135,9 @@ fn device_forgotten(answer: &Map<String, Value>) -> String {
         count(answer, "grants_removed"),
         count(answer, "sessions_forgotten"),
     );
+    if answer.get("grants_left") == Some(&Value::Null) {
+        text.push_str("Guard could not check for browser grants left. Run the command again.\n");
+    }
     if count(answer, "grants_left") > 0 {
         text.push_str(&format!(
             "{} browser grant(s) could not be removed. Run the command again.\n",

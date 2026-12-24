@@ -390,9 +390,30 @@ fn forgetting_the_device_clears_every_grant_and_says_what_is_left() {
     let failed = forget(&|_| None);
     assert_eq!(failed.body["forgotten"], false);
     assert_eq!(failed.body["grants_left"], 2);
-    let done = forget(&|_| Some(1));
+    let remove = |filters: &Map<String, Value>| {
+        let id = filters["decision_ids"][0].as_i64().unwrap();
+        let removed = edge
+            .store()
+            .execute("delete from policy_decisions where decision_id = ?1", [id]);
+        i64::try_from(removed.unwrap()).ok()
+    };
+    // An approval saves one more grant while the listed ones are being removed.
+    let saved = std::cell::Cell::new(false);
+    let raced = forget(&|filters| {
+        let removed = remove(filters);
+        if !saved.replace(true) {
+            edge.file_grant();
+        }
+        removed
+    });
+    assert_eq!(raced.body["forgotten"], false);
+    assert_eq!(raced.body["grants_left"], 1);
+    edge.file_grant();
+    let done = forget(&remove);
     assert_eq!(done.status, 200);
+    assert_eq!(done.body["forgotten"], true);
     assert_eq!(done.body["grants_removed"], 2);
+    assert_eq!(done.body["grants_left"], 0);
 }
 
 #[test]
