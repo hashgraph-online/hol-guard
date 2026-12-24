@@ -303,6 +303,7 @@ mod process_stops;
 mod property_list_reads;
 mod pytest_contained;
 mod shell_limits;
+pub(crate) use shell_limits::private_mask;
 mod sqlite_dot_reads;
 mod sqlite_reads;
 mod status_facts;

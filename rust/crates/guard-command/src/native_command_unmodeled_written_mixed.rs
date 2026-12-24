@@ -13,12 +13,12 @@
 //! reaches review whatever `g.py` held. Here the text from before is read as
 //! well, so the programs either text names count toward the owners.
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::native_command_controls::unmodeled::compound::inline_sources::commands;
 use crate::pretool::PathContext;
 
-use super::{launch, located, runs, steps, unquoted_path, Step};
+use super::{folders, launch, runs, steps, unquoted_path, Step};
 
 /// The most text of an overwritten script that is read.
 const EARLIER_TEXT_LIMIT: u64 = 256 * 1024;
@@ -64,14 +64,17 @@ pub(in super::super) fn without_written_launches(
         let Some(run) = launch(&step.words).filter(|_| !step.fed) else {
             continue;
         };
-        if !steps
-            .iter()
-            .any(|step| step.writes.as_deref() == Some(run.path.as_str()))
-        {
+        let writes = |(at, step): (usize, &Step)| {
+            step.writes.as_deref().is_some_and(|written| {
+                written == run.path
+                    || folders::same_file(&steps, at, written, index, &run.path, context)
+            })
+        };
+        if !steps.iter().enumerate().any(writes) {
             continue;
         }
         if runs(&steps, index, &run, text, context)? == Runs::SpelledOrEarlier {
-            earlier.extend(text_before(&steps, &run, context)?);
+            earlier.extend(texts_before(&steps, index, &run, context)?);
         }
         own.push(run.path);
     }
@@ -85,42 +88,64 @@ pub(in super::super) fn without_written_launches(
     })
 }
 
-/// The text the script of `run` held before the command, or `Some(None)` when
-/// nothing stood there. `None` when the launch could run a file other than
-/// the one at that path, or the text there cannot be read: a link, a device,
-/// a file too large, or a relative path after a `cd`. `None` as well when that
-/// text is a command Guard blocks outright where it is spelled.
-fn text_before(
+/// The texts the script of `run` can have held before the command, one for
+/// each file its path can name where a file stood. `None` when the launch
+/// could run a file other than those, or the text of one cannot be read: a
+/// link, a device, a file too large, or a relative path after a `cd` this
+/// reader cannot follow. `None` as well when such a text is a command Guard
+/// blocks outright where it is spelled.
+fn texts_before(
     steps: &[Step],
+    index: usize,
     run: &launch::Launch,
     context: PathContext<'_>,
-) -> Option<Option<String>> {
-    let moves = steps.iter().any(|step| {
-        step.words
-            .iter()
-            .any(|word| matches!(word.as_str(), "cd" | "pushd" | "popd"))
-    });
+) -> Option<Vec<String>> {
     // Node takes `..` from the text, while the reads below follow a link in
     // front of it, so the two could name different files.
     if run.path.split('/').any(|part| part == "..") {
         return None;
     }
-    let path = located(&run.path, moves, context)?;
-    match std::fs::symlink_metadata(&path) {
+    // A relative path in the old text is read from the folder the shell is in
+    // by then, which a `cd` may have changed or not.
+    let standing = folders::standing(steps, index, context).unwrap_or_default();
+    let mut texts = Vec::new();
+    for path in folders::places(&run.path, steps, index, context)? {
+        texts.extend(text_before(run, &path, &standing, context)?);
+    }
+    Some(texts)
+}
+
+/// The text of the script at `path`, or `Some(None)` when nothing stands there.
+fn text_before(
+    run: &launch::Launch,
+    path: &Path,
+    standing: &[PathBuf],
+    context: PathContext<'_>,
+) -> Option<Option<String>> {
+    match std::fs::symlink_metadata(path) {
         Ok(found) if found.is_file() && found.len() <= EARLIER_TEXT_LIMIT => {
             let mut text = String::new();
-            crate::runtime_read_paths::open_runtime_file(&path)?
+            crate::runtime_read_paths::open_runtime_file(path)?
                 .take(EARLIER_TEXT_LIMIT + 1)
                 .read_to_string(&mut text)
                 .ok()?;
             // Approving the text the command shows must not let a failed write
             // run a wipe the review never names.
             let read = text.len() as u64 <= EARLIER_TEXT_LIMIT
-                && !stopped_where_spelled(&text, run, context);
+                && !stopped_where_spelled(&text, run, context)
+                && standing.iter().all(|folder| {
+                    folder.to_str().is_some_and(|folder| {
+                        let there = PathContext {
+                            cwd: Some(folder),
+                            ..context
+                        };
+                        !stopped_where_spelled(&text, run, there)
+                    })
+                });
             read.then_some(Some(text))
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            runs_no_other_file(run, &path).then_some(None)
+            runs_no_other_file(run, path).then_some(None)
         }
         _ => None,
     }
