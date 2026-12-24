@@ -248,7 +248,11 @@ def test_python_dynamic_module_scope_keeps_finding_visible(tmp_path):
         file_path=path.name,
         line_number=4,
     )
-    assert review_processes(tmp_path, [finding]) == [finding]
+    [reviewed] = review_processes(tmp_path, [finding])
+    assert reviewed.title == "Check bindings around the Git launch"
+    assert reviewed.severity == finding.severity
+    assert reviewed.rule_id == finding.rule_id
+    assert reviewed.line_number == finding.line_number
 
 
 def test_python_confirmation_preserves_unrelated_text_and_rejects_shadows(tmp_path):
@@ -269,7 +273,7 @@ def check():
     assert not process_evidence(outside, ".py").lines
 
 
-def test_deferred_python_environment_reference_retains_original_finding(tmp_path):
+def test_deferred_python_environment_reference_retains_critical_finding(tmp_path):
     source = """import os, subprocess
 KEEP = ('PATH',)
 def outer():
@@ -289,7 +293,11 @@ def outer():
         file_path=path.name,
         line_number=6,
     )
-    assert review_processes(tmp_path, [finding]) == [finding]
+    [reviewed] = review_processes(tmp_path, [finding])
+    assert reviewed.title == "Check bindings around the Git launch"
+    assert reviewed.severity == finding.severity
+    assert reviewed.rule_id == finding.rule_id
+    assert reviewed.line_number == finding.line_number
 
 
 def test_verified_forwarding_and_independent_matches():

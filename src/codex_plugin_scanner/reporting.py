@@ -56,6 +56,8 @@ def _finding_explanation(finding: Finding, *, surface: str) -> dict[str, object]
     guide = spec or PACKAGE_GUIDANCE.get(finding.rule_id) or ANALYZER_GUIDANCE.get(finding.rule_id)
     docs_url = get_rule_docs_url(finding.rule_id)
     confidence = "medium" if finding.source.startswith("cisco-") else "high"
+    if finding.review_gap is not None:
+        confidence = "low"
     location: dict[str, object] = {}
     if finding.file_path:
         location["filePath"] = finding.file_path
@@ -96,6 +98,8 @@ def _finding_payload(finding: Finding, *, surface: str, include_category: bool) 
     }
     if include_category:
         payload["category"] = finding.category
+    if finding.review_gap is not None:
+        payload["reviewGap"] = finding.review_gap.value
     return payload
 
 
@@ -515,7 +519,7 @@ def format_sarif(result: ScanResult) -> str:
     results = []
     for ordinal, level, precision, location_kind in ordered:
         finding = result.findings[ordinal]
-        confidence = ("high", "medium")[precision]
+        confidence = "low" if finding.review_gap is not None else ("high", "medium")[precision]
         docs_url = get_rule_docs_url(finding.rule_id)
 
         result_entry: dict[str, object] = {
@@ -529,6 +533,7 @@ def format_sarif(result: ScanResult) -> str:
                 "surface": result.scope,
                 "docsUrl": docs_url,
                 "confidence": confidence,
+                **({"reviewGap": finding.review_gap.value} if finding.review_gap is not None else {}),
             },
         }
         if location_kind:

@@ -6,7 +6,7 @@ import ast
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from ..models import Finding, Severity
+from ..models import Finding, FindingReviewGap, Severity
 from ..path_support import read_text_file_within_root
 from .mcp_stdio import has_source_encoding
 from .process_package import standalone_script
@@ -19,12 +19,31 @@ PROCESS_RULES = {
 LIMIT = 128 * 1024
 
 
+_GIT_REVIEW_GUIDANCE = {
+    FindingReviewGap.GIT_CALLERS: (
+        "Check who supplies Git arguments",
+        "The scanner could not verify every caller that can supply additional arguments.",
+        "Trace calls and imports of this helper across the package. Limit the Git subcommands and options it accepts.",
+    ),
+    FindingReviewGap.GIT_BINDINGS: (
+        "Check bindings around the Git launch",
+        "The scanner could not verify the surrounding Python bindings.",
+        "Review imports, assignments and calls that can change the launch or its arguments.",
+    ),
+    FindingReviewGap.GIT_ENVIRONMENT: (
+        "Check the Git child environment",
+        "The scanner could not verify the environment passed to this Git process.",
+        "Trace the values supplied to env, including executable lookup and Git configuration variables.",
+    ),
+}
+
+
 @dataclass
 class ProcessEvidence:
     lines: set[int] = field(default_factory=set)
     masked: str = ""
     export_line: int | None = None
-    unverified_callers: set[int] = field(default_factory=set)
+    git_review_gaps: dict[int, FindingReviewGap] = field(default_factory=dict)
 
 
 def _git_arguments(args: ast.expr) -> bool:
@@ -299,7 +318,7 @@ def _python(content: str, root: Path | None, path: Path | None) -> ProcessEviden
         return ProcessEvidence()
     forwarded = {c.lineno for c in calls if isinstance(c.args[0], ast.BinOp)}
     if forwarded and (root is None or path is None or not standalone_script(root, path, content)):
-        return ProcessEvidence(unverified_callers=forwarded)
+        return ProcessEvidence(git_review_gaps=dict.fromkeys(forwarded, FindingReviewGap.GIT_CALLERS))
     edits: dict[ast.expr, str] = {c.func: "subprocess.call" for c in calls}
     allowed = {"PATH", "HOME", "XDG_CONFIG_HOME", "GIT_DIR", "GIT_WORK_TREE", "GIT_CEILING_DIRECTORIES"}
     filters: set[ast.DictComp] = set()
@@ -339,9 +358,15 @@ def _python(content: str, root: Path | None, path: Path | None) -> ProcessEviden
         from .process_git_utility import git_utility_scope
 
         if not git_utility_scope(tree, nodes, calls, filters, edits):
-            return ProcessEvidence()
-    if any(k.arg == "env" and not _inherited_env(c, k.value, nodes, filters, edits) for c in calls for k in c.keywords):
-        return ProcessEvidence()
+            return ProcessEvidence(git_review_gaps=dict.fromkeys(lines, FindingReviewGap.GIT_BINDINGS))
+    unresolved_env = {
+        c.lineno
+        for c in calls
+        for k in c.keywords
+        if k.arg == "env" and not _inherited_env(c, k.value, nodes, filters, edits)
+    }
+    if unresolved_env:
+        return ProcessEvidence(git_review_gaps=dict.fromkeys(unresolved_env, FindingReviewGap.GIT_ENVIRONMENT))
     return ProcessEvidence(lines, mask_python_spans(content, edits).removeprefix("#!/usr/bin/env python3\n"))
 
 
@@ -436,7 +461,7 @@ def _dictionary_lookups(content: str) -> set[int]:
 
 def review_processes(root: Path, findings: list[Finding]) -> list[Finding]:
     cache: dict[tuple[str, str], set[int]] = {}
-    unverified: dict[tuple[str, str], set[int]] = {}
+    git_review_gaps: dict[tuple[str, str], dict[int, FindingReviewGap]] = {}
     output = []
     for item in findings:
         path = item.file_path
@@ -458,16 +483,19 @@ def review_processes(root: Path, findings: list[Finding]) -> list[Finding]:
                     else:
                         evidence = process_evidence(content, Path(path).suffix, root=root, path=root / path)
                         cache[key] = evidence.lines
-                        unverified[key] = evidence.unverified_callers
+                        git_review_gaps[key] = evidence.git_review_gaps
                 except (OSError, ValueError):
                     cache[key] = set()
-            if item.line_number in unverified.get(key, set()):
+            gap = git_review_gaps.get(key, {}).get(item.line_number)
+            if gap is not None:
+                title, explanation, remediation = _GIT_REVIEW_GUIDANCE[gap]
                 item = replace(
                     item,
-                    title="Check who supplies Git arguments",
-                    description="This line passes a list to Git without requesting a shell. The scanner could not "
-                    "verify every caller that can supply additional arguments. This does not prove injection.",
-                    remediation="Trace callers of the helper. Limit Git subcommands and options before running it.",
+                    title=title,
+                    description="This line passes a list to Git without requesting a shell. "
+                    f"{explanation} Review the launch for possible argument injection.",
+                    remediation=remediation,
+                    review_gap=gap,
                 )
             elif item.line_number in cache.get(key, set()) and lookup:
                 item = replace(
